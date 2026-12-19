@@ -578,6 +578,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(_cached(lib, "facets", self.path, lambda: search.facets(lib, params)))
         if path == "/api/parse":
             return self._json({"chips": search.parse_query(STATE.require_lib(), params.get("q", [""])[0])})
+        if path == "/api/suggest":  # search-box autocomplete
+            return self._json({"suggestions": suggest_terms(STATE.require_lib(), params.get("q", [""])[0])})
         m = re.match(r"^/api/photo/(\d+)$", path)
         if m:
             return self._json(photo_detail(int(m.group(1))))
@@ -1064,6 +1066,100 @@ def _busy_writing() -> bool:
         return True
     # background helpers that fill in previews, look hashes and sharpness scores row by row
     return any(getattr(job, "state", None) in ("starting", "working") for job in (STATE.posters, STATE.looks, STATE.sharp))
+
+
+SUGGEST_KINDS = {"People": "Person", "Places": "Place", "Events": "Event", "Occasions": "Occasion",
+                 "Activities": "Activity", "Things": "Thing", "Setting": "Setting"}
+
+
+def _suggest_vocab(lib: Library) -> list[dict]:
+    """Everything the search box can complete to, with photo counts. Two queries, kept until the catalog changes."""
+    c = lib.conn()
+    terms: dict[tuple, dict] = {}
+
+    def put_term(kind: str, label: str, n: int, keys: list[str], detail: str | None = None) -> None:
+        k = (kind, label.lower())
+        t = terms.get(k)
+        if t is None:
+            t = terms[k] = {"label": label, "kind": kind, "count": 0, "keys": [], "detail": detail}
+        t["count"] += n
+        for key in keys:
+            nk = search._norm(key)
+            if nk and nk not in t["keys"]:
+                t["keys"].append(nk)
+
+    rows = c.execute(
+        "SELECT t.grp, t.name, COUNT(pt.photo_id) n, p.aliases FROM tags t"
+        " JOIN photo_tags pt ON pt.tag_id = t.id AND pt.status != 'rejected'"
+        " LEFT JOIN people p ON t.grp = 'People' AND p.name = t.name COLLATE NOCASE"
+        " GROUP BY t.id"
+    ).fetchall()
+    for r in rows:
+        grp, name, n = r["grp"], r["name"], r["n"]
+        if grp == "Places":  # "USA/Maine/Bar Harbor" answers to "Bar Harbor", "Maine" and "USA"
+            parts = [x for x in name.split("/") if x.strip()]
+            for i, part in enumerate(parts):
+                put_term("Place", part.strip(), n, [part], "/".join(parts[: i + 1]).replace("/", " › ") if i else None)
+            continue
+        kind = SUGGEST_KINDS.get(grp, "Tag")
+        keys = [name] + [a for a in (r["aliases"] or "").split(",") if a.strip()]
+        if grp == "Events":
+            keys.append(search.YEAR_RX.sub("", name))
+        put_term(kind, name, n, keys)
+    for r in c.execute("SELECT name, SUM(photo_count) n FROM events WHERE name IS NOT NULL AND name != '' GROUP BY name"):
+        if ("Event", r["name"].lower()) not in terms:
+            put_term("Event", r["name"], r["n"] or 0, [r["name"]])
+    decades: dict[int, int] = {}
+    for r in c.execute("SELECT substr(taken_at, 1, 4) y, COUNT(*) n FROM photos"
+                       " WHERE taken_at IS NOT NULL AND status != 'missing' GROUP BY y"):
+        if r["y"] and r["y"].isdigit():
+            put_term("Year", r["y"], r["n"], [r["y"]])
+            decades[int(r["y"]) // 10 * 10] = decades.get(int(r["y"]) // 10 * 10, 0) + r["n"]
+    for d, n in decades.items():
+        put_term("Decade", f"{d}s", n, [f"{d}s", str(d)])
+    return list(terms.values())
+
+
+def suggest_terms(lib: Library, q: str, limit: int = 8) -> list[dict]:
+    """Complete the word (or words) being typed: "Alex bas" -> "Alex baseball". Ranked by photo count."""
+    if not q.strip() or q[-1].isspace():
+        return []
+    vocab = _cached(lib, "suggest", "vocab", lambda: _suggest_vocab(lib))
+    words = q.split()
+    out: list[dict] = []
+    seen: set[str] = set()
+    for n in range(min(4, len(words)), 0, -1):  # longest typed phrase first: "bar h" before "h"
+        frag = search._norm(" ".join(words[-n:]))
+        if not frag:
+            continue
+        head = " ".join(words[:-n])
+        head_n = search._norm(head)
+        found = []
+        for t in vocab:
+            best = None
+            for key in t["keys"]:
+                if key.startswith(frag):
+                    best = 0 if best is None else min(best, 0)
+                elif (" " + frag) in key and best is None:
+                    best = 1
+            if best is None or (len(frag) < 2 and best):  # one letter only completes from the start
+                continue
+            if head_n and f" {search._norm(t['label'])} " in f" {head_n} ":
+                continue  # already in the search
+            found.append((best, -t["count"], t["label"].lower(), t))
+        found.sort(key=lambda x: x[:3])
+        for _, _, _, t in found:
+            query = (head + " " + t["label"]).strip()
+            if query.lower() in seen or search._norm(query) == search._norm(q):
+                continue
+            seen.add(query.lower())
+            item = {"label": t["label"], "kind": t["kind"], "count": t["count"], "query": query, "typed": " ".join(words[-n:])}
+            if t["detail"]:
+                item["detail"] = t["detail"]
+            out.append(item)
+            if len(out) >= limit:
+                return out
+    return out
 
 
 def _auto_import_loop(interval: int = 300) -> None:
