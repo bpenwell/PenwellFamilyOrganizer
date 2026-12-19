@@ -243,6 +243,14 @@ def sharpen_photo(lib: Library, pid: int) -> dict:
               (new_id, now(), pid))
     c.execute("INSERT INTO enhanced (photo_id, source_id, kind, model, made) VALUES (?,?,?,?,?)",
               (new_id, pid, "sharpen", MODEL, now()))
+    # the copy's original is the source photo's original, so it can be matched to the master drive too
+    from . import lineage
+
+    lineage.record(lib, pid, "sharpen-copy", new_path=new_rel, commit=False)
+    cols = ("orig_path, orig_filename, orig_folder, content_key, sha1, quick_hash, dhash, taken_at, size, volume_id,"
+            " recorded_at")
+    c.execute(f"INSERT OR IGNORE INTO origins (photo_id, {cols}) SELECT ?, {cols} FROM origins WHERE photo_id=?",
+              (new_id, pid))
     c.commit()
     refresh_row(lib, c.execute("SELECT * FROM photos WHERE id=?", (new_id,)).fetchone(), *size)
     return {"id": new_id, "path": new_rel, "source_id": pid}

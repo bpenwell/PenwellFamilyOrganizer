@@ -281,13 +281,14 @@ def clean_old() -> None:
 
 
 def launch(exe: str, port: int) -> None:
-    """Start the new copy in its own window. It waits for this one to let go of the port."""
+    """Start the new copy. It waits for this one to let go of the port, then opens its window."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("_PYI", "_MEIPASS"))}
     env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"  # a fresh copy, not a child of this one
     args = [exe, "--restart", "--port", str(port)]
     flags = 0
     if sys.platform == "win32":
-        flags = subprocess.CREATE_NEW_CONSOLE | subprocess.CREATE_NEW_PROCESS_GROUP
+        # the exe is windowed (no console); DETACHED keeps it from inheriting anything of ours
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
     subprocess.Popen(args, env=env, creationflags=flags, close_fds=True,
                      cwd=os.path.dirname(exe) or None)
 

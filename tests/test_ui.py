@@ -199,6 +199,43 @@ def test_failed_load_retries(page):
     assert fails["n"] == 1 and total(page) == everything
 
 
+def test_name_a_face_group(page):
+    """People tab: click away a face that doesn't belong, name the group, and search finds the person."""
+    from familyphotos import faces, search
+    from familyphotos import server as srv_mod
+
+    from .test_faces import run_faces
+
+    lib = srv_mod.STATE.lib
+    run_faces(lib)
+    page.click("nav.tabs button:has-text('People')")
+    page.wait_for_selector(".facegroup .face")
+    card = page.locator(".facegroup").first
+    card.locator(".face").nth(1).click()
+    assert "off" in card.locator(".face").nth(1).get_attribute("class")
+    card.locator("input").fill("Alex")
+    card.locator("button.primary").click()
+    page.wait_for_function("document.querySelector('#toast').textContent.includes('Named 4 faces Alex')")
+    fresh = Library(lib.drive_root, lib.lib_dir)
+    assert search.find_photos(fresh, {"q": ["Alex"]})["total"] == 4
+    assert fresh.conn().execute("SELECT COUNT(*) FROM faces WHERE rejected LIKE '%Alex%'").fetchone()[0] == 1
+    assert faces.person_faces(fresh, "Alex")["user"]
+    assert not page.errors
+
+
+def test_typo_offers_did_you_mean(page):
+    box = page.locator("header.top input[type=search]")
+    box.fill("Alxe")
+    page.wait_for_timeout(600)
+    settle(page)
+    assert total(page) == 0
+    dym = page.locator("#chips .dym")
+    assert "Alex" in dym.inner_text()
+    dym.locator("button").click()
+    settle(page)
+    assert total(page) >= 1 and box.input_value() == "Alex"
+
+
 def test_crop_by_hand_needs_the_check(page, env):  # noqa: F811
     from PIL import Image
 
@@ -238,16 +275,3 @@ def test_blurry_tab_opens(page):
     page.get_by_label("Show ones marked fine").check()
     page.wait_for_selector("text=marked as fine")
     assert not page.errors
-def test_typo_offers_did_you_mean(page):
-    box = page.locator("header.top input[type=search]")
-    box.fill("Alxe")
-    page.wait_for_timeout(600)
-    settle(page)
-    assert total(page) == 0
-    dym = page.locator("#chips .dym")
-    assert "Alex" in dym.inner_text()
-    dym.locator("button").click()
-    settle(page)
-    assert total(page) >= 1 and box.input_value() == "Alex"
-
-

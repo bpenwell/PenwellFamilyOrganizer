@@ -22,6 +22,9 @@ def merge_library(src: Library, dst: Library, dry_run: bool = False) -> dict:
     # fingerprint -> target photo ids (a full SHA1 when both sides have one, else the quick fingerprint)
     by_hash: dict[str, list[int]] = {}
     by_sha: dict[str, list[int]] = {}
+    by_ck: dict[str, list[int]] = {}
+    for r in d.execute("SELECT id, content_key FROM photos WHERE status!='missing' AND content_key IS NOT NULL AND content_key!=''"):
+        by_ck.setdefault(r["content_key"], []).append(r["id"])
     for r in d.execute("SELECT id, quick_hash, sha1 FROM photos WHERE status!='missing'"):
         if r["quick_hash"]:
             by_hash.setdefault(r["quick_hash"], []).append(r["id"])
@@ -31,8 +34,9 @@ def merge_library(src: Library, dst: Library, dry_run: bool = False) -> dict:
 
     src_to_dst: dict[int, list[int]] = {}
     src_path_to_dst: dict[str, list[int]] = {}
-    for r in s.execute("SELECT id, path, quick_hash, sha1 FROM photos WHERE status!='missing'"):
-        targets = (by_sha.get(r["sha1"]) if r["sha1"] else None) or by_hash.get(r["quick_hash"] or "", [])
+    for r in s.execute("SELECT id, path, quick_hash, sha1, content_key FROM photos WHERE status!='missing'"):
+        targets = ((by_sha.get(r["sha1"]) if r["sha1"] else None) or by_hash.get(r["quick_hash"] or "")
+                   or (by_ck.get(r["content_key"]) if r["content_key"] else None) or [])  # same picture, re-dated file
         if targets:
             src_to_dst[r["id"]] = targets
             src_path_to_dst[r["path"]] = targets
@@ -68,6 +72,26 @@ def merge_library(src: Library, dst: Library, dry_run: bool = False) -> dict:
                 report["dates"] += 1
                 if not dry_run:
                     d.execute("UPDATE photos SET taken_at=?, date_source=? WHERE id=?", (r["taken_at"], r["date_source"], pid))
+
+    # where each photo came from (original name, folder, fingerprint), so links to the originals survive
+    from . import lineage
+
+    lineage.ensure_schema(s)
+    lineage.ensure_schema(d)
+    report["origins"] = 0
+    for r in s.execute("SELECT * FROM origins"):
+        for pid in src_to_dst.get(r["photo_id"], []):
+            if d.execute("SELECT 1 FROM origins WHERE photo_id=?", (pid,)).fetchone():
+                continue
+            report["origins"] += 1
+            if not dry_run:
+                vals = dict(r)
+                vals["photo_id"] = pid
+                d.execute(f"INSERT INTO origins ({', '.join(vals)}) VALUES ({', '.join('?' * len(vals))})", list(vals.values()))
+                for h in s.execute("SELECT reason, from_path, to_path, content_key_before, content_key_after, at"
+                                   " FROM file_changes WHERE photo_id=? ORDER BY id", (r["photo_id"],)):
+                    d.execute("INSERT INTO file_changes (photo_id, reason, from_path, to_path, content_key_before,"
+                              " content_key_after, at) VALUES (?,?,?,?,?,?,?)", (pid, *tuple(h)))
 
     # people: birth dates and nicknames
     for r in s.execute("SELECT * FROM people"):

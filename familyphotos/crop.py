@@ -208,8 +208,12 @@ def undo(lib: Library, pid: int) -> dict:
     backup = os.path.join(lib.lib_dir, *cr["backup"].split("/"))
     if not os.path.isfile(backup):
         raise CantCrop("The copy of the original isn't in _PhotoLibrary\\backups any more.")
+    if lineage:
+        lineage.record(lib, pid, "restore")
     shutil.copy2(backup, lib.abs_path(r["path"]))
     c.execute("UPDATE crops SET undone=1 WHERE id=?", (cr["id"],))
     c.commit()
     refresh_row(lib, r)
+    if lineage:
+        lineage.after(lib, pid)
     return {"restored": True}

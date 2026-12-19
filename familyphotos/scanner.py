@@ -92,6 +92,7 @@ class ScanJob:
         self.message = ""
         self._cancel = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True)
+        self.after = None  # called with the library when a scan finishes well (the app checks new photos for faces)
 
     def start(self) -> "ScanJob":
         self._thread.start()
@@ -263,6 +264,11 @@ class ScanJob:
         finally:
             self.current = ""
             self.finished = time.time()
+        if self.state == "done" and self.after:
+            try:
+                self.after(lib)
+            except Exception:
+                pass
 
     def _follow_moves(self, todo: list, known: dict, seen: set) -> list:
         """Files that were moved or renamed keep their tags, stories and dates.
@@ -301,6 +307,11 @@ class ScanJob:
                 continue
             old = cands.pop(0)
             folder, filename = (rel.rsplit("/", 1) if "/" in rel else ("", rel))
+            from . import lineage
+
+            moved_id = c.execute("SELECT id FROM photos WHERE path=?", (old,)).fetchone()
+            if moved_id:  # moved or renamed outside the app: remember where it was
+                lineage.record(self.lib, moved_id[0], "moved (found by scan)", rel, commit=False)
             c.execute(
                 "UPDATE photos SET path=?, folder=?, filename=?, mtime=?, status=CASE WHEN status='missing'"
                 " THEN 'ok' ELSE status END WHERE path=?",

@@ -27,7 +27,28 @@ function norm(kids) {
 function put(el, ...kids) { el.replaceChildren(...norm(kids)); return el; }
 function add(el, ...kids) { el.append(...norm(kids)); return el; }
 
+// a thin bar at the top shows while any request takes longer than a moment
+let pending = 0, barTimer = null;
+function loadingBar(delta) {
+  pending = Math.max(0, pending + delta);
+  let bar = document.getElementById('loadbar');
+  if (!bar) { bar = document.createElement('div'); bar.id = 'loadbar'; document.body.appendChild(bar); }
+  clearTimeout(barTimer);
+  if (pending) barTimer = setTimeout(() => bar.classList.add('on'), 250);
+  else bar.classList.remove('on');
+}
+// a button that shows it's working until the action finishes
+async function busy(btn, label, fn) {
+  const old = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.classList.add('busy'); if (label) btn.textContent = label; }
+  try { return await fn(); } finally { if (btn) { btn.disabled = false; btn.classList.remove('busy'); btn.textContent = old; } }
+}
+
 async function api(path, body) {
+  loadingBar(1);
+  try { return await apiRaw(path, body); } finally { loadingBar(-1); }
+}
+async function apiRaw(path, body) {
   const opts = body === undefined ? {} : {
     method: 'POST', body: JSON.stringify(body),
     headers: { 'Content-Type': 'application/json', 'X-Family-Photos': '1' },
@@ -138,7 +159,7 @@ async function showPicker(fromRoute) {
       last ? h('div', {}, h('span', { class: 'badge ok' }, '✓ Opened last time')) : null,
       h('div', { class: 'libname' }, libName),
       h('div', { class: 'small muted' }, `On ${d.label || 'drive'} (${d.letter})${d.library_on === 'computer' ? ' · catalog kept on this computer' : ''}`),
-      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => openDrive(d) }, 'Open')));
+      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: (e) => openDrive(d, e.currentTarget) }, 'Open')));
   };
   const driveCard = (d) => {
     const used = d.total ? (d.total - d.free) / d.total : 0;
@@ -166,8 +187,8 @@ async function showPicker(fromRoute) {
   draw();
 }
 
-async function openDrive(d) {
-  const r = await guard(() => api('/api/open', { volume_id: d.volume_id }));
+async function openDrive(d, btn) {
+  const r = await busy(btn, 'Opening…', () => guard(() => api('/api/open', { volume_id: d.volume_id })));
   if (!r) return;
   if (r.needs_scan) return scanDialog(d);
   S.lib = r.library; S.drive = r.drive;
@@ -180,10 +201,10 @@ function resetFilters() {
   S.selected.clear(); S.view = 'photos'; S.tagsCache = null;
 }
 
-function modal(title, body, actions) {
+function modal(title, body, actions, cls) {
   const bg = h('div', { class: 'modal-bg', onclick: (e) => { if (e.target === bg) close(); } });
   const close = () => bg.remove();
-  const box = h('div', { class: 'modal', role: 'dialog', 'aria-label': title }, h('h2', { style: { marginTop: 0 } }, title), body,
+  const box = h('div', { class: 'modal' + (cls ? ' ' + cls : ''), role: 'dialog', 'aria-label': title }, h('h2', { style: { marginTop: 0 } }, title), body,
     h('div', { class: 'actions' }, actions(close)));
   add(bg, box);
   add(document.body, bg);
@@ -706,7 +727,7 @@ async function renderViewer() {
   const byGroup = {};
   for (const t of d.tags) (byGroup[t.grp] = byGroup[t.grp] || []).push(t);
   const org = organizeOn();
-  const tagEl = (t) => h('span', { class: `tag ${t.status}`, title: `${t.source === 'claude' ? 'Suggested by Claude' : t.source === 'file' ? 'From the file' : t.source === 'user' ? 'Added by family' : t.source}${t.confidence < 1 ? `, ${Math.round(t.confidence * 100)}% sure` : ''}${t.status === 'review' ? ' (needs a check)' : ''}` },
+  const tagEl = (t) => h('span', { class: `tag ${t.status}`, title: `${t.source === 'claude' ? 'Suggested by Claude' : t.source === 'file' ? 'From the file' : t.source === 'user' ? 'Added by family' : t.source === 'face' ? (t.confidence < 1 ? 'Recognized face' : 'Face named by family') : t.source}${t.confidence < 1 ? `, ${Math.round(t.confidence * 100)}% sure` : ''}${t.status === 'review' ? ' (needs a check)' : ''}` },
     t.name.split('/').join(' › '), t.status === 'review' ? ' ?' : '',
     t.status === 'review' ? h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, 'aria-label': 'Keep tag', title: 'Claude wasn\'t sure. Keep it?', onclick: async () => {
       const r = await guard(() => api('/api/review', { decisions: [{ photo_id: it.id, tag_id: t.id, accept: true }] }));
@@ -733,6 +754,7 @@ async function renderViewer() {
       } }, 'It\'s fine')) : null,
     h('dl', {},
       h('dt', {}, 'File'), h('dd', {}, d.filename),
+      d.origin && d.origin.orig_path !== d.path ? [h('dt', {}, 'Original'), h('dd', { title: `First recorded ${d.origin.recorded_at}` }, d.origin.orig_path)] : null,
       h('dt', {}, 'Folder'), h('dd', {}, h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0, textAlign: 'left' }, onclick: () => { closeViewer(); resetFilterOnly(); S.f.folder = d.folder; S.q = ''; showLibrary(); } }, d.folder || '(top of drive)')),
       d.event && (d.event.name || d.event.place) ? [h('dt', {}, 'Event'), h('dd', {}, [d.event.name, d.event.place].filter(Boolean).join(' · '))] : null,
       d.camera_model ? [h('dt', {}, 'Camera'), h('dd', {}, [d.camera_make, d.camera_model].filter(Boolean).join(' '))] : null,
@@ -980,17 +1002,185 @@ function eventCard(e, reload) {
 }
 
 // ---------------------------------------------------------------- people
+// Faces are found by a background job, grouped by look, and named here. Naming a group (after
+// clicking away the faces that don't belong) confirms those faces and finds the same person in
+// every other photo, which tags them so search finds them.
+let facePoll = null;
+const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : (many || one + 's')}`;
+
+function faceTile(f, marked) {
+  const tip = [f.taken_at ? fmtDate(f.taken_at) : 'Unknown date', f.path, f.match != null ? `${Math.round(f.match * 100)}% alike` : null].filter(Boolean).join('\n');
+  const el = h('button', { class: 'face' + (marked.has(f.id) ? ' off' : ''), title: tip + '\nClick to mark as not belonging. Double-click to open the photo.' },
+    h('img', { src: `/face/${f.id}`, alt: '', loading: 'lazy' }));
+  el.addEventListener('click', () => { if (marked.has(f.id)) marked.delete(f.id); else marked.add(f.id); el.classList.toggle('off', marked.has(f.id)); });
+  el.addEventListener('dblclick', () => openPhotoById(f.photo_id));
+  return el;
+}
+function faceGrid(list, marked) { return h('div', { class: 'faces' }, list.map((f) => faceTile(f, marked))); }
+
+async function openPhotoById(pid) {
+  const d = await guard(() => api(`/api/photo/${pid}`));
+  if (!d) return;
+  S.items = [{ id: d.id, kind: d.kind, thumb: d.thumb, filename: d.filename, taken_at: d.taken_at }];
+  openViewer(0);
+}
+
+function peopleList(people) {
+  return h('datalist', { id: 'peoplelist' }, people.map((p) => h('option', { value: p.name })));
+}
+
+// "These are <name>": name every face in the list except the marked ones; marked ones leave the group.
+async function nameFaces(ids, marked, name, after) {
+  if (!organizeOn()) return toast('Turn on Organize (top right) to name people.');
+  name = (name || '').trim();
+  if (!name) return toast('Type a name first.');
+  const keep = ids.filter((i) => !marked.has(i));
+  const out = [...marked].filter((i) => ids.includes(i));
+  // the clicked-away faces aren't this person: remember that so matching never puts them back
+  if (out.length) await guard(() => api('/api/faces/not', { face_ids: out, name }));
+  if (!keep.length) { toast('Every face was marked as not belonging.'); return after && after(); }
+  const r = await guard(() => api('/api/faces/name', { face_ids: keep, name }));
+  if (r) { toast(`Named ${plural(r.named, 'face')} ${r.name}. ${r.name} is now in ${plural(r.photos, 'photo')}.`); S.tagsCache = null; }
+  if (after) after();
+}
+
+async function facePanel(v, people) {
+  const st = await guard(() => api('/api/faces/status'));
+  const box = h('div', { class: 'panel' });
+  if (!st) return box;
+  const sm = st.summary, job = st.job;
+  const running = job && ['starting', 'downloading', 'finding', 'matching', 'grouping'].includes(job.state);
+  clearTimeout(facePoll);
+  if (!st.support.ok) return put(box, h('div', { class: 'muted' }, st.support.reason));
+  const start = h('button', { class: sm.photos_checked ? '' : 'primary', onclick: async () => {
+    if (await guard(() => api('/api/faces/scan', {}))) viewPeople(v);
+  } }, sm.photos_checked ? 'Check new photos for faces' : 'Find faces');
+  let line;
+  if (running) {
+    const pct = job.total ? Math.round((job.done / job.total) * 100) : 0;
+    line = h('div', {},
+      h('div', {}, job.state === 'downloading' ? job.message : job.state === 'finding'
+        ? `Looking for faces: ${job.done.toLocaleString()} of ${job.total.toLocaleString()} photos, ${plural(job.faces, 'face')} so far`
+        : job.state === 'matching' ? 'Matching faces to the people you\'ve named…' : job.state === 'grouping' ? 'Grouping look-alike faces…' : 'Starting…'),
+      job.state === 'finding' ? h('div', { class: 'bar', style: { margin: '6px 0' } }, h('i', { style: { width: pct + '%' } })) : null,
+      h('div', { class: 'small muted', style: { wordBreak: 'break-all' } }, job.current || ''),
+      h('button', { onclick: async () => { await api('/api/faces/cancel', {}); viewPeople(v); } }, 'Stop'));
+    facePoll = setTimeout(() => { if (S.view === 'people' && $('#view') === v) viewPeople(v); }, 1500);
+  } else {
+    line = h('div', {},
+      sm.faces ? h('div', {}, `${plural(sm.faces, 'face')} found in ${plural(sm.photos_checked, 'photo')} checked. `,
+        `${sm.confirmed.toLocaleString()} confirmed, ${sm.auto.toLocaleString()} recognized automatically, ${plural(sm.groups, 'group')} to name.`)
+        : h('div', {}, 'Find the faces in every photo, then name each group of look-alikes once. Everyone you name is found in the rest of your photos too, and becomes searchable.'),
+      sm.photos_to_check ? h('div', { class: 'small muted' }, `${plural(sm.photos_to_check, 'photo')} not checked yet. Nothing in your photos is changed; faces are kept in the library folder. The first run gets the face models (about 39 MB) if this copy of the app doesn't have them.`) : null,
+      job && job.message && ['done', 'error', 'cancelled'].includes(job.state) ? h('div', { class: 'small ' + (job.state === 'error' ? 'bad' : 'muted') }, job.message) : null,
+      h('div', { class: 'row', style: { marginTop: '8px' } }, sm.photos_to_check || !sm.photos_checked ? start : null));
+  }
+  return put(box, line);
+}
+
+function groupCard(g, v) {
+  const marked = new Set();
+  const name = h('input', { type: 'text', list: 'peoplelist', placeholder: 'Who is this?' });
+  const reload = () => viewPeople(v);
+  const allIds = async () => ((await guard(() => api(`/api/faces/group/${g.id}`))) || { faces: [] }).faces.map((f) => f.id);
+  const dates = g.first ? (g.first.slice(0, 4) === (g.last || '').slice(0, 4) ? g.first.slice(0, 4) : `${g.first.slice(0, 4)}–${(g.last || '').slice(0, 4)}`) : '';
+  return h('div', { class: 'panel facegroup' },
+    h('div', { class: 'row' }, h('b', {}, plural(g.faces, 'face')), h('span', { class: 'muted small' }, `in ${plural(g.photos, 'photo')}${dates ? ' · ' + dates : ''}`)),
+    faceGrid(g.sample, marked),
+    g.faces > g.sample.length ? h('div', { class: 'small muted' }, `+ ${(g.faces - g.sample.length).toLocaleString()} more`) : null,
+    g.guess ? h('div', { class: 'row small', style: { marginTop: '6px' } }, `Looks like ${g.guess.name}?`,
+      h('button', { onclick: async () => nameFaces(await allIds(), marked, g.guess.name, reload) }, `Yes, ${g.guess.name}`)) : null,
+    h('div', { class: 'row', style: { marginTop: '6px' } }, name,
+      h('button', { class: 'primary', onclick: async () => nameFaces(await allIds(), marked, name.value, reload) }, 'Name'),
+      h('button', { onclick: () => groupDialog(g, v) }, g.faces > g.sample.length ? `See all ${g.faces}` : 'Check'),
+      h('button', { class: 'link', title: 'Strangers, crowds, or things that aren\'t faces. They won\'t be shown again.', onclick: async () => {
+        if (!organizeOn()) return toast('Turn on Organize (top right) first.');
+        if (!confirm('Hide these faces? Use this for strangers or things that aren\'t faces.')) return;
+        const ids = await allIds();
+        if (await guard(() => api('/api/faces/ignore', { face_ids: ids }))) reload();
+      } }, 'Don\'t know them')));
+}
+
+async function groupDialog(g, v) {
+  const r = await guard(() => api(`/api/faces/group/${g.id}`));
+  if (!r) return;
+  const marked = new Set();
+  const name = h('input', { type: 'text', list: 'peoplelist', placeholder: 'Who is this?', value: g.guess ? g.guess.name : '' });
+  modal(`${plural(r.faces.length, 'face')} that look alike`, h('div', {},
+    h('p', { class: 'small muted' }, 'Click any face that isn\'t the same person (it turns red), then type the name. The faces you clicked go back to the unsorted pile. Double-click a face to see the whole photo.'),
+    faceGrid(r.faces, marked), h('label', {}, 'Name'), name),
+  (close) => [h('button', { onclick: close }, 'Cancel'),
+    h('button', { class: 'primary', onclick: () => nameFaces(r.faces.map((f) => f.id), marked, name.value, () => { close(); viewPeople(v); }) }, 'Save')], 'wide');
+}
+
+async function personDialog(p, v) {
+  const r = await guard(() => api('/api/faces/person?name=' + encodeURIComponent(p.name)));
+  if (!r) return;
+  const mk = { suggested: new Set(), auto: new Set(), user: new Set() };
+  const done = (close) => { close(); viewPeople(v); };
+  const act = async (url, ids, extra = {}) => ids.length ? guard(() => api(url, Object.assign({ face_ids: ids }, extra))) : true;
+  let closeFn;
+  const section = (key, title, help, buttons) => r[key].length ? h('div', { style: { marginTop: '10px' } },
+    h('div', { class: 'row' }, h('b', {}, `${title} (${r[key].length.toLocaleString()})`), h('span', { class: 'spacer' }), buttons),
+    h('div', { class: 'small muted' }, help), faceGrid(r[key], mk[key])) : null;
+  closeFn = modal(`${p.name}'s faces`, h('div', {},
+    !r.suggested.length && !r.auto.length && !r.user.length ? h('p', { class: 'muted' }, 'No faces named yet. Name a group of faces above to start.') : null,
+    section('suggested', 'Might be ' + p.name, 'Click the ones that aren\'t, then confirm the rest. Confirmed faces help find more photos.',
+      h('button', { class: 'primary', onclick: async () => {
+        const ids = r.suggested.map((f) => f.id);
+        if (await act('/api/faces/not', ids.filter((i) => mk.suggested.has(i)), { name: p.name }) && await act('/api/faces/confirm', ids.filter((i) => !mk.suggested.has(i)))) done(closeFn);
+      } }, 'Confirm the rest')),
+    section('auto', 'Recognized automatically', 'Found by matching. Click any that aren\'t ' + p.name + ' and remove them.',
+      h('button', { onclick: async () => { if (await act('/api/faces/not', [...mk.auto], { name: p.name })) done(closeFn); } }, 'Remove marked')),
+    section('user', 'Confirmed', 'Named by your family.',
+      h('button', { onclick: async () => { if (await act('/api/faces/not', [...mk.user], { name: p.name })) done(closeFn); } }, 'Remove marked'))),
+  (close) => [h('button', { onclick: close }, 'Close')], 'wide');
+}
+
+async function unsortedSection(v) {
+  const marked = new Set();
+  const body = h('div', {}, h('div', { class: 'muted small' }, 'Loading…'));
+  const load = async () => {
+    const r = await guard(() => api('/api/faces/unsorted'));
+    if (!r) return;
+    const name = h('input', { type: 'text', list: 'peoplelist', placeholder: 'Name for the faces you clicked' });
+    put(body, !r.total ? h('div', { class: 'muted small' }, 'No unsorted faces.') : [
+      h('p', { class: 'small muted' }, `Faces that didn't match anyone else yet (${r.total.toLocaleString()}${r.total > r.faces.length ? `, showing the clearest ${r.faces.length}` : ''}). Click faces to pick them, then name them or hide them.`),
+      faceGrid(r.faces, marked),
+      h('div', { class: 'row', style: { marginTop: '8px' } }, name,
+        h('button', { class: 'primary', onclick: () => {
+          const ids = [...marked];
+          if (!ids.length) return toast('Click some faces first.');
+          nameFaces(ids, new Set(), name.value, () => viewPeople(v));
+        } }, 'Name picked faces'),
+        h('button', { onclick: async () => {
+          if (!organizeOn()) return toast('Turn on Organize (top right) first.');
+          if (marked.size && await guard(() => api('/api/faces/ignore', { face_ids: [...marked] }))) load();
+        } }, 'Hide picked faces'))]);
+  };
+  const det = h('details', { class: 'panel' }, h('summary', {}, 'Unsorted faces'), body);
+  det.addEventListener('toggle', () => { if (det.open) load(); }, { once: true });
+  return det;
+}
+
 async function viewPeople(v) {
   const r = await guard(() => api('/api/people'));
   if (!r) return;
   const org = organizeOn();
+  const panel = await facePanel(v, r.people);
+  const groups = await api('/api/faces/groups').catch(() => ({ total: 0, groups: [] }));
+  if (S.view !== 'people' || $('#view') !== v) return;
   const rows = r.people.map((p) => {
-    const bd = h('input', { type: 'text', value: p.birth_date || '', placeholder: 'YYYY-MM-DD', disabled: !org, style: { width: '130px' } });
+    const bd = h('input', { type: 'text', value: p.birth_date || '', placeholder: 'YYYY-MM-DD', disabled: !org, style: { width: '120px' } });
     const al = h('input', { type: 'text', value: p.aliases || '', placeholder: 'nicknames, comma separated', disabled: !org });
     const rn = h('input', { type: 'text', value: p.name, disabled: !org });
+    const f = p.faces;
     return h('tr', {},
+      h('td', { class: 'avatar' }, f && f.face_id ? h('img', { src: `/face/${f.face_id}`, alt: '' }) : h('span', { class: 'noface' }, p.name.slice(0, 1).toUpperCase())),
       h('td', {}, rn),
-      h('td', {}, h('button', { class: 'link', onclick: () => { resetFilterOnly(); S.q = p.name; S.view = 'photos'; showLibrary(); } }, `${p.n.toLocaleString()} photos`)),
+      h('td', {}, h('button', { class: 'link', onclick: () => { resetFilterOnly(); S.q = p.name; S.view = 'photos'; showLibrary(); } }, plural(p.n, 'photo'))),
+      h('td', {}, f ? h('button', { class: f.suggested ? '' : 'link', onclick: () => personDialog(p, v) },
+        f.suggested ? `Check ${plural(f.suggested, 'face')}` : `${(f.confirmed + f.auto).toLocaleString()} faces`) : h('span', { class: 'muted small' }, '—')),
       h('td', {}, bd), h('td', {}, al),
       h('td', {}, org ? h('button', { onclick: async () => {
         const ok = await guard(() => api('/api/people', { name: p.name, rename_to: rn.value, birth_date: bd.value, aliases: al.value }));
@@ -999,16 +1189,33 @@ async function viewPeople(v) {
   });
   const newName = h('input', { type: 'text', placeholder: 'Name' });
   const newBd = h('input', { type: 'text', placeholder: 'Birth date YYYY-MM-DD' });
-  put(v, h('main', { class: 'content', style: { maxWidth: '1000px' } },
+  let shown = groups.groups.length;
+  const groupBox = h('div', { class: 'facegroups' }, groups.groups.map((g) => groupCard(g, v)));
+  const more = groups.total > shown ? h('button', { onclick: async () => {
+    const g2 = await guard(() => api('/api/faces/groups?offset=' + shown));
+    if (!g2) return;
+    g2.groups.forEach((g) => groupBox.append(groupCard(g, v)));
+    shown += g2.groups.length;
+    if (shown >= g2.total) more.remove();
+  } }, 'Show more groups') : null;
+  put(v, h('main', { class: 'content', style: { maxWidth: '1200px' } },
+    peopleList(r.people),
     h('h2', {}, 'People'),
-    h('p', { class: 'muted' }, 'Birth dates make searches like "Alex when he was 10" work. To merge two names (for example "Mom" and "Mary"), rename one to match the other.'),
-    !org ? h('p', { class: 'warn' }, 'Turn on Organize (top right) to edit.') : null,
+    !org ? h('p', { class: 'warn' }, 'Turn on Organize (top right) to name faces and edit people.') : null,
+    panel,
+    groups.total ? [
+      h('h2', {}, `Name these faces (${plural(groups.total, 'group')})`),
+      h('p', { class: 'muted small' }, 'Each group is faces that look alike. Groups can have mistakes: click any face that doesn\'t belong (it turns red) before you name the group. A person can have several groups (as a baby, as an adult); give them the same name.'),
+      groupBox, more] : null,
+    h('h2', {}, 'Everyone'),
+    h('p', { class: 'muted small' }, 'Birth dates make searches like "Alex when he was 10" work. To merge two names (for example "Mom" and "Mary"), rename one to match the other.'),
     h('div', { class: 'panel' }, r.people.length ? h('table', { class: 'list' },
-      h('tr', {}, ['Name', 'Photos', 'Birth date', 'Nicknames', ''].map((x) => h('th', {}, x))), rows)
-      : h('div', { class: 'muted' }, 'No people tagged yet. Faces get grouped by the face step later; you can also select photos and use Add tag › People.')),
+      h('tr', {}, ['', 'Name', 'Photos', 'Faces', 'Birth date', 'Nicknames', ''].map((x) => h('th', {}, x))), rows)
+      : h('div', { class: 'muted' }, 'No people yet. Find faces above and name a group, or select photos and use Add tag › People.')),
     org ? h('div', { class: 'panel row' }, h('b', {}, 'Add a person'), newName, newBd, h('button', { onclick: async () => {
       if (await guard(() => api('/api/people', { name: newName.value, birth_date: newBd.value }))) viewPeople(v);
-    } }, 'Add')) : null));
+    } }, 'Add')) : null,
+    await unsortedSection(v)));
 }
 
 // ---------------------------------------------------------------- review
@@ -1218,8 +1425,8 @@ function confirmDelete(ids, keepId, after) {
     h('p', {}, keepId ? 'The extra copies will be moved out of your folders. Their tags and stories are copied onto the photo you keep.'
       : 'The file will be moved out of your folders.'),
     h('p', { class: 'small muted' }, 'They go to the Deleted folder inside _PhotoLibrary on this drive, so you can put them back from Library › Deleted files. They are only gone for good when you empty that folder.')),
-  (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'danger', onclick: async () => {
-    const r = await guard(() => api('/api/duplicates/delete', { ids, keep_id: keepId }));
+  (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'danger', onclick: async (e) => {
+    const r = await busy(e.currentTarget, 'Moving…', () => guard(() => api('/api/duplicates/delete', { ids, keep_id: keepId })));
     if (!r) return;
     close();
     toast(r.errors.length ? `Moved ${r.moved}. ${r.errors.length} couldn't be moved: ${r.errors[0].error}` : `Moved ${r.moved} to Deleted. You can restore from the Library tab.`);
@@ -1227,33 +1434,65 @@ function confirmDelete(ids, keepId, after) {
   } }, n === 1 ? 'Delete file' : `Delete ${n} files`)]);
 }
 
-let dupSimilar = true;
+let dupTier = 'exact';
+const TIER_HELP = {
+  exact: 'The very same file in more than one place. Deleting the extras loses nothing.',
+  same: 'The same picture saved as a different file, for example after a date was written into one of them.',
+  similar: 'Resized or re-saved copies, but also burst shots that only look alike. Check these before deleting.',
+};
 async function viewDuplicates(v) {
   put(v, h('main', { class: 'content' }, h('div', { class: 'muted' }, 'Looking for duplicates…')));
-  const r = await guard(() => api('/api/duplicates?similar=' + (dupSimilar ? '1' : '0')));
+  const r = await guard(() => api('/api/duplicates?similar=1'));
   if (!r) return;
   const st = await api('/api/status').catch(() => ({}));
   const looks = st.look_hashes;
-  const sim = h('input', { type: 'checkbox', checked: dupSimilar });
-  sim.addEventListener('change', () => { dupSimilar = sim.checked; viewDuplicates(v); });
+  if (!r.tiers[dupTier].sets) dupTier = ['exact', 'same', 'similar'].find((t) => r.tiers[t].sets) || 'exact';
+  const groups = r.groups.filter((g) => g.tier === dupTier);
+  const t = r.tiers[dupTier];
   const list = h('div', { class: 'dup-list' });
   let shown = 0;
   const more = h('button', { onclick: () => showMore() }, 'Show more');
   const showMore = () => {
-    for (const g of r.groups.slice(shown, shown + 40)) add(list, dupCard(g));
+    for (const g of groups.slice(shown, shown + 40)) add(list, dupCard(g));
     shown += 40;
-    more.hidden = shown >= r.groups.length;
+    more.hidden = shown >= groups.length;
   };
+  const bulk = t.sets ? h('button', { class: 'danger', onclick: () => bulkDelete(dupTier, t, () => viewDuplicates(v)) },
+    `Delete all ${t.extra_files.toLocaleString()} extra ${dupTier === 'similar' ? 'look-alikes' : 'copies'}, keep one of each`) : null;
   put(v, h('main', { class: 'content', style: { maxWidth: '1200px' } },
-    h('div', { class: 'row' },
-      h('h2', { style: { margin: 0 } }, 'Duplicates'), h('span', { class: 'spacer' }),
-      h('label', { class: 'small' }, sim, ' Include look-alikes (resized or re-saved copies)')),
-    h('p', { class: 'muted' }, r.groups.length
-      ? `${r.exact.toLocaleString()} sets of exact copies${dupSimilar ? ` and ${r.similar.toLocaleString()} sets of look-alikes` : ''}, ${r.extra_files.toLocaleString()} extra files in all. In each set, pick the one to keep; the app suggests the copy with a camera date and the most detail. Look-alikes can also be burst shots, so check before deleting.`
-      : 'No duplicates found.'),
-    looks && looks.state === 'working' ? h('p', { class: 'small warn' }, `Still comparing older photos for look-alikes: ${looks.done.toLocaleString()} of ${looks.total.toLocaleString()}. Come back later for the full list.`) : null,
+    h('h2', { style: { marginTop: 0 } }, 'Duplicates'),
+    h('div', { class: 'tier-tabs' }, ['exact', 'same', 'similar'].map((k) => h('button', {
+      class: 'tier' + (k === dupTier ? ' on' : ''), onclick: () => { dupTier = k; viewDuplicates(v); },
+    }, h('b', {}, r.tiers[k].label), h('span', { class: 'small muted' }, k === 'exact' ? ' 100%' : k === 'same' ? ' 99%' : ' 94–98%'),
+      h('div', { class: 'small muted' }, r.tiers[k].sets ? `${r.tiers[k].sets.toLocaleString()} sets · ${r.tiers[k].extra_files.toLocaleString()} extra files · ${fmtBytes(r.tiers[k].bytes)}` : 'None')))),
+    h('div', { class: 'panel row tier-bar' },
+      h('div', { style: { flex: 1 } }, h('div', {}, TIER_HELP[dupTier]),
+        h('div', { class: 'small muted' }, 'The app keeps the copy with a camera date and family tags, the most detail, and not in a backup or downloads folder. Tags and stories of the others move to it.')),
+      bulk),
+    looks && looks.state === 'working' ? h('p', { class: 'small warn' }, `Still comparing older photos: ${looks.done.toLocaleString()} of ${looks.total.toLocaleString()}. More may show up later.`) : null,
+    groups.length ? null : h('p', { class: 'muted' }, 'Nothing in this group.'),
     list, more));
   showMore();
+}
+
+function bulkDelete(tier, t, after) {
+  const what = tier === 'similar' ? 'look-alikes' : 'copies';
+  modal(`Delete ${t.extra_files.toLocaleString()} extra ${what}?`, h('div', {},
+    h('p', {}, `One photo of each of the ${t.sets.toLocaleString()} sets is kept, and ${t.extra_files.toLocaleString()} files (${fmtBytes(t.bytes)}) move to the Deleted folder. Their tags and stories go to the photo that's kept.`),
+    tier === 'similar' ? h('p', { class: 'warn' }, 'Look-alikes can be different moments (burst shots). Scroll through them first.') : null,
+    h('p', { class: 'small muted' }, 'You can put them back from Library › Deleted files until you empty it.')),
+  (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'danger', onclick: () => {
+    close();
+    // second confirmation
+    modal('Are you sure?', h('p', {}, `Move ${t.extra_files.toLocaleString()} files to Deleted now?`),
+      (close2) => [h('button', { onclick: close2 }, 'Cancel'), h('button', { class: 'danger', onclick: async (e) => {
+        const r = await busy(e.currentTarget, 'Moving files…', () => guard(() => api('/api/duplicates/delete-tier', { tier })));
+        if (!r) return;
+        close2();
+        toast(`Moved ${r.moved.toLocaleString()} files to Deleted${r.errors.length ? `; ${r.errors.length} couldn't be moved` : ''}.`);
+        after();
+      } }, `Yes, move ${t.extra_files.toLocaleString()} files`)]);
+  } }, 'Continue')]);
 }
 
 function dupCard(g) {
@@ -1264,7 +1503,7 @@ function dupCard(g) {
     const kept = g.items.find((x) => x.id === keep);
     put(card,
       h('div', { class: 'row' },
-        h('span', { class: 'badge' + (g.kind === 'exact' ? ' ok' : '') }, g.kind === 'exact' ? 'Exact copies' : 'Look alike'),
+        h('span', { class: 'badge' + (g.tier === 'similar' ? '' : ' ok') }, `${g.similarity}% the same`),
         g.dates_differ ? h('span', { class: 'badge warnb' }, 'Dates differ') : null,
         h('span', { class: 'spacer' }),
         g.dates_differ && kept.taken_at ? h('button', { onclick: async () => {
@@ -1370,8 +1609,8 @@ function dateFixPanel() {
           x.new_filename ? ` · rename to ${x.new_filename}` : '', x.note ? ` · ${x.note}` : '')))),
       h('div', { class: 'row', style: { marginTop: '10px' } }, h('button', { class: 'primary', onclick: () => {
         modal('Change the files?', h('p', {}, `Write the fixed dates into ${r.count.toLocaleString()} files${r.renames ? ` and rename ${r.renames.toLocaleString()} of them` : ''}? Backups are kept and you can undo it here.`),
-          (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async () => {
-            const x = await guard(() => api('/api/datefix/apply', {}));
+          (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
+            const x = await busy(e.currentTarget, 'Changing files…', () => guard(() => api('/api/datefix/apply', {})));
             if (!x) return;
             close();
             toast(`Updated ${x.done} files${x.errors.length ? `; ${x.errors.length} couldn't be changed (${x.errors[0].error})` : ''}.`);
@@ -1465,9 +1704,9 @@ function cleanupPanel() {
         r.settings_split ? h('li', {}, `Split ${r.settings_split.toLocaleString()} joined settings such as "home; school" into separate tags, and send them to Review.`) : null,
         r.event_names ? h('li', {}, `Take ${r.event_names.toLocaleString()} unsure event names (${r.events} ${r.events === 1 ? "event" : "events"}) off the individual photos, so they stop filling Review. Each event keeps the suggested name, marked "Needs a check" on the Events tab.`) : null),
       r.examples.length ? h('details', {}, h('summary', { class: 'small' }, 'Examples'), h('ul', { class: 'small' }, r.examples.map((x) => h('li', {}, x)))) : null,
-      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async () => {
+      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async (e) => {
         if (!confirm('Apply these fixes to Claude\'s tags?')) return;
-        const x = await guard(() => api('/api/claude/cleanup', { apply: true }));
+        const x = await busy(e.currentTarget, 'Tidying…', () => guard(() => api('/api/claude/cleanup', { apply: true })));
         if (x) { toast('Claude\'s older tags are tidied.'); S.tagsCache = null; await refreshLib(); showLibrary(); }
       } }, 'Apply these fixes')));
   };
@@ -1485,7 +1724,7 @@ function deletedPanel() {
     put(box,
       h('p', { class: 'muted' }, `${r.files.length.toLocaleString()} files (${fmtBytes(total)}) in _PhotoLibrary\\Deleted. They can be put back until you empty it.`),
       h('div', { class: 'row' },
-        h('button', { onclick: async () => { const x = await guard(() => api('/api/deleted/restore', { ids: r.files.map((f) => f.id) })); if (x) { toast(`Put back ${x.restored} files.`); load(); } } }, 'Restore all'),
+        h('button', { onclick: async (e) => { const x = await busy(e.currentTarget, 'Restoring…', () => guard(() => api('/api/deleted/restore', { ids: r.files.map((f) => f.id) }))); if (x) { toast(`Put back ${x.restored} files.`); load(); } } }, 'Restore all'),
         h('button', { class: 'danger', onclick: () => emptyDeleted(r.files, load) }, 'Empty Deleted for good…')),
       h('div', { class: 'del-list' }, r.files.slice(0, 200).map((f) => h('div', { class: 'row small' },
         h('span', { class: 'dup-path', title: f.path }, f.path), h('span', { class: 'spacer' }), h('span', { class: 'muted' }, fmtBytes(f.size)),
@@ -1503,9 +1742,9 @@ function emptyDeleted(files, after) {
       // second question: type DELETE
       const word = h('input', { type: 'text', placeholder: 'DELETE', autocomplete: 'off' });
       modal('Are you sure?', h('div', {}, h('p', {}, 'Type DELETE to remove these files permanently.'), word),
-        (close2) => [h('button', { onclick: close2 }, 'Cancel'), h('button', { class: 'danger', onclick: async () => {
+        (close2) => [h('button', { onclick: close2 }, 'Cancel'), h('button', { class: 'danger', onclick: async (e) => {
           if (word.value.trim() !== 'DELETE') { toast('Type DELETE in capitals to confirm.'); return; }
-          const r = await guard(() => api('/api/deleted/empty', { confirm: 'DELETE' }));
+          const r = await busy(e.currentTarget, 'Deleting…', () => guard(() => api('/api/deleted/empty', { confirm: 'DELETE' })));
           if (r) { close2(); toast(`Removed ${r.removed} files, freed ${fmtBytes(r.freed)}.`); after(); }
         } }, 'Delete for good')]);
     } }, 'Continue')]);

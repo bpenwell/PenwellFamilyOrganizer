@@ -11,6 +11,26 @@ A new Blurry tab finds photos that are out of focus or shaken, blurriest first, 
 - "Blurry" is also a filter in the Photos sidebar, you can type "blurry" or "out of focus" in search, and the viewer says when a photo looks blurry. Marking a photo as fine is kept, even after a rescan.
 - Cropping keeps the photo's dates, camera details and GPS, copies the original to _PhotoLibrary\backups first, and "Put the original back" in the viewer undoes it. The original's name and fingerprint are recorded so it can be matched to the untouched copy on a master drive later.
 
+## 1.4.0 — 2026-12-19
+
+Family Photos now opens in its own window, like a normal program, with no black terminal window and no browser tab; updates reopen it in place. Duplicates are sorted into three groups (exact copies, the same picture in a different file, and look-alikes), and each group can be cleaned up in one go, keeping the best copy of every set. Slow actions now show a quiet progress line and a spinner on the button you pressed. Every photo the app changes also remembers its original name, folder and fingerprint, so polished copies can later be linked to the originals on the master drive.
+
+- Bulk delete asks twice, moves files to the restorable Deleted folder and moves their tags to the copy that's kept.
+- The copy kept has a camera date and family tags, the most detail, and isn't in a backup or downloads folder.
+- Opening the app a second time brings the open window forward instead of starting another copy.
+- The original file name and fingerprint are also written inside photos whose dates the app writes, and moves made in Windows Explorer are recorded at the next scan.
+- If the window can't open (very old Windows without WebView2), the app uses the browser as before.
+
+## 1.3.0 — 2026-12-19
+
+The People tab now works from faces. Press **Find faces** and the app finds the faces in every photo and groups the ones that look alike. Click away any face that doesn't belong, type a name once, and that person is found in the rest of your photos and tagged, so searching their name finds them. Everything runs on this computer, and new photos are checked after each scan.
+
+- **Check faces**: close calls wait on the person's row for a yes or no, and every yes helps find more photos.
+- **Corrections stick**: a face you mark as "not them" is never matched to them again, and removing a person from a photo by hand keeps them off it.
+- **Your tags win**: people tagged by your family, Claude or the photo file are never replaced by a face match.
+- Strangers and things that aren't faces can be hidden with "Don't know them".
+- Face crops are kept in the library folder (faces.sqlite); your photos are never changed.
+
 ## 1.2.0 — 2026-12-19
 
 Search no longer changes what you type: a name like "Rodney" is searched as typed instead of being swapped for a similar name like "Sydney". When a search finds nothing, the app suggests a correction with how many photos it would find, and you click it if it's right. Updating now always installs the newest version, even if the update card was showing an older one.
