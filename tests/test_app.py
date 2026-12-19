@@ -202,9 +202,6 @@ def test_http_flow(server):
     assert call(server, f"/thumb/{pid}")[0] == 200
     st, img, _ = call(server, f"/media/{pid}")
     assert st == 200 and img[:2] == b"\xff\xd8"
-    # browse mode blocks edits
-    st, body, _ = call(server, "/api/tags", {"ids": [pid], "add": [{"group": "Things", "name": "boat"}]})
-    assert st == 403
     # posts without the app header are refused (blocks other websites)
     st, _, _ = call(server, "/api/settings", {"organize": True}, headers={"X-Family-Photos": "0"})
     assert st == 403
@@ -423,3 +420,42 @@ def test_tiles_and_response_cache(server, env, tmp_path):
     call(server, "/api/tags", {"ids": [pid], "add": [{"group": "Things", "name": "kite"}]})
     after = json.loads(call(server, "/api/facets")[1])
     assert after["tags"]["Things"][0]["name"] == "kite"
+
+
+def test_family_tags_survive_regroup_and_imports(lib):
+    from familyphotos.scanner import regroup_events
+
+    c = lib.conn()
+    # force a mixed event: put a 2009 photo into the 2005 lake event
+    lake = c.execute("SELECT event_id FROM photos WHERE path='Pictures/2005 Lake Trip/DSC0001.jpg'").fetchone()[0]
+    odd = c.execute("SELECT id FROM photos WHERE path='Pictures/Phone Backup/IMG_20090704_153012.jpg'").fetchone()[0]
+    c.execute("UPDATE photos SET event_id=? WHERE id=?", (lake, odd))
+    c.commit()
+    members = [r[0] for r in c.execute("SELECT id FROM photos WHERE event_id=?", (lake,))]
+    for pid in members:
+        lib.set_tag(pid, "Events", "2005 Lake Trip", "claude", 0.6, "review")
+    lib.set_tag(odd, "Places", "Grandma's house", "user")
+    lib.set_tag(odd, "Things", "cake", "claude", 0.9)
+    c.commit()
+    preview = regroup_events(lib)
+    assert preview["events_split"] >= 1 and preview["claude_tags_removed"] >= 1
+    assert c.execute("SELECT event_id FROM photos WHERE id=?", (odd,)).fetchone()[0] == lake  # preview changes nothing
+    regroup_events(lib, apply=True)
+    assert c.execute("SELECT event_id FROM photos WHERE id=?", (odd,)).fetchone()[0] != lake
+    tags = {(t["grp"], t["name"]) for t in lib.photo_tags(odd)}
+    assert ("Places", "Grandma's house") in tags and ("Things", "cake") in tags
+    assert ("Events", "2005 Lake Trip") not in tags
+    # a later Claude import can't overwrite or re-suggest over a family tag
+    with open(os.path.join(lib.lib_dir, "claude-tags", "z.json"), "w") as f:
+        json.dump({"photos": [{"path": "Pictures/Phone Backup/IMG_20090704_153012.jpg",
+                               "tags": [{"group": "Places", "name": "Grandma's house", "confidence": 0.3}]}]}, f)
+    claude_tags.import_pending(lib)
+    t = [t for t in lib.photo_tags(odd) if t["name"] == "Grandma's house"][0]
+    assert t["source"] == "user" and t["status"] == "ok"
+
+
+def test_search_forgives_typos(lib):
+    chips = search.parse_query(lib, "Alxe in Maine")
+    person = [c for c in chips if c["type"] == "tag" and c["group"] == "person"][0]
+    assert person["label"] == "Alex" and person["corrected_from"] == "alxe"
+    assert paths_of(lib, "Alxe in Mainee") == ["Pictures/Maine/IMG_1001.jpg"]

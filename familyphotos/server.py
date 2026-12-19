@@ -30,10 +30,8 @@ class AppState:
         return self.lib
 
     def require_organize(self) -> Library:
-        lib = self.require_lib()
-        if lib.meta_get("organize", "0") != "1":
-            raise ApiError(403, "Turn on Organize mode for this drive to make changes.")
-        return lib
+        """Editing is always allowed once a library is open (there used to be a Browse/Organize switch)."""
+        return self.require_lib()
 
 
 class ApiError(Exception):
@@ -324,6 +322,13 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"error": f"{type(e).__name__}: {e}"}, 500)
             except Exception:
                 pass
+        finally:
+            # each request runs on its own short-lived thread: close its database handles now
+            # instead of leaving them for the garbage collector
+            lib = STATE.lib
+            if lib is not None:
+                lib.close()
+            thumbcache.close_thread()
 
     # -- GET API
     def _get_api(self, path: str, params: dict):
@@ -355,7 +360,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/people":
             return self._json({"people": STATE.require_lib().people()})
         if path == "/api/review":
-            return self._json({"items": claude_tags.review_items(STATE.require_lib())})
+            return self._json(claude_tags.review_groups(STATE.require_lib(), (params.get("grp") or [None])[0]))
         if path == "/api/events":
             return self._json({"events": events_list(params)})
         if path == "/api/places":
@@ -433,9 +438,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if path == "/api/review":
             lib = STATE.require_organize()
-            return self._json({"changed": claude_tags.review_decide(lib, body.get("decisions", []))})
+            changed = claude_tags.review_decide(lib, body.get("decisions", []))
+            left = lib.conn().execute("SELECT COUNT(*) FROM photo_tags WHERE status='review'").fetchone()[0]
+            return self._json({"changed": changed, "remaining": left})
         if path == "/api/events":
             return self._json(update_event(body))
+        if path == "/api/events/regroup":
+            from .scanner import regroup_events
+
+            lib = STATE.require_lib()
+            report = regroup_events(lib, apply=bool(body.get("apply")))
+            if report["applied"] and report["events_split"]:
+                claude_tags.write_work_list(lib)  # the new events go on Claude's list
+            return self._json(report)
         if path == "/api/inventory":
             lib = STATE.require_organize()
             p = (body.get("path") or "").strip().strip('"')

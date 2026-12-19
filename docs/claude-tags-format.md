@@ -95,6 +95,10 @@ downloaded), so Claude may propose a better one.
 
 Rules the importer applies:
 
+* **`general_place`** may list several settings separated by `;` or `,` ("home; school"). Each becomes its
+  own Setting tag. Because it is a guess for the whole event, it goes to Review rather than being applied.
+* **Keywords are for things a family member would search for.** Don't put notes like "near-duplicate of…"
+  or "low value" in tags; use the `note` field instead.
 * **Groups**: `People`, `Places`, `Events`, `Occasions`, `Activities`, `Things`, `Setting`, `Keywords`.
 * **Places** are a path from general to specific: `Country/State/Town/Spot`. Searching any part
   ("Maine", "Bar Harbor") finds it.

@@ -50,6 +50,12 @@ class TileStore:
             self._local.c = c
         return c
 
+    def close_thread(self) -> None:
+        c = getattr(self._local, "c", None)
+        if c is not None:
+            c.close()
+            self._local.c = None
+
     def get(self, key: str) -> bytes | None:
         try:
             r = self.conn().execute("SELECT data FROM tiles WHERE key=?", (key,)).fetchone()
@@ -216,3 +222,11 @@ class Warmer:
         pack.put_many(pending_pack)
         if local is not None:
             local.put_many(pending_local)
+
+
+def close_thread() -> None:
+    """Close this thread's handles on every tile store (called at the end of each web request)."""
+    with _stores_lock:
+        stores = list(_stores.values())
+    for s in stores:
+        s.close_thread()

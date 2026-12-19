@@ -93,7 +93,7 @@ function queryString(extra = {}) {
   for (const [k, v] of Object.entries(extra)) p.set(k, v);
   return p.toString();
 }
-const organizeOn = () => S.lib && S.lib.organize;
+const organizeOn = () => !!S.lib;
 
 // ---------------------------------------------------------------- boot
 async function boot() {
@@ -276,11 +276,6 @@ async function refreshLib() {
 function showLibrary() {
   const search = h('input', { type: 'search', placeholder: 'Search: "Alex baseball", "bonfire in Maine", "Sam when she was 10", "1990s Christmas"', value: S.q, 'aria-label': 'Search photos' });
   search.addEventListener('input', debounce(() => { S.q = search.value.trim(); if (S.view !== 'photos') S.view = 'photos'; renderView(); }, 350));
-  const org = h('input', { type: 'checkbox', checked: organizeOn(), id: 'orgmode' });
-  org.addEventListener('change', async () => {
-    const r = await guard(() => api('/api/settings', { organize: org.checked }));
-    if (r) { S.lib = r; toast(org.checked ? 'Organize mode on: you can tag and fix things on this drive.' : 'Browse mode: nothing can be changed.'); renderView(); } else org.checked = !org.checked;
-  });
   const reviewCount = S.lib.stats.review;
   put(app(), 
     h('header', { class: 'top' },
@@ -288,9 +283,7 @@ function showLibrary() {
       h('div', { class: 'search' }, search),
       h('nav', { class: 'tabs', id: 'tabs' }, TABS.map(([k, label]) =>
         h('button', { class: S.view === k ? 'on' : '', onclick: () => { S.view = k; renderView(); } },
-          label, k === 'review' && reviewCount ? ` (${reviewCount})` : ''))),
-      h('label', { class: 'mode', title: 'Browse mode can\'t change anything. Organize mode lets you tag, name people and confirm Claude\'s suggestions.' },
-        org, 'Organize'),
+          label, k === 'review' ? h('span', { id: 'review-count' }, reviewCount ? ` (${reviewCount.toLocaleString()})` : '') : null))),
       h('button', { onclick: async () => { await api('/api/close', {}); showPicker(); } }, 'Drives')),
     h('div', { id: 'view' }));
   renderView();
@@ -366,8 +359,8 @@ function renderChips(chips) {
   put(box);
   for (const c of chips) {
     const kind = c.type === 'tag' ? c.group : c.type === 'years' ? 'when' : c.type === 'age' ? 'age' : 'words';
-    add(box, h('span', { class: 'chip' + (c.missing_birth_date ? ' warn' : ''), title: c.missing_birth_date ? 'Add a birth date on the People tab to search by age' : null },
-      h('b', {}, kind), c.label));
+    add(box, h('span', { class: 'chip' + (c.missing_birth_date ? ' warn' : ''), title: c.missing_birth_date ? 'Add a birth date on the People tab to search by age' : c.corrected_from ? `You typed "${c.corrected_from}"` : null },
+      h('b', {}, kind), c.label, c.corrected_from ? h('span', { class: 'muted small' }, ' (did you mean)') : null));
   }
   const filterChip = (label, clear) => add(box, h('span', { class: 'chip' }, h('b', {}, 'filter'), label, h('button', { onclick: clear, 'aria-label': 'Remove filter' }, '×')));
   if (S.f.event != null) filterChip('One event', () => { S.f.event = null; refreshPhotos(); });
@@ -498,6 +491,26 @@ function groupSelect(value = 'People') {
   return h('select', {}, GROUPS.map((g) => h('option', { value: g, selected: g === value }, g)));
 }
 
+function editDistance(a, b) {
+  a = a.toLowerCase(); b = b.toLowerCase();
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[a.length][b.length];
+}
+function closest(word, names) {
+  let best = null; let bestD = Infinity;
+  for (const n of names) {
+    const dist = editDistance(word, n);
+    if (dist < bestD) { best = n; bestD = dist; }
+  }
+  const allowed = word.length <= 4 ? 1 : word.length <= 8 ? 2 : 3;
+  return best && bestD > 0 && bestD <= allowed ? best : null;
+}
+
 async function addTagDialog(ids, after) {
   const tags = await tagOptions();
   const grp = groupSelect('People');
@@ -509,8 +522,16 @@ async function addTagDialog(ids, after) {
     h('div', {}, h('label', {}, 'Kind of tag'), grp, h('label', {}, 'Tag'), name, dl,
       h('p', { class: 'small muted' }, 'Places can have levels separated by / so "Maine" also finds USA/Maine/Bar Harbor.')),
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async () => {
-      if (!name.value.trim()) return toast('Type a tag.');
-      const r = await guard(() => api('/api/tags', { ids, add: [{ group: grp.value, name: name.value.trim() }] }));
+      let typed = name.value.trim();
+      if (!typed) return toast('Type a tag.');
+      const same = tags.filter((t) => t.grp === grp.value);
+      const exact = same.find((t) => t.name.toLowerCase() === typed.toLowerCase());
+      if (exact) typed = exact.name; // reuse the existing spelling and capitals
+      else {
+        const near = closest(typed, same.map((t) => t.name));
+        if (near && confirm(`Did you mean "${near}"?\n\nOK uses "${near}". Cancel keeps "${typed}" as a new tag.`)) typed = near;
+      }
+      const r = await guard(() => api('/api/tags', { ids, add: [{ group: grp.value, name: typed }] }));
       if (r) { close(); S.tagsCache = null; toast('Tag added.'); await refreshLib(); if (after) after(); else refreshPhotos(); }
     } }, 'Add')]);
 }
@@ -542,7 +563,15 @@ function setDateDialog(ids, after) {
 
 // ---------------------------------------------------------------- viewer
 let viewerIdx = 0;
-function openViewer(idx) {
+let viewerList = null; // photos shown from somewhere other than the main grid (e.g. Review)
+let viewerOnClose = null;
+const vItems = () => viewerList || S.items;
+function openViewerList(list, idx, onClose) {
+  viewerList = list; viewerOnClose = onClose || null;
+  openViewer(idx, true);
+}
+function openViewer(idx, keepList) {
+  if (!keepList) { viewerList = null; viewerOnClose = null; }
   viewerIdx = idx;
   let v = $('.viewer');
   if (!v) {
@@ -559,17 +588,23 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowRight') step(1);
   if (e.key === 'ArrowLeft') step(-1);
 });
-function closeViewer() { const v = $('.viewer'); if (v) v.remove(); }
+function closeViewer() {
+  const v = $('.viewer');
+  if (v) v.remove();
+  const cb = viewerOnClose;
+  viewerList = null; viewerOnClose = null;
+  if (cb) cb();
+}
 async function step(d) {
   const n = viewerIdx + d;
   if (n < 0) return;
-  if (n >= S.items.length) { if (S.items.length < S.total) await loadPhotos(false); else return; }
-  if (n < S.items.length) { viewerIdx = n; renderViewer(); }
+  if (!viewerList && n >= S.items.length) { if (S.items.length < S.total) await loadPhotos(false); else return; }
+  if (n < vItems().length) { viewerIdx = n; renderViewer(); }
 }
 
 async function renderViewer() {
   const v = $('.viewer');
-  const it = S.items[viewerIdx];
+  const it = vItems()[viewerIdx];
   if (!v || !it) return;
   const media = it.kind === 'document'
     ? (/\.(pdf|txt|md)$/i.test(it.filename)
@@ -580,26 +615,31 @@ async function renderViewer() {
     ? h('video', { src: `/media/${it.id}`, controls: true, autoplay: true, poster: it.thumb ? `/thumb/${it.id}?s=l` : null })
     : h('img', { src: it.thumb ? `/thumb/${it.id}?s=l` : '', alt: it.filename });
   if (it.kind === 'photo') { const full = new Image(); full.onload = () => { media.src = full.src; }; full.src = `/media/${it.id}`; }
-  const info = h('div', { class: 'info' }, h('div', { class: 'muted' }, 'Loading…'));
+  const closeX = () => h('button', { class: 'vclose', onclick: closeViewer, 'aria-label': 'Close', title: 'Close (Esc)' }, '✕');
+  const info = h('div', { class: 'info' }, h('div', { class: 'vhead' }, h('div', { class: 'muted' }, 'Loading…'), closeX()));
   put(v, 
     h('div', { class: 'stage' }, media,
       h('button', { class: 'nav prev', onclick: () => step(-1), 'aria-label': 'Previous' }, '‹'),
       h('button', { class: 'nav next', onclick: () => step(1), 'aria-label': 'Next' }, '›'),
-      h('button', { class: 'close', onclick: closeViewer }, 'Close (Esc)')),
+      h('button', { class: 'close m-only', onclick: closeViewer, 'aria-label': 'Close' }, '✕')),
     info);
   const d = await guard(() => api(`/api/photo/${it.id}`));
-  if (!d || S.items[viewerIdx] !== it) return;
+  if (!d || vItems()[viewerIdx] !== it) return;
   const byGroup = {};
   for (const t of d.tags) (byGroup[t.grp] = byGroup[t.grp] || []).push(t);
   const org = organizeOn();
   const tagEl = (t) => h('span', { class: `tag ${t.status}`, title: `${t.source === 'claude' ? 'Suggested by Claude' : t.source === 'file' ? 'From the file' : t.source === 'user' ? 'Added by family' : t.source}${t.confidence < 1 ? `, ${Math.round(t.confidence * 100)}% sure` : ''}${t.status === 'review' ? ' (needs a check)' : ''}` },
     t.name.split('/').join(' › '), t.status === 'review' ? ' ?' : '',
+    t.status === 'review' ? h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, 'aria-label': 'Keep tag', title: 'Claude wasn\'t sure. Keep it?', onclick: async () => {
+      const r = await guard(() => api('/api/review', { decisions: [{ photo_id: it.id, tag_id: t.id, accept: true }] }));
+      if (r) { setReviewCount(r.remaining); renderViewer(); }
+    } }, '✓') : null,
     org && t.status !== 'rejected' ? h('button', { class: 'link', style: { color: '#ccc', padding: 0 }, 'aria-label': 'Remove tag', onclick: async () => {
-      if (await guard(() => api('/api/tags', { ids: [it.id], remove: [t.id] }))) renderViewer();
+      if (await guard(() => api('/api/tags', { ids: [it.id], remove: [t.id] }))) { if (t.status === 'review') setReviewCount(S.lib.stats.review - 1); renderViewer(); }
     } }, '×') : null);
   const ageLine = d.ages.length ? d.ages.map((a) => `${a.name} ${a.age}`).join(', ') : null;
   put(info, 
-    h('h2', { style: { marginTop: 0 } }, fmtDate(d.taken_at, true)),
+    h('div', { class: 'vhead' }, h('h2', { style: { margin: 0 } }, fmtDate(d.taken_at, true)), closeX()),
     h('div', { class: UNCERTAIN.has(d.date_source) ? 'warn small' : 'muted small' }, 'Date from ', SOURCE_LABEL[d.date_source] || 'unknown'),
     ageLine ? h('div', { class: 'small', style: { marginTop: '4px' } }, 'Ages: ', ageLine) : null,
     h('dl', {},
@@ -631,7 +671,6 @@ async function renderViewer() {
         : h('div', { class: 'small muted' }, 'No stories yet.'),
       org ? h('button', { style: { marginTop: '6px' }, onclick: () => storyDialog(d, renderViewer) }, 'Add a story') : null),
     d.dupes.length ? h('div', { style: { marginTop: '14px' } }, h('div', { class: 'small muted' }, 'Same file also at'), d.dupes.map((x) => h('div', { class: 'small' }, x.path))) : null,
-    h('div', { class: 'small muted', style: { marginTop: '14px', wordBreak: 'break-all' } }, d.path),
     !d.browser_can_show && d.kind === 'video' ? h('p', { class: 'small warn' }, 'This video format may not play in the browser. Open it from the folder instead.') : null);
 }
 
@@ -674,6 +713,7 @@ async function viewEvents(v) {
   const status = h('select', {}, [['', 'All events'], ['untagged', 'Not tagged yet'], ['review', 'Needs a check'], ['tagged', 'Tagged by Claude'], ['confirmed', 'Confirmed']].map(([k, l]) => h('option', { value: k }, l)));
   const box = h('div', { class: 'events' }, h('div', { class: 'muted' }, 'Loading…'));
   put(v, h('main', { class: 'content' },
+    regroupPanel(),
     h('div', { class: 'row' }, h('h2', { style: { margin: 0 } }, 'Events'), status, h('span', { class: 'muted small' }, 'Groups of photos from the same folder taken close together. Claude names them with the specific place and occasion; you can confirm or fix them.')),
     h('div', { style: { height: '12px' } }), box));
   const load = async () => {
@@ -681,26 +721,68 @@ async function viewEvents(v) {
     if (!r) return;
     put(box);
     if (!r.events.length) add(box, h('div', { class: 'empty' }, 'No events here.'));
-    for (const e of r.events.slice(0, 600)) {
-      const name = h('input', { type: 'text', value: e.name || '', placeholder: 'Event name, e.g. 2005 Lake Tahoe Trip', disabled: !organizeOn() });
-      const place = h('input', { type: 'text', value: e.place || '', placeholder: 'Place, e.g. USA/California/Lake Tahoe', disabled: !organizeOn() });
-      const open = () => { resetFilterOnly(); S.f.event = e.id; S.q = ''; S.view = 'photos'; showLibrary(); };
-      add(box, h('div', { class: 'event' },
-        e.cover_id ? h('img', { src: `/thumb/${e.cover_id}?s=l`, alt: '', onclick: open, loading: 'lazy' }) : h('div', { style: { height: '40px' } }),
-        h('div', { class: 'body' },
-          h('div', { class: 'row' }, h('b', {}, e.name || (e.folder || '(top of drive)').split('/').pop()), h('span', { class: 'spacer' }), h('span', { class: 'badge' + (e.status === 'untagged' ? ' grey' : '') }, e.status)),
-          h('div', { class: 'small muted' }, `${e.start_at ? fmtDate(e.start_at) : 'Unknown date'}${e.end_at && e.end_at.slice(0, 10) !== (e.start_at || '').slice(0, 10) ? ' – ' + fmtDate(e.end_at) : ''} · ${e.photo_count} ${e.photo_count === 1 ? 'item' : 'items'}`),
-          h('div', { class: 'small muted', style: { wordBreak: 'break-all' } }, e.folder),
-          name, place,
-          h('div', { class: 'row' }, h('button', { onclick: open }, 'View photos'),
-            organizeOn() ? h('button', { onclick: () => storyDialog({ event: e }, load) }, 'Add story') : null,
-            organizeOn() ? h('button', { class: 'primary', onclick: async () => {
-              if (await guard(() => api('/api/events', { id: e.id, name: name.value, place: place.value }))) { toast('Event confirmed.'); S.tagsCache = null; }
-            } }, 'Confirm') : null))));
-    }
+    for (const e of r.events.slice(0, 600)) add(box, eventCard(e, load));
   };
   status.addEventListener('change', load);
   load();
+}
+
+function regroupPanel() {
+  const box = h('div', { class: 'panel', style: { display: 'none' } });
+  const describe = (r) => [
+    h('b', {}, r.applied ? 'Done. ' : `${r.events_split.toLocaleString()} events mix photos from different years, or mix dated photos with ones whose date is only a guess.`),
+    r.applied ? `Split ${r.events_split} events: ${r.photos_moved.toLocaleString()} photos moved into ${r.new_events} new events, which are now on Claude's list to be named.` : '',
+    !r.applied ? h('p', { class: 'small' },
+      `Fixing them moves ${r.photos_moved.toLocaleString()} photos into ${r.new_events} new events. The biggest part of each event keeps its name. `
+      + `The moved photos lose the ${r.claude_tags_removed.toLocaleString()} event-wide tags Claude gave the old event (its name, place, occasion or setting), and Claude names the new events next. `
+      + 'Tags you added, tags from the files, and Claude\'s tags for what is in each photo all stay. Events you confirmed are not touched.') : null,
+    !r.applied && r.examples.length ? h('ul', { class: 'small' }, r.examples.map((e) => h('li', {}, `${e.event}: keeps ${e.keeps}; splits off ${e.split_off.join(' and ')}`))) : null,
+    !r.applied ? h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async () => {
+      const done = await guard(() => api('/api/events/regroup', { apply: true }));
+      if (done) { put(box, describe(done)); S.tagsCache = null; await refreshLib(); setReviewCount(S.lib.stats.review); }
+    } }, `Fix ${r.events_split} events`)) : null,
+  ];
+  api('/api/events/regroup', { apply: false }).then((r) => {
+    if (r.events_split) { put(box, describe(r)); box.style.display = ''; }
+  }).catch(() => {});
+  return box;
+}
+
+const EVENT_STATUS = { untagged: ['Waiting for Claude', ' grey'], review: ['Needs a check', ' warnb'], tagged: ['Named by Claude', ''], confirmed: ['Confirmed', ' ok'] };
+
+function eventCard(e, reload) {
+  const open = () => { resetFilterOnly(); S.f.event = e.id; S.q = ''; S.view = 'photos'; showLibrary(); };
+  const [statusText, statusCls] = EVENT_STATUS[e.status] || [e.status, ''];
+  const body = h('div', { class: 'body' });
+  const showView = () => put(body,
+    h('div', { class: 'row' }, h('b', { class: 'ev-name' }, e.name || (e.folder || '(top of drive)').split('/').pop()), h('span', { class: 'spacer' }), h('span', { class: 'badge' + statusCls }, statusText)),
+    e.place ? h('div', { class: 'small' }, e.place.split('/').join(' › ')) : null,
+    h('div', { class: 'small muted' }, `${e.start_at ? fmtDate(e.start_at) : 'Unknown date'}${e.end_at && e.end_at.slice(0, 10) !== (e.start_at || '').slice(0, 10) ? ' – ' + fmtDate(e.end_at) : ''} · ${e.photo_count} ${e.photo_count === 1 ? 'item' : 'items'}`),
+    h('div', { class: 'small muted ev-folder', title: e.folder }, e.folder || '(top of drive)'),
+    h('div', { class: 'row', style: { marginTop: '4px' } },
+      h('button', { onclick: open }, 'View photos'),
+      h('button', { onclick: showEdit }, e.status === 'confirmed' ? 'Edit' : 'Name it'),
+      h('button', { class: 'link', onclick: () => storyDialog({ event: e }, reload) }, 'Add story')));
+  function showEdit() {
+    const name = h('input', { type: 'text', value: e.name || '', placeholder: 'Event name, e.g. 2005 Lake Tahoe Trip' });
+    const place = h('input', { type: 'text', value: e.place || '', placeholder: 'Place, e.g. USA/California/Lake Tahoe' });
+    put(body,
+      h('label', { class: 'small muted' }, 'Event name'), name,
+      h('label', { class: 'small muted' }, 'Place (country/state/town)'), place,
+      h('div', { class: 'row' },
+        h('button', { onclick: showView }, 'Cancel'),
+        h('button', { class: 'primary', onclick: async () => {
+          if (await guard(() => api('/api/events', { id: e.id, name: name.value, place: place.value }))) {
+            Object.assign(e, { name: name.value.trim() || null, place: place.value.trim() || null, status: 'confirmed' });
+            toast('Saved. Claude won\'t change this event now.'); S.tagsCache = null; showView();
+          }
+        } }, 'Save')));
+    name.focus();
+  }
+  showView();
+  return h('div', { class: 'event' },
+    e.cover_id ? h('img', { src: `/thumb/${e.cover_id}?s=l`, alt: '', onclick: open, loading: 'lazy' }) : h('div', { class: 'ev-nocover', onclick: open }, '📄'),
+    body);
 }
 
 // ---------------------------------------------------------------- people
@@ -736,34 +818,104 @@ async function viewPeople(v) {
 }
 
 // ---------------------------------------------------------------- review
+const GROUP_WORDS = { People: 'Person', Places: 'Place', Events: 'Event', Occasions: 'Occasion', Activities: 'Activity', Things: 'Thing', Setting: 'Setting', Keywords: 'Keyword' };
+let reviewFilter = '';
+
+function setReviewCount(n) {
+  if (S.lib) S.lib.stats.review = n;
+  const el = $('#review-count');
+  if (el) el.textContent = n ? ` (${n.toLocaleString()})` : '';
+}
+
 async function viewReview(v) {
-  const r = await guard(() => api('/api/review'));
+  const r = await guard(() => api('/api/review' + (reviewFilter ? `?grp=${encodeURIComponent(reviewFilter)}` : '')));
   if (!r) return;
-  const org = organizeOn();
-  const groups = {};
-  for (const it of r.items) (groups[`${it.grp}|${it.name}`] = groups[`${it.grp}|${it.name}`] || []).push(it);
+  setReviewCount(r.total);
+  const counter = h('span', {}, r.total.toLocaleString());
+  const filter = h('select', { 'aria-label': 'Show' },
+    h('option', { value: '' }, `Everything (${r.total.toLocaleString()})`),
+    GROUPS.filter((g) => r.by_group[g]).map((g) => h('option', { value: g, selected: reviewFilter === g }, `${g} (${r.by_group[g].toLocaleString()})`)));
+  filter.addEventListener('change', () => { reviewFilter = filter.value; viewReview(v); });
+
   const decide = async (decisions) => {
-    if (!org) return toast('Turn on Organize (top right) to confirm tags.');
-    if (await guard(() => api('/api/review', { decisions }))) { await refreshLib(); viewReview(v); }
+    const res = await guard(() => api('/api/review', { decisions }));
+    if (res) { setReviewCount(res.remaining); counter.textContent = res.remaining.toLocaleString(); }
+    return res;
   };
-  put(v, h('main', { class: 'content', style: { maxWidth: '1100px' } },
-    h('h2', {}, 'Review Claude\'s suggestions'),
-    h('p', { class: 'muted' }, 'These are tags Claude wasn\'t sure about. Keep the right ones and drop the wrong ones. Specific places only get applied automatically when Claude has strong evidence.'),
-    !Object.keys(groups).length ? h('div', { class: 'empty' }, 'Nothing to review right now.') : null,
-    Object.entries(groups).map(([key, items]) => {
-      const [grp, name] = key.split('|');
-      return h('div', { class: 'panel reviewgroup' },
-        h('div', { class: 'row' }, h('span', { class: 'badge' }, grp), h('b', {}, name.split('/').join(' › ')), h('span', { class: 'muted small' }, `${items.length} photos`),
-          h('span', { class: 'spacer' }),
-          h('button', { onclick: () => decide([{ tag_id: items[0].tag_id, accept: true, all: true }]) }, 'Keep all'),
-          h('button', { onclick: () => decide([{ tag_id: items[0].tag_id, accept: false, all: true }]) }, 'Drop all')),
-        items[0].note ? h('div', { class: 'small muted' }, items[0].note) : null,
-        h('div', { class: 'thumbs', style: { marginTop: '8px' } }, items.map((it) => h('div', { class: 't' },
-          h('img', { src: `/thumb/${it.photo_id}`, alt: '', loading: 'lazy' }),
-          h('div', { class: 'row small' }, `${Math.round(it.confidence * 100)}%`, h('span', { class: 'spacer' }),
-            h('button', { class: 'link', title: 'Keep', onclick: () => decide([{ photo_id: it.photo_id, tag_id: it.tag_id, accept: true }]) }, '✓'),
-            h('button', { class: 'link', title: 'Drop', onclick: () => decide([{ photo_id: it.photo_id, tag_id: it.tag_id, accept: false }]) }, '✗'))))));
-    })));
+
+  const groupCard = (g) => {
+    let left = g.count;
+    const isEvent = g.grp === 'Events';
+    const countEl = h('span', { class: 'muted' }, `${left.toLocaleString()} ${left === 1 ? 'photo' : 'photos'}`);
+    const tiles = h('div', { class: 'rv-tiles' });
+    const card = h('section', { class: 'panel rv-group' });
+    const shrink = (n = 1) => {
+      left -= n;
+      countEl.textContent = `${left.toLocaleString()} ${left === 1 ? 'photo' : 'photos'}`;
+      if (left <= 0) { card.classList.add('rv-gone'); setTimeout(() => card.remove(), 250); }
+    };
+    const tile = (it) => {
+      const el = h('div', { class: 'rv-tile' });
+      const act = async (accept) => {
+        el.classList.add('rv-gone');
+        const res = await decide([{ photo_id: it.photo_id, tag_id: g.tag_id, accept }]);
+        if (!res) { el.classList.remove('rv-gone'); return; }
+        setTimeout(() => el.remove(), 200);
+        shrink();
+        toast(accept ? `Kept "${g.name.split('/').pop()}".` : `Removed "${g.name.split('/').pop()}" from that photo.`);
+      };
+      const pct = Math.round(it.confidence * 100);
+      const others = h('div', { class: 'rv-others' });
+      const drawOthers = () => put(others, it.other_tags.length ? it.other_tags.map((t) => h('span', { class: 'rv-chip' + (t.status === 'review' ? ' unsure' : ''), title: `${t.grp}${t.source === 'claude' ? `, from Claude (${Math.round(t.confidence * 100)}% sure)` : t.source === 'user' ? ', added by family' : ', from the file'}` },
+        t.name.split('/').pop(),
+        h('button', { 'aria-label': `Remove ${t.name}`, title: 'Remove this tag from this photo', onclick: async () => {
+          if (await guard(() => api('/api/tags', { ids: [it.photo_id], remove: [t.id] }))) {
+            it.other_tags = it.other_tags.filter((x) => x.id !== t.id); drawOthers();
+            if (t.status === 'review') { S.lib.stats.review -= 1; setReviewCount(S.lib.stats.review); }
+          }
+        } }, '×'))) : h('span', { class: 'small muted' }, 'No other tags'));
+      drawOthers();
+      add(el,
+        h('button', { class: 'rv-img', title: 'Open the photo with all its tags', onclick: () => {
+          const list = g.items.map((x) => ({ id: x.photo_id, filename: x.path.split('/').pop(), kind: /\.(mp4|m4v|mov|avi|mpg|mpeg|wmv|3gp|mts|m2ts|mkv)$/i.test(x.path) ? 'video' : /\.(pdf|txt|md|docx?|rtf|odt|xlsx?|pptx?)$/i.test(x.path) ? 'document' : 'photo', thumb: x.thumb, taken_at: x.taken_at, date_source: x.date_source }));
+          openViewerList(list, g.items.indexOf(it), () => { if (S.view === 'review') renderView(); });
+        } },
+          it.thumb ? h('img', { src: `/thumb/${it.photo_id}`, alt: '', loading: 'lazy', decoding: 'async' }) : h('div', { class: 'noimg' }, it.path.split('/').pop())),
+        h('div', { class: 'rv-meta' },
+          h('div', { class: 'rv-conf', title: `Claude was ${pct}% sure this tag fits` }, h('i', { style: { width: `${pct}%` } })),
+          h('span', { class: 'small muted' }, `${pct}% sure · ${it.taken_at ? it.taken_at.slice(0, 4) : 'no date'}`),
+          h('div', { class: 'small muted' }, 'Also tagged:'), others),
+        h('div', { class: 'rv-actions' },
+          h('button', { class: 'rv-yes', onclick: () => act(true) }, isEvent ? '✓ Belongs' : '✓ Keep'),
+          h('button', { class: 'rv-no', onclick: () => act(false) }, '✕ Remove')));
+      return el;
+    };
+    g.items.forEach((it) => add(tiles, tile(it)));
+    const all = async (accept) => {
+      const res = await decide([{ tag_id: g.tag_id, accept, all: true }]);
+      if (res) { toast(accept ? `Kept "${g.name}" on all ${left} photos.` : `Removed "${g.name}" from all ${left} photos.`); shrink(left); }
+    };
+    add(card,
+      h('div', { class: 'rv-head' },
+        h('div', {},
+          h('div', { class: 'small muted' }, isEvent ? 'Claude grouped these photos into the event' : `${GROUP_WORDS[g.grp] || g.grp} Claude suggested`),
+          h('div', { class: 'rv-title' }, g.name.split('/').join(' › ')),
+          countEl),
+        h('div', { class: 'row' },
+          h('button', { class: 'rv-yes', onclick: () => all(true) }, isEvent ? 'All belong' : 'Keep all'),
+          h('button', { class: 'rv-no', onclick: () => all(false) }, isEvent ? 'None belong' : 'Remove from all'))),
+      g.items[0] && g.items[0].note ? h('div', { class: 'small muted' }, `Claude's note: ${g.items[0].note}`) : null,
+      tiles,
+      g.count > g.items.length ? h('div', { class: 'small muted', style: { marginTop: '8px' } }, `Showing the first ${g.items.length}. The rest appear here as you go.`) : null);
+    return card;
+  };
+
+  put(v, h('main', { class: 'content', style: { maxWidth: '1200px' } },
+    h('div', { class: 'row' }, h('h2', { style: { margin: 0 } }, 'Check Claude\'s suggestions'), h('span', { class: 'spacer' }), h('span', { class: 'muted small' }, 'Show'), filter),
+    h('p', { class: 'muted' },
+      'Claude tags most photos by itself. These are the ', counter, ' tags it wasn\'t sure about (under 80% confident). ',
+      'Press Keep if the tag is right for that photo, or Remove if it isn\'t. Click a photo to see it bigger with all its tags. Your photos are never changed, and you can always add a tag back.'),
+    !r.groups.length ? h('div', { class: 'empty' }, 'All caught up. Nothing to check right now.') : r.groups.map(groupCard)));
 }
 
 // ---------------------------------------------------------------- places

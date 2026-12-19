@@ -91,8 +91,9 @@ def import_batch(lib: Library, data: dict) -> dict:
                 lib.set_tag(pid, "Events", name, "claude", name_conf, _status_for(name_conf))
             if place:
                 lib.set_tag(pid, "Places", place, "claude", place_conf, _status_for(place_conf))
-            if ev.get("general_place"):
-                lib.set_tag(pid, "Setting", ev["general_place"], "claude", 0.9, "ok")
+            for setting in re.split(r"\s*[;,]\s*", ev.get("general_place") or ""):
+                if setting:  # "home; school" is two settings, and only a guess for the whole event
+                    lib.set_tag(pid, "Setting", setting, "claude", 0.7, "review")
             for occ in ev.get("occasions", []) or []:
                 oc_name, oc_conf = (occ, 0.85) if isinstance(occ, str) else (occ.get("name"), float(occ.get("confidence", 0.8)))
                 if oc_name:
@@ -289,6 +290,41 @@ def review_items(lib: Library, limit: int = 200) -> list[dict]:
         (limit,),
     ).fetchall()
     return [dict(r) for r in rows]
+
+
+def review_groups(lib: Library, grp: str | None = None, per_group: int = 60) -> dict:
+    """Unsure suggestions grouped by tag, biggest groups first, with a few photos each."""
+    c = lib.conn()
+    where, args = "pt.status='review'", []
+    if grp:
+        where += " AND t.grp=?"
+        args.append(grp)
+    total = c.execute("SELECT COUNT(*) FROM photo_tags WHERE status='review'").fetchone()[0]
+    by_group = {r[0]: r[1] for r in c.execute(
+        "SELECT t.grp, COUNT(*) FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE pt.status='review' GROUP BY t.grp"
+    )}
+    groups = []
+    for g in c.execute(
+        f"SELECT t.id, t.grp, t.name, COUNT(*) n FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
+        f" WHERE {where} GROUP BY t.id ORDER BY n DESC, t.grp, t.name LIMIT 300", args
+    ):
+        items = c.execute(
+            "SELECT pt.photo_id, pt.confidence, pt.note, p.thumb, p.path, p.taken_at, p.date_source"
+            " FROM photo_tags pt JOIN photos p ON p.id=pt.photo_id WHERE pt.tag_id=? AND pt.status='review'"
+            " ORDER BY p.taken_at LIMIT ?",
+            (g["id"], per_group),
+        ).fetchall()
+        out_items = []
+        for i in items:
+            d = dict(i)
+            d["other_tags"] = [
+                {"id": t["id"], "grp": t["grp"], "name": t["name"], "status": t["status"], "source": t["source"],
+                 "confidence": t["confidence"]}
+                for t in lib.photo_tags(i["photo_id"]) if t["id"] != g["id"] and t["status"] != "rejected"
+            ]
+            out_items.append(d)
+        groups.append({"tag_id": g["id"], "grp": g["grp"], "name": g["name"], "count": g["n"], "items": out_items})
+    return {"total": total, "by_group": by_group, "groups": groups}
 
 
 def review_decide(lib: Library, decisions: list[dict]) -> int:

@@ -323,18 +323,15 @@ class ScanJob:
             self.lib.set_tag(pid, grp, name, source="file")
 
 
-def build_events(lib: Library) -> None:
-    """Group photos into events: same folder, taken close together in time.
+def split_into_events(rows) -> list[list]:
+    """Split one folder's photos into events.
 
-    Events Claude or the family already named are kept; only new photos are grouped.
+    * Photos with a trustworthy date are sorted by time; a gap of more than 8 hours, or a new
+      calendar year, starts a new event (so a 2004 visit and 2005 photos never share an event).
+    * Photos whose date is only a guess (folder name, scan/clock-reset date, file date) can't be
+      placed in time, so they form their own event for that folder instead of joining a dated one.
     """
-    c = lib.conn()
-    rows = c.execute(
-        "SELECT id, folder, taken_at, date_source FROM photos"
-        " WHERE status!='missing' AND event_id IS NULL ORDER BY folder, taken_at"
-    ).fetchall()
-    groups: list[tuple[str, list]] = []
-    cur_folder, cur, last_dt = None, [], None
+    dated, unsure = [], []
     for r in rows:
         dt = None
         if r["taken_at"] and r["date_source"] not in metadata.UNCERTAIN_SOURCES:
@@ -342,29 +339,119 @@ def build_events(lib: Library) -> None:
                 dt = datetime.fromisoformat(r["taken_at"])
             except ValueError:
                 dt = None
-        if r["folder"] != cur_folder:
-            split, last_dt = True, None
-        else:
-            split = dt is not None and last_dt is not None and (
-                (dt - last_dt).total_seconds() > EVENT_GAP_HOURS * 3600
-            )
-        if split and cur:
-            groups.append((cur_folder, cur))
-            cur = []
-        cur_folder = r["folder"]
-        cur.append(r)
-        if dt is not None:
-            last_dt = dt
-    if cur:
-        groups.append((cur_folder, cur))
-    for folder, items in groups:
-        dates = sorted(i["taken_at"] for i in items if i["taken_at"])
-        eid = c.execute(
-            "INSERT INTO events(folder, start_at, end_at, photo_count) VALUES (?,?,?,?)",
-            (folder, dates[0] if dates else None, dates[-1] if dates else None, len(items)),
-        ).lastrowid
-        c.executemany("UPDATE photos SET event_id=? WHERE id=?", [(eid, i["id"]) for i in items])
+        (dated if dt else unsure).append((dt, r))
+    dated.sort(key=lambda x: x[0])
+    parts: list[list] = []
+    last = None
+    for dt, r in dated:
+        if last is None or dt.year != last.year or (dt - last).total_seconds() > EVENT_GAP_HOURS * 3600:
+            parts.append([])
+        parts[-1].append(r)
+        last = dt
+    if unsure:
+        parts.append([r for _, r in unsure])
+    return parts
+
+
+def _new_event(c, folder: str, items) -> int:
+    dates = sorted(i["taken_at"] for i in items if i["taken_at"])
+    eid = c.execute(
+        "INSERT INTO events(folder, start_at, end_at, photo_count) VALUES (?,?,?,?)",
+        (folder, dates[0] if dates else None, dates[-1] if dates else None, len(items)),
+    ).lastrowid
+    c.executemany("UPDATE photos SET event_id=? WHERE id=?", [(eid, i["id"]) for i in items])
+    return eid
+
+
+def build_events(lib: Library) -> None:
+    """Group new photos into events: same folder, taken close together in time.
+
+    Existing events are left alone (see regroup_events to fix older groupings).
+    """
+    c = lib.conn()
+    rows = c.execute(
+        "SELECT id, folder, taken_at, date_source FROM photos WHERE status!='missing' AND event_id IS NULL"
+    ).fetchall()
+    by_folder: dict[str, list] = {}
+    for r in rows:
+        by_folder.setdefault(r["folder"], []).append(r)
+    for folder, items in by_folder.items():
+        for part in split_into_events(items):
+            _new_event(c, folder, part)
     c.execute(
         "UPDATE events SET photo_count=(SELECT COUNT(*) FROM photos p WHERE p.event_id=events.id AND p.status!='missing')"
     )
     c.commit()
+
+
+EVENT_LEVEL_GROUPS = ("Events", "Places", "Occasions", "Setting")
+
+
+def regroup_events(lib: Library, apply: bool = False) -> dict:
+    """Split existing events that mix years, or mix dated photos with undated ones.
+
+    The biggest part keeps the event, its name and anything confirmed. Photos that move to a new
+    event lose the tags Claude gave the *whole old event* (its name, place, occasion, setting), since
+    those described the old grouping; the new events go back to Claude. Tags the family added, tags
+    from the files, and Claude's per-photo tags (bonfire, boat...) all stay. Confirmed events are
+    never touched. With apply=False nothing changes; it only reports what would happen.
+    """
+    c = lib.conn()
+    report = {"events_checked": 0, "events_split": 0, "photos_moved": 0, "new_events": 0,
+              "claude_tags_removed": 0, "examples": [], "applied": apply}
+    events = c.execute("SELECT * FROM events WHERE status != 'confirmed' AND photo_count > 0").fetchall()
+    for ev in events:
+        rows = c.execute(
+            "SELECT id, folder, taken_at, date_source FROM photos WHERE event_id=? AND status!='missing'", (ev["id"],)
+        ).fetchall()
+        report["events_checked"] += 1
+        parts = split_into_events(rows)
+        if len(parts) <= 1:
+            continue
+        parts.sort(key=len, reverse=True)
+        keep, move = parts[0], parts[1:]
+        moved_ids = [r["id"] for p in move for r in p]
+        # tags Claude put on every photo of the old event = event-level tags
+        member_ids = [r["id"] for r in rows]
+        qs = ",".join("?" * len(member_ids))
+        shared = [r[0] for r in c.execute(
+            f"SELECT pt.tag_id FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE pt.photo_id IN ({qs})"
+            f" AND pt.source='claude' AND t.grp IN ({','.join('?' * len(EVENT_LEVEL_GROUPS))})"
+            f" GROUP BY pt.tag_id HAVING COUNT(DISTINCT pt.photo_id) = ?",
+            member_ids + list(EVENT_LEVEL_GROUPS) + [len(member_ids)],
+        )]
+        n_tags = 0
+        if shared:
+            mq = ",".join("?" * len(moved_ids))
+            sq = ",".join("?" * len(shared))
+            n_tags = c.execute(
+                f"SELECT COUNT(*) FROM photo_tags WHERE source='claude' AND photo_id IN ({mq}) AND tag_id IN ({sq})",
+                moved_ids + shared,
+            ).fetchone()[0]
+        report["events_split"] += 1
+        report["photos_moved"] += len(moved_ids)
+        report["new_events"] += len(move)
+        report["claude_tags_removed"] += n_tags
+        if len(report["examples"]) < 15:
+            def span(p):
+                ys = sorted({(r["taken_at"] or "")[:4] for r in p if r["taken_at"]})
+                unsure = all(r["date_source"] in metadata.UNCERTAIN_SOURCES for r in p)
+                label = (ys[0] if len(ys) == 1 else f"{ys[0]}–{ys[-1]}") if ys else "no date"
+                return f"{len(p)} photos, {label}{' (approximate dates)' if unsure else ''}"
+            report["examples"].append({
+                "event": ev["name"] or ev["folder"], "keeps": span(keep), "split_off": [span(p) for p in move],
+            })
+        if apply:
+            if shared:
+                c.execute(
+                    f"DELETE FROM photo_tags WHERE source='claude' AND photo_id IN ({mq}) AND tag_id IN ({sq})",
+                    moved_ids + shared,
+                )
+            for p in move:
+                _new_event(c, ev["folder"], p)
+            dates = sorted(r["taken_at"] for r in keep if r["taken_at"])
+            c.execute("UPDATE events SET start_at=?, end_at=?, photo_count=? WHERE id=?",
+                      (dates[0] if dates else None, dates[-1] if dates else None, len(keep), ev["id"]))
+    if apply:
+        c.commit()
+    return report
