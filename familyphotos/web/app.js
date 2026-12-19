@@ -79,7 +79,7 @@ const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = se
 const S = {
   lib: null, drive: null, view: 'photos', q: '',
   f: { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, event: null, folder: null },
-  order: 'desc', items: [], total: 0, selected: new Set(), lastClicked: null, tagsCache: null, facetsOpen: {},
+  order: 'desc', items: [], total: 0, tagNames: {}, selected: new Set(), lastClicked: null, tagsCache: null, facetsOpen: {},
 };
 const app = () => $('#app');
 
@@ -108,39 +108,54 @@ async function boot() {
 }
 
 // ---------------------------------------------------------------- drive picker
+let showOtherDrives = false;
 async function showPicker(fromRoute) {
   S.lib = null;
   if (fromRoute !== true && location.hash && location.hash !== '#/') history.pushState(null, '', '#/');
   const root = h('div', { class: 'picker' },
     h('h1', {}, 'Family Photos'),
-    h('div', { class: 'muted' }, 'Choose a drive to open. Plug in a drive any time and press Refresh.'),
-    h('div', { class: 'row', style: { marginTop: '12px' } }, h('button', { onclick: showPicker }, 'Refresh')),
-    h('div', { class: 'drives', id: 'drives' }, h('div', { class: 'muted' }, 'Looking for drives…')));
+    h('div', { id: 'drives' }, h('div', { class: 'muted' }, 'Looking for drives…')));
   put(app(), root);
   const data = await guard(() => api('/api/drives'));
   if (!data) return;
-  const list = data.drives.slice().sort((a, b) =>
-    (b.volume_id === data.last_volume_id) - (a.volume_id === data.last_volume_id) || (b.has_library - a.has_library));
   const box = $('#drives');
-  put(box);
-  if (!list.length) add(box, h('div', { class: 'muted' }, 'No drives found.'));
-  for (const d of list) {
+  const libs = data.drives.filter((d) => d.has_library)
+    .sort((a, b) => (b.volume_id === data.last_volume_id) - (a.volume_id === data.last_volume_id));
+  const others = data.drives.filter((d) => !d.has_library);
+  const refresh = h('button', { class: 'link', onclick: showPicker }, 'Refresh');
+  const libCard = (d) => {
+    const last = d.volume_id === data.last_volume_id;
+    const libName = (d.library_info && d.library_info.name) || 'Family Photos';
+    return h('div', { class: 'drive lib' + (last ? ' last' : '') },
+      last ? h('div', {}, h('span', { class: 'badge ok' }, '✓ Opened last time')) : null,
+      h('div', { class: 'libname' }, libName),
+      h('div', { class: 'small muted' }, `On ${d.label || 'drive'} (${d.letter})${d.library_on === 'computer' ? ' · catalog kept on this computer' : ''}`),
+      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => openDrive(d) }, 'Open')));
+  };
+  const driveCard = (d) => {
     const used = d.total ? (d.total - d.free) / d.total : 0;
-    const libName = d.library_info && d.library_info.name;
-    add(box, h('div', { class: 'drive' + (d.volume_id === data.last_volume_id ? ' last' : '') },
+    return h('div', { class: 'drive' },
       h('div', { class: 'name' }, `${d.label || 'Drive'} `, h('span', { class: 'muted' }, `(${d.letter})`)),
       h('div', { class: 'small muted' }, `${d.type}${d.read_only ? ' · read-only' : ''} · ${fmtBytes(d.total - d.free)} of ${fmtBytes(d.total)} used`),
       h('div', { class: 'bar' }, h('i', { style: { width: `${Math.round(used * 100)}%` } })),
-      d.has_library
-        ? h('div', {}, h('span', { class: 'badge' }, `Photo library: ${libName || 'Family Photos'}`),
-            d.library_on === 'computer' ? h('span', { class: 'small muted' }, ' (catalog kept on this computer)') : null)
-        : h('div', {}, h('span', { class: 'badge grey' }, 'Not scanned yet')),
-      d.volume_id === data.last_volume_id ? h('div', { class: 'small muted' }, 'Last opened') : null,
-      h('div', { class: 'row' },
-        d.has_library
-          ? h('button', { class: 'primary', onclick: () => openDrive(d) }, 'Open')
-          : h('button', { class: 'primary', onclick: () => scanDialog(d) }, 'Scan this drive'))));
-  }
+      h('div', { class: 'row' }, h('button', { onclick: () => scanDialog(d) }, 'Scan this drive')));
+  };
+  const otherBox = h('div', { class: 'drives' }, others.map(driveCard));
+  const toggle = h('button', { onclick: () => { showOtherDrives = !showOtherDrives; draw(); } });
+  const draw = () => {
+    otherBox.hidden = !showOtherDrives && libs.length > 0;
+    toggle.textContent = showOtherDrives ? 'Hide other drives' : `Show other drives (${others.length})`;
+  };
+  put(box,
+    libs.length
+      ? [h('div', { class: 'muted' }, libs.length === 1 ? 'Your photo library. ' : 'Your photo libraries. ', 'Plug in another drive any time and press ', refresh, '.'),
+        h('div', { class: 'drives' }, libs.map(libCard))]
+      : h('div', { class: 'muted' }, 'No photo library on the connected drives yet. Pick the drive with your photos and scan it once. ', refresh),
+    others.length ? [
+      libs.length ? h('div', { class: 'row', style: { marginTop: '22px' } }, toggle,
+        h('span', { class: 'small muted' }, 'Drives that haven\'t been scanned. Scan one to make it a photo library.')) : null,
+      otherBox] : null);
+  draw();
 }
 
 async function openDrive(d) {
@@ -318,15 +333,22 @@ function viewPhotos(v) {
 }
 
 let facetSeq = 0;
-async function loadFacets() {
+async function loadFacets(attempt = 0) {
   const seq = ++facetSeq;
-  const f = await guard(() => api('/api/facets?' + queryString()));
+  const f = await api('/api/facets?' + queryString()).catch(() => null);
   if (seq !== facetSeq) return;
+  if (!f && attempt < 2) return loadFacets(attempt + 1);
   const side = $('#side');
   if (!f || !side) return;
   put(side);
-  const facet = (label, n, on, onclick, title) => h('div', { class: 'facet' + (on ? ' on' : ''), onclick, title },
-    h('span', {}, label), h('span', { class: 'n' }, n != null ? n.toLocaleString() : ''));
+  // isOn is re-checked right after every click, so the sidebar never shows a stale selection while
+  // the new results load (clicking a stale highlight used to switch the filter back on)
+  const facet = (label, n, isOn, onclick, title) => {
+    const el = h('div', { class: 'facet' + (isOn() ? ' on' : ''), onclick, title },
+      h('span', {}, label), h('span', { class: 'n' }, n != null ? n.toLocaleString() : ''));
+    el._isOn = isOn;
+    return el;
+  };
   const section = (title, rows, key, max = 8) => {
     if (!rows.length) return;
     add(side, h('h3', {}, title));
@@ -334,24 +356,25 @@ async function loadFacets() {
     rows.slice(0, open ? rows.length : max).forEach((r) => add(side, r));
     if (rows.length > max) add(side, h('button', { class: 'link more', onclick: () => { S.facetsOpen[key] = !open; loadFacets(); } }, open ? 'Show less' : `Show all ${rows.length}`));
   };
-  const toggle = (k, val) => { S.f[k] = S.f[k] === val ? null : val; refreshPhotos(); };
-  section('Years', f.years.map((y) => facet(y.y + (y.unsure === y.n ? ' ~' : ''), y.n, S.f.year === y.y, () => toggle('year', y.y),
+  const toggle = (k, val) => { S.f[k] = String(S.f[k]) === String(val) ? null : val; refreshPhotos(); };
+  section('Years', f.years.map((y) => facet(y.y + (y.unsure === y.n ? ' ~' : ''), y.n, () => String(S.f.year) === String(y.y), () => toggle('year', y.y),
     y.unsure ? `${y.unsure} of these have approximate dates` : null)), 'years', 12);
   const kinds = Object.fromEntries(f.kinds.map((k) => [k.kind, k.n]));
   section('Type', [
-    facet('Photos', kinds.photo || 0, S.f.kind === 'photo', () => toggle('kind', 'photo')),
-    facet('Videos', kinds.video || 0, S.f.kind === 'video', () => toggle('kind', 'video')),
-    kinds.document ? facet('Documents', kinds.document, S.f.kind === 'document', () => toggle('kind', 'document')) : null].filter(Boolean), 'kind');
+    facet('Photos', kinds.photo || 0, () => S.f.kind === 'photo', () => toggle('kind', 'photo')),
+    facet('Videos', kinds.video || 0, () => S.f.kind === 'video', () => toggle('kind', 'video')),
+    kinds.document ? facet('Documents', kinds.document, () => S.f.kind === 'document', () => toggle('kind', 'document')) : null].filter(Boolean), 'kind');
   for (const g of GROUPS) {
-    const rows = (f.tags[g] || []).map((t) => facet(t.name.split('/').join(' › '), t.n, S.f.tag.includes(String(t.id)), () => {
+    for (const t of f.tags[g] || []) S.tagNames[String(t.id)] = t.name.split('/').pop();
+    const rows = (f.tags[g] || []).map((t) => facet(t.name.split('/').join(' › '), t.n, () => S.f.tag.includes(String(t.id)), () => {
       const id = String(t.id);
       S.f.tag = S.f.tag.includes(id) ? S.f.tag.filter((x) => x !== id) : [...S.f.tag, id];
       refreshPhotos();
     }));
     section(g, rows, g);
   }
-  section('Camera', f.cameras.filter((c) => c.cam).map((c) => facet(c.cam, c.n, S.f.camera === c.cam, () => toggle('camera', c.cam))), 'cam', 6);
-  const flag = (k, label, title) => facet(label, null, S.f[k], () => { S.f[k] = !S.f[k]; refreshPhotos(); }, title);
+  section('Camera', f.cameras.filter((c) => c.cam).map((c) => facet(c.cam, c.n, () => S.f.camera === c.cam, () => toggle('camera', c.cam))), 'cam', 6);
+  const flag = (k, label, title) => facet(label, null, () => !!S.f[k], () => { S.f[k] = !S.f[k]; refreshPhotos(); }, title);
   section('Check', [
     flag('uncertain', 'Approximate dates', 'Dates that came from a folder name or the file\'s download date'),
     flag('untagged', 'No tags yet'),
@@ -359,7 +382,16 @@ async function loadFacets() {
     flag('dupes', 'Possible duplicates', 'Files that look byte-for-byte the same')], 'check');
 }
 
-function refreshPhotos() { S.selected.clear(); loadFacets(); loadPhotos(true); }
+function markFacets() {
+  document.querySelectorAll('#side .facet').forEach((el) => { if (el._isOn) el.classList.toggle('on', el._isOn()); });
+}
+function refreshPhotos() {
+  S.selected.clear();
+  markFacets();
+  const grid = $('#grid');
+  if (grid) grid.classList.add('stale'); // dim the old results until the new ones arrive
+  loadFacets(); loadPhotos(true);
+}
 
 function renderChips(chips) {
   const box = $('#chips');
@@ -371,6 +403,13 @@ function renderChips(chips) {
       h('b', {}, kind), c.label, c.corrected_from ? h('span', { class: 'muted small' }, ' (did you mean)') : null));
   }
   const filterChip = (label, clear) => add(box, h('span', { class: 'chip' }, h('b', {}, 'filter'), label, h('button', { onclick: clear, 'aria-label': 'Remove filter' }, '×')));
+  if (S.f.year != null) filterChip(`Year ${S.f.year}`, () => { S.f.year = null; refreshPhotos(); });
+  if (S.f.kind != null) filterChip({ photo: 'Photos', video: 'Videos', document: 'Documents' }[S.f.kind] || S.f.kind, () => { S.f.kind = null; refreshPhotos(); });
+  if (S.f.camera != null) filterChip(`Camera: ${S.f.camera}`, () => { S.f.camera = null; refreshPhotos(); });
+  for (const id of S.f.tag) filterChip(S.tagNames[id] || 'Tag', () => { S.f.tag = S.f.tag.filter((x) => x !== id); refreshPhotos(); });
+  for (const [k, label] of [['uncertain', 'Approximate dates'], ['untagged', 'No tags yet'], ['gps', 'Has GPS'], ['dupes', 'Possible duplicates']]) {
+    if (S.f[k]) filterChip(label, () => { S.f[k] = false; refreshPhotos(); });
+  }
   if (S.f.event != null) filterChip('One event', () => { S.f.event = null; refreshPhotos(); });
   if (S.f.folder != null) filterChip(`Folder: ${S.f.folder}`, () => { S.f.folder = null; refreshPhotos(); });
   const total = h('span', { class: 'muted small total' }, `${S.total.toLocaleString()} ${S.total === 1 ? 'item' : 'items'}`);
@@ -382,21 +421,31 @@ function renderChips(chips) {
 }
 function resetFilterOnly() { S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, event: null, folder: null }; }
 
-let loading = false;
+let loading = 0;      // the request number of the page load in flight, 0 when idle
 let observer;
 let photoSeq = 0;
-async function loadPhotos(reset) {
+async function loadPhotos(reset, attempt = 0) {
   if (loading && !reset) return;
-  loading = true;
   const seq = ++photoSeq;
+  loading = seq;
   if (reset) { syncRoute(); shownKey = routeKey(location.hash); }
   const offset = reset ? 0 : S.items.length;
   // a small first page paints quickly; later pages are bigger
-  const r = await guard(() => api('/api/photos?' + queryString({ offset, limit: reset ? 120 : 300 })));
-  if (seq !== photoSeq) return; // a newer click already replaced this request
-  loading = false;
-  if (!r) return;
+  let r = null, err = null;
+  try { r = await api('/api/photos?' + queryString({ offset, limit: reset ? 120 : 300 })); } catch (e) { err = e; }
+  if (seq !== photoSeq) return; // a newer click already replaced this request (it clears `loading`)
+  loading = 0;
+  if (!r) {
+    if (reset && attempt < 2) return loadPhotos(true, attempt + 1); // e.g. the drive was busy: try again
+    const grid = $('#grid');
+    if (reset && grid) put(grid, h('div', { class: 'panel' }, h('p', { class: 'bad' }, `Couldn't load the photos: ${err ? err.message : 'no answer'}`),
+      h('button', { onclick: () => loadPhotos(true) }, 'Try again')));
+    else toast(err ? err.message : 'Couldn\'t load more photos.');
+    return;
+  }
   if (reset) S.items = [];
+  const g0 = $('#grid');
+  if (g0) g0.classList.remove('stale');
   const from = S.items.length;
   S.items.push(...r.items);
   S.total = r.total;
@@ -1172,6 +1221,8 @@ async function viewLibrary(v) {
           const r = await guard(() => api('/api/claude/import', {}));
           if (r) { out.textContent = r.files ? `Imported ${r.files} file(s): ${r.applied} tags applied, ${r.review} to review, ${r.events} events named, ${r.dates} dates estimated.` : 'No new results from Claude yet.'; S.tagsCache = null; await refreshLib(); }
         } }, 'Import Claude\'s new tags')), out),
+    h('h2', {}, 'Write fixed dates into the files'),
+    dateFixPanel(),
     h('h2', {}, 'Tidy up older Claude tags'),
     cleanupPanel(),
     h('h2', {}, 'Deleted files'),
@@ -1206,7 +1257,7 @@ async function fixDateDialog(ids, after) {
       h('div', { class: 'small muted' }, `${x.why} · ${x.filename}`)),
     h('button', { onclick: () => save({ date_from: x.id }) }, 'Use this date')));
   closeIt = modal(`Fix the date${many}`, h('div', { class: 'fd' },
-    h('p', { class: 'small muted' }, `Now: ${fmtDate(sug.photo.taken_at, true)} (from ${SOURCE_LABEL[sug.photo.date_source] || 'unknown'}). The fix is saved in the catalog; the photo file itself isn't changed.`),
+    h('p', { class: 'small muted' }, `Now: ${fmtDate(sug.photo.taken_at, true)} (from ${SOURCE_LABEL[sug.photo.date_source] || 'unknown'}). The fix is saved in the catalog right away. To also write it into the file, use Library › Write fixed dates into the files.`),
     rows.length ? [h('div', { class: 'small muted' }, 'Copy the date from a matching photo'), h('div', { class: 'fd-list' }, rows)] : null,
     h('label', { style: { marginTop: '12px', display: 'block' } }, 'Or type the date'), typed),
   (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: () => {
@@ -1286,6 +1337,46 @@ function dupCard(g) {
   };
   render();
   return card;
+}
+
+function dateFixPanel() {
+  const box = h('div', { class: 'panel' }, h('div', { class: 'muted small' }, 'Checking…'));
+  const load = async () => {
+    const r = await api('/api/datefix').catch(() => null);
+    if (!r) return;
+    const undoRow = r.runs.length ? h('div', { class: 'small', style: { marginTop: '10px' } }, 'Earlier writes: ', r.runs.slice(0, 5).map((x) =>
+      h('span', {}, `${fmtDate(x.made, true)} (${x.files} files) `, h('button', { class: 'link', onclick: async () => {
+        if (!confirm(`Put the ${x.files} files from ${fmtDate(x.made, true)} back exactly as they were? The fixed dates stay in the catalog.`)) return;
+        const u = await guard(() => api('/api/datefix/undo', { run: x.run }));
+        if (u) { toast(`Put back ${u.restored} files${u.errors.length ? `, ${u.errors.length} couldn't be` : ''}.`); load(); }
+      } }, 'Undo'), ' '))) : null;
+    if (!r.count) { put(box, h('p', { class: 'muted' }, 'No fixed dates waiting. When you fix a date in the app, it shows up here so you can write it into the file too.'), undoRow); return; }
+    if (!r.can_write) { put(box, h('p', { class: 'muted' }, `${r.count} fixed dates are saved in the catalog. This library keeps its catalog on this computer so the drive is never written to.`)); return; }
+    put(box,
+      h('p', {}, `${r.count.toLocaleString()} ${r.count === 1 ? "file has" : "files have"} a date you fixed. Writing them into the files means other apps (Windows Photos, Google Photos) see the right date too.`),
+      h('ul', { class: 'small' },
+        h('li', {}, `${r.writes.toLocaleString()} get the date written into the photo's date field. The picture itself isn't re-saved.`),
+        h('li', {}, `${r.renames.toLocaleString()} get a new file name because the old name holds the wrong date. Names without a date stay as they are.`),
+        h('li', {}, 'Each original is copied to _PhotoLibrary\\backups first, and you can undo the whole batch here. Tags, stories and duplicates stay linked.')),
+      h('div', { class: 'del-list' }, r.items.slice(0, 300).map((x) => h('div', { class: 'small fd-plan' },
+        h('div', { class: 'dup-path', title: x.path }, x.path),
+        h('div', { class: 'muted' }, '→ ', fmtDate(x.taken_at, true),
+          x.write_date ? (x.current_file_date ? ` (file now says ${x.current_file_date.slice(0, 10).replaceAll(':', '-')})` : ' (file has no date yet)') : '',
+          x.new_filename ? ` · rename to ${x.new_filename}` : '', x.note ? ` · ${x.note}` : '')))),
+      h('div', { class: 'row', style: { marginTop: '10px' } }, h('button', { class: 'primary', onclick: () => {
+        modal('Change the files?', h('p', {}, `Write the fixed dates into ${r.count.toLocaleString()} files${r.renames ? ` and rename ${r.renames.toLocaleString()} of them` : ''}? Backups are kept and you can undo it here.`),
+          (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async () => {
+            const x = await guard(() => api('/api/datefix/apply', {}));
+            if (!x) return;
+            close();
+            toast(`Updated ${x.done} files${x.errors.length ? `; ${x.errors.length} couldn't be changed (${x.errors[0].error})` : ''}.`);
+            load();
+          } }, 'Change the files')]);
+      } }, 'Write dates into the files…')),
+      undoRow);
+  };
+  load();
+  return box;
 }
 
 function cleanupPanel() {
@@ -1466,8 +1557,63 @@ function renderUpdateBar() {
       h('button', { onclick: () => { UPD.dismissed = u.latest; renderUpdateBar(); } }, 'Later')),
     !u.can_install && u.blocker ? h('div', { class: 'small muted' }, u.blocker) : null);
 }
+// a small, safe Markdown subset for release notes: paragraphs, "- " bullets, ### headings, **bold**, [links](https://…)
+function mdInline(text) {
+  const out = [];
+  const re = /\*\*([^*]+)\*\*|\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g;
+  let last = 0, m;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    out.push(m[1] ? h('b', {}, m[1]) : h('a', { href: m[3], target: '_blank', rel: 'noopener' }, m[2]));
+    last = re.lastIndex;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+function mdBlock(md) {
+  const box = h('div', { class: 'md' });
+  let list = null, para = [];
+  const flush = () => { if (para.length) { add(box, h('p', {}, mdInline(para.join(' ')))); para = []; } };
+  for (const raw of (md || '').split('\n')) {
+    const line = raw.trim();
+    if (/^[-*] /.test(line)) { flush(); if (!list) { list = h('ul', {}); add(box, list); } add(list, h('li', {}, mdInline(line.slice(2)))); continue; }
+    list = null;
+    if (!line) { flush(); continue; }
+    const hm = /^#{1,4}\s+(.*)$/.exec(line);
+    if (hm) { flush(); add(box, h('h4', {}, mdInline(hm[1]))); continue; }
+    para.push(line);
+  }
+  flush();
+  return box;
+}
+function versionNotes(v) {
+  // a section from CHANGELOG (summary + details) or a GitHub release body
+  const body = v.summary != null ? [v.summary ? h('p', { class: 'summary' }, mdInline(v.summary)) : null, mdBlock(v.details)] : mdBlock(v.notes);
+  return h('div', { class: 'release' }, h('h3', {}, `Version ${v.version}`, v.date ? h('span', { class: 'muted small' }, ` · ${v.date}`) : null), body);
+}
 function whatsNew(u) {
-  modal(`What's new in ${u.latest}`, h('pre', { class: 'plan' }, u.notes || 'No notes for this version.'), (close) => [h('button', { onclick: close }, 'Close')]);
+  const list = (u.changes && u.changes.length) ? u.changes : [{ version: u.latest, notes: u.notes }];
+  modal(list.length > 1 ? `What's new in the ${list.length} newer versions` : `What's new in ${u.latest}`,
+    h('div', { class: 'notes' }, list.map(versionNotes),
+      u.url ? h('p', { class: 'small' }, h('a', { href: u.url, target: '_blank', rel: 'noopener' }, 'See this release on GitHub')) : null),
+    (close) => [h('button', { onclick: close }, 'Close'),
+      u.available && u.can_install ? h('button', { class: 'primary', onclick: () => { close(); installUpdate(); } }, 'Update and restart') : null]);
+}
+async function showChangelog(onlyCurrent) {
+  const c = await api('/api/changelog').catch(() => null);
+  if (!c || !c.versions.length) return;
+  const vs = onlyCurrent ? c.versions.filter((v) => v.version === c.current) : c.versions;
+  if (!vs.length) return;
+  modal(onlyCurrent ? `Updated to version ${c.current}` : 'What\'s new in Family Photos', h('div', { class: 'notes' }, vs.map(versionNotes)),
+    (close) => [h('button', { class: 'primary', onclick: close }, onlyCurrent ? 'Got it' : 'Close')]);
+}
+async function noticeUpdated() {
+  // after an update, show what changed once
+  const st = await api('/api/update').catch(() => null);
+  if (!st) return;
+  const seen = localStorage.getItem('fp-version');
+  localStorage.setItem('fp-version', st.current);
+  if (seen && seen !== st.current) showChangelog(true);
 }
 async function installUpdate() {
   const u = await guard(() => api('/api/update/install', {}));
@@ -1500,10 +1646,12 @@ function updatesPanel() {
   };
   return h('div', { class: 'panel' },
     h('p', { class: 'muted' }, `This is version ${UPD.status ? UPD.status.current : '…'}. The app checks GitHub for a new version when it starts and every hour. Updating downloads the new Family Photos.exe, swaps it in next to this one, and restarts. Your photos, tags and catalog are not touched.`),
-    h('div', { class: 'row' }, h('button', { onclick: async () => { out.textContent = 'Checking…'; show(await checkUpdate(true)); } }, 'Check for updates')), out);
+    h('div', { class: 'row' }, h('button', { onclick: async () => { out.textContent = 'Checking…'; show(await checkUpdate(true)); } }, 'Check for updates'),
+      h('button', { onclick: () => showChangelog(false) }, 'What\'s new in each version')), out);
 }
 setInterval(() => checkUpdate(false), 15 * 60 * 1000);
 checkUpdate(false);
+noticeUpdated();
 setTimeout(() => checkUpdate(false), 20000); // the first check runs in the background at start-up
 
 boot().catch((e) => { put(app(), h('div', { class: 'picker' }, h('h1', {}, 'Family Photos'), h('p', { class: 'bad' }, e.message))); });

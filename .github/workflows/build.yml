@@ -18,9 +18,13 @@ jobs:
         with:
           python-version: "3.12"
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - run: pip install -r requirements.txt pytest
+      - run: pip install -r requirements.txt pytest playwright
+      - run: python -m playwright install chromium
       - run: python tools/get_face_models.py
+      # the browser tests (filters, Back/Forward) must run here, not be skipped
       - run: python -m pytest -q
+        env:
+          FAMILYPHOTOS_REQUIRE_UI_TESTS: "1"
 
   windows:
     needs: test
@@ -38,6 +42,7 @@ jobs:
           pyinstaller --noconfirm --onefile --console
           --name "Family Photos"
           --add-data "familyphotos/web;familyphotos/web"
+          --add-data "CHANGELOG.md;."
           --add-data "familyphotos/models;familyphotos/models"
           --collect-submodules cv2
           --collect-submodules pillow_heif
@@ -68,6 +73,9 @@ jobs:
         run: echo "version=$(python -c 'import familyphotos; print(familyphotos.__version__)')" >> "$GITHUB_OUTPUT"
       # Every push to main publishes (or refreshes) the release for the version in familyphotos/__init__.py.
       # Bump __version__ to start a new release.
+      - name: Release notes from CHANGELOG.md
+        shell: bash
+        run: PYTHONPATH=. python tools/release_notes.py "${{ steps.ver.outputs.version }}" > release-notes.md
       - name: Publish release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
@@ -76,4 +84,4 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Family Photos ${{ steps.ver.outputs.version }}
           files: dist/Family Photos.exe
-          generate_release_notes: true
+          body_path: release-notes.md

@@ -11,8 +11,8 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import (__version__, claude_tags, drives, dupes, faces, inventory, merge, metadata, paths, posters, search,
-               thumbcache, updater)
+from . import (__version__, changelog, claude_tags, datefix, drives, dupes, faces, inventory, merge, metadata, paths,
+               posters, search, thumbcache, updater)
 from .catalog import Library
 from .scanner import ScanJob
 
@@ -258,6 +258,8 @@ def edit_tags(body: dict) -> dict:
         for pid in ids:
             c.execute("UPDATE photos SET taken_at=?, date_source='user' WHERE id=?", (full + "T12:00:00", pid))
             n += 1
+    if body.get("date_from") or body.get("date"):
+        datefix.remember(lib, ids)  # so the fix can be written into the files later
     c.commit()
     return {"changed": n}
 
@@ -458,6 +460,8 @@ class Handler(BaseHTTPRequestHandler):
                 "scan": STATE.scan.status() if STATE.scan else None,
                 "last_volume_id": paths.settings().get("last_volume_id"),
             })
+        if path == "/api/changelog":
+            return self._json({"current": __version__, "versions": changelog.bundled()})
         if path == "/api/update":
             if params.get("check", [""])[0] == "1":
                 return self._json(updater.UPDATER.check(force=True))
@@ -466,6 +470,10 @@ class Handler(BaseHTTPRequestHandler):
             lib = STATE.require_lib()
             similar = params.get("similar", ["1"])[0] != "0"
             return self._json(_cached(lib, "dupes", self.path, lambda: dupes.find_groups(lib, similar)))
+        if path == "/api/datefix":
+            lib = STATE.require_lib()
+            return self._json({**datefix.plan(lib), "runs": datefix.runs(lib),
+                               "can_write": (lib.info or {}).get("stored_on") != "computer"})
         if path == "/api/deleted":
             lib = STATE.require_lib()
             return self._json({"files": dupes.list_deleted(lib), "can_delete": (lib.info or {}).get("stored_on") != "computer"})
@@ -563,6 +571,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(dupes.empty(lib, None if ids is None else [int(i) for i in ids]))
             except dupes.CantDelete as e:
                 raise ApiError(409, str(e))
+        if path == "/api/datefix/apply":
+            lib = STATE.require_lib()
+            try:
+                return self._json(datefix.apply(lib))
+            except PermissionError as e:
+                raise ApiError(409, str(e))
+        if path == "/api/datefix/undo":
+            lib = STATE.require_lib()
+            try:
+                return self._json(datefix.undo(lib, str(body.get("run", ""))))
+            except (ValueError, OSError) as e:
+                raise ApiError(400, str(e))
         if path == "/api/claude/cleanup":
             lib = STATE.require_lib()
             return self._json(claude_tags.cleanup_legacy(lib, apply=bool(body.get("apply"))))
