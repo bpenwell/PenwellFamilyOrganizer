@@ -2,6 +2,16 @@
 
 Each version starts with a short summary, most important change first.
 
+## 1.3.0 — 2026-12-19
+
+The People tab now works from faces. Press **Find faces** and the app finds the faces in every photo and groups the ones that look alike. Click away any face that doesn't belong, type a name once, and that person is found in the rest of your photos and tagged, so searching their name finds them. Everything runs on this computer, and new photos are checked after each scan.
+
+- **Check faces**: close calls wait on the person's row for a yes or no, and every yes helps find more photos.
+- **Corrections stick**: a face you mark as "not them" is never matched to them again, and removing a person from a photo by hand keeps them off it.
+- **Your tags win**: people tagged by your family, Claude or the photo file are never replaced by a face match.
+- Strangers and things that aren't faces can be hidden with "Don't know them".
+- Face crops are kept in the library folder (faces.sqlite); your photos are never changed.
+
 ## 1.2.0 — 2026-12-19
 
 Search no longer changes what you type: a name like "Rodney" is searched as typed instead of being swapped for a similar name like "Sydney". When a search finds nothing, the app suggests a correction with how many photos it would find, and you click it if it's right. Updating now always installs the newest version, even if the update card was showing an older one.

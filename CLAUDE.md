@@ -12,6 +12,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `metadata.py` EXIF / XMP / MP4 dates, GPS, existing keywords
   * `search.py` plain-English query → chips → SQL
   * `claude_tags.py` work list out, tag files in, known places, review queue
+  * `faces.py` face finding (OpenCV YuNet + SFace), look-alike groups, naming and matching
   * `updater.py` in-app updates from GitHub releases (download, verify, swap exe, restart)
   * `posters.py` background video previews for videos scanned without ffmpeg
   * `datefix.py` writes fixed dates into files (EXIF + file name) with backups and undo

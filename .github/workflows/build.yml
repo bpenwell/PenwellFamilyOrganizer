@@ -20,6 +20,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: pip install -r requirements.txt pytest playwright
       - run: python -m playwright install chromium
+      - run: python tools/get_face_models.py
       # the browser tests (filters, Back/Forward) must run here, not be skipped
       - run: python -m pytest -q
         env:
@@ -34,6 +35,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt pytest pyinstaller
+      - run: python tools/get_face_models.py
       - run: python -m pytest -q
       - name: Build Family Photos.exe
         run: >
@@ -41,6 +43,8 @@ jobs:
           --name "Family Photos"
           --add-data "familyphotos/web;familyphotos/web"
           --add-data "CHANGELOG.md;."
+          --add-data "familyphotos/models;familyphotos/models"
+          --collect-submodules cv2
           --collect-submodules pillow_heif
           --collect-all imageio_ffmpeg
           run_app.py
@@ -52,7 +56,11 @@ jobs:
           Start-Sleep -Seconds 8
           $r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8799/api/drives
           Write-Output $r.Content
+          # face finding must work offline from the exe: OpenCV loads and the bundled models are found
+          $f = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8799/api/faces/support
+          Write-Output $f.Content
           Stop-Process -Id $p.Id
+          if (-not ($f.Content | ConvertFrom-Json).models_ready) { throw "Face models are not bundled in the exe" }
       - name: Smoke test an in-app update (download, swap, restart)
         run: python tests/smoke_update.py "dist/Family Photos.exe"
       - uses: actions/upload-artifact@v4
