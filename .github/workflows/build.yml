@@ -51,7 +51,11 @@ jobs:
           Start-Sleep -Seconds 8
           $r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8799/api/drives
           Write-Output $r.Content
+          # face finding must work offline from the exe: OpenCV loads and the bundled models are found
+          $f = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8799/api/faces/support
+          Write-Output $f.Content
           Stop-Process -Id $p.Id
+          if (-not ($f.Content | ConvertFrom-Json).models_ready) { throw "Face models are not bundled in the exe" }
       - name: Smoke test an in-app update (download, swap, restart)
         run: python tests/smoke_update.py "dist/Family Photos.exe"
       - uses: actions/upload-artifact@v4

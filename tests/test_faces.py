@@ -211,6 +211,7 @@ def test_faces_http(server, env, monkeypatch):
             break
         time.sleep(0.1)
     assert st["job"]["state"] == "done", st
+    assert json.loads(call(server, "/api/faces/support")[1])["ok"]
     groups = json.loads(call(server, "/api/faces/groups")[1])["groups"]
     top = groups[0]
     status, img, hdrs = call(server, f"/face/{top['sample'][0]['id']}")

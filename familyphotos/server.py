@@ -496,6 +496,8 @@ class Handler(BaseHTTPRequestHandler):
             for p in people:
                 p["faces"] = pf.get(p["name"].lower())
             return self._json({"people": people})
+        if path == "/api/faces/support":  # no library needed: the exe smoke test uses this
+            return self._json(faces.support())
         if path == "/api/faces/status":
             return self._json(faces_status())
         if path == "/api/faces/groups":
