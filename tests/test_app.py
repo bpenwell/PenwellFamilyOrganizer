@@ -546,3 +546,28 @@ def test_old_catalog_gets_look_hashes(lib):
     job.thread.join(60)
     assert job.state == "done" and job.done >= 3
     assert c.execute("SELECT COUNT(*) FROM photos WHERE kind='photo' AND thumb IS NOT NULL AND dhash IS NULL").fetchone()[0] == 0
+
+
+def test_cleanup_of_old_claude_tags(lib):
+    """Older runs left note-style keywords, joined settings and unsure event names on every photo."""
+    c = lib.conn()
+    pids = [r[0] for r in c.execute("SELECT id FROM photos WHERE kind='photo' AND status='ok' LIMIT 3")]
+    a, b, d = pids
+    lib.set_tag(a, "Keywords", "low value", "claude", 0.6, "review")
+    lib.set_tag(a, "Keywords", "near-duplicate of IMG_1.jpg", "claude", 0.6, "review")
+    lib.set_tag(a, "Keywords", "private document", "claude", 0.9, "ok")
+    lib.set_tag(b, "Setting", "home; school", "claude", 0.7, "review")
+    lib.set_tag(b, "Events", "2005 family snapshots", "claude", 0.6, "review")
+    lib.set_tag(d, "Events", "Lake weekend", "claude", 0.9, "ok")
+    lib.set_tag(d, "Keywords", "blurry", "user", 1.0, "ok")  # a family member's own tag stays
+    c.commit()
+    preview = claude_tags.cleanup_legacy(lib)
+    assert preview["note_keywords"] == 2 and preview["settings_split"] == 1 and preview["event_names"] == 1
+    assert any(t["name"] == "low value" for t in lib.photo_tags(a))  # preview changes nothing
+    claude_tags.cleanup_legacy(lib, apply=True)
+    names = lambda pid: {(t["grp"], t["name"]) for t in lib.photo_tags(pid)}
+    assert ("Keywords", "low value") not in names(a) and ("Keywords", "private document") in names(a)
+    assert {("Setting", "home"), ("Setting", "school")} <= names(b) and ("Setting", "home; school") not in names(b)
+    assert ("Events", "2005 family snapshots") not in names(b)
+    assert ("Events", "Lake weekend") in names(d) and ("Keywords", "blurry") in names(d)
+    assert claude_tags.cleanup_legacy(lib)["note_keywords"] == 0

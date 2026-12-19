@@ -56,6 +56,20 @@ def _clean_group(g: str) -> str | None:
     return g if g in GROUPS else None
 
 
+# Keywords that are really remarks about the picture, not something to search for.
+# 'private medical record' / 'private document' are real keywords and stay.
+NOTE_KEYWORDS = re.compile(
+    r"^(low[ -]value|blurry|blurred|out of focus|dark|too dark|underexposed|overexposed|rotated|sideways|upside down"
+    r"|near[ -]duplicate.*|duplicate.*|possible duplicate.*|similar to .*|same as .*|screenshot of .*|poor quality|low quality"
+    r"|motion blur|accidental.*|test shot)$",
+    re.I,
+)
+
+
+def is_note_keyword(name: str) -> bool:
+    return bool(NOTE_KEYWORDS.match((name or "").strip()))
+
+
 def import_batch(lib: Library, data: dict) -> dict:
     c = lib.conn()
     r = {"applied": 0, "review": 0, "events": 0, "dates": 0, "skipped": 0}
@@ -87,8 +101,9 @@ def import_batch(lib: Library, data: dict) -> dict:
             (name, place, "tagged" if min(name_conf, place_conf if place else 1) >= AUTO_APPLY else "review", eid),
         )
         for pid in members:
-            if name:
-                lib.set_tag(pid, "Events", name, "claude", name_conf, _status_for(name_conf))
+            if name and name_conf >= AUTO_APPLY:
+                # an unsure name stays on the event (Events tab: "Needs a check") instead of one Review item per photo
+                lib.set_tag(pid, "Events", name, "claude", name_conf, "ok")
             if place:
                 lib.set_tag(pid, "Places", place, "claude", place_conf, _status_for(place_conf))
             for setting in re.split(r"\s*[;,]\s*", ev.get("general_place") or ""):
@@ -112,6 +127,9 @@ def import_batch(lib: Library, data: dict) -> dict:
             nm = (t.get("name") or "").strip()
             if not grp or not nm:
                 r["skipped"] += 1
+                continue
+            if grp == "Keywords" and is_note_keyword(nm):
+                r["notes"] = r.get("notes", 0) + 1  # a remark, not a tag
                 continue
             conf = float(t.get("confidence", 0.7))
             st = _status_for(conf)
@@ -378,3 +396,50 @@ def refresh_all_connected() -> None:
             refresh(lib)
         finally:
             lib.close()
+
+
+# ------------------------------------------------------------------ tidy up tags from older runs
+
+def cleanup_legacy(lib: Library, apply: bool = False) -> dict:
+    """Fix Claude tags imported under older rules. Never touches anything a family member set.
+
+    * note-style Keywords ('low value', 'blurry', 'near-duplicate of ...') are removed
+    * Settings written as one tag ('home; school') become separate Setting tags
+    * unsure event names (under 80%) come off the photos; the event keeps the name to check on the Events tab
+    """
+    c = lib.conn()
+    rep = {"note_keywords": 0, "settings_split": 0, "event_names": 0, "events": 0, "examples": [], "applied": apply}
+    rows = c.execute(
+        "SELECT pt.photo_id, pt.tag_id, pt.confidence, pt.status, pt.note, t.grp, t.name FROM photo_tags pt"
+        " JOIN tags t ON t.id=pt.tag_id WHERE pt.source='claude'"
+    ).fetchall()
+    seen_names: dict[str, set] = {"note": set(), "setting": set(), "event": set()}
+    for r in rows:
+        if r["grp"] == "Keywords" and is_note_keyword(r["name"]):
+            rep["note_keywords"] += 1
+            seen_names["note"].add(r["name"])
+            if apply:
+                c.execute("DELETE FROM photo_tags WHERE photo_id=? AND tag_id=?", (r["photo_id"], r["tag_id"]))
+        elif r["grp"] == "Setting" and re.search(r"[;,]", r["name"]):
+            rep["settings_split"] += 1
+            seen_names["setting"].add(r["name"])
+            if apply:
+                c.execute("DELETE FROM photo_tags WHERE photo_id=? AND tag_id=?", (r["photo_id"], r["tag_id"]))
+                for part in re.split(r"\s*[;,]\s*", r["name"]):
+                    if part:
+                        lib.set_tag(r["photo_id"], "Setting", part, "claude", min(r["confidence"], 0.7), "review")
+        elif r["grp"] == "Events" and r["confidence"] < AUTO_APPLY and r["status"] != "ok":
+            rep["event_names"] += 1
+            seen_names["event"].add(r["name"])
+            if apply:
+                c.execute("DELETE FROM photo_tags WHERE photo_id=? AND tag_id=?", (r["photo_id"], r["tag_id"]))
+    rep["events"] = len(seen_names["event"])
+    for kind, label in (("note", "Keyword removed"), ("setting", "Setting split"), ("event", "Unsure event name moved to its event")):
+        for n in sorted(seen_names[kind])[:5]:
+            rep["examples"].append(f"{label}: {n}")
+    if apply:
+        touched = {r["tag_id"] for r in rows if r["name"] in seen_names["note"] | seen_names["setting"] | seen_names["event"]}
+        for tid in touched:  # drop tags nothing uses any more
+            c.execute("DELETE FROM tags WHERE id=? AND NOT EXISTS (SELECT 1 FROM photo_tags WHERE tag_id=?)", (tid, tid))
+        c.commit()
+    return rep
