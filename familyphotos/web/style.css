@@ -240,3 +240,23 @@ button.busy::after { content: ""; display: inline-block; width: 10px; height: 10
 .tier { text-align: left; padding: 10px 12px; border-radius: 10px; }
 .tier.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .tier-bar { display: flex; gap: 12px; align-items: center; }
+/* background work */
+.jobs-pill { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--chip); color: var(--accent); border: 1px solid var(--line); white-space: nowrap; }
+.jobs-pill.paused { color: var(--muted); background: transparent; }
+.job { padding: 10px 0; border-top: 1px solid var(--line); }
+.job:first-of-type { border-top: none; }
+.job-top { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: baseline; }
+.job .bar { margin: 6px 0; }
+.job.paused .bar > i { opacity: .45; }
+.job .row { margin-top: 6px; }
+.limit { padding-bottom: 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.limit input[type=range] { flex: 1; min-width: 160px; accent-color: var(--accent); }
+/* what was said in a video */
+.transcript { margin-top: 16px; }
+.transcript input[type=search] { width: 100%; margin: 6px 0; }
+.tlines { max-height: 40vh; overflow-y: auto; margin-top: 4px; }
+.tline { display: block; width: 100%; text-align: left; background: none; border: none; color: inherit; padding: 3px 4px; border-radius: 4px; font-size: 13px; line-height: 1.35; cursor: pointer; }
+.tline:hover { background: #2a2a28; }
+.tline .tt { color: #8a8a85; font-variant-numeric: tabular-nums; margin-right: 4px; }
+.tline.hit { background: #2d3a2f; }
+.tline.now { background: #23332d; color: #fff; }

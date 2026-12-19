@@ -15,7 +15,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
-from . import metadata
+from . import jobs, metadata
 from .catalog import Library, now
 
 SKIP_DIRS = {
@@ -91,18 +91,22 @@ class ScanJob:
         self.finished: float | None = None
         self.message = ""
         self._cancel = threading.Event()
+        self.workers = max(2, min(8, (os.cpu_count() or 4)))
+        self.ctl = jobs.Job("scan", "Scanning the drive", stop=self._cancel, threads=self.workers, unit="files")
         self._thread = threading.Thread(target=self._run, daemon=True)
         self.after = None  # called with the library when a scan finishes well (the app checks new photos for faces)
 
     def start(self) -> "ScanJob":
+        jobs.register(self.ctl)
         self._thread.start()
         return self
 
     def cancel(self) -> None:
-        self._cancel.set()
+        self.ctl.cancel()
 
     def status(self) -> dict:
         return {
+            "paused": self.ctl.paused, "eta_seconds": self.ctl.status()["eta_seconds"] if self.state == "reading" else None,
             "state": self.state, "found": self.found, "done": self.done, "new": self.new,
             "updated": self.updated, "errors": self.errors, "current": self.current,
             "elapsed": round((self.finished or time.time()) - self.started, 1), "message": self.message,
@@ -120,7 +124,7 @@ class ScanJob:
             except OSError:
                 continue
             for e in sorted(entries, key=lambda x: x.name.lower(), reverse=True):
-                if self._cancel.is_set():
+                if not self.ctl.wait_while_paused():
                     return
                 name_l = e.name.lower()
                 rel = f"{rel_dir}/{e.name}" if rel_dir else e.name
@@ -176,6 +180,8 @@ class ScanJob:
 
             def work(item):
                 rel, abs_path, size, mtime = item
+                if not self.ctl.checkpoint():
+                    return item, None
                 info = metadata.read_metadata(abs_path, rel)
                 key = hashlib.sha1(rel.encode("utf-8")).hexdigest()[:16]
                 thumb_rel = f"thumbs/{key[:2]}/{key}.jpg"
@@ -209,7 +215,8 @@ class ScanJob:
                     info["sharpness"] = -1 if s is None else s
                 return item, info
 
-            workers = max(2, min(8, (os.cpu_count() or 4)))
+            workers = self.workers
+            already = self.done
             batch = 0
             from .thumbcache import drive_store
 
@@ -217,7 +224,7 @@ class ScanJob:
             tile_batch: list = []
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 for item, info in pool.map(work, todo):
-                    if self._cancel.is_set():
+                    if self._cancel.is_set() or info is None:
                         break
                     rel, abs_path, size, mtime = item
                     self.current = rel
@@ -228,6 +235,7 @@ class ScanJob:
                             tiles.put_many(tile_batch)
                             tile_batch = []
                     self.done += 1
+                    self.ctl.progress(self.done - already, len(todo))
                     batch += 1
                     if batch >= 200:
                         c.commit()
@@ -264,6 +272,7 @@ class ScanJob:
         finally:
             self.current = ""
             self.finished = time.time()
+            self.ctl.finish({"done": "done", "cancelled": "stopped"}.get(self.state, "failed"))
         if self.state == "done" and self.after:
             try:
                 self.after(lib)

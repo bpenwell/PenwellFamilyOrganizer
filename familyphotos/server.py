@@ -11,8 +11,8 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import (__version__, blur, changelog, claude_tags, crop, datefix, drives, dupes, faces, inventory, merge, metadata,
-               paths, posters, search, sharpen, thumbcache, updater)
+from . import (__version__, blur, changelog, claude_tags, crop, datefix, drives, dupes, faces, inventory, jobs, merge,
+               metadata, paths, posters, search, sharpen, thumbcache, transcribe, updater)
 from .catalog import Library
 from .scanner import ScanJob
 
@@ -30,6 +30,7 @@ class AppState:
         self.sharp = None
         self.sharpening = None
         self.sharpen_setup = sharpen.Setup()
+        self.transcribe: transcribe.TranscribeJob | None = None
 
     def scanning(self) -> bool:
         return bool(self.scan and self.scan.state in ("starting", "finding", "reading", "grouping"))
@@ -79,6 +80,10 @@ def open_library(volume_id: str) -> dict:
         if STATE.sharp:
             STATE.sharp.stop.set()
         STATE.sharp = blur.Scorer(STATE.lib, busy=STATE.scanning).start()
+        if STATE.transcribe:
+            STATE.transcribe.halt()
+            STATE.transcribe = None
+        _resume_transcribe(STATE.lib)
     claude_tags.refresh(STATE.lib)
     s = paths.settings()
     s["last_volume_id"] = volume_id
@@ -118,6 +123,52 @@ def start_scan(body: dict) -> dict:
     s["last_volume_id"] = d["volume_id"]
     paths.save_settings(s)
     return {"started": True}
+
+
+def _resume_transcribe(lib: Library) -> None:
+    """Carry on with speech to text if it was running (or paused) when the app last closed."""
+    try:
+        wanted = lib.meta_get("transcribe_state", "")
+    except Exception:
+        return
+    if wanted not in ("running", "paused") or not transcribe.SETUP.status()["installed"]:
+        return
+
+    def go():
+        if wanted == "running" and transcribe.script_running():
+            return  # the old script is still going; the family starts the app's run when it's done
+        with STATE.lock:
+            if STATE.lib is not None and STATE.lib.lib_dir == lib.lib_dir and not STATE.transcribe:
+                STATE.transcribe = transcribe.TranscribeJob(lib, busy=STATE.scanning,
+                                                            start_paused=wanted == "paused").start()
+
+    threading.Thread(target=go, daemon=True).start()
+
+
+def start_transcribe() -> dict:
+    lib = STATE.require_lib()
+    if not transcribe.SETUP.status()["installed"]:
+        raise ApiError(409, "Set up speech to text first.")
+    with STATE.lock:
+        if STATE.transcribe and STATE.transcribe.state == "working":
+            STATE.transcribe.resume()
+            return transcribe_status()
+    if transcribe.script_running():
+        raise ApiError(409, "The transcription window from before is still running. Close that window first "
+                            "(finished tapes are kept), then press Start here: the app carries on from them.")
+    imported = transcribe.import_script(lib)
+    with STATE.lock:
+        STATE.transcribe = transcribe.TranscribeJob(lib, busy=STATE.scanning).start()
+    out = transcribe_status()
+    out["imported"] = imported
+    return out
+
+
+def transcribe_status() -> dict:
+    lib = STATE.require_lib()
+    job = STATE.transcribe if STATE.transcribe and STATE.transcribe.lib.lib_dir == lib.lib_dir else None
+    return {"setup": transcribe.SETUP.status(), "summary": transcribe.summary(lib),
+            "job": job.status() if job else None}
 
 
 def top_folders(volume_id: str) -> list[dict]:
@@ -509,6 +560,15 @@ class Handler(BaseHTTPRequestHandler):
                 "scan": STATE.scan.status() if STATE.scan else None,
                 "last_volume_id": paths.settings().get("last_volume_id"),
             })
+        if path == "/api/jobs":
+            return self._json({"limit": jobs.cpu_limit(), "cpus": jobs.CPUS, "jobs": jobs.all_status()})
+        if path == "/api/transcribe":
+            return self._json(transcribe_status())
+        m = re.match(r"^/api/transcript/(\d+)$", path)
+        if m:
+            lib = STATE.require_lib()
+            pid = int(m.group(1))
+            return self._json({"segments": transcribe.segments(lib, pid), "progress": transcribe.progress_of(lib, pid)})
         if path == "/api/changelog":
             return self._json({"current": __version__, "versions": changelog.bundled()})
         if path == "/api/update":
@@ -605,6 +665,27 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(updater.UPDATER.start_install(restart_into))
             except RuntimeError as e:
                 raise ApiError(409, str(e))
+        if path == "/api/jobs/limit":
+            return self._json({"limit": jobs.set_cpu_limit(int(body.get("limit", jobs.DEFAULT_LIMIT)))})
+        m = re.match(r"^/api/jobs/([a-z_]+)/(pause|resume|stop)$", path)
+        if m:
+            try:
+                return self._json(jobs.action(m.group(1), m.group(2)))
+            except KeyError:
+                raise ApiError(404, "That task isn't running.")
+        if path == "/api/jobs/pause-all":
+            jobs.pause_all()
+            return self._json({"ok": True})
+        if path == "/api/jobs/resume-all":
+            jobs.resume_all()
+            return self._json({"ok": True})
+        if path == "/api/transcribe/setup":
+            try:
+                return self._json(transcribe.SETUP.start())
+            except transcribe.CantTranscribe as e:
+                raise ApiError(409, str(e))
+        if path == "/api/transcribe/start":
+            return self._json(start_transcribe())
         if path == "/api/duplicates/delete":
             lib = STATE.require_lib()
             ids = [int(i) for i in body.get("ids") or []]
@@ -697,7 +778,9 @@ class Handler(BaseHTTPRequestHandler):
                 for job in (STATE.warmer, STATE.posters, STATE.looks, STATE.sharp, STATE.sharpening):
                     if job:
                         job.stop.set()
-                STATE.warmer = STATE.posters = None
+                if STATE.transcribe:
+                    STATE.transcribe.halt()
+                STATE.warmer = STATE.posters = STATE.transcribe = None
                 if STATE.lib:
                     STATE.lib.close()
                 STATE.lib = STATE.drive = None
@@ -1022,6 +1105,8 @@ def restart_into(new_exe: str) -> None:
         for job in (STATE.posters, STATE.looks, STATE.sharp, STATE.sharpening):
             if job:
                 job.stop.set()
+        if STATE.transcribe:
+            STATE.transcribe.halt()  # it carries on in the new version
         if STATE.lib:
             STATE.lib.close()
     updater.launch(new_exe, port)

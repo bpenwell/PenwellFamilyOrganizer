@@ -16,6 +16,7 @@ import threading
 
 from PIL import Image, ImageFilter, ImageStat
 
+from . import jobs
 from .catalog import Library
 
 # Tuned on real family photos' previews: most that people called blurry scored 10-300 (a few only partly
@@ -99,9 +100,11 @@ class Scorer:
         self.stop = threading.Event()
         self.total = self.done = 0
         self.state = "starting"
+        self.ctl = jobs.Job("sharpness", "Blur check", stop=self.stop, busy=busy)
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> "Scorer":
+        jobs.register(self.ctl)
         self.thread.start()
         return self
 
@@ -119,10 +122,8 @@ class Scorer:
             self.state = "working" if rows else "done"
             pending = []
             for r in rows:
-                if self.stop.is_set():
+                if not self.ctl.checkpoint():
                     break
-                while self.busy() and not self.stop.wait(5):
-                    pass
                 s = sharpness_of_file(os.path.join(self.lib.lib_dir, *r["thumb"].split("/")))
                 pending.append((-1 if s is None else s, r["id"]))
                 self.done += 1
@@ -130,11 +131,13 @@ class Scorer:
                     c.executemany("UPDATE photos SET sharpness=? WHERE id=?", pending)
                     c.commit()
                     pending = []
-                self.stop.wait(0.001)
+                if self.done % 50 == 0:
+                    self.ctl.progress(self.done, self.total)
             c.executemany("UPDATE photos SET sharpness=? WHERE id=?", pending)
             c.commit()
             self.state = "stopped" if self.stop.is_set() else "done"
         except Exception:
             self.state = "failed"
         finally:
+            self.ctl.finish(self.state if self.state in ("done", "stopped", "failed") else "done")
             self.lib.close()

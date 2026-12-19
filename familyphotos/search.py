@@ -255,9 +255,10 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
                     " (SELECT id FROM events WHERE name LIKE ? OR place LIKE ?)"
                     " OR p.path IN (SELECT target_key FROM stories WHERE target='photo' AND (body LIKE ? OR title LIKE ?))"
                     " OR CAST(p.event_id AS TEXT) IN (SELECT target_key FROM stories WHERE target='event'"
-                    " AND (body LIKE ? OR title LIKE ?)))"
+                    " AND (body LIKE ? OR title LIKE ?))"
+                    " OR p.id IN (SELECT photo_id FROM transcript_segments WHERE text LIKE ?))"
                 )
-                args.extend([like] * 8)
+                args.extend([like] * 9)
 
     # sidebar filters
     for tid in params.get("tag", []):

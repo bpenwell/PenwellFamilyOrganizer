@@ -275,3 +275,54 @@ def test_blurry_tab_opens(page):
     page.get_by_label("Show ones marked fine").check()
     page.wait_for_selector("text=marked as fine")
     assert not page.errors
+
+
+def test_background_work_pause_and_limit(page):
+    """A long task shows in the header; it can be paused, resumed and stopped, and the limit can be changed."""
+    import time as _t
+
+    from familyphotos import jobs
+
+    job = jobs.register(jobs.Job("uitest", "Test task", unit="photos"))
+    stop = threading.Event()
+
+    def work():
+        i = 0
+        while job.checkpoint() and not stop.is_set():
+            _t.sleep(0.05)
+            i += 1
+            job.progress(i, 100_000)
+
+    t = threading.Thread(target=work, daemon=True)
+    t.start()
+    try:
+        page.evaluate("jobsPill()")
+        page.wait_for_selector("#jobs-pill:not([hidden])")
+        assert "Test task" in page.inner_text("#jobs-pill")
+        page.click("#jobs-pill")
+        row = page.locator(".modal .job", has_text="Test task")
+        row.locator("button", has_text="Pause").click()
+        page.wait_for_function("() => document.querySelector('.modal .job.paused')")
+        assert job.paused
+        page.locator(".modal .job", has_text="Test task").locator("button", has_text="Resume").click()
+        page.wait_for_timeout(300)
+        assert not job.paused
+        page.locator(".modal input[type=range]").fill("30")
+        page.locator(".modal input[type=range]").dispatch_event("change")
+        page.wait_for_timeout(300)
+        assert jobs.cpu_limit() == 30
+        page.locator(".modal .job", has_text="Test task").locator("button", has_text="Stop").click()
+        t.join(5)
+        assert not t.is_alive()
+    finally:
+        stop.set()
+        jobs.forget("uitest")
+    assert not page.errors
+
+
+def test_library_shows_speech_to_text(page):
+    page.click("#tabs button:has-text('Library')")
+    page.wait_for_selector("h2:has-text('Speech to text for videos')")
+    page.wait_for_selector("h2:has-text('Background work')")
+    page.wait_for_selector(".panel.jobs .limit")
+    assert not page.errors
