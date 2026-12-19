@@ -836,3 +836,84 @@ def test_blurry_tab_api(server, env):
     assert call(server, "/api/blurry/ok", {"ids": []})[0] == 400
     st = json.loads(call(server, "/api/status")[1])
     assert st["sharpness"]["state"] in ("starting", "working", "done")
+
+
+def test_crop_by_hand_backup_and_undo(lib):
+    from PIL import Image
+
+    from familyphotos import crop, metadata
+
+    rel = "Pictures/2005 Lake Trip/DSC0001.jpg"
+    path = lib.abs_path(rel)
+    original = open(path, "rb").read()
+    c = lib.conn()
+    row = c.execute("SELECT * FROM photos WHERE path=?", (rel,)).fetchone()
+    with pytest.raises(crop.CantCrop):
+        crop.apply(lib, row["id"], [0, 0, 1, 1])  # nothing to cut off
+    with pytest.raises(crop.CantCrop):
+        crop.apply(lib, row["id"], [0.5, 0.5, 0.501, 0.501])  # a slip of the mouse
+    assert open(path, "rb").read() == original
+    r = crop.apply(lib, row["id"], [0.1, 0.25, 0.9, 0.75])
+    assert (r["width"], r["height"]) == (640, 300)
+    with Image.open(path) as im:
+        assert im.size == (640, 300)
+    assert metadata.read_metadata(path, rel)["taken_at"].startswith("2005-07-04T10:00")  # dates are kept
+    assert open(os.path.join(lib.lib_dir, *r["backup"].split("/")), "rb").read() == original
+    assert any(n.startswith("undo-crop-") for n in os.listdir(os.path.join(lib.lib_dir, "plans")))
+    new = c.execute("SELECT * FROM photos WHERE id=?", (row["id"],)).fetchone()
+    assert (new["width"], new["height"]) == (640, 300) and new["thumb"] != row["thumb"]
+    assert os.path.isfile(os.path.join(lib.lib_dir, *new["thumb"].split("/")))
+    assert not os.path.exists(os.path.join(lib.lib_dir, *row["thumb"].split("/")))
+    assert new["content_key"] != row["content_key"] and new["size"] == os.path.getsize(path)
+    assert crop.last_crop(lib, row["id"])
+    import hashlib
+
+    o = c.execute("SELECT * FROM crops WHERE photo_id=?", (row["id"],)).fetchone()
+    assert o["path"] == rel and o["orig_filename"] == "DSC0001.jpg" and o["orig_content_key"] == row["content_key"]
+    assert o["orig_sha1"] == hashlib.sha1(original).hexdigest() and o["orig_size"] == len(original)
+    # a rescan sees nothing new and keeps the cropped details
+    job = scan(lib)
+    assert job.new == 0 and job.updated == 0
+    # undo puts the exact original back
+    crop.undo(lib, row["id"])
+    assert open(path, "rb").read() == original
+    back = c.execute("SELECT width, height FROM photos WHERE id=?", (row["id"],)).fetchone()
+    assert (back["width"], back["height"]) == (800, 600)
+    assert crop.last_crop(lib, row["id"]) is None
+    with pytest.raises(crop.CantCrop):
+        crop.undo(lib, row["id"])
+
+
+def test_crop_refused_when_catalog_is_on_computer(lib):
+    from familyphotos import crop
+
+    lib.info["stored_on"] = "computer"
+    pid = lib.conn().execute("SELECT id FROM photos WHERE path='Pictures/Maine/IMG_1001.jpg'").fetchone()[0]
+    with pytest.raises(crop.CantCrop):
+        crop.apply(lib, pid, [0.1, 0.1, 0.9, 0.9])
+
+
+def test_crop_api_needs_confirmation(server, env):
+    st, body, _ = call(server, "/api/drives")
+    vid = json.loads(body)["drives"][0]["volume_id"]
+    call(server, "/api/scan", {"volume_id": vid, "store": "drive", "name": "Fam"})
+    for _ in range(300):
+        s = json.loads(call(server, "/api/scan")[1])
+        if s["state"] in ("done", "failed", "cancelled"):
+            break
+        time.sleep(0.1)
+    call(server, "/api/open", {"volume_id": vid})
+    items = json.loads(call(server, "/api/photos?q=&limit=100")[1])["items"]
+    pid = next(i["id"] for i in items if i["path"] == "Pictures/Maine/IMG_1001.jpg")
+    path = os.path.join(env, "Pictures", "Maine", "IMG_1001.jpg")
+    before = open(path, "rb").read()
+    d = json.loads(call(server, f"/api/photo/{pid}")[1])
+    assert d["can_crop"] is True and d["last_crop"] is None
+    st, body, _ = call(server, "/api/crop", {"id": pid, "box": [0.1, 0.1, 0.9, 0.9]})
+    assert st == 400 and open(path, "rb").read() == before
+    st, body, _ = call(server, "/api/crop", {"id": pid, "box": [0.1, 0.1, 0.9, 0.9], "confirm": True})
+    assert st == 200, body
+    d = json.loads(call(server, f"/api/photo/{pid}")[1])
+    assert d["last_crop"] and (d["width"], d["height"]) == (640, 480)
+    assert call(server, "/api/crop/undo", {"id": pid})[0] == 200
+    assert open(path, "rb").read() == before

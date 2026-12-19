@@ -11,7 +11,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import __version__, blur, changelog, claude_tags, datefix, drives, dupes, inventory, merge, metadata, paths, posters, search, thumbcache, updater
+from . import __version__, blur, changelog, crop, claude_tags, datefix, drives, dupes, inventory, merge, metadata, paths, posters, search, thumbcache, updater
 from .catalog import Library
 from .scanner import ScanJob
 
@@ -191,6 +191,9 @@ def photo_detail(pid: int) -> dict:
     )
     out["stories"] = lib.stories_for_photo(pid)
     out["blurry"] = r["kind"] == "photo" and blur.is_blurry(r["sharpness"]) and not r["blur_ok"]
+    out["can_crop"] = (r["kind"] == "photo" and r["ext"] in crop.FORMATS
+                       and (lib.info or {}).get("stored_on") != "computer")
+    out["last_crop"] = crop.last_crop(lib, pid) if r["kind"] == "photo" else None
     return out
 
 
@@ -518,6 +521,20 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 return self._json(dupes.delete_files(lib, ids, keep))
             except dupes.CantDelete as e:
+                raise ApiError(409, str(e))
+        if path == "/api/crop":
+            lib = STATE.require_lib()
+            if body.get("confirm") is not True:
+                raise ApiError(400, "Check the crop and confirm it first.")
+            try:
+                return self._json(crop.apply(lib, int(body.get("id") or 0), body.get("box")))
+            except crop.CantCrop as e:
+                raise ApiError(409, str(e))
+        if path == "/api/crop/undo":
+            lib = STATE.require_lib()
+            try:
+                return self._json(crop.undo(lib, int(body.get("id") or 0)))
+            except crop.CantCrop as e:
                 raise ApiError(409, str(e))
         if path == "/api/blurry/ok":
             lib = STATE.require_lib()

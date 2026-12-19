@@ -38,6 +38,14 @@ async function api(path, body) {
   return data;
 }
 
+// Previews are cached for a week, so their address carries the preview's name: a crop makes a new one.
+const BUST = {};
+function thumbSrc(id, thumb, large) {
+  const v = (String(thumb || '').split('/').pop() || '').replace(/\.jpg$/, '').slice(0, 8) + (BUST[id] || '');
+  return `/thumb/${id}?${large ? 's=l&' : ''}v=${v}`;
+}
+const mediaSrc = (id) => `/media/${id}${BUST[id] ? `?v=${BUST[id]}` : ''}`;
+
 let toastTimer;
 function toast(msg) {
   const t = $('#toast');
@@ -506,7 +514,7 @@ function refreshSelection() {
 function cell(it, idx) {
   const sel = S.selected.has(it.id);
   const c = h('div', { class: 'cell' + (sel ? ' selected' : ''), tabindex: 0, 'data-idx': idx, title: `${it.filename}\n${fmtDate(it.taken_at, true)}` },
-    it.thumb ? h('img', { src: `/thumb/${it.id}`, loading: 'lazy', decoding: 'async', alt: it.filename }) : h('div', { class: 'noimg' }, it.kind === 'video' ? '▶ ' + it.filename : it.kind === 'document' ? ['📄', h('br'), it.filename] : it.filename),
+    it.thumb ? h('img', { src: thumbSrc(it.id, it.thumb), loading: 'lazy', decoding: 'async', alt: it.filename }) : h('div', { class: 'noimg' }, it.kind === 'video' ? '▶ ' + it.filename : it.kind === 'document' ? ['📄', h('br'), it.filename] : it.filename),
     it.kind === 'video' ? h('span', { class: 'vid' }, '▶ video') : null,
     h('span', { class: 'sel', onclick: (e) => { e.stopPropagation(); toggleSelect(it.id, idx, e.shiftKey); } }));
   c.addEventListener('click', (e) => {
@@ -675,9 +683,9 @@ async function renderViewer() {
       : h('div', { style: { textAlign: 'center' } }, h('div', { style: { fontSize: '64px' } }, '📄'), h('p', {}, it.filename),
         h('a', { href: `/media/${it.id}`, style: { color: '#8fd3bd' } }, 'Open with this computer\'s app')))
     : it.kind === 'video'
-    ? h('video', { src: `/media/${it.id}`, controls: true, autoplay: true, poster: it.thumb ? `/thumb/${it.id}?s=l` : null })
-    : h('img', { src: it.thumb ? `/thumb/${it.id}?s=l` : '', alt: it.filename });
-  if (it.kind === 'photo') { const full = new Image(); full.onload = () => { media.src = full.src; }; full.src = `/media/${it.id}`; }
+    ? h('video', { src: `/media/${it.id}`, controls: true, autoplay: true, poster: it.thumb ? thumbSrc(it.id, it.thumb, true) : null })
+    : h('img', { src: it.thumb ? thumbSrc(it.id, it.thumb, true) : '', alt: it.filename });
+  if (it.kind === 'photo') { const full = new Image(); full.onload = () => { media.src = full.src; }; full.src = mediaSrc(it.id); }
   const closeX = () => h('button', { class: 'vclose', onclick: closeViewer, 'aria-label': 'Close', title: 'Close (Esc)' }, '✕');
   const info = h('div', { class: 'info' }, h('div', { class: 'vhead' }, h('div', { class: 'muted' }, 'Loading…'), closeX()));
   put(v, 
@@ -706,6 +714,8 @@ async function renderViewer() {
     h('div', { class: UNCERTAIN.has(d.date_source) ? 'warn small' : 'muted small' }, 'Date from ', SOURCE_LABEL[d.date_source] || 'unknown', ' ',
       h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => fixDateDialog([it.id], renderViewer) }, 'Wrong date?')),
     ageLine ? h('div', { class: 'small', style: { marginTop: '4px' } }, 'Ages: ', ageLine) : null,
+    d.last_crop ? h('div', { class: 'small muted', style: { marginTop: '4px' } }, `Cropped in the app ${fmtDate(d.last_crop.made, true)}. `,
+      h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => undoCropDialog(it) }, 'Put the original back')) : null,
     d.blurry ? h('div', { class: 'small warn', style: { marginTop: '4px' } }, 'Looks blurry. ',
       h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, title: 'Take it off the Blurry list', onclick: async () => {
         if (await guard(() => api('/api/blurry/ok', { ids: [it.id] }))) { toast('Marked as fine. It won\'t show on the Blurry tab.'); renderViewer(); }
@@ -724,6 +734,7 @@ async function renderViewer() {
       h('button', { onclick: () => addTagDialog([it.id], renderViewer) }, 'Add tag'),
       h('button', { onclick: () => thisIsDialog([it.id], renderViewer) }, 'This is…'),
       h('button', { onclick: () => fixDateDialog([it.id], renderViewer) }, 'Fix date'),
+      d.can_crop ? h('button', { onclick: () => cropDialog(it, d) }, 'Crop…') : null,
       h('button', { class: 'danger', onclick: () => confirmDelete([it.id], null, () => { closeViewer(); if (S.view === 'photos') refreshPhotos(); else renderView(); }) }, 'Delete file…'))
       : null,
     h('div', { style: { marginTop: '16px' } },
@@ -741,6 +752,108 @@ async function renderViewer() {
       org ? h('button', { style: { marginTop: '6px' }, onclick: () => storyDialog(d, renderViewer) }, 'Add a story') : null),
     d.dupes.length ? h('div', { style: { marginTop: '14px' } }, h('div', { class: 'small muted' }, 'Same file also at'), d.dupes.map((x) => h('div', { class: 'small' }, x.path))) : null,
     !d.browser_can_show && d.kind === 'video' ? h('p', { class: 'small warn' }, 'This video format may not play in the browser. Open it from the folder instead.') : null);
+}
+
+// ---------------------------------------------------------------- crop by hand
+function cropDialog(it, d, start) {
+  // the box is in fractions of the upright picture: [left, top, right, bottom]
+  let box = start ? start.slice() : [0.05, 0.05, 0.95, 0.95];
+  const img = h('img', { class: 'crop-img', alt: it.filename, draggable: 'false' });
+  const rect = h('div', { class: 'crop-rect' }, ['nw', 'ne', 'sw', 'se', 'n', 's', 'e', 'w'].map((k) => h('span', { class: `crop-h ${k}`, 'data-h': k })));
+  const stage = h('div', { class: 'crop-stage' }, img, rect);
+  const sizeNote = h('div', { class: 'small muted' });
+  const place = () => {
+    const [l, t, r, b] = box;
+    Object.assign(rect.style, { left: `${l * 100}%`, top: `${t * 100}%`, width: `${(r - l) * 100}%`, height: `${(b - t) * 100}%` });
+    const W = img.naturalWidth || d.width || 0, H = img.naturalHeight || d.height || 0;
+    if (W) sizeNote.textContent = `New size about ${Math.round((r - l) * W)} × ${Math.round((b - t) * H)} pixels (now ${W} × ${H}).`;
+  };
+  img.addEventListener('load', place);
+  img.src = mediaSrc(it.id);
+  let drag = null;
+  const at = (e) => { const r = stage.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))]; };
+  stage.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const p = at(e);
+    const hnd = e.target.dataset && e.target.dataset.h;
+    if (hnd) drag = { mode: hnd };
+    else if (e.target === rect) drag = { mode: 'move', from: p, start: box.slice() };
+    else { box = [p[0], p[1], p[0], p[1]]; drag = { mode: 'se' }; }
+    stage.setPointerCapture(e.pointerId);
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const [x, y] = at(e);
+    const MIN = 0.02;
+    let [l, t, r, b] = box;
+    if (drag.mode === 'move') {
+      const w = drag.start[2] - drag.start[0], hgt = drag.start[3] - drag.start[1];
+      l = Math.min(1 - w, Math.max(0, drag.start[0] + x - drag.from[0])); t = Math.min(1 - hgt, Math.max(0, drag.start[1] + y - drag.from[1]));
+      r = l + w; b = t + hgt;
+    } else {
+      if (drag.mode.includes('w')) l = Math.min(x, r - MIN);
+      if (drag.mode.includes('e')) r = Math.max(x, l + MIN);
+      if (drag.mode.includes('n')) t = Math.min(y, b - MIN);
+      if (drag.mode.includes('s')) b = Math.max(y, t + MIN);
+    }
+    box = [l, t, r, b];
+    place();
+  });
+  const end = () => { drag = null; };
+  stage.addEventListener('pointerup', end);
+  stage.addEventListener('pointercancel', end);
+  const close = modal('Crop this photo', h('div', { class: 'crop' },
+    h('p', { class: 'small muted', style: { marginTop: 0 } }, 'Drag the corners or edges to the edge of the picture itself, or drag across the photo to draw a new box. Everything in the dark area is cut off.'),
+    stage, sizeNote),
+  (closeIt) => [h('button', { onclick: closeIt }, 'Cancel'),
+    h('button', { onclick: () => { box = [0, 0, 1, 1]; place(); } }, 'Reset'),
+    h('button', { class: 'primary', onclick: () => {
+      if (box[2] - box[0] > 0.995 && box[3] - box[1] > 0.995) { toast('Move a corner or edge in first.'); return; }
+      closeIt(); confirmCrop(it, d, img, box);
+    } }, 'Next: check it')]);
+  return close;
+}
+
+function confirmCrop(it, d, img, box) {
+  const W = img.naturalWidth, H = img.naturalHeight;
+  const sw = Math.max(1, Math.round((box[2] - box[0]) * W)), sh = Math.max(1, Math.round((box[3] - box[1]) * H));
+  const after = h('canvas', { class: 'crop-after' });
+  const scale = Math.min(1, 900 / Math.max(sw, sh));
+  after.width = Math.round(sw * scale); after.height = Math.round(sh * scale);
+  after.getContext('2d').drawImage(img, Math.round(box[0] * W), Math.round(box[1] * H), sw, sh, 0, 0, after.width, after.height);
+  const before = h('div', { class: 'crop-stage small-stage' }, h('img', { class: 'crop-img', src: img.src, alt: '' }),
+    h('div', { class: 'crop-rect still', style: { left: `${box[0] * 100}%`, top: `${box[1] * 100}%`, width: `${(box[2] - box[0]) * 100}%`, height: `${(box[3] - box[1]) * 100}%` } }));
+  const sure = h('input', { type: 'checkbox' });
+  let go;
+  sure.addEventListener('change', () => { go.disabled = !sure.checked; });
+  modal('Is this crop right?', h('div', { class: 'crop' },
+    h('div', { class: 'crop-compare' },
+      h('figure', {}, before, h('figcaption', { class: 'small muted' }, 'Before')),
+      h('figure', {}, after, h('figcaption', { class: 'small muted' }, `After (${sw} × ${sh})`))),
+    h('p', {}, 'This changes the photo file itself on the drive. Every copy of the family drive made from it will have the cropped picture.'),
+    h('p', { class: 'small muted' }, 'The original is copied to _PhotoLibrary\\backups first, so "Put the original back" in this viewer can undo it.'),
+    h('label', { class: 'crop-sure' }, sure, ' I checked the after picture and the crop is right')),
+  (close) => [h('button', { onclick: () => { close(); cropDialog(it, d, box); } }, 'Back'),
+    go = h('button', { class: 'primary', disabled: true, onclick: async () => {
+      go.disabled = true;
+      const r = await guard(() => api('/api/crop', { id: it.id, box, confirm: true }));
+      if (!r) { go.disabled = false; return; }
+      close();
+      BUST[it.id] = Date.now().toString(36);
+      toast('Cropped. The original is in _PhotoLibrary\\backups.');
+      renderViewer();
+    } }, 'Crop the photo file')]);
+}
+
+function undoCropDialog(it) {
+  modal('Put the original back?', h('p', {}, 'The photo file goes back to exactly how it was before the crop.'),
+    (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async () => {
+      if (!await guard(() => api('/api/crop/undo', { id: it.id }))) return;
+      close();
+      BUST[it.id] = Date.now().toString(36);
+      toast('The original is back.');
+      renderViewer();
+    } }, 'Put it back')]);
 }
 
 function storyAbout(s, d) {
@@ -949,7 +1062,7 @@ async function viewReview(v) {
           const list = g.items.map((x) => ({ id: x.photo_id, filename: x.path.split('/').pop(), kind: /\.(mp4|m4v|mov|avi|mpg|mpeg|wmv|3gp|mts|m2ts|mkv)$/i.test(x.path) ? 'video' : /\.(pdf|txt|md|docx?|rtf|odt|xlsx?|pptx?)$/i.test(x.path) ? 'document' : 'photo', thumb: x.thumb, taken_at: x.taken_at, date_source: x.date_source }));
           openViewerList(list, g.items.indexOf(it), () => { if (S.view === 'review') renderView(); });
         } },
-          it.thumb ? h('img', { src: `/thumb/${it.photo_id}`, alt: '', loading: 'lazy', decoding: 'async' }) : h('div', { class: 'noimg' }, it.path.split('/').pop())),
+          it.thumb ? h('img', { src: thumbSrc(it.photo_id, it.thumb), alt: '', loading: 'lazy', decoding: 'async' }) : h('div', { class: 'noimg' }, it.path.split('/').pop())),
         h('div', { class: 'rv-meta' },
           h('div', { class: 'rv-conf', title: `Claude was ${pct}% sure this tag fits` }, h('i', { style: { width: `${pct}%` } })),
           h('span', { class: 'small muted' }, `${pct}% sure · ${it.taken_at ? it.taken_at.slice(0, 4) : 'no date'}`),
@@ -1071,7 +1184,7 @@ async function fixDateDialog(ids, after) {
     if (r) { closeIt(); toast('Date fixed. The photo now sorts with the right ones.'); if (after) after(); }
   };
   const rows = sug.suggestions.map((x) => h('div', { class: 'fd-row' },
-    x.thumb ? h('img', { src: `/thumb/${x.id}`, alt: '', loading: 'lazy' }) : h('div', { class: 'fd-noimg' }),
+    x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: '', loading: 'lazy' }) : h('div', { class: 'fd-noimg' }),
     h('div', { class: 'fd-text' },
       h('div', {}, h('b', {}, fmtDate(x.taken_at, true)), x.reliable ? null : h('span', { class: 'warn small' }, ' (approximate)')),
       h('div', { class: 'small muted' }, `${x.why} · ${x.filename}`)),
@@ -1149,7 +1262,7 @@ function dupCard(g) {
         h('button', { class: 'link', onclick: () => card.remove() }, 'Skip'),
         h('button', { class: 'danger', onclick: () => confirmDelete(others, keep, () => card.remove()) }, `Delete the other ${others.length}`)),
       h('div', { class: 'dup-tiles' }, g.items.map((x) => h('div', { class: 'dup-tile' + (x.id === keep ? ' keep' : '') },
-        x.thumb ? h('img', { src: `/thumb/${x.id}`, alt: x.filename, loading: 'lazy', onclick: () => openViewerList(g.items, g.items.indexOf(x), render) }) : h('div', { class: 'fd-noimg' }),
+        x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: x.filename, loading: 'lazy', onclick: () => openViewerList(g.items, g.items.indexOf(x), render) }) : h('div', { class: 'fd-noimg' }),
         h('label', { class: 'small' }, h('input', { type: 'radio', name: `keep-${g.items[0].id}`, checked: x.id === keep, onchange: () => { keep = x.id; render(); } }), x.id === keep ? ' Keep this one' : ' Keep'),
         h('div', { class: 'small' }, fmtDate(x.taken_at, true), UNCERTAIN.has(x.date_source) ? h('span', { class: 'warn' }, ' (approx.)') : null),
         h('div', { class: 'small muted' }, `${x.width ? `${x.width}×${x.height} · ` : ''}${fmtBytes(x.size)}${x.user_tags ? ` · ${x.user_tags} family tags` : ''}`),
@@ -1198,7 +1311,7 @@ async function viewBlurry(v) {
     const box = h('input', { type: 'checkbox', 'aria-label': `Pick ${x.filename}` });
     box.addEventListener('change', () => { if (box.checked) picked.add(x.id); else picked.delete(x.id); renderBar(); });
     add(tiles, h('div', { class: 'dup-tile' },
-      x.thumb ? h('img', { src: `/thumb/${x.id}`, alt: x.filename, loading: 'lazy', onclick: () => openViewerList(r.items, i, reload) }) : h('div', { class: 'fd-noimg' }),
+      x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: x.filename, loading: 'lazy', onclick: () => openViewerList(r.items, i, reload) }) : h('div', { class: 'fd-noimg' }),
       h('label', { class: 'small' }, box, ' ', fmtDate(x.taken_at, true), UNCERTAIN.has(x.date_source) ? h('span', { class: 'warn' }, ' (approx.)') : null),
       h('div', { class: 'small muted dup-path', title: x.path }, x.path)));
   });

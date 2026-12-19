@@ -17,6 +17,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `datefix.py` writes fixed dates into files (EXIF + file name) with backups and undo
   * `changelog.py` reads CHANGELOG.md for the in-app What's new
   * `dupes.py` exact and look-alike duplicates; delete = move to `_PhotoLibrary/Deleted` (restorable)
+  * `crop.py` hand crop from the viewer: confirm, backup, replace the file, undo
   * `blur.py` sharpness score from each preview, Blurry tab and filter; "it's fine" marks (`photos.blur_ok`)
   * `server.py` JSON API + static files; `web/` the single-page UI
 * `docs/claude-tags-format.md` the contract for nightly tagging runs.
@@ -35,6 +36,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   only through Library › Write fixed dates (`datefix.py`): preview, confirmation, backups in `_PhotoLibrary/backups/`,
   undo file in `_PhotoLibrary/plans/`. Duplicates match on `content_key` (the JPEG image data), which those writes,
   renames and moves don't change.
+* Cropping (`crop.py`) is done by hand in the viewer, never automatically. It replaces the photo file only after the
+  family member checks a before/after and confirms; the original goes to `_PhotoLibrary/backups/` first, with an
+  undo file in `_PhotoLibrary/plans/` and "Put the original back" in the viewer.
 * Every release needs a `## x.y.z — date` section in CHANGELOG.md that opens with a 3–4 sentence summary,
   most important change first. It becomes the GitHub release text and the app's What's new.
 * Run `python -m pytest -q` before every commit.
