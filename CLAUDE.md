@@ -14,6 +14,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `claude_tags.py` work list out, tag files in, known places, review queue
   * `updater.py` in-app updates from GitHub releases (download, verify, swap exe, restart)
   * `posters.py` background video previews for videos scanned without ffmpeg
+  * `lineage.py` original path/name/fingerprint of every photo the app changes (`lineage.record` before,
+    `lineage.after` after); used by date writes, deletes, scan-found moves, crops, merges
   * `datefix.py` writes fixed dates into files (EXIF + file name) with backups and undo
   * `changelog.py` reads CHANGELOG.md for the in-app What's new
   * `dupes.py` exact and look-alike duplicates; delete = move to `_PhotoLibrary/Deleted` (restorable)
@@ -36,4 +38,6 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   renames and moves don't change.
 * Every release needs a `## x.y.z — date` section in CHANGELOG.md that opens with a 3–4 sentence summary,
   most important change first. It becomes the GitHub release text and the app's What's new.
+* Any code that rewrites, renames or moves a family file must call `lineage.record(lib, photo_id, reason, new_path)`
+  first, so each photo can be linked back to its untouched original on the master drive.
 * Run `python -m pytest -q` before every commit.

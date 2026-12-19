@@ -700,3 +700,56 @@ def test_changelog_has_this_version_with_a_summary():
     sentences = [x for x in cur["summary"].replace("!", ".").split(". ") if x.strip()]
     assert 2 <= len(sentences) <= 5, cur["summary"]
     assert cur["details"].lstrip().startswith("-")
+
+
+def test_originals_are_remembered_through_every_change(env, tmp_path):
+    """Date writes, renames, moves found by a scan and deletes all keep the first original's name,
+    folder and fingerprint, inside the file too, and a merge carries it to another library."""
+    import shutil
+
+    import piexif
+
+    from familyphotos import datefix, dupes, lineage
+    from familyphotos.merge import merge_library
+
+    orig = "Pictures/Phone Backup/IMG_20090704_153012.jpg"
+    d = drives.list_drives()[0]
+    lib = Library.create(d["root"], os.path.join(d["root"], drives.LIB_DIR), "Test", d["volume_id"], "drive")
+    scan(lib)
+    c = lib.conn()
+    pid = c.execute("SELECT id, content_key FROM photos WHERE path=?", (orig,)).fetchone()
+    pid, key = pid["id"], pid["content_key"]
+    assert key
+    _fix_date(lib, pid, "2010-05-01T12:00:00")
+    datefix.apply(lib)
+    o = lineage.origin(lib, pid)
+    assert o["orig_path"] == orig and o["orig_filename"] == "IMG_20090704_153012.jpg" and o["content_key"] == key
+    new_abs = os.path.join(env, "Pictures", "Phone Backup", "IMG_20100501_120000.jpg")
+    zeroth = piexif.load(new_abs)
+    assert zeroth["0th"][piexif.ImageIFD.DocumentName] == orig.encode()
+    assert zeroth["Exif"][piexif.ExifIFD.ImageUniqueID] == key.encode()
+
+    # re-filed in Explorer: the scan follows it and logs the move; the original stays the first one
+    os.makedirs(os.path.join(env, "Polished"), exist_ok=True)
+    shutil.move(new_abs, os.path.join(env, "Polished", "Summer.jpg"))
+    scan(lib)
+    assert c.execute("SELECT path FROM photos WHERE id=?", (pid,)).fetchone()[0] == "Polished/Summer.jpg"
+    assert lineage.origin(lib, pid)["orig_path"] == orig
+    reasons = [h["reason"] for h in lineage.history(lib, pid)]
+    assert reasons[0].startswith("date-write") and any(r.startswith("moved") for r in reasons)
+    assert lineage.find_by_original(lib, content_key=key)[0]["id"] == pid
+    assert lineage.find_by_original(lib, filename="IMG_20090704_153012.jpg")[0]["id"] == pid
+
+    # a copy of the polished drive's catalog merged elsewhere still knows the original
+    other_root = str(tmp_path / "other")
+    shutil.copytree(os.path.join(env, "Polished"), os.path.join(other_root, "Elsewhere"))
+    other = Library.create(other_root, os.path.join(other_root, drives.LIB_DIR), "Other", "vol2", "drive")
+    scan(other)
+    r = merge_library(lib, other)
+    assert r["origins"] == 1
+    oid = other.conn().execute("SELECT id FROM photos WHERE path='Elsewhere/Summer.jpg'").fetchone()[0]
+    assert lineage.origin(other, oid)["orig_path"] == orig
+
+    # deleting logs where it went
+    dupes.delete_files(lib, [pid])
+    assert lineage.history(lib, pid)[-1]["reason"] == "delete"

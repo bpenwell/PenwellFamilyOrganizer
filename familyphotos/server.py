@@ -155,6 +155,9 @@ def photo_detail(pid: int) -> dict:
         metadata.BROWSER_IMAGE_EXTS | metadata.BROWSER_VIDEO_EXTS | metadata.BROWSER_DOC_EXTS
     )
     out["stories"] = lib.stories_for_photo(pid)
+    from . import lineage
+
+    out["origin"] = lineage.origin(lib, pid)
     return out
 
 

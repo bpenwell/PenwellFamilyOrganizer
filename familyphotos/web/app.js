@@ -714,6 +714,7 @@ async function renderViewer() {
     ageLine ? h('div', { class: 'small', style: { marginTop: '4px' } }, 'Ages: ', ageLine) : null,
     h('dl', {},
       h('dt', {}, 'File'), h('dd', {}, d.filename),
+      d.origin && d.origin.orig_path !== d.path ? [h('dt', {}, 'Original'), h('dd', { title: `First recorded ${d.origin.recorded_at}` }, d.origin.orig_path)] : null,
       h('dt', {}, 'Folder'), h('dd', {}, h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0, textAlign: 'left' }, onclick: () => { closeViewer(); resetFilterOnly(); S.f.folder = d.folder; S.q = ''; showLibrary(); } }, d.folder || '(top of drive)')),
       d.event && (d.event.name || d.event.place) ? [h('dt', {}, 'Event'), h('dd', {}, [d.event.name, d.event.place].filter(Boolean).join(' · '))] : null,
       d.camera_model ? [h('dt', {}, 'Camera'), h('dd', {}, [d.camera_make, d.camera_model].filter(Boolean).join(' '))] : null,

@@ -345,6 +345,9 @@ def delete_files(lib: Library, ids: list[int], keep_id: int | None = None) -> di
             continue
         src = lib.abs_path(r["path"])
         trash_rel, dst = _trash_target(lib, r["path"])
+        from . import lineage
+
+        lineage.record(lib, pid, "delete" + (f" (kept {keep_id})" if keep_id else ""), f"_PhotoLibrary/{trash_rel}", commit=False)
         try:
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             if os.path.exists(src):
