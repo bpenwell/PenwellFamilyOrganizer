@@ -34,6 +34,31 @@ GROUP_LABEL = {
 }
 
 
+def edit_distance(a: str, b: str) -> int:
+    """Typos: letters added, dropped, changed or swapped ("alxe" -> "alex" is 1)."""
+    d = [[i] + [0] * len(b) for i in range(len(a) + 1)]
+    for j in range(len(b) + 1):
+        d[0][j] = j
+    for i in range(1, len(a) + 1):
+        for j in range(1, len(b) + 1):
+            d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] != b[j - 1]))
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1)
+    return d[len(a)][len(b)]
+
+
+def closest(word: str, names) -> str | None:
+    allowed = 1 if len(word) <= 5 else 2
+    best, best_d = None, allowed + 1
+    for n in names:
+        if abs(len(n) - len(word)) > allowed or n[0] != word[0] and len(word) <= 5:
+            continue
+        dist = edit_distance(word, n)
+        if 0 < dist < best_d:
+            best, best_d = n, dist
+    return best
+
+
 def _norm(s: str) -> str:
     s = s.lower().replace("-", "").replace("\u2019", "'")
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9' ]+", " ", s)).strip()
@@ -137,8 +162,20 @@ def parse_query(lib: Library, q: str) -> list[dict]:
                 matched = True
                 break
         if not matched:
-            if words[i] not in STOPWORDS:
-                leftovers.append(words[i])
+            w = words[i]
+            if w not in STOPWORDS:
+                close = None
+                if len(w) >= 4 and not w.isdigit():  # a likely typo of a known name or tag: "megna" -> "megan"
+                    singles = [k for k in vocab if " " not in k and len(k) >= 4]
+                    close = closest(w, singles)
+                if close:
+                    cands = vocab[close]
+                    grps = sorted({t["grp"] for t in cands})
+                    chips.append({"type": "tag", "tag_ids": [t["id"] for t in cands],
+                                  "group": GROUP_LABEL.get(grps[0], "tag") if len(grps) == 1 else "tag",
+                                  "label": cands[0]["name"].split("/")[-1], "phrase": w, "corrected_from": w})
+                else:
+                    leftovers.append(w)
             i += 1
 
     if age is not None:

@@ -6,6 +6,7 @@ test images, so no real faces are needed.
 import json
 import os
 import time
+import zlib
 
 import numpy as np
 import pytest
@@ -44,7 +45,7 @@ class FakeEngine:
         out = []
         who = CAST.get(hint, [])
         for i, p in enumerate(who):
-            noise = np.random.default_rng(abs(hash((hint, i))) % 2**32).normal(size=128) * 0.025
+            noise = np.random.default_rng(zlib.crc32(f'{hint}|{i}'.encode())).normal(size=128) * 0.025
             v = (BASE[p] + noise).astype(np.float32)
             box = (0.1 + i * 0.4, 0.2, 0.3, 0.4)
             W, H = img.size
@@ -215,9 +216,6 @@ def test_faces_http(server, env, monkeypatch):
     status, img, hdrs = call(server, f"/face/{top['sample'][0]['id']}")
     assert status == 200 and img[:2] == b"\xff\xd8"
     ids = [f["id"] for f in json.loads(call(server, f"/api/faces/group/{top['id']}")[1])["faces"]]
-    # naming needs Organize mode
-    assert call(server, "/api/faces/name", {"face_ids": ids, "name": "Alex"})[0] == 403
-    call(server, "/api/settings", {"organize": True})
     r = json.loads(call(server, "/api/faces/name", {"face_ids": ids[1:], "name": "Alex"})[1])
     assert r["named"] == len(ids) - 1
     assert json.loads(call(server, "/api/photos?q=Alex")[1])["total"] == 5

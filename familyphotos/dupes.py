@@ -1,0 +1,397 @@
+"""Duplicates: find copies, and delete the extra ones safely.
+
+Two kinds of matches:
+  * exact copies: same full SHA1 or the same quick fingerprint (size + first/last 64 KB)
+  * look-alikes: pictures whose 64-bit "difference hash" (made from the grid tile) differs by a few bits,
+    which catches resized or re-saved copies. They may also be burst shots, so the family decides.
+
+Deleting never removes a file straight away. It moves it into _PhotoLibrary/Deleted/<original path>
+on the same drive (an instant rename), copies its tags and stories onto the photo being kept, and remembers
+everything needed to put it back. Only "Empty" removes files for good.
+"""
+from __future__ import annotations
+
+import io
+import json
+import os
+import re
+import threading
+from collections import defaultdict
+
+from PIL import Image
+
+from .catalog import Library, now
+from .metadata import UNCERTAIN_SOURCES
+
+TRASH = "Deleted"
+NEAR_BITS = 4  # look-alike if at most this many of 64 bits differ
+
+
+# ------------------------------------------------------------------ look hashes
+def dhash(jpeg: bytes) -> str | None:
+    try:
+        with Image.open(io.BytesIO(jpeg)) as im:
+            im.draft("RGB", (64, 64))
+            rgb = im.convert("RGB")
+            g = rgb.convert("L").resize((9, 8), Image.Resampling.LANCZOS)
+            px = list(g.tobytes())
+            avg = rgb.resize((1, 1), Image.Resampling.BOX).getpixel((0, 0))
+    except Exception:
+        return None
+    mean = sum(px) / len(px)
+    if (sum((x - mean) ** 2 for x in px) / len(px)) ** 0.5 < 4:
+        return ""  # almost flat (black frame, plain sky): its hash would match anything
+    bits = 0
+    for row in range(8):
+        for col in range(8):
+            bits = (bits << 1) | (px[row * 9 + col] > px[row * 9 + col + 1])
+    return f"{bits:016x}{avg[0]:02x}{avg[1]:02x}{avg[2]:02x}"  # shape (64 bits) + average colour
+
+
+def _colour(h: str) -> tuple | None:
+    return tuple(int(h[i:i + 2], 16) for i in (16, 18, 20)) if len(h) >= 22 else None
+
+
+def looks_alike(a: str, b: str) -> bool:
+    if bin(int(a[:16], 16) ^ int(b[:16], 16)).count("1") > NEAR_BITS:
+        return False
+    ca, cb = _colour(a), _colour(b)
+    return ca is None or cb is None or sum(abs(x - y) for x, y in zip(ca, cb)) <= 60
+
+
+def ensure_schema(c) -> None:
+    cols = {r[1] for r in c.execute("PRAGMA table_info(photos)")}
+    if "dhash" not in cols:
+        c.execute("ALTER TABLE photos ADD COLUMN dhash TEXT")
+    c.execute(
+        "CREATE TABLE IF NOT EXISTS deleted_files (id INTEGER PRIMARY KEY, photo_id INTEGER, orig_path TEXT,"
+        " trash_path TEXT, deleted_at TEXT, kept_id INTEGER, row_json TEXT, tags_json TEXT)"
+    )
+    c.commit()
+
+
+class LookHasher:
+    """Background: work out look hashes for photos scanned before this existed (reads grid tiles)."""
+
+    def __init__(self, lib: Library, busy=lambda: False):
+        self.lib = Library(lib.drive_root, lib.lib_dir)
+        self.busy = busy
+        self.stop = threading.Event()
+        self.total = self.done = 0
+        self.state = "starting"
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def start(self) -> "LookHasher":
+        self.thread.start()
+        return self
+
+    def status(self) -> dict:
+        return {"state": self.state, "total": self.total, "done": self.done}
+
+    def _run(self) -> None:
+        from .thumbcache import read_tile
+
+        try:
+            c = self.lib.conn()
+            ensure_schema(c)
+            rows = c.execute(
+                "SELECT id, thumb FROM photos WHERE kind='photo' AND thumb IS NOT NULL AND dhash IS NULL"
+            ).fetchall()
+            self.total = len(rows)
+            self.state = "working" if rows else "done"
+            pending = []
+            for r in rows:
+                if self.stop.is_set():
+                    break
+                while self.busy() and not self.stop.wait(5):
+                    pass
+                tile = read_tile(self.lib, r["thumb"])
+                pending.append((dhash(tile) if tile else "", r["id"]))
+                self.done += 1
+                if len(pending) >= 200:
+                    c.executemany("UPDATE photos SET dhash=? WHERE id=?", pending)
+                    c.commit()
+                    pending = []
+                self.stop.wait(0.001)
+            c.executemany("UPDATE photos SET dhash=? WHERE id=?", pending)
+            c.commit()
+            self.state = "stopped" if self.stop.is_set() else "done"
+        except Exception:
+            self.state = "failed"
+        finally:
+            self.lib.close()
+
+
+# ------------------------------------------------------------------ finding groups
+def _keeper_score(r) -> tuple:
+    reliable = r["date_source"] not in UNCERTAIN_SOURCES and r["date_source"] is not None
+    copyish = bool(re.search(r"copy|\(\d+\)$", os.path.splitext(r["filename"])[0], re.I))
+    return (
+        reliable,
+        not copyish,
+        (r["width"] or 0) * (r["height"] or 0),
+        r["size"] or 0,
+        r["user_tags"] or 0,
+        -len(r["path"]),
+    )
+
+
+def find_groups(lib: Library, include_similar: bool = True) -> dict:
+    c = lib.conn()
+    ensure_schema(c)
+    rows = c.execute(
+        "SELECT p.id, p.path, p.folder, p.filename, p.kind, p.size, p.width, p.height, p.taken_at, p.date_source,"
+        " p.thumb, p.quick_hash, p.sha1, p.dhash,"
+        " (SELECT COUNT(*) FROM photo_tags pt WHERE pt.photo_id=p.id AND pt.source='user' AND pt.status!='rejected') AS user_tags"
+        " FROM photos p WHERE p.status!='missing' AND p.kind IN ('photo','video')"
+    ).fetchall()
+    by_id = {r["id"]: r for r in rows}
+    parent = {i: i for i in by_id}
+    exact_pair: set[tuple[int, int]] = set()
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    for key in ("sha1", "quick_hash"):
+        buckets = defaultdict(list)
+        for r in rows:
+            if r[key]:
+                buckets[r[key]].append(r["id"])
+        for ids in buckets.values():
+            for other in ids[1:]:
+                union(ids[0], other)
+                exact_pair.add((min(ids[0], other), max(ids[0], other)))
+
+    if include_similar:
+        hashes, full = {}, {}
+        for r in rows:
+            if r["dhash"] and r["kind"] == "photo":
+                v = int(r["dhash"][:16], 16)
+                if 6 <= bin(v).count("1") <= 58:  # flat pictures (all black, all sky) match everything
+                    hashes[r["id"]] = v
+                    full[r["id"]] = r["dhash"]
+        neighbours = defaultdict(set)
+        for band in range(4):
+            shift = band * 16
+            buckets = defaultdict(list)
+            for pid, v in hashes.items():
+                buckets[(v >> shift) & 0xFFFF].append(pid)
+            for ids in buckets.values():
+                if len(ids) < 2 or len(ids) > 200:
+                    continue
+                for i in range(len(ids)):
+                    for j in range(i + 1, len(ids)):
+                        a, b = ids[i], ids[j]
+                        if b not in neighbours[a] and looks_alike(full[a], full[b]):
+                            neighbours[a].add(b)
+                            neighbours[b].add(a)
+        # each look-alike set is built around one photo, so a chain of slightly different shots
+        # (a burst, a slow pan) doesn't snowball into one huge set
+        placed: set[int] = set()
+        for seed in sorted(neighbours, key=lambda i: -len(neighbours[i])):
+            if seed in placed:
+                continue
+            placed.add(seed)
+            for other in neighbours[seed]:
+                if other not in placed:
+                    placed.add(other)
+                    union(seed, other)
+
+    groups = defaultdict(list)
+    for pid in by_id:
+        groups[find(pid)].append(pid)
+    out = []
+    for ids in groups.values():
+        if len(ids) < 2:
+            continue
+        members = sorted((by_id[i] for i in ids), key=_keeper_score, reverse=True)
+        pairs = {(min(a, b), max(a, b)) for a in ids for b in ids if a < b}
+        exact = all(p in exact_pair for p in pairs) if len(ids) <= 12 else False
+        dates = {(m["taken_at"] or "")[:10] for m in members}
+        out.append({
+            "kind": "exact" if exact else "similar",
+            "keep": members[0]["id"],
+            "dates_differ": len(dates) > 1,
+            "items": [{k: m[k] for k in ("id", "path", "folder", "filename", "kind", "size", "width", "height",
+                                         "taken_at", "date_source", "thumb", "user_tags")} for m in members],
+        })
+    out.sort(key=lambda g: (g["kind"] != "exact", -len(g["items"]), g["items"][0]["path"]))
+    return {
+        "groups": out,
+        "exact": sum(1 for g in out if g["kind"] == "exact"),
+        "similar": sum(1 for g in out if g["kind"] == "similar"),
+        "extra_files": sum(len(g["items"]) - 1 for g in out),
+    }
+
+
+# ------------------------------------------------------------------ deleting and restoring
+class CantDelete(Exception):
+    pass
+
+
+def _check_writable(lib: Library) -> None:
+    if (lib.info or {}).get("stored_on") == "computer":
+        raise CantDelete("This library keeps its catalog on this computer so the drive is never written to. "
+                         "Files on it can't be deleted from the app.")
+
+
+def _trash_target(lib: Library, rel: str) -> tuple[str, str]:
+    base = f"{TRASH}/{rel}"
+    trash_rel, n = base, 1
+    while os.path.exists(os.path.join(lib.lib_dir, *trash_rel.split("/"))):
+        stem, ext = os.path.splitext(base)
+        trash_rel = f"{stem} ({n}){ext}"
+        n += 1
+    return trash_rel, os.path.join(lib.lib_dir, *trash_rel.split("/"))
+
+
+def _merge_into(c, src_id: int, keep_id: int) -> None:
+    """Give the kept copy everything the family or Claude said about the deleted one."""
+    for t in c.execute("SELECT * FROM photo_tags WHERE photo_id=?", (src_id,)).fetchall():
+        have = c.execute("SELECT source FROM photo_tags WHERE photo_id=? AND tag_id=?", (keep_id, t["tag_id"])).fetchone()
+        if have is None:
+            c.execute(
+                "INSERT INTO photo_tags (photo_id, tag_id, source, confidence, status, note, updated_at)"
+                " VALUES (?,?,?,?,?,?,?)",
+                (keep_id, t["tag_id"], t["source"], t["confidence"], t["status"], t["note"], t["updated_at"]),
+            )
+        elif t["source"] == "user" and have["source"] != "user":
+            c.execute("UPDATE photo_tags SET source='user', confidence=?, status=?, updated_at=? WHERE photo_id=? AND tag_id=?",
+                      (t["confidence"], t["status"], now(), keep_id, t["tag_id"]))
+    src = c.execute("SELECT path, taken_at, date_source FROM photos WHERE id=?", (src_id,)).fetchone()
+    keep = c.execute("SELECT path, date_source FROM photos WHERE id=?", (keep_id,)).fetchone()
+    if src["date_source"] == "user" or (
+        keep["date_source"] in UNCERTAIN_SOURCES and src["date_source"] not in UNCERTAIN_SOURCES and src["taken_at"]
+    ):
+        if keep["date_source"] != "user":
+            c.execute("UPDATE photos SET taken_at=?, date_source=? WHERE id=?", (src["taken_at"], src["date_source"], keep_id))
+    c.execute("UPDATE stories SET target_key=? WHERE target='photo' AND target_key=?", (keep["path"], src["path"]))
+
+
+def delete_files(lib: Library, ids: list[int], keep_id: int | None = None) -> dict:
+    _check_writable(lib)
+    c = lib.conn()
+    ensure_schema(c)
+    moved, errors = [], []
+    for pid in ids:
+        if pid == keep_id:
+            continue
+        r = c.execute("SELECT * FROM photos WHERE id=?", (pid,)).fetchone()
+        if not r:
+            continue
+        src = lib.abs_path(r["path"])
+        trash_rel, dst = _trash_target(lib, r["path"])
+        try:
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            if os.path.exists(src):
+                os.replace(src, dst)
+        except OSError as e:
+            errors.append({"path": r["path"], "error": str(e)})
+            continue
+        tags = [dict(t) for t in c.execute("SELECT * FROM photo_tags WHERE photo_id=?", (pid,))]
+        if keep_id:
+            _merge_into(c, pid, keep_id)
+        c.execute(
+            "INSERT INTO deleted_files (photo_id, orig_path, trash_path, deleted_at, kept_id, row_json, tags_json)"
+            " VALUES (?,?,?,?,?,?,?)",
+            (pid, r["path"], trash_rel, now(), keep_id, json.dumps(dict(r)), json.dumps(tags)),
+        )
+        c.execute("DELETE FROM photo_tags WHERE photo_id=?", (pid,))
+        c.execute("DELETE FROM photos WHERE id=?", (pid,))
+        if r["event_id"]:
+            c.execute("UPDATE events SET photo_count=(SELECT COUNT(*) FROM photos WHERE event_id=?) WHERE id=?",
+                      (r["event_id"], r["event_id"]))
+        c.commit()
+        moved.append(r["path"])
+    return {"moved": len(moved), "errors": errors}
+
+
+def list_deleted(lib: Library) -> list[dict]:
+    c = lib.conn()
+    ensure_schema(c)
+    out = []
+    for r in c.execute("SELECT id, photo_id, orig_path, trash_path, deleted_at, kept_id, row_json FROM deleted_files ORDER BY id DESC"):
+        row = json.loads(r["row_json"])
+        out.append({"id": r["id"], "path": r["orig_path"], "deleted_at": r["deleted_at"], "size": row.get("size"),
+                    "thumb": row.get("thumb"), "kind": row.get("kind"),
+                    "present": os.path.exists(os.path.join(lib.lib_dir, *r["trash_path"].split("/")))})
+    return out
+
+
+def restore(lib: Library, del_ids: list[int]) -> dict:
+    _check_writable(lib)
+    c = lib.conn()
+    ensure_schema(c)
+    done, errors = 0, []
+    for did in del_ids:
+        r = c.execute("SELECT * FROM deleted_files WHERE id=?", (did,)).fetchone()
+        if not r:
+            continue
+        src = os.path.join(lib.lib_dir, *r["trash_path"].split("/"))
+        dst = lib.abs_path(r["orig_path"])
+        if os.path.exists(dst):
+            errors.append({"path": r["orig_path"], "error": "A file with that name is back in its place already."})
+            continue
+        try:
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            os.replace(src, dst)
+        except OSError as e:
+            errors.append({"path": r["orig_path"], "error": str(e)})
+            continue
+        row = json.loads(r["row_json"])
+        cols = {x[1] for x in c.execute("PRAGMA table_info(photos)")}
+        row = {k: v for k, v in row.items() if k in cols}
+        if c.execute("SELECT 1 FROM photos WHERE id=?", (row["id"],)).fetchone() or c.execute(
+            "SELECT 1 FROM photos WHERE path=?", (row["path"],)
+        ).fetchone():
+            row.pop("id")
+            c.execute("DELETE FROM photos WHERE path=?", (row["path"],))
+        c.execute(f"INSERT INTO photos ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
+        pid = c.execute("SELECT id FROM photos WHERE path=?", (row["path"],)).fetchone()[0]
+        for t in json.loads(r["tags_json"] or "[]"):
+            c.execute(
+                "INSERT OR IGNORE INTO photo_tags (photo_id, tag_id, source, confidence, status, note, updated_at)"
+                " VALUES (?,?,?,?,?,?,?)",
+                (pid, t["tag_id"], t["source"], t["confidence"], t["status"], t.get("note"), t.get("updated_at")),
+            )
+        c.execute("DELETE FROM deleted_files WHERE id=?", (did,))
+        c.commit()
+        done += 1
+    return {"restored": done, "errors": errors}
+
+
+def empty(lib: Library, del_ids: list[int] | None = None) -> dict:
+    """Remove files in Deleted for good. This can't be undone."""
+    _check_writable(lib)
+    c = lib.conn()
+    ensure_schema(c)
+    q = "SELECT id, trash_path, row_json FROM deleted_files"
+    rows = c.execute(q).fetchall() if del_ids is None else [
+        x for x in c.execute(q).fetchall() if x["id"] in set(del_ids)]
+    gone, freed = 0, 0
+    for r in rows:
+        p = os.path.join(lib.lib_dir, *r["trash_path"].split("/"))
+        try:
+            if os.path.exists(p):
+                freed += os.path.getsize(p)
+                os.remove(p)
+        except OSError:
+            continue
+        thumb = json.loads(r["row_json"]).get("thumb")
+        if thumb:
+            try:
+                os.remove(os.path.join(lib.lib_dir, *thumb.split("/")))
+            except OSError:
+                pass
+        c.execute("DELETE FROM deleted_files WHERE id=?", (r["id"],))
+        gone += 1
+    c.commit()
+    return {"removed": gone, "freed": freed}

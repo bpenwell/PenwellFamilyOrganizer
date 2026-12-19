@@ -202,9 +202,6 @@ def test_http_flow(server):
     assert call(server, f"/thumb/{pid}")[0] == 200
     st, img, _ = call(server, f"/media/{pid}")
     assert st == 200 and img[:2] == b"\xff\xd8"
-    # browse mode blocks edits
-    st, body, _ = call(server, "/api/tags", {"ids": [pid], "add": [{"group": "Things", "name": "boat"}]})
-    assert st == 403
     # posts without the app header are refused (blocks other websites)
     st, _, _ = call(server, "/api/settings", {"organize": True}, headers={"X-Family-Photos": "0"})
     assert st == 403
@@ -423,3 +420,129 @@ def test_tiles_and_response_cache(server, env, tmp_path):
     call(server, "/api/tags", {"ids": [pid], "add": [{"group": "Things", "name": "kite"}]})
     after = json.loads(call(server, "/api/facets")[1])
     assert after["tags"]["Things"][0]["name"] == "kite"
+
+
+def test_family_tags_survive_regroup_and_imports(lib):
+    from familyphotos.scanner import regroup_events
+
+    c = lib.conn()
+    # force a mixed event: put a 2009 photo into the 2005 lake event
+    lake = c.execute("SELECT event_id FROM photos WHERE path='Pictures/2005 Lake Trip/DSC0001.jpg'").fetchone()[0]
+    odd = c.execute("SELECT id FROM photos WHERE path='Pictures/Phone Backup/IMG_20090704_153012.jpg'").fetchone()[0]
+    c.execute("UPDATE photos SET event_id=? WHERE id=?", (lake, odd))
+    c.commit()
+    members = [r[0] for r in c.execute("SELECT id FROM photos WHERE event_id=?", (lake,))]
+    for pid in members:
+        lib.set_tag(pid, "Events", "2005 Lake Trip", "claude", 0.6, "review")
+    lib.set_tag(odd, "Places", "Grandma's house", "user")
+    lib.set_tag(odd, "Things", "cake", "claude", 0.9)
+    c.commit()
+    preview = regroup_events(lib)
+    assert preview["events_split"] >= 1 and preview["claude_tags_removed"] >= 1
+    assert c.execute("SELECT event_id FROM photos WHERE id=?", (odd,)).fetchone()[0] == lake  # preview changes nothing
+    regroup_events(lib, apply=True)
+    assert c.execute("SELECT event_id FROM photos WHERE id=?", (odd,)).fetchone()[0] != lake
+    tags = {(t["grp"], t["name"]) for t in lib.photo_tags(odd)}
+    assert ("Places", "Grandma's house") in tags and ("Things", "cake") in tags
+    assert ("Events", "2005 Lake Trip") not in tags
+    # a later Claude import can't overwrite or re-suggest over a family tag
+    with open(os.path.join(lib.lib_dir, "claude-tags", "z.json"), "w") as f:
+        json.dump({"photos": [{"path": "Pictures/Phone Backup/IMG_20090704_153012.jpg",
+                               "tags": [{"group": "Places", "name": "Grandma's house", "confidence": 0.3}]}]}, f)
+    claude_tags.import_pending(lib)
+    t = [t for t in lib.photo_tags(odd) if t["name"] == "Grandma's house"][0]
+    assert t["source"] == "user" and t["status"] == "ok"
+
+
+def test_search_forgives_typos(lib):
+    chips = search.parse_query(lib, "Alxe in Maine")
+    person = [c for c in chips if c["type"] == "tag" and c["group"] == "person"][0]
+    assert person["label"] == "Alex" and person["corrected_from"] == "alxe"
+    assert paths_of(lib, "Alxe in Mainee") == ["Pictures/Maine/IMG_1001.jpg"]
+
+
+def test_older_videos_get_previews(env, monkeypatch):
+    """Videos scanned without ffmpeg get a preview later from the background job."""
+    from familyphotos import posters, scanner
+
+    real = scanner.find_ffmpeg()
+    if not real:
+        pytest.skip("no ffmpeg here")
+    monkeypatch.setattr(scanner, "find_ffmpeg", lambda: None)
+    d = drives.list_drives()[0]
+    lib = Library.create(d["root"], os.path.join(d["root"], drives.LIB_DIR), "Test", d["volume_id"], "drive")
+    scan(lib)
+    c = lib.conn()
+    if not c.execute("SELECT COUNT(*) FROM photos WHERE kind='video' AND thumb IS NULL").fetchone()[0]:
+        pytest.skip("the sample drive has no video here (no ffmpeg on PATH to make one)")
+    monkeypatch.setattr(scanner, "find_ffmpeg", lambda: real)
+    job = posters.Posters(lib).start()
+    job.thread.join(120)
+    assert job.state == "done" and job.done >= 1 and job.failed == 0, job.status()
+    row = c.execute("SELECT thumb FROM photos WHERE kind='video'").fetchone()
+    assert row[0] and os.path.isfile(os.path.join(lib.lib_dir, row[0]))
+    from familyphotos.thumbcache import drive_store
+    assert drive_store(lib).get(row[0])
+    again = posters.Posters(lib).start()
+    again.thread.join(30)
+    assert again.total == 0
+
+
+def test_duplicates_delete_restore_empty(env):
+    """Exact copies and resized copies are found; deleting moves the file aside, keeps its tags, and can be undone."""
+    import shutil
+
+    from PIL import Image
+
+    from familyphotos import dupes
+
+    src = os.path.join(env, "Pictures", "Maine", "IMG_1001.jpg")
+    os.makedirs(os.path.join(env, "Copies"), exist_ok=True)
+    shutil.copy(src, os.path.join(env, "Copies", "IMG_1001 copy.jpg"))
+    with Image.open(src) as im:
+        im.resize((im.width // 2, im.height // 2)).save(os.path.join(env, "Copies", "small.jpg"), quality=70)
+    d = drives.list_drives()[0]
+    lib = Library.create(d["root"], os.path.join(d["root"], drives.LIB_DIR), "Test", d["volume_id"], "drive")
+    scan(lib)
+    c = lib.conn()
+    ids = {r["path"]: r["id"] for r in c.execute("SELECT id, path FROM photos")}
+    g = dupes.find_groups(lib)
+    grp = next(x for x in g["groups"] if any(i["path"] == "Pictures/Maine/IMG_1001.jpg" for i in x["items"]))
+    paths = {i["path"] for i in grp["items"]}
+    assert {"Copies/IMG_1001 copy.jpg", "Copies/small.jpg"} <= paths, paths
+    assert grp["kind"] == "similar"  # the small one is only a look-alike
+    keep = ids["Pictures/Maine/IMG_1001.jpg"]
+    copy = ids["Copies/IMG_1001 copy.jpg"]
+    lib.set_tag(copy, "Things", "lighthouse", "user", 1.0, "ok")
+    c.commit()
+    r = dupes.delete_files(lib, [copy], keep_id=keep)
+    assert r["moved"] == 1 and not r["errors"]
+    assert not os.path.exists(os.path.join(env, "Copies", "IMG_1001 copy.jpg"))
+    assert os.path.exists(os.path.join(lib.lib_dir, "Deleted", "Copies", "IMG_1001 copy.jpg"))
+    assert any(t["name"] == "lighthouse" and t["source"] == "user" for t in lib.photo_tags(keep))
+    assert not c.execute("SELECT 1 FROM photos WHERE id=?", (copy,)).fetchone()
+    # a rescan doesn't bring it back
+    scan(lib)
+    assert not c.execute("SELECT 1 FROM photos WHERE path='Copies/IMG_1001 copy.jpg'").fetchone()
+    deleted = dupes.list_deleted(lib)
+    assert len(deleted) == 1 and deleted[0]["present"]
+    assert dupes.restore(lib, [deleted[0]["id"]])["restored"] == 1
+    assert os.path.exists(os.path.join(env, "Copies", "IMG_1001 copy.jpg"))
+    back = c.execute("SELECT id FROM photos WHERE path='Copies/IMG_1001 copy.jpg'").fetchone()[0]
+    assert any(t["name"] == "lighthouse" for t in lib.photo_tags(back))
+    dupes.delete_files(lib, [back])
+    assert dupes.empty(lib)["removed"] == 1
+    assert not os.path.exists(os.path.join(lib.lib_dir, "Deleted", "Copies", "IMG_1001 copy.jpg"))
+    assert dupes.list_deleted(lib) == []
+
+
+def test_old_catalog_gets_look_hashes(lib):
+    from familyphotos import dupes
+
+    c = lib.conn()
+    c.execute("UPDATE photos SET dhash=NULL")
+    c.commit()
+    job = dupes.LookHasher(lib).start()
+    job.thread.join(60)
+    assert job.state == "done" and job.done >= 3
+    assert c.execute("SELECT COUNT(*) FROM photos WHERE kind='photo' AND thumb IS NOT NULL AND dhash IS NULL").fetchone()[0] == 0

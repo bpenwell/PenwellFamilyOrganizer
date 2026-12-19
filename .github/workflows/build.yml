@@ -41,6 +41,7 @@ jobs:
           --add-data "familyphotos/models;familyphotos/models"
           --collect-submodules cv2
           --collect-submodules pillow_heif
+          --collect-all imageio_ffmpeg
           run_app.py
       - name: Smoke test the exe
         shell: pwsh
@@ -51,6 +52,8 @@ jobs:
           $r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8799/api/drives
           Write-Output $r.Content
           Stop-Process -Id $p.Id
+      - name: Smoke test an in-app update (download, swap, restart)
+        run: python tests/smoke_update.py "dist/Family Photos.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: Family-Photos-windows

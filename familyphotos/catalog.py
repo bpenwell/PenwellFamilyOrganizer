@@ -169,7 +169,7 @@ class Library:
             c.row_factory = sqlite3.Row
             c.execute("PRAGMA foreign_keys = ON")
             # fewer trips to a slow external drive: big page cache, memory-mapped reads
-            c.execute("PRAGMA cache_size = -65536")
+            c.execute("PRAGMA cache_size = -16384")
             c.execute("PRAGMA mmap_size = 268435456")
             c.execute("PRAGMA temp_store = MEMORY")
             with _schema_lock:
@@ -193,6 +193,9 @@ class Library:
                     from .faces import ensure_schema
 
                     ensure_schema(c)
+                if "dhash" not in cols:  # look-alike hash for duplicates (v0.7.0)
+                    c.execute("ALTER TABLE photos ADD COLUMN dhash TEXT")
+                    c.commit()
             self._local.conn = c
         return c
 

@@ -11,7 +11,8 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import __version__, claude_tags, drives, faces, inventory, merge, metadata, paths, search, thumbcache
+from . import (__version__, claude_tags, drives, dupes, faces, inventory, merge, metadata, paths, posters, search,
+               thumbcache, updater)
 from .catalog import Library
 from .scanner import ScanJob
 
@@ -24,6 +25,11 @@ class AppState:
         self.scan: ScanJob | None = None
         self.faces: faces.FaceJob | None = None
         self.warmer = None
+        self.posters = None
+        self.looks = None
+
+    def scanning(self) -> bool:
+        return bool(self.scan and self.scan.state in ("starting", "finding", "reading", "grouping"))
 
     def require_lib(self) -> Library:
         if not self.lib:
@@ -31,10 +37,8 @@ class AppState:
         return self.lib
 
     def require_organize(self) -> Library:
-        lib = self.require_lib()
-        if lib.meta_get("organize", "0") != "1":
-            raise ApiError(403, "Turn on Organize mode for this drive to make changes.")
-        return lib
+        """Editing is always allowed once a library is open (there used to be a Browse/Organize switch)."""
+        return self.require_lib()
 
 
 class ApiError(Exception):
@@ -63,6 +67,12 @@ def open_library(volume_id: str) -> dict:
         if STATE.warmer:
             STATE.warmer.stop.set()
         STATE.warmer = thumbcache.Warmer(STATE.lib).start()
+        if STATE.posters:
+            STATE.posters.stop.set()
+        STATE.posters = posters.Posters(STATE.lib, busy=STATE.scanning).start()
+        if STATE.looks:
+            STATE.looks.stop.set()
+        STATE.looks = dupes.LookHasher(STATE.lib, busy=STATE.scanning).start()
     claude_tags.refresh(STATE.lib)
     s = paths.settings()
     s["last_volume_id"] = volume_id
@@ -233,7 +243,14 @@ def edit_tags(body: dict) -> dict:
                 (pid, int(tid)),
             )
             n += 1
-    if body.get("date"):
+    if body.get("date_from"):
+        src = c.execute("SELECT taken_at FROM photos WHERE id=?", (int(body["date_from"]),)).fetchone()
+        if not src or not src["taken_at"]:
+            raise ApiError(400, "That photo has no date to copy.")
+        for pid in ids:
+            c.execute("UPDATE photos SET taken_at=?, date_source='user' WHERE id=?", (src["taken_at"], pid))
+            n += 1
+    elif body.get("date"):
         date = body["date"]
         if not re.match(r"^\d{4}(-\d{2}(-\d{2})?)?$", date):
             raise ApiError(400, "Dates look like 1987, 1987-07 or 1987-07-04.")
@@ -243,6 +260,43 @@ def edit_tags(body: dict) -> dict:
             n += 1
     c.commit()
     return {"changed": n}
+
+
+def date_suggestions(pid: int) -> dict:
+    """Dates this photo probably should have: its copies and look-alikes, and its neighbours in the folder."""
+    lib = STATE.require_lib()
+    c = lib.conn()
+    me = c.execute("SELECT * FROM photos WHERE id=?", (pid,)).fetchone()
+    if not me:
+        raise ApiError(404, "Photo not found.")
+    cols = "id, path, filename, taken_at, date_source, thumb"
+    out, seen = [], {pid}
+
+    def add(rows, why):
+        for r in rows:
+            if r["id"] in seen or not r["taken_at"]:
+                continue
+            seen.add(r["id"])
+            d = dict(r)
+            d["why"] = why
+            d["reliable"] = r["date_source"] not in metadata.UNCERTAIN_SOURCES
+            out.append(d)
+
+    if me["quick_hash"]:
+        add(c.execute(f"SELECT {cols} FROM photos WHERE quick_hash=? AND status!='missing'", (me["quick_hash"],)), "Same file")
+    if me["dhash"]:
+        near = [r for r in c.execute(f"SELECT {cols}, dhash FROM photos WHERE folder=? AND dhash IS NOT NULL AND dhash!=''", (me["folder"],))
+                if dupes.looks_alike(me["dhash"], r["dhash"])]
+        add(near, "Looks the same")
+    neighbours = c.execute(
+        f"SELECT {cols} FROM photos WHERE folder=? AND status!='missing' AND id!=? ORDER BY filename", (me["folder"], pid)
+    ).fetchall()
+    names = [r["filename"] for r in neighbours]
+    import bisect
+
+    i = bisect.bisect(names, me["filename"])
+    add(neighbours[max(0, i - 3):i] + neighbours[i:i + 3], "Next to it in the folder")
+    return {"photo": {"id": me["id"], "taken_at": me["taken_at"], "date_source": me["date_source"]}, "suggestions": out[:12]}
 
 
 def list_plans() -> list[dict]:
@@ -382,17 +436,42 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"error": f"{type(e).__name__}: {e}"}, 500)
             except Exception:
                 pass
+        finally:
+            # each request runs on its own short-lived thread: close its database handles now
+            # instead of leaving them for the garbage collector
+            lib = STATE.lib
+            if lib is not None:
+                lib.close()
+            thumbcache.close_thread()
 
     # -- GET API
     def _get_api(self, path: str, params: dict):
         if path == "/api/status":
             return self._json({
                 "version": __version__,
+                "pid": os.getpid(),
+                "ffmpeg": _ffmpeg_name(),
+                "video_previews": STATE.posters.status() if STATE.posters and STATE.lib else None,
+                "look_hashes": STATE.looks.status() if STATE.looks and STATE.lib else None,
                 "library": STATE.lib.describe() if STATE.lib else None,
                 "drive": STATE.drive,
                 "scan": STATE.scan.status() if STATE.scan else None,
                 "last_volume_id": paths.settings().get("last_volume_id"),
             })
+        if path == "/api/update":
+            if params.get("check", [""])[0] == "1":
+                return self._json(updater.UPDATER.check(force=True))
+            return self._json(updater.UPDATER.status())
+        if path == "/api/duplicates":
+            lib = STATE.require_lib()
+            similar = params.get("similar", ["1"])[0] != "0"
+            return self._json(_cached(lib, "dupes", self.path, lambda: dupes.find_groups(lib, similar)))
+        if path == "/api/deleted":
+            lib = STATE.require_lib()
+            return self._json({"files": dupes.list_deleted(lib), "can_delete": (lib.info or {}).get("stored_on") != "computer"})
+        m = re.match(r"^/api/date-suggestions/(\d+)$", path)
+        if m:
+            return self._json(date_suggestions(int(m.group(1))))
         if path == "/api/drives":
             return self._json({"drives": drives.list_drives(), "last_volume_id": paths.settings().get("last_volume_id")})
         if path == "/api/folders":
@@ -429,7 +508,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/faces/person":
             return self._json(faces.person_faces(STATE.require_lib(), (params.get("name") or [""])[0]))
         if path == "/api/review":
-            return self._json({"items": claude_tags.review_items(STATE.require_lib())})
+            return self._json(claude_tags.review_groups(STATE.require_lib(), (params.get("grp") or [None])[0]))
         if path == "/api/events":
             return self._json({"events": events_list(params)})
         if path == "/api/places":
@@ -449,8 +528,45 @@ class Handler(BaseHTTPRequestHandler):
     def _post(self, path: str, body: dict):
         if path == "/api/open":
             return self._json(open_library(body.get("volume_id", "")))
+        if path == "/api/update/install":
+            with STATE.lock:
+                if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
+                    raise ApiError(409, "A scan is running. Update after it finishes.")
+            try:
+                return self._json(updater.UPDATER.start_install(restart_into))
+            except RuntimeError as e:
+                raise ApiError(409, str(e))
+        if path == "/api/duplicates/delete":
+            lib = STATE.require_lib()
+            ids = [int(i) for i in body.get("ids") or []]
+            keep = int(body["keep_id"]) if body.get("keep_id") else None
+            if not ids:
+                raise ApiError(400, "Pick at least one file.")
+            try:
+                return self._json(dupes.delete_files(lib, ids, keep))
+            except dupes.CantDelete as e:
+                raise ApiError(409, str(e))
+        if path == "/api/deleted/restore":
+            lib = STATE.require_lib()
+            try:
+                return self._json(dupes.restore(lib, [int(i) for i in body.get("ids") or []]))
+            except dupes.CantDelete as e:
+                raise ApiError(409, str(e))
+        if path == "/api/deleted/empty":
+            lib = STATE.require_lib()
+            if body.get("confirm") != "DELETE":
+                raise ApiError(400, "Type DELETE to confirm.")
+            ids = body.get("ids")
+            try:
+                return self._json(dupes.empty(lib, None if ids is None else [int(i) for i in ids]))
+            except dupes.CantDelete as e:
+                raise ApiError(409, str(e))
         if path == "/api/close":
             with STATE.lock:
+                for job in (STATE.warmer, STATE.posters, STATE.looks):
+                    if job:
+                        job.stop.set()
+                STATE.warmer = STATE.posters = None
                 if STATE.lib:
                     STATE.lib.close()
                 STATE.lib = STATE.drive = None
@@ -507,7 +623,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if path == "/api/review":
             lib = STATE.require_organize()
-            return self._json({"changed": claude_tags.review_decide(lib, body.get("decisions", []))})
+            changed = claude_tags.review_decide(lib, body.get("decisions", []))
+            left = lib.conn().execute("SELECT COUNT(*) FROM photo_tags WHERE status='review'").fetchone()[0]
+            return self._json({"changed": changed, "remaining": left})
         if path == "/api/faces/scan":
             return self._json(start_faces(bool(body.get("redo_all"))))
         if path == "/api/faces/cancel":
@@ -518,6 +636,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(faces_action(path, body))
         if path == "/api/events":
             return self._json(update_event(body))
+        if path == "/api/events/regroup":
+            from .scanner import regroup_events
+
+            lib = STATE.require_lib()
+            report = regroup_events(lib, apply=bool(body.get("apply")))
+            if report["applied"] and report["events_split"]:
+                claude_tags.write_work_list(lib)  # the new events go on Claude's list
+            return self._json(report)
         if path == "/api/inventory":
             lib = STATE.require_organize()
             p = (body.get("path") or "").strip().strip('"')
@@ -738,9 +864,45 @@ def _auto_import_loop(interval: int = 300) -> None:
             bg.close()
 
 
+_FFMPEG: list = []
+
+
+def _ffmpeg_name() -> str | None:
+    if not _FFMPEG:
+        from .scanner import find_ffmpeg
+
+        f = find_ffmpeg()
+        _FFMPEG.append(os.path.basename(f) if f else None)
+    return _FFMPEG[0]
+
+
+SERVER: ThreadingHTTPServer | None = None
+
+
+def restart_into(new_exe: str) -> None:
+    """Called by the updater once the new exe is in place: start it, then stop this copy."""
+    srv = SERVER
+    port = srv.server_address[1] if srv else 8765
+    with STATE.lock:
+        if STATE.warmer:
+            STATE.warmer.stop.set()
+            STATE.warmer = None
+        for job in (STATE.posters, STATE.looks):
+            if job:
+                job.stop.set()
+        if STATE.lib:
+            STATE.lib.close()
+    updater.launch(new_exe, port)
+    if srv:
+        # give the browser a moment to hear "restarting", then let go of the port
+        threading.Timer(1.0, srv.shutdown).start()
+
+
 def make_server(port: int = 0) -> ThreadingHTTPServer:
+    global SERVER
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     srv.daemon_threads = True
+    SERVER = srv
     if not os.environ.get("FAMILYPHOTOS_NO_AUTOIMPORT"):
         threading.Thread(target=_auto_import_loop, daemon=True).start()
     return srv

@@ -93,19 +93,24 @@ function queryString(extra = {}) {
   for (const [k, v] of Object.entries(extra)) p.set(k, v);
   return p.toString();
 }
-const organizeOn = () => S.lib && S.lib.organize;
+const organizeOn = () => !!S.lib;
 
 // ---------------------------------------------------------------- boot
 async function boot() {
   const st = await api('/api/status');
   if (st.scan && ['starting', 'finding', 'reading', 'grouping'].includes(st.scan.state)) return showScan(st.drive, st.library && st.library.name);
-  if (st.library) { S.lib = st.library; S.drive = st.drive; return showLibrary(); }
+  if (st.library) {
+    S.lib = st.library; S.drive = st.drive;
+    if (splitRoute(location.hash).view) return applyRoute();
+    return showLibrary();
+  }
   showPicker();
 }
 
 // ---------------------------------------------------------------- drive picker
-async function showPicker() {
+async function showPicker(fromRoute) {
   S.lib = null;
+  if (fromRoute !== true && location.hash && location.hash !== '#/') history.pushState(null, '', '#/');
   const root = h('div', { class: 'picker' },
     h('h1', {}, 'Family Photos'),
     h('div', { class: 'muted' }, 'Choose a drive to open. Plug in a drive any time and press Refresh.'),
@@ -266,21 +271,17 @@ function mergePanel() {
 }
 
 // ---------------------------------------------------------------- library shell
-const TABS = [['photos', 'Photos'], ['events', 'Events'], ['people', 'People'], ['review', 'Review'], ['places', 'Places'], ['library', 'Library']];
+const TABS = [['photos', 'Photos'], ['events', 'Events'], ['people', 'People'], ['review', 'Review'], ['dupes', 'Duplicates'], ['places', 'Places'], ['library', 'Library']];
 
 async function refreshLib() {
   const st = await api('/api/status');
   if (st.library) S.lib = st.library;
+  S.posters = st.video_previews;
 }
 
 function showLibrary() {
   const search = h('input', { type: 'search', placeholder: 'Search: "Alex baseball", "bonfire in Maine", "Sam when she was 10", "1990s Christmas"', value: S.q, 'aria-label': 'Search photos' });
   search.addEventListener('input', debounce(() => { S.q = search.value.trim(); if (S.view !== 'photos') S.view = 'photos'; renderView(); }, 350));
-  const org = h('input', { type: 'checkbox', checked: organizeOn(), id: 'orgmode' });
-  org.addEventListener('change', async () => {
-    const r = await guard(() => api('/api/settings', { organize: org.checked }));
-    if (r) { S.lib = r; toast(org.checked ? 'Organize mode on: you can tag and fix things on this drive.' : 'Browse mode: nothing can be changed.'); renderView(); } else org.checked = !org.checked;
-  });
   const reviewCount = S.lib.stats.review;
   put(app(), 
     h('header', { class: 'top' },
@@ -288,9 +289,7 @@ function showLibrary() {
       h('div', { class: 'search' }, search),
       h('nav', { class: 'tabs', id: 'tabs' }, TABS.map(([k, label]) =>
         h('button', { class: S.view === k ? 'on' : '', onclick: () => { S.view = k; renderView(); } },
-          label, k === 'review' && reviewCount ? ` (${reviewCount})` : ''))),
-      h('label', { class: 'mode', title: 'Browse mode can\'t change anything. Organize mode lets you tag, name people and confirm Claude\'s suggestions.' },
-        org, 'Organize'),
+          label, k === 'review' ? h('span', { id: 'review-count' }, reviewCount ? ` (${reviewCount.toLocaleString()})` : '') : null))),
       h('button', { onclick: async () => { await api('/api/close', {}); showPicker(); } }, 'Drives')),
     h('div', { id: 'view' }));
   renderView();
@@ -300,7 +299,9 @@ function renderView() {
   document.querySelectorAll('#tabs button').forEach((b, i) => b.classList.toggle('on', TABS[i][0] === S.view));
   const v = $('#view');
   if (!v) return;
-  ({ photos: viewPhotos, events: viewEvents, people: viewPeople, review: viewReview, places: viewPlaces, library: viewLibrary })[S.view](v);
+  shownKey = null;
+  if (S.view !== 'photos') { syncRoute(); shownKey = routeKey(location.hash); }
+  ({ photos: viewPhotos, events: viewEvents, people: viewPeople, review: viewReview, dupes: viewDuplicates, places: viewPlaces, library: viewLibrary })[S.view](v);
 }
 
 // ---------------------------------------------------------------- photos view
@@ -366,8 +367,8 @@ function renderChips(chips) {
   put(box);
   for (const c of chips) {
     const kind = c.type === 'tag' ? c.group : c.type === 'years' ? 'when' : c.type === 'age' ? 'age' : 'words';
-    add(box, h('span', { class: 'chip' + (c.missing_birth_date ? ' warn' : ''), title: c.missing_birth_date ? 'Add a birth date on the People tab to search by age' : null },
-      h('b', {}, kind), c.label));
+    add(box, h('span', { class: 'chip' + (c.missing_birth_date ? ' warn' : ''), title: c.missing_birth_date ? 'Add a birth date on the People tab to search by age' : c.corrected_from ? `You typed "${c.corrected_from}"` : null },
+      h('b', {}, kind), c.label, c.corrected_from ? h('span', { class: 'muted small' }, ' (did you mean)') : null));
   }
   const filterChip = (label, clear) => add(box, h('span', { class: 'chip' }, h('b', {}, 'filter'), label, h('button', { onclick: clear, 'aria-label': 'Remove filter' }, '×')));
   if (S.f.event != null) filterChip('One event', () => { S.f.event = null; refreshPhotos(); });
@@ -388,6 +389,7 @@ async function loadPhotos(reset) {
   if (loading && !reset) return;
   loading = true;
   const seq = ++photoSeq;
+  if (reset) { syncRoute(); shownKey = routeKey(location.hash); }
   const offset = reset ? 0 : S.items.length;
   // a small first page paints quickly; later pages are bigger
   const r = await guard(() => api('/api/photos?' + queryString({ offset, limit: reset ? 120 : 300 })));
@@ -498,6 +500,26 @@ function groupSelect(value = 'People') {
   return h('select', {}, GROUPS.map((g) => h('option', { value: g, selected: g === value }, g)));
 }
 
+function editDistance(a, b) {
+  a = a.toLowerCase(); b = b.toLowerCase();
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[a.length][b.length];
+}
+function closest(word, names) {
+  let best = null; let bestD = Infinity;
+  for (const n of names) {
+    const dist = editDistance(word, n);
+    if (dist < bestD) { best = n; bestD = dist; }
+  }
+  const allowed = word.length <= 4 ? 1 : word.length <= 8 ? 2 : 3;
+  return best && bestD > 0 && bestD <= allowed ? best : null;
+}
+
 async function addTagDialog(ids, after) {
   const tags = await tagOptions();
   const grp = groupSelect('People');
@@ -509,8 +531,16 @@ async function addTagDialog(ids, after) {
     h('div', {}, h('label', {}, 'Kind of tag'), grp, h('label', {}, 'Tag'), name, dl,
       h('p', { class: 'small muted' }, 'Places can have levels separated by / so "Maine" also finds USA/Maine/Bar Harbor.')),
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async () => {
-      if (!name.value.trim()) return toast('Type a tag.');
-      const r = await guard(() => api('/api/tags', { ids, add: [{ group: grp.value, name: name.value.trim() }] }));
+      let typed = name.value.trim();
+      if (!typed) return toast('Type a tag.');
+      const same = tags.filter((t) => t.grp === grp.value);
+      const exact = same.find((t) => t.name.toLowerCase() === typed.toLowerCase());
+      if (exact) typed = exact.name; // reuse the existing spelling and capitals
+      else {
+        const near = closest(typed, same.map((t) => t.name));
+        if (near && confirm(`Did you mean "${near}"?\n\nOK uses "${near}". Cancel keeps "${typed}" as a new tag.`)) typed = near;
+      }
+      const r = await guard(() => api('/api/tags', { ids, add: [{ group: grp.value, name: typed }] }));
       if (r) { close(); S.tagsCache = null; toast('Tag added.'); await refreshLib(); if (after) after(); else refreshPhotos(); }
     } }, 'Add')]);
 }
@@ -542,7 +572,15 @@ function setDateDialog(ids, after) {
 
 // ---------------------------------------------------------------- viewer
 let viewerIdx = 0;
-function openViewer(idx) {
+let viewerList = null; // photos shown from somewhere other than the main grid (e.g. Review)
+let viewerOnClose = null;
+const vItems = () => viewerList || S.items;
+function openViewerList(list, idx, onClose) {
+  viewerList = list; viewerOnClose = onClose || null;
+  openViewer(idx, true);
+}
+function openViewer(idx, keepList) {
+  if (!keepList) { viewerList = null; viewerOnClose = null; }
   viewerIdx = idx;
   let v = $('.viewer');
   if (!v) {
@@ -551,6 +589,7 @@ function openViewer(idx) {
   }
   renderViewer();
   v.focus();
+  if (!routing && !viewerPushed && !/[?&]photo=/.test(location.hash)) { viewerPushed = true; syncRoute('push'); }
 }
 document.addEventListener('keydown', (e) => {
   if (!$('.viewer') || $('.modal-bg')) return;
@@ -559,18 +598,27 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowRight') step(1);
   if (e.key === 'ArrowLeft') step(-1);
 });
-function closeViewer() { const v = $('.viewer'); if (v) v.remove(); }
+function closeViewer() {
+  const v = $('.viewer');
+  if (v) v.remove();
+  const cb = viewerOnClose;
+  viewerList = null; viewerOnClose = null;
+  if (viewerPushed) { viewerPushed = false; routing = true; history.back(); setTimeout(() => { routing = false; }, 0); }
+  else syncRoute('replace');
+  if (cb) cb();
+}
 async function step(d) {
   const n = viewerIdx + d;
   if (n < 0) return;
-  if (n >= S.items.length) { if (S.items.length < S.total) await loadPhotos(false); else return; }
-  if (n < S.items.length) { viewerIdx = n; renderViewer(); }
+  if (!viewerList && n >= S.items.length) { if (S.items.length < S.total) await loadPhotos(false); else return; }
+  if (n < vItems().length) { viewerIdx = n; renderViewer(); }
 }
 
 async function renderViewer() {
   const v = $('.viewer');
-  const it = S.items[viewerIdx];
+  const it = vItems()[viewerIdx];
   if (!v || !it) return;
+  if (/[?&]photo=/.test(location.hash)) syncRoute('replace'); // arrows change the photo without adding Back steps
   const media = it.kind === 'document'
     ? (/\.(pdf|txt|md)$/i.test(it.filename)
       ? h('iframe', { src: `/media/${it.id}`, title: it.filename, style: { width: '100%', height: '100vh', border: 'none', background: '#fff' } })
@@ -580,27 +628,33 @@ async function renderViewer() {
     ? h('video', { src: `/media/${it.id}`, controls: true, autoplay: true, poster: it.thumb ? `/thumb/${it.id}?s=l` : null })
     : h('img', { src: it.thumb ? `/thumb/${it.id}?s=l` : '', alt: it.filename });
   if (it.kind === 'photo') { const full = new Image(); full.onload = () => { media.src = full.src; }; full.src = `/media/${it.id}`; }
-  const info = h('div', { class: 'info' }, h('div', { class: 'muted' }, 'Loading…'));
+  const closeX = () => h('button', { class: 'vclose', onclick: closeViewer, 'aria-label': 'Close', title: 'Close (Esc)' }, '✕');
+  const info = h('div', { class: 'info' }, h('div', { class: 'vhead' }, h('div', { class: 'muted' }, 'Loading…'), closeX()));
   put(v, 
     h('div', { class: 'stage' }, media,
       h('button', { class: 'nav prev', onclick: () => step(-1), 'aria-label': 'Previous' }, '‹'),
       h('button', { class: 'nav next', onclick: () => step(1), 'aria-label': 'Next' }, '›'),
-      h('button', { class: 'close', onclick: closeViewer }, 'Close (Esc)')),
+      h('button', { class: 'close m-only', onclick: closeViewer, 'aria-label': 'Close' }, '✕')),
     info);
   const d = await guard(() => api(`/api/photo/${it.id}`));
-  if (!d || S.items[viewerIdx] !== it) return;
+  if (!d || vItems()[viewerIdx] !== it) return;
   const byGroup = {};
   for (const t of d.tags) (byGroup[t.grp] = byGroup[t.grp] || []).push(t);
   const org = organizeOn();
   const tagEl = (t) => h('span', { class: `tag ${t.status}`, title: `${t.source === 'claude' ? 'Suggested by Claude' : t.source === 'file' ? 'From the file' : t.source === 'user' ? 'Added by family' : t.source === 'face' ? (t.confidence < 1 ? 'Recognized face' : 'Face named by family') : t.source}${t.confidence < 1 ? `, ${Math.round(t.confidence * 100)}% sure` : ''}${t.status === 'review' ? ' (needs a check)' : ''}` },
     t.name.split('/').join(' › '), t.status === 'review' ? ' ?' : '',
+    t.status === 'review' ? h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, 'aria-label': 'Keep tag', title: 'Claude wasn\'t sure. Keep it?', onclick: async () => {
+      const r = await guard(() => api('/api/review', { decisions: [{ photo_id: it.id, tag_id: t.id, accept: true }] }));
+      if (r) { setReviewCount(r.remaining); renderViewer(); }
+    } }, '✓') : null,
     org && t.status !== 'rejected' ? h('button', { class: 'link', style: { color: '#ccc', padding: 0 }, 'aria-label': 'Remove tag', onclick: async () => {
-      if (await guard(() => api('/api/tags', { ids: [it.id], remove: [t.id] }))) renderViewer();
+      if (await guard(() => api('/api/tags', { ids: [it.id], remove: [t.id] }))) { if (t.status === 'review') setReviewCount(S.lib.stats.review - 1); renderViewer(); }
     } }, '×') : null);
   const ageLine = d.ages.length ? d.ages.map((a) => `${a.name} ${a.age}`).join(', ') : null;
   put(info, 
-    h('h2', { style: { marginTop: 0 } }, fmtDate(d.taken_at, true)),
-    h('div', { class: UNCERTAIN.has(d.date_source) ? 'warn small' : 'muted small' }, 'Date from ', SOURCE_LABEL[d.date_source] || 'unknown'),
+    h('div', { class: 'vhead' }, h('h2', { style: { margin: 0 } }, fmtDate(d.taken_at, true)), closeX()),
+    h('div', { class: UNCERTAIN.has(d.date_source) ? 'warn small' : 'muted small' }, 'Date from ', SOURCE_LABEL[d.date_source] || 'unknown', ' ',
+      h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => fixDateDialog([it.id], renderViewer) }, 'Wrong date?')),
     ageLine ? h('div', { class: 'small', style: { marginTop: '4px' } }, 'Ages: ', ageLine) : null,
     h('dl', {},
       h('dt', {}, 'File'), h('dd', {}, d.filename),
@@ -615,8 +669,9 @@ async function renderViewer() {
     org ? h('div', { class: 'row', style: { marginTop: '12px' } },
       h('button', { onclick: () => addTagDialog([it.id], renderViewer) }, 'Add tag'),
       h('button', { onclick: () => thisIsDialog([it.id], renderViewer) }, 'This is…'),
-      h('button', { onclick: () => setDateDialog([it.id], renderViewer) }, 'Set date'))
-      : h('p', { class: 'small muted' }, 'Turn on Organize to add or fix tags.'),
+      h('button', { onclick: () => fixDateDialog([it.id], renderViewer) }, 'Fix date'),
+      h('button', { class: 'danger', onclick: () => confirmDelete([it.id], null, () => { closeViewer(); if (S.view === 'photos') refreshPhotos(); else renderView(); }) }, 'Delete file…'))
+      : null,
     h('div', { style: { marginTop: '16px' } },
       h('div', { class: 'small muted' }, 'Stories'),
       d.stories.length ? d.stories.map((s) => h('div', { style: { background: '#262624', borderRadius: '8px', padding: '8px 10px', margin: '6px 0' } },
@@ -631,7 +686,6 @@ async function renderViewer() {
         : h('div', { class: 'small muted' }, 'No stories yet.'),
       org ? h('button', { style: { marginTop: '6px' }, onclick: () => storyDialog(d, renderViewer) }, 'Add a story') : null),
     d.dupes.length ? h('div', { style: { marginTop: '14px' } }, h('div', { class: 'small muted' }, 'Same file also at'), d.dupes.map((x) => h('div', { class: 'small' }, x.path))) : null,
-    h('div', { class: 'small muted', style: { marginTop: '14px', wordBreak: 'break-all' } }, d.path),
     !d.browser_can_show && d.kind === 'video' ? h('p', { class: 'small warn' }, 'This video format may not play in the browser. Open it from the folder instead.') : null);
 }
 
@@ -674,6 +728,7 @@ async function viewEvents(v) {
   const status = h('select', {}, [['', 'All events'], ['untagged', 'Not tagged yet'], ['review', 'Needs a check'], ['tagged', 'Tagged by Claude'], ['confirmed', 'Confirmed']].map(([k, l]) => h('option', { value: k }, l)));
   const box = h('div', { class: 'events' }, h('div', { class: 'muted' }, 'Loading…'));
   put(v, h('main', { class: 'content' },
+    regroupPanel(),
     h('div', { class: 'row' }, h('h2', { style: { margin: 0 } }, 'Events'), status, h('span', { class: 'muted small' }, 'Groups of photos from the same folder taken close together. Claude names them with the specific place and occasion; you can confirm or fix them.')),
     h('div', { style: { height: '12px' } }), box));
   const load = async () => {
@@ -681,26 +736,68 @@ async function viewEvents(v) {
     if (!r) return;
     put(box);
     if (!r.events.length) add(box, h('div', { class: 'empty' }, 'No events here.'));
-    for (const e of r.events.slice(0, 600)) {
-      const name = h('input', { type: 'text', value: e.name || '', placeholder: 'Event name, e.g. 2005 Lake Tahoe Trip', disabled: !organizeOn() });
-      const place = h('input', { type: 'text', value: e.place || '', placeholder: 'Place, e.g. USA/California/Lake Tahoe', disabled: !organizeOn() });
-      const open = () => { resetFilterOnly(); S.f.event = e.id; S.q = ''; S.view = 'photos'; showLibrary(); };
-      add(box, h('div', { class: 'event' },
-        e.cover_id ? h('img', { src: `/thumb/${e.cover_id}?s=l`, alt: '', onclick: open, loading: 'lazy' }) : h('div', { style: { height: '40px' } }),
-        h('div', { class: 'body' },
-          h('div', { class: 'row' }, h('b', {}, e.name || (e.folder || '(top of drive)').split('/').pop()), h('span', { class: 'spacer' }), h('span', { class: 'badge' + (e.status === 'untagged' ? ' grey' : '') }, e.status)),
-          h('div', { class: 'small muted' }, `${e.start_at ? fmtDate(e.start_at) : 'Unknown date'}${e.end_at && e.end_at.slice(0, 10) !== (e.start_at || '').slice(0, 10) ? ' – ' + fmtDate(e.end_at) : ''} · ${e.photo_count} ${e.photo_count === 1 ? 'item' : 'items'}`),
-          h('div', { class: 'small muted', style: { wordBreak: 'break-all' } }, e.folder),
-          name, place,
-          h('div', { class: 'row' }, h('button', { onclick: open }, 'View photos'),
-            organizeOn() ? h('button', { onclick: () => storyDialog({ event: e }, load) }, 'Add story') : null,
-            organizeOn() ? h('button', { class: 'primary', onclick: async () => {
-              if (await guard(() => api('/api/events', { id: e.id, name: name.value, place: place.value }))) { toast('Event confirmed.'); S.tagsCache = null; }
-            } }, 'Confirm') : null))));
-    }
+    for (const e of r.events.slice(0, 600)) add(box, eventCard(e, load));
   };
   status.addEventListener('change', load);
   load();
+}
+
+function regroupPanel() {
+  const box = h('div', { class: 'panel', style: { display: 'none' } });
+  const describe = (r) => [
+    h('b', {}, r.applied ? 'Done. ' : `${r.events_split.toLocaleString()} events mix photos from different years, or mix dated photos with ones whose date is only a guess.`),
+    r.applied ? `Split ${r.events_split} events: ${r.photos_moved.toLocaleString()} photos moved into ${r.new_events} new events, which are now on Claude's list to be named.` : '',
+    !r.applied ? h('p', { class: 'small' },
+      `Fixing them moves ${r.photos_moved.toLocaleString()} photos into ${r.new_events} new events. The biggest part of each event keeps its name. `
+      + `The moved photos lose the ${r.claude_tags_removed.toLocaleString()} event-wide tags Claude gave the old event (its name, place, occasion or setting), and Claude names the new events next. `
+      + 'Tags you added, tags from the files, and Claude\'s tags for what is in each photo all stay. Events you confirmed are not touched.') : null,
+    !r.applied && r.examples.length ? h('ul', { class: 'small' }, r.examples.map((e) => h('li', {}, `${e.event}: keeps ${e.keeps}; splits off ${e.split_off.join(' and ')}`))) : null,
+    !r.applied ? h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async () => {
+      const done = await guard(() => api('/api/events/regroup', { apply: true }));
+      if (done) { put(box, describe(done)); S.tagsCache = null; await refreshLib(); setReviewCount(S.lib.stats.review); }
+    } }, `Fix ${r.events_split} events`)) : null,
+  ];
+  api('/api/events/regroup', { apply: false }).then((r) => {
+    if (r.events_split) { put(box, describe(r)); box.style.display = ''; }
+  }).catch(() => {});
+  return box;
+}
+
+const EVENT_STATUS = { untagged: ['Waiting for Claude', ' grey'], review: ['Needs a check', ' warnb'], tagged: ['Named by Claude', ''], confirmed: ['Confirmed', ' ok'] };
+
+function eventCard(e, reload) {
+  const open = () => { resetFilterOnly(); S.f.event = e.id; S.q = ''; S.view = 'photos'; showLibrary(); };
+  const [statusText, statusCls] = EVENT_STATUS[e.status] || [e.status, ''];
+  const body = h('div', { class: 'body' });
+  const showView = () => put(body,
+    h('div', { class: 'row' }, h('b', { class: 'ev-name' }, e.name || (e.folder || '(top of drive)').split('/').pop()), h('span', { class: 'spacer' }), h('span', { class: 'badge' + statusCls }, statusText)),
+    e.place ? h('div', { class: 'small' }, e.place.split('/').join(' › ')) : null,
+    h('div', { class: 'small muted' }, `${e.start_at ? fmtDate(e.start_at) : 'Unknown date'}${e.end_at && e.end_at.slice(0, 10) !== (e.start_at || '').slice(0, 10) ? ' – ' + fmtDate(e.end_at) : ''} · ${e.photo_count} ${e.photo_count === 1 ? 'item' : 'items'}`),
+    h('div', { class: 'small muted ev-folder', title: e.folder }, e.folder || '(top of drive)'),
+    h('div', { class: 'row', style: { marginTop: '4px' } },
+      h('button', { onclick: open }, 'View photos'),
+      h('button', { onclick: showEdit }, e.status === 'confirmed' ? 'Edit' : 'Name it'),
+      h('button', { class: 'link', onclick: () => storyDialog({ event: e }, reload) }, 'Add story')));
+  function showEdit() {
+    const name = h('input', { type: 'text', value: e.name || '', placeholder: 'Event name, e.g. 2005 Lake Tahoe Trip' });
+    const place = h('input', { type: 'text', value: e.place || '', placeholder: 'Place, e.g. USA/California/Lake Tahoe' });
+    put(body,
+      h('label', { class: 'small muted' }, 'Event name'), name,
+      h('label', { class: 'small muted' }, 'Place (country/state/town)'), place,
+      h('div', { class: 'row' },
+        h('button', { onclick: showView }, 'Cancel'),
+        h('button', { class: 'primary', onclick: async () => {
+          if (await guard(() => api('/api/events', { id: e.id, name: name.value, place: place.value }))) {
+            Object.assign(e, { name: name.value.trim() || null, place: place.value.trim() || null, status: 'confirmed' });
+            toast('Saved. Claude won\'t change this event now.'); S.tagsCache = null; showView();
+          }
+        } }, 'Save')));
+    name.focus();
+  }
+  showView();
+  return h('div', { class: 'event' },
+    e.cover_id ? h('img', { src: `/thumb/${e.cover_id}?s=l`, alt: '', onclick: open, loading: 'lazy' }) : h('div', { class: 'ev-nocover', onclick: open }, '📄'),
+    body);
 }
 
 // ---------------------------------------------------------------- people
@@ -921,34 +1018,104 @@ async function viewPeople(v) {
 }
 
 // ---------------------------------------------------------------- review
+const GROUP_WORDS = { People: 'Person', Places: 'Place', Events: 'Event', Occasions: 'Occasion', Activities: 'Activity', Things: 'Thing', Setting: 'Setting', Keywords: 'Keyword' };
+let reviewFilter = '';
+
+function setReviewCount(n) {
+  if (S.lib) S.lib.stats.review = n;
+  const el = $('#review-count');
+  if (el) el.textContent = n ? ` (${n.toLocaleString()})` : '';
+}
+
 async function viewReview(v) {
-  const r = await guard(() => api('/api/review'));
+  const r = await guard(() => api('/api/review' + (reviewFilter ? `?grp=${encodeURIComponent(reviewFilter)}` : '')));
   if (!r) return;
-  const org = organizeOn();
-  const groups = {};
-  for (const it of r.items) (groups[`${it.grp}|${it.name}`] = groups[`${it.grp}|${it.name}`] || []).push(it);
+  setReviewCount(r.total);
+  const counter = h('span', {}, r.total.toLocaleString());
+  const filter = h('select', { 'aria-label': 'Show' },
+    h('option', { value: '' }, `Everything (${r.total.toLocaleString()})`),
+    GROUPS.filter((g) => r.by_group[g]).map((g) => h('option', { value: g, selected: reviewFilter === g }, `${g} (${r.by_group[g].toLocaleString()})`)));
+  filter.addEventListener('change', () => { reviewFilter = filter.value; syncRoute(); viewReview(v); });
+
   const decide = async (decisions) => {
-    if (!org) return toast('Turn on Organize (top right) to confirm tags.');
-    if (await guard(() => api('/api/review', { decisions }))) { await refreshLib(); viewReview(v); }
+    const res = await guard(() => api('/api/review', { decisions }));
+    if (res) { setReviewCount(res.remaining); counter.textContent = res.remaining.toLocaleString(); }
+    return res;
   };
-  put(v, h('main', { class: 'content', style: { maxWidth: '1100px' } },
-    h('h2', {}, 'Review Claude\'s suggestions'),
-    h('p', { class: 'muted' }, 'These are tags Claude wasn\'t sure about. Keep the right ones and drop the wrong ones. Specific places only get applied automatically when Claude has strong evidence.'),
-    !Object.keys(groups).length ? h('div', { class: 'empty' }, 'Nothing to review right now.') : null,
-    Object.entries(groups).map(([key, items]) => {
-      const [grp, name] = key.split('|');
-      return h('div', { class: 'panel reviewgroup' },
-        h('div', { class: 'row' }, h('span', { class: 'badge' }, grp), h('b', {}, name.split('/').join(' › ')), h('span', { class: 'muted small' }, `${items.length} photos`),
-          h('span', { class: 'spacer' }),
-          h('button', { onclick: () => decide([{ tag_id: items[0].tag_id, accept: true, all: true }]) }, 'Keep all'),
-          h('button', { onclick: () => decide([{ tag_id: items[0].tag_id, accept: false, all: true }]) }, 'Drop all')),
-        items[0].note ? h('div', { class: 'small muted' }, items[0].note) : null,
-        h('div', { class: 'thumbs', style: { marginTop: '8px' } }, items.map((it) => h('div', { class: 't' },
-          h('img', { src: `/thumb/${it.photo_id}`, alt: '', loading: 'lazy' }),
-          h('div', { class: 'row small' }, `${Math.round(it.confidence * 100)}%`, h('span', { class: 'spacer' }),
-            h('button', { class: 'link', title: 'Keep', onclick: () => decide([{ photo_id: it.photo_id, tag_id: it.tag_id, accept: true }]) }, '✓'),
-            h('button', { class: 'link', title: 'Drop', onclick: () => decide([{ photo_id: it.photo_id, tag_id: it.tag_id, accept: false }]) }, '✗'))))));
-    })));
+
+  const groupCard = (g) => {
+    let left = g.count;
+    const isEvent = g.grp === 'Events';
+    const countEl = h('span', { class: 'muted' }, `${left.toLocaleString()} ${left === 1 ? 'photo' : 'photos'}`);
+    const tiles = h('div', { class: 'rv-tiles' });
+    const card = h('section', { class: 'panel rv-group' });
+    const shrink = (n = 1) => {
+      left -= n;
+      countEl.textContent = `${left.toLocaleString()} ${left === 1 ? 'photo' : 'photos'}`;
+      if (left <= 0) { card.classList.add('rv-gone'); setTimeout(() => card.remove(), 250); }
+    };
+    const tile = (it) => {
+      const el = h('div', { class: 'rv-tile' });
+      const act = async (accept) => {
+        el.classList.add('rv-gone');
+        const res = await decide([{ photo_id: it.photo_id, tag_id: g.tag_id, accept }]);
+        if (!res) { el.classList.remove('rv-gone'); return; }
+        setTimeout(() => el.remove(), 200);
+        shrink();
+        toast(accept ? `Kept "${g.name.split('/').pop()}".` : `Removed "${g.name.split('/').pop()}" from that photo.`);
+      };
+      const pct = Math.round(it.confidence * 100);
+      const others = h('div', { class: 'rv-others' });
+      const drawOthers = () => put(others, it.other_tags.length ? it.other_tags.map((t) => h('span', { class: 'rv-chip' + (t.status === 'review' ? ' unsure' : ''), title: `${t.grp}${t.source === 'claude' ? `, from Claude (${Math.round(t.confidence * 100)}% sure)` : t.source === 'user' ? ', added by family' : ', from the file'}` },
+        t.name.split('/').pop(),
+        h('button', { 'aria-label': `Remove ${t.name}`, title: 'Remove this tag from this photo', onclick: async () => {
+          if (await guard(() => api('/api/tags', { ids: [it.photo_id], remove: [t.id] }))) {
+            it.other_tags = it.other_tags.filter((x) => x.id !== t.id); drawOthers();
+            if (t.status === 'review') { S.lib.stats.review -= 1; setReviewCount(S.lib.stats.review); }
+          }
+        } }, '×'))) : h('span', { class: 'small muted' }, 'No other tags'));
+      drawOthers();
+      add(el,
+        h('button', { class: 'rv-img', title: 'Open the photo with all its tags', onclick: () => {
+          const list = g.items.map((x) => ({ id: x.photo_id, filename: x.path.split('/').pop(), kind: /\.(mp4|m4v|mov|avi|mpg|mpeg|wmv|3gp|mts|m2ts|mkv)$/i.test(x.path) ? 'video' : /\.(pdf|txt|md|docx?|rtf|odt|xlsx?|pptx?)$/i.test(x.path) ? 'document' : 'photo', thumb: x.thumb, taken_at: x.taken_at, date_source: x.date_source }));
+          openViewerList(list, g.items.indexOf(it), () => { if (S.view === 'review') renderView(); });
+        } },
+          it.thumb ? h('img', { src: `/thumb/${it.photo_id}`, alt: '', loading: 'lazy', decoding: 'async' }) : h('div', { class: 'noimg' }, it.path.split('/').pop())),
+        h('div', { class: 'rv-meta' },
+          h('div', { class: 'rv-conf', title: `Claude was ${pct}% sure this tag fits` }, h('i', { style: { width: `${pct}%` } })),
+          h('span', { class: 'small muted' }, `${pct}% sure · ${it.taken_at ? it.taken_at.slice(0, 4) : 'no date'}`),
+          h('div', { class: 'small muted' }, 'Also tagged:'), others),
+        h('div', { class: 'rv-actions' },
+          h('button', { class: 'rv-yes', onclick: () => act(true) }, isEvent ? '✓ Belongs' : '✓ Keep'),
+          h('button', { class: 'rv-no', onclick: () => act(false) }, '✕ Remove')));
+      return el;
+    };
+    g.items.forEach((it) => add(tiles, tile(it)));
+    const all = async (accept) => {
+      const res = await decide([{ tag_id: g.tag_id, accept, all: true }]);
+      if (res) { toast(accept ? `Kept "${g.name}" on all ${left} photos.` : `Removed "${g.name}" from all ${left} photos.`); shrink(left); }
+    };
+    add(card,
+      h('div', { class: 'rv-head' },
+        h('div', {},
+          h('div', { class: 'small muted' }, isEvent ? 'Claude grouped these photos into the event' : `${GROUP_WORDS[g.grp] || g.grp} Claude suggested`),
+          h('div', { class: 'rv-title' }, g.name.split('/').join(' › ')),
+          countEl),
+        h('div', { class: 'row' },
+          h('button', { class: 'rv-yes', onclick: () => all(true) }, isEvent ? 'All belong' : 'Keep all'),
+          h('button', { class: 'rv-no', onclick: () => all(false) }, isEvent ? 'None belong' : 'Remove from all'))),
+      g.items[0] && g.items[0].note ? h('div', { class: 'small muted' }, `Claude's note: ${g.items[0].note}`) : null,
+      tiles,
+      g.count > g.items.length ? h('div', { class: 'small muted', style: { marginTop: '8px' } }, `Showing the first ${g.items.length}. The rest appear here as you go.`) : null);
+    return card;
+  };
+
+  put(v, h('main', { class: 'content', style: { maxWidth: '1200px' } },
+    h('div', { class: 'row' }, h('h2', { style: { margin: 0 } }, 'Check Claude\'s suggestions'), h('span', { class: 'spacer' }), h('span', { class: 'muted small' }, 'Show'), filter),
+    h('p', { class: 'muted' },
+      'Claude tags most photos by itself. These are the ', counter, ' tags it wasn\'t sure about (under 80% confident). ',
+      'Press Keep if the tag is right for that photo, or Remove if it isn\'t. Click a photo to see it bigger with all its tags. Your photos are never changed, and you can always add a tag back.'),
+    !r.groups.length ? h('div', { class: 'empty' }, 'All caught up. Nothing to check right now.') : r.groups.map(groupCard)));
 }
 
 // ---------------------------------------------------------------- places
@@ -979,6 +1146,10 @@ async function viewLibrary(v) {
       stat('Drive', `${S.drive ? S.drive.label || '' : ''} ${S.drive ? '(' + S.drive.letter + ')' : ''}`),
       stat('Catalog kept', S.lib.stored_on === 'computer' ? 'On this computer (the drive itself is not written to)' : 'On the drive, in _PhotoLibrary'),
       stat('Photos', (s.photos || 0).toLocaleString()), stat('Videos', (s.videos || 0).toLocaleString()),
+      S.posters && S.posters.total ? stat('Video previews', S.posters.state === 'working'
+        ? `Making previews for older videos: ${S.posters.done.toLocaleString()} of ${S.posters.total.toLocaleString()} done`
+        : `${S.posters.done.toLocaleString()} made${S.posters.failed ? `, ${S.posters.failed} videos couldn't be read` : ''}`) : null,
+      S.posters && S.posters.state === 'no-ffmpeg' ? stat('Video previews', 'Not available in this copy (ffmpeg missing)') : null,
       s.documents ? stat('Documents', s.documents.toLocaleString()) : null, stat('Stories', (s.stories || 0).toLocaleString()),
       stat('Total size', fmtBytes(s.bytes)), stat('Years', s.first_year ? `${s.first_year} – ${s.last_year}` : '—'),
       stat('Approximate dates', (s.uncertain || 0).toLocaleString()), stat('With GPS', (s.gps || 0).toLocaleString()),
@@ -1001,6 +1172,10 @@ async function viewLibrary(v) {
           const r = await guard(() => api('/api/claude/import', {}));
           if (r) { out.textContent = r.files ? `Imported ${r.files} file(s): ${r.applied} tags applied, ${r.review} to review, ${r.events} events named, ${r.dates} dates estimated.` : 'No new results from Claude yet.'; S.tagsCache = null; await refreshLib(); }
         } }, 'Import Claude\'s new tags')), out),
+    h('h2', {}, 'Deleted files'),
+    deletedPanel(),
+    h('h2', {}, 'App updates'),
+    updatesPanel(),
     h('h2', {}, 'Bring in tags and stories from another drive'),
     mergePanel(),
     h('h2', {}, 'Import file fingerprints from a survey'),
@@ -1010,5 +1185,299 @@ async function viewLibrary(v) {
       h('p', { class: 'muted' }, 'Proposed changes to files (moves, renames, duplicates set aside). Nothing here runs by itself; each plan is applied by a script that asks first and writes an undo file.'),
       !plans.plans.length ? h('div', { class: 'muted' }, 'No plans yet.') : plans.plans.map((p) => h('details', {}, h('summary', {}, `${p.name} (${fmtBytes(p.size)})`), h('pre', { class: 'plan' }, p.preview))))));
 }
+
+// ---------------------------------------------------------------- dates, duplicates, deleting
+async function fixDateDialog(ids, after) {
+  const sug = await guard(() => api(`/api/date-suggestions/${ids[0]}`));
+  if (!sug) return;
+  const typed = h('input', { type: 'text', placeholder: '1987, 1987-07 or 1987-07-04' });
+  const many = ids.length > 1 ? ` (and ${ids.length - 1} more)` : '';
+  let closeIt;
+  const save = async (payload) => {
+    const r = await guard(() => api('/api/tags', { ids, ...payload }));
+    if (r) { closeIt(); toast('Date fixed. The photo now sorts with the right ones.'); if (after) after(); }
+  };
+  const rows = sug.suggestions.map((x) => h('div', { class: 'fd-row' },
+    x.thumb ? h('img', { src: `/thumb/${x.id}`, alt: '', loading: 'lazy' }) : h('div', { class: 'fd-noimg' }),
+    h('div', { class: 'fd-text' },
+      h('div', {}, h('b', {}, fmtDate(x.taken_at, true)), x.reliable ? null : h('span', { class: 'warn small' }, ' (approximate)')),
+      h('div', { class: 'small muted' }, `${x.why} · ${x.filename}`)),
+    h('button', { onclick: () => save({ date_from: x.id }) }, 'Use this date')));
+  closeIt = modal(`Fix the date${many}`, h('div', { class: 'fd' },
+    h('p', { class: 'small muted' }, `Now: ${fmtDate(sug.photo.taken_at, true)} (from ${SOURCE_LABEL[sug.photo.date_source] || 'unknown'}). The fix is saved in the catalog; the photo file itself isn't changed.`),
+    rows.length ? [h('div', { class: 'small muted' }, 'Copy the date from a matching photo'), h('div', { class: 'fd-list' }, rows)] : null,
+    h('label', { style: { marginTop: '12px', display: 'block' } }, 'Or type the date'), typed),
+  (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: () => {
+    const v = typed.value.trim();
+    if (!v) { toast('Pick a photo above or type a date.'); return; }
+    save({ date: v });
+  } }, 'Save typed date')]);
+}
+
+function confirmDelete(ids, keepId, after) {
+  const n = ids.length;
+  modal(`Delete ${n} ${n === 1 ? 'file' : 'files'}?`, h('div', {},
+    h('p', {}, keepId ? 'The extra copies will be moved out of your folders. Their tags and stories are copied onto the photo you keep.'
+      : 'The file will be moved out of your folders.'),
+    h('p', { class: 'small muted' }, 'They go to the Deleted folder inside _PhotoLibrary on this drive, so you can put them back from Library › Deleted files. They are only gone for good when you empty that folder.')),
+  (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'danger', onclick: async () => {
+    const r = await guard(() => api('/api/duplicates/delete', { ids, keep_id: keepId }));
+    if (!r) return;
+    close();
+    toast(r.errors.length ? `Moved ${r.moved}. ${r.errors.length} couldn't be moved: ${r.errors[0].error}` : `Moved ${r.moved} to Deleted. You can restore from the Library tab.`);
+    if (after) after(r);
+  } }, n === 1 ? 'Delete file' : `Delete ${n} files`)]);
+}
+
+let dupSimilar = true;
+async function viewDuplicates(v) {
+  put(v, h('main', { class: 'content' }, h('div', { class: 'muted' }, 'Looking for duplicates…')));
+  const r = await guard(() => api('/api/duplicates?similar=' + (dupSimilar ? '1' : '0')));
+  if (!r) return;
+  const st = await api('/api/status').catch(() => ({}));
+  const looks = st.look_hashes;
+  const sim = h('input', { type: 'checkbox', checked: dupSimilar });
+  sim.addEventListener('change', () => { dupSimilar = sim.checked; viewDuplicates(v); });
+  const list = h('div', { class: 'dup-list' });
+  let shown = 0;
+  const more = h('button', { onclick: () => showMore() }, 'Show more');
+  const showMore = () => {
+    for (const g of r.groups.slice(shown, shown + 40)) add(list, dupCard(g));
+    shown += 40;
+    more.hidden = shown >= r.groups.length;
+  };
+  put(v, h('main', { class: 'content', style: { maxWidth: '1200px' } },
+    h('div', { class: 'row' },
+      h('h2', { style: { margin: 0 } }, 'Duplicates'), h('span', { class: 'spacer' }),
+      h('label', { class: 'small' }, sim, ' Include look-alikes (resized or re-saved copies)')),
+    h('p', { class: 'muted' }, r.groups.length
+      ? `${r.exact.toLocaleString()} sets of exact copies${dupSimilar ? ` and ${r.similar.toLocaleString()} sets of look-alikes` : ''}, ${r.extra_files.toLocaleString()} extra files in all. In each set, pick the one to keep; the app suggests the copy with a camera date and the most detail. Look-alikes can also be burst shots, so check before deleting.`
+      : 'No duplicates found.'),
+    looks && looks.state === 'working' ? h('p', { class: 'small warn' }, `Still comparing older photos for look-alikes: ${looks.done.toLocaleString()} of ${looks.total.toLocaleString()}. Come back later for the full list.`) : null,
+    list, more));
+  showMore();
+}
+
+function dupCard(g) {
+  let keep = g.keep;
+  const card = h('div', { class: 'panel dup' });
+  const render = () => {
+    const others = g.items.filter((x) => x.id !== keep).map((x) => x.id);
+    const kept = g.items.find((x) => x.id === keep);
+    put(card,
+      h('div', { class: 'row' },
+        h('span', { class: 'badge' + (g.kind === 'exact' ? ' ok' : '') }, g.kind === 'exact' ? 'Exact copies' : 'Look alike'),
+        g.dates_differ ? h('span', { class: 'badge warnb' }, 'Dates differ') : null,
+        h('span', { class: 'spacer' }),
+        g.dates_differ && kept.taken_at ? h('button', { onclick: async () => {
+          const r = await guard(() => api('/api/tags', { ids: others, date_from: keep }));
+          if (r) { for (const x of g.items) if (x.id !== keep) { x.taken_at = kept.taken_at; x.date_source = 'user'; } g.dates_differ = false; render(); toast('Dates matched.'); }
+        } }, 'Give them all the kept one\'s date') : null,
+        h('button', { class: 'link', onclick: () => card.remove() }, 'Skip'),
+        h('button', { class: 'danger', onclick: () => confirmDelete(others, keep, () => card.remove()) }, `Delete the other ${others.length}`)),
+      h('div', { class: 'dup-tiles' }, g.items.map((x) => h('div', { class: 'dup-tile' + (x.id === keep ? ' keep' : '') },
+        x.thumb ? h('img', { src: `/thumb/${x.id}`, alt: x.filename, loading: 'lazy', onclick: () => openViewerList(g.items, g.items.indexOf(x), render) }) : h('div', { class: 'fd-noimg' }),
+        h('label', { class: 'small' }, h('input', { type: 'radio', name: `keep-${g.items[0].id}`, checked: x.id === keep, onchange: () => { keep = x.id; render(); } }), x.id === keep ? ' Keep this one' : ' Keep'),
+        h('div', { class: 'small' }, fmtDate(x.taken_at, true), UNCERTAIN.has(x.date_source) ? h('span', { class: 'warn' }, ' (approx.)') : null),
+        h('div', { class: 'small muted' }, `${x.width ? `${x.width}×${x.height} · ` : ''}${fmtBytes(x.size)}${x.user_tags ? ` · ${x.user_tags} family tags` : ''}`),
+        h('div', { class: 'small muted dup-path', title: x.path }, x.path)))));
+  };
+  render();
+  return card;
+}
+
+function deletedPanel() {
+  const box = h('div', { class: 'panel' }, h('div', { class: 'muted small' }, 'Loading…'));
+  const load = async () => {
+    const r = await api('/api/deleted').catch(() => null);
+    if (!r) return;
+    if (!r.files.length) { put(box, h('p', { class: 'muted' }, 'Nothing here. Files you delete in the app wait here until you empty it.')); return; }
+    const total = r.files.reduce((a, f) => a + (f.size || 0), 0);
+    put(box,
+      h('p', { class: 'muted' }, `${r.files.length.toLocaleString()} files (${fmtBytes(total)}) in _PhotoLibrary\\Deleted. They can be put back until you empty it.`),
+      h('div', { class: 'row' },
+        h('button', { onclick: async () => { const x = await guard(() => api('/api/deleted/restore', { ids: r.files.map((f) => f.id) })); if (x) { toast(`Put back ${x.restored} files.`); load(); } } }, 'Restore all'),
+        h('button', { class: 'danger', onclick: () => emptyDeleted(r.files, load) }, 'Empty Deleted for good…')),
+      h('div', { class: 'del-list' }, r.files.slice(0, 200).map((f) => h('div', { class: 'row small' },
+        h('span', { class: 'dup-path', title: f.path }, f.path), h('span', { class: 'spacer' }), h('span', { class: 'muted' }, fmtBytes(f.size)),
+        h('button', { class: 'link', onclick: async () => { const x = await guard(() => api('/api/deleted/restore', { ids: [f.id] })); if (x && x.restored) { toast('Put back.'); load(); } else if (x) toast(x.errors[0].error); } }, 'Restore')))));
+  };
+  load();
+  return box;
+}
+
+function emptyDeleted(files, after) {
+  // first question
+  modal('Empty the Deleted folder?', h('p', {}, `This removes ${files.length.toLocaleString()} files for good. They will not be in the Windows Recycle Bin and the app can't bring them back.`),
+    (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'danger', onclick: () => {
+      close();
+      // second question: type DELETE
+      const word = h('input', { type: 'text', placeholder: 'DELETE', autocomplete: 'off' });
+      modal('Are you sure?', h('div', {}, h('p', {}, 'Type DELETE to remove these files permanently.'), word),
+        (close2) => [h('button', { onclick: close2 }, 'Cancel'), h('button', { class: 'danger', onclick: async () => {
+          if (word.value.trim() !== 'DELETE') { toast('Type DELETE in capitals to confirm.'); return; }
+          const r = await guard(() => api('/api/deleted/empty', { confirm: 'DELETE' }));
+          if (r) { close2(); toast(`Removed ${r.removed} files, freed ${fmtBytes(r.freed)}.`); after(); }
+        } }, 'Delete for good')]);
+    } }, 'Continue')]);
+}
+
+// ---------------------------------------------------------------- address bar
+// The app's place (tab, search, filters, open photo) lives in the URL after '#', so the browser's
+// Back and Forward buttons move around inside the app and a refresh keeps your place.
+let routing = false;      // true while we're applying a Back/Forward, so we don't record it again
+let viewerPushed = false; // opening the viewer added a history entry that closing should undo
+function routeOf() {
+  if (!S.lib) return '#/';
+  const p = new URLSearchParams(S.view === 'photos' ? queryString() : '');
+  if (p.get('order') === 'desc') p.delete('order');
+  if (S.view === 'review' && reviewFilter) p.set('grp', reviewFilter);
+  const it = $('.viewer') && vItems()[viewerIdx];
+  if (it) p.set('photo', it.id);
+  const qs = p.toString();
+  return `#/${S.view}${qs ? '?' + qs : ''}`;
+}
+function splitRoute(hash) {
+  const m = /^#\/(\w*)\??(.*)$/.exec(hash || '');
+  return m ? { view: m[1], p: new URLSearchParams(m[2]) } : { view: '', p: new URLSearchParams() };
+}
+function syncRoute(mode) {
+  if (routing) return;
+  const r = routeOf();
+  if (r === location.hash) return;
+  if (!mode) {
+    // typing in the search box changes one entry instead of adding one per letter
+    const a = splitRoute(location.hash), b = splitRoute(r);
+    const qa = a.p.get('q'), qb = b.p.get('q');
+    a.p.delete('q'); b.p.delete('q');
+    mode = a.view === b.view && a.p.toString() === b.p.toString() && qa && qb ? 'replace' : 'push';
+  }
+  if (mode === 'replace' || !location.hash) history.replaceState(null, '', r);
+  else history.pushState(null, '', r);
+}
+const routeKey = (hash) => { const { view, p } = splitRoute(hash); p.delete('photo'); return view + '?' + p.toString(); };
+let shownKey = null;
+async function applyRoute() {
+  const { view, p } = splitRoute(location.hash);
+  if (!S.lib && view) {
+    // Back/Forward from the drive list into a library that is still open
+    const st = await api('/api/status').catch(() => null);
+    if (!st || !st.library) { history.replaceState(null, '', '#/'); return; }
+    S.lib = st.library; S.drive = st.drive;
+  }
+  if (!S.lib) return;
+  if (!view) { closeViewerQuiet(); return showPicker(true); }
+  const key = routeKey(location.hash);
+  routing = true;
+  try {
+    if (key !== shownKey || !$('#view')) {
+      closeViewerQuiet();
+      S.view = TABS.some(([k]) => k === view) ? view : 'photos';
+      if (S.view === 'photos') {
+        resetFilterOnly();
+        S.q = p.get('q') || '';
+        S.f.tag = p.getAll('tag');
+        for (const k of ['year', 'kind', 'camera', 'event', 'folder']) if (p.has(k)) S.f[k] = p.get(k);
+        for (const k of ['uncertain', 'untagged', 'gps', 'dupes']) S.f[k] = p.get(k) === '1';
+        S.order = p.get('order') || 'desc';
+      }
+      if (S.view === 'review') reviewFilter = p.get('grp') || '';
+      if (!$('#view')) showLibrary(); else { const q = $('header.top input[type=search]'); if (q) q.value = S.q; renderView(); }
+    }
+    const pid = Number(p.get('photo')) || null;
+    if (pid && S.view === 'photos') for (let i = 0; i < 50 && loading; i++) await new Promise((r) => setTimeout(r, 100));
+    const cur = $('.viewer') && vItems()[viewerIdx];
+    if (!pid) closeViewerQuiet();
+    else if (!cur || cur.id !== pid) {
+      const idx = S.items.findIndex((x) => x.id === pid);
+      if (idx >= 0) openViewer(idx);
+      else { const d = await api(`/api/photo/${pid}`).catch(() => null); if (d) openViewerList([d], 0); }
+      viewerPushed = false;
+    }
+  } finally { routing = false; }
+}
+function closeViewerQuiet() {
+  const v = $('.viewer');
+  if (!v) return;
+  v.remove();
+  const cb = viewerOnClose;
+  viewerList = null; viewerOnClose = null; viewerPushed = false;
+  if (cb) cb();
+}
+window.addEventListener('popstate', () => { applyRoute(); });
+
+// ---------------------------------------------------------------- updates
+const UPD = { dismissed: null, status: null };
+async function checkUpdate(force) {
+  const u = await api('/api/update' + (force ? '?check=1' : '')).catch(() => null);
+  if (u) { UPD.status = u; renderUpdateBar(); }
+  return u;
+}
+function renderUpdateBar() {
+  const bar = $('#update-bar');
+  const u = UPD.status;
+  const busy = u && ['downloading', 'installing', 'restarting'].includes(u.state);
+  if (!u || (!busy && u.state !== 'failed' && (!u.available || UPD.dismissed === u.latest))) { bar.hidden = true; return; }
+  bar.hidden = false;
+  if (busy) {
+    const label = u.state === 'downloading' ? `Downloading version ${u.latest}… ${Math.round(u.progress * 100)}%`
+      : u.state === 'installing' ? 'Installing…' : 'Restarting with the new version…';
+    put(bar, h('div', {}, label), h('div', { class: 'bar' }, h('i', { style: { width: `${Math.round((u.state === 'downloading' ? u.progress : 1) * 100)}%` } })));
+    return;
+  }
+  if (u.state === 'failed') {
+    put(bar, h('div', {}, h('b', {}, 'The update didn\'t finish. '), u.error || ''),
+      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: installUpdate }, 'Try again'),
+        u.url ? h('a', { href: u.url, target: '_blank', rel: 'noopener' }, 'Download from GitHub') : null,
+        h('button', { onclick: () => { UPD.dismissed = u.latest; UPD.status = { ...u, state: 'idle' }; renderUpdateBar(); } }, 'Close')));
+    return;
+  }
+  put(bar, h('div', {}, h('b', {}, `Version ${u.latest} is ready`), h('span', { class: 'muted' }, ` (you have ${u.current})`)),
+    h('div', { class: 'row' },
+      u.can_install ? h('button', { class: 'primary', onclick: installUpdate }, 'Update and restart')
+        : h('a', { href: u.url, target: '_blank', rel: 'noopener' }, 'Download from GitHub'),
+      h('button', { onclick: () => whatsNew(u) }, 'What\'s new'),
+      h('button', { onclick: () => { UPD.dismissed = u.latest; renderUpdateBar(); } }, 'Later')),
+    !u.can_install && u.blocker ? h('div', { class: 'small muted' }, u.blocker) : null);
+}
+function whatsNew(u) {
+  modal(`What's new in ${u.latest}`, h('pre', { class: 'plan' }, u.notes || 'No notes for this version.'), (close) => [h('button', { onclick: close }, 'Close')]);
+}
+async function installUpdate() {
+  const u = await guard(() => api('/api/update/install', {}));
+  if (!u) return;
+  const from = u.current;
+  UPD.status = u; renderUpdateBar();
+  // follow the download, then wait for the new copy to answer and reload the page
+  let gone = 0;
+  for (let i = 0; i < 600; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    let st = null;
+    try { st = await api('/api/update'); } catch (e) { gone++; }
+    if (st) {
+      if (st.current !== from) { location.reload(); return; }
+      UPD.status = st; renderUpdateBar();
+      if (st.state === 'failed') return;
+    } else if (gone > 90) {
+      put($('#update-bar'), h('div', {}, 'The new version didn\'t start. Open Family Photos.exe again.'));
+      return;
+    }
+  }
+}
+function updatesPanel() {
+  const out = h('div', { class: 'small', style: { marginTop: '8px' } });
+  const show = (u) => {
+    if (!u) { out.textContent = 'Couldn\'t reach the app.'; return; }
+    if (u.check_error) out.textContent = u.check_error;
+    else if (u.available) { out.textContent = `Version ${u.latest} is ready.`; UPD.dismissed = null; renderUpdateBar(); }
+    else out.textContent = `You have the newest version (${u.current}).`;
+  };
+  return h('div', { class: 'panel' },
+    h('p', { class: 'muted' }, `This is version ${UPD.status ? UPD.status.current : '…'}. The app checks GitHub for a new version when it starts and every hour. Updating downloads the new Family Photos.exe, swaps it in next to this one, and restarts. Your photos, tags and catalog are not touched.`),
+    h('div', { class: 'row' }, h('button', { onclick: async () => { out.textContent = 'Checking…'; show(await checkUpdate(true)); } }, 'Check for updates')), out);
+}
+setInterval(() => checkUpdate(false), 15 * 60 * 1000);
+checkUpdate(false);
+setTimeout(() => checkUpdate(false), 20000); // the first check runs in the background at start-up
 
 boot().catch((e) => { put(app(), h('div', { class: 'picker' }, h('h1', {}, 'Family Photos'), h('p', { class: 'bad' }, e.message))); });

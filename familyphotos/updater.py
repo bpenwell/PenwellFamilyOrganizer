@@ -1,0 +1,266 @@
+"""Update Family Photos from its GitHub releases, from inside the app.
+
+How an update works (Windows, 'Family Photos.exe' only):
+  1. download the new exe next to the running one as '<name>.exe.download'
+  2. check it: size matches, SHA-256 matches GitHub's digest when GitHub gives one, starts with 'MZ'
+  3. rename the running exe to '<name>.exe.old' (Windows allows renaming a running program)
+     and the download to '<name>.exe'
+  4. start the new exe with --restart (it waits for this one to free the port and opens no new tab)
+  5. this one shuts down; the browser page reloads itself when the new version answers.
+If anything fails before step 4 finishes, the old exe is put back.
+The '.old' file is deleted the next time the app starts.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+from . import __version__
+
+REPO = "bpenwell/PenwellFamilyOrganizer"
+RELEASES_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
+CHECK_EVERY = 3600  # seconds between automatic checks
+
+
+def releases_url() -> str:
+    return os.environ.get("FAMILYPHOTOS_UPDATE_URL") or RELEASES_URL
+
+
+def parse_version(v: str) -> tuple:
+    v = (v or "").strip().lstrip("vV")
+    parts = []
+    for p in v.split("."):
+        digits = "".join(ch for ch in p if ch.isdigit())
+        parts.append(int(digits) if digits else 0)
+    while len(parts) < 3:
+        parts.append(0)
+    return tuple(parts)
+
+
+def is_newer(latest: str, current: str = __version__) -> bool:
+    return parse_version(latest) > parse_version(current)
+
+
+def exe_path() -> str | None:
+    """The running 'Family Photos.exe', or None when running from source.
+    FAMILYPHOTOS_EXE lets tests point at a stand-in file."""
+    if os.environ.get("FAMILYPHOTOS_EXE"):
+        return os.environ["FAMILYPHOTOS_EXE"]
+    if getattr(sys, "frozen", False):
+        return sys.executable
+    return None
+
+
+def install_blocker() -> str | None:
+    """Why this copy can't update itself, or None if it can."""
+    exe = exe_path()
+    if not exe:
+        return "This copy runs from the source code. Update it with git pull instead."
+    if sys.platform != "win32" and not os.environ.get("FAMILYPHOTOS_EXE"):
+        return "Updating from inside the app works on Windows only."
+    folder = os.path.dirname(os.path.abspath(exe))
+    if not os.access(folder, os.W_OK):
+        return f"Can't write to {folder}. Download the new version from GitHub instead."
+    return None
+
+
+def _http_json(url: str, timeout: int = 15) -> dict:
+    req = urllib.request.Request(url, headers={
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "FamilyPhotos-updater",
+    })
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def pick_asset(release: dict) -> dict | None:
+    exes = [a for a in release.get("assets") or [] if str(a.get("name", "")).lower().endswith(".exe")]
+    if not exes:
+        return None
+    for a in exes:  # GitHub turns the space in 'Family Photos.exe' into a dot
+        if a["name"].lower().replace(".", " ").startswith("family photos"):
+            return a
+    return exes[0]
+
+
+class Updater:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.info: dict | None = None
+        self.checked_at = 0.0
+        self.state = "idle"  # idle | downloading | installing | restarting | failed
+        self.progress = 0.0
+        self.error: str | None = None
+        self._asset: dict | None = None
+
+    # -- checking
+    def check(self, force: bool = False) -> dict:
+        with self.lock:
+            fresh = self.info is not None and time.time() - self.checked_at < CHECK_EVERY
+            if fresh and not force:
+                return self.status()
+        try:
+            rel = _http_json(releases_url())
+            latest = str(rel.get("tag_name") or "").lstrip("vV")
+            asset = pick_asset(rel)
+            info = {
+                "latest": latest,
+                "available": bool(latest and asset and is_newer(latest)),
+                "notes": (rel.get("body") or "")[:4000],
+                "url": rel.get("html_url"),
+                "size": asset and asset.get("size"),
+                "error": None,
+            }
+            with self.lock:
+                self._asset = asset
+        except Exception as e:  # offline, rate-limited, GitHub down: just say so
+            info = {"latest": None, "available": False, "notes": "", "url": None, "size": None,
+                    "error": f"Couldn't check for updates ({e.__class__.__name__})."}
+        with self.lock:
+            self.info = info
+            self.checked_at = time.time()
+            return self.status()
+
+    def status(self) -> dict:
+        info = self.info or {}
+        return {
+            "current": __version__,
+            "latest": info.get("latest"),
+            "available": bool(info.get("available")),
+            "notes": info.get("notes", ""),
+            "url": info.get("url"),
+            "size": info.get("size"),
+            "check_error": info.get("error"),
+            "checked_at": self.checked_at or None,
+            "can_install": install_blocker() is None,
+            "blocker": install_blocker(),
+            "state": self.state,
+            "progress": round(self.progress, 3),
+            "error": self.error,
+        }
+
+    # -- installing
+    def start_install(self, on_ready) -> dict:
+        """on_ready(new_exe) is called after the swap; it must start the new copy and stop this one."""
+        with self.lock:
+            if self.state in ("downloading", "installing", "restarting"):
+                return self.status()
+            blocker = install_blocker()
+            if blocker:
+                raise RuntimeError(blocker)
+            if not (self.info and self.info.get("available") and self._asset):
+                raise RuntimeError("There's no newer version to install.")
+            self.state, self.progress, self.error = "downloading", 0.0, None
+            asset = dict(self._asset)
+        threading.Thread(target=self._install, args=(asset, on_ready), daemon=True).start()
+        return self.status()
+
+    def _install(self, asset: dict, on_ready) -> None:
+        exe = os.path.abspath(exe_path())
+        dl, old = exe + ".download", exe + ".old"
+        try:
+            download(asset, dl, self._set_progress)
+            self.state = "installing"
+            swap_in(exe, dl, old)
+            self.state = "restarting"
+            try:
+                on_ready(exe)
+            except Exception:
+                roll_back(exe, old)
+                raise
+        except Exception as e:
+            self.state = "failed"
+            self.error = str(e) or e.__class__.__name__
+            try:
+                if os.path.exists(dl):
+                    os.remove(dl)
+            except OSError:
+                pass
+
+    def _set_progress(self, p: float) -> None:
+        self.progress = p
+
+
+def download(asset: dict, dest: str, progress=lambda p: None) -> None:
+    url = asset["browser_download_url"]
+    size = int(asset.get("size") or 0)
+    want = str(asset.get("digest") or "")
+    want_sha = want.split(":", 1)[1].lower() if want.lower().startswith("sha256:") else None
+    req = urllib.request.Request(url, headers={"User-Agent": "FamilyPhotos-updater", "Accept": "application/octet-stream"})
+    sha = hashlib.sha256()
+    got = 0
+    with urllib.request.urlopen(req, timeout=60) as r, open(dest, "wb") as f:
+        while True:
+            chunk = r.read(1 << 20)
+            if not chunk:
+                break
+            f.write(chunk)
+            sha.update(chunk)
+            got += len(chunk)
+            if size:
+                progress(min(got / size, 1.0))
+    with open(dest, "rb") as f:
+        head = f.read(2)
+    if size and got != size:
+        raise RuntimeError(f"The download was cut short ({got} of {size} bytes). Try again.")
+    if want_sha and sha.hexdigest() != want_sha:
+        raise RuntimeError("The download doesn't match GitHub's checksum. Try again.")
+    if head != b"MZ":
+        raise RuntimeError("The download isn't a Windows program.")
+    progress(1.0)
+
+
+def swap_in(exe: str, new: str, old: str) -> None:
+    if os.path.exists(old):
+        os.remove(old)
+    os.replace(exe, old)
+    try:
+        os.replace(new, exe)
+    except Exception:
+        os.replace(old, exe)
+        raise
+
+
+def roll_back(exe: str, old: str) -> None:
+    try:
+        if os.path.exists(old):
+            os.replace(old, exe)
+    except OSError:
+        pass
+
+
+def clean_old() -> None:
+    """Delete the previous version left behind by an update (it may still be closing, so retry)."""
+    exe = exe_path()
+    if not exe:
+        return
+    old = os.path.abspath(exe) + ".old"
+    for _ in range(30):
+        if not os.path.exists(old):
+            return
+        try:
+            os.remove(old)
+            return
+        except OSError:
+            time.sleep(2)
+
+
+def launch(exe: str, port: int) -> None:
+    """Start the new copy in its own window. It waits for this one to let go of the port."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("_PYI", "_MEIPASS"))}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"  # a fresh copy, not a child of this one
+    args = [exe, "--restart", "--port", str(port)]
+    flags = 0
+    if sys.platform == "win32":
+        flags = subprocess.CREATE_NEW_CONSOLE | subprocess.CREATE_NEW_PROCESS_GROUP
+    subprocess.Popen(args, env=env, creationflags=flags, close_fds=True,
+                     cwd=os.path.dirname(exe) or None)
+
+
+UPDATER = Updater()
