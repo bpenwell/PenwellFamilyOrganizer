@@ -14,6 +14,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `claude_tags.py` work list out, tag files in, known places, review queue
   * `updater.py` in-app updates from GitHub releases (download, verify, swap exe, restart)
   * `posters.py` background video previews for videos scanned without ffmpeg
+  * `datefix.py` writes fixed dates into files (EXIF + file name) with backups and undo
+  * `changelog.py` reads CHANGELOG.md for the in-app What's new
   * `dupes.py` exact and look-alike duplicates; delete = move to `_PhotoLibrary/Deleted` (restorable)
   * `server.py` JSON API + static files; `web/` the single-page UI
 * `docs/claude-tags-format.md` the contract for nightly tagging runs.
@@ -28,5 +30,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   The one exception (asked for by the family): deleting from the app after a confirmation. It only moves
   the file into `_PhotoLibrary/Deleted/` on the same drive and can be restored; emptying that folder
   needs a second confirmation (typing DELETE).
-* Fixed dates are saved in the catalog (`date_source = 'user'`); the app doesn't write into photo files.
+* Fixed dates are saved in the catalog (`date_source = 'user'`) and queued in `date_fixes`. They reach the files
+  only through Library › Write fixed dates (`datefix.py`): preview, confirmation, backups in `_PhotoLibrary/backups/`,
+  undo file in `_PhotoLibrary/plans/`. Duplicates match on `content_key` (the JPEG image data), which those writes,
+  renames and moves don't change.
+* Every release needs a `## x.y.z — date` section in CHANGELOG.md that opens with a 3–4 sentence summary,
+  most important change first. It becomes the GitHub release text and the app's What's new.
 * Run `python -m pytest -q` before every commit.

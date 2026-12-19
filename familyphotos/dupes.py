@@ -27,6 +27,42 @@ TRASH = "Deleted"
 NEAR_BITS = 4  # look-alike if at most this many of 64 bits differ
 
 
+# ------------------------------------------------------------------ content keys
+def content_key(path: str) -> str | None:
+    """Identity of the picture itself, not of the file around it.
+
+    For a JPEG this hashes the compressed image data after the start-of-scan marker (its length plus the
+    first and last 64 KB), so writing a new date into the EXIF block, renaming the file or moving it to
+    another folder keeps the same key. Other files use size + first/last 64 KB of the whole file.
+    """
+    import hashlib
+
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as f:
+            start = 0
+            if f.read(2) == b"\xff\xd8":  # JPEG: walk the header segments to the image data
+                pos = 2
+                while pos < size:
+                    f.seek(pos)
+                    m = f.read(4)
+                    if len(m) < 4 or m[0] != 0xFF:
+                        break
+                    if m[1] == 0xDA:
+                        start = pos
+                        break
+                    pos += 2 + int.from_bytes(m[2:4], "big")
+            h = hashlib.sha1(str(size - start).encode())
+            f.seek(start)
+            h.update(f.read(65536))
+            if size - start > 131072:
+                f.seek(-65536, os.SEEK_END)
+                h.update(f.read(65536))
+    except OSError:
+        return None
+    return ("j" if start else "f") + h.hexdigest()[:24]
+
+
 # ------------------------------------------------------------------ look hashes
 def dhash(jpeg: bytes) -> str | None:
     try:
@@ -63,6 +99,8 @@ def ensure_schema(c) -> None:
     cols = {r[1] for r in c.execute("PRAGMA table_info(photos)")}
     if "dhash" not in cols:
         c.execute("ALTER TABLE photos ADD COLUMN dhash TEXT")
+    if "content_key" not in cols:
+        c.execute("ALTER TABLE photos ADD COLUMN content_key TEXT")
     c.execute(
         "CREATE TABLE IF NOT EXISTS deleted_files (id INTEGER PRIMARY KEY, photo_id INTEGER, orig_path TEXT,"
         " trash_path TEXT, deleted_at TEXT, kept_id INTEGER, row_json TEXT, tags_json TEXT)"
@@ -97,7 +135,10 @@ class LookHasher:
             rows = c.execute(
                 "SELECT id, thumb FROM photos WHERE kind='photo' AND thumb IS NOT NULL AND dhash IS NULL"
             ).fetchall()
-            self.total = len(rows)
+            keyless = c.execute(
+                "SELECT id, path FROM photos WHERE kind='photo' AND content_key IS NULL AND status!='missing'"
+            ).fetchall()
+            self.total = len(rows) + len(keyless)
             self.state = "working" if rows else "done"
             pending = []
             for r in rows:
@@ -114,6 +155,21 @@ class LookHasher:
                     pending = []
                 self.stop.wait(0.001)
             c.executemany("UPDATE photos SET dhash=? WHERE id=?", pending)
+            c.commit()
+            pending = []
+            for r in keyless:
+                if self.stop.is_set():
+                    break
+                while self.busy() and not self.stop.wait(5):
+                    pass
+                pending.append((content_key(self.lib.abs_path(r["path"])) or "", r["id"]))
+                self.done += 1
+                if len(pending) >= 200:
+                    c.executemany("UPDATE photos SET content_key=? WHERE id=?", pending)
+                    c.commit()
+                    pending = []
+                self.stop.wait(0.001)
+            c.executemany("UPDATE photos SET content_key=? WHERE id=?", pending)
             c.commit()
             self.state = "stopped" if self.stop.is_set() else "done"
         except Exception:
@@ -141,7 +197,7 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
     ensure_schema(c)
     rows = c.execute(
         "SELECT p.id, p.path, p.folder, p.filename, p.kind, p.size, p.width, p.height, p.taken_at, p.date_source,"
-        " p.thumb, p.quick_hash, p.sha1, p.dhash,"
+        " p.thumb, p.quick_hash, p.sha1, p.dhash, p.content_key,"
         " (SELECT COUNT(*) FROM photo_tags pt WHERE pt.photo_id=p.id AND pt.source='user' AND pt.status!='rejected') AS user_tags"
         " FROM photos p WHERE p.status!='missing' AND p.kind IN ('photo','video')"
     ).fetchall()
@@ -160,7 +216,7 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
         if ra != rb:
             parent[rb] = ra
 
-    for key in ("sha1", "quick_hash"):
+    for key in ("sha1", "quick_hash", "content_key"):  # content_key survives date writes, renames and moves
         buckets = defaultdict(list)
         for r in rows:
             if r[key]:

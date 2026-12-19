@@ -195,10 +195,12 @@ class ScanJob:
                     except OSError:
                         pass
                 info["quick_hash"] = quick_hash(abs_path, size)
-                if info.get("tile") and info["kind"] == "photo":
-                    from .dupes import dhash
+                if info["kind"] == "photo":
+                    from .dupes import content_key, dhash
 
-                    info["dhash"] = dhash(info["tile"])
+                    info["content_key"] = content_key(abs_path)
+                    if info.get("tile"):
+                        info["dhash"] = dhash(info["tile"])
                 return item, info
 
             workers = max(2, min(8, (os.cpu_count() or 4)))
@@ -268,12 +270,16 @@ class ScanJob:
         if not gone:
             return todo
         by_fp: dict[tuple, list[str]] = {}
+        by_ck: dict[str, list[str]] = {}
         for p in gone:
-            r = c.execute("SELECT size, quick_hash FROM photos WHERE path=?", (p,)).fetchone()
+            r = c.execute("SELECT size, quick_hash, content_key FROM photos WHERE path=?", (p,)).fetchone()
             if r and r["quick_hash"]:
                 by_fp.setdefault((r["size"], r["quick_hash"]), []).append(p)
-        if not by_fp:
+            if r and r["content_key"]:  # same picture even if its date was rewritten elsewhere
+                by_ck.setdefault(r["content_key"], []).append(p)
+        if not by_fp and not by_ck:
             return todo
+        from .dupes import content_key
         remaining = []
         for item in todo:
             rel, abs_path, size, mtime = item
@@ -281,6 +287,10 @@ class ScanJob:
                 remaining.append(item)
                 continue
             cands = by_fp.get((size, quick_hash(abs_path, size)))
+            reread = False
+            if not cands and by_ck:
+                cands = by_ck.get(content_key(abs_path) or "")
+                reread = bool(cands)  # its metadata changed too, so read it again after moving the row
             if not cands:
                 remaining.append(item)
                 continue
@@ -295,6 +305,9 @@ class ScanJob:
             known[rel] = known.pop(old)
             seen.add(rel)
             self.moved += 1
+            if reread:
+                remaining.append(item)
+                continue
             self.done += 1
         c.commit()
         return remaining
@@ -312,12 +325,14 @@ class ScanJob:
             taken_at=info["taken_at"], date_source=info["date_source"], camera_make=info["camera_make"],
             camera_model=info["camera_model"], lat=info["lat"], lon=info["lon"],
             orientation=info["orientation"], thumb=info["thumb"], status=status, error=info["error"],
-            dhash=info.get("dhash"),
+            dhash=info.get("dhash"), content_key=info.get("content_key"),
         )
         if existed:
             row = c.execute("SELECT id, date_source FROM photos WHERE path=?", (rel,)).fetchone()
             pid = row["id"]
-            if row["date_source"] in ("user", "claude") and info["date_source"] in metadata.UNCERTAIN_SOURCES:
+            if row["date_source"] == "user" or (
+                row["date_source"] == "claude" and info["date_source"] in metadata.UNCERTAIN_SOURCES
+            ):
                 vals.pop("taken_at")
                 vals.pop("date_source")  # keep a date someone fixed by hand or Claude estimated
             sets = ", ".join(f"{k}=?" for k in vals if k != "path")
