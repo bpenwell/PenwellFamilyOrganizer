@@ -271,7 +271,7 @@ function mergePanel() {
 }
 
 // ---------------------------------------------------------------- library shell
-const TABS = [['photos', 'Photos'], ['events', 'Events'], ['people', 'People'], ['review', 'Review'], ['places', 'Places'], ['library', 'Library']];
+const TABS = [['photos', 'Photos'], ['events', 'Events'], ['people', 'People'], ['review', 'Review'], ['dupes', 'Duplicates'], ['places', 'Places'], ['library', 'Library']];
 
 async function refreshLib() {
   const st = await api('/api/status');
@@ -301,7 +301,7 @@ function renderView() {
   if (!v) return;
   shownKey = null;
   if (S.view !== 'photos') { syncRoute(); shownKey = routeKey(location.hash); }
-  ({ photos: viewPhotos, events: viewEvents, people: viewPeople, review: viewReview, places: viewPlaces, library: viewLibrary })[S.view](v);
+  ({ photos: viewPhotos, events: viewEvents, people: viewPeople, review: viewReview, dupes: viewDuplicates, places: viewPlaces, library: viewLibrary })[S.view](v);
 }
 
 // ---------------------------------------------------------------- photos view
@@ -653,7 +653,8 @@ async function renderViewer() {
   const ageLine = d.ages.length ? d.ages.map((a) => `${a.name} ${a.age}`).join(', ') : null;
   put(info, 
     h('div', { class: 'vhead' }, h('h2', { style: { margin: 0 } }, fmtDate(d.taken_at, true)), closeX()),
-    h('div', { class: UNCERTAIN.has(d.date_source) ? 'warn small' : 'muted small' }, 'Date from ', SOURCE_LABEL[d.date_source] || 'unknown'),
+    h('div', { class: UNCERTAIN.has(d.date_source) ? 'warn small' : 'muted small' }, 'Date from ', SOURCE_LABEL[d.date_source] || 'unknown', ' ',
+      h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => fixDateDialog([it.id], renderViewer) }, 'Wrong date?')),
     ageLine ? h('div', { class: 'small', style: { marginTop: '4px' } }, 'Ages: ', ageLine) : null,
     h('dl', {},
       h('dt', {}, 'File'), h('dd', {}, d.filename),
@@ -668,8 +669,9 @@ async function renderViewer() {
     org ? h('div', { class: 'row', style: { marginTop: '12px' } },
       h('button', { onclick: () => addTagDialog([it.id], renderViewer) }, 'Add tag'),
       h('button', { onclick: () => thisIsDialog([it.id], renderViewer) }, 'This is…'),
-      h('button', { onclick: () => setDateDialog([it.id], renderViewer) }, 'Set date'))
-      : h('p', { class: 'small muted' }, 'Turn on Organize to add or fix tags.'),
+      h('button', { onclick: () => fixDateDialog([it.id], renderViewer) }, 'Fix date'),
+      h('button', { class: 'danger', onclick: () => confirmDelete([it.id], null, () => { closeViewer(); if (S.view === 'photos') refreshPhotos(); else renderView(); }) }, 'Delete file…'))
+      : null,
     h('div', { style: { marginTop: '16px' } },
       h('div', { class: 'small muted' }, 'Stories'),
       d.stories.length ? d.stories.map((s) => h('div', { style: { background: '#262624', borderRadius: '8px', padding: '8px 10px', margin: '6px 0' } },
@@ -985,6 +987,8 @@ async function viewLibrary(v) {
           const r = await guard(() => api('/api/claude/import', {}));
           if (r) { out.textContent = r.files ? `Imported ${r.files} file(s): ${r.applied} tags applied, ${r.review} to review, ${r.events} events named, ${r.dates} dates estimated.` : 'No new results from Claude yet.'; S.tagsCache = null; await refreshLib(); }
         } }, 'Import Claude\'s new tags')), out),
+    h('h2', {}, 'Deleted files'),
+    deletedPanel(),
     h('h2', {}, 'App updates'),
     updatesPanel(),
     h('h2', {}, 'Bring in tags and stories from another drive'),
@@ -995,6 +999,142 @@ async function viewLibrary(v) {
     h('div', { class: 'panel' },
       h('p', { class: 'muted' }, 'Proposed changes to files (moves, renames, duplicates set aside). Nothing here runs by itself; each plan is applied by a script that asks first and writes an undo file.'),
       !plans.plans.length ? h('div', { class: 'muted' }, 'No plans yet.') : plans.plans.map((p) => h('details', {}, h('summary', {}, `${p.name} (${fmtBytes(p.size)})`), h('pre', { class: 'plan' }, p.preview))))));
+}
+
+// ---------------------------------------------------------------- dates, duplicates, deleting
+async function fixDateDialog(ids, after) {
+  const sug = await guard(() => api(`/api/date-suggestions/${ids[0]}`));
+  if (!sug) return;
+  const typed = h('input', { type: 'text', placeholder: '1987, 1987-07 or 1987-07-04' });
+  const many = ids.length > 1 ? ` (and ${ids.length - 1} more)` : '';
+  let closeIt;
+  const save = async (payload) => {
+    const r = await guard(() => api('/api/tags', { ids, ...payload }));
+    if (r) { closeIt(); toast('Date fixed. The photo now sorts with the right ones.'); if (after) after(); }
+  };
+  const rows = sug.suggestions.map((x) => h('div', { class: 'fd-row' },
+    x.thumb ? h('img', { src: `/thumb/${x.id}`, alt: '', loading: 'lazy' }) : h('div', { class: 'fd-noimg' }),
+    h('div', { class: 'fd-text' },
+      h('div', {}, h('b', {}, fmtDate(x.taken_at, true)), x.reliable ? null : h('span', { class: 'warn small' }, ' (approximate)')),
+      h('div', { class: 'small muted' }, `${x.why} · ${x.filename}`)),
+    h('button', { onclick: () => save({ date_from: x.id }) }, 'Use this date')));
+  closeIt = modal(`Fix the date${many}`, h('div', { class: 'fd' },
+    h('p', { class: 'small muted' }, `Now: ${fmtDate(sug.photo.taken_at, true)} (from ${SOURCE_LABEL[sug.photo.date_source] || 'unknown'}). The fix is saved in the catalog; the photo file itself isn't changed.`),
+    rows.length ? [h('div', { class: 'small muted' }, 'Copy the date from a matching photo'), h('div', { class: 'fd-list' }, rows)] : null,
+    h('label', { style: { marginTop: '12px', display: 'block' } }, 'Or type the date'), typed),
+  (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: () => {
+    const v = typed.value.trim();
+    if (!v) { toast('Pick a photo above or type a date.'); return; }
+    save({ date: v });
+  } }, 'Save typed date')]);
+}
+
+function confirmDelete(ids, keepId, after) {
+  const n = ids.length;
+  modal(`Delete ${n} ${n === 1 ? 'file' : 'files'}?`, h('div', {},
+    h('p', {}, keepId ? 'The extra copies will be moved out of your folders. Their tags and stories are copied onto the photo you keep.'
+      : 'The file will be moved out of your folders.'),
+    h('p', { class: 'small muted' }, 'They go to the Deleted folder inside _PhotoLibrary on this drive, so you can put them back from Library › Deleted files. They are only gone for good when you empty that folder.')),
+  (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'danger', onclick: async () => {
+    const r = await guard(() => api('/api/duplicates/delete', { ids, keep_id: keepId }));
+    if (!r) return;
+    close();
+    toast(r.errors.length ? `Moved ${r.moved}. ${r.errors.length} couldn't be moved: ${r.errors[0].error}` : `Moved ${r.moved} to Deleted. You can restore from the Library tab.`);
+    if (after) after(r);
+  } }, n === 1 ? 'Delete file' : `Delete ${n} files`)]);
+}
+
+let dupSimilar = true;
+async function viewDuplicates(v) {
+  put(v, h('main', { class: 'content' }, h('div', { class: 'muted' }, 'Looking for duplicates…')));
+  const r = await guard(() => api('/api/duplicates?similar=' + (dupSimilar ? '1' : '0')));
+  if (!r) return;
+  const st = await api('/api/status').catch(() => ({}));
+  const looks = st.look_hashes;
+  const sim = h('input', { type: 'checkbox', checked: dupSimilar });
+  sim.addEventListener('change', () => { dupSimilar = sim.checked; viewDuplicates(v); });
+  const list = h('div', { class: 'dup-list' });
+  let shown = 0;
+  const more = h('button', { onclick: () => showMore() }, 'Show more');
+  const showMore = () => {
+    for (const g of r.groups.slice(shown, shown + 40)) add(list, dupCard(g));
+    shown += 40;
+    more.hidden = shown >= r.groups.length;
+  };
+  put(v, h('main', { class: 'content', style: { maxWidth: '1200px' } },
+    h('div', { class: 'row' },
+      h('h2', { style: { margin: 0 } }, 'Duplicates'), h('span', { class: 'spacer' }),
+      h('label', { class: 'small' }, sim, ' Include look-alikes (resized or re-saved copies)')),
+    h('p', { class: 'muted' }, r.groups.length
+      ? `${r.exact.toLocaleString()} sets of exact copies${dupSimilar ? ` and ${r.similar.toLocaleString()} sets of look-alikes` : ''}, ${r.extra_files.toLocaleString()} extra files in all. In each set, pick the one to keep; the app suggests the copy with a camera date and the most detail. Look-alikes can also be burst shots, so check before deleting.`
+      : 'No duplicates found.'),
+    looks && looks.state === 'working' ? h('p', { class: 'small warn' }, `Still comparing older photos for look-alikes: ${looks.done.toLocaleString()} of ${looks.total.toLocaleString()}. Come back later for the full list.`) : null,
+    list, more));
+  showMore();
+}
+
+function dupCard(g) {
+  let keep = g.keep;
+  const card = h('div', { class: 'panel dup' });
+  const render = () => {
+    const others = g.items.filter((x) => x.id !== keep).map((x) => x.id);
+    const kept = g.items.find((x) => x.id === keep);
+    put(card,
+      h('div', { class: 'row' },
+        h('span', { class: 'badge' + (g.kind === 'exact' ? ' ok' : '') }, g.kind === 'exact' ? 'Exact copies' : 'Look alike'),
+        g.dates_differ ? h('span', { class: 'badge warnb' }, 'Dates differ') : null,
+        h('span', { class: 'spacer' }),
+        g.dates_differ && kept.taken_at ? h('button', { onclick: async () => {
+          const r = await guard(() => api('/api/tags', { ids: others, date_from: keep }));
+          if (r) { for (const x of g.items) if (x.id !== keep) { x.taken_at = kept.taken_at; x.date_source = 'user'; } g.dates_differ = false; render(); toast('Dates matched.'); }
+        } }, 'Give them all the kept one\'s date') : null,
+        h('button', { class: 'link', onclick: () => card.remove() }, 'Skip'),
+        h('button', { class: 'danger', onclick: () => confirmDelete(others, keep, () => card.remove()) }, `Delete the other ${others.length}`)),
+      h('div', { class: 'dup-tiles' }, g.items.map((x) => h('div', { class: 'dup-tile' + (x.id === keep ? ' keep' : '') },
+        x.thumb ? h('img', { src: `/thumb/${x.id}`, alt: x.filename, loading: 'lazy', onclick: () => openViewerList(g.items, g.items.indexOf(x), render) }) : h('div', { class: 'fd-noimg' }),
+        h('label', { class: 'small' }, h('input', { type: 'radio', name: `keep-${g.items[0].id}`, checked: x.id === keep, onchange: () => { keep = x.id; render(); } }), x.id === keep ? ' Keep this one' : ' Keep'),
+        h('div', { class: 'small' }, fmtDate(x.taken_at, true), UNCERTAIN.has(x.date_source) ? h('span', { class: 'warn' }, ' (approx.)') : null),
+        h('div', { class: 'small muted' }, `${x.width ? `${x.width}×${x.height} · ` : ''}${fmtBytes(x.size)}${x.user_tags ? ` · ${x.user_tags} family tags` : ''}`),
+        h('div', { class: 'small muted dup-path', title: x.path }, x.path)))));
+  };
+  render();
+  return card;
+}
+
+function deletedPanel() {
+  const box = h('div', { class: 'panel' }, h('div', { class: 'muted small' }, 'Loading…'));
+  const load = async () => {
+    const r = await api('/api/deleted').catch(() => null);
+    if (!r) return;
+    if (!r.files.length) { put(box, h('p', { class: 'muted' }, 'Nothing here. Files you delete in the app wait here until you empty it.')); return; }
+    const total = r.files.reduce((a, f) => a + (f.size || 0), 0);
+    put(box,
+      h('p', { class: 'muted' }, `${r.files.length.toLocaleString()} files (${fmtBytes(total)}) in _PhotoLibrary\\Deleted. They can be put back until you empty it.`),
+      h('div', { class: 'row' },
+        h('button', { onclick: async () => { const x = await guard(() => api('/api/deleted/restore', { ids: r.files.map((f) => f.id) })); if (x) { toast(`Put back ${x.restored} files.`); load(); } } }, 'Restore all'),
+        h('button', { class: 'danger', onclick: () => emptyDeleted(r.files, load) }, 'Empty Deleted for good…')),
+      h('div', { class: 'del-list' }, r.files.slice(0, 200).map((f) => h('div', { class: 'row small' },
+        h('span', { class: 'dup-path', title: f.path }, f.path), h('span', { class: 'spacer' }), h('span', { class: 'muted' }, fmtBytes(f.size)),
+        h('button', { class: 'link', onclick: async () => { const x = await guard(() => api('/api/deleted/restore', { ids: [f.id] })); if (x && x.restored) { toast('Put back.'); load(); } else if (x) toast(x.errors[0].error); } }, 'Restore')))));
+  };
+  load();
+  return box;
+}
+
+function emptyDeleted(files, after) {
+  // first question
+  modal('Empty the Deleted folder?', h('p', {}, `This removes ${files.length.toLocaleString()} files for good. They will not be in the Windows Recycle Bin and the app can't bring them back.`),
+    (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'danger', onclick: () => {
+      close();
+      // second question: type DELETE
+      const word = h('input', { type: 'text', placeholder: 'DELETE', autocomplete: 'off' });
+      modal('Are you sure?', h('div', {}, h('p', {}, 'Type DELETE to remove these files permanently.'), word),
+        (close2) => [h('button', { onclick: close2 }, 'Cancel'), h('button', { class: 'danger', onclick: async () => {
+          if (word.value.trim() !== 'DELETE') { toast('Type DELETE in capitals to confirm.'); return; }
+          const r = await guard(() => api('/api/deleted/empty', { confirm: 'DELETE' }));
+          if (r) { close2(); toast(`Removed ${r.removed} files, freed ${fmtBytes(r.freed)}.`); after(); }
+        } }, 'Delete for good')]);
+    } }, 'Continue')]);
 }
 
 // ---------------------------------------------------------------- address bar

@@ -11,7 +11,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import __version__, claude_tags, drives, inventory, merge, metadata, paths, posters, search, thumbcache, updater
+from . import __version__, claude_tags, drives, dupes, inventory, merge, metadata, paths, posters, search, thumbcache, updater
 from .catalog import Library
 from .scanner import ScanJob
 
@@ -24,6 +24,7 @@ class AppState:
         self.scan: ScanJob | None = None
         self.warmer = None
         self.posters = None
+        self.looks = None
 
     def scanning(self) -> bool:
         return bool(self.scan and self.scan.state in ("starting", "finding", "reading", "grouping"))
@@ -67,6 +68,9 @@ def open_library(volume_id: str) -> dict:
         if STATE.posters:
             STATE.posters.stop.set()
         STATE.posters = posters.Posters(STATE.lib, busy=STATE.scanning).start()
+        if STATE.looks:
+            STATE.looks.stop.set()
+        STATE.looks = dupes.LookHasher(STATE.lib, busy=STATE.scanning).start()
     claude_tags.refresh(STATE.lib)
     s = paths.settings()
     s["last_volume_id"] = volume_id
@@ -182,7 +186,14 @@ def edit_tags(body: dict) -> dict:
                 (pid, int(tid)),
             )
             n += 1
-    if body.get("date"):
+    if body.get("date_from"):
+        src = c.execute("SELECT taken_at FROM photos WHERE id=?", (int(body["date_from"]),)).fetchone()
+        if not src or not src["taken_at"]:
+            raise ApiError(400, "That photo has no date to copy.")
+        for pid in ids:
+            c.execute("UPDATE photos SET taken_at=?, date_source='user' WHERE id=?", (src["taken_at"], pid))
+            n += 1
+    elif body.get("date"):
         date = body["date"]
         if not re.match(r"^\d{4}(-\d{2}(-\d{2})?)?$", date):
             raise ApiError(400, "Dates look like 1987, 1987-07 or 1987-07-04.")
@@ -192,6 +203,43 @@ def edit_tags(body: dict) -> dict:
             n += 1
     c.commit()
     return {"changed": n}
+
+
+def date_suggestions(pid: int) -> dict:
+    """Dates this photo probably should have: its copies and look-alikes, and its neighbours in the folder."""
+    lib = STATE.require_lib()
+    c = lib.conn()
+    me = c.execute("SELECT * FROM photos WHERE id=?", (pid,)).fetchone()
+    if not me:
+        raise ApiError(404, "Photo not found.")
+    cols = "id, path, filename, taken_at, date_source, thumb"
+    out, seen = [], {pid}
+
+    def add(rows, why):
+        for r in rows:
+            if r["id"] in seen or not r["taken_at"]:
+                continue
+            seen.add(r["id"])
+            d = dict(r)
+            d["why"] = why
+            d["reliable"] = r["date_source"] not in metadata.UNCERTAIN_SOURCES
+            out.append(d)
+
+    if me["quick_hash"]:
+        add(c.execute(f"SELECT {cols} FROM photos WHERE quick_hash=? AND status!='missing'", (me["quick_hash"],)), "Same file")
+    if me["dhash"]:
+        near = [r for r in c.execute(f"SELECT {cols}, dhash FROM photos WHERE folder=? AND dhash IS NOT NULL AND dhash!=''", (me["folder"],))
+                if dupes.looks_alike(me["dhash"], r["dhash"])]
+        add(near, "Looks the same")
+    neighbours = c.execute(
+        f"SELECT {cols} FROM photos WHERE folder=? AND status!='missing' AND id!=? ORDER BY filename", (me["folder"], pid)
+    ).fetchall()
+    names = [r["filename"] for r in neighbours]
+    import bisect
+
+    i = bisect.bisect(names, me["filename"])
+    add(neighbours[max(0, i - 3):i] + neighbours[i:i + 3], "Next to it in the folder")
+    return {"photo": {"id": me["id"], "taken_at": me["taken_at"], "date_source": me["date_source"]}, "suggestions": out[:12]}
 
 
 def list_plans() -> list[dict]:
@@ -345,6 +393,7 @@ class Handler(BaseHTTPRequestHandler):
                 "pid": os.getpid(),
                 "ffmpeg": _ffmpeg_name(),
                 "video_previews": STATE.posters.status() if STATE.posters and STATE.lib else None,
+                "look_hashes": STATE.looks.status() if STATE.looks and STATE.lib else None,
                 "library": STATE.lib.describe() if STATE.lib else None,
                 "drive": STATE.drive,
                 "scan": STATE.scan.status() if STATE.scan else None,
@@ -354,6 +403,16 @@ class Handler(BaseHTTPRequestHandler):
             if params.get("check", [""])[0] == "1":
                 return self._json(updater.UPDATER.check(force=True))
             return self._json(updater.UPDATER.status())
+        if path == "/api/duplicates":
+            lib = STATE.require_lib()
+            similar = params.get("similar", ["1"])[0] != "0"
+            return self._json(_cached(lib, "dupes", self.path, lambda: dupes.find_groups(lib, similar)))
+        if path == "/api/deleted":
+            lib = STATE.require_lib()
+            return self._json({"files": dupes.list_deleted(lib), "can_delete": (lib.info or {}).get("stored_on") != "computer"})
+        m = re.match(r"^/api/date-suggestions/(\d+)$", path)
+        if m:
+            return self._json(date_suggestions(int(m.group(1))))
         if path == "/api/drives":
             return self._json({"drives": drives.list_drives(), "last_volume_id": paths.settings().get("last_volume_id")})
         if path == "/api/folders":
@@ -402,9 +461,34 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(updater.UPDATER.start_install(restart_into))
             except RuntimeError as e:
                 raise ApiError(409, str(e))
+        if path == "/api/duplicates/delete":
+            lib = STATE.require_lib()
+            ids = [int(i) for i in body.get("ids") or []]
+            keep = int(body["keep_id"]) if body.get("keep_id") else None
+            if not ids:
+                raise ApiError(400, "Pick at least one file.")
+            try:
+                return self._json(dupes.delete_files(lib, ids, keep))
+            except dupes.CantDelete as e:
+                raise ApiError(409, str(e))
+        if path == "/api/deleted/restore":
+            lib = STATE.require_lib()
+            try:
+                return self._json(dupes.restore(lib, [int(i) for i in body.get("ids") or []]))
+            except dupes.CantDelete as e:
+                raise ApiError(409, str(e))
+        if path == "/api/deleted/empty":
+            lib = STATE.require_lib()
+            if body.get("confirm") != "DELETE":
+                raise ApiError(400, "Type DELETE to confirm.")
+            ids = body.get("ids")
+            try:
+                return self._json(dupes.empty(lib, None if ids is None else [int(i) for i in ids]))
+            except dupes.CantDelete as e:
+                raise ApiError(409, str(e))
         if path == "/api/close":
             with STATE.lock:
-                for job in (STATE.warmer, STATE.posters):
+                for job in (STATE.warmer, STATE.posters, STATE.looks):
                     if job:
                         job.stop.set()
                 STATE.warmer = STATE.posters = None
@@ -711,8 +795,9 @@ def restart_into(new_exe: str) -> None:
         if STATE.warmer:
             STATE.warmer.stop.set()
             STATE.warmer = None
-        if STATE.posters:
-            STATE.posters.stop.set()
+        for job in (STATE.posters, STATE.looks):
+            if job:
+                job.stop.set()
         if STATE.lib:
             STATE.lib.close()
     updater.launch(new_exe, port)

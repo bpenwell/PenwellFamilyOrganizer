@@ -188,6 +188,9 @@ class Library:
                     c.execute("ALTER TABLE photos ADD COLUMN sha1 TEXT")
                     c.commit()
                 c.execute("CREATE INDEX IF NOT EXISTS ix_photos_sha1 ON photos(sha1)")
+                if "dhash" not in cols:  # look-alike hash for duplicates (v0.7.0)
+                    c.execute("ALTER TABLE photos ADD COLUMN dhash TEXT")
+                    c.commit()
             self._local.conn = c
         return c
 

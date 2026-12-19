@@ -195,6 +195,10 @@ class ScanJob:
                     except OSError:
                         pass
                 info["quick_hash"] = quick_hash(abs_path, size)
+                if info.get("tile") and info["kind"] == "photo":
+                    from .dupes import dhash
+
+                    info["dhash"] = dhash(info["tile"])
                 return item, info
 
             workers = max(2, min(8, (os.cpu_count() or 4)))
@@ -308,6 +312,7 @@ class ScanJob:
             taken_at=info["taken_at"], date_source=info["date_source"], camera_make=info["camera_make"],
             camera_model=info["camera_model"], lat=info["lat"], lon=info["lon"],
             orientation=info["orientation"], thumb=info["thumb"], status=status, error=info["error"],
+            dhash=info.get("dhash"),
         )
         if existed:
             row = c.execute("SELECT id, date_source FROM photos WHERE path=?", (rel,)).fetchone()

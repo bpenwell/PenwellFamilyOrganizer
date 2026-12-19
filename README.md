@@ -35,6 +35,10 @@ person, place, event, activity or thing. No install, no account, nothing uploade
 
 Video previews are made with the ffmpeg that ships inside `Family Photos.exe`. Videos scanned by an older version get their previews in the background the next time a library is opened.
 
+**Duplicates:** the Duplicates tab lists exact copies and look-alikes (resized or re-saved copies). Pick the one to keep and delete the others: they move to `_PhotoLibrary\Deleted` on the same drive, their tags and stories go to the kept copy, and Library › Deleted files can put them back. Emptying that folder asks twice and can't be undone.
+
+**Wrong dates:** "Wrong date?" in the photo viewer offers the dates of the same photo's copies and its neighbours in the folder, or a typed date. Fixes are saved in the catalog; the photo files aren't changed.
+
 **Updates:** the app checks GitHub for a new release when it starts and every hour. "Update and restart" downloads the new exe, checks its SHA-256 against GitHub, swaps it in next to the running one (the old one is kept as `.old` until the new one starts) and restarts on the same address. The browser tab reloads itself.
 
 ## What's in `_PhotoLibrary`
