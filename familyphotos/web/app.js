@@ -79,7 +79,7 @@ const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = se
 const S = {
   lib: null, drive: null, view: 'photos', q: '',
   f: { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, event: null, folder: null },
-  order: 'desc', items: [], total: 0, selected: new Set(), lastClicked: null, tagsCache: null, facetsOpen: {},
+  order: 'desc', items: [], total: 0, tagNames: {}, selected: new Set(), lastClicked: null, tagsCache: null, facetsOpen: {},
 };
 const app = () => $('#app');
 
@@ -333,15 +333,22 @@ function viewPhotos(v) {
 }
 
 let facetSeq = 0;
-async function loadFacets() {
+async function loadFacets(attempt = 0) {
   const seq = ++facetSeq;
-  const f = await guard(() => api('/api/facets?' + queryString()));
+  const f = await api('/api/facets?' + queryString()).catch(() => null);
   if (seq !== facetSeq) return;
+  if (!f && attempt < 2) return loadFacets(attempt + 1);
   const side = $('#side');
   if (!f || !side) return;
   put(side);
-  const facet = (label, n, on, onclick, title) => h('div', { class: 'facet' + (on ? ' on' : ''), onclick, title },
-    h('span', {}, label), h('span', { class: 'n' }, n != null ? n.toLocaleString() : ''));
+  // isOn is re-checked right after every click, so the sidebar never shows a stale selection while
+  // the new results load (clicking a stale highlight used to switch the filter back on)
+  const facet = (label, n, isOn, onclick, title) => {
+    const el = h('div', { class: 'facet' + (isOn() ? ' on' : ''), onclick, title },
+      h('span', {}, label), h('span', { class: 'n' }, n != null ? n.toLocaleString() : ''));
+    el._isOn = isOn;
+    return el;
+  };
   const section = (title, rows, key, max = 8) => {
     if (!rows.length) return;
     add(side, h('h3', {}, title));
@@ -349,24 +356,25 @@ async function loadFacets() {
     rows.slice(0, open ? rows.length : max).forEach((r) => add(side, r));
     if (rows.length > max) add(side, h('button', { class: 'link more', onclick: () => { S.facetsOpen[key] = !open; loadFacets(); } }, open ? 'Show less' : `Show all ${rows.length}`));
   };
-  const toggle = (k, val) => { S.f[k] = S.f[k] === val ? null : val; refreshPhotos(); };
-  section('Years', f.years.map((y) => facet(y.y + (y.unsure === y.n ? ' ~' : ''), y.n, S.f.year === y.y, () => toggle('year', y.y),
+  const toggle = (k, val) => { S.f[k] = String(S.f[k]) === String(val) ? null : val; refreshPhotos(); };
+  section('Years', f.years.map((y) => facet(y.y + (y.unsure === y.n ? ' ~' : ''), y.n, () => String(S.f.year) === String(y.y), () => toggle('year', y.y),
     y.unsure ? `${y.unsure} of these have approximate dates` : null)), 'years', 12);
   const kinds = Object.fromEntries(f.kinds.map((k) => [k.kind, k.n]));
   section('Type', [
-    facet('Photos', kinds.photo || 0, S.f.kind === 'photo', () => toggle('kind', 'photo')),
-    facet('Videos', kinds.video || 0, S.f.kind === 'video', () => toggle('kind', 'video')),
-    kinds.document ? facet('Documents', kinds.document, S.f.kind === 'document', () => toggle('kind', 'document')) : null].filter(Boolean), 'kind');
+    facet('Photos', kinds.photo || 0, () => S.f.kind === 'photo', () => toggle('kind', 'photo')),
+    facet('Videos', kinds.video || 0, () => S.f.kind === 'video', () => toggle('kind', 'video')),
+    kinds.document ? facet('Documents', kinds.document, () => S.f.kind === 'document', () => toggle('kind', 'document')) : null].filter(Boolean), 'kind');
   for (const g of GROUPS) {
-    const rows = (f.tags[g] || []).map((t) => facet(t.name.split('/').join(' › '), t.n, S.f.tag.includes(String(t.id)), () => {
+    for (const t of f.tags[g] || []) S.tagNames[String(t.id)] = t.name.split('/').pop();
+    const rows = (f.tags[g] || []).map((t) => facet(t.name.split('/').join(' › '), t.n, () => S.f.tag.includes(String(t.id)), () => {
       const id = String(t.id);
       S.f.tag = S.f.tag.includes(id) ? S.f.tag.filter((x) => x !== id) : [...S.f.tag, id];
       refreshPhotos();
     }));
     section(g, rows, g);
   }
-  section('Camera', f.cameras.filter((c) => c.cam).map((c) => facet(c.cam, c.n, S.f.camera === c.cam, () => toggle('camera', c.cam))), 'cam', 6);
-  const flag = (k, label, title) => facet(label, null, S.f[k], () => { S.f[k] = !S.f[k]; refreshPhotos(); }, title);
+  section('Camera', f.cameras.filter((c) => c.cam).map((c) => facet(c.cam, c.n, () => S.f.camera === c.cam, () => toggle('camera', c.cam))), 'cam', 6);
+  const flag = (k, label, title) => facet(label, null, () => !!S.f[k], () => { S.f[k] = !S.f[k]; refreshPhotos(); }, title);
   section('Check', [
     flag('uncertain', 'Approximate dates', 'Dates that came from a folder name or the file\'s download date'),
     flag('untagged', 'No tags yet'),
@@ -374,7 +382,16 @@ async function loadFacets() {
     flag('dupes', 'Possible duplicates', 'Files that look byte-for-byte the same')], 'check');
 }
 
-function refreshPhotos() { S.selected.clear(); loadFacets(); loadPhotos(true); }
+function markFacets() {
+  document.querySelectorAll('#side .facet').forEach((el) => { if (el._isOn) el.classList.toggle('on', el._isOn()); });
+}
+function refreshPhotos() {
+  S.selected.clear();
+  markFacets();
+  const grid = $('#grid');
+  if (grid) grid.classList.add('stale'); // dim the old results until the new ones arrive
+  loadFacets(); loadPhotos(true);
+}
 
 function renderChips(chips) {
   const box = $('#chips');
@@ -386,6 +403,13 @@ function renderChips(chips) {
       h('b', {}, kind), c.label, c.corrected_from ? h('span', { class: 'muted small' }, ' (did you mean)') : null));
   }
   const filterChip = (label, clear) => add(box, h('span', { class: 'chip' }, h('b', {}, 'filter'), label, h('button', { onclick: clear, 'aria-label': 'Remove filter' }, '×')));
+  if (S.f.year != null) filterChip(`Year ${S.f.year}`, () => { S.f.year = null; refreshPhotos(); });
+  if (S.f.kind != null) filterChip({ photo: 'Photos', video: 'Videos', document: 'Documents' }[S.f.kind] || S.f.kind, () => { S.f.kind = null; refreshPhotos(); });
+  if (S.f.camera != null) filterChip(`Camera: ${S.f.camera}`, () => { S.f.camera = null; refreshPhotos(); });
+  for (const id of S.f.tag) filterChip(S.tagNames[id] || 'Tag', () => { S.f.tag = S.f.tag.filter((x) => x !== id); refreshPhotos(); });
+  for (const [k, label] of [['uncertain', 'Approximate dates'], ['untagged', 'No tags yet'], ['gps', 'Has GPS'], ['dupes', 'Possible duplicates']]) {
+    if (S.f[k]) filterChip(label, () => { S.f[k] = false; refreshPhotos(); });
+  }
   if (S.f.event != null) filterChip('One event', () => { S.f.event = null; refreshPhotos(); });
   if (S.f.folder != null) filterChip(`Folder: ${S.f.folder}`, () => { S.f.folder = null; refreshPhotos(); });
   const total = h('span', { class: 'muted small total' }, `${S.total.toLocaleString()} ${S.total === 1 ? 'item' : 'items'}`);
@@ -397,21 +421,31 @@ function renderChips(chips) {
 }
 function resetFilterOnly() { S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, event: null, folder: null }; }
 
-let loading = false;
+let loading = 0;      // the request number of the page load in flight, 0 when idle
 let observer;
 let photoSeq = 0;
-async function loadPhotos(reset) {
+async function loadPhotos(reset, attempt = 0) {
   if (loading && !reset) return;
-  loading = true;
   const seq = ++photoSeq;
+  loading = seq;
   if (reset) { syncRoute(); shownKey = routeKey(location.hash); }
   const offset = reset ? 0 : S.items.length;
   // a small first page paints quickly; later pages are bigger
-  const r = await guard(() => api('/api/photos?' + queryString({ offset, limit: reset ? 120 : 300 })));
-  if (seq !== photoSeq) return; // a newer click already replaced this request
-  loading = false;
-  if (!r) return;
+  let r = null, err = null;
+  try { r = await api('/api/photos?' + queryString({ offset, limit: reset ? 120 : 300 })); } catch (e) { err = e; }
+  if (seq !== photoSeq) return; // a newer click already replaced this request (it clears `loading`)
+  loading = 0;
+  if (!r) {
+    if (reset && attempt < 2) return loadPhotos(true, attempt + 1); // e.g. the drive was busy: try again
+    const grid = $('#grid');
+    if (reset && grid) put(grid, h('div', { class: 'panel' }, h('p', { class: 'bad' }, `Couldn't load the photos: ${err ? err.message : 'no answer'}`),
+      h('button', { onclick: () => loadPhotos(true) }, 'Try again')));
+    else toast(err ? err.message : 'Couldn\'t load more photos.');
+    return;
+  }
   if (reset) S.items = [];
+  const g0 = $('#grid');
+  if (g0) g0.classList.remove('stale');
   const from = S.items.length;
   S.items.push(...r.items);
   S.total = r.total;

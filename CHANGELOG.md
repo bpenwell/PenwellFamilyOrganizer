@@ -2,6 +2,13 @@
 
 Each version starts with a short summary, most important change first.
 
+## 1.0.1 — 2026-12-19
+
+Clearing a filter is now reliable. Before, on a slow drive the sidebar kept showing the old selection while new results loaded, and clicking it again switched the filter back on. Now the sidebar updates the moment you click, the old photos dim until the new ones arrive, and every active filter shows as a chip with an × to remove it.
+
+- If the drive is busy and a page of photos fails to load, the app tries again by itself instead of leaving the old results up.
+- New automatic browser tests cover choosing and clearing years, types and tags, double clicks, a slow drive, Back/Forward and refresh.
+
 ## 1.0.0 — 2026-12-19
 
 Dates you fix in the app can now be written into the photo files themselves, including the file name when it holds the wrong date, with a preview, backups and a one-click undo. Duplicates are now matched on the picture itself, so a copy is still found after its date, name or folder changes. The start screen shows only your photo libraries, with other drives one click away. And this "What's new" list now lives inside the app.

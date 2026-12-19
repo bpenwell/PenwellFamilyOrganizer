@@ -18,8 +18,12 @@ jobs:
         with:
           python-version: "3.12"
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - run: pip install -r requirements.txt pytest
+      - run: pip install -r requirements.txt pytest playwright
+      - run: python -m playwright install chromium
+      # the browser tests (filters, Back/Forward) must run here, not be skipped
       - run: python -m pytest -q
+        env:
+          FAMILYPHOTOS_REQUIRE_UI_TESTS: "1"
 
   windows:
     needs: test
