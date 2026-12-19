@@ -216,6 +216,10 @@ class Library:
                     from .blur import ensure_schema as _blur_schema
 
                     _blur_schema(c)
+                if "transcript_segments" not in have:  # speech to text for videos (v1.6.0)
+                    from .transcribe import ensure_schema as _speech_schema
+
+                    _speech_schema(c)
                 c.execute("CREATE TABLE IF NOT EXISTS enhanced (id INTEGER PRIMARY KEY, photo_id INTEGER UNIQUE,"
                           " source_id INTEGER, kind TEXT, model TEXT, made TEXT)")  # AI copies (sharpen.py)
                 if self.db_path not in _indexed:

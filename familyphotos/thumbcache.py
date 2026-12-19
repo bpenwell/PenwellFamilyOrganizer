@@ -35,7 +35,7 @@ from collections import OrderedDict
 
 from PIL import Image
 
-from . import paths
+from . import jobs, paths
 from .catalog import Library
 
 TILE_SIZE = 256
@@ -390,13 +390,21 @@ class Warmer:
         self.lib = Library(lib.drive_root, lib.lib_dir)
         self.stop = threading.Event()
         self.done = 0
+        self.ctl = jobs.Job("tiles", "Grid previews", stop=self.stop)
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> "Warmer":
+        jobs.register(self.ctl)
         self.thread.start()
         return self
 
     def _run(self) -> None:
+        try:
+            self._work()
+        finally:
+            self.ctl.finish("stopped" if self.stop.is_set() else "done")
+
+    def _work(self) -> None:
         try:
             rows = [r[0] for r in self.lib.conn().execute(
                 "SELECT thumb FROM photos WHERE thumb IS NOT NULL AND status!='missing' ORDER BY taken_at DESC"
@@ -433,7 +441,9 @@ class Warmer:
                 pending_pack, pending_local = [], []
                 if local is not None and i % 3000 == 0 and not _room(os.path.dirname(local.path)):
                     break
-            if self.stop.wait(0.001):  # stay out of the way of the grid and any scan
+            if i % 50 == 0:
+                self.ctl.progress(i, len(rows))
+            if not self.ctl.checkpoint():
                 break
         pack.put_many(pending_pack)
         if local is not None:

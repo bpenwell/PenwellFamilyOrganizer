@@ -254,17 +254,20 @@ function showScan(d, libName) {
   const bar = h('i', { style: { width: '0%' } });
   const cur = h('div', { class: 'small muted', style: { wordBreak: 'break-all' } });
   const stop = h('button', { onclick: () => api('/api/scan/cancel', {}) }, 'Stop');
+  const pause = h('button', { onclick: async () => { const s = await api('/api/scan').catch(() => null); if (s) await api(`/api/jobs/scan/${s.paused ? 'resume' : 'pause'}`, {}).catch(() => null); } }, 'Pause');
   put(app(), h('div', { class: 'picker' },
     h('h1', {}, `Scanning ${libName || (d && d.library_info && d.library_info.name) || (d ? (d.label || d.letter) : 'drive')}`),
     d ? h('div', { class: 'muted' }, `Drive ${d.letter}${d.label ? ' (' + d.label + ')' : ''}`) : null,
     h('p', { class: 'muted' }, 'You can leave this open. It is safe to stop and continue later.'),
-    h('div', { class: 'panel' }, label, h('div', { class: 'bar progress' }, bar), cur, h('div', { class: 'row', style: { marginTop: '10px' } }, stop))));
+    h('div', { class: 'panel' }, label, h('div', { class: 'bar progress' }, bar), cur, h('div', { class: 'row', style: { marginTop: '10px' } }, pause, stop))));
   const tick = async () => {
     const s = await api('/api/scan').catch(() => null);
     if (!s) return setTimeout(tick, 1500);
     if (s.state === 'finding') label.textContent = `Finding photos and videos… ${s.found.toLocaleString()} so far`;
-    else if (s.state === 'reading') label.textContent = `Reading ${s.done.toLocaleString()} of ${s.found.toLocaleString()} (${s.new.toLocaleString()} new)`;
+    else if (s.state === 'reading') label.textContent = `Reading ${s.done.toLocaleString()} of ${s.found.toLocaleString()} (${s.new.toLocaleString()} new)${s.paused ? ' · paused' : s.eta_seconds != null ? ' · ' + fmtEta(s.eta_seconds) : ''}`;
     else if (s.state === 'grouping') label.textContent = 'Grouping photos into events…';
+    pause.textContent = s.paused ? 'Resume' : 'Pause';
+    pause.hidden = s.state !== 'reading' && s.state !== 'finding';
     bar.style.width = s.found ? `${Math.round((s.done / s.found) * 100)}%` : '3%';
     cur.textContent = s.current || '';
     if (['done', 'cancelled', 'error'].includes(s.state)) {
@@ -312,6 +315,175 @@ function mergePanel() {
     h('p', { class: 'muted' }, 'Moving to a bigger or master drive? Plug in both drives, open the one you want to keep, scan it, then copy the tags, stories, people, places and fixed dates over from the other one. Photos are matched by their contents, so different folder names don\'t matter. Nothing on the other drive changes, and anything already set by hand on this drive is kept.'),
     h('div', { class: 'row' }, h('span', {}, 'Copy from'), sel, h('button', { onclick: () => run(true) }, 'Preview'), h('button', { class: 'primary', onclick: () => run(false) }, 'Copy')),
     out);
+}
+
+// ---------------------------------------------------------------- background work: pause, stop, limit, time left
+function fmtEta(s) {
+  if (s == null) return '';
+  if (s < 60) return 'less than a minute left';
+  const m = Math.round(s / 60);
+  if (m < 60) return `about ${m} min left`;
+  const hr = Math.floor(m / 60), mm = m % 60;
+  return mm ? `about ${hr} h ${mm} min left` : `about ${hr} h left`;
+}
+function fmtHours(sec) {
+  const m = Math.round(sec / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
+}
+const JOB_STATE = { paused: 'Paused', waiting: 'Waiting for the scan to finish', stopping: 'Stopping…', stopped: 'Stopped', done: 'Done', failed: 'Stopped with a problem' };
+function jobCounts(j) {
+  if (!j.total) return '';
+  if (j.unit === 'seconds') return `${fmtHours(j.done)} of ${fmtHours(j.total)} of video`;
+  return `${Math.round(j.done).toLocaleString()} of ${Math.round(j.total).toLocaleString()} ${j.unit === 'items' ? '' : j.unit}`.trim();
+}
+function jobRow(j, after) {
+  const pct = j.total ? Math.min(100, Math.round((j.done / j.total) * 100)) : 0;
+  const live = ['working', 'paused', 'waiting'].includes(j.state);
+  const act = (what) => async (e) => { await busy(e.currentTarget, '…', () => guard(() => api(`/api/jobs/${j.key}/${what}`, {}))); after && after(); };
+  return h('div', { class: 'job' + (j.state === 'paused' ? ' paused' : '') },
+    h('div', { class: 'job-top' }, h('b', {}, j.label),
+      h('span', { class: 'small muted' }, [JOB_STATE[j.state], jobCounts(j), j.state === 'working' ? fmtEta(j.eta_seconds) : ''].filter(Boolean).join(' · '))),
+    j.total ? h('div', { class: 'bar' }, h('i', { style: { width: pct + '%' } })) : null,
+    j.detail || j.current ? h('div', { class: 'small muted', style: { wordBreak: 'break-all' } }, j.detail || j.current) : null,
+    j.message && !live ? h('div', { class: 'small muted' }, j.message) : null,
+    live ? h('div', { class: 'row' },
+      j.can_pause ? (j.state === 'paused' ? h('button', { onclick: act('resume') }, 'Resume') : h('button', { onclick: act('pause') }, 'Pause')) : null,
+      h('button', { onclick: act('stop'), title: 'Stop now. What is finished is kept; starting again carries on from here.' }, 'Stop')) : null);
+}
+function limitControl(limit, cpus) {
+  const out = h('span', { class: 'small' }, `${limit}%`);
+  const range = h('input', { type: 'range', min: 10, max: 100, step: 5, value: limit, 'aria-label': 'Processor limit for background work' });
+  range.addEventListener('input', () => { out.textContent = range.value >= 100 ? 'No limit' : `${range.value}%`; });
+  range.addEventListener('change', () => api('/api/jobs/limit', { limit: Number(range.value) }).then((r) => toast(r.limit >= 100 ? 'Background work can use the whole processor.' : `Background work now uses at most ${r.limit}% of the processor.`)));
+  if (limit >= 100) out.textContent = 'No limit';
+  return h('div', { class: 'limit' },
+    h('div', {}, 'Processor limit for background work'),
+    h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Quiet'), range, h('span', { class: 'small muted' }, 'Fast'), out),
+    h('div', { class: 'small muted' }, `Keeps the computer cool and quiet while long tasks run. It changes running tasks at once. This computer has ${cpus} processor threads.`));
+}
+async function jobsPanel(box) {
+  box = box || h('div', { class: 'panel jobs' });
+  const st = await api('/api/jobs').catch(() => null);
+  if (!st) return box;
+  const refresh = () => jobsPanel(box);
+  const live = st.jobs.filter((j) => ['working', 'paused', 'waiting', 'stopping'].includes(j.state));
+  const anyRunning = live.some((j) => j.state === 'working' || j.state === 'waiting');
+  put(box, limitControl(st.limit, st.cpus),
+    live.length > 1 ? h('div', { class: 'row', style: { margin: '10px 0' } },
+      anyRunning ? h('button', { onclick: async () => { await api('/api/jobs/pause-all', {}); refresh(); } }, 'Pause everything')
+        : h('button', { onclick: async () => { await api('/api/jobs/resume-all', {}); refresh(); } }, 'Resume everything')) : null,
+    st.jobs.length ? st.jobs.map((j) => jobRow(j, refresh)) : h('div', { class: 'muted small', style: { marginTop: '10px' } }, 'Nothing is running in the background right now.'));
+  clearTimeout(box._t);
+  box._t = setTimeout(() => { if (box.isConnected) jobsPanel(box); }, 2000);
+  return box;
+}
+
+// the small "working" note in the header; opens the same panel
+let jobsPillTimer = null;
+async function jobsPill() {
+  clearTimeout(jobsPillTimer);
+  const el = $('#jobs-pill');
+  if (!el) return;
+  const st = await api('/api/jobs').catch(() => null);
+  const live = st ? st.jobs.filter((j) => ['working', 'paused', 'waiting', 'stopping'].includes(j.state) && j.total) : [];
+  el.hidden = !live.length;
+  if (live.length) {
+    const paused = live.every((j) => j.state === 'paused');
+    const main = live.find((j) => j.state === 'working') || live[0];
+    const pct = main.total ? Math.round((main.done / main.total) * 100) : 0;
+    el.textContent = paused ? '⏸ Paused' : `${live.length === 1 ? main.label : `${live.length} tasks`} · ${pct}%`;
+    el.title = live.map((j) => `${j.label}: ${JOB_STATE[j.state] || jobCounts(j)} ${j.state === 'working' ? fmtEta(j.eta_seconds) : ''}`).join('\n');
+    el.classList.toggle('paused', paused);
+  }
+  jobsPillTimer = setTimeout(jobsPill, live.length ? 3000 : 8000);
+}
+function openJobs() {
+  const box = h('div', { class: 'jobs' });
+  modal('Background work', box, (close) => [h('button', { onclick: close }, 'Close')]);
+  jobsPanel(box);
+}
+
+// ---------------------------------------------------------------- speech to text for videos
+async function transcribePanel(box) {
+  box = box || h('div', { class: 'panel' });
+  const st = await api('/api/transcribe').catch(() => null);
+  if (!st) return box;
+  const s = st.summary, setup = st.setup, job = st.job;
+  const again = () => transcribePanel(box);
+  const live = job && ['working', 'paused', 'waiting', 'stopping'].includes(job.state);
+  const intro = h('p', { class: 'muted' }, 'Turns what is said in your videos into text, on this computer (nothing is uploaded), so you can search for "happy birthday" and jump to that moment. The videos themselves are never changed. It can take many hours for old tapes, so pause or stop it any time: what is finished is kept, and it carries on from there next time, even after the app is closed.');
+  const facts = h('div', { class: 'small', style: { margin: '6px 0' } },
+    `${s.done.toLocaleString()} of ${s.videos.toLocaleString()} videos done`,
+    s.partial ? `, ${s.partial} part way` : '', s.hours_done ? ` · ${s.hours_done} hours of video so far` : '',
+    s.lines ? ` · ${s.lines.toLocaleString()} lines of speech` : '',
+    s.failed ? ` · ${s.failed} without sound` : '');
+  let action = null;
+  if (!setup.supported) action = h('div', { class: 'muted small' }, 'Speech to text works on Windows computers.');
+  else if (!setup.installed) {
+    action = setup.state === 'downloading'
+      ? h('div', {}, h('div', { class: 'small' }, `Downloading ${setup.step}… ${Math.round(setup.progress * 100)}%`), h('div', { class: 'bar' }, h('i', { style: { width: Math.round(setup.progress * 100) + '%' } })))
+      : h('div', {}, setup.error ? h('div', { class: 'bad small' }, setup.error) : null,
+        h('button', { class: 'primary', onclick: async (e) => { if (await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/transcribe/setup', {})))) again(); } },
+          `Set up speech to text (${setup.download_mb} MB download, once)`));
+  } else if (!live) {
+    const label = s.done || s.partial || s.script_done ? 'Continue' : 'Start';
+    action = h('div', {},
+      s.script_found && s.script_done && !s.done ? h('p', { class: 'small muted' }, `Found ${s.script_done} tapes the earlier transcription window already finished. They are brought in when you press ${label}, not done again. Close that window first if it is still open.`) : null,
+      setup.uses_script_copy ? h('p', { class: 'small muted' }, 'Using the speech model the earlier transcription window already downloaded.') : null,
+      job && job.message ? h('div', { class: job.state === 'failed' ? 'bad small' : 'small muted' }, job.message) : null,
+      s.done >= s.videos && s.videos ? h('div', { class: 'small' }, 'Every video has been transcribed. New videos are picked up when you press Check new videos.') : null,
+      h('button', { class: 'primary', onclick: async (e) => {
+        const r = await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/transcribe/start', {})));
+        if (r) { if (r.imported) toast(`Brought in ${plural(r.imported, 'finished tape')} from the earlier transcription.`); again(); jobsPill(); }
+      } }, s.done >= s.videos && s.videos ? 'Check new videos' : label));
+  } else action = jobRow(job, again);
+  put(box, intro, facts, action);
+  clearTimeout(box._t);
+  if (live || setup.state === 'downloading') box._t = setTimeout(() => { if (box.isConnected) transcribePanel(box); }, 2000);
+  return box;
+}
+
+function fmtClock(ms) {
+  const s = Math.floor(ms / 1000), hr = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return (hr ? hr + ':' + String(m).padStart(2, '0') : m) + ':' + String(sec).padStart(2, '0');
+}
+async function transcriptBox(it, video) {
+  const box = h('div', { class: 'transcript' });
+  const r = await api(`/api/transcript/${it.id}`).catch(() => null);
+  if (!r || (!r.segments.length && !r.progress)) return null;
+  const words = (S.q || '').toLowerCase().split(/\s+/).filter((w) => w.length > 2);
+  const filter = h('input', { type: 'search', placeholder: 'Find in what was said', 'aria-label': 'Find in what was said' });
+  const list = h('div', { class: 'tlines' });
+  const lines = r.segments.map((s) => {
+    const hit = words.length && words.some((w) => s.text.toLowerCase().includes(w));
+    const el = h('button', { class: 'tline' + (hit ? ' hit' : ''), onclick: () => { if (video) { video.currentTime = s.start_ms / 1000; video.play(); } } },
+      h('span', { class: 'tt' }, fmtClock(s.start_ms)), ' ', s.text);
+    el._s = s;
+    return el;
+  });
+  const show = () => {
+    const q = filter.value.trim().toLowerCase();
+    put(list, q ? lines.filter((l) => l._s.text.toLowerCase().includes(q)) : lines);
+  };
+  filter.addEventListener('input', show);
+  show();
+  const p = r.progress;
+  put(box, h('div', { class: 'small muted' }, 'What was said',
+    p && p.state !== 'done' && p.duration_ms ? ` (first ${fmtHours(p.done_ms / 1000)} of ${fmtHours(p.duration_ms / 1000)} so far)` : '',
+    p && p.state === 'failed' ? ' (this video has no sound track)' : ''),
+  r.segments.length > 8 ? filter : null, list);
+  if (video) {
+    // follow along: mark the line being spoken
+    let last = null;
+    video.addEventListener('timeupdate', () => {
+      const t = video.currentTime * 1000;
+      const cur = lines.find((l) => l._s.start_ms <= t && t < l._s.end_ms + 500);
+      if (cur !== last) { if (last) last.classList.remove('now'); if (cur) { cur.classList.add('now'); if (!filter.value) cur.scrollIntoView({ block: 'nearest' }); } last = cur; }
+    });
+    const first = lines.find((l) => l.classList.contains('hit'));
+    if (first) video.addEventListener('loadedmetadata', () => { video.currentTime = first._s.start_ms / 1000; }, { once: true });
+  }
+  return box;
 }
 
 // ---------------------------------------------------------------- library shell
@@ -367,7 +539,7 @@ function showLibrary() {
         h('button', { class: S.view === k ? 'on' : '', 'data-tab': k, onclick: () => openTab(k) },
           label, k === 'review' ? h('span', { id: 'review-count' }, reviewCount ? ` (${reviewCount.toLocaleString()})` : '') : null))),
       h('span', { class: 'spacer' }),
-      typeof jobsPill === 'function' ? jobsPill() : null,
+      h('button', { id: 'jobs-pill', class: 'jobs-pill', hidden: true, onclick: openJobs, 'aria-label': 'Background work' }),
       h('button', { id: 'theme-btn', class: 'icon', onclick: cycleTheme, 'aria-label': 'Light or dark' }),
       h('button', { class: 'icon', title: 'Keyboard shortcuts (?)', 'aria-label': 'Keyboard shortcuts', onclick: () => typeof shortcutsHelp === 'function' && shortcutsHelp() }, '?'),
       h('button', { onclick: async () => { await api('/api/close', {}); showPicker(); } }, 'Drives')),
@@ -381,6 +553,7 @@ function openTab(k) {
   if (k === 'photos' && S.view === 'photos') { S.mode = S.mode === 'gallery' ? 'gallery' : 'search'; }
   S.view = k;
   renderView();
+  jobsPill();
 }
 
 function renderView() {
@@ -912,6 +1085,10 @@ async function renderViewer() {
       org ? h('button', { style: { marginTop: '6px' }, onclick: () => storyDialog(d, renderViewer) }, 'Add a story') : null),
     d.dupes.length ? h('div', { style: { marginTop: '14px' } }, h('div', { class: 'small muted' }, 'Same file also at'), d.dupes.map((x) => h('div', { class: 'small' }, x.path))) : null,
     !d.browser_can_show && d.kind === 'video' ? h('p', { class: 'small warn' }, 'This video format may not play in the browser. Open it from the folder instead.') : null);
+  if (it.kind === 'video') {
+    const tb = await transcriptBox(it, media);
+    if (tb && vItems()[viewerIdx] === it && info.isConnected) add(info, tb);
+  }
 }
 
 // ---------------------------------------------------------------- crop by hand
@@ -1186,11 +1363,13 @@ async function facePanel(v, people) {
     const pct = job.total ? Math.round((job.done / job.total) * 100) : 0;
     line = h('div', {},
       h('div', {}, job.state === 'downloading' ? job.message : job.state === 'finding'
-        ? `Looking for faces: ${job.done.toLocaleString()} of ${job.total.toLocaleString()} photos, ${plural(job.faces, 'face')} so far`
+        ? `Looking for faces: ${job.done.toLocaleString()} of ${job.total.toLocaleString()} photos, ${plural(job.faces, 'face')} so far${job.paused ? ' · paused' : job.eta_seconds != null ? ' · ' + fmtEta(job.eta_seconds) : ''}`
         : job.state === 'matching' ? 'Matching faces to the people you\'ve named…' : job.state === 'grouping' ? 'Grouping look-alike faces…' : 'Starting…'),
       job.state === 'finding' ? h('div', { class: 'bar', style: { margin: '6px 0' } }, h('i', { style: { width: pct + '%' } })) : null,
       h('div', { class: 'small muted', style: { wordBreak: 'break-all' } }, job.current || ''),
-      h('button', { onclick: async () => { await api('/api/faces/cancel', {}); viewPeople(v); } }, 'Stop'));
+      h('div', { class: 'row' },
+        job.state === 'finding' ? h('button', { onclick: async () => { await api(`/api/jobs/faces/${job.paused ? 'resume' : 'pause'}`, {}).catch(() => null); viewPeople(v); } }, job.paused ? 'Resume' : 'Pause') : null,
+        h('button', { onclick: async () => { await api('/api/faces/cancel', {}); viewPeople(v); } }, 'Stop')));
     facePoll = setTimeout(() => { if (S.view === 'people' && !S.sub && $('#view') === v) viewPeople(v); }, 1500);
   } else {
     line = h('div', {},
@@ -1529,7 +1708,7 @@ function videoPanel() {
 }
 
 const plain = (fn) => (el) => put(el, fn());
-const panelOf = (name) => (el) => { const f = window[name]; if (typeof f === 'function') { const r = f(el); if (r instanceof Node) put(el, r); } };
+const panelOf = (name, cls = 'panel') => (el) => { const f = window[name]; if (typeof f === 'function') { const box = h('div', { class: cls }); put(el, box); f(box); } };
 // [group, key, icon, title, what it does, status line from the summary, render into element]
 const TOOLS = [
   ['Process', 'scan', '⟳', 'Scan for new photos', 'Find photos and videos added to the drive.',
@@ -1541,7 +1720,7 @@ const TOOLS = [
   ['Process', 'transcribe', '♪', 'Tape transcription', 'Turn speech in home videos into searchable text.',
     (m) => m.transcribe || '', panelOf('transcribePanel'), () => typeof window.transcribePanel === 'function'],
   ['Process', 'jobs', '≡', 'Background jobs', 'Pause, stop or limit long jobs.',
-    (m) => m.jobs || '', panelOf('jobsPanel'), () => typeof window.jobsPanel === 'function'],
+    (m) => m.jobs || '', panelOf('jobsPanel', 'panel jobs'), () => typeof window.jobsPanel === 'function'],
   ['Process', 'videos', '▶', 'Video previews', 'Still pictures for videos in the grid.',
     () => !S.posters ? '' : S.posters.state === 'working' ? `${S.posters.done.toLocaleString()} of ${S.posters.total.toLocaleString()} made` : S.posters.state === 'no-ffmpeg' ? 'Not available' : 'Up to date', plain(videoPanel)],
   ['Clean up', 'dupes', '⧉', 'Duplicates', 'Exact copies and look-alikes, cleaned up in one go.',
@@ -2075,7 +2254,11 @@ function renderUpdateBar() {
   if (!u || (!busy && u.state !== 'failed' && (!u.available || UPD.dismissed === u.latest))) { bar.hidden = true; return; }
   bar.hidden = false;
   if (busy) {
-    const label = u.state === 'downloading' ? `Downloading version ${u.latest}… ${Math.round(u.progress * 100)}%`
+    if (u.state === 'downloading' && !UPD.dl) UPD.dl = { t0: Date.now(), p0: u.progress };
+    if (u.state !== 'downloading') UPD.dl = null;
+    const dlEta = UPD.dl && u.progress > UPD.dl.p0 + 0.02 && Date.now() - UPD.dl.t0 > 2000
+      ? ' · ' + fmtEta(((Date.now() - UPD.dl.t0) / 1000) * (1 - u.progress) / (u.progress - UPD.dl.p0)) : '';
+    const label = u.state === 'downloading' ? `Downloading version ${u.latest}… ${Math.round(u.progress * 100)}%${dlEta}`
       : u.state === 'installing' ? 'Installing…' : 'Restarting with the new version…';
     put(bar, h('div', {}, label), h('div', { class: 'bar' }, h('i', { style: { width: `${Math.round((u.state === 'downloading' ? u.progress : 1) * 100)}%` } })));
     return;

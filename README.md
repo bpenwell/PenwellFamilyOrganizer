@@ -44,6 +44,10 @@ Video previews are made with the ffmpeg that ships inside `Family Photos.exe`. V
 
 **Wrong dates:** "Wrong date?" in the photo viewer offers the dates of the same photo's copies and its neighbours in the folder, or a typed date. Fixes are saved in the catalog straight away. Library › Write fixed dates puts them into the files too (the EXIF date of JPEGs and any date in the file name), after a preview, with backups and an undo.
 
+**Speech to text:** Library › Speech to text for videos turns what is said in every video into timed text with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), on this computer. It is set up once on request (the program from whisper.cpp's GitHub release, checked against GitHub's SHA-256, and the `small.en` speech model, checked against whisper.cpp's published SHA-1), or reuses a copy in `Documents\PhotoCatalog\tools\whisper`. Videos are done in 5-minute pieces, so it can be stopped and continued any time; the words become searchable and show in the viewer.
+
+**Background work:** long tasks (scan, previews, faces, speech to text) can be paused, resumed and stopped from Library › Background work or the note at the top right, and show time left. A processor limit (default 50%) caps them; on Windows, programs like whisper run in a job object with a hard CPU cap, the same mechanism Opera GX's limiter uses.
+
 **Updates:** the app checks GitHub for a new release when it starts and every hour. "Update and restart" downloads the new exe, checks its SHA-256 against GitHub, swaps it in next to the running one (the old one is kept as `.old` until the new one starts) and restarts on the same address. The browser tab reloads itself.
 
 ## What's in `_PhotoLibrary`
@@ -58,6 +62,7 @@ Video previews are made with the ffmpeg that ships inside `Family Photos.exe`. V
 | `claude-work/`, `claude-tags/` | Work lists for Claude and its answers |
 | `known-places.json` | Places the family has taught Claude |
 | `stories.json` | A readable copy of every story (the catalog holds the working copy) |
+| `transcripts/` | An .srt subtitle file for each video whose speech has been turned into text |
 | `plans/` | Proposed file moves/renames, applied only by scripts that ask first and write an undo file |
 
 ## Developing

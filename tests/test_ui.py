@@ -245,10 +245,15 @@ def test_crop_by_hand_needs_the_check(page, env):  # noqa: F811
     before = open(path, "rb").read()
     page.locator('.cell img[alt="IMG_1001.jpg"]').click()
     page.get_by_role("button", name="Crop…").click()
-    page.wait_for_function("document.querySelector('.crop-img') && document.querySelector('.crop-img').naturalWidth > 0")
-    stage = page.locator(".crop-stage").bounding_box()
+    # wait until the picture has fully loaded and the dialog has its final size (the size note appears on load)
+    page.wait_for_function("document.querySelector('.crop-img') && document.querySelector('.crop-img').complete"
+                           " && document.querySelector('.crop-img').naturalWidth > 0"
+                           " && /New size/.test(document.querySelector('.modal').innerText)")
+    page.wait_for_timeout(200)
     # pull the top-left and bottom-right corners in to a quarter of the way
     for hnd, frac in (("nw", 0.25), ("se", 0.75)):
+        page.locator(f".crop-h.{hnd}").scroll_into_view_if_needed()
+        stage = page.locator(".crop-stage").bounding_box()
         b = page.locator(f".crop-h.{hnd}").bounding_box()
         page.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
         page.mouse.down()
@@ -277,4 +282,55 @@ def test_blurry_tab_opens(page):
     page.wait_for_selector("h2:has-text('Blurry photos')")
     page.get_by_label("Show ones marked fine").check()
     page.wait_for_selector("text=marked as fine")
+    assert not page.errors
+
+
+def test_background_work_pause_and_limit(page):
+    """A long task shows in the header; it can be paused, resumed and stopped, and the limit can be changed."""
+    import time as _t
+
+    from familyphotos import jobs
+
+    job = jobs.register(jobs.Job("uitest", "Test task", unit="photos"))
+    stop = threading.Event()
+
+    def work():
+        i = 0
+        while job.checkpoint() and not stop.is_set():
+            _t.sleep(0.05)
+            i += 1
+            job.progress(i, 100_000)
+
+    t = threading.Thread(target=work, daemon=True)
+    t.start()
+    try:
+        page.evaluate("jobsPill()")
+        page.wait_for_selector("#jobs-pill:not([hidden])")
+        assert "Test task" in page.inner_text("#jobs-pill")
+        page.click("#jobs-pill")
+        row = page.locator(".modal .job", has_text="Test task")
+        row.locator("button", has_text="Pause").click()
+        page.wait_for_function("() => document.querySelector('.modal .job.paused')")
+        assert job.paused
+        page.locator(".modal .job", has_text="Test task").locator("button", has_text="Resume").click()
+        page.wait_for_timeout(300)
+        assert not job.paused
+        page.locator(".modal input[type=range]").fill("30")
+        page.locator(".modal input[type=range]").dispatch_event("change")
+        page.wait_for_timeout(300)
+        assert jobs.cpu_limit() == 30
+        page.locator(".modal .job", has_text="Test task").locator("button", has_text="Stop").click()
+        t.join(5)
+        assert not t.is_alive()
+    finally:
+        stop.set()
+        jobs.forget("uitest")
+    assert not page.errors
+
+
+def test_library_shows_speech_to_text(page):
+    page.click("#tabs button:has-text('Library')")
+    page.wait_for_selector("h2:has-text('Speech to text for videos')")
+    page.wait_for_selector("h2:has-text('Background work')")
+    page.wait_for_selector(".panel.jobs .limit")
     assert not page.errors

@@ -20,6 +20,7 @@ from collections import defaultdict
 
 from PIL import Image
 
+from . import jobs
 from .catalog import Library, now
 from .metadata import UNCERTAIN_SOURCES
 
@@ -117,9 +118,11 @@ class LookHasher:
         self.stop = threading.Event()
         self.total = self.done = 0
         self.state = "starting"
+        self.ctl = jobs.Job("looks", "Look-alike check for duplicates", stop=self.stop, busy=busy)
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> "LookHasher":
+        jobs.register(self.ctl)
         self.thread.start()
         return self
 
@@ -142,10 +145,8 @@ class LookHasher:
             self.state = "working" if rows else "done"
             pending = []
             for r in rows:
-                if self.stop.is_set():
+                if not self.ctl.checkpoint():
                     break
-                while self.busy() and not self.stop.wait(5):
-                    pass
                 tile = read_tile(self.lib, r["thumb"])
                 pending.append((dhash(tile) if tile else "", r["id"]))
                 self.done += 1
@@ -153,28 +154,29 @@ class LookHasher:
                     c.executemany("UPDATE photos SET dhash=? WHERE id=?", pending)
                     c.commit()
                     pending = []
-                self.stop.wait(0.001)
+                if self.done % 50 == 0:
+                    self.ctl.progress(self.done, self.total)
             c.executemany("UPDATE photos SET dhash=? WHERE id=?", pending)
             c.commit()
             pending = []
             for r in keyless:
-                if self.stop.is_set():
+                if not self.ctl.checkpoint():
                     break
-                while self.busy() and not self.stop.wait(5):
-                    pass
                 pending.append((content_key(self.lib.abs_path(r["path"])) or "", r["id"]))
                 self.done += 1
                 if len(pending) >= 200:
                     c.executemany("UPDATE photos SET content_key=? WHERE id=?", pending)
                     c.commit()
                     pending = []
-                self.stop.wait(0.001)
+                if self.done % 50 == 0:
+                    self.ctl.progress(self.done, self.total)
             c.executemany("UPDATE photos SET content_key=? WHERE id=?", pending)
             c.commit()
             self.state = "stopped" if self.stop.is_set() else "done"
         except Exception:
             self.state = "failed"
         finally:
+            self.ctl.finish(self.state if self.state in ("done", "stopped", "failed") else "done")
             self.lib.close()
 
 
