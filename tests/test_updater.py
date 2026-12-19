@@ -53,9 +53,9 @@ def fake(tmp_path, monkeypatch):
     srv.shutdown()
 
 
-def _wait(u, states=("failed", "restarting", "idle")):
-    for _ in range(100):
-        if u.state in states and u.state not in ("downloading", "installing"):
+def _wait(u):
+    for _ in range(200):
+        if u.state in ("failed", "restarting"):
             return
         time.sleep(0.05)
 

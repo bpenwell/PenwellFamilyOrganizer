@@ -190,12 +190,12 @@ class Updater:
             download(asset, dl, self._set_progress)
             self.state = "installing"
             swap_in(exe, dl, old)
-            self.state = "restarting"
             try:
                 on_ready(exe)
             except Exception:
                 roll_back(exe, old)
                 raise
+            self.state = "restarting"
         except Exception as e:
             self.state = "failed"
             self.error = str(e) or e.__class__.__name__
