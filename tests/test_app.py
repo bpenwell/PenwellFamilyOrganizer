@@ -957,3 +957,120 @@ def test_ai_mark_in_corner_and_metadata(tmp_path):
     aimark.stamp(Image.new("RGB", (640, 480), (200, 200, 200))).save(p, exif=exif.tobytes())
     with Image.open(p) as im:
         assert im.getexif()[0x010E] == "Edited with AI"
+
+
+def _fake_engine(src, out):
+    """Stands in for Real-ESRGAN in tests: 4x bigger and a little crisper."""
+    from PIL import Image, ImageFilter
+
+    with Image.open(src) as im:
+        im.resize((im.width * 4, im.height * 4)).filter(ImageFilter.UnsharpMask(2, 150)).save(out)
+
+
+@pytest.fixture()
+def fake_engine(monkeypatch):
+    from familyphotos import sharpen
+
+    monkeypatch.setattr(sharpen, "ENGINE", _fake_engine)
+    return sharpen
+
+
+def test_sharper_copy_next_to_original(blur_lib, env, fake_engine):
+    from PIL import Image
+
+    from familyphotos import blur
+
+    sharpen, lib = fake_engine, blur_lib
+    c = lib.conn()
+    rel = "Pictures/Focus/soft.jpg"
+    src = c.execute("SELECT * FROM photos WHERE path=?", (rel,)).fetchone()
+    lib.set_tag(src["id"], "Things", "sled", "user", 1.0, "ok")
+    c.commit()
+    original = open(lib.abs_path(rel), "rb").read()
+    r = sharpen.sharpen_photo(lib, src["id"])
+    assert r["path"] == "Pictures/Focus/soft (sharpened).jpg"
+    assert open(lib.abs_path(rel), "rb").read() == original  # the original is never changed
+    new = c.execute("SELECT * FROM photos WHERE id=?", (r["id"],)).fetchone()
+    assert (new["width"], new["height"]) == (src["width"], src["height"])
+    assert new["taken_at"] == src["taken_at"] and new["event_id"] == src["event_id"]
+    assert any(t["name"] == "sled" and t["source"] == "user" for t in lib.photo_tags(r["id"]))
+    with Image.open(lib.abs_path(r["path"])) as im:
+        assert im.getexif()[0x010E] == "Edited with AI"
+        w, h = im.size
+        assert im.crop((w * 3 // 4, h * 7 // 8, w, h)).convert("L").getextrema()[0] < 60  # the label, bottom right
+    assert new["sharpness"] > blur.BLURRY_BELOW  # the fake engine did sharpen it
+    assert sharpen.source_of(lib, r["id"])["id"] == src["id"]
+    assert [x["id"] for x in sharpen.copies_of(lib, src["id"])] == [r["id"]]
+    with pytest.raises(sharpen.CantSharpen):
+        sharpen.sharpen_photo(lib, r["id"])  # not a copy of a copy
+    # a second copy gets its own name; a rescan finds nothing new
+    assert sharpen.sharpen_photo(lib, src["id"])["path"] == "Pictures/Focus/soft (sharpened 2).jpg"
+    job = scan(lib)
+    assert job.new == 0
+    # copies never show up as blurry themselves
+    ids = [i["id"] for i in search.find_photos(lib, {"blurry": ["1"], "limit": ["500"]})["items"]]
+    assert src["id"] in ids and r["id"] not in ids
+
+
+def test_sharpen_refused_when_catalog_is_on_computer(lib, fake_engine):
+    lib.info["stored_on"] = "computer"
+    pid = lib.conn().execute("SELECT id FROM photos WHERE path='Pictures/Maine/IMG_1001.jpg'").fetchone()[0]
+    with pytest.raises(fake_engine.CantSharpen):
+        fake_engine.sharpen_photo(lib, pid)
+
+
+def test_sharpen_tool_install_checks_and_keeps_only_its_files(env, tmp_path):
+    import hashlib
+    import zipfile
+
+    from familyphotos import sharpen
+
+    z = tmp_path / "tool.zip"
+    with zipfile.ZipFile(z, "w") as f:
+        for n in sharpen.TOOL_FILES:
+            f.writestr(n, b"x")
+        f.writestr("../evil.txt", b"nope")
+        f.writestr("onepiece_demo.mp4", b"big")
+    digest = hashlib.sha256(z.read_bytes()).hexdigest()
+    with pytest.raises(sharpen.CantSharpen):
+        sharpen.install(url=z.as_uri(), sha256="0" * 64)
+    assert sharpen.tool_exe() is None
+    sharpen.install(url=z.as_uri(), sha256=digest)
+    assert sharpen.tool_exe()
+    kept = sorted(os.path.relpath(os.path.join(d, n), sharpen.tool_dir()).replace(os.sep, "/")
+                  for d, _, files in os.walk(sharpen.tool_dir()) for n in files)
+    assert kept == sorted(sharpen.TOOL_FILES)
+    assert not (tmp_path / "evil.txt").exists() and not os.path.exists(os.path.join(sharpen.tool_dir(), "..", "evil.txt"))
+
+
+def test_sharpen_api(server, env, fake_engine):
+    _textured(os.path.join(env, "Pictures", "Focus", "soft.jpg"), blur_radius=10)
+    st, body, _ = call(server, "/api/drives")
+    vid = json.loads(body)["drives"][0]["volume_id"]
+    call(server, "/api/scan", {"volume_id": vid, "store": "drive", "name": "Fam"})
+    for _ in range(300):
+        s = json.loads(call(server, "/api/scan")[1])
+        if s["state"] in ("done", "failed", "cancelled"):
+            break
+        time.sleep(0.1)
+    call(server, "/api/open", {"volume_id": vid})
+    r = json.loads(call(server, "/api/blurry")[1])
+    soft = next(i for i in r["items"] if i["filename"] == "soft.jpg")
+    assert soft["copy_id"] is None
+    assert json.loads(call(server, "/api/sharpen")[1])["setup"]["installed"]
+    assert call(server, "/api/sharpen", {"ids": []})[0] == 400
+    st, body, _ = call(server, "/api/sharpen", {"ids": [soft["id"]]})
+    assert st == 200, body
+    for _ in range(100):
+        j = json.loads(call(server, "/api/sharpen")[1])["job"]
+        if j["state"] != "working":
+            break
+        time.sleep(0.1)
+    assert j["state"] == "done" and len(j["made"]) == 1 and not j["errors"], j
+    new_id = j["made"][0]["id"]
+    d = json.loads(call(server, f"/api/photo/{soft['id']}")[1])
+    assert [x["id"] for x in d["sharper_copies"]] == [new_id] and d["can_sharpen"]
+    d2 = json.loads(call(server, f"/api/photo/{new_id}")[1])
+    assert d2["sharpened_from"]["id"] == soft["id"] and not d2["can_sharpen"]
+    r = json.loads(call(server, "/api/blurry")[1])
+    assert next(i for i in r["items"] if i["id"] == soft["id"])["copy_id"] == new_id

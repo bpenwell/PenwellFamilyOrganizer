@@ -199,6 +199,8 @@ class Library:
                     from .blur import ensure_schema as _blur_schema
 
                     _blur_schema(c)
+                c.execute("CREATE TABLE IF NOT EXISTS enhanced (id INTEGER PRIMARY KEY, photo_id INTEGER UNIQUE,"
+                          " source_id INTEGER, kind TEXT, model TEXT, made TEXT)")  # AI copies (sharpen.py)
             self._local.conn = c
         return c
 

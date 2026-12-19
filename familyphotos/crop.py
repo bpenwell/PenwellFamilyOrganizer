@@ -118,7 +118,7 @@ def apply(lib: Library, pid: int, box) -> dict:
         _discard(tmp, backup)
         raise CantCrop(f"The photo couldn't be cropped: {e}")
     backup_rel = os.path.relpath(backup, lib.lib_dir).replace(os.sep, "/")
-    _refresh(lib, r, width, height)
+    refresh_row(lib, r, width, height)
     if lineage:
         lineage.after(lib, pid)
     c.execute("INSERT INTO crops (photo_id, run, path, backup, box, made, orig_filename, orig_size, orig_sha1,"
@@ -147,7 +147,7 @@ def _discard(tmp: str, backup: str) -> None:
         pass
 
 
-def _refresh(lib: Library, r, width: int | None = None, height: int | None = None) -> None:
+def refresh_row(lib: Library, r, width: int | None = None, height: int | None = None) -> None:
     """The file's bytes and picture changed: new preview, fingerprints and sharpness."""
     from . import metadata
     from .blur import sharpness_of_file
@@ -211,5 +211,5 @@ def undo(lib: Library, pid: int) -> dict:
     shutil.copy2(backup, lib.abs_path(r["path"]))
     c.execute("UPDATE crops SET undone=1 WHERE id=?", (cr["id"],))
     c.commit()
-    _refresh(lib, r)
+    refresh_row(lib, r)
     return {"restored": True}

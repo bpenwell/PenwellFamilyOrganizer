@@ -723,6 +723,10 @@ async function renderViewer() {
     ageLine ? h('div', { class: 'small', style: { marginTop: '4px' } }, 'Ages: ', ageLine) : null,
     d.last_crop ? h('div', { class: 'small muted', style: { marginTop: '4px' } }, `Cropped in the app ${fmtDate(d.last_crop.made, true)}. `,
       h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => undoCropDialog(it) }, 'Put the original back')) : null,
+    d.sharpened_from ? h('div', { class: 'small ai-note', style: { marginTop: '4px' } }, 'AI-sharpened copy of ', d.sharpened_from.filename, '. ',
+      h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => compareDialog(d.sharpened_from, { id: it.id, filename: d.filename }) }, 'Compare with the original')) : null,
+    d.sharper_copies.length ? h('div', { class: 'small ai-note', style: { marginTop: '4px' } }, 'Has an AI-sharpened copy. ',
+      h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => compareDialog({ id: it.id, filename: d.filename }, d.sharper_copies[0]) }, 'Compare')) : null,
     d.blurry ? h('div', { class: 'small warn', style: { marginTop: '4px' } }, 'Looks blurry. ',
       h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, title: 'Take it off the Blurry list', onclick: async () => {
         if (await guard(() => api('/api/blurry/ok', { ids: [it.id] }))) { toast('Marked as fine. It won\'t show on the Blurry tab.'); renderViewer(); }
@@ -742,6 +746,7 @@ async function renderViewer() {
       h('button', { onclick: () => thisIsDialog([it.id], renderViewer) }, 'This is…'),
       h('button', { onclick: () => fixDateDialog([it.id], renderViewer) }, 'Fix date'),
       d.can_crop ? h('button', { onclick: () => cropDialog(it, d) }, 'Crop…') : null,
+      d.can_sharpen && !d.sharper_copies.length ? h('button', { onclick: () => sharpenFlow([it.id], renderViewer) }, 'Make a sharper copy') : null,
       h('button', { class: 'danger', onclick: () => confirmDelete([it.id], null, () => { closeViewer(); if (S.view === 'photos') refreshPhotos(); else renderView(); }) }, 'Delete file…'))
       : null,
     h('div', { style: { marginTop: '16px' } },
@@ -1307,7 +1312,8 @@ async function viewBlurry(v) {
       ids.length ? h('button', { class: 'link', onclick: () => { picked.clear(); tiles.querySelectorAll('input').forEach((x) => { x.checked = false; }); renderBar(); } }, 'Clear') : null,
       BL.fine
         ? h('button', { disabled: !ids.length, onclick: () => mark(ids, false) }, 'Put back on the Blurry list')
-        : [h('button', { disabled: !ids.length, onclick: () => mark(ids, true) }, 'They\'re fine'),
+        : [h('button', { disabled: !ids.length, onclick: () => sharpenFlow(ids, reload) }, 'Make sharper copies'),
+          h('button', { disabled: !ids.length, onclick: () => mark(ids, true) }, 'They\'re fine'),
           h('button', { class: 'danger', disabled: !ids.length, onclick: () => confirmDelete(ids, null, reload) }, 'Delete…')]);
   };
   const mark = async (ids, ok) => {
@@ -1320,6 +1326,7 @@ async function viewBlurry(v) {
     add(tiles, h('div', { class: 'dup-tile' },
       x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: x.filename, loading: 'lazy', onclick: () => openViewerList(r.items, i, reload) }) : h('div', { class: 'fd-noimg' }),
       h('label', { class: 'small' }, box, ' ', fmtDate(x.taken_at, true), UNCERTAIN.has(x.date_source) ? h('span', { class: 'warn' }, ' (approx.)') : null),
+      x.copy_id ? h('button', { class: 'link small', style: { textAlign: 'left', padding: 0 }, onclick: () => compareDialog(x, { id: x.copy_id, filename: 'sharpened copy' }) }, 'Sharper copy made · compare') : null,
       h('div', { class: 'small muted dup-path', title: x.path }, x.path)));
   });
   put(v, h('main', { class: 'content', style: { maxWidth: '1200px' } },
@@ -1375,6 +1382,73 @@ function dateFixPanel() {
   };
   load();
   return box;
+}
+
+// ---------------------------------------------------------------- AI sharper copies
+let sharpenPoll = null;
+async function sharpenFlow(ids, after) {
+  const st = await guard(() => api('/api/sharpen'));
+  if (!st) return;
+  if (st.job && st.job.state === 'working') { toast('Sharper copies are already being made. Wait for those to finish.'); return; }
+  if (!st.setup.supported) { toast('AI sharpening works on Windows computers.'); return; }
+  const go = async () => {
+    const j = await guard(() => api('/api/sharpen', { ids }));
+    if (j) watchSharpen(after);
+  };
+  if (st.setup.installed) {
+    modal(ids.length === 1 ? 'Make a sharper copy?' : `Make ${ids.length} sharper copies?`, h('div', {},
+      h('p', {}, 'The AI sharpens each photo and saves it as a new file next to the original, named "… (sharpened).jpg". The original isn\'t changed.'),
+      h('p', { class: 'small muted' }, 'Every sharpened copy says "Edited with AI" in the bottom-right corner. It takes from a few seconds to a minute per photo, depending on this computer.')),
+    (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: () => { close(); go(); } }, ids.length === 1 ? 'Make the copy' : 'Make the copies')]);
+    return;
+  }
+  const bar = h('div', { class: 'small muted' });
+  let started = false;
+  const closeIt = modal('Set up AI sharpening', h('div', {},
+    h('p', {}, `This downloads Real-ESRGAN, a free AI tool for sharpening photos (${st.setup.download_mb} MB, from its official GitHub page), onto this computer. It runs on this computer's graphics card. Your photos are never uploaded.`),
+    h('p', { class: 'small muted' }, 'It is set up once and kept in the app\'s folder on this computer.'), bar),
+  (close) => [h('button', { onclick: () => { clearInterval(t); close(); } }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
+    if (started) return;
+    started = true; e.target.disabled = true;
+    if (!await guard(() => api('/api/sharpen/setup', {}))) { started = false; e.target.disabled = false; }
+  } }, 'Download and set up')]);
+  const t = setInterval(async () => {
+    if (!started) return;
+    const x = await api('/api/sharpen').catch(() => null);
+    if (!x) return;
+    if (x.setup.state === 'downloading') bar.textContent = `Downloading… ${Math.round(x.setup.progress * 100)}%`;
+    if (x.setup.state === 'failed') { clearInterval(t); bar.textContent = x.setup.error; bar.className = 'small bad'; started = false; }
+    if (x.setup.installed) { clearInterval(t); closeIt(); toast('AI sharpening is ready.'); go(); }
+  }, 700);
+}
+
+function watchSharpen(after) {
+  let box = $('#sharpen-status');
+  if (!box) { box = h('div', { id: 'sharpen-status', class: 'sharpen-status' }); add(document.body, box); }
+  clearInterval(sharpenPoll);
+  const tick = async () => {
+    const x = await api('/api/sharpen').catch(() => null);
+    const j = x && x.job;
+    if (!j) return;
+    if (j.state === 'working') { put(box, `Making sharper copies: ${j.done} of ${j.total}${j.current ? ` (${j.current})` : ''}…`); return; }
+    clearInterval(sharpenPoll);
+    box.remove();
+    toast(j.errors.length
+      ? `Made ${j.made.length} sharper ${j.made.length === 1 ? 'copy' : 'copies'}. ${j.errors.length} didn't work: ${j.errors[0].error}`
+      : `Made ${j.made.length} sharper ${j.made.length === 1 ? 'copy' : 'copies'}, next to the originals.`);
+    if (after) after(j);
+  };
+  tick();
+  sharpenPoll = setInterval(tick, 1500);
+}
+
+function compareDialog(orig, copy) {
+  modal('Original and AI-sharpened copy', h('div', { class: 'crop' },
+    h('div', { class: 'crop-compare' },
+      h('figure', {}, h('img', { class: 'cmp-img', src: mediaSrc(orig.id), alt: orig.filename }), h('figcaption', { class: 'small muted' }, `Original: ${orig.filename}`)),
+      h('figure', {}, h('img', { class: 'cmp-img', src: mediaSrc(copy.id), alt: copy.filename }), h('figcaption', { class: 'small muted' }, `Sharpened: ${copy.filename}`))),
+    h('p', { class: 'small muted' }, 'Both files are kept. If you don\'t like the copy, delete it from its own viewer; the original stays.')),
+  (close) => [h('button', { class: 'primary', onclick: close }, 'Close')]);
 }
 
 function cleanupPanel() {

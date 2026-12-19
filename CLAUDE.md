@@ -18,6 +18,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `changelog.py` reads CHANGELOG.md for the in-app What's new
   * `dupes.py` exact and look-alike duplicates; delete = move to `_PhotoLibrary/Deleted` (restorable)
   * `crop.py` hand crop from the viewer: confirm, backup, replace the file, undo
+  * `sharpen.py` AI-sharpened copies (Real-ESRGAN, downloaded once to the app data folder), saved next to the original
   * `aimark.py` the "Edited with AI" corner label and EXIF note for AI-changed pictures
   * `blur.py` sharpness score from each preview, Blurry tab and filter; "it's fine" marks (`photos.blur_ok`)
   * `server.py` JSON API + static files; `web/` the single-page UI

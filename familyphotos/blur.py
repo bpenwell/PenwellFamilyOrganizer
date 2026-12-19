@@ -73,7 +73,7 @@ def ensure_schema(c) -> None:
 
 def blurry_sql(alias: str = "p") -> str:
     return (f"({alias}.kind='photo' AND {alias}.sharpness >= 0 AND {alias}.sharpness < {BLURRY_BELOW}"
-            f" AND {alias}.blur_ok = 0)")
+            f" AND {alias}.blur_ok = 0 AND {alias}.id NOT IN (SELECT photo_id FROM enhanced))")
 
 
 def set_ok(lib: Library, ids: list[int], ok: bool = True) -> dict:
