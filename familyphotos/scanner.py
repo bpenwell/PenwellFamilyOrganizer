@@ -47,7 +47,12 @@ def find_ffmpeg() -> str | None:
     for cand in (os.path.join(exe_dir, "ffmpeg.exe"), os.path.join(exe_dir, "ffmpeg")):
         if os.path.isfile(cand):
             return cand
-    return shutil.which("ffmpeg")
+    try:  # the Windows exe ships with this one
+        import imageio_ffmpeg
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return shutil.which("ffmpeg")
 
 
 def video_thumbnail(ffmpeg: str, src: str, out: str, size: int = 512) -> bool:

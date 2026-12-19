@@ -459,3 +459,29 @@ def test_search_forgives_typos(lib):
     person = [c for c in chips if c["type"] == "tag" and c["group"] == "person"][0]
     assert person["label"] == "Alex" and person["corrected_from"] == "alxe"
     assert paths_of(lib, "Alxe in Mainee") == ["Pictures/Maine/IMG_1001.jpg"]
+
+
+def test_older_videos_get_previews(env, monkeypatch):
+    """Videos scanned without ffmpeg get a preview later from the background job."""
+    from familyphotos import posters, scanner
+
+    real = scanner.find_ffmpeg()
+    if not real:
+        pytest.skip("no ffmpeg here")
+    monkeypatch.setattr(scanner, "find_ffmpeg", lambda: None)
+    d = drives.list_drives()[0]
+    lib = Library.create(d["root"], os.path.join(d["root"], drives.LIB_DIR), "Test", d["volume_id"], "drive")
+    scan(lib)
+    c = lib.conn()
+    assert c.execute("SELECT COUNT(*) FROM photos WHERE kind='video' AND thumb IS NULL").fetchone()[0] >= 1
+    monkeypatch.setattr(scanner, "find_ffmpeg", lambda: real)
+    job = posters.Posters(lib).start()
+    job.thread.join(120)
+    assert job.state == "done" and job.done >= 1 and job.failed == 0, job.status()
+    row = c.execute("SELECT thumb FROM photos WHERE kind='video'").fetchone()
+    assert row[0] and os.path.isfile(os.path.join(lib.lib_dir, row[0]))
+    from familyphotos.thumbcache import drive_store
+    assert drive_store(lib).get(row[0])
+    again = posters.Posters(lib).start()
+    again.thread.join(30)
+    assert again.total == 0

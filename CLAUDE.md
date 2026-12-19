@@ -12,6 +12,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `metadata.py` EXIF / XMP / MP4 dates, GPS, existing keywords
   * `search.py` plain-English query → chips → SQL
   * `claude_tags.py` work list out, tag files in, known places, review queue
+  * `updater.py` in-app updates from GitHub releases (download, verify, swap exe, restart)
+  * `posters.py` background video previews for videos scanned without ffmpeg
   * `server.py` JSON API + static files; `web/` the single-page UI
 * `docs/claude-tags-format.md` the contract for nightly tagging runs.
 

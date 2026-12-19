@@ -33,7 +33,9 @@ person, place, event, activity or thing. No install, no account, nothing uploade
 3. Pick the drive. The first time, choose **Scan this drive**. Big drives take a while; later scans only
    look at new or changed files.
 
-Video previews need `ffmpeg.exe` next to `Family Photos.exe` (optional; videos still play without it).
+Video previews are made with the ffmpeg that ships inside `Family Photos.exe`. Videos scanned by an older version get their previews in the background the next time a library is opened.
+
+**Updates:** the app checks GitHub for a new release when it starts and every hour. "Update and restart" downloads the new exe, checks its SHA-256 against GitHub, swaps it in next to the running one (the old one is kept as `.old` until the new one starts) and restarts on the same address. The browser tab reloads itself.
 
 ## What's in `_PhotoLibrary`
 

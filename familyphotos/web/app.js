@@ -99,13 +99,18 @@ const organizeOn = () => !!S.lib;
 async function boot() {
   const st = await api('/api/status');
   if (st.scan && ['starting', 'finding', 'reading', 'grouping'].includes(st.scan.state)) return showScan(st.drive, st.library && st.library.name);
-  if (st.library) { S.lib = st.library; S.drive = st.drive; return showLibrary(); }
+  if (st.library) {
+    S.lib = st.library; S.drive = st.drive;
+    if (splitRoute(location.hash).view) return applyRoute();
+    return showLibrary();
+  }
   showPicker();
 }
 
 // ---------------------------------------------------------------- drive picker
-async function showPicker() {
+async function showPicker(fromRoute) {
   S.lib = null;
+  if (fromRoute !== true && location.hash && location.hash !== '#/') history.pushState(null, '', '#/');
   const root = h('div', { class: 'picker' },
     h('h1', {}, 'Family Photos'),
     h('div', { class: 'muted' }, 'Choose a drive to open. Plug in a drive any time and press Refresh.'),
@@ -271,6 +276,7 @@ const TABS = [['photos', 'Photos'], ['events', 'Events'], ['people', 'People'], 
 async function refreshLib() {
   const st = await api('/api/status');
   if (st.library) S.lib = st.library;
+  S.posters = st.video_previews;
 }
 
 function showLibrary() {
@@ -293,6 +299,8 @@ function renderView() {
   document.querySelectorAll('#tabs button').forEach((b, i) => b.classList.toggle('on', TABS[i][0] === S.view));
   const v = $('#view');
   if (!v) return;
+  shownKey = null;
+  if (S.view !== 'photos') { syncRoute(); shownKey = routeKey(location.hash); }
   ({ photos: viewPhotos, events: viewEvents, people: viewPeople, review: viewReview, places: viewPlaces, library: viewLibrary })[S.view](v);
 }
 
@@ -381,6 +389,7 @@ async function loadPhotos(reset) {
   if (loading && !reset) return;
   loading = true;
   const seq = ++photoSeq;
+  if (reset) { syncRoute(); shownKey = routeKey(location.hash); }
   const offset = reset ? 0 : S.items.length;
   // a small first page paints quickly; later pages are bigger
   const r = await guard(() => api('/api/photos?' + queryString({ offset, limit: reset ? 120 : 300 })));
@@ -580,6 +589,7 @@ function openViewer(idx, keepList) {
   }
   renderViewer();
   v.focus();
+  if (!routing && !viewerPushed && !/[?&]photo=/.test(location.hash)) { viewerPushed = true; syncRoute('push'); }
 }
 document.addEventListener('keydown', (e) => {
   if (!$('.viewer') || $('.modal-bg')) return;
@@ -593,6 +603,8 @@ function closeViewer() {
   if (v) v.remove();
   const cb = viewerOnClose;
   viewerList = null; viewerOnClose = null;
+  if (viewerPushed) { viewerPushed = false; routing = true; history.back(); setTimeout(() => { routing = false; }, 0); }
+  else syncRoute('replace');
   if (cb) cb();
 }
 async function step(d) {
@@ -606,6 +618,7 @@ async function renderViewer() {
   const v = $('.viewer');
   const it = vItems()[viewerIdx];
   if (!v || !it) return;
+  if (/[?&]photo=/.test(location.hash)) syncRoute('replace'); // arrows change the photo without adding Back steps
   const media = it.kind === 'document'
     ? (/\.(pdf|txt|md)$/i.test(it.filename)
       ? h('iframe', { src: `/media/${it.id}`, title: it.filename, style: { width: '100%', height: '100vh', border: 'none', background: '#fff' } })
@@ -835,7 +848,7 @@ async function viewReview(v) {
   const filter = h('select', { 'aria-label': 'Show' },
     h('option', { value: '' }, `Everything (${r.total.toLocaleString()})`),
     GROUPS.filter((g) => r.by_group[g]).map((g) => h('option', { value: g, selected: reviewFilter === g }, `${g} (${r.by_group[g].toLocaleString()})`)));
-  filter.addEventListener('change', () => { reviewFilter = filter.value; viewReview(v); });
+  filter.addEventListener('change', () => { reviewFilter = filter.value; syncRoute(); viewReview(v); });
 
   const decide = async (decisions) => {
     const res = await guard(() => api('/api/review', { decisions }));
@@ -946,6 +959,10 @@ async function viewLibrary(v) {
       stat('Drive', `${S.drive ? S.drive.label || '' : ''} ${S.drive ? '(' + S.drive.letter + ')' : ''}`),
       stat('Catalog kept', S.lib.stored_on === 'computer' ? 'On this computer (the drive itself is not written to)' : 'On the drive, in _PhotoLibrary'),
       stat('Photos', (s.photos || 0).toLocaleString()), stat('Videos', (s.videos || 0).toLocaleString()),
+      S.posters && S.posters.total ? stat('Video previews', S.posters.state === 'working'
+        ? `Making previews for older videos: ${S.posters.done.toLocaleString()} of ${S.posters.total.toLocaleString()} done`
+        : `${S.posters.done.toLocaleString()} made${S.posters.failed ? `, ${S.posters.failed} videos couldn't be read` : ''}`) : null,
+      S.posters && S.posters.state === 'no-ffmpeg' ? stat('Video previews', 'Not available in this copy (ffmpeg missing)') : null,
       s.documents ? stat('Documents', s.documents.toLocaleString()) : null, stat('Stories', (s.stories || 0).toLocaleString()),
       stat('Total size', fmtBytes(s.bytes)), stat('Years', s.first_year ? `${s.first_year} – ${s.last_year}` : '—'),
       stat('Approximate dates', (s.uncertain || 0).toLocaleString()), stat('With GPS', (s.gps || 0).toLocaleString()),
@@ -968,6 +985,8 @@ async function viewLibrary(v) {
           const r = await guard(() => api('/api/claude/import', {}));
           if (r) { out.textContent = r.files ? `Imported ${r.files} file(s): ${r.applied} tags applied, ${r.review} to review, ${r.events} events named, ${r.dates} dates estimated.` : 'No new results from Claude yet.'; S.tagsCache = null; await refreshLib(); }
         } }, 'Import Claude\'s new tags')), out),
+    h('h2', {}, 'App updates'),
+    updatesPanel(),
     h('h2', {}, 'Bring in tags and stories from another drive'),
     mergePanel(),
     h('h2', {}, 'Import file fingerprints from a survey'),
@@ -977,5 +996,163 @@ async function viewLibrary(v) {
       h('p', { class: 'muted' }, 'Proposed changes to files (moves, renames, duplicates set aside). Nothing here runs by itself; each plan is applied by a script that asks first and writes an undo file.'),
       !plans.plans.length ? h('div', { class: 'muted' }, 'No plans yet.') : plans.plans.map((p) => h('details', {}, h('summary', {}, `${p.name} (${fmtBytes(p.size)})`), h('pre', { class: 'plan' }, p.preview))))));
 }
+
+// ---------------------------------------------------------------- address bar
+// The app's place (tab, search, filters, open photo) lives in the URL after '#', so the browser's
+// Back and Forward buttons move around inside the app and a refresh keeps your place.
+let routing = false;      // true while we're applying a Back/Forward, so we don't record it again
+let viewerPushed = false; // opening the viewer added a history entry that closing should undo
+function routeOf() {
+  if (!S.lib) return '#/';
+  const p = new URLSearchParams(S.view === 'photos' ? queryString() : '');
+  if (p.get('order') === 'desc') p.delete('order');
+  if (S.view === 'review' && reviewFilter) p.set('grp', reviewFilter);
+  const it = $('.viewer') && vItems()[viewerIdx];
+  if (it) p.set('photo', it.id);
+  const qs = p.toString();
+  return `#/${S.view}${qs ? '?' + qs : ''}`;
+}
+function splitRoute(hash) {
+  const m = /^#\/(\w*)\??(.*)$/.exec(hash || '');
+  return m ? { view: m[1], p: new URLSearchParams(m[2]) } : { view: '', p: new URLSearchParams() };
+}
+function syncRoute(mode) {
+  if (routing) return;
+  const r = routeOf();
+  if (r === location.hash) return;
+  if (!mode) {
+    // typing in the search box changes one entry instead of adding one per letter
+    const a = splitRoute(location.hash), b = splitRoute(r);
+    const qa = a.p.get('q'), qb = b.p.get('q');
+    a.p.delete('q'); b.p.delete('q');
+    mode = a.view === b.view && a.p.toString() === b.p.toString() && qa && qb ? 'replace' : 'push';
+  }
+  if (mode === 'replace' || !location.hash) history.replaceState(null, '', r);
+  else history.pushState(null, '', r);
+}
+const routeKey = (hash) => { const { view, p } = splitRoute(hash); p.delete('photo'); return view + '?' + p.toString(); };
+let shownKey = null;
+async function applyRoute() {
+  const { view, p } = splitRoute(location.hash);
+  if (!S.lib && view) {
+    // Back/Forward from the drive list into a library that is still open
+    const st = await api('/api/status').catch(() => null);
+    if (!st || !st.library) { history.replaceState(null, '', '#/'); return; }
+    S.lib = st.library; S.drive = st.drive;
+  }
+  if (!S.lib) return;
+  if (!view) { closeViewerQuiet(); return showPicker(true); }
+  const key = routeKey(location.hash);
+  routing = true;
+  try {
+    if (key !== shownKey || !$('#view')) {
+      closeViewerQuiet();
+      S.view = TABS.some(([k]) => k === view) ? view : 'photos';
+      if (S.view === 'photos') {
+        resetFilterOnly();
+        S.q = p.get('q') || '';
+        S.f.tag = p.getAll('tag');
+        for (const k of ['year', 'kind', 'camera', 'event', 'folder']) if (p.has(k)) S.f[k] = p.get(k);
+        for (const k of ['uncertain', 'untagged', 'gps', 'dupes']) S.f[k] = p.get(k) === '1';
+        S.order = p.get('order') || 'desc';
+      }
+      if (S.view === 'review') reviewFilter = p.get('grp') || '';
+      if (!$('#view')) showLibrary(); else { const q = $('header.top input[type=search]'); if (q) q.value = S.q; renderView(); }
+    }
+    const pid = Number(p.get('photo')) || null;
+    if (pid && S.view === 'photos') for (let i = 0; i < 50 && loading; i++) await new Promise((r) => setTimeout(r, 100));
+    const cur = $('.viewer') && vItems()[viewerIdx];
+    if (!pid) closeViewerQuiet();
+    else if (!cur || cur.id !== pid) {
+      const idx = S.items.findIndex((x) => x.id === pid);
+      if (idx >= 0) openViewer(idx);
+      else { const d = await api(`/api/photo/${pid}`).catch(() => null); if (d) openViewerList([d], 0); }
+      viewerPushed = false;
+    }
+  } finally { routing = false; }
+}
+function closeViewerQuiet() {
+  const v = $('.viewer');
+  if (!v) return;
+  v.remove();
+  const cb = viewerOnClose;
+  viewerList = null; viewerOnClose = null; viewerPushed = false;
+  if (cb) cb();
+}
+window.addEventListener('popstate', () => { applyRoute(); });
+
+// ---------------------------------------------------------------- updates
+const UPD = { dismissed: null, status: null };
+async function checkUpdate(force) {
+  const u = await api('/api/update' + (force ? '?check=1' : '')).catch(() => null);
+  if (u) { UPD.status = u; renderUpdateBar(); }
+  return u;
+}
+function renderUpdateBar() {
+  const bar = $('#update-bar');
+  const u = UPD.status;
+  const busy = u && ['downloading', 'installing', 'restarting'].includes(u.state);
+  if (!u || (!busy && u.state !== 'failed' && (!u.available || UPD.dismissed === u.latest))) { bar.hidden = true; return; }
+  bar.hidden = false;
+  if (busy) {
+    const label = u.state === 'downloading' ? `Downloading version ${u.latest}… ${Math.round(u.progress * 100)}%`
+      : u.state === 'installing' ? 'Installing…' : 'Restarting with the new version…';
+    put(bar, h('div', {}, label), h('div', { class: 'bar' }, h('i', { style: { width: `${Math.round((u.state === 'downloading' ? u.progress : 1) * 100)}%` } })));
+    return;
+  }
+  if (u.state === 'failed') {
+    put(bar, h('div', {}, h('b', {}, 'The update didn\'t finish. '), u.error || ''),
+      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: installUpdate }, 'Try again'),
+        u.url ? h('a', { href: u.url, target: '_blank', rel: 'noopener' }, 'Download from GitHub') : null,
+        h('button', { onclick: () => { UPD.dismissed = u.latest; UPD.status = { ...u, state: 'idle' }; renderUpdateBar(); } }, 'Close')));
+    return;
+  }
+  put(bar, h('div', {}, h('b', {}, `Version ${u.latest} is ready`), h('span', { class: 'muted' }, ` (you have ${u.current})`)),
+    h('div', { class: 'row' },
+      u.can_install ? h('button', { class: 'primary', onclick: installUpdate }, 'Update and restart')
+        : h('a', { href: u.url, target: '_blank', rel: 'noopener' }, 'Download from GitHub'),
+      h('button', { onclick: () => whatsNew(u) }, 'What\'s new'),
+      h('button', { onclick: () => { UPD.dismissed = u.latest; renderUpdateBar(); } }, 'Later')),
+    !u.can_install && u.blocker ? h('div', { class: 'small muted' }, u.blocker) : null);
+}
+function whatsNew(u) {
+  modal(`What's new in ${u.latest}`, h('pre', { class: 'plan' }, u.notes || 'No notes for this version.'), (close) => [h('button', { onclick: close }, 'Close')]);
+}
+async function installUpdate() {
+  const u = await guard(() => api('/api/update/install', {}));
+  if (!u) return;
+  const from = u.current;
+  UPD.status = u; renderUpdateBar();
+  // follow the download, then wait for the new copy to answer and reload the page
+  let gone = 0;
+  for (let i = 0; i < 600; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    let st = null;
+    try { st = await api('/api/update'); } catch (e) { gone++; }
+    if (st) {
+      if (st.current !== from) { location.reload(); return; }
+      UPD.status = st; renderUpdateBar();
+      if (st.state === 'failed') return;
+    } else if (gone > 90) {
+      put($('#update-bar'), h('div', {}, 'The new version didn\'t start. Open Family Photos.exe again.'));
+      return;
+    }
+  }
+}
+function updatesPanel() {
+  const out = h('div', { class: 'small', style: { marginTop: '8px' } });
+  const show = (u) => {
+    if (!u) { out.textContent = 'Couldn\'t reach the app.'; return; }
+    if (u.check_error) out.textContent = u.check_error;
+    else if (u.available) { out.textContent = `Version ${u.latest} is ready.`; UPD.dismissed = null; renderUpdateBar(); }
+    else out.textContent = `You have the newest version (${u.current}).`;
+  };
+  return h('div', { class: 'panel' },
+    h('p', { class: 'muted' }, `This is version ${UPD.status ? UPD.status.current : '…'}. The app checks GitHub for a new version when it starts and every hour. Updating downloads the new Family Photos.exe, swaps it in next to this one, and restarts. Your photos, tags and catalog are not touched.`),
+    h('div', { class: 'row' }, h('button', { onclick: async () => { out.textContent = 'Checking…'; show(await checkUpdate(true)); } }, 'Check for updates')), out);
+}
+setInterval(() => checkUpdate(false), 15 * 60 * 1000);
+checkUpdate(false);
+setTimeout(() => checkUpdate(false), 20000); // the first check runs in the background at start-up
 
 boot().catch((e) => { put(app(), h('div', { class: 'picker' }, h('h1', {}, 'Family Photos'), h('p', { class: 'bad' }, e.message))); });

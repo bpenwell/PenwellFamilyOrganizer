@@ -11,7 +11,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import __version__, claude_tags, drives, inventory, merge, metadata, paths, search, thumbcache
+from . import __version__, claude_tags, drives, inventory, merge, metadata, paths, posters, search, thumbcache, updater
 from .catalog import Library
 from .scanner import ScanJob
 
@@ -23,6 +23,10 @@ class AppState:
         self.drive: dict | None = None
         self.scan: ScanJob | None = None
         self.warmer = None
+        self.posters = None
+
+    def scanning(self) -> bool:
+        return bool(self.scan and self.scan.state in ("starting", "finding", "reading", "grouping"))
 
     def require_lib(self) -> Library:
         if not self.lib:
@@ -60,6 +64,9 @@ def open_library(volume_id: str) -> dict:
         if STATE.warmer:
             STATE.warmer.stop.set()
         STATE.warmer = thumbcache.Warmer(STATE.lib).start()
+        if STATE.posters:
+            STATE.posters.stop.set()
+        STATE.posters = posters.Posters(STATE.lib, busy=STATE.scanning).start()
     claude_tags.refresh(STATE.lib)
     s = paths.settings()
     s["last_volume_id"] = volume_id
@@ -335,11 +342,18 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/status":
             return self._json({
                 "version": __version__,
+                "pid": os.getpid(),
+                "ffmpeg": _ffmpeg_name(),
+                "video_previews": STATE.posters.status() if STATE.posters and STATE.lib else None,
                 "library": STATE.lib.describe() if STATE.lib else None,
                 "drive": STATE.drive,
                 "scan": STATE.scan.status() if STATE.scan else None,
                 "last_volume_id": paths.settings().get("last_volume_id"),
             })
+        if path == "/api/update":
+            if params.get("check", [""])[0] == "1":
+                return self._json(updater.UPDATER.check(force=True))
+            return self._json(updater.UPDATER.status())
         if path == "/api/drives":
             return self._json({"drives": drives.list_drives(), "last_volume_id": paths.settings().get("last_volume_id")})
         if path == "/api/folders":
@@ -380,8 +394,20 @@ class Handler(BaseHTTPRequestHandler):
     def _post(self, path: str, body: dict):
         if path == "/api/open":
             return self._json(open_library(body.get("volume_id", "")))
+        if path == "/api/update/install":
+            with STATE.lock:
+                if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
+                    raise ApiError(409, "A scan is running. Update after it finishes.")
+            try:
+                return self._json(updater.UPDATER.start_install(restart_into))
+            except RuntimeError as e:
+                raise ApiError(409, str(e))
         if path == "/api/close":
             with STATE.lock:
+                for job in (STATE.warmer, STATE.posters):
+                    if job:
+                        job.stop.set()
+                STATE.warmer = STATE.posters = None
                 if STATE.lib:
                     STATE.lib.close()
                 STATE.lib = STATE.drive = None
@@ -662,9 +688,44 @@ def _auto_import_loop(interval: int = 300) -> None:
             bg.close()
 
 
+_FFMPEG: list = []
+
+
+def _ffmpeg_name() -> str | None:
+    if not _FFMPEG:
+        from .scanner import find_ffmpeg
+
+        f = find_ffmpeg()
+        _FFMPEG.append(os.path.basename(f) if f else None)
+    return _FFMPEG[0]
+
+
+SERVER: ThreadingHTTPServer | None = None
+
+
+def restart_into(new_exe: str) -> None:
+    """Called by the updater once the new exe is in place: start it, then stop this copy."""
+    srv = SERVER
+    port = srv.server_address[1] if srv else 8765
+    with STATE.lock:
+        if STATE.warmer:
+            STATE.warmer.stop.set()
+            STATE.warmer = None
+        if STATE.posters:
+            STATE.posters.stop.set()
+        if STATE.lib:
+            STATE.lib.close()
+    updater.launch(new_exe, port)
+    if srv:
+        # give the browser a moment to hear "restarting", then let go of the port
+        threading.Timer(1.0, srv.shutdown).start()
+
+
 def make_server(port: int = 0) -> ThreadingHTTPServer:
+    global SERVER
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     srv.daemon_threads = True
+    SERVER = srv
     if not os.environ.get("FAMILYPHOTOS_NO_AUTOIMPORT"):
         threading.Thread(target=_auto_import_loop, daemon=True).start()
     return srv
