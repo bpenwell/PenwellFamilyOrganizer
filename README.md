@@ -59,6 +59,7 @@ FAMILYPHOTOS_ROOTS=/tmp/sample python -m familyphotos
 `FAMILYPHOTOS_ROOTS` (path list) replaces drive detection for testing; `FAMILYPHOTOS_DATA` moves the
 app's own settings folder.
 
-Pushing a tag like `v0.1.0` builds `Family Photos.exe` on GitHub Actions and attaches it to a release.
+Every push to `main` builds `Family Photos.exe` on GitHub Actions and runs the tests on Windows; the .exe is
+attached to the run as an artifact.
 
 No photos, catalogs or personal data belong in this repository: only code.

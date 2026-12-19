@@ -271,3 +271,39 @@ def test_documents_and_stories(lib):
     assert len(data["stories"]) == 3
     with pytest.raises(ValueError):
         lib.save_story("photo", "x", "   ")
+
+
+def test_merge_into_master(lib, tmp_path):
+    """Tags and stories made on one drive land on a master drive with the same photos in other folders."""
+    import shutil
+    from familyphotos import merge
+
+    c = lib.conn()
+    pid = c.execute("SELECT id FROM photos WHERE path='Pictures/2005 Lake Trip/DSC0002.jpg'").fetchone()[0]
+    lib.set_tag(pid, "Activities", "swimming", "user")
+    lib.set_tag(pid, "Things", "bonfire", "claude", 0.5, "review")
+    lib.set_person("Alex", "2002-05-01", "Al")
+    lib.save_story("photo", "Pictures/2005 Lake Trip/DSC0002.jpg", "We swam to the raft.")
+    lib.save_story("person", "Alex", "Loved the water.")
+    scan_id = c.execute("SELECT id FROM photos WHERE path='Pictures/Downloads 2016-03-02/scan0001.jpg'").fetchone()[0]
+    c.execute("UPDATE photos SET taken_at='1985-06-01T12:00:00', date_source='user' WHERE id=?", (scan_id,))
+    c.commit()
+    claude_tags.this_is(lib, [pid], "Grandma's cabin", "USA/California/Lake Tahoe")
+
+    master_root = tmp_path / "master"
+    shutil.copytree(os.path.join(lib.drive_root, "Pictures"), master_root / "Archive" / "Old Pics")
+    master = Library.create(str(master_root), str(master_root / "_PhotoLibrary"), "Master", "M", "drive")
+    scan(master)
+    preview = merge.merge_library(lib, master, dry_run=True)
+    assert preview["matched"] >= 9 and preview["stories"] == 2
+    assert master.conn().execute("SELECT COUNT(*) FROM stories").fetchone()[0] == 0
+    r = merge.merge_library(lib, master)
+    assert r["tags"] >= 2
+    assert paths_of(master, "swimming") == ["Archive/Old Pics/2005 Lake Trip/DSC0002.jpg"]
+    assert paths_of(master, "raft") == ["Archive/Old Pics/2005 Lake Trip/DSC0002.jpg"]
+    assert paths_of(master, "1985") == ["Archive/Old Pics/Downloads 2016-03-02/scan0001.jpg"]
+    assert paths_of(master, "Alex when he was 10") == ["Archive/Old Pics/Maine/IMG_1001.jpg"]
+    kp = claude_tags.load_known_places(master)["places"][0]
+    assert kp["confirmed_photos"] == ["Archive/Old Pics/2005 Lake Trip/DSC0002.jpg"]
+    again = merge.merge_library(lib, master)
+    assert again["stories"] == 0  # running it twice doesn't duplicate stories

@@ -10,7 +10,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import __version__, claude_tags, drives, metadata, paths, search
+from . import __version__, claude_tags, drives, merge, metadata, paths, search
 from .catalog import Library
 from .scanner import ScanJob
 
@@ -428,6 +428,21 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"changed": claude_tags.review_decide(lib, body.get("decisions", []))})
         if path == "/api/events":
             return self._json(update_event(body))
+        if path == "/api/merge":
+            lib = STATE.require_lib()
+            dry = bool(body.get("dry_run", True))
+            if not dry:
+                lib = STATE.require_organize()
+            src_drive = drives.get_drive(body.get("from_volume_id", ""))
+            if not src_drive or not src_drive["library"]:
+                raise ApiError(404, "That drive isn't connected or has no photo library.")
+            if os.path.normcase(src_drive["library"]) == os.path.normcase(lib.lib_dir):
+                raise ApiError(400, "Pick a different drive than the one that's open.")
+            src = Library(src_drive["root"], src_drive["library"])
+            try:
+                return self._json(merge.merge_library(src, lib, dry_run=dry))
+            finally:
+                src.close()
         if path == "/api/claude/import":
             lib = STATE.require_lib()
             return self._json(claude_tags.import_pending(lib))

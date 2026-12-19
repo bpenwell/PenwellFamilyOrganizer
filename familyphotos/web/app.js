@@ -227,6 +227,30 @@ function showScan(d) {
   tick();
 }
 
+function mergePanel() {
+  const sel = h('select', {}, h('option', { value: '' }, 'Looking for drives…'));
+  const out = h('div', { class: 'small', style: { marginTop: '8px' } });
+  api('/api/drives').then((r) => {
+    const others = r.drives.filter((d) => d.has_library && (!S.drive || d.volume_id !== S.drive.volume_id));
+    put(sel, others.length ? others.map((d) => h('option', { value: d.volume_id }, `${d.label || d.letter} (${d.letter}) · ${(d.library_info && d.library_info.name) || 'library'}`))
+      : h('option', { value: '' }, 'No other drive with a photo library is plugged in'));
+  });
+  const describe = (r) => `${r.matched.toLocaleString()} photos found on both drives (${r.unmatched.toLocaleString()} only on the other drive). `
+    + `${r.dry_run ? 'Would copy' : 'Copied'} ${r.tags.toLocaleString()} tags, ${r.stories} stories, ${r.dates} fixed dates, ${r.event_names} event names, ${r.people} people, ${r.places} known places.`;
+  const run = async (dry) => {
+    if (!sel.value) return toast('Plug in the other drive first.');
+    if (!dry && !organizeOn()) return toast('Turn on Organize (top right) to copy.');
+    out.textContent = dry ? 'Checking…' : 'Copying…';
+    const r = await guard(() => api('/api/merge', { from_volume_id: sel.value, dry_run: dry }));
+    out.textContent = r ? describe(r) : '';
+    if (r && !dry) { S.tagsCache = null; await refreshLib(); }
+  };
+  return h('div', { class: 'panel' },
+    h('p', { class: 'muted' }, 'Moving to a bigger or master drive? Plug in both drives, open the one you want to keep, scan it, then copy the tags, stories, people, places and fixed dates over from the other one. Photos are matched by their contents, so different folder names don\'t matter. Nothing on the other drive changes, and anything already set by hand on this drive is kept.'),
+    h('div', { class: 'row' }, h('span', {}, 'Copy from'), sel, h('button', { onclick: () => run(true) }, 'Preview'), h('button', { class: 'primary', onclick: () => run(false) }, 'Copy')),
+    out);
+}
+
 // ---------------------------------------------------------------- library shell
 const TABS = [['photos', 'Photos'], ['events', 'Events'], ['people', 'People'], ['review', 'Review'], ['places', 'Places'], ['library', 'Library']];
 
@@ -754,6 +778,8 @@ async function viewLibrary(v) {
           const r = await guard(() => api('/api/claude/import', {}));
           if (r) { out.textContent = r.files ? `Imported ${r.files} file(s): ${r.applied} tags applied, ${r.review} to review, ${r.events} events named, ${r.dates} dates estimated.` : 'No new results from Claude yet.'; S.tagsCache = null; await refreshLib(); }
         } }, 'Import Claude\'s new tags')), out),
+    h('h2', {}, 'Bring in tags and stories from another drive'),
+    mergePanel(),
     h('h2', {}, 'Plans'),
     h('div', { class: 'panel' },
       h('p', { class: 'muted' }, 'Proposed changes to files (moves, renames, duplicates set aside). Nothing here runs by itself; each plan is applied by a script that asks first and writes an undo file.'),
