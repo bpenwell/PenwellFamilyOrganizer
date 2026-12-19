@@ -1,8 +1,8 @@
 """Turn a plain-English search into filters, and run filters against the catalog.
 
-"Ben and Megan Christmas family reunion" -> person:Ben, person:Megan, occasion:Christmas, text:family reunion
+"Alex and Sam Christmas family reunion" -> person:Alex, person:Sam, occasion:Christmas, text:family reunion
 "bonfire in Maine"                       -> thing:bonfire, place:Maine
-"Ben when he was 10"                     -> person:Ben + age 10 (from Ben's birth date)
+"Alex when he was 10"                    -> person:Alex + age 10 (from Alex's birth date)
 "1990s beach"                            -> decade 1990s, setting:beach
 """
 from __future__ import annotations
@@ -90,7 +90,7 @@ def parse_query(lib: Library, q: str) -> list[dict]:
         _norm(r["name"]): r["name"] for r in lib.conn().execute("SELECT name FROM tags WHERE grp='People'")
     }
 
-    # ages: "Ben when he was 10", "Ben at 10", "Ben age 10", "Ben 10 years old"
+    # ages: "Alex when he was 10", "Alex at 10", "Alex age 10", "Alex 10 years old"
     age = None
     m = AGE_RX.search(text) or AGE_AFTER_RX.search(text)
     if m:
@@ -200,9 +200,12 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
                 where.append(
                     "(p.path LIKE ? OR p.id IN (SELECT pt.photo_id FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
                     " WHERE pt.status!='rejected' AND t.name LIKE ?) OR p.event_id IN"
-                    " (SELECT id FROM events WHERE name LIKE ? OR place LIKE ?))"
+                    " (SELECT id FROM events WHERE name LIKE ? OR place LIKE ?)"
+                    " OR p.path IN (SELECT target_key FROM stories WHERE target='photo' AND (body LIKE ? OR title LIKE ?))"
+                    " OR CAST(p.event_id AS TEXT) IN (SELECT target_key FROM stories WHERE target='event'"
+                    " AND (body LIKE ? OR title LIKE ?)))"
                 )
-                args.extend([like, like, like, like])
+                args.extend([like] * 8)
 
     # sidebar filters
     for tid in params.get("tag", []):
@@ -225,7 +228,7 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
         where.append("p.event_id = ?")
         args.append(int(params["event"][0]))
     if params.get("uncertain"):
-        where.append("p.date_source IN ('folder','file')")
+        where.append("p.date_source IN ('folder','suspect','file')")
     if params.get("untagged"):
         where.append("p.id NOT IN (SELECT photo_id FROM photo_tags WHERE status!='rejected')")
     if params.get("gps"):
@@ -267,7 +270,7 @@ def facets(lib: Library, params: dict) -> dict:
     where, args = build_where(lib, params, chips)
     c = lib.conn()
     years = c.execute(
-        f"SELECT substr(p.taken_at,1,4) y, COUNT(*) n, SUM(p.date_source IN ('folder','file')) unsure"
+        f"SELECT substr(p.taken_at,1,4) y, COUNT(*) n, SUM(p.date_source IN ('folder','suspect','file')) unsure"
         f" FROM photos p WHERE {where} AND p.taken_at IS NOT NULL GROUP BY y ORDER BY y DESC",
         args,
     ).fetchall()

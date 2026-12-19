@@ -70,8 +70,9 @@ def video_thumbnail(ffmpeg: str, src: str, out: str, size: int = 512) -> bool:
 class ScanJob:
     """Runs one scan in a background thread and reports progress."""
 
-    def __init__(self, lib: Library, folders: list[str] | None = None):
+    def __init__(self, lib: Library, folders: list[str] | None = None, include_documents: bool = True):
         self.lib = lib
+        self.include_documents = include_documents
         self.folders = folders or [""]
         self.state = "starting"
         self.found = 0
@@ -125,7 +126,7 @@ class ScanJob:
                         if name_l in SKIP_FILES or name_l.startswith("._"):
                             continue
                         kind = metadata.kind_for(e.name)
-                        if not kind:
+                        if not kind or (kind == "document" and not self.include_documents):
                             continue
                         st = e.stat()
                         if kind == "photo" and st.st_size < MIN_PHOTO_BYTES:
@@ -148,7 +149,7 @@ class ScanJob:
                 self.state, self.message = "cancelled", "Scan cancelled."
                 return
             known = {
-                r["path"]: (r["size"], r["mtime"], r["id"], bool(r["thumb"]) or r["status"] == "damaged" or r["kind"] == "video", r["status"])
+                r["path"]: (r["size"], r["mtime"], r["id"], bool(r["thumb"]) or r["status"] == "damaged" or r["kind"] in ("video", "document"), r["status"])
                 for r in c.execute("SELECT id, path, size, mtime, thumb, status, kind FROM photos")
             }
             self.state = "reading"

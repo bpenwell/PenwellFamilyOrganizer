@@ -28,12 +28,32 @@ PHOTO_EXTS = {
 VIDEO_EXTS = {
     ".mp4", ".m4v", ".mov", ".avi", ".mpg", ".mpeg", ".wmv", ".3gp", ".mts", ".m2ts", ".mkv",
 }
+DOC_EXTS = {
+    ".pdf", ".txt", ".rtf", ".doc", ".docx", ".odt", ".xls", ".xlsx", ".ppt", ".pptx", ".md",
+}
+BROWSER_DOC_EXTS = {".pdf", ".txt", ".md"}
 BROWSER_IMAGE_EXTS = {".jpg", ".jpeg", ".jpe", ".png", ".gif", ".webp", ".bmp"}
 BROWSER_VIDEO_EXTS = {".mp4", ".m4v", ".mov", ".webm"}
 
 # Where a date came from, best first. Anything at or after "folder" is uncertain.
-DATE_SOURCES = ["exif", "xmp", "video", "filename", "claude", "folder", "file"]
-UNCERTAIN_SOURCES = {"folder", "file"}
+# "suspect" = a camera date we don't trust: a clock-reset default (1980-01-01) or the date a print was
+# scanned/edited. It ranks below a folder date because a folder like "1970s" is usually closer.
+DATE_SOURCES = ["exif", "xmp", "video", "filename", "claude", "folder", "suspect", "file"]
+UNCERTAIN_SOURCES = {"folder", "suspect", "file"}
+
+# Dates cameras fall back to after a battery/clock reset.
+CAMERA_DEFAULT_DAYS = {(1970, 1, 1), (1980, 1, 1), (1990, 1, 1), (2000, 1, 1), (2001, 1, 1), (2002, 1, 1),
+                       (2003, 1, 1), (2004, 1, 1), (2005, 1, 1)}
+SCAN_SOFTWARE = re.compile(
+    r"photoshop|lightroom|gimp|paint\.net|picasa|scan|epson|canoscan|hp |hewlett|silverfast|vuescan|"
+    r"fujifilm frontier|noritsu|photo ?gallery|acdsee|irfanview|google|snapseed",
+    re.I,
+)
+
+
+def is_camera_default(iso: str) -> bool:
+    y, m, d = int(iso[:4]), int(iso[5:7]), int(iso[8:10])
+    return (y, m, d) in CAMERA_DEFAULT_DAYS
 
 
 def kind_for(path: str) -> str | None:
@@ -42,6 +62,8 @@ def kind_for(path: str) -> str | None:
         return "photo"
     if ext in VIDEO_EXTS:
         return "video"
+    if ext in DOC_EXTS:
+        return "document"
     return None
 
 
@@ -331,8 +353,15 @@ def read_metadata(abs_path: str, rel_path: str) -> dict:
                         info["width"], info["height"] = info["height"], info["width"]
                     sub = exif.get_ifd(0x8769)
                     dt = parse_exif_datetime(sub.get(36867) or sub.get(36868) or exif.get(306))
+                    software = str(exif.get(305) or "")
                     if dt:
-                        candidates["exif"] = dt
+                        no_camera = not info["camera_make"] and not info["camera_model"]
+                        if is_camera_default(dt):
+                            candidates["suspect"] = dt  # clock was reset
+                        elif no_camera and (SCAN_SOFTWARE.search(software) or not sub.get(36867)):
+                            candidates["suspect"] = dt  # scanned print / edited copy: date is the scan date
+                        else:
+                            candidates["exif"] = dt
                     gps = exif.get_ifd(0x8825)
                     if gps and 2 in gps and 4 in gps:
                         lat = _dms(gps[2], gps.get(1))

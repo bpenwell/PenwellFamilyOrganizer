@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS photos (
     folder TEXT NOT NULL,
     filename TEXT NOT NULL,
     ext TEXT NOT NULL,
-    kind TEXT NOT NULL,                 -- photo | video
+    kind TEXT NOT NULL,                 -- photo | video | document
     size INTEGER,
     mtime REAL,
     quick_hash TEXT,                    -- size + first/last 64KB; for duplicate hints
@@ -88,6 +88,19 @@ CREATE TABLE IF NOT EXISTS events (
     source TEXT NOT NULL DEFAULT 'auto',
     status TEXT NOT NULL DEFAULT 'untagged'  -- untagged | tagged | review | confirmed
 );
+
+-- Stories: the family's own words about a photo, an event, a person or a place.
+-- Photos are keyed by path (not row id) so a story survives a rebuilt catalog.
+CREATE TABLE IF NOT EXISTS stories (
+    id INTEGER PRIMARY KEY,
+    target TEXT NOT NULL,               -- photo | event | person | place
+    target_key TEXT NOT NULL,           -- photo path, event id, person name, place name
+    title TEXT,
+    body TEXT NOT NULL,
+    author TEXT,
+    created_at TEXT, updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_stories_target ON stories(target, target_key);
 
 CREATE TABLE IF NOT EXISTS imports (
     filename TEXT PRIMARY KEY,
@@ -245,17 +258,95 @@ class Library:
         )
         c.commit()
 
+    # ---- stories
+    STORY_TARGETS = ("photo", "event", "person", "place")
+
+    def stories_for_photo(self, photo_id: int) -> list[dict]:
+        """Stories on the photo itself, its event, and the people and places tagged in it."""
+        c = self.conn()
+        p = c.execute("SELECT path, event_id FROM photos WHERE id=?", (photo_id,)).fetchone()
+        if not p:
+            return []
+        keys = [("photo", p["path"])]
+        if p["event_id"]:
+            keys.append(("event", str(p["event_id"])))
+        for t in self.photo_tags(photo_id):
+            if t["status"] == "rejected":
+                continue
+            if t["grp"] == "People":
+                keys.append(("person", t["name"]))
+            elif t["grp"] == "Places":
+                keys.append(("place", t["name"].split("/")[-1]))
+        out = []
+        for target, key in keys:
+            for r in c.execute(
+                "SELECT * FROM stories WHERE target=? AND target_key=? COLLATE NOCASE ORDER BY created_at", (target, key)
+            ):
+                out.append(dict(r))
+        return out
+
+    def stories(self, target: str | None = None, key: str | None = None) -> list[dict]:
+        sql, args = "SELECT * FROM stories", []
+        if target:
+            sql += " WHERE target=?"
+            args.append(target)
+            if key is not None:
+                sql += " AND target_key=? COLLATE NOCASE"
+                args.append(key)
+        return [dict(r) for r in self.conn().execute(sql + " ORDER BY created_at DESC", args)]
+
+    def save_story(self, target: str, key: str, body: str, title: str = "", author: str = "",
+                   story_id: int | None = None) -> int:
+        if target not in self.STORY_TARGETS:
+            raise ValueError("Stories belong to a photo, event, person or place.")
+        body = (body or "").strip()
+        if not body:
+            raise ValueError("Write something first.")
+        c = self.conn()
+        if story_id:
+            c.execute("UPDATE stories SET title=?, body=?, author=COALESCE(NULLIF(?, ''), author), updated_at=? WHERE id=?",
+                      (title or None, body, author, now(), story_id))
+            sid = story_id
+        else:
+            sid = c.execute(
+                "INSERT INTO stories(target, target_key, title, body, author, created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
+                (target, str(key), title or None, body, author or None, now(), now()),
+            ).lastrowid
+        c.commit()
+        self.export_stories()
+        return sid
+
+    def delete_story(self, story_id: int) -> None:
+        c = self.conn()
+        c.execute("DELETE FROM stories WHERE id=?", (story_id,))
+        c.commit()
+        self.export_stories()
+
+    def export_stories(self) -> None:
+        """Keep a plain, human-readable copy of every story next to the catalog."""
+        c = self.conn()
+        rows = []
+        for r in c.execute("SELECT * FROM stories ORDER BY created_at"):
+            d = dict(r)
+            if d["target"] == "event":
+                ev = c.execute("SELECT name, folder, start_at FROM events WHERE id=?", (d["target_key"],)).fetchone()
+                if ev:
+                    d["event"] = dict(ev)
+            rows.append(d)
+        paths.write_json(os.path.join(self.lib_dir, "stories.json"), {"version": 1, "stories": rows})
+
     # ---- summary
     def stats(self) -> dict:
         c = self.conn()
         r = c.execute(
-            "SELECT COUNT(*) n, SUM(kind='photo') photos, SUM(kind='video') videos, SUM(size) bytes,"
-            " SUM(date_source IN ('folder','file')) uncertain, SUM(lat IS NOT NULL) gps,"
+            "SELECT COUNT(*) n, SUM(kind='photo') photos, SUM(kind='video') videos, SUM(kind='document') documents, SUM(size) bytes,"
+            " SUM(date_source IN ('folder','suspect','file')) uncertain, SUM(lat IS NOT NULL) gps,"
             " MIN(substr(taken_at,1,4)) first_year, MAX(substr(taken_at,1,4)) last_year"
             " FROM photos WHERE status!='missing'"
         ).fetchone()
         out = dict(r)
         out["tagged"] = c.execute("SELECT COUNT(DISTINCT photo_id) FROM photo_tags WHERE status!='rejected'").fetchone()[0]
+        out["stories"] = c.execute("SELECT COUNT(*) FROM stories").fetchone()[0]
         out["review"] = c.execute("SELECT COUNT(*) FROM photo_tags WHERE status='review'").fetchone()[0]
         out["events"] = c.execute("SELECT COUNT(*) FROM events").fetchone()[0]
         out["events_untagged"] = c.execute("SELECT COUNT(*) FROM events WHERE status='untagged'").fetchone()[0]

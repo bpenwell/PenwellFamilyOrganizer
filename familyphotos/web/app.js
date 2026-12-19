@@ -68,11 +68,11 @@ function fmtDate(iso, withTime) {
 }
 const SOURCE_LABEL = {
   exif: 'camera', xmp: 'photo metadata', video: 'video metadata', filename: 'file name',
-  claude: 'estimated by Claude', user: 'set by family', folder: 'folder name (approximate)',
+  claude: 'estimated by Claude', user: 'set by family', folder: 'folder name (approximate)', suspect: 'camera, but it looks wrong (clock reset or scan date)',
   file: 'file date (approximate, often the download date)',
 };
 const GROUPS = ['People', 'Places', 'Events', 'Occasions', 'Activities', 'Things', 'Setting', 'Keywords'];
-const UNCERTAIN = new Set(['folder', 'file']);
+const UNCERTAIN = new Set(['folder', 'suspect', 'file']);
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
 // ---------------------------------------------------------------- state
@@ -161,7 +161,7 @@ function modal(title, body, actions) {
   add(document.body, bg);
   const first = box.querySelector('input,select,textarea');
   if (first) first.focus();
-  bg.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  bg.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
   return close;
 }
 
@@ -171,6 +171,7 @@ async function scanDialog(d, rescan = false) {
   const nameIn = h('input', { type: 'text', value: (d.library_info && d.library_info.name) || d.label || 'Family Photos' });
   const onDrive = h('input', { type: 'radio', name: 'store', value: 'drive', checked: !d.read_only, disabled: d.read_only });
   const onPc = h('input', { type: 'radio', name: 'store', value: 'computer', checked: d.read_only });
+  const docs = h('input', { type: 'checkbox', checked: true });
   const all = h('input', { type: 'checkbox', checked: true });
   const boxes = folders.folders.map((f) => h('input', { type: 'checkbox', value: f.name, checked: true }));
   all.addEventListener('change', () => boxes.forEach((b) => { b.checked = all.checked; }));
@@ -186,13 +187,14 @@ async function scanDialog(d, rescan = false) {
     h('div', { class: 'folders' },
       h('label', {}, all, h('b', {}, 'Everything on the drive')),
       folders.folders.map((f, i) => h('label', {}, boxes[i], f.name))),
+    h('label', { style: { fontWeight: 400 } }, docs, ' Include documents (PDF, Word, text files)'),
     h('p', { class: 'small muted' }, 'A big drive can take a while the first time. Later scans only look at new or changed files.'));
   modal(rescan ? `Rescan ${d.label || d.letter}` : `Scan ${d.label || d.letter}`, body, (close) => [
     h('button', { onclick: close }, 'Cancel'),
     h('button', { class: 'primary', onclick: async () => {
       const chosen = all.checked ? [] : boxes.filter((b) => b.checked).map((b) => b.value);
       if (!all.checked && !chosen.length) return toast('Pick at least one folder.');
-      const r = await guard(() => api('/api/scan', { volume_id: d.volume_id, name: nameIn.value, store: onPc.checked ? 'computer' : 'drive', folders: chosen }));
+      const r = await guard(() => api('/api/scan', { volume_id: d.volume_id, name: nameIn.value, store: onPc.checked ? 'computer' : 'drive', folders: chosen, include_documents: docs.checked }));
       if (r) { close(); showScan(d); }
     } }, 'Start scan')]);
 }
@@ -234,7 +236,7 @@ async function refreshLib() {
 }
 
 function showLibrary() {
-  const search = h('input', { type: 'search', placeholder: 'Search: "Ben baseball", "bonfire in Maine", "Megan when she was 10", "1990s Christmas"', value: S.q, 'aria-label': 'Search photos' });
+  const search = h('input', { type: 'search', placeholder: 'Search: "Alex baseball", "bonfire in Maine", "Sam when she was 10", "1990s Christmas"', value: S.q, 'aria-label': 'Search photos' });
   search.addEventListener('input', debounce(() => { S.q = search.value.trim(); if (S.view !== 'photos') S.view = 'photos'; renderView(); }, 350));
   const org = h('input', { type: 'checkbox', checked: organizeOn(), id: 'orgmode' });
   org.addEventListener('change', async () => {
@@ -296,7 +298,8 @@ async function loadFacets() {
   const kinds = Object.fromEntries(f.kinds.map((k) => [k.kind, k.n]));
   section('Type', [
     facet('Photos', kinds.photo || 0, S.f.kind === 'photo', () => toggle('kind', 'photo')),
-    facet('Videos', kinds.video || 0, S.f.kind === 'video', () => toggle('kind', 'video'))], 'kind');
+    facet('Videos', kinds.video || 0, S.f.kind === 'video', () => toggle('kind', 'video')),
+    kinds.document ? facet('Documents', kinds.document, S.f.kind === 'document', () => toggle('kind', 'document')) : null].filter(Boolean), 'kind');
   for (const g of GROUPS) {
     const rows = (f.tags[g] || []).map((t) => facet(t.name.split('/').join(' › '), t.n, S.f.tag.includes(String(t.id)), () => {
       const id = String(t.id);
@@ -391,7 +394,7 @@ function renderGrid() {
 function cell(it, idx) {
   const sel = S.selected.has(it.id);
   const c = h('div', { class: 'cell' + (sel ? ' selected' : ''), tabindex: 0, title: `${it.filename}\n${fmtDate(it.taken_at, true)}` },
-    it.thumb ? h('img', { src: `/thumb/${it.id}`, loading: 'lazy', alt: it.filename }) : h('div', { class: 'noimg' }, it.kind === 'video' ? '▶ ' + it.filename : it.filename),
+    it.thumb ? h('img', { src: `/thumb/${it.id}`, loading: 'lazy', alt: it.filename }) : h('div', { class: 'noimg' }, it.kind === 'video' ? '▶ ' + it.filename : it.kind === 'document' ? ['📄', h('br'), it.filename] : it.filename),
     it.kind === 'video' ? h('span', { class: 'vid' }, '▶ video') : null,
     h('span', { class: 'sel', onclick: (e) => { e.stopPropagation(); toggleSelect(it.id, idx, e.shiftKey); } }));
   c.addEventListener('click', (e) => {
@@ -485,16 +488,17 @@ function openViewer(idx) {
   if (!v) {
     v = h('div', { class: 'viewer', tabindex: -1 });
     add(document.body, v);
-    v.addEventListener('keydown', (e) => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
-      if (e.key === 'Escape') closeViewer();
-      if (e.key === 'ArrowRight') step(1);
-      if (e.key === 'ArrowLeft') step(-1);
-    });
   }
   renderViewer();
   v.focus();
 }
+document.addEventListener('keydown', (e) => {
+  if (!$('.viewer') || $('.modal-bg')) return;
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+  if (e.key === 'Escape') closeViewer();
+  if (e.key === 'ArrowRight') step(1);
+  if (e.key === 'ArrowLeft') step(-1);
+});
 function closeViewer() { const v = $('.viewer'); if (v) v.remove(); }
 async function step(d) {
   const n = viewerIdx + d;
@@ -507,7 +511,12 @@ async function renderViewer() {
   const v = $('.viewer');
   const it = S.items[viewerIdx];
   if (!v || !it) return;
-  const media = it.kind === 'video'
+  const media = it.kind === 'document'
+    ? (/\.(pdf|txt|md)$/i.test(it.filename)
+      ? h('iframe', { src: `/media/${it.id}`, title: it.filename, style: { width: '100%', height: '100vh', border: 'none', background: '#fff' } })
+      : h('div', { style: { textAlign: 'center' } }, h('div', { style: { fontSize: '64px' } }, '📄'), h('p', {}, it.filename),
+        h('a', { href: `/media/${it.id}`, style: { color: '#8fd3bd' } }, 'Open with this computer\'s app')))
+    : it.kind === 'video'
     ? h('video', { src: `/media/${it.id}`, controls: true, autoplay: true, poster: it.thumb ? `/thumb/${it.id}` : null })
     : h('img', { src: it.thumb ? `/thumb/${it.id}` : '', alt: it.filename });
   if (it.kind === 'photo') { const full = new Image(); full.onload = () => { media.src = full.src; }; full.src = `/media/${it.id}`; }
@@ -548,9 +557,56 @@ async function renderViewer() {
       h('button', { onclick: () => thisIsDialog([it.id], renderViewer) }, 'This is…'),
       h('button', { onclick: () => setDateDialog([it.id], renderViewer) }, 'Set date'))
       : h('p', { class: 'small muted' }, 'Turn on Organize to add or fix tags.'),
+    h('div', { style: { marginTop: '16px' } },
+      h('div', { class: 'small muted' }, 'Stories'),
+      d.stories.length ? d.stories.map((s) => h('div', { style: { background: '#262624', borderRadius: '8px', padding: '8px 10px', margin: '6px 0' } },
+        h('div', { class: 'small muted' }, storyAbout(s, d), s.author ? ` · ${s.author}` : ''),
+        s.title ? h('b', {}, s.title) : null,
+        h('div', { style: { whiteSpace: 'pre-wrap' } }, s.body),
+        org ? h('div', { class: 'row' },
+          h('button', { class: 'link', style: { color: '#8fd3bd' }, onclick: () => storyDialog(d, renderViewer, s) }, 'Edit'),
+          h('button', { class: 'link', style: { color: '#8fd3bd' }, onclick: async () => {
+            if (confirm('Delete this story?') && await guard(() => api('/api/stories/delete', { id: s.id }))) renderViewer();
+          } }, 'Delete')) : null))
+        : h('div', { class: 'small muted' }, 'No stories yet.'),
+      org ? h('button', { style: { marginTop: '6px' }, onclick: () => storyDialog(d, renderViewer) }, 'Add a story') : null),
     d.dupes.length ? h('div', { style: { marginTop: '14px' } }, h('div', { class: 'small muted' }, 'Same file also at'), d.dupes.map((x) => h('div', { class: 'small' }, x.path))) : null,
     h('div', { class: 'small muted', style: { marginTop: '14px', wordBreak: 'break-all' } }, d.path),
     !d.browser_can_show && d.kind === 'video' ? h('p', { class: 'small warn' }, 'This video format may not play in the browser. Open it from the folder instead.') : null);
+}
+
+function storyAbout(s, d) {
+  if (s.target === 'photo') return 'This photo';
+  if (s.target === 'event') return d && d.event && d.event.name ? `Event: ${d.event.name}` : 'This event';
+  if (s.target === 'person') return `About ${s.target_key}`;
+  return `About ${s.target_key}`;
+}
+
+function storyDialog(d, after, existing) {
+  // d: photo detail, or {event: {...}} for an event card
+  const opts = [];
+  if (d.id) opts.push(['photo', d.path, 'Just this photo']);
+  if (d.event) opts.push(['event', String(d.event.id), `The whole event${d.event.name ? ': ' + d.event.name : ''} (${d.event.photo_count} items)`]);
+  for (const t of (d.tags || [])) {
+    if (t.status === 'rejected') continue;
+    if (t.grp === 'People') opts.push(['person', t.name, `${t.name} (shows on every photo of them)`]);
+    if (t.grp === 'Places') { const n = t.name.split('/').pop(); opts.push(['place', n, `${n} (shows on every photo there)`]); }
+  }
+  const target = h('select', {}, opts.map(([t, k, l], i) => h('option', { value: i, selected: existing && existing.target === t && existing.target_key === k }, l)));
+  if (existing) target.disabled = true;
+  const title = h('input', { type: 'text', value: existing ? existing.title || '' : '', placeholder: 'Optional title, e.g. Visiting Grandma, summer 1994' });
+  const body = h('textarea', { rows: 6, placeholder: 'e.g. We flew out to see Grandma and stayed for a week. She taught us to make pie.' });
+  body.value = existing ? existing.body : '';
+  const author = h('input', { type: 'text', value: existing ? existing.author || '' : (localStorage.getItem('fp-author') || ''), placeholder: 'Your name' });
+  modal(existing ? 'Edit story' : 'Add a story', h('div', {},
+    h('label', {}, 'This story is about'), target, h('label', {}, 'Title'), title, h('label', {}, 'Story'), body, h('label', {}, 'Written by'), author,
+    h('p', { class: 'small muted' }, 'Stories are saved on this drive with the photos, and searching for any word in them finds these photos.')),
+  (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async () => {
+    const [t, k] = existing ? [existing.target, existing.target_key] : opts[Number(target.value)];
+    localStorage.setItem('fp-author', author.value);
+    const r = await guard(() => api('/api/stories', { id: existing ? existing.id : null, target: t, key: k, title: title.value, body: body.value, author: author.value }));
+    if (r) { close(); toast('Story saved.'); if (after) after(); }
+  } }, 'Save')]);
 }
 
 // ---------------------------------------------------------------- events
@@ -577,6 +633,7 @@ async function viewEvents(v) {
           h('div', { class: 'small muted', style: { wordBreak: 'break-all' } }, e.folder),
           name, place,
           h('div', { class: 'row' }, h('button', { onclick: open }, 'View photos'),
+            organizeOn() ? h('button', { onclick: () => storyDialog({ event: e }, load) }, 'Add story') : null,
             organizeOn() ? h('button', { class: 'primary', onclick: async () => {
               if (await guard(() => api('/api/events', { id: e.id, name: name.value, place: place.value }))) { toast('Event confirmed.'); S.tagsCache = null; }
             } }, 'Confirm') : null))));
@@ -608,7 +665,7 @@ async function viewPeople(v) {
   const newBd = h('input', { type: 'text', placeholder: 'Birth date YYYY-MM-DD' });
   put(v, h('main', { class: 'content', style: { maxWidth: '1000px' } },
     h('h2', {}, 'People'),
-    h('p', { class: 'muted' }, 'Birth dates make searches like "Ben when he was 10" work. To merge two names (for example "Mom" and "Mary"), rename one to match the other.'),
+    h('p', { class: 'muted' }, 'Birth dates make searches like "Alex when he was 10" work. To merge two names (for example "Mom" and "Mary"), rename one to match the other.'),
     !org ? h('p', { class: 'warn' }, 'Turn on Organize (top right) to edit.') : null,
     h('div', { class: 'panel' }, r.people.length ? h('table', { class: 'list' },
       h('tr', {}, ['Name', 'Photos', 'Birth date', 'Nicknames', ''].map((x) => h('th', {}, x))), rows)
@@ -677,6 +734,7 @@ async function viewLibrary(v) {
       stat('Drive', `${S.drive ? S.drive.label || '' : ''} ${S.drive ? '(' + S.drive.letter + ')' : ''}`),
       stat('Catalog kept', S.lib.stored_on === 'computer' ? 'On this computer (the drive itself is not written to)' : 'On the drive, in _PhotoLibrary'),
       stat('Photos', (s.photos || 0).toLocaleString()), stat('Videos', (s.videos || 0).toLocaleString()),
+      s.documents ? stat('Documents', s.documents.toLocaleString()) : null, stat('Stories', (s.stories || 0).toLocaleString()),
       stat('Total size', fmtBytes(s.bytes)), stat('Years', s.first_year ? `${s.first_year} – ${s.last_year}` : '—'),
       stat('Approximate dates', (s.uncertain || 0).toLocaleString()), stat('With GPS', (s.gps || 0).toLocaleString()),
       stat('Tagged', (s.tagged || 0).toLocaleString()), stat('Events', `${s.events} (${s.events_untagged} not tagged yet)`),

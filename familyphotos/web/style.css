@@ -81,7 +81,7 @@ main.content { padding: 12px 16px 60px; min-width: 0; }
 .viewer .stage img, .viewer .stage video { max-width: 100%; max-height: 100vh; object-fit: contain; }
 .viewer .nav { position: absolute; top: 50%; transform: translateY(-50%); background: rgba(255,255,255,.1); color: #fff; border: none; font-size: 28px; width: 48px; height: 64px; }
 .viewer .prev { left: 8px; } .viewer .next { right: 8px; }
-.viewer .close { position: absolute; top: 10px; right: 10px; background: rgba(255,255,255,.12); color: #fff; border: none; }
+.viewer .close { position: absolute; bottom: 12px; right: 12px; z-index: 2; background: rgba(255,255,255,.12); color: #fff; border: none; }
 .viewer .info { background: #1b1b1a; padding: 16px; overflow-y: auto; border-left: 1px solid #333; }
 .viewer .info .muted { color: #a09d96; }
 .viewer .info dl { display: grid; grid-template-columns: 90px 1fr; gap: 4px 10px; margin: 8px 0; }

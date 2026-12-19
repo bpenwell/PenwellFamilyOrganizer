@@ -131,7 +131,7 @@ def _apply_date_estimate(lib: Library, pids: list[int], est: dict) -> int:
     n = 0
     for pid in pids:
         cur = c.execute(
-            "UPDATE photos SET taken_at=?, date_source='claude' WHERE id=? AND date_source IN ('folder','file')",
+            "UPDATE photos SET taken_at=?, date_source='claude' WHERE id=? AND date_source IN ('folder','suspect','file')",
             (str(date)[:10] + "T12:00:00", pid),
         )
         n += cur.rowcount
@@ -163,6 +163,7 @@ def write_work_list(lib: Library, max_events: int = 40) -> str:
         ).fetchall()
         out["events"].append({
             "event_id": ev["id"],
+            "stories": [s["body"] for s in lib.stories("event", str(ev["id"]))],
             "folder": ev["folder"],
             "start": ev["start_at"],
             "end": ev["end_at"],
@@ -172,6 +173,7 @@ def write_work_list(lib: Library, max_events: int = 40) -> str:
                     "path": p["path"], "thumb": p["thumb"], "taken_at": p["taken_at"],
                     "date_source": p["date_source"], "gps": [p["lat"], p["lon"]] if p["lat"] is not None else None,
                     "tags": [f"{t['grp']}/{t['name']}" for t in lib.photo_tags(p["id"]) if t["status"] != "rejected"],
+                    "stories": [s["body"] for s in lib.stories("photo", p["path"])],
                 }
                 for p in photos
             ],

@@ -218,3 +218,53 @@ def test_http_flow(server):
     assert b"app.js" in html
     facets = json.loads(call(server, "/api/facets")[1])
     assert any(y["y"] == "2005" for y in facets["years"])
+
+
+def test_suspect_camera_dates(tmp_path):
+    from PIL import Image
+    from familyphotos import metadata
+
+    def mk(name, date, make=None, software=None, original=True):
+        im = Image.new("RGB", (50, 50))
+        ex = Image.Exif()
+        if make:
+            ex[271] = make
+            ex[272] = make + " S5"
+        if software:
+            ex[305] = software
+        if original:
+            ex.get_ifd(0x8769)[36867] = date
+        else:
+            ex[306] = date
+        p = tmp_path / "1970s prints" / name
+        p.parent.mkdir(exist_ok=True)
+        im.save(p, exif=ex)
+        return metadata.read_metadata(str(p), f"1970s prints/{name}")
+
+    reset = mk("a.jpg", "1980:01:01 00:05:00", make="Canon")
+    assert reset["date_source"] == "folder"  # folder "1970s" beats a clock-reset date
+    scanned = mk("b.jpg", "2021:03:04 10:00:00", software="Adobe Photoshop CS6")
+    assert scanned["date_source"] == "folder"
+    real = mk("c.jpg", "2007:06:01 12:00:00", make="Canon")
+    assert real["date_source"] == "exif"
+
+
+def test_documents_and_stories(lib):
+    c = lib.conn()
+    docs = {r[0]: r[1] for r in c.execute("SELECT path, taken_at FROM photos WHERE kind='document'")}
+    assert docs["Documents/Letters/1994-08-02 letter from grandma.txt"].startswith("1994-08-02")
+    assert "Documents/recipe card.pdf" in docs
+    assert paths_of(lib, "", kind="document") == sorted(docs)
+    pid, ev = c.execute("SELECT id, event_id FROM photos WHERE path='Pictures/Maine/IMG_1001.jpg'").fetchone()
+    lib.save_story("photo", "Pictures/Maine/IMG_1001.jpg", "We flew there and stayed for a week.", author="Tester")
+    lib.save_story("person", "Alex", "Alex loved the ocean.")
+    lake = c.execute("SELECT event_id FROM photos WHERE path='Pictures/2005 Lake Trip/DSC0001.jpg'").fetchone()[0]
+    lib.save_story("event", str(lake), "Drove up with the canoe on the roof.")
+    stories = lib.stories_for_photo(pid)
+    assert [s["target"] for s in stories] == ["photo", "person"]
+    assert paths_of(lib, "flew week") == ["Pictures/Maine/IMG_1001.jpg"]
+    assert paths_of(lib, "canoe") == ["Pictures/2005 Lake Trip/DSC0001.jpg", "Pictures/2005 Lake Trip/DSC0002.jpg"]
+    data = json.load(open(os.path.join(lib.lib_dir, "stories.json")))
+    assert len(data["stories"]) == 3
+    with pytest.raises(ValueError):
+        lib.save_story("photo", "x", "   ")

@@ -18,6 +18,11 @@ person, place, event, activity or thing. No install, no account, nothing uploade
   set dates, confirm events and review Claude's suggestions.
 * **Claude tagging.** Claude reviews events in batches and writes richer tags (specific places when it
   is sure, occasions, activities, things, settings). See [docs/claude-tags-format.md](docs/claude-tags-format.md).
+* **Stories.** Add your own words to a photo, a whole event, a person or a place ("We flew out to
+  see Grandma and stayed a week"). Stories are saved on the drive (also as plain `stories.json`) and
+  searching any word in them finds the photos.
+* **Documents too.** PDFs, letters, Word and text files are cataloged alongside photos, dated and
+  taggable; PDFs and text open right in the viewer.
 * **Teach it places once.** Select photos, choose **This is…**, type *Grandma's lake cabin*. The place
   goes into `known-places.json` on the drive, and Claude uses it to tag other photos of the same place.
 
@@ -39,6 +44,7 @@ Video previews need `ffmpeg.exe` next to `Family Photos.exe` (optional; videos s
 | `thumbs/` | 512px previews |
 | `claude-work/`, `claude-tags/` | Work lists for Claude and its answers |
 | `known-places.json` | Places the family has taught Claude |
+| `stories.json` | A readable copy of every story (the catalog holds the working copy) |
 | `plans/` | Proposed file moves/renames, applied only by scripts that ask first and write an undo file |
 
 ## Developing

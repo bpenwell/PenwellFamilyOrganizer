@@ -85,7 +85,8 @@ def start_scan(body: dict) -> dict:
         STATE.lib, STATE.drive = lib, d
         folders = [f for f in (body.get("folders") or []) if isinstance(f, str)]
         # the scan thread gets its own Library so it has its own database connection
-        STATE.scan = ScanJob(Library(d["root"], lib_dir), folders or None).start()
+        STATE.scan = ScanJob(Library(d["root"], lib_dir), folders or None,
+                             include_documents=bool(body.get("include_documents", True))).start()
     s = paths.settings()
     s["last_volume_id"] = d["volume_id"]
     paths.save_settings(s)
@@ -135,7 +136,10 @@ def photo_detail(pid: int) -> dict:
     out["dupes"] = [dict(x) for x in c.execute(
         "SELECT id, path FROM photos WHERE quick_hash=? AND id!=? AND status!='missing'", (r["quick_hash"], pid)
     )] if r["quick_hash"] else []
-    out["browser_can_show"] = r["ext"] in (metadata.BROWSER_IMAGE_EXTS | metadata.BROWSER_VIDEO_EXTS)
+    out["browser_can_show"] = r["ext"] in (
+        metadata.BROWSER_IMAGE_EXTS | metadata.BROWSER_VIDEO_EXTS | metadata.BROWSER_DOC_EXTS
+    )
+    out["stories"] = lib.stories_for_photo(pid)
     return out
 
 
@@ -348,6 +352,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"events": events_list(params)})
         if path == "/api/places":
             return self._json(claude_tags.load_known_places(STATE.require_lib()))
+        if path == "/api/stories":
+            lib = STATE.require_lib()
+            return self._json({"stories": lib.stories((params.get("target") or [None])[0], (params.get("key") or [None])[0])})
         if path == "/api/plans":
             return self._json({"plans": list_plans()})
         if path == "/api/tags":
@@ -404,6 +411,18 @@ class Handler(BaseHTTPRequestHandler):
                 name = body["rename_to"].strip()
             lib.set_person(name, bd, body.get("aliases", ""))
             return self._json({"ok": True})
+        if path == "/api/stories":
+            lib = STATE.require_organize()
+            try:
+                sid = lib.save_story(body.get("target", ""), str(body.get("key", "")), body.get("body", ""),
+                                     body.get("title", ""), body.get("author", ""), body.get("id"))
+            except ValueError as e:
+                raise ApiError(400, str(e))
+            return self._json({"id": sid})
+        if path == "/api/stories/delete":
+            lib = STATE.require_organize()
+            lib.delete_story(int(body["id"]))
+            return self._json({"ok": True})
         if path == "/api/review":
             lib = STATE.require_organize()
             return self._json({"changed": claude_tags.review_decide(lib, body.get("decisions", []))})
@@ -445,11 +464,18 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(415, "This file can't be shown.")
             return self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=3600"})
         ctype = mimetypes.guess_type(p)[0] or "application/octet-stream"
+        if r["kind"] == "document":
+            if r["ext"] in (".txt", ".md"):
+                ctype = "text/plain; charset=utf-8"
+            elif r["ext"] != ".pdf":
+                # Word/Excel files: hand them to the computer's own app
+                name = os.path.basename(p).replace('"', "")
+                return self._send_file_range(p, ctype, {"Content-Disposition": f'attachment; filename="{name}"'})
         if r["ext"] == ".mov":
             ctype = "video/mp4"  # most phone .mov files play fine this way in Chrome/Edge
         self._send_file_range(p, ctype)
 
-    def _send_file_range(self, p: str, ctype: str):
+    def _send_file_range(self, p: str, ctype: str, extra: dict | None = None):
         size = os.path.getsize(p)
         rng = self.headers.get("Range")
         start, end = 0, size - 1
@@ -476,6 +502,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(length))
         self.send_header("Cache-Control", "private, max-age=3600")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
         if status == 206:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         self.end_headers()

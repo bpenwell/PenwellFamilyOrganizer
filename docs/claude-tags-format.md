@@ -35,7 +35,10 @@ _PhotoLibrary/
 }
 ```
 
-`date_source` of `folder` or `file` means the date is a guess (often the day the photos were
+Events and photos also carry `stories`: the family's own words ("we flew there and stayed a week").
+Use them as strong evidence for places, occasions and dates.
+
+`date_source` of `folder`, `suspect` (a camera clock-reset date or a scan date) or `file` means the date is a guess (often the day the photos were
 downloaded), so Claude may propose a better one.
 
 ## 2. Claude's answer (`claude-tags/2026-12-19-batch01.json`)

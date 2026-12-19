@@ -66,6 +66,10 @@ def build(root: str) -> str:
     _img(f"{P}/Misc/old print.png", (170, 160, 150), fmt="PNG")        # no date at all
     os.makedirs(f"{P}/Copies", exist_ok=True)
     shutil.copy2(f"{P}/2005 Lake Trip/DSC0001.jpg", f"{P}/Copies/DSC0001 (copy).jpg")
+    os.makedirs(os.path.join(root, "Documents", "Letters"), exist_ok=True)
+    with open(os.path.join(root, "Documents", "Letters", "1994-08-02 letter from grandma.txt"), "w") as f:
+        f.write("Dear kids, the garden is doing well this year.\n")
+    Image.new("RGB", (200, 260), (255, 255, 255)).save(os.path.join(root, "Documents", "recipe card.pdf"))
     with open(f"{P}/Misc/broken.jpg", "wb") as f:
         f.write(b"\xff\xd8\xff\xe0" + b"not really a jpeg" * 300)
     with open(f"{P}/Misc/Thumbs.db", "wb") as f:
