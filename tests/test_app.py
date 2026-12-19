@@ -937,3 +937,23 @@ def test_crop_api_needs_confirmation(server, env):
     assert d["last_crop"] and (d["width"], d["height"]) == (640, 480)
     assert call(server, "/api/crop/undo", {"id": pid})[0] == 200
     assert open(path, "rb").read() == before
+
+
+def test_ai_mark_in_corner_and_metadata(tmp_path):
+    from PIL import Image
+
+    from familyphotos import aimark
+
+    for size in ((1200, 900), (300, 400)):
+        im = Image.new("RGB", size, (230, 230, 230))
+        out = aimark.stamp(im)
+        assert out.size == size and im.getpixel((size[0] - 20, size[1] - 20)) == (230, 230, 230)  # original untouched
+        w, h = size
+        corner = out.crop((w * 3 // 4, h * 7 // 8, w, h))
+        assert corner.convert("L").getextrema()[0] < 120  # the dark label is in the bottom-right
+        assert out.crop((0, 0, w // 2, h // 2)).getextrema()[0] == (230, 230)  # and nowhere else
+    p = str(tmp_path / "x.jpg")
+    exif = aimark.mark_exif(Image.Exif())
+    aimark.stamp(Image.new("RGB", (640, 480), (200, 200, 200))).save(p, exif=exif.tobytes())
+    with Image.open(p) as im:
+        assert im.getexif()[0x010E] == "Edited with AI"
