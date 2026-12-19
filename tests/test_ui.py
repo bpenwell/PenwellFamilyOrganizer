@@ -1,0 +1,199 @@
+"""Browser tests for the filter sidebar and the address bar (Back/Forward), run in headless Chromium.
+
+Skipped when Playwright or a Chromium build isn't installed. CI installs both.
+"""
+import os
+import threading
+
+import pytest
+
+from familyphotos import drives
+from familyphotos.catalog import Library
+
+from .test_app import env, scan  # noqa: F401  (fixture and helper)
+
+if os.environ.get("FAMILYPHOTOS_REQUIRE_UI_TESTS"):
+    import playwright.sync_api as playwright
+else:
+    playwright = pytest.importorskip("playwright.sync_api")
+
+
+@pytest.fixture()
+def app_url(env, monkeypatch):  # noqa: F811
+    from familyphotos import server as srv_mod
+
+    monkeypatch.setenv("FAMILYPHOTOS_NO_UPDATE_CHECK", "1")
+    d = drives.list_drives()[0]
+    lib = Library.create(d["root"], os.path.join(d["root"], drives.LIB_DIR), "Test", d["volume_id"], "drive")
+    scan(lib)
+    srv_mod.STATE.__init__()
+    srv_mod.open_library(d["volume_id"])
+    srv = srv_mod.make_server(0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}/"
+    srv.shutdown()
+    srv.server_close()
+    for job in (srv_mod.STATE.warmer, srv_mod.STATE.posters, srv_mod.STATE.looks):
+        if job:
+            job.stop.set()
+
+
+@pytest.fixture()
+def page(app_url):
+    with playwright.sync_playwright() as p:
+        exe = next((x for x in ("/usr/bin/google-chrome", "/opt/pw-browsers/chromium") if os.path.exists(x)), None)
+        try:
+            browser = p.chromium.launch(executable_path=exe) if exe and exe.endswith("chrome") else p.chromium.launch()
+        except Exception as e:
+            if os.environ.get("FAMILYPHOTOS_REQUIRE_UI_TESTS"):
+                raise
+            pytest.skip(f"no browser: {e}")
+        pg = browser.new_page()
+        errors = []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.goto(app_url)
+        pg.wait_for_selector(".cell")
+        pg.errors = errors
+        yield pg
+        browser.close()
+
+
+def total(pg) -> int:
+    return int(pg.inner_text("#chips .total").split()[0].replace(",", ""))
+
+
+def settle(pg):
+    pg.wait_for_load_state("networkidle")
+    pg.wait_for_timeout(150)
+
+
+def year_facet(pg, year):
+    return pg.locator("#side .facet", has_text=str(year)).first
+
+
+def test_select_and_clear_year(page):
+    everything = total(page)
+    year_facet(page, 2005).click()
+    settle(page)
+    in_2005 = total(page)
+    assert 0 < in_2005 < everything
+    assert "year=2005" in page.url
+    assert page.locator("#chips .chip", has_text="Year 2005").count() == 1
+    # clicking the selected year again clears it
+    page.locator("#side .facet.on").first.click()
+    settle(page)
+    assert total(page) == everything
+    assert "year=" not in page.url
+    assert page.locator("#side .facet.on").count() == 0
+    # the × on the filter chip clears it too
+    year_facet(page, 2005).click()
+    settle(page)
+    page.locator("#chips .chip", has_text="Year 2005").locator("button").click()
+    settle(page)
+    assert total(page) == everything and "year=" not in page.url
+    assert not page.errors
+
+
+def test_fast_double_click_ends_unfiltered(page):
+    everything = total(page)
+    for _ in range(3):
+        year_facet(page, 2005).click()
+        page.wait_for_timeout(30)
+        page.locator("#side .facet", has_text="2005").first.click()
+    settle(page)
+    assert total(page) == everything
+    assert page.locator("#side .facet.on").count() == 0
+    assert "year=" not in page.url
+
+
+def test_back_forward_and_clear_after_back(page):
+    everything = total(page)
+    year_facet(page, 2005).click()
+    settle(page)
+    in_2005 = total(page)
+    page.go_back()
+    settle(page)
+    assert total(page) == everything and page.locator("#side .facet.on").count() == 0
+    page.go_forward()
+    settle(page)
+    assert total(page) == in_2005 and page.locator("#side .facet.on").count() == 1
+    # a filter restored from the address bar can still be cleared by clicking it
+    page.locator("#side .facet.on").first.click()
+    settle(page)
+    assert total(page) == everything and "year=" not in page.url
+
+
+def test_refresh_keeps_filter_and_it_still_clears(page):
+    everything = total(page)
+    year_facet(page, 2005).click()
+    settle(page)
+    in_2005 = total(page)
+    page.reload()
+    page.wait_for_selector(".cell")
+    settle(page)
+    assert total(page) == in_2005
+    page.locator("#side .facet.on").first.click()
+    settle(page)
+    assert total(page) == everything
+
+
+def test_year_and_type_together(page):
+    everything = total(page)
+    year_facet(page, 2005).click()
+    settle(page)
+    page.locator("#side .facet", has_text="Photos").first.click()
+    settle(page)
+    both = total(page)
+    assert "year=2005" in page.url and "kind=photo" in page.url
+    page.locator("#chips .chip", has_text="Year 2005").locator("button").click()
+    settle(page)
+    assert "year=" not in page.url and "kind=photo" in page.url and total(page) >= both
+    page.click("#chips >> text=Clear all")
+    settle(page)
+    assert total(page) == everything and page.locator("#side .facet.on").count() == 0
+
+
+def test_slow_drive_clear_shows_at_once(page):
+    """On a slow drive the old sidebar used to stay highlighted while loading, and clicking it again
+    switched the filter back on. Now the highlight changes at once and the old grid is dimmed."""
+    everything = total(page)
+    year_facet(page, 2005).click()
+    settle(page)
+
+    def slow(route):
+        page.wait_for_timeout(1200)
+        route.continue_()
+
+    page.route("**/api/photos?*", slow)
+    page.route("**/api/facets?*", slow)
+    page.locator("#side .facet.on").first.click()
+    assert page.locator("#side .facet.on").count() == 0  # straight away, before the answer
+    assert "stale" in (page.get_attribute("#grid", "class") or "")
+    page.wait_for_timeout(2500)
+    settle(page)
+    page.unroute("**/api/photos?*")
+    page.unroute("**/api/facets?*")
+    assert total(page) == everything
+    assert "stale" not in (page.get_attribute("#grid", "class") or "")
+    assert "year=" not in page.url and not page.errors
+
+
+def test_failed_load_retries(page):
+    everything = total(page)
+    year_facet(page, 2005).click()
+    settle(page)
+    fails = {"n": 0}
+
+    def flaky(route):
+        if fails["n"] < 1:
+            fails["n"] += 1
+            route.fulfill(status=500, body='{"error": "database is busy"}', content_type="application/json")
+        else:
+            route.continue_()
+
+    page.route("**/api/photos?*", flaky)
+    page.locator("#side .facet.on").first.click()
+    page.wait_for_timeout(800)
+    settle(page)
+    page.unroute("**/api/photos?*")
+    assert fails["n"] == 1 and total(page) == everything

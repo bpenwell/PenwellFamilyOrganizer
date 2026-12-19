@@ -573,6 +573,115 @@ def test_cleanup_of_old_claude_tags(lib):
     assert claude_tags.cleanup_legacy(lib)["note_keywords"] == 0
 
 
+def _fix_date(lib, pid, when):
+    from familyphotos import datefix
+
+    lib.conn().execute("UPDATE photos SET taken_at=?, date_source='user' WHERE id=?", (when, pid))
+    datefix.remember(lib, [pid])
+    lib.conn().commit()
+
+
+def test_date_fix_written_to_file_and_duplicates_still_match(env):
+    """Writing a fixed date into the EXIF and the file name keeps the photo linked to its copies,
+    even after it is also moved to another folder outside the app."""
+    import shutil
+
+    import piexif
+
+    from familyphotos import datefix, dupes
+
+    orig = "Pictures/Phone Backup/IMG_20090704_153012.jpg"
+    os.makedirs(os.path.join(env, "Elsewhere"), exist_ok=True)
+    shutil.copy(os.path.join(env, *orig.split("/")), os.path.join(env, "Elsewhere", "copy of it.jpg"))
+    d = drives.list_drives()[0]
+    lib = Library.create(d["root"], os.path.join(d["root"], drives.LIB_DIR), "Test", d["volume_id"], "drive")
+    scan(lib)
+    c = lib.conn()
+    pid = c.execute("SELECT id FROM photos WHERE path=?", (orig,)).fetchone()[0]
+    copy_id = c.execute("SELECT id FROM photos WHERE path='Elsewhere/copy of it.jpg'").fetchone()[0]
+    lib.set_tag(pid, "People", "Alex", "user", 1.0, "ok")
+    c.commit()
+    _fix_date(lib, pid, "2010-05-01T12:00:00")
+
+    p = datefix.plan(lib)
+    assert p["count"] == 1 and p["writes"] == 1 and p["renames"] == 1
+    assert p["items"][0]["new_filename"] == "IMG_20100501_120000.jpg"
+    assert os.path.exists(os.path.join(env, *orig.split("/")))  # the preview changes nothing
+
+    r = datefix.apply(lib)
+    assert r["done"] == 1 and not r["errors"]
+    new = "Pictures/Phone Backup/IMG_20100501_120000.jpg"
+    new_abs = os.path.join(env, *new.split("/"))
+    assert not os.path.exists(os.path.join(env, *orig.split("/"))) and os.path.exists(new_abs)
+    exif = piexif.load(new_abs)["Exif"]
+    assert exif[piexif.ExifIFD.DateTimeOriginal] == b"2010:05:01 12:00:00"
+    assert c.execute("SELECT path FROM photos WHERE id=?", (pid,)).fetchone()[0] == new
+    assert datefix.plan(lib)["count"] == 0
+    assert os.listdir(os.path.join(lib.lib_dir, "backups"))
+    assert datefix.runs(lib)[0]["files"] == 1
+
+    def group_of(photo_id):
+        return next((g for g in dupes.find_groups(lib, include_similar=False)["groups"]
+                     if any(i["id"] == photo_id for i in g["items"])), None)
+
+    g = group_of(pid)
+    assert g and {i["id"] for i in g["items"]} == {pid, copy_id} and g["kind"] == "exact"
+
+    # someone moves it to another folder in Explorer; the rescan follows it and keeps tags and the date
+    os.makedirs(os.path.join(env, "Sorted", "2010"), exist_ok=True)
+    shutil.move(new_abs, os.path.join(env, "Sorted", "2010", "IMG_20100501_120000.jpg"))
+    scan(lib)
+    row = c.execute("SELECT id, path, taken_at, date_source FROM photos WHERE id=?", (pid,)).fetchone()
+    assert row["path"] == "Sorted/2010/IMG_20100501_120000.jpg"
+    assert row["taken_at"].startswith("2010-05-01") and row["date_source"] == "user"
+    assert any(t["name"] == "Alex" for t in lib.photo_tags(pid))
+    g = group_of(pid)
+    assert g and {i["id"] for i in g["items"]} == {pid, copy_id}
+
+    # and the copy can still be deleted in favour of the re-dated one
+    assert dupes.delete_files(lib, [copy_id], keep_id=pid)["moved"] == 1
+    assert group_of(pid) is None
+
+
+def test_date_fix_undo(env):
+    from familyphotos import datefix
+
+    d = drives.list_drives()[0]
+    lib = Library.create(d["root"], os.path.join(d["root"], drives.LIB_DIR), "Test", d["volume_id"], "drive")
+    scan(lib)
+    orig = "Pictures/Phone Backup/IMG_20090704_153012.jpg"
+    path = os.path.join(env, *orig.split("/"))
+    before = open(path, "rb").read()
+    pid = lib.conn().execute("SELECT id FROM photos WHERE path=?", (orig,)).fetchone()[0]
+    _fix_date(lib, pid, "2011-02-03T04:05:06")
+    run = datefix.apply(lib)["run"]
+    assert not os.path.exists(path)
+    assert datefix.undo(lib, run)["restored"] == 1
+    assert open(path, "rb").read() == before
+    assert lib.conn().execute("SELECT path FROM photos WHERE id=?", (pid,)).fetchone()[0] == orig
+    assert datefix.plan(lib)["count"] == 1  # the catalog still has the fixed date, ready to write again
+    assert datefix.runs(lib) == []
+
+
+def test_name_dates():
+    from familyphotos.datefix import new_name
+
+    assert new_name("IMG_20090704_153012.jpg", "2010-05-01T08:09:10") == "IMG_20100501_080910.jpg"
+    assert new_name("2009-07-04 party.jpg", "2010-05-01T12:00:00") == "2010-05-01 party.jpg"
+    assert new_name("DSC0001.jpg", "2010-05-01T12:00:00") is None
+    assert new_name("IMG_1001.jpg", "2010-05-01T12:00:00") is None
+
+
+def test_changelog_has_this_version_with_a_summary():
+    from familyphotos import __version__, changelog
+
+    secs = changelog.bundled()
+    cur = next(s for s in secs if s["version"] == __version__)
+    sentences = [x for x in cur["summary"].replace("!", ".").split(". ") if x.strip()]
+    assert 2 <= len(sentences) <= 5, cur["summary"]
+    assert cur["details"].lstrip().startswith("-")
+
+
 def _textured(path, blur_radius=0):
     """A busy made-up picture (stripes and squares); blurred if blur_radius is set."""
     from PIL import Image, ImageDraw, ImageFilter

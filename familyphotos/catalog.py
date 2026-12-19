@@ -191,6 +191,10 @@ class Library:
                 if "dhash" not in cols:  # look-alike hash for duplicates (v0.7.0)
                     c.execute("ALTER TABLE photos ADD COLUMN dhash TEXT")
                     c.commit()
+                if "content_key" not in cols:  # picture identity that survives date writes and renames (v1.0.0)
+                    c.execute("ALTER TABLE photos ADD COLUMN content_key TEXT")
+                    c.execute("CREATE INDEX IF NOT EXISTS ix_photos_ckey ON photos(content_key)")
+                    c.commit()
                 if "sharpness" not in cols or "blur_ok" not in cols:  # blurry photos (v0.9.0)
                     from .blur import ensure_schema as _blur_schema
 

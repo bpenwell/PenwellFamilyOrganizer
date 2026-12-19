@@ -74,6 +74,8 @@ def main(src):
     pid1 = st["pid"]
     print("ffmpeg:", st.get("ffmpeg"))
     assert st.get("ffmpeg"), "ffmpeg was not bundled into the exe"
+    cl = call("/api/changelog")
+    assert any(v["version"] == st["version"] for v in cl["versions"]), "CHANGELOG.md was not bundled into the exe"
     up = wait_for(lambda: call("/api/update?check=1"), 30, "update check")
     print("check:", {k: up[k] for k in ("current", "latest", "available", "can_install", "blocker")})
     assert up["available"] and up["can_install"], up
