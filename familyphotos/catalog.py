@@ -52,8 +52,6 @@ CREATE TABLE IF NOT EXISTS photos (
 );
 CREATE INDEX IF NOT EXISTS ix_photos_taken ON photos(taken_at);
 CREATE INDEX IF NOT EXISTS ix_photos_folder ON photos(folder);
-CREATE INDEX IF NOT EXISTS ix_photos_hash ON photos(quick_hash);
-CREATE INDEX IF NOT EXISTS ix_photos_event ON photos(event_id);
 
 CREATE TABLE IF NOT EXISTS tags (
     id INTEGER PRIMARY KEY,
@@ -71,7 +69,6 @@ CREATE TABLE IF NOT EXISTS photo_tags (
     updated_at TEXT,
     PRIMARY KEY (photo_id, tag_id)
 );
-CREATE INDEX IF NOT EXISTS ix_pt_tag ON photo_tags(tag_id);
 
 CREATE TABLE IF NOT EXISTS people (
     name TEXT PRIMARY KEY,              -- matches a People tag name
@@ -112,7 +109,22 @@ CREATE TABLE IF NOT EXISTS imports (
 """
 
 
+# Indexes for the questions the app asks all the time (see tools/bench_catalog.py). Added to old catalogs
+# when they're opened; the ones they replace (same leading columns) are dropped.
+INDEXES = """
+CREATE INDEX IF NOT EXISTS ix_photos_hash_status ON photos(quick_hash, status);
+CREATE INDEX IF NOT EXISTS ix_photos_event_taken ON photos(event_id, taken_at);
+CREATE INDEX IF NOT EXISTS ix_pt_tag_status ON photo_tags(tag_id, status, photo_id);
+CREATE INDEX IF NOT EXISTS ix_pt_photo_status ON photo_tags(photo_id, status, tag_id);
+CREATE INDEX IF NOT EXISTS ix_pt_review ON photo_tags(tag_id) WHERE status='review';
+CREATE INDEX IF NOT EXISTS ix_people_nocase ON people(name COLLATE NOCASE);
+DROP INDEX IF EXISTS ix_photos_hash;
+DROP INDEX IF EXISTS ix_photos_event;
+DROP INDEX IF EXISTS ix_pt_tag;
+"""
+
 _schema_lock = threading.Lock()
+_indexed: set[str] = set()  # catalogs whose indexes were checked by this process
 
 
 def now() -> str:
@@ -179,7 +191,7 @@ class Library:
                         c.execute("PRAGMA journal_mode = WAL")
                     except sqlite3.DatabaseError:
                         pass
-                    c.executescript(SCHEMA)
+                    c.executescript(SCHEMA + INDEXES)
                     c.execute(
                         "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),)
                     )
@@ -206,6 +218,12 @@ class Library:
                     _blur_schema(c)
                 c.execute("CREATE TABLE IF NOT EXISTS enhanced (id INTEGER PRIMARY KEY, photo_id INTEGER UNIQUE,"
                           " source_id INTEGER, kind TEXT, model TEXT, made TEXT)")  # AI copies (sharpen.py)
+                if self.db_path not in _indexed:
+                    try:  # a one-off few seconds on a big old catalog; skipped if it's busy or read-only
+                        c.executescript(INDEXES + "CREATE INDEX IF NOT EXISTS ix_enhanced_source ON enhanced(source_id);")
+                        _indexed.add(self.db_path)
+                    except sqlite3.DatabaseError:
+                        pass
             self._local.conn = c
         return c
 
@@ -214,6 +232,25 @@ class Library:
         if c is not None:
             c.close()
             self._local.conn = None
+
+    def hold(self) -> "Library":
+        """Keep one idle connection open while this is the library on screen. Each request closes its own
+        connection; without this, the last one to close makes SQLite delete and the next one re-create
+        the -wal and -shm files on the drive, which is slow on a USB stick or disk."""
+        if getattr(self, "_anchor", None) is None:
+            self.conn()  # schema first
+            a = sqlite3.connect(self.db_path, timeout=30, check_same_thread=False)
+            a.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchall()  # opens the WAL; no transaction kept
+            self._anchor = a
+        return self
+
+    def release(self) -> None:
+        """Let go of the drive: this thread's connection and the one hold() kept."""
+        self.close()
+        a = getattr(self, "_anchor", None)
+        if a is not None:
+            self._anchor = None
+            a.close()
 
     def abs_path(self, rel: str) -> str:
         return os.path.join(self.drive_root, *rel.split("/"))
