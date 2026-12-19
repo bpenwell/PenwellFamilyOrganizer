@@ -191,3 +191,4 @@ button.danger { background: var(--bad); color: #fff; border-color: var(--bad); }
 [hidden] { display: none !important; }
 .modal:has(.notes) { width: min(720px, 94vw); }
 #grid.stale { opacity: .45; transition: opacity .15s; pointer-events: none; }
+.dym { width: 100%; margin-bottom: 6px; } .dym .link { font-weight: 600; }

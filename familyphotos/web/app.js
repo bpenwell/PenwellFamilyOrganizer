@@ -393,14 +393,20 @@ function refreshPhotos() {
   loadFacets(); loadPhotos(true);
 }
 
-function renderChips(chips) {
+function renderChips(chips, dym) {
   const box = $('#chips');
   if (!box) return;
   put(box);
+  if (dym) {
+    // nothing matched as typed: offer a correction, never apply it on our own
+    add(box, h('div', { class: 'dym' }, 'Nothing found. Did you mean ',
+      h('button', { class: 'link', onclick: () => { const q = $('header.top input[type=search]'); if (q) q.value = dym.query; S.q = dym.query; refreshPhotos(); } }, dym.query),
+      ` (${dym.total.toLocaleString()} ${dym.total === 1 ? 'item' : 'items'})?`));
+  }
   for (const c of chips) {
     const kind = c.type === 'tag' ? c.group : c.type === 'years' ? 'when' : c.type === 'age' ? 'age' : 'words';
-    add(box, h('span', { class: 'chip' + (c.missing_birth_date ? ' warn' : ''), title: c.missing_birth_date ? 'Add a birth date on the People tab to search by age' : c.corrected_from ? `You typed "${c.corrected_from}"` : null },
-      h('b', {}, kind), c.label, c.corrected_from ? h('span', { class: 'muted small' }, ' (did you mean)') : null));
+    add(box, h('span', { class: 'chip' + (c.missing_birth_date ? ' warn' : ''), title: c.missing_birth_date ? 'Add a birth date on the People tab to search by age' : null },
+      h('b', {}, kind), c.label));
   }
   const filterChip = (label, clear) => add(box, h('span', { class: 'chip' }, h('b', {}, 'filter'), label, h('button', { onclick: clear, 'aria-label': 'Remove filter' }, '×')));
   if (S.f.year != null) filterChip(`Year ${S.f.year}`, () => { S.f.year = null; refreshPhotos(); });
@@ -449,7 +455,7 @@ async function loadPhotos(reset, attempt = 0) {
   const from = S.items.length;
   S.items.push(...r.items);
   S.total = r.total;
-  if (reset) renderChips(r.chips);
+  if (reset) renderChips(r.chips, r.did_you_mean);
   else { const t = $('#chips .total'); if (t) t.textContent = `${S.total.toLocaleString()} ${S.total === 1 ? 'item' : 'items'}`; }
   renderGrid(from);
   if (observer) observer.disconnect();
@@ -562,6 +568,7 @@ function editDistance(a, b) {
 function closest(word, names) {
   let best = null; let bestD = Infinity;
   for (const n of names) {
+    if (!n || !word || n[0].toLowerCase() !== word[0].toLowerCase()) continue; // "Rodney" is not a typo of "Sydney"
     const dist = editDistance(word, n);
     if (dist < bestD) { best = n; bestD = dist; }
   }
@@ -1431,8 +1438,10 @@ async function noticeUpdated() {
   if (seen && seen !== st.current) showChangelog(true);
 }
 async function installUpdate() {
+  const shown = UPD.status && UPD.status.latest;
   const u = await guard(() => api('/api/update/install', {}));
   if (!u) return;
+  if (shown && u.latest && u.latest !== shown) toast(`Version ${shown} is no longer the newest, so this installs ${u.latest} instead.`);
   const from = u.current;
   UPD.status = u; renderUpdateBar();
   // follow the download, then wait for the new copy to answer and reload the page
@@ -1443,6 +1452,7 @@ async function installUpdate() {
     try { st = await api('/api/update'); } catch (e) { gone++; }
     if (st) {
       if (st.current !== from) { location.reload(); return; }
+      if (st.state === 'idle' && st.available === false && i > 3) { UPD.status = st; renderUpdateBar(); return; }
       UPD.status = st; renderUpdateBar();
       if (st.state === 'failed') return;
     } else if (gone > 90) {
