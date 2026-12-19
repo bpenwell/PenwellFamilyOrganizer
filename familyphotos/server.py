@@ -171,6 +171,31 @@ def blurry_list(lib: Library, params: dict) -> dict:
             "marked_fine": marked_fine, "cutoff": blur.BLURRY_BELOW}
 
 
+def manage_summary(lib: Library) -> dict:
+    """Counts for the Manage tab's cards. Each one is cached until the catalog changes."""
+    out: dict = {}
+    try:
+        d = _cached(lib, "dupes", "/api/duplicates?similar=1", lambda: dupes.find_groups(lib, True))
+        out["dupes"] = sum(t["extra_files"] for t in d["tiers"].values())
+    except Exception:
+        out["dupes"] = None
+    try:
+        out["blurry"] = _cached(lib, "blurry", "/api/blurry?limit=1", lambda: blurry_list(lib, {"limit": ["1"]}))["total"]
+    except Exception:
+        out["blurry"] = None
+    try:
+        out["deleted"] = lib.conn().execute("SELECT COUNT(*) FROM deleted_files").fetchone()[0]
+    except Exception:
+        out["deleted"] = 0
+    try:
+        datefix.ensure_schema(lib.conn())
+        out["dates"] = lib.conn().execute(
+            "SELECT COUNT(*) FROM date_fixes f JOIN photos p ON p.id=f.photo_id WHERE p.status!='missing'").fetchone()[0]
+    except Exception:
+        out["dates"] = None
+    return out
+
+
 def photo_detail(pid: int) -> dict:
     lib = STATE.require_lib()
     c = lib.conn()
@@ -519,6 +544,8 @@ class Handler(BaseHTTPRequestHandler):
             lib = STATE.require_lib()
             similar = params.get("similar", ["1"])[0] != "0"
             return self._json(_cached(lib, "dupes", self.path, lambda: dupes.find_groups(lib, similar)))
+        if path == "/api/manage":
+            return self._json(manage_summary(STATE.require_lib()))
         if path == "/api/datefix":
             lib = STATE.require_lib()
             return self._json({**datefix.plan(lib), "runs": datefix.runs(lib),
