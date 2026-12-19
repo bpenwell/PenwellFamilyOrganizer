@@ -8,6 +8,7 @@ import mimetypes
 import os
 import re
 import threading
+import time
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
@@ -65,8 +66,8 @@ def open_library(volume_id: str) -> dict:
         if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
             raise ApiError(409, "A scan is running. Wait for it to finish or stop it first.")
         if STATE.lib:
-            STATE.lib.close()
-        STATE.lib = Library(d["root"], d["library"])
+            STATE.lib.release()
+        STATE.lib = Library(d["root"], d["library"]).hold()
         STATE.drive = d
         if STATE.warmer:
             STATE.warmer.stop.set()
@@ -104,9 +105,9 @@ def start_scan(body: dict) -> dict:
             lib = Library.create(d["root"], lib_dir, body.get("name") or d["label"] or "Family Photos", d["volume_id"], location)
         else:
             lib = Library(d["root"], lib_dir)
-        if STATE.lib:
-            STATE.lib.close()
-        STATE.lib, STATE.drive = lib, d
+        if STATE.lib and STATE.lib is not lib:
+            STATE.lib.release()
+        STATE.lib, STATE.drive = lib.hold(), d
         folders = [f for f in (body.get("folders") or []) if isinstance(f, str)]
         if STATE.faces and STATE.faces.active:  # one writer at a time; faces pick up again after the scan
             STATE.faces.cancel()
@@ -530,7 +531,7 @@ class Handler(BaseHTTPRequestHandler):
                 "video_previews": STATE.posters.status() if STATE.posters and STATE.lib else None,
                 "look_hashes": STATE.looks.status() if STATE.looks and STATE.lib else None,
                 "sharpness": STATE.sharp.status() if STATE.sharp and STATE.lib else None,
-                "library": STATE.lib.describe() if STATE.lib else None,
+                "library": library_summary(STATE.lib) if STATE.lib else None,
                 "drive": STATE.drive,
                 "scan": STATE.scan.status() if STATE.scan else None,
                 "last_volume_id": paths.settings().get("last_volume_id"),
@@ -582,11 +583,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(photo_detail(int(m.group(1))))
         if path == "/api/people":
             lib = STATE.require_lib()
-            people = lib.people()
-            pf = faces.people_faces(lib)
-            for p in people:
-                p["faces"] = pf.get(p["name"].lower())
-            return self._json({"people": people})
+
+            def people_list():
+                people = lib.people()
+                pf = faces.people_faces(lib)
+                for p in people:
+                    p["faces"] = pf.get(p["name"].lower())
+                return {"people": people}
+
+            return self._json(_cached(lib, "people", self.path, people_list))
         if path == "/api/faces/support":  # no library needed: the exe smoke test uses this
             return self._json(faces.support())
         if path == "/api/faces/status":
@@ -601,9 +606,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/faces/person":
             return self._json(faces.person_faces(STATE.require_lib(), (params.get("name") or [""])[0]))
         if path == "/api/review":
-            return self._json(claude_tags.review_groups(STATE.require_lib(), (params.get("grp") or [None])[0]))
+            lib = STATE.require_lib()
+            return self._json(_cached(lib, "review", self.path,
+                                      lambda: claude_tags.review_groups(lib, (params.get("grp") or [None])[0])))
         if path == "/api/events":
-            return self._json({"events": events_list(params)})
+            lib = STATE.require_lib()
+            return self._json(_cached(lib, "events", self.path, lambda: {"events": events_list(params)}))
         if path == "/api/places":
             return self._json(claude_tags.load_known_places(STATE.require_lib()))
         if path == "/api/stories":
@@ -727,7 +735,7 @@ class Handler(BaseHTTPRequestHandler):
                         job.stop.set()
                 STATE.warmer = STATE.posters = None
                 if STATE.lib:
-                    STATE.lib.close()
+                    STATE.lib.release()
                 STATE.lib = STATE.drive = None
             return self._json({"ok": True})
         if path == "/api/scan":
@@ -998,14 +1006,22 @@ _cache_lock = threading.Lock()
 
 
 def _catalog_generation(lib: Library) -> tuple:
-    """Changes whenever anything writes to the catalog (the WAL file is touched on every commit)."""
+    """Changes whenever anything writes to the catalog: the WAL file is touched on every commit, and the
+    shared-memory index next to it counts transactions (that catches commits a coarse FAT/exFAT
+    timestamp would miss). An empty WAL is the same as none: it comes and goes as connections open."""
     out = []
     for suffix in ("", "-wal"):
         try:
             st = os.stat(lib.db_path + suffix)
-            out.append((st.st_mtime_ns, st.st_size))
+            out.append((st.st_mtime_ns, st.st_size) if st.st_size or not suffix else None)
         except OSError:
             out.append(None)
+    if out[1] is not None:  # only a WAL with something in it has news the database file doesn't
+        try:
+            with open(lib.db_path + "-shm", "rb") as f:
+                out.append(f.read(48))  # wal-index header: change counter, last frame, salts
+        except OSError:
+            pass
     return tuple(out)
 
 
@@ -1022,6 +1038,32 @@ def _cached(lib: Library, kind: str, url: str, compute):
         while len(_cache) > 200:
             _cache.popitem(last=False)
     return value
+
+
+_summary_last: dict = {}
+
+
+def library_summary(lib: Library) -> dict:
+    """/api/status's library block. The page asks for it every few seconds and the counts read the whole
+    catalog, so it's kept until the catalog changes. While a scan or tagging job is writing, it's
+    worked out again at most every few seconds instead of on every poll."""
+    gen = _catalog_generation(lib)
+    last = _summary_last.get(lib.db_path)
+    if last and (last[0] == gen or (time.monotonic() - last[1] < 3 and _busy_writing())):
+        return last[2]
+    value = lib.describe()
+    _summary_last[lib.db_path] = (gen, time.monotonic(), value)
+    return value
+
+
+def _busy_writing() -> bool:
+    scan = STATE.scan
+    if scan and scan.state in ("starting", "finding", "reading", "grouping"):
+        return True
+    if STATE.faces and STATE.faces.active:
+        return True
+    # background helpers that fill in previews, look hashes and sharpness scores row by row
+    return any(getattr(job, "state", None) in ("starting", "working") for job in (STATE.posters, STATE.looks, STATE.sharp))
 
 
 def _auto_import_loop(interval: int = 300) -> None:
@@ -1070,7 +1112,7 @@ def restart_into(new_exe: str) -> None:
             if job:
                 job.stop.set()
         if STATE.lib:
-            STATE.lib.close()
+            STATE.lib.release()
     updater.launch(new_exe, port)
     def stop():
         if srv:

@@ -321,24 +321,38 @@ def review_groups(lib: Library, grp: str | None = None, per_group: int = 60) -> 
     by_group = {r[0]: r[1] for r in c.execute(
         "SELECT t.grp, COUNT(*) FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE pt.status='review' GROUP BY t.grp"
     )}
-    groups = []
+    picked = []
     for g in c.execute(
         f"SELECT t.id, t.grp, t.name, COUNT(*) n FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
         f" WHERE {where} GROUP BY t.id ORDER BY n DESC, t.grp, t.name LIMIT 300", args
-    ):
+    ).fetchall():
         items = c.execute(
             "SELECT pt.photo_id, pt.confidence, pt.note, p.thumb, p.path, p.taken_at, p.date_source"
             " FROM photo_tags pt JOIN photos p ON p.id=pt.photo_id WHERE pt.tag_id=? AND pt.status='review'"
             " ORDER BY p.taken_at LIMIT ?",
             (g["id"], per_group),
         ).fetchall()
+        picked.append((g, items))
+    # every shown photo's other tags in a few queries, not one per photo
+    tags_of: dict[int, list] = {}
+    pids = sorted({i["photo_id"] for _, items in picked for i in items})
+    for k in range(0, len(pids), 500):
+        chunk = pids[k:k + 500]
+        for t in c.execute(
+            "SELECT pt.photo_id, t.id, t.grp, t.name, pt.source, pt.confidence, pt.status FROM photo_tags pt"
+            " JOIN tags t ON t.id = pt.tag_id WHERE pt.photo_id IN (%s) AND pt.status!='rejected'"
+            " ORDER BY pt.photo_id, t.grp, t.name" % ",".join("?" * len(chunk)), chunk
+        ):
+            tags_of.setdefault(t["photo_id"], []).append(t)
+    groups = []
+    for g, items in picked:
         out_items = []
         for i in items:
             d = dict(i)
             d["other_tags"] = [
                 {"id": t["id"], "grp": t["grp"], "name": t["name"], "status": t["status"], "source": t["source"],
                  "confidence": t["confidence"]}
-                for t in lib.photo_tags(i["photo_id"]) if t["id"] != g["id"] and t["status"] != "rejected"
+                for t in tags_of.get(i["photo_id"], ()) if t["id"] != g["id"]
             ]
             out_items.append(d)
         groups.append({"tag_id": g["id"], "grp": g["grp"], "name": g["name"], "count": g["n"], "items": out_items})
