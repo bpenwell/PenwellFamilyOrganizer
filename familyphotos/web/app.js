@@ -817,6 +817,14 @@ async function step(d) {
   if (n < vItems().length) { viewerIdx = n; renderViewer(); }
 }
 
+// Warm the previous and next photos so arrow keys show them at once (the browser keeps them cached).
+let viewerPrefetch = [];
+function prefetchNeighbours() {
+  const list = vItems();
+  viewerPrefetch = [viewerIdx + 1, viewerIdx - 1].map((i) => list[i]).filter((n) => n && n.kind === 'photo' && n.thumb)
+    .flatMap((n) => [thumbSrc(n.id, n.thumb, true), mediaSrc(n.id)].map((src) => { const im = new Image(); im.src = src; return im; }));
+}
+
 async function renderViewer() {
   const v = $('.viewer');
   const it = vItems()[viewerIdx];
@@ -831,6 +839,7 @@ async function renderViewer() {
     ? h('video', { src: `/media/${it.id}`, controls: true, autoplay: true, poster: it.thumb ? thumbSrc(it.id, it.thumb, true) : null })
     : h('img', { src: it.thumb ? thumbSrc(it.id, it.thumb, true) : '', alt: it.filename });
   if (it.kind === 'photo') { const full = new Image(); full.onload = () => { media.src = full.src; }; full.src = mediaSrc(it.id); }
+  prefetchNeighbours();
   const closeX = () => h('button', { class: 'vclose', onclick: closeViewer, 'aria-label': 'Close', title: 'Close (Esc)' }, '✕');
   const info = h('div', { class: 'info' }, h('div', { class: 'vhead' }, h('div', { class: 'muted' }, 'Loading…'), closeX()));
   put(v, 

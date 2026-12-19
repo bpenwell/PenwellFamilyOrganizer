@@ -180,6 +180,10 @@ def refresh_row(lib: Library, r, width: int | None = None, height: int | None = 
                thumb_rel if ok else None, dh, -1 if sharp is None else sharp, r["id"]))
     c.commit()
     old = r["thumb"]
+    if old:
+        from .thumbcache import forget
+
+        forget(lib, old)
     if ok and old and old != thumb_rel:
         try:
             os.remove(os.path.join(lib.lib_dir, *old.split("/")))

@@ -1,6 +1,7 @@
 """Local web server: serves the app UI and a small JSON API on 127.0.0.1 only."""
 from __future__ import annotations
 
+import hashlib
 import json
 from collections import OrderedDict
 import mimetypes
@@ -841,21 +842,40 @@ class Handler(BaseHTTPRequestHandler):
         raise ApiError(404, "Unknown API.")
 
     # -- files
+    def _not_modified(self, etag: str) -> bool:
+        """Answer 304 when the browser already has this exact image."""
+        inm = self.headers.get("If-None-Match") or ""
+        if etag and any(t.strip().removeprefix("W/") == etag for t in inm.split(",")):
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "private, max-age=604800, immutable")
+            self.end_headers()
+            return True
+        return False
+
     def _thumb(self, pid: int, size: str = "t"):
         lib = STATE.require_lib()
-        r = lib.conn().execute("SELECT thumb FROM photos WHERE id=?", (pid,)).fetchone()
+        r = lib.conn().execute("SELECT thumb, mtime FROM photos WHERE id=?", (pid,)).fetchone()
         if not r or not r["thumb"]:
             raise ApiError(404, "No preview.")
-        data = thumbcache.read_preview(lib, r["thumb"]) if size == "l" else thumbcache.read_tile(lib, r["thumb"])
+        large = size == "l"
+        tag = hashlib.sha1(f"{lib.lib_dir}|{r['thumb']}|{r['mtime']}|{large}".encode("utf-8")).hexdigest()[:20]
+        etag = f'"{tag}"'
+        if self._not_modified(etag):
+            return
+        data = (thumbcache.cached_preview if large else thumbcache.cached_tile)(lib, r["thumb"], r["mtime"])
         if data is None:
             raise ApiError(404, "No preview.")
-        self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=604800, immutable"})
+        self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=604800, immutable", "ETag": etag})
 
     def _face(self, fid: int):
         data = faces.read_crop(STATE.require_lib(), fid)
         if data is None:
             raise ApiError(404, "No face.")
-        self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=604800, immutable"})
+        etag = '"' + hashlib.sha1(data).hexdigest()[:20] + '"'
+        if self._not_modified(etag):
+            return
+        self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=604800, immutable", "ETag": etag})
 
     def _media(self, pid: int):
         lib = STATE.require_lib()

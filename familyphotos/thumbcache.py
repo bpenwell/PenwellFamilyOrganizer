@@ -11,6 +11,17 @@ packed into one SQLite file:
 
 The 512 px previews stay as separate files in ``thumbs/`` because the viewer and Claude's
 tagging runs read them directly. Either tile store can be deleted at any time; it is rebuilt.
+
+Two more layers keep browsing quick without a big memory bill:
+
+* ``MemCache``: a small in-memory LRU of recently shown tiles and previews, capped by *bytes*
+  (``FAMILYPHOTOS_MEM_CACHE_MB``, default 64 MB, 0 turns it off).
+* ``%LOCALAPPDATA%/FamilyPhotos/thumb-cache/<library id>-previews.sqlite``: a copy of each 512 px
+  preview the viewer opened, capped at ``PREVIEW_CACHE_BYTES`` (oldest dropped first), so stepping
+  back through photos never touches the external drive again.
+
+Cache keys carry the photo file's mtime as well as the preview path, so a rewritten file (crop,
+rescan, date fix) never shows an old picture: its old entries just stop being asked for.
 """
 from __future__ import annotations
 
@@ -19,6 +30,8 @@ import os
 import shutil
 import sqlite3
 import threading
+import time
+from collections import OrderedDict
 
 from PIL import Image
 
@@ -27,6 +40,77 @@ from .catalog import Library
 
 TILE_SIZE = 256
 MIN_FREE_BYTES = 5 * 1024**3  # leave the computer at least 5 GB free
+DEFAULT_MEM_CACHE_MB = 64
+PREVIEW_CACHE_BYTES = 1024**3  # 512 px previews kept on this computer
+
+
+class MemCache:
+    """Thread-safe LRU of small JPEGs, capped by total bytes (not item count)."""
+
+    def __init__(self, max_bytes: int):
+        self.max_bytes = max(0, int(max_bytes))
+        self.bytes = 0
+        self._d: OrderedDict = OrderedDict()
+        self._lock = threading.Lock()
+        self.hits = self.misses = 0
+
+    def get(self, key):
+        if not self.max_bytes:
+            return None
+        with self._lock:
+            data = self._d.get(key)
+            if data is None:
+                self.misses += 1
+                return None
+            self._d.move_to_end(key)
+            self.hits += 1
+            return data
+
+    def put(self, key, data: bytes) -> None:
+        n = len(data)
+        if not self.max_bytes or n > self.max_bytes // 4:  # one huge item mustn't flush everything
+            return
+        with self._lock:
+            old = self._d.pop(key, None)
+            if old is not None:
+                self.bytes -= len(old)
+            self._d[key] = data
+            self.bytes += n
+            while self.bytes > self.max_bytes and self._d:
+                _, gone = self._d.popitem(last=False)
+                self.bytes -= len(gone)
+
+    def forget(self, pred) -> None:
+        """Drop every entry whose key matches ``pred(key)``."""
+        with self._lock:
+            for k in [k for k in self._d if pred(k)]:
+                self.bytes -= len(self._d.pop(k))
+
+    def clear(self) -> None:
+        with self._lock:
+            self._d.clear()
+            self.bytes = 0
+
+    def __len__(self) -> int:
+        return len(self._d)
+
+
+def _mem_cap_from_env() -> int:
+    try:
+        mb = float(os.environ.get("FAMILYPHOTOS_MEM_CACHE_MB", DEFAULT_MEM_CACHE_MB))
+    except ValueError:
+        mb = DEFAULT_MEM_CACHE_MB
+    return int(max(0.0, mb) * 1024 * 1024)
+
+
+MEM = MemCache(_mem_cap_from_env())
+
+
+def configure_memory(max_bytes: int) -> MemCache:
+    """Replace the shared memory cache (tests, or a settings change)."""
+    global MEM
+    MEM = MemCache(max_bytes)
+    return MEM
 
 
 class TileStore:
@@ -90,6 +174,81 @@ class TileStore:
             return set()
 
 
+class PreviewStore(TileStore):
+    """512 px previews on this computer's disk, capped by total bytes; oldest written go first."""
+
+    def __init__(self, path: str, max_bytes: int = PREVIEW_CACHE_BYTES):
+        super().__init__(path)
+        self.max_bytes = max_bytes
+        self._total: int | None = None
+
+    def conn(self) -> sqlite3.Connection:
+        c = getattr(self._local, "c", None)
+        if c is None:
+            c = super().conn()
+            c.execute("CREATE TABLE IF NOT EXISTS previews (key TEXT PRIMARY KEY, data BLOB NOT NULL,"
+                      " size INTEGER NOT NULL, at REAL NOT NULL)")
+            c.execute("CREATE INDEX IF NOT EXISTS previews_at ON previews(at)")
+        return c
+
+    def get(self, key: str) -> bytes | None:
+        try:
+            r = self.conn().execute("SELECT data FROM previews WHERE key=?", (key,)).fetchone()
+        except sqlite3.Error:
+            return None
+        return r[0] if r else None
+
+    def total(self) -> int:
+        if self._total is None:
+            try:
+                self._total = int(self.conn().execute("SELECT COALESCE(SUM(size), 0) FROM previews").fetchone()[0])
+            except sqlite3.Error:
+                self._total = 0
+        return self._total
+
+    def put(self, key: str, data: bytes) -> None:
+        if len(data) > self.max_bytes:
+            return
+        with self.lock:
+            try:
+                c = self.conn()
+                total = self.total()
+                old = c.execute("SELECT size FROM previews WHERE key=?", (key,)).fetchone()
+                if old:
+                    total -= old[0]
+                c.execute("INSERT OR REPLACE INTO previews(key, data, size, at) VALUES (?, ?, ?, ?)",
+                          (key, data, len(data), time.time()))
+                total += len(data)
+                if total > self.max_bytes:  # trim to 90% so this doesn't run on every write
+                    goal = int(self.max_bytes * 0.9)
+                    gone = []
+                    for k, n in c.execute("SELECT key, size FROM previews ORDER BY at"):
+                        if total <= goal:
+                            break
+                        if k == key:
+                            continue
+                        gone.append((k,))
+                        total -= n
+                    c.executemany("DELETE FROM previews WHERE key=?", gone)
+                c.commit()
+                self._total = total
+            except sqlite3.Error:
+                self._total = None
+
+    def put_many(self, items: list[tuple[str, bytes]]) -> None:
+        for k, d in items:
+            self.put(k, d)
+
+    def has(self, key: str) -> bool:
+        return self.get(key) is not None
+
+    def keys(self) -> set[str]:
+        try:
+            return {r[0] for r in self.conn().execute("SELECT key FROM previews")}
+        except sqlite3.Error:
+            return set()
+
+
 def make_tile(jpeg_bytes: bytes, size: int = TILE_SIZE) -> bytes | None:
     """Square-ish 256 px tile from a 512 px preview."""
     try:
@@ -108,10 +267,10 @@ _stores: dict[str, TileStore] = {}
 _stores_lock = threading.Lock()
 
 
-def _store(path: str) -> TileStore:
+def _store(path: str, cls=TileStore) -> TileStore:
     with _stores_lock:
         if path not in _stores:
-            _stores[path] = TileStore(path)
+            _stores[path] = cls(path)
         return _stores[path]
 
 
@@ -129,6 +288,19 @@ def local_store(lib: Library) -> TileStore | None:
     if not os.path.exists(path) and not _room(paths.app_data_dir()):
         return None
     return _store(path)
+
+
+def preview_store(lib: Library) -> PreviewStore | None:
+    """This computer's copy of the 512 px previews (None when the library already lives here)."""
+    lib_id = lib.info.get("id")
+    if not lib_id:
+        return None
+    if os.path.normcase(paths.app_data_dir()) in os.path.normcase(lib.lib_dir):
+        return None
+    path = os.path.join(paths.app_data_dir(), "thumb-cache", f"{lib_id}-previews.sqlite")
+    if not os.path.exists(path) and not _room(paths.app_data_dir()):
+        return None
+    return _store(path, PreviewStore)
 
 
 def _room(folder: str) -> bool:
@@ -165,6 +337,50 @@ def read_tile(lib: Library, rel: str) -> bytes | None:
     if local:
         local.put(rel, data)
     return data
+
+
+def _version(rel: str, version) -> str:
+    return f"{rel}|{version}" if version is not None else rel
+
+
+def cached_tile(lib: Library, rel: str, version=None) -> bytes | None:
+    """Grid tile through the memory cache. ``version`` (the photo file's mtime) keeps a rewritten
+    photo from showing its old picture."""
+    key = (lib.lib_dir, "t", _version(rel, version))
+    data = MEM.get(key)
+    if data is None:
+        data = read_tile(lib, rel)
+        if data is not None:
+            MEM.put(key, data)
+    return data
+
+
+def cached_preview(lib: Library, rel: str, version=None) -> bytes | None:
+    """512 px preview: memory, then this computer's preview cache, then the drive."""
+    vkey = _version(rel, version)
+    key = (lib.lib_dir, "l", vkey)
+    data = MEM.get(key)
+    if data is not None:
+        return data
+    local = preview_store(lib)
+    if local is not None:
+        data = local.get(vkey)
+    if data is None:
+        data = read_preview(lib, rel)
+        if data is None:
+            return None
+        if local is not None and _room(os.path.dirname(local.path)):
+            local.put(vkey, data)
+    MEM.put(key, data)
+    return data
+
+
+def forget(lib: Library, rel: str | None = None) -> None:
+    """Drop memory-cached tiles/previews of one preview path (or the whole library)."""
+    def match(k) -> bool:
+        return k[0] == lib.lib_dir and (rel is None or k[2] == rel or k[2].startswith(rel + "|"))
+
+    MEM.forget(match)
 
 
 class Warmer:
