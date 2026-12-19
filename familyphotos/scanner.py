@@ -213,6 +213,9 @@ class ScanJob:
             from .inventory import auto_import
 
             inv = auto_import(lib)
+            from .claude_tags import refresh
+
+            refresh(lib)
             self.state = "done"
             self.message = f"Scanned {self.found:,} files: {self.new:,} new, {self.updated:,} updated."
             if self.moved:

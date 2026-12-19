@@ -28,6 +28,11 @@ def main(argv=None) -> int:
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args(argv)
 
+    from .claude_tags import refresh_all_connected
+
+    # bring in Claude's overnight results and queue the next batch for every connected library
+    threading.Thread(target=refresh_all_connected, daemon=True).start()
+
     port = _free_port(args.port)
     srv = make_server(port)
     url = f"http://127.0.0.1:{port}/"

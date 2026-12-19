@@ -57,6 +57,7 @@ def open_library(volume_id: str) -> dict:
             STATE.lib.close()
         STATE.lib = Library(d["root"], d["library"])
         STATE.drive = d
+    claude_tags.refresh(STATE.lib)
     s = paths.settings()
     s["last_volume_id"] = volume_id
     paths.save_settings(s)
@@ -454,7 +455,9 @@ class Handler(BaseHTTPRequestHandler):
                 src.close()
         if path == "/api/claude/import":
             lib = STATE.require_lib()
-            return self._json(claude_tags.import_pending(lib))
+            result = claude_tags.import_pending(lib)
+            claude_tags.refresh(lib, import_first=False)
+            return self._json(result)
         if path == "/api/claude/worklist":
             lib = STATE.require_lib()
             return self._json({"written": claude_tags.write_work_list(lib, int(body.get("max_events", 40)))})

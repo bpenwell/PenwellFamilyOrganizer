@@ -271,3 +271,33 @@ def review_decide(lib: Library, decisions: list[dict]) -> int:
         n += cur.rowcount
     c.commit()
     return n
+
+
+def refresh(lib: Library, import_first: bool = True) -> dict:
+    """Bring in any finished Claude results, then write the next work list.
+
+    Runs when a library opens, after a scan and after an import, so an unattended
+    nightly run always finds work waiting. Never raises: a read-only drive just skips it.
+    """
+    out: dict = {}
+    try:
+        if import_first:
+            out["imported"] = import_pending(lib)
+        out["worklist"] = write_work_list(lib)
+    except Exception as e:  # pragma: no cover - e.g. read-only drive
+        out["error"] = f"{type(e).__name__}: {e}"
+    return out
+
+
+def refresh_all_connected() -> None:
+    """At app start: refresh every connected drive that has a library."""
+    from . import drives
+
+    for d in drives.list_drives():
+        if not d.get("library"):
+            continue
+        lib = Library(d["root"], d["library"])
+        try:
+            refresh(lib)
+        finally:
+            lib.close()

@@ -354,3 +354,17 @@ def test_moved_files_keep_tags_and_stories(lib):
     assert paths_of(lib, "paddled sunset") == ["Pictures/2012 Bar Harbor/sunset.jpg"]
     assert c.execute("SELECT id FROM photos WHERE path='Pictures/2012 Bar Harbor/sunset.jpg'").fetchone()[0] == pid
     assert c.execute("SELECT COUNT(*) FROM photos WHERE status='missing'").fetchone()[0] == 0
+
+
+def test_worklist_written_automatically(lib):
+    wl = os.path.join(lib.lib_dir, "claude-work", "next-events.json")
+    assert os.path.isfile(wl)  # written at the end of the scan
+    first = json.load(open(wl))
+    ev = first["events"][0]["event_id"]
+    with open(os.path.join(lib.lib_dir, "claude-tags", "auto.json"), "w") as f:
+        json.dump({"events": [{"event_id": ev, "name": "Test Trip", "name_confidence": 0.9}]}, f)
+    os.remove(wl)
+    claude_tags.refresh_all_connected()  # what app startup does
+    nxt = json.load(open(wl))
+    assert ev not in [e["event_id"] for e in nxt["events"]]
+    assert paths_of(lib, "Test Trip")
