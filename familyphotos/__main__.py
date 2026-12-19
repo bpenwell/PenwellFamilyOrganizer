@@ -28,12 +28,55 @@ def _free_port(preferred: int, wait: float = 0) -> int:
         time.sleep(0.5)
 
 
+def _setup_logging() -> None:
+    """The exe has no console, so keep a small log file in the app's data folder."""
+    import logging
+    from logging.handlers import RotatingFileHandler
+
+    from . import paths
+
+    try:
+        path = os.path.join(paths.app_data_dir(), "family-photos.log")
+        handler = RotatingFileHandler(path, maxBytes=1_000_000, backupCount=2, encoding="utf-8")
+        logging.basicConfig(level=logging.INFO, handlers=[handler],
+                            format="%(asctime)s %(levelname)s %(message)s")
+        if sys.stderr is None:  # windowed build: tracebacks go to the log instead of nowhere
+            sys.stderr = handler.stream
+        if sys.stdout is None:
+            sys.stdout = handler.stream
+    except Exception:
+        pass
+
+
+def _already_running(port: int) -> bool:
+    """If Family Photos is already open, bring its window forward instead of starting a second copy."""
+    import urllib.request
+
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/focus", data=b"{}",
+                                     headers={"X-Family-Photos": "1", "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=2) as r:
+            return r.headers.get("Server", "").startswith("FamilyPhotos")
+    except Exception:
+        return False
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="Family Photos")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-browser", action="store_true")
-    ap.add_argument("--restart", action="store_true", help="started by an update: reuse the port, no new tab")
+    ap.add_argument("--no-window", action="store_true", help="no desktop window: serve only (tests) or use the browser")
+    ap.add_argument("--restart", action="store_true", help="started by an update: reuse the port")
     args = ap.parse_args(argv)
+    _setup_logging()
+    import logging
+
+    log = logging.getLogger("familyphotos")
+    log.info("Family Photos %s starting%s", __version__, " after an update" if args.restart else "")
+
+    if not args.restart and _already_running(args.port):
+        log.info("already running: brought the open window forward")
+        return 0
 
     from .claude_tags import refresh_all_connected
 
@@ -46,21 +89,35 @@ def main(argv=None) -> int:
     if not os.environ.get("FAMILYPHOTOS_NO_UPDATE_CHECK"):
         threading.Thread(target=updater.UPDATER.check, daemon=True).start()
 
-    # after an update the old copy needs a moment to let go of the port the open tab is using
+    # after an update the old copy needs a moment to let go of the port
     port = _free_port(args.port, wait=30 if args.restart else 0)
     srv = make_server(port)
     url = f"http://127.0.0.1:{port}/"
-    print(f"Family Photos {__version__}")
-    print(f"Open {url} in your browser if it didn't open by itself.")
-    print("Keep this window open while you browse. Close it to quit.")
-    if not args.no_browser and not args.restart and not os.environ.get("FAMILYPHOTOS_NO_BROWSER"):
-        threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+    print(f"Family Photos {__version__} at {url}")
+    no_window = args.no_window or os.environ.get("FAMILYPHOTOS_NO_WINDOW") or os.environ.get("FAMILYPHOTOS_NO_BROWSER")
+    want_browser = not args.no_browser and not args.restart and not os.environ.get("FAMILYPHOTOS_NO_BROWSER")
     try:
-        srv.serve_forever()
+        if no_window:
+            if want_browser:
+                threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+            srv.serve_forever()
+            return 0
+        from . import desktop, server
+
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        server.ON_SHUTDOWN.append(desktop.close_window)  # an update closes this window, the new copy opens its own
+        if not desktop.run_window(url, on_closed=lambda: None):
+            if not args.restart:
+                desktop.open_browser(url)
+            t.join()  # no window: run until the server is stopped (by an update)
     except KeyboardInterrupt:
         pass
     finally:
+        if not no_window:
+            srv.shutdown()  # the window was closed: stop serving (returns at once if already stopped)
         srv.server_close()
+        log.info("Family Photos stopped")
     return 0
 
 

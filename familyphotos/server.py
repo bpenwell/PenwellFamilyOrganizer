@@ -161,6 +161,9 @@ def photo_detail(pid: int) -> dict:
         metadata.BROWSER_IMAGE_EXTS | metadata.BROWSER_VIDEO_EXTS | metadata.BROWSER_DOC_EXTS
     )
     out["stories"] = lib.stories_for_photo(pid)
+    from . import lineage
+
+    out["origin"] = lineage.origin(lib, pid)
     out["faces"] = faces.photo_faces(lib, pid)
     return out
 
@@ -538,6 +541,10 @@ class Handler(BaseHTTPRequestHandler):
     def _post(self, path: str, body: dict):
         if path == "/api/open":
             return self._json(open_library(body.get("volume_id", "")))
+        if path == "/api/focus":
+            from . import desktop
+
+            return self._json({"focused": desktop.bring_to_front()})
         if path == "/api/update/install":
             with STATE.lock:
                 if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
@@ -556,6 +563,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(dupes.delete_files(lib, ids, keep))
             except dupes.CantDelete as e:
                 raise ApiError(409, str(e))
+        if path == "/api/duplicates/delete-tier":
+            lib = STATE.require_lib()
+            try:
+                return self._json(dupes.delete_tier(lib, str(body.get("tier", ""))))
+            except dupes.CantDelete as e:
+                raise ApiError(409, str(e))
+            except ValueError as e:
+                raise ApiError(400, str(e))
         if path == "/api/deleted/restore":
             lib = STATE.require_lib()
             try:
@@ -902,6 +917,7 @@ def _ffmpeg_name() -> str | None:
 
 
 SERVER: ThreadingHTTPServer | None = None
+ON_SHUTDOWN: list = []  # e.g. close the desktop window
 
 
 def restart_into(new_exe: str) -> None:
@@ -918,9 +934,17 @@ def restart_into(new_exe: str) -> None:
         if STATE.lib:
             STATE.lib.close()
     updater.launch(new_exe, port)
-    if srv:
-        # give the browser a moment to hear "restarting", then let go of the port
-        threading.Timer(1.0, srv.shutdown).start()
+    def stop():
+        if srv:
+            srv.shutdown()
+        for fn in ON_SHUTDOWN:
+            try:
+                fn()
+            except Exception:
+                pass
+
+    # give the page a moment to hear "restarting", then let go of the port and close the window
+    threading.Timer(1.0, stop).start()
 
 
 def make_server(port: int = 0) -> ThreadingHTTPServer:

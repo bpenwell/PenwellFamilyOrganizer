@@ -205,3 +205,18 @@ button.danger { background: var(--bad); color: #fff; border-color: var(--bad); }
 .modal:has(.notes) { width: min(720px, 94vw); }
 #grid.stale { opacity: .45; transition: opacity .15s; pointer-events: none; }
 .dym { width: 100%; margin-bottom: 6px; } .dym .link { font-weight: 600; }
+
+/* subtle loading */
+#loadbar { position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 100; pointer-events: none; opacity: 0; transition: opacity .2s;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent); background-size: 40% 100%; background-repeat: no-repeat; }
+#loadbar.on { opacity: 1; animation: loadbar 1.1s ease-in-out infinite; }
+@keyframes loadbar { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+button.busy { cursor: progress; opacity: .75; }
+button.busy::after { content: ""; display: inline-block; width: 10px; height: 10px; margin-left: 8px; vertical-align: -1px;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #loadbar.on, button.busy::after { animation: none; } }
+.tier-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+.tier { text-align: left; padding: 10px 12px; border-radius: 10px; }
+.tier.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.tier-bar { display: flex; gap: 12px; align-items: center; }

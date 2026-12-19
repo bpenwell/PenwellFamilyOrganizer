@@ -2,6 +2,16 @@
 
 Each version starts with a short summary, most important change first.
 
+## 1.4.0 — 2026-12-19
+
+Family Photos now opens in its own window, like a normal program, with no black terminal window and no browser tab; updates reopen it in place. Duplicates are sorted into three groups (exact copies, the same picture in a different file, and look-alikes), and each group can be cleaned up in one go, keeping the best copy of every set. Slow actions now show a quiet progress line and a spinner on the button you pressed. Every photo the app changes also remembers its original name, folder and fingerprint, so polished copies can later be linked to the originals on the master drive.
+
+- Bulk delete asks twice, moves files to the restorable Deleted folder and moves their tags to the copy that's kept.
+- The copy kept has a camera date and family tags, the most detail, and isn't in a backup or downloads folder.
+- Opening the app a second time brings the open window forward instead of starting another copy.
+- The original file name and fingerprint are also written inside photos whose dates the app writes, and moves made in Windows Explorer are recorded at the next scan.
+- If the window can't open (very old Windows without WebView2), the app uses the browser as before.
+
 ## 1.3.0 — 2026-12-19
 
 The People tab now works from faces. Press **Find faces** and the app finds the faces in every photo and groups the ones that look alike. Click away any face that doesn't belong, type a name once, and that person is found in the rest of your photos and tagged, so searching their name finds them. Everything runs on this computer, and new photos are checked after each scan.

@@ -101,7 +101,7 @@ def plan(lib: Library) -> dict:
             "writes": sum(1 for i in items if i["write_date"]), "renames": sum(1 for i in items if i["new_filename"])}
 
 
-def _write_exif(path: str, taken_at: str) -> None:
+def _write_exif(path: str, taken_at: str, orig: dict | None = None) -> None:
     import piexif
 
     stamp = datetime.fromisoformat(taken_at[:19]).strftime("%Y:%m:%d %H:%M:%S").encode()
@@ -112,6 +112,10 @@ def _write_exif(path: str, taken_at: str) -> None:
     d.setdefault("0th", {})[piexif.ImageIFD.DateTime] = stamp
     d.setdefault("Exif", {})[piexif.ExifIFD.DateTimeOriginal] = stamp
     d["Exif"][piexif.ExifIFD.DateTimeDigitized] = stamp
+    if orig:  # the original's name and picture fingerprint travel inside the file, for linking drives later
+        d["0th"].setdefault(piexif.ImageIFD.DocumentName, str(orig.get("orig_path") or "").encode("utf-8", "replace"))
+        if orig.get("content_key"):
+            d["Exif"].setdefault(piexif.ExifIFD.ImageUniqueID, str(orig["content_key"]).encode("ascii"))
     try:
         blob = piexif.dump(d)
     except Exception:  # odd maker notes or thumbnails can't be re-encoded: drop just those
@@ -140,14 +144,19 @@ def apply(lib: Library) -> dict:
         try:
             os.makedirs(os.path.dirname(backup), exist_ok=True)
             shutil.copy2(src, backup)
+            from . import lineage
+
+            reason = "date-write" + ("+rename" if it["new_filename"] else "")
+            orig = lineage.record(lib, it["id"], reason, commit=False)
             if it["write_date"]:
-                _write_exif(src, it["taken_at"])
+                _write_exif(src, it["taken_at"], orig)
             new_rel = it["path"]
             if it["new_filename"]:
                 folder = it["path"].rsplit("/", 1)[0] if "/" in it["path"] else ""
                 new_rel = f"{folder}/{it['new_filename']}" if folder else it["new_filename"]
                 os.replace(src, lib.abs_path(new_rel))
         except Exception as e:
+            c.rollback()  # forget the half-done record for this file
             # put this one back as it was
             try:
                 if os.path.exists(backup):
@@ -169,6 +178,7 @@ def apply(lib: Library) -> dict:
                    content_key(dst), it["id"]))
         if new_rel != it["path"]:
             c.execute("UPDATE stories SET target_key=? WHERE target='photo' AND target_key=?", (new_rel, it["path"]))
+        lineage.after(lib, it["id"], commit=False)
         c.execute("DELETE FROM date_fixes WHERE photo_id=?", (it["id"],))
         c.commit()
         undo["files"].append({"id": it["id"], "old_path": it["path"], "new_path": new_rel,
@@ -210,6 +220,9 @@ def undo(lib: Library, run: str) -> dict:
         try:
             if f["new_path"] != f["old_path"] and os.path.exists(old):
                 raise FileExistsError("Another file now has the original name.")
+            from . import lineage
+
+            lineage.record(lib, f["id"], "undo-date-write", f["old_path"], commit=False)
             shutil.copy2(backup, old)
             if f["new_path"] != f["old_path"] and os.path.exists(cur):
                 os.remove(cur)
@@ -223,6 +236,7 @@ def undo(lib: Library, run: str) -> dict:
         c.execute("UPDATE photos SET path=?, folder=?, filename=?, size=?, mtime=?, quick_hash=? WHERE id=?",
                   (f["old_path"], folder, filename, st.st_size, st.st_mtime, quick_hash(old, st.st_size), f["id"]))
         c.execute("UPDATE stories SET target_key=? WHERE target='photo' AND target_key=?", (f["old_path"], f["new_path"]))
+        lineage.after(lib, f["id"], commit=False)
         ensure_schema(c)
         r = c.execute("SELECT taken_at FROM photos WHERE id=?", (f["id"],)).fetchone()
         if r:  # the catalog keeps the fixed date; it can be written again later

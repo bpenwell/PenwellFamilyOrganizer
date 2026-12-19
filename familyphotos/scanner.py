@@ -302,6 +302,11 @@ class ScanJob:
                 continue
             old = cands.pop(0)
             folder, filename = (rel.rsplit("/", 1) if "/" in rel else ("", rel))
+            from . import lineage
+
+            moved_id = c.execute("SELECT id FROM photos WHERE path=?", (old,)).fetchone()
+            if moved_id:  # moved or renamed outside the app: remember where it was
+                lineage.record(self.lib, moved_id[0], "moved (found by scan)", rel, commit=False)
             c.execute(
                 "UPDATE photos SET path=?, folder=?, filename=?, mtime=?, status=CASE WHEN status='missing'"
                 " THEN 'ok' ELSE status END WHERE path=?",
