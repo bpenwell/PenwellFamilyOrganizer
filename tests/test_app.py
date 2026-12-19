@@ -395,3 +395,31 @@ def test_full_list_button_and_job_ownership(lib):
         json.dump({"events": [{"event_id": ev2, "name": "Y", "complete": False}]}, f)
     claude_tags.import_pending(lib)
     assert lib.conn().execute("SELECT status FROM events WHERE id=?", (ev2,)).fetchone()[0] == "untagged"
+
+
+def test_tiles_and_response_cache(server, env, tmp_path):
+    from PIL import Image
+    import io
+
+    d = json.loads(call(server, "/api/drives")[1])["drives"][0]
+    call(server, "/api/scan", {"volume_id": d["volume_id"], "store": "drive"})
+    for _ in range(120):
+        if json.loads(call(server, "/api/scan")[1])["state"] == "done":
+            break
+        time.sleep(0.25)
+    res = json.loads(call(server, "/api/photos?q=Maine")[1])
+    pid = res["items"][0]["id"]
+    st, tile, _ = call(server, f"/thumb/{pid}")
+    st2, big, _ = call(server, f"/thumb/{pid}?s=l")
+    assert st == st2 == 200
+    assert max(Image.open(io.BytesIO(tile)).size) == 256 and max(Image.open(io.BytesIO(big)).size) == 512
+    assert os.path.isfile(os.path.join(env, "_PhotoLibrary", "tiles.sqlite"))
+    lib_id = json.loads(call(server, "/api/status")[1])["library"]["id"]
+    assert os.path.isfile(os.path.join(os.environ["FAMILYPHOTOS_DATA"], "thumb-cache", f"{lib_id}.sqlite"))
+    # cached answers are dropped as soon as the catalog changes
+    before = json.loads(call(server, "/api/facets")[1])
+    assert "Things" not in before["tags"]
+    call(server, "/api/settings", {"organize": True})
+    call(server, "/api/tags", {"ids": [pid], "add": [{"group": "Things", "name": "kite"}]})
+    after = json.loads(call(server, "/api/facets")[1])
+    assert after["tags"]["Things"][0]["name"] == "kite"

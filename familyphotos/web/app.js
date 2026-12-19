@@ -577,8 +577,8 @@ async function renderViewer() {
       : h('div', { style: { textAlign: 'center' } }, h('div', { style: { fontSize: '64px' } }, '📄'), h('p', {}, it.filename),
         h('a', { href: `/media/${it.id}`, style: { color: '#8fd3bd' } }, 'Open with this computer\'s app')))
     : it.kind === 'video'
-    ? h('video', { src: `/media/${it.id}`, controls: true, autoplay: true, poster: it.thumb ? `/thumb/${it.id}` : null })
-    : h('img', { src: it.thumb ? `/thumb/${it.id}` : '', alt: it.filename });
+    ? h('video', { src: `/media/${it.id}`, controls: true, autoplay: true, poster: it.thumb ? `/thumb/${it.id}?s=l` : null })
+    : h('img', { src: it.thumb ? `/thumb/${it.id}?s=l` : '', alt: it.filename });
   if (it.kind === 'photo') { const full = new Image(); full.onload = () => { media.src = full.src; }; full.src = `/media/${it.id}`; }
   const info = h('div', { class: 'info' }, h('div', { class: 'muted' }, 'Loading…'));
   put(v, 
@@ -686,7 +686,7 @@ async function viewEvents(v) {
       const place = h('input', { type: 'text', value: e.place || '', placeholder: 'Place, e.g. USA/California/Lake Tahoe', disabled: !organizeOn() });
       const open = () => { resetFilterOnly(); S.f.event = e.id; S.q = ''; S.view = 'photos'; showLibrary(); };
       add(box, h('div', { class: 'event' },
-        e.cover_id ? h('img', { src: `/thumb/${e.cover_id}`, alt: '', onclick: open, loading: 'lazy' }) : h('div', { style: { height: '40px' } }),
+        e.cover_id ? h('img', { src: `/thumb/${e.cover_id}?s=l`, alt: '', onclick: open, loading: 'lazy' }) : h('div', { style: { height: '40px' } }),
         h('div', { class: 'body' },
           h('div', { class: 'row' }, h('b', {}, e.name || (e.folder || '(top of drive)').split('/').pop()), h('span', { class: 'spacer' }), h('span', { class: 'badge' + (e.status === 'untagged' ? ' grey' : '') }, e.status)),
           h('div', { class: 'small muted' }, `${e.start_at ? fmtDate(e.start_at) : 'Unknown date'}${e.end_at && e.end_at.slice(0, 10) !== (e.start_at || '').slice(0, 10) ? ' – ' + fmtDate(e.end_at) : ''} · ${e.photo_count} ${e.photo_count === 1 ? 'item' : 'items'}`),

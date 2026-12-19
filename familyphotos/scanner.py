@@ -180,11 +180,24 @@ class ScanJob:
                 elif info["kind"] == "video" and ffmpeg:
                     ok = video_thumbnail(ffmpeg, abs_path, thumb_abs)
                 info["thumb"] = thumb_rel if ok else None
+                info["tile"] = None
+                if ok:  # the preview was just written, so it's still in memory: make the grid tile now
+                    from .thumbcache import make_tile
+
+                    try:
+                        with open(thumb_abs, "rb") as f:
+                            info["tile"] = make_tile(f.read())
+                    except OSError:
+                        pass
                 info["quick_hash"] = quick_hash(abs_path, size)
                 return item, info
 
             workers = max(2, min(8, (os.cpu_count() or 4)))
             batch = 0
+            from .thumbcache import drive_store
+
+            tiles = drive_store(lib)
+            tile_batch: list = []
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 for item, info in pool.map(work, todo):
                     if self._cancel.is_set():
@@ -192,12 +205,18 @@ class ScanJob:
                     rel, abs_path, size, mtime = item
                     self.current = rel
                     self._save(rel, size, mtime, info, rel in known)
+                    if info.get("tile"):
+                        tile_batch.append((info["thumb"], info["tile"]))
+                        if len(tile_batch) >= 200:
+                            tiles.put_many(tile_batch)
+                            tile_batch = []
                     self.done += 1
                     batch += 1
                     if batch >= 200:
                         c.commit()
                         batch = 0
             c.commit()
+            tiles.put_many(tile_batch)
             if self._cancel.is_set():
                 self.state, self.message = "cancelled", "Scan stopped. Run it again to continue where it left off."
                 return

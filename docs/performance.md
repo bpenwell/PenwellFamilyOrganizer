@@ -17,22 +17,26 @@ slowness is in the disk, not in the database. On a 46,000-photo test catalog eve
 | **Out-of-date answers are dropped** | Clicking several years quickly shows the last one you clicked, not whichever answer arrived last. |
 | `content-visibility: auto` on grid cells | The browser skips painting off-screen thumbnails. |
 
+## Done in 0.4.0
+
+| Change | Why it helps |
+| --- | --- |
+| **Grid tiles packed into one file.** 256 px tiles (about a quarter of the bytes of a 512 px preview) live in `_PhotoLibrary/tiles.sqlite`. Scans write them as they go, and older libraries get backfilled in the background. | The grid reads from a single file, with no per-file lookups on the drive. |
+| **A tile cache on this computer** is now one SQLite file per library, `%LOCALAPPDATA%\FamilyPhotos\thumb-cache\<id>.sqlite`, filled newest-first in the background. | After the first pass the grid never touches the external drive. |
+| **Answers are kept in memory** for photo pages and sidebar counts, and dropped as soon as anything in the catalog changes. | Going back to a year or search you already used comes back right away. |
+
+The 512 px previews stay as separate files in `thumbs/`, because the viewer and Claude's tagging runs open them directly.
+
 ## Next steps, in order of expected payoff
 
-1. **Pack the thumbnails into one file** (`thumbs.sqlite`, rows of JPEG bytes keyed by photo id) in
-   place of 46,000 separate files. That means one big sequential file for the drive, faster scans
-   (no file creation per photo), and copying a library to a new drive goes much faster. The current
-   folder can be migrated on open.
-2. **Smaller grid thumbnails.** Make 256 px (~12 KB) tiles for the grid and keep 512 px for the
-   viewer. That's about a quarter of the bytes per screen.
-3. **Keep a local copy of `catalog.sqlite`.** Read from the copy on this computer and write changes
+1. **Keep a local copy of `catalog.sqlite`.** Read from the copy on this computer and write changes
    to both. This only matters on a cold start. The OS cache already covers repeat reads.
-4. **Precompute the sidebar counts** (years, tags, cameras) after each scan or import, and only run
+2. **Precompute the sidebar counts** (years, tags, cameras) after each scan or import, and only run
    live counts when a search or filter is active.
-5. **A virtual grid for "everything"**, which only creates cells for the rows on screen, plus a
+3. **A virtual grid for "everything"**, which only creates cells for the rows on screen, plus a
    year/month scrubber to jump straight to 1994.
-6. **Disk-contention notice.** When a scan or another tool (such as a video probe) is reading the
+4. **Disk-contention notice.** When a scan or another tool (such as a video probe) is reading the
    same drive, show a small "drive busy" banner. Two programs reading one hard drive at once are
    each much slower than either alone.
-7. **Timing log.** Add `?debug=1`, which shows how long each request took and whether thumbnails
+5. **Timing log.** Add `?debug=1`, which shows how long each request took and whether thumbnails
    came from the cache or the drive, so we can measure on the real library.

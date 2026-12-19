@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from collections import OrderedDict
 import mimetypes
 import os
 import re
@@ -309,7 +310,7 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/api/"):
                 return self._get_api(path, params)
             if path.startswith("/thumb/"):
-                return self._thumb(int(path.split("/")[2]))
+                return self._thumb(int(path.split("/")[2]), (params.get("s") or ["t"])[0])
             if path.startswith("/media/"):
                 return self._media(int(path.split("/")[2]))
             return self._static(path)
@@ -341,9 +342,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/scan":
             return self._json(STATE.scan.status() if STATE.scan else {"state": "idle"})
         if path == "/api/photos":
-            return self._json(search.find_photos(STATE.require_lib(), params))
+            lib = STATE.require_lib()
+            return self._json(_cached(lib, "photos", self.path, lambda: search.find_photos(lib, params)))
         if path == "/api/facets":
-            return self._json(search.facets(STATE.require_lib(), params))
+            lib = STATE.require_lib()
+            return self._json(_cached(lib, "facets", self.path, lambda: search.facets(lib, params)))
         if path == "/api/parse":
             return self._json({"chips": search.parse_query(STATE.require_lib(), params.get("q", [""])[0])})
         m = re.match(r"^/api/photo/(\d+)$", path)
@@ -472,12 +475,12 @@ class Handler(BaseHTTPRequestHandler):
         raise ApiError(404, "Unknown API.")
 
     # -- files
-    def _thumb(self, pid: int):
+    def _thumb(self, pid: int, size: str = "t"):
         lib = STATE.require_lib()
         r = lib.conn().execute("SELECT thumb FROM photos WHERE id=?", (pid,)).fetchone()
         if not r or not r["thumb"]:
             raise ApiError(404, "No preview.")
-        data = thumbcache.read_thumb(lib, r["thumb"])
+        data = thumbcache.read_preview(lib, r["thumb"]) if size == "l" else thumbcache.read_tile(lib, r["thumb"])
         if data is None:
             raise ApiError(404, "No preview.")
         self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=604800, immutable"})
@@ -595,6 +598,37 @@ def _rename_person(lib: Library, old: str, new: str) -> None:
         (new, old_p["birth_date"] if old_p else None, aliases),
     )
     c.commit()
+
+
+_cache: "OrderedDict[tuple, object]" = OrderedDict()
+_cache_lock = threading.Lock()
+
+
+def _catalog_generation(lib: Library) -> tuple:
+    """Changes whenever anything writes to the catalog (the WAL file is touched on every commit)."""
+    out = []
+    for suffix in ("", "-wal"):
+        try:
+            st = os.stat(lib.db_path + suffix)
+            out.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            out.append(None)
+    return tuple(out)
+
+
+def _cached(lib: Library, kind: str, url: str, compute):
+    """Answer repeat questions (going back to a year, the sidebar counts) from memory."""
+    key = (lib.db_path, kind, url, _catalog_generation(lib))
+    with _cache_lock:
+        if key in _cache:
+            _cache.move_to_end(key)
+            return _cache[key]
+    value = compute()
+    with _cache_lock:
+        _cache[key] = value
+        while len(_cache) > 200:
+            _cache.popitem(last=False)
+    return value
 
 
 def _auto_import_loop(interval: int = 300) -> None:

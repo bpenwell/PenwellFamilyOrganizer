@@ -41,7 +41,8 @@ Video previews need `ffmpeg.exe` next to `Family Photos.exe` (optional; videos s
 | --- | --- |
 | `library.json` | Library name and unique id (so copies of the same library are recognized) |
 | `catalog.sqlite` | Every photo and video, its date and where the date came from, tags, people, events |
-| `thumbs/` | 512px previews |
+| `thumbs/` | 512px previews (the viewer and Claude's tagging read these) |
+| `tiles.sqlite` | 256px grid tiles packed in one file, so the grid loads fast from a hard drive |
 | `claude-work/`, `claude-tags/` | Work lists for Claude and its answers |
 | `known-places.json` | Places the family has taught Claude |
 | `stories.json` | A readable copy of every story (the catalog holds the working copy) |
