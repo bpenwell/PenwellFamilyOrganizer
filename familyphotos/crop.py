@@ -1,0 +1,219 @@
+"""Crop a photo by hand (scans with white borders, a scanner lid, a thumb in the corner).
+
+A family member draws the crop in the viewer and confirms it; only then is the photo file itself replaced
+by the cropped picture. Before that, the original is copied to _PhotoLibrary/backups/crop-<run>/ and an undo
+file is written to _PhotoLibrary/plans/, so "Put the original back" can restore it exactly.
+
+The crop box comes in as fractions (0..1) of the picture as it is shown, i.e. after the camera's rotation
+flag is applied. The saved file is upright with its rotation flag reset, and keeps its other EXIF data
+(dates, camera, GPS) and colour profile.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+from datetime import datetime
+
+from PIL import Image, ImageOps
+
+from .catalog import Library, now
+
+try:  # where each photo came from, for matching an edited photo to its untouched master copy (lineage.py)
+    from . import lineage
+except ImportError:  # pragma: no cover - until lineage.py is in this build
+    lineage = None
+
+FORMATS = {".jpg": "JPEG", ".jpeg": "JPEG", ".jpe": "JPEG", ".png": "PNG", ".tif": "TIFF", ".tiff": "TIFF",
+           ".webp": "WEBP", ".bmp": "BMP"}
+MIN_SIDE = 16  # pixels; anything smaller is a slip of the mouse
+
+
+class CantCrop(Exception):
+    pass
+
+
+def ensure_schema(c) -> None:
+    # orig_* describe the file as it was before the crop, so the untouched copy on a master drive can be found later
+    c.execute("CREATE TABLE IF NOT EXISTS crops (id INTEGER PRIMARY KEY, photo_id INTEGER, run TEXT, path TEXT,"
+              " backup TEXT, box TEXT, made TEXT, undone INTEGER NOT NULL DEFAULT 0, orig_filename TEXT,"
+              " orig_size INTEGER, orig_sha1 TEXT, orig_content_key TEXT)")
+    c.commit()
+
+
+def _pixel_box(size: tuple[int, int], box) -> tuple[int, int, int, int]:
+    try:
+        x0, y0, x1, y1 = (float(v) for v in box)
+    except (TypeError, ValueError):
+        raise CantCrop("Draw the crop on the photo first.")
+    x0, x1 = sorted((min(max(x0, 0.0), 1.0), min(max(x1, 0.0), 1.0)))
+    y0, y1 = sorted((min(max(y0, 0.0), 1.0), min(max(y1, 0.0), 1.0)))
+    w, h = size
+    px = (round(x0 * w), round(y0 * h), round(x1 * w), round(y1 * h))
+    if px[2] - px[0] < MIN_SIDE or px[3] - px[1] < MIN_SIDE:
+        raise CantCrop("That crop is too small.")
+    if px == (0, 0, w, h):
+        raise CantCrop("The crop covers the whole photo, so there's nothing to change.")
+    return px
+
+
+def _save_cropped(src: str, dst: str, box) -> tuple[int, int]:
+    ext = os.path.splitext(src)[1].lower()
+    fmt = FORMATS.get(ext)
+    if not fmt:
+        raise CantCrop(f"The app can't crop {ext or 'these'} files. JPEG, PNG, TIFF, WebP and BMP work.")
+    with Image.open(src) as im:
+        icc = im.info.get("icc_profile")
+        exif = im.getexif()
+        upright = ImageOps.exif_transpose(im)
+        px = _pixel_box(upright.size, box)
+        out = upright.crop(px)
+        exif[0x0112] = 1  # the pixels are upright now
+        kw = {}
+        if icc:
+            kw["icc_profile"] = icc
+        if fmt in ("JPEG", "WEBP", "PNG", "TIFF"):
+            kw["exif"] = exif.tobytes()
+        if fmt == "JPEG":
+            if out.mode not in ("RGB", "L", "CMYK"):
+                out = out.convert("RGB")
+            kw.update(quality=95, optimize=True)
+        elif fmt == "WEBP":
+            kw.update(quality=95)
+        out.save(dst, fmt, **kw)
+        return out.size
+
+
+def apply(lib: Library, pid: int, box) -> dict:
+    """Replace the photo file with its cropped picture (after a backup). Returns what changed."""
+    if (lib.info or {}).get("stored_on") == "computer":
+        raise CantCrop("This library keeps its catalog on this computer so the drive is never written to. "
+                       "Photos on it can't be cropped from the app.")
+    c = lib.conn()
+    ensure_schema(c)
+    r = c.execute("SELECT * FROM photos WHERE id=?", (pid,)).fetchone()
+    if not r or r["kind"] != "photo":
+        raise CantCrop("Only photos can be cropped.")
+    src = lib.abs_path(r["path"])
+    if not os.path.isfile(src):
+        raise CantCrop("The file isn't on this drive any more.")
+    run = datetime.now().strftime("%Y%m%d-%H%M%S") + f"-{pid}"
+    backup = os.path.join(lib.lib_dir, "backups", f"crop-{run}", *r["path"].split("/"))
+    tmp = src + ".cropping" + os.path.splitext(src)[1]
+    os.makedirs(os.path.dirname(backup), exist_ok=True)
+    shutil.copy2(src, backup)
+    with open(backup, "rb") as f:
+        orig_sha1 = hashlib.sha1(f.read()).hexdigest()
+    orig_size = os.path.getsize(backup)
+    try:
+        width, height = _save_cropped(src, tmp, box)
+        if lineage:  # while the catalog row still describes the original
+            lineage.record(lib, pid, "crop")
+        os.replace(tmp, src)  # the original is only replaced once the cropped copy is fully written
+    except CantCrop:
+        _discard(tmp, backup)
+        raise
+    except Exception as e:
+        _discard(tmp, backup)
+        raise CantCrop(f"The photo couldn't be cropped: {e}")
+    backup_rel = os.path.relpath(backup, lib.lib_dir).replace(os.sep, "/")
+    refresh_row(lib, r, width, height)
+    if lineage:
+        lineage.after(lib, pid)
+    c.execute("INSERT INTO crops (photo_id, run, path, backup, box, made, orig_filename, orig_size, orig_sha1,"
+              " orig_content_key) VALUES (?,?,?,?,?,?,?,?,?,?)",
+              (pid, run, r["path"], backup_rel, json.dumps([float(v) for v in box]), now(), r["filename"],
+               orig_size, orig_sha1, r["content_key"]))
+    c.commit()
+    plans = os.path.join(lib.lib_dir, "plans")
+    os.makedirs(plans, exist_ok=True)
+    with open(os.path.join(plans, f"undo-crop-{run}.json"), "w", encoding="utf-8") as f:
+        json.dump({"run": run, "kind": "crop", "made": now(), "files": [
+            {"id": pid, "path": r["path"], "backup": backup_rel, "orig_sha1": orig_sha1,
+             "orig_content_key": r["content_key"]}]}, f, indent=1)
+    return {"cropped": True, "width": width, "height": height, "backup": backup_rel}
+
+
+def _discard(tmp: str, backup: str) -> None:
+    for p in (tmp, backup):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+    try:
+        os.rmdir(os.path.dirname(backup))
+    except OSError:
+        pass
+
+
+def refresh_row(lib: Library, r, width: int | None = None, height: int | None = None) -> None:
+    """The file's bytes and picture changed: new preview, fingerprints and sharpness."""
+    from . import metadata
+    from .blur import sharpness_of_file
+    from .dupes import content_key, dhash
+    from .scanner import quick_hash
+    from .thumbcache import drive_store, make_tile
+
+    src = lib.abs_path(r["path"])
+    st = os.stat(src)
+    if width is None:
+        with Image.open(src) as im:
+            width, height = ImageOps.exif_transpose(im).size
+    # a new preview name, so browsers that kept the old one fetch this one
+    key = hashlib.sha1(f"{r['path']}|{st.st_mtime_ns}".encode("utf-8")).hexdigest()[:16]
+    thumb_rel = f"thumbs/{key[:2]}/{key}.jpg"
+    thumb_abs = os.path.join(lib.lib_dir, *thumb_rel.split("/"))
+    ok = metadata.make_thumbnail(src, thumb_abs)
+    tile = sharp = dh = None
+    if ok:
+        with open(thumb_abs, "rb") as f:
+            tile = make_tile(f.read())
+        if tile:
+            drive_store(lib).put(thumb_rel, tile)
+            dh = dhash(tile)
+        sharp = sharpness_of_file(thumb_abs)
+    c = lib.conn()
+    c.execute("UPDATE photos SET width=?, height=?, size=?, mtime=?, quick_hash=?, sha1=NULL, content_key=?,"
+              " thumb=?, dhash=?, sharpness=?, orientation=1 WHERE id=?",
+              (width, height, st.st_size, st.st_mtime, quick_hash(src, st.st_size), content_key(src),
+               thumb_rel if ok else None, dh, -1 if sharp is None else sharp, r["id"]))
+    c.commit()
+    old = r["thumb"]
+    if ok and old and old != thumb_rel:
+        try:
+            os.remove(os.path.join(lib.lib_dir, *old.split("/")))
+        except OSError:
+            pass
+
+
+def last_crop(lib: Library, pid: int) -> dict | None:
+    c = lib.conn()
+    ensure_schema(c)
+    r = c.execute("SELECT id, made, backup FROM crops WHERE photo_id=? AND undone=0 ORDER BY id DESC LIMIT 1",
+                  (pid,)).fetchone()
+    if not r or not os.path.isfile(os.path.join(lib.lib_dir, *r["backup"].split("/"))):
+        return None
+    return {"id": r["id"], "made": r["made"]}
+
+
+def undo(lib: Library, pid: int) -> dict:
+    """Put the photo back exactly as it was before its last crop."""
+    c = lib.conn()
+    ensure_schema(c)
+    cr = c.execute("SELECT * FROM crops WHERE photo_id=? AND undone=0 ORDER BY id DESC LIMIT 1", (pid,)).fetchone()
+    r = c.execute("SELECT * FROM photos WHERE id=?", (pid,)).fetchone()
+    if not cr or not r:
+        raise CantCrop("This photo hasn't been cropped in the app.")
+    backup = os.path.join(lib.lib_dir, *cr["backup"].split("/"))
+    if not os.path.isfile(backup):
+        raise CantCrop("The copy of the original isn't in _PhotoLibrary\\backups any more.")
+    if lineage:
+        lineage.record(lib, pid, "restore")
+    shutil.copy2(backup, lib.abs_path(r["path"]))
+    c.execute("UPDATE crops SET undone=1 WHERE id=?", (cr["id"],))
+    c.commit()
+    refresh_row(lib, r)
+    if lineage:
+        lineage.after(lib, pid)
+    return {"restored": True}

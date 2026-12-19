@@ -2,6 +2,15 @@
 
 Each version starts with a short summary, most important change first.
 
+## 1.5.0 — 2026-12-19
+
+A new Blurry tab finds photos that are out of focus or shaken, blurriest first, and can make an AI-sharpened copy of any of them. The copy is saved as a new file next to the original, says "Edited with AI" in its bottom-right corner, and the original is never changed. You can also crop a photo by hand from the viewer, for example to cut the white border off a scanned print, after checking the before and after.
+
+- Sharpening uses Real-ESRGAN, a free AI tool that runs on this computer's graphics card. The app downloads it once (about 45 MB) when you first ask, and photos are never uploaded. Faces aren't "restored", so people keep looking like themselves.
+- "Compare" in the viewer shows the original and the sharpened copy side by side. Sharpened copies keep the original's date, event and tags.
+- "Blurry" is also a filter in the Photos sidebar, you can type "blurry" or "out of focus" in search, and the viewer says when a photo looks blurry. Marking a photo as fine is kept, even after a rescan.
+- Cropping keeps the photo's dates, camera details and GPS, copies the original to _PhotoLibrary\backups first, and "Put the original back" in the viewer undoes it. The original's name and fingerprint are recorded so it can be matched to the untouched copy on a master drive later.
+
 ## 1.4.0 — 2026-12-19
 
 Family Photos now opens in its own window, like a normal program, with no black terminal window and no browser tab; updates reopen it in place. Duplicates are sorted into three groups (exact copies, the same picture in a different file, and look-alikes), and each group can be cleaned up in one go, keeping the best copy of every set. Slow actions now show a quiet progress line and a spinner on the button you pressed. Every photo the app changes also remembers its original name, folder and fingerprint, so polished copies can later be linked to the originals on the master drive.

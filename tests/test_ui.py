@@ -234,3 +234,44 @@ def test_typo_offers_did_you_mean(page):
     dym.locator("button").click()
     settle(page)
     assert total(page) >= 1 and box.input_value() == "Alex"
+
+
+def test_crop_by_hand_needs_the_check(page, env):  # noqa: F811
+    from PIL import Image
+
+    path = os.path.join(env, "Pictures", "Maine", "IMG_1001.jpg")
+    before = open(path, "rb").read()
+    page.locator('.cell img[alt="IMG_1001.jpg"]').click()
+    page.get_by_role("button", name="Crop…").click()
+    page.wait_for_function("document.querySelector('.crop-img') && document.querySelector('.crop-img').naturalWidth > 0")
+    stage = page.locator(".crop-stage").bounding_box()
+    # pull the top-left and bottom-right corners in to a quarter of the way
+    for hnd, frac in (("nw", 0.25), ("se", 0.75)):
+        b = page.locator(f".crop-h.{hnd}").bounding_box()
+        page.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+        page.mouse.down()
+        page.mouse.move(stage["x"] + stage["width"] * frac, stage["y"] + stage["height"] * frac, steps=5)
+        page.mouse.up()
+    page.get_by_role("button", name="Next: check it").click()
+    go = page.get_by_role("button", name="Crop the photo file")
+    assert go.is_disabled()  # not until the after picture is checked
+    assert open(path, "rb").read() == before
+    page.locator(".crop-sure input").check()
+    go.click()
+    page.get_by_role("button", name="Put the original back").wait_for()
+    with Image.open(path) as im:
+        w, h = im.size
+    assert abs(w - 400) <= 8 and abs(h - 300) <= 8, (w, h)
+    page.get_by_role("button", name="Put the original back").click()
+    page.get_by_role("button", name="Put it back").click()
+    page.get_by_role("button", name="Put the original back").wait_for(state="detached")
+    assert open(path, "rb").read() == before
+    assert not page.errors
+
+
+def test_blurry_tab_opens(page):
+    page.get_by_role("button", name="Blurry").first.click()
+    page.wait_for_selector("h2:has-text('Blurry photos')")
+    page.get_by_label("Show ones marked fine").check()
+    page.wait_for_selector("text=marked as fine")
+    assert not page.errors

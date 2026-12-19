@@ -11,8 +11,8 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import (__version__, changelog, claude_tags, datefix, drives, dupes, faces, inventory, merge, metadata, paths,
-               posters, search, thumbcache, updater)
+from . import (__version__, blur, changelog, claude_tags, crop, datefix, drives, dupes, faces, inventory, merge, metadata,
+               paths, posters, search, sharpen, thumbcache, updater)
 from .catalog import Library
 from .scanner import ScanJob
 
@@ -27,6 +27,9 @@ class AppState:
         self.warmer = None
         self.posters = None
         self.looks = None
+        self.sharp = None
+        self.sharpening = None
+        self.sharpen_setup = sharpen.Setup()
 
     def scanning(self) -> bool:
         return bool(self.scan and self.scan.state in ("starting", "finding", "reading", "grouping"))
@@ -73,6 +76,9 @@ def open_library(volume_id: str) -> dict:
         if STATE.looks:
             STATE.looks.stop.set()
         STATE.looks = dupes.LookHasher(STATE.lib, busy=STATE.scanning).start()
+        if STATE.sharp:
+            STATE.sharp.stop.set()
+        STATE.sharp = blur.Scorer(STATE.lib, busy=STATE.scanning).start()
     claude_tags.refresh(STATE.lib)
     s = paths.settings()
     s["last_volume_id"] = volume_id
@@ -133,6 +139,38 @@ def drives_skip():
     return SKIP_DIRS
 
 
+def blurry_list(lib: Library, params: dict) -> dict:
+    """Photos that look out of focus or shaken, blurriest first (or by date). ?fine=1 lists ones marked fine."""
+    c = lib.conn()
+    blur.ensure_schema(c)
+    fine = (params.get("fine") or [""])[0] == "1"
+    where = ("p.status!='missing' AND p.kind='photo' AND p.blur_ok=1" if fine
+             else f"p.status!='missing' AND {blur.blurry_sql()}")
+    args: list = []
+    if params.get("year"):
+        y = int(params["year"][0])
+        where += " AND p.taken_at >= ? AND p.taken_at < ?"
+        args += [f"{y:04d}", f"{y + 1:04d}"]
+    order = ("p.taken_at IS NULL, p.taken_at, p.path" if (params.get("sort") or [""])[0] == "date"
+             else "p.sharpness, p.path")
+    limit = min(int((params.get("limit") or ["200"])[0]), 1000)
+    offset = int((params.get("offset") or ["0"])[0])
+    total = c.execute(f"SELECT COUNT(*) FROM photos p WHERE {where}", args).fetchone()[0]
+    rows = c.execute(
+        f"SELECT p.id, p.path, p.filename, p.kind, p.taken_at, p.date_source, p.width, p.height, p.size, p.thumb,"
+        f" p.status, p.sharpness, (SELECT e.photo_id FROM enhanced e WHERE e.source_id=p.id ORDER BY e.id DESC LIMIT 1)"
+        f" AS copy_id FROM photos p WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
+        args + [limit, offset],
+    ).fetchall()
+    years = c.execute(
+        f"SELECT substr(p.taken_at,1,4) y, COUNT(*) n FROM photos p WHERE"
+        f" p.status!='missing' AND {blur.blurry_sql()} AND p.taken_at IS NOT NULL GROUP BY y ORDER BY y DESC"
+    ).fetchall()
+    marked_fine = c.execute("SELECT COUNT(*) FROM photos WHERE status!='missing' AND blur_ok=1").fetchone()[0]
+    return {"total": total, "offset": offset, "items": [dict(r) for r in rows], "years": [dict(r) for r in years],
+            "marked_fine": marked_fine, "cutoff": blur.BLURRY_BELOW}
+
+
 def photo_detail(pid: int) -> dict:
     lib = STATE.require_lib()
     c = lib.conn()
@@ -161,6 +199,13 @@ def photo_detail(pid: int) -> dict:
         metadata.BROWSER_IMAGE_EXTS | metadata.BROWSER_VIDEO_EXTS | metadata.BROWSER_DOC_EXTS
     )
     out["stories"] = lib.stories_for_photo(pid)
+    out["blurry"] = r["kind"] == "photo" and blur.is_blurry(r["sharpness"]) and not r["blur_ok"]
+    out["can_crop"] = (r["kind"] == "photo" and r["ext"] in crop.FORMATS
+                       and (lib.info or {}).get("stored_on") != "computer")
+    out["last_crop"] = crop.last_crop(lib, pid) if r["kind"] == "photo" else None
+    out["sharpened_from"] = sharpen.source_of(lib, pid) if r["kind"] == "photo" else None
+    out["sharper_copies"] = sharpen.copies_of(lib, pid) if r["kind"] == "photo" else []
+    out["can_sharpen"] = out["can_crop"] and not out["sharpened_from"]
     from . import lineage
 
     out["origin"] = lineage.origin(lib, pid)
@@ -458,6 +503,7 @@ class Handler(BaseHTTPRequestHandler):
                 "ffmpeg": _ffmpeg_name(),
                 "video_previews": STATE.posters.status() if STATE.posters and STATE.lib else None,
                 "look_hashes": STATE.looks.status() if STATE.looks and STATE.lib else None,
+                "sharpness": STATE.sharp.status() if STATE.sharp and STATE.lib else None,
                 "library": STATE.lib.describe() if STATE.lib else None,
                 "drive": STATE.drive,
                 "scan": STATE.scan.status() if STATE.scan else None,
@@ -477,6 +523,12 @@ class Handler(BaseHTTPRequestHandler):
             lib = STATE.require_lib()
             return self._json({**datefix.plan(lib), "runs": datefix.runs(lib),
                                "can_write": (lib.info or {}).get("stored_on") != "computer"})
+        if path == "/api/sharpen":
+            return self._json({"setup": STATE.sharpen_setup.status(),
+                               "job": STATE.sharpening.status() if STATE.sharpening else None})
+        if path == "/api/blurry":
+            lib = STATE.require_lib()
+            return self._json(_cached(lib, "blurry", self.path, lambda: blurry_list(lib, params)))
         if path == "/api/deleted":
             lib = STATE.require_lib()
             return self._json({"files": dupes.list_deleted(lib), "can_delete": (lib.info or {}).get("stored_on") != "computer"})
@@ -563,6 +615,45 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(dupes.delete_files(lib, ids, keep))
             except dupes.CantDelete as e:
                 raise ApiError(409, str(e))
+        if path == "/api/sharpen/setup":
+            try:
+                return self._json(STATE.sharpen_setup.start())
+            except sharpen.CantSharpen as e:
+                raise ApiError(409, str(e))
+        if path == "/api/sharpen":
+            lib = STATE.require_lib()
+            ids = [int(i) for i in body.get("ids") or []]
+            if not ids:
+                raise ApiError(400, "Pick at least one photo.")
+            if (lib.info or {}).get("stored_on") == "computer":
+                raise ApiError(409, "This library keeps its catalog on this computer so the drive is never written to.")
+            if not STATE.sharpen_setup.status()["installed"]:
+                raise ApiError(409, "Set up AI sharpening first.")
+            with STATE.lock:
+                if STATE.sharpening and STATE.sharpening.state == "working":
+                    raise ApiError(409, "Sharper copies are already being made. Wait for those to finish.")
+                STATE.sharpening = sharpen.Job(lib, ids).start()
+            return self._json(STATE.sharpening.status())
+        if path == "/api/crop":
+            lib = STATE.require_lib()
+            if body.get("confirm") is not True:
+                raise ApiError(400, "Check the crop and confirm it first.")
+            try:
+                return self._json(crop.apply(lib, int(body.get("id") or 0), body.get("box")))
+            except crop.CantCrop as e:
+                raise ApiError(409, str(e))
+        if path == "/api/crop/undo":
+            lib = STATE.require_lib()
+            try:
+                return self._json(crop.undo(lib, int(body.get("id") or 0)))
+            except crop.CantCrop as e:
+                raise ApiError(409, str(e))
+        if path == "/api/blurry/ok":
+            lib = STATE.require_lib()
+            ids = [int(i) for i in body.get("ids") or []]
+            if not ids:
+                raise ApiError(400, "Pick at least one photo.")
+            return self._json(blur.set_ok(lib, ids, body.get("ok", True) is not False))
         if path == "/api/duplicates/delete-tier":
             lib = STATE.require_lib()
             try:
@@ -603,7 +694,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(claude_tags.cleanup_legacy(lib, apply=bool(body.get("apply"))))
         if path == "/api/close":
             with STATE.lock:
-                for job in (STATE.warmer, STATE.posters, STATE.looks):
+                for job in (STATE.warmer, STATE.posters, STATE.looks, STATE.sharp, STATE.sharpening):
                     if job:
                         job.stop.set()
                 STATE.warmer = STATE.posters = None
@@ -928,7 +1019,7 @@ def restart_into(new_exe: str) -> None:
         if STATE.warmer:
             STATE.warmer.stop.set()
             STATE.warmer = None
-        for job in (STATE.posters, STATE.looks):
+        for job in (STATE.posters, STATE.looks, STATE.sharp, STATE.sharpening):
             if job:
                 job.stop.set()
         if STATE.lib:

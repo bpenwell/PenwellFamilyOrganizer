@@ -204,7 +204,27 @@ button.danger { background: var(--bad); color: #fff; border-color: var(--bad); }
 [hidden] { display: none !important; }
 .modal:has(.notes) { width: min(720px, 94vw); }
 #grid.stale { opacity: .45; transition: opacity .15s; pointer-events: none; }
+.blur-bar { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 8px 0; gap: 8px; }
+
+.modal:has(.crop) { width: min(980px, 96vw); }
+.crop-stage { position: relative; display: block; width: fit-content; max-width: 100%; margin: 0 auto; overflow: hidden; touch-action: none; user-select: none; cursor: crosshair; }
+.crop-img { display: block; max-width: 100%; max-height: 62vh; }
+.crop-rect { position: absolute; border: 2px solid #fff; box-shadow: 0 0 0 9999px rgba(0,0,0,.55); cursor: move; box-sizing: border-box; }
+.crop-rect.still { cursor: default; }
+.crop-h { position: absolute; width: 16px; height: 16px; background: #fff; border: 1px solid #333; border-radius: 3px; }
+.crop-h.nw { left: -9px; top: -9px; cursor: nwse-resize; } .crop-h.se { right: -9px; bottom: -9px; cursor: nwse-resize; }
+.crop-h.ne { right: -9px; top: -9px; cursor: nesw-resize; } .crop-h.sw { left: -9px; bottom: -9px; cursor: nesw-resize; }
+.crop-h.n { left: calc(50% - 8px); top: -9px; cursor: ns-resize; } .crop-h.s { left: calc(50% - 8px); bottom: -9px; cursor: ns-resize; }
+.crop-h.e { top: calc(50% - 8px); right: -9px; cursor: ew-resize; } .crop-h.w { top: calc(50% - 8px); left: -9px; cursor: ew-resize; }
+.crop-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+.crop-compare figure { margin: 0; text-align: center; }
+.small-stage { cursor: default; } .small-stage .crop-img { max-height: 40vh; }
+.crop-after { max-width: 100%; max-height: 40vh; display: block; margin: 0 auto; background: var(--bg); }
+.crop-sure { display: flex !important; gap: 8px; align-items: center; font-weight: 600 !important; }
 .dym { width: 100%; margin-bottom: 6px; } .dym .link { font-weight: 600; }
+.sharpen-status { position: fixed; left: 16px; bottom: 16px; z-index: 70; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; box-shadow: var(--shadow); font-size: 13px; }
+.cmp-img { max-width: 100%; max-height: 60vh; display: block; margin: 0 auto; }
+.ai-note { color: #c9a7ff; }
 
 /* subtle loading */
 #loadbar { position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 100; pointer-events: none; opacity: 0; transition: opacity .2s;

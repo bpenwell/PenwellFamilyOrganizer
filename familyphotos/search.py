@@ -27,6 +27,7 @@ AGE_RX = re.compile(
 AGE_AFTER_RX = re.compile(r"\b(\d{1,3})\s*(?:years?\s*old|yrs?\s*old|yo)\b", re.I)
 YEAR_RX = re.compile(r"\b(18[5-9]\d|19\d\d|20[0-4]\d)\b")
 DECADE_RX = re.compile(r"\b(?:the\s+)?(?:(18|19|20)(\d)0'?s|'?(\d)0s)\b", re.I)
+BLURRY_RX = re.compile(r"\b(?:blurry|blurred|blurriest|blury|out[ -]of[ -]focus|unfocused|fuzzy)\b", re.I)
 YEAR_RANGE_RX = re.compile(r"\b(18[5-9]\d|19\d\d|20[0-4]\d)\s*(?:-|to|through|until)\s*(18[5-9]\d|19\d\d|20[0-4]\d)\b")
 GROUP_LABEL = {
     "People": "person", "Places": "place", "Events": "event", "Occasions": "occasion",
@@ -147,6 +148,11 @@ def parse_query(lib: Library, q: str, correct: bool = False) -> list[dict]:
         chips.append({"type": "years", "from": y, "to": y, "label": str(y)})
     text = YEAR_RX.sub(" ", text)
 
+    # "blurry photos from 2005": the sharpness score, not a tag
+    if BLURRY_RX.search(text):
+        chips.append({"type": "blurry", "label": "Blurry"})
+        text = BLURRY_RX.sub(" ", text)
+
     words = _norm(text).split()
     i = 0
     leftovers: list[str] = []
@@ -236,6 +242,10 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
         elif ch["type"] == "age" and ch.get("from_date"):
             where.append("p.taken_at >= ? AND p.taken_at < ?")
             args.extend([ch["from_date"], ch["to_date"]])
+        elif ch["type"] == "blurry":
+            from .blur import blurry_sql
+
+            where.append(blurry_sql())
         elif ch["type"] == "text":
             for w in ch["text"].split():
                 like = f"%{w}%"
@@ -274,6 +284,10 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
         where.append("p.date_source IN ('folder','suspect','file')")
     if params.get("untagged"):
         where.append("p.id NOT IN (SELECT photo_id FROM photo_tags WHERE status!='rejected')")
+    if params.get("blurry"):
+        from .blur import blurry_sql
+
+        where.append(blurry_sql())
     if params.get("gps"):
         where.append("p.lat IS NOT NULL")
     if params.get("dupes"):

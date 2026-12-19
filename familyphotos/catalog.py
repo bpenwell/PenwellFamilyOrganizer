@@ -200,6 +200,12 @@ class Library:
                     c.execute("ALTER TABLE photos ADD COLUMN content_key TEXT")
                     c.execute("CREATE INDEX IF NOT EXISTS ix_photos_ckey ON photos(content_key)")
                     c.commit()
+                if "sharpness" not in cols or "blur_ok" not in cols:  # blurry photos (v0.9.0)
+                    from .blur import ensure_schema as _blur_schema
+
+                    _blur_schema(c)
+                c.execute("CREATE TABLE IF NOT EXISTS enhanced (id INTEGER PRIMARY KEY, photo_id INTEGER UNIQUE,"
+                          " source_id INTEGER, kind TEXT, model TEXT, made TEXT)")  # AI copies (sharpen.py)
             self._local.conn = c
         return c
 
