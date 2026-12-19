@@ -243,10 +243,15 @@ def test_crop_by_hand_needs_the_check(page, env):  # noqa: F811
     before = open(path, "rb").read()
     page.locator('.cell img[alt="IMG_1001.jpg"]').click()
     page.get_by_role("button", name="Crop…").click()
-    page.wait_for_function("document.querySelector('.crop-img') && document.querySelector('.crop-img').naturalWidth > 0")
-    stage = page.locator(".crop-stage").bounding_box()
+    # wait until the picture has fully loaded and the dialog has its final size (the size note appears on load)
+    page.wait_for_function("document.querySelector('.crop-img') && document.querySelector('.crop-img').complete"
+                           " && document.querySelector('.crop-img').naturalWidth > 0"
+                           " && /New size/.test(document.querySelector('.modal').innerText)")
+    page.wait_for_timeout(200)
     # pull the top-left and bottom-right corners in to a quarter of the way
     for hnd, frac in (("nw", 0.25), ("se", 0.75)):
+        page.locator(f".crop-h.{hnd}").scroll_into_view_if_needed()
+        stage = page.locator(".crop-stage").bounding_box()
         b = page.locator(f".crop-h.{hnd}").bounding_box()
         page.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
         page.mouse.down()

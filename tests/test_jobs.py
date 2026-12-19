@@ -18,6 +18,10 @@ def appdata(tmp_path, monkeypatch):
     monkeypatch.setenv("FAMILYPHOTOS_DATA", str(tmp_path / "appdata"))
     monkeypatch.setattr(jobs, "_limit", None)
     yield
+    # leave no limit or finished jobs behind for other tests
+    jobs._limit = None
+    with jobs._lock:
+        jobs._jobs.clear()
 
 
 def test_pause_resume_stop_and_time_left():
