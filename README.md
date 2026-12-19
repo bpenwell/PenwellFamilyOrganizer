@@ -23,6 +23,11 @@ person, place, event, activity or thing. No install, no account, nothing uploade
   searching any word in them finds the photos.
 * **Documents too.** PDFs, letters, Word and text files are cataloged alongside photos, dated and
   taggable; PDFs and text open right in the viewer.
+* **Name faces once.** On the People tab, **Find faces** looks for faces in every photo (on this
+  computer, nothing uploaded) and groups the ones that look alike. Click away any face that doesn't
+  belong, type a name, and that person is found in the rest of your photos and tagged, so searching
+  their name finds them. Close calls wait under *Check faces* for a yes or no; anything you correct
+  stays corrected. New photos are checked after each scan.
 * **Teach it places once.** Select photos, choose **This is…**, type *Grandma's lake cabin*. The place
   goes into `known-places.json` on the drive, and Claude uses it to tag other photos of the same place.
 
@@ -47,6 +52,7 @@ Video previews are made with the ffmpeg that ships inside `Family Photos.exe`. V
 | --- | --- |
 | `library.json` | Library name and unique id (so copies of the same library are recognized) |
 | `catalog.sqlite` | Every photo and video, its date and where the date came from, tags, people, events |
+| `faces.sqlite` | Small crops of every face found (the catalog holds the faces and names) |
 | `thumbs/` | 512px previews (the viewer and Claude's tagging read these) |
 | `tiles.sqlite` | 256px grid tiles packed in one file, so the grid loads fast from a hard drive |
 | `claude-work/`, `claude-tags/` | Work lists for Claude and its answers |
@@ -58,6 +64,7 @@ Video previews are made with the ffmpeg that ships inside `Family Photos.exe`. V
 
 ```
 pip install -r requirements.txt pytest
+python tools/get_face_models.py                   # optional: face models (~39 MB), else fetched on first use
 python -m pytest -q
 python tests/sample_drive.py /tmp/sample          # a fake drive with test images
 FAMILYPHOTOS_ROOTS=/tmp/sample python -m familyphotos

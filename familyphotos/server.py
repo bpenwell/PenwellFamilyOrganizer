@@ -11,7 +11,8 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import __version__, changelog, claude_tags, datefix, drives, dupes, inventory, merge, metadata, paths, posters, search, thumbcache, updater
+from . import (__version__, changelog, claude_tags, datefix, drives, dupes, faces, inventory, merge, metadata, paths,
+               posters, search, thumbcache, updater)
 from .catalog import Library
 from .scanner import ScanJob
 
@@ -22,6 +23,7 @@ class AppState:
         self.lib: Library | None = None
         self.drive: dict | None = None
         self.scan: ScanJob | None = None
+        self.faces: faces.FaceJob | None = None
         self.warmer = None
         self.posters = None
         self.looks = None
@@ -99,9 +101,13 @@ def start_scan(body: dict) -> dict:
             STATE.lib.close()
         STATE.lib, STATE.drive = lib, d
         folders = [f for f in (body.get("folders") or []) if isinstance(f, str)]
+        if STATE.faces and STATE.faces.active:  # one writer at a time; faces pick up again after the scan
+            STATE.faces.cancel()
         # the scan thread gets its own Library so it has its own database connection
         STATE.scan = ScanJob(Library(d["root"], lib_dir), folders or None,
-                             include_documents=bool(body.get("include_documents", True))).start()
+                             include_documents=bool(body.get("include_documents", True)))
+        STATE.scan.after = _faces_after_scan
+        STATE.scan.start()
     s = paths.settings()
     s["last_volume_id"] = d["volume_id"]
     paths.save_settings(s)
@@ -158,6 +164,57 @@ def photo_detail(pid: int) -> dict:
     from . import lineage
 
     out["origin"] = lineage.origin(lib, pid)
+    out["faces"] = faces.photo_faces(lib, pid)
+    return out
+
+
+# --------------------------------------------------------------------------- faces
+def start_faces(redo_all: bool = False) -> dict:
+    lib = STATE.require_lib()
+    sup = faces.support()
+    if not sup["ok"]:
+        raise ApiError(400, sup["reason"])
+    with STATE.lock:
+        if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
+            raise ApiError(409, "A scan is running. Faces are checked automatically when it finishes.")
+        if STATE.faces and STATE.faces.active:
+            return {"started": False, "running": True}
+        STATE.faces = faces.FaceJob(Library(lib.drive_root, lib.lib_dir), redo_all=redo_all).start()
+    return {"started": True}
+
+
+def _faces_after_scan(lib: Library) -> None:
+    """After a scan, check the new photos for faces if the family has turned faces on."""
+    try:
+        if lib.meta_get("faces_enabled", "0") == "1" and faces.support().get("models_ready") \
+                and STATE.lib and STATE.lib.lib_dir == lib.lib_dir:
+            start_faces()
+    except ApiError:
+        pass
+
+
+def faces_status() -> dict:
+    lib = STATE.require_lib()
+    job = STATE.faces.status() if STATE.faces and STATE.faces.lib.lib_dir == lib.lib_dir else None
+    return {"support": faces.support(), "job": job, "summary": faces.summary(lib)}
+
+
+def faces_action(path: str, body: dict) -> dict:
+    lib = STATE.require_organize()
+    ids = body.get("face_ids") or []
+    try:
+        if path == "/api/faces/name":
+            out = faces.name_faces(lib, ids, body.get("name", ""))
+        elif path == "/api/faces/not":
+            out = faces.not_person(lib, ids, (body.get("name") or "").strip() or None)
+        elif path == "/api/faces/confirm":
+            out = faces.confirm(lib, ids)
+        elif path == "/api/faces/ignore":
+            out = faces.ignore(lib, ids)
+        else:
+            raise ApiError(404, "Unknown API.")
+    except ValueError as e:
+        raise ApiError(400, str(e))
     return out
 
 
@@ -371,6 +428,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._thumb(int(path.split("/")[2]), (params.get("s") or ["t"])[0])
             if path.startswith("/media/"):
                 return self._media(int(path.split("/")[2]))
+            if path.startswith("/face/"):
+                return self._face(int(path.split("/")[2]))
             return self._static(path)
         except ApiError as e:
             self._json({"error": e.message}, e.status)
@@ -442,7 +501,25 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             return self._json(photo_detail(int(m.group(1))))
         if path == "/api/people":
-            return self._json({"people": STATE.require_lib().people()})
+            lib = STATE.require_lib()
+            people = lib.people()
+            pf = faces.people_faces(lib)
+            for p in people:
+                p["faces"] = pf.get(p["name"].lower())
+            return self._json({"people": people})
+        if path == "/api/faces/support":  # no library needed: the exe smoke test uses this
+            return self._json(faces.support())
+        if path == "/api/faces/status":
+            return self._json(faces_status())
+        if path == "/api/faces/groups":
+            return self._json(faces.groups(STATE.require_lib(), int((params.get("offset") or ["0"])[0])))
+        m = re.match(r"^/api/faces/group/(\d+)$", path)
+        if m:
+            return self._json({"faces": faces.group_faces(STATE.require_lib(), int(m.group(1)))})
+        if path == "/api/faces/unsorted":
+            return self._json(faces.unsorted_faces(STATE.require_lib(), int((params.get("offset") or ["0"])[0])))
+        if path == "/api/faces/person":
+            return self._json(faces.person_faces(STATE.require_lib(), (params.get("name") or [""])[0]))
         if path == "/api/review":
             return self._json(claude_tags.review_groups(STATE.require_lib(), (params.get("grp") or [None])[0]))
         if path == "/api/events":
@@ -589,6 +666,14 @@ class Handler(BaseHTTPRequestHandler):
             changed = claude_tags.review_decide(lib, body.get("decisions", []))
             left = lib.conn().execute("SELECT COUNT(*) FROM photo_tags WHERE status='review'").fetchone()[0]
             return self._json({"changed": changed, "remaining": left})
+        if path == "/api/faces/scan":
+            return self._json(start_faces(bool(body.get("redo_all"))))
+        if path == "/api/faces/cancel":
+            if STATE.faces:
+                STATE.faces.cancel()
+            return self._json({"ok": True})
+        if path.startswith("/api/faces/"):
+            return self._json(faces_action(path, body))
         if path == "/api/events":
             return self._json(update_event(body))
         if path == "/api/events/regroup":
@@ -646,6 +731,12 @@ class Handler(BaseHTTPRequestHandler):
         data = thumbcache.read_preview(lib, r["thumb"]) if size == "l" else thumbcache.read_tile(lib, r["thumb"])
         if data is None:
             raise ApiError(404, "No preview.")
+        self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=604800, immutable"})
+
+    def _face(self, fid: int):
+        data = faces.read_crop(STATE.require_lib(), fid)
+        if data is None:
+            raise ApiError(404, "No face.")
         self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=604800, immutable"})
 
     def _media(self, pid: int):
@@ -751,6 +842,7 @@ def _rename_person(lib: Library, old: str, new: str) -> None:
         )
         c.execute("DELETE FROM photo_tags WHERE tag_id=?", (old_id,))
         c.execute("DELETE FROM tags WHERE id=?", (old_id,))
+    faces.rename_person(lib, old, new)  # faces keep their names (and "not this person" notes) too
     old_p = c.execute("SELECT birth_date, aliases FROM people WHERE name=?", (old,)).fetchone()
     c.execute("DELETE FROM people WHERE name=?", (old,))
     aliases = ",".join(x for x in [old_p["aliases"] if old_p else None, old] if x)
@@ -802,6 +894,8 @@ def _auto_import_loop(interval: int = 300) -> None:
         time.sleep(interval)
         lib = STATE.lib
         if lib is None or (STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping")):
+            continue
+        if STATE.faces and STATE.faces.active:
             continue
         bg = Library(lib.drive_root, lib.lib_dir)
         try:
