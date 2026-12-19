@@ -176,6 +176,7 @@ async function scanDialog(d, rescan = false) {
   const boxes = folders.folders.map((f) => h('input', { type: 'checkbox', value: f.name, checked: true }));
   all.addEventListener('change', () => boxes.forEach((b) => { b.checked = all.checked; }));
   const body = h('div', {},
+    rescan ? null : h('p', {}, 'The first time the app sees a drive, it reads each photo once to make a small preview and a searchable catalog. That is what makes browsing and search fast afterwards, and it only happens once per drive; later scans just pick up new files.'),
     h('p', { class: 'muted' }, 'The scan only reads your photos and videos. It never moves, renames or changes them.'),
     rescan ? null : [
       h('label', {}, 'Library name'), nameIn,

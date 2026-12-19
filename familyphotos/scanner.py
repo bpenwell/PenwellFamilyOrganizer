@@ -208,8 +208,13 @@ class ScanJob:
             self.state = "grouping"
             build_events(lib)
             lib.meta_set("last_scan", now())
+            from .inventory import auto_import
+
+            inv = auto_import(lib)
             self.state = "done"
             self.message = f"Scanned {self.found:,} files: {self.new:,} new, {self.updated:,} updated."
+            if inv:
+                self.message += f" Matched {inv['matched']:,} files to the drive survey."
         except Exception as e:  # report, don't crash the app
             self.state = "error"
             self.message = f"{type(e).__name__}: {e}"

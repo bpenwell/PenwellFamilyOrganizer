@@ -325,3 +325,14 @@ def test_inventory_sha1_import(lib, tmp_path):
     r = inventory.import_inventory(lib, str(csv_path))
     assert r == {"rows": 3, "with_sha1": 2, "matched": 1, "size_mismatch": 0, "not_in_catalog": 1}
     assert c.execute("SELECT sha1 FROM photos WHERE path='Pictures/Maine/IMG_1001.jpg'").fetchone()[0] == "a" * 40
+
+
+def test_scan_picks_up_inventory(env, tmp_path):
+    d = drives.list_drives()[0]
+    lib = Library.create(d["root"], os.path.join(d["root"], drives.LIB_DIR), "T", d["volume_id"], "drive")
+    size = os.path.getsize(os.path.join(env, "Pictures", "Maine", "IMG_1001.jpg"))
+    with open(os.path.join(lib.lib_dir, "inventory.csv"), "w", encoding="utf-8") as f:
+        f.write(f'"Path","Size","Sha1"\n"F:\\Pictures\\Maine\\IMG_1001.jpg","{size}","{"c" * 40}"\n')
+    job = scan(lib)
+    assert "drive survey" in job.message
+    assert lib.conn().execute("SELECT COUNT(*) FROM photos WHERE sha1 IS NOT NULL").fetchone()[0] == 1

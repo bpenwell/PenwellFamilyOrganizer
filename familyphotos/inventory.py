@@ -49,3 +49,30 @@ def import_inventory(lib: Library, csv_path: str) -> dict:
             report["matched"] += 1
     c.commit()
     return report
+
+
+def candidate_files(lib: Library) -> list[str]:
+    """Places a drive survey's inventory.csv is usually found."""
+    import os
+
+    home = os.path.expanduser("~")
+    cands = [
+        os.path.join(lib.lib_dir, "inventory.csv"),
+        os.path.join(lib.drive_root, "inventory.csv"),
+        os.path.join(home, "Documents", "PhotoCatalog", "survey-output", "inventory.csv"),
+        os.path.join(home, "Documents", "PhotoCatalog", "inventory.csv"),
+    ]
+    return [p for p in cands if os.path.isfile(p)]
+
+
+def auto_import(lib: Library) -> dict | None:
+    """After a scan, pick up a survey inventory if one is lying around. Only sets fingerprints."""
+    for p in candidate_files(lib):
+        try:
+            r = import_inventory(lib, p)
+        except (OSError, ValueError, csv.Error):
+            continue
+        if r["matched"]:
+            r["file"] = p
+            return r
+    return None
