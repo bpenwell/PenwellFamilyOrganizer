@@ -2039,6 +2039,8 @@ async function applyRoute() {
       viewerPushed = false;
     }
   } finally { routing = false; }
+  // an old address (#/dupes, #/places…) is rewritten to where that page lives now
+  if (OLD_TABS[view] && S.lib) { history.replaceState(null, '', routeOf()); shownKey = routeKey(location.hash); }
 }
 function closeViewerQuiet() {
   const v = $('.viewer');
