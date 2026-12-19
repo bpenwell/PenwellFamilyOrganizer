@@ -141,7 +141,9 @@ def test_this_is_writes_known_places(lib):
 def test_work_list(lib):
     p = claude_tags.write_work_list(lib, 5)
     data = json.load(open(p))
-    assert len(data["events"]) == 5 and data["events"][0]["photos"][0]["thumb"] is not None or True
+    assert len(data["events"]) == 5 and data["mode"] == "batch"
+    assert all("path" in ph for e in data["events"] for ph in e["photos"])
+    assert any("thumb" in ph for e in data["events"] for ph in e["photos"])
 
 
 def test_catalog_kept_on_computer(env, tmp_path):
@@ -368,3 +370,28 @@ def test_worklist_written_automatically(lib):
     nxt = json.load(open(wl))
     assert ev not in [e["event_id"] for e in nxt["events"]]
     assert paths_of(lib, "Test Trip")
+
+
+def test_full_list_button_and_job_ownership(lib):
+    wl = claude_tags.work_list_path(lib)
+    full = json.load(open(claude_tags.write_work_list(lib)))
+    assert full["mode"] == "full" and full["written_by"] == "app"
+    assert full["event_count"] == lib.stats()["events_untagged"]
+    # the job rewrites the list itself; app refreshes must not clobber it
+    with open(wl, "w") as f:
+        json.dump({"written_by": "claude", "events": []}, f)
+    claude_tags.refresh(lib)
+    assert json.load(open(wl))["written_by"] == "claude"
+    # an answer the app hasn't imported yet still counts as done when the list is regenerated
+    ev = full["events"][0]["event_id"]
+    with open(os.path.join(lib.lib_dir, "claude-tags", "not-imported-yet.json"), "w") as f:
+        json.dump({"events": [{"event_id": ev, "name": "X"}]}, f)
+    again = json.load(open(claude_tags.write_work_list(lib)))
+    assert ev not in [e["event_id"] for e in again["events"]]
+    assert again["event_count"] == full["event_count"] - 1
+    # partial answers don't mark an event done
+    ev2 = again["events"][0]["event_id"]
+    with open(os.path.join(lib.lib_dir, "claude-tags", "partial.json"), "w") as f:
+        json.dump({"events": [{"event_id": ev2, "name": "Y", "complete": False}]}, f)
+    claude_tags.import_pending(lib)
+    assert lib.conn().execute("SELECT status FROM events WHERE id=?", (ev2,)).fetchone()[0] == "untagged"

@@ -13,10 +13,28 @@ _PhotoLibrary/
 
 ## 1. The work list (`claude-work/next-events.json`)
 
+Who writes it:
+
+* **The app**, only when someone clicks **Generate full tagging list** (Library tab), or when the
+  file doesn't exist yet. It lists *every* untagged event, skipping any event already named in a
+  `claude-tags/*.json` file (imported or not), with `"mode": "full"` and `"written_by": "app"`.
+  This overwrites the file.
+* **The tagging job**, after each batch: it writes its batch file to `claude-tags/` first, then
+  rewrites this list without those events and with `"written_by": "claude"`.
+
+The app imports new `claude-tags/*.json` files on its own (at start, when a drive opens, after a
+scan, and every 5 minutes while open). Nobody has to click anything for tags to arrive.
+
+Empty fields (no GPS, no tags, no stories) are left out of photo entries to keep a full list small.
+
 ```json
 {
   "generated": "2026-12-19T01:00:00",
+  "mode": "full",
+  "written_by": "app",
   "library_id": "…",
+  "event_count": 1840,
+  "photo_count": 42813,
   "people": {"Alex": "2002-05-01"},
   "events": [
     {
@@ -87,6 +105,8 @@ Rules the importer applies:
   never camera dates, and only with confidence ≥ 0.5.
 * Anything a family member set or confirmed (`source = user`) is never overwritten.
 * Events the family marked **confirmed** are skipped.
+* An event with `"complete": false` keeps its photo tags but stays untagged, so it comes back in
+  the next full list. (The job normally just leaves unfinished events out entirely.)
 * Each file is imported once (tracked by file name), so never rewrite an imported file: write a new one.
 
 ## 3. Known places (`known-places.json`)

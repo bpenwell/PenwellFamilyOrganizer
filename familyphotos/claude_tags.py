@@ -76,6 +76,10 @@ def import_batch(lib: Library, data: dict) -> dict:
         if row["status"] == "confirmed":  # the family already settled this event
             continue
         members = [x[0] for x in c.execute("SELECT id FROM photos WHERE event_id=? AND status!='missing'", (eid,))]
+        if ev.get("complete") is False:
+            # the run stopped partway (e.g. usage limit): keep any photo tags, but leave the event untagged
+            r["partial"] = r.get("partial", 0) + 1
+            continue
         name, name_conf = ev.get("name"), float(ev.get("name_confidence", ev.get("confidence", 0.5)))
         place, place_conf = ev.get("place"), float(ev.get("place_confidence", 0.5))
         c.execute(
@@ -140,16 +144,50 @@ def _apply_date_estimate(lib: Library, pids: list[int], est: dict) -> int:
 
 # ------------------------------------------------------------------ work list for Claude
 
-def write_work_list(lib: Library, max_events: int = 40) -> str:
-    """Write claude-work/next-events.json: the next untagged events with their thumbnails."""
+WORK_FILE = "next-events.json"
+
+
+def work_list_path(lib: Library) -> str:
+    return os.path.join(lib.lib_dir, "claude-work", WORK_FILE)
+
+
+def _slim(d: dict) -> dict:
+    """Drop empty fields so a full list of tens of thousands of photos stays small."""
+    return {k: v for k, v in d.items() if v not in (None, [], "")}
+
+
+def answered_event_ids(lib: Library) -> set[int]:
+    """Events named in any claude-tags file, imported or not: the job already did them."""
+    done: set[int] = set()
+    for path in glob.glob(os.path.join(lib.lib_dir, "claude-tags", "*.json")):
+        data = paths.read_json(path)
+        if not isinstance(data, dict):
+            continue
+        for ev in data.get("events") or []:
+            if isinstance(ev, dict) and isinstance(ev.get("event_id"), int) and ev.get("complete") is not False:
+                done.add(ev["event_id"])
+    return done
+
+
+def write_work_list(lib: Library, max_events: int | None = None) -> str:
+    """Write claude-work/next-events.json: every untagged event (or the first max_events) with thumbnails.
+
+    This overwrites the file. After that, the tagging job owns it and removes events as it finishes them.
+    """
     c = lib.conn()
     events = c.execute(
-        "SELECT * FROM events WHERE status='untagged' AND photo_count > 0 ORDER BY start_at LIMIT ?", (max_events,)
+        "SELECT * FROM events WHERE status='untagged' AND photo_count > 0 ORDER BY start_at LIMIT ?",
+        (max_events if max_events else -1,),
     ).fetchall()
+    answered = answered_event_ids(lib)
+    events = [e for e in events if e["id"] not in answered]
     people = {r["name"]: r["birth_date"] for r in c.execute("SELECT name, birth_date FROM people")}
     out = {
         "generated": now(),
+        "mode": "full" if not max_events else "batch",
+        "written_by": "app",
         "library_id": lib.info.get("id"),
+        "event_count": len(events),
         "instructions": "See docs/claude-tags-format.md in the app repo. Write results to claude-tags/<date>-<batch>.json.",
         "known_places_file": "known-places.json",
         "people": people,
@@ -169,16 +207,17 @@ def write_work_list(lib: Library, max_events: int = 40) -> str:
             "end": ev["end_at"],
             "photo_count": ev["photo_count"],
             "photos": [
-                {
+                _slim({
                     "path": p["path"], "thumb": p["thumb"], "taken_at": p["taken_at"],
                     "date_source": p["date_source"], "gps": [p["lat"], p["lon"]] if p["lat"] is not None else None,
                     "tags": [f"{t['grp']}/{t['name']}" for t in lib.photo_tags(p["id"]) if t["status"] != "rejected"],
                     "stories": [s["body"] for s in lib.stories("photo", p["path"])],
-                }
+                })
                 for p in photos
             ],
         })
-    dest = os.path.join(lib.lib_dir, "claude-work", "next-events.json")
+    out["photo_count"] = sum(e["photo_count"] for e in out["events"])
+    dest = work_list_path(lib)
     paths.write_json(dest, out)
     return dest
 
@@ -274,16 +313,18 @@ def review_decide(lib: Library, decisions: list[dict]) -> int:
 
 
 def refresh(lib: Library, import_first: bool = True) -> dict:
-    """Bring in any finished Claude results, then write the next work list.
+    """Bring in any finished Claude results; write the work list only if there isn't one yet.
 
-    Runs when a library opens, after a scan and after an import, so an unattended
-    nightly run always finds work waiting. Never raises: a read-only drive just skips it.
+    Runs at app start, when a library opens, after a scan, after an import and every few
+    minutes while the app is open. The tagging job owns the work list once it exists, so this
+    never overwrites it; only the "Generate full tagging list" button does. Never raises.
     """
     out: dict = {}
     try:
         if import_first:
             out["imported"] = import_pending(lib)
-        out["worklist"] = write_work_list(lib)
+        if not os.path.isfile(work_list_path(lib)):
+            out["worklist"] = write_work_list(lib)
     except Exception as e:  # pragma: no cover - e.g. read-only drive
         out["error"] = f"{type(e).__name__}: {e}"
     return out

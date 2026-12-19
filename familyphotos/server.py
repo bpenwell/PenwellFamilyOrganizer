@@ -460,7 +460,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(result)
         if path == "/api/claude/worklist":
             lib = STATE.require_lib()
-            return self._json({"written": claude_tags.write_work_list(lib, int(body.get("max_events", 40)))})
+            claude_tags.import_pending(lib)  # count anything already finished as done first
+            path_written = claude_tags.write_work_list(lib, body.get("max_events"))
+            data = paths.read_json(path_written, {}) or {}
+            return self._json({"written": path_written, "events": data.get("event_count", 0),
+                               "photos": data.get("photo_count", 0)})
         raise ApiError(404, "Unknown API.")
 
     # -- files
@@ -592,7 +596,25 @@ def _rename_person(lib: Library, old: str, new: str) -> None:
     c.commit()
 
 
+def _auto_import_loop(interval: int = 300) -> None:
+    """While the app is open, pick up new Claude tag files every few minutes."""
+    import time
+
+    while True:
+        time.sleep(interval)
+        lib = STATE.lib
+        if lib is None or (STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping")):
+            continue
+        bg = Library(lib.drive_root, lib.lib_dir)
+        try:
+            claude_tags.refresh(bg)
+        finally:
+            bg.close()
+
+
 def make_server(port: int = 0) -> ThreadingHTTPServer:
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     srv.daemon_threads = True
+    if not os.environ.get("FAMILYPHOTOS_NO_AUTOIMPORT"):
+        threading.Thread(target=_auto_import_loop, daemon=True).start()
     return srv

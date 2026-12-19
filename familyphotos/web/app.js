@@ -782,13 +782,15 @@ async function viewLibrary(v) {
         h('button', { onclick: () => S.drive && scanDialog(S.drive, true) }, 'Rescan for new photos'))),
     h('h2', {}, 'Claude tagging'),
     h('div', { class: 'panel' },
-      h('p', { class: 'muted' }, 'Claude tags events in nightly batches: specific places when it\'s sure, occasions, activities and things. It reads the work list and previews, and writes its answers to _PhotoLibrary/claude-tags. Import brings them into the catalog; unsure ones go to Review.'),
+      h('p', { class: 'muted' }, 'Claude tags events in scheduled runs: specific places when it\'s sure, occasions, activities and things. It works through a list of untagged events in _PhotoLibrary/claude-work and keeps that list up to date itself. Its results are picked up automatically whenever the app is open; anything unsure goes to Review.'),
       h('div', { class: 'row' },
         h('button', { onclick: async () => {
-          const r = await guard(() => api('/api/claude/worklist', { max_events: 40 }));
-          if (r) out.textContent = `Work list written: ${r.written}`;
-        } }, 'Prepare next batch for Claude'),
-        h('button', { class: 'primary', onclick: async () => {
+          if (!confirm('Replace Claude\'s to-do list with every event that is still untagged? Claude\'s finished work is kept.')) return;
+          out.textContent = 'Writing…';
+          const r = await guard(() => api('/api/claude/worklist', {}));
+          out.textContent = r ? `New to-do list for Claude: ${r.events.toLocaleString()} untagged events (${r.photos.toLocaleString()} photos and videos).` : '';
+        } }, 'Generate full tagging list'),
+        h('button', { onclick: async () => {
           const r = await guard(() => api('/api/claude/import', {}));
           if (r) { out.textContent = r.files ? `Imported ${r.files} file(s): ${r.applied} tags applied, ${r.review} to review, ${r.events} events named, ${r.dates} dates estimated.` : 'No new results from Claude yet.'; S.tagsCache = null; await refreshLib(); }
         } }, 'Import Claude\'s new tags')), out),
