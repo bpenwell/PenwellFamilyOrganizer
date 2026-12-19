@@ -5,6 +5,7 @@ Layout (all inside <drive>\\_PhotoLibrary, or a per-drive folder on this compute
     library.json        name, unique id, version
     catalog.sqlite      every photo/video, tags, people, events
     thumbs\\ab\\<id>.jpg  512px previews
+    faces.sqlite        small crops of every face found (see faces.py)
     claude-tags\\*.json  tag batches written by Claude's nightly runs
     known-places.json   places the family has taught Claude
     plans\\              plan files (proposed moves/renames) and undo files
@@ -188,6 +189,10 @@ class Library:
                     c.execute("ALTER TABLE photos ADD COLUMN sha1 TEXT")
                     c.commit()
                 c.execute("CREATE INDEX IF NOT EXISTS ix_photos_sha1 ON photos(sha1)")
+                if not {"faces", "face_scans"} <= have:  # catalogs made before faces
+                    from .faces import ensure_schema
+
+                    ensure_schema(c)
             self._local.conn = c
         return c
 

@@ -14,3 +14,6 @@ _PhotoLibrary/
 *.heic
 *.mp4
 *.mov
+# face models are downloaded by CI / on first use, not committed
+familyphotos/models/
+*.onnx

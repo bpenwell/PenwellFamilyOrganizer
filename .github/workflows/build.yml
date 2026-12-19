@@ -19,6 +19,7 @@ jobs:
           python-version: "3.12"
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: pip install -r requirements.txt pytest
+      - run: python tools/get_face_models.py
       - run: python -m pytest -q
 
   windows:
@@ -30,12 +31,15 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt pytest pyinstaller
+      - run: python tools/get_face_models.py
       - run: python -m pytest -q
       - name: Build Family Photos.exe
         run: >
           pyinstaller --noconfirm --onefile --console
           --name "Family Photos"
           --add-data "familyphotos/web;familyphotos/web"
+          --add-data "familyphotos/models;familyphotos/models"
+          --collect-submodules cv2
           --collect-submodules pillow_heif
           run_app.py
       - name: Smoke test the exe

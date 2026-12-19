@@ -1,0 +1,236 @@
+"""Faces: grouping, naming, spreading names to every photo, and corrections.
+
+A fake face finder stands in for the real models: it "sees" made-up people in the sample drive's
+test images, so no real faces are needed.
+"""
+import json
+import os
+import time
+
+import numpy as np
+import pytest
+
+from familyphotos import faces, search
+from familyphotos.catalog import Library
+from familyphotos.faces import Face, FaceJob
+
+from .test_app import call, env, lib, server  # noqa: F401  (fixtures)
+
+# who appears in which sample image (left to right)
+CAST = {
+    "Pictures/2005 Lake Trip/DSC0001.jpg": ["alex", "sam"],
+    "Pictures/2005 Lake Trip/DSC0002.jpg": ["alex"],
+    "Pictures/2005 Lake Trip/DSC0003.jpg": ["sam", "jo"],
+    "Pictures/2005 Lake Trip/DSC0004.jpg": ["alex", "jo"],
+    "Pictures/Copies/DSC0001 (copy).jpg": ["alex", "sam"],
+    "Pictures/Maine/IMG_1001.jpg": ["alex"],
+    "Pictures/Phone Backup/IMG_20090704_153012.jpg": ["sam"],
+    "Pictures/Downloads 2016-03-02/scan0001.jpg": ["jo", "alexish"],
+    "Pictures/Misc/old print.png": ["grandpa"],
+}
+_rng = np.random.default_rng(7)
+BASE = {k: v / np.linalg.norm(v) for k, v in ((k, _rng.normal(size=128)) for k in ("alex", "sam", "jo", "grandpa"))}
+# someone who looks a bit like Alex but not enough to be named automatically
+_mix = 0.45 * BASE["alex"] + 0.85 * _rng.normal(size=128) / np.sqrt(128)
+BASE["alexish"] = _mix / np.linalg.norm(_mix)
+
+
+class FakeEngine:
+    def __init__(self):
+        self.calls = 0
+
+    def analyze(self, img, hint=""):
+        self.calls += 1
+        out = []
+        who = CAST.get(hint, [])
+        for i, p in enumerate(who):
+            noise = np.random.default_rng(abs(hash((hint, i))) % 2**32).normal(size=128) * 0.025
+            v = (BASE[p] + noise).astype(np.float32)
+            box = (0.1 + i * 0.4, 0.2, 0.3, 0.4)
+            W, H = img.size
+            out.append(Face(box, 0.95, v / np.linalg.norm(v),
+                            faces.crop_jpeg(img, box[0] * W, box[1] * H, box[2] * W, box[3] * H)))
+        return out
+
+
+def run_faces(lib, engine=None):
+    engine = engine or FakeEngine()
+    job = FaceJob(Library(lib.drive_root, lib.lib_dir), engine_factory=lambda: engine).start()
+    job._thread.join(60)
+    assert job.state == "done", job.message
+    return job, engine
+
+
+def face_ids(lib, path, person_slot=None):
+    rows = lib.conn().execute(
+        "SELECT f.id FROM faces f JOIN photos p ON p.id=f.photo_id WHERE p.path=? ORDER BY f.x", (path,)
+    ).fetchall()
+    ids = [r[0] for r in rows]
+    return ids if person_slot is None else ids[person_slot]
+
+
+def group_of(lib, fid):
+    return lib.conn().execute("SELECT cluster_id FROM faces WHERE id=?", (fid,)).fetchone()[0]
+
+
+def paths_of(lib, q):
+    return sorted(i["path"] for i in search.find_photos(lib, {"q": [q]})["items"])
+
+
+def test_find_and_group(lib):
+    job, eng = run_faces(lib)
+    assert job.faces == 14 and eng.calls >= 9
+    alex = face_ids(lib, "Pictures/2005 Lake Trip/DSC0002.jpg", 0)
+    sam = face_ids(lib, "Pictures/Phone Backup/IMG_20090704_153012.jpg", 0)
+    jo = face_ids(lib, "Pictures/2005 Lake Trip/DSC0003.jpg", 1)
+    assert len({group_of(lib, alex), group_of(lib, sam), group_of(lib, jo)}) == 3
+    # everyone's faces landed in their own group
+    assert group_of(lib, face_ids(lib, "Pictures/Maine/IMG_1001.jpg", 0)) == group_of(lib, alex)
+    assert group_of(lib, face_ids(lib, "Pictures/Downloads 2016-03-02/scan0001.jpg", 0)) == group_of(lib, jo)
+    # one-off faces wait in "unsorted"
+    grandpa = face_ids(lib, "Pictures/Misc/old print.png", 0)
+    assert group_of(lib, grandpa) is None
+    g = faces.groups(lib)
+    assert g["total"] == 3 and g["groups"][0]["faces"] == 5  # Alex is in the most photos
+    assert faces.read_crop(lib, alex)[:2] == b"\xff\xd8"
+    s = faces.summary(lib)
+    assert s["photos_to_check"] == 0 and s["faces"] == 14
+    # a second run only looks at new or changed photos
+    job2, eng2 = run_faces(lib)
+    assert job2.total == 0 and eng2.calls == 0
+
+
+def test_name_a_group_spreads_to_every_photo(lib):
+    run_faces(lib)
+    gid = group_of(lib, face_ids(lib, "Pictures/2005 Lake Trip/DSC0002.jpg", 0))
+    members = [f["id"] for f in faces.group_faces(lib, gid)]
+    # the family names a couple of the faces; the rest are found by matching
+    r = faces.name_faces(lib, members[:2], "Alex")
+    assert r["named"] == 2 and r["auto"] == len(members) - 2
+    expected = sorted(p for p, who in CAST.items() if "alex" in who)
+    assert paths_of(lib, "Alex") == expected
+    src = {row[0] for row in lib.conn().execute(
+        "SELECT pt.source FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE t.name='Alex'")}
+    assert "face" in src
+    # the look-alike is only a suggestion, so it isn't tagged
+    alexish = face_ids(lib, "Pictures/Downloads 2016-03-02/scan0001.jpg", 1)
+    row = lib.conn().execute("SELECT person, person_source FROM faces WHERE id=?", (alexish,)).fetchone()
+    assert tuple(row) == ("Alex", "suggested")
+    assert "Pictures/Downloads 2016-03-02/scan0001.jpg" not in paths_of(lib, "Alex")
+    pf = faces.person_faces(lib, "Alex")
+    assert [f["id"] for f in pf["suggested"]] == [alexish] and len(pf["user"]) == 2
+    # the named group is gone from "name these faces"
+    assert all(g["id"] != gid for g in faces.groups(lib)["groups"])
+
+
+def test_corrections_stick(lib):
+    run_faces(lib)
+    alex_faces = [face_ids(lib, p, CAST[p].index("alex")) for p in CAST if "alex" in CAST[p]]
+    faces.name_faces(lib, alex_faces[:1], "Alex")
+    wrong = face_ids(lib, "Pictures/Maine/IMG_1001.jpg", 0)
+    assert lib.conn().execute("SELECT person_source FROM faces WHERE id=?", (wrong,)).fetchone()[0] == "auto"
+    # "that's not Alex": it loses the name and the face tag, and later matching leaves it alone
+    faces.not_person(lib, [wrong], "Alex")
+    row = lib.conn().execute("SELECT person, solo, rejected FROM faces WHERE id=?", (wrong,)).fetchone()
+    assert row["person"] is None and row["solo"] == 1 and "Alex" in row["rejected"]
+    faces.match_all(lib)
+    assert lib.conn().execute("SELECT person FROM faces WHERE id=?", (wrong,)).fetchone()[0] is None
+    # Maine still shows Alex because the file's own keywords say so (that tag isn't from faces)
+    assert "Pictures/Maine/IMG_1001.jpg" in paths_of(lib, "Alex")
+    # the family removes Alex from a photo by hand: faces there are never matched to Alex again
+    pid = lib.conn().execute("SELECT id FROM photos WHERE path='Pictures/2005 Lake Trip/DSC0004.jpg'").fetchone()[0]
+    tid = lib.tag_id("People", "Alex", create=False)
+    lib.conn().execute("UPDATE photo_tags SET status='rejected', source='user' WHERE photo_id=? AND tag_id=?", (pid, tid))
+    lib.conn().commit()
+    faces.match_all(lib)
+    assert "Pictures/2005 Lake Trip/DSC0004.jpg" not in paths_of(lib, "Alex")
+    assert lib.conn().execute(
+        "SELECT source, status FROM photo_tags WHERE photo_id=? AND tag_id=?", (pid, tid)).fetchone()[:] == ("user", "rejected")
+    # confirming a guess turns it into a confirmed face
+    alexish = face_ids(lib, "Pictures/Downloads 2016-03-02/scan0001.jpg", 1)
+    faces.confirm(lib, [alexish])
+    assert "Pictures/Downloads 2016-03-02/scan0001.jpg" in paths_of(lib, "Alex")
+    # ignoring a face takes it out of everything
+    grandpa = face_ids(lib, "Pictures/Misc/old print.png", 0)
+    faces.ignore(lib, [grandpa])
+    assert faces.unsorted_faces(lib)["total"] == 2  # the two faces taken off Alex above
+
+
+def test_user_tags_win_and_names_merge(lib):
+    run_faces(lib)
+    sam = [face_ids(lib, p, CAST[p].index("sam")) for p in CAST if "sam" in CAST[p]]
+    # a tag the family typed by hand stays theirs
+    pid = lib.conn().execute(
+        "SELECT id FROM photos WHERE path='Pictures/Phone Backup/IMG_20090704_153012.jpg'").fetchone()[0]
+    lib.set_tag(pid, "People", "Sam", "user")
+    lib.conn().commit()
+    faces.name_faces(lib, sam[:1], "sam")  # lower case joins the existing "Sam"
+    tid = lib.tag_id("People", "Sam", create=False)
+    assert lib.conn().execute("SELECT source FROM photo_tags WHERE photo_id=? AND tag_id=?", (pid, tid)).fetchone()[0] == "user"
+    assert len(paths_of(lib, "Sam")) == 4
+    # renaming a person carries their faces along
+    from familyphotos import server as srv_mod
+
+    srv_mod._rename_person(lib, "Sam", "Samantha")
+    assert lib.conn().execute("SELECT COUNT(*) FROM faces WHERE person='Samantha'").fetchone()[0] == len(sam)
+    faces.match_all(lib)
+    assert len(paths_of(lib, "Samantha")) == 4
+
+
+def test_changed_file_keeps_names(lib):
+    run_faces(lib)
+    fid = face_ids(lib, "Pictures/2005 Lake Trip/DSC0002.jpg", 0)
+    faces.name_faces(lib, [fid], "Alex")
+    lib.conn().execute("UPDATE photos SET quick_hash='edited' WHERE path='Pictures/2005 Lake Trip/DSC0002.jpg'")
+    lib.conn().commit()
+    job, eng = run_faces(lib)
+    assert job.total == 1
+    new = face_ids(lib, "Pictures/2005 Lake Trip/DSC0002.jpg", 0)
+    assert lib.conn().execute("SELECT person, person_source FROM faces WHERE id=?", (new,)).fetchone()[:] == ("Alex", "user")
+
+
+def test_faces_http(server, env, monkeypatch):
+    from familyphotos import server as srv_mod
+
+    eng = FakeEngine()
+    real_job = faces.FaceJob
+    monkeypatch.setattr(srv_mod.faces, "FaceJob", lambda lib, redo_all=False: real_job(lib, lambda: eng, redo_all))
+    monkeypatch.setattr(srv_mod.faces, "support", lambda: {"ok": True, "models_ready": True})
+    d = json.loads(call(server, "/api/drives")[1])["drives"][0]
+    call(server, "/api/scan", {"volume_id": d["volume_id"], "store": "drive", "name": "Fam"})
+    for _ in range(200):
+        s = json.loads(call(server, "/api/scan")[1])
+        if s["state"] in ("done", "error"):
+            break
+        time.sleep(0.2)
+    assert json.loads(call(server, "/api/faces/scan", {})[1])["started"]
+    for _ in range(200):
+        st = json.loads(call(server, "/api/faces/status")[1])
+        if st["job"] and st["job"]["state"] in ("done", "error"):
+            break
+        time.sleep(0.1)
+    assert st["job"]["state"] == "done", st
+    groups = json.loads(call(server, "/api/faces/groups")[1])["groups"]
+    top = groups[0]
+    status, img, hdrs = call(server, f"/face/{top['sample'][0]['id']}")
+    assert status == 200 and img[:2] == b"\xff\xd8"
+    ids = [f["id"] for f in json.loads(call(server, f"/api/faces/group/{top['id']}")[1])["faces"]]
+    # naming needs Organize mode
+    assert call(server, "/api/faces/name", {"face_ids": ids, "name": "Alex"})[0] == 403
+    call(server, "/api/settings", {"organize": True})
+    r = json.loads(call(server, "/api/faces/name", {"face_ids": ids[1:], "name": "Alex"})[1])
+    assert r["named"] == len(ids) - 1
+    assert json.loads(call(server, "/api/photos?q=Alex")[1])["total"] == 5
+    people = json.loads(call(server, "/api/people")[1])["people"]
+    alex = next(p for p in people if p["name"] == "Alex")
+    assert alex["faces"]["confirmed"] == len(ids) - 1 and alex["faces"]["face_id"]
+    pid = json.loads(call(server, "/api/photos?q=Alex")[1])["items"][0]["id"]
+    assert json.loads(call(server, f"/api/photo/{pid}")[1])["faces"]
+
+
+@pytest.mark.skipif(not faces.support().get("models_ready"), reason="face models not downloaded")
+def test_real_models_load():
+    from PIL import Image
+
+    eng = faces.Engine()
+    assert eng.analyze(Image.new("RGB", (640, 480), (120, 120, 120))) == []

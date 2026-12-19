@@ -87,6 +87,7 @@ class ScanJob:
         self.message = ""
         self._cancel = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True)
+        self.after = None  # called with the library when a scan finishes well (the app checks new photos for faces)
 
     def start(self) -> "ScanJob":
         self._thread.start()
@@ -247,6 +248,11 @@ class ScanJob:
         finally:
             self.current = ""
             self.finished = time.time()
+        if self.state == "done" and self.after:
+            try:
+                self.after(lib)
+            except Exception:
+                pass
 
     def _follow_moves(self, todo: list, known: dict, seen: set) -> list:
         """Files that were moved or renamed keep their tags, stories and dates.

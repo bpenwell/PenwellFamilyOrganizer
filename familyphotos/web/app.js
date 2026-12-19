@@ -152,10 +152,10 @@ function resetFilters() {
   S.selected.clear(); S.view = 'photos'; S.tagsCache = null;
 }
 
-function modal(title, body, actions) {
+function modal(title, body, actions, cls) {
   const bg = h('div', { class: 'modal-bg', onclick: (e) => { if (e.target === bg) close(); } });
   const close = () => bg.remove();
-  const box = h('div', { class: 'modal', role: 'dialog', 'aria-label': title }, h('h2', { style: { marginTop: 0 } }, title), body,
+  const box = h('div', { class: 'modal' + (cls ? ' ' + cls : ''), role: 'dialog', 'aria-label': title }, h('h2', { style: { marginTop: 0 } }, title), body,
     h('div', { class: 'actions' }, actions(close)));
   add(bg, box);
   add(document.body, bg);
@@ -592,7 +592,7 @@ async function renderViewer() {
   const byGroup = {};
   for (const t of d.tags) (byGroup[t.grp] = byGroup[t.grp] || []).push(t);
   const org = organizeOn();
-  const tagEl = (t) => h('span', { class: `tag ${t.status}`, title: `${t.source === 'claude' ? 'Suggested by Claude' : t.source === 'file' ? 'From the file' : t.source === 'user' ? 'Added by family' : t.source}${t.confidence < 1 ? `, ${Math.round(t.confidence * 100)}% sure` : ''}${t.status === 'review' ? ' (needs a check)' : ''}` },
+  const tagEl = (t) => h('span', { class: `tag ${t.status}`, title: `${t.source === 'claude' ? 'Suggested by Claude' : t.source === 'file' ? 'From the file' : t.source === 'user' ? 'Added by family' : t.source === 'face' ? (t.confidence < 1 ? 'Recognized face' : 'Face named by family') : t.source}${t.confidence < 1 ? `, ${Math.round(t.confidence * 100)}% sure` : ''}${t.status === 'review' ? ' (needs a check)' : ''}` },
     t.name.split('/').join(' › '), t.status === 'review' ? ' ?' : '',
     org && t.status !== 'rejected' ? h('button', { class: 'link', style: { color: '#ccc', padding: 0 }, 'aria-label': 'Remove tag', onclick: async () => {
       if (await guard(() => api('/api/tags', { ids: [it.id], remove: [t.id] }))) renderViewer();
@@ -704,17 +704,185 @@ async function viewEvents(v) {
 }
 
 // ---------------------------------------------------------------- people
+// Faces are found by a background job, grouped by look, and named here. Naming a group (after
+// clicking away the faces that don't belong) confirms those faces and finds the same person in
+// every other photo, which tags them so search finds them.
+let facePoll = null;
+const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : (many || one + 's')}`;
+
+function faceTile(f, marked) {
+  const tip = [f.taken_at ? fmtDate(f.taken_at) : 'Unknown date', f.path, f.match != null ? `${Math.round(f.match * 100)}% alike` : null].filter(Boolean).join('\n');
+  const el = h('button', { class: 'face' + (marked.has(f.id) ? ' off' : ''), title: tip + '\nClick to mark as not belonging. Double-click to open the photo.' },
+    h('img', { src: `/face/${f.id}`, alt: '', loading: 'lazy' }));
+  el.addEventListener('click', () => { if (marked.has(f.id)) marked.delete(f.id); else marked.add(f.id); el.classList.toggle('off', marked.has(f.id)); });
+  el.addEventListener('dblclick', () => openPhotoById(f.photo_id));
+  return el;
+}
+function faceGrid(list, marked) { return h('div', { class: 'faces' }, list.map((f) => faceTile(f, marked))); }
+
+async function openPhotoById(pid) {
+  const d = await guard(() => api(`/api/photo/${pid}`));
+  if (!d) return;
+  S.items = [{ id: d.id, kind: d.kind, thumb: d.thumb, filename: d.filename, taken_at: d.taken_at }];
+  openViewer(0);
+}
+
+function peopleList(people) {
+  return h('datalist', { id: 'peoplelist' }, people.map((p) => h('option', { value: p.name })));
+}
+
+// "These are <name>": name every face in the list except the marked ones; marked ones leave the group.
+async function nameFaces(ids, marked, name, after) {
+  if (!organizeOn()) return toast('Turn on Organize (top right) to name people.');
+  name = (name || '').trim();
+  if (!name) return toast('Type a name first.');
+  const keep = ids.filter((i) => !marked.has(i));
+  const out = [...marked].filter((i) => ids.includes(i));
+  // the clicked-away faces aren't this person: remember that so matching never puts them back
+  if (out.length) await guard(() => api('/api/faces/not', { face_ids: out, name }));
+  if (!keep.length) { toast('Every face was marked as not belonging.'); return after && after(); }
+  const r = await guard(() => api('/api/faces/name', { face_ids: keep, name }));
+  if (r) { toast(`Named ${plural(r.named, 'face')} ${r.name}. ${r.name} is now in ${plural(r.photos, 'photo')}.`); S.tagsCache = null; }
+  if (after) after();
+}
+
+async function facePanel(v, people) {
+  const st = await guard(() => api('/api/faces/status'));
+  const box = h('div', { class: 'panel' });
+  if (!st) return box;
+  const sm = st.summary, job = st.job;
+  const running = job && ['starting', 'downloading', 'finding', 'matching', 'grouping'].includes(job.state);
+  clearTimeout(facePoll);
+  if (!st.support.ok) return put(box, h('div', { class: 'muted' }, st.support.reason));
+  const start = h('button', { class: sm.photos_checked ? '' : 'primary', onclick: async () => {
+    if (await guard(() => api('/api/faces/scan', {}))) viewPeople(v);
+  } }, sm.photos_checked ? 'Check new photos for faces' : 'Find faces');
+  let line;
+  if (running) {
+    const pct = job.total ? Math.round((job.done / job.total) * 100) : 0;
+    line = h('div', {},
+      h('div', {}, job.state === 'downloading' ? job.message : job.state === 'finding'
+        ? `Looking for faces: ${job.done.toLocaleString()} of ${job.total.toLocaleString()} photos, ${plural(job.faces, 'face')} so far`
+        : job.state === 'matching' ? 'Matching faces to the people you\'ve named…' : job.state === 'grouping' ? 'Grouping look-alike faces…' : 'Starting…'),
+      job.state === 'finding' ? h('div', { class: 'bar', style: { margin: '6px 0' } }, h('i', { style: { width: pct + '%' } })) : null,
+      h('div', { class: 'small muted', style: { wordBreak: 'break-all' } }, job.current || ''),
+      h('button', { onclick: async () => { await api('/api/faces/cancel', {}); viewPeople(v); } }, 'Stop'));
+    facePoll = setTimeout(() => { if (S.view === 'people' && $('#view') === v) viewPeople(v); }, 1500);
+  } else {
+    line = h('div', {},
+      sm.faces ? h('div', {}, `${plural(sm.faces, 'face')} found in ${plural(sm.photos_checked, 'photo')} checked. `,
+        `${sm.confirmed.toLocaleString()} confirmed, ${sm.auto.toLocaleString()} recognized automatically, ${plural(sm.groups, 'group')} to name.`)
+        : h('div', {}, 'Find the faces in every photo, then name each group of look-alikes once. Everyone you name is found in the rest of your photos too, and becomes searchable.'),
+      sm.photos_to_check ? h('div', { class: 'small muted' }, `${plural(sm.photos_to_check, 'photo')} not checked yet. Nothing in your photos is changed; faces are kept in the library folder. The first run gets the face models (about 39 MB) if this copy of the app doesn't have them.`) : null,
+      job && job.message && ['done', 'error', 'cancelled'].includes(job.state) ? h('div', { class: 'small ' + (job.state === 'error' ? 'bad' : 'muted') }, job.message) : null,
+      h('div', { class: 'row', style: { marginTop: '8px' } }, sm.photos_to_check || !sm.photos_checked ? start : null));
+  }
+  return put(box, line);
+}
+
+function groupCard(g, v) {
+  const marked = new Set();
+  const name = h('input', { type: 'text', list: 'peoplelist', placeholder: 'Who is this?' });
+  const reload = () => viewPeople(v);
+  const allIds = async () => ((await guard(() => api(`/api/faces/group/${g.id}`))) || { faces: [] }).faces.map((f) => f.id);
+  const dates = g.first ? (g.first.slice(0, 4) === (g.last || '').slice(0, 4) ? g.first.slice(0, 4) : `${g.first.slice(0, 4)}–${(g.last || '').slice(0, 4)}`) : '';
+  return h('div', { class: 'panel facegroup' },
+    h('div', { class: 'row' }, h('b', {}, plural(g.faces, 'face')), h('span', { class: 'muted small' }, `in ${plural(g.photos, 'photo')}${dates ? ' · ' + dates : ''}`)),
+    faceGrid(g.sample, marked),
+    g.faces > g.sample.length ? h('div', { class: 'small muted' }, `+ ${(g.faces - g.sample.length).toLocaleString()} more`) : null,
+    g.guess ? h('div', { class: 'row small', style: { marginTop: '6px' } }, `Looks like ${g.guess.name}?`,
+      h('button', { onclick: async () => nameFaces(await allIds(), marked, g.guess.name, reload) }, `Yes, ${g.guess.name}`)) : null,
+    h('div', { class: 'row', style: { marginTop: '6px' } }, name,
+      h('button', { class: 'primary', onclick: async () => nameFaces(await allIds(), marked, name.value, reload) }, 'Name'),
+      h('button', { onclick: () => groupDialog(g, v) }, g.faces > g.sample.length ? `See all ${g.faces}` : 'Check'),
+      h('button', { class: 'link', title: 'Strangers, crowds, or things that aren\'t faces. They won\'t be shown again.', onclick: async () => {
+        if (!organizeOn()) return toast('Turn on Organize (top right) first.');
+        if (!confirm('Hide these faces? Use this for strangers or things that aren\'t faces.')) return;
+        const ids = await allIds();
+        if (await guard(() => api('/api/faces/ignore', { face_ids: ids }))) reload();
+      } }, 'Don\'t know them')));
+}
+
+async function groupDialog(g, v) {
+  const r = await guard(() => api(`/api/faces/group/${g.id}`));
+  if (!r) return;
+  const marked = new Set();
+  const name = h('input', { type: 'text', list: 'peoplelist', placeholder: 'Who is this?', value: g.guess ? g.guess.name : '' });
+  modal(`${plural(r.faces.length, 'face')} that look alike`, h('div', {},
+    h('p', { class: 'small muted' }, 'Click any face that isn\'t the same person (it turns red), then type the name. The faces you clicked go back to the unsorted pile. Double-click a face to see the whole photo.'),
+    faceGrid(r.faces, marked), h('label', {}, 'Name'), name),
+  (close) => [h('button', { onclick: close }, 'Cancel'),
+    h('button', { class: 'primary', onclick: () => nameFaces(r.faces.map((f) => f.id), marked, name.value, () => { close(); viewPeople(v); }) }, 'Save')], 'wide');
+}
+
+async function personDialog(p, v) {
+  const r = await guard(() => api('/api/faces/person?name=' + encodeURIComponent(p.name)));
+  if (!r) return;
+  const mk = { suggested: new Set(), auto: new Set(), user: new Set() };
+  const done = (close) => { close(); viewPeople(v); };
+  const act = async (url, ids, extra = {}) => ids.length ? guard(() => api(url, Object.assign({ face_ids: ids }, extra))) : true;
+  let closeFn;
+  const section = (key, title, help, buttons) => r[key].length ? h('div', { style: { marginTop: '10px' } },
+    h('div', { class: 'row' }, h('b', {}, `${title} (${r[key].length.toLocaleString()})`), h('span', { class: 'spacer' }), buttons),
+    h('div', { class: 'small muted' }, help), faceGrid(r[key], mk[key])) : null;
+  closeFn = modal(`${p.name}'s faces`, h('div', {},
+    !r.suggested.length && !r.auto.length && !r.user.length ? h('p', { class: 'muted' }, 'No faces named yet. Name a group of faces above to start.') : null,
+    section('suggested', 'Might be ' + p.name, 'Click the ones that aren\'t, then confirm the rest. Confirmed faces help find more photos.',
+      h('button', { class: 'primary', onclick: async () => {
+        const ids = r.suggested.map((f) => f.id);
+        if (await act('/api/faces/not', ids.filter((i) => mk.suggested.has(i)), { name: p.name }) && await act('/api/faces/confirm', ids.filter((i) => !mk.suggested.has(i)))) done(closeFn);
+      } }, 'Confirm the rest')),
+    section('auto', 'Recognized automatically', 'Found by matching. Click any that aren\'t ' + p.name + ' and remove them.',
+      h('button', { onclick: async () => { if (await act('/api/faces/not', [...mk.auto], { name: p.name })) done(closeFn); } }, 'Remove marked')),
+    section('user', 'Confirmed', 'Named by your family.',
+      h('button', { onclick: async () => { if (await act('/api/faces/not', [...mk.user], { name: p.name })) done(closeFn); } }, 'Remove marked'))),
+  (close) => [h('button', { onclick: close }, 'Close')], 'wide');
+}
+
+async function unsortedSection(v) {
+  const marked = new Set();
+  const body = h('div', {}, h('div', { class: 'muted small' }, 'Loading…'));
+  const load = async () => {
+    const r = await guard(() => api('/api/faces/unsorted'));
+    if (!r) return;
+    const name = h('input', { type: 'text', list: 'peoplelist', placeholder: 'Name for the faces you clicked' });
+    put(body, !r.total ? h('div', { class: 'muted small' }, 'No unsorted faces.') : [
+      h('p', { class: 'small muted' }, `Faces that didn't match anyone else yet (${r.total.toLocaleString()}${r.total > r.faces.length ? `, showing the clearest ${r.faces.length}` : ''}). Click faces to pick them, then name them or hide them.`),
+      faceGrid(r.faces, marked),
+      h('div', { class: 'row', style: { marginTop: '8px' } }, name,
+        h('button', { class: 'primary', onclick: () => {
+          const ids = [...marked];
+          if (!ids.length) return toast('Click some faces first.');
+          nameFaces(ids, new Set(), name.value, () => viewPeople(v));
+        } }, 'Name picked faces'),
+        h('button', { onclick: async () => {
+          if (!organizeOn()) return toast('Turn on Organize (top right) first.');
+          if (marked.size && await guard(() => api('/api/faces/ignore', { face_ids: [...marked] }))) load();
+        } }, 'Hide picked faces'))]);
+  };
+  const det = h('details', { class: 'panel' }, h('summary', {}, 'Unsorted faces'), body);
+  det.addEventListener('toggle', () => { if (det.open) load(); }, { once: true });
+  return det;
+}
+
 async function viewPeople(v) {
   const r = await guard(() => api('/api/people'));
   if (!r) return;
   const org = organizeOn();
+  const panel = await facePanel(v, r.people);
+  const groups = await api('/api/faces/groups').catch(() => ({ total: 0, groups: [] }));
+  if (S.view !== 'people' || $('#view') !== v) return;
   const rows = r.people.map((p) => {
-    const bd = h('input', { type: 'text', value: p.birth_date || '', placeholder: 'YYYY-MM-DD', disabled: !org, style: { width: '130px' } });
+    const bd = h('input', { type: 'text', value: p.birth_date || '', placeholder: 'YYYY-MM-DD', disabled: !org, style: { width: '120px' } });
     const al = h('input', { type: 'text', value: p.aliases || '', placeholder: 'nicknames, comma separated', disabled: !org });
     const rn = h('input', { type: 'text', value: p.name, disabled: !org });
+    const f = p.faces;
     return h('tr', {},
+      h('td', { class: 'avatar' }, f && f.face_id ? h('img', { src: `/face/${f.face_id}`, alt: '' }) : h('span', { class: 'noface' }, p.name.slice(0, 1).toUpperCase())),
       h('td', {}, rn),
-      h('td', {}, h('button', { class: 'link', onclick: () => { resetFilterOnly(); S.q = p.name; S.view = 'photos'; showLibrary(); } }, `${p.n.toLocaleString()} photos`)),
+      h('td', {}, h('button', { class: 'link', onclick: () => { resetFilterOnly(); S.q = p.name; S.view = 'photos'; showLibrary(); } }, plural(p.n, 'photo'))),
+      h('td', {}, f ? h('button', { class: f.suggested ? '' : 'link', onclick: () => personDialog(p, v) },
+        f.suggested ? `Check ${plural(f.suggested, 'face')}` : `${(f.confirmed + f.auto).toLocaleString()} faces`) : h('span', { class: 'muted small' }, '—')),
       h('td', {}, bd), h('td', {}, al),
       h('td', {}, org ? h('button', { onclick: async () => {
         const ok = await guard(() => api('/api/people', { name: p.name, rename_to: rn.value, birth_date: bd.value, aliases: al.value }));
@@ -723,16 +891,33 @@ async function viewPeople(v) {
   });
   const newName = h('input', { type: 'text', placeholder: 'Name' });
   const newBd = h('input', { type: 'text', placeholder: 'Birth date YYYY-MM-DD' });
-  put(v, h('main', { class: 'content', style: { maxWidth: '1000px' } },
+  let shown = groups.groups.length;
+  const groupBox = h('div', { class: 'facegroups' }, groups.groups.map((g) => groupCard(g, v)));
+  const more = groups.total > shown ? h('button', { onclick: async () => {
+    const g2 = await guard(() => api('/api/faces/groups?offset=' + shown));
+    if (!g2) return;
+    g2.groups.forEach((g) => groupBox.append(groupCard(g, v)));
+    shown += g2.groups.length;
+    if (shown >= g2.total) more.remove();
+  } }, 'Show more groups') : null;
+  put(v, h('main', { class: 'content', style: { maxWidth: '1200px' } },
+    peopleList(r.people),
     h('h2', {}, 'People'),
-    h('p', { class: 'muted' }, 'Birth dates make searches like "Alex when he was 10" work. To merge two names (for example "Mom" and "Mary"), rename one to match the other.'),
-    !org ? h('p', { class: 'warn' }, 'Turn on Organize (top right) to edit.') : null,
+    !org ? h('p', { class: 'warn' }, 'Turn on Organize (top right) to name faces and edit people.') : null,
+    panel,
+    groups.total ? [
+      h('h2', {}, `Name these faces (${plural(groups.total, 'group')})`),
+      h('p', { class: 'muted small' }, 'Each group is faces that look alike. Groups can have mistakes: click any face that doesn\'t belong (it turns red) before you name the group. A person can have several groups (as a baby, as an adult); give them the same name.'),
+      groupBox, more] : null,
+    h('h2', {}, 'Everyone'),
+    h('p', { class: 'muted small' }, 'Birth dates make searches like "Alex when he was 10" work. To merge two names (for example "Mom" and "Mary"), rename one to match the other.'),
     h('div', { class: 'panel' }, r.people.length ? h('table', { class: 'list' },
-      h('tr', {}, ['Name', 'Photos', 'Birth date', 'Nicknames', ''].map((x) => h('th', {}, x))), rows)
-      : h('div', { class: 'muted' }, 'No people tagged yet. Faces get grouped by the face step later; you can also select photos and use Add tag › People.')),
+      h('tr', {}, ['', 'Name', 'Photos', 'Faces', 'Birth date', 'Nicknames', ''].map((x) => h('th', {}, x))), rows)
+      : h('div', { class: 'muted' }, 'No people yet. Find faces above and name a group, or select photos and use Add tag › People.')),
     org ? h('div', { class: 'panel row' }, h('b', {}, 'Add a person'), newName, newBd, h('button', { onclick: async () => {
       if (await guard(() => api('/api/people', { name: newName.value, birth_date: newBd.value }))) viewPeople(v);
-    } }, 'Add')) : null));
+    } }, 'Add')) : null,
+    await unsortedSection(v)));
 }
 
 // ---------------------------------------------------------------- review
