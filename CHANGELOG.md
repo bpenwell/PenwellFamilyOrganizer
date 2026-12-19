@@ -4,11 +4,12 @@ Each version starts with a short summary, most important change first.
 
 ## 1.4.0 — 2026-12-19
 
-Family Photos now opens in its own window, like a normal program, with no black terminal window and no browser tab. Updating closes that window and reopens the new version in the same spot, and opening the app a second time just brings the open window forward. Every photo the app changes now remembers its original name, folder and fingerprint, so polished copies can later be linked back to the untouched originals on the master drive.
+Family Photos now opens in its own window, like a normal program, with no black terminal window and no browser tab; updates reopen it in place. Duplicates are sorted into three groups (exact copies, the same picture in a different file, and look-alikes), and each group can be cleaned up in one go, keeping the best copy of every set. Slow actions now show a quiet progress line and a spinner on the button you pressed. Every photo the app changes also remembers its original name, folder and fingerprint, so polished copies can later be linked to the originals on the master drive.
 
-- The original file name and fingerprint are also written inside photos whose dates the app writes.
-- Moves and renames done in Windows Explorer are noticed at the next scan and recorded too.
-- Merging into another drive carries these records along.
+- Bulk delete asks twice, moves files to the restorable Deleted folder and moves their tags to the copy that's kept.
+- The copy kept has a camera date and family tags, the most detail, and isn't in a backup or downloads folder.
+- Opening the app a second time brings the open window forward instead of starting another copy.
+- The original file name and fingerprint are also written inside photos whose dates the app writes, and moves made in Windows Explorer are recorded at the next scan.
 - If the window can't open (very old Windows without WebView2), the app uses the browser as before.
 
 ## 1.2.0 — 2026-12-19

@@ -486,6 +486,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(dupes.delete_files(lib, ids, keep))
             except dupes.CantDelete as e:
                 raise ApiError(409, str(e))
+        if path == "/api/duplicates/delete-tier":
+            lib = STATE.require_lib()
+            try:
+                return self._json(dupes.delete_tier(lib, str(body.get("tier", ""))))
+            except dupes.CantDelete as e:
+                raise ApiError(409, str(e))
+            except ValueError as e:
+                raise ApiError(400, str(e))
         if path == "/api/deleted/restore":
             lib = STATE.require_lib()
             try:

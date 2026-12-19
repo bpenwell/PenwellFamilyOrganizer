@@ -527,10 +527,15 @@ def test_duplicates_delete_restore_empty(env):
     c = lib.conn()
     ids = {r["path"]: r["id"] for r in c.execute("SELECT id, path FROM photos")}
     g = dupes.find_groups(lib)
-    grp = next(x for x in g["groups"] if any(i["path"] == "Pictures/Maine/IMG_1001.jpg" for i in x["items"]))
-    paths = {i["path"] for i in grp["items"]}
-    assert {"Copies/IMG_1001 copy.jpg", "Copies/small.jpg"} <= paths, paths
-    assert grp["kind"] == "similar"  # the small one is only a look-alike
+    tiers = {}
+    for x in g["groups"]:
+        if any(i["path"] in ("Pictures/Maine/IMG_1001.jpg", "Copies/small.jpg") for i in x["items"]):
+            tiers[x["tier"]] = x
+    assert {i["path"] for i in tiers["exact"]["items"]} == {"Pictures/Maine/IMG_1001.jpg", "Copies/IMG_1001 copy.jpg"}
+    assert tiers["exact"]["items"][0]["path"] == "Pictures/Maine/IMG_1001.jpg"  # the copy in Copies/ is the extra
+    assert "Copies/small.jpg" in {i["path"] for i in tiers["similar"]["items"]}  # only a look-alike
+    assert "Copies/IMG_1001 copy.jpg" not in {i["path"] for i in tiers["similar"]["items"]}  # an extra in one tier only
+    assert g["tiers"]["exact"]["extra_files"] >= 1
     keep = ids["Pictures/Maine/IMG_1001.jpg"]
     copy = ids["Copies/IMG_1001 copy.jpg"]
     lib.set_tag(copy, "Things", "lighthouse", "user", 1.0, "ok")
@@ -645,7 +650,7 @@ def test_date_fix_written_to_file_and_duplicates_still_match(env):
                      if any(i["id"] == photo_id for i in g["items"])), None)
 
     g = group_of(pid)
-    assert g and {i["id"] for i in g["items"]} == {pid, copy_id} and g["kind"] == "exact"
+    assert g and {i["id"] for i in g["items"]} == {pid, copy_id} and g["tier"] == "same"  # same picture, re-dated file
 
     # someone moves it to another folder in Explorer; the rescan follows it and keeps tags and the date
     os.makedirs(os.path.join(env, "Sorted", "2010"), exist_ok=True)
@@ -753,3 +758,36 @@ def test_originals_are_remembered_through_every_change(env, tmp_path):
     # deleting logs where it went
     dupes.delete_files(lib, [pid])
     assert lineage.history(lib, pid)[-1]["reason"] == "delete"
+
+
+def test_bulk_delete_a_tier_keeps_one_of_each(env):
+    """'Delete all exact copies': every set keeps its best copy; tags move over; look-alikes are left alone."""
+    import shutil
+
+    from PIL import Image
+
+    from familyphotos import dupes
+
+    src = os.path.join(env, "Pictures", "Maine", "IMG_1001.jpg")
+    for folder in ("Backup", "Phone dump/2016-08"):
+        os.makedirs(os.path.join(env, *folder.split("/")), exist_ok=True)
+        shutil.copy(src, os.path.join(env, *folder.split("/"), "IMG_1001.jpg"))
+    with Image.open(src) as im:
+        im.resize((im.width // 2, im.height // 2)).save(os.path.join(env, "Backup", "small.jpg"), quality=70)
+    d = drives.list_drives()[0]
+    lib = Library.create(d["root"], os.path.join(d["root"], drives.LIB_DIR), "Test", d["volume_id"], "drive")
+    scan(lib)
+    c = lib.conn()
+    pid = lambda p: c.execute("SELECT id FROM photos WHERE path=?", (p,)).fetchone()[0]
+    lib.set_tag(pid("Backup/IMG_1001.jpg"), "Things", "lighthouse", "user", 1.0, "ok")
+    c.commit()
+    before = dupes.find_groups(lib)["tiers"]["exact"]["extra_files"]
+    assert before >= 2
+    r = dupes.delete_tier(lib, "exact")
+    assert r["moved"] == before and not r["errors"]
+    assert dupes.find_groups(lib)["tiers"]["exact"]["sets"] == 0
+    # the one in Backup/ had a family tag, so it is the one kept, and nothing else was lost
+    assert os.path.exists(os.path.join(env, "Backup", "IMG_1001.jpg"))
+    assert any(t["name"] == "lighthouse" for t in lib.photo_tags(pid("Backup/IMG_1001.jpg")))
+    assert os.path.exists(os.path.join(env, "Backup", "small.jpg"))  # look-alikes untouched
+    assert len(dupes.list_deleted(lib)) == before

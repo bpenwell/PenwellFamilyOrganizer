@@ -27,7 +27,28 @@ function norm(kids) {
 function put(el, ...kids) { el.replaceChildren(...norm(kids)); return el; }
 function add(el, ...kids) { el.append(...norm(kids)); return el; }
 
+// a thin bar at the top shows while any request takes longer than a moment
+let pending = 0, barTimer = null;
+function loadingBar(delta) {
+  pending = Math.max(0, pending + delta);
+  let bar = document.getElementById('loadbar');
+  if (!bar) { bar = document.createElement('div'); bar.id = 'loadbar'; document.body.appendChild(bar); }
+  clearTimeout(barTimer);
+  if (pending) barTimer = setTimeout(() => bar.classList.add('on'), 250);
+  else bar.classList.remove('on');
+}
+// a button that shows it's working until the action finishes
+async function busy(btn, label, fn) {
+  const old = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.classList.add('busy'); if (label) btn.textContent = label; }
+  try { return await fn(); } finally { if (btn) { btn.disabled = false; btn.classList.remove('busy'); btn.textContent = old; } }
+}
+
 async function api(path, body) {
+  loadingBar(1);
+  try { return await apiRaw(path, body); } finally { loadingBar(-1); }
+}
+async function apiRaw(path, body) {
   const opts = body === undefined ? {} : {
     method: 'POST', body: JSON.stringify(body),
     headers: { 'Content-Type': 'application/json', 'X-Family-Photos': '1' },
@@ -130,7 +151,7 @@ async function showPicker(fromRoute) {
       last ? h('div', {}, h('span', { class: 'badge ok' }, '✓ Opened last time')) : null,
       h('div', { class: 'libname' }, libName),
       h('div', { class: 'small muted' }, `On ${d.label || 'drive'} (${d.letter})${d.library_on === 'computer' ? ' · catalog kept on this computer' : ''}`),
-      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => openDrive(d) }, 'Open')));
+      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: (e) => openDrive(d, e.currentTarget) }, 'Open')));
   };
   const driveCard = (d) => {
     const used = d.total ? (d.total - d.free) / d.total : 0;
@@ -158,8 +179,8 @@ async function showPicker(fromRoute) {
   draw();
 }
 
-async function openDrive(d) {
-  const r = await guard(() => api('/api/open', { volume_id: d.volume_id }));
+async function openDrive(d, btn) {
+  const r = await busy(btn, 'Opening…', () => guard(() => api('/api/open', { volume_id: d.volume_id })));
   if (!r) return;
   if (r.needs_scan) return scanDialog(d);
   S.lib = r.library; S.drive = r.drive;
@@ -1096,8 +1117,8 @@ function confirmDelete(ids, keepId, after) {
     h('p', {}, keepId ? 'The extra copies will be moved out of your folders. Their tags and stories are copied onto the photo you keep.'
       : 'The file will be moved out of your folders.'),
     h('p', { class: 'small muted' }, 'They go to the Deleted folder inside _PhotoLibrary on this drive, so you can put them back from Library › Deleted files. They are only gone for good when you empty that folder.')),
-  (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'danger', onclick: async () => {
-    const r = await guard(() => api('/api/duplicates/delete', { ids, keep_id: keepId }));
+  (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'danger', onclick: async (e) => {
+    const r = await busy(e.currentTarget, 'Moving…', () => guard(() => api('/api/duplicates/delete', { ids, keep_id: keepId })));
     if (!r) return;
     close();
     toast(r.errors.length ? `Moved ${r.moved}. ${r.errors.length} couldn't be moved: ${r.errors[0].error}` : `Moved ${r.moved} to Deleted. You can restore from the Library tab.`);
@@ -1105,33 +1126,65 @@ function confirmDelete(ids, keepId, after) {
   } }, n === 1 ? 'Delete file' : `Delete ${n} files`)]);
 }
 
-let dupSimilar = true;
+let dupTier = 'exact';
+const TIER_HELP = {
+  exact: 'The very same file in more than one place. Deleting the extras loses nothing.',
+  same: 'The same picture saved as a different file, for example after a date was written into one of them.',
+  similar: 'Resized or re-saved copies, but also burst shots that only look alike. Check these before deleting.',
+};
 async function viewDuplicates(v) {
   put(v, h('main', { class: 'content' }, h('div', { class: 'muted' }, 'Looking for duplicates…')));
-  const r = await guard(() => api('/api/duplicates?similar=' + (dupSimilar ? '1' : '0')));
+  const r = await guard(() => api('/api/duplicates?similar=1'));
   if (!r) return;
   const st = await api('/api/status').catch(() => ({}));
   const looks = st.look_hashes;
-  const sim = h('input', { type: 'checkbox', checked: dupSimilar });
-  sim.addEventListener('change', () => { dupSimilar = sim.checked; viewDuplicates(v); });
+  if (!r.tiers[dupTier].sets) dupTier = ['exact', 'same', 'similar'].find((t) => r.tiers[t].sets) || 'exact';
+  const groups = r.groups.filter((g) => g.tier === dupTier);
+  const t = r.tiers[dupTier];
   const list = h('div', { class: 'dup-list' });
   let shown = 0;
   const more = h('button', { onclick: () => showMore() }, 'Show more');
   const showMore = () => {
-    for (const g of r.groups.slice(shown, shown + 40)) add(list, dupCard(g));
+    for (const g of groups.slice(shown, shown + 40)) add(list, dupCard(g));
     shown += 40;
-    more.hidden = shown >= r.groups.length;
+    more.hidden = shown >= groups.length;
   };
+  const bulk = t.sets ? h('button', { class: 'danger', onclick: () => bulkDelete(dupTier, t, () => viewDuplicates(v)) },
+    `Delete all ${t.extra_files.toLocaleString()} extra ${dupTier === 'similar' ? 'look-alikes' : 'copies'}, keep one of each`) : null;
   put(v, h('main', { class: 'content', style: { maxWidth: '1200px' } },
-    h('div', { class: 'row' },
-      h('h2', { style: { margin: 0 } }, 'Duplicates'), h('span', { class: 'spacer' }),
-      h('label', { class: 'small' }, sim, ' Include look-alikes (resized or re-saved copies)')),
-    h('p', { class: 'muted' }, r.groups.length
-      ? `${r.exact.toLocaleString()} sets of exact copies${dupSimilar ? ` and ${r.similar.toLocaleString()} sets of look-alikes` : ''}, ${r.extra_files.toLocaleString()} extra files in all. In each set, pick the one to keep; the app suggests the copy with a camera date and the most detail. Look-alikes can also be burst shots, so check before deleting.`
-      : 'No duplicates found.'),
-    looks && looks.state === 'working' ? h('p', { class: 'small warn' }, `Still comparing older photos for look-alikes: ${looks.done.toLocaleString()} of ${looks.total.toLocaleString()}. Come back later for the full list.`) : null,
+    h('h2', { style: { marginTop: 0 } }, 'Duplicates'),
+    h('div', { class: 'tier-tabs' }, ['exact', 'same', 'similar'].map((k) => h('button', {
+      class: 'tier' + (k === dupTier ? ' on' : ''), onclick: () => { dupTier = k; viewDuplicates(v); },
+    }, h('b', {}, r.tiers[k].label), h('span', { class: 'small muted' }, k === 'exact' ? ' 100%' : k === 'same' ? ' 99%' : ' 94–98%'),
+      h('div', { class: 'small muted' }, r.tiers[k].sets ? `${r.tiers[k].sets.toLocaleString()} sets · ${r.tiers[k].extra_files.toLocaleString()} extra files · ${fmtBytes(r.tiers[k].bytes)}` : 'None')))),
+    h('div', { class: 'panel row tier-bar' },
+      h('div', { style: { flex: 1 } }, h('div', {}, TIER_HELP[dupTier]),
+        h('div', { class: 'small muted' }, 'The app keeps the copy with a camera date and family tags, the most detail, and not in a backup or downloads folder. Tags and stories of the others move to it.')),
+      bulk),
+    looks && looks.state === 'working' ? h('p', { class: 'small warn' }, `Still comparing older photos: ${looks.done.toLocaleString()} of ${looks.total.toLocaleString()}. More may show up later.`) : null,
+    groups.length ? null : h('p', { class: 'muted' }, 'Nothing in this group.'),
     list, more));
   showMore();
+}
+
+function bulkDelete(tier, t, after) {
+  const what = tier === 'similar' ? 'look-alikes' : 'copies';
+  modal(`Delete ${t.extra_files.toLocaleString()} extra ${what}?`, h('div', {},
+    h('p', {}, `One photo of each of the ${t.sets.toLocaleString()} sets is kept, and ${t.extra_files.toLocaleString()} files (${fmtBytes(t.bytes)}) move to the Deleted folder. Their tags and stories go to the photo that's kept.`),
+    tier === 'similar' ? h('p', { class: 'warn' }, 'Look-alikes can be different moments (burst shots). Scroll through them first.') : null,
+    h('p', { class: 'small muted' }, 'You can put them back from Library › Deleted files until you empty it.')),
+  (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'danger', onclick: () => {
+    close();
+    // second confirmation
+    modal('Are you sure?', h('p', {}, `Move ${t.extra_files.toLocaleString()} files to Deleted now?`),
+      (close2) => [h('button', { onclick: close2 }, 'Cancel'), h('button', { class: 'danger', onclick: async (e) => {
+        const r = await busy(e.currentTarget, 'Moving files…', () => guard(() => api('/api/duplicates/delete-tier', { tier })));
+        if (!r) return;
+        close2();
+        toast(`Moved ${r.moved.toLocaleString()} files to Deleted${r.errors.length ? `; ${r.errors.length} couldn't be moved` : ''}.`);
+        after();
+      } }, `Yes, move ${t.extra_files.toLocaleString()} files`)]);
+  } }, 'Continue')]);
 }
 
 function dupCard(g) {
@@ -1142,7 +1195,7 @@ function dupCard(g) {
     const kept = g.items.find((x) => x.id === keep);
     put(card,
       h('div', { class: 'row' },
-        h('span', { class: 'badge' + (g.kind === 'exact' ? ' ok' : '') }, g.kind === 'exact' ? 'Exact copies' : 'Look alike'),
+        h('span', { class: 'badge' + (g.tier === 'similar' ? '' : ' ok') }, `${g.similarity}% the same`),
         g.dates_differ ? h('span', { class: 'badge warnb' }, 'Dates differ') : null,
         h('span', { class: 'spacer' }),
         g.dates_differ && kept.taken_at ? h('button', { onclick: async () => {
@@ -1188,8 +1241,8 @@ function dateFixPanel() {
           x.new_filename ? ` · rename to ${x.new_filename}` : '', x.note ? ` · ${x.note}` : '')))),
       h('div', { class: 'row', style: { marginTop: '10px' } }, h('button', { class: 'primary', onclick: () => {
         modal('Change the files?', h('p', {}, `Write the fixed dates into ${r.count.toLocaleString()} files${r.renames ? ` and rename ${r.renames.toLocaleString()} of them` : ''}? Backups are kept and you can undo it here.`),
-          (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async () => {
-            const x = await guard(() => api('/api/datefix/apply', {}));
+          (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
+            const x = await busy(e.currentTarget, 'Changing files…', () => guard(() => api('/api/datefix/apply', {})));
             if (!x) return;
             close();
             toast(`Updated ${x.done} files${x.errors.length ? `; ${x.errors.length} couldn't be changed (${x.errors[0].error})` : ''}.`);
@@ -1216,9 +1269,9 @@ function cleanupPanel() {
         r.settings_split ? h('li', {}, `Split ${r.settings_split.toLocaleString()} joined settings such as "home; school" into separate tags, and send them to Review.`) : null,
         r.event_names ? h('li', {}, `Take ${r.event_names.toLocaleString()} unsure event names (${r.events} ${r.events === 1 ? "event" : "events"}) off the individual photos, so they stop filling Review. Each event keeps the suggested name, marked "Needs a check" on the Events tab.`) : null),
       r.examples.length ? h('details', {}, h('summary', { class: 'small' }, 'Examples'), h('ul', { class: 'small' }, r.examples.map((x) => h('li', {}, x)))) : null,
-      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async () => {
+      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async (e) => {
         if (!confirm('Apply these fixes to Claude\'s tags?')) return;
-        const x = await guard(() => api('/api/claude/cleanup', { apply: true }));
+        const x = await busy(e.currentTarget, 'Tidying…', () => guard(() => api('/api/claude/cleanup', { apply: true })));
         if (x) { toast('Claude\'s older tags are tidied.'); S.tagsCache = null; await refreshLib(); showLibrary(); }
       } }, 'Apply these fixes')));
   };
@@ -1236,7 +1289,7 @@ function deletedPanel() {
     put(box,
       h('p', { class: 'muted' }, `${r.files.length.toLocaleString()} files (${fmtBytes(total)}) in _PhotoLibrary\\Deleted. They can be put back until you empty it.`),
       h('div', { class: 'row' },
-        h('button', { onclick: async () => { const x = await guard(() => api('/api/deleted/restore', { ids: r.files.map((f) => f.id) })); if (x) { toast(`Put back ${x.restored} files.`); load(); } } }, 'Restore all'),
+        h('button', { onclick: async (e) => { const x = await busy(e.currentTarget, 'Restoring…', () => guard(() => api('/api/deleted/restore', { ids: r.files.map((f) => f.id) }))); if (x) { toast(`Put back ${x.restored} files.`); load(); } } }, 'Restore all'),
         h('button', { class: 'danger', onclick: () => emptyDeleted(r.files, load) }, 'Empty Deleted for good…')),
       h('div', { class: 'del-list' }, r.files.slice(0, 200).map((f) => h('div', { class: 'row small' },
         h('span', { class: 'dup-path', title: f.path }, f.path), h('span', { class: 'spacer' }), h('span', { class: 'muted' }, fmtBytes(f.size)),
@@ -1254,9 +1307,9 @@ function emptyDeleted(files, after) {
       // second question: type DELETE
       const word = h('input', { type: 'text', placeholder: 'DELETE', autocomplete: 'off' });
       modal('Are you sure?', h('div', {}, h('p', {}, 'Type DELETE to remove these files permanently.'), word),
-        (close2) => [h('button', { onclick: close2 }, 'Cancel'), h('button', { class: 'danger', onclick: async () => {
+        (close2) => [h('button', { onclick: close2 }, 'Cancel'), h('button', { class: 'danger', onclick: async (e) => {
           if (word.value.trim() !== 'DELETE') { toast('Type DELETE in capitals to confirm.'); return; }
-          const r = await guard(() => api('/api/deleted/empty', { confirm: 'DELETE' }));
+          const r = await busy(e.currentTarget, 'Deleting…', () => guard(() => api('/api/deleted/empty', { confirm: 'DELETE' })));
           if (r) { close2(); toast(`Removed ${r.removed} files, freed ${fmtBytes(r.freed)}.`); after(); }
         } }, 'Delete for good')]);
     } }, 'Continue')]);

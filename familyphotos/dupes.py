@@ -179,20 +179,32 @@ class LookHasher:
 
 
 # ------------------------------------------------------------------ finding groups
+TIERS = {
+    "exact": "Exact copies",                 # the same file, byte for byte
+    "same": "Same picture, different file",  # same image data, different metadata (date written, tags...)
+    "similar": "Look-alikes",                # resized or re-saved copies, or burst shots
+}
+BACKUPISH = re.compile(r"(^|/)(copy|copies|backup|backups|old|temp|tmp|downloads?|duplicates?|_set aside)(/|$)", re.I)
+
+
 def _keeper_score(r) -> tuple:
+    """Which copy to keep: a real camera date, family tags, the most pixels and bytes, not a 'copy' or a
+    file in a backup/downloads folder, then the shortest path."""
     reliable = r["date_source"] not in UNCERTAIN_SOURCES and r["date_source"] is not None
-    copyish = bool(re.search(r"copy|\(\d+\)$", os.path.splitext(r["filename"])[0], re.I))
+    copyish = bool(re.search(r"copy|\(\d+\)$", os.path.splitext(r["filename"])[0], re.I)) or bool(BACKUPISH.search(r["folder"] or ""))
     return (
         reliable,
-        not copyish,
+        r["user_tags"] or 0,
         (r["width"] or 0) * (r["height"] or 0),
         r["size"] or 0,
-        r["user_tags"] or 0,
+        not copyish,
         -len(r["path"]),
     )
 
 
 def find_groups(lib: Library, include_similar: bool = True) -> dict:
+    """Duplicate sets in three tiers. A photo is an extra in at most one tier: exact copies are folded
+    together first, then files with the same picture data, then look-alikes among what's left."""
     c = lib.conn()
     ensure_schema(c)
     rows = c.execute(
@@ -202,39 +214,63 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
         " FROM photos p WHERE p.status!='missing' AND p.kind IN ('photo','video')"
     ).fetchall()
     by_id = {r["id"]: r for r in rows}
-    parent = {i: i for i in by_id}
-    exact_pair: set[tuple[int, int]] = set()
 
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
+    def clusters(ids, keyfuncs):
+        parent = {i: i for i in ids}
 
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            parent[rb] = ra
+        def find(x):
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
 
-    for key in ("sha1", "quick_hash", "content_key"):  # content_key survives date writes, renames and moves
-        buckets = defaultdict(list)
-        for r in rows:
-            if r[key]:
-                buckets[r[key]].append(r["id"])
-        for ids in buckets.values():
-            for other in ids[1:]:
-                union(ids[0], other)
-                exact_pair.add((min(ids[0], other), max(ids[0], other)))
+        for kf in keyfuncs:
+            buckets = defaultdict(list)
+            for i in ids:
+                k = kf(by_id[i])
+                if k:
+                    buckets[k].append(i)
+            for members in buckets.values():
+                for other in members[1:]:
+                    ra, rb = find(members[0]), find(other)
+                    if ra != rb:
+                        parent[rb] = ra
+        out = defaultdict(list)
+        for i in ids:
+            out[find(i)].append(i)
+        return list(out.values())
 
+    def keeper(ids):
+        return max(ids, key=lambda i: _keeper_score(by_id[i]))
+
+    groups = []
+
+    # 1. exact copies: same full SHA1, or same size + first/last 64 KB
+    exact = clusters(list(by_id), [lambda r: r["sha1"], lambda r: r["quick_hash"] and f"{r['size']}:{r['quick_hash']}"])
+    reps = []
+    for ids in exact:
+        k = keeper(ids)
+        reps.append(k)
+        if len(ids) > 1:
+            groups.append(("exact", 100, k, ids))
+
+    # 2. same picture data in different files (e.g. a date was written into one of them)
+    for ids in clusters(reps, [lambda r: r["content_key"] if r["content_key"] and r["content_key"].startswith("j") else None]):
+        if len(ids) > 1:
+            groups.append(("same", 99, keeper(ids), ids))
+    same_extra = {i for t, _, k, ids in groups if t == "same" for i in ids if i != k}
+    reps = [i for i in reps if i not in same_extra]
+
+    # 3. look-alikes among what's left, each set built around one photo so bursts don't snowball
     if include_similar:
         hashes, full = {}, {}
-        for r in rows:
+        for i in reps:
+            r = by_id[i]
             if r["dhash"] and r["kind"] == "photo":
                 v = int(r["dhash"][:16], 16)
                 if 6 <= bin(v).count("1") <= 58:  # flat pictures (all black, all sky) match everything
-                    hashes[r["id"]] = v
-                    full[r["id"]] = r["dhash"]
-        neighbours = defaultdict(set)
+                    hashes[i], full[i] = v, r["dhash"]
+        neighbours = defaultdict(dict)
         for band in range(4):
             shift = band * 16
             buckets = defaultdict(list)
@@ -243,49 +279,61 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
             for ids in buckets.values():
                 if len(ids) < 2 or len(ids) > 200:
                     continue
-                for i in range(len(ids)):
-                    for j in range(i + 1, len(ids)):
-                        a, b = ids[i], ids[j]
+                for x in range(len(ids)):
+                    for y in range(x + 1, len(ids)):
+                        a, b = ids[x], ids[y]
                         if b not in neighbours[a] and looks_alike(full[a], full[b]):
-                            neighbours[a].add(b)
-                            neighbours[b].add(a)
-        # each look-alike set is built around one photo, so a chain of slightly different shots
-        # (a burst, a slow pan) doesn't snowball into one huge set
+                            dist = bin(hashes[a] ^ hashes[b]).count("1")
+                            neighbours[a][b] = dist
+                            neighbours[b][a] = dist
         placed: set[int] = set()
         for seed in sorted(neighbours, key=lambda i: -len(neighbours[i])):
             if seed in placed:
                 continue
-            placed.add(seed)
-            for other in neighbours[seed]:
-                if other not in placed:
-                    placed.add(other)
-                    union(seed, other)
+            members = [seed] + [o for o in neighbours[seed] if o not in placed]
+            placed.update(members)
+            if len(members) > 1:
+                worst = max(neighbours[seed][o] for o in members[1:])
+                groups.append(("similar", min(98, round(100 - worst * 100 / 64)), keeper(members), members))
 
-    groups = defaultdict(list)
-    for pid in by_id:
-        groups[find(pid)].append(pid)
     out = []
-    for ids in groups.values():
-        if len(ids) < 2:
-            continue
+    for tier, sim, keep, ids in groups:
         members = sorted((by_id[i] for i in ids), key=_keeper_score, reverse=True)
-        pairs = {(min(a, b), max(a, b)) for a in ids for b in ids if a < b}
-        exact = all(p in exact_pair for p in pairs) if len(ids) <= 12 else False
+        members.sort(key=lambda m: m["id"] != keep)
         dates = {(m["taken_at"] or "")[:10] for m in members}
         out.append({
-            "kind": "exact" if exact else "similar",
-            "keep": members[0]["id"],
-            "dates_differ": len(dates) > 1,
+            "kind": tier, "tier": tier, "similarity": sim, "keep": keep, "dates_differ": len(dates) > 1,
             "items": [{k: m[k] for k in ("id", "path", "folder", "filename", "kind", "size", "width", "height",
                                          "taken_at", "date_source", "thumb", "user_tags")} for m in members],
         })
-    out.sort(key=lambda g: (g["kind"] != "exact", -len(g["items"]), g["items"][0]["path"]))
+    order = {"exact": 0, "same": 1, "similar": 2}
+    out.sort(key=lambda g: (order[g["tier"]], -g["similarity"], -len(g["items"]), g["items"][0]["path"]))
+    tiers = {t: {"label": label, "sets": 0, "extra_files": 0, "bytes": 0} for t, label in TIERS.items()}
+    for g in out:
+        t = tiers[g["tier"]]
+        t["sets"] += 1
+        t["extra_files"] += len(g["items"]) - 1
+        t["bytes"] += sum(i["size"] or 0 for i in g["items"][1:])
     return {
-        "groups": out,
-        "exact": sum(1 for g in out if g["kind"] == "exact"),
-        "similar": sum(1 for g in out if g["kind"] == "similar"),
+        "groups": out, "tiers": tiers,
+        "exact": tiers["exact"]["sets"], "similar": tiers["same"]["sets"] + tiers["similar"]["sets"],
         "extra_files": sum(len(g["items"]) - 1 for g in out),
     }
+
+
+def delete_tier(lib: Library, tier: str) -> dict:
+    """Keep the suggested copy of every set in a tier and move the others to Deleted (restorable)."""
+    if tier not in TIERS:
+        raise ValueError("Unknown tier.")
+    moved, errors, sets = 0, [], 0
+    for g in find_groups(lib, include_similar=(tier == "similar"))["groups"]:
+        if g["tier"] != tier:
+            continue
+        sets += 1
+        r = delete_files(lib, [i["id"] for i in g["items"] if i["id"] != g["keep"]], keep_id=g["keep"])
+        moved += r["moved"]
+        errors += r["errors"]
+    return {"sets": sets, "moved": moved, "errors": errors}
 
 
 # ------------------------------------------------------------------ deleting and restoring
