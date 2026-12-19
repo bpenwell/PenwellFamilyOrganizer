@@ -227,6 +227,18 @@ function showScan(d) {
   tick();
 }
 
+function inventoryPanel() {
+  const p = h('input', { type: 'text', style: { flex: 1, minWidth: '300px' }, placeholder: 'e.g. C:\\Users\\you\\Documents\\PhotoCatalog\\survey-output\\inventory.csv' });
+  const out = h('div', { class: 'small', style: { marginTop: '8px' } });
+  return h('div', { class: 'panel' },
+    h('p', { class: 'muted' }, 'If a drive survey produced an inventory.csv with SHA1 hashes, import them so copies on other drives are matched exactly.'),
+    h('div', { class: 'row' }, p, h('button', { onclick: async () => {
+      if (!organizeOn()) return toast('Turn on Organize (top right) first.');
+      const r = await guard(() => api('/api/inventory', { path: p.value }));
+      if (r) out.textContent = `${r.rows.toLocaleString()} rows, ${r.with_sha1.toLocaleString()} with a hash: ${r.matched.toLocaleString()} matched, ${r.not_in_catalog.toLocaleString()} not in this catalog, ${r.size_mismatch} changed since the survey.`;
+    } }, 'Import')), out);
+}
+
 function mergePanel() {
   const sel = h('select', {}, h('option', { value: '' }, 'Looking for drives…'));
   const out = h('div', { class: 'small', style: { marginTop: '8px' } });
@@ -780,6 +792,8 @@ async function viewLibrary(v) {
         } }, 'Import Claude\'s new tags')), out),
     h('h2', {}, 'Bring in tags and stories from another drive'),
     mergePanel(),
+    h('h2', {}, 'Import file fingerprints from a survey'),
+    inventoryPanel(),
     h('h2', {}, 'Plans'),
     h('div', { class: 'panel' },
       h('p', { class: 'muted' }, 'Proposed changes to files (moves, renames, duplicates set aside). Nothing here runs by itself; each plan is applied by a script that asks first and writes an undo file.'),

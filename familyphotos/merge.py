@@ -19,16 +19,20 @@ def merge_library(src: Library, dst: Library, dry_run: bool = False) -> dict:
     report = {"matched": 0, "unmatched": 0, "tags": 0, "dates": 0, "stories": 0, "people": 0, "places": 0,
               "event_names": 0, "dry_run": dry_run}
 
-    # fingerprint -> target photo ids
+    # fingerprint -> target photo ids (a full SHA1 when both sides have one, else the quick fingerprint)
     by_hash: dict[str, list[int]] = {}
-    for r in d.execute("SELECT id, quick_hash FROM photos WHERE status!='missing' AND quick_hash IS NOT NULL"):
-        by_hash.setdefault(r["quick_hash"], []).append(r["id"])
+    by_sha: dict[str, list[int]] = {}
+    for r in d.execute("SELECT id, quick_hash, sha1 FROM photos WHERE status!='missing'"):
+        if r["quick_hash"]:
+            by_hash.setdefault(r["quick_hash"], []).append(r["id"])
+        if r["sha1"]:
+            by_sha.setdefault(r["sha1"], []).append(r["id"])
     dst_path = {r["id"]: (r["path"], r["event_id"]) for r in d.execute("SELECT id, path, event_id FROM photos")}
 
     src_to_dst: dict[int, list[int]] = {}
     src_path_to_dst: dict[str, list[int]] = {}
-    for r in s.execute("SELECT id, path, quick_hash FROM photos WHERE status!='missing'"):
-        targets = by_hash.get(r["quick_hash"] or "", [])
+    for r in s.execute("SELECT id, path, quick_hash, sha1 FROM photos WHERE status!='missing'"):
+        targets = (by_sha.get(r["sha1"]) if r["sha1"] else None) or by_hash.get(r["quick_hash"] or "", [])
         if targets:
             src_to_dst[r["id"]] = targets
             src_path_to_dst[r["path"]] = targets

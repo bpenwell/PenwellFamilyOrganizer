@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS photos (
     size INTEGER,
     mtime REAL,
     quick_hash TEXT,                    -- size + first/last 64KB; for duplicate hints
+    sha1 TEXT,                          -- full-file SHA1 when known (imported from a survey inventory)
     width INTEGER, height INTEGER,
     taken_at TEXT,                      -- ISO local time
     date_source TEXT,                   -- exif|xmp|video|filename|claude|user|folder|file
@@ -178,6 +179,11 @@ class Library:
                         "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),)
                     )
                     c.commit()
+                cols = {r[1] for r in c.execute("PRAGMA table_info(photos)")}
+                if "sha1" not in cols:  # catalogs made by v0.1.0
+                    c.execute("ALTER TABLE photos ADD COLUMN sha1 TEXT")
+                    c.commit()
+                c.execute("CREATE INDEX IF NOT EXISTS ix_photos_sha1 ON photos(sha1)")
             self._local.conn = c
         return c
 

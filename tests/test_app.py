@@ -307,3 +307,21 @@ def test_merge_into_master(lib, tmp_path):
     assert kp["confirmed_photos"] == ["Archive/Old Pics/2005 Lake Trip/DSC0002.jpg"]
     again = merge.merge_library(lib, master)
     assert again["stories"] == 0  # running it twice doesn't duplicate stories
+
+
+def test_inventory_sha1_import(lib, tmp_path):
+    from familyphotos import inventory
+
+    c = lib.conn()
+    size = c.execute("SELECT size FROM photos WHERE path='Pictures/Maine/IMG_1001.jpg'").fetchone()[0]
+    csv_path = tmp_path / "inventory.csv"
+    csv_path.write_text(
+        '\ufeff"Path","Root","Size","Sha1"\n'
+        f'"F:\\Pictures\\Maine\\IMG_1001.jpg","F:\\","{size}","{"a" * 40}"\n'
+        '"F:\\Pictures\\Maine\\gone.jpg","F:\\","10","' + "b" * 40 + '"\n'
+        '"F:\\Pictures\\Misc\\old print.png","F:\\","1",""\n',
+        encoding="utf-8",
+    )
+    r = inventory.import_inventory(lib, str(csv_path))
+    assert r == {"rows": 3, "with_sha1": 2, "matched": 1, "size_mismatch": 0, "not_in_catalog": 1}
+    assert c.execute("SELECT sha1 FROM photos WHERE path='Pictures/Maine/IMG_1001.jpg'").fetchone()[0] == "a" * 40

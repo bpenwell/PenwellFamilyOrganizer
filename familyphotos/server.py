@@ -10,7 +10,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import __version__, claude_tags, drives, merge, metadata, paths, search
+from . import __version__, claude_tags, drives, inventory, merge, metadata, paths, search
 from .catalog import Library
 from .scanner import ScanJob
 
@@ -428,6 +428,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"changed": claude_tags.review_decide(lib, body.get("decisions", []))})
         if path == "/api/events":
             return self._json(update_event(body))
+        if path == "/api/inventory":
+            lib = STATE.require_organize()
+            p = (body.get("path") or "").strip().strip('"')
+            if not p.lower().endswith(".csv") or not os.path.isfile(p):
+                raise ApiError(400, "Give the full path to inventory.csv.")
+            try:
+                return self._json(inventory.import_inventory(lib, p))
+            except ValueError as e:
+                raise ApiError(400, str(e))
         if path == "/api/merge":
             lib = STATE.require_lib()
             dry = bool(body.get("dry_run", True))
