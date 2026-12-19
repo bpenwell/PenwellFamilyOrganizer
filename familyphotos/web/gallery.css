@@ -1,1 +1,22 @@
-/* styles for gallery.js */
+/* styles for gallery.js: tile size, sticky month headings, tile fade-in */
+:root { --tile: 150px; }
+#grid .grid { grid-template-columns: repeat(auto-fill, minmax(min(var(--tile), 100%), 1fr)); }
+#grid .cell { contain-intrinsic-size: var(--tile) var(--tile); }
+
+.tile-size { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); cursor: default; }
+.tile-size .ts-small { font-size: 9px; }
+.tile-size .ts-big { font-size: 15px; }
+.tile-size input[type=range] { width: 110px; padding: 0; border: none; background: none; accent-color: var(--accent); cursor: pointer; }
+
+/* month headings stay in view under the top bar while scrolling */
+#grid .month { position: sticky; top: 54px; z-index: 5; margin: 12px 0 4px; padding: 8px 2px 6px;
+  background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(6px);
+  border-bottom: 1px solid transparent; }
+#grid .month:first-child { margin-top: 0; }
+
+/* tiles fade in as their picture arrives; the cell keeps its size, so nothing moves */
+#grid .cell img { transition: opacity .25s ease; }
+#grid .cell img.loading { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  #grid .cell img { transition: none; }
+}
