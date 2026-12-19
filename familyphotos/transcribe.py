@@ -264,8 +264,10 @@ def script_running() -> bool:
     try:
         out = subprocess.run(
             ["powershell", "-NoProfile", "-Command",
-             "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*transcribe.ps1*' -or "
-             "$_.CommandLine -like '*PhotoCatalog*whisper*' } | Select-Object -ExpandProperty ProcessId"],
+             # $PID: this very query mentions transcribe.ps1 in its own command line, so leave it out
+             "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and "
+             "(($_.Name -like 'powershell*' -or $_.Name -like 'pwsh*') -and $_.CommandLine -like '*transcribe.ps1*'"
+             " -or $_.ExecutablePath -like '*PhotoCatalog*whisper*') } | Select-Object -ExpandProperty ProcessId"],
             capture_output=True, text=True, timeout=30, creationflags=0x08000000)
         mine = {os.getpid()}
         return any(line.strip().isdigit() and int(line) not in mine for line in out.stdout.splitlines())

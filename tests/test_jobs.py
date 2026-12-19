@@ -247,3 +247,9 @@ def test_transcribe_api(speech_lib, monkeypatch):
     seg = transcribe.segments(lib, _pid(lib, "Family - 5 of 42.mp4"))
     assert seg and seg[0]["text"].startswith("happy birthday")
     server.STATE.transcribe = None
+
+
+def test_script_check_does_not_find_itself(tmp_path, monkeypatch):
+    """Nothing is running here, so the check must say so (on Windows it must not count its own query)."""
+    monkeypatch.setenv("FAMILYPHOTOS_SCRIPT_DIR", str(tmp_path))
+    assert transcribe.script_running() is False
