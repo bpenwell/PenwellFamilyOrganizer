@@ -15,7 +15,7 @@ _PhotoLibrary/
 
 Who writes it:
 
-* **The app**, only when someone clicks **Generate full tagging list** (Library tab), or when the
+* **The app**, only when someone clicks **Generate full tagging list** (Manage › Claude tagging), or when the
   file doesn't exist yet. It lists *every* untagged event, skipping any event already named in a
   `claude-tags/*.json` file (imported or not), with `"mode": "full"` and `"written_by": "app"`.
   This overwrites the file.

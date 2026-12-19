@@ -43,9 +43,10 @@
           })));
         return;
       }
-      const latest = await apiRaw('/api/photos?order=desc&limit=12');
+      const latest = await apiRaw('/api/photos?order=desc&limit=40');
       if (!stillHome(el)) return;
-      const items = latest.items || [];
+      // only things with a picture: documents and unreadable files have no preview
+      const items = (latest.items || []).filter((p) => p.thumb).slice(0, 12);
       if (!items.length) return;
       put(el, h('section', { class: 'home-sec' },
         h('h2', { class: 'home-h' }, 'Latest photos'),

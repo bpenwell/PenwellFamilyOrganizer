@@ -328,9 +328,11 @@ def test_background_work_pause_and_limit(page):
     assert not page.errors
 
 
-def test_library_shows_speech_to_text(page):
-    page.click("#tabs button:has-text('Library')")
-    page.wait_for_selector("h2:has-text('Speech to text for videos')")
-    page.wait_for_selector("h2:has-text('Background work')")
+def test_manage_shows_speech_to_text(page):
+    page.click("#tabs button:has-text('Manage')")
+    page.click(".tool-card[data-tool=transcribe]")
+    page.wait_for_selector("h2:has-text('Tape transcription')")
+    page.click("text=‹ Manage")
+    page.click(".tool-card[data-tool=jobs]")
     page.wait_for_selector(".panel.jobs .limit")
     assert not page.errors

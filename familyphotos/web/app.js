@@ -550,7 +550,12 @@ function showLibrary() {
 
 function openTab(k) {
   if (k === 'manage') S.tool = null;
-  if (k === 'photos' && S.view === 'photos') { S.mode = S.mode === 'gallery' ? 'gallery' : 'search'; }
+  if (k === 'photos' && S.view === 'photos' && S.mode !== 'gallery') {
+    // Photos again from the results: back to the search page
+    S.q = ''; resetFilterOnly();
+    const q = $('header.top input[type=search]');
+    if (q) q.value = '';
+  }
   S.view = k;
   renderView();
   jobsPill();
