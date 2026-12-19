@@ -570,6 +570,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"folders": top_folders(params.get("volume_id", [""])[0])})
         if path == "/api/scan":
             return self._json(STATE.scan.status() if STATE.scan else {"state": "idle"})
+        if path == "/api/onthisday":
+            lib = STATE.require_lib()
+            return self._json(_cached(lib, "onthisday", self.path, lambda: on_this_day(lib, params)))
         if path == "/api/photos":
             lib = STATE.require_lib()
             return self._json(_cached(lib, "photos", self.path, lambda: search.find_photos(lib, params)))
@@ -1160,6 +1163,62 @@ def suggest_terms(lib: Library, q: str, limit: int = 8) -> list[dict]:
             if len(out) >= limit:
                 return out
     return out
+
+def on_this_day(lib: Library, params: dict) -> dict:
+    """Photos taken on this month-day (or within 3 days of it) in earlier years, newest years first.
+
+    One small index range query per year on taken_at, so it stays fast on big libraries."""
+    import datetime as _dt
+
+    md = (params.get("md", [""])[0] or "").strip()
+    today = _dt.date.today()
+    try:
+        month, day = (int(x) for x in md.split("-")) if md else (today.month, today.day)
+        _dt.date(2000, month, day)
+    except ValueError:
+        raise ApiError(400, "md must look like MM-DD")
+    try:
+        this_year = int(params.get("y", [""])[0] or today.year)
+    except ValueError:
+        this_year = today.year
+    per_year = 6
+    max_years = 5
+    c = lib.conn()
+    lo, hi = c.execute(
+        "SELECT MIN(taken_at), MAX(taken_at) FROM photos WHERE taken_at >= '1000' AND taken_at < '9999'"
+    ).fetchone()
+    if not lo:
+        return {"groups": [], "window": 0}
+    first, last = int(lo[:4]), min(int(hi[:4]), this_year - 1)
+
+    def find(window: int) -> list:
+        groups = []
+        for y in range(last, first - 1, -1):
+            try:
+                mid = _dt.date(y, month, day)
+            except ValueError:  # 29 February in a non-leap year
+                mid = _dt.date(y, 2, 28)
+            start = (mid - _dt.timedelta(days=window)).isoformat()
+            end = (mid + _dt.timedelta(days=window + 1)).isoformat()
+            rows = c.execute(
+                "SELECT p.id, p.thumb, p.filename, p.taken_at, p.kind, p.date_source FROM photos p"
+                " WHERE p.taken_at >= ? AND p.taken_at < ? AND p.status != 'missing'"
+                " AND COALESCE(p.date_source, '') NOT IN ('folder', 'suspect', 'file')"
+                " ORDER BY p.taken_at LIMIT ?",
+                (start, end, per_year),
+            ).fetchall()
+            if rows:
+                groups.append({"year": y, "items": [dict(r) for r in rows]})
+                if len(groups) >= max_years:
+                    break
+        return groups
+
+    groups = find(0)
+    window = 0
+    if not groups:
+        window = 3
+        groups = find(window)
+    return {"groups": groups, "window": window}
 
 
 def _auto_import_loop(interval: int = 300) -> None:
