@@ -37,12 +37,13 @@ jobs:
       - run: python -m pytest -q
       - name: Build Family Photos.exe
         run: >
-          pyinstaller --noconfirm --onefile --console
+          pyinstaller --noconfirm --onefile --windowed
           --name "Family Photos"
           --add-data "familyphotos/web;familyphotos/web"
           --add-data "CHANGELOG.md;."
           --collect-submodules pillow_heif
           --collect-all imageio_ffmpeg
+          --collect-all webview
           run_app.py
       - name: Smoke test the exe
         shell: pwsh
@@ -53,6 +54,23 @@ jobs:
           $r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8799/api/drives
           Write-Output $r.Content
           Stop-Process -Id $p.Id
+      - name: Smoke test the desktop window (no console, WebView2)
+        shell: pwsh
+        run: |
+          $env:FAMILYPHOTOS_DATA = "$env:RUNNER_TEMP\fp-window"
+          $env:FAMILYPHOTOS_NO_UPDATE_CHECK = "1"
+          $p = Start-Process -FilePath "dist/Family Photos.exe" -ArgumentList "--port","8797" -PassThru
+          Start-Sleep -Seconds 20
+          $r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8797/api/status
+          Write-Output $r.Content.Substring(0, [Math]::Min(200, $r.Content.Length))
+          $log = Get-Content "$env:FAMILYPHOTOS_DATA\family-photos.log" -Raw
+          Write-Output $log
+          if ($p.HasExited) { throw "the app quit on its own" }
+          if ($log -match "no desktop window|desktop window failed") { throw "the desktop window didn't open" }
+          # a second launch must hand over to the running copy and exit
+          $q = Start-Process -FilePath "dist/Family Photos.exe" -ArgumentList "--port","8797" -PassThru -Wait
+          Write-Output "second launch exited with $($q.ExitCode)"
+          Stop-Process -Id $p.Id -Force
       - name: Smoke test an in-app update (download, swap, restart)
         run: python tests/smoke_update.py "dist/Family Photos.exe"
       - uses: actions/upload-artifact@v4

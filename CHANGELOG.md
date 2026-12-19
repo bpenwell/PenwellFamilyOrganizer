@@ -2,6 +2,15 @@
 
 Each version starts with a short summary, most important change first.
 
+## 1.4.0 — 2026-12-19
+
+Family Photos now opens in its own window, like a normal program, with no black terminal window and no browser tab. Updating closes that window and reopens the new version in the same spot, and opening the app a second time just brings the open window forward. Every photo the app changes now remembers its original name, folder and fingerprint, so polished copies can later be linked back to the untouched originals on the master drive.
+
+- The original file name and fingerprint are also written inside photos whose dates the app writes.
+- Moves and renames done in Windows Explorer are noticed at the next scan and recorded too.
+- Merging into another drive carries these records along.
+- If the window can't open (very old Windows without WebView2), the app uses the browser as before.
+
 ## 1.2.0 — 2026-12-19
 
 Search no longer changes what you type: a name like "Rodney" is searched as typed instead of being swapped for a similar name like "Sydney". When a search finds nothing, the app suggests a correction with how many photos it would find, and you click it if it's right. Updating now always installs the newest version, even if the update card was showing an older one.
