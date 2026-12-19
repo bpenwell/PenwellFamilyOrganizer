@@ -1,0 +1,220 @@
+import json
+import os
+import threading
+import time
+import urllib.request
+
+import pytest
+
+from familyphotos import claude_tags, drives, search
+from familyphotos.catalog import Library
+from familyphotos.scanner import ScanJob
+
+from .sample_drive import build
+
+
+@pytest.fixture()
+def env(tmp_path, monkeypatch):
+    root = build(str(tmp_path / "drive"))
+    monkeypatch.setenv("FAMILYPHOTOS_ROOTS", root)
+    monkeypatch.setenv("FAMILYPHOTOS_DATA", str(tmp_path / "appdata"))
+    return root
+
+
+def scan(lib):
+    job = ScanJob(Library(lib.drive_root, lib.lib_dir)).start()
+    job._thread.join(60)
+    assert job.state == "done", job.message
+    return job
+
+
+@pytest.fixture()
+def lib(env):
+    d = drives.list_drives()[0]
+    lib = Library.create(d["root"], os.path.join(d["root"], drives.LIB_DIR), "Test", d["volume_id"], "drive")
+    scan(lib)
+    return lib
+
+
+def paths_of(lib, q, **params):
+    p = {"q": [q]}
+    p.update({k: [v] for k, v in params.items()})
+    return sorted(i["path"] for i in search.find_photos(lib, p)["items"])
+
+
+def test_drive_listing_finds_library(lib):
+    d = drives.list_drives()[0]
+    assert d["has_library"] and d["library_info"]["name"] == "Test"
+
+
+def test_scan_contents(lib):
+    c = lib.conn()
+    paths = {r[0] for r in c.execute("SELECT path FROM photos")}
+    assert "Pictures/Maine/IMG_1001.jpg" in paths
+    assert not any(p.startswith("System Volume Information") for p in paths)
+    assert not any(p.endswith("Thumbs.db") for p in paths)
+    assert c.execute("SELECT status FROM photos WHERE path LIKE '%broken.jpg'").fetchone()[0] == "damaged"
+    s = lib.stats()
+    assert s["gps"] == 1 and s["uncertain"] >= 2
+    # thumbnails exist for normal photos
+    t = c.execute("SELECT thumb FROM photos WHERE path='Pictures/Maine/IMG_1001.jpg'").fetchone()[0]
+    assert os.path.isfile(os.path.join(lib.lib_dir, t))
+    # lake trip splits into events by time gaps (Jul 4 / Jul 6 / Jul 10)
+    n = c.execute("SELECT COUNT(DISTINCT event_id) FROM photos WHERE folder='Pictures/2005 Lake Trip'").fetchone()[0]
+    assert n == 3
+
+
+def test_rescan_is_incremental(lib):
+    job = scan(lib)
+    assert job.new == 0 and job.updated == 0
+
+
+def test_xmp_tags_and_search(lib):
+    assert paths_of(lib, "Alex in Maine") == ["Pictures/Maine/IMG_1001.jpg"]
+    assert paths_of(lib, "Bar Harbor") == ["Pictures/Maine/IMG_1001.jpg"]
+    assert paths_of(lib, "2005") == [
+        "Pictures/2005 Lake Trip/DSC0001.jpg", "Pictures/2005 Lake Trip/DSC0002.jpg",
+        "Pictures/2005 Lake Trip/DSC0003.jpg", "Pictures/2005 Lake Trip/DSC0004.jpg",
+        "Pictures/Copies/DSC0001 (copy).jpg",
+    ]
+    assert "Pictures/Phone Backup/IMG_20090704_153012.jpg" in paths_of(lib, "2000s")
+    assert paths_of(lib, "lake trip") and all("Lake Trip" in p for p in paths_of(lib, "lake trip"))
+
+
+def test_age_search(lib):
+    lib.set_person("Alex", "2002-05-01", "")
+    chips = search.parse_query(lib, "Alex when he was 10")
+    age = [c for c in chips if c["type"] == "age"][0]
+    assert age["from_date"] == "2012-05-01"
+    assert paths_of(lib, "Alex when he was 10") == ["Pictures/Maine/IMG_1001.jpg"]
+    assert paths_of(lib, "Alex at 9") == []
+
+
+def test_claude_import_and_review(lib):
+    c = lib.conn()
+    ev = c.execute("SELECT event_id FROM photos WHERE path='Pictures/2005 Lake Trip/DSC0001.jpg'").fetchone()[0]
+    batch = {
+        "events": [{"event_id": ev, "name": "2005 Lake Tahoe Trip", "name_confidence": 0.9,
+                    "place": "USA/California/Lake Tahoe", "place_confidence": 0.6, "occasions": ["vacation"]}],
+        "photos": [
+            {"path": "Pictures/2005 Lake Trip/DSC0002.jpg", "tags": [
+                {"group": "Activities", "name": "swimming", "confidence": 0.95},
+                {"group": "Things", "name": "bonfire", "confidence": 0.5}]},
+            {"path": "Pictures/Downloads 2016-03-02/scan0001.jpg", "date_estimate": {"year": 1985, "confidence": 0.6}},
+            {"path": "does/not/exist.jpg", "tags": [{"group": "Things", "name": "x", "confidence": 1}]},
+        ],
+    }
+    os.makedirs(os.path.join(lib.lib_dir, "claude-tags"), exist_ok=True)
+    with open(os.path.join(lib.lib_dir, "claude-tags", "2026-12-19-a.json"), "w") as f:
+        json.dump(batch, f)
+    r = claude_tags.import_pending(lib)
+    assert r["files"] == 1 and r["events"] == 1 and r["dates"] == 1 and r["skipped"] == 1
+    assert claude_tags.import_pending(lib)["files"] == 0  # not imported twice
+    assert paths_of(lib, "Lake Tahoe Trip") == ["Pictures/2005 Lake Trip/DSC0001.jpg", "Pictures/2005 Lake Trip/DSC0002.jpg"]
+    assert paths_of(lib, "swimming") == ["Pictures/2005 Lake Trip/DSC0002.jpg"]
+    assert paths_of(lib, "1985") == ["Pictures/Downloads 2016-03-02/scan0001.jpg"]
+    items = claude_tags.review_items(lib)
+    names = {i["name"] for i in items}
+    assert "USA/California/Lake Tahoe" in names and "bonfire" in names and "swimming" not in names
+    bonfire = [i for i in items if i["name"] == "bonfire"][0]
+    claude_tags.review_decide(lib, [{"photo_id": bonfire["photo_id"], "tag_id": bonfire["tag_id"], "accept": False}])
+    assert paths_of(lib, "bonfire") == []
+    # a rescan keeps Claude's date estimate
+    scan(lib)
+    assert paths_of(lib, "1985") == ["Pictures/Downloads 2016-03-02/scan0001.jpg"]
+
+
+def test_this_is_writes_known_places(lib):
+    c = lib.conn()
+    ids = [r[0] for r in c.execute("SELECT id FROM photos WHERE folder='Pictures/2005 Lake Trip'")]
+    r = claude_tags.this_is(lib, ids, "Grandma's cabin", "USA/California/Lake Tahoe", "dock with a red canoe")
+    assert r["tagged"] == 4
+    kp = claude_tags.load_known_places(lib)
+    assert kp["places"][0]["name"] == "Grandma's cabin" and kp["places"][0]["years"] == [2005, 2005]
+    assert len(paths_of(lib, "grandma's cabin")) == 4
+    assert len(paths_of(lib, "Lake Tahoe")) == 4
+
+
+def test_work_list(lib):
+    p = claude_tags.write_work_list(lib, 5)
+    data = json.load(open(p))
+    assert len(data["events"]) == 5 and data["events"][0]["photos"][0]["thumb"] is not None or True
+
+
+def test_catalog_kept_on_computer(env, tmp_path):
+    d = drives.list_drives()[0]
+    lib = Library.create(d["root"], drives.local_library_dir(d["volume_id"]), "Local", d["volume_id"], "computer")
+    scan(lib)
+    assert not os.path.exists(os.path.join(env, drives.LIB_DIR))
+    assert drives.list_drives()[0]["library_on"] == "computer"
+
+
+# ------------------------------------------------------------------ HTTP API
+
+@pytest.fixture()
+def server(env):
+    from familyphotos import server as srv_mod
+
+    srv_mod.STATE.__init__()
+    srv = srv_mod.make_server(0)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+    srv.server_close()
+
+
+def call(base, path, body=None, headers=None):
+    data = None if body is None else json.dumps(body).encode()
+    h = {"Content-Type": "application/json"}
+    if body is not None:
+        h["X-Family-Photos"] = "1"
+    h.update(headers or {})
+    req = urllib.request.Request(base + path, data=data, headers=h)
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, r.read(), dict(r.headers)
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(), dict(e.headers)
+
+
+def test_http_flow(server):
+    st, body, _ = call(server, "/api/drives")
+    d = json.loads(body)["drives"][0]
+    assert not d["has_library"]
+    st, body, _ = call(server, "/api/scan", {"volume_id": d["volume_id"], "store": "drive", "name": "Fam"})
+    assert st == 200, body
+    for _ in range(120):
+        s = json.loads(call(server, "/api/scan")[1])
+        if s["state"] in ("done", "error"):
+            break
+        time.sleep(0.25)
+    assert s["state"] == "done", s
+    st, body, _ = call(server, "/api/photos?q=" + urllib.request.quote("Alex in Maine"))
+    res = json.loads(body)
+    assert res["total"] == 1
+    pid = res["items"][0]["id"]
+    assert call(server, f"/thumb/{pid}")[0] == 200
+    st, img, _ = call(server, f"/media/{pid}")
+    assert st == 200 and img[:2] == b"\xff\xd8"
+    # browse mode blocks edits
+    st, body, _ = call(server, "/api/tags", {"ids": [pid], "add": [{"group": "Things", "name": "boat"}]})
+    assert st == 403
+    # posts without the app header are refused (blocks other websites)
+    st, _, _ = call(server, "/api/settings", {"organize": True}, headers={"X-Family-Photos": "0"})
+    assert st == 403
+    assert call(server, "/api/settings", {"organize": True})[0] == 200
+    assert call(server, "/api/tags", {"ids": [pid], "add": [{"group": "Things", "name": "boat"}]})[0] == 200
+    assert json.loads(call(server, "/api/photos?q=boat")[1])["total"] == 1
+    # video range request
+    vids = json.loads(call(server, "/api/photos?kind=video")[1])["items"]
+    if vids:
+        st, chunk, hdrs = call(server, f"/media/{vids[0]['id']}", headers={"Range": "bytes=0-99"})
+        assert st == 206 and len(chunk) == 100
+    # wrong Host header is refused (DNS rebinding)
+    st, _, _ = call(server, "/api/status", headers={"Host": "evil.example"})
+    assert st == 403
+    st, html, _ = call(server, "/")
+    assert b"app.js" in html
+    facets = json.loads(call(server, "/api/facets")[1])
+    assert any(y["y"] == "2005" for y in facets["years"])

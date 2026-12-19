@@ -1,1 +1,58 @@
-# PenwellFamilyOrganizer
+# Family Photos
+
+A portable photo viewer and organizer that lives on each family photo drive.
+Plug in a drive, double-click **Family Photos.exe**, pick the drive, and browse by year,
+person, place, event, activity or thing. No install, no account, nothing uploaded.
+
+* **Any drive.** On start it lists every connected drive and opens the one you pick. The last one
+  you used is offered first.
+* **The library travels with the drive.** Tags, people, events and previews are stored in a
+  `_PhotoLibrary` folder on the drive with paths relative to the drive root, so copying the whole
+  drive to a new one keeps everything, whatever letter Windows gives it.
+* **Never changes your photos.** Scanning only reads files. For an original you never want touched,
+  choose *Keep the catalog on this computer* and the drive is not written to at all.
+* **Search in plain words.** `bonfire in Maine`, `Alex and Sam Christmas reunion`,
+  `Alex when he was 10` (uses birth dates from the People tab), `1990s beach`. The chips under the
+  search box show how it was understood.
+* **Browse vs Organize.** Every drive opens read-only. Tick **Organize** to tag, name people,
+  set dates, confirm events and review Claude's suggestions.
+* **Claude tagging.** Claude reviews events in batches and writes richer tags (specific places when it
+  is sure, occasions, activities, things, settings). See [docs/claude-tags-format.md](docs/claude-tags-format.md).
+* **Teach it places once.** Select photos, choose **This is…**, type *Grandma's lake cabin*. The place
+  goes into `known-places.json` on the drive, and Claude uses it to tag other photos of the same place.
+
+## Using it
+
+1. Download `Family Photos.exe` from the latest [release](../../releases) and copy it to the top of the drive.
+2. Double-click it. A small window opens (keep it open) and your browser shows the app.
+3. Pick the drive. The first time, choose **Scan this drive**. Big drives take a while; later scans only
+   look at new or changed files.
+
+Video previews need `ffmpeg.exe` next to `Family Photos.exe` (optional; videos still play without it).
+
+## What's in `_PhotoLibrary`
+
+| File | What it is |
+| --- | --- |
+| `library.json` | Library name and unique id (so copies of the same library are recognized) |
+| `catalog.sqlite` | Every photo and video, its date and where the date came from, tags, people, events |
+| `thumbs/` | 512px previews |
+| `claude-work/`, `claude-tags/` | Work lists for Claude and its answers |
+| `known-places.json` | Places the family has taught Claude |
+| `plans/` | Proposed file moves/renames, applied only by scripts that ask first and write an undo file |
+
+## Developing
+
+```
+pip install -r requirements.txt pytest
+python -m pytest -q
+python tests/sample_drive.py /tmp/sample          # a fake drive with test images
+FAMILYPHOTOS_ROOTS=/tmp/sample python -m familyphotos
+```
+
+`FAMILYPHOTOS_ROOTS` (path list) replaces drive detection for testing; `FAMILYPHOTOS_DATA` moves the
+app's own settings folder.
+
+Pushing a tag like `v0.1.0` builds `Family Photos.exe` on GitHub Actions and attaches it to a release.
+
+No photos, catalogs or personal data belong in this repository: only code.

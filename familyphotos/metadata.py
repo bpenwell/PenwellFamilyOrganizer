@@ -1,0 +1,422 @@
+"""Read dates, camera, GPS and existing tags from photo and video files.
+
+Everything here is read-only: files are opened for reading and never changed.
+"""
+from __future__ import annotations
+
+import os
+import re
+import struct
+from datetime import datetime, timedelta, timezone
+
+from PIL import Image, ImageOps
+
+try:  # HEIC/HEIF support (iPhone photos) when pillow-heif is installed
+    from pillow_heif import register_heif_opener
+
+    register_heif_opener()
+    HEIF_OK = True
+except Exception:  # pragma: no cover - optional dependency
+    HEIF_OK = False
+
+Image.MAX_IMAGE_PIXELS = 400_000_000  # large panoramas/scans are fine
+
+PHOTO_EXTS = {
+    ".jpg", ".jpeg", ".jpe", ".png", ".gif", ".bmp", ".tif", ".tiff", ".webp",
+    ".heic", ".heif",
+}
+VIDEO_EXTS = {
+    ".mp4", ".m4v", ".mov", ".avi", ".mpg", ".mpeg", ".wmv", ".3gp", ".mts", ".m2ts", ".mkv",
+}
+BROWSER_IMAGE_EXTS = {".jpg", ".jpeg", ".jpe", ".png", ".gif", ".webp", ".bmp"}
+BROWSER_VIDEO_EXTS = {".mp4", ".m4v", ".mov", ".webm"}
+
+# Where a date came from, best first. Anything at or after "folder" is uncertain.
+DATE_SOURCES = ["exif", "xmp", "video", "filename", "claude", "folder", "file"]
+UNCERTAIN_SOURCES = {"folder", "file"}
+
+
+def kind_for(path: str) -> str | None:
+    ext = os.path.splitext(path)[1].lower()
+    if ext in PHOTO_EXTS:
+        return "photo"
+    if ext in VIDEO_EXTS:
+        return "video"
+    return None
+
+
+# ---------------------------------------------------------------- dates
+
+_EXIF_DT = re.compile(r"^(\d{4})[:\-](\d{2})[:\-](\d{2})[ T](\d{2}):(\d{2}):(\d{2})")
+
+
+def parse_exif_datetime(value) -> str | None:
+    if not value:
+        return None
+    if isinstance(value, bytes):
+        value = value.decode("ascii", "ignore")
+    m = _EXIF_DT.match(str(value).strip())
+    if not m:
+        return None
+    y, mo, d, h, mi, s = (int(x) for x in m.groups())
+    if not (1826 <= y <= 2100) or y == 1970 and mo == 1 and d == 1:
+        return None
+    try:
+        return datetime(y, mo, d, h, mi, s).isoformat(timespec="seconds")
+    except ValueError:
+        return None
+
+
+# IMG_20090704_153012, 2009-07-04 15.30.12, VID-20090704-WA0001, PXL_20210101_..., 20090704_153012
+_FILENAME_DT = re.compile(
+    r"(?<!\d)((?:19[7-9]|20[0-4])\d)[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])"
+    r"(?:[ _\-T.]?([01]\d|2[0-3])[-_.:]?([0-5]\d)[-_.:]?([0-5]\d))?(?!\d)"
+)
+_FOLDER_YEAR = re.compile(r"(?<!\d)(19[0-9]\d|20[0-4]\d)(?!\d)")
+
+
+def date_from_filename(name: str) -> str | None:
+    base = os.path.splitext(os.path.basename(name))[0]
+    m = _FILENAME_DT.search(base)
+    if not m:
+        return None
+    y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    h = int(m.group(4) or 0)
+    mi = int(m.group(5) or 0)
+    s = int(m.group(6) or 0)
+    try:
+        return datetime(y, mo, d, h, mi, s).isoformat(timespec="seconds")
+    except ValueError:
+        return None
+
+
+def date_from_folder(rel_folder: str) -> str | None:
+    """A date hint from folder names. Often the download date, so it is 'uncertain'."""
+    parts = [p for p in re.split(r"[\\/]", rel_folder) if p]
+    for part in reversed(parts):
+        m = _FILENAME_DT.search(part)
+        if m:
+            try:
+                return datetime(int(m.group(1)), int(m.group(2)), int(m.group(3))).isoformat(
+                    timespec="seconds"
+                )
+            except ValueError:
+                pass
+        m = _FOLDER_YEAR.search(part)
+        if m:
+            return datetime(int(m.group(1)), 1, 1).isoformat(timespec="seconds")
+    return None
+
+
+# ---------------------------------------------------------------- XMP
+
+_XMP_START = b"<x:xmpmeta"
+_XMP_END = b"</x:xmpmeta>"
+_BAG = {
+    "dc_subject": re.compile(r"<dc:subject>(.*?)</dc:subject>", re.S),
+    "hier": re.compile(r"<lr:hierarchicalSubject>(.*?)</lr:hierarchicalSubject>", re.S),
+    "digikam": re.compile(r"<digiKam:TagsList>(.*?)</digiKam:TagsList>", re.S),
+    "msphoto": re.compile(r"<MicrosoftPhoto:LastKeywordXMP>(.*?)</MicrosoftPhoto:LastKeywordXMP>", re.S),
+}
+_LI = re.compile(r"<rdf:li[^>]*>(.*?)</rdf:li>", re.S)
+_REGION_NAME = re.compile(r"mwg-rs:Name\s*=\s*\"([^\"]+)\"|<mwg-rs:Name>([^<]+)</mwg-rs:Name>")
+_MP_PERSON = re.compile(r"MPReg:PersonDisplayName\s*=\s*\"([^\"]+)\"|<MPReg:PersonDisplayName>([^<]+)</MPReg:PersonDisplayName>")
+_XMP_DATE = re.compile(
+    r"(?:exif:DateTimeOriginal|photoshop:DateCreated|xmp:CreateDate)\s*(?:=\s*\"([^\"]+)\"|>([^<]+)<)"
+)
+
+
+def _unescape(s: str) -> str:
+    return (
+        s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"')
+        .replace("&apos;", "'").replace("&amp;", "&").strip()
+    )
+
+
+def find_xmp(data: bytes) -> str | None:
+    i = data.find(_XMP_START)
+    if i < 0:
+        return None
+    j = data.find(_XMP_END, i)
+    if j < 0:
+        return None
+    return data[i : j + len(_XMP_END)].decode("utf-8", "replace")
+
+
+# Top-level keyword groups we understand in hierarchical tags.
+KNOWN_GROUPS = {
+    "people": "People", "person": "People", "persons": "People", "faces": "People",
+    "places": "Places", "place": "Places", "location": "Places", "locations": "Places",
+    "events": "Events", "event": "Events",
+    "occasions": "Occasions", "occasion": "Occasions",
+    "activities": "Activities", "activity": "Activities",
+    "things": "Things", "objects": "Things",
+    "setting": "Setting", "settings": "Setting", "scenes": "Setting",
+}
+
+
+def parse_xmp_tags(xmp: str) -> list[tuple[str, str]]:
+    """Return (group, name) pairs from an XMP packet."""
+    tags: set[tuple[str, str]] = set()
+    hier_leaves: set[str] = set()
+    for key in ("hier", "digikam", "msphoto"):
+        for block in _BAG[key].findall(xmp):
+            for raw in _LI.findall(block):
+                val = _unescape(raw)
+                sep = "|" if key == "hier" else "/"
+                parts = [p.strip() for p in val.replace("|", "/").split("/") if p.strip()] if sep else [val]
+                if not parts:
+                    continue
+                group = KNOWN_GROUPS.get(parts[0].lower())
+                if group and len(parts) > 1:
+                    tags.add((group, "/".join(parts[1:])))
+                    hier_leaves.add(parts[-1].lower())
+                elif len(parts) > 1:
+                    tags.add(("Keywords", "/".join(parts)))
+                    hier_leaves.add(parts[-1].lower())
+    for block in _BAG["dc_subject"].findall(xmp):
+        for raw in _LI.findall(block):
+            val = _unescape(raw)
+            if val and val.lower() not in hier_leaves:
+                tags.add(("Keywords", val))
+    for rx in (_REGION_NAME, _MP_PERSON):
+        for a, b in rx.findall(xmp):
+            name = _unescape(a or b)
+            if name:
+                tags.add(("People", name))
+    return sorted(tags)
+
+
+def parse_xmp_date(xmp: str) -> str | None:
+    for a, b in _XMP_DATE.findall(xmp):
+        val = (a or b).strip()
+        dt = parse_exif_datetime(val.replace("T", " ")[:19]) if len(val) >= 19 else None
+        if not dt and re.match(r"^\d{4}-\d{2}-\d{2}$", val):
+            dt = val + "T00:00:00"
+        if dt:
+            return dt
+    return None
+
+
+def read_sidecar_xmp(abs_path: str) -> str | None:
+    base, _ = os.path.splitext(abs_path)
+    for cand in (abs_path + ".xmp", base + ".xmp", abs_path + ".XMP", base + ".XMP"):
+        if os.path.isfile(cand):
+            try:
+                with open(cand, "rb") as f:
+                    return find_xmp(f.read(4_000_000))
+            except OSError:
+                return None
+    return None
+
+
+# ---------------------------------------------------------------- GPS
+
+
+def _ratio(v) -> float:
+    try:
+        return float(v)
+    except Exception:
+        try:
+            return v[0] / v[1]
+        except Exception:
+            return 0.0
+
+
+def _dms(vals, ref) -> float | None:
+    try:
+        d, m, s = (_ratio(x) for x in vals)
+    except Exception:
+        return None
+    out = d + m / 60 + s / 3600
+    if ref in ("S", "W", b"S", b"W"):
+        out = -out
+    return out
+
+
+# ---------------------------------------------------------------- video
+
+
+_MAC_EPOCH = datetime(1904, 1, 1, tzinfo=timezone.utc)
+
+
+def mp4_creation_time(path: str) -> str | None:
+    """Read the creation time from an MP4/MOV 'mvhd' atom without loading the file."""
+    try:
+        with open(path, "rb") as f:
+            size_total = os.fstat(f.fileno()).st_size
+            pos = 0
+            while pos < size_total:
+                f.seek(pos)
+                hdr = f.read(8)
+                if len(hdr) < 8:
+                    return None
+                size, typ = struct.unpack(">I4s", hdr)
+                header = 8
+                if size == 1:
+                    size = struct.unpack(">Q", f.read(8))[0]
+                    header = 16
+                elif size == 0:
+                    size = size_total - pos
+                if typ == b"moov":
+                    return _find_mvhd(f, pos + header, pos + size)
+                if size < header:
+                    return None
+                pos += size
+    except OSError:
+        return None
+    return None
+
+
+def _find_mvhd(f, start: int, end: int) -> str | None:
+    pos = start
+    while pos < end:
+        f.seek(pos)
+        hdr = f.read(8)
+        if len(hdr) < 8:
+            return None
+        size, typ = struct.unpack(">I4s", hdr)
+        if size < 8:
+            return None
+        if typ == b"mvhd":
+            version = f.read(1)[0]
+            f.read(3)
+            if version == 1:
+                secs = struct.unpack(">Q", f.read(8))[0]
+            else:
+                secs = struct.unpack(">I", f.read(4))[0]
+            if secs <= 0:
+                return None
+            dt = _MAC_EPOCH + timedelta(seconds=secs)
+            if dt.year < 1980 or dt.year > 2100:
+                return None
+            return dt.replace(tzinfo=None).isoformat(timespec="seconds")
+        pos += size
+    return None
+
+
+# ---------------------------------------------------------------- main entry
+
+
+def read_metadata(abs_path: str, rel_path: str) -> dict:
+    """Collect everything we can learn about one file without changing it."""
+    kind = kind_for(abs_path)
+    info: dict = {
+        "kind": kind,
+        "width": None,
+        "height": None,
+        "taken_at": None,
+        "date_source": None,
+        "camera_make": None,
+        "camera_model": None,
+        "lat": None,
+        "lon": None,
+        "orientation": None,
+        "tags": [],
+        "error": None,
+    }
+    candidates: dict[str, str] = {}
+    xmp = None
+
+    if kind == "photo":
+        try:
+            with Image.open(abs_path) as img:
+                info["width"], info["height"] = img.size
+                exif = img.getexif()
+                if exif:
+                    info["camera_make"] = (str(exif.get(271) or "").strip("\x00 ") or None)
+                    info["camera_model"] = (str(exif.get(272) or "").strip("\x00 ") or None)
+                    info["orientation"] = exif.get(274)
+                    if info["orientation"] in (5, 6, 7, 8):
+                        info["width"], info["height"] = info["height"], info["width"]
+                    sub = exif.get_ifd(0x8769)
+                    dt = parse_exif_datetime(sub.get(36867) or sub.get(36868) or exif.get(306))
+                    if dt:
+                        candidates["exif"] = dt
+                    gps = exif.get_ifd(0x8825)
+                    if gps and 2 in gps and 4 in gps:
+                        lat = _dms(gps[2], gps.get(1))
+                        lon = _dms(gps[4], gps.get(3))
+                        if lat is not None and lon is not None and (abs(lat) > 1e-6 or abs(lon) > 1e-6):
+                            info["lat"], info["lon"] = round(lat, 6), round(lon, 6)
+                raw_xmp = img.info.get("xmp") or img.info.get("XML:com.adobe.xmp")
+                if raw_xmp:
+                    xmp = raw_xmp.decode("utf-8", "replace") if isinstance(raw_xmp, bytes) else str(raw_xmp)
+        except Exception as e:  # unreadable/damaged file
+            info["error"] = f"{type(e).__name__}: {e}"[:200]
+        if xmp is None:
+            try:
+                with open(abs_path, "rb") as f:
+                    xmp = find_xmp(f.read(2_000_000))
+            except OSError:
+                pass
+    elif kind == "video":
+        dt = mp4_creation_time(abs_path) if abs_path.lower().endswith((".mp4", ".m4v", ".mov", ".3gp")) else None
+        if dt:
+            candidates["video"] = dt
+
+    side = read_sidecar_xmp(abs_path)
+    for packet in (xmp, side):
+        if packet:
+            info["tags"].extend(parse_xmp_tags(packet))
+            dt = parse_xmp_date(packet)
+            if dt and "xmp" not in candidates:
+                candidates["xmp"] = dt
+
+    fn = date_from_filename(rel_path)
+    if fn:
+        candidates["filename"] = fn
+    folder_dt = date_from_folder(os.path.dirname(rel_path))
+    if folder_dt:
+        candidates["folder"] = folder_dt
+    try:
+        mtime = os.path.getmtime(abs_path)
+        candidates["file"] = datetime.fromtimestamp(mtime).isoformat(timespec="seconds")
+    except OSError:
+        pass
+
+    for src in DATE_SOURCES:
+        if src in candidates:
+            info["taken_at"], info["date_source"] = candidates[src], src
+            break
+    info["tags"] = sorted(set(info["tags"]))
+    return info
+
+
+def make_thumbnail(abs_path: str, out_path: str, size: int = 512) -> bool:
+    """Write a small JPEG preview. Returns False if the image can't be read."""
+    try:
+        with Image.open(abs_path) as img:
+            try:
+                img.draft("RGB", (size * 2, size * 2))
+            except Exception:
+                pass
+            img = ImageOps.exif_transpose(img)
+            if img.mode not in ("RGB", "L"):
+                bg = Image.new("RGB", img.size, (255, 255, 255))
+                try:
+                    bg.paste(img, mask=img.convert("RGBA").split()[-1])
+                    img = bg
+                except Exception:
+                    img = img.convert("RGB")
+            img.thumbnail((size, size), Image.Resampling.LANCZOS)
+            os.makedirs(os.path.dirname(out_path), exist_ok=True)
+            img.convert("RGB").save(out_path, "JPEG", quality=82, optimize=True)
+        return True
+    except Exception:
+        return False
+
+
+def render_jpeg(abs_path: str, max_side: int = 2400) -> bytes | None:
+    """For formats a browser can't show (HEIC, TIFF), render a JPEG preview in memory."""
+    import io
+
+    try:
+        with Image.open(abs_path) as img:
+            img = ImageOps.exif_transpose(img).convert("RGB")
+            img.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            img.save(buf, "JPEG", quality=88)
+            return buf.getvalue()
+    except Exception:
+        return None

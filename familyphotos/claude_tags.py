@@ -1,0 +1,271 @@
+"""Exchange files between the app and Claude's tagging runs.
+
+Claude never edits the catalog directly. It reads a work list the app writes
+(claude-work/next-events.json plus thumbnails), and writes its answers as JSON
+files into claude-tags/. The app imports those files: confident tags are applied,
+uncertain ones go to the Review screen. See docs/claude-tags-format.md.
+"""
+from __future__ import annotations
+
+import glob
+import json
+import os
+import re
+
+from . import paths
+from .catalog import Library, now
+
+AUTO_APPLY = 0.8  # at or above: applied; below: sent to Review
+GROUPS = {"People", "Places", "Events", "Occasions", "Activities", "Things", "Setting", "Keywords"}
+
+
+# ------------------------------------------------------------------ import
+
+def import_pending(lib: Library) -> dict:
+    """Import every claude-tags/*.json not imported before."""
+    c = lib.conn()
+    done = {r[0] for r in c.execute("SELECT filename FROM imports")}
+    results = {"files": 0, "applied": 0, "review": 0, "events": 0, "dates": 0, "skipped": 0, "errors": []}
+    folder = os.path.join(lib.lib_dir, "claude-tags")
+    for path in sorted(glob.glob(os.path.join(folder, "*.json"))):
+        name = os.path.basename(path)
+        if name in done:
+            continue
+        data = paths.read_json(path)
+        if not isinstance(data, dict):
+            results["errors"].append(f"{name}: not valid JSON")
+            continue
+        r = import_batch(lib, data)
+        c.execute(
+            "INSERT OR REPLACE INTO imports(filename, imported_at, summary) VALUES (?,?,?)",
+            (name, now(), json.dumps(r)),
+        )
+        c.commit()
+        results["files"] += 1
+        for k in ("applied", "review", "events", "dates", "skipped"):
+            results[k] += r[k]
+    return results
+
+
+def _status_for(conf: float) -> str:
+    return "ok" if conf >= AUTO_APPLY else "review"
+
+
+def _clean_group(g: str) -> str | None:
+    g = (g or "").strip().title()
+    return g if g in GROUPS else None
+
+
+def import_batch(lib: Library, data: dict) -> dict:
+    c = lib.conn()
+    r = {"applied": 0, "review": 0, "events": 0, "dates": 0, "skipped": 0}
+    ids_by_path = {}
+
+    def photo_id(path: str):
+        if path not in ids_by_path:
+            row = c.execute("SELECT id FROM photos WHERE path=?", (path.replace("\\", "/").lstrip("/"),)).fetchone()
+            ids_by_path[path] = row[0] if row else None
+        return ids_by_path[path]
+
+    for ev in data.get("events", []) or []:
+        eid = ev.get("event_id")
+        row = c.execute("SELECT id, status FROM events WHERE id=?", (eid,)).fetchone() if eid else None
+        if not row:
+            r["skipped"] += 1
+            continue
+        if row["status"] == "confirmed":  # the family already settled this event
+            continue
+        members = [x[0] for x in c.execute("SELECT id FROM photos WHERE event_id=? AND status!='missing'", (eid,))]
+        name, name_conf = ev.get("name"), float(ev.get("name_confidence", ev.get("confidence", 0.5)))
+        place, place_conf = ev.get("place"), float(ev.get("place_confidence", 0.5))
+        c.execute(
+            "UPDATE events SET name=COALESCE(?, name), place=COALESCE(?, place), source='claude', status=? WHERE id=?",
+            (name, place, "tagged" if min(name_conf, place_conf if place else 1) >= AUTO_APPLY else "review", eid),
+        )
+        for pid in members:
+            if name:
+                lib.set_tag(pid, "Events", name, "claude", name_conf, _status_for(name_conf))
+            if place:
+                lib.set_tag(pid, "Places", place, "claude", place_conf, _status_for(place_conf))
+            if ev.get("general_place"):
+                lib.set_tag(pid, "Setting", ev["general_place"], "claude", 0.9, "ok")
+            for occ in ev.get("occasions", []) or []:
+                oc_name, oc_conf = (occ, 0.85) if isinstance(occ, str) else (occ.get("name"), float(occ.get("confidence", 0.8)))
+                if oc_name:
+                    lib.set_tag(pid, "Occasions", oc_name, "claude", oc_conf, _status_for(oc_conf))
+        if ev.get("date_estimate"):
+            r["dates"] += _apply_date_estimate(lib, members, ev["date_estimate"])
+        r["events"] += 1
+
+    for ph in data.get("photos", []) or []:
+        pid = photo_id(ph.get("path", ""))
+        if not pid:
+            r["skipped"] += 1
+            continue
+        for t in ph.get("tags", []) or []:
+            grp = _clean_group(t.get("group"))
+            nm = (t.get("name") or "").strip()
+            if not grp or not nm:
+                r["skipped"] += 1
+                continue
+            conf = float(t.get("confidence", 0.7))
+            st = _status_for(conf)
+            lib.set_tag(pid, grp, nm, "claude", conf, st, t.get("note"))
+            r["applied" if st == "ok" else "review"] += 1
+        if ph.get("date_estimate"):
+            r["dates"] += _apply_date_estimate(lib, [pid], ph["date_estimate"])
+    c.commit()
+    return r
+
+
+def _apply_date_estimate(lib: Library, pids: list[int], est: dict) -> int:
+    """Only replaces dates we already consider uncertain (folder / file-modified dates)."""
+    c = lib.conn()
+    date = est.get("date")
+    if not date and est.get("year"):
+        date = f"{int(est['year']):04d}-{int(est.get('month', 1)):02d}-01"
+    if not date or not re.match(r"^\d{4}-\d{2}-\d{2}", str(date)):
+        return 0
+    if float(est.get("confidence", 0.5)) < 0.5:
+        return 0
+    n = 0
+    for pid in pids:
+        cur = c.execute(
+            "UPDATE photos SET taken_at=?, date_source='claude' WHERE id=? AND date_source IN ('folder','file')",
+            (str(date)[:10] + "T12:00:00", pid),
+        )
+        n += cur.rowcount
+    return n
+
+
+# ------------------------------------------------------------------ work list for Claude
+
+def write_work_list(lib: Library, max_events: int = 40) -> str:
+    """Write claude-work/next-events.json: the next untagged events with their thumbnails."""
+    c = lib.conn()
+    events = c.execute(
+        "SELECT * FROM events WHERE status='untagged' AND photo_count > 0 ORDER BY start_at LIMIT ?", (max_events,)
+    ).fetchall()
+    people = {r["name"]: r["birth_date"] for r in c.execute("SELECT name, birth_date FROM people")}
+    out = {
+        "generated": now(),
+        "library_id": lib.info.get("id"),
+        "instructions": "See docs/claude-tags-format.md in the app repo. Write results to claude-tags/<date>-<batch>.json.",
+        "known_places_file": "known-places.json",
+        "people": people,
+        "events": [],
+    }
+    for ev in events:
+        photos = c.execute(
+            "SELECT id, path, taken_at, date_source, thumb, lat, lon FROM photos WHERE event_id=? AND status!='missing'"
+            " ORDER BY taken_at",
+            (ev["id"],),
+        ).fetchall()
+        out["events"].append({
+            "event_id": ev["id"],
+            "folder": ev["folder"],
+            "start": ev["start_at"],
+            "end": ev["end_at"],
+            "photo_count": ev["photo_count"],
+            "photos": [
+                {
+                    "path": p["path"], "thumb": p["thumb"], "taken_at": p["taken_at"],
+                    "date_source": p["date_source"], "gps": [p["lat"], p["lon"]] if p["lat"] is not None else None,
+                    "tags": [f"{t['grp']}/{t['name']}" for t in lib.photo_tags(p["id"]) if t["status"] != "rejected"],
+                }
+                for p in photos
+            ],
+        })
+    dest = os.path.join(lib.lib_dir, "claude-work", "next-events.json")
+    paths.write_json(dest, out)
+    return dest
+
+
+# ------------------------------------------------------------------ known places ("This is...")
+
+def known_places_path(lib: Library) -> str:
+    return os.path.join(lib.lib_dir, "known-places.json")
+
+
+def load_known_places(lib: Library) -> dict:
+    data = paths.read_json(known_places_path(lib)) or {}
+    data.setdefault("version", 1)
+    data.setdefault("places", [])
+    return data
+
+
+def this_is(lib: Library, photo_ids: list[int], name: str, location: str = "", cues: str = "",
+            kind: str = "place", by: str = "") -> dict:
+    """The family says 'these photos are <name>'. Tag them and remember the place for Claude."""
+    name = name.strip()
+    location = location.strip().strip("/")
+    if not name or not photo_ids:
+        raise ValueError("Pick some photos and type a name.")
+    c = lib.conn()
+    tag_name = f"{location}/{name}" if location and kind == "place" else name
+    grp = {"place": "Places", "event": "Events", "person": "People"}.get(kind, "Places")
+    rows = c.execute(
+        "SELECT id, path, taken_at, event_id FROM photos WHERE id IN (%s)" % ",".join("?" * len(photo_ids)),
+        photo_ids,
+    ).fetchall()
+    for r in rows:
+        lib.set_tag(r["id"], grp, tag_name, "user", 1.0, "ok", note=f"This is... {by}".strip())
+    c.commit()
+    if grp != "Places":
+        return {"tagged": len(rows), "tag": tag_name}
+    years = sorted({int(r["taken_at"][:4]) for r in rows if r["taken_at"]})
+    data = load_known_places(lib)
+    entry = next((p for p in data["places"] if p["name"].lower() == name.lower()), None)
+    if entry is None:
+        entry = {"name": name, "location": location, "tag": tag_name, "years": [], "confirmed_photos": [],
+                 "visual_cues": "", "notes": [], "added": now()}
+        data["places"].append(entry)
+    if location:
+        entry["location"] = location
+        entry["tag"] = tag_name
+    if years:
+        allyears = sorted(set(entry.get("years", [])) | {years[0], years[-1]})
+        entry["years"] = [allyears[0], allyears[-1]]
+    paths_list = entry.setdefault("confirmed_photos", [])
+    for r in rows:
+        if r["path"] not in paths_list:
+            paths_list.append(r["path"])
+    if cues:
+        entry["visual_cues"] = (entry.get("visual_cues", "") + "; " + cues).strip("; ")
+    entry["updated"] = now()
+    entry.setdefault("notes", []).append({"at": now(), "by": by or "app", "photos": len(rows)})
+    paths.write_json(known_places_path(lib), data)
+    return {"tagged": len(rows), "tag": tag_name, "place": entry}
+
+
+# ------------------------------------------------------------------ review queue
+
+def review_items(lib: Library, limit: int = 200) -> list[dict]:
+    rows = lib.conn().execute(
+        "SELECT pt.photo_id, pt.tag_id, pt.confidence, pt.source, pt.note, t.grp, t.name, p.thumb, p.path, p.taken_at"
+        " FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id JOIN photos p ON p.id=pt.photo_id"
+        " WHERE pt.status='review' ORDER BY t.grp, t.name, p.taken_at LIMIT ?",
+        (limit,),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def review_decide(lib: Library, decisions: list[dict]) -> int:
+    """decisions: [{photo_id, tag_id, accept: bool}] or [{tag_id, accept, all: true}] for every photo with that tag."""
+    c = lib.conn()
+    n = 0
+    for d in decisions:
+        status = "ok" if d.get("accept") else "rejected"
+        if d.get("all"):
+            cur = c.execute(
+                "UPDATE photo_tags SET status=?, source='user', updated_at=? WHERE tag_id=? AND status='review'",
+                (status, now(), d["tag_id"]),
+            )
+        else:
+            cur = c.execute(
+                "UPDATE photo_tags SET status=?, source='user', updated_at=? WHERE photo_id=? AND tag_id=?",
+                (status, now(), d["photo_id"], d["tag_id"]),
+            )
+        n += cur.rowcount
+    c.commit()
+    return n

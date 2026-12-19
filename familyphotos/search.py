@@ -1,0 +1,295 @@
+"""Turn a plain-English search into filters, and run filters against the catalog.
+
+"Ben and Megan Christmas family reunion" -> person:Ben, person:Megan, occasion:Christmas, text:family reunion
+"bonfire in Maine"                       -> thing:bonfire, place:Maine
+"Ben when he was 10"                     -> person:Ben + age 10 (from Ben's birth date)
+"1990s beach"                            -> decade 1990s, setting:beach
+"""
+from __future__ import annotations
+
+import re
+from datetime import date
+
+from .catalog import Library
+
+STOPWORDS = {
+    "a", "an", "and", "the", "of", "in", "on", "at", "to", "for", "with", "from", "during", "by",
+    "find", "show", "me", "us", "we", "our", "my", "all", "any", "some", "photos", "photo", "pictures",
+    "picture", "pics", "pic", "videos", "video", "images", "image", "of", "where", "is", "are", "was",
+    "were", "when", "he", "she", "they", "them", "his", "her", "their", "playing", "doing", "having",
+    "time", "times", "trip", "around", "near", "family's", "that", "this", "those", "these",
+}
+AGE_RX = re.compile(
+    r"\b(?:when\s+(?:he|she|they|i)\s+(?:was|were|turned)|at\s+age|aged?|at|turning|turned)\s+(\d{1,3})\b"
+    r"(?:\s*(?:years?\s*old|yrs?|yo))?",
+    re.I,
+)
+AGE_AFTER_RX = re.compile(r"\b(\d{1,3})\s*(?:years?\s*old|yrs?\s*old|yo)\b", re.I)
+YEAR_RX = re.compile(r"\b(18[5-9]\d|19\d\d|20[0-4]\d)\b")
+DECADE_RX = re.compile(r"\b(?:the\s+)?(?:(18|19|20)(\d)0'?s|'?(\d)0s)\b", re.I)
+YEAR_RANGE_RX = re.compile(r"\b(18[5-9]\d|19\d\d|20[0-4]\d)\s*(?:-|to|through|until)\s*(18[5-9]\d|19\d\d|20[0-4]\d)\b")
+GROUP_LABEL = {
+    "People": "person", "Places": "place", "Events": "event", "Occasions": "occasion",
+    "Activities": "activity", "Things": "thing", "Setting": "setting", "Keywords": "keyword",
+}
+
+
+def _norm(s: str) -> str:
+    s = s.lower().replace("-", "").replace("\u2019", "'")
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9' ]+", " ", s)).strip()
+
+
+def _singular(w: str) -> str:
+    if len(w) > 3 and w.endswith("ies"):
+        return w[:-3] + "y"
+    if len(w) > 3 and w.endswith("es") and w[-3] in "sxz":
+        return w[:-2]
+    if len(w) > 3 and w.endswith("s") and not w.endswith("ss"):
+        return w[:-1]
+    return w
+
+
+def _vocabulary(lib: Library) -> dict[str, list[dict]]:
+    """phrase -> tags it can mean. Places match on any part of their path."""
+    vocab: dict[str, list[dict]] = {}
+
+    def add(phrase: str, tag: dict) -> None:
+        p = _norm(phrase)
+        if not p:
+            return
+        for key in {p, " ".join(_singular(w) for w in p.split())}:
+            lst = vocab.setdefault(key, [])
+            if tag not in lst:
+                lst.append(tag)
+
+    c = lib.conn()
+    for r in c.execute("SELECT id, grp, name FROM tags"):
+        tag = {"id": r["id"], "grp": r["grp"], "name": r["name"]}
+        add(r["name"], tag)
+        if "/" in r["name"]:
+            for part in r["name"].split("/"):
+                add(part, tag)
+        if r["grp"] == "Events":  # "2005 Lake Tahoe Trip" also answers to "Lake Tahoe Trip"
+            add(YEAR_RX.sub("", r["name"]), tag)
+    for r in c.execute("SELECT name, aliases FROM people WHERE aliases IS NOT NULL AND aliases != ''"):
+        tid = lib.tag_id("People", r["name"], create=False)
+        if tid:
+            for alias in r["aliases"].split(","):
+                add(alias, {"id": tid, "grp": "People", "name": r["name"]})
+    return vocab
+
+
+def parse_query(lib: Library, q: str) -> list[dict]:
+    """Split a search into chips. Each chip is one condition; all chips must match."""
+    chips: list[dict] = []
+    if not q or not q.strip():
+        return chips
+    text = q.strip()
+    vocab = _vocabulary(lib)
+    people_names = {
+        _norm(r["name"]): r["name"] for r in lib.conn().execute("SELECT name FROM tags WHERE grp='People'")
+    }
+
+    # ages: "Ben when he was 10", "Ben at 10", "Ben age 10", "Ben 10 years old"
+    age = None
+    m = AGE_RX.search(text) or AGE_AFTER_RX.search(text)
+    if m:
+        before = _norm(text[: m.start()]).split()
+        if any(w in people_names or " ".join(before[-2:]) in people_names or w in vocab for w in before[-3:]):
+            age = int(m.group(1))
+            text = text[: m.start()] + " " + text[m.end():]
+
+    # year ranges, decades and single years
+    for m in list(YEAR_RANGE_RX.finditer(text)):
+        chips.append({"type": "years", "from": int(m.group(1)), "to": int(m.group(2)),
+                      "label": f"{m.group(1)}–{m.group(2)}"})
+    text = YEAR_RANGE_RX.sub(" ", text)
+    for m in list(DECADE_RX.finditer(text)):
+        if m.group(1):
+            start = int(m.group(1) + m.group(2) + "0")
+        else:
+            d = int(m.group(3))
+            start = (1900 if d >= 3 else 2000) + d * 10
+        chips.append({"type": "years", "from": start, "to": start + 9, "label": f"{start}s"})
+    text = DECADE_RX.sub(" ", text)
+    for m in list(YEAR_RX.finditer(text)):
+        y = int(m.group(1))
+        chips.append({"type": "years", "from": y, "to": y, "label": str(y)})
+    text = YEAR_RX.sub(" ", text)
+
+    words = _norm(text).split()
+    i = 0
+    leftovers: list[str] = []
+    while i < len(words):
+        matched = False
+        for n in range(min(6, len(words) - i), 0, -1):
+            phrase = " ".join(words[i : i + n])
+            if n == 1 and phrase in STOPWORDS:
+                break
+            cands = vocab.get(phrase) or vocab.get(" ".join(_singular(w) for w in words[i : i + n]))
+            if cands:
+                grps = sorted({t["grp"] for t in cands})
+                label_grp = GROUP_LABEL.get(grps[0], "tag") if len(grps) == 1 else "tag"
+                shown = cands[0]["name"].split("/")[-1] if len(cands) == 1 else phrase
+                chips.append({"type": "tag", "tag_ids": [t["id"] for t in cands], "group": label_grp,
+                              "label": shown, "phrase": phrase})
+                i += n
+                matched = True
+                break
+        if not matched:
+            if words[i] not in STOPWORDS:
+                leftovers.append(words[i])
+            i += 1
+
+    if age is not None:
+        person_chips = [ch for ch in chips if ch["type"] == "tag" and ch["group"] == "person"]
+        if person_chips:
+            pc = person_chips[0]
+            row = lib.conn().execute(
+                "SELECT p.name, p.birth_date FROM people p JOIN tags t ON t.name = p.name COLLATE NOCASE"
+                " WHERE t.id IN (%s)" % ",".join("?" * len(pc["tag_ids"])), pc["tag_ids"]
+            ).fetchone()
+            chip = {"type": "age", "age": age, "person": pc["label"], "label": f"{pc['label']} age {age}"}
+            if row and row["birth_date"]:
+                chip.update(_age_range(row["birth_date"], age))
+            else:
+                chip["missing_birth_date"] = True
+                chip["label"] += " (add birth date)"
+            chips.append(chip)
+
+    if leftovers:
+        chips.append({"type": "text", "text": " ".join(leftovers), "label": " ".join(leftovers)})
+    return chips
+
+
+def _age_range(birth: str, age: int) -> dict:
+    parts = [int(x) for x in re.findall(r"\d+", birth)[:3]]
+    y = parts[0]
+    mo = parts[1] if len(parts) > 1 else 1
+    d = parts[2] if len(parts) > 2 else 1
+    try:
+        start = date(y + age, mo, d)
+    except ValueError:
+        start = date(y + age, mo, 28)
+    try:
+        end = date(y + age + 1, mo, d)
+    except ValueError:
+        end = date(y + age + 1, mo, 28)
+    return {"from_date": start.isoformat(), "to_date": end.isoformat()}
+
+
+def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, list]:
+    where = ["p.status != 'missing'"]
+    args: list = []
+    for ch in chips:
+        if ch["type"] == "tag":
+            qs = ",".join("?" * len(ch["tag_ids"]))
+            where.append(
+                f"p.id IN (SELECT photo_id FROM photo_tags WHERE status!='rejected' AND tag_id IN ({qs}))"
+            )
+            args.extend(ch["tag_ids"])
+        elif ch["type"] == "years":
+            where.append("CAST(substr(p.taken_at,1,4) AS INTEGER) BETWEEN ? AND ?")
+            args.extend([ch["from"], ch["to"]])
+        elif ch["type"] == "age" and ch.get("from_date"):
+            where.append("p.taken_at >= ? AND p.taken_at < ?")
+            args.extend([ch["from_date"], ch["to_date"]])
+        elif ch["type"] == "text":
+            for w in ch["text"].split():
+                like = f"%{w}%"
+                where.append(
+                    "(p.path LIKE ? OR p.id IN (SELECT pt.photo_id FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
+                    " WHERE pt.status!='rejected' AND t.name LIKE ?) OR p.event_id IN"
+                    " (SELECT id FROM events WHERE name LIKE ? OR place LIKE ?))"
+                )
+                args.extend([like, like, like, like])
+
+    # sidebar filters
+    for tid in params.get("tag", []):
+        where.append("p.id IN (SELECT photo_id FROM photo_tags WHERE status!='rejected' AND tag_id=?)")
+        args.append(int(tid))
+    if params.get("year"):
+        where.append("substr(p.taken_at,1,4) = ?")
+        args.append(params["year"][0])
+    if params.get("kind"):
+        where.append("p.kind = ?")
+        args.append(params["kind"][0])
+    if params.get("camera"):
+        where.append("COALESCE(p.camera_model, '') = ?")
+        args.append(params["camera"][0])
+    if params.get("folder"):
+        f = params["folder"][0]
+        where.append("(p.folder = ? OR p.folder LIKE ?)")
+        args.extend([f, f + "/%"])
+    if params.get("event"):
+        where.append("p.event_id = ?")
+        args.append(int(params["event"][0]))
+    if params.get("uncertain"):
+        where.append("p.date_source IN ('folder','file')")
+    if params.get("untagged"):
+        where.append("p.id NOT IN (SELECT photo_id FROM photo_tags WHERE status!='rejected')")
+    if params.get("gps"):
+        where.append("p.lat IS NOT NULL")
+    if params.get("dupes"):
+        where.append("p.quick_hash IN (SELECT quick_hash FROM photos WHERE status!='missing'"
+                     " GROUP BY quick_hash HAVING COUNT(*) > 1)")
+    if params.get("status"):
+        where[0] = "p.status = ?"
+        args.insert(0, params["status"][0])
+    return " AND ".join(where), args
+
+
+def find_photos(lib: Library, params: dict) -> dict:
+    q = (params.get("q") or [""])[0]
+    chips = parse_query(lib, q)
+    where, args = build_where(lib, params, chips)
+    order = "ASC" if (params.get("order") or ["desc"])[0] == "asc" else "DESC"
+    if params.get("dupes"):
+        order_sql = f"p.quick_hash, p.taken_at {order}"
+    else:
+        order_sql = f"p.taken_at IS NULL, p.taken_at {order}, p.path"
+    limit = min(int((params.get("limit") or ["300"])[0]), 1000)
+    offset = int((params.get("offset") or ["0"])[0])
+    c = lib.conn()
+    total = c.execute(f"SELECT COUNT(*) FROM photos p WHERE {where}", args).fetchone()[0]
+    rows = c.execute(
+        f"SELECT p.id, p.path, p.filename, p.kind, p.taken_at, p.date_source, p.width, p.height, p.thumb,"
+        f" p.status FROM photos p WHERE {where} ORDER BY {order_sql} LIMIT ? OFFSET ?",
+        args + [limit, offset],
+    ).fetchall()
+    return {"total": total, "offset": offset, "items": [dict(r) for r in rows], "chips": chips}
+
+
+def facets(lib: Library, params: dict) -> dict:
+    """Counts for the sidebar, narrowed by the current search."""
+    q = (params.get("q") or [""])[0]
+    chips = parse_query(lib, q)
+    where, args = build_where(lib, params, chips)
+    c = lib.conn()
+    years = c.execute(
+        f"SELECT substr(p.taken_at,1,4) y, COUNT(*) n, SUM(p.date_source IN ('folder','file')) unsure"
+        f" FROM photos p WHERE {where} AND p.taken_at IS NOT NULL GROUP BY y ORDER BY y DESC",
+        args,
+    ).fetchall()
+    tags = c.execute(
+        f"SELECT t.id, t.grp, t.name, COUNT(*) n FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
+        f" JOIN photos p ON p.id=pt.photo_id WHERE pt.status!='rejected' AND {where}"
+        f" GROUP BY t.id ORDER BY t.grp, n DESC",
+        args,
+    ).fetchall()
+    cameras = c.execute(
+        f"SELECT COALESCE(p.camera_model,'') cam, COUNT(*) n FROM photos p WHERE {where}"
+        f" GROUP BY cam ORDER BY n DESC LIMIT 30",
+        args,
+    ).fetchall()
+    kinds = c.execute(f"SELECT p.kind, COUNT(*) n FROM photos p WHERE {where} GROUP BY p.kind", args).fetchall()
+    groups: dict[str, list] = {}
+    for r in tags:
+        groups.setdefault(r["grp"], []).append({"id": r["id"], "name": r["name"], "n": r["n"]})
+    return {
+        "years": [dict(r) for r in years],
+        "tags": groups,
+        "cameras": [dict(r) for r in cameras],
+        "kinds": [dict(r) for r in kinds],
+        "chips": chips,
+    }

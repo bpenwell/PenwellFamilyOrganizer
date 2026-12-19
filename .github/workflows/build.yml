@@ -1,0 +1,60 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: pip install -r requirements.txt pytest
+      - run: python -m pytest -q
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pytest pyinstaller
+      - run: python -m pytest -q
+      - name: Build Family Photos.exe
+        run: >
+          pyinstaller --noconfirm --onefile --console
+          --name "Family Photos"
+          --add-data "familyphotos/web;familyphotos/web"
+          --collect-submodules pillow_heif
+          run_app.py
+      - name: Smoke test the exe
+        shell: pwsh
+        run: |
+          $env:FAMILYPHOTOS_NO_BROWSER = "1"
+          $p = Start-Process -FilePath "dist/Family Photos.exe" -ArgumentList "--port","8799" -PassThru
+          Start-Sleep -Seconds 8
+          $r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8799/api/drives
+          Write-Output $r.Content
+          Stop-Process -Id $p.Id
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Family-Photos-windows
+          path: dist/Family Photos.exe
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/Family Photos.exe
+          generate_release_notes: true

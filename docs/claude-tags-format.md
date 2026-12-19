@@ -1,0 +1,112 @@
+# Claude tagging: work list in, tag files out
+
+Claude never edits `catalog.sqlite`. The exchange happens through plain files in the
+drive's `_PhotoLibrary` folder, so it is easy to inspect and undo.
+
+```
+_PhotoLibrary/
+  claude-work/next-events.json   written by the app ("Prepare next batch for Claude")
+  thumbs/ab/<key>.jpg            512px previews Claude looks at
+  known-places.json              places the family has taught Claude ("This is…")
+  claude-tags/<date>-<batch>.json  written by Claude, imported by the app
+```
+
+## 1. The work list (`claude-work/next-events.json`)
+
+```json
+{
+  "generated": "2026-12-19T01:00:00",
+  "library_id": "…",
+  "people": {"Alex": "2002-05-01"},
+  "events": [
+    {
+      "event_id": 12,
+      "folder": "Pictures/2005 Lake Trip",
+      "start": "2005-07-04T10:00:00",
+      "end": "2005-07-04T14:30:00",
+      "photo_count": 2,
+      "photos": [
+        {"path": "Pictures/2005 Lake Trip/DSC0001.jpg", "thumb": "thumbs/3f/3f9c….jpg",
+         "taken_at": "2005-07-04T10:00:00", "date_source": "exif", "gps": null,
+         "tags": ["People/Alex"]}
+      ]
+    }
+  ]
+}
+```
+
+`date_source` of `folder` or `file` means the date is a guess (often the day the photos were
+downloaded), so Claude may propose a better one.
+
+## 2. Claude's answer (`claude-tags/2026-12-19-batch01.json`)
+
+```json
+{
+  "version": 1,
+  "generated": "2026-12-19T01:20:00",
+  "events": [
+    {
+      "event_id": 12,
+      "name": "2005 Lake Tahoe Trip",
+      "name_confidence": 0.85,
+      "place": "USA/California/Lake Tahoe",
+      "place_confidence": 0.9,
+      "general_place": "lake",
+      "occasions": ["vacation", {"name": "Fourth of July", "confidence": 0.7}],
+      "date_estimate": {"year": 1988, "month": 7, "confidence": 0.6},
+      "evidence": "Emerald Bay visible in 4 photos; folder says Lake Trip"
+    }
+  ],
+  "photos": [
+    {
+      "path": "Pictures/2005 Lake Trip/DSC0001.jpg",
+      "tags": [
+        {"group": "Activities", "name": "swimming", "confidence": 0.95},
+        {"group": "Things", "name": "boat", "confidence": 0.9},
+        {"group": "Setting", "name": "lake", "confidence": 0.95},
+        {"group": "Things", "name": "bonfire", "confidence": 0.55, "note": "small fire in background"}
+      ],
+      "date_estimate": {"year": 1985, "confidence": 0.5}
+    }
+  ]
+}
+```
+
+Rules the importer applies:
+
+* **Groups**: `People`, `Places`, `Events`, `Occasions`, `Activities`, `Things`, `Setting`, `Keywords`.
+* **Places** are a path from general to specific: `Country/State/Town/Spot`. Searching any part
+  ("Maine", "Bar Harbor") finds it.
+* **Confidence ≥ 0.8** is applied directly. Anything lower goes to the Review screen.
+* **Specific places need strong evidence**: a landmark, a readable sign, GPS, or a known place from
+  `known-places.json`. Otherwise use `general_place` (beach, lake, mountains, snow, backyard).
+* **Date estimates** only replace dates the catalog already marks as guesses (`folder`/`file`),
+  never camera dates, and only with confidence ≥ 0.5.
+* Anything a family member set or confirmed (`source = user`) is never overwritten.
+* Events the family marked **confirmed** are skipped.
+* Each file is imported once (tracked by file name), so never rewrite an imported file: write a new one.
+
+## 3. Known places (`known-places.json`)
+
+Written by the app when someone selects photos and picks **This is…**. Claude reads it on every run
+and may add `visual_cues` it noticed. Format:
+
+```json
+{
+  "version": 1,
+  "places": [
+    {
+      "name": "Grandma's lake cabin",
+      "location": "USA/California/Lake Tahoe",
+      "tag": "USA/California/Lake Tahoe/Grandma's lake cabin",
+      "years": [1998, 2006],
+      "confirmed_photos": ["Pictures/2005 Lake Trip/DSC0001.jpg"],
+      "visual_cues": "dock with a red canoe; stone fireplace",
+      "notes": [{"at": "2026-12-19T09:00:00", "by": "app", "photos": 12}]
+    }
+  ]
+}
+```
+
+When a photo looks like a known place (cues, date range, neighbouring photos), tag it with that
+place's `tag` path. Strong matches get confidence ≥ 0.8; possible matches lower, so they are reviewed.

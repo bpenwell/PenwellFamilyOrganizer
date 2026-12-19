@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+build/
+dist/
+*.spec
+.venv/
+# never commit photo data or catalogs
+_PhotoLibrary/
+*.sqlite
+*.jpg
+*.jpeg
+*.png
+*.heic
+*.mp4
+*.mov

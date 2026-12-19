@@ -1,0 +1,296 @@
+"""Scan a drive: find photos and videos, read their metadata, make previews.
+
+The scan only reads media files. The only writes are inside the library folder
+(catalog + thumbnails), which can live on this computer if the drive must stay untouched.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+
+from . import metadata
+from .catalog import Library, now
+
+SKIP_DIRS = {
+    "$recycle.bin", "system volume information", "_photolibrary", "windows", "program files",
+    "program files (x86)", "programdata", "appdata", "$windows.~bt", "$windows.~ws", "recovery",
+    "msocache", "node_modules", ".git", ".trash", ".trashes", ".spotlight-v100", ".fseventsd",
+    "@eadir", ".thumbnails", "thumbs", "_set aside",
+}
+SKIP_FILES = {"thumbs.db", "desktop.ini", ".ds_store"}
+MIN_PHOTO_BYTES = 2_000  # skip tiny icons/web thumbnails
+EVENT_GAP_HOURS = 8
+
+
+def quick_hash(path: str, size: int) -> str | None:
+    h = hashlib.sha1(str(size).encode())
+    try:
+        with open(path, "rb") as f:
+            h.update(f.read(65536))
+            if size > 131072:
+                f.seek(-65536, os.SEEK_END)
+                h.update(f.read(65536))
+    except OSError:
+        return None
+    return h.hexdigest()[:20]
+
+
+def find_ffmpeg() -> str | None:
+    exe_dir = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))
+    for cand in (os.path.join(exe_dir, "ffmpeg.exe"), os.path.join(exe_dir, "ffmpeg")):
+        if os.path.isfile(cand):
+            return cand
+    return shutil.which("ffmpeg")
+
+
+def video_thumbnail(ffmpeg: str, src: str, out: str, size: int = 512) -> bool:
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    flags = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
+    for ss in ("3", "0"):
+        try:
+            subprocess.run(
+                [ffmpeg, "-v", "error", "-y", "-ss", ss, "-i", src, "-frames:v", "1",
+                 "-vf", f"scale='min({size},iw)':-2", out],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, creationflags=flags,
+            )
+        except Exception:
+            return False
+        if os.path.isfile(out) and os.path.getsize(out) > 0:
+            return True
+    return False
+
+
+class ScanJob:
+    """Runs one scan in a background thread and reports progress."""
+
+    def __init__(self, lib: Library, folders: list[str] | None = None):
+        self.lib = lib
+        self.folders = folders or [""]
+        self.state = "starting"
+        self.found = 0
+        self.done = 0
+        self.new = 0
+        self.updated = 0
+        self.errors = 0
+        self.current = ""
+        self.started = time.time()
+        self.finished: float | None = None
+        self.message = ""
+        self._cancel = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def start(self) -> "ScanJob":
+        self._thread.start()
+        return self
+
+    def cancel(self) -> None:
+        self._cancel.set()
+
+    def status(self) -> dict:
+        return {
+            "state": self.state, "found": self.found, "done": self.done, "new": self.new,
+            "updated": self.updated, "errors": self.errors, "current": self.current,
+            "elapsed": round((self.finished or time.time()) - self.started, 1), "message": self.message,
+        }
+
+    # ---- walking
+    def _walk(self, start_rel: str):
+        root = self.lib.drive_root
+        stack = [start_rel]
+        while stack:
+            rel_dir = stack.pop()
+            abs_dir = os.path.join(root, *[p for p in rel_dir.split("/") if p])
+            try:
+                entries = list(os.scandir(abs_dir))
+            except OSError:
+                continue
+            for e in sorted(entries, key=lambda x: x.name.lower(), reverse=True):
+                if self._cancel.is_set():
+                    return
+                name_l = e.name.lower()
+                rel = f"{rel_dir}/{e.name}" if rel_dir else e.name
+                try:
+                    if e.is_dir(follow_symlinks=False):
+                        if name_l in SKIP_DIRS or name_l.startswith("."):
+                            continue
+                        stack.append(rel)
+                    elif e.is_file(follow_symlinks=False):
+                        if name_l in SKIP_FILES or name_l.startswith("._"):
+                            continue
+                        kind = metadata.kind_for(e.name)
+                        if not kind:
+                            continue
+                        st = e.stat()
+                        if kind == "photo" and st.st_size < MIN_PHOTO_BYTES:
+                            continue
+                        yield rel, e.path, st.st_size, st.st_mtime
+                except OSError:
+                    continue
+
+    def _run(self) -> None:
+        lib = self.lib
+        c = lib.conn()
+        try:
+            self.state = "finding"
+            files = []
+            for folder in self.folders:
+                for item in self._walk(folder.strip("/")):
+                    files.append(item)
+                    self.found = len(files)
+            if self._cancel.is_set():
+                self.state, self.message = "cancelled", "Scan cancelled."
+                return
+            known = {
+                r["path"]: (r["size"], r["mtime"], r["id"], bool(r["thumb"]) or r["status"] == "damaged" or r["kind"] == "video", r["status"])
+                for r in c.execute("SELECT id, path, size, mtime, thumb, status, kind FROM photos")
+            }
+            self.state = "reading"
+            ffmpeg = find_ffmpeg()
+            seen: set[str] = set()
+            todo = []
+            for rel, abs_path, size, mtime in files:
+                seen.add(rel)
+                k = known.get(rel)
+                if k and k[0] == size and abs(k[1] - mtime) < 2 and k[3]:
+                    if k[4] == "missing":  # it came back (drive reconnected, folder restored)
+                        c.execute("UPDATE photos SET status='ok' WHERE id=?", (k[2],))
+                    self.done += 1
+                    continue
+                todo.append((rel, abs_path, size, mtime))
+
+            def work(item):
+                rel, abs_path, size, mtime = item
+                info = metadata.read_metadata(abs_path, rel)
+                key = hashlib.sha1(rel.encode("utf-8")).hexdigest()[:16]
+                thumb_rel = f"thumbs/{key[:2]}/{key}.jpg"
+                thumb_abs = os.path.join(lib.lib_dir, "thumbs", key[:2], key + ".jpg")
+                ok = False
+                if info["kind"] == "photo" and not info["error"]:
+                    ok = metadata.make_thumbnail(abs_path, thumb_abs)
+                elif info["kind"] == "video" and ffmpeg:
+                    ok = video_thumbnail(ffmpeg, abs_path, thumb_abs)
+                info["thumb"] = thumb_rel if ok else None
+                info["quick_hash"] = quick_hash(abs_path, size)
+                return item, info
+
+            workers = max(2, min(8, (os.cpu_count() or 4)))
+            batch = 0
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                for item, info in pool.map(work, todo):
+                    if self._cancel.is_set():
+                        break
+                    rel, abs_path, size, mtime = item
+                    self.current = rel
+                    self._save(rel, size, mtime, info, rel in known)
+                    self.done += 1
+                    batch += 1
+                    if batch >= 200:
+                        c.commit()
+                        batch = 0
+            c.commit()
+            if self._cancel.is_set():
+                self.state, self.message = "cancelled", "Scan stopped. Run it again to continue where it left off."
+                return
+            # files that disappeared since the last scan are marked, never deleted from the catalog
+            scanned_prefixes = tuple(f.strip("/") + "/" for f in self.folders if f.strip("/"))
+            for path in known:
+                if path not in seen and (not scanned_prefixes or path.startswith(scanned_prefixes)):
+                    c.execute("UPDATE photos SET status='missing' WHERE path=?", (path,))
+            c.commit()
+            self.state = "grouping"
+            build_events(lib)
+            lib.meta_set("last_scan", now())
+            self.state = "done"
+            self.message = f"Scanned {self.found:,} files: {self.new:,} new, {self.updated:,} updated."
+        except Exception as e:  # report, don't crash the app
+            self.state = "error"
+            self.message = f"{type(e).__name__}: {e}"
+        finally:
+            self.current = ""
+            self.finished = time.time()
+
+    def _save(self, rel: str, size: int, mtime: float, info: dict, existed: bool) -> None:
+        c = self.lib.conn()
+        folder, filename = (rel.rsplit("/", 1) if "/" in rel else ("", rel))
+        ext = os.path.splitext(filename)[1].lower()
+        status = "damaged" if info["error"] and info["kind"] == "photo" else "ok"
+        if status == "damaged":
+            self.errors += 1
+        vals = dict(
+            path=rel, folder=folder, filename=filename, ext=ext, kind=info["kind"], size=size, mtime=mtime,
+            quick_hash=info["quick_hash"], width=info["width"], height=info["height"],
+            taken_at=info["taken_at"], date_source=info["date_source"], camera_make=info["camera_make"],
+            camera_model=info["camera_model"], lat=info["lat"], lon=info["lon"],
+            orientation=info["orientation"], thumb=info["thumb"], status=status, error=info["error"],
+        )
+        if existed:
+            row = c.execute("SELECT id, date_source FROM photos WHERE path=?", (rel,)).fetchone()
+            pid = row["id"]
+            if row["date_source"] in ("user", "claude") and info["date_source"] in metadata.UNCERTAIN_SOURCES:
+                vals.pop("taken_at")
+                vals.pop("date_source")  # keep a date someone fixed by hand or Claude estimated
+            sets = ", ".join(f"{k}=?" for k in vals if k != "path")
+            c.execute(f"UPDATE photos SET {sets} WHERE id=?", [v for k, v in vals.items() if k != "path"] + [pid])
+            self.updated += 1
+        else:
+            vals["added_at"] = now()
+            cols = ", ".join(vals)
+            q = ", ".join("?" for _ in vals)
+            pid = c.execute(f"INSERT INTO photos({cols}) VALUES ({q})", list(vals.values())).lastrowid
+            self.new += 1
+        for grp, name in info["tags"]:
+            self.lib.set_tag(pid, grp, name, source="file")
+
+
+def build_events(lib: Library) -> None:
+    """Group photos into events: same folder, taken close together in time.
+
+    Events Claude or the family already named are kept; only new photos are grouped.
+    """
+    c = lib.conn()
+    rows = c.execute(
+        "SELECT id, folder, taken_at, date_source FROM photos"
+        " WHERE status!='missing' AND event_id IS NULL ORDER BY folder, taken_at"
+    ).fetchall()
+    groups: list[tuple[str, list]] = []
+    cur_folder, cur, last_dt = None, [], None
+    for r in rows:
+        dt = None
+        if r["taken_at"] and r["date_source"] not in metadata.UNCERTAIN_SOURCES:
+            try:
+                dt = datetime.fromisoformat(r["taken_at"])
+            except ValueError:
+                dt = None
+        if r["folder"] != cur_folder:
+            split, last_dt = True, None
+        else:
+            split = dt is not None and last_dt is not None and (
+                (dt - last_dt).total_seconds() > EVENT_GAP_HOURS * 3600
+            )
+        if split and cur:
+            groups.append((cur_folder, cur))
+            cur = []
+        cur_folder = r["folder"]
+        cur.append(r)
+        if dt is not None:
+            last_dt = dt
+    if cur:
+        groups.append((cur_folder, cur))
+    for folder, items in groups:
+        dates = sorted(i["taken_at"] for i in items if i["taken_at"])
+        eid = c.execute(
+            "INSERT INTO events(folder, start_at, end_at, photo_count) VALUES (?,?,?,?)",
+            (folder, dates[0] if dates else None, dates[-1] if dates else None, len(items)),
+        ).lastrowid
+        c.executemany("UPDATE photos SET event_id=? WHERE id=?", [(eid, i["id"]) for i in items])
+    c.execute(
+        "UPDATE events SET photo_count=(SELECT COUNT(*) FROM photos p WHERE p.event_id=events.id AND p.status!='missing')"
+    )
+    c.commit()

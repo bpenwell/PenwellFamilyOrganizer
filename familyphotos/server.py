@@ -1,0 +1,543 @@
+"""Local web server: serves the app UI and a small JSON API on 127.0.0.1 only."""
+from __future__ import annotations
+
+import json
+import mimetypes
+import os
+import re
+import threading
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlparse
+
+from . import __version__, claude_tags, drives, metadata, paths, search
+from .catalog import Library
+from .scanner import ScanJob
+
+
+class AppState:
+    def __init__(self):
+        self.lock = threading.RLock()
+        self.lib: Library | None = None
+        self.drive: dict | None = None
+        self.scan: ScanJob | None = None
+
+    def require_lib(self) -> Library:
+        if not self.lib:
+            raise ApiError(409, "No library is open. Pick a drive first.")
+        return self.lib
+
+    def require_organize(self) -> Library:
+        lib = self.require_lib()
+        if lib.meta_get("organize", "0") != "1":
+            raise ApiError(403, "Turn on Organize mode for this drive to make changes.")
+        return lib
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+STATE = AppState()
+
+
+def open_library(volume_id: str) -> dict:
+    d = drives.get_drive(volume_id)
+    if not d:
+        raise ApiError(404, "That drive isn't connected any more. Press Refresh.")
+    if not d["library"]:
+        return {"needs_scan": True, "drive": d}
+    with STATE.lock:
+        if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
+            raise ApiError(409, "A scan is running. Wait for it to finish or stop it first.")
+        if STATE.lib:
+            STATE.lib.close()
+        STATE.lib = Library(d["root"], d["library"])
+        STATE.drive = d
+    s = paths.settings()
+    s["last_volume_id"] = volume_id
+    paths.save_settings(s)
+    return {"opened": True, "library": STATE.lib.describe(), "drive": d}
+
+
+def start_scan(body: dict) -> dict:
+    volume_id = body.get("volume_id")
+    location = body.get("store", "drive")
+    d = drives.get_drive(volume_id) if volume_id else (STATE.drive and drives.get_drive(STATE.drive["volume_id"]))
+    if not d:
+        raise ApiError(404, "That drive isn't connected any more.")
+    with STATE.lock:
+        if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
+            raise ApiError(409, "A scan is already running.")
+        lib_dir = d["library"]
+        if not lib_dir:
+            if location == "drive" and d["read_only"]:
+                raise ApiError(400, "This drive is read-only, so choose 'Keep the catalog on this computer'.")
+            lib_dir = os.path.join(d["root"], drives.LIB_DIR) if location == "drive" else drives.local_library_dir(d["volume_id"])
+            lib = Library.create(d["root"], lib_dir, body.get("name") or d["label"] or "Family Photos", d["volume_id"], location)
+        else:
+            lib = Library(d["root"], lib_dir)
+        if STATE.lib:
+            STATE.lib.close()
+        STATE.lib, STATE.drive = lib, d
+        folders = [f for f in (body.get("folders") or []) if isinstance(f, str)]
+        # the scan thread gets its own Library so it has its own database connection
+        STATE.scan = ScanJob(Library(d["root"], lib_dir), folders or None).start()
+    s = paths.settings()
+    s["last_volume_id"] = d["volume_id"]
+    paths.save_settings(s)
+    return {"started": True}
+
+
+def top_folders(volume_id: str) -> list[dict]:
+    d = drives.get_drive(volume_id)
+    if not d:
+        raise ApiError(404, "Drive not found.")
+    out = []
+    try:
+        for e in sorted(os.scandir(d["root"]), key=lambda e: e.name.lower()):
+            if e.is_dir() and e.name.lower() not in drives_skip() and not e.name.startswith((".", "$")):
+                out.append({"name": e.name})
+    except OSError as ex:
+        raise ApiError(500, f"Couldn't read the drive: {ex}")
+    return out
+
+
+def drives_skip():
+    from .scanner import SKIP_DIRS
+    return SKIP_DIRS
+
+
+def photo_detail(pid: int) -> dict:
+    lib = STATE.require_lib()
+    c = lib.conn()
+    r = c.execute("SELECT * FROM photos WHERE id=?", (pid,)).fetchone()
+    if not r:
+        raise ApiError(404, "Photo not found.")
+    out = dict(r)
+    out["tags"] = lib.photo_tags(pid)
+    out["date_uncertain"] = r["date_source"] in metadata.UNCERTAIN_SOURCES
+    if r["event_id"]:
+        ev = c.execute("SELECT * FROM events WHERE id=?", (r["event_id"],)).fetchone()
+        out["event"] = dict(ev) if ev else None
+    # ages of tagged people on that date
+    ages = []
+    if r["taken_at"]:
+        for t in out["tags"]:
+            if t["grp"] == "People" and t["status"] != "rejected":
+                p = c.execute("SELECT birth_date FROM people WHERE name=? COLLATE NOCASE", (t["name"],)).fetchone()
+                if p and p["birth_date"]:
+                    ages.append({"name": t["name"], "age": _age_on(p["birth_date"], r["taken_at"])})
+    out["ages"] = ages
+    out["dupes"] = [dict(x) for x in c.execute(
+        "SELECT id, path FROM photos WHERE quick_hash=? AND id!=? AND status!='missing'", (r["quick_hash"], pid)
+    )] if r["quick_hash"] else []
+    out["browser_can_show"] = r["ext"] in (metadata.BROWSER_IMAGE_EXTS | metadata.BROWSER_VIDEO_EXTS)
+    return out
+
+
+def _age_on(birth: str, when: str) -> int:
+    b = [int(x) for x in re.findall(r"\d+", birth)[:3]] + [1, 1]
+    w = [int(x) for x in re.findall(r"\d+", when)[:3]]
+    age = w[0] - b[0]
+    if (w[1], w[2]) < (b[1], b[2]):
+        age -= 1
+    return age
+
+
+def edit_tags(body: dict) -> dict:
+    lib = STATE.require_organize()
+    ids = [int(i) for i in body.get("ids", [])]
+    c = lib.conn()
+    n = 0
+    for t in body.get("add", []):
+        grp, name = t.get("group"), (t.get("name") or "").strip()
+        if grp not in claude_tags.GROUPS or not name:
+            raise ApiError(400, "Each tag needs a group and a name.")
+        for pid in ids:
+            lib.set_tag(pid, grp, name, "user", 1.0, "ok")
+            n += 1
+    for tid in body.get("remove", []):
+        for pid in ids:
+            c.execute(
+                "UPDATE photo_tags SET status='rejected', source='user', updated_at=datetime('now') WHERE photo_id=? AND tag_id=?",
+                (pid, int(tid)),
+            )
+            n += 1
+    if body.get("date"):
+        date = body["date"]
+        if not re.match(r"^\d{4}(-\d{2}(-\d{2})?)?$", date):
+            raise ApiError(400, "Dates look like 1987, 1987-07 or 1987-07-04.")
+        full = (date + "-01-01")[:10] if len(date) == 4 else (date + "-01")[:10] if len(date) == 7 else date
+        for pid in ids:
+            c.execute("UPDATE photos SET taken_at=?, date_source='user' WHERE id=?", (full + "T12:00:00", pid))
+            n += 1
+    c.commit()
+    return {"changed": n}
+
+
+def list_plans() -> list[dict]:
+    lib = STATE.require_lib()
+    d = os.path.join(lib.lib_dir, "plans")
+    out = []
+    if os.path.isdir(d):
+        for name in sorted(os.listdir(d), reverse=True):
+            p = os.path.join(d, name)
+            if os.path.isfile(p) and name.lower().endswith((".csv", ".json", ".txt", ".md")):
+                with open(p, "r", encoding="utf-8", errors="replace") as f:
+                    preview = f.read(4000)
+                out.append({"name": name, "size": os.path.getsize(p), "preview": preview})
+    return out
+
+
+def events_list(params: dict) -> list[dict]:
+    lib = STATE.require_lib()
+    status = (params.get("status") or [None])[0]
+    sql = ("SELECT e.*, (SELECT id FROM photos p WHERE p.event_id=e.id AND p.thumb IS NOT NULL ORDER BY p.taken_at LIMIT 1) AS cover_id"
+           " FROM events e WHERE e.photo_count > 0")
+    args = []
+    if status:
+        sql += " AND e.status=?"
+        args.append(status)
+    sql += " ORDER BY e.start_at DESC LIMIT 2000"
+    return [dict(r) for r in lib.conn().execute(sql, args)]
+
+
+def update_event(body: dict) -> dict:
+    lib = STATE.require_organize()
+    c = lib.conn()
+    eid = int(body["id"])
+    ev = c.execute("SELECT * FROM events WHERE id=?", (eid,)).fetchone()
+    if not ev:
+        raise ApiError(404, "Event not found.")
+    name = (body.get("name") or "").strip() or None
+    place = (body.get("place") or "").strip().strip("/") or None
+    members = [r[0] for r in c.execute("SELECT id FROM photos WHERE event_id=?", (eid,))]
+    # drop the old event/place tags that came from this event, then apply the confirmed ones
+    for old_grp, old in (("Events", ev["name"]), ("Places", ev["place"])):
+        if old:
+            tid = lib.tag_id(old_grp, old, create=False)
+            if tid:
+                c.execute(
+                    "UPDATE photo_tags SET status='rejected', source='user' WHERE tag_id=? AND photo_id IN (%s)"
+                    % ",".join("?" * len(members)), [tid] + members,
+                ) if members else None
+    for pid in members:
+        if name:
+            lib.set_tag(pid, "Events", name, "user")
+        if place:
+            lib.set_tag(pid, "Places", place, "user")
+    c.execute("UPDATE events SET name=?, place=?, status='confirmed', source='user' WHERE id=?", (name, place, eid))
+    c.commit()
+    return {"ok": True}
+
+
+# --------------------------------------------------------------------------- HTTP
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "FamilyPhotos/" + __version__
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):  # keep the console quiet
+        if os.environ.get("FAMILYPHOTOS_DEBUG"):
+            super().log_message(fmt, *args)
+
+    # -- guards against other websites poking the local server
+    def _host_ok(self) -> bool:
+        host = (self.headers.get("Host") or "").split(":")[0]
+        return host in ("127.0.0.1", "localhost")
+
+    def _send(self, status: int, body: bytes, ctype: str, extra: dict | None = None):
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _json(self, data, status: int = 200):
+        self._send(status, json.dumps(data, default=str).encode("utf-8"), "application/json; charset=utf-8",
+                   {"Cache-Control": "no-store"})
+
+    def _body(self) -> dict:
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > 5_000_000:
+            raise ApiError(413, "Request too large.")
+        raw = self.rfile.read(n) if n else b"{}"
+        try:
+            return json.loads(raw or b"{}")
+        except ValueError:
+            raise ApiError(400, "Bad JSON.")
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        self._dispatch("GET")
+
+    def do_POST(self):
+        self._dispatch("POST")
+
+    def _dispatch(self, method: str):
+        try:
+            if not self._host_ok():
+                raise ApiError(403, "Forbidden host.")
+            url = urlparse(self.path)
+            path = unquote(url.path)
+            params = parse_qs(url.query)
+            if method == "POST":
+                # custom header forces a CORS preflight, which we never approve, so other sites can't post here
+                if self.headers.get("X-Family-Photos") != "1":
+                    raise ApiError(403, "Missing app header.")
+                return self._post(path, self._body())
+            if path.startswith("/api/"):
+                return self._get_api(path, params)
+            if path.startswith("/thumb/"):
+                return self._thumb(int(path.split("/")[2]))
+            if path.startswith("/media/"):
+                return self._media(int(path.split("/")[2]))
+            return self._static(path)
+        except ApiError as e:
+            self._json({"error": e.message}, e.status)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as e:
+            traceback.print_exc()
+            try:
+                self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+            except Exception:
+                pass
+
+    # -- GET API
+    def _get_api(self, path: str, params: dict):
+        if path == "/api/status":
+            return self._json({
+                "version": __version__,
+                "library": STATE.lib.describe() if STATE.lib else None,
+                "drive": STATE.drive,
+                "scan": STATE.scan.status() if STATE.scan else None,
+                "last_volume_id": paths.settings().get("last_volume_id"),
+            })
+        if path == "/api/drives":
+            return self._json({"drives": drives.list_drives(), "last_volume_id": paths.settings().get("last_volume_id")})
+        if path == "/api/folders":
+            return self._json({"folders": top_folders(params.get("volume_id", [""])[0])})
+        if path == "/api/scan":
+            return self._json(STATE.scan.status() if STATE.scan else {"state": "idle"})
+        if path == "/api/photos":
+            return self._json(search.find_photos(STATE.require_lib(), params))
+        if path == "/api/facets":
+            return self._json(search.facets(STATE.require_lib(), params))
+        if path == "/api/parse":
+            return self._json({"chips": search.parse_query(STATE.require_lib(), params.get("q", [""])[0])})
+        m = re.match(r"^/api/photo/(\d+)$", path)
+        if m:
+            return self._json(photo_detail(int(m.group(1))))
+        if path == "/api/people":
+            return self._json({"people": STATE.require_lib().people()})
+        if path == "/api/review":
+            return self._json({"items": claude_tags.review_items(STATE.require_lib())})
+        if path == "/api/events":
+            return self._json({"events": events_list(params)})
+        if path == "/api/places":
+            return self._json(claude_tags.load_known_places(STATE.require_lib()))
+        if path == "/api/plans":
+            return self._json({"plans": list_plans()})
+        if path == "/api/tags":
+            lib = STATE.require_lib()
+            rows = lib.conn().execute("SELECT id, grp, name FROM tags ORDER BY grp, name").fetchall()
+            return self._json({"tags": [dict(r) for r in rows]})
+        raise ApiError(404, "Unknown API.")
+
+    # -- POST API
+    def _post(self, path: str, body: dict):
+        if path == "/api/open":
+            return self._json(open_library(body.get("volume_id", "")))
+        if path == "/api/close":
+            with STATE.lock:
+                if STATE.lib:
+                    STATE.lib.close()
+                STATE.lib = STATE.drive = None
+            return self._json({"ok": True})
+        if path == "/api/scan":
+            return self._json(start_scan(body))
+        if path == "/api/scan/cancel":
+            if STATE.scan:
+                STATE.scan.cancel()
+            return self._json({"ok": True})
+        if path == "/api/settings":
+            lib = STATE.require_lib()
+            if "organize" in body:
+                lib.meta_set("organize", "1" if body["organize"] else "0")
+            if body.get("name"):
+                lib.info["name"] = str(body["name"])[:80]
+                paths.write_json(os.path.join(lib.lib_dir, "library.json"), lib.info)
+            return self._json(lib.describe())
+        if path == "/api/tags":
+            return self._json(edit_tags(body))
+        if path == "/api/this-is":
+            lib = STATE.require_organize()
+            try:
+                return self._json(claude_tags.this_is(
+                    lib, [int(i) for i in body.get("ids", [])], body.get("name", ""), body.get("location", ""),
+                    body.get("cues", ""), body.get("kind", "place"), body.get("by", ""),
+                ))
+            except ValueError as e:
+                raise ApiError(400, str(e))
+        if path == "/api/people":
+            lib = STATE.require_organize()
+            name = (body.get("name") or "").strip()
+            if not name:
+                raise ApiError(400, "Name is required.")
+            bd = (body.get("birth_date") or "").strip()
+            if bd and not re.match(r"^\d{4}(-\d{2}-\d{2})?$", bd):
+                raise ApiError(400, "Birth dates look like 1985-03-21 (or just 1985).")
+            if body.get("rename_to") and body["rename_to"].strip() != name:
+                _rename_person(lib, name, body["rename_to"].strip())
+                name = body["rename_to"].strip()
+            lib.set_person(name, bd, body.get("aliases", ""))
+            return self._json({"ok": True})
+        if path == "/api/review":
+            lib = STATE.require_organize()
+            return self._json({"changed": claude_tags.review_decide(lib, body.get("decisions", []))})
+        if path == "/api/events":
+            return self._json(update_event(body))
+        if path == "/api/claude/import":
+            lib = STATE.require_lib()
+            return self._json(claude_tags.import_pending(lib))
+        if path == "/api/claude/worklist":
+            lib = STATE.require_lib()
+            return self._json({"written": claude_tags.write_work_list(lib, int(body.get("max_events", 40)))})
+        raise ApiError(404, "Unknown API.")
+
+    # -- files
+    def _thumb(self, pid: int):
+        lib = STATE.require_lib()
+        r = lib.conn().execute("SELECT thumb FROM photos WHERE id=?", (pid,)).fetchone()
+        if not r or not r["thumb"]:
+            raise ApiError(404, "No preview.")
+        p = os.path.join(lib.lib_dir, *r["thumb"].split("/"))
+        try:
+            with open(p, "rb") as f:
+                data = f.read()
+        except OSError:
+            raise ApiError(404, "No preview.")
+        self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=86400"})
+
+    def _media(self, pid: int):
+        lib = STATE.require_lib()
+        r = lib.conn().execute("SELECT path, ext, kind FROM photos WHERE id=?", (pid,)).fetchone()
+        if not r:
+            raise ApiError(404, "Not found.")
+        p = lib.abs_path(r["path"])
+        if not os.path.isfile(p):
+            raise ApiError(404, "The file isn't on this drive any more.")
+        if r["kind"] == "photo" and r["ext"] not in metadata.BROWSER_IMAGE_EXTS:
+            data = metadata.render_jpeg(p)
+            if data is None:
+                raise ApiError(415, "This file can't be shown.")
+            return self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=3600"})
+        ctype = mimetypes.guess_type(p)[0] or "application/octet-stream"
+        if r["ext"] == ".mov":
+            ctype = "video/mp4"  # most phone .mov files play fine this way in Chrome/Edge
+        self._send_file_range(p, ctype)
+
+    def _send_file_range(self, p: str, ctype: str):
+        size = os.path.getsize(p)
+        rng = self.headers.get("Range")
+        start, end = 0, size - 1
+        status = 200
+        if rng:
+            m = re.match(r"bytes=(\d*)-(\d*)", rng)
+            if m:
+                if m.group(1):
+                    start = int(m.group(1))
+                    if m.group(2):
+                        end = min(int(m.group(2)), size - 1)
+                elif m.group(2):
+                    start = max(0, size - int(m.group(2)))
+                if start > end or start >= size:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                status = 206
+        length = end - start + 1
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(length))
+        self.send_header("Cache-Control", "private, max-age=3600")
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        with open(p, "rb") as f:
+            f.seek(start)
+            remaining = length
+            while remaining > 0:
+                chunk = f.read(min(1 << 20, remaining))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                remaining -= len(chunk)
+
+    def _static(self, path: str):
+        root = paths.web_dir()
+        if path in ("", "/"):
+            path = "/index.html"
+        full = os.path.normpath(os.path.join(root, path.lstrip("/")))
+        if not full.startswith(os.path.normpath(root)) or not os.path.isfile(full):
+            full = os.path.join(root, "index.html")
+        with open(full, "rb") as f:
+            data = f.read()
+        ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
+        if full.endswith(".js"):
+            ctype = "text/javascript"
+        elif full.endswith(".css"):
+            ctype = "text/css"
+        elif full.endswith(".html"):
+            ctype = "text/html"
+        self._send(200, data, ctype + ("; charset=utf-8" if ctype.startswith("text/") else ""),
+                   {"Cache-Control": "no-cache"})
+
+
+def _rename_person(lib: Library, old: str, new: str) -> None:
+    c = lib.conn()
+    old_id = lib.tag_id("People", old, create=False)
+    if not old_id:
+        return
+    new_id = lib.tag_id("People", new)
+    if new_id != old_id:  # merge: "these three are all Mom"
+        c.execute(
+            "INSERT OR IGNORE INTO photo_tags(photo_id, tag_id, source, confidence, status, note, updated_at)"
+            " SELECT photo_id, ?, source, confidence, status, note, updated_at FROM photo_tags WHERE tag_id=?",
+            (new_id, old_id),
+        )
+        c.execute("DELETE FROM photo_tags WHERE tag_id=?", (old_id,))
+        c.execute("DELETE FROM tags WHERE id=?", (old_id,))
+    old_p = c.execute("SELECT birth_date, aliases FROM people WHERE name=?", (old,)).fetchone()
+    c.execute("DELETE FROM people WHERE name=?", (old,))
+    aliases = ",".join(x for x in [old_p["aliases"] if old_p else None, old] if x)
+    c.execute(
+        "INSERT INTO people(name, birth_date, aliases) VALUES (?,?,?) ON CONFLICT(name) DO UPDATE SET"
+        " aliases=COALESCE(people.aliases || ',', '') || excluded.aliases,"
+        " birth_date=COALESCE(people.birth_date, excluded.birth_date)",
+        (new, old_p["birth_date"] if old_p else None, aliases),
+    )
+    c.commit()
+
+
+def make_server(port: int = 0) -> ThreadingHTTPServer:
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    srv.daemon_threads = True
+    return srv
