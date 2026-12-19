@@ -3,6 +3,8 @@ import sys
 
 from familyphotos.changelog import parse
 
+# GitHub reads the notes as UTF-8; Windows would otherwise print in its own code page and fail on symbols
+sys.stdout.reconfigure(encoding="utf-8")
 version = sys.argv[1]
 for sec in parse(open("CHANGELOG.md", encoding="utf-8").read()):
     if sec["version"] == version:
