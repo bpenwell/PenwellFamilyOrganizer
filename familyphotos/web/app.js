@@ -98,7 +98,7 @@ const organizeOn = () => S.lib && S.lib.organize;
 // ---------------------------------------------------------------- boot
 async function boot() {
   const st = await api('/api/status');
-  if (st.scan && ['starting', 'finding', 'reading', 'grouping'].includes(st.scan.state)) return showScan(st.drive);
+  if (st.scan && ['starting', 'finding', 'reading', 'grouping'].includes(st.scan.state)) return showScan(st.drive, st.library && st.library.name);
   if (st.library) { S.lib = st.library; S.drive = st.drive; return showLibrary(); }
   showPicker();
 }
@@ -196,17 +196,18 @@ async function scanDialog(d, rescan = false) {
       const chosen = all.checked ? [] : boxes.filter((b) => b.checked).map((b) => b.value);
       if (!all.checked && !chosen.length) return toast('Pick at least one folder.');
       const r = await guard(() => api('/api/scan', { volume_id: d.volume_id, name: nameIn.value, store: onPc.checked ? 'computer' : 'drive', folders: chosen, include_documents: docs.checked }));
-      if (r) { close(); showScan(d); }
+      if (r) { close(); showScan(d, rescan ? null : nameIn.value); }
     } }, 'Start scan')]);
 }
 
-function showScan(d) {
+function showScan(d, libName) {
   const label = h('div', { class: 'muted' }, 'Starting…');
   const bar = h('i', { style: { width: '0%' } });
   const cur = h('div', { class: 'small muted', style: { wordBreak: 'break-all' } });
   const stop = h('button', { onclick: () => api('/api/scan/cancel', {}) }, 'Stop');
   put(app(), h('div', { class: 'picker' },
-    h('h1', {}, `Scanning ${d ? (d.label || d.letter) : 'drive'}`),
+    h('h1', {}, `Scanning ${libName || (d && d.library_info && d.library_info.name) || (d ? (d.label || d.letter) : 'drive')}`),
+    d ? h('div', { class: 'muted' }, `Drive ${d.letter}${d.label ? ' (' + d.label + ')' : ''}`) : null,
     h('p', { class: 'muted' }, 'You can leave this open. It is safe to stop and continue later.'),
     h('div', { class: 'panel' }, label, h('div', { class: 'bar progress' }, bar), cur, h('div', { class: 'row', style: { marginTop: '10px' } }, stop))));
   const tick = async () => {

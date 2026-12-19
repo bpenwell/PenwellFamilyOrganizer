@@ -80,6 +80,7 @@ class ScanJob:
         self.new = 0
         self.updated = 0
         self.errors = 0
+        self.moved = 0
         self.current = ""
         self.started = time.time()
         self.finished: float | None = None
@@ -165,6 +166,7 @@ class ScanJob:
                     self.done += 1
                     continue
                 todo.append((rel, abs_path, size, mtime))
+            todo = self._follow_moves(todo, known, seen)
 
             def work(item):
                 rel, abs_path, size, mtime = item
@@ -213,6 +215,8 @@ class ScanJob:
             inv = auto_import(lib)
             self.state = "done"
             self.message = f"Scanned {self.found:,} files: {self.new:,} new, {self.updated:,} updated."
+            if self.moved:
+                self.message += f" {self.moved:,} moved or renamed (their tags and stories came along)."
             if inv:
                 self.message += f" Matched {inv['matched']:,} files to the drive survey."
         except Exception as e:  # report, don't crash the app
@@ -221,6 +225,48 @@ class ScanJob:
         finally:
             self.current = ""
             self.finished = time.time()
+
+    def _follow_moves(self, todo: list, known: dict, seen: set) -> list:
+        """Files that were moved or renamed keep their tags, stories and dates.
+
+        A new path whose fingerprint (size + first/last 64 KB) matches a catalog entry that
+        is no longer at its old path is treated as the same file, just moved.
+        """
+        c = self.lib.conn()
+        gone = [p for p in known if p not in seen]
+        if not gone:
+            return todo
+        by_fp: dict[tuple, list[str]] = {}
+        for p in gone:
+            r = c.execute("SELECT size, quick_hash FROM photos WHERE path=?", (p,)).fetchone()
+            if r and r["quick_hash"]:
+                by_fp.setdefault((r["size"], r["quick_hash"]), []).append(p)
+        if not by_fp:
+            return todo
+        remaining = []
+        for item in todo:
+            rel, abs_path, size, mtime = item
+            if rel in known:
+                remaining.append(item)
+                continue
+            cands = by_fp.get((size, quick_hash(abs_path, size)))
+            if not cands:
+                remaining.append(item)
+                continue
+            old = cands.pop(0)
+            folder, filename = (rel.rsplit("/", 1) if "/" in rel else ("", rel))
+            c.execute(
+                "UPDATE photos SET path=?, folder=?, filename=?, mtime=?, status=CASE WHEN status='missing'"
+                " THEN 'ok' ELSE status END WHERE path=?",
+                (rel, folder, filename, mtime, old),
+            )
+            c.execute("UPDATE stories SET target_key=? WHERE target='photo' AND target_key=?", (rel, old))
+            known[rel] = known.pop(old)
+            seen.add(rel)
+            self.moved += 1
+            self.done += 1
+        c.commit()
+        return remaining
 
     def _save(self, rel: str, size: int, mtime: float, info: dict, existed: bool) -> None:
         c = self.lib.conn()

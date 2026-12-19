@@ -336,3 +336,21 @@ def test_scan_picks_up_inventory(env, tmp_path):
     job = scan(lib)
     assert "drive survey" in job.message
     assert lib.conn().execute("SELECT COUNT(*) FROM photos WHERE sha1 IS NOT NULL").fetchone()[0] == 1
+
+
+def test_moved_files_keep_tags_and_stories(lib):
+    import shutil
+
+    c = lib.conn()
+    pid = c.execute("SELECT id FROM photos WHERE path='Pictures/Maine/IMG_1001.jpg'").fetchone()[0]
+    lib.set_tag(pid, "Activities", "kayaking", "user")
+    lib.save_story("photo", "Pictures/Maine/IMG_1001.jpg", "Paddled out at sunset.")
+    shutil.move(os.path.join(lib.drive_root, "Pictures", "Maine"), os.path.join(lib.drive_root, "Pictures", "2012 Bar Harbor"))
+    os.rename(os.path.join(lib.drive_root, "Pictures", "2012 Bar Harbor", "IMG_1001.jpg"),
+              os.path.join(lib.drive_root, "Pictures", "2012 Bar Harbor", "sunset.jpg"))
+    job = scan(lib)
+    assert job.moved == 1 and job.new == 0
+    assert paths_of(lib, "kayaking") == ["Pictures/2012 Bar Harbor/sunset.jpg"]
+    assert paths_of(lib, "paddled sunset") == ["Pictures/2012 Bar Harbor/sunset.jpg"]
+    assert c.execute("SELECT id FROM photos WHERE path='Pictures/2012 Bar Harbor/sunset.jpg'").fetchone()[0] == pid
+    assert c.execute("SELECT COUNT(*) FROM photos WHERE status='missing'").fetchone()[0] == 0
