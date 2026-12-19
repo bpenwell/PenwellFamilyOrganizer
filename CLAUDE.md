@@ -15,6 +15,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `updater.py` in-app updates from GitHub releases (download, verify, swap exe, restart)
   * `posters.py` background video previews for videos scanned without ffmpeg
   * `dupes.py` exact and look-alike duplicates; delete = move to `_PhotoLibrary/Deleted` (restorable)
+  * `blur.py` sharpness score from each preview, Blurry tab and filter; "it's fine" marks (`photos.blur_ok`)
   * `server.py` JSON API + static files; `web/` the single-page UI
 * `docs/claude-tags-format.md` the contract for nightly tagging runs.
 

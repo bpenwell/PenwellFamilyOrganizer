@@ -199,6 +199,11 @@ class ScanJob:
                     from .dupes import dhash
 
                     info["dhash"] = dhash(info["tile"])
+                if ok and info["kind"] == "photo":
+                    from .blur import sharpness_of_file
+
+                    s = sharpness_of_file(thumb_abs)
+                    info["sharpness"] = -1 if s is None else s
                 return item, info
 
             workers = max(2, min(8, (os.cpu_count() or 4)))
@@ -312,7 +317,7 @@ class ScanJob:
             taken_at=info["taken_at"], date_source=info["date_source"], camera_make=info["camera_make"],
             camera_model=info["camera_model"], lat=info["lat"], lon=info["lon"],
             orientation=info["orientation"], thumb=info["thumb"], status=status, error=info["error"],
-            dhash=info.get("dhash"),
+            dhash=info.get("dhash"), sharpness=info.get("sharpness"),
         )
         if existed:
             row = c.execute("SELECT id, date_source FROM photos WHERE path=?", (rel,)).fetchone()

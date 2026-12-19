@@ -191,6 +191,10 @@ class Library:
                 if "dhash" not in cols:  # look-alike hash for duplicates (v0.7.0)
                     c.execute("ALTER TABLE photos ADD COLUMN dhash TEXT")
                     c.commit()
+                if "sharpness" not in cols or "blur_ok" not in cols:  # blurry photos (v0.9.0)
+                    from .blur import ensure_schema as _blur_schema
+
+                    _blur_schema(c)
             self._local.conn = c
         return c
 

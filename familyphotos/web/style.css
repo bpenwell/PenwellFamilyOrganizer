@@ -178,3 +178,4 @@ button.danger { background: var(--bad); color: #fff; border-color: var(--bad); }
 .dup-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .del-list { margin-top: 10px; max-height: 300px; overflow: auto; display: grid; gap: 2px; }
 .del-list .row { display: flex; gap: 8px; align-items: center; }
+.blur-bar { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 8px 0; gap: 8px; }

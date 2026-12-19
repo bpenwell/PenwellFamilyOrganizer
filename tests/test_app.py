@@ -571,3 +571,159 @@ def test_cleanup_of_old_claude_tags(lib):
     assert ("Events", "2005 family snapshots") not in names(b)
     assert ("Events", "Lake weekend") in names(d) and ("Keywords", "blurry") in names(d)
     assert claude_tags.cleanup_legacy(lib)["note_keywords"] == 0
+
+
+def _textured(path, blur_radius=0):
+    """A busy made-up picture (stripes and squares); blurred if blur_radius is set."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    im = Image.new("RGB", (1200, 900), (90, 120, 150))
+    d = ImageDraw.Draw(im)
+    for x in range(0, 1200, 24):
+        d.line([(x, 0), (x + 300, 900)], fill=(240, 230, 200), width=3)
+    for i in range(40):
+        x, y = (i * 137) % 1100, (i * 211) % 800
+        d.rectangle([x, y, x + 60, y + 45], fill=((i * 53) % 255, (i * 97) % 255, (i * 31) % 255))
+    if blur_radius:
+        im = im.filter(ImageFilter.GaussianBlur(blur_radius))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    im.save(path, quality=90)
+
+
+def test_sharpness_score(tmp_path):
+    from PIL import Image
+
+    from familyphotos import blur
+
+    sharp, soft = str(tmp_path / "sharp.jpg"), str(tmp_path / "soft.jpg")
+    _textured(sharp)
+    _textured(soft, blur_radius=6)
+    s, b = blur.sharpness_of_file(sharp), blur.sharpness_of_file(soft)
+    assert s > blur.BLURRY_BELOW > b, (s, b)
+    assert blur.is_blurry(b) and not blur.is_blurry(s)
+    flat = str(tmp_path / "flat.jpg")
+    Image.new("RGB", (800, 600), (20, 20, 20)).save(flat)
+    assert blur.sharpness_of_file(flat) is None  # a black frame isn't "blurry"
+    assert not blur.is_blurry(-1) and not blur.is_blurry(None)
+    assert blur.sharpness(b"not a picture") is None
+
+
+@pytest.fixture()
+def blur_lib(env):
+    _textured(os.path.join(env, "Pictures", "Focus", "sharp.jpg"))
+    _textured(os.path.join(env, "Pictures", "Focus", "shaky.jpg"), blur_radius=6)
+    _textured(os.path.join(env, "Pictures", "Focus", "soft.jpg"), blur_radius=10)
+    d = drives.list_drives()[0]
+    lib = Library.create(d["root"], os.path.join(d["root"], drives.LIB_DIR), "Test", d["volume_id"], "drive")
+    scan(lib)
+    return lib
+
+
+def test_scan_finds_blurry_photos(blur_lib):
+    from familyphotos import blur
+
+    lib = blur_lib
+    c = lib.conn()
+    sc = {r["path"]: r["sharpness"] for r in c.execute("SELECT path, sharpness FROM photos WHERE kind='photo'")}
+    assert sc["Pictures/Focus/sharp.jpg"] > blur.BLURRY_BELOW
+    assert sc["Pictures/Focus/soft.jpg"] < sc["Pictures/Focus/shaky.jpg"] < blur.BLURRY_BELOW
+    blurry = ["Pictures/Focus/shaky.jpg", "Pictures/Focus/soft.jpg"]
+    assert paths_of(lib, "", blurry="1", folder="Pictures/Focus") == blurry
+    # plain English works too, and mixes with other words
+    assert paths_of(lib, "blurry photos", folder="Pictures/Focus") == blurry
+    assert paths_of(lib, "out of focus Focus") == blurry
+    chips = search.parse_query(lib, "blurry 2005")
+    assert {ch["type"] for ch in chips} == {"blurry", "years"}
+    # "it's fine" takes one off the list, and a rescan doesn't put it back
+    soft = c.execute("SELECT id FROM photos WHERE path='Pictures/Focus/soft.jpg'").fetchone()[0]
+    before = blur.count(lib)
+    assert blur.set_ok(lib, [soft])["blurry"] == before - 1
+    scan(lib)
+    assert paths_of(lib, "", blurry="1", folder="Pictures/Focus") == ["Pictures/Focus/shaky.jpg"]
+    blur.set_ok(lib, [soft], ok=False)
+    assert paths_of(lib, "", blurry="1", folder="Pictures/Focus") == blurry
+
+
+def test_scan_never_changes_photos_for_blur(blur_lib, env):
+    import hashlib
+
+    def digest(p):
+        with open(p, "rb") as f:
+            return hashlib.sha1(f.read()).hexdigest()
+
+    p = os.path.join(env, "Pictures", "Focus", "soft.jpg")
+    before = digest(p), os.path.getmtime(p)
+    scan(blur_lib)
+    assert (digest(p), os.path.getmtime(p)) == before
+
+
+def test_old_catalog_gets_sharpness(blur_lib):
+    from familyphotos import blur
+
+    lib = blur_lib
+    c = lib.conn()
+    c.execute("UPDATE photos SET sharpness=NULL")
+    c.commit()
+    job = blur.Scorer(lib).start()
+    job.thread.join(60)
+    assert job.state == "done" and job.done >= 3
+    assert c.execute("SELECT COUNT(*) FROM photos WHERE kind='photo' AND thumb IS NOT NULL AND sharpness IS NULL").fetchone()[0] == 0
+    sc = {r["path"]: r["sharpness"] for r in c.execute("SELECT path, sharpness FROM photos WHERE folder='Pictures/Focus'")}
+    assert sc["Pictures/Focus/sharp.jpg"] > blur.BLURRY_BELOW > sc["Pictures/Focus/soft.jpg"]
+
+
+def test_catalog_from_before_blur_gets_columns(env):
+    """Opening a catalog made before blurry detection adds the columns instead of failing searches."""
+    import sqlite3
+
+    d = drives.list_drives()[0]
+    lib = Library.create(d["root"], os.path.join(d["root"], drives.LIB_DIR), "Test", d["volume_id"], "drive")
+    scan(lib)
+    lib.close()
+    db = sqlite3.connect(lib.db_path)
+    db.execute("DROP INDEX IF EXISTS ix_photos_sharp")
+    db.execute("ALTER TABLE photos DROP COLUMN blur_ok")
+    db.execute("ALTER TABLE photos DROP COLUMN sharpness")
+    db.commit()
+    db.close()
+    old = Library(lib.drive_root, lib.lib_dir)
+    assert search.find_photos(old, {"blurry": ["1"]})["total"] == 0
+
+
+def test_blurry_tab_api(server, env):
+    _textured(os.path.join(env, "Pictures", "Focus", "sharp.jpg"))
+    _textured(os.path.join(env, "Pictures", "Focus", "soft.jpg"), blur_radius=10)
+    _textured(os.path.join(env, "Pictures", "Focus", "shaky.jpg"), blur_radius=6)
+    st, body, _ = call(server, "/api/drives")
+    vid = json.loads(body)["drives"][0]["volume_id"]
+    call(server, "/api/scan", {"volume_id": vid, "store": "drive", "name": "Fam"})
+    for _ in range(300):
+        s = json.loads(call(server, "/api/scan")[1])
+        if s["state"] in ("done", "failed", "cancelled"):
+            break
+        time.sleep(0.1)
+    assert s["state"] == "done"
+    call(server, "/api/open", {"volume_id": vid})
+    def focus(r):
+        return [i["filename"] for i in r["items"] if i["path"].startswith("Pictures/Focus/")]
+
+    r = json.loads(call(server, "/api/blurry")[1])
+    assert focus(r) == ["soft.jpg", "shaky.jpg"]  # blurriest first
+    assert [i["sharpness"] for i in r["items"]] == sorted(i["sharpness"] for i in r["items"])
+    total = r["total"]
+    assert r["marked_fine"] == 0
+    soft = next(i["id"] for i in r["items"] if i["filename"] == "soft.jpg")
+    d = json.loads(call(server, f"/api/photo/{soft}")[1])
+    assert d["blurry"] is True
+    st, body, _ = call(server, "/api/blurry/ok", {"ids": [soft]})
+    assert st == 200 and json.loads(body)["blurry"] == total - 1
+    assert json.loads(call(server, f"/api/photo/{soft}")[1])["blurry"] is False
+    r = json.loads(call(server, "/api/blurry")[1])
+    assert focus(r) == ["shaky.jpg"] and r["marked_fine"] == 1
+    r = json.loads(call(server, "/api/blurry?fine=1")[1])
+    assert [i["id"] for i in r["items"]] == [soft]
+    call(server, "/api/blurry/ok", {"ids": [soft], "ok": False})
+    assert json.loads(call(server, "/api/blurry")[1])["total"] == total
+    assert call(server, "/api/blurry/ok", {"ids": []})[0] == 400
+    st = json.loads(call(server, "/api/status")[1])
+    assert st["sharpness"]["state"] in ("starting", "working", "done")
