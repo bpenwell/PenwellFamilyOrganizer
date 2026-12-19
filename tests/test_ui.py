@@ -221,3 +221,16 @@ def test_name_a_face_group(page):
     assert fresh.conn().execute("SELECT COUNT(*) FROM faces WHERE rejected LIKE '%Alex%'").fetchone()[0] == 1
     assert faces.person_faces(fresh, "Alex")["user"]
     assert not page.errors
+
+
+def test_typo_offers_did_you_mean(page):
+    box = page.locator("header.top input[type=search]")
+    box.fill("Alxe")
+    page.wait_for_timeout(600)
+    settle(page)
+    assert total(page) == 0
+    dym = page.locator("#chips .dym")
+    assert "Alex" in dym.inner_text()
+    dym.locator("button").click()
+    settle(page)
+    assert total(page) >= 1 and box.input_value() == "Alex"

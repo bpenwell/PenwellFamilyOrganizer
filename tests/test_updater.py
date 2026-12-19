@@ -53,9 +53,9 @@ def fake(tmp_path, monkeypatch):
     srv.shutdown()
 
 
-def _wait(u, states=("failed", "restarting", "idle")):
-    for _ in range(100):
-        if u.state in states and u.state not in ("downloading", "installing"):
+def _wait(u):
+    for _ in range(200):
+        if u.state in ("failed", "restarting"):
             return
         time.sleep(0.05)
 
@@ -128,3 +128,16 @@ def test_offline_check_says_so(monkeypatch):
 def test_source_checkout_cannot_self_install(monkeypatch):
     monkeypatch.delenv("FAMILYPHOTOS_EXE", raising=False)
     assert updater.install_blocker()
+
+
+def test_install_takes_the_newest_even_if_an_older_one_was_shown(fake):
+    """The card said 99.0.0, but 100.0.0 came out since: install 100.0.0."""
+    exe, new_exe, release = fake
+    release(version="99.0.0")
+    u = updater.Updater()
+    assert u.check()["latest"] == "99.0.0"
+    release(version="100.0.0")  # published while the card was on screen
+    st = u.start_install(lambda path: None)
+    assert st["latest"] == "100.0.0"
+    _wait(u)
+    assert u.state == "restarting", u.error
