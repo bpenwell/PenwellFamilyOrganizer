@@ -2,7 +2,7 @@
 
 Each version starts with a short summary, most important change first.
 
-## 1.1.0 — 2026-12-19
+## 1.3.0 — 2026-12-19
 
 A new Blurry tab finds photos that are out of focus or shaken, blurriest first, so you can mark them as fine or delete them (they can be put back). You can now crop a photo by hand from the viewer, for example to cut the white border off a scanned print. Before the photo file is changed you see the before and after side by side and tick that it's right, and the original is kept in _PhotoLibrary\backups so it can be put back.
 
@@ -10,6 +10,13 @@ A new Blurry tab finds photos that are out of focus or shaken, blurriest first, 
 - "Blurry" is also a filter in the Photos sidebar, you can type "blurry" or "out of focus" in search, and the viewer says when a photo looks blurry. Marking a photo as fine is kept, even after a rescan.
 - Cropping keeps the photo's dates, camera details and GPS. The original's name and fingerprint are recorded so it can be matched to the untouched copy on a master drive later.
 - "Put the original back" in the viewer undoes a crop.
+
+## 1.2.0 — 2026-12-19
+
+Search no longer changes what you type: a name like "Rodney" is searched as typed instead of being swapped for a similar name like "Sydney". When a search finds nothing, the app suggests a correction with how many photos it would find, and you click it if it's right. Updating now always installs the newest version, even if the update card was showing an older one.
+
+- Typo suggestions only come from names and tags that start with the same letter.
+- The app checks for new versions every 10 minutes instead of every hour.
 
 ## 1.0.1 — 2026-12-19
 

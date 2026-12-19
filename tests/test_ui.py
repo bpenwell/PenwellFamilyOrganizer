@@ -238,3 +238,16 @@ def test_blurry_tab_opens(page):
     page.get_by_label("Show ones marked fine").check()
     page.wait_for_selector("text=marked as fine")
     assert not page.errors
+def test_typo_offers_did_you_mean(page):
+    box = page.locator("header.top input[type=search]")
+    box.fill("Alxe")
+    page.wait_for_timeout(600)
+    settle(page)
+    assert total(page) == 0
+    dym = page.locator("#chips .dym")
+    assert "Alex" in dym.inner_text()
+    dym.locator("button").click()
+    settle(page)
+    assert total(page) >= 1 and box.input_value() == "Alex"
+
+

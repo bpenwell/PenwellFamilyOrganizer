@@ -49,10 +49,12 @@ def edit_distance(a: str, b: str) -> int:
 
 
 def closest(word: str, names) -> str | None:
+    """A known word this one is probably a typo of. The first letter must match: people rarely get that
+    wrong, and without it real names turn into other names ("rodney" -> "sydney")."""
     allowed = 1 if len(word) <= 5 else 2
     best, best_d = None, allowed + 1
     for n in names:
-        if abs(len(n) - len(word)) > allowed or n[0] != word[0] and len(word) <= 5:
+        if abs(len(n) - len(word)) > allowed or n[0] != word[0]:
             continue
         dist = edit_distance(word, n)
         if 0 < dist < best_d:
@@ -105,8 +107,11 @@ def _vocabulary(lib: Library) -> dict[str, list[dict]]:
     return vocab
 
 
-def parse_query(lib: Library, q: str) -> list[dict]:
-    """Split a search into chips. Each chip is one condition; all chips must match."""
+def parse_query(lib: Library, q: str, correct: bool = False) -> list[dict]:
+    """Split a search into chips. Each chip is one condition; all chips must match.
+
+    Words are taken as typed. With correct=True, an unknown word that looks like a typo of a known
+    name or tag is replaced (used only to build a "did you mean" suggestion, never applied silently)."""
     chips: list[dict] = []
     if not q or not q.strip():
         return chips
@@ -171,7 +176,7 @@ def parse_query(lib: Library, q: str) -> list[dict]:
             w = words[i]
             if w not in STOPWORDS:
                 close = None
-                if len(w) >= 4 and not w.isdigit():  # a likely typo of a known name or tag: "megna" -> "megan"
+                if correct and len(w) >= 4 and not w.isdigit():  # a likely typo of a known name or tag: "megna" -> "megan"
                     singles = [k for k in vocab if " " not in k and len(k) >= 4]
                     close = closest(w, singles)
                 if close:
@@ -312,7 +317,26 @@ def find_photos(lib: Library, params: dict) -> dict:
         f" p.status FROM photos p WHERE {where} ORDER BY {order_sql} LIMIT ? OFFSET ?",
         args + [limit, offset],
     ).fetchall()
-    return {"total": total, "offset": offset, "items": [dict(r) for r in rows], "chips": chips}
+    out = {"total": total, "offset": offset, "items": [dict(r) for r in rows], "chips": chips}
+    if total == 0 and q.strip() and offset == 0:
+        out["did_you_mean"] = suggest(lib, params, q)
+    return out
+
+
+def suggest(lib: Library, params: dict, q: str) -> dict | None:
+    """When a search finds nothing, a corrected search that does find something, if there is one."""
+    fixed = parse_query(lib, q, correct=True)
+    swaps = {ch["corrected_from"]: ch["label"] for ch in fixed if ch.get("corrected_from")}
+    if not swaps:
+        return None
+    where, args = build_where(lib, params, fixed)
+    n = lib.conn().execute(f"SELECT COUNT(*) FROM photos p WHERE {where}", args).fetchone()[0]
+    if not n:
+        return None
+    words = []
+    for w in q.split():
+        words.append(swaps.get(_norm(w), w))
+    return {"query": " ".join(words), "total": n, "changes": [{"from": a, "to": b} for a, b in swaps.items()]}
 
 
 def facets(lib: Library, params: dict) -> dict:

@@ -25,7 +25,7 @@ from . import __version__
 
 REPO = "bpenwell/PenwellFamilyOrganizer"
 RELEASES_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
-CHECK_EVERY = 3600  # seconds between automatic checks
+CHECK_EVERY = 600  # seconds between automatic checks
 
 
 def releases_url() -> str:
@@ -140,9 +140,11 @@ class Updater:
             }
             with self.lock:
                 self._asset = asset
-        except Exception as e:  # offline, rate-limited, GitHub down: just say so
-            info = {"changes": [], "latest": None, "available": False, "notes": "", "url": None, "size": None,
-                    "error": f"Couldn't check for updates ({e.__class__.__name__})."}
+        except Exception as e:  # offline, rate-limited, GitHub down: say so, keep what we knew
+            prev = self.info if self.info and self.info.get("latest") else None
+            info = dict(prev) if prev else {"changes": [], "latest": None, "available": False, "notes": "",
+                                            "url": None, "size": None}
+            info["error"] = f"Couldn't check for updates ({e.__class__.__name__})."
         with self.lock:
             self.info = info
             self.checked_at = time.time()
@@ -169,7 +171,12 @@ class Updater:
 
     # -- installing
     def start_install(self, on_ready) -> dict:
-        """on_ready(new_exe) is called after the swap; it must start the new copy and stop this one."""
+        """on_ready(new_exe) is called after the swap; it must start the new copy and stop this one.
+
+        Always asks GitHub again first, so the newest release is installed even if the card was
+        showing an older one (it may have been on screen for hours)."""
+        if self.state not in ("downloading", "installing", "restarting"):
+            self.check(force=True)
         with self.lock:
             if self.state in ("downloading", "installing", "restarting"):
                 return self.status()

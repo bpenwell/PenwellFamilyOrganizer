@@ -454,11 +454,31 @@ def test_family_tags_survive_regroup_and_imports(lib):
     assert t["source"] == "user" and t["status"] == "ok"
 
 
-def test_search_forgives_typos(lib):
-    chips = search.parse_query(lib, "Alxe in Maine")
-    person = [c for c in chips if c["type"] == "tag" and c["group"] == "person"][0]
-    assert person["label"] == "Alex" and person["corrected_from"] == "alxe"
-    assert paths_of(lib, "Alxe in Mainee") == ["Pictures/Maine/IMG_1001.jpg"]
+def test_search_suggests_but_never_replaces(lib):
+    """A typo that finds nothing gets a "did you mean"; the search itself is never rewritten."""
+    c = lib.conn()
+    pid = c.execute("SELECT id FROM photos WHERE path='Pictures/2005 Lake Trip/DSC0001.jpg'").fetchone()[0]
+    lib.set_tag(pid, "People", "Jordan", "user", 1.0, "ok")
+    lib.set_tag(pid, "People", "Gordon Reese", "user", 1.0, "ok")
+    c.commit()
+
+    # a misspelling finds nothing as typed, and the app offers the correction with its count
+    r = search.find_photos(lib, {"q": ["Alxe in Maine"]})
+    assert r["total"] == 0 and not any(ch.get("corrected_from") for ch in r["chips"])
+    assert r["did_you_mean"]["query"] == "Alex in Maine" and r["did_you_mean"]["total"] == 1
+    assert paths_of(lib, "Alex in Maine") == ["Pictures/Maine/IMG_1001.jpg"]
+
+    # a full name that is tagged is used as is
+    assert paths_of(lib, "Gordon Reese") == ["Pictures/2005 Lake Trip/DSC0001.jpg"]
+    # a name that isn't tagged is never turned into a different person ("Gordon" is one letter off "Jordan")
+    r = search.find_photos(lib, {"q": ["Gordon Smith"]})
+    assert not any(ch["type"] == "tag" and ch["label"] == "Jordan" for ch in r["chips"])
+    assert not r.get("did_you_mean")
+    # the first letter must match for a suggestion: "rodney" never becomes "sydney"
+    assert search.closest("rodney", ["sydney"]) is None
+    assert search.closest("megna", ["megan"]) == "megan"
+    # something that has results gets no suggestion at all
+    assert not search.find_photos(lib, {"q": ["Alex"]}).get("did_you_mean")
 
 
 def test_older_videos_get_previews(env, monkeypatch):
