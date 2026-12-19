@@ -243,6 +243,8 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
         return list(out.values())
 
     def keeper(ids):
+        if len(ids) == 1:  # most photos have no copies: nothing to weigh up
+            return ids[0]
         return max(ids, key=lambda i: _keeper_score(by_id[i]))
 
     groups = []

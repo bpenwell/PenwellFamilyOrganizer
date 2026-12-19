@@ -1,12 +1,14 @@
 """Local web server: serves the app UI and a small JSON API on 127.0.0.1 only."""
 from __future__ import annotations
 
+import hashlib
 import json
 from collections import OrderedDict
 import mimetypes
 import os
 import re
 import threading
+import time
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
@@ -65,8 +67,8 @@ def open_library(volume_id: str) -> dict:
         if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
             raise ApiError(409, "A scan is running. Wait for it to finish or stop it first.")
         if STATE.lib:
-            STATE.lib.close()
-        STATE.lib = Library(d["root"], d["library"])
+            STATE.lib.release()
+        STATE.lib = Library(d["root"], d["library"]).hold()
         STATE.drive = d
         if STATE.warmer:
             STATE.warmer.stop.set()
@@ -108,9 +110,9 @@ def start_scan(body: dict) -> dict:
             lib = Library.create(d["root"], lib_dir, body.get("name") or d["label"] or "Family Photos", d["volume_id"], location)
         else:
             lib = Library(d["root"], lib_dir)
-        if STATE.lib:
-            STATE.lib.close()
-        STATE.lib, STATE.drive = lib, d
+        if STATE.lib and STATE.lib is not lib:
+            STATE.lib.release()
+        STATE.lib, STATE.drive = lib.hold(), d
         folders = [f for f in (body.get("folders") or []) if isinstance(f, str)]
         if STATE.faces and STATE.faces.active:  # one writer at a time; faces pick up again after the scan
             STATE.faces.cancel()
@@ -220,6 +222,31 @@ def blurry_list(lib: Library, params: dict) -> dict:
     marked_fine = c.execute("SELECT COUNT(*) FROM photos WHERE status!='missing' AND blur_ok=1").fetchone()[0]
     return {"total": total, "offset": offset, "items": [dict(r) for r in rows], "years": [dict(r) for r in years],
             "marked_fine": marked_fine, "cutoff": blur.BLURRY_BELOW}
+
+
+def manage_summary(lib: Library) -> dict:
+    """Counts for the Manage tab's cards. Each one is cached until the catalog changes."""
+    out: dict = {}
+    try:
+        d = _cached(lib, "dupes", "/api/duplicates?similar=1", lambda: dupes.find_groups(lib, True))
+        out["dupes"] = sum(t["extra_files"] for t in d["tiers"].values())
+    except Exception:
+        out["dupes"] = None
+    try:
+        out["blurry"] = _cached(lib, "blurry", "/api/blurry?limit=1", lambda: blurry_list(lib, {"limit": ["1"]}))["total"]
+    except Exception:
+        out["blurry"] = None
+    try:
+        out["deleted"] = lib.conn().execute("SELECT COUNT(*) FROM deleted_files").fetchone()[0]
+    except Exception:
+        out["deleted"] = 0
+    try:
+        datefix.ensure_schema(lib.conn())
+        out["dates"] = lib.conn().execute(
+            "SELECT COUNT(*) FROM date_fixes f JOIN photos p ON p.id=f.photo_id WHERE p.status!='missing'").fetchone()[0]
+    except Exception:
+        out["dates"] = None
+    return out
 
 
 def photo_detail(pid: int) -> dict:
@@ -555,7 +582,7 @@ class Handler(BaseHTTPRequestHandler):
                 "video_previews": STATE.posters.status() if STATE.posters and STATE.lib else None,
                 "look_hashes": STATE.looks.status() if STATE.looks and STATE.lib else None,
                 "sharpness": STATE.sharp.status() if STATE.sharp and STATE.lib else None,
-                "library": STATE.lib.describe() if STATE.lib else None,
+                "library": library_summary(STATE.lib) if STATE.lib else None,
                 "drive": STATE.drive,
                 "scan": STATE.scan.status() if STATE.scan else None,
                 "last_volume_id": paths.settings().get("last_volume_id"),
@@ -579,6 +606,8 @@ class Handler(BaseHTTPRequestHandler):
             lib = STATE.require_lib()
             similar = params.get("similar", ["1"])[0] != "0"
             return self._json(_cached(lib, "dupes", self.path, lambda: dupes.find_groups(lib, similar)))
+        if path == "/api/manage":
+            return self._json(manage_summary(STATE.require_lib()))
         if path == "/api/datefix":
             lib = STATE.require_lib()
             return self._json({**datefix.plan(lib), "runs": datefix.runs(lib),
@@ -601,6 +630,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"folders": top_folders(params.get("volume_id", [""])[0])})
         if path == "/api/scan":
             return self._json(STATE.scan.status() if STATE.scan else {"state": "idle"})
+        if path == "/api/onthisday":
+            lib = STATE.require_lib()
+            return self._json(_cached(lib, "onthisday", self.path, lambda: on_this_day(lib, params)))
         if path == "/api/photos":
             lib = STATE.require_lib()
             return self._json(_cached(lib, "photos", self.path, lambda: search.find_photos(lib, params)))
@@ -609,16 +641,22 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(_cached(lib, "facets", self.path, lambda: search.facets(lib, params)))
         if path == "/api/parse":
             return self._json({"chips": search.parse_query(STATE.require_lib(), params.get("q", [""])[0])})
+        if path == "/api/suggest":  # search-box autocomplete
+            return self._json({"suggestions": suggest_terms(STATE.require_lib(), params.get("q", [""])[0])})
         m = re.match(r"^/api/photo/(\d+)$", path)
         if m:
             return self._json(photo_detail(int(m.group(1))))
         if path == "/api/people":
             lib = STATE.require_lib()
-            people = lib.people()
-            pf = faces.people_faces(lib)
-            for p in people:
-                p["faces"] = pf.get(p["name"].lower())
-            return self._json({"people": people})
+
+            def people_list():
+                people = lib.people()
+                pf = faces.people_faces(lib)
+                for p in people:
+                    p["faces"] = pf.get(p["name"].lower())
+                return {"people": people}
+
+            return self._json(_cached(lib, "people", self.path, people_list))
         if path == "/api/faces/support":  # no library needed: the exe smoke test uses this
             return self._json(faces.support())
         if path == "/api/faces/status":
@@ -633,9 +671,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/faces/person":
             return self._json(faces.person_faces(STATE.require_lib(), (params.get("name") or [""])[0]))
         if path == "/api/review":
-            return self._json(claude_tags.review_groups(STATE.require_lib(), (params.get("grp") or [None])[0]))
+            lib = STATE.require_lib()
+            return self._json(_cached(lib, "review", self.path,
+                                      lambda: claude_tags.review_groups(lib, (params.get("grp") or [None])[0])))
         if path == "/api/events":
-            return self._json({"events": events_list(params)})
+            lib = STATE.require_lib()
+            return self._json(_cached(lib, "events", self.path, lambda: {"events": events_list(params)}))
         if path == "/api/places":
             return self._json(claude_tags.load_known_places(STATE.require_lib()))
         if path == "/api/stories":
@@ -782,7 +823,7 @@ class Handler(BaseHTTPRequestHandler):
                     STATE.transcribe.halt()
                 STATE.warmer = STATE.posters = STATE.transcribe = None
                 if STATE.lib:
-                    STATE.lib.close()
+                    STATE.lib.release()
                 STATE.lib = STATE.drive = None
             return self._json({"ok": True})
         if path == "/api/scan":
@@ -897,21 +938,40 @@ class Handler(BaseHTTPRequestHandler):
         raise ApiError(404, "Unknown API.")
 
     # -- files
+    def _not_modified(self, etag: str) -> bool:
+        """Answer 304 when the browser already has this exact image."""
+        inm = self.headers.get("If-None-Match") or ""
+        if etag and any(t.strip().removeprefix("W/") == etag for t in inm.split(",")):
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "private, max-age=604800, immutable")
+            self.end_headers()
+            return True
+        return False
+
     def _thumb(self, pid: int, size: str = "t"):
         lib = STATE.require_lib()
-        r = lib.conn().execute("SELECT thumb FROM photos WHERE id=?", (pid,)).fetchone()
+        r = lib.conn().execute("SELECT thumb, mtime FROM photos WHERE id=?", (pid,)).fetchone()
         if not r or not r["thumb"]:
             raise ApiError(404, "No preview.")
-        data = thumbcache.read_preview(lib, r["thumb"]) if size == "l" else thumbcache.read_tile(lib, r["thumb"])
+        large = size == "l"
+        tag = hashlib.sha1(f"{lib.lib_dir}|{r['thumb']}|{r['mtime']}|{large}".encode("utf-8")).hexdigest()[:20]
+        etag = f'"{tag}"'
+        if self._not_modified(etag):
+            return
+        data = (thumbcache.cached_preview if large else thumbcache.cached_tile)(lib, r["thumb"], r["mtime"])
         if data is None:
             raise ApiError(404, "No preview.")
-        self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=604800, immutable"})
+        self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=604800, immutable", "ETag": etag})
 
     def _face(self, fid: int):
         data = faces.read_crop(STATE.require_lib(), fid)
         if data is None:
             raise ApiError(404, "No face.")
-        self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=604800, immutable"})
+        etag = '"' + hashlib.sha1(data).hexdigest()[:20] + '"'
+        if self._not_modified(etag):
+            return
+        self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=604800, immutable", "ETag": etag})
 
     def _media(self, pid: int):
         lib = STATE.require_lib()
@@ -1034,14 +1094,22 @@ _cache_lock = threading.Lock()
 
 
 def _catalog_generation(lib: Library) -> tuple:
-    """Changes whenever anything writes to the catalog (the WAL file is touched on every commit)."""
+    """Changes whenever anything writes to the catalog: the WAL file is touched on every commit, and the
+    shared-memory index next to it counts transactions (that catches commits a coarse FAT/exFAT
+    timestamp would miss). An empty WAL is the same as none: it comes and goes as connections open."""
     out = []
     for suffix in ("", "-wal"):
         try:
             st = os.stat(lib.db_path + suffix)
-            out.append((st.st_mtime_ns, st.st_size))
+            out.append((st.st_mtime_ns, st.st_size) if st.st_size or not suffix else None)
         except OSError:
             out.append(None)
+    if out[1] is not None:  # only a WAL with something in it has news the database file doesn't
+        try:
+            with open(lib.db_path + "-shm", "rb") as f:
+                out.append(f.read(48))  # wal-index header: change counter, last frame, salts
+        except OSError:
+            pass
     return tuple(out)
 
 
@@ -1058,6 +1126,182 @@ def _cached(lib: Library, kind: str, url: str, compute):
         while len(_cache) > 200:
             _cache.popitem(last=False)
     return value
+
+
+_summary_last: dict = {}
+
+
+def library_summary(lib: Library) -> dict:
+    """/api/status's library block. The page asks for it every few seconds and the counts read the whole
+    catalog, so it's kept until the catalog changes. While a scan or tagging job is writing, it's
+    worked out again at most every few seconds instead of on every poll."""
+    gen = _catalog_generation(lib)
+    last = _summary_last.get(lib.db_path)
+    if last and (last[0] == gen or (time.monotonic() - last[1] < 3 and _busy_writing())):
+        return last[2]
+    value = lib.describe()
+    _summary_last[lib.db_path] = (gen, time.monotonic(), value)
+    return value
+
+
+def _busy_writing() -> bool:
+    scan = STATE.scan
+    if scan and scan.state in ("starting", "finding", "reading", "grouping"):
+        return True
+    if STATE.faces and STATE.faces.active:
+        return True
+    # background helpers that fill in previews, look hashes and sharpness scores row by row
+    return any(getattr(job, "state", None) in ("starting", "working") for job in (STATE.posters, STATE.looks, STATE.sharp))
+
+
+SUGGEST_KINDS = {"People": "Person", "Places": "Place", "Events": "Event", "Occasions": "Occasion",
+                 "Activities": "Activity", "Things": "Thing", "Setting": "Setting"}
+
+
+def _suggest_vocab(lib: Library) -> list[dict]:
+    """Everything the search box can complete to, with photo counts. Two queries, kept until the catalog changes."""
+    c = lib.conn()
+    terms: dict[tuple, dict] = {}
+
+    def put_term(kind: str, label: str, n: int, keys: list[str], detail: str | None = None) -> None:
+        k = (kind, label.lower())
+        t = terms.get(k)
+        if t is None:
+            t = terms[k] = {"label": label, "kind": kind, "count": 0, "keys": [], "detail": detail}
+        t["count"] += n
+        for key in keys:
+            nk = search._norm(key)
+            if nk and nk not in t["keys"]:
+                t["keys"].append(nk)
+
+    rows = c.execute(
+        "SELECT t.grp, t.name, COUNT(pt.photo_id) n, p.aliases FROM tags t"
+        " JOIN photo_tags pt ON pt.tag_id = t.id AND pt.status != 'rejected'"
+        " LEFT JOIN people p ON t.grp = 'People' AND p.name = t.name COLLATE NOCASE"
+        " GROUP BY t.id"
+    ).fetchall()
+    for r in rows:
+        grp, name, n = r["grp"], r["name"], r["n"]
+        if grp == "Places":  # "USA/Maine/Bar Harbor" answers to "Bar Harbor", "Maine" and "USA"
+            parts = [x for x in name.split("/") if x.strip()]
+            for i, part in enumerate(parts):
+                put_term("Place", part.strip(), n, [part], "/".join(parts[: i + 1]).replace("/", " › ") if i else None)
+            continue
+        kind = SUGGEST_KINDS.get(grp, "Tag")
+        keys = [name] + [a for a in (r["aliases"] or "").split(",") if a.strip()]
+        if grp == "Events":
+            keys.append(search.YEAR_RX.sub("", name))
+        put_term(kind, name, n, keys)
+    for r in c.execute("SELECT name, SUM(photo_count) n FROM events WHERE name IS NOT NULL AND name != '' GROUP BY name"):
+        if ("Event", r["name"].lower()) not in terms:
+            put_term("Event", r["name"], r["n"] or 0, [r["name"]])
+    decades: dict[int, int] = {}
+    for r in c.execute("SELECT substr(taken_at, 1, 4) y, COUNT(*) n FROM photos"
+                       " WHERE taken_at IS NOT NULL AND status != 'missing' GROUP BY y"):
+        if r["y"] and r["y"].isdigit():
+            put_term("Year", r["y"], r["n"], [r["y"]])
+            decades[int(r["y"]) // 10 * 10] = decades.get(int(r["y"]) // 10 * 10, 0) + r["n"]
+    for d, n in decades.items():
+        put_term("Decade", f"{d}s", n, [f"{d}s", str(d)])
+    return list(terms.values())
+
+
+def suggest_terms(lib: Library, q: str, limit: int = 8) -> list[dict]:
+    """Complete the word (or words) being typed: "Alex bas" -> "Alex baseball". Ranked by photo count."""
+    if not q.strip() or q[-1].isspace():
+        return []
+    vocab = _cached(lib, "suggest", "vocab", lambda: _suggest_vocab(lib))
+    words = q.split()
+    out: list[dict] = []
+    seen: set[str] = set()
+    for n in range(min(4, len(words)), 0, -1):  # longest typed phrase first: "bar h" before "h"
+        frag = search._norm(" ".join(words[-n:]))
+        if not frag:
+            continue
+        head = " ".join(words[:-n])
+        head_n = search._norm(head)
+        found = []
+        for t in vocab:
+            best = None
+            for key in t["keys"]:
+                if key.startswith(frag):
+                    best = 0 if best is None else min(best, 0)
+                elif (" " + frag) in key and best is None:
+                    best = 1
+            if best is None or (len(frag) < 2 and best):  # one letter only completes from the start
+                continue
+            if head_n and f" {search._norm(t['label'])} " in f" {head_n} ":
+                continue  # already in the search
+            found.append((best, -t["count"], t["label"].lower(), t))
+        found.sort(key=lambda x: x[:3])
+        for _, _, _, t in found:
+            query = (head + " " + t["label"]).strip()
+            if query.lower() in seen or search._norm(query) == search._norm(q):
+                continue
+            seen.add(query.lower())
+            item = {"label": t["label"], "kind": t["kind"], "count": t["count"], "query": query, "typed": " ".join(words[-n:])}
+            if t["detail"]:
+                item["detail"] = t["detail"]
+            out.append(item)
+            if len(out) >= limit:
+                return out
+    return out
+
+def on_this_day(lib: Library, params: dict) -> dict:
+    """Photos taken on this month-day (or within 3 days of it) in earlier years, newest years first.
+
+    One small index range query per year on taken_at, so it stays fast on big libraries."""
+    import datetime as _dt
+
+    md = (params.get("md", [""])[0] or "").strip()
+    today = _dt.date.today()
+    try:
+        month, day = (int(x) for x in md.split("-")) if md else (today.month, today.day)
+        _dt.date(2000, month, day)
+    except ValueError:
+        raise ApiError(400, "md must look like MM-DD")
+    try:
+        this_year = int(params.get("y", [""])[0] or today.year)
+    except ValueError:
+        this_year = today.year
+    per_year = 6
+    max_years = 5
+    c = lib.conn()
+    lo, hi = c.execute(
+        "SELECT MIN(taken_at), MAX(taken_at) FROM photos WHERE taken_at >= '1000' AND taken_at < '9999'"
+    ).fetchone()
+    if not lo:
+        return {"groups": [], "window": 0}
+    first, last = int(lo[:4]), min(int(hi[:4]), this_year - 1)
+
+    def find(window: int) -> list:
+        groups = []
+        for y in range(last, first - 1, -1):
+            try:
+                mid = _dt.date(y, month, day)
+            except ValueError:  # 29 February in a non-leap year
+                mid = _dt.date(y, 2, 28)
+            start = (mid - _dt.timedelta(days=window)).isoformat()
+            end = (mid + _dt.timedelta(days=window + 1)).isoformat()
+            rows = c.execute(
+                "SELECT p.id, p.thumb, p.filename, p.taken_at, p.kind, p.date_source FROM photos p"
+                " WHERE p.taken_at >= ? AND p.taken_at < ? AND p.status != 'missing'"
+                " AND COALESCE(p.date_source, '') NOT IN ('folder', 'suspect', 'file')"
+                " ORDER BY p.taken_at LIMIT ?",
+                (start, end, per_year),
+            ).fetchall()
+            if rows:
+                groups.append({"year": y, "items": [dict(r) for r in rows]})
+                if len(groups) >= max_years:
+                    break
+        return groups
+
+    groups = find(0)
+    window = 0
+    if not groups:
+        window = 3
+        groups = find(window)
+    return {"groups": groups, "window": window}
 
 
 def _auto_import_loop(interval: int = 300) -> None:
@@ -1108,7 +1352,7 @@ def restart_into(new_exe: str) -> None:
         if STATE.transcribe:
             STATE.transcribe.halt()  # it carries on in the new version
         if STATE.lib:
-            STATE.lib.close()
+            STATE.lib.release()
     updater.launch(new_exe, port)
     def stop():
         if srv:

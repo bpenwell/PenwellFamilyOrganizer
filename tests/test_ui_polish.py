@@ -1,0 +1,262 @@
+"""Browser tests for the search home, gallery mode, collapsible filters, theme switch and the Manage tab.
+
+Run in headless Chromium; skipped when Playwright or a Chromium build isn't installed. CI installs both.
+"""
+import os
+import threading
+
+import pytest
+
+from familyphotos import drives
+from familyphotos.catalog import Library
+
+from .test_app import env, scan  # noqa: F401  (fixture and helper)
+
+if os.environ.get("FAMILYPHOTOS_REQUIRE_UI_TESTS"):
+    import playwright.sync_api as playwright
+else:
+    playwright = pytest.importorskip("playwright.sync_api")
+
+
+@pytest.fixture()
+def app_url(env, monkeypatch):  # noqa: F811
+    from familyphotos import server as srv_mod
+
+    monkeypatch.setenv("FAMILYPHOTOS_NO_UPDATE_CHECK", "1")
+    d = drives.list_drives()[0]
+    lib = Library.create(d["root"], os.path.join(d["root"], drives.LIB_DIR), "Test", d["volume_id"], "drive")
+    scan(lib)
+    srv_mod.STATE.__init__()
+    srv_mod.open_library(d["volume_id"])
+    srv = srv_mod.make_server(0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}/"
+    srv.shutdown()
+    srv.server_close()
+    for job in (srv_mod.STATE.warmer, srv_mod.STATE.posters, srv_mod.STATE.looks):
+        if job:
+            job.stop.set()
+
+
+@pytest.fixture()
+def page(app_url):
+    """The app opened with no address after '#', the way the desktop window opens it."""
+    with playwright.sync_playwright() as p:
+        exe = next((x for x in ("/usr/bin/google-chrome", "/opt/pw-browsers/chromium") if os.path.exists(x)), None)
+        try:
+            browser = p.chromium.launch(executable_path=exe) if exe and exe.endswith("chrome") else p.chromium.launch()
+        except Exception as e:
+            if os.environ.get("FAMILYPHOTOS_REQUIRE_UI_TESTS"):
+                raise
+            pytest.skip(f"no browser: {e}")
+        pg = browser.new_page()
+        errors = []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.goto(app_url)
+        pg.wait_for_selector(".hero-input")
+        pg.errors = errors
+        pg.base = app_url
+        yield pg
+        browser.close()
+
+
+HEADER_SEARCH = "header.top input[type=search]"
+
+
+def settle(pg):
+    pg.wait_for_load_state("networkidle")
+    pg.wait_for_timeout(150)
+
+
+def on_home(pg) -> bool:
+    return pg.locator(".hero-input").count() == 1
+
+
+def focused_class(pg) -> str:
+    return pg.evaluate("document.activeElement && document.activeElement.className || ''")
+
+
+def css_var(pg, name) -> str:
+    return pg.evaluate(f"getComputedStyle(document.documentElement).getPropertyValue('{name}').trim()")
+
+
+def search_from_home(pg, text="Maine"):
+    pg.locator(".hero-input").press_sequentially(text, delay=20)
+    pg.wait_for_selector("#chips .total")
+    settle(pg)
+
+
+def test_home_on_start(page):
+    assert on_home(page)
+    assert "hero-input" in focused_class(page)
+    assert not page.locator(HEADER_SEARCH).is_visible()
+    assert page.locator("header.top").evaluate("e => e.classList.contains('home')")
+    assert page.locator("#tabs button[data-tab=photos]").get_attribute("class") == "on"
+    assert not page.errors
+
+
+def test_typing_on_home_shows_results_in_header_box(page):
+    search_from_home(page, "Maine")
+    assert not on_home(page)
+    top = page.locator(HEADER_SEARCH)
+    assert top.is_visible() and top.input_value() == "Maine"
+    assert page.evaluate("document.activeElement === document.querySelector('header.top input[type=search]')")
+    assert "q=Maine" in page.url
+    assert page.locator(".cell").count() >= 1
+    # clearing the header box goes back to the home page
+    top.fill("")
+    page.wait_for_selector(".hero-input")
+    settle(page)
+    assert on_home(page) and "q=" not in page.url
+    assert not page.locator(HEADER_SEARCH).is_visible()
+    assert not page.errors
+
+
+def test_gallery_mode_survives_reload(page):
+    page.get_by_role("button", name="Browse the gallery").click()
+    page.wait_for_selector(".cell")
+    assert "mode=gallery" in page.url
+    assert not on_home(page)
+    page.reload()
+    page.wait_for_selector(".cell")
+    assert "mode=gallery" in page.url and not on_home(page)
+    assert page.locator("#gtools .seg button.on").inner_text() == "Gallery"
+    assert not page.errors
+
+
+def test_filters_sidebar_toggles_and_is_remembered(page):
+    page.get_by_role("button", name="Browse the gallery").click()
+    page.wait_for_selector(".cell")
+    layout = page.locator(".layout")
+    assert "side-closed" in layout.get_attribute("class")  # closed the first time
+    assert not page.locator("#side").is_visible()
+    page.click("#filters-btn")
+    assert "side-closed" not in layout.get_attribute("class")
+    page.wait_for_selector("#side .facet")
+    assert page.locator("#side").is_visible()
+    page.reload()
+    page.wait_for_selector(".cell")
+    assert "side-closed" not in page.locator(".layout").get_attribute("class")
+    assert "on" in page.locator("#filters-btn").get_attribute("class")
+    page.click("#filters-btn")
+    assert "side-closed" in page.locator(".layout").get_attribute("class")
+    page.reload()
+    page.wait_for_selector(".cell")
+    assert "side-closed" in page.locator(".layout").get_attribute("class")
+    assert not page.errors
+
+
+def test_theme_cycles_and_persists(page):
+    theme = lambda: page.evaluate("document.documentElement.dataset.theme")  # noqa: E731
+    assert theme() == "auto"
+    seen = {}
+    for _ in range(3):
+        page.click("#theme-btn")
+        seen[theme()] = css_var(page, "--bg")
+    assert set(seen) == {"auto", "light", "dark"}
+    assert seen["light"] != seen["dark"]
+    assert theme() == "auto"
+    page.click("#theme-btn")
+    page.click("#theme-btn")
+    assert theme() == "dark"
+    page.reload()
+    page.wait_for_selector(".hero-input")
+    assert theme() == "dark" and css_var(page, "--bg") == seen["dark"]
+    assert "Dark" in page.locator("#theme-btn").get_attribute("title")
+    assert not page.errors
+
+
+def open_manage(pg):
+    pg.click("#tabs button[data-tab=manage]")
+    pg.wait_for_selector(".tool-card")
+    settle(pg)
+
+
+def test_every_manage_card_opens(page):
+    open_manage(page)
+    assert "#/manage" in page.url
+    tools = page.locator(".tool-card").evaluate_all("cs => cs.map(c => c.dataset.tool)")
+    assert {"scan", "tagging", "dupes", "blurry", "deleted", "dates", "library", "updates"} <= set(tools)
+    for tool in tools:
+        page.click(f".tool-card[data-tool={tool}]")
+        settle(page)
+        if tool == "faces":  # finding faces lives on the People tab
+            assert "#/people" in page.url
+            page.click("#tabs button[data-tab=manage]")
+        else:
+            assert f"tool={tool}" in page.url, tool
+            page.wait_for_selector(".manage-tool h2")
+            assert page.locator(".tool-body").inner_text().strip(), tool
+            page.click("text=‹ Manage")
+        page.wait_for_selector(".tool-card")
+        assert "tool=" not in page.url
+        assert not page.errors, (tool, page.errors)
+
+
+def test_manage_tool_survives_reload_and_back(page):
+    open_manage(page)
+    page.click(".tool-card[data-tool=dupes]")
+    page.wait_for_selector("h2:has-text('Duplicates')")
+    page.reload()
+    page.wait_for_selector("h2:has-text('Duplicates')")
+    assert "tool=dupes" in page.url
+    page.go_back()
+    page.wait_for_selector(".tool-card")
+    assert not page.errors
+
+
+@pytest.mark.parametrize("old, tab, sel", [
+    ("dupes", "manage", "h2:has-text('Duplicates')"),
+    ("blurry", "manage", "h2:has-text('Blurry photos')"),
+    ("library", "manage", "h2:has-text('Library details')"),
+    ("places", "people", "h2:has-text('Known places')"),
+])
+def test_old_routes_redirect(page, old, tab, sel):
+    page.goto(page.base + f"#/{old}")
+    page.wait_for_selector(sel)
+    assert page.locator(f"#tabs button[data-tab={tab}]").get_attribute("class") == "on"
+    assert page.locator("#tabs button[data-tab=dupes], #tabs button[data-tab=places]").count() == 0
+    assert f"#/{tab}" in page.url  # the address shows where the page lives now
+    assert not page.errors
+
+
+def test_people_places_switch(page):
+    page.click("#tabs button[data-tab=people]")
+    page.wait_for_selector(".seg.sub")
+    page.click(".seg.sub button:has-text('Places')")
+    page.wait_for_selector("h2:has-text('Known places')")
+    assert "sub=places" in page.url
+    assert page.locator(".seg.sub button.on").inner_text() == "Places"
+    page.reload()
+    page.wait_for_selector("h2:has-text('Known places')")
+    page.click(".seg.sub button:has-text('People')")
+    page.wait_for_selector("h2:has-text('People')")
+    assert "sub=" not in page.url
+    page.go_back()
+    page.wait_for_selector("h2:has-text('Known places')")
+    assert not page.errors
+
+
+def test_back_forward_home_results_manage(page):
+    search_from_home(page, "Maine")
+    open_manage(page)
+    page.go_back()
+    page.wait_for_selector("#chips .total")
+    settle(page)
+    assert page.locator(HEADER_SEARCH).input_value() == "Maine" and not on_home(page)
+    page.go_back()
+    page.wait_for_selector(".hero-input")
+    settle(page)
+    assert on_home(page)
+    page.go_forward()
+    page.wait_for_selector("#chips .total")
+    settle(page)
+    assert page.locator(HEADER_SEARCH).input_value() == "Maine"
+    page.go_forward()
+    page.wait_for_selector(".tool-card")
+    assert "#/manage" in page.url
+    # the title goes back to the search home from anywhere
+    page.click("header.top .title")
+    page.wait_for_selector(".hero-input")
+    assert on_home(page)
+    assert not page.errors

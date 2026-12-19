@@ -1,0 +1,21 @@
+/* styles for keys.js: the keyboard shortcuts overlay */
+.modal.keys-help { max-width: 760px; width: min(760px, calc(100vw - 32px)); }
+.keys-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 28px; }
+.keys-group { min-width: 0; }
+.keys-group:first-child { grid-row: span 2; }
+.keys-group h3 { margin: 4px 0 6px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.keys-group dl { margin: 0 0 10px; display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; align-items: center; }
+.keys-group dt { margin: 0; white-space: nowrap; }
+.keys-group dd { margin: 0; }
+.keys-sep, .keys-word { color: var(--muted); font-size: 12px; }
+.keys-note { margin: 10px 0 0; border-top: 1px solid var(--line); padding-top: 10px; }
+kbd {
+  display: inline-block; min-width: 1.6em; padding: 1px 6px; text-align: center;
+  font: 600 12px/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  color: var(--accent); background: var(--chip); border: 1px solid var(--line);
+  border-bottom-width: 2px; border-radius: 5px;
+}
+@media (max-width: 640px) {
+  .keys-grid { grid-template-columns: 1fr; }
+  .keys-group:first-child { grid-row: auto; }
+}

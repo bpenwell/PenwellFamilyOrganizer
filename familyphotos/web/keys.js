@@ -1,0 +1,116 @@
+/* keys.js: keyboard shortcuts and the "?" help overlay. Loaded after app.js and uses its helpers
+   ($, h, modal, S, renderView, openTab, cycleTheme, setSide, sideOpen, onSearchHome).
+   The photo viewer's own keys (arrows, Escape) stay in app.js; this file only lists them in the help. */
+(function () {
+  const TAB_KEYS = { p: 'photos', e: 'events', o: 'people', r: 'review', m: 'manage' };
+  const NUM_TABS = ['photos', 'events', 'people', 'review', 'manage'];
+  const GROUPS = [
+    ['Anywhere', [
+      [['/'], 'Jump to the search box'],
+      [['?'], 'Show this list of shortcuts'],
+      [['g', 'p'], 'Go to Photos'],
+      [['g', 'e'], 'Go to Events'],
+      [['g', 'o'], 'Go to People'],
+      [['g', 'r'], 'Go to Review'],
+      [['g', 'm'], 'Go to Manage'],
+      [['1'], '…', '5', 'Go to a tab (1 = Photos … 5 = Manage)'],
+      [['t'], 'Switch light / dark look'],
+    ]],
+    ['Photos', [
+      [['f'], 'Show or hide the filters'],
+      [['Ctrl', 'click'], 'Pick several photos'],
+      [['Shift', 'click'], 'Pick a whole run of photos'],
+      [['Enter'], 'Open the highlighted photo'],
+      [['Space'], 'Pick the highlighted photo'],
+      [['Esc'], 'Un-pick all photos'],
+    ]],
+    ['Viewer', [
+      [['←'], 'Previous photo'],
+      [['→'], 'Next photo'],
+      [['Esc'], 'Close the photo'],
+    ]],
+  ];
+  // Rows like [['1'], '…', '5', label] show a range; others are [keys, label] where keys pressed together or in turn.
+  const COMBO = new Set(['Ctrl', 'Shift']);
+  function keysCell(row) {
+    const label = row[row.length - 1];
+    let parts;
+    if (row.length === 4) parts = [h('kbd', {}, row[0][0]), h('span', { class: 'keys-sep' }, ' to '), h('kbd', {}, row[2])];
+    else {
+      const ks = row[0];
+      parts = [];
+      ks.forEach((k, i) => {
+        if (i) parts.push(h('span', { class: 'keys-sep' }, COMBO.has(ks[0]) ? ' + ' : ' then '));
+        parts.push(k === 'click' ? h('span', { class: 'keys-word' }, 'click') : h('kbd', {}, k));
+      });
+    }
+    return [h('dt', {}, parts), h('dd', {}, label)];
+  }
+
+  let closeHelp = null;
+  window.shortcutsHelp = function () {
+    if (closeHelp) return;
+    const body = h('div', { class: 'keys-grid' }, GROUPS.map(([title, rows]) =>
+      h('section', { class: 'keys-group' }, h('h3', {}, title), h('dl', {}, rows.map(keysCell)))));
+    const note = h('p', { class: 'muted small keys-note' }, 'Shortcuts don\'t work while you are typing in a box. Press Esc to close this.');
+    const close = modal('Keyboard shortcuts', [body, note], (c) => [h('button', { class: 'primary', onclick: c }, 'Close')], 'keys-help');
+    const bg = $('.modal.keys-help') && $('.modal.keys-help').parentNode;
+    closeHelp = () => { closeHelp = null; close(); };
+    if (bg) {
+      // the backdrop removes itself on click/Escape; notice that so "?" can open it again
+      new MutationObserver((_, obs) => { if (!bg.isConnected) { closeHelp = null; obs.disconnect(); } }).observe(document.body, { childList: true });
+      const btn = bg.querySelector('.actions button');
+      if (btn) btn.focus();
+    }
+  };
+
+  function typing(el) {
+    if (!el || !el.tagName) return false;
+    return ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable;
+  }
+
+  function focusSearch() {
+    const box = (S.view === 'photos' && onSearchHome() && $('.hero-input')) || $('header.top input[type=search]');
+    if (!box) return;
+    box.focus();
+    box.select();
+  }
+
+  function goTab(k) {
+    if (!$('#tabs')) return; // still on the drive picker
+    openTab(k);
+  }
+
+  let pendingG = 0;
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
+    const modalOpen = $('.modal-bg');
+    if (modalOpen) {
+      // Escape normally reaches the modal itself; this covers focus having wandered outside it
+      if (e.key === 'Escape' && closeHelp && !modalOpen.contains(e.target)) closeHelp();
+      return;
+    }
+    if (typing(e.target)) return;
+    if ($('.viewer')) { // the viewer handles its own keys
+      if (e.key === '?') { e.preventDefault(); shortcutsHelp(); }
+      return;
+    }
+    const k = e.key;
+    if (pendingG && Date.now() - pendingG < 1000) {
+      pendingG = 0;
+      const t = TAB_KEYS[k.toLowerCase()];
+      if (t) { e.preventDefault(); goTab(t); return; }
+    }
+    pendingG = 0;
+    if (k === '/') { e.preventDefault(); focusSearch(); }
+    else if (k === '?') { e.preventDefault(); shortcutsHelp(); }
+    else if (k === 'g' || k === 'G') { pendingG = Date.now(); }
+    else if (k >= '1' && k <= '5' && k.length === 1) { e.preventDefault(); goTab(NUM_TABS[Number(k) - 1]); }
+    else if (k === 'f' || k === 'F') {
+      if (S.view === 'photos' && $('#filters-btn')) { e.preventDefault(); setSide(!sideOpen()); }
+    } else if (k === 't' || k === 'T') { if ($('#theme-btn') || $('#tabs')) cycleTheme(); }
+    else if (k === 'Escape') {
+      if (S.selected && S.selected.size) { S.selected.clear(); refreshSelection(); }
+    }
+  });
+}());

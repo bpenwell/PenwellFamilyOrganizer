@@ -40,7 +40,7 @@ person, place, event, activity or thing. No install, no account, nothing uploade
 
 Video previews are made with the ffmpeg that ships inside `Family Photos.exe`. Videos scanned by an older version get their previews in the background the next time a library is opened.
 
-**Duplicates:** the Duplicates tab lists exact copies and look-alikes (resized or re-saved copies). Pick the one to keep and delete the others: they move to `_PhotoLibrary\Deleted` on the same drive, their tags and stories go to the kept copy, and Library › Deleted files can put them back. Emptying that folder asks twice and can't be undone.
+**Duplicates:** Manage › Duplicates lists exact copies and look-alikes (resized or re-saved copies). Pick the one to keep and delete the others: they move to `_PhotoLibrary\Deleted` on the same drive, their tags and stories go to the kept copy, and Manage › Deleted files can put them back. Emptying that folder asks twice and can't be undone.
 
 **Wrong dates:** "Wrong date?" in the photo viewer offers the dates of the same photo's copies and its neighbours in the folder, or a typed date. Fixes are saved in the catalog straight away. Library › Write fixed dates puts them into the files too (the EXIF date of JPEGs and any date in the file name), after a preview, with backups and an undo.
 

@@ -23,12 +23,13 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `crop.py` hand crop from the viewer: confirm, backup, replace the file, undo
   * `sharpen.py` AI-sharpened copies (Real-ESRGAN, downloaded once to the app data folder), saved next to the original
   * `aimark.py` the "Edited with AI" corner label and EXIF note for AI-changed pictures
-  * `blur.py` sharpness score from each preview, Blurry tab and filter; "it's fine" marks (`photos.blur_ok`)
+  * `blur.py` sharpness score from each preview, Manage › Blurry photos and filter; "it's fine" marks (`photos.blur_ok`)
   * `jobs.py` pause / resume / stop, processor limit and time left for every long job; `jobs.run` runs programs
     (whisper, ffmpeg) under a Windows job object CPU cap and suspends them on pause
   * `transcribe.py` speech to text for videos (whisper.cpp on this computer, 5-minute pieces, resumable),
     imports tapes the old transcribe.ps1 finished; segments in `transcript_segments`, .srt files in `_PhotoLibrary/transcripts`
-  * `server.py` JSON API + static files; `web/` the single-page UI
+  * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs, Manage hub `TOOLS`),
+    `suggest.js` search suggestions, `home.js` On this day, `keys.js` shortcuts, `gallery.js` tile size
 * `docs/claude-tags-format.md` the contract for nightly tagging runs.
 
 ## Rules

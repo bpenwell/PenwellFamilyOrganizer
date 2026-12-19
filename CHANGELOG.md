@@ -2,6 +2,17 @@
 
 Each version starts with a short summary, most important change first.
 
+## 1.7.0 — 2026-12-19
+
+The Photos tab now opens on a search page with one big search box, like a search engine: it suggests people, places, events and years as you type, remembers your recent searches, and shows "On this day" photos from earlier years. Browse the gallery switches to every photo by month, with the filters in a side panel you can open and close. Duplicates, blurry photos, Claude tagging, speech to text, video previews, background work and the library tools now all live on one Manage tab, as cards that say what is waiting. There is also a light and dark mode, and browsing is faster, especially on a large library.
+
+- Tabs are now Photos, Events, People (with Places inside it), Review and Manage. Old bookmarks to Duplicates, Blurry, Library and Places still work.
+- The ☀/☾ button at the top right switches between matching Windows, light and dark. The choice is kept on this computer.
+- Gallery: a slider sets the size of the pictures, month headings stay in view while you scroll, and the Filters panel stays open or closed the way you left it.
+- Keyboard shortcuts: press ? to see them all. For example, / jumps to search, g then m opens Manage, and t switches light and dark.
+- Faster: recently viewed pictures are kept in a small memory cache (64 MB at most), viewer previews are copied to this computer (1 GB at most) so the USB drive isn't read again, and the next and previous photos load before you press the arrow keys.
+- Faster on large libraries: new catalog indexes, and the library counts, Review, Events and People lists are worked out once and reused until something changes. In a test with 100,000 photos the status check went from 146 ms to 1 ms and the Events list from 88 ms to 6 ms.
+
 ## 1.6.0 — 2026-12-19
 
 Home videos can now be turned into searchable text right in the app, on this computer, with nothing uploaded: search for "happy birthday" and the viewer jumps to the moment it was said. Long jobs like this can be paused, stopped and picked up again later, even after closing the app, and a processor limit (like Opera GX's) keeps the computer cool and quiet while they run. Every long task now shows how much time is left. Tapes the earlier transcription window already finished are brought in, not done again.

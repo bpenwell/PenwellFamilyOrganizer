@@ -51,7 +51,9 @@ def page(app_url):
         pg = browser.new_page()
         errors = []
         pg.on("pageerror", lambda e: errors.append(str(e)))
-        pg.goto(app_url)
+        # these tests use the gallery with the filter sidebar open
+        pg.add_init_script("localStorage.setItem('fp.side', 'true')")
+        pg.goto(app_url + "#/photos?mode=gallery")
         pg.wait_for_selector(".cell")
         pg.errors = errors
         yield pg
@@ -275,7 +277,8 @@ def test_crop_by_hand_needs_the_check(page, env):  # noqa: F811
 
 
 def test_blurry_tab_opens(page):
-    page.get_by_role("button", name="Blurry").first.click()
+    page.click("nav.tabs button:has-text('Manage')")
+    page.click(".tool-card[data-tool=blurry]")
     page.wait_for_selector("h2:has-text('Blurry photos')")
     page.get_by_label("Show ones marked fine").check()
     page.wait_for_selector("text=marked as fine")
@@ -325,9 +328,11 @@ def test_background_work_pause_and_limit(page):
     assert not page.errors
 
 
-def test_library_shows_speech_to_text(page):
-    page.click("#tabs button:has-text('Library')")
-    page.wait_for_selector("h2:has-text('Speech to text for videos')")
-    page.wait_for_selector("h2:has-text('Background work')")
+def test_manage_shows_speech_to_text(page):
+    page.click("#tabs button:has-text('Manage')")
+    page.click(".tool-card[data-tool=transcribe]")
+    page.wait_for_selector("h2:has-text('Tape transcription')")
+    page.click("text=‹ Manage")
+    page.click(".tool-card[data-tool=jobs]")
     page.wait_for_selector(".panel.jobs .limit")
     assert not page.errors
