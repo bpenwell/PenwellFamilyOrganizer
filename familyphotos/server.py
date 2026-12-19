@@ -561,6 +561,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(dupes.empty(lib, None if ids is None else [int(i) for i in ids]))
             except dupes.CantDelete as e:
                 raise ApiError(409, str(e))
+        if path == "/api/claude/cleanup":
+            lib = STATE.require_lib()
+            return self._json(claude_tags.cleanup_legacy(lib, apply=bool(body.get("apply"))))
         if path == "/api/close":
             with STATE.lock:
                 for job in (STATE.warmer, STATE.posters, STATE.looks):

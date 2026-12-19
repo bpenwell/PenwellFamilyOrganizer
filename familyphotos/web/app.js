@@ -1172,6 +1172,8 @@ async function viewLibrary(v) {
           const r = await guard(() => api('/api/claude/import', {}));
           if (r) { out.textContent = r.files ? `Imported ${r.files} file(s): ${r.applied} tags applied, ${r.review} to review, ${r.events} events named, ${r.dates} dates estimated.` : 'No new results from Claude yet.'; S.tagsCache = null; await refreshLib(); }
         } }, 'Import Claude\'s new tags')), out),
+    h('h2', {}, 'Tidy up older Claude tags'),
+    cleanupPanel(),
     h('h2', {}, 'Deleted files'),
     deletedPanel(),
     h('h2', {}, 'App updates'),
@@ -1284,6 +1286,30 @@ function dupCard(g) {
   };
   render();
   return card;
+}
+
+function cleanupPanel() {
+  const box = h('div', { class: 'panel' }, h('div', { class: 'muted small' }, 'Checking…'));
+  const load = async () => {
+    const r = await api('/api/claude/cleanup', {}).catch(() => null);
+    if (!r) return;
+    const total = r.note_keywords + r.settings_split + r.event_names;
+    if (!total) { put(box, h('p', { class: 'muted' }, 'Nothing to tidy. Claude\'s tags all follow the current rules.')); return; }
+    put(box,
+      h('p', {}, 'Claude\'s first tagging runs used older rules. This fixes what they left behind. Tags you or the family added are never touched.'),
+      h('ul', {},
+        r.note_keywords ? h('li', {}, `Remove ${r.note_keywords.toLocaleString()} remark-style keywords such as "low value", "blurry" or "near-duplicate of…". They describe the picture rather than what's in it.`) : null,
+        r.settings_split ? h('li', {}, `Split ${r.settings_split.toLocaleString()} joined settings such as "home; school" into separate tags, and send them to Review.`) : null,
+        r.event_names ? h('li', {}, `Take ${r.event_names.toLocaleString()} unsure event names (${r.events} ${r.events === 1 ? "event" : "events"}) off the individual photos, so they stop filling Review. Each event keeps the suggested name, marked "Needs a check" on the Events tab.`) : null),
+      r.examples.length ? h('details', {}, h('summary', { class: 'small' }, 'Examples'), h('ul', { class: 'small' }, r.examples.map((x) => h('li', {}, x)))) : null,
+      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async () => {
+        if (!confirm('Apply these fixes to Claude\'s tags?')) return;
+        const x = await guard(() => api('/api/claude/cleanup', { apply: true }));
+        if (x) { toast('Claude\'s older tags are tidied.'); S.tagsCache = null; await refreshLib(); showLibrary(); }
+      } }, 'Apply these fixes')));
+  };
+  load();
+  return box;
 }
 
 function deletedPanel() {

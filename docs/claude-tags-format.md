@@ -99,6 +99,11 @@ Rules the importer applies:
   own Setting tag. Because it is a guess for the whole event, it goes to Review rather than being applied.
 * **Keywords are for things a family member would search for.** Don't put notes like "near-duplicate of…"
   or "low value" in tags; use the `note` field instead.
+* **How the app treats an event name**: at `name_confidence` 0.8 or more it goes on every photo in the event.
+  Below that it stays on the event only (Events tab, "Needs a check") and doesn't add one Review item per photo.
+* **Remark-style Keywords are dropped on import** ("low value", "blurry", "dark", "rotated", "near-duplicate of…").
+  "private document" and "private medical record" are kept. Library › "Tidy up older Claude tags" applies the
+  same rules to files imported before v0.8.0.
 * **Groups**: `People`, `Places`, `Events`, `Occasions`, `Activities`, `Things`, `Setting`, `Keywords`.
 * **Places** are a path from general to specific: `Country/State/Town/Spot`. Searching any part
   ("Maine", "Bar Harbor") finds it.
