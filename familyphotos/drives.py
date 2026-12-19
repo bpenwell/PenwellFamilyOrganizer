@@ -91,7 +91,8 @@ def _posix_drives() -> list[dict]:
 
 
 def list_drives() -> list[dict]:
-    drives = _windows_drives() if sys.platform == "win32" else _posix_drives()
+    use_folders = sys.platform != "win32" or os.environ.get("FAMILYPHOTOS_ROOTS")
+    drives = _posix_drives() if use_folders else _windows_drives()
     for d in drives:
         try:
             u = shutil.disk_usage(d["root"])

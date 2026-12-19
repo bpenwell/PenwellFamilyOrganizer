@@ -110,6 +110,9 @@ CREATE TABLE IF NOT EXISTS imports (
 """
 
 
+_schema_lock = threading.Lock()
+
+
 def now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
@@ -163,11 +166,18 @@ class Library:
             c = sqlite3.connect(self.db_path, timeout=30)
             c.row_factory = sqlite3.Row
             c.execute("PRAGMA foreign_keys = ON")
-            c.executescript(SCHEMA)
-            c.execute(
-                "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),)
-            )
-            c.commit()
+            with _schema_lock:
+                have = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                if not {"photos", "stories", "meta"} <= have:
+                    try:  # readers keep working while a scan writes
+                        c.execute("PRAGMA journal_mode = WAL")
+                    except sqlite3.DatabaseError:
+                        pass
+                    c.executescript(SCHEMA)
+                    c.execute(
+                        "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),)
+                    )
+                    c.commit()
             self._local.conn = c
         return c
 
