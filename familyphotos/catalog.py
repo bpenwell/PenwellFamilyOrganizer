@@ -167,6 +167,10 @@ class Library:
             c = sqlite3.connect(self.db_path, timeout=30)
             c.row_factory = sqlite3.Row
             c.execute("PRAGMA foreign_keys = ON")
+            # fewer trips to a slow external drive: big page cache, memory-mapped reads
+            c.execute("PRAGMA cache_size = -65536")
+            c.execute("PRAGMA mmap_size = 268435456")
+            c.execute("PRAGMA temp_store = MEMORY")
             with _schema_lock:
                 have = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                 if not {"photos", "stories", "meta"} <= have:

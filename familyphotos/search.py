@@ -189,8 +189,8 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
             )
             args.extend(ch["tag_ids"])
         elif ch["type"] == "years":
-            where.append("CAST(substr(p.taken_at,1,4) AS INTEGER) BETWEEN ? AND ?")
-            args.extend([ch["from"], ch["to"]])
+            where.append("p.taken_at >= ? AND p.taken_at < ?")
+            args.extend([f"{ch['from']:04d}", f"{ch['to'] + 1:04d}"])
         elif ch["type"] == "age" and ch.get("from_date"):
             where.append("p.taken_at >= ? AND p.taken_at < ?")
             args.extend([ch["from_date"], ch["to_date"]])
@@ -212,8 +212,9 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
         where.append("p.id IN (SELECT photo_id FROM photo_tags WHERE status!='rejected' AND tag_id=?)")
         args.append(int(tid))
     if params.get("year"):
-        where.append("substr(p.taken_at,1,4) = ?")
-        args.append(params["year"][0])
+        y = int(params["year"][0])
+        where.append("p.taken_at >= ? AND p.taken_at < ?")  # a range uses the date index
+        args.extend([f"{y:04d}", f"{y + 1:04d}"])
     if params.get("kind"):
         where.append("p.kind = ?")
         args.append(params["kind"][0])

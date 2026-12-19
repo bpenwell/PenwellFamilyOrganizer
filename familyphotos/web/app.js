@@ -316,8 +316,11 @@ function viewPhotos(v) {
   loadPhotos(true);
 }
 
+let facetSeq = 0;
 async function loadFacets() {
+  const seq = ++facetSeq;
   const f = await guard(() => api('/api/facets?' + queryString()));
+  if (seq !== facetSeq) return;
   const side = $('#side');
   if (!f || !side) return;
   put(side);
@@ -369,7 +372,7 @@ function renderChips(chips) {
   const filterChip = (label, clear) => add(box, h('span', { class: 'chip' }, h('b', {}, 'filter'), label, h('button', { onclick: clear, 'aria-label': 'Remove filter' }, '×')));
   if (S.f.event != null) filterChip('One event', () => { S.f.event = null; refreshPhotos(); });
   if (S.f.folder != null) filterChip(`Folder: ${S.f.folder}`, () => { S.f.folder = null; refreshPhotos(); });
-  const total = h('span', { class: 'muted small' }, `${S.total.toLocaleString()} ${S.total === 1 ? 'item' : 'items'}`);
+  const total = h('span', { class: 'muted small total' }, `${S.total.toLocaleString()} ${S.total === 1 ? 'item' : 'items'}`);
   const order = h('select', { 'aria-label': 'Sort order' }, h('option', { value: 'desc', selected: S.order === 'desc' }, 'Newest first'), h('option', { value: 'asc', selected: S.order === 'asc' }, 'Oldest first'));
   order.addEventListener('change', () => { S.order = order.value; loadPhotos(true); });
   const any = S.q || S.f.tag.length || Object.entries(S.f).some(([k, v]) => k !== 'tag' && v);
@@ -380,59 +383,78 @@ function resetFilterOnly() { S.f = { tag: [], year: null, kind: null, camera: nu
 
 let loading = false;
 let observer;
+let photoSeq = 0;
 async function loadPhotos(reset) {
   if (loading && !reset) return;
   loading = true;
+  const seq = ++photoSeq;
   const offset = reset ? 0 : S.items.length;
-  const r = await guard(() => api('/api/photos?' + queryString({ offset, limit: 300 })));
+  // a small first page paints quickly; later pages are bigger
+  const r = await guard(() => api('/api/photos?' + queryString({ offset, limit: reset ? 120 : 300 })));
+  if (seq !== photoSeq) return; // a newer click already replaced this request
   loading = false;
   if (!r) return;
   if (reset) S.items = [];
+  const from = S.items.length;
   S.items.push(...r.items);
   S.total = r.total;
-  renderChips(r.chips);
-  renderGrid();
+  if (reset) renderChips(r.chips);
+  else { const t = $('#chips .total'); if (t) t.textContent = `${S.total.toLocaleString()} ${S.total === 1 ? 'item' : 'items'}`; }
+  renderGrid(from);
   if (observer) observer.disconnect();
   const sent = $('#sentinel');
   if (sent && S.items.length < S.total) {
-    observer = new IntersectionObserver((ents) => { if (ents[0].isIntersecting) loadPhotos(false); }, { rootMargin: '800px' });
+    observer = new IntersectionObserver((ents) => { if (ents[0].isIntersecting) loadPhotos(false); }, { rootMargin: '1200px' });
     observer.observe(sent);
   }
 }
 
-function renderGrid() {
+// Only new pages are added to the page; earlier cells are left alone.
+const G = { key: null, grid: null, note: null, unsure: 0 };
+function renderGrid(from = 0) {
   const box = $('#grid');
   if (!box) return;
-  put(box);
+  if (from === 0) {
+    put(box);
+    G.key = null; G.grid = null; G.note = null; G.unsure = 0;
+  }
   box.classList.toggle('selecting', S.selected.size > 0);
   if (!S.items.length) {
     add(box, h('div', { class: 'empty' }, S.q ? 'Nothing matches that search yet. Try fewer words, or check the chips above to see how it was understood.' : 'No photos here.'));
     renderActionBar();
     return;
   }
-  let key = null; let grid = null; let groupItems = [];
-  const flush = () => { if (grid) { const unsure = groupItems.filter((i) => UNCERTAIN.has(i.date_source)).length; if (unsure) add(grid.previousSibling, h('span', { class: 'muted small' }, `  ${unsure} with approximate dates`)); } };
-  S.items.forEach((it, idx) => {
+  const frag = document.createDocumentFragment();
+  for (let idx = from; idx < S.items.length; idx++) {
+    const it = S.items[idx];
     const k = S.f.dupes ? 'dupes' : it.taken_at ? it.taken_at.slice(0, 7) : 'none';
-    if (k !== key) {
-      flush();
-      key = k; groupItems = [];
+    if (k !== G.key) {
+      G.key = k; G.unsure = 0;
       const label = k === 'dupes' ? 'Possible duplicates (same-looking files are next to each other)' : k === 'none' ? 'Unknown date' : `${MONTHS[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}`;
-      add(box, h('div', { class: 'month' }, label));
-      grid = h('div', { class: 'grid' });
-      add(box, grid);
+      G.note = h('span', { class: 'muted small' });
+      frag.append(h('div', { class: 'month' }, label, G.note));
+      G.grid = h('div', { class: 'grid' });
+      frag.append(G.grid);
     }
-    groupItems.push(it);
-    add(grid, cell(it, idx));
-  });
-  flush();
+    if (UNCERTAIN.has(it.date_source)) { G.unsure++; G.note.textContent = `  ${G.unsure} with approximate dates`; }
+    G.grid.append(cell(it, idx));
+  }
+  box.append(frag);
+  renderActionBar();
+}
+
+function refreshSelection() {
+  const box = $('#grid');
+  if (!box) return;
+  box.classList.toggle('selecting', S.selected.size > 0);
+  box.querySelectorAll('.cell').forEach((c) => c.classList.toggle('selected', S.selected.has(S.items[Number(c.dataset.idx)].id)));
   renderActionBar();
 }
 
 function cell(it, idx) {
   const sel = S.selected.has(it.id);
-  const c = h('div', { class: 'cell' + (sel ? ' selected' : ''), tabindex: 0, title: `${it.filename}\n${fmtDate(it.taken_at, true)}` },
-    it.thumb ? h('img', { src: `/thumb/${it.id}`, loading: 'lazy', alt: it.filename }) : h('div', { class: 'noimg' }, it.kind === 'video' ? '▶ ' + it.filename : it.kind === 'document' ? ['📄', h('br'), it.filename] : it.filename),
+  const c = h('div', { class: 'cell' + (sel ? ' selected' : ''), tabindex: 0, 'data-idx': idx, title: `${it.filename}\n${fmtDate(it.taken_at, true)}` },
+    it.thumb ? h('img', { src: `/thumb/${it.id}`, loading: 'lazy', decoding: 'async', alt: it.filename }) : h('div', { class: 'noimg' }, it.kind === 'video' ? '▶ ' + it.filename : it.kind === 'document' ? ['📄', h('br'), it.filename] : it.filename),
     it.kind === 'video' ? h('span', { class: 'vid' }, '▶ video') : null,
     h('span', { class: 'sel', onclick: (e) => { e.stopPropagation(); toggleSelect(it.id, idx, e.shiftKey); } }));
   c.addEventListener('click', (e) => {
@@ -450,7 +472,7 @@ function toggleSelect(id, idx, range) {
   } else if (S.selected.has(id)) S.selected.delete(id);
   else S.selected.add(id);
   S.lastClicked = idx;
-  renderGrid();
+  refreshSelection();
 }
 
 function renderActionBar() {
@@ -464,8 +486,8 @@ function renderActionBar() {
     h('button', { onclick: needOrg(() => thisIsDialog(ids)) }, 'This is…'),
     h('button', { onclick: needOrg(() => addTagDialog(ids)) }, 'Add tag'),
     h('button', { onclick: needOrg(() => setDateDialog(ids)) }, 'Set date'),
-    h('button', { onclick: () => { S.items.forEach((i) => S.selected.add(i.id)); renderGrid(); } }, 'Select all loaded'),
-    h('button', { class: 'link', onclick: () => { S.selected.clear(); renderGrid(); } }, 'Clear')));
+    h('button', { onclick: () => { S.items.forEach((i) => S.selected.add(i.id)); refreshSelection(); } }, 'Select all loaded'),
+    h('button', { class: 'link', onclick: () => { S.selected.clear(); refreshSelection(); } }, 'Clear')));
 }
 
 async function tagOptions() {

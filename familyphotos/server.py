@@ -10,7 +10,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import __version__, claude_tags, drives, inventory, merge, metadata, paths, search
+from . import __version__, claude_tags, drives, inventory, merge, metadata, paths, search, thumbcache
 from .catalog import Library
 from .scanner import ScanJob
 
@@ -21,6 +21,7 @@ class AppState:
         self.lib: Library | None = None
         self.drive: dict | None = None
         self.scan: ScanJob | None = None
+        self.warmer = None
 
     def require_lib(self) -> Library:
         if not self.lib:
@@ -57,6 +58,9 @@ def open_library(volume_id: str) -> dict:
             STATE.lib.close()
         STATE.lib = Library(d["root"], d["library"])
         STATE.drive = d
+        if STATE.warmer:
+            STATE.warmer.stop.set()
+        STATE.warmer = thumbcache.Warmer(STATE.lib).start()
     claude_tags.refresh(STATE.lib)
     s = paths.settings()
     s["last_volume_id"] = volume_id
@@ -473,13 +477,10 @@ class Handler(BaseHTTPRequestHandler):
         r = lib.conn().execute("SELECT thumb FROM photos WHERE id=?", (pid,)).fetchone()
         if not r or not r["thumb"]:
             raise ApiError(404, "No preview.")
-        p = os.path.join(lib.lib_dir, *r["thumb"].split("/"))
-        try:
-            with open(p, "rb") as f:
-                data = f.read()
-        except OSError:
+        data = thumbcache.read_thumb(lib, r["thumb"])
+        if data is None:
             raise ApiError(404, "No preview.")
-        self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=86400"})
+        self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=604800, immutable"})
 
     def _media(self, pid: int):
         lib = STATE.require_lib()

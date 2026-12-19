@@ -120,3 +120,4 @@ pre.plan { max-height: 260px; overflow: auto; background: var(--bg); padding: 8p
 #toast.on { opacity: 1; }
 .empty { text-align: center; color: var(--muted); padding: 60px 20px; }
 @media (max-width: 800px) { .layout { grid-template-columns: 1fr; } aside.side { display: none; } .viewer { grid-template-columns: 1fr; } .viewer .info { display: none; } }
+.cell { content-visibility: auto; contain-intrinsic-size: 150px 150px; }
