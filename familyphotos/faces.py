@@ -33,7 +33,7 @@ import urllib.request
 
 from PIL import Image, ImageOps
 
-from . import metadata, paths
+from . import jobs, metadata, paths
 from .catalog import Library, now
 
 try:  # optional: the app still runs without face support
@@ -537,14 +537,16 @@ class FaceJob:
         self.started = time.time()
         self.finished: float | None = None
         self._cancel = threading.Event()
+        self.ctl = jobs.Job("faces", "Finding faces", stop=self._cancel, unit="photos")
         self._thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> "FaceJob":
+        jobs.register(self.ctl)
         self._thread.start()
         return self
 
     def cancel(self) -> None:
-        self._cancel.set()
+        self.ctl.cancel()
 
     @property
     def active(self) -> bool:
@@ -554,6 +556,7 @@ class FaceJob:
         return {
             "state": self.state, "total": self.total, "done": self.done, "faces": self.faces,
             "errors": self.errors, "current": self.current, "message": self.message,
+            "paused": self.ctl.paused, "eta_seconds": self.ctl.status()["eta_seconds"] if self.state == "finding" else None,
             "elapsed": round((self.finished or time.time()) - self.started, 1),
         }
 
@@ -593,6 +596,8 @@ class FaceJob:
             from concurrent.futures import ThreadPoolExecutor
 
             def load(r):
+                if not self.ctl.wait_while_paused():
+                    return r, None, None
                 img, src = load_for_faces(lib, r)
                 return r, img, src
 
@@ -600,7 +605,7 @@ class FaceJob:
             with ThreadPoolExecutor(max_workers=3) as pool:
                 pending = 0
                 for r, img, src in pool.map(load, todo):
-                    if self._cancel.is_set():
+                    if not self.ctl.checkpoint():
                         break
                     self.current = r["path"]
                     found: list[Face] = []
@@ -614,6 +619,7 @@ class FaceJob:
                     crops.extend(self._save(r, found, src))
                     self.faces += len(found)
                     self.done += 1
+                    self.ctl.progress(self.done, self.total)
                     pending += 1
                     if pending >= 100:
                         c.commit()
@@ -638,6 +644,7 @@ class FaceJob:
         finally:
             self.current = ""
             self.finished = time.time()
+            self.ctl.finish({"done": "done", "cancelled": "stopped"}.get(self.state, "failed"))
 
     def _save(self, r, found: list[Face], src: str) -> list[tuple[str, bytes]]:
         c = self.lib.conn()

@@ -2,6 +2,16 @@
 
 Each version starts with a short summary, most important change first.
 
+## 1.6.0 — 2026-12-19
+
+Home videos can now be turned into searchable text right in the app, on this computer, with nothing uploaded: search for "happy birthday" and the viewer jumps to the moment it was said. Long jobs like this can be paused, stopped and picked up again later, even after closing the app, and a processor limit (like Opera GX's) keeps the computer cool and quiet while they run. Every long task now shows how much time is left. Tapes the earlier transcription window already finished are brought in, not done again.
+
+- Library › Speech to text for videos: set up once (it reuses the speech model the earlier transcription window downloaded, so usually nothing is downloaded), then Start. Videos are done in 5-minute pieces, so Stop loses at most a few minutes of work.
+- Close the earlier transcription window before pressing Start; the app checks and tells you if it is still running.
+- The viewer shows what was said next to each video, follows along as it plays, and jumps to any line you click. Each finished video also gets an .srt subtitle file in _PhotoLibrary\transcripts.
+- Library › Background work, or the small note at the top right while something runs, lists every long task (scanning, previews, faces, speech to text) with Pause, Resume and Stop, and the processor limit slider. The limit changes running tasks at once.
+- The scan, face finding and update download now show time left, and the scan and face finding can be paused.
+
 ## 1.5.0 — 2026-12-19
 
 A new Blurry tab finds photos that are out of focus or shaken, blurriest first, and can make an AI-sharpened copy of any of them. The copy is saved as a new file next to the original, says "Edited with AI" in its bottom-right corner, and the original is never changed. You can also crop a photo by hand from the viewer, for example to cut the white border off a scanned print, after checking the before and after.

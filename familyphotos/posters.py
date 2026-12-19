@@ -11,6 +11,7 @@ import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
+from . import jobs
 from .catalog import Library
 
 
@@ -23,14 +24,17 @@ class Posters:
         self.done = 0
         self.failed = 0
         self.state = "starting"
+        self.ctl = jobs.Job("posters", "Previews for older videos", stop=self.stop, threads=2, busy=busy)
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> "Posters":
+        jobs.register(self.ctl)
         self.thread.start()
         return self
 
     def status(self) -> dict:
-        return {"state": self.state, "total": self.total, "done": self.done, "failed": self.failed}
+        return {"state": self.state, "total": self.total, "done": self.done, "failed": self.failed,
+                "paused": self.ctl.paused, "eta_seconds": self.ctl.status()["eta_seconds"]}
 
     def _run(self) -> None:
         from .scanner import find_ffmpeg, video_thumbnail
@@ -53,10 +57,8 @@ class Posters:
             tiles = drive_store(self.lib)
 
             def one(row):
-                if self.stop.is_set():
+                if not self.ctl.checkpoint():
                     return row, None, None
-                while self.busy() and not self.stop.wait(5):
-                    pass
                 rel = row["path"]
                 key = hashlib.sha1(rel.encode("utf-8")).hexdigest()[:16]
                 thumb_rel = f"thumbs/{key[:2]}/{key}.jpg"
@@ -84,8 +86,10 @@ class Posters:
                         c.execute("INSERT OR REPLACE INTO poster_failed VALUES (?, datetime('now'))", (row["id"],))
                         self.failed += 1
                     c.commit()
+                    self.ctl.progress(self.done + self.failed, self.total)
             self.state = "stopped" if self.stop.is_set() else "done"
         except Exception:
             self.state = "failed"
         finally:
+            self.ctl.finish(self.state if self.state in ("done", "stopped", "failed") else "done")
             self.lib.close()
