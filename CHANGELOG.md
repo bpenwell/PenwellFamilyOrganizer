@@ -2,7 +2,7 @@
 
 Each version starts with a short summary, most important change first.
 
-## 1.3.0 — 2026-12-19
+## 1.5.0 — 2026-12-19
 
 A new Blurry tab finds photos that are out of focus or shaken, blurriest first, so you can mark them as fine or delete them (they can be put back). You can now crop a photo by hand from the viewer, for example to cut the white border off a scanned print. Before the photo file is changed you see the before and after side by side and tick that it's right, and the original is kept in _PhotoLibrary\backups so it can be put back.
 
