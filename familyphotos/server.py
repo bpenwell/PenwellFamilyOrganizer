@@ -8,13 +8,14 @@ import mimetypes
 import os
 import re
 import sqlite3
+import sys
 import threading
 import time
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import (__version__, blur, changelog, claude_tags, crop, datefix, drives, dupes, faces, inventory, jobs, merge,
+from . import (__version__, blur, changelog, claude_tags, crop, datefix, diag, drives, dupes, faces, inventory, jobs, merge,
                metadata, paths, people, posters, search, sharpen, thumbcache, transcribe, updater, videos)
 from .catalog import Library
 from .scanner import ScanJob
@@ -639,8 +640,9 @@ class Handler(BaseHTTPRequestHandler):
                         except sqlite3.OperationalError as e2:
                             if "locked" not in str(e2) and "busy" not in str(e2):
                                 raise
-                            raise ApiError(503, "The catalog was busy with a background task, so this wasn't saved. "
-                                                "Try again in a moment.")
+                            eid = diag.record(f"Saving ({path})", e2)
+                            return self._json({"error": "This wasn't saved because the catalog was busy. "
+                                                        + diag.explain_lock(), "error_id": eid}, 503)
             if path.startswith("/api/"):
                 return self._get_api(path, params)
             if path.startswith("/thumb/"):
@@ -655,9 +657,12 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception as e:
-            traceback.print_exc()
+            eid = diag.record(f"{method} {self.path.split('?')[0]}", e)
+            msg = f"{type(e).__name__}: {e}"
+            if diag.is_lock_error(e):
+                msg = "The catalog was busy. " + diag.explain_lock()
             try:
-                self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+                self._json({"error": msg, "error_id": eid}, 500)
             except Exception:
                 pass
         finally:
@@ -683,11 +688,15 @@ class Handler(BaseHTTPRequestHandler):
                 "scan": STATE.scan.status() if STATE.scan else None,
                 "last_volume_id": paths.settings().get("last_volume_id"),
             })
+        if path == "/api/diagnostics":
+            lib = STATE.lib
+            text = diag.report(lib, STATE.drive, (params.get("error") or [None])[0])
+            return self._json({"text": text, "other_copies": diag.other_copies()})
         if path == "/api/jobs":
             m = jobs.memory_status()
             c = jobs.cpu_status()
             return self._json({"limit": jobs.cpu_limit(), "cpus": jobs.CPUS, "jobs": jobs.all_status(),
-                               "whole_app": jobs.whole_app_limited(), "cpu_pct": c["app_pct"],
+                               "whole_app": jobs.whole_app_limited(), "other_copies": diag.other_copies(), "cpu_pct": c["app_pct"],
                                "slowdown": jobs.slowdown_reason(c, m), "history": jobs.usage_history(),
                                "memory": {"limit": jobs.mem_limit(), "total": m["total"], "app_bytes": m["app_bytes"],
                                           "app_pct": m["app_pct"], "computer_pct": m["computer_pct"], "note": m["note"]}})
@@ -812,6 +821,8 @@ class Handler(BaseHTTPRequestHandler):
     def _post(self, path: str, body: dict):
         if path == "/api/open":
             return self._json(open_library(body.get("volume_id", "")))
+        if path == "/api/other-copies/close":
+            return self._json({"closed": diag.close_other_copies(), "other_copies": diag.other_copies()})
         if path == "/api/focus":
             from . import desktop
 
@@ -1474,12 +1485,12 @@ def on_this_day(lib: Library, params: dict) -> dict:
     return {"groups": groups, "window": window}
 
 
+AUTO_IMPORT_STOP = threading.Event()  # set when this copy hands over to an update
+
+
 def _auto_import_loop(interval: int = 300) -> None:
     """While the app is open, pick up new Claude tag files every few minutes."""
-    import time
-
-    while True:
-        time.sleep(interval)
+    while not AUTO_IMPORT_STOP.wait(interval):
         lib = STATE.lib
         if lib is None or (STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping")):
             continue
@@ -1521,6 +1532,21 @@ def restart_into(new_exe: str) -> None:
                 job.stop.set()
         if STATE.transcribe:
             STATE.transcribe.halt()  # it carries on in the new version
+        # face finding carries on in the new version too (it remembers it was running); a scan or a delete is
+        # stopped between files. Left running, they kept this copy alive next to the new one, both saving to the
+        # catalog: "database is locked"
+        if STATE.faces and STATE.faces.active:
+            STATE.faces.ctl.halt()
+        if STATE.scan:
+            STATE.scan.cancel()
+        if STATE.deleting:
+            STATE.deleting.stop.set()
+        AUTO_IMPORT_STOP.set()
+    for t in [STATE.faces and STATE.faces._thread, STATE.scan and getattr(STATE.scan, "_thread", None),
+              STATE.deleting and STATE.deleting.thread]:
+        if t is not None and t.is_alive():
+            t.join(10)
+    with STATE.lock:
         if STATE.lib:
             STATE.lib.release()
     updater.launch(new_exe, port)
@@ -1535,6 +1561,12 @@ def restart_into(new_exe: str) -> None:
 
     # give the page a moment to hear "restarting", then let go of the port and close the window
     threading.Timer(1.0, stop).start()
+    # and make sure this copy is really gone, even if the window or a stuck thread would keep it open: two copies
+    # saving to one catalog is what kept "database is locked" coming back after updates
+    if getattr(sys, "frozen", False):
+        t = threading.Timer(8.0, lambda: os._exit(0))
+        t.daemon = True
+        t.start()
 
 
 def make_server(port: int = 0) -> ThreadingHTTPServer:

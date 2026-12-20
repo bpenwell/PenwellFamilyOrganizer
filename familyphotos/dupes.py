@@ -571,6 +571,9 @@ class Deleter:
             if self.stop.is_set():
                 state = "stopped"
         except Exception as e:  # noqa: BLE001
+            from . import diag
+
+            self.result["error_id"] = diag.record("Deleting photos", e)
             self.result["errors"].append({"path": "", "error": str(e)})
             state = "failed"
         finally:

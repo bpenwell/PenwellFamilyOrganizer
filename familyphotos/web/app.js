@@ -83,7 +83,7 @@ async function busy(btn, label, fn) {
 
 // for small edits shown on screen at once: no loading bar, an error toast (and false) if it didn't save
 async function apiQuiet(path, body) {
-  try { return await apiRaw(path, body); } catch (e) { toast(`That didn't save: ${e.message || e}`); return null; }
+  try { return await apiRaw(path, body); } catch (e) { toast(`That didn't save: ${e.message || e}`, e); return null; }
 }
 
 async function api(path, body) {
@@ -97,7 +97,12 @@ async function apiRaw(path, body) {
   };
   const r = await fetch(path, opts);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || `Request failed (${r.status})`);
+  if (!r.ok) {
+    const e = new Error(data.error || `Request failed (${r.status})`);
+    e.errorId = data.error_id || null;
+    e.status = r.status;
+    throw e;
+  }
   return data;
 }
 
@@ -110,15 +115,46 @@ function thumbSrc(id, thumb, large) {
 const mediaSrc = (id) => `/media/${id}${BUST[id] ? `?v=${BUST[id]}` : ''}`;
 
 let toastTimer;
-function toast(msg) {
+// toast(msg) for a note; toast(msg, error) for a problem: it stays longer and has a "Copy error details" button
+function toast(msg, err) {
   const t = $('#toast');
   t.textContent = msg;
+  t.classList.toggle('has-error', !!err);
+  if (err) t.append(' ', copyDetailsButton(err.errorId || null, 'Copy error details'));
   t.classList.add('on');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('on'), 3500);
+  toastTimer = setTimeout(() => t.classList.remove('on'), err ? 12000 : 3500);
 }
 async function guard(fn) {
-  try { return await fn(); } catch (e) { toast(e.message); console.error(e); }
+  try { return await fn(); } catch (e) { toast(e.message, e); console.error(e); }
+}
+
+// Everything needed to find a problem (stack trace, version, jobs, what held the catalog, the log), copied
+// as text the family can paste into a message.
+async function copyDiagnostics(errorId) {
+  const r = await apiRaw('/api/diagnostics' + (errorId ? `?error=${encodeURIComponent(errorId)}` : ''));
+  try {
+    await navigator.clipboard.writeText(r.text);
+  } catch (e) {  // no clipboard permission (or an old window): select it for Ctrl+C instead
+    const ta = h('textarea', { class: 'diag-text', readonly: true }, r.text);
+    const dlg = h('div', { class: 'modal-bg', onclick: (ev) => { if (ev.target === dlg) dlg.remove(); } },
+      h('div', { class: 'modal' }, h('p', {}, 'Press Ctrl+C to copy these details, then paste them into your message.'), ta,
+        h('div', { class: 'row' }, h('button', { onclick: () => dlg.remove() }, 'Close'))));
+    document.body.append(dlg);
+    ta.focus();
+    ta.select();
+    return false;
+  }
+  return true;
+}
+function copyDetailsButton(errorId, label) {
+  return h('button', { class: 'link copy-details', onclick: async (ev) => {
+    ev.stopPropagation();
+    const b = ev.currentTarget;
+    try {
+      if (await copyDiagnostics(errorId)) { b.textContent = 'Copied. Paste it into your message.'; }
+    } catch (e) { b.textContent = `Couldn't copy: ${e.message}`; }
+  } }, label || 'Copy error details');
 }
 
 function fmtBytes(n) {
@@ -398,6 +434,7 @@ function jobRow(j, after) {
     j.memory_note && live ? h('div', { class: 'small warn memory-note' }, j.memory_note) : null,
     (j.detail || j.current) && j.detail !== j.memory_note ? h('div', { class: 'small muted', style: { wordBreak: 'break-all' } }, j.detail || j.current) : null,
     j.message && !live ? h('div', { class: 'small muted' }, j.message) : null,
+    j.state === 'failed' ? copyDetailsButton(j.error_id || null) : null,
     live ? h('div', { class: 'row' },
       j.can_pause ? (j.state === 'paused' ? h('button', { onclick: act('resume') }, 'Resume') : h('button', { onclick: act('pause') }, 'Pause')) : null,
       h('button', { onclick: act('stop'), title: 'Stop now. What is finished is kept; starting again carries on from here.' }, 'Stop')) : null);
@@ -513,6 +550,16 @@ async function jobsPanel(box) {
     : ['idle', 'Resting. Nothing is running in the background.'];
   ui.status.className = 'activity-status ' + cls;
   ui.status.textContent = text;
+  // another copy of the app saving to the same catalog (often one left behind by an update)
+  const copies = st.other_copies || [];
+  if (!box._copies) { box._copies = h('div'); box.prepend(box._copies); }
+  put(box._copies, copies.length ? h('div', { class: 'other-copies warn-box' },
+    h('b', {}, copies.length === 1 ? 'Another copy of Kinshelf is running' : `${copies.length} other copies of Kinshelf are running`),
+    h('div', { class: 'small' }, 'Usually one left behind by an update. Both copies save to the same catalog, which makes saving slow or fail with "database is locked".'),
+    h('button', { class: 'primary', onclick: async (e) => {
+      const r = await busy(e.currentTarget, 'Closing…', () => guard(() => api('/api/other-copies/close', {})));
+      if (r) { toast(r.other_copies.length ? 'Some copies could not be closed. Restart the computer to be sure.' : 'Closed the other copy.'); refresh(); }
+    } }, copies.length === 1 ? 'Close the other copy' : 'Close the other copies')) : null);
   // live usage against the limits
   const hist = st.history || { cpu: [], memory: [] };
   ui.cpu.update(hist.cpu.concat(st.cpu_pct), st.cpu_pct, st.limit, [st.cpu_pct == null ? '…' : `${Math.round(st.cpu_pct)}%`,
@@ -1678,7 +1725,8 @@ async function facePanel(v, people) {
         `${sm.confirmed.toLocaleString()} confirmed, ${sm.auto.toLocaleString()} recognized automatically, ${plural(sm.groups, 'group')} to name.`)
         : h('div', {}, 'Find the faces in every photo, then name each group of look-alikes once. Everyone you name is found in the rest of your photos too, and becomes searchable.'),
       sm.photos_to_check ? h('div', { class: 'small muted' }, `${plural(sm.photos_to_check, 'photo')} not checked yet. Nothing in your photos is changed; faces are kept in the library folder. The first run gets the face models (about 39 MB) if this copy of the app doesn't have them.`) : null,
-      job && job.message && ['done', 'error', 'cancelled'].includes(job.state) ? h('div', { class: 'small ' + (job.state === 'error' ? 'bad' : 'muted') }, job.message) : null,
+      job && job.message && ['done', 'error', 'cancelled'].includes(job.state) ? h('div', { class: 'small ' + (job.state === 'error' ? 'bad' : 'muted') }, job.message,
+        job.state === 'error' ? [' ', copyDetailsButton(job.error_id || null)] : null) : null,
       h('div', { class: 'row', style: { marginTop: '8px' } }, sm.photos_to_check || !sm.photos_checked ? start : null));
   }
   return put(box, line);
@@ -1779,22 +1827,40 @@ function severalPeople(name) {
   const parts = (name || '').split(SEVERAL).map((x) => x.trim()).filter(Boolean);
   return new Set(parts.map((x) => x.toLowerCase())).size > 1 ? parts : [];
 }
-async function savePerson(btn, p, name, birth, aliases, v, merge = false) {
-  name = name.trim().replace(/\s+/g, ' ');
-  if (!name) return toast('A person needs a name.');
+// The People list saves by itself: a change is saved when you tab or click away from the box (or press Enter).
+// A new name redraws the list; a birth date or nickname is saved in place, so tabbing on keeps your place.
+async function savePerson(row, p, fields, v, merge = false) {
+  const name = fields.rn.value.trim().replace(/\s+/g, ' ');
+  const birth = fields.bd.value.trim(), aliases = fields.al.value.trim();
+  if (name === p.name && birth === (p.birth_date || '') && aliases === (p.aliases || '')) return;
+  const undo = () => { fields.rn.value = p.name; };
+  if (!name) { undo(); return toast('A person needs a name, so the old one was kept.'); }
   const parts = severalPeople(name);
-  if (parts.length) return toast(`"${name}" looks like ${parts.length} people. Use one name per person (add the others with Add a person).`);
+  if (parts.length) { undo(); return toast(`"${name}" looks like ${parts.length} people. Use one name per person (add the others with Add a person).`); }
+  const status = row.querySelector('.save-state');
+  if (status) { status.textContent = 'Saving…'; status.className = 'save-state small muted'; }
   try {
-    await busy(btn, 'Saving…', () => apiRaw('/api/people', { name: p.name, rename_to: name, birth_date: birth, aliases, merge }));
+    await apiRaw('/api/people', { name: p.name, rename_to: name, birth_date: birth, aliases, merge });
   } catch (e) {
+    if (status) status.textContent = '';
     if (/already exists\. Merge/.test(e.message)) {
       const target = e.message.split(' already exists')[0];
+      undo();
       return confirmMerge(p.name, target, v, { birth, aliases });
     }
-    return toast(e.message);
+    return toast(`That didn't save: ${e.message}`, e);
   }
-  toast(name !== p.name ? `Saved. ${p.name} is now ${name}.` : `Saved ${name}.`);
-  S.tagsCache = null; viewPeople(v);
+  S.tagsCache = null;
+  if (name !== p.name) {
+    const col = [fields.rn, fields.bd, fields.al].indexOf(document.activeElement);
+    toast(`Saved. ${p.name} is now ${name}.`);
+    await viewPeople(v);
+    const nrow = v.querySelector(`tr[data-person="${CSS.escape(name)}"]`);
+    if (nrow && col >= 0) { const box = nrow.querySelectorAll('input')[col]; if (box) box.focus(); }
+    return;
+  }
+  p.birth_date = birth; p.aliases = aliases;
+  if (status) { status.textContent = '✓ Saved'; status.className = 'save-state small ok'; setTimeout(() => { if (status.textContent === '✓ Saved') status.textContent = ''; }, 2500); }
 }
 function confirmMerge(from, into, v, extra) {
   modal(`Merge ${from} into ${into}?`,
@@ -1877,9 +1943,10 @@ async function viewPeople(v) {
   const rows = r.people.map((p) => {
     const bd = h('input', { type: 'text', value: p.birth_date || '', placeholder: 'YYYY-MM-DD', disabled: !org, style: { width: '120px' } });
     const al = h('input', { type: 'text', value: p.aliases || '', placeholder: 'nicknames, comma separated', disabled: !org });
-    const rn = h('input', { type: 'text', value: p.name, disabled: !org });
+    const rn = h('input', { type: 'text', value: p.name, disabled: !org, 'aria-label': `Name of ${p.name}` });
     const f = p.faces;
-    return h('tr', { 'data-person': p.name },
+    const fields = { rn, bd, al };
+    const tr = h('tr', { 'data-person': p.name },
       h('td', { class: 'avatar' }, f && f.face_id ? h('img', { src: `/face/${f.face_id}`, alt: '' }) : h('span', { class: 'noface' }, p.name.slice(0, 1).toUpperCase())),
       h('td', {}, rn),
       h('td', {}, h('button', { class: 'link', onclick: () => { resetFilterOnly(); S.q = p.name; S.view = 'photos'; showLibrary(); } }, plural(p.n, 'photo'))),
@@ -1887,10 +1954,15 @@ async function viewPeople(v) {
         f.suggested ? `Check ${plural(f.suggested, 'face')}` : `${(f.confirmed + f.auto).toLocaleString()} faces`) : h('span', { class: 'muted small' }, '—')),
       h('td', {}, bd), h('td', {}, al),
       h('td', { class: 'row-actions' }, org ? [
-        h('button', { onclick: (e) => savePerson(e.currentTarget, p, rn.value, bd.value, al.value, v) }, 'Save'),
+        h('span', { class: 'save-state small muted', 'aria-live': 'polite' }),
         h('button', { title: `Combine ${p.name} with someone else`, onclick: () => mergePersonDialog(p, r.people, v) }, 'Merge…'),
         h('button', { class: 'link bad', title: `Take ${p.name} off every photo`, onclick: () => deletePersonDialog(p, v) }, 'Delete'),
       ] : null));
+    for (const box of [rn, bd, al]) {
+      box.addEventListener('change', () => savePerson(tr, p, fields, v));
+      box.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); box.blur(); } });
+    }
+    return tr;
   });
   const newName = h('input', { type: 'text', placeholder: 'Name', 'aria-label': 'Name of the person to add' });
   const newBd = h('input', { type: 'text', placeholder: 'Birth date YYYY-MM-DD', 'aria-label': 'Birth date of the person to add' });
@@ -2056,6 +2128,23 @@ async function viewPlaces(v, sub) {
       p.visual_cues ? h('div', { class: 'small' }, 'Looks like: ', p.visual_cues) : null))));
 }
 
+function diagnosticsPanel() {
+  const out = h('div', { class: 'small muted' });
+  const pre = h('pre', { class: 'diag-text', hidden: true });
+  return h('div', { class: 'panel' },
+    h('p', {}, 'If something goes wrong, copy these details and paste them into your message. They list the app version, '
+      + 'recent errors with their full details, what is running, anything that kept the catalog busy, and the end of the '
+      + 'app\'s log. They include file and folder names, but no photos or file contents.'),
+    h('div', { class: 'row' },
+      h('button', { class: 'primary', onclick: async (e) => {
+        await busy(e.currentTarget, 'Copying…', async () => {
+          try { out.textContent = (await copyDiagnostics()) ? 'Copied. Paste it into your message.' : ''; } catch (err) { out.textContent = `Couldn't copy: ${err.message}`; }
+        });
+      } }, 'Copy diagnostics'),
+      h('button', { onclick: async () => { const r = await guard(() => api('/api/diagnostics')); if (r) { pre.textContent = r.text; pre.hidden = false; } } }, 'Show them')),
+    out, pre);
+}
+
 // ---------------------------------------------------------------- manage: every action on the photos in one place
 // The hub shows one card per tool with a live status line; a card opens that tool on its own page.
 function libraryPanel() {
@@ -2144,6 +2233,7 @@ const TOOLS = [
   ['Library', 'library', 'ℹ', 'Library details', 'Counts, sizes, last scan and file plans.', () => fmtBytes(S.lib.stats.bytes), plain(libraryPanel)],
   ['Library', 'updates', '↑', 'App updates', 'Check for a new version, see what\'s new.',
     () => (UPD.status && UPD.status.available ? `Version ${UPD.status.latest} is ready` : UPD.status ? `Version ${UPD.status.current}` : ''), plain(updatesPanel)],
+  ['Library', 'diagnostics', '⚕', 'Copy diagnostics', 'Details to send when something goes wrong.', () => '', plain(diagnosticsPanel)],
   ['Library', 'merge', '⇄', 'Copy tags from another drive', 'Bring tags and stories over to a new drive.', () => '', plain(mergePanel)],
   ['Library', 'fingerprints', '#', 'Import file fingerprints', 'Match copies on other drives exactly.', () => '', plain(inventoryPanel)],
 ].map(([group, key, icon, title, blurb, status, render, available, tone, ownHead]) => ({ group, key, icon, title, blurb, status, render, available, tone, ownHead }));

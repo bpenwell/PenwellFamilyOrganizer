@@ -311,12 +311,13 @@ def test_people_tidy_merge_split_delete(page):
     # renaming onto an existing name asks to merge
     row = page.locator("tr[data-person='Pat Sample']")
     row.locator("td").nth(1).locator("input").fill("Kim")
-    row.locator("button", has_text="Save").click()
+    row.locator("td").nth(1).locator("input").press("Tab")  # saves by itself on leaving the box
     page.wait_for_selector(".modal h2:has-text('Merge Pat Sample into Kim?')")
     page.locator(".modal button", has_text="Cancel").click()
+    assert row.locator("td").nth(1).locator("input").input_value() == "Pat Sample"
     # a name with two people in it is refused
     row.locator("td").nth(1).locator("input").fill("Pat, Kim")
-    row.locator("button", has_text="Save").click()
+    row.locator("td").nth(1).locator("input").press("Enter")
     page.wait_for_selector("text=looks like 2 people")
     # delete
     page.locator("tr[data-person='Lee'] button", has_text="Delete").click()
@@ -324,3 +325,60 @@ def test_people_tidy_merge_split_delete(page):
     page.wait_for_selector("text=Deleted Lee.")
     page.wait_for_selector("tr[data-person='Lee']", state="detached")
     assert not page.errors
+
+
+def test_people_changes_save_by_themselves(page):
+    """No Save button: a birth date, nickname or new name is saved on Tab, Enter or clicking away."""
+    from familyphotos import server as srv_mod
+
+    lib = srv_mod.STATE.lib
+    pid = lib.conn().execute("SELECT id FROM photos WHERE kind='photo' ORDER BY id LIMIT 1").fetchone()[0]
+    lib.set_tag(pid, "People", "Casey Sample", "user")
+    lib.conn().commit()
+    page.click("#tabs button[data-tab=people]")
+    row = page.locator("tr[data-person='Casey Sample']")
+    row.wait_for()
+    assert not row.locator("button", has_text="Save").count()
+    row.locator("input[placeholder='YYYY-MM-DD']").fill("1984-02-03")
+    row.locator("input[placeholder='YYYY-MM-DD']").press("Tab")  # on to the nicknames box, which keeps focus
+    row.locator(".save-state", has_text="Saved").wait_for()
+    assert page.evaluate("document.activeElement.placeholder") == "nicknames, comma separated"
+    page.keyboard.type("Cas")
+    page.click("h2, .content", position={"x": 5, "y": 5})  # click away
+    page.wait_for_function("""() => fetch('/api/people').then(r => r.json()).then(d =>
+        d.people.some(p => p.name === 'Casey Sample' && p.aliases === 'Cas' && p.birth_date === '1984-02-03'))""")
+    # a new name redraws the list and keeps the person
+    row.locator("td").nth(1).locator("input").fill("Casey Example")
+    row.locator("td").nth(1).locator("input").press("Enter")
+    page.wait_for_selector("tr[data-person='Casey Example']")
+    page.wait_for_selector("text=Saved. Casey Sample is now Casey Example.")
+    assert not page.errors
+
+
+def test_errors_can_be_copied_and_diagnostics_shown(page):
+    from familyphotos import server as srv_mod
+
+    real = srv_mod.Handler._post
+
+    def broken(self, path, body):
+        if path == "/api/people":
+            raise RuntimeError("deliberate test failure")
+        return real(self, path, body)
+
+    srv_mod.Handler._post = broken
+    try:
+        page.evaluate("guard(() => api('/api/people', { name: 'X', add: true }))")
+        page.wait_for_selector("#toast.on button.copy-details")
+        assert "deliberate test failure" in page.locator("#toast").inner_text()
+        page.click("#toast button.copy-details")
+        # copied to the clipboard, or (no clipboard permission) shown ready for Ctrl+C
+        page.wait_for_function("""() => /Copied/.test(document.querySelector('#toast').innerText)
+            || (document.querySelector('.diag-text') && /deliberate test failure/.test(document.querySelector('.diag-text').value))""")
+    finally:
+        srv_mod.Handler._post = real
+    page.evaluate("document.querySelectorAll('.modal-bg').forEach((m) => m.remove())")
+    page.click("#tabs button[data-tab=manage]")
+    page.click(".tool-card[data-tool=diagnostics]")
+    page.locator("button", has_text="Show them").click()
+    page.wait_for_function("() => /== Background jobs/.test(document.querySelector('pre.diag-text').textContent)")
+    assert "RuntimeError: deliberate test failure" in page.locator("pre.diag-text").inner_text()

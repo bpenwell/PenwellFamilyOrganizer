@@ -1,0 +1,36 @@
+"""The local dev server serves the site and the API together."""
+import json
+import sys
+import threading
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / "backend"))
+
+import dev_server  # noqa: E402
+from kinshelf_web.app import App  # noqa: E402
+from kinshelf_web.config import Settings  # noqa: E402
+
+
+def test_dev_server_serves_site_and_api():
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), dev_server.make_handler(App(Settings())))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_port}"
+    try:
+        html = urllib.request.urlopen(base + "/").read().decode()
+        assert "Kinshelf" in html and "site.js" in html
+        tiers = json.loads(urllib.request.urlopen(base + "/api/tiers").read())
+        assert len(tiers["tiers"]) == 3
+        req = urllib.request.Request(base + "/api/checkout", method="POST",
+                                     data=json.dumps({"tier": "solo", "email": "a@b.co"}).encode())
+        assert json.loads(urllib.request.urlopen(req).read())["url"].startswith("/mock-checkout.html")
+        try:
+            urllib.request.urlopen(base + "/../../CLAUDE.md")
+            raise AssertionError("served a file outside the site folder")
+        except urllib.error.HTTPError as e:
+            assert e.code == 404
+    finally:
+        srv.shutdown()
