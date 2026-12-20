@@ -59,6 +59,7 @@ MAX_REFS = 400              # confirmed faces used per person (spread over time)
 CROP_SIZE = 160
 LOAD_WORKERS = 2            # threads reading photos while the detector works
 READ_AHEAD = 3              # decoded photos waiting for the detector, at most
+COMMIT_EVERY = 2.0          # seconds between writes of face crops to faces.sqlite
 UNNAMED = "(f.person IS NULL OR f.person_source='suggested')"  # still to be named (a guess doesn't count)
 SAMPLE = 12                 # faces shown on each group card
 
@@ -504,8 +505,8 @@ def cluster_all(lib: Library, cancel: threading.Event | None = None) -> int:
         c, f"SELECT id, embedding FROM faces f WHERE status='ok' AND {UNNAMED} AND solo=0"
         " AND embedding IS NOT NULL ORDER BY score DESC, id"
     )
-    c.execute("UPDATE faces SET cluster_id=NULL WHERE cluster_id IS NOT NULL")
     if not rows:
+        c.execute("UPDATE faces SET cluster_id=NULL WHERE cluster_id IS NOT NULL")
         c.commit()
         return 0
     n = len(X)
@@ -550,6 +551,9 @@ def cluster_all(lib: Library, cancel: threading.Event | None = None) -> int:
         gid = min(ids)  # stable id: the group's oldest face
         updates.extend((gid, fid) for fid in ids)
         groups += 1
+    # the groups are worked out first and written in one short transaction, so the catalog isn't locked
+    # while the numbers are crunched
+    c.execute("UPDATE faces SET cluster_id=NULL WHERE cluster_id IS NOT NULL")
     c.executemany("UPDATE faces SET cluster_id=? WHERE id=?", updates)
     c.commit()
     return groups
@@ -646,6 +650,7 @@ class FaceJob:
             # reading files overlaps with finding faces; the detector itself runs on this thread. At most
             # READ_AHEAD decoded pictures wait in memory (none while memory is tight), each about 4 MB.
             pending = 0
+            last_commit = time.monotonic()
             for r, img, src in jobs.prefetch(load, todo, self.ctl, workers=LOAD_WORKERS, ahead=READ_AHEAD):
                 if not self.ctl.checkpoint():
                     break
@@ -666,10 +671,13 @@ class FaceJob:
                 found = []
                 self.done += 1
                 self.ctl.progress(self.done, self.total)
+                # commit after every photo: until it does, this job holds the catalog's write lock, and anything
+                # the family changes meanwhile (removing a tag, naming a face) would wait, also through a pause
+                c.commit()
                 pending += 1
-                if pending >= 100 or (pending and self.ctl.memory_note):
-                    c.commit()
-                    store.put_many(crops)
+                if pending >= 100 or time.monotonic() - last_commit >= COMMIT_EVERY:
+                    last_commit = time.monotonic()
+                    store.put_many(crops)  # face crops go to their own file, a few at a time
                     crops, pending = [], 0
             c.commit()
             store.put_many(crops)

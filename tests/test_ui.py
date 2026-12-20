@@ -343,3 +343,49 @@ def test_manage_shows_speech_to_text(page):
     page.click(".tool-card[data-tool=jobs]")
     page.wait_for_selector(".panel.jobs .limit")
     assert not page.errors
+
+
+def test_typed_tag_is_used_as_typed(page, app_url):
+    """No "did you mean" question: a name close to an existing one is added as typed (same name in other
+    capitals still reuses the existing spelling)."""
+    from familyphotos import server as srv_mod
+
+    page.evaluate("""() => fetch('/api/people', {method: 'POST', headers: {'Content-Type': 'application/json',
+        'X-Family-Photos': '1'}, body: JSON.stringify({name: 'Alex Sample', add: true})})""")
+    page.reload()
+    page.wait_for_selector(".cell")
+    names = lambda: {r[0] for r in srv_mod.STATE.lib.conn().execute(  # noqa: E731
+        "SELECT name FROM tags WHERE grp='People'")}
+    for typed in ("Alex Sampel", "alex sample"):
+        if not page.locator(".actionbar").count():
+            page.locator(".cell").first.click(modifiers=["Control"])
+        page.locator(".actionbar button", has_text="Add tag").click()
+        page.locator(".modal input[list=taglist]").fill(typed)
+        page.locator(".modal .actions button", has_text="Add").click()
+        page.wait_for_selector("text=Tag added.")
+        assert not page.locator(".modal").count(), "no extra question"
+        page.reload()
+        page.wait_for_selector(".cell")
+    assert {"Alex Sampel", "Alex Sample"} <= names() and "alex sample" not in names()
+    assert not page.errors
+
+
+def test_removing_a_tag_in_the_viewer_is_instant(page, app_url):
+    from familyphotos import server as srv_mod
+
+    lib = srv_mod.STATE.lib
+    pid = lib.conn().execute("SELECT id FROM photos WHERE filename='IMG_1001.jpg'").fetchone()[0]
+    lib.set_tag(pid, "People", "Robin Sample", "user")
+    lib.conn().commit()
+    page.reload()
+    page.wait_for_selector(".cell")
+    page.locator('.cell img[alt="IMG_1001.jpg"]').click()
+    chip = page.locator(".tag", has_text="Robin Sample")
+    chip.wait_for()
+    chip.locator("button[aria-label='Remove tag']").click()
+    page.wait_for_selector("text=Removed Robin Sample.")
+    assert page.locator(".tag", has_text="Robin Sample").count() == 0
+    st = lib.conn().execute("SELECT pt.status FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
+                            " WHERE pt.photo_id=? AND t.name='Robin Sample'", (pid,)).fetchone()[0]
+    assert st == "rejected"
+    assert not page.errors

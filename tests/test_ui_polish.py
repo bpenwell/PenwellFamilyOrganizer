@@ -260,3 +260,26 @@ def test_back_forward_home_results_manage(page):
     page.wait_for_selector(".hero-input")
     assert on_home(page)
     assert not page.errors
+
+
+def test_add_a_person_confirms_and_shows_them(page):
+    """'Add' on the People tab says it worked, shows the new person, and won't wipe someone already there."""
+    page.click("#tabs button[data-tab=people]")
+    page.wait_for_selector(".add-person")
+    page.get_by_label("Name of the person to add").fill("Robin Testperson")
+    page.get_by_label("Birth date of the person to add").fill("1990-05-04")
+    page.locator(".add-person button", has_text="Add").click()
+    page.wait_for_selector("tr[data-person='Robin Testperson'].just-added")
+    page.wait_for_selector("text=Added Robin Testperson.")
+    row = page.locator("tr[data-person='Robin Testperson']")
+    assert row.locator("input[placeholder='YYYY-MM-DD']").input_value() == "1990-05-04"
+    # the same name again: told it's there, and the birth date is kept
+    page.get_by_label("Name of the person to add").fill("robin testperson")
+    page.get_by_label("Name of the person to add").press("Enter")
+    page.wait_for_selector("text=Robin Testperson is already in the list below.")
+    assert page.locator("tr[data-person='Robin Testperson'] input[placeholder='YYYY-MM-DD']").input_value() == "1990-05-04"
+    # nothing typed: says what to do
+    page.get_by_label("Name of the person to add").fill("")
+    page.locator(".add-person button", has_text="Add").click()
+    page.wait_for_selector("text=Type a name first.")
+    assert not page.errors
