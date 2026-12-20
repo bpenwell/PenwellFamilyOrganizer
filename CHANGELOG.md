@@ -2,6 +2,16 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.1.0 — 2026-12-20
+
+Videos now have their own Videos tab, next to Photos. Each video shows as a card with its preview, how long it runs, its tape number, date and the people tagged in it, and you can browse by year, tape or person or sort by tape number. The search box on that tab also looks inside what was said on the tapes: search "happy birthday" and the matching lines show under each video, and clicking one plays the video from that moment. The Photos tab now leaves videos out, says how many videos match your search with a link to see them, and "Show videos here too" in the filters puts them back.
+
+- "video", "videos", "home movies" and "tapes" in any search are now a search tag: "videos of Alex" or "1996 home movies" finds only videos, on either tab.
+- "tape 12" on the Videos tab goes straight to that tape.
+- A word that is also a tag, like "birthday", finds the videos tagged with it and the tapes where it was said.
+- Video lengths come from the transcript or the video file itself, read once and kept. Nothing on the drive is changed.
+- Keyboard: 2 or g then v opens Videos, so the other tabs move up one number (6 is now Manage).
+
 ## 2.0.1 — 2026-12-20
 
 Fixes "database is locked" when starting face finding, and removing a tag no longer takes many seconds while a scan or face finding runs. Those jobs saved their work only every 100 to 200 photos and kept the catalog locked in between, longer still when they slowed down for the memory limit, so anything else that wanted to save had to wait and could give up. They now save after every photo. Removing a tag in the viewer is also instant, and adding a person on the People tab now says it worked.
