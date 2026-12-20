@@ -1058,6 +1058,8 @@ class Handler(BaseHTTPRequestHandler):
             ctype = "text/css"
         elif full.endswith(".html"):
             ctype = "text/html"
+        elif full.endswith(".svg"):  # Windows can map .svg to something else in its registry
+            ctype = "image/svg+xml"
         self._send(200, data, ctype + ("; charset=utf-8" if ctype.startswith("text/") else ""),
                    {"Cache-Control": "no-cache"})
 

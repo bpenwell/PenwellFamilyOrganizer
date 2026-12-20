@@ -38,12 +38,12 @@ def fake(tmp_path, monkeypatch):
     files = {}
     srv, base = _serve(files)
 
-    def release(version="99.0.0", digest=None, body=new_exe):
-        files["/dl/Family.Photos.exe"] = body
+    def release(version="99.0.0", digest=None, body=new_exe, name="Family.Photos.exe"):
+        files["/dl/" + name] = body
         files["/latest"] = json.dumps({
             "tag_name": "v" + version, "body": "Notes", "html_url": base + "/rel",
-            "assets": [{"name": "Family.Photos.exe", "size": len(new_exe),
-                        "browser_download_url": base + "/dl/Family.Photos.exe",
+            "assets": [{"name": name, "size": len(new_exe),
+                        "browser_download_url": base + "/dl/" + name,
                         "digest": digest or "sha256:" + hashlib.sha256(new_exe).hexdigest()}],
         }).encode()
 
@@ -141,3 +141,56 @@ def test_install_takes_the_newest_even_if_an_older_one_was_shown(fake):
     assert st["latest"] == "100.0.0"
     _wait(u)
     assert u.state == "restarting", u.error
+
+
+# ---- the rename to Kinshelf must not strand copies installed as 'Family Photos.exe'
+
+def _pick_before_rename(release):
+    """pick_asset exactly as released up to 1.9.0, before the rename."""
+    exes = [a for a in release.get("assets") or [] if str(a.get("name", "")).lower().endswith(".exe")]
+    if not exes:
+        return None
+    for a in exes:
+        if a["name"].lower().replace(".", " ").startswith("family photos"):
+            return a
+    return exes[0]
+
+
+def test_old_copies_pick_the_renamed_exe():
+    rel = {"assets": [{"name": "Kinshelf.exe"}]}
+    assert _pick_before_rename(rel)["name"] == "Kinshelf.exe"
+    assert updater.pick_asset(rel)["name"] == "Kinshelf.exe"
+    # a release that still carried both would hand old copies the old name, so releases carry one exe
+    both = {"assets": [{"name": "Family.Photos.exe"}, {"name": "Kinshelf.exe"}]}
+    assert updater.pick_asset(both)["name"] == "Kinshelf.exe"
+    assert updater.pick_asset({"assets": [{"name": "Family.Photos.exe"}]})["name"] == "Family.Photos.exe"
+
+
+def test_release_workflow_publishes_one_kinshelf_exe():
+    wf = open(os.path.join(os.path.dirname(__file__), "..", ".github", "workflows", "build.yml"), encoding="utf-8").read()
+    files = [ln.split(":", 1)[1].strip() for ln in wf.splitlines() if ln.strip().startswith("files:")]
+    assert files == ["dist/Kinshelf.exe"]
+    assert '--icon "assets/kinshelf.ico"' in wf
+
+
+def test_settings_folder_and_handover_names_survive_the_rename(monkeypatch):
+    from familyphotos import paths, server
+
+    monkeypatch.delenv("FAMILYPHOTOS_DATA", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", "/tmp/fp-rename-check")
+    monkeypatch.setenv("XDG_DATA_HOME", "/tmp/fp-rename-check")
+    assert os.path.basename(paths.app_data_dir()) == "FamilyPhotos"
+    # copies from before the rename look for this header when handing over to a running copy
+    assert server.Handler.server_version.startswith("FamilyPhotos")
+
+
+def test_update_from_old_name_keeps_the_file_name(fake):
+    exe, new_exe, release = fake
+    release(name="Kinshelf.exe")
+    u = updater.Updater()
+    started = []
+    u.start_install(lambda path: started.append(path))
+    _wait(u)
+    assert u.state == "restarting", u.error
+    assert os.path.basename(started[0]) == "Family Photos.exe"
+    assert exe.read_bytes() == new_exe

@@ -1,4 +1,4 @@
-# What's new in Family Photos
+# What's new in Kinshelf
 
 Each version starts with a short summary, most important change first.
 

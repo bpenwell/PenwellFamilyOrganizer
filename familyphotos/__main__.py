@@ -1,4 +1,4 @@
-"""Start Family Photos: run the local server and open it in the default browser."""
+"""Start Kinshelf: run the local server and open it in the default browser."""
 from __future__ import annotations
 
 import argparse
@@ -49,7 +49,7 @@ def _setup_logging() -> None:
 
 
 def _already_running(port: int) -> bool:
-    """If Family Photos is already open, bring its window forward instead of starting a second copy."""
+    """If Kinshelf is already open, bring its window forward instead of starting a second copy."""
     import urllib.request
 
     try:

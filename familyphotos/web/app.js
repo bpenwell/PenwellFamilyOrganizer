@@ -1,5 +1,5 @@
 'use strict';
-/* Family Photos: single-page app. No build step, no outside libraries. */
+/* Kinshelf (formerly Family Photos): single-page app. No build step, no outside libraries. */
 
 // ---------------------------------------------------------------- helpers
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -137,12 +137,16 @@ async function boot() {
 }
 
 // ---------------------------------------------------------------- drive picker
+const APP_NAME = 'Kinshelf';
+function brand() {
+  return h('h1', { class: 'brand' }, h('img', { src: '/logo.svg', alt: '', width: 40, height: 40 }), APP_NAME);
+}
 let showOtherDrives = false;
 async function showPicker(fromRoute) {
   S.lib = null;
   if (fromRoute !== true && location.hash && location.hash !== '#/') history.pushState(null, '', '#/');
   const root = h('div', { class: 'picker' },
-    h('h1', {}, 'Family Photos'),
+    brand(),
     h('div', { id: 'drives' }, h('div', { class: 'muted' }, 'Looking for drives…')));
   put(app(), root);
   const data = await guard(() => api('/api/drives'));
@@ -533,6 +537,7 @@ function showLibrary() {
   const reviewCount = S.lib.stats.review;
   put(app(),
     h('header', { class: 'top' },
+      h('img', { class: 'logo', src: '/logo.svg', alt: APP_NAME, title: APP_NAME, width: 24, height: 24 }),
       h('button', { class: 'title', title: 'Search home', onclick: () => { S.q = ''; S.mode = 'search'; resetFilterOnly(); S.view = 'photos'; search.value = ''; renderView(); } }, S.lib.name || 'Family Photos'),
       h('div', { class: 'search' }, search),
       h('nav', { class: 'tabs', id: 'tabs' }, TABS.map(([k, label]) =>
@@ -2330,7 +2335,7 @@ async function showChangelog(onlyCurrent) {
   if (!c || !c.versions.length) return;
   const vs = onlyCurrent ? c.versions.filter((v) => v.version === c.current) : c.versions;
   if (!vs.length) return;
-  modal(onlyCurrent ? `Updated to version ${c.current}` : 'What\'s new in Family Photos', h('div', { class: 'notes' }, vs.map(versionNotes)),
+  modal(onlyCurrent ? `Updated to version ${c.current}` : `What's new in ${APP_NAME}`, h('div', { class: 'notes' }, vs.map(versionNotes)),
     (close) => [h('button', { class: 'primary', onclick: close }, onlyCurrent ? 'Got it' : 'Close')]);
 }
 async function noticeUpdated() {
@@ -2360,7 +2365,7 @@ async function installUpdate() {
       UPD.status = st; renderUpdateBar();
       if (st.state === 'failed') return;
     } else if (gone > 90) {
-      put($('#update-bar'), h('div', {}, 'The new version didn\'t start. Open Family Photos.exe again.'));
+      put($('#update-bar'), h('div', {}, `The new version didn't start. Open ${APP_NAME} again.`));
       return;
     }
   }
@@ -2374,7 +2379,7 @@ function updatesPanel() {
     else out.textContent = `You have the newest version (${u.current}).`;
   };
   return h('div', { class: 'panel' },
-    h('p', { class: 'muted' }, `This is version ${UPD.status ? UPD.status.current : '…'}. The app checks GitHub for a new version when it starts and every hour. Updating downloads the new Family Photos.exe, swaps it in next to this one, and restarts. Your photos, tags and catalog are not touched.`),
+    h('p', { class: 'muted' }, `This is version ${UPD.status ? UPD.status.current : '…'}. The app checks GitHub for a new version when it starts and every hour. Updating downloads the new version, swaps it in for this one (same file name, so shortcuts keep working), and restarts. Your photos, tags and catalog are not touched.`),
     h('div', { class: 'row' }, h('button', { onclick: async () => { out.textContent = 'Checking…'; show(await checkUpdate(true)); } }, 'Check for updates'),
       h('button', { onclick: () => showChangelog(false) }, 'What\'s new in each version')), out);
 }
@@ -2383,4 +2388,4 @@ checkUpdate(false);
 noticeUpdated();
 setTimeout(() => checkUpdate(false), 20000); // the first check runs in the background at start-up
 
-boot().catch((e) => { put(app(), h('div', { class: 'picker' }, h('h1', {}, 'Family Photos'), h('p', { class: 'bad' }, e.message))); });
+boot().catch((e) => { put(app(), h('div', { class: 'picker' }, brand(), h('p', { class: 'bad' }, e.message))); });

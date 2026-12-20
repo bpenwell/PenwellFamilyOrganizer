@@ -37,10 +37,12 @@ jobs:
       - run: pip install -r requirements.txt pytest pyinstaller
       - run: python tools/get_face_models.py
       - run: python -m pytest -q
-      - name: Build Family Photos.exe
+      - name: Build Kinshelf.exe
         run: >
           pyinstaller --noconfirm --onefile --windowed
-          --name "Family Photos"
+          --name "Kinshelf"
+          --icon "assets/kinshelf.ico"
+          --add-data "assets/kinshelf.ico;assets"
           --add-data "familyphotos/web;familyphotos/web"
           --add-data "CHANGELOG.md;."
           --add-data "familyphotos/models;familyphotos/models"
@@ -53,7 +55,7 @@ jobs:
         shell: pwsh
         run: |
           $env:FAMILYPHOTOS_NO_BROWSER = "1"
-          $p = Start-Process -FilePath "dist/Family Photos.exe" -ArgumentList "--port","8799" -PassThru
+          $p = Start-Process -FilePath "dist/Kinshelf.exe" -ArgumentList "--port","8799" -PassThru
           Start-Sleep -Seconds 8
           $r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8799/api/drives
           Write-Output $r.Content
@@ -67,7 +69,7 @@ jobs:
         run: |
           $env:FAMILYPHOTOS_DATA = "$env:RUNNER_TEMP\fp-window"
           $env:FAMILYPHOTOS_NO_UPDATE_CHECK = "1"
-          $p = Start-Process -FilePath "dist/Family Photos.exe" -ArgumentList "--port","8797" -PassThru
+          $p = Start-Process -FilePath "dist/Kinshelf.exe" -ArgumentList "--port","8797" -PassThru
           Start-Sleep -Seconds 20
           $r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8797/api/status
           Write-Output $r.Content.Substring(0, [Math]::Min(200, $r.Content.Length))
@@ -76,15 +78,26 @@ jobs:
           if ($p.HasExited) { throw "the app quit on its own" }
           if ($log -match "no desktop window|desktop window failed") { throw "the desktop window didn't open" }
           # a second launch must hand over to the running copy and exit
-          $q = Start-Process -FilePath "dist/Family Photos.exe" -ArgumentList "--port","8797" -PassThru -Wait
+          $q = Start-Process -FilePath "dist/Kinshelf.exe" -ArgumentList "--port","8797" -PassThru -Wait
           Write-Output "second launch exited with $($q.ExitCode)"
           Stop-Process -Id $p.Id -Force
       - name: Smoke test an in-app update (download, swap, restart)
-        run: python tests/smoke_update.py "dist/Family Photos.exe"
+        run: python tests/smoke_update.py "dist/Kinshelf.exe"
+      # Installs from before the rename must still find, install and restart into Kinshelf.exe.
+      - name: Smoke test updating the last released exe to this one
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p old
+          gh release download --repo "${{ github.repository }}" --pattern "*.exe" --dir old
+          ls -la old
+          python tests/smoke_update.py "$(ls old/*.exe | head -1)" "dist/Kinshelf.exe"
       - uses: actions/upload-artifact@v4
         with:
-          name: Family-Photos-windows
-          path: dist/Family Photos.exe
+          name: Kinshelf-windows
+          path: dist/Kinshelf.exe
       - name: Read app version
         id: ver
         shell: bash
@@ -100,6 +113,7 @@ jobs:
         with:
           tag_name: v${{ steps.ver.outputs.version }}
           target_commitish: ${{ github.sha }}
-          name: Family Photos ${{ steps.ver.outputs.version }}
-          files: dist/Family Photos.exe
+          name: Kinshelf ${{ steps.ver.outputs.version }}
+          # exactly one .exe: copies from before the rename take the first .exe they find
+          files: dist/Kinshelf.exe
           body_path: release-notes.md
