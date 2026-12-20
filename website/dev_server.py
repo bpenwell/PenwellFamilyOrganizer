@@ -4,7 +4,8 @@
     python website/dev_server.py --port 9000 --reset
 
 Nothing leaves the computer: "payments" go to a fake card page, emails are printed here and
-shown at /dev-inbox.html, and accounts are kept in website/.local/store.json.
+shown at /dev-inbox.html, and orders and keys are kept in website/.local/store.json. Licence keys are
+signed with a test key made on first run (website/.local/licence-signing-key.txt), never the real one.
 """
 import argparse
 import mimetypes
@@ -19,6 +20,7 @@ sys.path.insert(0, str(HERE / "backend"))
 
 from kinshelf_web.app import App, Request  # noqa: E402
 from kinshelf_web.config import Settings  # noqa: E402
+from kinshelf_web.licence import new_private_key  # noqa: E402
 
 SITE = HERE / "site"
 LOCAL = HERE / ".local"
@@ -75,17 +77,27 @@ def make_handler(app):
     return Handler
 
 
+def dev_licence_key():
+    """A test signing key that lasts across restarts, so keys in the mock mailbox stay valid."""
+    f = LOCAL / "licence-signing-key.txt"
+    if not f.exists():
+        LOCAL.mkdir(parents=True, exist_ok=True)
+        f.write_text(new_private_key(), "utf-8")
+    return f.read_text("utf-8").strip()
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--port", type=int, default=8080)
     p.add_argument("--host", default="127.0.0.1")
-    p.add_argument("--reset", action="store_true", help="forget local accounts, orders and emails")
+    p.add_argument("--reset", action="store_true", help="forget local orders, keys and emails")
     a = p.parse_args(argv)
     if a.reset and LOCAL.exists():
         shutil.rmtree(LOCAL)
     site_url = f"http://localhost:{a.port}"
     app = App(Settings(site_url=site_url, store="file", store_path=str(LOCAL / "store.json"),
-                       mail="outbox", outbox_dir=str(LOCAL / "outbox"), payments="mock"))
+                       mail="outbox", outbox_dir=str(LOCAL / "outbox"), payments="mock",
+                       licence_key=dev_licence_key()))
     srv = ThreadingHTTPServer((a.host, a.port), make_handler(app))
     print(f"Kinshelf website (local test mode): {site_url}\n"
           f"Mock mailbox: {site_url}/dev-inbox.html   Stop with Ctrl+C", flush=True)

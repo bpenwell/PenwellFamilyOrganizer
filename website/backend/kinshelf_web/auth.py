@@ -1,17 +1,15 @@
-"""Passwords (PBKDF2), readable temporary passwords and signed login tokens."""
+"""Emails and the signed links that open someone's keys page. There are no passwords: a link is
+emailed to the address that bought or was invited, and that link is the sign-in."""
 import base64
 import hashlib
 import hmac
 import json
 import re
-import secrets
 import time
 
-ITERATIONS = 150_000
-TOKEN_DAYS = 30
+LINK_DAYS = 7
+SESSION_DAYS = 30
 EMAIL_RE = re.compile(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$")
-# no 0/o, 1/l/i: temporary passwords are typed from an email
-_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 
 
 def normalize_email(email):
@@ -19,34 +17,6 @@ def normalize_email(email):
     if len(email) > 254 or not EMAIL_RE.match(email):
         raise ValueError("That doesn't look like an email address")
     return email
-
-
-def hash_password(password, iterations=ITERATIONS):
-    salt = secrets.token_bytes(16)
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, iterations)
-    return f"pbkdf2_sha256${iterations}${salt.hex()}${dk.hex()}"
-
-
-def check_password(password, stored):
-    if not stored or not password:
-        return False
-    try:
-        _, iters, salt, dk = stored.split("$")
-        got = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), int(iters))
-    except (ValueError, TypeError):
-        return False
-    return hmac.compare_digest(got.hex(), dk)
-
-
-def temp_password():
-    return "-".join("".join(secrets.choice(_ALPHABET) for _ in range(4)) for _ in range(3))
-
-
-def check_new_password(pw):
-    if not isinstance(pw, str) or len(pw) < 10:
-        raise ValueError("Use at least 10 characters")
-    if len(pw) > 200:
-        raise ValueError("That password is too long")
 
 
 def _b64(b):
@@ -57,23 +27,25 @@ def _unb64(s):
     return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
 
 
-def make_token(key, email, pw_version, now=None):
-    body = _b64(json.dumps({"e": email, "v": pw_version,
-                            "x": int((now or time.time()) + TOKEN_DAYS * 86400)}).encode())
+def make_token(key, email, version, kind="session", now=None):
+    """kind 'link' (emailed, 7 days) or 'session' (kept by the page, 30 days). `version` is the
+    account's link version: "Sign out everywhere" bumps it, which ends every older link and session."""
+    days = LINK_DAYS if kind == "link" else SESSION_DAYS
+    body = _b64(json.dumps({"e": email, "v": version, "k": kind,
+                            "x": int((now or time.time()) + days * 86400)}).encode())
     sig = _b64(hmac.new(key.encode(), body.encode(), hashlib.sha256).digest())
     return f"{body}.{sig}"
 
 
-def read_token(key, token, now=None):
-    """Return (email, pw_version) or None. The caller checks pw_version against the account,
-    so changing a password signs out every other device."""
+def read_token(key, token, kind="session", now=None):
+    """(email, version) of a valid token of that kind, or None."""
     try:
         body, sig = token.split(".")
         want = _b64(hmac.new(key.encode(), body.encode(), hashlib.sha256).digest())
         if not hmac.compare_digest(sig, want):
             return None
         data = json.loads(_unb64(body))
-        if data["x"] < (now or time.time()):
+        if data["x"] < (now or time.time()) or data.get("k", "session") != kind:
             return None
         return data["e"], data["v"]
     except (ValueError, KeyError, TypeError, AttributeError):

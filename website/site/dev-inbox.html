@@ -10,7 +10,7 @@
 </head>
 <body>
 <header class="bar"><div class="wrap"><a class="brand" href="/"><img src="assets/logo.svg" alt="">Kinshelf</a>
-<nav><a href="/#pricing">Price</a><a href="account.html">Sign in</a></nav></div></header>
+<nav><a href="/#pricing">Price</a><a href="account.html">Your keys</a></nav></div></header>
 <div class="dev-note"><div>LOCAL TEST MODE · emails the site would have sent · nothing was really sent</div></div>
 <main class="page">
   <div class="narrow" style="width:min(760px,100% - 40px)">
@@ -22,13 +22,15 @@
 </main>
 <script>
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+// links in the test emails open in this browser, so the whole flow can be clicked through
+const linkify = (t) => t.replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}">${u}</a>`);
 async function load() {
   const r = await fetch("/api/dev/outbox");
   const box = document.getElementById("mails");
   if (!r.ok) { box.innerHTML = "<p>The mock mailbox only exists in local test mode.</p>"; return; }
   const { emails } = await r.json();
   box.innerHTML = emails.length ? emails.map((m) =>
-    `<h3>${esc(m.subject)}</h3><p class="fine">To ${esc(m.to)} · ${new Date(m.at * 1000).toLocaleString()}</p><div class="mail">${esc(m.text)}</div>`).join("")
+    `<h3>${esc(m.subject)}</h3><p class="fine">To ${esc(m.to)} · ${new Date(m.at * 1000).toLocaleString()}</p><div class="mail">${linkify(esc(m.text))}</div>`).join("")
     : "<p>No emails yet. Buy something on the home page.</p>";
 }
 load();

@@ -164,3 +164,15 @@ dialog::backdrop { background: rgba(28,17,10,.7); }
 .mail { white-space: pre-wrap; font: 15px/1.5 var(--mono); background: #fffdf6; padding: 18px; border: 2px dashed #998; margin: 0 0 20px; }
 /* cards and the receipt are paper even on the dark bands */
 .band .card h3, .band .receipt h3 { color: var(--ink); }
+
+/* pre-order note, struck-through list price, the free Viewer card */
+.presale { margin-top: 22px; background: #fff4c9; border: 3px dashed var(--rust); padding: 14px 18px; font: 16px/1.5 var(--body); max-width: 50em; }
+.tier .was { font: 700 20px var(--mono); color: var(--ink-soft); text-decoration: line-through; text-decoration-thickness: 3px;
+  text-decoration-color: var(--rust); margin-left: 10px; vertical-align: 18px; }
+.tier.free { background: var(--paper-2); box-shadow: 7px 7px 0 var(--moss); }
+.tier.free .price { color: var(--moss); }
+/* a licence key: long, wraps anywhere, easy to copy */
+.keybox { margin: 12px 0 4px; background: #fffdf6; border: 2px dashed #998; padding: 14px 16px; font: 14px/1.5 var(--mono);
+  word-break: break-all; user-select: all; }
+.keybox.revoked { opacity: .5; text-decoration: line-through; }
+.keyrow { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 18px; }

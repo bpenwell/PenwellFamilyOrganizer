@@ -10,34 +10,36 @@
 </head>
 <body>
 <header class="bar"><div class="wrap"><a class="brand" href="/"><img src="assets/logo.svg" alt="">Kinshelf</a>
-<nav><a href="/#pricing">Price</a><a href="account.html">Sign in</a></nav></div></header>
+<nav><a href="/#pricing">Price</a><a href="account.html">Your keys</a></nav></div></header>
 <main class="page">
   <div class="narrow panel" style="text-align:center">
     <span class="kicker">Paid in full. Forever.</span>
     <h2 id="th-title">Thank you!</h2>
     <p id="th-text">Checking your payment…</p>
-    <p><a class="btn" href="account.html">Sign in</a></p>
+    <p><a class="btn" href="account.html">Your keys page</a></p>
+    <p class="fine hidden" id="th-dev">Local test: the email is in the <a href="/dev-inbox.html">mock mailbox</a>.</p>
   </div>
 </main>
 <script>
 (async () => {
   const sid = new URLSearchParams(location.search).get("session");
   const text = document.getElementById("th-text");
-  if (!sid) { text.textContent = "Your sign-in details are on their way by email."; return; }
+  if (location.port) document.getElementById("th-dev").classList.remove("hidden");
+  if (!sid) { text.textContent = "Your licence key is on its way by email."; return; }
   for (let i = 0; i < 15; i++) {
     try {
       const r = await fetch("/api/checkout/status?session=" + encodeURIComponent(sid));
       if (r.ok) {
         const o = await r.json();
         if (o.status === "fulfilled") {
-          text.textContent = `We emailed a temporary password to ${o.email}. Sign in to choose your own password and invite your family.`;
+          text.textContent = `We emailed your licence key to ${o.email}, with a link to your keys page, where you can send keys to family.`;
           return;
         }
       }
     } catch (e) { /* keep trying */ }
     await new Promise((ok) => setTimeout(ok, 2000));
   }
-  text.textContent = "Your payment went through. Your sign-in email can take a few minutes; check spam too.";
+  text.textContent = "Your payment went through. The email with your key can take a few minutes; check spam too.";
 })();
 </script>
 <footer><div class="wrap"><span>© Kinshelf</span><span><a href="/">Home</a> · <a href="/#faq">Help</a></span></div></footer>

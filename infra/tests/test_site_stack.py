@@ -22,7 +22,8 @@ def test_pay_per_use_only():
     t.has_resource_properties("AWS::DynamoDB::GlobalTable", {"BillingMode": "PAY_PER_REQUEST"})
     t.has_resource_properties("AWS::Lambda::Function", {
         "Runtime": "python3.13", "Architectures": ["arm64"], "Handler": "kinshelf_web.lambda_entry.handler",
-        "Environment": {"Variables": Match.object_like({"KINSHELF_PAYMENTS": "stripe", "KINSHELF_STORE": "dynamodb"})}})
+        "Environment": {"Variables": Match.object_like({"KINSHELF_PAYMENTS": "paddle", "KINSHELF_STORE": "dynamodb",
+                                                      "PADDLE_ENV": "sandbox"})}})
     t.has_resource_properties("AWS::Lambda::Url", {"AuthType": "NONE"})
     t.has_resource_properties("AWS::CloudFront::Distribution", {"DistributionConfig": Match.object_like(
         {"PriceClass": "PriceClass_100", "DefaultRootObject": "index.html"})})
@@ -52,6 +53,19 @@ def test_local_test_pages_are_not_deployed():
     from kinshelf_infra import site_stack
     assert "mock-checkout.html" in site_stack.LOCAL_ONLY_PAGES and "dev-inbox.html" in site_stack.LOCAL_ONLY_PAGES
     t.resource_count_is("Custom::CDKBucketDeployment", 1)
+
+
+def test_paddle_settings_reach_the_function():
+    t = make(paddleEnv="production", paddleClientToken="live_abc",
+             paddlePrices={"personal": "pri_1", "family": "pri_2"})
+    t.has_resource_properties("AWS::Lambda::Function", {"Environment": {"Variables": Match.object_like({
+        "PADDLE_ENV": "production", "PADDLE_CLIENT_TOKEN": "live_abc", "PADDLE_PRICES": "personal=pri_1,family=pri_2"})}})
+    # secrets never go into the template: only SSM parameter names
+    body = str(t.to_json())
+    for secret in ("KINSHELF_LICENCE_KEY", "PADDLE_WEBHOOK_SECRET", "PADDLE_API_KEY", "KINSHELF_SESSION_KEY"):
+        assert secret not in body
+    outputs = t.find_outputs("PaddleWebhookUrl")
+    assert outputs
 
 
 def test_optional_budget_and_domain():

@@ -1,31 +1,34 @@
 {
   "currency": "usd",
-  "note": "Prices are provisional. Change them here only: the site, checkout and the backend all read this file.",
+  "note": "Prices and seats live here only: the site, checkout and the backend all read this file. price_cents is what a buyer pays now (the pre-order launch price); list_price_cents is the price after launch, shown struck through.",
+  "presale": true,
+  "viewer": {
+    "name": "Viewer",
+    "blurb": "Anyone with a copy of the drive. No key, no account.",
+    "features": ["Browse by year, person, place and event", "Search in plain words", "On this day, stories, home videos"],
+    "download_url": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/latest"
+  },
   "tiers": [
     {
-      "id": "solo",
-      "name": "Just me",
-      "price_cents": 2000,
+      "id": "personal",
+      "name": "Personal",
+      "price_cents": 3900,
+      "list_price_cents": 4900,
       "invites": 0,
-      "blurb": "One person, every drive you own.",
-      "features": ["Kinshelf on all your own computers", "Every future 2.x update", "Pay once, no subscription"]
+      "pcs": 2,
+      "blurb": "You organize; everyone you copy the drive for can still look.",
+      "features": ["Organize: name faces, tag, fix dates, clean up duplicates", "Speech to text for home videos", "Your key works on 2 PCs", "Every 2.x update"]
     },
     {
       "id": "family",
       "name": "Family",
-      "price_cents": 5000,
-      "invites": 5,
+      "price_cents": 6900,
+      "list_price_cents": 8900,
+      "invites": 4,
+      "pcs": 2,
       "featured": true,
-      "blurb": "You plus 5 people you hand a copy of the drive to.",
-      "features": ["Everything in Just me", "Invite 5 family members by email", "Swap invites any time"]
-    },
-    {
-      "id": "clan",
-      "name": "Extended family",
-      "price_cents": 10000,
-      "invites": 10,
-      "blurb": "For the cousins, the grandparents and everyone with a clone.",
-      "features": ["Everything in Family", "Invite 10 family members by email", "Swap invites any time"]
+      "blurb": "You plus 4 family members who organize their own copy of the drive.",
+      "features": ["Everything in Personal", "4 more keys to send to family by email", "Take a key back and give it to someone else", "Every 2.x update"]
     }
   ]
 }

@@ -2,9 +2,9 @@
 
   CloudFront ── /*      ──> S3 bucket (private, Origin Access Control)       static site
              └─ /api/*  ──> Lambda function URL (Python, arm64)              website/backend
-                               ├─ DynamoDB table (on-demand)                  accounts, orders
-                               ├─ SES                                         sign-in and invite emails
-                               └─ SSM Parameter Store (SecureString)          Stripe keys, session key
+                               ├─ DynamoDB table (on-demand)                  orders, licence keys, family invites
+                               ├─ SES                                         key and invite emails
+                               └─ SSM Parameter Store (SecureString)          licence signing key, Paddle secrets
 
 No API Gateway, NAT, load balancer, VPC or always-on server: every piece is pay-per-use, and most
 of it sits inside the AWS always-free allowances. See infra/README.md for the cost estimate.
@@ -39,6 +39,8 @@ class KinshelfSiteStack(cdk.Stack):
         prefix = ctx("ssmPrefix", "/kinshelf").rstrip("/")
         domain, cert_arn = ctx("domainName"), ctx("certificateArn")
 
+        paddle_prices = ",".join(f"{k}={v}" for k, v in (ctx("paddlePrices", {}) or {}).items())
+
         # ---- data ----
         table = ddb.TableV2(
             self, "Accounts",
@@ -47,7 +49,7 @@ class KinshelfSiteStack(cdk.Stack):
             billing=ddb.Billing.on_demand(),
             point_in_time_recovery_specification=ddb.PointInTimeRecoverySpecification(
                 point_in_time_recovery_enabled=True),
-            removal_policy=cdk.RemovalPolicy.RETAIN,  # paid accounts must survive a stack delete
+            removal_policy=cdk.RemovalPolicy.RETAIN,  # paid orders and keys must survive a stack delete
         )
 
         # ---- static site ----
@@ -73,7 +75,7 @@ class KinshelfSiteStack(cdk.Stack):
             architecture=lambda_.Architecture.ARM_64,
             handler="kinshelf_web.lambda_entry.handler",
             code=lambda_.Code.from_asset(str(WEBSITE / "backend"), exclude=["**/__pycache__", "*.pyc"]),
-            memory_size=512,   # password hashing is CPU-bound; more memory = more CPU = shorter bill
+            memory_size=256,   # signing a licence key takes a few milliseconds of plain Python
             timeout=cdk.Duration.seconds(10),
             log_group=log_group,
             environment={
@@ -81,7 +83,11 @@ class KinshelfSiteStack(cdk.Stack):
                 "KINSHELF_TABLE": table.table_name,
                 "KINSHELF_MAIL": "ses",
                 "KINSHELF_MAIL_FROM": ctx("mailFrom", "Kinshelf <hello@example.com>"),
-                "KINSHELF_PAYMENTS": "stripe",
+                "KINSHELF_PAYMENTS": "paddle",
+                "PADDLE_ENV": ctx("paddleEnv", "sandbox"),
+                # public values: Paddle.js runs in the browser with the client token
+                "PADDLE_CLIENT_TOKEN": ctx("paddleClientToken"),
+                "PADDLE_PRICES": paddle_prices,
                 "KINSHELF_SSM_PREFIX": prefix,
                 "KINSHELF_ORIGIN_SECRET": origin_secret,
                 **({"KINSHELF_SITE_URL": f"https://{domain}"} if domain else {}),
@@ -166,5 +172,5 @@ class KinshelfSiteStack(cdk.Stack):
                     for kind, pct in (("ACTUAL", 80), ("FORECASTED", 100))])
 
         cdk.CfnOutput(self, "SiteUrlOut", value=site_url)
-        cdk.CfnOutput(self, "StripeWebhookUrl", value=f"{site_url}/api/stripe/webhook")
+        cdk.CfnOutput(self, "PaddleWebhookUrl", value=f"{site_url}/api/paddle/webhook")
         cdk.CfnOutput(self, "TableName", value=table.table_name)
