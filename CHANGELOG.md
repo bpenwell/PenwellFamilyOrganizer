@@ -2,6 +2,15 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.0.4 — 2026-12-20
+
+Face finding no longer stops with "FOREIGN KEY constraint failed" when you delete a photo while it runs: the deleted photo is skipped and the rest are checked. Every error now has a "Copy error details" button, and Manage › Copy diagnostics copies everything needed to find a problem, including what was holding the catalog when it said "database is locked". The People tab saves your changes by itself when you tab or click away, so there is no Save button any more. An update now stops every task before it restarts and makes sure the old copy closes, and Manage › Background jobs warns if another copy of the app is running, with a button to close it.
+
+- When the catalog is busy, the message now says what held it: a background task (and for how long), another copy of the app, or another program such as a sync or backup tool.
+- The app watches every save to the catalog. A save that takes more than 2 seconds is written to the log with what it was doing, so the cause of a slowdown can be found.
+- Copy diagnostics lists the app version, Windows version, the catalog and its journal mode, the limits, running tasks, recent errors with their full details, long saves, other copies of the app and the end of the log. It has file and folder names but no photos or file contents.
+- People tab: the Save button is gone. A new name, birth date or nickname is saved when you tab or click away from the box, or press Enter. A name with several people in it, or an empty name, puts the old name back with a note.
+
 ## 2.0.3 — 2026-12-20
 
 While the app is working, a strip along the bottom of the window now says what it is doing, such as "Loading photos…" or "Working: Finding faces · 42% · about 5 min left". It has a thicker bar that fills up for background jobs and moves while something loads. It floats over the page, so nothing on the screen jumps when it comes and goes, and it replaces the thin line at the top.
