@@ -705,7 +705,12 @@ async function transcriptBox(it, video) {
 }
 
 // ---------------------------------------------------------------- library shell
-const TABS = [['photos', 'Photos'], ['events', 'Events'], ['people', 'People'], ['review', 'Review'], ['manage', 'Manage']];
+// Photos (and Videos, where that tab is installed) for looking; everything else lives under Manage.
+const TABS = [['photos', 'Photos'], ['videos', 'Videos'], ['manage', 'Manage']];
+const shownTabs = () => TABS.filter(([k]) => k !== 'videos' || typeof window.viewVideos === 'function');
+// Events, People and Review were tabs before 2.1: they still have their own address, but open from Manage
+const UNDER_MANAGE = { events: 'Events', people: 'People', review: 'Review' };
+const tabOf = (view) => (UNDER_MANAGE[view] ? 'manage' : view);
 // Older addresses (bookmarks, Back) for tabs that now live elsewhere
 const OLD_TABS = { dupes: ['manage', 'dupes'], blurry: ['manage', 'blurry'], library: ['manage', 'library'], places: ['people', 'places'] };
 
@@ -714,17 +719,33 @@ const PREF = {
   get(k, d) { try { const v = localStorage.getItem('fp.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('fp.' + k, JSON.stringify(v)); } catch (e) { /* private mode */ } },
 };
-const THEMES = [['auto', 'Match Windows'], ['light', 'Light'], ['dark', 'Dark']];
+// The look: a three-way switch in the top bar, light on the left, Match Windows in the middle, dark on the right
+const THEMES = [['light', 'Light'], ['auto', 'Match Windows'], ['dark', 'Dark']];
+const ICON = {
+  light: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>',
+  auto: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16v4"/></svg>',
+  dark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>',
+};
+function svgIcon(name) { const s = h('span', { class: 'svg-icon', 'aria-hidden': 'true' }); s.innerHTML = ICON[name]; return s; }
+function themeSwitch() {
+  return h('div', { id: 'theme-switch', class: 'theme-switch', role: 'radiogroup', 'aria-label': 'Light or dark look' },
+    THEMES.map(([k, label]) => h('button', { 'data-theme': k, role: 'radio', title: label, 'aria-label': label, onclick: () => setTheme(k) }, svgIcon(k))));
+}
 function applyTheme(t = PREF.get('theme', 'auto')) {
   document.documentElement.dataset.theme = t;
-  const b = $('#theme-btn');
-  if (b) { b.textContent = t === 'dark' ? '☾' : t === 'light' ? '☀' : '◐'; b.title = `Theme: ${THEMES.find((x) => x[0] === t)[1]} (click to change)`; }
+  document.querySelectorAll('#theme-switch button').forEach((b) => {
+    const on = b.dataset.theme === t;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+  });
 }
+function setTheme(t) { PREF.set('theme', t); applyTheme(t); }
+// key T steps through them
 function cycleTheme() {
   const cur = PREF.get('theme', 'auto');
   const next = THEMES[(THEMES.findIndex((x) => x[0] === cur) + 1) % THEMES.length][0];
-  PREF.set('theme', next); applyTheme(next);
-  toast(`Theme: ${THEMES.find((x) => x[0] === next)[1]}`);
+  setTheme(next);
+  toast(`Look: ${THEMES.find((x) => x[0] === next)[1]}`);
 }
 applyTheme();
 
@@ -754,14 +775,13 @@ function showLibrary() {
       h('img', { class: 'logo', src: '/logo.svg', alt: APP_NAME, title: APP_NAME, width: 24, height: 24 }),
       h('button', { class: 'title', title: 'Search home', onclick: () => { S.q = ''; S.mode = 'search'; resetFilterOnly(); S.view = 'photos'; search.value = ''; renderView(); } }, S.lib.name || 'Family Photos'),
       h('div', { class: 'search' }, search),
-      h('nav', { class: 'tabs', id: 'tabs' }, TABS.map(([k, label]) =>
-        h('button', { class: S.view === k ? 'on' : '', 'data-tab': k, onclick: () => openTab(k) },
-          label, k === 'review' ? h('span', { id: 'review-count' }, reviewCount ? ` (${reviewCount.toLocaleString()})` : '') : null))),
+      h('nav', { class: 'tabs', id: 'tabs' }, shownTabs().map(([k, label]) =>
+        h('button', { class: tabOf(S.view) === k ? 'on' : '', 'data-tab': k, onclick: () => openTab(k) },
+          label, k === 'manage' ? h('span', { id: 'review-count', class: 'tab-badge', title: 'Tags to check in Review', hidden: !reviewCount }, reviewCount ? reviewCount.toLocaleString() : '') : null))),
       h('span', { class: 'spacer' }),
       h('button', { id: 'jobs-pill', class: 'jobs-pill', hidden: true, onclick: openJobs, 'aria-label': 'Activity: what Kinshelf is working on' }),
-      h('button', { id: 'theme-btn', class: 'icon', onclick: cycleTheme, 'aria-label': 'Light or dark' }),
-      h('button', { class: 'icon', title: 'Keyboard shortcuts (?)', 'aria-label': 'Keyboard shortcuts', onclick: () => typeof shortcutsHelp === 'function' && shortcutsHelp() }, '?'),
-      h('button', { onclick: async () => { await api('/api/close', {}); showPicker(); } }, 'Drives')),
+      themeSwitch(),
+      h('button', { class: 'icon', title: 'Keyboard shortcuts (?)', 'aria-label': 'Keyboard shortcuts', onclick: () => typeof shortcutsHelp === 'function' && shortcutsHelp() }, '?')),
     h('div', { id: 'view' }));
   applyTheme();
   renderView();
@@ -781,7 +801,7 @@ function openTab(k) {
 }
 
 function renderView() {
-  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.view));
+  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tabOf(S.view)));
   const v = $('#view');
   if (!v) return;
   document.body.dataset.view = S.view;
@@ -789,7 +809,16 @@ function renderView() {
   if (top) top.classList.toggle('home', S.view === 'photos' && onSearchHome());
   shownKey = null;
   if (S.view !== 'photos') { syncRoute(); shownKey = routeKey(location.hash); }
-  ({ photos: viewPhotos, events: viewEvents, people: viewPeople, review: viewReview, manage: viewManage })[S.view](v);
+  const views = { photos: viewPhotos, events: viewEvents, people: viewPeople, review: viewReview, manage: viewManage };
+  if (typeof window.viewVideos === 'function') views.videos = (el) => window.viewVideos(el);
+  if (!views[S.view]) S.view = 'photos';
+  if (UNDER_MANAGE[S.view]) {
+    // a page that opens from Manage: a way back above it
+    const inner = h('div', { class: 'under-manage' });
+    put(v, h('div', { class: 'crumb' }, h('button', { class: 'link back', onclick: () => openTab('manage') }, '‹ Manage')), inner);
+    return views[S.view](inner);
+  }
+  views[S.view](v);
 }
 
 // ---------------------------------------------------------------- photos view
@@ -1268,7 +1297,15 @@ async function renderViewer() {
     : it.kind === 'video'
     ? h('video', { src: `/media/${it.id}`, controls: true, autoplay: true, poster: it.thumb ? thumbSrc(it.id, it.thumb, true) : null })
     : h('img', { src: it.thumb ? thumbSrc(it.id, it.thumb, true) : '', alt: it.filename });
-  if (it.kind === 'photo') { const full = new Image(); full.onload = () => { media.src = full.src; }; full.src = mediaSrc(it.id); }
+  if (it.kind === 'photo') {
+    // The 512 px preview shows at once, already at the size the full photo will have (the catalog knows its
+    // width and height), so swapping in the full photo only sharpens it instead of making it jump bigger.
+    if (it.width && it.height) { media.classList.add('sized'); media.style.setProperty('--w', `${it.width}px`); media.style.setProperty('--h', `${it.height}px`); }
+    const full = new Image();
+    full.src = mediaSrc(it.id);
+    const swap = () => { media.src = full.src; };
+    (full.decode ? full.decode() : Promise.reject()).then(swap, () => { full.onload = swap; if (full.complete && full.naturalWidth) swap(); });
+  }
   prefetchNeighbours();
   const closeX = () => h('button', { class: 'vclose', onclick: closeViewer, 'aria-label': 'Close', title: 'Close (Esc)' }, '✕');
   const info = h('div', { class: 'info' }, h('div', { class: 'vhead' }, h('div', { class: 'muted' }, 'Loading…'), closeX()));
@@ -1687,7 +1724,7 @@ async function facePanel(v, people) {
       h('div', { class: 'row' },
         job.state === 'finding' ? h('button', { onclick: async () => { await api(`/api/jobs/faces/${job.paused ? 'resume' : 'pause'}`, {}).catch(() => null); viewPeople(v); } }, job.paused ? 'Resume' : 'Pause') : null,
         h('button', { onclick: async () => { await api('/api/faces/cancel', {}); viewPeople(v); } }, 'Stop')));
-    facePoll = setTimeout(() => { if (S.view === 'people' && !S.sub && $('#view') === v) viewPeople(v); }, 1500);
+    facePoll = setTimeout(() => { if (S.view === 'people' && !S.sub && v.isConnected) viewPeople(v); }, 1500);
   } else {
     line = h('div', {},
       sm.faces ? h('div', {}, `${plural(sm.faces, 'face')} found in ${plural(sm.photos_checked, 'photo')} checked. `,
@@ -1908,7 +1945,7 @@ async function viewPeople(v) {
   const org = organizeOn();
   const panel = await facePanel(v, r.people);
   const groups = await api('/api/faces/groups').catch(() => ({ total: 0, groups: [] }));
-  if (S.view !== 'people' || S.sub === 'places' || $('#view') !== v) return;
+  if (S.view !== 'people' || S.sub === 'places' || !v.isConnected) return;
   const rows = r.people.map((p) => {
     const bd = h('input', { type: 'text', value: p.birth_date || '', placeholder: 'YYYY-MM-DD', disabled: !org, style: { width: '120px' } });
     const al = h('input', { type: 'text', value: p.aliases || '', placeholder: 'nicknames, comma separated', disabled: !org });
@@ -1986,7 +2023,7 @@ let reviewFilter = '';
 function setReviewCount(n) {
   if (S.lib) S.lib.stats.review = n;
   const el = $('#review-count');
-  if (el) el.textContent = n ? ` (${n.toLocaleString()})` : '';
+  if (el) { el.textContent = n ? n.toLocaleString() : ''; el.hidden = !n; }
 }
 
 async function viewReview(v) {
@@ -2176,36 +2213,66 @@ function videoPanel() {
 
 const plain = (fn) => (el) => put(el, fn());
 const panelOf = (name, cls = 'panel') => (el) => { const f = window[name]; if (typeof f === 'function') { const box = h('div', { class: cls }); put(el, box); f(box); } };
-// [group, key, icon, title, what it does, status line from the summary, render into element]
+// [group, key, icon, title, what it does, status line from the summary, render into element, available, tone, own heading]
+// group: 'act' tools show at the top when they have something waiting (tone 'warn' and a count), 'run' tools are jobs
+// you start when you want to, 'more' tools sit in the folded "More tools" list.
+const n0 = (x) => (x || 0).toLocaleString();
 const TOOLS = [
-  ['Process', 'scan', '⟳', 'Scan for new photos', 'Find photos and videos added to the drive.',
-    () => S.lib.last_scan ? `Last scan ${fmtDate(S.lib.last_scan)}` : 'Never scanned', plain(scanPanel)],
-  ['Process', 'tagging', '✦', 'Claude tagging', 'Tag events with places, occasions and things.',
-    () => S.lib.stats.events_untagged ? `${S.lib.stats.events_untagged.toLocaleString()} events waiting` : 'All events tagged', plain(taggingPanel)],
-  ['Process', 'faces', '☺', 'Find faces', 'Group look-alike faces so you can name people.',
-    () => 'On the People tab', null],
-  ['Process', 'transcribe', '♪', 'Tape transcription', 'Turn speech in home videos into searchable text.',
-    (m) => m.transcribe || '', panelOf('transcribePanel'), () => typeof window.transcribePanel === 'function'],
-  ['Process', 'jobs', '≡', 'Activity', 'What Kinshelf is working on, and how hard it may work.',
-    (m) => m.jobs || '', panelOf('jobsPanel', 'panel jobs'), () => typeof window.jobsPanel === 'function'],
-  ['Process', 'videos', '▶', 'Video previews', 'Still pictures for videos in the grid.',
-    () => !S.posters ? '' : S.posters.state === 'working' ? `${S.posters.done.toLocaleString()} of ${S.posters.total.toLocaleString()} made` : S.posters.state === 'no-ffmpeg' ? 'Not available' : 'Up to date', plain(videoPanel)],
-  ['Clean up', 'dupes', '⧉', 'Duplicates', 'Exact copies and look-alikes, cleaned up in one go.',
+  ['act', 'dupes', '⧉', 'Duplicates', 'Exact copies and look-alikes, cleaned up in one go.',
     (m) => m.dupes == null ? 'Loading…' : m.dupes ? `${m.dupes.toLocaleString()} extra copies` : 'None found', (el) => viewDuplicates(el), null, 'warn', true],
-  ['Clean up', 'blurry', '◌', 'Blurry photos', 'Out-of-focus photos, with AI-sharpened copies.',
+  ['act', 'blurry', '◌', 'Blurry photos', 'Out-of-focus photos, with AI-sharpened copies.',
     (m) => m.blurry == null ? 'Loading…' : m.blurry ? `${m.blurry.toLocaleString()} look blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
-  ['Clean up', 'deleted', '⌫', 'Deleted folder', 'Files older versions set aside: put back or empty.',
-    (m) => m.deleted == null ? '' : m.deleted ? `${m.deleted.toLocaleString()} files waiting` : 'Empty', plain(deletedPanel)],
-  ['Fix', 'dates', '◷', 'Write fixed dates into files', 'So other apps see the dates you fixed.',
+  ['act', 'dates', '◷', 'Write fixed dates into files', 'So other apps see the dates you fixed.',
     (m) => m.dates == null ? '' : m.dates ? `${m.dates.toLocaleString()} ready to write` : 'Nothing waiting', plain(dateFixPanel), null, 'warn'],
-  ['Fix', 'tidy', '✎', 'Tidy older Claude tags', 'Clean up tags from early tagging runs.', () => '', plain(cleanupPanel)],
-  ['Library', 'library', 'ℹ', 'Library details', 'Counts, sizes, last scan and file plans.', () => fmtBytes(S.lib.stats.bytes), plain(libraryPanel)],
-  ['Library', 'updates', '↑', 'App updates', 'Check for a new version, see what\'s new.',
+  ['act', 'deleted', '⌫', 'Deleted folder', 'Files older versions set aside: put back or empty.',
+    (m) => m.deleted == null ? '' : m.deleted ? `${m.deleted.toLocaleString()} files waiting` : 'Empty', plain(deletedPanel), null, 'warn'],
+  ['run', 'scan', '⟳', 'Scan for new photos', 'Find photos and videos added to the drive.',
+    () => S.lib.last_scan ? `Last scan ${fmtDate(S.lib.last_scan)}` : 'Never scanned', plain(scanPanel)],
+  ['run', 'tagging', '✦', 'Claude tagging', 'Tag events with places, occasions and things.',
+    () => S.lib.stats.events_untagged ? `${S.lib.stats.events_untagged.toLocaleString()} events waiting` : 'All events tagged', plain(taggingPanel)],
+  ['run', 'faces', '☺', 'Find faces', 'Group look-alike faces so you can name people.',
+    () => 'On the People page', null],
+  ['run', 'transcribe', '♪', 'Tape transcription', 'Turn speech in home videos into searchable text.',
+    (m) => m.transcribe || '', panelOf('transcribePanel'), () => typeof window.transcribePanel === 'function'],
+  ['more', 'jobs', '≡', 'Activity', 'What Kinshelf is working on, and how hard it may work.',
+    (m) => m.jobs || '', panelOf('jobsPanel', 'panel jobs'), () => typeof window.jobsPanel === 'function'],
+  ['more', 'videos', '▶', 'Video previews', 'Still pictures for videos in the grid.',
+    () => !S.posters ? '' : S.posters.state === 'working' ? `${S.posters.done.toLocaleString()} of ${S.posters.total.toLocaleString()} made` : S.posters.state === 'no-ffmpeg' ? 'Not available' : 'Up to date', plain(videoPanel)],
+  ['more', 'tidy', '✎', 'Tidy older Claude tags', 'Clean up tags from early tagging runs.', () => '', plain(cleanupPanel)],
+  ['more', 'library', 'ℹ', 'Library details', 'Counts, sizes, last scan and file plans.', () => fmtBytes(S.lib.stats.bytes), plain(libraryPanel)],
+  ['more', 'updates', '↑', 'App updates', 'Check for a new version, see what\'s new.',
     () => (UPD.status && UPD.status.available ? `Version ${UPD.status.latest} is ready` : UPD.status ? `Version ${UPD.status.current}` : ''), plain(updatesPanel)],
-  ['Library', 'diagnostics', '⚕', 'Copy diagnostics', 'Details to send when something goes wrong.', () => '', plain(diagnosticsPanel)],
-  ['Library', 'merge', '⇄', 'Copy tags from another drive', 'Bring tags and stories over to a new drive.', () => '', plain(mergePanel)],
-  ['Library', 'fingerprints', '#', 'Import file fingerprints', 'Match copies on other drives exactly.', () => '', plain(inventoryPanel)],
+  ['more', 'diagnostics', '⚕', 'Copy diagnostics', 'Details to send when something goes wrong.', () => '', plain(diagnosticsPanel)],
+  ['more', 'merge', '⇄', 'Copy tags from another drive', 'Bring tags and stories over to a new drive.', () => '', plain(mergePanel)],
+  ['more', 'fingerprints', '#', 'Import file fingerprints', 'Match copies on other drives exactly.', () => '', plain(inventoryPanel)],
+  ['more', 'drives', '⏏', 'Switch drive', 'Close this library and pick another drive.', () => (S.drive ? `${S.drive.label || 'Drive'} (${S.drive.letter})` : ''), null],
 ].map(([group, key, icon, title, blurb, status, render, available, tone, ownHead]) => ({ group, key, icon, title, blurb, status, render, available, tone, ownHead }));
+
+// the pages that used to be tabs, as the first row of Manage
+const PLACES = [
+  ['events', '❖', 'Events', 'Photos grouped by day and place, named by Claude.',
+    () => `${n0(S.lib.stats.events)} events${S.lib.stats.events_untagged ? ` · ${n0(S.lib.stats.events_untagged)} not named yet` : ''}`, () => 0],
+  ['people', '☺', 'People', 'Name faces, birth dates and nicknames; places too.', () => 'Faces and places', () => 0],
+  ['review', '✓', 'Review', 'Tags Claude wasn\'t sure about. Yes or no for each.',
+    () => S.lib.stats.review ? `${n0(S.lib.stats.review)} to check` : 'Nothing to check', () => S.lib.stats.review || 0],
+];
+
+// a tool has something to do when its count is above zero (or its count isn't known yet)
+const toolCount = (t, m) => ({ dupes: m.dupes, blurry: m.blurry, dates: m.dates, deleted: m.deleted }[t.key]);
+const toolWaiting = (t, m) => t.tone === 'warn' && (toolCount(t, m) == null ? !('dupes' in m) && (t.key === 'dupes' || t.key === 'blurry') : toolCount(t, m) > 0);
+
+function toolCard(t, m, cards) {
+  const waiting = toolWaiting(t, m);
+  const st = h('div', { class: 'tool-status small' + (waiting && toolCount(t, m) ? ' todo' : '') }, t.status(m) || '');
+  cards[t.key] = st;
+  return h('button', { class: 'tool-card' + (waiting ? ' waiting' : ''), 'data-tool': t.key, onclick: async () => {
+    if (t.key === 'faces') { S.view = 'people'; S.sub = null; renderView(); return; }
+    if (t.key === 'drives') { await api('/api/close', {}); showPicker(); return; }
+    S.tool = t.key; renderView();
+  } },
+  h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, t.icon),
+  h('span', { class: 'tool-text' }, h('b', {}, t.title), h('span', { class: 'muted small' }, t.blurb), st));
+}
 
 let manageSummary = {};
 async function viewManage(v) {
@@ -2221,33 +2288,39 @@ async function viewManage(v) {
     return;
   }
   S.tool = null;
-  const cards = {};
-  const groups = [...new Set(TOOLS.map((t) => t.group))];
+  const box = h('div', { class: 'manage-sections' });
   put(v, h('main', { class: 'content manage' },
     h('h2', { class: 'manage-title' }, 'Manage'),
-    h('p', { class: 'muted' }, 'Everything that changes or processes your photos, in one place. Each card says what is waiting.'),
-    groups.map((g) => [h('h3', { class: 'manage-group' }, g), h('div', { class: 'tool-cards' },
-      TOOLS.filter((t) => t.group === g && (!t.available || t.available())).map((t) => {
-        const st = h('div', { class: 'tool-status small' }, t.status(manageSummary) || '');
-        cards[t.key] = st;
-        return h('button', { class: 'tool-card', 'data-tool': t.key, onclick: () => {
-          if (t.key === 'faces') { S.view = 'people'; S.sub = null; renderView(); return; }
-          S.tool = t.key; renderView();
-        } },
-        h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, t.icon),
-        h('span', { class: 'tool-text' }, h('b', {}, t.title), h('span', { class: 'muted small' }, t.blurb), st));
-      }))])));
+    h('p', { class: 'muted manage-sub' }, 'Things that want your attention come first. Everything else is folded away under More tools.'),
+    box));
+  const draw = (m) => {
+    const cards = {};
+    const shown = TOOLS.filter((t) => !t.available || t.available());
+    const act = shown.filter((t) => t.group === 'act' && toolWaiting(t, m));
+    const run = shown.filter((t) => t.group === 'run');
+    const more = shown.filter((t) => t.group === 'more' || (t.group === 'act' && !toolWaiting(t, m)));
+    const moreBox = h('details', { class: 'more-tools', open: PREF.get('moreTools', false) },
+      h('summary', {}, h('span', {}, 'More tools'), h('span', { class: 'muted small' }, ` ${more.length} · nothing waiting in these`)),
+      h('div', { class: 'tool-cards' }, more.map((t) => toolCard(t, m, cards))));
+    moreBox.addEventListener('toggle', () => PREF.set('moreTools', moreBox.open));
+    put(box,
+      h('div', { class: 'place-cards' }, PLACES.map(([k, icon, title, blurb, status, count]) =>
+        h('button', { class: 'place-card' + (count() ? ' waiting' : ''), 'data-place': k, onclick: () => openTab(k) },
+          h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, icon),
+          h('span', { class: 'tool-text' }, h('b', {}, title), h('span', { class: 'muted small' }, blurb),
+            h('span', { class: 'tool-status small' + (count() ? ' todo' : '') }, status()))))),
+      h('h3', { class: 'manage-group' }, 'Needs your attention'),
+      act.length ? h('div', { class: 'tool-cards' }, act.map((t) => toolCard(t, m, cards)))
+        : h('div', { class: 'all-clear' }, '✓ Nothing waiting. Duplicates, blurry photos and fixed dates are all taken care of.'),
+      h('h3', { class: 'manage-group' }, 'Run when you need to'),
+      h('div', { class: 'tool-cards' }, run.map((t) => toolCard(t, m, cards))),
+      moreBox);
+  };
+  draw(manageSummary);
   refreshLib().then(() => api('/api/manage')).then((m) => {
     manageSummary = m || {};
-    if (S.view !== 'manage' || S.tool) return;
-    for (const t of TOOLS) {
-      const el = cards[t.key];
-      if (!el) continue;
-      const text = t.status(manageSummary) || '';
-      el.textContent = text;
-      const n = { dupes: m.dupes, blurry: m.blurry, dates: m.dates }[t.key];
-      el.classList.toggle('todo', !!(t.tone && n));
-    }
+    if (S.view !== 'manage' || S.tool || !box.isConnected) return;
+    draw(manageSummary);
   }).catch(() => {});
 }
 
@@ -2814,7 +2887,7 @@ async function applyRoute() {
         S.view = tab;
         if (tab === 'manage') S.tool = sub; else S.sub = sub;
       } else {
-        S.view = TABS.some(([k]) => k === view) ? view : 'photos';
+        S.view = shownTabs().some(([k]) => k === view) || UNDER_MANAGE[view] ? view : 'photos';
         if (S.view === 'manage') S.tool = p.get('tool') || null;
         if (S.view === 'people') S.sub = p.get('sub') || null;
       }

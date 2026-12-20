@@ -2,6 +2,15 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.0.6 — 2026-12-20
+
+Kinshelf has a new look, like an old family album: linen paper, a walnut top bar, rust-coloured ink, and photos shown as prints with white borders that tilt a little when you point at them. Dark mode is a darkroom in warm browns. The top bar now has only Photos (and Videos, once that tab arrives) and Manage; Events, People and Review open from the top of Manage, and the Drives button is gone from the corner, so it can't be clicked by mistake after closing a photo. Opening a photo no longer shows it small and then makes it jump bigger: the quick preview already appears at the photo's full size and just gets sharper when the full photo has loaded, with no extra waiting.
+
+- Manage shows what needs you first: Duplicates, Blurry photos, fixed dates waiting to be written and the Deleted folder only show up top when something is waiting, with a count. Jobs you run now and then (scan, Claude tagging, faces, tape transcription) come next, and everything else is folded away under More tools, including Switch drive.
+- Light, Match Windows and dark are one three-part switch in the top bar: a sun on the left, a screen in the middle and a moon on the right. T still steps through them.
+- The number of tags to check in Review shows as a small badge on Manage.
+- Number keys follow the tabs in the top bar; g e, g o and g r still open Events, People and Review.
+
 ## 2.0.5 — 2026-12-20
 
 Face finding no longer stops with "FOREIGN KEY constraint failed" when you delete a photo while it runs: the deleted photo is skipped and the rest are checked. Every error now has a "Copy error details" button, and Manage › Copy diagnostics copies everything needed to find a problem, including what was holding the catalog when it said "database is locked". The People tab saves your changes by itself when you tab or click away, so there is no Save button any more. An update now stops every task before it restarts and makes sure the old copy closes, and Manage › Activity warns if another copy of the app is running, with a button to close it.
