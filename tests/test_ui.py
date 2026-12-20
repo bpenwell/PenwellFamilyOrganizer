@@ -315,6 +315,13 @@ def test_background_work_pause_and_limit(page):
         page.locator(".modal .job", has_text="Test task").locator("button", has_text="Resume").click()
         page.wait_for_timeout(300)
         assert not job.paused
+        # live usage against the limits, refreshed while the panel is open
+        page.wait_for_function("() => /%/.test(document.querySelector('.modal .meter .meter-now').textContent)")
+        assert "allowed" in page.inner_text(".modal .meters")
+        page.locator(".modal .preset", has_text="Quiet").click()
+        page.wait_for_function("() => document.querySelector('.modal .preset.on[data-preset=quiet]')")
+        assert (jobs.cpu_limit(), jobs.mem_limit()) == (25, 25)
+        page.click(".modal .fine-tune summary")
         cpu = page.get_by_label("Processor limit for Kinshelf")
         cpu.fill("30")
         cpu.dispatch_event("change")
@@ -325,7 +332,9 @@ def test_background_work_pause_and_limit(page):
         mem.dispatch_event("change")
         page.wait_for_timeout(300)
         assert jobs.mem_limit() == 25
+        page.wait_for_function("() => !document.querySelector('.modal .preset.on')")  # own limits: no preset lit
         jobs.set_mem_limit(jobs.DEFAULT_MEM_LIMIT)
+        jobs.set_cpu_limit(jobs.DEFAULT_LIMIT)
         page.locator(".modal .job", has_text="Test task").locator("button", has_text="Stop").click()
         t.join(5)
         assert not t.is_alive()
@@ -341,7 +350,8 @@ def test_manage_shows_speech_to_text(page):
     page.wait_for_selector("h2:has-text('Tape transcription')")
     page.click("text=‹ Manage")
     page.click(".tool-card[data-tool=jobs]")
-    page.wait_for_selector(".panel.jobs .limit")
+    page.wait_for_selector(".panel.jobs .meter")
+    page.wait_for_selector("h2:has-text('Activity')")
     assert not page.errors
 
 

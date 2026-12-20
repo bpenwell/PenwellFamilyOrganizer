@@ -352,7 +352,34 @@ main.manage-tool { max-width: 1200px; }
 .job .bar { margin: 6px 0; }
 .job.paused .bar > i { opacity: .45; }
 .job .row { margin-top: 6px; }
-.limit { padding-bottom: 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.limit { padding: 6px 0; }
+.limit .limit-value { min-width: 8.5em; text-align: right; }
+.jobs h3 { margin: 18px 0 6px; }
+.activity-status { padding: 8px 12px; border-radius: 8px; background: var(--chip); margin-bottom: 12px; }
+.activity-status::before { content: '●'; margin-right: 8px; color: var(--accent); }
+.activity-status.idle::before { color: var(--muted); }
+.activity-status.warn { color: var(--warn); }
+.activity-status.warn::before { color: var(--warn); }
+.meters { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.meter { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.meter-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.meter-now { font-size: 18px; font-variant-numeric: tabular-nums; }
+.meter-bar { position: relative; overflow: visible; }
+.meter-bar > i { transition: width .6s ease; }
+.meter.at-limit .meter-bar > i { background: var(--warn); }
+.meter-limit { position: absolute; right: 0; top: -3px; bottom: -3px; width: 2px; background: var(--ink); opacity: .5; }
+.spark { width: 100%; height: 34px; display: block; }
+.presets { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 2px; gap: 2px; margin-bottom: 6px; }
+.presets .preset { border: none; border-radius: 999px; padding: 5px 16px; background: transparent; }
+.presets .preset.on { background: var(--accent); color: var(--accent-ink); }
+.fine-tune, .why-slow { margin-top: 8px; }
+.done-tasks { margin-top: 8px; }
+.done-tasks summary { cursor: pointer; }
+.done-task { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0 3px 16px; }
+.fine-tune summary, .why-slow summary { cursor: pointer; }
+.why-slow ul { margin: 6px 0 0; padding-left: 20px; }
+.why-slow li { margin: 3px 0; }
+@media (prefers-reduced-motion: reduce) { .meter-bar > i { transition: none; } }
 .limit input[type=range] { flex: 1; min-width: 160px; accent-color: var(--accent); }
 /* what was said in a video */
 .transcript { margin-top: 16px; }
