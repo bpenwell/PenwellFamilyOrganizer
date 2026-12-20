@@ -208,12 +208,18 @@ class ScanJob:
 
                     info["content_key"] = content_key(abs_path)
                     if info.get("tile"):
+                        from .dupes import look
+
                         info["dhash"] = dhash(info["tile"])
+                        info["look"] = look(info["tile"])
                 if ok and info["kind"] == "photo":
                     from .blur import sharpness_of_file
 
+                    from .blur import SCORE_VERSION
+
                     s = sharpness_of_file(thumb_abs)
                     info["sharpness"] = -1 if s is None else s
+                    info["sharp_v"] = SCORE_VERSION
                 return item, info
 
             workers = self.workers
@@ -354,6 +360,7 @@ class ScanJob:
             orientation=info["orientation"], thumb=info["thumb"], status=status, error=info["error"],
             dhash=info.get("dhash"), content_key=info.get("content_key"), sharpness=info.get("sharpness"),
             view_turns=0,  # a new or changed file: its fresh preview isn't turned
+            sharp_v=info.get("sharp_v"), look=info.get("look"),
         )
         if existed:
             row = c.execute("SELECT id, date_source FROM photos WHERE path=?", (rel,)).fetchone()

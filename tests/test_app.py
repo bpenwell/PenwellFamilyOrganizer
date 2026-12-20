@@ -570,7 +570,7 @@ def test_files_deleted_by_older_versions_can_still_be_restored_or_emptied(env):
     os.makedirs(os.path.dirname(trash))
     shutil.move(os.path.join(env, "Pictures", "Maine", "IMG_1001.jpg"), trash)
     c.execute("INSERT INTO deleted_files (photo_id, orig_path, trash_path, deleted_at, row_json, tags_json) VALUES (?,?,?,?,?,?)",
-              (row["id"], row["path"], "Deleted/Pictures/Maine/IMG_1001.jpg", "2026-01-01", _json.dumps(dict(row)), "[]"))
+              (row["id"], row["path"], "Deleted/Pictures/Maine/IMG_1001.jpg", "2026-01-01", _json.dumps({k: row[k] for k in row.keys() if k != "look"}), "[]"))
     c.execute("DELETE FROM photos WHERE id=?", (row["id"],))
     c.commit()
     deleted = dupes.list_deleted(lib)
@@ -1194,7 +1194,7 @@ def test_sharpen_api(server, env, fake_engine):
     assert soft["copy_id"] is None
     assert json.loads(call(server, "/api/sharpen")[1])["setup"]["installed"]
     assert call(server, "/api/sharpen", {"ids": []})[0] == 400
-    st, body, _ = call(server, "/api/sharpen", {"ids": [soft["id"]]})
+    st, body, _ = call(server, "/api/sharpen", {"ids": [soft["id"]], "archive_original": False})
     assert st == 200, body
     for _ in range(100):
         j = json.loads(call(server, "/api/sharpen")[1])["job"]
@@ -1209,6 +1209,33 @@ def test_sharpen_api(server, env, fake_engine):
     assert d2["sharpened_from"]["id"] == soft["id"] and not d2["can_sharpen"]
     r = json.loads(call(server, "/api/blurry")[1])
     assert next(i for i in r["items"] if i["id"] == soft["id"])["copy_id"] == new_id
+    # the original is still in searches next to its copy: the Blurry page offers to archive it
+    assert {"id": soft["id"], "copy_id": new_id} in r["sharpened_originals"]
+
+
+def test_sharpen_archives_the_original_so_only_the_copy_shows(server, env, fake_engine):
+    """2.3: with "archive the originals" ticked (the default), searches show only the sharpened copy."""
+    _textured(os.path.join(env, "Pictures", "Focus", "soft.jpg"), blur_radius=10)
+    vid = json.loads(call(server, "/api/drives")[1])["drives"][0]["volume_id"]
+    call(server, "/api/scan", {"volume_id": vid, "store": "drive", "name": "Fam"})
+    for _ in range(300):
+        if json.loads(call(server, "/api/scan")[1])["state"] in ("done", "failed", "cancelled"):
+            break
+        time.sleep(0.1)
+    call(server, "/api/open", {"volume_id": vid})
+    soft = next(i for i in json.loads(call(server, "/api/blurry")[1])["items"] if i["filename"] == "soft.jpg")
+    assert call(server, "/api/sharpen", {"ids": [soft["id"]]})[0] == 200
+    for _ in range(100):
+        j = json.loads(call(server, "/api/sharpen")[1])["job"]
+        if j["state"] != "working":
+            break
+        time.sleep(0.1)
+    assert j["state"] == "done" and j["archived"] == 1 and not j["errors"], j
+    new_id = j["made"][0]["id"]
+    d = json.loads(call(server, f"/api/photo/{soft['id']}")[1])
+    assert d["archived"] and d["sharper_copies"][0]["id"] == new_id
+    assert not json.loads(call(server, f"/api/photo/{new_id}")[1]).get("archived")
+    assert not json.loads(call(server, "/api/blurry")[1])["sharpened_originals"]
 
 
 def test_same_photo_resaved_in_another_folder_is_not_a_look_alike(env):

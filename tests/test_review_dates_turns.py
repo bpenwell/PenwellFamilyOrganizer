@@ -133,6 +133,7 @@ def test_old_deleted_folder_has_previews(lib):
     os.replace(lib.abs_path(rel), trash)
     c.execute("DELETE FROM photos WHERE id=?", (row["id"],))
     row["thumb"] = None
+    row.pop("look", None)
     did = c.execute("INSERT INTO deleted_files (photo_id, orig_path, trash_path, deleted_at, row_json, tags_json)"
                     " VALUES (?,?,?,?,?,?)", (row["id"], rel, "Deleted/Pictures/Maine/IMG_1001.jpg", "2026-01-01T00:00:00",
                                               json.dumps(row), "[]")).lastrowid

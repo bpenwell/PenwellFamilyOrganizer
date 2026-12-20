@@ -5,6 +5,16 @@ and the busiest square's edge strength (variance of a Laplacian filter) is kept.
 rather than the whole picture means a sharp face against a plain sky or a soft background still counts as
 sharp; a photo where even the best square is soft is out of focus or shaken.
 
+Since 2.3 (score version 2) two more things are weighed, because the family found sunsets, the moon, fog and
+night skies on the Blurry list that were perfectly sharp:
+  * a picture with almost nothing in it to focus on (a plain sky, a rainbow, the moon in a blue sky) can't be
+    called blurry: "can't tell", like a black frame;
+  * a low-contrast but crisp edge (a dim horizon, a silhouette at dusk) has little Laplacian energy only
+    because it is faint. The finest detail is compared with the coarser detail around it, which doesn't
+    depend on brightness or contrast, and a crisp picture gets its score raised for it.
+Tuned on 54 of the family's previews labelled by eye: false alarms went from 24 to 5, and 17 of 19 blurry
+ones are still caught.
+
 It only reads previews inside the library folder, never the photo files, and it never changes a photo.
 A family member can say "this one is fine" (photos.blur_ok = 1); that is never overwritten.
 """
@@ -19,15 +29,20 @@ from PIL import Image, ImageFilter, ImageStat
 from . import jobs
 from .catalog import Library
 
-# Tuned on real family photos' previews: most that people called blurry scored 10-300 (a few only partly
+# Tuned on real family photos' previews: most that people called blurry scored 10-250 (a few only partly
 # blurry ones scored higher), while sharp ones from the same days scored 340-5800.
-BLURRY_BELOW = 320.0
+BLURRY_BELOW = 250.0
 GRID = 4
+SCORE_VERSION = 2   # photos.sharp_v: scores made before this are worked out again in the background
+FINE_GRID = 8       # squares checked for something to focus on, and for crisp edges
+MIN_STRUCTURED = 12 # fewer squares than this with any detail: nothing to focus on, can't tell
+CRISP_BASE = 0.7    # fine/coarse detail ratio of a typical in-focus picture
 _LAPLACE = ImageFilter.Kernel((3, 3), [0, 1, 0, 1, -4, 1, 0, 1, 0], scale=1, offset=128)
 
 
 def sharpness(jpeg: bytes) -> float | None:
-    """Sharpness of a preview image (bigger is sharper). None if it can't be read or is too small to tell."""
+    """Sharpness of a preview image (bigger is sharper). None if it can't be read, is too small to tell, or
+    has nothing in it to focus on."""
     try:
         with Image.open(io.BytesIO(jpeg)) as im:
             g = im.convert("L")
@@ -47,7 +62,39 @@ def sharpness(jpeg: bytes) -> float | None:
         for j in range(GRID):
             box = (w * i // GRID + 1, h * j // GRID + 1, w * (i + 1) // GRID - 1, h * (j + 1) // GRID - 1)
             best = max(best, ImageStat.Stat(lap.crop(box)).var[0])
-    return round(best, 1)
+    crisp = _crispness(g)
+    if crisp is None:
+        return None  # a plain sky, a rainbow, the moon: nothing to focus on, so it can't be called blurry
+    return round(best * min(4.0, max(1.0, crisp / CRISP_BASE)) ** 1.5, 1)
+
+
+def _crispness(g: Image.Image) -> float | None:
+    """How crisp the picture's edges are whatever their contrast: the finest detail (the picture minus a
+    slight blur) against the coarser detail around it, in the 3 crispest of 8x8 squares that have any detail
+    at all. None when too few squares have anything in them."""
+    import numpy as np
+
+    a = np.asarray(g, dtype=np.float32)
+    b1 = np.asarray(g.filter(ImageFilter.GaussianBlur(1)), dtype=np.float32)
+    b3 = np.asarray(g.filter(ImageFilter.GaussianBlur(3)), dtype=np.float32)
+    b9 = np.asarray(g.filter(ImageFilter.GaussianBlur(9)), dtype=np.float32)
+    fine, coarse, broad = (a - b1) ** 2, (b1 - b3) ** 2, (b3 - b9) ** 2
+    h, w = a.shape
+    ratios, shapes = [], 0
+    for i in range(FINE_GRID):
+        for j in range(FINE_GRID):
+            sl = (slice(h * i // FINE_GRID, h * (i + 1) // FINE_GRID), slice(w * j // FINE_GRID, w * (j + 1) // FINE_GRID))
+            e2 = float(coarse[sl].mean())
+            if float(broad[sl].mean()) > 4:
+                shapes += 1
+            if e2 > 4:
+                ratios.append(float(fine[sl].mean()) / e2)
+    if len(ratios) < MIN_STRUCTURED:
+        # no fine detail anywhere: a plain sky (nothing to focus on, can't tell), or shapes so smeared that
+        # only their broad outline is left (very blurry: no crispness bonus)
+        return 0.0 if shapes >= 2 * MIN_STRUCTURED else None
+    ratios.sort(reverse=True)
+    return sum(ratios[:3]) / 3
 
 
 def sharpness_of_file(path: str) -> float | None:
@@ -64,7 +111,7 @@ def is_blurry(score) -> bool:
 
 def blur_pct(score) -> int | None:
     """How blurry, 0-100, for people to read: 100 is a smear (score 5 or less), 0 is clearly sharp
-    (score 1000 or more), on a log scale between. The Blurry list starts at about 21% (score 320)."""
+    (score 1000 or more), on a log scale between. The Blurry list starts at about 26% (score 250)."""
     import math
 
     if score is None or score < 0:
@@ -79,6 +126,8 @@ def ensure_schema(c) -> None:
         c.execute("ALTER TABLE photos ADD COLUMN sharpness REAL")
     if "blur_ok" not in cols:  # 1 = a family member said it's fine
         c.execute("ALTER TABLE photos ADD COLUMN blur_ok INTEGER NOT NULL DEFAULT 0")
+    if "sharp_v" not in cols:  # which version of the score `sharpness` holds (SCORE_VERSION)
+        c.execute("ALTER TABLE photos ADD COLUMN sharp_v INTEGER")
     c.execute("CREATE INDEX IF NOT EXISTS ix_photos_sharp ON photos(sharpness)")
     c.commit()
 
@@ -126,8 +175,11 @@ class Scorer:
         try:
             c = self.lib.conn()
             ensure_schema(c)
+            # new photos first, then ones scored the old way (2.3 re-scores the whole library once)
             rows = c.execute(
-                "SELECT id, thumb FROM photos WHERE kind='photo' AND thumb IS NOT NULL AND sharpness IS NULL"
+                "SELECT id, thumb FROM photos WHERE kind='photo' AND thumb IS NOT NULL"
+                " AND (sharpness IS NULL OR sharp_v IS NULL OR sharp_v < ?) AND status NOT IN ('missing')"
+                " ORDER BY sharpness IS NOT NULL, id", (SCORE_VERSION,)
             ).fetchall()
             self.total = len(rows)
             self.state = "working" if rows else "done"
@@ -136,15 +188,15 @@ class Scorer:
                 if not self.ctl.checkpoint():
                     break
                 s = sharpness_of_file(os.path.join(self.lib.lib_dir, *r["thumb"].split("/")))
-                pending.append((-1 if s is None else s, r["id"]))
+                pending.append((-1 if s is None else s, SCORE_VERSION, r["id"]))
                 self.done += 1
                 if len(pending) >= 200:
-                    c.executemany("UPDATE photos SET sharpness=? WHERE id=?", pending)
+                    c.executemany("UPDATE photos SET sharpness=?, sharp_v=? WHERE id=?", pending)
                     c.commit()
                     pending = []
                 if self.done % 50 == 0:
                     self.ctl.progress(self.done, self.total)
-            c.executemany("UPDATE photos SET sharpness=? WHERE id=?", pending)
+            c.executemany("UPDATE photos SET sharpness=?, sharp_v=? WHERE id=?", pending)
             c.commit()
             self.state = "stopped" if self.stop.is_set() else "done"
         except Exception:

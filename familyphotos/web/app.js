@@ -1427,10 +1427,7 @@ async function renderViewer() {
     ageLine ? h('div', { class: 'small', style: { marginTop: '4px' } }, 'Ages: ', ageLine) : null,
     d.last_crop ? h('div', { class: 'small muted', style: { marginTop: '4px' } }, `${d.last_crop.kind === 'rotate' ? 'Rotated' : 'Cropped'} in the app ${fmtDate(d.last_crop.made, true)}. `,
       h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => undoCropDialog(it) }, 'Put the original back')) : null,
-    d.sharpened_from ? h('div', { class: 'small ai-note', style: { marginTop: '4px' } }, 'AI-sharpened copy of ', d.sharpened_from.filename, '. ',
-      h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => compareDialog(d.sharpened_from, { id: it.id, filename: d.filename }) }, 'Compare with the original')) : null,
-    d.sharper_copies.length ? h('div', { class: 'small ai-note', style: { marginTop: '4px' } }, 'Has an AI-sharpened copy. ',
-      h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => compareDialog({ id: it.id, filename: d.filename }, d.sharper_copies[0]) }, 'Compare')) : null,
+    aiCopyBox(it, d),
     d.blurry ? h('div', { class: 'small warn', style: { marginTop: '4px' } }, 'Looks blurry. ',
       h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, title: 'Take it off the Blurry list' + (viewerReview === 'blurry' ? ' (key F)' : ''),
         onclick: () => viewerMarkFine(it) }, 'It\'s fine'),
@@ -2290,15 +2287,25 @@ function dupesSummary(m) {
     t.similar ? `${t.similar.toLocaleString()} look-alike${t.similar === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
 }
 const mp = (x) => (x.width && x.height ? x.width * x.height / 1e6 : 0);
-const DUP = { tier: 'exact', show: 'all', picked: new Set(), skipped: new Set(), shown: 40 };
+// Pages of 60 sets (the family asked for this in 2.3): "Pick this page" never reaches photos on another
+// page, and picks are cleared when the page changes, so nothing out of sight is archived or deleted.
+const DUP_PER = 60;
+const DUP = { tier: 'exact', show: 'all', picked: new Set(), skipped: new Set(), page: 0 };
 const TIER_HELP = {
-  exact: 'The very same file in more than one place. Deleting the extras loses nothing.',
+  exact: 'The very same file in more than one place. Removing the extras loses nothing.',
   same: 'The same photo in files that aren\'t byte for byte the same, for example a copy in another folder that was re-saved, or had a date written into it. The pictures match pixel for pixel.',
-  similar: 'Resized or re-saved copies and different scans, but also burst shots that only look alike. Check these before deleting.',
+  similar: 'Resized or re-saved copies, and shots taken moments apart (bursts). Every photo in a set looks like every other one. Check these before removing any.',
+};
+const KEEP_HELP = {
+  exact: 'The app suggests keeping the copy with the best file name and folder. You can pick another.',
+  same: 'The app suggests keeping the copy with the best file name and folder. You can pick another.',
+  similar: 'The app suggests the best shot: the sharpest one, and with people, the one whose faces are sharp, eyes open and looking at the camera. When they\'re as good, the one with the most pixels. You can pick another.',
 };
 const DUP_SHOW = [['all', 'All'], ['people', 'With people'], ['nopeople', 'No people'], ['blurry', 'All of them blurry']];
+// photos that would go from a set: everything but the one kept and ones already archived
+const dupExtras = (g, keep) => g.items.filter((x) => x.id !== keep && !x.archived).map((x) => x.id);
 async function viewDuplicates(v, again) {
-  if (!again) { DUP.skipped.clear(); DUP.picked.clear(); DUP.shown = 40; put(v, h('main', { class: 'content' }, h('div', { class: 'muted' }, 'Looking for duplicates…'))); }
+  if (!again) { DUP.skipped.clear(); DUP.picked.clear(); DUP.page = 0; put(v, h('main', { class: 'content' }, h('div', { class: 'muted' }, 'Looking for duplicates…'))); }
   const r = await guard(() => api('/api/duplicates?similar=1'));
   if (!r) return;
   const st = await api('/api/status').catch(() => ({}));
@@ -2308,68 +2315,72 @@ async function viewDuplicates(v, again) {
   const inTier = r.groups.filter((g) => g.tier === DUP.tier);
   const keep = {};  // set key -> id chosen to keep (starts with the app's suggestion)
   for (const g of r.groups) keep[g.key] = g.keep;
-  const live = new Set(r.groups.map((g) => g.key));
-  for (const k of [...DUP.picked]) if (!live.has(k)) DUP.picked.delete(k);
   const showFn = { all: () => true, people: (g) => g.people, nopeople: (g) => !g.people, blurry: (g) => g.all_blurry };
   const groups = inTier.filter((g) => !DUP.skipped.has(g.key) && showFn[DUP.show](g));
+  const pages = Math.max(1, Math.ceil(groups.length / DUP_PER));
+  DUP.page = Math.max(0, Math.min(pages - 1, DUP.page));
+  const onPage = groups.slice(DUP.page * DUP_PER, (DUP.page + 1) * DUP_PER);
+  const pageKeys = new Set(onPage.map((g) => g.key));
+  for (const k of [...DUP.picked]) if (!pageKeys.has(k)) DUP.picked.delete(k);
   const byKey = Object.fromEntries(r.groups.map((g) => [g.key, g]));
   const list = h('div', { class: 'dup-list' });
   const bar = h('div', { class: 'row sticky-bar' });
   const cards = {};
-  let shown = 0;
-  const more = h('button', { onclick: () => showMore(40) }, 'Show more');
-  const showMore = (k) => {
-    for (const g of groups.slice(shown, shown + k)) { cards[g.key] = dupCard(g, keep, renderBar, reload); add(list, cards[g.key]); }
-    shown = Math.min(groups.length, shown + k);
-    DUP.shown = Math.max(DUP.shown, shown);
-    more.hidden = shown >= groups.length;
-  };
-  const extrasOf = (g) => g.items.filter((x) => x.id !== keep[g.key] && !x.archived).map((x) => x.id);
-  const safe = groups.filter((g) => g.safe);
+  const goPage = (p) => { DUP.page = p; DUP.picked.clear(); viewDuplicates(v, true).then(() => { const b = v.querySelector('.dup-list'); if (b) window.scrollTo(0, Math.max(0, b.offsetTop - 120)); }); };
+  const pager = () => (pages > 1 ? h('span', { class: 'pager' },
+    h('button', { disabled: DUP.page === 0, onclick: () => goPage(DUP.page - 1), 'aria-label': 'Previous page' }, '‹'),
+    h('span', { class: 'small' }, `Page ${DUP.page + 1} of ${pages}`),
+    h('button', { disabled: DUP.page >= pages - 1, onclick: () => goPage(DUP.page + 1), 'aria-label': 'Next page' }, '›')) : null);
+  const safe = onPage.filter((g) => g.safe);
   const renderBar = () => {
     headHeight();
     const picked = [...DUP.picked].map((k) => byKey[k]).filter(Boolean);
-    const files = picked.reduce((a, g) => a + extrasOf(g).length, 0);
+    const files = picked.reduce((a, g) => a + dupExtras(g, keep[g.key]).length, 0);
+    const allOn = onPage.length && onPage.every((g) => DUP.picked.has(g.key));
     put(bar,
-      h('span', {}, picked.length ? h('b', {}, `${plural(picked.length, 'set')} picked · ${plural(files, 'extra file')}`) : h('span', { class: 'muted small' }, 'Tick sets to delete their extra copies together.')),
+      h('span', {}, files ? h('b', {}, `${plural(files, 'photo')} picked to remove`) : h('span', { class: 'muted small' }, 'Tick the photos to clean up. The one marked Keep always stays.')),
       h('span', { class: 'spacer' }),
-      safe.length ? h('button', { title: DUP.tier === 'similar'
-        ? 'Ticks look-alike sets where every other file is a smaller, resized copy of the one kept, with no people in them.'
-        : 'Ticks every set shown here that has no people in it.',
+      safe.length && !allOn ? h('button', { title: DUP.tier === 'similar'
+        ? 'Ticks the look-alikes on this page where every other file is a smaller, resized copy of the one kept, with no people in them.'
+        : 'Ticks everything on this page that has no people in it.',
       onclick: () => { for (const g of safe) DUP.picked.add(g.key); syncTicks(); } },
-      DUP.tier === 'similar' ? `Tick the resized copies without people (${safe.length.toLocaleString()})` : `Tick sets without people (${safe.length.toLocaleString()})`) : null,
-      groups.length > 1 ? h('button', { title: 'Tick every set shown with this filter, including ones not scrolled to yet. Untick any you want to keep.',
-        onclick: () => { for (const g of groups) DUP.picked.add(g.key); syncTicks(); } }, `Select all ${groups.length.toLocaleString()}`) : null,
+      DUP.tier === 'similar' ? 'Pick the resized copies without people' : 'Pick the ones without people') : null,
+      onPage.length > 1 ? h('button', { title: 'Ticks everything shown on this page, and nothing on other pages.',
+        onclick: () => { for (const g of onPage) { if (allOn) DUP.picked.delete(g.key); else DUP.picked.add(g.key); } syncTicks(); } },
+      allOn ? 'Unpick this page' : 'Pick this page') : null,
       picked.length ? h('button', { class: 'link', onclick: () => { DUP.picked.clear(); syncTicks(); } }, 'Clear') : null,
-      h('button', { class: 'danger', disabled: !files, onclick: () => deleteFlow(picked.map((g) => ({ ids: extrasOf(g), keep_id: keep[g.key] })), reload,
-        { intro: `One photo of each of the ${plural(picked.length, 'set')} you ticked is kept (the one marked Keep).` }) },
-      files ? `Archive or delete ${plural(files, 'extra file')}` : 'Archive or delete extras'));
+      pager(),
+      h('button', { class: 'danger', disabled: !files, onclick: () => deleteFlow(picked.map((g) => ({ ids: dupExtras(g, keep[g.key]), keep_id: keep[g.key] })), reload,
+        { intro: 'The photo marked Keep in each one you ticked stays. Only the others go.' }) },
+      files ? `Archive or delete ${plural(files, 'photo')}` : 'Archive or delete…'));
   };
   const syncTicks = () => {
     for (const [k, c] of Object.entries(cards)) { const b = c.querySelector('input.pick'); if (b) b.checked = DUP.picked.has(k); c.classList.toggle('picked', DUP.picked.has(k)); }
     renderBar();
   };
+  const count = (k) => inTier.filter((g) => !DUP.skipped.has(g.key) && showFn[k](g)).reduce((a, g) => a + dupExtras(g, g.keep).length, 0);
   const showSel = h('select', { 'aria-label': 'Show' }, DUP_SHOW.map(([k, label]) => h('option', { value: k, selected: DUP.show === k },
-    `${label} (${inTier.filter((g) => !DUP.skipped.has(g.key) && showFn[k](g)).length.toLocaleString()})`)));
-  showSel.addEventListener('change', () => { DUP.show = showSel.value; DUP.shown = 40; reload(); });
+    `${label} (${count(k).toLocaleString()})`)));
+  showSel.addEventListener('change', () => { DUP.show = showSel.value; DUP.page = 0; DUP.picked.clear(); reload(); });
+  for (const g of onPage) { cards[g.key] = dupCard(g, keep, renderBar, reload); add(list, cards[g.key]); }
   put(v, h('main', { class: 'content', style: { maxWidth: '1200px' } },
     h('h2', { style: { marginTop: 0 } }, 'Duplicates'),
     h('div', { class: 'tier-tabs' }, ['exact', 'same', 'similar'].map((k) => h('button', {
-      class: 'tier' + (k === DUP.tier ? ' on' : ''), onclick: () => { DUP.tier = k; DUP.picked.clear(); DUP.shown = 40; reload(); },
-    }, h('b', {}, r.tiers[k].label), h('span', { class: 'small muted' }, k === 'exact' ? ' 100%' : k === 'same' ? ' 99%' : ' 94–98%'),
-      h('div', { class: 'small muted' }, r.tiers[k].sets ? `${r.tiers[k].sets.toLocaleString()} sets · ${r.tiers[k].extra_files.toLocaleString()} extra files · ${fmtBytes(r.tiers[k].bytes)}` : 'None')))),
+      class: 'tier' + (k === DUP.tier ? ' on' : ''), onclick: () => { DUP.tier = k; DUP.picked.clear(); DUP.page = 0; reload(); },
+    }, h('b', {}, r.tiers[k].label), h('span', { class: 'small muted' }, k === 'exact' ? ' 100%' : k === 'same' ? ' 99%' : ''),
+      h('div', { class: 'small muted' }, r.tiers[k].extra_files ? `${plural(r.tiers[k].extra_files, 'photo')} could go · ${fmtBytes(r.tiers[k].bytes)}` : 'None')))),
     h('div', { class: 'panel row tier-bar' },
       h('div', { style: { flex: 1 } }, h('div', {}, TIER_HELP[DUP.tier]),
-        h('div', { class: 'small muted' }, 'The app suggests keeping the copy with the highest resolution (most pixels, not the biggest file), then the better file name. You can pick another. Sets with people in them are never ticked for you.'),
-        h('div', { class: 'small muted' }, 'Later hides a set until you next open Duplicates. Not duplicates hides it for good.'
-          + (r.kept_all ? ` ${plural(r.kept_all, 'set is', 'sets are')} hidden as not duplicates.` : ''))),
+        h('div', { class: 'small muted' }, KEEP_HELP[DUP.tier] + ' Nothing with people in it is ever ticked for you.'),
+        h('div', { class: 'small muted' }, 'Later hides it until you next open Duplicates. Not duplicates hides it for good.'
+          + (r.kept_all ? ` ${r.kept_all.toLocaleString()} hidden as not duplicates.` : ''))),
       showSel),
     looks && looks.state === 'working' ? h('p', { class: 'small warn' }, `Still comparing older photos: ${looks.done.toLocaleString()} of ${looks.total.toLocaleString()}. More may show up later.`) : null,
-    DUP.skipped.size ? h('p', { class: 'small muted' }, `${plural(DUP.skipped.size, 'set')} put off for later. `,
+    DUP.skipped.size ? h('p', { class: 'small muted' }, 'Some are put off for later. ',
       h('button', { class: 'link', onclick: () => { DUP.skipped.clear(); reload(); } }, 'Show them again')) : null,
-    groups.length ? bar : h('p', { class: 'muted' }, 'Nothing in this group.'),
-    list, more));
-  showMore(DUP.shown);
+    groups.length ? bar : h('p', { class: 'muted' }, 'Nothing here.'),
+    list,
+    pages > 1 ? h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '14px' } }, pager()) : null));
   syncTicks();
   // remember what was skipped so a reload doesn't bring it back
   v._skip = (k) => { DUP.skipped.add(k); DUP.picked.delete(k); if (cards[k]) cards[k].remove(); delete cards[k]; renderBar(); };
@@ -2390,6 +2401,7 @@ function dupCard(g, keepMap, onPick, reload) {
       h('div', { class: 'row' },
         h('label', { class: 'pick-label' }, tick, ' Pick'),
         h('span', { class: 'badge' + (g.tier === 'similar' ? '' : ' ok') }, g.tier === 'exact' ? 'Exact copies' : g.tier === 'same' ? 'Same photo, different files' : `Look-alikes, ${g.similarity}% alike`),
+        g.burst ? h('span', { class: 'badge grey', title: 'Taken moments apart' }, 'Burst') : null,
         g.people ? h('span', { class: 'badge warnb', title: 'Faces or People tags were found. Check these by hand.' }, 'People in it') : null,
         g.all_blurry ? h('span', { class: 'badge grey' }, 'All blurry') : null,
         g.resized ? h('span', { class: 'badge grey', title: 'The others are smaller copies of the one kept' }, 'Resized copies') : null,
@@ -2415,6 +2427,7 @@ function dupCard(g, keepMap, onPick, reload) {
         return h('div', { class: 'dup-tile' + (x.id === keep ? ' keep' : '') },
           x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: x.filename, loading: 'lazy', onclick: () => openViewerList(g.items, g.items.indexOf(x), reload, 'dupes') }) : h('div', { class: 'fd-noimg' }),
           h('label', { class: 'small' }, h('input', { type: 'radio', name: `keep-${g.key}`, checked: x.id === keep, onchange: () => { keepMap[g.key] = x.id; render(); onPick(); } }), x.id === keep ? ' Keep this one' : ' Keep'),
+          x.why && x.why.length ? h('div', { class: 'why' }, x.why.map((w) => h('span', { class: 'badge ok', title: x.id === g.keep ? 'Why the app suggests this one' : '' }, w))) : null,
           h('div', { class: 'dup-name', title: x.filename }, x.filename),
           x.archived ? h('div', {}, h('span', { class: 'badge grey', title: 'Already in the Archive. Manage › Archive can put it back or delete it for good.' }, 'Archived')) : null,
           h('div', { class: 'small' },
@@ -2433,7 +2446,7 @@ function dupCard(g, keepMap, onPick, reload) {
   return card;
 }
 
-const BL = { sort: 'blur', year: '', fine: false, show: 'all', page: 0, per: Number(PREF.get('blurPer', 16)) || 16, picked: new Set(), last: null };
+const BL = { sort: 'blur', year: '', fine: false, show: 'all', page: 0, per: Number(PREF.get('blurPer2', 60)) || 60, picked: new Set(), last: null };
 async function viewBlurry(v, again) {
   if (!again) { BL.picked.clear(); put(v, h('main', { class: 'content' }, h('div', { class: 'muted' }, 'Looking for blurry photos…'))); }
   const qs = new URLSearchParams({ sort: BL.sort, limit: String(BL.per), offset: String(BL.page * BL.per), show: BL.show });
@@ -2459,11 +2472,11 @@ async function viewBlurry(v, again) {
   const sort = sel('Sort', [['blur', 'Blurriest first'], ['date', 'By date']], BL.sort, (x) => { BL.sort = x; refilter(); });
   const year = sel('Year', [['', 'All years'], ...r.years.map((y) => [y.y, `${y.y} (${y.n})`])], BL.year, (x) => { BL.year = x; refilter(); });
   const show = BL.fine ? null : sel('Show', r.shows.map((s) => [s.key, `${s.label}${s.n != null ? ` (${s.n.toLocaleString()})` : ''}`]), BL.show, (x) => { BL.show = x; refilter(); });
-  const per = sel('Photos per page', [[16, '16 per page'], [36, '36 per page'], [64, '64 per page']], BL.per, (x) => { BL.per = Number(x); PREF.set('blurPer', BL.per); refilter(); });
+  const per = sel('Photos per page', [[24, '24 per page'], [60, '60 per page'], [120, '120 per page']], BL.per, (x) => { BL.per = Number(x); PREF.set('blurPer2', BL.per); refilter(); });
   const fine = h('input', { type: 'checkbox', checked: BL.fine });
   fine.addEventListener('change', () => { BL.fine = fine.checked; BL.show = 'all'; refilter(); });
   const bar = h('div', { class: 'sticky-bar blur-bar' });
-  const tiles = h('div', { class: 'blur-grid', style: { '--cols': String(BL.per >= 64 ? 8 : BL.per >= 36 ? 6 : 4) } });
+  const tiles = h('div', { class: 'blur-grid', style: { '--cols': String(BL.per >= 120 ? 8 : BL.per >= 60 ? 6 : 4) } });
   const pages = Math.max(1, Math.ceil(r.total / BL.per));
   const go = (p) => { BL.page = Math.max(0, Math.min(pages - 1, p)); reload(true); };
   const pager = () => h('span', { class: 'pager' },
@@ -2479,11 +2492,6 @@ async function viewBlurry(v, again) {
       h('div', { class: 'row' },
         h('b', {}, ids.length ? `${ids.length.toLocaleString()} picked` : 'Nothing picked'),
         h('button', { onclick: () => { for (const x of r.items) { if (onPage) picked.delete(x.id); else picked.add(x.id); } syncTicks(); } }, onPage ? 'Unpick this page' : 'Pick this page'),
-        r.total > r.items.length ? h('button', { onclick: async (e) => {
-          const qa = new URLSearchParams(qs); qa.set('ids', '1'); qa.delete('limit'); qa.delete('offset');
-          const x = await busy(e.currentTarget, 'Picking…', () => guard(() => api('/api/blurry?' + qa)));
-          if (x) { x.ids.forEach((i) => picked.add(i)); syncTicks(); }
-        } }, `Select all ${r.total.toLocaleString()}`) : null,
         ids.length ? h('button', { class: 'link', onclick: () => { picked.clear(); syncTicks(); } }, 'Clear') : null,
         h('span', { class: 'spacer' }),
         BL.fine
@@ -2525,7 +2533,7 @@ async function viewBlurry(v, again) {
           x.people ? h('span', { class: 'badge warnb', style: { marginLeft: '6px' } }, 'People') : null,
           x.sharper_copy ? h('span', { class: 'badge ok', style: { marginLeft: '6px' }, title: 'A sharp copy or look-alike of this photo is in the library' }, 'Sharper copy exists') : null),
         h('div', { class: 'small muted dup-path', title: x.path }, x.filename, x.width ? ` · ${x.width}×${x.height}` : ''),
-        x.copy_id ? h('button', { class: 'link small', style: { textAlign: 'left', padding: 0 }, onclick: () => compareDialog(x, { id: x.copy_id, filename: 'sharpened copy' }) }, 'AI copy made · compare') : null));
+        x.copy_id ? h('button', { class: 'small ai-compare', onclick: (e) => { e.stopPropagation(); compareDialog(x, { id: x.copy_id, filename: 'sharpened copy' }); } }, 'Compare with the AI copy') : null));
     add(tiles, tile);
   });
   put(v, h('main', { class: 'content blur-view' },
@@ -2535,7 +2543,10 @@ async function viewBlurry(v, again) {
       : r.total
         ? `${r.total.toLocaleString()} photos look out of focus or shaken. The % says how blurry the sharpest part of each photo is, so a few may be soft on purpose, like a background or fog: mark those as fine. "Show" narrows the list to the easy calls, like photos with a sharper copy elsewhere or with no people in them. Nothing is deleted until you pick photos and confirm.`
         : 'No blurry photos found.'),
-    job && job.state === 'working' ? h('p', { class: 'small warn' }, `Still checking older photos: ${job.done.toLocaleString()} of ${job.total.toLocaleString()}. Come back later for the full list.`) : null,
+    job && job.state === 'working' ? h('p', { class: 'small warn' }, `Still checking photos: ${job.done.toLocaleString()} of ${job.total.toLocaleString()}. Come back later for the full list.`) : null,
+    r.sharpened_originals && r.sharpened_originals.length ? h('div', { class: 'panel row ai-box' },
+      h('span', { style: { flex: 1 } }, `${plural(r.sharpened_originals.length, 'photo has', 'photos have')} an AI-sharpened copy but ${r.sharpened_originals.length === 1 ? 'is' : 'are'} still in searches next to ${r.sharpened_originals.length === 1 ? 'it' : 'them'}.`),
+      h('button', { class: 'primary', onclick: (e) => archiveOriginals(r.sharpened_originals, () => reload(), e.currentTarget) }, 'Keep only the sharpened copies')) : null,
     bar, tiles,
     pages > 1 ? h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '14px' } }, pager()) : null));
   syncTicks();
@@ -2713,14 +2724,16 @@ async function sharpenFlow(ids, after) {
   if (!st) return;
   if (st.job && st.job.state === 'working') { toast('Sharper copies are already being made. Wait for those to finish.'); return; }
   if (!st.setup.supported) { toast('AI sharpening works on Windows computers.'); return; }
+  const keepOnly = h('input', { type: 'checkbox', checked: true });
   const go = async () => {
-    const j = await guard(() => api('/api/sharpen', { ids }));
+    const j = await guard(() => api('/api/sharpen', { ids, archive_original: keepOnly.checked }));
     if (j) watchSharpen(after);
   };
   if (st.setup.installed) {
     modal(ids.length === 1 ? 'Make a sharper copy?' : `Make ${ids.length} sharper copies?`, h('div', {},
       h('p', {}, 'The AI sharpens each photo and saves it as a new file next to the original, named "… (sharpened).jpg". The original isn\'t changed.'),
-      h('p', { class: 'small muted' }, 'Every sharpened copy says "Edited with AI" in the bottom-right corner. It takes from a few seconds to a minute per photo, depending on this computer.')),
+      h('label', { class: 'check-line' }, keepOnly, ' Then archive the originals, so searches show only the sharpened copies'),
+      h('p', { class: 'small muted' }, 'Archived originals move to _PhotoLibrary\\Archive and Manage › Archive can put them back. Every sharpened copy says "Edited with AI" in the bottom-right corner. It takes from a few seconds to a minute per photo, depending on this computer.')),
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: () => { close(); go(); } }, ids.length === 1 ? 'Make the copy' : 'Make the copies')]);
     return;
   }
@@ -2757,19 +2770,61 @@ function watchSharpen(after) {
     box.remove();
     toast(j.errors.length
       ? `Made ${j.made.length} sharper ${j.made.length === 1 ? 'copy' : 'copies'}. ${j.errors.length} didn't work: ${j.errors[0].error}`
-      : `Made ${j.made.length} sharper ${j.made.length === 1 ? 'copy' : 'copies'}, next to the originals.`);
+      : `Made ${j.made.length} sharper ${j.made.length === 1 ? 'copy' : 'copies'}, next to the originals.${j.archived ? ` ${plural(j.archived, 'original')} archived (Manage › Archive).` : ''}`);
     if (after) after(j);
   };
   tick();
   sharpenPoll = setInterval(tick, 1500);
 }
 
+// The sharpened copy and its original, made easy to see (2.3: "Compare" was a small link nobody noticed).
+function aiCopyBox(it, d) {
+  const isCopy = !!d.sharpened_from;
+  const copy = d.sharper_copies && d.sharper_copies[0];
+  if (!isCopy && !copy) return null;
+  const orig = isCopy ? d.sharpened_from : { id: it.id, filename: d.filename };
+  const other = isCopy ? d.sharpened_from : copy;
+  const sharp = isCopy ? { id: it.id, filename: d.filename } : copy;
+  return h('div', { class: 'ai-box' },
+    h('div', { class: 'small' }, isCopy ? h('span', {}, h('b', {}, 'AI-sharpened copy'), ` of ${d.sharpened_from.filename}.`)
+      : h('span', {}, h('b', {}, 'There is an AI-sharpened copy'), ' of this photo.')),
+    h('div', { class: 'row', style: { marginTop: '6px' } },
+      h('button', { class: 'primary', onclick: () => compareDialog(orig, sharp) }, 'Compare before and after'),
+      other && other.thumb ? h('button', { onclick: () => openViewerList([{ ...other, kind: 'photo' }], 0, viewerOnClose) },
+        isCopy ? 'Open the original' : 'Open the sharpened copy') : null,
+      !isCopy && !d.archived && copy ? h('button', { title: 'Archive this original so searches show only the sharpened copy. Manage › Archive can put it back.',
+        onclick: (e) => archiveOriginals([{ id: it.id, copy_id: copy.id }], () => { closeViewer(); }, e.currentTarget) }, 'Keep only the sharpened copy') : null));
+}
+
+// Archive originals that have a sharpened copy, after one clear question. Their stories go to the copy.
+function archiveOriginals(pairs, after, btn) {
+  const n = pairs.length;
+  modal(n === 1 ? 'Keep only the sharpened copy?' : `Keep only the ${n.toLocaleString()} sharpened copies?`, h('div', {},
+    h('p', {}, `The ${n === 1 ? 'original moves' : 'originals move'} to _PhotoLibrary\\Archive on this drive, so searches and the Photos views show only the sharpened ${n === 1 ? 'copy' : 'copies'}.`),
+    h('p', { class: 'small muted' }, 'Nothing is deleted. Manage › Archive can put an original back at any time.')),
+  (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
+    if (await archiveJob('archive', pairs.map((x) => ({ ids: [x.id], keep_id: x.copy_id })), n, after, e.currentTarget || btn)) close();
+  } }, n === 1 ? 'Archive the original' : `Archive ${n.toLocaleString()} originals`)]);
+}
+
 function compareDialog(orig, copy) {
-  modal('Original and AI-sharpened copy', h('div', { class: 'crop' },
-    h('div', { class: 'crop-compare' },
-      h('figure', {}, h('img', { class: 'cmp-img', src: mediaSrc(orig.id), alt: orig.filename }), h('figcaption', { class: 'small muted' }, `Original: ${orig.filename}`)),
-      h('figure', {}, h('img', { class: 'cmp-img', src: mediaSrc(copy.id), alt: copy.filename }), h('figcaption', { class: 'small muted' }, `Sharpened: ${copy.filename}`))),
-    h('p', { class: 'small muted' }, 'Both files are kept. If you don\'t like the copy, delete it from its own viewer; the original stays.')),
+  // one big picture you can flip, so the difference is easy to see; side by side underneath
+  let showing = 'copy';
+  const big = h('img', { class: 'cmp-big', src: mediaSrc(copy.id), alt: copy.filename });
+  const label = h('div', { class: 'cmp-label' }, 'Sharpened');
+  const flip = (to) => { showing = to; big.src = mediaSrc(to === 'copy' ? copy.id : orig.id); label.textContent = to === 'copy' ? 'Sharpened' : 'Original'; sw.forEach(([k, b]) => b.classList.toggle('on', k === to)); };
+  const sw = [['orig', 'Original'], ['copy', 'Sharpened']].map(([k, t]) => [k, h('button', { class: k === showing ? 'on' : '', onclick: () => flip(k) }, t)]);
+  const hold = h('button', { title: 'Hold to see the original' }, 'Hold to see the original');
+  hold.addEventListener('pointerdown', () => flip('orig'));
+  ['pointerup', 'pointerleave'].forEach((ev) => hold.addEventListener(ev, () => { if (showing === 'orig') flip('copy'); }));
+  modal('Before and after: AI sharpening', h('div', { class: 'cmp' },
+    h('div', { class: 'row cmp-switch' }, h('span', { class: 'seg' }, sw.map(([, b]) => b)), hold),
+    h('div', { class: 'cmp-stage' }, big, label),
+    h('details', {}, h('summary', { class: 'small' }, 'Side by side'),
+      h('div', { class: 'crop-compare' },
+        h('figure', {}, h('img', { class: 'cmp-img', src: mediaSrc(orig.id), alt: orig.filename }), h('figcaption', { class: 'small muted' }, `Original: ${orig.filename}`)),
+        h('figure', {}, h('img', { class: 'cmp-img', src: mediaSrc(copy.id), alt: copy.filename }), h('figcaption', { class: 'small muted' }, `Sharpened: ${copy.filename}`)))),
+    h('p', { class: 'small muted' }, 'If you don\'t like the copy, archive or delete it from its own viewer and put the original back from Manage › Archive.')),
   (close) => [h('button', { class: 'primary', onclick: close }, 'Close')]);
 }
 

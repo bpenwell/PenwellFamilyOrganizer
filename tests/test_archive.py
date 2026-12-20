@@ -123,6 +123,7 @@ def test_old_deleted_folder_moves_into_archive(base, env):  # noqa: F811
     ids = _ids(base)
     pid = ids["Pictures/Focus/shaky.jpg"]
     row = dict(c.execute("SELECT * FROM photos WHERE id=?", (pid,)).fetchone())
+    row.pop("look", None)  # older versions had no look-alike fingerprint
     trash = os.path.join(lib.lib_dir, "Deleted", "Pictures", "Focus", "shaky.jpg")
     os.makedirs(os.path.dirname(trash))
     os.replace(lib.abs_path(row["path"]), trash)

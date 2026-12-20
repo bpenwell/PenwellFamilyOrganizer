@@ -2,6 +2,19 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.5.0 — 2026-12-20
+
+Kinshelf now picks the best shot in a set of look-alikes by how sharp it is and, for photos of people, by eyes open, sharp faces and faces turned to the camera, instead of just the biggest file; each suggested keeper says why ("Sharpest", "Eyes open", "Best faces"). Look-alike sets are stricter: every photo in a set has to match every other one, so different scenes from the same day are no longer lumped together, and photos taken seconds apart are marked "Burst". The blurry check was redone so sharp photos with large smooth areas, like sunsets, skies and night shots, are no longer listed as blurry. Sharpening with AI now archives the original by default, so searches show only the sharpened copy, and comparing the two is one big picture you can flip between.
+
+- Duplicates show 60 sets a page, and "Pick this page" picks only the page you see.
+- The bar says how many photos are picked to remove, not how many sets.
+- "No people" now also checks photos for faces that were never named, so photos with people stay out of it.
+- Resized copies of the same picture with a different shape (like a screenshot) are no longer put in a set with the photo.
+- Blurry photos: 24, 60 or 120 a page (60 to start); the "Select all" that reached past the page is gone.
+- Blurry photos with a sharpened copy show "Compare with the AI copy", and a banner offers to keep only the sharpened copies of ones sharpened before.
+- The viewer of a sharpened photo or its original has "Compare before and after", a button to open the other one, and "Keep only the sharpened copy".
+- The library is scored again once in the background with the new blur check; it can be paused like any other job.
+
 ## 2.4.0 — 2026-12-20
 
 Wrong names on faces are now easy to fix, and fixing a face fixes its photos too. Click anyone's face count on the People page to see all their faces, the least alike first, pick the wrong ones and move them to the right person (any name, so a younger you can go under your own name) or press "Not them"; their People tags follow, and the faces that were recognized from the wrong ones are checked again. Taking a person's tag off a photo in the viewer now also takes the name off their face there, so it stops spreading. The viewer lists the faces in each photo with who they are, and you can name or rename each one right there.

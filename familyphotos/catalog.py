@@ -228,7 +228,11 @@ class Library:
                     c.execute("ALTER TABLE photos ADD COLUMN content_key TEXT")
                     c.execute("CREATE INDEX IF NOT EXISTS ix_photos_ckey ON photos(content_key)")
                     c.commit()
-                if "sharpness" not in cols or "blur_ok" not in cols:  # blurry photos (v0.9.0)
+                if "look" not in cols:  # finer look-alike check (v2.3)
+                    from .dupes import ensure_schema as _dupes_schema
+
+                    _dupes_schema(c)
+                if "sharpness" not in cols or "blur_ok" not in cols or "sharp_v" not in cols:  # blurry photos (v0.9.0, v2.3)
                     from .blur import ensure_schema as _blur_schema
 
                     _blur_schema(c)
