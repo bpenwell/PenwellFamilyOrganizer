@@ -16,7 +16,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `metadata.py` EXIF / XMP / MP4 dates, GPS, existing keywords
   * `search.py` plain-English query → chips → SQL
   * `claude_tags.py` work list out, tag files in, known places, review queue
-  * `faces.py` face finding (OpenCV YuNet + SFace), look-alike groups, naming and matching
+  * `faces.py` face finding (OpenCV YuNet + SFace), look-alike groups, naming and matching; resumes after restart (`meta.faces_state`)
+  * `people.py` one name per person: split "A and B", merge, delete, tidy-up suggestions
   * `updater.py` in-app updates from GitHub releases (download, verify, swap exe, restart)
   * `posters.py` background video previews for videos scanned without ffmpeg
   * `lineage.py` original path/name/fingerprint of every photo the app changes (`lineage.record` before,
@@ -69,4 +70,6 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * Any new long-running job uses a `jobs.Job` (call `checkpoint()` between pieces, `progress()` for time left) so the
   family can pause or stop it and the processor limit applies.
 * Work that reads files ahead of a slower step uses `jobs.prefetch`, not `ThreadPoolExecutor.map`.
+* Background jobs commit after every item (never hold the catalog's write lock across a batch, a pause or a
+  memory slowdown); the family's own changes run inside `jobs.user_action()` and come first.
 * Run `python -m pytest -q` before every commit.

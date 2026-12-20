@@ -116,6 +116,7 @@ def import_batch(lib: Library, data: dict) -> dict:
         if ev.get("date_estimate"):
             r["dates"] += _apply_date_estimate(lib, members, ev["date_estimate"])
         r["events"] += 1
+        c.commit()  # one event at a time: never keep the catalog locked for a whole batch file
 
     for ph in data.get("photos", []) or []:
         pid = photo_id(ph.get("path", ""))
@@ -137,6 +138,7 @@ def import_batch(lib: Library, data: dict) -> dict:
             r["applied" if st == "ok" else "review"] += 1
         if ph.get("date_estimate"):
             r["dates"] += _apply_date_estimate(lib, [pid], ph["date_estimate"])
+        c.commit()  # importing again is harmless, so a photo at a time keeps family edits from waiting
     c.commit()
     return r
 

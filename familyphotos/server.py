@@ -7,6 +7,7 @@ from collections import OrderedDict
 import mimetypes
 import os
 import re
+import sqlite3
 import threading
 import time
 import traceback
@@ -14,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import (__version__, blur, changelog, claude_tags, crop, datefix, drives, dupes, faces, inventory, jobs, merge,
-               metadata, paths, posters, search, sharpen, thumbcache, transcribe, updater, videos)
+               metadata, paths, people, posters, search, sharpen, thumbcache, transcribe, updater, videos)
 from .catalog import Library
 from .scanner import ScanJob
 
@@ -87,6 +88,7 @@ def open_library(volume_id: str) -> dict:
             STATE.transcribe.halt()
             STATE.transcribe = None
         _resume_transcribe(STATE.lib)
+        _resume_faces(STATE.lib)
     claude_tags.refresh(STATE.lib)
     s = paths.settings()
     s["last_volume_id"] = volume_id
@@ -116,7 +118,7 @@ def start_scan(body: dict) -> dict:
         STATE.lib, STATE.drive = lib.hold(), d
         folders = [f for f in (body.get("folders") or []) if isinstance(f, str)]
         if STATE.faces and STATE.faces.active:  # one writer at a time; faces pick up again after the scan
-            STATE.faces.cancel()
+            STATE.faces.ctl.halt()  # not Stop: face finding carries on after the scan
         # the scan thread gets its own Library so it has its own database connection
         STATE.scan = ScanJob(Library(d["root"], lib_dir), folders or None,
                              include_documents=bool(body.get("include_documents", True)))
@@ -126,6 +128,19 @@ def start_scan(body: dict) -> dict:
     s["last_volume_id"] = d["volume_id"]
     paths.save_settings(s)
     return {"started": True}
+
+
+def _resume_faces(lib: Library) -> None:
+    """Carry on finding faces if it was running (or paused) when the app last closed or updated."""
+    try:
+        wanted = lib.meta_get("faces_state", "")
+    except Exception:
+        return
+    if wanted not in ("running", "paused") or not faces.support().get("models_ready"):
+        return
+    if STATE.faces and STATE.faces.active:
+        return
+    STATE.faces = faces.FaceJob(Library(lib.drive_root, lib.lib_dir), start_paused=wanted == "paused").start()
 
 
 def _resume_transcribe(lib: Library) -> None:
@@ -408,13 +423,21 @@ def edit_tags(body: dict) -> dict:
     ids = [int(i) for i in body.get("ids", [])]
     c = lib.conn()
     n = 0
+    split_into: list[str] = []
     for t in body.get("add", []):
         grp, name = t.get("group"), (t.get("name") or "").strip()
         if grp not in claude_tags.GROUPS or not name:
             raise ApiError(400, "Each tag needs a group and a name.")
-        for pid in ids:
-            lib.set_tag(pid, grp, name, "user", 1.0, "ok")
-            n += 1
+        names = [name]
+        if grp == "People":  # "Sam and Alex" or "Sam, Alex": one tag per person
+            names = people.several_people(name) or [name]
+            if len(names) > 1:
+                split_into = names
+            names = [people.find(lib, x) or x for x in names]  # "sam" joins "Sam"
+        for nm in names:
+            for pid in ids:
+                lib.set_tag(pid, grp, nm, "user", 1.0, "ok")
+                n += 1
     for tid in body.get("remove", []):
         for pid in ids:
             c.execute(
@@ -440,7 +463,7 @@ def edit_tags(body: dict) -> dict:
     if body.get("date_from") or body.get("date"):
         datefix.remember(lib, ids)  # so the fix can be written into the files later
     c.commit()
-    return {"changed": n}
+    return {"changed": n, "split_into": split_into}
 
 
 def date_suggestions(pid: int) -> dict:
@@ -597,7 +620,27 @@ class Handler(BaseHTTPRequestHandler):
                 # custom header forces a CORS preflight, which we never approve, so other sites can't post here
                 if self.headers.get("X-Family-Photos") != "1":
                     raise ApiError(403, "Missing app header.")
-                return self._post(path, self._body())
+                body = self._body()
+                with jobs.user_action():  # background jobs hold back while the family's change is saved
+                    try:
+                        return self._post(path, body)
+                    except sqlite3.OperationalError as e:
+                        if "locked" not in str(e) and "busy" not in str(e):
+                            raise
+                        # something else was writing: undo the half-done change and try once more
+                        if STATE.lib is not None:
+                            try:
+                                STATE.lib.conn().rollback()
+                            except Exception:
+                                pass
+                        time.sleep(0.5)
+                        try:
+                            return self._post(path, body)
+                        except sqlite3.OperationalError as e2:
+                            if "locked" not in str(e2) and "busy" not in str(e2):
+                                raise
+                            raise ApiError(503, "The catalog was busy with a background task, so this wasn't saved. "
+                                                "Try again in a moment.")
             if path.startswith("/api/"):
                 return self._get_api(path, params)
             if path.startswith("/thumb/"):
@@ -728,6 +771,8 @@ class Handler(BaseHTTPRequestHandler):
                 return {"people": people}
 
             return self._json(_cached(lib, "people", self.path, people_list))
+        if path == "/api/people/check":
+            return self._json({"suggestions": people.suggestions(STATE.require_lib())})
         if path == "/api/faces/support":  # no library needed: the exe smoke test uses this
             return self._json(faces.support())
         if path == "/api/faces/status":
@@ -958,24 +1003,60 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, str(e))
         if path == "/api/people":
             lib = STATE.require_organize()
-            name = (body.get("name") or "").strip()
+            name = re.sub(r"\s+", " ", (body.get("name") or "").strip())
             if not name:
                 raise ApiError(400, "Name is required.")
             bd = (body.get("birth_date") or "").strip()
             if bd and not re.match(r"^\d{4}(-\d{2}-\d{2})?$", bd):
                 raise ApiError(400, "Birth dates look like 1985-03-21 (or just 1985).")
             if body.get("add"):
-                # "Add a person": a name that's already there would silently lose its birth date and nicknames
-                c = lib.conn()
-                have = c.execute("SELECT name FROM tags WHERE grp='People' AND name=? COLLATE NOCASE", (name,)).fetchone() \
-                    or c.execute("SELECT name FROM people WHERE name=? COLLATE NOCASE", (name,)).fetchone()
-                if have:
-                    raise ApiError(409, f"{have[0]} is already in the list below.")
-            if body.get("rename_to") and body["rename_to"].strip() != name:
-                _rename_person(lib, name, body["rename_to"].strip())
-                name = body["rename_to"].strip()
-            lib.set_person(name, bd, body.get("aliases", ""))
+                parts = people.several_people(name)
+                if parts:  # "Sam and Alex": two people, each added on their own
+                    added = [p for p in parts if not people.find(lib, p)]
+                    for p in added:
+                        lib.set_person(p, None, "")
+                    return self._json({"ok": True, "names": parts, "added": added, "split": True})
+                have = people.find(lib, name)
+                if have:  # would silently lose that person's birth date and nicknames
+                    raise ApiError(409, f"{have} is already in the list below.")
+                lib.set_person(name, bd, body.get("aliases", ""))
+                return self._json({"ok": True, "name": name, "names": [name], "added": [name]})
+            new = re.sub(r"\s+", " ", (body.get("rename_to") or name).strip())
+            if people.several_people(new):
+                raise ApiError(400, f'"{new}" looks like several people. Use one name per person; '
+                                    "to fix a name like this, use Split.")
+            target = people.find(lib, new)
+            if target and people._key(target) != people._key(name) and not body.get("merge"):
+                # renaming onto someone who already exists is a merge: the page asks first
+                raise ApiError(409, f"{target} already exists. Merge {name} into {target}?")
+            if people._key(new) != people._key(name) or new != name:
+                name = people.merge(lib, name, new)["name"]
+            existing = lib.conn().execute("SELECT aliases FROM people WHERE name=?", (name,)).fetchone()
+            aliases = body.get("aliases") if "aliases" in body else (existing["aliases"] if existing else "")
+            lib.set_person(name, bd, aliases)
             return self._json({"ok": True, "name": name})
+        if path == "/api/people/merge":
+            lib = STATE.require_organize()
+            try:
+                return self._json(people.merge(lib, body.get("from", ""), body.get("into", "")))
+            except ValueError as e:
+                raise ApiError(400, str(e))
+        if path == "/api/people/split":
+            lib = STATE.require_organize()
+            try:
+                return self._json(people.split(lib, body.get("name", ""), body.get("parts")))
+            except ValueError as e:
+                raise ApiError(400, str(e))
+        if path == "/api/people/delete":
+            lib = STATE.require_organize()
+            try:
+                return self._json(people.delete(lib, body.get("name", "")))
+            except ValueError as e:
+                raise ApiError(404, str(e))
+        if path == "/api/people/not-same":
+            lib = STATE.require_organize()
+            people.not_the_same(lib, body.get("a", ""), body.get("b", ""))
+            return self._json({"ok": True})
         if path == "/api/stories":
             lib = STATE.require_organize()
             try:
@@ -1174,33 +1255,6 @@ class Handler(BaseHTTPRequestHandler):
             ctype = "image/svg+xml"
         self._send(200, data, ctype + ("; charset=utf-8" if ctype.startswith("text/") else ""),
                    {"Cache-Control": "no-cache"})
-
-
-def _rename_person(lib: Library, old: str, new: str) -> None:
-    c = lib.conn()
-    old_id = lib.tag_id("People", old, create=False)
-    if not old_id:
-        return
-    new_id = lib.tag_id("People", new)
-    if new_id != old_id:  # merge: "these three are all Mom"
-        c.execute(
-            "INSERT OR IGNORE INTO photo_tags(photo_id, tag_id, source, confidence, status, note, updated_at)"
-            " SELECT photo_id, ?, source, confidence, status, note, updated_at FROM photo_tags WHERE tag_id=?",
-            (new_id, old_id),
-        )
-        c.execute("DELETE FROM photo_tags WHERE tag_id=?", (old_id,))
-        c.execute("DELETE FROM tags WHERE id=?", (old_id,))
-    faces.rename_person(lib, old, new)  # faces keep their names (and "not this person" notes) too
-    old_p = c.execute("SELECT birth_date, aliases FROM people WHERE name=?", (old,)).fetchone()
-    c.execute("DELETE FROM people WHERE name=?", (old,))
-    aliases = ",".join(x for x in [old_p["aliases"] if old_p else None, old] if x)
-    c.execute(
-        "INSERT INTO people(name, birth_date, aliases) VALUES (?,?,?) ON CONFLICT(name) DO UPDATE SET"
-        " aliases=COALESCE(people.aliases || ',', '') || excluded.aliases,"
-        " birth_date=COALESCE(people.birth_date, excluded.birth_date)",
-        (new, old_p["birth_date"] if old_p else None, aliases),
-    )
-    c.commit()
 
 
 _cache: "OrderedDict[tuple, object]" = OrderedDict()

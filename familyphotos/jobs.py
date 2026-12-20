@@ -75,6 +75,32 @@ def share_for(threads: int) -> float:
     return min(1.0, cpu_limit() / 100 * CPUS / max(1, threads))
 
 
+# ------------------------------------------------------------------ the family comes first
+_user_actions = 0
+_user_lock = threading.Lock()
+
+
+class user_action:
+    """Around a change the family asked for (delete, tag, rename): background jobs wait at their next
+    checkpoint until it's saved, so it never queues behind them for the catalog."""
+
+    def __enter__(self):
+        global _user_actions
+        with _user_lock:
+            _user_actions += 1
+        return self
+
+    def __exit__(self, *exc):
+        global _user_actions
+        with _user_lock:
+            _user_actions -= 1
+        return False
+
+
+def user_waiting() -> bool:
+    return _user_actions > 0
+
+
 # ------------------------------------------------------------------ memory
 MEM_HIGH = 88           # percent of this computer's memory in use: background work slows down above this
 DEFAULT_MEM_LIMIT = 40  # the whole app (with whisper/ffmpeg) aims to use at most this % of this computer's memory
@@ -364,6 +390,9 @@ class Job:
         ok = self.wait_while_paused()
         if ok:
             self.ease_memory()
+            deadline = time.monotonic() + 5  # never stall a job for long, even if a request hangs
+            while user_waiting() and not self.stop.is_set() and time.monotonic() < deadline:
+                self.stop.wait(0.05)
         self._tl.last = time.monotonic()
         return ok
 
