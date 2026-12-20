@@ -195,7 +195,7 @@ def memory_status() -> dict:
             out["app_pct"] = round(100.0 * app / total, 1)
             if out["limit"] < 100 and out["app_pct"] >= out["limit"]:
                 out["tight"] = True
-                out["note"] = (f"Family Photos is using {app / 1024**3:.1f} GB, its memory limit, "
+                out["note"] = (f"Kinshelf is using {app / 1024**3:.1f} GB, its memory limit, "
                                "so background work is going slower.")
             elif out["computer_pct"] >= MEM_HIGH:
                 out["tight"] = True

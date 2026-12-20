@@ -147,7 +147,7 @@ class Library:
         os.makedirs(lib_dir, exist_ok=True)
         marker = os.path.join(lib_dir, "library.json")
         info = paths.read_json(marker) or {
-            "app": "Family Photos",
+            "app": "Kinshelf",
             "id": str(uuid.uuid4()),
             "name": name or "Family Photos",
             "created": now(),
@@ -165,10 +165,11 @@ class Library:
         if not os.path.exists(readme):
             with open(readme, "w", encoding="utf-8") as f:
                 f.write(
-                    "This folder holds the Family Photos catalog for this drive: tags, people,\n"
+                    "This folder holds the Kinshelf catalog for this drive: tags, people,\n"
                     "events and small previews. Keep it with the photos. Copying the whole drive\n"
                     "(including this folder) to a new drive keeps every tag.\n\n"
-                    "To browse, double-click 'Family Photos.exe' at the top of the drive.\n"
+                    "To browse, double-click 'Kinshelf.exe' at the top of the drive\n"
+                    "(older copies of the app are called 'Family Photos.exe').\n"
                 )
         lib = cls(drive_root, lib_dir)
         lib.conn()  # creates the schema
@@ -184,6 +185,14 @@ class Library:
             c.execute("PRAGMA cache_size = -16384")
             c.execute("PRAGMA mmap_size = 268435456")
             c.execute("PRAGMA temp_store = MEMORY")
+            try:
+                # in WAL mode, NORMAL skips a disk flush on every commit and still can't corrupt the catalog
+                # (a power cut can lose only the last moments). It lets background jobs commit after every
+                # photo, so they never hold the write lock while the family edits something.
+                if str(c.execute("PRAGMA journal_mode").fetchone()[0]).lower() == "wal":
+                    c.execute("PRAGMA synchronous = NORMAL")
+            except sqlite3.DatabaseError:
+                pass
             with _schema_lock:
                 have = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                 if not {"photos", "stories", "meta"} <= have:

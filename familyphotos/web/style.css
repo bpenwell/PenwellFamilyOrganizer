@@ -37,6 +37,9 @@ h1 { font-size: 22px; margin: 0 0 4px; } h2 { font-size: 17px; margin: 18px 0 8p
 
 /* drive picker */
 .picker { max-width: 920px; margin: 48px auto; padding: 0 20px; }
+h1.brand { display: flex; align-items: center; gap: 12px; letter-spacing: -0.01em; }
+h1.brand img { width: 40px; height: 40px; flex: none; }
+header.top img.logo { width: 24px; height: 24px; flex: none; margin-right: -6px; }
 .drives { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; margin-top: 18px; }
 .drive { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px; }
 .drive.last { border-color: var(--accent); }
@@ -361,6 +364,9 @@ main.manage-tool { max-width: 1200px; }
 .tline.hit { background: #2d3a2f; }
 .tline.now { background: #23332d; color: #fff; }
 
+/* a person just added on the People tab: highlighted for a moment so it's easy to find in a long list */
+tr.just-added td { animation: just-added 2.5s ease-out; }
+@keyframes just-added { from { background: color-mix(in srgb, var(--accent, #3b82f6) 30%, transparent); } to { background: transparent; } }
 /* viewer: rotate and similar photos */
 .viewer .stage img { transition: transform .2s; }
 .viewer .stage img.turned { max-width: 100vh; max-height: calc(100vw - 380px); }
@@ -372,3 +378,4 @@ main.manage-tool { max-width: 1200px; }
 .similar-tile { position: relative; padding: 0; aspect-ratio: 1; overflow: hidden; border-radius: 6px; border: 1px solid #333; background: #262624; }
 .similar-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .similar-pct { position: absolute; right: 2px; bottom: 2px; font-size: 10px; background: rgba(0,0,0,.6); color: #fff; border-radius: 4px; padding: 0 3px; }
+.tag.removing { opacity: .35; text-decoration: line-through; transition: opacity .15s; pointer-events: none; }

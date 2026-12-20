@@ -1,5 +1,5 @@
 'use strict';
-/* Family Photos: single-page app. No build step, no outside libraries. */
+/* Kinshelf (formerly Family Photos): single-page app. No build step, no outside libraries. */
 
 // ---------------------------------------------------------------- helpers
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -79,6 +79,11 @@ async function busy(btn, label, fn) {
   const old = btn ? btn.textContent : '';
   if (btn) { btn.disabled = true; btn.classList.add('busy'); if (label) btn.textContent = label; }
   try { return await fn(); } finally { if (btn) { btn.disabled = false; btn.classList.remove('busy'); btn.textContent = old; } }
+}
+
+// for small edits shown on screen at once: no loading bar, an error toast (and false) if it didn't save
+async function apiQuiet(path, body) {
+  try { return await apiRaw(path, body); } catch (e) { toast(`That didn't save: ${e.message || e}`); return null; }
 }
 
 async function api(path, body) {
@@ -174,12 +179,16 @@ async function boot() {
 }
 
 // ---------------------------------------------------------------- drive picker
+const APP_NAME = 'Kinshelf';
+function brand() {
+  return h('h1', { class: 'brand' }, h('img', { src: '/logo.svg', alt: '', width: 40, height: 40 }), APP_NAME);
+}
 let showOtherDrives = false;
 async function showPicker(fromRoute) {
   S.lib = null;
   if (fromRoute !== true && location.hash && location.hash !== '#/') history.pushState(null, '', '#/');
   const root = h('div', { class: 'picker' },
-    h('h1', {}, 'Family Photos'),
+    brand(),
     h('div', { id: 'drives' }, h('div', { class: 'muted' }, 'Looking for drives…')));
   put(app(), root);
   const data = await guard(() => api('/api/drives'));
@@ -390,9 +399,9 @@ function jobRow(j, after) {
 }
 function limitControl(limit, cpus, wholeApp) {
   const out = h('span', { class: 'small' }, `${limit}%`);
-  const range = h('input', { type: 'range', min: 10, max: 100, step: 5, value: limit, 'aria-label': 'Processor limit for Family Photos' });
+  const range = h('input', { type: 'range', min: 10, max: 100, step: 5, value: limit, 'aria-label': 'Processor limit for Kinshelf' });
   range.addEventListener('input', () => { out.textContent = range.value >= 100 ? 'No limit' : `${range.value}%`; });
-  range.addEventListener('change', () => api('/api/jobs/limit', { limit: Number(range.value) }).then((r) => toast(r.limit >= 100 ? 'Family Photos can use the whole processor.' : `Family Photos now uses at most ${r.limit}% of the processor.`)));
+  range.addEventListener('change', () => api('/api/jobs/limit', { limit: Number(range.value) }).then((r) => toast(r.limit >= 100 ? 'Kinshelf can use the whole processor.' : `Kinshelf now uses at most ${r.limit}% of the processor.`)));
   if (limit >= 100) out.textContent = 'No limit';
   return h('div', { class: 'limit' },
     h('div', {}, 'Processor limit'),
@@ -404,13 +413,13 @@ function memoryControl(mem) {
   const gb = (b) => (b / 1024 ** 3).toFixed(1);
   const label = (v) => v >= 100 ? 'No limit' : `${v}% (${gb(mem.total * v / 100)} GB)`;
   const out = h('span', { class: 'small' }, label(mem.limit));
-  const range = h('input', { type: 'range', min: 10, max: 100, step: 5, value: mem.limit, 'aria-label': 'Memory limit for Family Photos' });
+  const range = h('input', { type: 'range', min: 10, max: 100, step: 5, value: mem.limit, 'aria-label': 'Memory limit for Kinshelf' });
   range.addEventListener('input', () => { out.textContent = label(Number(range.value)); });
-  range.addEventListener('change', () => api('/api/jobs/mem-limit', { limit: Number(range.value) }).then((r) => toast(r.limit >= 100 ? 'Family Photos can use all the memory it needs.' : `Family Photos now slows its background work above ${label(r.limit)} of memory.`)));
+  range.addEventListener('change', () => api('/api/jobs/mem-limit', { limit: Number(range.value) }).then((r) => toast(r.limit >= 100 ? 'Kinshelf can use all the memory it needs.' : `Kinshelf now slows its background work above ${label(r.limit)} of memory.`)));
   return h('div', { class: 'limit' },
     h('div', {}, 'Memory limit'),
     h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Light'), range, h('span', { class: 'small muted' }, 'Fast'), out),
-    h('div', { class: 'small muted' }, `Family Photos is using ${gb(mem.app_bytes)} GB of this computer's ${gb(mem.total)} GB${mem.computer_pct != null ? `, and the computer's memory is ${Math.round(mem.computer_pct)}% full` : ''}. Above the limit, or when the computer's memory is nearly full, long tasks give back memory and go slower instead of freezing the computer.`),
+    h('div', { class: 'small muted' }, `Kinshelf is using ${gb(mem.app_bytes)} GB of this computer's ${gb(mem.total)} GB${mem.computer_pct != null ? `, and the computer's memory is ${Math.round(mem.computer_pct)}% full` : ''}. Above the limit, or when the computer's memory is nearly full, long tasks give back memory and go slower instead of freezing the computer.`),
     mem.note ? h('div', { class: 'small warn memory-note' }, mem.note) : null);
 }
 async function jobsPanel(box) {
@@ -587,6 +596,7 @@ function showLibrary() {
   const reviewCount = S.lib.stats.review;
   put(app(),
     h('header', { class: 'top' },
+      h('img', { class: 'logo', src: '/logo.svg', alt: APP_NAME, title: APP_NAME, width: 24, height: 24 }),
       h('button', { class: 'title', title: 'Search home', onclick: () => { S.q = ''; S.mode = 'search'; resetFilterOnly(); S.view = 'photos'; search.value = ''; renderView(); } }, S.lib.name || 'Family Photos'),
       h('div', { class: 'search' }, search),
       h('nav', { class: 'tabs', id: 'tabs' }, TABS.map(([k, label]) =>
@@ -934,27 +944,6 @@ function groupSelect(value = 'People') {
   return h('select', {}, GROUPS.map((g) => h('option', { value: g, selected: g === value }, g)));
 }
 
-function editDistance(a, b) {
-  a = a.toLowerCase(); b = b.toLowerCase();
-  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
-  for (let j = 1; j <= b.length; j++) d[0][j] = j;
-  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
-    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
-  }
-  return d[a.length][b.length];
-}
-function closest(word, names) {
-  let best = null; let bestD = Infinity;
-  for (const n of names) {
-    if (!n || !word || n[0].toLowerCase() !== word[0].toLowerCase()) continue; // "Rodney" is not a typo of "Sydney"
-    const dist = editDistance(word, n);
-    if (dist < bestD) { best = n; bestD = dist; }
-  }
-  const allowed = word.length <= 4 ? 1 : word.length <= 8 ? 2 : 3;
-  return best && bestD > 0 && bestD <= allowed ? best : null;
-}
-
 async function addTagDialog(ids, after) {
   const tags = await tagOptions();
   const grp = groupSelect('People');
@@ -970,11 +959,7 @@ async function addTagDialog(ids, after) {
       if (!typed) return toast('Type a tag.');
       const same = tags.filter((t) => t.grp === grp.value);
       const exact = same.find((t) => t.name.toLowerCase() === typed.toLowerCase());
-      if (exact) typed = exact.name; // reuse the existing spelling and capitals
-      else {
-        const near = closest(typed, same.map((t) => t.name));
-        if (near && confirm(`Did you mean "${near}"?\n\nOK uses "${near}". Cancel keeps "${typed}" as a new tag.`)) typed = near;
-      }
+      if (exact) typed = exact.name; // same name in other capitals: reuse the existing spelling
       const r = await guard(() => api('/api/tags', { ids, add: [{ group: grp.value, name: typed }] }));
       if (r) { close(); S.tagsCache = null; toast('Tag added.'); await refreshLib(); if (after) after(); else refreshPhotos(); }
     } }, 'Add')]);
@@ -1120,8 +1105,16 @@ async function renderViewer() {
       const r = await guard(() => api('/api/review', { decisions: [{ photo_id: it.id, tag_id: t.id, accept: true }] }));
       if (r) { setReviewCount(r.remaining); renderViewer(); }
     } }, '✓') : null,
-    org && t.status !== 'rejected' ? h('button', { class: 'link', style: { color: '#ccc', padding: 0 }, 'aria-label': 'Remove tag', onclick: async () => {
-      if (await guard(() => api('/api/tags', { ids: [it.id], remove: [t.id] }))) { if (t.status === 'review') setReviewCount(S.lib.stats.review - 1); renderViewer(); }
+    org && t.status !== 'rejected' ? h('button', { class: 'link', style: { color: '#ccc', padding: 0 }, 'aria-label': 'Remove tag', onclick: async (e) => {
+      // gone at once; the catalog catches up in the background and the tag comes back only if that fails
+      const chip = e.currentTarget.closest('.tag');
+      if (chip) chip.classList.add('removing');
+      const ok = await apiQuiet('/api/tags', { ids: [it.id], remove: [t.id] });
+      if (!ok) { if (chip) chip.classList.remove('removing'); return; }
+      if (chip) chip.remove();
+      toast(`Removed ${t.name.split('/').pop()}.`);
+      if (t.status === 'review') setReviewCount(S.lib.stats.review - 1);
+      S.tagsCache = null;
     } }, '×') : null);
   const ageLine = d.ages.length ? d.ages.map((a) => `${a.name} ${a.age}`).join(', ') : null;
   put(info, 
@@ -1626,7 +1619,7 @@ async function viewPeople(v) {
     const al = h('input', { type: 'text', value: p.aliases || '', placeholder: 'nicknames, comma separated', disabled: !org });
     const rn = h('input', { type: 'text', value: p.name, disabled: !org });
     const f = p.faces;
-    return h('tr', {},
+    return h('tr', { 'data-person': p.name },
       h('td', { class: 'avatar' }, f && f.face_id ? h('img', { src: `/face/${f.face_id}`, alt: '' }) : h('span', { class: 'noface' }, p.name.slice(0, 1).toUpperCase())),
       h('td', {}, rn),
       h('td', {}, h('button', { class: 'link', onclick: () => { resetFilterOnly(); S.q = p.name; S.view = 'photos'; showLibrary(); } }, plural(p.n, 'photo'))),
@@ -1638,8 +1631,21 @@ async function viewPeople(v) {
         if (ok) { toast(rn.value !== p.name ? `Saved. ${p.name} is now ${rn.value}.` : 'Saved.'); S.tagsCache = null; viewPeople(v); }
       } }, 'Save') : null));
   });
-  const newName = h('input', { type: 'text', placeholder: 'Name' });
-  const newBd = h('input', { type: 'text', placeholder: 'Birth date YYYY-MM-DD' });
+  const newName = h('input', { type: 'text', placeholder: 'Name', 'aria-label': 'Name of the person to add' });
+  const newBd = h('input', { type: 'text', placeholder: 'Birth date YYYY-MM-DD', 'aria-label': 'Birth date of the person to add' });
+  const addPerson = async (e) => {
+    const name = newName.value.trim();
+    if (!name) { toast('Type a name first.'); newName.focus(); return; }
+    const r = await busy(addBtn, 'Adding…', () => guard(() => api('/api/people', { name, birth_date: newBd.value.trim(), add: true })));
+    if (!r) return;
+    S.tagsCache = null;
+    await viewPeople(v);
+    toast(`Added ${r.name}. To put ${r.name} in photos, name their faces above, or select photos and use Add tag › People.`);
+    const row = [...v.querySelectorAll('tr[data-person]')].find((x) => x.dataset.person === r.name);
+    if (row) { row.scrollIntoView({ block: 'center', behavior: 'smooth' }); row.classList.add('just-added'); }
+  };
+  const addBtn = h('button', { class: 'primary', onclick: addPerson }, 'Add');
+  [newName, newBd].forEach((el) => el.addEventListener('keydown', (e) => { if (e.key === 'Enter') addPerson(e); }));
   let shown = groups.groups.length;
   const groupBox = h('div', { class: 'facegroups' }, groups.groups.map((g) => groupCard(g, v)));
   const more = groups.total > shown ? h('button', { onclick: async () => {
@@ -1664,9 +1670,7 @@ async function viewPeople(v) {
     h('div', { class: 'panel' }, r.people.length ? h('table', { class: 'list' },
       h('tr', {}, ['', 'Name', 'Photos', 'Faces', 'Birth date', 'Nicknames', ''].map((x) => h('th', {}, x))), rows)
       : h('div', { class: 'muted' }, 'No people yet. Find faces above and name a group, or select photos and use Add tag › People.')),
-    org ? h('div', { class: 'panel row' }, h('b', {}, 'Add a person'), newName, newBd, h('button', { onclick: async () => {
-      if (await guard(() => api('/api/people', { name: newName.value, birth_date: newBd.value }))) viewPeople(v);
-    } }, 'Add')) : null,
+    org ? h('div', { class: 'panel row add-person' }, h('b', {}, 'Add a person'), newName, newBd, addBtn) : null,
     await unsortedSection(v)));
 }
 
@@ -1722,10 +1726,11 @@ async function viewReview(v) {
       const drawOthers = () => put(others, it.other_tags.length ? it.other_tags.map((t) => h('span', { class: 'rv-chip' + (t.status === 'review' ? ' unsure' : ''), title: `${t.grp}${t.source === 'claude' ? `, from Claude (${Math.round(t.confidence * 100)}% sure)` : t.source === 'user' ? ', added by family' : ', from the file'}` },
         t.name.split('/').pop(),
         h('button', { 'aria-label': `Remove ${t.name}`, title: 'Remove this tag from this photo', onclick: async () => {
-          if (await guard(() => api('/api/tags', { ids: [it.photo_id], remove: [t.id] }))) {
-            it.other_tags = it.other_tags.filter((x) => x.id !== t.id); drawOthers();
+          const before = it.other_tags;
+          it.other_tags = it.other_tags.filter((x) => x.id !== t.id); drawOthers();  // gone at once
+          if (await apiQuiet('/api/tags', { ids: [it.photo_id], remove: [t.id] })) {
             if (t.status === 'review') { S.lib.stats.review -= 1; setReviewCount(S.lib.stats.review); }
-          }
+          } else { it.other_tags = before; drawOthers(); }
         } }, '×'))) : h('span', { class: 'small muted' }, 'No other tags'));
       drawOthers();
       add(el,
@@ -2612,7 +2617,7 @@ async function showChangelog(onlyCurrent) {
   if (!c || !c.versions.length) return;
   const vs = onlyCurrent ? c.versions.filter((v) => v.version === c.current) : c.versions;
   if (!vs.length) return;
-  modal(onlyCurrent ? `Updated to version ${c.current}` : 'What\'s new in Family Photos', h('div', { class: 'notes' }, vs.map(versionNotes)),
+  modal(onlyCurrent ? `Updated to version ${c.current}` : `What's new in ${APP_NAME}`, h('div', { class: 'notes' }, vs.map(versionNotes)),
     (close) => [h('button', { class: 'primary', onclick: close }, onlyCurrent ? 'Got it' : 'Close')]);
 }
 async function noticeUpdated() {
@@ -2642,7 +2647,7 @@ async function installUpdate() {
       UPD.status = st; renderUpdateBar();
       if (st.state === 'failed') return;
     } else if (gone > 90) {
-      put($('#update-bar'), h('div', {}, 'The new version didn\'t start. Open Family Photos.exe again.'));
+      put($('#update-bar'), h('div', {}, `The new version didn't start. Open ${APP_NAME} again.`));
       return;
     }
   }
@@ -2656,7 +2661,7 @@ function updatesPanel() {
     else out.textContent = `You have the newest version (${u.current}).`;
   };
   return h('div', { class: 'panel' },
-    h('p', { class: 'muted' }, `This is version ${UPD.status ? UPD.status.current : '…'}. The app checks GitHub for a new version when it starts and every hour. Updating downloads the new Family Photos.exe, swaps it in next to this one, and restarts. Your photos, tags and catalog are not touched.`),
+    h('p', { class: 'muted' }, `This is version ${UPD.status ? UPD.status.current : '…'}. The app checks GitHub for a new version when it starts and every hour. Updating downloads the new version, swaps it in for this one (same file name, so shortcuts keep working), and restarts. Your photos, tags and catalog are not touched.`),
     h('div', { class: 'row' }, h('button', { onclick: async () => { out.textContent = 'Checking…'; show(await checkUpdate(true)); } }, 'Check for updates'),
       h('button', { onclick: () => showChangelog(false) }, 'What\'s new in each version')), out);
 }
@@ -2667,4 +2672,10 @@ checkUpdate(false);
 noticeUpdated();
 setTimeout(() => checkUpdate(false), 20000); // the first check runs in the background at start-up
 
-boot().catch((e) => { put(app(), h('div', { class: 'picker' }, h('h1', {}, 'Family Photos'), h('p', { class: 'bad' }, e.message))); });
+function start() {
+  boot().catch((e) => { put(app(), h('div', { class: 'picker' }, brand(), h('p', { class: 'bad' }, e.message))); });
+}
+// Start once suggest.js, home.js, keys.js and gallery.js have run too: their functions are only used if
+// present, so a fast first answer from the server could otherwise draw the search page without suggestions.
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+else start();

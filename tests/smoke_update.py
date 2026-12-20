@@ -1,5 +1,10 @@
 """Windows CI check of a real in-app update: the built exe downloads 'itself' from a fake release,
-swaps the file, restarts on the same port and cleans up. Run: python tests/smoke_update.py "dist/Family Photos.exe"
+swaps the file, restarts on the same port and cleans up. Run: python tests/smoke_update.py "dist/Kinshelf.exe"
+
+With a second exe, the first one is the installed copy and the second is the update it is offered:
+python tests/smoke_update.py "old/Family Photos.exe" "dist/Kinshelf.exe" checks that the last release from
+before the rename finds, installs and restarts into the renamed exe, keeping its own file name and data folder.
+Either way the installed copy is named 'Family Photos.exe', like every install from before the rename.
 (Not collected by pytest.)"""
 import hashlib
 import http.server
@@ -37,11 +42,11 @@ def wait_for(fn, secs, what):
     raise SystemExit(f"FAILED waiting for {what}")
 
 
-def main(src):
+def main(src, new=None):
     work = tempfile.mkdtemp()
     exe = os.path.join(work, "Family Photos.exe")
     shutil.copy(src, exe)
-    payload = open(src, "rb").read()
+    payload = open(new or src, "rb").read()
     roots = os.path.join(work, "roots")
     os.makedirs(roots)
 
@@ -60,10 +65,10 @@ def main(src):
 
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
     base = f"http://127.0.0.1:{srv.server_address[1]}"
-    files["/dl/Family.Photos.exe"] = payload
+    files["/dl/Kinshelf.exe"] = payload
     files["/latest"] = json.dumps({"tag_name": "v99.0.0", "body": "smoke", "html_url": base,
-                                   "assets": [{"name": "Family.Photos.exe", "size": len(payload),
-                                               "browser_download_url": base + "/dl/Family.Photos.exe",
+                                   "assets": [{"name": "Kinshelf.exe", "size": len(payload),
+                                               "browser_download_url": base + "/dl/Kinshelf.exe",
                                                "digest": "sha256:" + hashlib.sha256(payload).hexdigest()}]}).encode()
     threading.Thread(target=srv.serve_forever, daemon=True).start()
 
@@ -81,7 +86,10 @@ def main(src):
     assert up["available"] and up["can_install"], up
     call("/api/update/install", {})
     st2 = wait_for(lambda: (lambda s: s if s["pid"] != pid1 else None)(call("/api/status")), 120, "restart")
-    print("restarted: pid", pid1, "->", st2["pid"])
+    print("restarted: pid", pid1, "->", st2["pid"], "version", st["version"], "->", st2["version"])
+    if new:
+        assert open(exe, "rb").read() == payload, "the installed file isn't the new exe"
+        assert os.path.isdir(os.path.join(work, "data")), "the new version lost the settings folder"
     first.wait(timeout=30)
     wait_for(lambda: not os.path.exists(exe + ".old"), 60, "old exe cleanup")
     assert os.path.exists(exe) and not os.path.exists(exe + ".download")
@@ -90,4 +98,4 @@ def main(src):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)

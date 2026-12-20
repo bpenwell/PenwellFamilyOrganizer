@@ -1,14 +1,31 @@
-# What's new in Family Photos
+# What's new in Kinshelf
 
 Each version starts with a short summary, most important change first.
 
-## 1.9.1 — 2026-12-20
+## 2.0.2 — 2026-12-20
 
 While the app is working, a strip along the bottom of the window now says what it is doing, such as "Loading photos…" or "Working: Finding faces · 42% · about 5 min left". It has a thicker bar that fills up for background jobs and moves while something loads. It floats over the page, so nothing on the screen jumps when it comes and goes, and it replaces the thin line at the top.
 
 - Details on the strip opens Background work, where you can pause, stop or set the processor limit.
 - Messages and selection bars at the bottom move up while the strip shows, so they aren't covered.
 - The Duplicates and Blurry photos cards on Manage say "Loading…" while their counts are worked out.
+
+## 2.0.1 — 2026-12-20
+
+Fixes "database is locked" when starting face finding, and removing a tag no longer takes many seconds while a scan or face finding runs. Those jobs saved their work only every 100 to 200 photos and kept the catalog locked in between, longer still when they slowed down for the memory limit, so anything else that wanted to save had to wait and could give up. They now save after every photo. Removing a tag in the viewer is also instant, and adding a person on the People tab now says it worked.
+
+- Face finding and the scan save after every photo, and face grouping locks the catalog only for the moment it writes the groups.
+- Removing a tag: the tag disappears at once and a short note confirms it. If it couldn't be saved, it comes back with a message.
+- The "Did you mean …?" question when adding a tag is gone. What you type is used as typed (the same name in different capitals still joins the existing one).
+- Adding a person: a note confirms it, and the new person is highlighted in the list. Enter adds too. A name that's already there is refused, instead of quietly clearing that person's birth date and nicknames.
+## 2.0.0 — 2026-12-20
+
+Family Photos is now called Kinshelf, with a new logo: two photo albums and a framed photo on a shelf. The new name and icon show in the window title, the taskbar, the top of every page and the downloaded file, which is now Kinshelf.exe. Nothing else changes: your drives, tags, people, settings and catalog are all kept, and this update installs from the usual update card. A copy you already have keeps its file name (Family Photos.exe) after updating, so shortcuts keep working; you can rename it to Kinshelf.exe while the app is closed.
+
+- New Kinshelf icon for the exe, the window and the taskbar, and the logo next to the library name at the top of the app.
+- The README.txt written into a new drive's _PhotoLibrary folder now says to open Kinshelf.exe (or Family Photos.exe on older copies).
+- Pictures sharpened with AI are now marked "Kinshelf (Edited with AI)" in their file details.
+- Fixed: the big search box on the Photos page sometimes showed no suggestions or recent searches, when the app answered faster than the page finished loading.
 
 ## 1.9.0 — 2026-12-20
 
