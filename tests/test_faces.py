@@ -85,14 +85,17 @@ def test_find_and_group(lib):
     sam = face_ids(lib, "Pictures/Phone Backup/IMG_20090704_153012.jpg", 0)
     jo = face_ids(lib, "Pictures/2005 Lake Trip/DSC0003.jpg", 1)
     assert len({group_of(lib, alex), group_of(lib, sam), group_of(lib, jo)}) == 3
-    # everyone's faces landed in their own group
-    assert group_of(lib, face_ids(lib, "Pictures/Maine/IMG_1001.jpg", 0)) == group_of(lib, alex)
+    # the Maine photo's file already says People|Alex and it has one face: that face is Alex, no group needed
+    maine = lib.conn().execute("SELECT person, person_source, cluster_id FROM faces WHERE id=?",
+                               (face_ids(lib, "Pictures/Maine/IMG_1001.jpg", 0),)).fetchone()
+    assert (maine["person"], maine["person_source"], maine["cluster_id"]) == ("Alex", "auto", None)
+    # everyone else's faces landed in their own group
     assert group_of(lib, face_ids(lib, "Pictures/Downloads 2016-03-02/scan0001.jpg", 0)) == group_of(lib, jo)
     # one-off faces wait in "unsorted"
     grandpa = face_ids(lib, "Pictures/Misc/old print.png", 0)
     assert group_of(lib, grandpa) is None
     g = faces.groups(lib)
-    assert g["total"] == 3 and g["groups"][0]["faces"] == 5  # Alex is in the most photos
+    assert g["total"] == 3 and g["groups"][0]["faces"] == 4  # Alex is in the most photos
     assert faces.read_crop(lib, alex)[:2] == b"\xff\xd8"
     s = faces.summary(lib)
     assert s["photos_to_check"] == 0 and s["faces"] == 14
@@ -107,7 +110,7 @@ def test_name_a_group_spreads_to_every_photo(lib):
     members = [f["id"] for f in faces.group_faces(lib, gid)]
     # the family names a couple of the faces; the rest are found by matching
     r = faces.name_faces(lib, members[:2], "Alex")
-    assert r["named"] == 2 and r["auto"] == len(members) - 2
+    assert r["named"] == 2 and r["auto"] == len(members) - 2 + 1  # + the Maine face, named from its People|Alex tag
     expected = sorted(p for p, who in CAST.items() if "alex" in who)
     assert paths_of(lib, "Alex") == expected
     src = {row[0] for row in lib.conn().execute(

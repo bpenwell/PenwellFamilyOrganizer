@@ -215,6 +215,12 @@ class Library:
                     from .faces import ensure_schema
 
                     ensure_schema(c)
+                elif "unknown" not in {r[1] for r in c.execute("PRAGMA table_info(faces)")}:  # v2.3
+                    c.execute("ALTER TABLE faces ADD COLUMN unknown INTEGER NOT NULL DEFAULT 0")
+                    c.commit()
+                from .people import ensure_schema as _people_schema  # details and relationships (v2.3)
+
+                _people_schema(c)
                 if "dhash" not in cols:  # look-alike hash for duplicates (v0.7.0)
                     c.execute("ALTER TABLE photos ADD COLUMN dhash TEXT")
                     c.commit()
@@ -334,7 +340,7 @@ class Library:
     def people(self) -> list[dict]:
         c = self.conn()
         rows = c.execute(
-            "SELECT t.name, COUNT(pt.photo_id) AS n, p.birth_date, p.aliases"
+            "SELECT t.name, COUNT(pt.photo_id) AS n, p.birth_date, p.aliases, p.relation"
             " FROM tags t LEFT JOIN photo_tags pt ON pt.tag_id=t.id AND pt.status!='rejected'"
             " LEFT JOIN people p ON p.name = t.name COLLATE NOCASE"
             " WHERE t.grp='People' GROUP BY t.id ORDER BY n DESC, t.name"

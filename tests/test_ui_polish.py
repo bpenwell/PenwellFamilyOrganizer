@@ -226,14 +226,10 @@ def test_every_manage_card_opens(page):
             continue
         page.click(f".tool-card[data-tool={tool}]")
         settle(page)
-        if tool == "faces":  # finding faces lives on the People page
-            assert "#/people" in page.url
-            page.click(".crumb .back")
-        else:
-            assert f"tool={tool}" in page.url, tool
-            page.wait_for_selector(".manage-tool h2")
-            assert page.locator(".tool-body").inner_text().strip(), tool
-            page.click("text=‹ Manage")
+        assert f"tool={tool}" in page.url, tool
+        page.wait_for_selector(".manage-tool h2")
+        assert page.locator(".tool-body").inner_text().strip(), tool
+        page.click("text=‹ Manage")
         page.wait_for_selector(".tool-card")
         assert "tool=" not in page.url
         assert not page.errors, (tool, page.errors)

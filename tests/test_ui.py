@@ -218,7 +218,7 @@ def test_name_a_face_group(page):
     assert "off" in card.locator(".face").nth(1).get_attribute("class")
     card.locator("input").fill("Alex")
     card.locator("button.primary").click()
-    page.wait_for_function("document.querySelector('#toast').textContent.includes('Named 4 faces Alex')")
+    page.wait_for_function("document.querySelector('#toast').textContent.includes('Named 3 faces Alex')")
     fresh = Library(lib.drive_root, lib.lib_dir)
     assert search.find_photos(fresh, {"q": ["Alex"]})["total"] == 4
     assert fresh.conn().execute("SELECT COUNT(*) FROM faces WHERE rejected LIKE '%Alex%'").fetchone()[0] == 1

@@ -2,6 +2,20 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.3.0 — 2026-12-20
+
+Wrong names on faces are now easy to fix, and fixing a face fixes its photos too. Click anyone's face count on the People page to see all their faces, the least alike first, pick the wrong ones and move them to the right person (any name, so a younger you can go under your own name) or press "Not them"; their People tags follow, and the faces that were recognized from the wrong ones are checked again. Taking a person's tag off a photo in the viewer now also takes the name off their face there, so it stops spreading. The viewer lists the faces in each photo with who they are, and you can name or rename each one right there.
+
+- Sort faces: a bigger window for any group, person or the unsorted pile. Click the faces that are the person (or the ones that aren't), Shift-click picks a run, and the picked faces are listed on the right. A size slider makes faces bigger, pointing at one shows it large, and picks are kept if you close the window or open a photo.
+- Groups show the most alike faces first, with how alike each one is, so the ones that don't belong collect at the end. The one-click "Yes, <name>" guess is gone: you always choose the name.
+- Double-clicking a face opens its photo on top of the dialog, with the face outlined; Esc takes you back. Dialogs can be dragged by their title.
+- "Don't know them" no longer hides faces: they move to a "Don't know yet" list where anyone can still name them later. "Not faces" is a separate button for things that aren't faces.
+- When a photo is tagged with people and all but one of its faces are named, the last face gets the last name by itself (it can be corrected like any match). Naming a face also brings the unsorted list up to date.
+- Unsorted faces show the people who turn up most often first, and mark faces whose photo is tagged with someone not named yet. "Pick look-alikes" picks every unsorted face like the one you clicked.
+- "Bring names and groups up to date" re-matches and regroups in seconds, without looking at the photos again. Manage › Find faces now has its own page for this.
+- People details: how someone fits in, where you know them from, where they live, work or school, a description, and their family and friends (parent, brother or sister, partner, friend and more).
+- People map: everyone with their relationships, and who is often photographed together, as a picture you can drag around.
+
 ## 2.2.1 — 2026-12-20
 
 The same photo saved in two folders is now listed under "Same photo, different file", not as a 98% look-alike, even when the two files aren't byte for byte identical (for example a copy that another program re-saved). Kinshelf now compares the pictures pixel by pixel to tell. The Duplicates card on Manage now gives separate counts for exact copies, same photos and look-alikes, so look-alikes are no longer counted as copies.
