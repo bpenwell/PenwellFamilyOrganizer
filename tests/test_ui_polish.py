@@ -146,23 +146,54 @@ def test_filters_sidebar_toggles_and_is_remembered(page):
     assert not page.errors
 
 
-def test_theme_cycles_and_persists(page):
+def test_theme_switch_three_ways_and_persists(page):
+    """The look is one switch with three parts: light on the left, Match Windows in the middle, dark on the right."""
     theme = lambda: page.evaluate("document.documentElement.dataset.theme")  # noqa: E731
     assert theme() == "auto"
+    order = page.locator("#theme-switch button").evaluate_all("bs => bs.map(b => b.dataset.theme)")
+    assert order == ["light", "auto", "dark"]
+    assert page.locator("#theme-switch button.on").get_attribute("data-theme") == "auto"
     seen = {}
-    for _ in range(3):
-        page.click("#theme-btn")
-        seen[theme()] = css_var(page, "--bg")
-    assert set(seen) == {"auto", "light", "dark"}
+    for t in ("light", "dark", "auto"):
+        page.click(f"#theme-switch button[data-theme={t}]")
+        assert theme() == t
+        assert page.locator("#theme-switch button.on").get_attribute("data-theme") == t
+        seen[t] = css_var(page, "--bg")
     assert seen["light"] != seen["dark"]
-    assert theme() == "auto"
-    page.click("#theme-btn")
-    page.click("#theme-btn")
-    assert theme() == "dark"
+    page.click("#theme-switch button[data-theme=dark]")
     page.reload()
     page.wait_for_selector(".hero-input")
     assert theme() == "dark" and css_var(page, "--bg") == seen["dark"]
-    assert "Dark" in page.locator("#theme-btn").get_attribute("title")
+    assert page.locator("#theme-switch button[data-theme=dark]").get_attribute("aria-checked") == "true"
+    assert not page.errors
+
+
+def test_top_bar_is_photos_and_manage_without_drives(page):
+    """Only the looking tabs are in the top bar; the rest open from Manage, and Switch drive is folded away there."""
+    tabs = page.locator("#tabs button").evaluate_all("bs => bs.map(b => b.dataset.tab)")
+    assert tabs[0] == "photos" and tabs[-1] == "manage" and set(tabs) <= {"photos", "videos", "manage"}
+    assert page.locator("header.top button:has-text('Drives')").count() == 0
+    open_manage(page)
+    assert not page.locator(".tool-card[data-tool=drives]").is_visible()
+    open_more(page)
+    page.click(".tool-card[data-tool=drives]")
+    page.wait_for_selector("#drives")
+    assert not page.errors
+
+
+def test_manage_puts_waiting_work_first(page):
+    open_manage(page)
+    page.wait_for_selector(".tool-card[data-tool=dupes] .tool-status.todo")  # the sample drive has duplicates
+    first = page.locator(".tool-cards").first.locator(".tool-card").evaluate_all("cs => cs.map(c => c.dataset.tool)")
+    assert "dupes" in first and "library" not in first
+    assert page.locator("details.more-tools .tool-card[data-tool=library]").count() == 1
+    assert not page.locator("details.more-tools").evaluate("d => d.open")
+    for place in ("events", "people", "review"):
+        page.click(f".place-card[data-place={place}]")
+        page.wait_for_selector("#tabs button.on[data-tab=manage]")
+        assert f"#/{place}" in page.url
+        page.click(".crumb .back")
+        page.wait_for_selector(".place-card")
     assert not page.errors
 
 
@@ -172,17 +203,32 @@ def open_manage(pg):
     settle(pg)
 
 
+def open_more(pg):
+    """Unfold More tools on Manage (it stays unfolded on this computer once opened)."""
+    if not pg.locator("details.more-tools").evaluate("d => d.open"):
+        pg.click("details.more-tools > summary")
+
+
+def open_people(pg):
+    open_manage(pg)
+    pg.click(".place-card[data-place=people]")
+
+
 def test_every_manage_card_opens(page):
     open_manage(page)
     assert "#/manage" in page.url
+    open_more(page)
+    page.wait_for_selector(".tool-card[data-tool=dupes] .tool-status.todo")
     tools = page.locator(".tool-card").evaluate_all("cs => cs.map(c => c.dataset.tool)")
     assert {"scan", "tagging", "dupes", "blurry", "deleted", "dates", "library", "updates"} <= set(tools)
     for tool in tools:
+        if tool == "drives":  # closes the library; tested on its own
+            continue
         page.click(f".tool-card[data-tool={tool}]")
         settle(page)
-        if tool == "faces":  # finding faces lives on the People tab
+        if tool == "faces":  # finding faces lives on the People page
             assert "#/people" in page.url
-            page.click("#tabs button[data-tab=manage]")
+            page.click(".crumb .back")
         else:
             assert f"tool={tool}" in page.url, tool
             page.wait_for_selector(".manage-tool h2")
@@ -209,19 +255,19 @@ def test_manage_tool_survives_reload_and_back(page):
     ("dupes", "manage", "h2:has-text('Duplicates')"),
     ("blurry", "manage", "h2:has-text('Blurry photos')"),
     ("library", "manage", "h2:has-text('Library details')"),
-    ("places", "people", "h2:has-text('Known places')"),
+    ("places", "manage", "h2:has-text('Known places')"),
 ])
 def test_old_routes_redirect(page, old, tab, sel):
     page.goto(page.base + f"#/{old}")
     page.wait_for_selector(sel)
     assert page.locator(f"#tabs button[data-tab={tab}]").get_attribute("class") == "on"
     assert page.locator("#tabs button[data-tab=dupes], #tabs button[data-tab=places]").count() == 0
-    assert f"#/{tab}" in page.url  # the address shows where the page lives now
+    assert f"#/{'people' if old == 'places' else tab}" in page.url  # the address shows where the page lives now
     assert not page.errors
 
 
 def test_people_places_switch(page):
-    page.click("#tabs button[data-tab=people]")
+    open_people(page)
     page.wait_for_selector(".seg.sub")
     page.click(".seg.sub button:has-text('Places')")
     page.wait_for_selector("h2:has-text('Known places')")
@@ -264,7 +310,7 @@ def test_back_forward_home_results_manage(page):
 
 def test_add_a_person_confirms_and_shows_them(page):
     """'Add' on the People tab says it worked, shows the new person, and won't wipe someone already there."""
-    page.click("#tabs button[data-tab=people]")
+    open_people(page)
     page.wait_for_selector(".add-person")
     page.get_by_label("Name of the person to add").fill("Robin Testperson")
     page.get_by_label("Birth date of the person to add").fill("1990-05-04")
@@ -296,7 +342,7 @@ def test_people_tidy_merge_split_delete(page):
     lib.set_tag(ids[0], "People", "Kim and Lee", "user")
     lib.set_tag(ids[0], "People", "Pat Sample", "user")
     lib.conn().commit()
-    page.click("#tabs button[data-tab=people]")
+    open_people(page)
     page.wait_for_selector(".tidy")
     # a combined name splits into two people
     page.locator(".tidy button", has_text="Split into Kim, Lee").click()
@@ -323,4 +369,20 @@ def test_people_tidy_merge_split_delete(page):
     page.locator(".modal button", has_text="Delete Lee").click()
     page.wait_for_selector("text=Deleted Lee.")
     page.wait_for_selector("tr[data-person='Lee']", state="detached")
+    assert not page.errors
+
+
+def test_viewer_preview_already_has_the_full_size(page):
+    """The quick 512 px preview is shown at the full photo's size, so the picture doesn't jump bigger when
+    the full photo arrives (the sample photos are 800 px wide)."""
+    page.goto(page.base + "#/photos?mode=gallery")
+    page.wait_for_selector(".cell img")
+    page.route("**/media/*", lambda route: None)  # hold the full photo back: only the preview shows
+    page.locator(".cell:not(:has(.vid)):has(img)").first.click()
+    page.wait_for_selector(".viewer .stage img.sized")
+    box = page.evaluate("""() => { const i = document.querySelector('.viewer .stage img');
+      return [i.getBoundingClientRect().width, i.getBoundingClientRect().height, i.getAttribute('src')]; }""")
+    assert "/thumb/" in box[2]
+    assert box[0] > 600 and box[1] > 450  # 800 x 600 in the default 1280 x 720 window, not the 512 px preview's own size
+    page.unroute("**/media/*")
     assert not page.errors
