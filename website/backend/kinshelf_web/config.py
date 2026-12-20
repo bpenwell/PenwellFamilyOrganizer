@@ -42,6 +42,8 @@ class Settings:
     paddle_prices: dict = field(default_factory=dict)   # tier id -> Paddle price id
     paddle_webhook_secret: str = ""
     paddle_api_key: str = ""         # optional: reads the buyer's email from Paddle
+    posthog_key: str = ""            # public PostHog project key (phc_...); empty = no analytics
+    posthog_host: str = ""           # PostHog ingest address, e.g. https://us.i.posthog.com
     origin_secret: str = ""          # CloudFront adds this header; requests without it are refused
     tiers: dict = field(default_factory=load_tiers)
 
@@ -78,6 +80,8 @@ def from_env(env=None):
         paddle_prices=parse_prices(env.get("PADDLE_PRICES", "")),
         paddle_webhook_secret=env.get("PADDLE_WEBHOOK_SECRET", ""),
         paddle_api_key=env.get("PADDLE_API_KEY", ""),
+        posthog_key=env.get("POSTHOG_KEY", ""),
+        posthog_host=env.get("POSTHOG_HOST", ""),
         origin_secret=env.get("KINSHELF_ORIGIN_SECRET", ""),
     )
     prefix = env.get("KINSHELF_SSM_PREFIX")

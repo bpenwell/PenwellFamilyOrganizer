@@ -10,6 +10,8 @@
     "paddleEnv": "sandbox",
     "paddleClientToken": "",
     "paddlePrices": {"personal": "", "family": ""},
+    "posthogKey": "phc_n8LHb33wjGuGWzLpnNxyXAd6yfr9kYMwCjygyZrsPhUE",
+    "posthogHost": "https://us.i.posthog.com",
     "monthlyBudgetUsd": 5
   }
 }
