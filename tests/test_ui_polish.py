@@ -283,3 +283,44 @@ def test_add_a_person_confirms_and_shows_them(page):
     page.locator(".add-person button", has_text="Add").click()
     page.wait_for_selector("text=Type a name first.")
     assert not page.errors
+
+
+def test_people_tidy_merge_split_delete(page):
+    from familyphotos import server as srv_mod
+
+    lib = srv_mod.STATE.lib
+    ids = [r[0] for r in lib.conn().execute("SELECT id FROM photos WHERE kind='photo' ORDER BY id LIMIT 3")]
+    lib.set_tag(ids[0], "People", "robin", "user")
+    lib.set_tag(ids[1], "People", "Robin Sample", "user")
+    lib.set_tag(ids[2], "People", "Robin Sample", "user")
+    lib.set_tag(ids[0], "People", "Kim and Lee", "user")
+    lib.set_tag(ids[0], "People", "Pat Sample", "user")
+    lib.conn().commit()
+    page.click("#tabs button[data-tab=people]")
+    page.wait_for_selector(".tidy")
+    # a combined name splits into two people
+    page.locator(".tidy button", has_text="Split into Kim, Lee").click()
+    page.wait_for_selector("text=Split into Kim, Lee.")
+    page.wait_for_selector("tr[data-person='Kim']")
+    page.wait_for_selector("tr[data-person='Lee']")
+    # first name + full name: merge after a clear confirmation
+    page.locator(".tidy button", has_text="Merge into Robin Sample").click()
+    page.locator(".modal button", has_text="Merge into Robin Sample").click()
+    page.wait_for_selector("text=Merged. robin is now part of Robin Sample.")
+    page.wait_for_selector("tr[data-person='robin']", state="detached")
+    # renaming onto an existing name asks to merge
+    row = page.locator("tr[data-person='Pat Sample']")
+    row.locator("td").nth(1).locator("input").fill("Kim")
+    row.locator("button", has_text="Save").click()
+    page.wait_for_selector(".modal h2:has-text('Merge Pat Sample into Kim?')")
+    page.locator(".modal button", has_text="Cancel").click()
+    # a name with two people in it is refused
+    row.locator("td").nth(1).locator("input").fill("Pat, Kim")
+    row.locator("button", has_text="Save").click()
+    page.wait_for_selector("text=looks like 2 people")
+    # delete
+    page.locator("tr[data-person='Lee'] button", has_text="Delete").click()
+    page.locator(".modal button", has_text="Delete Lee").click()
+    page.wait_for_selector("text=Deleted Lee.")
+    page.wait_for_selector("tr[data-person='Lee']", state="detached")
+    assert not page.errors
