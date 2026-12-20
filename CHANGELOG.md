@@ -10,6 +10,15 @@ The full-screen viewer now shows up to 10 similar photos on the right, so you ca
 - Click a similar photo to open it. The left arrow goes back to the one you started from.
 - Press R to turn right and Shift+R to turn left. Other file types (PNG, TIFF, WebP, BMP) are saved turned upright.
 
+## 1.8.2 — 2026-12-20
+
+Scanning makes previews about twice as fast, and searching, the sidebar counts and the Duplicates list are quicker on a big library. Face finding now stays under the processor limit too: the face detector used to spread itself over every processor thread whatever the limit said, which could make the whole computer sluggish. In a test with 100,000 photos, a word search went from about 240 ms to 150 ms, the sidebar for a search from 630 ms to 265 ms, and finding duplicates from 1.4 s to 1.0 s.
+
+- Previews are read from the photo at a quarter of its size before shrinking, instead of at half, which is just as sharp at 512 px and half the work.
+- A search with words is worked out once, then the count, the photos and every sidebar count use that result.
+- Duplicates only compare photos that share a fingerprint with another one, and count family tags in one go.
+- The face detector gets only the processor threads the limit allows, and follows the slider while it runs.
+
 ## 1.8.1 — 2026-12-20
 
 Finding faces no longer fills up the computer's memory. The app read photos much faster than it could look for faces in them, and kept every opened photo waiting in memory, so on a big library memory kept climbing until the computer struggled; now only three photos wait at a time. There is also a new memory limit next to the processor limit, and the processor limit now covers the whole app on Windows, like Opera GX's limiter. When memory gets tight, long tasks give back what they can and go slower instead of freezing the computer, and say so.
