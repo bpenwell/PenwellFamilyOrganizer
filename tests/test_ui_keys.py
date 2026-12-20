@@ -38,10 +38,12 @@ def test_g_m_goes_to_manage_and_numbers(page):
     page.keyboard.press("g")
     page.keyboard.press("m")
     page.wait_for_selector("#tabs button.on[data-tab=manage]")
-    page.keyboard.press("4")
-    page.wait_for_selector("#tabs button.on[data-tab=people]")
-    page.keyboard.press("2")
-    page.wait_for_selector("#tabs button.on[data-tab=videos]")
+    page.keyboard.press("1")
+    page.wait_for_selector("#tabs button.on[data-tab=photos]")
+    page.keyboard.press("g")
+    page.keyboard.press("o")  # People opens under Manage
+    page.wait_for_selector(".crumb .back")
+    page.wait_for_selector("#tabs button.on[data-tab=manage]")
     assert not page.errors
 
 

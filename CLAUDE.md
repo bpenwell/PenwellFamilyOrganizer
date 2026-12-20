@@ -40,7 +40,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `videos.py` the Videos tab: videos with length (transcript or MP4 header, kept in `video_info`), tape number, people,
     transcript lines that match the search; the Photos tab sends `novideo=1` (`search.hide_videos`) to leave videos out
   * `assets/` Kinshelf icon (`kinshelf.ico`, made from `web/logo.svg` by `tools/make_icons.py`)
-  * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs, Manage hub `TOOLS`),
+  * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage hub `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),
     `suggest.js` search suggestions, `home.js` On this day, `keys.js` shortcuts, `gallery.js` tile size, `videos.js` Videos tab
 * `docs/claude-tags-format.md` the contract for nightly tagging runs.
 * `website/` the Kinshelf marketing and purchase site (static `site/`, Python `backend/`, `dev_server.py` runs it

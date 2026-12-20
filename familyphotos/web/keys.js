@@ -3,7 +3,8 @@
    The photo viewer's own keys (arrows, Escape) stay in app.js; this file only lists them in the help. */
 (function () {
   const TAB_KEYS = { p: 'photos', v: 'videos', e: 'events', o: 'people', r: 'review', m: 'manage' };
-  const NUM_TABS = ['photos', 'videos', 'events', 'people', 'review', 'manage'];
+  // number keys follow the tabs shown in the top bar (Photos, Videos where installed, Manage)
+  const numTabs = () => [...document.querySelectorAll('#tabs button[data-tab]')].map((b) => b.dataset.tab);
   const GROUPS = [
     ['Anywhere', [
       [['/'], 'Jump to the search box'],
@@ -14,7 +15,7 @@
       [['g', 'o'], 'Go to People'],
       [['g', 'r'], 'Go to Review'],
       [['g', 'm'], 'Go to Manage'],
-      [['1'], '…', '6', 'Go to a tab (1 = Photos, 2 = Videos … 6 = Manage)'],
+      [['1'], '…', '3', 'Go to a tab, in the order of the top bar'],
       [['t'], 'Switch light / dark look'],
     ]],
     ['Photos', [
@@ -109,10 +110,10 @@
     if (k === '/') { e.preventDefault(); focusSearch(); }
     else if (k === '?') { e.preventDefault(); shortcutsHelp(); }
     else if (k === 'g' || k === 'G') { pendingG = Date.now(); }
-    else if (k >= '1' && k <= '6' && k.length === 1) { e.preventDefault(); goTab(NUM_TABS[Number(k) - 1]); }
+    else if (k >= '1' && k <= '9' && k.length === 1 && numTabs()[Number(k) - 1]) { e.preventDefault(); goTab(numTabs()[Number(k) - 1]); }
     else if (k === 'f' || k === 'F') {
       if (S.view === 'photos' && $('#filters-btn')) { e.preventDefault(); setSide(!sideOpen()); }
-    } else if (k === 't' || k === 'T') { if ($('#theme-btn') || $('#tabs')) cycleTheme(); }
+    } else if (k === 't' || k === 'T') { if ($('#theme-switch') || $('#tabs')) cycleTheme(); }
     else if (k === 'Escape') {
       if (S.selected && S.selected.size) { S.selected.clear(); refreshSelection(); }
     }

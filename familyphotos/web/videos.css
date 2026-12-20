@@ -1,6 +1,6 @@
 /* videos.css: the Videos tab (videos.js) */
 .vgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
-.vcard { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+.vcard { background: var(--print, var(--panel)); border: 1px solid var(--line); border-radius: var(--radius, 10px); box-shadow: var(--shadow, none); overflow: hidden; display: flex; flex-direction: column; }
 .vthumb { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; padding: 0; border: none; border-radius: 0; background: #111; overflow: hidden; }
 .vthumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .vthumb .vnoimg { display: flex; align-items: center; justify-content: center; height: 100%; color: #bbb; font-size: 32px; }
@@ -18,3 +18,5 @@
 #vside select { width: 100%; }
 .vmore { display: block; margin: 18px auto; }
 .vidnote { margin: -4px 0 8px; }
+.vcard:hover { box-shadow: var(--shadow-lift, var(--shadow, none)); }
+.vtitle { font-family: var(--serif, inherit); }
