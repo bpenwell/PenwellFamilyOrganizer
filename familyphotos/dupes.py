@@ -207,7 +207,7 @@ def _name_score(filename: str) -> int:
     return 2
 
 
-def _keeper_score(r) -> tuple:
+def _keeper_score(r, user_tags: int | None = None) -> tuple:
     """Which copy to keep: the most pixels first (the sharpest scan wins, whatever its file size), then
     the better file name, a real camera date, family tags, not in a backup/downloads folder, the most
     bytes, then the shortest path. The kept copy gets the others' tags, stories and best date anyway."""
@@ -216,7 +216,7 @@ def _keeper_score(r) -> tuple:
         (r["width"] or 0) * (r["height"] or 0),
         _name_score(r["filename"]),
         reliable,
-        r["user_tags"] or 0,
+        (r["user_tags"] if user_tags is None else user_tags) or 0,
         not BACKUPISH.search(r["folder"] or ""),
         r["size"] or 0,
         -len(r["path"]),
@@ -253,11 +253,16 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
     ensure_schema(c)
     rows = c.execute(
         "SELECT p.id, p.path, p.folder, p.filename, p.kind, p.size, p.width, p.height, p.taken_at, p.date_source,"
-        " p.thumb, p.quick_hash, p.sha1, p.dhash, p.content_key, p.sharpness,"
-        " (SELECT COUNT(*) FROM photo_tags pt WHERE pt.photo_id=p.id AND pt.source='user' AND pt.status!='rejected') AS user_tags"
+        " p.thumb, p.quick_hash, p.sha1, p.dhash, p.content_key, p.sharpness"
         " FROM photos p WHERE p.status!='missing' AND p.kind IN ('photo','video')"
     ).fetchall()
     by_id = {r["id"]: r for r in rows}
+    # family tags per photo, in one pass (a sub-query per photo was a big part of the time on a big library)
+    user_tags = dict(c.execute(
+        "SELECT photo_id, COUNT(*) FROM photo_tags WHERE source='user' AND status!='rejected' GROUP BY photo_id"))
+
+    def score(i):
+        return _keeper_score(by_id[i], user_tags.get(i, 0))
 
     def clusters(ids, keyfuncs):
         parent = {i: i for i in ids}
@@ -275,6 +280,8 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
                 if k:
                     buckets[k].append(i)
             for members in buckets.values():
+                if len(members) < 2:
+                    continue
                 for other in members[1:]:
                     ra, rb = find(members[0]), find(other)
                     if ra != rb:
@@ -287,13 +294,29 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
     def keeper(ids):
         if len(ids) == 1:  # most photos have no copies: nothing to weigh up
             return ids[0]
-        return max(ids, key=lambda i: _keeper_score(by_id[i]))
+        return max(ids, key=score)
 
     groups = []
 
+    # Only photos that share a key with another one can be copies. SQLite finds those in one pass, so the
+    # sets below are worked out among the few photos that have copies instead of the whole library.
+    live = "status!='missing' AND kind IN ('photo','video')"
+    shared: set[int] = set()
+    for q in (
+        f"SELECT id FROM photos WHERE {live} AND sha1 IN (SELECT sha1 FROM photos WHERE {live} AND sha1 IS NOT NULL"
+        " GROUP BY sha1 HAVING COUNT(*)>1)",
+        f"SELECT p.id FROM photos p JOIN (SELECT size, quick_hash FROM photos WHERE {live} AND quick_hash IS NOT NULL"
+        " AND quick_hash!='' GROUP BY size, quick_hash HAVING COUNT(*)>1) d ON d.size IS p.size AND d.quick_hash=p.quick_hash"
+        " WHERE p.status!='missing' AND p.kind IN ('photo','video')",
+        f"SELECT id FROM photos WHERE {live} AND content_key IN (SELECT content_key FROM photos WHERE {live}"
+        " AND content_key LIKE 'j%' GROUP BY content_key HAVING COUNT(*)>1)",
+    ):
+        shared.update(r[0] for r in c.execute(q))
+    shared &= by_id.keys()
+
     # 1. exact copies: same full SHA1, or same size + first/last 64 KB
-    exact = clusters(list(by_id), [lambda r: r["sha1"], lambda r: r["quick_hash"] and f"{r['size']}:{r['quick_hash']}"])
-    reps = []
+    exact = clusters(sorted(shared), [lambda r: r["sha1"], lambda r: r["quick_hash"] and f"{r['size']}:{r['quick_hash']}"])
+    reps = [i for i in by_id if i not in shared]
     for ids in exact:
         k = keeper(ids)
         reps.append(k)
@@ -301,7 +324,7 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
             groups.append(("exact", 100, k, ids))
 
     # 2. same picture data in different files (e.g. a date was written into one of them)
-    for ids in clusters(reps, [lambda r: r["content_key"] if r["content_key"] and r["content_key"].startswith("j") else None]):
+    for ids in clusters([i for i in reps if i in shared], [lambda r: r["content_key"] if r["content_key"] and r["content_key"].startswith("j") else None]):
         if len(ids) > 1:
             groups.append(("same", 99, keeper(ids), ids))
     same_extra = {i for t, _, k, ids in groups if t == "same" for i in ids if i != k}
@@ -309,13 +332,13 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
 
     # 3. look-alikes among what's left, each set built around one photo so bursts don't snowball
     if include_similar:
-        hashes, full = {}, {}
+        hashes, colours = {}, {}
         for i in reps:
             r = by_id[i]
             if r["dhash"] and r["kind"] == "photo":
                 v = int(r["dhash"][:16], 16)
-                if 6 <= bin(v).count("1") <= 58:  # flat pictures (all black, all sky) match everything
-                    hashes[i], full[i] = v, r["dhash"]
+                if 6 <= v.bit_count() <= 58:  # flat pictures (all black, all sky) match everything
+                    hashes[i], colours[i] = v, _colour(r["dhash"])
         neighbours = defaultdict(dict)
         for band in range(4):
             shift = band * 16
@@ -326,11 +349,18 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
                 if len(ids) < 2 or len(ids) > 200:
                     continue
                 for x in range(len(ids)):
+                    a = ids[x]
+                    ha, ca, na = hashes[a], colours[a], neighbours[a]
                     for y in range(x + 1, len(ids)):
-                        a, b = ids[x], ids[y]
-                        if b not in neighbours[a] and looks_alike(full[a], full[b]):
-                            dist = bin(hashes[a] ^ hashes[b]).count("1")
-                            neighbours[a][b] = dist
+                        b = ids[y]
+                        if b in na:
+                            continue
+                        dist = (ha ^ hashes[b]).bit_count()  # same test as looks_alike(), without re-parsing
+                        if dist > NEAR_BITS:
+                            continue
+                        cb = colours[b]
+                        if ca is None or cb is None or sum(abs(p - q) for p, q in zip(ca, cb)) <= 60:
+                            na[b] = dist
                             neighbours[b][a] = dist
         placed: set[int] = set()
         for seed in sorted(neighbours, key=lambda i: -len(neighbours[i])):
@@ -352,13 +382,14 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
         if group_key(ids) in kept_all:
             hidden += 1
             continue
-        members = sorted((by_id[i] for i in ids), key=_keeper_score, reverse=True)
+        members = [by_id[i] for i in sorted(ids, key=score, reverse=True)]
         members.sort(key=lambda m: m["id"] != keep)
         dates = {(m["taken_at"] or "")[:10] for m in members}
         items = []
         for m in members:
             it = {k: m[k] for k in ("id", "path", "folder", "filename", "kind", "size", "width", "height",
-                                    "taken_at", "date_source", "thumb", "user_tags")}
+                                    "taken_at", "date_source", "thumb")}
+            it["user_tags"] = user_tags.get(m["id"], 0)
             it["people"] = people.get(m["id"], 0)
             it["blurry"] = m["kind"] == "photo" and is_blurry(m["sharpness"])
             it["blur_pct"] = blur_pct(m["sharpness"])

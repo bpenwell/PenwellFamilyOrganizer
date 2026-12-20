@@ -135,3 +135,47 @@ def test_events_cover_uses_index(lib):
         "EXPLAIN QUERY PLAN SELECT id FROM photos p WHERE p.event_id=? AND p.thumb IS NOT NULL"
         " ORDER BY p.taken_at LIMIT 1", (1,)))
     assert "ix_photos_event_taken" in plan and "TEMP B-TREE" not in plan
+
+
+def test_word_search_is_worked_out_once(lib, monkeypatch):
+    """A search with words is turned into a list of ids once; the count, page and sidebar all read that list."""
+    c = lib.conn()
+    pid = c.execute("SELECT id FROM photos WHERE path LIKE '%Lake Trip%' LIMIT 1").fetchone()[0]
+    lib.set_tag(pid, "Things", "canoe", "user")
+    c.commit()
+    params = {"q": ["lake canoe"]}
+    chips = search.parse_query(lib, "lake canoe")
+    where, args = search.build_where(lib, params, chips)
+    want = {r[0] for r in c.execute(f"SELECT p.id FROM photos p WHERE {where}", args)}
+    got = search.find_photos(lib, params)
+    assert {i["id"] for i in got["items"]} == want and got["total"] == len(want) >= 1
+    facets = search.facets(lib, params)
+    assert sum(y["n"] for y in facets["years"]) == len(want)
+    assert not c.in_transaction, "searching never leaves the catalog locked"
+    # plain filters don't need the list
+    assert search._narrow(c, "p.status != 'missing'", []) == ("p.status != 'missing'", [])
+
+
+def test_duplicate_sets_unchanged_by_shared_key_shortcut(lib):
+    from familyphotos import dupes
+
+    d = dupes.find_groups(lib, True)
+    # the sample drive has a copy and a resized look-alike of DSC0001
+    paths = {i["path"] for g in d["groups"] for i in g["items"]}
+    assert "Pictures/Copies/DSC0001 (copy).jpg" in paths
+    for g in d["groups"]:
+        assert all("user_tags" in i for i in g["items"])
+
+
+def test_previews_decode_small(tmp_path):
+    """Previews decode the JPEG at a reduced size (draft) but still come out 512 px."""
+    from PIL import Image
+
+    from familyphotos import metadata
+
+    src = tmp_path / "big.jpg"
+    Image.new("RGB", (4000, 3000), (120, 90, 60)).save(src, quality=90)
+    out = tmp_path / "t.jpg"
+    assert metadata.make_thumbnail(str(src), str(out))
+    with Image.open(out) as im:
+        assert max(im.size) == 512 and im.size == (512, 384)

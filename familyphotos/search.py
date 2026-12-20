@@ -300,6 +300,20 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
     return " AND ".join(where), args
 
 
+def _narrow(c, where: str, args: list) -> tuple[str, list]:
+    """A search with sub-queries (words, tags) is worked out once into a temporary list of photo ids, so the
+    count, the page and every sidebar count don't each search the whole catalog again."""
+    if "SELECT" not in where:
+        return where, args  # plain column tests: the indexes answer these directly
+    was_open = c.in_transaction
+    c.execute("CREATE TEMP TABLE IF NOT EXISTS search_hits(id INTEGER PRIMARY KEY)")
+    c.execute("DELETE FROM temp.search_hits")
+    c.execute(f"INSERT INTO temp.search_hits SELECT p.id FROM photos p WHERE {where}", args)
+    if not was_open and c.in_transaction:
+        c.commit()  # only the temporary table changed; don't hold a read lock on the catalog
+    return "p.id IN (SELECT id FROM temp.search_hits)", []
+
+
 def find_photos(lib: Library, params: dict) -> dict:
     q = (params.get("q") or [""])[0]
     chips = parse_query(lib, q)
@@ -312,6 +326,7 @@ def find_photos(lib: Library, params: dict) -> dict:
     limit = min(int((params.get("limit") or ["300"])[0]), 1000)
     offset = int((params.get("offset") or ["0"])[0])
     c = lib.conn()
+    where, args = _narrow(c, where, args)
     total = c.execute(f"SELECT COUNT(*) FROM photos p WHERE {where}", args).fetchone()[0]
     rows = c.execute(
         f"SELECT p.id, p.path, p.filename, p.kind, p.taken_at, p.date_source, p.width, p.height, p.thumb,"
@@ -346,6 +361,7 @@ def facets(lib: Library, params: dict) -> dict:
     chips = parse_query(lib, q)
     where, args = build_where(lib, params, chips)
     c = lib.conn()
+    where, args = _narrow(c, where, args)
     years = c.execute(
         f"SELECT substr(p.taken_at,1,4) y, COUNT(*) n, SUM(p.date_source IN ('folder','suspect','file')) unsure"
         f" FROM photos p WHERE {where} AND p.taken_at IS NOT NULL GROUP BY y ORDER BY y DESC",
