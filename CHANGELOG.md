@@ -2,13 +2,24 @@
 
 Each version starts with a short summary, most important change first.
 
-## 2.0.2 — 2026-12-20
+## 2.0.3 — 2026-12-20
 
 While the app is working, a strip along the bottom of the window now says what it is doing, such as "Loading photos…" or "Working: Finding faces · 42% · about 5 min left". It has a thicker bar that fills up for background jobs and moves while something loads. It floats over the page, so nothing on the screen jumps when it comes and goes, and it replaces the thin line at the top.
 
 - Details on the strip opens Background work, where you can pause, stop or set the processor limit.
 - Messages and selection bars at the bottom move up while the strip shows, so they aren't covered.
 - The Duplicates and Blurry photos cards on Manage say "Loading…" while their counts are worked out.
+
+## 2.0.2 — 2026-12-20
+
+People are easier to keep tidy: typing "Sam and Alex" or "Sam, Alex" now adds two separate people, and the People tab offers to merge names that are the same person ("sam" and "Sam Sample") and to split names that hold several people. Searching for several people ("Sam, Alex, Jo") now shows the photos with the most of them first, instead of nothing when nobody is in one photo all together. Deleting or tagging while face finding or a scan runs no longer waits on them: background work steps aside for your change, and if the catalog is still busy, the app tries once more by itself. Face finding also picks up where it stopped after you close or update the app, still paused if you had paused it.
+
+- People tab: every person has Save, Merge… and Delete. Merging brings together photos, faces, birth date and nicknames, and keeps the old name as a nickname so searches for it still work. Renaming someone to a name that already exists asks to merge instead of quietly mixing them.
+- Tidy up names: a panel on the People tab lists likely duplicates and combined names, each with one button to fix it, "Split all" for every combined name at once, and "Different people" to stop a suggestion.
+- A name with several people in it is refused for a face, and split into separate people anywhere else (Add tag, Add a person).
+- Search: "No photo has all 4 of … together. Showing the photos with the most of them first: 1 with 3, 1 with 2, 2 with 1." Words that match nobody are left out and named, so you can fix the spelling.
+- Changing only the capitals of a name ("claire sample" to "Claire Sample") now really changes it.
+- Tagging results from Claude are saved one event at a time, so they never hold up anything else either.
 
 ## 2.0.1 — 2026-12-20
 

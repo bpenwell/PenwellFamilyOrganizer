@@ -334,9 +334,66 @@ def find_photos(lib: Library, params: dict) -> dict:
         args + [limit, offset],
     ).fetchall()
     out = {"total": total, "offset": offset, "items": [dict(r) for r in rows], "chips": chips}
+    persons = [ch for ch in chips if ch["type"] == "tag" and ch.get("group") == "person"]
+    if len(persons) >= 2:
+        some = _people_some(lib, params, chips, persons)
+        rest = some.pop("_rest")
+        some["all"] = total
+        out["people"] = some
+        # nobody's in a photo with all of them (or the family asked): photos with the most of them first
+        if (total == 0 or (params.get("people") or [""])[0] == "any") and some["total"]:
+            out.update(_people_ranked(lib, params, rest, persons, some, limit, offset, order))
+            out["people"]["mode"] = "some"
+            return out
     if total == 0 and q.strip() and offset == 0:
         out["did_you_mean"] = suggest(lib, params, q)
     return out
+
+
+def _person_hits(persons: list[dict]) -> tuple[str, list]:
+    """SQL counting how many of the searched people are in photo p."""
+    parts, args = [], []
+    for ch in persons:
+        qs = ",".join("?" * len(ch["tag_ids"]))
+        parts.append(f"(p.id IN (SELECT photo_id FROM photo_tags WHERE status!='rejected' AND tag_id IN ({qs})))")
+        args.extend(ch["tag_ids"])
+    return "(" + " + ".join(parts) + ")", args
+
+
+def _people_some(lib: Library, params: dict, chips: list[dict], persons: list[dict]) -> dict:
+    """For a search with several people: how many photos have all, or only some, of them.
+
+    Words that match nobody ("teach" in "teach todd, ...") would rule out every photo here, so they are
+    left out and reported, instead of silently finding nothing."""
+    c = lib.conn()
+    rest = [ch for ch in chips if ch not in persons]
+    where, args = build_where(lib, params, rest)
+    ignored: list[str] = []
+    if any(ch["type"] == "text" for ch in rest) and \
+            not c.execute(f"SELECT 1 FROM photos p WHERE {where} LIMIT 1", args).fetchone():
+        ignored = [ch["text"] for ch in rest if ch["type"] == "text"]
+        rest = [ch for ch in rest if ch["type"] != "text"]
+        where, args = build_where(lib, params, rest)
+    hits, hargs = _person_hits(persons)
+    counts = {int(k): n for k, n in c.execute(
+        f"SELECT {hits} k, COUNT(*) FROM photos p WHERE {where} AND {hits} > 0 GROUP BY k",
+        hargs + args + hargs)}
+    return {"people": len(persons), "names": [ch["label"] for ch in persons],
+            "by_count": {str(k): counts[k] for k in sorted(counts, reverse=True)},
+            "total": sum(counts.values()), "ignored": ignored, "_rest": rest}
+
+
+def _people_ranked(lib, params, rest, persons, some, limit, offset, order) -> dict:
+    c = lib.conn()
+    where, args = build_where(lib, params, rest)
+    hits, hargs = _person_hits(persons)
+    rows = c.execute(
+        f"SELECT p.id, p.path, p.filename, p.kind, p.taken_at, p.date_source, p.width, p.height, p.thumb, p.status,"
+        f" {hits} AS people_found FROM photos p WHERE {where} AND {hits} > 0"
+        f" ORDER BY people_found DESC, p.taken_at IS NULL, p.taken_at {order}, p.path LIMIT ? OFFSET ?",
+        hargs + args + hargs + [limit, offset],
+    ).fetchall()
+    return {"total": some["total"], "items": [dict(r) for r in rows]}
 
 
 def suggest(lib: Library, params: dict, q: str) -> dict | None:

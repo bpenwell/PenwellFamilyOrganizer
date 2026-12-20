@@ -170,9 +170,9 @@ def test_user_tags_win_and_names_merge(lib):
     assert lib.conn().execute("SELECT source FROM photo_tags WHERE photo_id=? AND tag_id=?", (pid, tid)).fetchone()[0] == "user"
     assert len(paths_of(lib, "Sam")) == 4
     # renaming a person carries their faces along
-    from familyphotos import server as srv_mod
+    from familyphotos import people
 
-    srv_mod._rename_person(lib, "Sam", "Samantha")
+    people.merge(lib, "Sam", "Samantha")
     assert lib.conn().execute("SELECT COUNT(*) FROM faces WHERE person='Samantha'").fetchone()[0] == len(sam)
     faces.match_all(lib)
     assert len(paths_of(lib, "Samantha")) == 4
@@ -282,6 +282,42 @@ def test_family_edits_dont_wait_for_face_finding(lib):
         c.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('edit_test', '1')")
         c.commit()  # raised "database is locked" when the job held its write lock for 100 photos at a time
         c.close()
+    finally:
+        gate.set()
+        job._thread.join(60)
+    assert job.state == "done", job.message
+
+
+def test_deleting_a_photo_while_faces_are_found(lib):
+    """Ben's case: delete a photo while face finding runs (and slows down for memory). It must not wait."""
+    import threading
+
+    from familyphotos import dupes, jobs
+
+    gate = threading.Event()
+    seen = []
+
+    class Slow(FakeEngine):
+        def analyze(self, img, hint=""):
+            seen.append(hint)
+            if len(seen) == 2:
+                gate.wait(20)
+            return super().analyze(img, hint)
+
+    eng = Slow()
+    job = FaceJob(Library(lib.drive_root, lib.lib_dir), engine_factory=lambda: eng).start()
+    for _ in range(200):
+        if len(seen) >= 2:
+            break
+        time.sleep(0.02)
+    try:
+        other = Library(lib.drive_root, lib.lib_dir)
+        pid = other.conn().execute("SELECT id FROM photos WHERE filename='old print.png'").fetchone()[0]
+        t0 = time.monotonic()
+        with jobs.user_action():
+            out = dupes.delete_files(other, [pid])
+        assert out["deleted"] == 1 and time.monotonic() - t0 < 3
+        other.close()
     finally:
         gate.set()
         job._thread.join(60)
