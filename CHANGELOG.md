@@ -2,6 +2,14 @@
 
 Each version starts with a short summary, most important change first.
 
+## 1.9.0 — 2026-12-20
+
+The full-screen viewer now shows up to 10 similar photos on the right, so you can jump between shots of the same moment, scene or burst in one click. Photos can also be turned left or right in the viewer: the picture turns on screen first, and the file only changes when you press Save. Turning a JPEG is lossless (only its rotation flag changes), the original is copied to _PhotoLibrary\backups first, and "Put the original back" undoes it.
+
+- Similar photos use the look fingerprints the duplicate finder already keeps, so nothing extra is read from the drive and it stays fast on big libraries. Exact copies of the same file are left out, because the viewer already lists them.
+- Click a similar photo to open it. The left arrow goes back to the one you started from.
+- Press R to turn right and Shift+R to turn left. Other file types (PNG, TIFF, WebP, BMP) are saved turned upright.
+
 ## 1.8.2 — 2026-12-20
 
 Scanning makes previews about twice as fast, and searching, the sidebar counts and the Duplicates list are quicker on a big library. Face finding now stays under the processor limit too: the face detector used to spread itself over every processor thread whatever the limit said, which could make the whole computer sluggish. In a test with 100,000 photos, a word search went from about 240 ms to 150 ms, the sidebar for a search from 630 ms to 265 ms, and finding duplicates from 1.4 s to 1.0 s.
