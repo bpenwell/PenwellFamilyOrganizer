@@ -11,6 +11,33 @@ Family Photos is now called Kinshelf, with a new logo: two photo albums and a fr
 - Pictures sharpened with AI are now marked "Kinshelf (Edited with AI)" in their file details.
 - Fixed: the big search box on the Photos page sometimes showed no suggestions or recent searches, when the app answered faster than the page finished loading.
 
+## 1.9.0 — 2026-12-20
+
+The full-screen viewer now shows up to 10 similar photos on the right, so you can jump between shots of the same moment, scene or burst in one click. Photos can also be turned left or right in the viewer: the picture turns on screen first, and the file only changes when you press Save. Turning a JPEG is lossless (only its rotation flag changes), the original is copied to _PhotoLibrary\backups first, and "Put the original back" undoes it.
+
+- Similar photos use the look fingerprints the duplicate finder already keeps, so nothing extra is read from the drive and it stays fast on big libraries. Exact copies of the same file are left out, because the viewer already lists them.
+- Click a similar photo to open it. The left arrow goes back to the one you started from.
+- Press R to turn right and Shift+R to turn left. Other file types (PNG, TIFF, WebP, BMP) are saved turned upright.
+
+## 1.8.2 — 2026-12-20
+
+Scanning makes previews about twice as fast, and searching, the sidebar counts and the Duplicates list are quicker on a big library. Face finding now stays under the processor limit too: the face detector used to spread itself over every processor thread whatever the limit said, which could make the whole computer sluggish. In a test with 100,000 photos, a word search went from about 240 ms to 150 ms, the sidebar for a search from 630 ms to 265 ms, and finding duplicates from 1.4 s to 1.0 s.
+
+- Previews are read from the photo at a quarter of its size before shrinking, instead of at half, which is just as sharp at 512 px and half the work.
+- A search with words is worked out once, then the count, the photos and every sidebar count use that result.
+- Duplicates only compare photos that share a fingerprint with another one, and count family tags in one go.
+- The face detector gets only the processor threads the limit allows, and follows the slider while it runs.
+
+## 1.8.1 — 2026-12-20
+
+Finding faces no longer fills up the computer's memory. The app read photos much faster than it could look for faces in them, and kept every opened photo waiting in memory, so on a big library memory kept climbing until the computer struggled; now only three photos wait at a time. There is also a new memory limit next to the processor limit, and the processor limit now covers the whole app on Windows, like Opera GX's limiter. When memory gets tight, long tasks give back what they can and go slower instead of freezing the computer, and say so.
+
+- Manage › Background work has a Memory limit slider (40% of this computer's memory to start). Above it, or when the computer's memory is nearly full, scanning, previews and face finding slow down and show a note.
+- The processor limit now applies to the whole app and every program it starts (whisper, ffmpeg), not just the long tasks.
+- The scan and video previews read only a few files ahead too, and face matching and grouping use less memory on libraries with many faces.
+- When memory is tight, the small cache of recently viewed pictures is emptied first.
+- A new version now shows up while the app is open, not only when it starts: the app checks GitHub again every 10 minutes or so. It never updates or restarts by itself, and the update card says when a long task is running.
+
 ## 1.8.0 — 2026-12-20
 
 Duplicates and Blurry photos are now much quicker to work through: you tick what to delete, the action bar stays at the top of the screen as you scroll, and Select all picks everything in the list. Deleting now removes files for good after you confirm (nothing waits in a Deleted folder any more), and every delete shows a progress bar with time left. Blurry photos fill the screen 16 big previews at a time, each with how blurry it is in %, and photos you mark as fine drop out of the list while you arrow through them in full screen. The app now suggests keeping the copy with the highest resolution and the better file name, and sets with people in them are never ticked for you.

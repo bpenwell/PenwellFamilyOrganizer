@@ -9,7 +9,6 @@ from __future__ import annotations
 import hashlib
 import os
 import threading
-from concurrent.futures import ThreadPoolExecutor
 
 from . import jobs
 from .catalog import Library
@@ -73,20 +72,20 @@ class Posters:
                     tile = None
                 return row, thumb_rel, tile
 
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                for row, thumb_rel, tile in pool.map(one, rows):
-                    if self.stop.is_set():
-                        break
-                    if thumb_rel:
-                        if tile:
-                            tiles.put_many([(thumb_rel, tile)])
-                        c.execute("UPDATE photos SET thumb=? WHERE id=?", (thumb_rel, row["id"]))
-                        self.done += 1
-                    else:
-                        c.execute("INSERT OR REPLACE INTO poster_failed VALUES (?, datetime('now'))", (row["id"],))
-                        self.failed += 1
-                    c.commit()
-                    self.ctl.progress(self.done + self.failed, self.total)
+            # at most a few videos ahead of saving (see jobs.prefetch)
+            for row, thumb_rel, tile in jobs.prefetch(one, rows, self.ctl, workers=2):
+                if self.stop.is_set():
+                    break
+                if thumb_rel:
+                    if tile:
+                        tiles.put_many([(thumb_rel, tile)])
+                    c.execute("UPDATE photos SET thumb=? WHERE id=?", (thumb_rel, row["id"]))
+                    self.done += 1
+                else:
+                    c.execute("INSERT OR REPLACE INTO poster_failed VALUES (?, datetime('now'))", (row["id"],))
+                    self.failed += 1
+                c.commit()
+                self.ctl.progress(self.done + self.failed, self.total)
             self.state = "stopped" if self.stop.is_set() else "done"
         except Exception:
             self.state = "failed"

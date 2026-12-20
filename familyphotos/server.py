@@ -641,7 +641,11 @@ class Handler(BaseHTTPRequestHandler):
                 "last_volume_id": paths.settings().get("last_volume_id"),
             })
         if path == "/api/jobs":
-            return self._json({"limit": jobs.cpu_limit(), "cpus": jobs.CPUS, "jobs": jobs.all_status()})
+            m = jobs.memory_status()
+            return self._json({"limit": jobs.cpu_limit(), "cpus": jobs.CPUS, "jobs": jobs.all_status(),
+                               "whole_app": jobs.whole_app_limited(),
+                               "memory": {"limit": jobs.mem_limit(), "total": m["total"], "app_bytes": m["app_bytes"],
+                                          "computer_pct": m["computer_pct"], "note": m["note"]}})
         if path == "/api/transcribe":
             return self._json(transcribe_status())
         m = re.match(r"^/api/transcript/(\d+)$", path)
@@ -654,7 +658,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/update":
             if params.get("check", [""])[0] == "1":
                 return self._json(updater.UPDATER.check(force=True))
-            return self._json(updater.UPDATER.status())
+            if os.environ.get("FAMILYPHOTOS_NO_UPDATE_CHECK"):
+                return self._json(updater.UPDATER.status())
+            return self._json(updater.UPDATER.refresh())
         if path == "/api/duplicates":
             lib = STATE.require_lib()
             similar = params.get("similar", ["1"])[0] != "0"
@@ -671,6 +677,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/blurry":
             lib = STATE.require_lib()
             return self._json(_cached(lib, "blurry", self.path, lambda: blurry_list(lib, params)))
+        if path.startswith("/api/similar/"):
+            lib = STATE.require_lib()
+            from . import similar
+
+            pid = int(path.rsplit("/", 1)[1])
+            n = max(1, min(20, int((params.get("n") or ["10"])[0])))
+            return self._json({"items": similar.similar(lib, pid, n, _catalog_generation(lib))})
         if path == "/api/delete":
             return self._json(STATE.deleting.status() if STATE.deleting else {"state": "none"})
         if path == "/api/deleted":
@@ -761,6 +774,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(updater.UPDATER.start_install(restart_into))
             except RuntimeError as e:
                 raise ApiError(409, str(e))
+        if path == "/api/jobs/mem-limit":
+            return self._json({"limit": jobs.set_mem_limit(int(body.get("limit", jobs.DEFAULT_MEM_LIMIT)))})
         if path == "/api/jobs/limit":
             return self._json({"limit": jobs.set_cpu_limit(int(body.get("limit", jobs.DEFAULT_LIMIT)))})
         m = re.match(r"^/api/jobs/([a-z_]+)/(pause|resume|stop)$", path)
@@ -817,6 +832,14 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, "Check the crop and confirm it first.")
             try:
                 return self._json(crop.apply(lib, int(body.get("id") or 0), body.get("box")))
+            except crop.CantCrop as e:
+                raise ApiError(409, str(e))
+        if path == "/api/rotate":
+            lib = STATE.require_lib()
+            if body.get("confirm") is not True:
+                raise ApiError(400, "Check the turned photo and confirm it first.")
+            try:
+                return self._json(crop.rotate(lib, int(body.get("id") or 0), int(body.get("turns") or 0)))
             except crop.CantCrop as e:
                 raise ApiError(409, str(e))
         if path == "/api/crop/undo":

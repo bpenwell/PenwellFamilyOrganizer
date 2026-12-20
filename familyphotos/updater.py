@@ -67,6 +67,16 @@ def exe_path() -> str | None:
     return None
 
 
+def _busy_jobs() -> list[str]:
+    """Long tasks running now: the update card says they stop and carry on after the restart."""
+    try:
+        from . import jobs
+
+        return [j["label"] for j in jobs.all_status() if j["state"] in ("working", "paused", "waiting")]
+    except Exception:
+        return []
+
+
 def install_blocker() -> str | None:
     """Why this copy can't update itself, or None if it can."""
     exe = exe_path()
@@ -110,6 +120,7 @@ class Updater:
         self.progress = 0.0
         self.error: str | None = None
         self._asset: dict | None = None
+        self._checking = False
 
     # -- checking
     def check(self, force: bool = False) -> dict:
@@ -156,6 +167,24 @@ class Updater:
             self.checked_at = time.time()
             return self.status()
 
+    def refresh(self) -> dict:
+        """The status now, and a check with GitHub in the background if the last one is older than
+        CHECK_EVERY. The open app asks for this regularly, so a new version shows up while it's in use,
+        not only when the app starts. It never installs anything by itself."""
+        with self.lock:
+            stale = time.time() - self.checked_at >= CHECK_EVERY and not self._checking and self.state == "idle"
+            if stale:
+                self._checking = True
+        if stale:
+            def run():
+                try:
+                    self.check(force=True)
+                finally:
+                    self._checking = False
+
+            threading.Thread(target=run, daemon=True).start()
+        return self.status()
+
     def status(self) -> dict:
         info = self.info or {}
         return {
@@ -169,6 +198,7 @@ class Updater:
             "check_error": info.get("error"),
             "checked_at": self.checked_at or None,
             "can_install": install_blocker() is None,
+            "busy_jobs": _busy_jobs(),
             "blocker": install_blocker(),
             "state": self.state,
             "progress": round(self.progress, 3),

@@ -194,3 +194,22 @@ def test_update_from_old_name_keeps_the_file_name(fake):
     assert u.state == "restarting", u.error
     assert os.path.basename(started[0]) == "Family Photos.exe"
     assert exe.read_bytes() == new_exe
+
+
+def test_new_version_found_while_the_app_is_open(fake):
+    """The open app asks for the status regularly; that checks GitHub again once the last check is old."""
+    exe, new_exe, release = fake
+    u = updater.Updater()
+    assert not u.check()["available"]  # nothing newer when the app started
+    release("99.0.0")
+    assert not u.refresh()["available"], "a recent check isn't repeated"
+    u.checked_at -= updater.CHECK_EVERY + 1
+    u.refresh()
+    for _ in range(100):
+        if u.status()["available"]:
+            break
+        time.sleep(0.05)
+    st = u.status()
+    assert st["available"] and st["latest"] == "99.0.0"
+    assert u.state == "idle", "it never installs by itself"
+    assert exe.read_bytes() == b"MZ old version"

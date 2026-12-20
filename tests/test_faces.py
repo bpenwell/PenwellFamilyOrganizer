@@ -233,3 +233,22 @@ def test_real_models_load():
 
     eng = faces.Engine()
     assert eng.analyze(Image.new("RGB", (640, 480), (120, 120, 120))) == []
+
+
+def test_face_finding_keeps_opencv_under_the_processor_limit(lib, monkeypatch):
+    from familyphotos import jobs
+
+    calls = []
+
+    class FakeCv2:
+        @staticmethod
+        def setNumThreads(n):
+            calls.append(n)
+
+    monkeypatch.setattr(faces, "cv2", FakeCv2)
+    monkeypatch.setattr(jobs, "CPUS", 8)
+    monkeypatch.setattr(jobs, "_limit", 25)
+    run_faces(lib)
+    assert calls and calls[0] == 2, "8 threads at 25% is 2 threads for the detector"
+    assert not any(getattr(f, "_faces", False) for f in jobs._listeners), "the live listener is removed afterwards"
+    jobs._limit = None

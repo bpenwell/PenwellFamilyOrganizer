@@ -24,12 +24,14 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `datefix.py` writes fixed dates into files (EXIF + file name) with backups and undo
   * `changelog.py` reads CHANGELOG.md for the in-app What's new
   * `dupes.py` exact and look-alike duplicates; keeper choice (resolution, then file name); permanent delete job
-  * `crop.py` hand crop from the viewer: confirm, backup, replace the file, undo
+  * `crop.py` hand crop and rotate from the viewer: confirm, backup, replace the file, undo (JPEG rotate is lossless)
+  * `similar.py` Similar photos in the viewer, ranked from the dupes look fingerprints (numpy, cached per catalog change)
   * `sharpen.py` AI-sharpened copies (Real-ESRGAN, downloaded once to the app data folder), saved next to the original
   * `aimark.py` the "Edited with AI" corner label and EXIF note for AI-changed pictures
   * `blur.py` sharpness score from each preview, Manage › Blurry photos and filter; "it's fine" marks (`photos.blur_ok`)
   * `jobs.py` pause / resume / stop, processor limit and time left for every long job; `jobs.run` runs programs
-    (whisper, ffmpeg) under a Windows job object CPU cap and suspends them on pause
+    (whisper, ffmpeg) under a Windows job object CPU cap and suspends them on pause; `jobs.prefetch` reads a few
+    items ahead (never `pool.map`, which reads everything at once); memory limit and whole-app CPU cap
   * `transcribe.py` speech to text for videos (whisper.cpp on this computer, 5-minute pieces, resumable),
     imports tapes the old transcribe.ps1 finished; segments in `transcript_segments`, .srt files in `_PhotoLibrary/transcripts`
   * `assets/` Kinshelf icon (`kinshelf.ico`, made from `web/logo.svg` by `tools/make_icons.py`)
@@ -53,7 +55,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   only through Library › Write fixed dates (`datefix.py`): preview, confirmation, backups in `_PhotoLibrary/backups/`,
   undo file in `_PhotoLibrary/plans/`. Duplicates match on `content_key` (the JPEG image data), which those writes,
   renames and moves don't change.
-* Cropping (`crop.py`) is done by hand in the viewer, never automatically. It replaces the photo file only after the
+* Cropping and rotating (`crop.py`) are done by hand in the viewer, never automatically. It replaces the photo file only after the
   family member checks a before/after and confirms; the original goes to `_PhotoLibrary/backups/` first, with an
   undo file in `_PhotoLibrary/plans/` and "Put the original back" in the viewer.
 * Any picture the app changes with AI (sharpening) is saved as a new copy next to the original, never over it,
@@ -64,4 +66,5 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   first, so each photo can be linked back to its untouched original on the master drive.
 * Any new long-running job uses a `jobs.Job` (call `checkpoint()` between pieces, `progress()` for time left) so the
   family can pause or stop it and the processor limit applies.
+* Work that reads files ahead of a slower step uses `jobs.prefetch`, not `ThreadPoolExecutor.map`.
 * Run `python -m pytest -q` before every commit.

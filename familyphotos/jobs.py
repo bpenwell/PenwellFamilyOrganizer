@@ -11,12 +11,19 @@ Every long-running job (scan, previews, look hashes, sharpness, faces, speech to
     Windows job object with a hard CPU cap (the same thing Opera GX's limiter does), at below-normal
     priority, and are suspended in place on pause. Elsewhere a stop/continue duty cycle does the capping.
 
+  * Work that reads files ahead of the slow step goes through `prefetch(fn, items, job)`, which keeps at most
+    a few results waiting. (`ThreadPoolExecutor.map` starts every item at once, so a fast reader in front
+    of a slow step piles up every decoded picture in memory.)
+  * `checkpoint()` also watches this computer's memory. Above `MEM_HIGH` percent in use, the job frees
+    what it can, reads nothing ahead and goes slower, and says so ("Memory is 93% full, going slower").
+
 The limit is "at most N% of this computer's processor for background work", set in Library › Background work.
 It is a setting of this computer (settings.json), not of the drive, because it is about this computer's fans.
 """
 from __future__ import annotations
 
 import collections
+import gc
 import os
 import subprocess
 import sys
@@ -68,6 +75,201 @@ def share_for(threads: int) -> float:
     return min(1.0, cpu_limit() / 100 * CPUS / max(1, threads))
 
 
+# ------------------------------------------------------------------ memory
+MEM_HIGH = 88           # percent of this computer's memory in use: background work slows down above this
+DEFAULT_MEM_LIMIT = 40  # the whole app (with whisper/ffmpeg) aims to use at most this % of this computer's memory
+MEM_WAIT = 1.5          # seconds to wait for memory to free up between two pieces of work when it is tight
+_mem_limit: int | None = None
+_mem_cache: dict = {}
+_mem_listeners: list = []  # called with no arguments when memory is tight (caches empty themselves)
+_programs: set = set()     # programs started by run(), counted in the app's memory
+
+
+def _win_memstatus():
+    import ctypes
+
+    class MEMORYSTATUSEX(ctypes.Structure):
+        _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+    st = MEMORYSTATUSEX()
+    st.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)) or not st.ullTotalPhys:
+        return None
+    return st.ullTotalPhys, st.ullAvailPhys
+
+
+def _read_system_memory() -> tuple[int, int] | None:
+    """(total bytes, available bytes) of this computer's memory, or None if unknown."""
+    if sys.platform == "win32":
+        return _win_memstatus()
+    try:
+        info = {}
+        with open("/proc/meminfo") as f:
+            for line in f:
+                k, v = line.split(":", 1)
+                info[k] = int(v.split()[0]) * 1024
+        return info["MemTotal"], info.get("MemAvailable", info.get("MemFree", 0))
+    except Exception:
+        return None
+
+
+def _rss(pid: int | None = None) -> int:
+    """Memory in use (working set) by one process, in bytes; 0 if unknown."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+
+            class PMC(ctypes.Structure):
+                _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD)] + [
+                    (n, ctypes.c_size_t) for n in ("PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage",
+                                                   "QuotaPagedPoolUsage", "QuotaPeakNonPagedPoolUsage",
+                                                   "QuotaNonPagedPoolUsage", "PagefileUsage", "PeakPagefileUsage")]
+
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            psapi = ctypes.WinDLL("psapi")
+            k32.OpenProcess.restype = wintypes.HANDLE
+            k32.GetCurrentProcess.restype = wintypes.HANDLE
+            h = k32.GetCurrentProcess() if pid is None else k32.OpenProcess(0x1000 | 0x0010, False, pid)
+            if not h:
+                return 0
+            pmc = PMC()
+            pmc.cb = ctypes.sizeof(PMC)
+            ok = psapi.GetProcessMemoryInfo(h, ctypes.byref(pmc), pmc.cb)
+            if pid is not None:
+                k32.CloseHandle(h)
+            return int(pmc.WorkingSetSize) if ok else 0
+        with open(f"/proc/{pid or 'self'}/status") as f:
+            for line in f:
+                if line.startswith("VmRSS:"):
+                    return int(line.split()[1]) * 1024
+    except Exception:
+        pass
+    return 0
+
+
+def mem_limit() -> int:
+    """The app's memory limit, as a percent of this computer's memory (100 = no limit)."""
+    global _mem_limit
+    if _mem_limit is None:
+        try:
+            _mem_limit = int(paths.settings().get("mem_limit", DEFAULT_MEM_LIMIT))
+        except Exception:
+            _mem_limit = DEFAULT_MEM_LIMIT
+    return max(10, min(100, _mem_limit))
+
+
+def set_mem_limit(pct: int) -> int:
+    global _mem_limit
+    pct = max(10, min(100, int(pct)))
+    _mem_limit = pct
+    _mem_cache.clear()
+    try:
+        s = paths.settings()
+        s["mem_limit"] = pct
+        paths.save_settings(s)
+    except OSError:
+        pass
+    return pct
+
+
+def memory_status() -> dict:
+    """How full this computer's memory is and how much the app uses, checked at most once a second."""
+    t = time.monotonic()
+    if _mem_cache and t - _mem_cache.get("_t", 0) < 1.0:
+        return _mem_cache
+    out: dict = {"_t": t, "total": 0, "computer_pct": None, "app_bytes": 0, "app_pct": None,
+                 "limit": mem_limit(), "tight": False, "note": ""}
+    try:
+        sysm = _read_system_memory()
+        app = _rss() + sum(_rss(p.pid) for p in list(_programs) if p.poll() is None)
+        out["app_bytes"] = app
+        if sysm:
+            total, avail = sysm
+            out["total"] = total
+            out["computer_pct"] = round(100.0 * (total - avail) / total, 1)
+            out["app_pct"] = round(100.0 * app / total, 1)
+            if out["limit"] < 100 and out["app_pct"] >= out["limit"]:
+                out["tight"] = True
+                out["note"] = (f"Kinshelf is using {app / 1024**3:.1f} GB, its memory limit, "
+                               "so background work is going slower.")
+            elif out["computer_pct"] >= MEM_HIGH:
+                out["tight"] = True
+                out["note"] = (f"This computer's memory is {round(out['computer_pct'])}% full, "
+                               "so background work is going slower.")
+    except Exception:
+        pass
+    _mem_cache.clear()
+    _mem_cache.update(out)
+    return _mem_cache
+
+
+def memory_percent() -> float | None:
+    """How full this computer's memory is (0-100). None if unknown."""
+    return memory_status()["computer_pct"]
+
+
+def memory_tight() -> bool:
+    return bool(memory_status()["tight"])
+
+
+def on_memory_tight(fn) -> None:
+    """Register something to call (for example, emptying a cache) when memory is tight."""
+    _mem_listeners.append(fn)
+
+
+def free_memory() -> None:
+    for fn in list(_mem_listeners):
+        try:
+            fn()
+        except Exception:
+            pass
+    gc.collect()
+
+
+def prefetch(fn, items, job: "Job | None" = None, workers: int = 2, ahead: int | None = None):
+    """Like ``pool.map(fn, items)`` (same order), but with at most ``ahead`` results waiting to be used.
+
+    While memory is tight, nothing is read ahead: each item is started only when the one before is used.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    ahead = max(1, ahead if ahead is not None else workers + 1)  # results read and not yet used, at most
+    it = iter(items)
+    queue: collections.deque = collections.deque()
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        def fill(limit: int) -> None:
+            while len(queue) < limit:
+                try:
+                    item = next(it)
+                except StopIteration:
+                    return
+                queue.append(pool.submit(fn, item))
+
+        try:
+            fill(1 if memory_tight() else ahead)
+            while True:
+                if not queue:
+                    fill(1)
+                if not queue:
+                    return
+                result = queue.popleft().result()
+                if job is not None and job.stopping:
+                    yield result
+                    return
+                # `ahead` counts the result being used too; while memory is tight nothing is read ahead
+                fill(0 if memory_tight() else ahead - 1)
+                yield result
+                del result
+        finally:
+            for f in queue:
+                f.cancel()
+
+
 def threads_for_program() -> int:
     """How many threads to give a program like whisper: enough to use the allowed share, at least one."""
     return max(1, min(CPUS, round(CPUS * cpu_limit() / 100)))
@@ -100,6 +302,7 @@ class Job:
         self._samples: collections.deque = collections.deque(maxlen=60)
         self._tl = threading.local()  # each worker thread paces itself
         self.waiting_for = ""
+        self.memory_note = ""          # shown while memory is tight
 
     # -- control
     @property
@@ -159,8 +362,27 @@ class Job:
             if nap > 0.0005:
                 self.stop.wait(nap)
         ok = self.wait_while_paused()
+        if ok:
+            self.ease_memory()
         self._tl.last = time.monotonic()
         return ok
+
+    def ease_memory(self) -> None:
+        """When this computer's memory is nearly full: free caches and go slower for a moment."""
+        st = memory_status()
+        if not st["tight"]:
+            self.memory_note = ""
+            return
+        self.memory_note = st["note"]
+        free_memory()
+        _mem_cache.clear()  # measure again after freeing
+        self._hold()
+        deadline = time.monotonic() + MEM_WAIT
+        while time.monotonic() < deadline and not self.stop.is_set():
+            self.stop.wait(0.25)
+            if not memory_tight():
+                break
+        self._release()
 
     def check(self) -> None:
         """Like checkpoint(), but raises Stopped."""
@@ -217,6 +439,7 @@ class Job:
                 "waiting" if self.waiting_for else "working"
         return {"key": self.key, "label": self.label, "state": state, "done": round(self.done, 1),
                 "total": round(self.total, 1), "unit": self.unit, "detail": self.detail,
+                "memory_note": self.memory_note,
                 "eta_seconds": None if eta is None else round(eta), "can_pause": self.can_pause,
                 "elapsed": round(self.active_seconds())}
 
@@ -285,7 +508,7 @@ def resume_all() -> None:
 class _WinJob:
     """A Windows job object with a hard CPU cap that can be changed while the program runs."""
 
-    def __init__(self):
+    def __init__(self, priority: bool = True):
         import ctypes
         from ctypes import wintypes
 
@@ -295,7 +518,8 @@ class _WinJob:
         if not self.handle:
             raise OSError("CreateJobObject failed")
         self.ctypes = ctypes
-        self._kill_on_close_and_priority()
+        if priority:
+            self._kill_on_close_and_priority()
 
     def _kill_on_close_and_priority(self) -> None:
         ct = self.ctypes
@@ -338,6 +562,40 @@ class _WinJob:
         self.k32.CloseHandle(self.handle)
 
 
+_app_job: "_WinJob | None" = None
+
+
+def limit_whole_app() -> bool:
+    """Opera GX style: put the whole app (and every program it starts) under the processor limit.
+
+    On Windows the app's own process joins a job object with a hard CPU cap, so even the parts of the app
+    that don't pace themselves can't take more than the limit. The cap follows the slider at once. Elsewhere
+    the background jobs pace themselves (checkpoint) and programs get a stop/continue duty cycle.
+    """
+    global _app_job
+    if sys.platform != "win32" or _app_job is not None:
+        return _app_job is not None
+    try:
+        from ctypes import wintypes
+
+        j = _WinJob(priority=False)
+        j.k32.GetCurrentProcess.restype = wintypes.HANDLE
+        j.k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        if not j.k32.AssignProcessToJobObject(j.handle, j.k32.GetCurrentProcess()):
+            j.close()
+            return False
+        j.cap(cpu_limit())
+        _listeners.append(j.cap)
+        _app_job = j
+        return True
+    except Exception:
+        return False
+
+
+def whole_app_limited() -> bool:
+    return _app_job is not None
+
+
 def _suspend(proc: subprocess.Popen, on: bool) -> None:
     if proc.poll() is not None:
         return
@@ -366,6 +624,7 @@ def run(cmd: list[str], job: Job | None, threads: int = 1, on_line=None, cwd: st
         kw["creationflags"] = 0x08000000 | 0x00004000  # CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
                             cwd=cwd, **kw)
+    _programs.add(proc)
     winjob = None
     listener = None
     if sys.platform == "win32":
@@ -417,6 +676,7 @@ def run(cmd: list[str], job: Job | None, threads: int = 1, on_line=None, cwd: st
         reader.join(timeout=2)
         return proc.returncode
     finally:
+        _programs.discard(proc)
         if listener in _listeners:
             _listeners.remove(listener)
         if proc.poll() is None:

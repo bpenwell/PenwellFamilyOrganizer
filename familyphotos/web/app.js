@@ -348,22 +348,37 @@ function jobRow(j, after) {
     h('div', { class: 'job-top' }, h('b', {}, j.label),
       h('span', { class: 'small muted' }, [JOB_STATE[j.state], jobCounts(j), j.state === 'working' ? fmtEta(j.eta_seconds) : ''].filter(Boolean).join(' · '))),
     j.total ? h('div', { class: 'bar' }, h('i', { style: { width: pct + '%' } })) : null,
-    j.detail || j.current ? h('div', { class: 'small muted', style: { wordBreak: 'break-all' } }, j.detail || j.current) : null,
+    j.memory_note && live ? h('div', { class: 'small warn memory-note' }, j.memory_note) : null,
+    (j.detail || j.current) && j.detail !== j.memory_note ? h('div', { class: 'small muted', style: { wordBreak: 'break-all' } }, j.detail || j.current) : null,
     j.message && !live ? h('div', { class: 'small muted' }, j.message) : null,
     live ? h('div', { class: 'row' },
       j.can_pause ? (j.state === 'paused' ? h('button', { onclick: act('resume') }, 'Resume') : h('button', { onclick: act('pause') }, 'Pause')) : null,
       h('button', { onclick: act('stop'), title: 'Stop now. What is finished is kept; starting again carries on from here.' }, 'Stop')) : null);
 }
-function limitControl(limit, cpus) {
+function limitControl(limit, cpus, wholeApp) {
   const out = h('span', { class: 'small' }, `${limit}%`);
-  const range = h('input', { type: 'range', min: 10, max: 100, step: 5, value: limit, 'aria-label': 'Processor limit for background work' });
+  const range = h('input', { type: 'range', min: 10, max: 100, step: 5, value: limit, 'aria-label': 'Processor limit for Kinshelf' });
   range.addEventListener('input', () => { out.textContent = range.value >= 100 ? 'No limit' : `${range.value}%`; });
-  range.addEventListener('change', () => api('/api/jobs/limit', { limit: Number(range.value) }).then((r) => toast(r.limit >= 100 ? 'Background work can use the whole processor.' : `Background work now uses at most ${r.limit}% of the processor.`)));
+  range.addEventListener('change', () => api('/api/jobs/limit', { limit: Number(range.value) }).then((r) => toast(r.limit >= 100 ? 'Kinshelf can use the whole processor.' : `Kinshelf now uses at most ${r.limit}% of the processor.`)));
   if (limit >= 100) out.textContent = 'No limit';
   return h('div', { class: 'limit' },
-    h('div', {}, 'Processor limit for background work'),
+    h('div', {}, 'Processor limit'),
     h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Quiet'), range, h('span', { class: 'small muted' }, 'Fast'), out),
-    h('div', { class: 'small muted' }, `Keeps the computer cool and quiet while long tasks run. It changes running tasks at once. This computer has ${cpus} processor threads.`));
+    h('div', { class: 'small muted' }, `Keeps the computer cool, quiet and responsive. ${wholeApp ? 'It applies to the whole app and every program it starts, ' : 'It applies to long tasks and the programs they start, '}and changes running tasks at once. This computer has ${cpus} processor threads.`));
+}
+function memoryControl(mem) {
+  if (!mem || !mem.total) return null;
+  const gb = (b) => (b / 1024 ** 3).toFixed(1);
+  const label = (v) => v >= 100 ? 'No limit' : `${v}% (${gb(mem.total * v / 100)} GB)`;
+  const out = h('span', { class: 'small' }, label(mem.limit));
+  const range = h('input', { type: 'range', min: 10, max: 100, step: 5, value: mem.limit, 'aria-label': 'Memory limit for Kinshelf' });
+  range.addEventListener('input', () => { out.textContent = label(Number(range.value)); });
+  range.addEventListener('change', () => api('/api/jobs/mem-limit', { limit: Number(range.value) }).then((r) => toast(r.limit >= 100 ? 'Kinshelf can use all the memory it needs.' : `Kinshelf now slows its background work above ${label(r.limit)} of memory.`)));
+  return h('div', { class: 'limit' },
+    h('div', {}, 'Memory limit'),
+    h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Light'), range, h('span', { class: 'small muted' }, 'Fast'), out),
+    h('div', { class: 'small muted' }, `Kinshelf is using ${gb(mem.app_bytes)} GB of this computer's ${gb(mem.total)} GB${mem.computer_pct != null ? `, and the computer's memory is ${Math.round(mem.computer_pct)}% full` : ''}. Above the limit, or when the computer's memory is nearly full, long tasks give back memory and go slower instead of freezing the computer.`),
+    mem.note ? h('div', { class: 'small warn memory-note' }, mem.note) : null);
 }
 async function jobsPanel(box) {
   box = box || h('div', { class: 'panel jobs' });
@@ -372,7 +387,7 @@ async function jobsPanel(box) {
   const refresh = () => jobsPanel(box);
   const live = st.jobs.filter((j) => ['working', 'paused', 'waiting', 'stopping'].includes(j.state));
   const anyRunning = live.some((j) => j.state === 'working' || j.state === 'waiting');
-  put(box, limitControl(st.limit, st.cpus),
+  put(box, limitControl(st.limit, st.cpus, st.whole_app), memoryControl(st.memory),
     live.length > 1 ? h('div', { class: 'row', style: { margin: '10px 0' } },
       anyRunning ? h('button', { onclick: async () => { await api('/api/jobs/pause-all', {}); refresh(); } }, 'Pause everything')
         : h('button', { onclick: async () => { await api('/api/jobs/resume-all', {}); refresh(); } }, 'Resume everything')) : null,
@@ -1011,6 +1026,7 @@ document.addEventListener('keydown', (e) => {
   const it = vItems()[viewerIdx];
   if (it && viewerReview === 'blurry' && (e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopPropagation(); viewerMarkFine(it); }
   if (it && viewerReview && e.key === 'Delete') { e.preventDefault(); viewerDelete(it); }
+  if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && $('.viewer')._turn) { e.preventDefault(); $('.viewer')._turn(e.shiftKey ? -1 : 1); }
 });
 function closeViewer() {
   const v = $('.viewer');
@@ -1079,7 +1095,7 @@ async function renderViewer() {
     h('div', { class: UNCERTAIN.has(d.date_source) ? 'warn small' : 'muted small' }, 'Date from ', SOURCE_LABEL[d.date_source] || 'unknown', ' ',
       h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => fixDateDialog([it.id], renderViewer) }, 'Wrong date?')),
     ageLine ? h('div', { class: 'small', style: { marginTop: '4px' } }, 'Ages: ', ageLine) : null,
-    d.last_crop ? h('div', { class: 'small muted', style: { marginTop: '4px' } }, `Cropped in the app ${fmtDate(d.last_crop.made, true)}. `,
+    d.last_crop ? h('div', { class: 'small muted', style: { marginTop: '4px' } }, `${d.last_crop.kind === 'rotate' ? 'Rotated' : 'Cropped'} in the app ${fmtDate(d.last_crop.made, true)}. `,
       h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => undoCropDialog(it) }, 'Put the original back')) : null,
     d.sharpened_from ? h('div', { class: 'small ai-note', style: { marginTop: '4px' } }, 'AI-sharpened copy of ', d.sharpened_from.filename, '. ',
       h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => compareDialog(d.sharpened_from, { id: it.id, filename: d.filename }) }, 'Compare with the original')) : null,
@@ -1123,10 +1139,61 @@ async function renderViewer() {
       org ? h('button', { style: { marginTop: '6px' }, onclick: () => storyDialog(d, renderViewer) }, 'Add a story') : null),
     d.dupes.length ? h('div', { style: { marginTop: '14px' } }, h('div', { class: 'small muted' }, 'Same file also at'), d.dupes.map((x) => h('div', { class: 'small' }, x.path))) : null,
     !d.browser_can_show && d.kind === 'video' ? h('p', { class: 'small warn' }, 'This video format may not play in the browser. Open it from the folder instead.') : null);
+  if (it.kind === 'photo' && org && d.can_crop) addRotate(v, it, media);
+  if (it.kind === 'photo') similarPanel(it, info);
   if (it.kind === 'video') {
     const tb = await transcriptBox(it, media);
     if (tb && vItems()[viewerIdx] === it && info.isConnected) add(info, tb);
   }
+}
+
+// Similar photos: the closest look-alikes in the whole library, from the fingerprints the duplicate finder keeps.
+async function similarPanel(it, info) {
+  const box = h('div', { class: 'similar' }, h('div', { class: 'small muted' }, 'Similar photos'), h('div', { class: 'small muted' }, 'Looking…'));
+  add(info, box);
+  const r = await api(`/api/similar/${it.id}?n=10`).catch(() => null);
+  if (!box.isConnected || vItems()[viewerIdx] !== it) return;
+  if (!r || !r.items.length) { put(box, h('div', { class: 'small muted' }, 'Similar photos'), h('div', { class: 'small muted' }, 'None that look close.')); return; }
+  const list = r.items;
+  put(box, h('div', { class: 'small muted' }, 'Similar photos'),
+    h('div', { class: 'similar-grid' }, list.map((x, k) => h('button', {
+      class: 'similar-tile', title: `${x.filename} · ${fmtDate(x.taken_at)} · ${x.closeness}% alike`,
+      onclick: () => openViewerList([it, ...list], k + 1, viewerOnClose, null),
+    }, x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: x.filename, loading: 'lazy' }) : h('span', {}, x.filename),
+    h('span', { class: 'similar-pct' }, `${x.closeness}%`)))));
+}
+
+// Rotate: turn the picture on screen first; the file only changes when "Save" is pressed. The original is
+// copied to _PhotoLibrary/backups and "Put the original back" undoes it, like a crop.
+let viewerTurns = 0;
+let viewerTurnId = null;
+function addRotate(v, it, media) {
+  if (viewerTurnId !== it.id) { viewerTurns = 0; viewerTurnId = it.id; }
+  const stage = v.querySelector('.stage');
+  if (!stage || stage.querySelector('.rotate-tools')) return;
+  const bar = h('div', { class: 'rotate-tools' });
+  const show = () => {
+    const t = ((viewerTurns % 4) + 4) % 4;
+    media.style.transform = t ? `rotate(${t * 90}deg)` : '';
+    media.classList.toggle('turned', t % 2 === 1);
+    put(bar,
+      h('button', { title: 'Turn left (Shift+R)', 'aria-label': 'Turn left', onclick: () => turn(-1) }, '↺'),
+      h('button', { title: 'Turn right (R)', 'aria-label': 'Turn right', onclick: () => turn(1) }, '↻'),
+      t ? [h('button', { class: 'primary', onclick: (e) => save(e.currentTarget, t) }, 'Save rotation to the file'),
+        h('button', { onclick: () => { viewerTurns = 0; show(); } }, 'Cancel')] : null);
+  };
+  const turn = (d) => { viewerTurns += d; show(); };
+  const save = async (btn, t) => {
+    const r = await busy(btn, 'Saving…', () => guard(() => api('/api/rotate', { id: it.id, turns: t, confirm: true })));
+    if (!r) return;
+    viewerTurns = 0;
+    BUST[it.id] = Date.now().toString(36);
+    toast('Rotated. The original is in _PhotoLibrary\\backups, and "Put the original back" undoes it.');
+    renderViewer();
+  };
+  v._turn = turn;
+  show();
+  add(stage, bar);
 }
 
 // ---------------------------------------------------------------- crop by hand
@@ -1221,7 +1288,7 @@ function confirmCrop(it, d, img, box) {
 }
 
 function undoCropDialog(it) {
-  modal('Put the original back?', h('p', {}, 'The photo file goes back to exactly how it was before the crop.'),
+  modal('Put the original back?', h('p', {}, 'The photo file goes back to exactly how it was before it was cropped or rotated in the app.'),
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async () => {
       if (!await guard(() => api('/api/crop/undo', { id: it.id }))) return;
       close();
@@ -1404,6 +1471,7 @@ async function facePanel(v, people) {
         ? `Looking for faces: ${job.done.toLocaleString()} of ${job.total.toLocaleString()} photos, ${plural(job.faces, 'face')} so far${job.paused ? ' · paused' : job.eta_seconds != null ? ' · ' + fmtEta(job.eta_seconds) : ''}`
         : job.state === 'matching' ? 'Matching faces to the people you\'ve named…' : job.state === 'grouping' ? 'Grouping look-alike faces…' : 'Starting…'),
       job.state === 'finding' ? h('div', { class: 'bar', style: { margin: '6px 0' } }, h('i', { style: { width: pct + '%' } })) : null,
+      job.memory_note ? h('div', { class: 'small warn memory-note' }, job.memory_note) : null,
       h('div', { class: 'small muted', style: { wordBreak: 'break-all' } }, job.current || ''),
       h('div', { class: 'row' },
         job.state === 'finding' ? h('button', { onclick: async () => { await api(`/api/jobs/faces/${job.paused ? 'resume' : 'pause'}`, {}).catch(() => null); viewPeople(v); } }, job.paused ? 'Resume' : 'Pause') : null,
@@ -2460,7 +2528,8 @@ function renderUpdateBar() {
         : h('a', { href: u.url, target: '_blank', rel: 'noopener' }, 'Download from GitHub'),
       h('button', { onclick: () => whatsNew(u) }, 'What\'s new'),
       h('button', { onclick: () => { UPD.dismissed = u.latest; renderUpdateBar(); } }, 'Later')),
-    !u.can_install && u.blocker ? h('div', { class: 'small muted' }, u.blocker) : null);
+    !u.can_install && u.blocker ? h('div', { class: 'small muted' }, u.blocker) : null,
+    u.can_install && u.busy_jobs && u.busy_jobs.length ? h('div', { class: 'small muted' }, `${u.busy_jobs.join(', ')} ${u.busy_jobs.length > 1 ? 'are' : 'is'} running. The app never restarts by itself; if you update now, it stops and you can start it again afterwards to carry on where it left off.`) : null);
 }
 // a small, safe Markdown subset for release notes: paragraphs, "- " bullets, ### headings, **bold**, [links](https://…)
 function mdInline(text) {
@@ -2557,7 +2626,9 @@ function updatesPanel() {
     h('div', { class: 'row' }, h('button', { onclick: async () => { out.textContent = 'Checking…'; show(await checkUpdate(true)); } }, 'Check for updates'),
       h('button', { onclick: () => showChangelog(false) }, 'What\'s new in each version')), out);
 }
-setInterval(() => checkUpdate(false), 15 * 60 * 1000);
+// the server checks GitHub at most every 10 minutes; asking often means a new version shows up while the app is open
+setInterval(() => checkUpdate(false), 5 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(false); });
 checkUpdate(false);
 noticeUpdated();
 setTimeout(() => checkUpdate(false), 20000); // the first check runs in the background at start-up
