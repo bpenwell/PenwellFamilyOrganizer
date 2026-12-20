@@ -317,6 +317,49 @@ def _find_mvhd(f, start: int, end: int) -> str | None:
     return None
 
 
+def mp4_duration_ms(path: str) -> int | None:
+    """How long an MP4/MOV runs, from its 'mvhd' atom (a few small reads, the video itself isn't loaded)."""
+    try:
+        with open(path, "rb") as f:
+            size_total = os.fstat(f.fileno()).st_size
+            pos = 0
+            while pos + 8 <= size_total:
+                f.seek(pos)
+                size, typ = struct.unpack(">I4s", f.read(8))
+                header = 8
+                if size == 1:
+                    size = struct.unpack(">Q", f.read(8))[0]
+                    header = 16
+                elif size == 0:
+                    size = size_total - pos
+                if size < header:
+                    return None
+                if typ == b"moov":
+                    inner, end = pos + header, pos + size
+                    while inner + 8 <= end:
+                        f.seek(inner)
+                        isize, ityp = struct.unpack(">I4s", f.read(8))
+                        if isize < 8:
+                            return None
+                        if ityp == b"mvhd":
+                            version = f.read(4)[0]
+                            if version == 1:
+                                f.read(16)
+                                scale, dur = struct.unpack(">IQ", f.read(12))
+                            else:
+                                f.read(8)
+                                scale, dur = struct.unpack(">II", f.read(8))
+                            if not scale or dur in (0, 0xFFFFFFFF, 0xFFFFFFFFFFFFFFFF):
+                                return None
+                            return int(dur * 1000 / scale)
+                        inner += isize
+                    return None
+                pos += size
+    except (OSError, struct.error, IndexError):
+        return None
+    return None
+
+
 # ---------------------------------------------------------------- main entry
 
 

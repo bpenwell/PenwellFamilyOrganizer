@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import (__version__, blur, changelog, claude_tags, crop, datefix, drives, dupes, faces, inventory, jobs, merge,
-               metadata, paths, posters, search, sharpen, thumbcache, transcribe, updater)
+               metadata, paths, posters, search, sharpen, thumbcache, transcribe, updater, videos)
 from .catalog import Library
 from .scanner import ScanJob
 
@@ -701,6 +701,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/onthisday":
             lib = STATE.require_lib()
             return self._json(_cached(lib, "onthisday", self.path, lambda: on_this_day(lib, params)))
+        if path == "/api/videos":
+            lib = STATE.require_lib()
+            return self._json(_cached(lib, "videos", self.path, lambda: videos.find_videos(lib, params)))
         if path == "/api/photos":
             lib = STATE.require_lib()
             return self._json(_cached(lib, "photos", self.path, lambda: search.find_photos(lib, params)))

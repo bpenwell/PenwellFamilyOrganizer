@@ -1,0 +1,150 @@
+/* videos.js: the Videos tab. Every video on the drive as a card with its preview, length, tape number,
+ * date and people, browsable by year, tape and person. The search box at the top searches the videos and
+ * what was said in them (from Tape transcription); a matching line opens the video at that moment.
+ * Loaded after app.js and uses its helpers ($, h, put, add, api, S, PREF, fmtDate, fmtClock, fmtHours,
+ * thumbSrc, openViewerList, syncRoute, routeKey, toast). */
+const VID = { q: '', year: null, tape: null, tag: null, order: 'desc', items: [], total: 0, seq: 0, tagName: {} };
+
+function videoRoute(p) {
+  if (VID.q) p.set('q', VID.q);
+  if (VID.year) p.set('year', VID.year);
+  if (VID.tape != null) p.set('tape', VID.tape);
+  if (VID.tag) p.set('tag', VID.tag);
+  if (VID.order !== 'desc') p.set('order', VID.order);
+}
+function videoApplyRoute(p) {
+  VID.q = p.get('q') || '';
+  VID.year = p.get('year') || null;
+  VID.tape = p.get('tape') || null;
+  VID.tag = p.get('tag') || null;
+  VID.order = p.get('order') || 'desc';
+}
+function videoQuery(extra = {}) {
+  const p = new URLSearchParams();
+  if (VID.q) p.set('q', VID.q);
+  if (VID.year) p.set('year', VID.year);
+  if (VID.tape != null) p.set('tape', VID.tape);
+  if (VID.tag) p.set('tag', VID.tag);
+  p.set('order', VID.order);
+  for (const [k, v] of Object.entries(extra)) p.set(k, v);
+  return p.toString();
+}
+
+// typing in the header box while on this tab
+function videoSearch(text) {
+  VID.q = text.trim();
+  renderView();
+}
+// "12 videos match too" on the Photos tab: the same search here
+function openVideosFor(q, year) {
+  VID.q = q || ''; VID.year = year || null; VID.tape = null; VID.tag = null;
+  openTab('videos');
+}
+
+const fmtLength = (ms) => (ms ? fmtClock(ms) : '');
+
+function viewVideos(v) {
+  put(v, h('div', { class: 'layout videos-page' },
+    h('aside', { class: 'side', id: 'vside' }, h('div', { class: 'muted small' }, 'Loading…')),
+    h('main', { class: 'content' },
+      h('div', { class: 'chips', id: 'vchips' }),
+      h('div', { id: 'vgrid', class: 'vgrid' }),
+      h('div', { id: 'vmore' }))));
+  loadVideos(true);
+}
+
+async function loadVideos(reset) {
+  const seq = ++VID.seq;
+  if (reset) { syncRoute(); shownKey = routeKey(location.hash); }
+  const offset = reset ? 0 : VID.items.length;
+  let r = null, err = null;
+  try { r = await api('/api/videos?' + videoQuery({ offset, limit: 200 })); } catch (e) { err = e; }
+  if (seq !== VID.seq || S.view !== 'videos') return;
+  const grid = $('#vgrid');
+  if (!grid) return;
+  if (!r) {
+    put(grid, h('div', { class: 'panel' }, h('p', { class: 'bad' }, `Couldn't load the videos: ${err ? err.message : 'no answer'}`),
+      h('button', { onclick: () => loadVideos(true) }, 'Try again')));
+    return;
+  }
+  if (reset) { VID.items = []; put(grid); }
+  const from = VID.items.length;
+  VID.items.push(...r.items);
+  VID.total = r.total;
+  if (reset) { videoSide(r); videoChips(r); }
+  if (!VID.items.length) {
+    put(grid, h('div', { class: 'empty' }, VID.q || VID.year || VID.tape || VID.tag
+      ? 'No videos match that. Try fewer words, or clear the filters.'
+      : 'No videos found on this drive yet.'));
+  }
+  for (let i = from; i < VID.items.length; i++) add(grid, videoCard(VID.items[i], i));
+  const more = $('#vmore');
+  if (more) put(more, VID.items.length < VID.total
+    ? h('button', { class: 'vmore', onclick: () => loadVideos(false) }, `Show more (${(VID.total - VID.items.length).toLocaleString()} left)`) : null);
+}
+
+function setVid(k, val) {
+  VID[k] = VID[k] != null && String(VID[k]) === String(val) ? null : val;
+  renderView();
+}
+
+function videoSide(r) {
+  const side = $('#vside');
+  if (!side) return;
+  put(side);
+  const f = r.facets;
+  const row = (label, n, on, onclick) => h('div', { class: 'facet' + (on ? ' on' : ''), onclick }, h('span', {}, label), h('span', { class: 'n' }, n.toLocaleString()));
+  const section = (title, rows) => { if (rows.length) add(side, h('h3', {}, title), rows); };
+  const hrs = r.total_ms ? ` · ${fmtHours(r.total_ms / 1000)}` : '';
+  add(side, h('div', { class: 'small muted vsum' }, `${r.total.toLocaleString()} ${r.total === 1 ? 'video' : 'videos'}${hrs}`,
+    r.said ? h('br') : null, r.said ? `${r.said.toLocaleString()} with what was said` : null));
+  const ord = h('select', { 'aria-label': 'Sort order' },
+    [['desc', 'Newest first'], ['asc', 'Oldest first'], ['tape', 'By tape number']].map(([k, l]) => h('option', { value: k, selected: VID.order === k }, l)));
+  ord.addEventListener('change', () => { VID.order = ord.value; renderView(); });
+  add(side, h('h3', {}, 'Sort'), ord);
+  section('Years', f.years.map((y) => row(y.y, y.n, String(VID.year) === String(y.y), () => setVid('year', y.y))));
+  section('Tapes', f.tapes.map((t) => row(`Tape ${t.tape}`, t.n, String(VID.tape) === String(t.tape), () => setVid('tape', t.tape))));
+  for (const p of f.people) VID.tagName[String(p.id)] = p.name;
+  section('People', f.people.map((p) => row(p.name, p.n, String(VID.tag) === String(p.id), () => setVid('tag', p.id))));
+}
+
+function videoChips(r) {
+  const box = $('#vchips');
+  if (!box) return;
+  put(box);
+  for (const c of r.chips) {
+    const kind = c.type === 'tag' ? c.group : c.type === 'years' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' ? 'look' : c.type === 'tape' ? 'tape' : 'words';
+    add(box, h('span', { class: 'chip', title: c.type === 'tag' ? `Tagged ${c.label}, or "${c.phrase}" was said` : null }, h('b', {}, kind), c.label));
+  }
+  const filterChip = (label, k) => add(box, h('span', { class: 'chip' }, h('b', {}, 'filter'), label,
+    h('button', { 'aria-label': 'Remove filter', onclick: () => { VID[k] = null; renderView(); } }, '×')));
+  if (VID.year) filterChip(`Year ${VID.year}`, 'year');
+  if (VID.tape != null) filterChip(`Tape ${VID.tape}`, 'tape');
+  if (VID.tag) filterChip(VID.tagName[String(VID.tag)] || 'Person', 'tag');
+  add(box, h('span', { class: 'spacer' }), h('span', { class: 'muted small total' }, `${r.total.toLocaleString()} ${r.total === 1 ? 'video' : 'videos'}`),
+    VID.q || VID.year || VID.tape || VID.tag ? h('button', { class: 'link', onclick: () => { VID.q = ''; VID.year = null; VID.tape = null; VID.tag = null; renderView(); } }, 'Clear all') : null);
+}
+
+function openVideo(idx, ms) {
+  const it = VID.items[idx];
+  if (ms != null) viewerSeek = { id: it.id, ms };
+  openViewerList(VID.items, idx);
+}
+
+function videoCard(it, idx) {
+  const title = it.tape != null ? `Tape ${it.tape}` : it.filename.replace(/\.[^.]+$/, '');
+  const said = it.transcript === 'done' ? 'Transcribed' : it.transcript === 'partial' ? 'Partly transcribed' : it.transcript === 'failed' ? 'No sound' : '';
+  return h('div', { class: 'vcard' },
+    h('button', { class: 'vthumb', title: it.filename, 'aria-label': `Play ${title}`, onclick: () => openVideo(idx) },
+      it.thumb ? h('img', { src: thumbSrc(it.id, it.thumb), loading: 'lazy', decoding: 'async', alt: '' }) : h('span', { class: 'vnoimg' }, '▶'),
+      it.duration_ms ? h('span', { class: 'vlen' }, fmtLength(it.duration_ms)) : null,
+      h('span', { class: 'vplay', 'aria-hidden': 'true' }, '▶')),
+    h('div', { class: 'vmeta' },
+      h('div', { class: 'vtitle', title: it.filename }, title),
+      h('div', { class: 'small muted' }, it.taken_at ? fmtDate(it.taken_at) : 'Unknown date', said ? ` · ${said}` : ''),
+      it.people && it.people.length ? h('div', { class: 'small vpeople' }, it.people.map((n) => n.split('/').pop()).join(', ')) : null,
+      it.hits ? h('div', { class: 'vhits' },
+        it.hits.lines.map((l) => h('button', { class: 'vhit', title: 'Play from here', onclick: () => openVideo(idx, l.start_ms) },
+          h('span', { class: 'tt' }, fmtClock(l.start_ms)), ' ', l.text)),
+        it.hits.n > it.hits.lines.length ? h('div', { class: 'small muted' }, `and ${(it.hits.n - it.hits.lines.length).toLocaleString()} more`) : null) : null));
+}

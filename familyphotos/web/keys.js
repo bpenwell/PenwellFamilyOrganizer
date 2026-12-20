@@ -2,18 +2,19 @@
    ($, h, modal, S, renderView, openTab, cycleTheme, setSide, sideOpen, onSearchHome).
    The photo viewer's own keys (arrows, Escape) stay in app.js; this file only lists them in the help. */
 (function () {
-  const TAB_KEYS = { p: 'photos', e: 'events', o: 'people', r: 'review', m: 'manage' };
-  const NUM_TABS = ['photos', 'events', 'people', 'review', 'manage'];
+  const TAB_KEYS = { p: 'photos', v: 'videos', e: 'events', o: 'people', r: 'review', m: 'manage' };
+  const NUM_TABS = ['photos', 'videos', 'events', 'people', 'review', 'manage'];
   const GROUPS = [
     ['Anywhere', [
       [['/'], 'Jump to the search box'],
       [['?'], 'Show this list of shortcuts'],
       [['g', 'p'], 'Go to Photos'],
+      [['g', 'v'], 'Go to Videos'],
       [['g', 'e'], 'Go to Events'],
       [['g', 'o'], 'Go to People'],
       [['g', 'r'], 'Go to Review'],
       [['g', 'm'], 'Go to Manage'],
-      [['1'], '…', '5', 'Go to a tab (1 = Photos … 5 = Manage)'],
+      [['1'], '…', '6', 'Go to a tab (1 = Photos, 2 = Videos … 6 = Manage)'],
       [['t'], 'Switch light / dark look'],
     ]],
     ['Photos', [
@@ -108,7 +109,7 @@
     if (k === '/') { e.preventDefault(); focusSearch(); }
     else if (k === '?') { e.preventDefault(); shortcutsHelp(); }
     else if (k === 'g' || k === 'G') { pendingG = Date.now(); }
-    else if (k >= '1' && k <= '5' && k.length === 1) { e.preventDefault(); goTab(NUM_TABS[Number(k) - 1]); }
+    else if (k >= '1' && k <= '6' && k.length === 1) { e.preventDefault(); goTab(NUM_TABS[Number(k) - 1]); }
     else if (k === 'f' || k === 'F') {
       if (S.view === 'photos' && $('#filters-btn')) { e.preventDefault(); setSide(!sideOpen()); }
     } else if (k === 't' || k === 'T') { if ($('#theme-btn') || $('#tabs')) cycleTheme(); }
