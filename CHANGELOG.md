@@ -2,6 +2,27 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.2.0 — 2026-12-20
+
+Photos you don't want can now be archived instead of deleted: everywhere you could delete (Duplicates, Blurry photos, the viewer, and several photos picked on the Photos tab) you now choose Archive or Delete for good. Archived photos move to _PhotoLibrary\Archive on the same drive and leave searches, the Photos views, events, people and every count, but keep their tags, faces and stories. The new Archive tab lists them with the free space on the drive, and puts them back where they were or deletes them for good, with a progress bar. Archived photos still show in a photo's Similar photos and in Duplicates, marked "Archived".
+
+- Archive or delete: one question for both, with Archive as the safe choice. Deleting for good asks a second, clear question first.
+- Photos tab: pick several photos (Ctrl or Shift click) and use "Archive or delete…" on the bar at the bottom.
+- Archive tab: pick photos one by one, a page at a time or all, then "Put back" or "Delete for good…". Sort by when they were archived, when they were taken or by size. Each one shows the folder it came from.
+- The space bar on the Archive tab shows how full the drive is and how much the Archive takes, so you know what deleting would free.
+- Files older versions put in _PhotoLibrary\Deleted can be moved into the Archive with one button (on the Archive tab, and Manage › Old Deleted folder).
+- Every archived photo keeps a record of where it was, so it can always be traced back to its original on the master drive.
+- Duplicates no longer show a set whose other copies are all archived already, and never suggest keeping an archived copy.
+- Keyboard: G then A, or 6, opens the Archive tab.
+
+## 2.0.3 — 2026-12-20
+
+While the app is working, a strip along the bottom of the window now says what it is doing, such as "Loading photos…" or "Working: Finding faces · 42% · about 5 min left". It has a thicker bar that fills up for background jobs and moves while something loads. It floats over the page, so nothing on the screen jumps when it comes and goes, and it replaces the thin line at the top.
+
+- Details on the strip opens Background work, where you can pause, stop or set the processor limit.
+- Messages and selection bars at the bottom move up while the strip shows, so they aren't covered.
+- The Duplicates and Blurry photos cards on Manage say "Loading…" while their counts are worked out.
+
 ## 2.0.2 — 2026-12-20
 
 People are easier to keep tidy: typing "Sam and Alex" or "Sam, Alex" now adds two separate people, and the People tab offers to merge names that are the same person ("sam" and "Sam Sample") and to split names that hold several people. Searching for several people ("Sam, Alex, Jo") now shows the photos with the most of them first, instead of nothing when nobody is in one photo all together. Deleting or tagging while face finding or a scan runs no longer waits on them: background work steps aside for your change, and if the catalog is still busy, the app tries once more by itself. Face finding also picks up where it stopped after you close or update the app, still paused if you had paused it.

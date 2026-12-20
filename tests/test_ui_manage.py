@@ -179,3 +179,18 @@ def test_photos_tab_multi_select_archive(page, env):  # noqa: F811
     page.click("#tabs button[data-tab=archive]")
     page.wait_for_selector(".archive-view:has-text('2 photos set aside')")
     assert not page.errors
+
+
+def test_working_strip_at_the_bottom(page):
+    """A slow request shows a working strip fixed to the bottom of the window that says what is loading."""
+    page.evaluate("""() => { const f = window.fetch; window.fetch = (u, o) => String(u).includes('/api/duplicates')
+        ? new Promise((r) => setTimeout(r, 1500)).then(() => f(u, o)) : f(u, o); }""")
+    before = page.locator("h2.manage-title").bounding_box()
+    page.click(".tool-card[data-tool=dupes]")
+    page.wait_for_selector("#workbar.on .wb-text:has-text('Looking for duplicates')")
+    # along the bottom edge, once it has slid in
+    page.wait_for_function("Math.abs(document.querySelector('#workbar').getBoundingClientRect().bottom - innerHeight) <= 1")
+    page.wait_for_selector(".dup")
+    page.wait_for_function("!document.querySelector('#workbar .wb-text').textContent.includes('Looking for duplicates')")
+    assert before is not None
+    assert not page.errors
