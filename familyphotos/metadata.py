@@ -417,7 +417,9 @@ def make_thumbnail(abs_path: str, out_path: str, size: int = 512) -> bool:
     try:
         with Image.open(abs_path) as img:
             try:
-                img.draft("RGB", (size * 2, size * 2))
+                # JPEGs decode at 1/2, 1/4 or 1/8 size for free; the smallest that is still at least `size`
+                # is plenty for a LANCZOS reduce to `size`, and twice as fast as decoding at 2x
+                img.draft("RGB", (size, size))
             except Exception:
                 pass
             img = ImageOps.exif_transpose(img)

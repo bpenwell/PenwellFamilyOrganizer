@@ -246,6 +246,19 @@ class Engine:
         return out
 
 
+def _cap_opencv_threads():
+    def cap(_pct=None) -> None:
+        if cv2 is not None:
+            try:
+                cv2.setNumThreads(jobs.threads_for_program())
+            except Exception:
+                pass
+
+    cap._faces = True
+    cap()
+    return cap
+
+
 def load_for_faces(lib: Library, row) -> tuple[Image.Image | None, str]:
     """The photo, upright, at about detector size. Falls back to the 512 px preview."""
     if row["kind"] == "photo":
@@ -616,6 +629,10 @@ class FaceJob:
             todo = self._todo()
             self.total = len(todo)
             lib.meta_set("faces_enabled", "1")
+            # OpenCV spreads the detector over every processor thread unless told otherwise, which went
+            # straight past the processor limit: give it only the threads the limit allows, live
+            cap_threads = _cap_opencv_threads()
+            jobs._listeners.append(cap_threads)
             engine = self.engine_factory()
             store = crop_store(lib)
             crops: list = []
@@ -671,6 +688,9 @@ class FaceJob:
             self.state = "error"
             self.message = f"{type(e).__name__}: {e}"
         finally:
+            for fn in list(jobs._listeners):
+                if getattr(fn, "_faces", False):
+                    jobs._listeners.remove(fn)
             self.current = ""
             self.finished = time.time()
             self.ctl.finish({"done": "done", "cancelled": "stopped"}.get(self.state, "failed"))
