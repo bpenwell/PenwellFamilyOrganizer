@@ -270,15 +270,24 @@ main.manage-tool:has(.blur-view) { max-width: none; }
 .ai-note { color: #c9a7ff; }
 
 /* subtle loading */
-#loadbar { position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 100; pointer-events: none; opacity: 0; transition: opacity .2s;
-  background: linear-gradient(90deg, transparent, var(--accent), transparent); background-size: 40% 100%; background-repeat: no-repeat; }
-#loadbar.on { opacity: 1; animation: loadbar 1.1s ease-in-out infinite; }
-@keyframes loadbar { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+/* the working strip along the bottom: floats over the page, so nothing moves when it shows */
+#workbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; background: var(--panel); border-top: 1px solid var(--line);
+  box-shadow: 0 -2px 10px rgba(0,0,0,.08); transform: translateY(100%); transition: transform .18s ease; pointer-events: none; }
+#workbar.on { transform: none; pointer-events: auto; }
+#workbar .wb-track { height: 5px; background: var(--line); overflow: hidden; }
+#workbar .wb-track i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .4s ease; }
+#workbar.indeterminate .wb-track i { width: 35% !important; animation: workbar 1.2s ease-in-out infinite; }
+@keyframes workbar { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+#workbar .wb-row { display: flex; align-items: center; gap: 10px; padding: 5px 16px; font-size: 13px; min-height: 28px; }
+#workbar .wb-text { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.working #toast { bottom: 54px; }
+body.working .actionbar { bottom: 52px; }
+body.working .sharpen-status { bottom: 52px; }
 button.busy { cursor: progress; opacity: .75; }
 button.busy::after { content: ""; display: inline-block; width: 10px; height: 10px; margin-left: 8px; vertical-align: -1px;
   border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { #loadbar.on, button.busy::after { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #workbar.indeterminate .wb-track i, button.busy::after { animation: none; } #workbar { transition: none; } }
 .tier-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
 .tier { text-align: left; padding: 10px 12px; border-radius: 10px; }
 .tier.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }

@@ -2,6 +2,13 @@
 
 Each version starts with a short summary, most important change first.
 
+## 1.9.1 — 2026-12-20
+
+While the app is working, a strip along the bottom of the window now says what it is doing, such as "Loading photos…" or "Working: Finding faces · 42% · about 5 min left". It has a thicker bar that fills up for background jobs and moves while something loads. It floats over the page, so nothing on the screen jumps when it comes and goes, and it replaces the thin line at the top.
+
+- Details on the strip opens Background work, where you can pause, stop or set the processor limit.
+- Messages and selection bars at the bottom move up while the strip shows, so they aren't covered.
+
 ## 1.9.0 — 2026-12-20
 
 The full-screen viewer now shows up to 10 similar photos on the right, so you can jump between shots of the same moment, scene or burst in one click. Photos can also be turned left or right in the viewer: the picture turns on screen first, and the file only changes when you press Save. Turning a JPEG is lossless (only its rotation flag changes), the original is copied to _PhotoLibrary\backups first, and "Put the original back" undoes it.

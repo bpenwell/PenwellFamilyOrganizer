@@ -137,3 +137,18 @@ def test_viewer_similar_photos_and_rotate(page, env):  # noqa: F811
     page.wait_for_selector("#toast:has-text('Rotated')")
     page.wait_for_selector(".viewer :text('Rotated in the app')")
     assert not page.errors
+
+
+def test_working_strip_at_the_bottom(page):
+    """A slow request shows a working strip fixed to the bottom of the window that says what is loading."""
+    page.evaluate("""() => { const f = window.fetch; window.fetch = (u, o) => String(u).includes('/api/duplicates')
+        ? new Promise((r) => setTimeout(r, 1500)).then(() => f(u, o)) : f(u, o); }""")
+    before = page.locator("h2.manage-title").bounding_box()
+    page.click(".tool-card[data-tool=dupes]")
+    page.wait_for_selector("#workbar.on .wb-text:has-text('Looking for duplicates')")
+    box = page.locator("#workbar").bounding_box()
+    assert abs(box["y"] + box["height"] - 800) <= 2  # along the bottom edge
+    page.wait_for_selector(".dup")
+    page.wait_for_function("!document.querySelector('#workbar .wb-text').textContent.includes('Looking for duplicates')")
+    assert before is not None
+    assert not page.errors
