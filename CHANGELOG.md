@@ -9,6 +9,7 @@ The full-screen viewer now shows up to 10 similar photos on the right, so you ca
 - Similar photos use the look fingerprints the duplicate finder already keeps, so nothing extra is read from the drive and it stays fast on big libraries. Exact copies of the same file are left out, because the viewer already lists them.
 - Click a similar photo to open it. The left arrow goes back to the one you started from.
 - Press R to turn right and Shift+R to turn left. Other file types (PNG, TIFF, WebP, BMP) are saved turned upright.
+
 ## 1.8.1 — 2026-12-20
 
 Finding faces no longer fills up the computer's memory. The app read photos much faster than it could look for faces in them, and kept every opened photo waiting in memory, so on a big library memory kept climbing until the computer struggled; now only three photos wait at a time. There is also a new memory limit next to the processor limit, and the processor limit now covers the whole app on Windows, like Opera GX's limiter. When memory gets tight, long tasks give back what they can and go slower instead of freezing the computer, and say so.
