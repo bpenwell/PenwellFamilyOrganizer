@@ -1,0 +1,99 @@
+"""Run the Kinshelf website on this computer, with fake payments and a fake mailbox.
+
+    python website/dev_server.py            then open http://localhost:8080
+    python website/dev_server.py --port 9000 --reset
+
+Nothing leaves the computer: "payments" go to a fake card page, emails are printed here and
+shown at /dev-inbox.html, and accounts are kept in website/.local/store.json.
+"""
+import argparse
+import mimetypes
+import shutil
+import sys
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE / "backend"))
+
+from kinshelf_web.app import App, Request  # noqa: E402
+from kinshelf_web.config import Settings  # noqa: E402
+
+SITE = HERE / "site"
+LOCAL = HERE / ".local"
+
+
+def make_handler(app):
+    class Handler(BaseHTTPRequestHandler):
+        def _api(self):
+            url = urllib.parse.urlsplit(self.path)
+            n = int(self.headers.get("Content-Length") or 0)
+            req = Request(self.command, url.path, dict(urllib.parse.parse_qsl(url.query)),
+                          dict(self.headers.items()), self.rfile.read(n) if n else b"")
+            status, headers, body = app.handle(req)
+            self.send_response(status)
+            for k, v in headers.items():
+                self.send_header(k, v)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _static(self):
+            path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
+            if path.endswith("/"):
+                path += "index.html"
+            f = (SITE / path.lstrip("/")).resolve()
+            if not f.is_relative_to(SITE) or not f.is_file():
+                f = SITE / "404.html"
+                self.send_response(404)
+            else:
+                self.send_response(200)
+            data = f.read_bytes()
+            self.send_header("Content-Type", mimetypes.guess_type(f.name)[0] or "application/octet-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(data)
+
+        def do_GET(self):
+            self._api() if self.path.startswith("/api/") else self._static()
+
+        do_HEAD = _static
+
+        def do_POST(self):
+            if self.path.startswith("/api/"):
+                self._api()
+            else:
+                self.send_error(405)
+
+        def log_message(self, fmt, *args):
+            if self.path.startswith("/api/"):
+                super().log_message(fmt, *args)
+
+    return Handler
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--port", type=int, default=8080)
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--reset", action="store_true", help="forget local accounts, orders and emails")
+    a = p.parse_args(argv)
+    if a.reset and LOCAL.exists():
+        shutil.rmtree(LOCAL)
+    site_url = f"http://localhost:{a.port}"
+    app = App(Settings(site_url=site_url, store="file", store_path=str(LOCAL / "store.json"),
+                       mail="outbox", outbox_dir=str(LOCAL / "outbox"), payments="mock"))
+    srv = ThreadingHTTPServer((a.host, a.port), make_handler(app))
+    print(f"Kinshelf website (local test mode): {site_url}\n"
+          f"Mock mailbox: {site_url}/dev-inbox.html   Stop with Ctrl+C", flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

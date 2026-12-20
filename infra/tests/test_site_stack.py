@@ -1,0 +1,65 @@
+"""The CDK stack builds, and keeps the cheap, safe choices. Skipped when aws-cdk-lib isn't installed."""
+import sys
+from pathlib import Path
+
+import pytest
+
+cdk = pytest.importorskip("aws_cdk")
+from aws_cdk.assertions import Match, Template  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from kinshelf_infra.site_stack import KinshelfSiteStack  # noqa: E402
+
+
+def make(**context):
+    app = cdk.App(context={"ssmPrefix": "/kinshelf", **context})
+    return Template.from_stack(KinshelfSiteStack(app, "T", env=cdk.Environment(account="111111111111",
+                                                                              region="us-east-1")))
+
+
+def test_pay_per_use_only():
+    t = make()
+    t.has_resource_properties("AWS::DynamoDB::GlobalTable", {"BillingMode": "PAY_PER_REQUEST"})
+    t.has_resource_properties("AWS::Lambda::Function", {
+        "Runtime": "python3.13", "Architectures": ["arm64"], "Handler": "kinshelf_web.lambda_entry.handler",
+        "Environment": {"Variables": Match.object_like({"KINSHELF_PAYMENTS": "stripe", "KINSHELF_STORE": "dynamodb"})}})
+    t.has_resource_properties("AWS::Lambda::Url", {"AuthType": "NONE"})
+    t.has_resource_properties("AWS::CloudFront::Distribution", {"DistributionConfig": Match.object_like(
+        {"PriceClass": "PriceClass_100", "DefaultRootObject": "index.html"})})
+    for kind in ("AWS::ApiGateway::RestApi", "AWS::ApiGatewayV2::Api", "AWS::EC2::NatGateway",
+                 "AWS::ElasticLoadBalancingV2::LoadBalancer", "AWS::EC2::VPC", "AWS::SecretsManager::Secret"):
+        t.resource_count_is(kind, 0)
+
+
+def test_bucket_is_private_and_accounts_are_kept():
+    t = make()
+    t.has_resource_properties("AWS::S3::Bucket", {"PublicAccessBlockConfiguration": {
+        "BlockPublicAcls": True, "BlockPublicPolicy": True, "IgnorePublicAcls": True, "RestrictPublicBuckets": True}})
+    t.has_resource("AWS::DynamoDB::GlobalTable", {"DeletionPolicy": "Retain"})
+
+
+def test_api_route_and_origin_secret():
+    t = make()
+    dist = list(t.find_resources("AWS::CloudFront::Distribution").values())[0]["Properties"]["DistributionConfig"]
+    assert [b["PathPattern"] for b in dist["CacheBehaviors"]] == ["/api/*"]
+    headers = [h for o in dist["Origins"] for h in o.get("OriginCustomHeaders", [])]
+    assert [h["HeaderName"] for h in headers] == ["X-Origin-Secret"]
+
+
+def test_local_test_pages_are_not_deployed():
+    t = make()
+    # the bucket deployment excludes the fake checkout and mailbox
+    from kinshelf_infra import site_stack
+    assert "mock-checkout.html" in site_stack.LOCAL_ONLY_PAGES and "dev-inbox.html" in site_stack.LOCAL_ONLY_PAGES
+    t.resource_count_is("Custom::CDKBucketDeployment", 1)
+
+
+def test_optional_budget_and_domain():
+    t = make()
+    t.resource_count_is("AWS::Budgets::Budget", 0)
+    t = make(alertEmail="alerts@example.com", mailDomain="example.com", domainName="www.example.com",
+             certificateArn="arn:aws:acm:us-east-1:111111111111:certificate/abc")
+    t.has_resource_properties("AWS::Budgets::Budget", {"Budget": Match.object_like({"TimeUnit": "MONTHLY"})})
+    t.resource_count_is("AWS::SES::EmailIdentity", 1)
+    t.has_resource_properties("AWS::CloudFront::Distribution", {"DistributionConfig": Match.object_like(
+        {"Aliases": ["www.example.com"]})})

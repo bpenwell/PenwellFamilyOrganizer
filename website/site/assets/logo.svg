@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Kinshelf</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#245a6b"/>
+      <stop offset="1" stop-color="#173c4a"/>
+    </linearGradient>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9fd3e6"/>
+      <stop offset="1" stop-color="#d9eef4"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#bg)"/>
+  <!-- album spine, left -->
+  <rect x="44" y="70" width="40" height="122" rx="7" fill="#e9a23b"/>
+  <rect x="44" y="92" width="40" height="8" fill="#c9821f"/>
+  <rect x="44" y="160" width="40" height="8" fill="#c9821f"/>
+  <!-- framed photo, middle -->
+  <rect x="94" y="88" width="84" height="104" rx="8" fill="#fbf4e6"/>
+  <rect x="104" y="98" width="64" height="72" rx="3" fill="url(#sky)"/>
+  <circle cx="150" cy="116" r="10" fill="#ef7f5a"/>
+  <path d="M104 170 L104 152 L124 132 L140 148 L150 140 L168 158 L168 170 Z" fill="#3f8f6b"/>
+  <!-- leaning album, right -->
+  <g transform="rotate(14 214 192)">
+    <rect x="188" y="84" width="30" height="108" rx="6" fill="#d9634c"/>
+    <rect x="188" y="104" width="30" height="7" fill="#b54a36"/>
+  </g>
+  <!-- the shelf -->
+  <rect x="30" y="190" width="196" height="14" rx="7" fill="#fbf4e6"/>
+</svg>
