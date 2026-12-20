@@ -58,6 +58,19 @@ def close_window() -> None:
             pass
 
 
+def icon_path() -> str | None:
+    """The Kinshelf icon for the window and taskbar (bundled into the exe, or assets/ when run from source)."""
+    import sys
+
+    here = os.path.dirname(os.path.abspath(__file__))
+    for base in (getattr(sys, "_MEIPASS", None), os.path.dirname(here)):
+        if base:
+            p = os.path.join(base, "assets", "kinshelf.ico")
+            if os.path.isfile(p):
+                return p
+    return None
+
+
 def run_window(url: str, on_closed) -> bool:
     """Open the window and block until it is closed. Returns False if no window could be shown."""
     try:
@@ -70,16 +83,17 @@ def run_window(url: str, on_closed) -> bool:
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
     except Exception:
         pass
-    from . import __version__
+    from . import APP_NAME, __version__
 
-    win = webview.create_window(f"Family Photos {__version__}", url, min_size=(800, 560),
+    win = webview.create_window(f"{APP_NAME} {__version__}", url, min_size=(800, 560),
                                 text_select=True, **_saved_geometry())
     WINDOW["w"] = win
     win.events.closing += lambda: _save_geometry(win)
     win.events.closed += on_closed
     storage = os.path.join(paths.app_data_dir(), "webview")
     try:
-        webview.start(gui="edgechromium" if os.name == "nt" else None, private_mode=False, storage_path=storage)
+        kw = {"icon": icon_path()} if icon_path() else {}
+        webview.start(gui="edgechromium" if os.name == "nt" else None, private_mode=False, storage_path=storage, **kw)
     except Exception as e:
         log.exception("desktop window failed: %s", e)
         WINDOW["w"] = None

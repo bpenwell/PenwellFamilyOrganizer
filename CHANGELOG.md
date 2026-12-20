@@ -1,6 +1,15 @@
-# What's new in Family Photos
+# What's new in Kinshelf
 
 Each version starts with a short summary, most important change first.
+
+## 2.0.0 — 2026-12-20
+
+Family Photos is now called Kinshelf, with a new logo: two photo albums and a framed photo on a shelf. The new name and icon show in the window title, the taskbar, the top of every page and the downloaded file, which is now Kinshelf.exe. Nothing else changes: your drives, tags, people, settings and catalog are all kept, and this update installs from the usual update card. A copy you already have keeps its file name (Family Photos.exe) after updating, so shortcuts keep working; you can rename it to Kinshelf.exe while the app is closed.
+
+- New Kinshelf icon for the exe, the window and the taskbar, and the logo next to the library name at the top of the app.
+- The README.txt written into a new drive's _PhotoLibrary folder now says to open Kinshelf.exe (or Family Photos.exe on older copies).
+- Pictures sharpened with AI are now marked "Kinshelf (Edited with AI)" in their file details.
+- Fixed: the big search box on the Photos page sometimes showed no suggestions or recent searches, when the app answered faster than the page finished loading.
 
 ## 1.9.0 — 2026-12-20
 

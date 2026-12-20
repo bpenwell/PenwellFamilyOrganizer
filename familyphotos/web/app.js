@@ -1,5 +1,5 @@
 'use strict';
-/* Family Photos: single-page app. No build step, no outside libraries. */
+/* Kinshelf (formerly Family Photos): single-page app. No build step, no outside libraries. */
 
 // ---------------------------------------------------------------- helpers
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -137,12 +137,16 @@ async function boot() {
 }
 
 // ---------------------------------------------------------------- drive picker
+const APP_NAME = 'Kinshelf';
+function brand() {
+  return h('h1', { class: 'brand' }, h('img', { src: '/logo.svg', alt: '', width: 40, height: 40 }), APP_NAME);
+}
 let showOtherDrives = false;
 async function showPicker(fromRoute) {
   S.lib = null;
   if (fromRoute !== true && location.hash && location.hash !== '#/') history.pushState(null, '', '#/');
   const root = h('div', { class: 'picker' },
-    h('h1', {}, 'Family Photos'),
+    brand(),
     h('div', { id: 'drives' }, h('div', { class: 'muted' }, 'Looking for drives…')));
   put(app(), root);
   const data = await guard(() => api('/api/drives'));
@@ -353,9 +357,9 @@ function jobRow(j, after) {
 }
 function limitControl(limit, cpus, wholeApp) {
   const out = h('span', { class: 'small' }, `${limit}%`);
-  const range = h('input', { type: 'range', min: 10, max: 100, step: 5, value: limit, 'aria-label': 'Processor limit for Family Photos' });
+  const range = h('input', { type: 'range', min: 10, max: 100, step: 5, value: limit, 'aria-label': 'Processor limit for Kinshelf' });
   range.addEventListener('input', () => { out.textContent = range.value >= 100 ? 'No limit' : `${range.value}%`; });
-  range.addEventListener('change', () => api('/api/jobs/limit', { limit: Number(range.value) }).then((r) => toast(r.limit >= 100 ? 'Family Photos can use the whole processor.' : `Family Photos now uses at most ${r.limit}% of the processor.`)));
+  range.addEventListener('change', () => api('/api/jobs/limit', { limit: Number(range.value) }).then((r) => toast(r.limit >= 100 ? 'Kinshelf can use the whole processor.' : `Kinshelf now uses at most ${r.limit}% of the processor.`)));
   if (limit >= 100) out.textContent = 'No limit';
   return h('div', { class: 'limit' },
     h('div', {}, 'Processor limit'),
@@ -367,13 +371,13 @@ function memoryControl(mem) {
   const gb = (b) => (b / 1024 ** 3).toFixed(1);
   const label = (v) => v >= 100 ? 'No limit' : `${v}% (${gb(mem.total * v / 100)} GB)`;
   const out = h('span', { class: 'small' }, label(mem.limit));
-  const range = h('input', { type: 'range', min: 10, max: 100, step: 5, value: mem.limit, 'aria-label': 'Memory limit for Family Photos' });
+  const range = h('input', { type: 'range', min: 10, max: 100, step: 5, value: mem.limit, 'aria-label': 'Memory limit for Kinshelf' });
   range.addEventListener('input', () => { out.textContent = label(Number(range.value)); });
-  range.addEventListener('change', () => api('/api/jobs/mem-limit', { limit: Number(range.value) }).then((r) => toast(r.limit >= 100 ? 'Family Photos can use all the memory it needs.' : `Family Photos now slows its background work above ${label(r.limit)} of memory.`)));
+  range.addEventListener('change', () => api('/api/jobs/mem-limit', { limit: Number(range.value) }).then((r) => toast(r.limit >= 100 ? 'Kinshelf can use all the memory it needs.' : `Kinshelf now slows its background work above ${label(r.limit)} of memory.`)));
   return h('div', { class: 'limit' },
     h('div', {}, 'Memory limit'),
     h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Light'), range, h('span', { class: 'small muted' }, 'Fast'), out),
-    h('div', { class: 'small muted' }, `Family Photos is using ${gb(mem.app_bytes)} GB of this computer's ${gb(mem.total)} GB${mem.computer_pct != null ? `, and the computer's memory is ${Math.round(mem.computer_pct)}% full` : ''}. Above the limit, or when the computer's memory is nearly full, long tasks give back memory and go slower instead of freezing the computer.`),
+    h('div', { class: 'small muted' }, `Kinshelf is using ${gb(mem.app_bytes)} GB of this computer's ${gb(mem.total)} GB${mem.computer_pct != null ? `, and the computer's memory is ${Math.round(mem.computer_pct)}% full` : ''}. Above the limit, or when the computer's memory is nearly full, long tasks give back memory and go slower instead of freezing the computer.`),
     mem.note ? h('div', { class: 'small warn memory-note' }, mem.note) : null);
 }
 async function jobsPanel(box) {
@@ -548,6 +552,7 @@ function showLibrary() {
   const reviewCount = S.lib.stats.review;
   put(app(),
     h('header', { class: 'top' },
+      h('img', { class: 'logo', src: '/logo.svg', alt: APP_NAME, title: APP_NAME, width: 24, height: 24 }),
       h('button', { class: 'title', title: 'Search home', onclick: () => { S.q = ''; S.mode = 'search'; resetFilterOnly(); S.view = 'photos'; search.value = ''; renderView(); } }, S.lib.name || 'Family Photos'),
       h('div', { class: 'search' }, search),
       h('nav', { class: 'tabs', id: 'tabs' }, TABS.map(([k, label]) =>
@@ -2573,7 +2578,7 @@ async function showChangelog(onlyCurrent) {
   if (!c || !c.versions.length) return;
   const vs = onlyCurrent ? c.versions.filter((v) => v.version === c.current) : c.versions;
   if (!vs.length) return;
-  modal(onlyCurrent ? `Updated to version ${c.current}` : 'What\'s new in Family Photos', h('div', { class: 'notes' }, vs.map(versionNotes)),
+  modal(onlyCurrent ? `Updated to version ${c.current}` : `What's new in ${APP_NAME}`, h('div', { class: 'notes' }, vs.map(versionNotes)),
     (close) => [h('button', { class: 'primary', onclick: close }, onlyCurrent ? 'Got it' : 'Close')]);
 }
 async function noticeUpdated() {
@@ -2603,7 +2608,7 @@ async function installUpdate() {
       UPD.status = st; renderUpdateBar();
       if (st.state === 'failed') return;
     } else if (gone > 90) {
-      put($('#update-bar'), h('div', {}, 'The new version didn\'t start. Open Family Photos.exe again.'));
+      put($('#update-bar'), h('div', {}, `The new version didn't start. Open ${APP_NAME} again.`));
       return;
     }
   }
@@ -2617,7 +2622,7 @@ function updatesPanel() {
     else out.textContent = `You have the newest version (${u.current}).`;
   };
   return h('div', { class: 'panel' },
-    h('p', { class: 'muted' }, `This is version ${UPD.status ? UPD.status.current : '…'}. The app checks GitHub for a new version when it starts and every hour. Updating downloads the new Family Photos.exe, swaps it in next to this one, and restarts. Your photos, tags and catalog are not touched.`),
+    h('p', { class: 'muted' }, `This is version ${UPD.status ? UPD.status.current : '…'}. The app checks GitHub for a new version when it starts and every hour. Updating downloads the new version, swaps it in for this one (same file name, so shortcuts keep working), and restarts. Your photos, tags and catalog are not touched.`),
     h('div', { class: 'row' }, h('button', { onclick: async () => { out.textContent = 'Checking…'; show(await checkUpdate(true)); } }, 'Check for updates'),
       h('button', { onclick: () => showChangelog(false) }, 'What\'s new in each version')), out);
 }
@@ -2628,4 +2633,10 @@ checkUpdate(false);
 noticeUpdated();
 setTimeout(() => checkUpdate(false), 20000); // the first check runs in the background at start-up
 
-boot().catch((e) => { put(app(), h('div', { class: 'picker' }, h('h1', {}, 'Family Photos'), h('p', { class: 'bad' }, e.message))); });
+function start() {
+  boot().catch((e) => { put(app(), h('div', { class: 'picker' }, brand(), h('p', { class: 'bad' }, e.message))); });
+}
+// Start once suggest.js, home.js, keys.js and gallery.js have run too: their functions are only used if
+// present, so a fast first answer from the server could otherwise draw the search page without suggestions.
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+else start();
