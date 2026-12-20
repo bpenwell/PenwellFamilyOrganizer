@@ -210,7 +210,8 @@ def test_name_a_face_group(page):
 
     lib = srv_mod.STATE.lib
     run_faces(lib)
-    page.click("nav.tabs button:has-text('People')")
+    page.click("nav.tabs button:has-text('Manage')")
+    page.click(".place-card[data-place=people]")
     page.wait_for_selector(".facegroup .face")
     card = page.locator(".facegroup").first
     card.locator(".face").nth(1).click()
@@ -349,6 +350,7 @@ def test_manage_shows_speech_to_text(page):
     page.click(".tool-card[data-tool=transcribe]")
     page.wait_for_selector("h2:has-text('Tape transcription')")
     page.click("text=‹ Manage")
+    page.click("details.more-tools > summary")  # Background jobs is folded under More tools
     page.click(".tool-card[data-tool=jobs]")
     page.wait_for_selector(".panel.jobs .meter")
     page.wait_for_selector("h2:has-text('Activity')")

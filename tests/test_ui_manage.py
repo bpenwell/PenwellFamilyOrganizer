@@ -154,7 +154,8 @@ def test_archive_from_duplicates_then_put_back_from_the_archive_tab(page, env): 
     archived = os.path.join(env, drives.LIB_DIR, "Archive", "Copies", "IMG_1001 copy.jpg")
     assert not os.path.exists(copy) and os.path.exists(archived)
     # the Archive tab lists it with the free space, and puts it back
-    page.click("#tabs button[data-tab=archive]")
+    page.goto(page.url.split("#")[0] + "#/manage")
+    page.click(".place-card[data-place=archive]")
     page.wait_for_selector(".archive-tile")
     assert "free of" in page.locator(".archive-space").inner_text()
     assert "Copies/IMG_1001 copy.jpg" in page.locator(".archive-tile").first.inner_text()
@@ -176,7 +177,8 @@ def test_photos_tab_multi_select_archive(page, env):  # noqa: F811
     page.click(".actionbar button:has-text('Archive or delete')")
     page.click(".modal button.primary:has-text('Archive 2 files')")
     page.wait_for_selector("#toast:has-text('Archived 2 files')")
-    page.click("#tabs button[data-tab=archive]")
+    page.goto(page.url.split("#")[0] + "#/manage")
+    page.click(".place-card[data-place=archive]")
     page.wait_for_selector(".archive-view:has-text('2 photos set aside')")
     assert not page.errors
 

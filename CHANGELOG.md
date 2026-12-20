@@ -4,16 +4,25 @@ Each version starts with a short summary, most important change first.
 
 ## 2.2.0 — 2026-12-20
 
-Photos you don't want can now be archived instead of deleted: everywhere you could delete (Duplicates, Blurry photos, the viewer, and several photos picked on the Photos tab) you now choose Archive or Delete for good. Archived photos move to _PhotoLibrary\Archive on the same drive and leave searches, the Photos views, events, people and every count, but keep their tags, faces and stories. The new Archive tab lists them with the free space on the drive, and puts them back where they were or deletes them for good, with a progress bar. Archived photos still show in a photo's Similar photos and in Duplicates, marked "Archived".
+Photos you don't want can now be archived instead of deleted: everywhere you could delete (Duplicates, Blurry photos, the viewer, and several photos picked on the Photos tab) you now choose Archive or Delete for good. Archived photos move to _PhotoLibrary\Archive on the same drive and leave searches, the Photos views, events, people and every count, but keep their tags, faces and stories. The new Archive page (in Manage, next to Events, People and Review) lists them with the free space on the drive, and puts them back where they were or deletes them for good, with a progress bar. Archived photos still show in a photo's Similar photos and in Duplicates, marked "Archived".
 
 - Archive or delete: one question for both, with Archive as the safe choice. Deleting for good asks a second, clear question first.
 - Photos tab: pick several photos (Ctrl or Shift click) and use "Archive or delete…" on the bar at the bottom.
-- Archive tab: pick photos one by one, a page at a time or all, then "Put back" or "Delete for good…". Sort by when they were archived, when they were taken or by size. Each one shows the folder it came from.
-- The space bar on the Archive tab shows how full the drive is and how much the Archive takes, so you know what deleting would free.
-- Files older versions put in _PhotoLibrary\Deleted can be moved into the Archive with one button (on the Archive tab, and Manage › Old Deleted folder).
+- Archive page: pick photos one by one, a page at a time or all, then "Put back" or "Delete for good…". Sort by when they were archived, when they were taken or by size. Each one shows the folder it came from.
+- The space bar on the Archive page shows how full the drive is and how much the Archive takes, so you know what deleting would free.
+- Files older versions put in _PhotoLibrary\Deleted can be moved into the Archive with one button (on the Archive page, and Manage › Old Deleted folder).
 - Every archived photo keeps a record of where it was, so it can always be traced back to its original on the master drive.
 - Duplicates no longer show a set whose other copies are all archived already, and never suggest keeping an archived copy.
-- Keyboard: G then A, or 6, opens the Archive tab.
+- Keyboard: G then A opens the Archive.
+
+## 2.0.6 — 2026-12-20
+
+Kinshelf has a new look, like an old family album: linen paper, a walnut top bar, rust-coloured ink, and photos shown as prints with white borders that tilt a little when you point at them. Dark mode is a darkroom in warm browns. The top bar now has only Photos (and Videos, once that tab arrives) and Manage; Events, People and Review open from the top of Manage, and the Drives button is gone from the corner, so it can't be clicked by mistake after closing a photo. Opening a photo no longer shows it small and then makes it jump bigger: the quick preview already appears at the photo's full size and just gets sharper when the full photo has loaded, with no extra waiting.
+
+- Manage shows what needs you first: Duplicates, Blurry photos, fixed dates waiting to be written and the Deleted folder only show up top when something is waiting, with a count. Jobs you run now and then (scan, Claude tagging, faces, tape transcription) come next, and everything else is folded away under More tools, including Switch drive.
+- Light, Match Windows and dark are one three-part switch in the top bar: a sun on the left, a screen in the middle and a moon on the right. T still steps through them.
+- The number of tags to check in Review shows as a small badge on Manage.
+- Number keys follow the tabs in the top bar; g e, g o and g r still open Events, People and Review.
 
 ## 2.0.5 — 2026-12-20
 

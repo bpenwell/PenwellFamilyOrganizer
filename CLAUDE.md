@@ -41,7 +41,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `transcribe.py` speech to text for videos (whisper.cpp on this computer, 5-minute pieces, resumable),
     imports tapes the old transcribe.ps1 finished; segments in `transcript_segments`, .srt files in `_PhotoLibrary/transcripts`
   * `assets/` Kinshelf icon (`kinshelf.ico`, made from `web/logo.svg` by `tools/make_icons.py`)
-  * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs, Manage hub `TOOLS`),
+  * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage hub `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),
     `suggest.js` search suggestions, `home.js` On this day, `keys.js` shortcuts, `gallery.js` tile size
 * `docs/claude-tags-format.md` the contract for nightly tagging runs.
 * `website/` the Kinshelf marketing and purchase site (static `site/`, Python `backend/`, `dev_server.py` runs it
@@ -63,7 +63,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   be restored, and emptying that folder needs typing DELETE.
 * Archived photos (`photos.status='archived'`) are left out of everything a "live photos" query covers: use
   `status NOT IN ('missing','archived')`, never just `!='missing'`. They stay in only on purpose: Similar
-  photos, Duplicates (marked, never the suggested keeper) and the Archive tab. The scan leaves them alone.
+  photos, Duplicates (marked, never the suggested keeper) and the Archive page under Manage. The scan leaves them alone.
   Every review that removes photos goes through `deleteFlow` in app.js, which offers Archive or Delete for good.
 * Fixed dates are saved in the catalog (`date_source = 'user'`) and queued in `date_fixes`. They reach the files
   only through Library › Write fixed dates (`datefix.py`): preview, confirmation, backups in `_PhotoLibrary/backups/`,
