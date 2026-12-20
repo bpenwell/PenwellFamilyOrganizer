@@ -259,14 +259,16 @@ def sharpen_photo(lib: Library, pid: int) -> dict:
 class Job:
     """Sharpen a list of photos one after another in the background."""
 
-    def __init__(self, lib: Library, ids: list[int]):
+    def __init__(self, lib: Library, ids: list[int], archive_original: bool = False):
         self.lib = Library(lib.drive_root, lib.lib_dir)
+        self.archive_original = archive_original  # the family confirmed it in the Make sharper copies dialog
         self.lib.info = lib.info
         self.ids = list(dict.fromkeys(int(i) for i in ids))
         self.total, self.done = len(self.ids), 0
         self.state, self.current = "working", None
         self.made: list[dict] = []
         self.errors: list[dict] = []
+        self.archived = 0
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self._run, daemon=True)
 
@@ -276,7 +278,7 @@ class Job:
 
     def status(self) -> dict:
         return {"state": self.state, "total": self.total, "done": self.done, "current": self.current,
-                "made": self.made, "errors": self.errors}
+                "made": self.made, "errors": self.errors, "archived": self.archived}
 
     def _run(self) -> None:
         try:
@@ -286,7 +288,10 @@ class Job:
                 r = self.lib.conn().execute("SELECT filename FROM photos WHERE id=?", (pid,)).fetchone()
                 self.current = r["filename"] if r else None
                 try:
-                    self.made.append(sharpen_photo(self.lib, pid))
+                    made = sharpen_photo(self.lib, pid)
+                    self.made.append(made)
+                    if self.archive_original:
+                        self._archive(pid, made["id"])
                 except CantSharpen as e:
                     self.errors.append({"id": pid, "filename": self.current, "error": str(e)})
                 except Exception as e:  # one bad file doesn't stop the rest
@@ -296,3 +301,17 @@ class Job:
         finally:
             self.current = None
             self.lib.close()
+
+    def _archive(self, pid: int, copy_id: int) -> None:
+        """Searches show only the sharpened copy (2.3): the original goes to the Archive, where Manage › Archive
+        can put it back. Its stories go to the copy (its tags are on the copy already)."""
+        from . import archive
+
+        try:
+            r = archive.archive_files(self.lib, [pid], keep_id=copy_id)
+        except archive.CantArchive as e:
+            self.errors.append({"id": pid, "filename": self.current, "error": f"Kept the original: {e}"})
+            return
+        self.archived += r.get("archived", 0)
+        for e in r.get("errors", []):
+            self.errors.append({"id": pid, "filename": self.current, "error": f"Kept the original: {e['error']}"})

@@ -266,8 +266,8 @@ def _discard(tmp: str, backup: str) -> None:
 def refresh_row(lib: Library, r, width: int | None = None, height: int | None = None, orientation: int = 1) -> None:
     """The file's bytes and picture changed: new preview, fingerprints and sharpness."""
     from . import metadata
-    from .blur import sharpness_of_file
-    from .dupes import content_key, dhash
+    from .blur import SCORE_VERSION, sharpness_of_file
+    from .dupes import content_key, dhash, look
     from .scanner import quick_hash
     from .thumbcache import drive_store, make_tile
 
@@ -281,19 +281,20 @@ def refresh_row(lib: Library, r, width: int | None = None, height: int | None = 
     thumb_rel = f"thumbs/{key[:2]}/{key}.jpg"
     thumb_abs = os.path.join(lib.lib_dir, *thumb_rel.split("/"))
     ok = metadata.make_thumbnail(src, thumb_abs)
-    tile = sharp = dh = None
+    tile = sharp = dh = lk = None
     if ok:
         with open(thumb_abs, "rb") as f:
             tile = make_tile(f.read())
         if tile:
             drive_store(lib).put(thumb_rel, tile)
             dh = dhash(tile)
+            lk = look(tile)
         sharp = sharpness_of_file(thumb_abs)
     c = lib.conn()
     c.execute("UPDATE photos SET width=?, height=?, size=?, mtime=?, quick_hash=?, sha1=NULL, content_key=?,"
-              " thumb=?, dhash=?, sharpness=?, orientation=?, view_turns=0 WHERE id=?",
+              " thumb=?, dhash=?, look=?, sharpness=?, sharp_v=?, orientation=?, view_turns=0 WHERE id=?",
               (width, height, st.st_size, st.st_mtime, quick_hash(src, st.st_size), content_key(src),
-               thumb_rel if ok else None, dh, -1 if sharp is None else sharp, orientation, r["id"]))
+               thumb_rel if ok else None, dh, lk, -1 if sharp is None else sharp, SCORE_VERSION, orientation, r["id"]))
     c.commit()
     old = r["thumb"]
     if old:

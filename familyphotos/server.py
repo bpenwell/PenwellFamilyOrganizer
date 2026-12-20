@@ -15,7 +15,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import (__version__, blur, changelog, claude_tags, crop, datefix, diag, drives, dupes, faces, inventory, jobs, merge,
+from . import (__version__, bestshot, blur, changelog, claude_tags, crop, datefix, diag, drives, dupes, faces, inventory, jobs, merge,
                metadata, paths, people, posters, search, sharpen, thumbcache, transcribe, updater, videos)
 from .catalog import Library
 from .scanner import ScanJob
@@ -32,6 +32,8 @@ class AppState:
         self.posters = None
         self.looks = None
         self.sharp = None
+        self.bestshot = None
+        self.bestshot_at = 0.0
         self.sharpening = None
         self.deleting = None
         self.sharpen_setup = sharpen.Setup()
@@ -85,6 +87,7 @@ def open_library(volume_id: str) -> dict:
         if STATE.sharp:
             STATE.sharp.stop.set()
         STATE.sharp = blur.Scorer(STATE.lib, busy=STATE.scanning).start()
+        _start_bestshot(STATE.lib)
         if STATE.transcribe:
             STATE.transcribe.halt()
             STATE.transcribe = None
@@ -204,6 +207,16 @@ def top_folders(volume_id: str) -> list[dict]:
     return out
 
 
+def _start_bestshot(lib: Library) -> None:
+    """Rate the faces in look-alike sets (best shot) once the scan and the look check are out of the way."""
+    if STATE.bestshot and STATE.bestshot.state in ("starting", "working"):
+        return
+    looks, sharp = STATE.looks, STATE.sharp
+    STATE.bestshot_at = time.time()
+    STATE.bestshot = bestshot.Rater(lib, busy=lambda: STATE.scanning() or any(
+        getattr(j, "state", None) in ("starting", "working") for j in (looks, sharp))).start()
+
+
 def drives_skip():
     from .scanner import SKIP_DIRS
     return SKIP_DIRS
@@ -235,6 +248,7 @@ def blurry_list(lib: Library, params: dict) -> dict:
     c = lib.conn()
     blur.ensure_schema(c)
     dupes.ensure_schema(c)
+    bestshot.ensure_schema(c)
     fine = (params.get("fine") or [""])[0] == "1"
     base = ("p.status NOT IN ('missing','archived') AND p.kind='photo' AND p.blur_ok=1" if fine
             else f"p.status NOT IN ('missing','archived') AND {blur.blurry_sql()}")
@@ -242,6 +256,7 @@ def blurry_list(lib: Library, params: dict) -> dict:
     people = ("(EXISTS (SELECT 1 FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE pt.photo_id=p.id"
               " AND t.grp='People' AND pt.status!='rejected')"
               + (" OR EXISTS (SELECT 1 FROM faces f WHERE f.photo_id=p.id AND f.status='ok')" if have_faces else "")
+              + " OR EXISTS (SELECT 1 FROM people_hint ph WHERE ph.photo_id=p.id AND ph.faces > 0)"
               + ")")
     sharper = _sharper_elsewhere(lib) if not fine else set()
     shows = {
@@ -288,8 +303,12 @@ def blurry_list(lib: Library, params: dict) -> dict:
     counts = {} if fine else {k: c.execute(f"SELECT COUNT(*) FROM photos p WHERE {base} AND {q}").fetchone()[0]
                               for k, q in shows.items()}
     marked_fine = c.execute("SELECT COUNT(*) FROM photos WHERE status NOT IN ('missing','archived') AND blur_ok=1").fetchone()[0]
+    # originals that already have an AI-sharpened copy: the family wants only the copy in searches (2.3)
+    originals = [dict(r) for r in c.execute(
+        "SELECT o.id, e.photo_id AS copy_id FROM enhanced e JOIN photos o ON o.id=e.source_id JOIN photos cp ON cp.id=e.photo_id"
+        " WHERE o.status NOT IN ('missing','archived') AND cp.status NOT IN ('missing','archived')")]
     return {"total": total, "offset": offset, "items": items, "years": [dict(r) for r in years],
-            "marked_fine": marked_fine, "cutoff": blur.BLURRY_BELOW, "show": show,
+            "sharpened_originals": originals, "marked_fine": marked_fine, "cutoff": blur.BLURRY_BELOW, "show": show,
             "shows": [{"key": k, "label": v, "n": counts.get(k)} for k, v in BLURRY_SHOW.items()]}
 
 
@@ -330,6 +349,7 @@ def photo_detail(pid: int) -> dict:
     if not r:
         raise ApiError(404, "Photo not found.")
     out = dict(r)
+    out.pop("look", None)  # the look-alike fingerprint (bytes) isn't for the page
     out["tags"] = lib.photo_tags(pid)
     out["date_uncertain"] = r["date_source"] in metadata.UNCERTAIN_SOURCES
     if r["event_id"]:
@@ -747,6 +767,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/duplicates":
             lib = STATE.require_lib()
             similar = params.get("similar", ["1"])[0] != "0"
+            if similar and time.time() - STATE.bestshot_at > 300:  # new look-alikes since: rate their faces
+                _start_bestshot(lib)
             return self._json(_cached(lib, "dupes", self.path, lambda: dupes.find_groups(lib, similar)))
         if path == "/api/manage":
             return self._json(manage_summary(STATE.require_lib()))
@@ -934,7 +956,7 @@ class Handler(BaseHTTPRequestHandler):
             with STATE.lock:
                 if STATE.sharpening and STATE.sharpening.state == "working":
                     raise ApiError(409, "Sharper copies are already being made. Wait for those to finish.")
-                STATE.sharpening = sharpen.Job(lib, ids).start()
+                STATE.sharpening = sharpen.Job(lib, ids, archive_original=body.get("archive_original", True) is not False).start()
             return self._json(STATE.sharpening.status())
         if path == "/api/crop":
             lib = STATE.require_lib()
@@ -1053,7 +1075,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(claude_tags.cleanup_legacy(lib, apply=bool(body.get("apply"))))
         if path == "/api/close":
             with STATE.lock:
-                for job in (STATE.warmer, STATE.posters, STATE.looks, STATE.sharp, STATE.sharpening):
+                for job in (STATE.warmer, STATE.posters, STATE.looks, STATE.sharp, STATE.bestshot, STATE.sharpening):
                     if job:
                         job.stop.set()
                 if STATE.transcribe:
@@ -1421,7 +1443,8 @@ def _busy_writing() -> bool:
     if STATE.faces and STATE.faces.active:
         return True
     # background helpers that fill in previews, look hashes and sharpness scores row by row
-    return any(getattr(job, "state", None) in ("starting", "working") for job in (STATE.posters, STATE.looks, STATE.sharp))
+    return any(getattr(job, "state", None) in ("starting", "working")
+               for job in (STATE.posters, STATE.looks, STATE.sharp))
 
 
 SUGGEST_KINDS = {"People": "Person", "Places": "Place", "Events": "Event", "Occasions": "Occasion",
@@ -1616,7 +1639,7 @@ def restart_into(new_exe: str) -> None:
         if STATE.warmer:
             STATE.warmer.stop.set()
             STATE.warmer = None
-        for job in (STATE.posters, STATE.looks, STATE.sharp, STATE.sharpening):
+        for job in (STATE.posters, STATE.looks, STATE.sharp, STATE.bestshot, STATE.sharpening):
             if job:
                 job.stop.set()
         if STATE.transcribe:

@@ -2,8 +2,12 @@
 
 Two kinds of matches:
   * exact copies: same full SHA1 or the same quick fingerprint (size + first/last 64 KB)
-  * look-alikes: pictures whose 64-bit "difference hash" (made from the grid tile) differs by a few bits,
-    which catches resized or re-saved copies. They may also be burst shots, so the family decides.
+  * look-alikes: resized or re-saved copies, and burst shots. Candidates come from the 64-bit "difference
+    hash" (a few bits apart) and from photos a camera took within a couple of minutes of each other; each
+    pair is then checked on a finer 16x16 picture (`look`), and the shapes must match. Every photo in a set
+    must look like every other one, so a set can't snowball from one photo into unrelated scenes (2.3: the
+    family found a beach at noon grouped with a beach at sunset, and phone screenshots with a canyon).
+    Which one to keep is suggested by `bestshot` (sharpest, eyes open, looking at the camera).
 
 Deleting removes the file for good, after the family confirms it in the app (they asked for this: the
 Deleted folder was never used). Its tags and stories are copied onto the photo being kept first, and
@@ -29,7 +33,12 @@ from .catalog import Library, now
 from .metadata import UNCERTAIN_SOURCES
 
 TRASH = "Deleted"
-NEAR_BITS = 4  # look-alike if at most this many of 64 bits differ
+NEAR_BITS = 4      # candidate look-alike if at most this many of 64 bits differ
+LOOK_MATCH = 0.80  # 16x16 pictures this alike (correlation) make two photos look-alikes
+LOOK_KEEP = 0.65   # ...and a photo joins a set only if it is at least this alike to every photo in it
+BURST_SECONDS = 120  # photos a camera took this close together are compared even if their hashes differ
+BURST_BITS = 24    # ...unless their shape hashes are hopelessly far apart
+SHAPE_SLACK = 0.12 # width/height ratios may differ by this much (scans, slight crops), not more
 
 
 # ------------------------------------------------------------------ content keys
@@ -89,6 +98,48 @@ def dhash(jpeg: bytes) -> str | None:
     return f"{bits:016x}{avg[0]:02x}{avg[1]:02x}{avg[2]:02x}"  # shape (64 bits) + average colour
 
 
+def look(jpeg: bytes) -> bytes | None:
+    """The grid tile as 16x16 grey pixels (256 bytes), for the finer look-alike check. b"" for a picture
+    that is almost one colour (it would match anything); None if it can't be read."""
+    try:
+        with Image.open(io.BytesIO(jpeg)) as im:
+            im.draft("L", (64, 64))
+            px = im.convert("L").resize((16, 16), Image.Resampling.BOX).tobytes()
+    except Exception:
+        return None
+    mean = sum(px) / len(px)
+    if (sum((x - mean) ** 2 for x in px) / len(px)) ** 0.5 < 6:
+        return b""
+    return px
+
+
+def look_vectors(rows) -> dict:
+    """id -> zero-mean, unit-length float32 vector of each row's `look`, so a dot product is the correlation."""
+    import numpy as np
+
+    out = {}
+    for r in rows:
+        b = r["look"]
+        if b and len(b) == 256:
+            v = np.frombuffer(b, dtype=np.uint8).astype(np.float32)
+            v -= v.mean()
+            n = float(np.linalg.norm(v))
+            if n > 0:
+                out[r["id"]] = v / n
+    return out
+
+
+def _shape_ok(a, b) -> bool:
+    """Same orientation and nearly the same width/height ratio (a phone screenshot isn't a camera photo)."""
+    wa, ha, wb, hb = a["width"] or 0, a["height"] or 0, b["width"] or 0, b["height"] or 0
+    if not (wa and ha and wb and hb):
+        return True
+    ra, rb = wa / ha, wb / hb
+    if (ra > 1.05) != (rb > 1.05) or (ra < 0.95) != (rb < 0.95):
+        return False
+    return abs(ra - rb) / max(ra, rb) <= SHAPE_SLACK
+
+
 def _colour(h: str) -> tuple | None:
     return tuple(int(h[i:i + 2], 16) for i in (16, 18, 20)) if len(h) >= 22 else None
 
@@ -108,6 +159,8 @@ def ensure_schema(c) -> None:
         c.execute("ALTER TABLE photos ADD COLUMN content_key TEXT")
     if "sharpness" not in cols:
         c.execute("ALTER TABLE photos ADD COLUMN sharpness REAL")
+    if "look" not in cols:  # 16x16 grey picture for the finer look-alike check (2.3)
+        c.execute("ALTER TABLE photos ADD COLUMN look BLOB")
     c.execute("CREATE TABLE IF NOT EXISTS dupe_keep_all (key TEXT PRIMARY KEY, at TEXT)")
     c.execute(
         "CREATE TABLE IF NOT EXISTS deleted_files (id INTEGER PRIMARY KEY, photo_id INTEGER, orig_path TEXT,"
@@ -143,7 +196,8 @@ class LookHasher:
             c = self.lib.conn()
             ensure_schema(c)
             rows = c.execute(
-                "SELECT id, thumb FROM photos WHERE kind='photo' AND thumb IS NOT NULL AND dhash IS NULL"
+                "SELECT id, thumb, dhash FROM photos WHERE kind='photo' AND thumb IS NOT NULL"
+                " AND (dhash IS NULL OR look IS NULL) AND status!='missing'"
             ).fetchall()
             keyless = c.execute(
                 "SELECT id, path FROM photos WHERE kind='photo' AND content_key IS NULL AND status NOT IN ('missing','archived')"
@@ -155,15 +209,16 @@ class LookHasher:
                 if not self.ctl.checkpoint():
                     break
                 tile = read_tile(self.lib, r["thumb"])
-                pending.append((dhash(tile) if tile else "", r["id"]))
+                pending.append(((dhash(tile) if tile else "") if r["dhash"] is None else r["dhash"],
+                                (look(tile) if tile else None) or b"", r["id"]))
                 self.done += 1
                 if len(pending) >= 200:
-                    c.executemany("UPDATE photos SET dhash=? WHERE id=?", pending)
+                    c.executemany("UPDATE photos SET dhash=?, look=? WHERE id=?", pending)
                     c.commit()
                     pending = []
                 if self.done % 50 == 0:
                     self.ctl.progress(self.done, self.total)
-            c.executemany("UPDATE photos SET dhash=? WHERE id=?", pending)
+            c.executemany("UPDATE photos SET dhash=?, look=? WHERE id=?", pending)
             c.commit()
             pending = []
             for r in keyless:
@@ -280,6 +335,139 @@ def same_picture(lib: Library, a, b, cache: dict) -> bool:
     return sum(abs(x - y) for x, y in zip(pa, pb)) / len(pa) <= SAME_PIXELS
 
 
+def _look_alike_sets(lib: Library, by_id: dict, reps: list[int]) -> list[tuple]:
+    """("same" | "similar", similarity %, ids, is a burst) for the look-alikes among `reps`."""
+    import numpy as np
+
+    hashes, colours = {}, {}
+    for i in reps:
+        r = by_id[i]
+        if r["dhash"] and r["kind"] == "photo":
+            v = int(r["dhash"][:16], 16)
+            if 6 <= v.bit_count() <= 58:  # flat pictures (all black, all sky) match everything
+                hashes[i], colours[i] = v, _colour(r["dhash"])
+    vec = look_vectors([by_id[i] for i in hashes])
+
+    def alike(a, b):
+        """Correlation of the two 16x16 pictures, or None if one of them hasn't got one yet."""
+        va, vb = vec.get(a), vec.get(b)
+        return None if va is None or vb is None else float(np.dot(va, vb))
+
+    neighbours: dict = defaultdict(dict)  # id -> {id: how alike, 0-1}
+
+    def consider(a, b, dist):
+        if b in neighbours[a] or not _shape_ok(by_id[a], by_id[b]):
+            return
+        r = alike(a, b)
+        if r is None:  # no finer picture yet (an old catalog still being filled in): the hash alone, strictly
+            if dist > NEAR_BITS:
+                return
+            r = 1 - dist / 64
+        elif r < LOOK_MATCH:
+            return
+        neighbours[a][b] = neighbours[b][a] = r
+
+    # candidates 1: shape hashes a few bits apart, any time, any folder
+    for band in range(4):
+        shift = band * 16
+        buckets = defaultdict(list)
+        for pid, v in hashes.items():
+            buckets[(v >> shift) & 0xFFFF].append(pid)
+        for ids in buckets.values():
+            if len(ids) < 2 or len(ids) > 200:
+                continue
+            for x in range(len(ids)):
+                a = ids[x]
+                ha, ca = hashes[a], colours[a]
+                for y in range(x + 1, len(ids)):
+                    b = ids[y]
+                    dist = (ha ^ hashes[b]).bit_count()
+                    if dist > NEAR_BITS:
+                        continue
+                    cb = colours[b]
+                    if ca is None or cb is None or sum(abs(p - q) for p, q in zip(ca, cb)) <= 60:
+                        consider(a, b, dist)
+    # candidates 2: bursts, photos a camera took within a couple of minutes (camera dates only: a date a
+    # person or Claude guessed is shared by a whole event)
+    from datetime import datetime
+
+    timed = []
+    for i in hashes:
+        r = by_id[i]
+        if r["date_source"] in ("exif", "xmp") and r["taken_at"] and i in vec:
+            try:
+                timed.append((datetime.fromisoformat(r["taken_at"][:19]).timestamp(), i))
+            except ValueError:
+                pass
+    timed.sort()
+    for x in range(len(timed)):
+        ta, a = timed[x]
+        for y in range(x + 1, len(timed)):
+            tb, b = timed[y]
+            if tb - ta > BURST_SECONDS:
+                break
+            if (hashes[a] ^ hashes[b]).bit_count() <= BURST_BITS:
+                consider(a, b, 0)
+
+    def when(i):
+        r = by_id[i]
+        if r["date_source"] not in ("exif", "xmp") or not r["taken_at"]:
+            return None
+        try:
+            return datetime.fromisoformat(r["taken_at"][:19]).timestamp()
+        except ValueError:
+            return None
+
+    out = []
+    placed: set[int] = set()
+    grey: dict = {}
+    for seed in sorted(neighbours, key=lambda i: (-len(neighbours[i]), i)):
+        if seed in placed:
+            continue
+        members = [seed]
+        # most alike first; each new one must be a look-alike of one member and close enough to all of them
+        pool = sorted((o for o in neighbours[seed] if o not in placed), key=lambda o: -neighbours[seed][o])
+        grew = True
+        while grew:
+            grew = False
+            for o in pool:
+                if o in members:
+                    continue
+                ok = True
+                for m in members:
+                    r = neighbours[o].get(m)
+                    if r is None:
+                        r = alike(o, m)
+                        if r is None or r < LOOK_KEEP or not _shape_ok(by_id[o], by_id[m]):
+                            ok = False
+                            break
+                if ok:
+                    members.append(o)
+                    pool += [n for n in neighbours[o] if n not in placed and n not in pool]
+                    grew = True
+        placed.update(members)
+        if len(members) < 2:
+            continue
+        # the same photo in a file with different bytes (another folder, re-saved): that's not a look-alike
+        same = [seed] + [o for o in members[1:]
+                         if neighbours[seed].get(o, 0) >= 0.96 and same_picture(lib, by_id[seed], by_id[o], grey)]
+        rest = [o for o in members if o not in same[1:]]
+        if len(same) > 1:
+            out.append(("same", 99, same, False))
+        if len(rest) > 1:
+            worst = 1.0
+            for x in range(len(rest)):
+                for y in range(x + 1, len(rest)):
+                    r = neighbours[rest[x]].get(rest[y])
+                    if r is None:
+                        r = alike(rest[x], rest[y])
+                    worst = min(worst, 1.0 if r is None else r)
+            times = [when(i) for i in rest]
+            burst = all(t is not None for t in times) and max(times) - min(times) <= BURST_SECONDS
+            out.append(("similar", max(1, min(98, round(worst * 100))), rest, burst))
+    return out
+
+
 def find_groups(lib: Library, include_similar: bool = True) -> dict:
     """Duplicate sets in three tiers. A photo is an extra in at most one tier: exact copies are folded
     together first, then files with the same picture data, then look-alikes among what's left."""
@@ -287,7 +475,7 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
     ensure_schema(c)
     rows = c.execute(
         "SELECT p.id, p.path, p.folder, p.filename, p.kind, p.size, p.width, p.height, p.taken_at, p.date_source,"
-        " p.thumb, p.quick_hash, p.sha1, p.dhash, p.content_key, p.sharpness"
+        " p.thumb, p.quick_hash, p.sha1, p.dhash, p.content_key, p.sharpness, p.look"
         ", p.status='archived' AS archived"
         " FROM photos p WHERE p.status!='missing' AND p.kind IN ('photo','video')"
     ).fetchall()
@@ -366,64 +554,31 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
     same_extra = {i for t, _, k, ids in groups if t == "same" for i in ids if i != k}
     reps = [i for i in reps if i not in same_extra]
 
-    # 3. look-alikes among what's left, each set built around one photo so bursts don't snowball
+    # 3. look-alikes among what's left: candidates from the shape hash and from bursts, checked on the
+    #    finer 16x16 picture, and every photo in a set must look like every other one
+    bursts: set[str] = set()
     if include_similar:
-        hashes, colours = {}, {}
-        for i in reps:
-            r = by_id[i]
-            if r["dhash"] and r["kind"] == "photo":
-                v = int(r["dhash"][:16], 16)
-                if 6 <= v.bit_count() <= 58:  # flat pictures (all black, all sky) match everything
-                    hashes[i], colours[i] = v, _colour(r["dhash"])
-        neighbours = defaultdict(dict)
-        for band in range(4):
-            shift = band * 16
-            buckets = defaultdict(list)
-            for pid, v in hashes.items():
-                buckets[(v >> shift) & 0xFFFF].append(pid)
-            for ids in buckets.values():
-                if len(ids) < 2 or len(ids) > 200:
-                    continue
-                for x in range(len(ids)):
-                    a = ids[x]
-                    ha, ca, na = hashes[a], colours[a], neighbours[a]
-                    for y in range(x + 1, len(ids)):
-                        b = ids[y]
-                        if b in na:
-                            continue
-                        dist = (ha ^ hashes[b]).bit_count()  # same test as looks_alike(), without re-parsing
-                        if dist > NEAR_BITS:
-                            continue
-                        cb = colours[b]
-                        if ca is None or cb is None or sum(abs(p - q) for p, q in zip(ca, cb)) <= 60:
-                            na[b] = dist
-                            neighbours[b][a] = dist
-        placed: set[int] = set()
-        grey: dict = {}
-        for seed in sorted(neighbours, key=lambda i: -len(neighbours[i])):
-            if seed in placed:
-                continue
-            members = [seed] + [o for o in neighbours[seed] if o not in placed]
-            placed.update(members)
-            if len(members) < 2:
-                continue
-            # the same photo in a file with different bytes (another folder, re-saved): that's not a look-alike
-            same = [seed] + [o for o in members[1:]
-                             if neighbours[seed][o] <= 2 and same_picture(lib, by_id[seed], by_id[o], grey)]
-            rest = [o for o in members if o not in same[1:]]
-            if len(same) > 1:
-                groups.append(("same", 99, keeper(same), same))
-            if len(rest) > 1:
-                worst = max(neighbours[seed][o] for o in rest[1:])
-                groups.append(("similar", min(98, round(100 - worst * 100 / 64)), keeper(rest), rest))
+        for g in _look_alike_sets(lib, by_id, reps):
+            tier, sim, ids, burst = g
+            if burst:
+                bursts.add(group_key(ids))
+            groups.append((tier, sim, keeper(ids), ids))
 
+    from . import bestshot
     from .blur import blur_pct, is_blurry
 
     kept_all = {r[0] for r in c.execute("SELECT key FROM dupe_keep_all")}
-    people = _people_counts(c, sorted({i for _, _, _, ids in groups for i in ids}))
+    in_sets = sorted({i for _, _, _, ids in groups for i in ids})
+    people = _people_counts(c, in_sets)
+    for i, n in bestshot.people_hints(c, in_sets).items():
+        people[i] = max(people.get(i, 0), n)
+    face_scores = bestshot.photo_scores(c, [i for t, _, _, ids in groups if t == "similar" for i in ids])
     out = []
     hidden = 0
     for tier, sim, keep, ids in groups:
+        why: dict = {}
+        if tier == "similar":  # the best shot, not just the most pixels (2.3)
+            keep, why = bestshot.choose([by_id[i] for i in ids], face_scores, lambda r: score(r["id"]))
         if sum(1 for i in ids if not by_id[i]["archived"]) < 2:
             continue  # the rest is archived already: nothing left to clean up here
         if group_key(ids) in kept_all:
@@ -441,6 +596,7 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
             it["blurry"] = m["kind"] == "photo" and is_blurry(m["sharpness"])
             it["blur_pct"] = blur_pct(m["sharpness"])
             it["archived"] = bool(m["archived"])
+            it["why"] = why.get(m["id"], [])
             items.append(it)
         kp = items[0]
         px = lambda x: (x["width"] or 0) * (x["height"] or 0)  # noqa: E731
@@ -453,6 +609,7 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
         out.append({
             "kind": tier, "tier": tier, "similarity": sim, "keep": keep, "dates_differ": len(dates) > 1,
             "key": group_key(ids), "people": has_people, "all_blurry": all(x["blurry"] for x in items),
+            "burst": group_key(ids) in bursts,
             "resized": resized, "safe": not has_people and (tier in ("exact", "same") or resized),
             "items": items,
         })

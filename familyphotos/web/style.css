@@ -492,3 +492,18 @@ main.content.archive-view { max-width: none; }
 .ql-acts button { background: #f6efe4; color: #2a2018; border: 1px solid rgba(255,255,255,.4); border-radius: 6px; padding: 7px 12px; font-weight: 500; }
 .ql-acts button:hover { background: #fff; }
 .ql-acts .rv-yes { color: var(--accent); } .ql-acts .rv-no { color: var(--bad); }
+/* 2.3: AI-sharpened copies made easy to see, the best-shot reasons on duplicate tiles */
+.ai-box { border: 1px solid var(--accent); border-radius: 6px; padding: 8px 10px; margin-top: 8px; }
+.ai-box.panel { align-items: center; gap: 10px; margin-bottom: 8px; }
+.ai-compare { margin-top: 4px; align-self: flex-start; }
+.cmp-switch { gap: 10px; align-items: center; margin-bottom: 8px; }
+.seg { display: inline-flex; }
+.seg button { border-radius: 0; }
+.seg button:first-child { border-radius: 6px 0 0 6px; }
+.seg button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.seg button.on { background: var(--accent); color: var(--accent-ink); }
+.cmp-stage { position: relative; text-align: center; }
+.cmp-big { max-width: 100%; max-height: 64vh; display: block; margin: 0 auto; }
+.cmp-label { position: absolute; top: 8px; left: 8px; background: rgba(0, 0, 0, .6); color: #fff; padding: 2px 8px; border-radius: 4px; font-size: 12px; }
+.check-line { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+.dup-tile .why { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0; }

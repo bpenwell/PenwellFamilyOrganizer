@@ -58,13 +58,15 @@ def page(env, monkeypatch):  # noqa: F811
 def test_blurry_pages_percent_and_scroll_kept(page):
     page.click(".tool-card[data-tool=blurry]")
     page.wait_for_selector(".blur-tile")
-    assert page.locator(".blur-tile").count() == 16  # 16 big previews per page
+    page.select_option(".blur-bar select[aria-label='Photos per page']", "24")
+    page.wait_for_function("document.querySelectorAll('.blur-tile').length === 24")
     assert "% blurry" in page.locator(".blur-pct").first.inner_text()
-    # pick one, then the whole list
+    # pick one, then the page; there's no "select all" that reaches photos on other pages (2.3)
     page.locator(".blur-tile .blur-foot").nth(2).click()
     page.wait_for_selector("text=1 picked")
-    page.click(".blur-bar button:has-text('Select all')")
-    page.wait_for_function("parseInt(document.querySelector('.blur-bar b').textContent) >= 40")
+    assert page.locator(".blur-bar button:has-text('Select all')").count() == 0
+    page.click(".blur-bar button:has-text('Pick this page')")
+    page.wait_for_function("parseInt(document.querySelector('.blur-bar b').textContent) === 24")
     # the action bar stays in view after scrolling down
     page.mouse.wheel(0, 900)
     page.wait_for_timeout(300)
@@ -81,7 +83,7 @@ def test_blurry_pages_percent_and_scroll_kept(page):
     assert abs(page.evaluate("scrollY") - y) < 5
     # next page
     page.click(".blur-bar button[aria-label='Next page']")
-    page.wait_for_selector("text=17–32 of")
+    page.wait_for_selector("text=25–40 of")
     assert not page.errors
 
 
@@ -90,7 +92,7 @@ def test_duplicates_select_all_and_delete_with_progress(page, env):  # noqa: F81
     page.wait_for_selector(".dup")
     assert page.locator(".dup-name").first.inner_text().endswith(".jpg")  # the file name is shown on its own
     page.locator(".dup", has_text="IMG_1001 copy.jpg").locator(".pick").check()
-    page.wait_for_selector(".sticky-bar b:has-text('1 set picked')")
+    page.wait_for_selector(".sticky-bar b:has-text('1 photo picked to remove')")
     page.click(".sticky-bar button.danger")
     # first: archive or delete; then a second, clear question before anything is deleted for good
     page.wait_for_selector(".modal:has-text('Archive or delete 1 file?')")
@@ -106,11 +108,13 @@ def test_duplicates_select_all_and_delete_with_progress(page, env):  # noqa: F81
 def test_marking_fine_in_the_viewer_drops_it_from_the_list(page):
     page.click(".tool-card[data-tool=blurry]")
     page.wait_for_selector(".blur-tile")
+    page.select_option(".blur-bar select[aria-label='Photos per page']", "24")
+    page.wait_for_function("document.querySelectorAll('.blur-tile').length === 24")
     page.locator(".blur-img img").first.click()
-    page.wait_for_selector(".viewer :text('16 left on this page')")
+    page.wait_for_selector(".viewer :text('24 left on this page')")
     first = page.evaluate("location.hash")
     page.keyboard.press("f")
-    page.wait_for_selector(".viewer :text('15 left on this page')")
+    page.wait_for_selector(".viewer :text('23 left on this page')")
     assert page.evaluate("location.hash") != first  # moved on to the next photo
     # stepping back doesn't land on the photo marked fine
     page.keyboard.press("ArrowLeft")
@@ -118,7 +122,7 @@ def test_marking_fine_in_the_viewer_drops_it_from_the_list(page):
     assert page.evaluate("location.hash") != first
     page.keyboard.press("Escape")
     page.wait_for_selector(".viewer", state="detached")
-    page.wait_for_function("document.querySelectorAll('.blur-tile').length === 16")
+    page.wait_for_function("document.querySelectorAll('.blur-tile').length === 24")
     assert not page.errors
 
 
