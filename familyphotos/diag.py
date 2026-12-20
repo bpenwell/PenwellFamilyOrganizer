@@ -240,7 +240,7 @@ def explain_lock() -> str:
         n = len(copies)
         return (f"{'Another copy' if n == 1 else f'{n} other copies'} of Kinshelf {'is' if n == 1 else 'are'} still running "
                 "on this computer (often one left behind by an update) and using the catalog. "
-                "Close it from the Activity panel (Manage › Background jobs) or restart the computer.")
+                "Close it from Manage › Activity or restart the computer.")
     if h:
         top = h[0]
         what = top["what"] or "A background task"
