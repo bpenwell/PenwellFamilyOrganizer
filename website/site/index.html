@@ -23,7 +23,7 @@
       <a href="#pricing">Price</a>
       <a href="#faq">Questions</a>
       <a href="account.html">Your keys</a>
-      <a class="btn small" href="#pricing">Pre-order</a>
+      <a class="btn small" href="#pricing" data-track="cta_clicked" data-track-cta="nav_preorder">Pre-order</a>
     </nav>
   </div>
 </header>
@@ -38,8 +38,8 @@
         every trip, and a search box that understands "Grandpa at the lake 1994". Copy the drive for your sister and
         every name and story goes with it. It runs from the drive and never uploads a thing.</p>
       <div class="cta">
-        <a class="btn" href="#pricing">Pre-order – pay once</a>
-        <a class="btn ghost" href="#pricing" data-viewer>Get the free Viewer</a>
+        <a class="btn" href="#pricing" data-track="cta_clicked" data-track-cta="hero_preorder">Pre-order – pay once</a>
+        <a class="btn ghost" href="#pricing" data-viewer data-track="download_clicked" data-track-where="hero">Get the free Viewer</a>
       </div>
       <p class="fine">Windows 10 and 11 · Any USB or internal drive · No account, no monthly bill</p>
     </div>
@@ -153,6 +153,7 @@
     <p class="msg" id="buy-msg" role="status"></p>
   </form>
 </dialog>
+<script src="analytics.js"></script>
 <script src="site.js"></script>
 </body>
 </html>

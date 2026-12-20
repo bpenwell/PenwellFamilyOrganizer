@@ -45,6 +45,8 @@ npx aws-cdk@2 synth          # writes the CloudFormation template to cdk.out/
 4. Settings in `cdk.json` → `context` (or `-c key=value`):
    * `paddleEnv` (`sandbox` or `production`), `paddleClientToken`, and `paddlePrices`
      (`{"personal": "pri_…", "family": "pri_…"}`). These are public values.
+   * `posthogKey` + `posthogHost` the PostHog project the site's analytics go to (public values; empty
+     `posthogKey` turns analytics off). See "Analytics" in `website/README.md`.
    * `mailFrom` the sender, e.g. `Kinshelf <hello@yourdomain>`; `mailDomain` to have SES verify that domain
      (add the DKIM records it shows). New SES accounts are in the sandbox: request production access in the SES console.
    * `domainName` + `certificateArn` (an ACM certificate in us-east-1) for a custom domain. Without them the

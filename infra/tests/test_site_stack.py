@@ -57,9 +57,10 @@ def test_local_test_pages_are_not_deployed():
 
 def test_paddle_settings_reach_the_function():
     t = make(paddleEnv="production", paddleClientToken="live_abc",
-             paddlePrices={"personal": "pri_1", "family": "pri_2"})
+             paddlePrices={"personal": "pri_1", "family": "pri_2"}, posthogKey="phc_abc")
     t.has_resource_properties("AWS::Lambda::Function", {"Environment": {"Variables": Match.object_like({
-        "PADDLE_ENV": "production", "PADDLE_CLIENT_TOKEN": "live_abc", "PADDLE_PRICES": "personal=pri_1,family=pri_2"})}})
+        "PADDLE_ENV": "production", "PADDLE_CLIENT_TOKEN": "live_abc", "PADDLE_PRICES": "personal=pri_1,family=pri_2",
+        "POSTHOG_KEY": "phc_abc", "POSTHOG_HOST": "https://us.i.posthog.com"})}})
     # secrets never go into the template: only SSM parameter names
     body = str(t.to_json())
     for secret in ("KINSHELF_LICENCE_KEY", "PADDLE_WEBHOOK_SECRET", "PADDLE_API_KEY", "KINSHELF_SESSION_KEY"):

@@ -21,6 +21,7 @@
     <p class="fine hidden" id="th-dev">Local test: the email is in the <a href="/dev-inbox.html">mock mailbox</a>.</p>
   </div>
 </main>
+<script src="analytics.js"></script>
 <script>
 (async () => {
   const sid = new URLSearchParams(location.search).get("session");
@@ -33,6 +34,11 @@
       if (r.ok) {
         const o = await r.json();
         if (o.status === "fulfilled") {
+          // counted once per order, even if the page is reloaded
+          if (window.kTrack && sessionStorage.getItem("kinshelf-counted") !== sid) {
+            sessionStorage.setItem("kinshelf-counted", sid);
+            kTrack("purchase_completed", { tier: o.tier, revenue: (o.amount || 0) / 100, currency: (o.currency || "usd").toUpperCase() });
+          }
           text.textContent = `We emailed your product key to ${o.email}, with a link to your keys page, where you can send keys to family.`;
           return;
         }
