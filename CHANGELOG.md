@@ -2,6 +2,16 @@
 
 Each version starts with a short summary, most important change first.
 
+## 1.8.1 — 2026-12-20
+
+Finding faces no longer fills up the computer's memory. The app read photos much faster than it could look for faces in them, and kept every opened photo waiting in memory, so on a big library memory kept climbing until the computer struggled; now only three photos wait at a time. There is also a new memory limit next to the processor limit, and the processor limit now covers the whole app on Windows, like Opera GX's limiter. When memory gets tight, long tasks give back what they can and go slower instead of freezing the computer, and say so.
+
+- Manage › Background work has a Memory limit slider (40% of this computer's memory to start). Above it, or when the computer's memory is nearly full, scanning, previews and face finding slow down and show a note.
+- The processor limit now applies to the whole app and every program it starts (whisper, ffmpeg), not just the long tasks.
+- The scan and video previews read only a few files ahead too, and face matching and grouping use less memory on libraries with many faces.
+- When memory is tight, the small cache of recently viewed pictures is emptied first.
+- A new version now shows up while the app is open, not only when it starts: the app checks GitHub again every 10 minutes or so. It never updates or restarts by itself, and the update card says when a long task is running.
+
 ## 1.8.0 — 2026-12-20
 
 Duplicates and Blurry photos are now much quicker to work through: you tick what to delete, the action bar stays at the top of the screen as you scroll, and Select all picks everything in the list. Deleting now removes files for good after you confirm (nothing waits in a Deleted folder any more), and every delete shows a progress bar with time left. Blurry photos fill the screen 16 big previews at a time, each with how blurry it is in %, and photos you mark as fine drop out of the list while you arrow through them in full screen. The app now suggests keeping the copy with the highest resolution and the better file name, and sets with people in them are never ticked for you.

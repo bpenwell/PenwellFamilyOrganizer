@@ -12,7 +12,6 @@ import subprocess
 import sys
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 from . import jobs, metadata
@@ -222,24 +221,24 @@ class ScanJob:
 
             tiles = drive_store(lib)
             tile_batch: list = []
-            with ThreadPoolExecutor(max_workers=workers) as pool:
-                for item, info in pool.map(work, todo):
-                    if self._cancel.is_set() or info is None:
-                        break
-                    rel, abs_path, size, mtime = item
-                    self.current = rel
-                    self._save(rel, size, mtime, info, rel in known)
-                    if info.get("tile"):
-                        tile_batch.append((info["thumb"], info["tile"]))
-                        if len(tile_batch) >= 200:
-                            tiles.put_many(tile_batch)
-                            tile_batch = []
-                    self.done += 1
-                    self.ctl.progress(self.done - already, len(todo))
-                    batch += 1
-                    if batch >= 200:
-                        c.commit()
-                        batch = 0
+            # results are read at most a few ahead of saving (see jobs.prefetch)
+            for item, info in jobs.prefetch(work, todo, self.ctl, workers=workers, ahead=workers * 2):
+                if self._cancel.is_set() or info is None:
+                    break
+                rel, abs_path, size, mtime = item
+                self.current = rel
+                self._save(rel, size, mtime, info, rel in known)
+                if info.get("tile"):
+                    tile_batch.append((info["thumb"], info["tile"]))
+                    if len(tile_batch) >= 200:
+                        tiles.put_many(tile_batch)
+                        tile_batch = []
+                self.done += 1
+                self.ctl.progress(self.done - already, len(todo))
+                batch += 1
+                if batch >= 200:
+                    c.commit()
+                    batch = 0
             c.commit()
             tiles.put_many(tile_batch)
             if self._cancel.is_set():

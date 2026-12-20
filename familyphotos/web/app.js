@@ -344,22 +344,37 @@ function jobRow(j, after) {
     h('div', { class: 'job-top' }, h('b', {}, j.label),
       h('span', { class: 'small muted' }, [JOB_STATE[j.state], jobCounts(j), j.state === 'working' ? fmtEta(j.eta_seconds) : ''].filter(Boolean).join(' · '))),
     j.total ? h('div', { class: 'bar' }, h('i', { style: { width: pct + '%' } })) : null,
-    j.detail || j.current ? h('div', { class: 'small muted', style: { wordBreak: 'break-all' } }, j.detail || j.current) : null,
+    j.memory_note && live ? h('div', { class: 'small warn memory-note' }, j.memory_note) : null,
+    (j.detail || j.current) && j.detail !== j.memory_note ? h('div', { class: 'small muted', style: { wordBreak: 'break-all' } }, j.detail || j.current) : null,
     j.message && !live ? h('div', { class: 'small muted' }, j.message) : null,
     live ? h('div', { class: 'row' },
       j.can_pause ? (j.state === 'paused' ? h('button', { onclick: act('resume') }, 'Resume') : h('button', { onclick: act('pause') }, 'Pause')) : null,
       h('button', { onclick: act('stop'), title: 'Stop now. What is finished is kept; starting again carries on from here.' }, 'Stop')) : null);
 }
-function limitControl(limit, cpus) {
+function limitControl(limit, cpus, wholeApp) {
   const out = h('span', { class: 'small' }, `${limit}%`);
-  const range = h('input', { type: 'range', min: 10, max: 100, step: 5, value: limit, 'aria-label': 'Processor limit for background work' });
+  const range = h('input', { type: 'range', min: 10, max: 100, step: 5, value: limit, 'aria-label': 'Processor limit for Family Photos' });
   range.addEventListener('input', () => { out.textContent = range.value >= 100 ? 'No limit' : `${range.value}%`; });
-  range.addEventListener('change', () => api('/api/jobs/limit', { limit: Number(range.value) }).then((r) => toast(r.limit >= 100 ? 'Background work can use the whole processor.' : `Background work now uses at most ${r.limit}% of the processor.`)));
+  range.addEventListener('change', () => api('/api/jobs/limit', { limit: Number(range.value) }).then((r) => toast(r.limit >= 100 ? 'Family Photos can use the whole processor.' : `Family Photos now uses at most ${r.limit}% of the processor.`)));
   if (limit >= 100) out.textContent = 'No limit';
   return h('div', { class: 'limit' },
-    h('div', {}, 'Processor limit for background work'),
+    h('div', {}, 'Processor limit'),
     h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Quiet'), range, h('span', { class: 'small muted' }, 'Fast'), out),
-    h('div', { class: 'small muted' }, `Keeps the computer cool and quiet while long tasks run. It changes running tasks at once. This computer has ${cpus} processor threads.`));
+    h('div', { class: 'small muted' }, `Keeps the computer cool, quiet and responsive. ${wholeApp ? 'It applies to the whole app and every program it starts, ' : 'It applies to long tasks and the programs they start, '}and changes running tasks at once. This computer has ${cpus} processor threads.`));
+}
+function memoryControl(mem) {
+  if (!mem || !mem.total) return null;
+  const gb = (b) => (b / 1024 ** 3).toFixed(1);
+  const label = (v) => v >= 100 ? 'No limit' : `${v}% (${gb(mem.total * v / 100)} GB)`;
+  const out = h('span', { class: 'small' }, label(mem.limit));
+  const range = h('input', { type: 'range', min: 10, max: 100, step: 5, value: mem.limit, 'aria-label': 'Memory limit for Family Photos' });
+  range.addEventListener('input', () => { out.textContent = label(Number(range.value)); });
+  range.addEventListener('change', () => api('/api/jobs/mem-limit', { limit: Number(range.value) }).then((r) => toast(r.limit >= 100 ? 'Family Photos can use all the memory it needs.' : `Family Photos now slows its background work above ${label(r.limit)} of memory.`)));
+  return h('div', { class: 'limit' },
+    h('div', {}, 'Memory limit'),
+    h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Light'), range, h('span', { class: 'small muted' }, 'Fast'), out),
+    h('div', { class: 'small muted' }, `Family Photos is using ${gb(mem.app_bytes)} GB of this computer's ${gb(mem.total)} GB${mem.computer_pct != null ? `, and the computer's memory is ${Math.round(mem.computer_pct)}% full` : ''}. Above the limit, or when the computer's memory is nearly full, long tasks give back memory and go slower instead of freezing the computer.`),
+    mem.note ? h('div', { class: 'small warn memory-note' }, mem.note) : null);
 }
 async function jobsPanel(box) {
   box = box || h('div', { class: 'panel jobs' });
@@ -368,7 +383,7 @@ async function jobsPanel(box) {
   const refresh = () => jobsPanel(box);
   const live = st.jobs.filter((j) => ['working', 'paused', 'waiting', 'stopping'].includes(j.state));
   const anyRunning = live.some((j) => j.state === 'working' || j.state === 'waiting');
-  put(box, limitControl(st.limit, st.cpus),
+  put(box, limitControl(st.limit, st.cpus, st.whole_app), memoryControl(st.memory),
     live.length > 1 ? h('div', { class: 'row', style: { margin: '10px 0' } },
       anyRunning ? h('button', { onclick: async () => { await api('/api/jobs/pause-all', {}); refresh(); } }, 'Pause everything')
         : h('button', { onclick: async () => { await api('/api/jobs/resume-all', {}); refresh(); } }, 'Resume everything')) : null,
@@ -1399,6 +1414,7 @@ async function facePanel(v, people) {
         ? `Looking for faces: ${job.done.toLocaleString()} of ${job.total.toLocaleString()} photos, ${plural(job.faces, 'face')} so far${job.paused ? ' · paused' : job.eta_seconds != null ? ' · ' + fmtEta(job.eta_seconds) : ''}`
         : job.state === 'matching' ? 'Matching faces to the people you\'ve named…' : job.state === 'grouping' ? 'Grouping look-alike faces…' : 'Starting…'),
       job.state === 'finding' ? h('div', { class: 'bar', style: { margin: '6px 0' } }, h('i', { style: { width: pct + '%' } })) : null,
+      job.memory_note ? h('div', { class: 'small warn memory-note' }, job.memory_note) : null,
       h('div', { class: 'small muted', style: { wordBreak: 'break-all' } }, job.current || ''),
       h('div', { class: 'row' },
         job.state === 'finding' ? h('button', { onclick: async () => { await api(`/api/jobs/faces/${job.paused ? 'resume' : 'pause'}`, {}).catch(() => null); viewPeople(v); } }, job.paused ? 'Resume' : 'Pause') : null,
@@ -2455,7 +2471,8 @@ function renderUpdateBar() {
         : h('a', { href: u.url, target: '_blank', rel: 'noopener' }, 'Download from GitHub'),
       h('button', { onclick: () => whatsNew(u) }, 'What\'s new'),
       h('button', { onclick: () => { UPD.dismissed = u.latest; renderUpdateBar(); } }, 'Later')),
-    !u.can_install && u.blocker ? h('div', { class: 'small muted' }, u.blocker) : null);
+    !u.can_install && u.blocker ? h('div', { class: 'small muted' }, u.blocker) : null,
+    u.can_install && u.busy_jobs && u.busy_jobs.length ? h('div', { class: 'small muted' }, `${u.busy_jobs.join(', ')} ${u.busy_jobs.length > 1 ? 'are' : 'is'} running. The app never restarts by itself; if you update now, it stops and you can start it again afterwards to carry on where it left off.`) : null);
 }
 // a small, safe Markdown subset for release notes: paragraphs, "- " bullets, ### headings, **bold**, [links](https://…)
 function mdInline(text) {
@@ -2552,7 +2569,9 @@ function updatesPanel() {
     h('div', { class: 'row' }, h('button', { onclick: async () => { out.textContent = 'Checking…'; show(await checkUpdate(true)); } }, 'Check for updates'),
       h('button', { onclick: () => showChangelog(false) }, 'What\'s new in each version')), out);
 }
-setInterval(() => checkUpdate(false), 15 * 60 * 1000);
+// the server checks GitHub at most every 10 minutes; asking often means a new version shows up while the app is open
+setInterval(() => checkUpdate(false), 5 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(false); });
 checkUpdate(false);
 noticeUpdated();
 setTimeout(() => checkUpdate(false), 20000); // the first check runs in the background at start-up
