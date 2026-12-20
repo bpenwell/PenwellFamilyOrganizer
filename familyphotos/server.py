@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import (__version__, bestshot, blur, changelog, claude_tags, crop, datefix, diag, drives, dupes, faces, inventory, jobs, merge,
-               metadata, paths, people, posters, search, sharpen, thumbcache, transcribe, updater, videos)
+               metadata, paths, people, posters, search, sharpen, thumbcache, transcribe, updater, vault, videos)
 from .catalog import Library
 from .scanner import ScanJob
 
@@ -38,6 +38,7 @@ class AppState:
         self.deleting = None
         self.sharpen_setup = sharpen.Setup()
         self.transcribe: transcribe.TranscribeJob | None = None
+        self.vault_job: vault.VaultJob | None = None
 
     def scanning(self) -> bool:
         return bool(self.scan and self.scan.state in ("starting", "finding", "reading", "grouping"))
@@ -73,8 +74,13 @@ def open_library(volume_id: str) -> dict:
             raise ApiError(409, "A scan is running. Wait for it to finish or stop it first.")
         if STATE.lib:
             STATE.lib.release()
+        vault.SESSION.lock_all()  # another drive (or the same one again): its hidden photos start locked
         STATE.lib = Library(d["root"], d["library"]).hold()
         STATE.drive = d
+        try:  # a hide the app was closed in the middle of: wipe what it didn't get to
+            vault.finish_wipes(STATE.lib)
+        except (OSError, sqlite3.Error):
+            pass
         if STATE.warmer:
             STATE.warmer.stop.set()
         STATE.warmer = thumbcache.Warmer(STATE.lib).start()
@@ -389,6 +395,94 @@ def photo_detail(pid: int) -> dict:
     return out
 
 
+
+# --------------------------------------------------------------------------- hidden photos (vault.py)
+def vault_status(lib: Library) -> dict:
+    unlocked = vault.SESSION.get(lib) is not None
+    job = STATE.vault_job
+    return {
+        "set_up": vault.is_set_up(lib), "unlocked": unlocked, "cant": vault.can_change(lib),
+        "count": vault.entry_count(lib) if unlocked else None, "min_passcode": vault.MIN_PASSCODE,
+        "auto_lock_minutes": vault.AUTO_LOCK_SECONDS // 60,
+        "job": job.status() if job else None,
+    }
+
+
+def _vault_key(lib: Library) -> bytes:
+    try:
+        return vault.SESSION.need(lib)
+    except vault.Locked as e:
+        raise ApiError(403, str(e))
+
+
+def vault_get(path: str, params: dict) -> dict:
+    lib = STATE.require_lib()
+    if path == "/api/vault":
+        return vault_status(lib)
+    if path == "/api/vault/list":
+        return vault.listing(lib, _vault_key(lib), (params.get("sort") or ["taken"])[0])
+    if path == "/api/vault/copies":  # before hiding: other copies of the same pictures on the drive
+        ids = [int(i) for x in params.get("ids") or [] for i in x.split(",") if i.strip()]
+        return {"copies": vault.copies_of(lib, ids)}
+    if path == "/api/vault/job":
+        return STATE.vault_job.status() if STATE.vault_job else {"state": "none"}
+    raise ApiError(404, "Not found.")
+
+
+_vault_misses = [0]
+
+
+def vault_post(path: str, body: dict) -> dict:
+    lib = STATE.require_lib()
+    try:
+        if path == "/api/vault/setup":
+            key, code = vault.set_up(lib, str(body.get("passcode") or ""))
+            vault.SESSION.put(lib, key)
+            return {**vault_status(lib), "recovery_code": code}
+        if path == "/api/vault/unlock":
+            try:
+                key = vault.unlock(lib, str(body.get("passcode") or ""), str(body.get("recovery") or "") or None)
+            except vault.WrongSecret:
+                _vault_misses[0] += 1
+                time.sleep(min(5, _vault_misses[0]))  # slows down guessing from this computer
+                what = "recovery code" if body.get("recovery") else "passcode"
+                raise ApiError(403, f"That {what} isn't right.")
+            _vault_misses[0] = 0
+            vault.SESSION.put(lib, key)
+            return vault_status(lib)
+        if path == "/api/vault/lock":
+            vault.SESSION.lock_lib(lib)
+            return vault_status(lib)
+        if path == "/api/vault/passcode":
+            vault.change_passcode(lib, _vault_key(lib), str(body.get("new_passcode") or ""))
+            return vault_status(lib)
+        if path == "/api/vault/recovery":
+            return {**vault_status(lib), "recovery_code": vault.change_recovery(lib, _vault_key(lib))}
+        if path in ("/api/vault/hide", "/api/vault/unhide", "/api/vault/delete"):
+            action = path.rsplit("/", 1)[1]
+            key = _vault_key(lib)
+            if body.get("confirm") is not True:
+                raise ApiError(400, "Confirm it first.")
+            if action == "hide":
+                ids = [int(i) for i in body.get("ids") or []]
+                if body.get("copies"):
+                    ids += vault.copies_of(lib, ids)
+                items = list(dict.fromkeys(ids))
+            else:
+                items = [str(e) for e in body.get("entries") or []]
+            if not items:
+                raise ApiError(400, "Pick at least one photo.")
+            with STATE.lock:
+                if STATE.vault_job and STATE.vault_job.running():
+                    raise ApiError(409, "Hidden photos are already being changed. Wait for that to finish.")
+                STATE.vault_job = vault.VaultJob(lib, key, items, action).start()
+            return STATE.vault_job.status()
+    except vault.Locked as e:
+        raise ApiError(403, str(e))
+    except vault.VaultError as e:
+        raise ApiError(400, str(e))
+    raise ApiError(404, "Not found.")
+
 # --------------------------------------------------------------------------- faces
 def start_faces(redo_all: bool = False, refresh_only: bool = False) -> dict:
     lib = STATE.require_lib()
@@ -695,6 +789,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._media(int(path.split("/")[2]))
             if path.startswith("/face/"):
                 return self._face(int(path.split("/")[2]))
+            if path.startswith("/vault/"):  # a hidden photo, unsealed in memory while the vault is unlocked
+                parts = path.split("/")
+                if len(parts) != 4 or parts[2] not in ("thumb", "media"):
+                    raise ApiError(404, "Not found.")
+                return self._vault_part(parts[3], parts[2])
             if path.startswith("/deleted-thumb/"):  # files in the old Deleted folder (Manage › Old Deleted folder)
                 data = dupes.deleted_preview(STATE.require_lib(), int(path.split("/")[2]), (params.get("s") or ["t"])[0] == "l")
                 if data is None:
@@ -797,6 +896,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"items": similar.similar(lib, pid, n, _catalog_generation(lib))})
         if path == "/api/delete":
             return self._json(STATE.deleting.status() if STATE.deleting else {"state": "none"})
+        if path.startswith("/api/vault"):
+            return self._json(vault_get(path, params))
         if path == "/api/archive":
             lib = STATE.require_lib()
             from . import archive
@@ -992,6 +1093,20 @@ class Handler(BaseHTTPRequestHandler):
             if not ids:
                 raise ApiError(400, "Pick at least one photo.")
             return self._json(blur.set_ok(lib, ids, body.get("ok", True) is not False))
+        if path.startswith("/api/vault"):
+            return self._json(vault_post(path, body))
+        if path == "/api/priority":
+            lib = STATE.require_lib()
+            ids = [int(i) for i in body.get("ids") or []]
+            level = str(body.get("level") or "")
+            if level not in search.PRIORITY:
+                raise ApiError(400, "Pick favorite, normal or low priority.")
+            if not ids:
+                raise ApiError(400, "Pick at least one photo.")
+            c = lib.conn()
+            c.executemany("UPDATE photos SET priority=? WHERE id=?", [(search.PRIORITY[level], i) for i in ids])
+            c.commit()
+            return self._json({"ok": True, "level": level, "count": len(ids)})
         if path == "/api/delete":
             # what the family picked and confirmed: [{"ids": [...], "keep_id": n or null}, ...]
             # action: "delete" (for good), "archive" (into _PhotoLibrary/Archive) or "restore" (out of it)
@@ -1084,6 +1199,7 @@ class Handler(BaseHTTPRequestHandler):
                 if STATE.lib:
                     STATE.lib.release()
                 STATE.lib = STATE.drive = None
+                vault.SESSION.lock_all()
             return self._json({"ok": True})
         if path == "/api/scan":
             return self._json(start_scan(body))
@@ -1316,7 +1432,43 @@ class Handler(BaseHTTPRequestHandler):
         self._send_file_range(p, ctype)
 
     def _send_file_range(self, p: str, ctype: str, extra: dict | None = None):
-        size = os.path.getsize(p)
+        def read(start, length):
+            with open(p, "rb") as f:
+                f.seek(start)
+                remaining = length
+                while remaining > 0:
+                    chunk = f.read(min(1 << 20, remaining))
+                    if not chunk:
+                        break
+                    yield chunk
+                    remaining -= len(chunk)
+
+        self._send_range(os.path.getsize(p), read, ctype, extra)
+
+    def _vault_part(self, entry: str, part: str):
+        lib = STATE.require_lib()
+        try:
+            key = vault.SESSION.need(lib)
+            m = vault.meta(lib, key, entry)
+        except vault.VaultError as e:
+            raise ApiError(403 if isinstance(e, vault.Locked) else 404, str(e))
+        ext = (m["photo"].get("ext") or "").lower()
+        if part == "thumb" or (m["photo"].get("kind") == "photo" and ext not in metadata.BROWSER_IMAGE_EXTS):
+            if not m.get("thumb"):
+                raise ApiError(404, "No preview.")
+            data = vault.read_sealed(key, vault.part_path(lib, entry, "thumb"), f"{entry}/thumb")
+            return self._send(200, data, "image/jpeg", {"Cache-Control": "no-store"})
+        sealed = vault.part_path(lib, entry, "data")
+        ctype = mimetypes.guess_type("x" + ext)[0] or "application/octet-stream"
+        if ext == ".mov":
+            ctype = "video/mp4"
+
+        def read(start, length):
+            yield from vault.open_sealed(key, sealed, f"{entry}/data", start, start + length - 1)
+
+        self._send_range(vault.sealed_size(sealed), read, ctype, {"Cache-Control": "no-store"})
+
+    def _send_range(self, size: int, read, ctype: str, extra: dict | None = None):
         rng = self.headers.get("Range")
         start, end = 0, size - 1
         status = 200
@@ -1341,23 +1493,17 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(length))
-        self.send_header("Cache-Control", "private, max-age=3600")
-        for k, v in (extra or {}).items():
+        extra = dict(extra or {})
+        self.send_header("Cache-Control", extra.pop("Cache-Control", "private, max-age=3600"))
+        for k, v in extra.items():
             self.send_header(k, v)
         if status == 206:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         self.end_headers()
-        if self.command == "HEAD":
+        if self.command == "HEAD" or length <= 0:
             return
-        with open(p, "rb") as f:
-            f.seek(start)
-            remaining = length
-            while remaining > 0:
-                chunk = f.read(min(1 << 20, remaining))
-                if not chunk:
-                    break
-                self.wfile.write(chunk)
-                remaining -= len(chunk)
+        for chunk in read(start, length):
+            self.wfile.write(chunk)
 
     def _static(self, path: str):
         root = paths.web_dir()

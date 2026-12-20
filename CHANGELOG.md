@@ -2,6 +2,17 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.6.0 — 2026-12-20
+
+Photos can now be hidden: a hidden photo is locked into a vault on the drive with your passcode and taken out of the library, so anyone using a copy of the drive made afterwards never sees it. The file is encrypted, and its preview, name, folder, date, tags, faces and stories are locked away with it; Manage › Hidden photos shows them while unlocked and can put any of them back exactly as they were. Setting the passcode gives you a recovery code to write down, because without one of the two nobody can open the hidden photos, Kinshelf included. Photos can also be marked Favorite, so they come first in search results, or Low priority, so they come last but are still shared.
+
+- Hide from the viewer (Hide…) or from the bar for picked photos on the Photos tab. Exact copies of the same picture elsewhere on the drive are offered too, ticked, so a twin doesn't give it away.
+- Copies of the drive made before a photo was hidden still have it; hiding can't reach those. A copy shows that a locked vault exists, not what's in it.
+- The vault locks itself after 15 minutes without use and whenever Kinshelf closes. Lock now, Change passcode and New recovery code are on the Hidden photos page; "Forgot the passcode?" unlocks with the recovery code and asks for a new passcode.
+- Priority: Favorite, Normal or Low priority in the viewer, or Priority… for picked photos. Searches put favorites first and low priority last; browsing by date is unchanged. Favorites show a star in the grid.
+- The Filters panel has Favorites and Low priority, and typing "favorites" in the search box (like "favorites of Alex") finds only starred photos.
+- The bar for picked photos is now as wide as its buttons instead of squeezing them onto several lines.
+
 ## 2.5.0 — 2026-12-20
 
 Kinshelf now picks the best shot in a set of look-alikes by how sharp it is and, for photos of people, by eyes open, sharp faces and faces turned to the camera, instead of just the biggest file; each suggested keeper says why ("Sharpest", "Eyes open", "Best faces"). Look-alike sets are stricter: every photo in a set has to match every other one, so different scenes from the same day are no longer lumped together, and photos taken seconds apart are marked "Burst". The blurry check was redone so sharp photos with large smooth areas, like sunsets, skies and night shots, are no longer listed as blurry. Sharpening with AI now archives the original by default, so searches show only the sharpened copy, and comparing the two is one big picture you can flip between.
