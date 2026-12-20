@@ -202,6 +202,10 @@ function queryString(extra = {}) {
   return p.toString();
 }
 const organizeOn = () => !!S.lib;
+// Videos have their own tab, so the Photos tab leaves them out unless "Show videos here too" is on
+// (or the search asks for videos: the server lifts it for a Videos chip or the Videos type)
+const withVideos = () => PREF.get('withVideos', false);
+const photoQuery = (extra = {}) => queryString(withVideos() ? extra : { novideo: '1', ...extra });
 
 // ---------------------------------------------------------------- boot
 async function boot() {
@@ -669,7 +673,9 @@ async function transcriptBox(it, video) {
   const box = h('div', { class: 'transcript' });
   const r = await api(`/api/transcript/${it.id}`).catch(() => null);
   if (!r || (!r.segments.length && !r.progress)) return null;
-  const words = (S.q || '').toLowerCase().split(/\s+/).filter((w) => w.length > 2);
+  const words = ((S.view === 'videos' && typeof VID !== 'undefined' ? VID.q : S.q) || '').toLowerCase().split(/\s+/).filter((w) => w.length > 2);
+  const seek = viewerSeek && viewerSeek.id === it.id ? viewerSeek.ms : null;
+  viewerSeek = null;
   const filter = h('input', { type: 'search', placeholder: 'Find in what was said', 'aria-label': 'Find in what was said' });
   const list = h('div', { class: 'tlines' });
   const lines = r.segments.map((s) => {
@@ -699,7 +705,11 @@ async function transcriptBox(it, video) {
       if (cur !== last) { if (last) last.classList.remove('now'); if (cur) { cur.classList.add('now'); if (!filter.value) cur.scrollIntoView({ block: 'nearest' }); } last = cur; }
     });
     const first = lines.find((l) => l.classList.contains('hit'));
-    if (first) video.addEventListener('loadedmetadata', () => { video.currentTime = first._s.start_ms / 1000; }, { once: true });
+    const at = seek != null ? seek : first ? first._s.start_ms : null;
+    if (at != null) {
+      if (video.readyState >= 1) video.currentTime = at / 1000;
+      else video.addEventListener('loadedmetadata', () => { video.currentTime = at / 1000; }, { once: true });
+    }
   }
   return box;
 }
@@ -755,9 +765,11 @@ async function refreshLib() {
   S.posters = st.video_previews;
 }
 
+const VIDEO_HINT = 'Search videos and what was said: "happy birthday", "Alex 1996", "tape 12"';
 const SEARCH_HINT = 'Search: "Alex baseball", "bonfire in Maine", "Sam when she was 10", "1990s Christmas"';
 // Typing in any search box: results show as you type, in the Photos tab
 function runSearch(text) {
+  if (S.view === 'videos' && typeof videoSearch === 'function') return videoSearch(text);
   S.q = text.trim();
   if (S.view !== 'photos') S.view = 'photos';
   const top = $('header.top input[type=search]');
@@ -805,6 +817,10 @@ function renderView() {
   const v = $('#view');
   if (!v) return;
   document.body.dataset.view = S.view;
+  const box = $('header.top input[type=search]');
+  const boxQ = S.view === 'videos' && typeof VID !== 'undefined' ? VID.q : S.q;
+  if (box && (S.view === 'photos' || S.view === 'videos') && box.value.trim() !== boxQ) box.value = boxQ;
+  if (box) box.placeholder = S.view === 'videos' ? VIDEO_HINT : SEARCH_HINT;
   const top = $('header.top');
   if (top) top.classList.toggle('home', S.view === 'photos' && onSearchHome());
   shownKey = null;
@@ -890,6 +906,7 @@ function viewPhotos(v) {
           h('button', { class: S.mode === 'gallery' ? 'on' : '', onclick: () => { if (S.mode !== 'gallery') { S.mode = 'gallery'; S.q = ''; const q = $('header.top input[type=search]'); if (q) q.value = ''; renderView(); } } }, 'Gallery')),
         h('span', { class: 'spacer' })),
       h('div', { class: 'chips', id: 'chips' }),
+      h('div', { class: 'vidnote small muted', id: 'vidnote', hidden: true }),
       h('div', { id: 'grid' }),
       h('div', { id: 'sentinel', style: { height: '1px' } }))));
   S.items = []; S.total = 0;
@@ -900,7 +917,7 @@ function viewPhotos(v) {
 let facetSeq = 0;
 async function loadFacets(attempt = 0) {
   const seq = ++facetSeq;
-  const f = await api('/api/facets?' + queryString()).catch(() => null);
+  const f = await api('/api/facets?' + photoQuery()).catch(() => null);
   if (seq !== facetSeq) return;
   if (!f && attempt < 2) return loadFacets(attempt + 1);
   const side = $('#side');
@@ -928,7 +945,10 @@ async function loadFacets(attempt = 0) {
   section('Type', [
     facet('Photos', kinds.photo || 0, () => S.f.kind === 'photo', () => toggle('kind', 'photo')),
     facet('Videos', kinds.video || 0, () => S.f.kind === 'video', () => toggle('kind', 'video')),
-    kinds.document ? facet('Documents', kinds.document, () => S.f.kind === 'document', () => toggle('kind', 'document')) : null].filter(Boolean), 'kind');
+    kinds.document ? facet('Documents', kinds.document, () => S.f.kind === 'document', () => toggle('kind', 'document')) : null,
+    kinds.video ? facet('Show videos here too', null, withVideos, () => { PREF.set('withVideos', !withVideos()); refreshPhotos(); },
+      'Videos have their own tab. Turn this on to see them mixed in with the photos as well.') : null].filter(Boolean), 'kind');
+  videoNote(f.videos_hidden ? kinds.video || 0 : 0);
   for (const g of GROUPS) {
     for (const t of f.tags[g] || []) S.tagNames[String(t.id)] = t.name.split('/').pop();
     const rows = (f.tags[g] || []).map((t) => facet(t.name.split('/').join(' › '), t.n, () => S.f.tag.includes(String(t.id)), () => {
@@ -946,6 +966,16 @@ async function loadFacets(attempt = 0) {
     flag('gps', 'Has GPS location'),
     flag('dupes', 'Possible duplicates', 'Files that look byte-for-byte the same'),
     flag('blurry', 'Blurry', 'Photos that look out of focus or shaken. See Manage › Blurry photos to sort them out.')], 'check');
+}
+
+// Videos left out of these results: say how many, with a way to see them in the Videos tab
+function videoNote(n) {
+  const el = $('#vidnote');
+  if (!el) return;
+  el.hidden = !n;
+  if (!n) return put(el);
+  put(el, `${n.toLocaleString()} ${n === 1 ? 'video matches' : 'videos match'} too. `,
+    h('button', { class: 'link', onclick: () => { if (typeof openVideosFor === 'function') openVideosFor(S.q, S.f.year); } }, n === 1 ? 'See it in Videos' : 'See them in Videos'));
 }
 
 function markFacets() {
@@ -998,7 +1028,7 @@ function renderChips(chips, dym, people) {
       ` (${dym.total.toLocaleString()} ${dym.total === 1 ? 'item' : 'items'})?`));
   }
   for (const c of chips) {
-    const kind = c.type === 'tag' ? c.group : c.type === 'years' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' ? 'look' : 'words';
+    const kind = c.type === 'tag' ? c.group : c.type === 'years' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' ? 'look' : c.type === 'kind' ? 'type' : 'words';
     add(box, h('span', { class: 'chip' + (c.missing_birth_date ? ' warn' : ''), title: c.missing_birth_date ? 'Add a birth date on the People tab to search by age' : null },
       h('b', {}, kind), c.label));
   }
@@ -1032,7 +1062,7 @@ async function loadPhotos(reset, attempt = 0) {
   const offset = reset ? 0 : S.items.length;
   // a small first page paints quickly; later pages are bigger
   let r = null, err = null;
-  try { r = await api('/api/photos?' + queryString({ offset, limit: reset ? 120 : 300 })); } catch (e) { err = e; }
+  try { r = await api('/api/photos?' + photoQuery({ offset, limit: reset ? 120 : 300 })); } catch (e) { err = e; }
   if (seq !== photoSeq) return; // a newer click already replaced this request (it clears `loading`)
   loading = 0;
   if (!r) {
@@ -1208,6 +1238,7 @@ function setDateDialog(ids, after) {
 
 // ---------------------------------------------------------------- viewer
 let viewerIdx = 0;
+let viewerSeek = null; // { id, ms }: open a video at this moment (a transcript line picked in the Videos tab)
 let viewerList = null; // photos shown from somewhere other than the main grid (e.g. Review)
 let viewerOnClose = null;
 const vItems = () => viewerList || S.items;
@@ -2987,6 +3018,7 @@ function routeOf() {
   if (S.view === 'manage' && S.tool) p.set('tool', S.tool);
   if (S.view === 'people' && S.sub) p.set('sub', S.sub);
   if (S.view === 'review' && reviewFilter) p.set('grp', reviewFilter);
+  if (S.view === 'videos' && typeof videoRoute === 'function') videoRoute(p);
   const it = $('.viewer') && vItems()[viewerIdx];
   if (it) p.set('photo', it.id);
   const qs = p.toString();
@@ -3046,6 +3078,7 @@ async function applyRoute() {
         S.order = p.get('order') || 'desc';
       }
       if (S.view === 'review') reviewFilter = p.get('grp') || '';
+      if (S.view === 'videos' && typeof videoApplyRoute === 'function') videoApplyRoute(p);
       if (!$('#view')) showLibrary(); else { const q = $('header.top input[type=search]'); if (q) q.value = S.q; renderView(); }
     }
     const pid = Number(p.get('photo')) || null;
