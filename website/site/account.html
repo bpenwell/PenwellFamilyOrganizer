@@ -10,14 +10,15 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 <header class="bar"><div class="wrap"><a class="brand" href="/"><img src="assets/logo.svg" alt="">Kinshelf</a>
 <nav><a href="/#pricing">Price</a><a href="account.html">Your keys</a></nav></div></header>
-<main class="page">
+<main id="main" class="page">
   <div class="narrow" style="width:min(680px,100% - 40px)">
     <!-- no link yet: ask for one by email -->
     <form class="panel" id="ask">
       <span class="kicker">No passwords here</span>
-      <h2>Your keys</h2>
+      <h1>Your keys</h1>
       <p class="fine">Type the email you bought with, or the one a family member sent your key to. We'll email you a link to
         your keys page. The link works for 7 days.</p>
       <p class="msg bad" id="ask-expired" role="status"></p>
@@ -30,7 +31,7 @@
     <!-- the keys page -->
     <div class="panel hidden" id="acct">
       <span class="kicker" id="ac-plan">Your plan</span>
-      <h2 id="ac-hello">Your Kinshelf keys</h2>
+      <h1 id="ac-hello">Your Kinshelf keys</h1>
       <p id="ac-who" class="fine"></p>
       <p class="presale hidden" id="ac-presale">This is a pre-order. Kinshelf is free until the paid version comes out; then
         paste your key into Kinshelf (Help › Enter product key) to keep organizing.</p>

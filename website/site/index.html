@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 <header class="bar">
   <div class="wrap">
     <a class="brand" href="/"><img src="assets/logo.svg" alt="">Kinshelf</a>
@@ -27,11 +28,11 @@
   </div>
 </header>
 
-<main>
+<main id="main">
 <section class="hero">
   <div class="wrap">
     <div>
-      <span class="kicker">Family photo organizer for Windows · runs on your external drive</span>
+      <span class="kicker">Photo organizer for Windows · runs from your drive</span>
       <h1>The family photo drive you can <em>hand down.</em></h1>
       <p class="lead">Kinshelf turns the family photo drive into an album you can browse: every year, every face,
         every trip, and a search box that understands "Grandpa at the lake 1994". Copy the drive for your sister and
@@ -56,12 +57,12 @@
     <span class="kicker">What it does</span>
     <h2>Organize decades of family photos<br>by face, date and place.</h2>
     <div class="grid3" style="margin-top:40px">
-      <div class="card"><span class="ico">⌕</span><h3>Search in plain words</h3><p>"Beach 1990s", "Mom and Dad Christmas", "Sam when she was 10". Chips show how it understood you.</p></div>
-      <div class="card"><span class="ico">☺</span><h3>Name a face once</h3><p>Faces are found on your computer and grouped. Name one, and Kinshelf finds that person in the rest of the photos.</p></div>
-      <div class="card"><span class="ico">✦</span><h3>On this day</h3><p>Opens to what happened this week, ten, twenty, thirty years ago. The reason people keep coming back.</p></div>
-      <div class="card"><span class="ico">▦</span><h3>Events and places</h3><p>Photos are grouped into the day trips, holidays and birthdays they came from. Teach it a place once and it remembers.</p></div>
-      <div class="card"><span class="ico">⧉</span><h3>Clean up the mess</h3><p>Exact and look-alike duplicates, blurry shots, wrong dates from old scanners. You choose; nothing happens on its own.</p></div>
-      <div class="card"><span class="ico">▶</span><h3>Old videos, searchable</h3><p>Digitized tapes get previews, and what people said becomes text you can search, made on your own computer.</p></div>
+      <div class="card"><span class="ico" aria-hidden="true">⌕</span><h3>Search in plain words</h3><p>"Beach 1990s", "Mom and Dad Christmas", "Sam when she was 10". Chips show how it understood you.</p></div>
+      <div class="card"><span class="ico" aria-hidden="true">☺</span><h3>Name a face once</h3><p>Faces are found on your computer and grouped. Name one, and Kinshelf finds that person in the rest of the photos.</p></div>
+      <div class="card"><span class="ico" aria-hidden="true">✦</span><h3>On this day</h3><p>Opens to what happened this week, ten, twenty, thirty years ago. The reason people keep coming back.</p></div>
+      <div class="card"><span class="ico" aria-hidden="true">▦</span><h3>Events and places</h3><p>Photos are grouped into the day trips, holidays and birthdays they came from. Teach it a place once and it remembers.</p></div>
+      <div class="card"><span class="ico" aria-hidden="true">⧉</span><h3>Clean up the mess</h3><p>Exact and look-alike duplicates, blurry shots, wrong dates from old scanners. You choose; nothing happens on its own.</p></div>
+      <div class="card"><span class="ico" aria-hidden="true">▶</span><h3>Old videos, searchable</h3><p>Digitized tapes get previews, and what people said becomes text you can search, made on your own computer.</p></div>
     </div>
   </div>
 </section>
@@ -140,7 +141,7 @@
   </div>
 </footer>
 
-<dialog id="buy">
+<dialog id="buy" aria-labelledby="buy-title">
   <form class="panel" id="buy-form" method="dialog">
     <button class="close" type="button" aria-label="Close" data-close>×</button>
     <span class="kicker" id="buy-tier">Family</span>
