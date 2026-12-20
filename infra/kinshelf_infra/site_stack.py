@@ -88,6 +88,9 @@ class KinshelfSiteStack(cdk.Stack):
                 # public values: Paddle.js runs in the browser with the client token
                 "PADDLE_CLIENT_TOKEN": ctx("paddleClientToken"),
                 "PADDLE_PRICES": paddle_prices,
+                # public too: the PostHog project key the pages send page views with (empty = no analytics)
+                "POSTHOG_KEY": ctx("posthogKey"),
+                "POSTHOG_HOST": ctx("posthogHost", "https://us.i.posthog.com"),
                 "KINSHELF_SSM_PREFIX": prefix,
                 "KINSHELF_ORIGIN_SECRET": origin_secret,
                 **({"KINSHELF_SITE_URL": f"https://{domain}"} if domain else {}),
