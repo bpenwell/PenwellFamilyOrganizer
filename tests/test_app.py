@@ -1209,3 +1209,31 @@ def test_sharpen_api(server, env, fake_engine):
     assert d2["sharpened_from"]["id"] == soft["id"] and not d2["can_sharpen"]
     r = json.loads(call(server, "/api/blurry")[1])
     assert next(i for i in r["items"] if i["id"] == soft["id"])["copy_id"] == new_id
+
+
+def test_same_photo_resaved_in_another_folder_is_not_a_look_alike(env):
+    """A copy re-saved by another program (different bytes, same pixels) is the same photo, not a 98% look-alike;
+    a slightly changed picture stays a look-alike."""
+    from PIL import Image, ImageDraw
+
+    from familyphotos import dupes
+
+    src = os.path.join(env, "Pictures", "Maine", "IMG_1001.jpg")
+    os.makedirs(os.path.join(env, "Other folder"), exist_ok=True)
+    with Image.open(src) as im:
+        im.save(os.path.join(env, "Other folder", "IMG_1001.jpg"), quality=88)  # same size, other bytes
+        changed = im.convert("RGB")
+        ImageDraw.Draw(changed).rectangle([0, 0, changed.width // 3, changed.height // 3], fill=(250, 250, 250))
+        changed.save(os.path.join(env, "Other folder", "edited.jpg"), quality=90)
+    d = drives.list_drives()[0]
+    lib = Library.create(d["root"], os.path.join(d["root"], drives.LIB_DIR), "Test", d["volume_id"], "drive")
+    scan(lib)
+    dupes.LookHasher(lib).start().thread.join(30)
+    g = dupes.find_groups(lib)
+    tier_of = {}
+    for x in g["groups"]:
+        for i in x["items"]:
+            tier_of.setdefault(i["path"], set()).add(x["tier"])
+    assert "same" in tier_of.get("Other folder/IMG_1001.jpg", set())
+    assert "similar" not in tier_of.get("Other folder/IMG_1001.jpg", set())
+    assert "same" not in tier_of.get("Other folder/edited.jpg", set())

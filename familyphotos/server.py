@@ -299,6 +299,7 @@ def manage_summary(lib: Library) -> dict:
     try:
         d = _cached(lib, "dupes", "/api/duplicates?similar=1", lambda: dupes.find_groups(lib, True))
         out["dupes"] = sum(t["extra_files"] for t in d["tiers"].values())
+        out["dupes_tiers"] = {k: t["extra_files"] for k, t in d["tiers"].items()}
     except Exception:
         out["dupes"] = None
     try:

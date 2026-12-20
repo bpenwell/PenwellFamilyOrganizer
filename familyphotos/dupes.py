@@ -246,6 +246,40 @@ def _people_counts(c, ids: list[int]) -> dict[int, int]:
     return out
 
 
+SAME_PIXELS = 2.5  # mean difference (0-255) of the 32x32 grey pictures below which two files hold the same photo
+
+
+def _small_grey(lib: Library, r, cache: dict):
+    """The photo's grid tile as 32x32 grey pixels (cached for one find_groups run)."""
+    if r["id"] in cache:
+        return cache[r["id"]]
+    px = None
+    if r["thumb"]:
+        from .thumbcache import read_tile
+
+        try:
+            tile = read_tile(lib, r["thumb"])
+            if tile:
+                with Image.open(io.BytesIO(tile)) as im:
+                    px = im.convert("L").resize((32, 32), Image.Resampling.BOX).tobytes()
+        except Exception:
+            px = None
+    cache[r["id"]] = px
+    return px
+
+
+def same_picture(lib: Library, a, b, cache: dict) -> bool:
+    """True when two files show the very same photo even though their bytes differ (re-saved, a copy from
+    another program, different EXIF): the same size in pixels, and pixel for pixel nearly identical."""
+    wa, ha, wb, hb = a["width"] or 0, a["height"] or 0, b["width"] or 0, b["height"] or 0
+    if not (wa and ha and wb and hb) or sorted((wa, ha)) != sorted((wb, hb)):
+        return False  # a smaller (resized) copy stays a look-alike, marked "Resized copies"
+    pa, pb = _small_grey(lib, a, cache), _small_grey(lib, b, cache)
+    if not pa or not pb or len(pa) != len(pb):
+        return False
+    return sum(abs(x - y) for x, y in zip(pa, pb)) / len(pa) <= SAME_PIXELS
+
+
 def find_groups(lib: Library, include_similar: bool = True) -> dict:
     """Duplicate sets in three tiers. A photo is an extra in at most one tier: exact copies are folded
     together first, then files with the same picture data, then look-alikes among what's left."""
@@ -365,14 +399,23 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
                             na[b] = dist
                             neighbours[b][a] = dist
         placed: set[int] = set()
+        grey: dict = {}
         for seed in sorted(neighbours, key=lambda i: -len(neighbours[i])):
             if seed in placed:
                 continue
             members = [seed] + [o for o in neighbours[seed] if o not in placed]
             placed.update(members)
-            if len(members) > 1:
-                worst = max(neighbours[seed][o] for o in members[1:])
-                groups.append(("similar", min(98, round(100 - worst * 100 / 64)), keeper(members), members))
+            if len(members) < 2:
+                continue
+            # the same photo in a file with different bytes (another folder, re-saved): that's not a look-alike
+            same = [seed] + [o for o in members[1:]
+                             if neighbours[seed][o] <= 2 and same_picture(lib, by_id[seed], by_id[o], grey)]
+            rest = [o for o in members if o not in same[1:]]
+            if len(same) > 1:
+                groups.append(("same", 99, keeper(same), same))
+            if len(rest) > 1:
+                worst = max(neighbours[seed][o] for o in rest[1:])
+                groups.append(("similar", min(98, round(100 - worst * 100 / 64)), keeper(rest), rest))
 
     from .blur import blur_pct, is_blurry
 

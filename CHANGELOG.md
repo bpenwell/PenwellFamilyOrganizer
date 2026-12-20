@@ -2,6 +2,13 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.2.1 — 2026-12-20
+
+The same photo saved in two folders is now listed under "Same photo, different file", not as a 98% look-alike, even when the two files aren't byte for byte identical (for example a copy that another program re-saved). Kinshelf now compares the pictures pixel by pixel to tell. The Duplicates card on Manage now gives separate counts for exact copies, same photos and look-alikes, so look-alikes are no longer counted as copies.
+
+- Each set now says what it is: "Exact copies", "Same photo, different files" or "Look-alikes, 96% alike".
+- A smaller resized copy stays a look-alike, marked "Resized copies", and the bigger one is suggested as the keeper.
+
 ## 2.2.0 — 2026-12-20
 
 Photos you don't want can now be archived instead of deleted: everywhere you could delete (Duplicates, Blurry photos, the viewer, and several photos picked on the Photos tab) you now choose Archive or Delete for good. Archived photos move to _PhotoLibrary\Archive on the same drive and leave searches, the Photos views, events, people and every count, but keep their tags, faces and stories. The new Archive page (in Manage, next to Events, People and Review) lists them with the free space on the drive, and puts them back where they were or deletes them for good, with a progress bar. Archived photos still show in a photo's Similar photos and in Duplicates, marked "Archived".
