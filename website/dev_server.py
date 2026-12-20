@@ -9,6 +9,7 @@ signed with a test key made on first run (website/.local/licence-signing-key.txt
 """
 import argparse
 import mimetypes
+import os
 import shutil
 import sys
 import urllib.parse
@@ -97,7 +98,9 @@ def main(argv=None):
     site_url = f"http://localhost:{a.port}"
     app = App(Settings(site_url=site_url, store="file", store_path=str(LOCAL / "store.json"),
                        mail="outbox", outbox_dir=str(LOCAL / "outbox"), payments="mock",
-                       licence_key=dev_licence_key()))
+                       licence_key=dev_licence_key(),
+                       # analytics stay off locally unless you set POSTHOG_KEY (use a test project)
+                       posthog_key=os.environ.get("POSTHOG_KEY", ""), posthog_host=os.environ.get("POSTHOG_HOST", "")))
     srv = ThreadingHTTPServer((a.host, a.port), make_handler(app))
     print(f"Kinshelf website (local test mode): {site_url}\n"
           f"Mock mailbox: {site_url}/dev-inbox.html   Stop with Ctrl+C", flush=True)
