@@ -560,12 +560,44 @@ def cluster_all(lib: Library, cancel: threading.Event | None = None) -> int:
 
 
 # --------------------------------------------------------------------------- the job
+def _set_wanted(db_path: str, value: str) -> None:
+    """Remember whether face finding should carry on (running / paused) the next time the app opens, so a
+    pause, closing the app or an update never loses its place. The photos already checked are kept anyway
+    (face_scans), so it carries on with the next photo rather than starting over."""
+    import sqlite3
+
+    try:
+        with sqlite3.connect(db_path, timeout=10) as c:
+            c.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('faces_state', ?)", (value,))
+    except sqlite3.Error:
+        pass
+
+
+class _FaceCtl(jobs.Job):
+    def __init__(self, db_path: str, stop):
+        super().__init__("faces", "Finding faces", stop=stop, unit="photos")
+        self.db_path = db_path
+
+    def pause(self) -> None:
+        super().pause()
+        _set_wanted(self.db_path, "paused")
+
+    def resume(self) -> None:
+        super().resume()
+        _set_wanted(self.db_path, "running")
+
+    def cancel(self) -> None:
+        """The family pressed Stop (not the app closing, which keeps the state for next time)."""
+        super().cancel()
+        _set_wanted(self.db_path, "stopped")
+
+
 class FaceJob:
     """Find faces in photos not checked yet, then name matches and regroup the rest."""
 
     ACTIVE = ("starting", "downloading", "finding", "matching", "grouping")
 
-    def __init__(self, lib: Library, engine_factory=None, redo_all: bool = False):
+    def __init__(self, lib: Library, engine_factory=None, redo_all: bool = False, start_paused: bool = False):
         self.lib = lib
         self.engine_factory = engine_factory or Engine
         self.redo_all = redo_all
@@ -579,10 +611,13 @@ class FaceJob:
         self.started = time.time()
         self.finished: float | None = None
         self._cancel = threading.Event()
-        self.ctl = jobs.Job("faces", "Finding faces", stop=self._cancel, unit="photos")
+        self.ctl = _FaceCtl(lib.db_path, stop=self._cancel)
+        if start_paused:
+            self.ctl.pause()
         self._thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> "FaceJob":
+        _set_wanted(self.lib.db_path, "paused" if self.ctl.paused else "running")
         jobs.register(self.ctl)
         self._thread.start()
         return self
@@ -696,6 +731,8 @@ class FaceJob:
             self.state = "error"
             self.message = f"{type(e).__name__}: {e}"
         finally:
+            if self.state == "done":
+                _set_wanted(self.lib.db_path, "done")
             for fn in list(jobs._listeners):
                 if getattr(fn, "_faces", False):
                     jobs._listeners.remove(fn)
@@ -757,6 +794,10 @@ def name_faces(lib: Library, face_ids, name: str) -> dict:
     name = (name or "").strip()
     if not ids or not name:
         raise ValueError("Pick some faces and type a name.")
+    from .people import several_people
+
+    if several_people(name):
+        raise ValueError(f'"{name}" looks like several people. A face is one person: type one name.')
     c = lib.conn()
     existing = c.execute("SELECT name FROM tags WHERE grp='People' AND name=? COLLATE NOCASE", (name,)).fetchone()
     if existing:
