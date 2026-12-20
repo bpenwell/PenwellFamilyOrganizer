@@ -89,7 +89,7 @@ def import_batch(lib: Library, data: dict) -> dict:
             continue
         if row["status"] == "confirmed":  # the family already settled this event
             continue
-        members = [x[0] for x in c.execute("SELECT id FROM photos WHERE event_id=? AND status!='missing'", (eid,))]
+        members = [x[0] for x in c.execute("SELECT id FROM photos WHERE event_id=? AND status NOT IN ('missing','archived')", (eid,))]
         if ev.get("complete") is False:
             # the run stopped partway (e.g. usage limit): keep any photo tags, but leave the event untagged
             r["partial"] = r.get("partial", 0) + 1
@@ -216,7 +216,7 @@ def write_work_list(lib: Library, max_events: int | None = None) -> str:
     }
     for ev in events:
         photos = c.execute(
-            "SELECT id, path, taken_at, date_source, thumb, lat, lon FROM photos WHERE event_id=? AND status!='missing'"
+            "SELECT id, path, taken_at, date_source, thumb, lat, lon FROM photos WHERE event_id=? AND status NOT IN ('missing','archived')"
             " ORDER BY taken_at",
             (ev["id"],),
         ).fetchall()

@@ -232,8 +232,11 @@ def _age_range(birth: str, age: int) -> dict:
     return {"from_date": start.isoformat(), "to_date": end.isoformat()}
 
 
+LIVE = "p.status NOT IN ('missing','archived')"  # archived photos only show on the Archive page
+
+
 def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, list]:
-    where = ["p.status != 'missing'"]
+    where = [LIVE]
     args: list = []
     for ch in chips:
         if ch["type"] == "tag":
@@ -301,7 +304,7 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
     if params.get("gps"):
         where.append("p.lat IS NOT NULL")
     if params.get("dupes"):
-        where.append("p.quick_hash IN (SELECT quick_hash FROM photos WHERE status!='missing'"
+        where.append("p.quick_hash IN (SELECT quick_hash FROM photos WHERE status NOT IN ('missing','archived')"
                      " GROUP BY quick_hash HAVING COUNT(*) > 1)")
     if params.get("status"):
         where[0] = "p.status = ?"
@@ -457,12 +460,12 @@ def facets(lib: Library, params: dict) -> dict:
         f" FROM photos p WHERE {where} AND p.taken_at IS NOT NULL GROUP BY y ORDER BY y DESC",
         args,
     ).fetchall()
-    if where in ("p.status != 'missing'", "p.status != 'missing'" + NO_VIDEOS) and not args:
+    if where in (LIVE, LIVE + NO_VIDEOS) and not args:
         # nothing picked (the usual sidebar): count each tag straight from its index, leaving out the
         # few missing files, instead of looking up every tagged photo (about 2.5x faster on 100k photos)
         tags = c.execute(
             "SELECT t.id, t.grp, t.name, COUNT(*) n FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
-            " WHERE pt.status!='rejected' AND pt.photo_id NOT IN (SELECT id FROM photos WHERE status='missing'"
+            " WHERE pt.status!='rejected' AND pt.photo_id NOT IN (SELECT id FROM photos WHERE status IN ('missing','archived')"
             + (" OR kind='video')" if videos_hidden else ")") +
             " GROUP BY t.id ORDER BY t.grp, n DESC, t.id"
         ).fetchall()

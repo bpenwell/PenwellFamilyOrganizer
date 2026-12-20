@@ -2,6 +2,19 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.2.0 — 2026-12-20
+
+Photos you don't want can now be archived instead of deleted: everywhere you could delete (Duplicates, Blurry photos, the viewer, and several photos picked on the Photos tab) you now choose Archive or Delete for good. Archived photos move to _PhotoLibrary\Archive on the same drive and leave searches, the Photos views, events, people and every count, but keep their tags, faces and stories. The new Archive page (in Manage, next to Events, People and Review) lists them with the free space on the drive, and puts them back where they were or deletes them for good, with a progress bar. Archived photos still show in a photo's Similar photos and in Duplicates, marked "Archived".
+
+- Archive or delete: one question for both, with Archive as the safe choice. Deleting for good asks a second, clear question first.
+- Photos tab: pick several photos (Ctrl or Shift click) and use "Archive or delete…" on the bar at the bottom.
+- Archive page: pick photos one by one, a page at a time or all, then "Put back" or "Delete for good…". Sort by when they were archived, when they were taken or by size. Each one shows the folder it came from.
+- The space bar on the Archive page shows how full the drive is and how much the Archive takes, so you know what deleting would free.
+- Files older versions put in _PhotoLibrary\Deleted can be moved into the Archive with one button (on the Archive page, and Manage › Old Deleted folder).
+- Every archived photo keeps a record of where it was, so it can always be traced back to its original on the master drive.
+- Duplicates no longer show a set whose other copies are all archived already, and never suggest keeping an archived copy.
+- Keyboard: G then A opens the Archive.
+
 ## 2.1.0 — 2026-12-20
 
 Videos now have their own Videos tab, next to Photos. Each video shows as a card with its preview, how long it runs, its tape number, date and the people tagged in it, and you can browse by year, tape or person or sort by tape number. The search box on that tab also looks inside what was said on the tapes: search "happy birthday" and the matching lines show under each video, and clicking one plays the video from that moment. The Photos tab now leaves videos out, says how many videos match your search with a link to see them, and "Show videos here too" in the filters puts them back.

@@ -74,7 +74,7 @@ def plan(lib: Library) -> dict:
     ensure_schema(c)
     rows = c.execute(
         "SELECT f.photo_id, f.taken_at, p.path, p.folder, p.filename, p.ext, p.kind FROM date_fixes f"
-        " JOIN photos p ON p.id=f.photo_id WHERE p.status!='missing' ORDER BY p.path"
+        " JOIN photos p ON p.id=f.photo_id WHERE p.status NOT IN ('missing','archived') ORDER BY p.path"
     ).fetchall()
     items = []
     taken = set()

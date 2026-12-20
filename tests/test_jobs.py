@@ -272,7 +272,13 @@ def test_live_processor_use(monkeypatch):
 def test_real_processor_time_counts_up():
     jobs._cpu_cache.clear()
     a = jobs.app_cpu_seconds()
-    sum(i * i for i in range(300_000))
+    # Windows counts processor time in 15.6 ms steps, so one short burst of work can read the same:
+    # keep working (up to a few seconds) until the count moves on
+    import time
+
+    end = time.monotonic() + 5
+    while jobs.app_cpu_seconds() <= a and time.monotonic() < end:
+        sum(i * i for i in range(300_000))
     assert jobs.app_cpu_seconds() > a
     assert jobs._proc_cpu_seconds(os.getpid()) >= 0
 

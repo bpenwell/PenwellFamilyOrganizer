@@ -92,8 +92,11 @@ def test_duplicates_select_all_and_delete_with_progress(page, env):  # noqa: F81
     page.locator(".dup", has_text="IMG_1001 copy.jpg").locator(".pick").check()
     page.wait_for_selector(".sticky-bar b:has-text('1 set picked')")
     page.click(".sticky-bar button.danger")
-    page.wait_for_selector(".modal:has-text('for good')")
-    page.click(".modal button.danger")
+    # first: archive or delete; then a second, clear question before anything is deleted for good
+    page.wait_for_selector(".modal:has-text('Archive or delete 1 file?')")
+    page.click(".modal button.danger:has-text('Delete for good')")
+    page.wait_for_selector(".modal:has-text('Delete 1 file for good?')")
+    page.click(".modal:has-text('Delete 1 file for good?') button.danger")
     page.wait_for_selector("#toast:has-text('Deleted 1 file')")
     assert not os.path.exists(os.path.join(env, "Copies", "IMG_1001 copy.jpg"))
     assert os.path.exists(os.path.join(env, "Pictures", "Maine", "IMG_1001.jpg"))
@@ -136,6 +139,47 @@ def test_viewer_similar_photos_and_rotate(page, env):  # noqa: F811
     page.click(".rotate-tools button:has-text('Save rotation')")
     page.wait_for_selector("#toast:has-text('Rotated')")
     page.wait_for_selector(".viewer :text('Rotated in the app')")
+    assert not page.errors
+
+
+def test_archive_from_duplicates_then_put_back_from_the_archive_tab(page, env):  # noqa: F811
+    copy = os.path.join(env, "Copies", "IMG_1001 copy.jpg")
+    page.click(".tool-card[data-tool=dupes]")
+    page.wait_for_selector(".dup")
+    page.locator(".dup", has_text="IMG_1001 copy.jpg").locator(".pick").check()
+    page.click(".sticky-bar button.danger")
+    page.wait_for_selector(".modal:has-text('Archive or delete 1 file?')")
+    page.click(".modal button.primary:has-text('Archive it')")
+    page.wait_for_selector("#toast:has-text('Archived 1 file')")
+    archived = os.path.join(env, drives.LIB_DIR, "Archive", "Copies", "IMG_1001 copy.jpg")
+    assert not os.path.exists(copy) and os.path.exists(archived)
+    # the Archive tab lists it with the free space, and puts it back
+    page.goto(page.url.split("#")[0] + "#/manage")
+    page.click(".place-card[data-place=archive]")
+    page.wait_for_selector(".archive-tile")
+    assert "free of" in page.locator(".archive-space").inner_text()
+    assert "Copies/IMG_1001 copy.jpg" in page.locator(".archive-tile").first.inner_text()
+    page.locator(".archive-tile .pick").first.check()
+    page.click(".sticky-bar button:has-text('Put back 1')")
+    page.wait_for_selector("#toast:has-text('Put back 1 file')")
+    assert os.path.exists(copy) and not os.path.exists(archived)
+    page.wait_for_selector(".archive-view:has-text('Nothing archived')")
+    assert not page.errors
+
+
+def test_photos_tab_multi_select_archive(page, env):  # noqa: F811
+    page.goto(page.url.split("#")[0] + "#/photos?mode=gallery")
+    page.wait_for_selector(".cell")
+    tiles = page.locator(".cell")
+    tiles.nth(0).click(modifiers=["Control"])
+    tiles.nth(1).click(modifiers=["Control"])
+    page.wait_for_selector(".actionbar b:has-text('2 selected')")
+    page.click(".actionbar button:has-text('Archive or delete')")
+    page.click(".modal button.primary:has-text('Archive 2 files')")
+    page.wait_for_selector("#toast:has-text('Archived 2 files')")
+    page.goto(page.url.split("#")[0] + "#/manage")
+    page.click(".place-card[data-place=archive]")
+    page.wait_for_selector(".archive-view:has-text('2 photos set aside')")
     assert not page.errors
 
 

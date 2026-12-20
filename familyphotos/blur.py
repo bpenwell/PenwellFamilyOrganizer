@@ -99,7 +99,7 @@ def set_ok(lib: Library, ids: list[int], ok: bool = True) -> dict:
 def count(lib: Library) -> int:
     c = lib.conn()
     ensure_schema(c)
-    return c.execute(f"SELECT COUNT(*) FROM photos p WHERE p.status!='missing' AND {blurry_sql()}").fetchone()[0]
+    return c.execute(f"SELECT COUNT(*) FROM photos p WHERE p.status NOT IN ('missing','archived') AND {blurry_sql()}").fetchone()[0]
 
 
 class Scorer:

@@ -163,7 +163,7 @@ def copies_of(lib: Library, pid: int) -> list[dict]:
     ensure_schema(c)
     return [dict(r) for r in c.execute(
         "SELECT p.id, p.path, p.filename, p.thumb, e.made FROM enhanced e JOIN photos p ON p.id=e.photo_id"
-        " WHERE e.source_id=? AND p.status!='missing' ORDER BY e.id DESC", (pid,))]
+        " WHERE e.source_id=? AND p.status NOT IN ('missing','archived') ORDER BY e.id DESC", (pid,))]
 
 
 def source_of(lib: Library, pid: int) -> dict | None:

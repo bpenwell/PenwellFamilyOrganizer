@@ -297,7 +297,7 @@ def import_script(lib: Library) -> int:
     c = lib.conn()
     ensure_schema(c)
     videos = {}
-    for r in c.execute("SELECT id, filename FROM photos WHERE kind='video' AND status!='missing'"):
+    for r in c.execute("SELECT id, filename FROM photos WHERE kind='video' AND status NOT IN ('missing','archived')"):
         n = tape_number(r["filename"])
         if n is not None:
             videos.setdefault(n, r["id"])

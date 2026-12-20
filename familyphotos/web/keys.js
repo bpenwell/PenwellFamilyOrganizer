@@ -2,7 +2,7 @@
    ($, h, modal, S, renderView, openTab, cycleTheme, setSide, sideOpen, onSearchHome).
    The photo viewer's own keys (arrows, Escape) stay in app.js; this file only lists them in the help. */
 (function () {
-  const TAB_KEYS = { p: 'photos', v: 'videos', e: 'events', o: 'people', r: 'review', m: 'manage' };
+  const TAB_KEYS = { p: 'photos', v: 'videos', e: 'events', o: 'people', r: 'review', m: 'manage', a: 'archive' };
   // number keys follow the tabs shown in the top bar (Photos, Videos where installed, Manage)
   const numTabs = () => [...document.querySelectorAll('#tabs button[data-tab]')].map((b) => b.dataset.tab);
   const GROUPS = [
@@ -15,6 +15,7 @@
       [['g', 'o'], 'Go to People'],
       [['g', 'r'], 'Go to Review'],
       [['g', 'm'], 'Go to Manage'],
+      [['g', 'a'], 'Go to Archive'],
       [['1'], '…', '3', 'Go to a tab, in the order of the top bar'],
       [['t'], 'Switch light / dark look'],
     ]],

@@ -719,7 +719,7 @@ async function transcriptBox(it, video) {
 const TABS = [['photos', 'Photos'], ['videos', 'Videos'], ['manage', 'Manage']];
 const shownTabs = () => TABS.filter(([k]) => k !== 'videos' || typeof window.viewVideos === 'function');
 // Events, People and Review were tabs before 2.1: they still have their own address, but open from Manage
-const UNDER_MANAGE = { events: 'Events', people: 'People', review: 'Review' };
+const UNDER_MANAGE = { events: 'Events', people: 'People', review: 'Review', archive: 'Archive' };
 const tabOf = (view) => (UNDER_MANAGE[view] ? 'manage' : view);
 // Older addresses (bookmarks, Back) for tabs that now live elsewhere
 const OLD_TABS = { dupes: ['manage', 'dupes'], blurry: ['manage', 'blurry'], library: ['manage', 'library'], places: ['people', 'places'] };
@@ -825,7 +825,7 @@ function renderView() {
   if (top) top.classList.toggle('home', S.view === 'photos' && onSearchHome());
   shownKey = null;
   if (S.view !== 'photos') { syncRoute(); shownKey = routeKey(location.hash); }
-  const views = { photos: viewPhotos, events: viewEvents, people: viewPeople, review: viewReview, manage: viewManage };
+  const views = { photos: viewPhotos, events: viewEvents, people: viewPeople, review: viewReview, manage: viewManage, archive: viewArchive };
   if (typeof window.viewVideos === 'function') views.videos = (el) => window.viewVideos(el);
   if (!views[S.view]) S.view = 'photos';
   if (UNDER_MANAGE[S.view]) {
@@ -1171,6 +1171,9 @@ function renderActionBar() {
     h('button', { onclick: needOrg(() => thisIsDialog(ids)) }, 'This is…'),
     h('button', { onclick: needOrg(() => addTagDialog(ids)) }, 'Add tag'),
     h('button', { onclick: needOrg(() => setDateDialog(ids)) }, 'Set date'),
+    h('button', { class: 'danger', title: 'Move the picked photos to the Archive, or delete them for good', onclick: () => deleteFlow([{ ids, keep_id: null }], () => {
+      S.selected.clear(); refreshSelection(); refreshPhotos();
+    }) }, 'Archive or delete…'),
     h('button', { onclick: () => { S.items.forEach((i) => S.selected.add(i.id)); refreshSelection(); } }, 'Select all loaded'),
     h('button', { class: 'link', onclick: () => { S.selected.clear(); refreshSelection(); } }, 'Clear')));
 }
@@ -1261,11 +1264,18 @@ async function viewerMarkFine(it) {
   toast('Marked as fine. It won\'t show in Blurry photos.');
   if (!(viewerReview === 'blurry' && viewerDrop(it.id))) renderViewer();
 }
-function viewerDelete(it) {
-  confirmDelete([it.id], null, () => {
+function viewerDelete(it, archived) {
+  deleteFlow([{ ids: [it.id], keep_id: null }], () => {
     if (viewerList && viewerOnClose) { viewerDrop(it.id); return; }
     closeViewer();
     if (S.view === 'photos') refreshPhotos(); else keepScroll(renderView);
+  }, { archived });
+}
+function viewerRestore(it) {
+  archiveJob('restore', [{ ids: [it.id], keep_id: null }], 1, () => {
+    if (viewerList && viewerOnClose) { viewerDrop(it.id); return; }
+    closeViewer();
+    keepScroll(renderView);
   });
 }
 function openViewer(idx, keepList) {
@@ -1288,7 +1298,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowLeft') step(-1);
   const it = vItems()[viewerIdx];
   if (it && viewerReview === 'blurry' && (e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopPropagation(); viewerMarkFine(it); }
-  if (it && viewerReview && e.key === 'Delete') { e.preventDefault(); viewerDelete(it); }
+  if (it && viewerReview && e.key === 'Delete') { e.preventDefault(); viewerDelete(it, viewerReview === 'archive'); }
   if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && $('.viewer')._turn) { e.preventDefault(); $('.viewer')._turn(e.shiftKey ? -1 : 1); }
 });
 function closeViewer() {
@@ -1383,7 +1393,7 @@ async function renderViewer() {
     d.blurry ? h('div', { class: 'small warn', style: { marginTop: '4px' } }, 'Looks blurry. ',
       h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, title: 'Take it off the Blurry list' + (viewerReview === 'blurry' ? ' (key F)' : ''),
         onclick: () => viewerMarkFine(it) }, 'It\'s fine'),
-      viewerReview === 'blurry' ? h('span', { class: 'muted' }, ` · ${viewerList.length.toLocaleString()} left on this page · F marks fine, Delete deletes`) : null) : null,
+      viewerReview === 'blurry' ? h('span', { class: 'muted' }, ` · ${viewerList.length.toLocaleString()} left on this page · F marks fine, Delete archives or deletes`) : null) : null,
     h('dl', {},
       h('dt', {}, 'File'), h('dd', {}, d.filename),
       d.origin && d.origin.orig_path !== d.path ? [h('dt', {}, 'Original'), h('dd', { title: `First recorded ${d.origin.recorded_at}` }, d.origin.orig_path)] : null,
@@ -1392,7 +1402,7 @@ async function renderViewer() {
       d.camera_model ? [h('dt', {}, 'Camera'), h('dd', {}, [d.camera_make, d.camera_model].filter(Boolean).join(' '))] : null,
       d.width ? [h('dt', {}, 'Size'), h('dd', {}, `${d.width} × ${d.height} · ${fmtBytes(d.size)}`)] : [h('dt', {}, 'Size'), h('dd', {}, fmtBytes(d.size))],
       d.lat != null ? [h('dt', {}, 'GPS'), h('dd', {}, `${d.lat.toFixed(5)}, ${d.lon.toFixed(5)}`)] : null,
-      d.status !== 'ok' ? [h('dt', {}, 'Problem'), h('dd', { class: 'bad' }, d.error || d.status)] : null),
+      d.status !== 'ok' && d.status !== 'archived' ? [h('dt', {}, 'Problem'), h('dd', { class: 'bad' }, d.error || d.status)] : null),
     GROUPS.filter((g) => byGroup[g]).map((g) => h('div', { style: { margin: '8px 0' } }, h('div', { class: 'small muted' }, g), byGroup[g].map(tagEl))),
     !d.tags.length ? h('div', { class: 'muted small' }, 'No tags yet.') : null,
     org ? h('div', { class: 'row', style: { marginTop: '12px' } },
@@ -1401,8 +1411,14 @@ async function renderViewer() {
       h('button', { onclick: () => fixDateDialog([it.id], renderViewer) }, 'Fix date'),
       d.can_crop ? h('button', { onclick: () => cropDialog(it, d) }, 'Crop…') : null,
       d.can_sharpen && !d.sharper_copies.length ? h('button', { onclick: () => sharpenFlow([it.id], renderViewer) }, 'Make a sharper copy') : null,
-      h('button', { class: 'danger', onclick: () => viewerDelete(it) }, 'Delete file…'))
+      d.archived ? null : h('button', { class: 'danger', onclick: () => viewerDelete(it) }, 'Archive or delete…'))
       : null,
+    d.archived ? h('div', { class: 'archived-note' },
+      h('div', {}, h('span', { class: 'badge grey' }, 'Archived'), ` ${fmtDate(d.archived_at, true)}`),
+      h('div', { class: 'small muted' }, `It was in ${d.archived_from}. Archived photos don't show in searches or the Photos views.`),
+      h('div', { class: 'row', style: { marginTop: '6px' } },
+        h('button', { onclick: () => viewerRestore(it) }, 'Put back'),
+        h('button', { class: 'danger', onclick: () => viewerDelete(it, true) }, 'Delete for good…'))) : null,
     h('div', { style: { marginTop: '16px' } },
       h('div', { class: 'small muted' }, 'Stories'),
       d.stories.length ? d.stories.map((s) => h('div', { style: { background: '#262624', borderRadius: '8px', padding: '8px 10px', margin: '6px 0' } },
@@ -1439,6 +1455,7 @@ async function similarPanel(it, info) {
       class: 'similar-tile', title: `${x.filename} · ${fmtDate(x.taken_at)} · ${x.closeness}% alike`,
       onclick: () => openViewerList([it, ...list], k + 1, viewerOnClose, null),
     }, x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: x.filename, loading: 'lazy' }) : h('span', {}, x.filename),
+    x.archived ? h('span', { class: 'similar-archived', title: 'In the Archive' }, 'Archived') : null,
     h('span', { class: 'similar-pct' }, `${x.closeness}%`)))));
 }
 
@@ -2255,7 +2272,7 @@ const TOOLS = [
     (m) => m.blurry == null ? 'Loading…' : m.blurry ? `${m.blurry.toLocaleString()} look blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
   ['act', 'dates', '◷', 'Write fixed dates into files', 'So other apps see the dates you fixed.',
     (m) => m.dates == null ? '' : m.dates ? `${m.dates.toLocaleString()} ready to write` : 'Nothing waiting', plain(dateFixPanel), null, 'warn'],
-  ['act', 'deleted', '⌫', 'Deleted folder', 'Files older versions set aside: put back or empty.',
+  ['act', 'deleted', '⌫', 'Old Deleted folder', 'Files older versions set aside: move them to the Archive.',
     (m) => m.deleted == null ? '' : m.deleted ? `${m.deleted.toLocaleString()} files waiting` : 'Empty', plain(deletedPanel), null, 'warn'],
   ['run', 'scan', '⟳', 'Scan for new photos', 'Find photos and videos added to the drive.',
     () => S.lib.last_scan ? `Last scan ${fmtDate(S.lib.last_scan)}` : 'Never scanned', plain(scanPanel)],
@@ -2286,6 +2303,8 @@ const PLACES = [
   ['people', '☺', 'People', 'Name faces, birth dates and nicknames; places too.', () => 'Faces and places', () => 0],
   ['review', '✓', 'Review', 'Tags Claude wasn\'t sure about. Yes or no for each.',
     () => S.lib.stats.review ? `${n0(S.lib.stats.review)} to check` : 'Nothing to check', () => S.lib.stats.review || 0],
+  ['archive', '▤', 'Archive', 'Photos set aside: put them back or delete them for good.',
+    () => S.lib.stats.archived ? `${n0(S.lib.stats.archived)} archived` : 'Nothing archived', () => 0],
 ];
 
 // a tool has something to do when its count is above zero (or its count isn't known yet)
@@ -2383,30 +2402,57 @@ async function fixDateDialog(ids, after) {
   } }, 'Save typed date')]);
 }
 
-// Deleting is for good: the family asked for that, the confirmation is the safety net. Every delete runs as a
-// background job with a progress bar and time left, and the page stays where it was afterwards.
+// Every review offers two ways out (the family asked for this in 2.1): Archive moves the photos into
+// _PhotoLibrary\Archive, out of searches and the Photos views but easy to put back; Delete removes them
+// for good after a second, clear confirmation. Both run as a background job with a progress bar and time
+// left, and the page stays where it was afterwards. opts.archived: they're archived already, so only
+// deleting for good is offered.
 function deleteFlow(sets, after, opts = {}) {
   sets = sets.filter((s) => s.ids.length);
   const n = sets.reduce((a, s) => a + s.ids.length, 0);
   if (!n) { toast('Pick at least one file.'); return; }
+  if (opts.archived) { deleteForGood(sets, n, after, opts); return; }
+  const kept = sets.some((s) => s.keep_id);
+  const files = plural(n, 'file');
+  modal(`Archive or delete ${files}?`, h('div', { class: 'archive-choice' },
+    opts.intro ? h('p', {}, opts.intro) : null,
+    h('p', {}, h('b', {}, 'Archive'), ' moves them to _PhotoLibrary\\Archive on this drive. They leave searches and the Photos views, still show up in Similar photos, and Manage › Archive can put them back or delete them later.'),
+    h('p', {}, h('b', {}, 'Delete for good'), ' removes them from the drive. That can\'t be undone.'),
+    kept ? h('p', { class: 'small muted' }, 'Tags, stories and the best date of each one go to the photo kept either way.') : null),
+  (close) => [h('button', { onclick: close }, 'Cancel'),
+    h('button', { class: 'danger', onclick: () => { close(); deleteForGood(sets, n, after, opts); } }, 'Delete for good…'),
+    h('button', { class: 'primary', onclick: async (e) => {
+      if (await archiveJob('archive', sets, n, after, e.currentTarget)) close();
+    } }, n === 1 ? 'Archive it' : `Archive ${n.toLocaleString()} files`)]);
+}
+function deleteForGood(sets, n, after, opts = {}) {
   const kept = sets.some((s) => s.keep_id);
   modal(`Delete ${plural(n, 'file')} for good?`, h('div', {},
     opts.intro ? h('p', {}, opts.intro) : null,
     h('p', {}, 'The files are removed from the drive. This can\'t be undone, and they won\'t be in the Recycle Bin.'),
+    opts.archived ? null : h('p', { class: 'small muted' }, 'To keep a way back, archive them instead.'),
     kept ? h('p', { class: 'small muted' }, 'Tags, stories and the best date of each deleted copy move to the photo kept.') : null),
   (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'danger', onclick: async (e) => {
-    const st = await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/delete', {
-      sets: sets.map((s) => ({ ids: s.ids, keep_id: s.keep_id || null })), confirm: true })));
-    if (!st) return;
-    close();
-    deleteProgress(n, after);
+    if (await archiveJob('delete', sets, n, after, e.currentTarget)) close();
   } }, n === 1 ? 'Delete file' : `Delete ${n.toLocaleString()} files`)]);
 }
-function deleteProgress(n, after) {
+// Start a delete, archive or put-back job and follow it with a progress bar. Returns false if it didn't start.
+async function archiveJob(action, sets, n, after, btn) {
+  const go = () => guard(() => api('/api/delete', { action, confirm: true,
+    sets: sets.map((s) => ({ ids: s.ids, keep_id: s.keep_id || null })) }));
+  const st = btn ? await busy(btn, 'Starting…', go) : await go();
+  if (!st) return false;
+  deleteProgress(n, after, action);
+  return true;
+}
+const JOB_WORDS = { delete: ['Deleting', 'Deleted', 'deleted'], archive: ['Archiving', 'Archived', 'archived'],
+  restore: ['Putting back', 'Put back', 'put back'] };
+function deleteProgress(n, after, action = 'delete') {
+  const [doing, did, done] = JOB_WORDS[action] || JOB_WORDS.delete;
   const bar = h('i', { style: { width: '0%' } });
   const line = h('div', { class: 'small muted' }, 'Starting…');
   let stop;
-  const close = modal(`Deleting ${plural(n, 'file')}`, h('div', { class: 'del-progress' }, h('div', { class: 'bar big' }, bar), line),
+  const close = modal(`${doing} ${plural(n, 'file')}`, h('div', { class: 'del-progress' }, h('div', { class: 'bar big' }, bar), line),
     () => [stop = h('button', { onclick: async () => { stop.disabled = true; await api('/api/jobs/delete/stop', {}).catch(() => {}); } }, 'Stop')]);
   const tick = async () => {
     const st = await api('/api/delete').catch(() => null);
@@ -2420,9 +2466,13 @@ function deleteProgress(n, after) {
       return;
     }
     close();
-    toast(`Deleted ${plural(st.deleted, 'file')}${st.freed ? `, freed ${fmtBytes(st.freed)}` : ''}.`
-      + (st.errors.length ? ` ${st.errors.length} couldn't be deleted: ${st.errors[0].error}` : '')
+    const count = { delete: st.deleted, archive: st.archived, restore: st.restored }[action] || 0;
+    toast(`${did} ${plural(count, 'file')}`
+      + (action === 'delete' && st.freed ? `, freed ${fmtBytes(st.freed)}` : '')
+      + (action === 'archive' ? '. They\'re in Manage › Archive' : '') + '.'
+      + (st.errors.length ? ` ${st.errors.length} couldn't be ${done}: ${st.errors[0].error}` : '')
       + (st.state === 'stopped' ? ' Stopped before the end.' : ''));
+    if (S.lib && S.lib.stats) refreshLib().catch(() => {});
     if (after) after(st);
   };
   tick();
@@ -2478,7 +2528,7 @@ async function viewDuplicates(v, again) {
     DUP.shown = Math.max(DUP.shown, shown);
     more.hidden = shown >= groups.length;
   };
-  const extrasOf = (g) => g.items.filter((x) => x.id !== keep[g.key]).map((x) => x.id);
+  const extrasOf = (g) => g.items.filter((x) => x.id !== keep[g.key] && !x.archived).map((x) => x.id);
   const safe = groups.filter((g) => g.safe);
   const renderBar = () => {
     headHeight();
@@ -2497,7 +2547,7 @@ async function viewDuplicates(v, again) {
       picked.length ? h('button', { class: 'link', onclick: () => { DUP.picked.clear(); syncTicks(); } }, 'Clear') : null,
       h('button', { class: 'danger', disabled: !files, onclick: () => deleteFlow(picked.map((g) => ({ ids: extrasOf(g), keep_id: keep[g.key] })), reload,
         { intro: `One photo of each of the ${plural(picked.length, 'set')} you ticked is kept (the one marked Keep).` }) },
-      files ? `Delete ${plural(files, 'extra file')}` : 'Delete extras'));
+      files ? `Archive or delete ${plural(files, 'extra file')}` : 'Archive or delete extras'));
   };
   const syncTicks = () => {
     for (const [k, c] of Object.entries(cards)) { const b = c.querySelector('input.pick'); if (b) b.checked = DUP.picked.has(k); c.classList.toggle('picked', DUP.picked.has(k)); }
@@ -2534,7 +2584,8 @@ function dupCard(g, keepMap, onPick, reload) {
   const maxPx = Math.max(...g.items.map(mp));
   const render = () => {
     const keep = keepMap[g.key];
-    const others = g.items.filter((x) => x.id !== keep).map((x) => x.id);
+    const others = g.items.filter((x) => x.id !== keep && !x.archived).map((x) => x.id);
+    const live = g.items.filter((x) => !x.archived);
     const kept = g.items.find((x) => x.id === keep);
     const tick = h('input', { type: 'checkbox', class: 'pick', checked: DUP.picked.has(g.key), 'aria-label': 'Pick this set' });
     tick.addEventListener('change', () => { if (tick.checked) DUP.picked.add(g.key); else DUP.picked.delete(g.key); card.classList.toggle('picked', tick.checked); onPick(); });
@@ -2560,8 +2611,8 @@ function dupCard(g, keepMap, onPick, reload) {
           if (x) { const v = card.closest('.tool-body') || view; if (v && v._skip) v._skip(g.key); else card.remove(); toast('Kept all of them. This set won\'t show up again.'); }
         } }, 'Not duplicates'),
         h('button', { class: 'danger subtle', title: 'Delete every photo in this set, for example memes or blurry landscapes you don\'t want at all.',
-          onclick: () => deleteFlow([{ ids: g.items.map((x) => x.id), keep_id: null }], reload, { intro: `All ${g.items.length} photos in this set will be deleted. None is kept.` }) }, `Delete all ${g.items.length}`),
-        h('button', { class: 'danger', onclick: () => deleteFlow([{ ids: others, keep_id: keep }], reload) }, `Delete the other ${others.length}`)),
+          onclick: () => deleteFlow([{ ids: live.map((x) => x.id), keep_id: null }], reload, { intro: `All ${live.length} photos in this set go. None is kept.` }) }, `Archive or delete all ${live.length}`),
+        h('button', { class: 'danger', disabled: !others.length, onclick: () => deleteFlow([{ ids: others, keep_id: keep }], reload) }, `Archive or delete the other ${others.length}`)),
       h('div', { class: 'dup-tiles' }, g.items.map((x) => {
         const big = mp(x) && mp(x) === maxPx, small = mp(x) && mp(x) < maxPx;
         const folder = x.folder || x.path.slice(0, Math.max(0, x.path.length - x.filename.length - 1));
@@ -2569,6 +2620,7 @@ function dupCard(g, keepMap, onPick, reload) {
           x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: x.filename, loading: 'lazy', onclick: () => openViewerList(g.items, g.items.indexOf(x), reload, 'dupes') }) : h('div', { class: 'fd-noimg' }),
           h('label', { class: 'small' }, h('input', { type: 'radio', name: `keep-${g.key}`, checked: x.id === keep, onchange: () => { keepMap[g.key] = x.id; render(); onPick(); } }), x.id === keep ? ' Keep this one' : ' Keep'),
           h('div', { class: 'dup-name', title: x.filename }, x.filename),
+          x.archived ? h('div', {}, h('span', { class: 'badge grey', title: 'Already in the Archive. Manage › Archive can put it back or delete it for good.' }, 'Archived')) : null,
           h('div', { class: 'small' },
             x.width ? `${x.width}×${x.height}` : 'Size unknown',
             x.width ? h('span', { class: 'muted' }, ` · ${mp(x).toFixed(1)} MP`) : null,
@@ -2642,7 +2694,7 @@ async function viewBlurry(v, again) {
           ? h('button', { disabled: !ids.length, onclick: () => mark(ids, false) }, 'Put back on the Blurry list')
           : [h('button', { disabled: !ids.length, onclick: () => sharpenFlow(ids, () => reload()) }, 'Make sharper copies'),
             h('button', { disabled: !ids.length, onclick: () => mark(ids, true) }, 'They\'re fine'),
-            h('button', { class: 'danger', disabled: !ids.length, onclick: () => deleteFlow([{ ids, keep_id: null }], () => { picked.clear(); reload(); }) }, ids.length ? `Delete ${ids.length.toLocaleString()}…` : 'Delete…')]),
+            h('button', { class: 'danger', disabled: !ids.length, onclick: () => deleteFlow([{ ids, keep_id: null }], () => { picked.clear(); reload(); }) }, ids.length ? `Archive or delete ${ids.length.toLocaleString()}…` : 'Archive or delete…')]),
       h('div', { class: 'row small' }, BL.fine ? null : show, year, sort, per, h('label', {}, fine, ' Show ones marked fine'), h('span', { class: 'spacer' }), pager()));
   };
   const syncTicks = () => {
@@ -2690,6 +2742,98 @@ async function viewBlurry(v, again) {
     job && job.state === 'working' ? h('p', { class: 'small warn' }, `Still checking older photos: ${job.done.toLocaleString()} of ${job.total.toLocaleString()}. Come back later for the full list.`) : null,
     bar, tiles,
     pages > 1 ? h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '14px' } }, pager()) : null));
+  syncTicks();
+}
+
+// ---------------------------------------------------------------- Archive (a page under Manage)
+// Photos set aside from a review: out of searches and the Photos views, kept in _PhotoLibrary\Archive on the
+// drive. Here they can be put back where they were or deleted for good to free the space.
+const AR = { sort: 'newest', page: 0, per: Number(PREF.get('archivePer', 36)) || 36, picked: new Set(), last: null };
+async function viewArchive(v, again) {
+  if (!again) { AR.picked.clear(); put(v, h('main', { class: 'content' }, h('div', { class: 'muted' }, 'Opening the Archive…'))); }
+  const qs = new URLSearchParams({ sort: AR.sort, limit: String(AR.per), offset: String(AR.page * AR.per) });
+  const r = await guard(() => api('/api/archive?' + qs));
+  if (!r || S.view !== 'archive') return;
+  if (!r.items.length && AR.page > 0 && r.total) { AR.page = Math.floor((r.total - 1) / AR.per); return viewArchive(v, true); }
+  const picked = AR.picked;
+  const reload = () => { if (S.view === 'archive' && v.isConnected) keepScroll(() => viewArchive(v, true)); };
+  const pages = Math.max(1, Math.ceil(r.total / AR.per));
+  const go = (p) => { AR.page = Math.max(0, Math.min(pages - 1, p)); viewArchive(v, true).then(() => window.scrollTo(0, 0)); };
+  const sel = (label, opts, cur, onchange) => {
+    const x = h('select', { 'aria-label': label }, opts.map(([k, t]) => h('option', { value: k, selected: String(cur) === String(k) }, t)));
+    x.addEventListener('change', () => onchange(x.value));
+    return x;
+  };
+  const sort = sel('Sort', [['newest', 'Newest archived first'], ['oldest', 'Oldest archived first'], ['taken', 'By date taken'], ['biggest', 'Biggest first']],
+    AR.sort, (x) => { AR.sort = x; AR.page = 0; picked.clear(); reload(); });
+  const per = sel('Photos per page', [[36, '36 per page'], [64, '64 per page'], [120, '120 per page']], AR.per,
+    (x) => { AR.per = Number(x); PREF.set('archivePer', AR.per); AR.page = 0; reload(); });
+  const pager = () => h('span', { class: 'pager' },
+    h('button', { disabled: AR.page === 0, onclick: () => go(AR.page - 1), 'aria-label': 'Previous page' }, '‹'),
+    h('span', { class: 'small' }, r.total ? `${(AR.page * AR.per + 1).toLocaleString()}–${Math.min(r.total, (AR.page + 1) * AR.per).toLocaleString()} of ${r.total.toLocaleString()}` : '0'),
+    h('button', { disabled: AR.page >= pages - 1, onclick: () => go(AR.page + 1), 'aria-label': 'Next page' }, '›'));
+  const bar = h('div', { class: 'sticky-bar blur-bar' });
+  const tiles = h('div', { class: 'blur-grid archive-grid', style: { '--cols': String(AR.per >= 120 ? 8 : AR.per >= 64 ? 8 : 6) } });
+  const boxes = [];
+  const after = () => { picked.clear(); reload(); };
+  const renderBar = () => {
+    headHeight();
+    const ids = [...picked];
+    const onPage = r.items.length && r.items.every((x) => picked.has(x.id));
+    put(bar,
+      h('div', { class: 'row' },
+        h('b', {}, ids.length ? `${ids.length.toLocaleString()} picked` : 'Nothing picked'),
+        r.items.length ? h('button', { onclick: () => { for (const x of r.items) { if (onPage) picked.delete(x.id); else picked.add(x.id); } syncTicks(); } }, onPage ? 'Unpick this page' : 'Pick this page') : null,
+        r.total > r.items.length ? h('button', { onclick: async (e) => {
+          const x = await busy(e.currentTarget, 'Picking…', () => guard(() => api('/api/archive?ids=1')));
+          if (x) { x.ids.forEach((i) => picked.add(i)); syncTicks(); }
+        } }, `Select all ${r.total.toLocaleString()}`) : null,
+        ids.length ? h('button', { class: 'link', onclick: () => { picked.clear(); syncTicks(); } }, 'Clear') : null,
+        h('span', { class: 'spacer' }),
+        h('button', { disabled: !ids.length || !r.can_change, onclick: () => archiveJob('restore', [{ ids, keep_id: null }], ids.length, after) },
+          ids.length ? `Put back ${ids.length.toLocaleString()}` : 'Put back'),
+        h('button', { class: 'danger', disabled: !ids.length || !r.can_change, onclick: () => deleteFlow([{ ids, keep_id: null }], after, { archived: true }) },
+          ids.length ? `Delete ${ids.length.toLocaleString()} for good…` : 'Delete for good…')),
+      h('div', { class: 'row small' }, sort, per, h('span', { class: 'spacer' }), pager()));
+  };
+  const syncTicks = () => { boxes.forEach(([b, x, t]) => { b.checked = picked.has(x.id); t.classList.toggle('picked', b.checked); }); renderBar(); };
+  r.items.forEach((x, i) => {
+    const box = h('input', { type: 'checkbox', class: 'pick', 'aria-label': `Pick ${x.filename}` });
+    const tile = h('div', { class: 'blur-tile archive-tile', 'data-id': x.id });
+    const toggle = (on, shift) => {
+      if (shift && AR.last != null) {
+        const [a, b] = [Math.min(AR.last, i), Math.max(AR.last, i)];
+        for (let k = a; k <= b; k++) { if (on) picked.add(r.items[k].id); else picked.delete(r.items[k].id); }
+      } else if (on) picked.add(x.id); else picked.delete(x.id);
+      AR.last = i;
+      syncTicks();
+    };
+    box.addEventListener('click', (e) => toggle(box.checked, e.shiftKey));
+    boxes.push([box, x, tile]);
+    put(tile,
+      h('div', { class: 'blur-img' },
+        x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: x.filename, loading: 'lazy', onclick: () => openViewerList(r.items, i, reload, 'archive') })
+          : h('div', { class: 'fd-noimg', onclick: () => openViewerList(r.items, i, reload, 'archive') }),
+        h('label', { class: 'blur-check' }, box)),
+      h('div', { class: 'blur-foot', onclick: (e) => { if (e.target.tagName !== 'INPUT') toggle(!picked.has(x.id), e.shiftKey); } },
+        h('div', { class: 'dup-name', title: x.filename }, x.filename),
+        h('div', { class: 'small muted dup-path', title: `Was in ${x.archived_from}` }, x.archived_from),
+        h('div', { class: 'small muted' }, `${fmtDate(x.taken_at)} · ${fmtBytes(x.size)} · archived ${fmtDate(x.archived_at)}`)));
+    add(tiles, tile);
+  });
+  const disk = r.disk ? h('div', { class: 'archive-space' },
+    h('div', { class: 'bar' }, h('i', { style: { width: `${Math.min(100, Math.round((r.disk.used / Math.max(1, r.disk.total)) * 100))}%` } })),
+    h('div', { class: 'small' }, h('b', {}, `${fmtBytes(r.disk.free)} free`), ` of ${fmtBytes(r.disk.total)} on this drive. `,
+      r.total ? `The Archive takes ${fmtBytes(r.bytes)}: deleting photos from it for good frees that space.` : '')) : null;
+  put(v, h('main', { class: 'content blur-view archive-view' },
+    h('h2', { style: { margin: 0 } }, 'Archive'),
+    h('p', { class: 'muted' }, r.total
+      ? `${plural(r.total, 'photo')} set aside in ${(r.folder || '_PhotoLibrary/Archive').split('/').join('\\')}. They don't show in searches, the Photos views or any counts, only here and in a photo's Similar photos and in Duplicates. Put them back where they were, or delete them for good.`
+      : 'Nothing archived. When you review Duplicates or Blurry photos in Manage, or open a photo, you can archive photos instead of deleting them. They come here.'),
+    r.can_change ? null : h('p', { class: 'small warn' }, 'This library keeps its catalog on this computer so the drive is never written to. Archived photos can be looked at but not put back or deleted.'),
+    disk,
+    r.old_deleted ? h('div', { style: { margin: '10px 0' } }, h('h3', { style: { margin: '0 0 6px' } }, 'From older versions'), deletedPanel()) : null,
+    r.total ? [bar, tiles, pages > 1 ? h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '14px' } }, pager()) : null] : null));
   syncTicks();
 }
 
@@ -2829,11 +2973,12 @@ function deletedPanel() {
   const load = async () => {
     const r = await api('/api/deleted').catch(() => null);
     if (!r) return;
-    if (!r.files.length) { put(box, h('p', { class: 'muted' }, 'Nothing here. The app now deletes files for good after you confirm, so nothing waits here any more.')); return; }
+    if (!r.files.length) { put(box, h('p', { class: 'muted' }, 'Nothing here. Photos you set aside now go to Manage › Archive.')); return; }
     const total = r.files.reduce((a, f) => a + (f.size || 0), 0);
     put(box,
-      h('p', { class: 'muted' }, `${r.files.length.toLocaleString()} files (${fmtBytes(total)}) in _PhotoLibrary\\Deleted. They can be put back until you empty it.`),
+      h('p', { class: 'muted' }, `${r.files.length.toLocaleString()} files (${fmtBytes(total)}) in _PhotoLibrary\\Deleted, from older versions. Move them into the Archive to see and manage them with the rest, or put them back.`),
       h('div', { class: 'row' },
+        h('button', { class: 'primary', onclick: async (e) => { const x = await busy(e.currentTarget, 'Moving…', () => guard(() => api('/api/archive/adopt-deleted', {}))); if (x) { toast(`Moved ${plural(x.moved, 'file')} into the Archive.` + (x.errors.length ? ` ${x.errors.length} couldn't be moved: ${x.errors[0].error}` : '')); load(); if (box.closest('.archive-view')) keepScroll(renderView); } } }, 'Move them into the Archive'),
         h('button', { onclick: async (e) => { const x = await busy(e.currentTarget, 'Restoring…', () => guard(() => api('/api/deleted/restore', { ids: r.files.map((f) => f.id) }))); if (x) { toast(`Put back ${x.restored} files.`); load(); } } }, 'Restore all'),
         h('button', { class: 'danger', onclick: () => emptyDeleted(r.files, load) }, 'Empty Deleted for good…')),
       h('div', { class: 'del-list' }, r.files.slice(0, 200).map((f) => h('div', { class: 'row small' },
