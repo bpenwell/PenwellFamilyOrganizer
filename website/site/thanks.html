@@ -6,16 +6,19 @@
 <title>Thank you – Kinshelf</title>
 <meta name="robots" content="noindex">
 <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<meta name="theme-color" content="#3b2416">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 <header class="bar"><div class="wrap"><a class="brand" href="/"><img src="assets/logo.svg" alt="">Kinshelf</a>
 <nav><a href="/#pricing">Price</a><a href="account.html">Your keys</a></nav></div></header>
-<main class="page">
+<main id="main" class="page">
   <div class="narrow panel" style="text-align:center">
-    <span class="kicker">Paid in full. Forever.</span>
-    <h2 id="th-title">Thank you!</h2>
-    <p id="th-text">Checking your payment…</p>
+    <span class="kicker">Pre-order confirmed</span>
+    <h1 id="th-title">Thank you!</h1>
+    <p id="th-text" role="status">Checking your payment…</p>
     <p><a class="btn" href="account.html">Your keys page</a></p>
     <p class="fine hidden" id="th-dev">Local test: the email is in the <a href="/dev-inbox.html">mock mailbox</a>.</p>
   </div>
@@ -45,7 +48,7 @@
     } catch (e) { /* keep trying */ }
     await new Promise((ok) => setTimeout(ok, 2000));
   }
-  text.textContent = "Your payment went through. The email with your key can take a few minutes; check spam too.";
+  text.textContent = "Your payment went through. The email with your key can take a few minutes; check spam too. Nothing after an hour? Ask for a new link on your keys page.";
 })();
 </script>
 <footer><div class="wrap"><span>© Kinshelf</span><span><a href="/">Home</a> · <a href="/#faq">Help</a> · <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a> · <a href="refunds.html">Refunds</a></span></div></footer>
