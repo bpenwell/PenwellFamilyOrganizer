@@ -27,15 +27,52 @@ function norm(kids) {
 function put(el, ...kids) { el.replaceChildren(...norm(kids)); return el; }
 function add(el, ...kids) { el.append(...norm(kids)); return el; }
 
-// a thin bar at the top shows while any request takes longer than a moment
-let pending = 0, barTimer = null;
-function loadingBar(delta) {
-  pending = Math.max(0, pending + delta);
-  let bar = document.getElementById('loadbar');
-  if (!bar) { bar = document.createElement('div'); bar.id = 'loadbar'; document.body.appendChild(bar); }
-  clearTimeout(barTimer);
-  if (pending) barTimer = setTimeout(() => bar.classList.add('on'), 250);
-  else bar.classList.remove('on');
+// The working strip: a fixed bar along the bottom of the window that says what the app is doing, with a
+// moving bar while something loads and a filling bar with time left while a background job runs. It floats
+// over the page (nothing moves when it comes and goes) and only shows after a short moment.
+const LOAD_WORDS = [[/^\/api\/photos/, 'Loading photos'], [/^\/api\/facets/, 'Loading filters'], [/^\/api\/duplicates/, 'Looking for duplicates'],
+  [/^\/api\/blurry/, 'Loading blurry photos'], [/^\/api\/events/, 'Loading events'], [/^\/api\/(people|faces)/, 'Loading people'],
+  [/^\/api\/review/, 'Loading things to review'], [/^\/api\/search|^\/api\/suggest/, 'Searching'], [/^\/api\/similar/, 'Finding similar photos'],
+  [/^\/api\/photo\//, 'Loading photo details'], [/^\/api\/manage/, 'Loading']];
+const QUIET = /^\/api\/(jobs|delete|sharpen|scan|status|transcribe|update)(\?|$)/; // polling: never flashes the strip
+const WORK = { pending: new Map(), seq: 0, job: null, timer: null };
+function loadWords(path, body) {
+  if (body !== undefined) return 'Saving';
+  const hit = LOAD_WORDS.find(([re]) => re.test(path));
+  return hit ? hit[1] : 'Loading';
+}
+function loadStart(path, body) {
+  if (QUIET.test(path) && body === undefined) return null;
+  const id = ++WORK.seq;
+  WORK.pending.set(id, loadWords(path, body));
+  setTimeout(renderWorkbar, 300);
+  return id;
+}
+function loadEnd(id) {
+  WORK.pending.delete(id);
+  renderWorkbar();
+}
+function renderWorkbar() {
+  let bar = document.getElementById('workbar');
+  if (!bar) {
+    bar = h('div', { id: 'workbar', role: 'status', 'aria-live': 'polite' }, h('div', { class: 'wb-track' }, h('i')), h('div', { class: 'wb-row' }, h('span', { class: 'wb-text' }), h('button', { class: 'link wb-more', onclick: () => openJobs() }, 'Details')));
+    document.body.appendChild(bar);
+  }
+  const loading = [...WORK.pending.values()];
+  const j = WORK.job;
+  const parts = [];
+  if (j) {
+    const pct = j.total ? Math.min(100, Math.round((j.done / j.total) * 100)) : null;
+    parts.push(j.state === 'paused' ? `Paused: ${j.label}` : [`Working: ${j.label}`, pct != null ? `${pct}%` : '', j.count > 1 ? `${j.count} tasks` : '', fmtEta(j.eta_seconds)].filter(Boolean).join(' · '));
+  }
+  if (loading.length) parts.unshift(`${loading[loading.length - 1]}…`);
+  const on = parts.length > 0;
+  bar.classList.toggle('on', on);
+  document.body.classList.toggle('working', on);
+  bar.classList.toggle('indeterminate', !!loading.length || !(j && j.total));
+  bar.querySelector('.wb-track i').style.width = j && j.total && !loading.length ? `${Math.min(100, (j.done / j.total) * 100)}%` : '';
+  bar.querySelector('.wb-text').textContent = parts.join('   ·   ');
+  bar.querySelector('.wb-more').hidden = !j;
 }
 // a button that shows it's working until the action finishes
 async function busy(btn, label, fn) {
@@ -50,8 +87,8 @@ async function apiQuiet(path, body) {
 }
 
 async function api(path, body) {
-  loadingBar(1);
-  try { return await apiRaw(path, body); } finally { loadingBar(-1); }
+  const tok = loadStart(path, body);
+  try { return await apiRaw(path, body); } finally { if (tok) loadEnd(tok); }
 }
 async function apiRaw(path, body) {
   const opts = body === undefined ? {} : {
@@ -331,7 +368,7 @@ function mergePanel() {
     out);
 }
 
-// ---------------------------------------------------------------- background work: pause, stop, limit, time left
+// ---------------------------------------------------------------- Activity: tasks, live usage, limits, time left
 function fmtEta(s) {
   if (s == null) return '';
   if (s < 60) return 'less than a minute left';
@@ -365,43 +402,150 @@ function jobRow(j, after) {
       j.can_pause ? (j.state === 'paused' ? h('button', { onclick: act('resume') }, 'Resume') : h('button', { onclick: act('pause') }, 'Pause')) : null,
       h('button', { onclick: act('stop'), title: 'Stop now. What is finished is kept; starting again carries on from here.' }, 'Stop')) : null);
 }
-function limitControl(limit, cpus, wholeApp) {
-  const out = h('span', { class: 'small' }, `${limit}%`);
-  const range = h('input', { type: 'range', min: 10, max: 100, step: 5, value: limit, 'aria-label': 'Processor limit for Kinshelf' });
-  range.addEventListener('input', () => { out.textContent = range.value >= 100 ? 'No limit' : `${range.value}%`; });
-  range.addEventListener('change', () => api('/api/jobs/limit', { limit: Number(range.value) }).then((r) => toast(r.limit >= 100 ? 'Kinshelf can use the whole processor.' : `Kinshelf now uses at most ${r.limit}% of the processor.`)));
-  if (limit >= 100) out.textContent = 'No limit';
-  return h('div', { class: 'limit' },
-    h('div', {}, 'Processor limit'),
-    h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Quiet'), range, h('span', { class: 'small muted' }, 'Fast'), out),
-    h('div', { class: 'small muted' }, `Keeps the computer cool, quiet and responsive. ${wholeApp ? 'It applies to the whole app and every program it starts, ' : 'It applies to long tasks and the programs they start, '}and changes running tasks at once. This computer has ${cpus} processor threads.`));
+// presets for the two limits: processor % and memory % of this computer
+const SPEED_PRESETS = [
+  ['quiet', 'Quiet', 25, 25, 'Fans stay quiet and the computer stays quick for other things. Long tasks take longer.'],
+  ['balanced', 'Balanced', 50, 40, 'The usual setting: steady progress without getting in the way.'],
+  ['fast', 'Fast', 100, 70, 'Finish as soon as possible. Best when nobody else needs the computer.'],
+];
+const gbText = (b) => `${(b / 1024 ** 3).toFixed(1)} GB`;
+function sparkline(canvas, values, limit) {
+  const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth || 160, hgt = canvas.clientHeight || 34;
+  if (canvas.width !== w * dpr) { canvas.width = w * dpr; canvas.height = hgt * dpr; }
+  const g = canvas.getContext('2d');
+  if (!g) return;
+  const css = getComputedStyle(canvas);
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, hgt);
+  const y = (v) => hgt - 2 - (Math.min(100, v) / 100) * (hgt - 4);
+  if (limit < 100) {  // the limit, as a dashed line
+    g.strokeStyle = css.getPropertyValue('--muted') || '#888'; g.setLineDash([3, 3]); g.lineWidth = 1;
+    g.beginPath(); g.moveTo(0, y(limit)); g.lineTo(w, y(limit)); g.stroke(); g.setLineDash([]);
+  }
+  const pts = values.filter((v) => v != null);
+  if (pts.length < 2) return;
+  const step = w / (USAGE_POINTS - 1), x0 = w - (pts.length - 1) * step;
+  g.beginPath();
+  pts.forEach((v, i) => (i ? g.lineTo(x0 + i * step, y(v)) : g.moveTo(x0, y(v))));
+  g.strokeStyle = css.getPropertyValue('--accent') || '#2f6f5e'; g.lineWidth = 1.5; g.stroke();
+  g.lineTo(x0 + (pts.length - 1) * step, hgt); g.lineTo(x0, hgt); g.closePath();
+  g.globalAlpha = 0.12; g.fillStyle = g.strokeStyle; g.fill(); g.globalAlpha = 1;
 }
-function memoryControl(mem) {
-  if (!mem || !mem.total) return null;
-  const gb = (b) => (b / 1024 ** 3).toFixed(1);
-  const label = (v) => v >= 100 ? 'No limit' : `${v}% (${gb(mem.total * v / 100)} GB)`;
-  const out = h('span', { class: 'small' }, label(mem.limit));
-  const range = h('input', { type: 'range', min: 10, max: 100, step: 5, value: mem.limit, 'aria-label': 'Memory limit for Kinshelf' });
-  range.addEventListener('input', () => { out.textContent = label(Number(range.value)); });
-  range.addEventListener('change', () => api('/api/jobs/mem-limit', { limit: Number(range.value) }).then((r) => toast(r.limit >= 100 ? 'Kinshelf can use all the memory it needs.' : `Kinshelf now slows its background work above ${label(r.limit)} of memory.`)));
-  return h('div', { class: 'limit' },
-    h('div', {}, 'Memory limit'),
-    h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Light'), range, h('span', { class: 'small muted' }, 'Fast'), out),
-    h('div', { class: 'small muted' }, `Kinshelf is using ${gb(mem.app_bytes)} GB of this computer's ${gb(mem.total)} GB${mem.computer_pct != null ? `, and the computer's memory is ${Math.round(mem.computer_pct)}% full` : ''}. Above the limit, or when the computer's memory is nearly full, long tasks give back memory and go slower instead of freezing the computer.`),
-    mem.note ? h('div', { class: 'small warn memory-note' }, mem.note) : null);
+const USAGE_POINTS = 60;  // two minutes of readings, one every 2 seconds (jobs.USAGE_POINTS)
+function usageMeter(name) {
+  const big = h('b', { class: 'meter-now' }, '…'), of = h('span', { class: 'small muted' }, '');
+  const fill = h('i', {}), mark = h('span', { class: 'meter-limit', title: 'Limit' });
+  const canvas = h('canvas', { class: 'spark', 'aria-hidden': 'true' });
+  const foot = h('div', { class: 'small muted' }, '');
+  const el = h('div', { class: 'meter', role: 'group', 'aria-label': name },
+    h('div', { class: 'meter-head' }, h('span', {}, name), h('span', {}, big, ' ', of)),
+    h('div', { class: 'bar meter-bar' }, fill, mark), canvas, foot);
+  // hist: recent readings (% of the computer used by Kinshelf), now: the latest; limit: % allowed
+  el.update = (hist, now, limit, [bigText, ofText, footText]) => {
+    big.textContent = bigText; of.textContent = ofText; foot.textContent = footText || '';
+    const share = now == null ? 0 : limit >= 100 ? now : Math.min(100, (now / limit) * 100);
+    fill.style.width = `${limit >= 100 ? Math.min(100, now || 0) : share}%`;
+    mark.hidden = limit >= 100;
+    el.classList.toggle('at-limit', limit < 100 && now != null && now >= limit * 0.9);
+    el.setAttribute('aria-label', `${name}: ${bigText} ${ofText}`);
+    sparkline(canvas, hist, limit);
+  };
+  return el;
+}
+function limitSlider(label, value, fmt, url, done) {
+  const out = h('span', { class: 'small limit-value' }, fmt(value));
+  const range = h('input', { type: 'range', min: 10, max: 100, step: 5, value, 'aria-label': `${label} limit for Kinshelf` });
+  range.addEventListener('input', () => { out.textContent = fmt(Number(range.value)); });
+  range.addEventListener('change', () => api(url, { limit: Number(range.value) }).then((r) => done(r.limit)));
+  const el = h('div', { class: 'limit' }, h('div', {}, label), h('div', { class: 'row' }, range, out));
+  el.set = (v) => { if (document.activeElement !== range) { range.value = v; out.textContent = fmt(v); } };
+  return el;
+}
+function buildActivity(box) {
+  const ui = { status: h('div', { class: 'activity-status' }), cpu: usageMeter('Processor'), mem: usageMeter('Memory'),
+    presets: h('div', { class: 'presets', role: 'radiogroup', 'aria-label': 'How hard Kinshelf may work' }),
+    presetNote: h('div', { class: 'small muted' }), tasks: h('div', { class: 'tasks' }), st: null };
+  const apply = async (cpu, mem, name) => {
+    await Promise.all([api('/api/jobs/limit', { limit: cpu }), api('/api/jobs/mem-limit', { limit: mem })]);
+    toast(`${name}: Kinshelf may use ${cpu >= 100 ? 'the whole processor' : `${cpu}% of the processor`} and ${mem >= 100 ? 'all the memory it needs' : `${mem}% of the memory`}.`);
+    jobsPanel(box);
+  };
+  ui.presetButtons = SPEED_PRESETS.map(([key, name, cpu, mem, note]) => {
+    const b = h('button', { class: 'preset', role: 'radio', 'data-preset': key, title: note, onclick: () => apply(cpu, mem, name) }, name);
+    b.note = note;
+    return b;
+  });
+  add(ui.presets, ui.presetButtons);
+  const pctText = (v) => (v >= 100 ? 'No limit' : `${v}%`);
+  ui.cpuSlider = limitSlider('Processor', 50, pctText, '/api/jobs/limit', (v) => { toast(v >= 100 ? 'Kinshelf can use the whole processor.' : `Kinshelf now uses at most ${v}% of the processor.`); jobsPanel(box); });
+  ui.memSlider = limitSlider('Memory', 40, (v) => (v >= 100 ? 'No limit' : ui.st && ui.st.memory.total ? `${v}% (${gbText(ui.st.memory.total * v / 100)})` : `${v}%`),
+    '/api/jobs/mem-limit', (v) => { toast(v >= 100 ? 'Kinshelf can use all the memory it needs.' : `Kinshelf now slows down above ${v}% of this computer's memory.`); jobsPanel(box); });
+  ui.custom = h('details', { class: 'fine-tune' }, h('summary', {}, 'Set your own limits'), ui.cpuSlider, ui.memSlider);
+  ui.allBtn = h('div', { class: 'row', style: { margin: '6px 0' } });
+  put(box,
+    ui.status,
+    h('div', { class: 'meters' }, ui.cpu, ui.mem),
+    h('h3', {}, 'How hard may Kinshelf work?'), ui.presets, ui.presetNote, ui.custom,
+    h('h3', {}, 'Tasks'), ui.allBtn, ui.tasks,
+    h('details', { class: 'small muted why-slow' }, h('summary', {}, 'When does Kinshelf slow down?'),
+      h('ul', {},
+        h('li', {}, 'When it reaches the processor limit, long tasks rest between pieces of work so the fans stay quiet. Programs it starts (speech to text, video previews) are capped too.'),
+        h('li', {}, 'When it reaches the memory limit, or the whole computer’s memory is nearly full (88%), tasks let go of what they were holding, stop reading ahead and go slower instead of freezing the computer.'),
+        h('li', {}, 'While a scan runs, some tasks wait for it to finish, because they need what it finds.'),
+        h('li', {}, 'Pausing keeps a task where it is. Stopping keeps what is finished, and starting again carries on from there.'))));
+  box._ui = ui;
+  return ui;
 }
 async function jobsPanel(box) {
   box = box || h('div', { class: 'panel jobs' });
   const st = await api('/api/jobs').catch(() => null);
   if (!st) return box;
+  const ui = box._ui || buildActivity(box);
+  ui.st = st;
   const refresh = () => jobsPanel(box);
   const live = st.jobs.filter((j) => ['working', 'paused', 'waiting', 'stopping'].includes(j.state));
+  const working = live.filter((j) => j.state === 'working');
+  const mem = st.memory || {};
+  // what is happening, in one line
+  const [cls, text] = st.slowdown ? ['warn', st.slowdown]
+    : working.length ? ['ok', `Working on ${working.length === 1 ? working[0].label.toLowerCase() : `${working.length} tasks`}, within the limits below.`]
+    : live.length ? ['idle', live.every((j) => j.state === 'paused') ? 'Everything is paused.' : 'Waiting to carry on.']
+    : ['idle', 'Resting. Nothing is running in the background.'];
+  ui.status.className = 'activity-status ' + cls;
+  ui.status.textContent = text;
+  // live usage against the limits
+  const hist = st.history || { cpu: [], memory: [] };
+  ui.cpu.update(hist.cpu.concat(st.cpu_pct), st.cpu_pct, st.limit, [st.cpu_pct == null ? '…' : `${Math.round(st.cpu_pct)}%`,
+    st.limit >= 100 ? 'of the processor (no limit)' : `of ${st.limit}% allowed`,
+    `${st.cpus} processor threads.${st.whole_app ? '' : ' The limit applies to long tasks and the programs they start.'}`]);
+  if (mem.total) {
+    const allowed = mem.total * mem.limit / 100;
+    ui.mem.update(hist.memory.concat(mem.app_pct), mem.app_pct, mem.limit, [gbText(mem.app_bytes),
+      mem.limit >= 100 ? `of ${gbText(mem.total)} (no limit)` : `of ${gbText(allowed)} allowed`,
+      mem.computer_pct != null ? `The whole computer is using ${Math.round(mem.computer_pct)}% of its ${gbText(mem.total)}, counting other programs.` : '']);
+  }
+  ui.mem.hidden = !mem.total;
+  // presets and sliders
+  const preset = SPEED_PRESETS.find(([, , c, m]) => c === st.limit && m === mem.limit);
+  ui.presetButtons.forEach((b) => { const on = !!preset && b.dataset.preset === preset[0]; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+  ui.presetNote.textContent = preset ? preset[4] : `Your own limits: ${st.limit >= 100 ? 'no processor limit' : `${st.limit}% of the processor`}, ${mem.limit >= 100 ? 'no memory limit' : `${mem.limit}% of the memory`}.`;
+  if (!preset && !ui.openedOnce) { ui.custom.open = true; }
+  ui.openedOnce = true;
+  ui.cpuSlider.set(st.limit);
+  if (mem.total) ui.memSlider.set(mem.limit);
+  ui.memSlider.hidden = !mem.total;
+  // the tasks
   const anyRunning = live.some((j) => j.state === 'working' || j.state === 'waiting');
-  put(box, limitControl(st.limit, st.cpus, st.whole_app), memoryControl(st.memory),
-    live.length > 1 ? h('div', { class: 'row', style: { margin: '10px 0' } },
-      anyRunning ? h('button', { onclick: async () => { await api('/api/jobs/pause-all', {}); refresh(); } }, 'Pause everything')
-        : h('button', { onclick: async () => { await api('/api/jobs/resume-all', {}); refresh(); } }, 'Resume everything')) : null,
-    st.jobs.length ? st.jobs.map((j) => jobRow(j, refresh)) : h('div', { class: 'muted small', style: { marginTop: '10px' } }, 'Nothing is running in the background right now.'));
+  put(ui.allBtn, live.length > 1 ? (anyRunning ? h('button', { onclick: async () => { await api('/api/jobs/pause-all', {}); refresh(); } }, 'Pause everything')
+    : h('button', { onclick: async () => { await api('/api/jobs/resume-all', {}); refresh(); } }, 'Resume everything')) : null);
+  const finished = st.jobs.filter((j) => !live.includes(j));
+  if (ui.doneList && ui.doneList.isConnected) ui.doneOpen = ui.doneList.open;
+  ui.doneList = finished.length ? h('details', { class: 'done-tasks', open: !!ui.doneOpen },
+    h('summary', { class: 'small muted' }, `Finished since Kinshelf opened (${finished.length})`),
+    finished.map((j) => h('div', { class: 'small done-task' }, h('span', {}, j.label),
+      h('span', { class: 'muted' }, [JOB_STATE[j.state], jobCounts(j)].filter(Boolean).join(' · '))))) : null;
+  put(ui.tasks, live.length ? live.map((j) => jobRow(j, refresh)) : h('div', { class: 'muted small' }, 'Nothing is running right now. Scans, previews, face finding and speech to text show up here while they run.'),
+    ui.doneList);
   clearTimeout(box._t);
   box._t = setTimeout(() => { if (box.isConnected) jobsPanel(box); }, 2000);
   return box;
@@ -423,12 +567,14 @@ async function jobsPill() {
     el.textContent = paused ? '⏸ Paused' : `${live.length === 1 ? main.label : `${live.length} tasks`} · ${pct}%`;
     el.title = live.map((j) => `${j.label}: ${JOB_STATE[j.state] || jobCounts(j)} ${j.state === 'working' ? fmtEta(j.eta_seconds) : ''}`).join('\n');
     el.classList.toggle('paused', paused);
-  }
-  jobsPillTimer = setTimeout(jobsPill, live.length ? 3000 : 8000);
+    WORK.job = { label: main.label, done: main.done, total: main.total, eta_seconds: main.state === 'working' ? main.eta_seconds : null, state: paused ? 'paused' : main.state, count: live.length };
+  } else WORK.job = null;
+  renderWorkbar();
+  jobsPillTimer = setTimeout(jobsPill, live.length ? 1500 : 5000);
 }
 function openJobs() {
   const box = h('div', { class: 'jobs' });
-  modal('Background work', box, (close) => [h('button', { onclick: close }, 'Close')]);
+  modal('Activity', box, (close) => [h('button', { onclick: close }, 'Close')]);
   jobsPanel(box);
 }
 
@@ -577,7 +723,7 @@ function showLibrary() {
         h('button', { class: S.view === k ? 'on' : '', 'data-tab': k, onclick: () => openTab(k) },
           label, k === 'review' ? h('span', { id: 'review-count' }, reviewCount ? ` (${reviewCount.toLocaleString()})` : '') : null))),
       h('span', { class: 'spacer' }),
-      h('button', { id: 'jobs-pill', class: 'jobs-pill', hidden: true, onclick: openJobs, 'aria-label': 'Background work' }),
+      h('button', { id: 'jobs-pill', class: 'jobs-pill', hidden: true, onclick: openJobs, 'aria-label': 'Activity: what Kinshelf is working on' }),
       h('button', { id: 'theme-btn', class: 'icon', onclick: cycleTheme, 'aria-label': 'Light or dark' }),
       h('button', { class: 'icon', title: 'Keyboard shortcuts (?)', 'aria-label': 'Keyboard shortcuts', onclick: () => typeof shortcutsHelp === 'function' && shortcutsHelp() }, '?'),
       h('button', { onclick: async () => { await api('/api/close', {}); showPicker(); } }, 'Drives')),
@@ -1982,14 +2128,14 @@ const TOOLS = [
     () => 'On the People tab', null],
   ['Process', 'transcribe', '♪', 'Tape transcription', 'Turn speech in home videos into searchable text.',
     (m) => m.transcribe || '', panelOf('transcribePanel'), () => typeof window.transcribePanel === 'function'],
-  ['Process', 'jobs', '≡', 'Background jobs', 'Pause, stop or limit long jobs.',
+  ['Process', 'jobs', '≡', 'Activity', 'What Kinshelf is working on, and how hard it may work.',
     (m) => m.jobs || '', panelOf('jobsPanel', 'panel jobs'), () => typeof window.jobsPanel === 'function'],
   ['Process', 'videos', '▶', 'Video previews', 'Still pictures for videos in the grid.',
     () => !S.posters ? '' : S.posters.state === 'working' ? `${S.posters.done.toLocaleString()} of ${S.posters.total.toLocaleString()} made` : S.posters.state === 'no-ffmpeg' ? 'Not available' : 'Up to date', plain(videoPanel)],
   ['Clean up', 'dupes', '⧉', 'Duplicates', 'Exact copies and look-alikes, cleaned up in one go.',
-    (m) => m.dupes == null ? 'Counting…' : m.dupes ? `${m.dupes.toLocaleString()} extra copies` : 'None found', (el) => viewDuplicates(el), null, 'warn', true],
+    (m) => m.dupes == null ? 'Loading…' : m.dupes ? `${m.dupes.toLocaleString()} extra copies` : 'None found', (el) => viewDuplicates(el), null, 'warn', true],
   ['Clean up', 'blurry', '◌', 'Blurry photos', 'Out-of-focus photos, with AI-sharpened copies.',
-    (m) => m.blurry == null ? 'Counting…' : m.blurry ? `${m.blurry.toLocaleString()} look blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
+    (m) => m.blurry == null ? 'Loading…' : m.blurry ? `${m.blurry.toLocaleString()} look blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
   ['Clean up', 'deleted', '⌫', 'Deleted folder', 'Files older versions set aside: put back or empty.',
     (m) => m.deleted == null ? '' : m.deleted ? `${m.deleted.toLocaleString()} files waiting` : 'Empty', plain(deletedPanel)],
   ['Fix', 'dates', '◷', 'Write fixed dates into files', 'So other apps see the dates you fixed.',
