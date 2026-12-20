@@ -1,5 +1,5 @@
 """Kinshelf (formerly Family Photos): a portable viewer and organizer that lives on each photo drive."""
-__version__ = "2.0.6"
+__version__ = "2.1.0"
 APP_NAME = "Kinshelf"
 # Kept on purpose after the rename from "Family Photos": the settings/cache folder (%LOCALAPPDATA%\FamilyPhotos),
 # the FAMILYPHOTOS_* variables, the "FamilyPhotos/" server header older copies look for when handing over,

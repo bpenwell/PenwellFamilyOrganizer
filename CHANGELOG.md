@@ -2,6 +2,16 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.1.0 — 2026-12-20
+
+Videos now have their own Videos tab, next to Photos. Each video shows as a card with its preview, how long it runs, its tape number, date and the people tagged in it, and you can browse by year, tape or person or sort by tape number. The search box on that tab also looks inside what was said on the tapes: search "happy birthday" and the matching lines show under each video, and clicking one plays the video from that moment. The Photos tab now leaves videos out, says how many videos match your search with a link to see them, and "Show videos here too" in the filters puts them back.
+
+- "video", "videos", "home movies" and "tapes" in any search are now a search tag: "videos of Alex" or "1996 home movies" finds only videos, on either tab.
+- "tape 12" on the Videos tab goes straight to that tape.
+- A word that is also a tag, like "birthday", finds the videos tagged with it and the tapes where it was said.
+- Video lengths come from the transcript or the video file itself, read once and kept. Nothing on the drive is changed.
+- Keyboard: g then v, or 2, opens Videos.
+
 ## 2.0.6 — 2026-12-20
 
 Kinshelf has a new look, like an old family album: linen paper, a walnut top bar, rust-coloured ink, and photos shown as prints with white borders that tilt a little when you point at them. Dark mode is a darkroom in warm browns. The top bar now has only Photos (and Videos, once that tab arrives) and Manage; Events, People and Review open from the top of Manage, and the Drives button is gone from the corner, so it can't be clicked by mistake after closing a photo. Opening a photo no longer shows it small and then makes it jump bigger: the quick preview already appears at the photo's full size and just gets sharper when the full photo has loaded, with no extra waiting.

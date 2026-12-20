@@ -10,6 +10,7 @@
       [['/'], 'Jump to the search box'],
       [['?'], 'Show this list of shortcuts'],
       [['g', 'p'], 'Go to Photos'],
+      [['g', 'v'], 'Go to Videos'],
       [['g', 'e'], 'Go to Events'],
       [['g', 'o'], 'Go to People'],
       [['g', 'r'], 'Go to Review'],
