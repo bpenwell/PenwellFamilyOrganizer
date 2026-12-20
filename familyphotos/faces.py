@@ -92,7 +92,8 @@ CREATE TABLE IF NOT EXISTS faces (
     match REAL,                         -- similarity behind auto / suggested
     rejected TEXT,                      -- names the family said this face is not, one per line
     solo INTEGER NOT NULL DEFAULT 0,    -- taken out of a group by hand; not regrouped
-    status TEXT NOT NULL DEFAULT 'ok',  -- ok | ignored (not a face, or a stranger)
+    status TEXT NOT NULL DEFAULT 'ok',  -- ok | ignored (not a face)
+    unknown INTEGER NOT NULL DEFAULT 0, -- "don't know them" yet: out of the groups, still nameable later
     updated_at TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_faces_photo ON faces(photo_id);
@@ -110,6 +111,9 @@ CREATE TABLE IF NOT EXISTS face_scans (
 
 def ensure_schema(c) -> None:
     c.executescript(SCHEMA)
+    cols = {r[1] for r in c.execute("PRAGMA table_info(faces)")}
+    if "unknown" not in cols:  # "Don't know them" pile (v2.3)
+        c.execute("ALTER TABLE faces ADD COLUMN unknown INTEGER NOT NULL DEFAULT 0")
     c.commit()
 
 
@@ -447,11 +451,82 @@ def match_all(lib: Library) -> dict:
         if (r["person"], r["person_source"]) != new[:2] or d:
             updates.append(new + (now(), r["id"]))
     c.executemany("UPDATE faces SET person=?, person_source=?, match=?, updated_at=? WHERE id=?", updates)
+    c.commit()
+    counts["from_tags"] = resolve_from_tags(lib, refs)
+    counts["auto"] += counts["from_tags"]
     # named faces leave the look-alike groups (a mere guess stays in its group)
     c.execute("UPDATE faces SET cluster_id=NULL WHERE person_source IN ('user','auto') AND cluster_id IS NOT NULL")
     c.commit()
     sync_tags(lib)
     return counts
+
+
+FROM_TAG_MIN = 0.20         # a face named from the photo's tag must look at least this much like that person
+
+
+def resolve_from_tags(lib: Library, refs: dict | None = None) -> int:
+    """A photo tagged with people whose faces aren't named yet: when exactly one tagged person and exactly
+    one unnamed face are left over (three people tagged, two faces named, one to go), that face is them.
+
+    The face is named automatically (``auto``), never confirmed, so it can be corrected like any match.
+    It is skipped when the family said the face isn't that person, or when the person has confirmed faces
+    and this one looks nothing like them (a poster, a stranger)."""
+    if np is None:
+        return 0
+    c = lib.conn()
+    refs = refs if refs is not None else _person_refs(lib)
+    tagged: dict[int, set[str]] = {}
+    for r in c.execute(
+        "SELECT pt.photo_id, t.name FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
+        " WHERE t.grp='People' AND pt.status='ok' AND pt.source!='face'"
+        " AND pt.photo_id IN (SELECT photo_id FROM faces WHERE status='ok'"
+        " AND (person IS NULL OR person_source='suggested'))"
+    ):
+        tagged.setdefault(r["photo_id"], set()).add(r["name"])
+    if not tagged:
+        return 0
+    named: dict[int, set[str]] = {}
+    loose: dict[int, list] = {}
+    pids = list(tagged)
+    for s in range(0, len(pids), 500):
+        part = pids[s:s + 500]
+        for r in c.execute(
+            "SELECT id, photo_id, person, person_source, rejected, embedding FROM faces"
+            f" WHERE status='ok' AND photo_id IN ({_in(part)})", part
+        ):
+            if r["person"] and r["person_source"] in ("user", "auto"):
+                named.setdefault(r["photo_id"], set()).add(r["person"].lower())
+            elif not r["person"] or r["person_source"] == "suggested":
+                loose.setdefault(r["photo_id"], []).append(r)
+    by_lower = {k.lower(): k for k in refs}
+    n = 0
+    for pid, names in tagged.items():
+        left = [x for x in names if x.lower() not in named.get(pid, set())]
+        faces_left = loose.get(pid, [])
+        if len(left) != 1 or len(faces_left) != 1:
+            continue
+        who, f = left[0], faces_left[0]
+        if who.lower() in _rejected(f) or several_names(who):
+            continue
+        sim = 0.5
+        R = refs.get(by_lower.get(who.lower(), ""))
+        if R is not None and len(R) and f["embedding"] is not None:
+            sims = R @ _vec(f["embedding"])
+            k = min(TOP_K, len(sims))
+            sim = float(np.sort(sims)[-k:].mean())
+            if sim < FROM_TAG_MIN:
+                continue
+        c.execute("UPDATE faces SET person=?, person_source='auto', match=?, cluster_id=NULL, unknown=0, updated_at=?"
+                  " WHERE id=?", (who, round(max(sim, 0.0), 4), now(), f["id"]))
+        n += 1
+    c.commit()
+    return n
+
+
+def several_names(name: str) -> bool:
+    from .people import several_people
+
+    return bool(several_people(name))
 
 
 def sync_tags(lib: Library) -> dict:
@@ -503,7 +578,7 @@ def cluster_all(lib: Library, cancel: threading.Event | None = None) -> int:
         return 0
     c = lib.conn()
     rows, X = _stream(
-        c, f"SELECT id, embedding FROM faces f WHERE status='ok' AND {UNNAMED} AND solo=0"
+        c, f"SELECT id, embedding FROM faces f WHERE status='ok' AND {UNNAMED} AND solo=0 AND unknown=0"
         " AND embedding IS NOT NULL ORDER BY score DESC, id"
     )
     if not rows:
@@ -600,8 +675,10 @@ class FaceJob:
 
     ACTIVE = ("starting", "downloading", "finding", "matching", "grouping")
 
-    def __init__(self, lib: Library, engine_factory=None, redo_all: bool = False, start_paused: bool = False):
+    def __init__(self, lib: Library, engine_factory=None, redo_all: bool = False, start_paused: bool = False,
+                 refresh_only: bool = False):
         self.lib = lib
+        self.refresh_only = refresh_only
         self.engine_factory = engine_factory or Engine
         self.redo_all = redo_all
         self.state = "starting"
@@ -620,7 +697,8 @@ class FaceJob:
         self._thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> "FaceJob":
-        _set_wanted(self.lib.db_path, "paused" if self.ctl.paused else "running")
+        if not self.refresh_only:  # a quick refresh isn't something to carry on after a restart
+            _set_wanted(self.lib.db_path, "paused" if self.ctl.paused else "running")
         jobs.register(self.ctl)
         self._thread.start()
         return self
@@ -656,6 +734,17 @@ class FaceJob:
         lib = self.lib
         c = lib.conn()
         try:
+            if self.refresh_only:  # names and groups again, without opening a single photo
+                self.state = "matching"
+                m = match_all(lib)
+                self.state = "grouping"
+                g = cluster_all(lib, self._cancel)
+                self.state = "done"
+                tagged = m.get("from_tags", 0)
+                extra = f" ({tagged:,} of them from the photos' People tags)" if tagged else ""
+                self.message = (f"Brought up to date: {m['auto']:,} faces matched to people you've named{extra},"
+                                f" {g:,} groups to name.")
+                return
             if self.engine_factory is Engine and not all(find_model(k) for k in MODELS):
                 self.state = "downloading"
                 self.message = "Getting the face models (about 39 MB, once)…"
@@ -744,7 +833,7 @@ class FaceJob:
             self.message = (f"Stopped: the catalog was busy. {diag.explain_lock()}" if diag.is_lock_error(e)
                             else f"{type(e).__name__}: {e}")
         finally:
-            if self.state == "done":
+            if self.state == "done" and not self.refresh_only:
                 _set_wanted(self.lib.db_path, "done")
             for fn in list(jobs._listeners):
                 if getattr(fn, "_faces", False):
@@ -819,14 +908,18 @@ def name_faces(lib: Library, face_ids, name: str) -> dict:
         lib.tag_id("People", name)
     c.execute("INSERT OR IGNORE INTO people(name) VALUES (?)", (name,))
     for fid in ids:
-        r = c.execute("SELECT rejected FROM faces WHERE id=?", (fid,)).fetchone()
+        r = c.execute("SELECT person, person_source, rejected FROM faces WHERE id=?", (fid,)).fetchone()
         if not r:
             continue
-        rej = "\n".join(x for x in (r["rejected"] or "").split("\n") if x and x.lower() != name.lower()) or None
+        rej = [x for x in (r["rejected"] or "").split("\n") if x and x.lower() != name.lower()]
+        # moved from someone else: it isn't them, so matching never gives it back to them
+        if r["person"] and r["person"].lower() != name.lower() and r["person_source"] in ("user", "auto"):
+            if r["person"].lower() not in {x.lower() for x in rej}:
+                rej.append(r["person"])
         c.execute(
             "UPDATE faces SET person=?, person_source='user', match=NULL, cluster_id=NULL, solo=0, status='ok',"
-            " rejected=?, updated_at=? WHERE id=?",
-            (name, rej, now(), fid),
+            " unknown=0, rejected=?, updated_at=? WHERE id=?",
+            (name, "\n".join(rej) or None, now(), fid),
         )
     # a People tag the family removed earlier from these photos comes back: they've now said it's them
     c.execute(
@@ -894,6 +987,47 @@ def ignore(lib: Library, face_ids) -> dict:
     return {"ignored": len(ids)}
 
 
+def set_unknown(lib: Library, face_ids) -> dict:
+    """"Don't know them": out of the groups and the unsorted pile, into "Don't know yet", where anyone can
+    still name them later. Nothing is hidden or thrown away."""
+    ids = _ids(face_ids)
+    if not ids:
+        raise ValueError("Pick some faces first.")
+    c = lib.conn()
+    c.execute(
+        f"UPDATE faces SET unknown=1, cluster_id=NULL, solo=1, person=CASE WHEN person_source='suggested' THEN NULL"
+        f" ELSE person END, person_source=CASE WHEN person_source='suggested' THEN NULL ELSE person_source END,"
+        f" updated_at=? WHERE id IN ({_in(ids)}) AND (person IS NULL OR person_source='suggested')",
+        [now()] + ids,
+    )
+    c.commit()
+    return {"unknown": len(ids)}
+
+
+def tag_removed(lib: Library, photo_ids, name: str) -> int:
+    """The family took People/<name> off these photos: the faces named <name> there aren't them either.
+    They go back to the unsorted pile, remember "not <name>", and matching runs again so the faces that were
+    recognized from them are checked again too. Returns how many faces changed."""
+    pids = [int(p) for p in photo_ids]
+    if not pids or not name:
+        return 0
+    c = lib.conn()
+    rows = c.execute(
+        f"SELECT id FROM faces WHERE person=? COLLATE NOCASE AND photo_id IN ({_in(pids)})", [name] + pids
+    ).fetchall()
+    if not rows:
+        return 0
+    not_person(lib, [r["id"] for r in rows], name)
+    return len(rows)
+
+
+def refresh(lib: Library) -> dict:
+    """Name matches and regroup, without looking at any photo again (quick; the full run isn't needed)."""
+    m = match_all(lib)
+    g = cluster_all(lib)
+    return {"auto": m["auto"], "suggested": m["suggested"], "from_tags": m.get("from_tags", 0), "groups": g}
+
+
 def rename_person(lib: Library, old: str, new: str) -> None:
     c = lib.conn()
     c.execute("UPDATE faces SET person=? WHERE person=? COLLATE NOCASE", (new, old))
@@ -915,7 +1049,8 @@ def summary(lib: Library) -> dict:
     r = c.execute(
         "SELECT COUNT(*) faces, SUM(person_source='user') confirmed, SUM(person_source='auto') auto,"
         f" SUM(person_source='suggested') suggested, SUM({UNNAMED} AND cluster_id IS NOT NULL) grouped,"
-        f" COUNT(DISTINCT cluster_id) groups, SUM({UNNAMED} AND cluster_id IS NULL) unsorted"
+        f" COUNT(DISTINCT cluster_id) groups, SUM({UNNAMED} AND cluster_id IS NULL AND unknown=0) unsorted,"
+        f" SUM({UNNAMED} AND unknown=1) unknown"
         " FROM faces f WHERE status='ok'"
     ).fetchone()
     out = {k: (r[k] or 0) for k in r.keys()}
@@ -929,9 +1064,23 @@ def summary(lib: Library) -> dict:
     return out
 
 
-def _face_row(r) -> dict:
-    return {"id": r["id"], "photo_id": r["photo_id"], "person": r["person"], "source": r["person_source"],
-            "match": r["match"], "taken_at": r["taken_at"], "path": r["path"]}
+def _face_row(r, fit: float | None = None) -> dict:
+    out = {"id": r["id"], "photo_id": r["photo_id"], "person": r["person"], "source": r["person_source"],
+           "match": r["match"], "taken_at": r["taken_at"], "path": r["path"]}
+    if fit is not None:
+        out["fit"] = round(float(fit), 3)
+    return out
+
+
+def _fits(rows, centre=None) -> list[float]:
+    """How alike each face is to the middle of the list (or to ``centre``): 1 = the same, under ~0.35 = someone else."""
+    if np is None or not rows:
+        return [None] * len(rows)
+    M = _matrix(rows)
+    if centre is None:
+        centre = M.mean(axis=0)
+    centre = centre / (np.linalg.norm(centre) or 1)
+    return [float(x) for x in (M @ centre)]
 
 
 def groups(lib: Library, offset: int = 0, limit: int = 40) -> dict:
@@ -970,39 +1119,105 @@ def groups(lib: Library, offset: int = 0, limit: int = 40) -> dict:
 
 
 def group_faces(lib: Library, cluster_id: int) -> list[dict]:
+    """A group's faces, the most alike first: the ones that don't belong gather at the end."""
     rows = lib.conn().execute(
-        "SELECT f.id, f.photo_id, f.person, f.person_source, f.match, p.taken_at, p.path"
+        "SELECT f.id, f.photo_id, f.person, f.person_source, f.match, p.taken_at, p.path, f.embedding"
         " FROM faces f JOIN photos p ON p.id=f.photo_id"
         f" WHERE f.cluster_id=? AND {UNNAMED} AND f.status='ok' ORDER BY p.taken_at, f.id LIMIT 3000",
         (cluster_id,),
     ).fetchall()
-    return [_face_row(r) for r in rows]
+    fits = _fits(rows)
+    out = [_face_row(r, fit) for r, fit in zip(rows, fits)]
+    out.sort(key=lambda f: -(f.get("fit") or 0))
+    return out
 
 
-def unsorted_faces(lib: Library, offset: int = 0, limit: int = 200) -> dict:
+ALIKE_SIM = 0.45            # "looks like" for counting and picking look-alikes among unnamed faces
+ALIKE_POOL = 30000          # unnamed faces compared when counting look-alikes
+
+
+def _tag_hints(c, photo_ids) -> dict[int, list[str]]:
+    """People a photo is tagged with whose face there isn't named yet: a hint for whose face this is."""
+    pids = sorted(set(photo_ids))
+    out: dict[int, list[str]] = {}
+    for s in range(0, len(pids), 500):
+        part = pids[s:s + 500]
+        for r in c.execute(
+            "SELECT pt.photo_id, t.name FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
+            f" WHERE t.grp='People' AND pt.status!='rejected' AND pt.photo_id IN ({_in(part)})"
+            " AND NOT EXISTS (SELECT 1 FROM faces f WHERE f.photo_id=pt.photo_id AND f.status='ok'"
+            " AND f.person=t.name COLLATE NOCASE AND f.person_source IN ('user','auto'))", part
+        ):
+            out.setdefault(r["photo_id"], []).append(r["name"])
+    return out
+
+
+def unsorted_faces(lib: Library, offset: int = 0, limit: int = 200, unknown: bool = False) -> dict:
+    """Faces that belong to no group and no name yet, the ones with the most look-alikes first (the people
+    who turn up most often), then the clearest. ``unknown`` lists the "Don't know yet" pile instead."""
     c = lib.conn()
-    where = f"f.status='ok' AND {UNNAMED} AND f.cluster_id IS NULL"
+    where = (f"f.status='ok' AND {UNNAMED} AND f.unknown=1" if unknown
+             else f"f.status='ok' AND {UNNAMED} AND f.cluster_id IS NULL AND f.unknown=0")
+    rows, M = _stream(
+        c, f"SELECT f.id, f.photo_id, f.person, f.person_source, f.match, f.score, p.taken_at, p.path, f.embedding"
+        f" FROM faces f JOIN photos p ON p.id=f.photo_id WHERE {where} AND f.embedding IS NOT NULL"
+        f" ORDER BY f.score DESC, f.id LIMIT {ALIKE_POOL}"
+    )
     total = c.execute(f"SELECT COUNT(*) FROM faces f WHERE {where}").fetchone()[0]
-    rows = c.execute(
-        f"SELECT f.id, f.photo_id, f.person, f.person_source, f.match, p.taken_at, p.path"
-        f" FROM faces f JOIN photos p ON p.id=f.photo_id WHERE {where} ORDER BY f.score DESC, f.id LIMIT ? OFFSET ?",
-        (limit, offset),
-    ).fetchall()
-    return {"total": total, "offset": offset, "faces": [_face_row(r) for r in rows]}
+    alike = np.zeros(len(rows), dtype=np.int64) if np is not None else [0] * len(rows)
+    if np is not None and len(rows) > 1:
+        for s in range(0, len(rows), 1000):
+            alike[s:s + 1000] = ((M[s:s + 1000] @ M.T) >= ALIKE_SIM).sum(axis=1) - 1
+    order = sorted(range(len(rows)), key=lambda i: (-int(alike[i]), -(rows[i]["score"] or 0), rows[i]["id"]))
+    page = order[offset:offset + limit]
+    hints = _tag_hints(c, [rows[i]["photo_id"] for i in page])
+    out = []
+    for i in page:
+        f = _face_row(rows[i])
+        f["alike"] = int(alike[i])
+        f["tagged"] = hints.get(rows[i]["photo_id"], [])
+        out.append(f)
+    return {"total": total, "offset": offset, "faces": out}
+
+
+def alike(lib: Library, face_id: int, limit: int = 300) -> list[int]:
+    """Unnamed faces (unsorted or "don't know yet") that look like this one, the most alike first."""
+    if np is None:
+        return []
+    c = lib.conn()
+    me = c.execute("SELECT embedding FROM faces WHERE id=?", (int(face_id),)).fetchone()
+    if not me or me["embedding"] is None:
+        return []
+    rows, M = _stream(c, f"SELECT f.id, f.embedding FROM faces f WHERE f.status='ok' AND {UNNAMED}"
+                         " AND f.cluster_id IS NULL AND f.embedding IS NOT NULL")
+    if not rows:
+        return []
+    sims = M @ _vec(me["embedding"])
+    idx = [int(i) for i in np.argsort(-sims) if sims[i] >= ALIKE_SIM][:limit]
+    return [rows[i]["id"] for i in idx]
 
 
 def person_faces(lib: Library, name: str, limit: int = 1500) -> dict:
-    """A person's faces: guesses to check first, then automatic matches, then confirmed."""
+    """A person's faces: guesses to check first, then automatic matches, then confirmed. Each has ``fit``,
+    how alike it is to the person's faces overall, so the mistakes can be sorted to the top."""
     c = lib.conn()
     out = {}
+    lists = {}
     for src, order in (("suggested", "f.match DESC"), ("auto", "f.match ASC"), ("user", "p.taken_at")):
-        rows = c.execute(
-            "SELECT f.id, f.photo_id, f.person, f.person_source, f.match, p.taken_at, p.path"
+        lists[src] = c.execute(
+            "SELECT f.id, f.photo_id, f.person, f.person_source, f.match, p.taken_at, p.path, f.embedding"
             " FROM faces f JOIN photos p ON p.id=f.photo_id"
             f" WHERE f.person=? COLLATE NOCASE AND f.person_source=? AND f.status='ok' ORDER BY {order} LIMIT ?",
             (name, src, limit),
         ).fetchall()
-        out[src] = [_face_row(r) for r in rows]
+    centre = None
+    if np is not None:
+        base = lists["user"] or lists["auto"]
+        if base:
+            centre = _matrix(base).mean(axis=0)
+    for src, rows in lists.items():
+        fits = _fits(rows, centre) if centre is not None else [None] * len(rows)
+        out[src] = [_face_row(r, fit) for r, fit in zip(rows, fits)]
     return out
 
 
@@ -1027,7 +1242,8 @@ def people_faces(lib: Library) -> dict[str, dict]:
 
 def photo_faces(lib: Library, photo_id: int) -> list[dict]:
     rows = lib.conn().execute(
-        "SELECT id, x, y, w, h, person, person_source, match FROM faces WHERE photo_id=? AND status='ok' ORDER BY x",
+        "SELECT id, x, y, w, h, person, person_source, match, unknown FROM faces WHERE photo_id=? AND status='ok'"
+        " ORDER BY x",
         (photo_id,),
     ).fetchall()
     return [dict(r) for r in rows]

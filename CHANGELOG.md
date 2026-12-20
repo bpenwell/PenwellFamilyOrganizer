@@ -2,6 +2,20 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.4.0 — 2026-12-20
+
+Wrong names on faces are now easy to fix, and fixing a face fixes its photos too. Click anyone's face count on the People page to see all their faces, the least alike first, pick the wrong ones and move them to the right person (any name, so a younger you can go under your own name) or press "Not them"; their People tags follow, and the faces that were recognized from the wrong ones are checked again. Taking a person's tag off a photo in the viewer now also takes the name off their face there, so it stops spreading. The viewer lists the faces in each photo with who they are, and you can name or rename each one right there.
+
+- Sort faces: a bigger window for any group, person or the unsorted pile. Click the faces that are the person (or the ones that aren't), Shift-click picks a run, and the picked faces are listed on the right. A size slider makes faces bigger, pointing at one shows it large, and picks are kept if you close the window or open a photo.
+- Groups show the most alike faces first, with how alike each one is, so the ones that don't belong collect at the end. The one-click "Yes, <name>" guess is gone: you always choose the name.
+- Double-clicking a face opens its photo on top of the dialog, with the face outlined; Esc takes you back. Dialogs can be dragged by their title.
+- "Don't know them" no longer hides faces: they move to a "Don't know yet" list where anyone can still name them later. "Not faces" is a separate button for things that aren't faces.
+- When a photo is tagged with people and all but one of its faces are named, the last face gets the last name by itself (it can be corrected like any match). Naming a face also brings the unsorted list up to date.
+- Unsorted faces show the people who turn up most often first, and mark faces whose photo is tagged with someone not named yet. "Pick look-alikes" picks every unsorted face like the one you clicked.
+- "Bring names and groups up to date" re-matches and regroups in seconds, without looking at the photos again. Manage › Find faces now has its own page for this.
+- People details: how someone fits in, where you know them from, where they live, work or school, a description, and their family and friends (parent, brother or sister, partner, friend and more).
+- People map: everyone with their relationships, and who is often photographed together, as a picture you can drag around.
+
 ## 2.3.0 — 2026-12-20
 
 Fixing a date now takes it the way you'd say it ("January 1998", "Jan 4 1998", "7/4/1998", even "Summer 1998" or "Christmas 1998") and shows what it will save before you press Save. Manage › Write fixed dates into files now shows each photo with its old date crossed out next to the new one, with an Undo on every row that puts the old date back, and it shows the photos again before it changes any file. Turning a photo in the viewer is now remembered for viewing straight away, so it stays the right way up in the viewer and on the Photos tab, without changing the file. On Check Claude's suggestions, archived and deleted photos no longer show up, a tag you remove by mistake stays crossed out with a button to put it back, and a click on a photo shows it big with Keep and Remove.

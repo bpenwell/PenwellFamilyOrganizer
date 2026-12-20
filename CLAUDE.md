@@ -17,7 +17,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `search.py` plain-English query → chips → SQL
   * `claude_tags.py` work list out, tag files in, known places, review queue (live photos only; `tag_undo` lets a removal be put back)
   * `faces.py` face finding (OpenCV YuNet + SFace), look-alike groups, naming and matching; resumes after restart (`meta.faces_state`)
-  * `people.py` one name per person: split "A and B", merge, delete, tidy-up suggestions
+  * `people.py` one name per person: split "A and B", merge, delete, tidy-up suggestions; details (relation, known from,
+    location, work/school, description), `person_links` between people, and the People map (`graph`)
   * `diag.py` error ids with stack traces, "Copy diagnostics" report, watches every catalog save (who holds the
     write lock, saves over 2 s logged), finds other copies of the app still running
   * `updater.py` in-app updates from GitHub releases (download, verify, swap exe, restart)
@@ -46,6 +47,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     transcript lines that match the search; the Photos tab sends `novideo=1` (`search.hide_videos`) to leave videos out
   * `assets/` Kinshelf icon (`kinshelf.ico`, made from `web/logo.svg` by `tools/make_icons.py`)
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage hub `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),
+    `people.js` the People page (face sorter, faces in the viewer, People details and map),
     `suggest.js` search suggestions, `home.js` On this day, `keys.js` shortcuts, `gallery.js` tile size, `videos.js` Videos tab
 * `docs/claude-tags-format.md` the contract for nightly tagging runs.
 * `website/` the Kinshelf marketing and purchase site (static `site/`, Python `backend/`, `dev_server.py` runs it

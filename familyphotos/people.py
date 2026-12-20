@@ -10,6 +10,10 @@
 * ``delete(lib, name)`` removes a person from every photo. Faces go back to "unnamed"; the photos stay.
 * ``suggestions(lib)`` lists likely problems to fix: the same name in different capitals or spacing, a
   first name that matches exactly one full name ("sam" and "Sam Sample"), and combined names.
+* ``details`` / ``save_details`` keep what the family knows about a person (how they're related, where
+  they know them from, where they live, work or school, a description) and their links to other people
+  (parent, sibling, partner, friend...). ``graph`` turns the links, plus who is photographed together, into
+  the People map.
 
 Nothing here touches a photo file; it all happens in the catalog.
 """
@@ -18,6 +22,33 @@ from __future__ import annotations
 import re
 
 from .catalog import Library, now
+
+DETAIL_FIELDS = ("relation", "known_from", "location", "work_school", "description")
+# a link reads "<a> is <b>'s <kind>"; symmetric kinds don't care about the order
+LINK_KINDS = {
+    "parent": ("parent", "child"), "child": ("child", "parent"),
+    "grandparent": ("grandparent", "grandchild"), "grandchild": ("grandchild", "grandparent"),
+    "aunt/uncle": ("aunt/uncle", "niece/nephew"), "niece/nephew": ("niece/nephew", "aunt/uncle"),
+    "sibling": ("sibling", "sibling"), "partner": ("partner", "partner"), "cousin": ("cousin", "cousin"),
+    "friend": ("friend", "friend"), "in-law": ("in-law", "in-law"), "coworker": ("coworker", "coworker"),
+    "classmate": ("classmate", "classmate"), "other": ("other", "other"),
+}
+
+
+def ensure_schema(c) -> None:
+    """People details (v2.3): extra columns on people, and person_links between two people."""
+    cols = {r[1] for r in c.execute("PRAGMA table_info(people)")}
+    if not cols:
+        return
+    changed = False
+    for col in DETAIL_FIELDS:
+        if col not in cols:
+            c.execute(f"ALTER TABLE people ADD COLUMN {col} TEXT")
+            changed = True
+    c.execute("CREATE TABLE IF NOT EXISTS person_links (a TEXT NOT NULL, b TEXT NOT NULL, kind TEXT NOT NULL,"
+              " note TEXT, PRIMARY KEY (a, b, kind))")
+    if changed:
+        c.commit()
 
 # separators that join two people: commas, semicolons, "&", "+", "/", and the word "and"
 _SPLIT = re.compile(r"\s*(?:,|;|&|\+|/|\band\b)\s*", re.I)
@@ -129,10 +160,14 @@ def merge(lib: Library, old: str, into: str) -> dict:
             a = a.strip()
             if a and _key(a) != _key(final) and _key(a) not in {_key(x) for x in aliases}:
                 aliases.append(a)
+    extra = {f: ((keep[f] if keep and f in keep.keys() else None) or (gone[f] if gone and f in gone.keys() else None))
+             for f in DETAIL_FIELDS}
     c.execute("DELETE FROM people WHERE name=? COLLATE NOCASE OR name=? COLLATE NOCASE", (old_name, final))
-    if birth or aliases or notes or keep or gone:
-        c.execute("INSERT INTO people(name, birth_date, aliases, notes) VALUES (?,?,?,?)",
-                  (final, birth, ",".join(aliases) or None, notes))
+    if birth or aliases or notes or keep or gone or any(extra.values()):
+        c.execute("INSERT INTO people(name, birth_date, aliases, notes, " + ", ".join(DETAIL_FIELDS) + ")"
+                  " VALUES (?,?,?,?" + ",?" * len(DETAIL_FIELDS) + ")",
+                  (final, birth, ",".join(aliases) or None, notes, *extra.values()))
+    _rename_links(c, old_name, final)
     c.commit()
     _sync_face_tags(lib)
     return {"name": final, "merged": not same, "photos": photos}
@@ -186,6 +221,7 @@ def delete(lib: Library, name: str) -> dict:
         c.execute("UPDATE faces SET person=NULL, person_source=NULL, match=NULL, updated_at=? WHERE person=? COLLATE NOCASE",
                   (now(), stored))
     c.execute("DELETE FROM people WHERE name=? COLLATE NOCASE", (stored,))
+    c.execute("DELETE FROM person_links WHERE a=? COLLATE NOCASE OR b=? COLLATE NOCASE", (stored, stored))
     c.commit()
     _sync_face_tags(lib)
     return {"name": stored, "photos": photos}
@@ -247,3 +283,117 @@ def suggestions(lib: Library) -> list[dict]:
         if len(full) == 1:
             pair(n, full[0], "a first name and a full name")
     return out
+
+
+# --------------------------------------------------------------------------- details and relationships
+def _rename_links(c, old: str, new: str) -> None:
+    rows = c.execute("SELECT a, b, kind, note FROM person_links WHERE a=? COLLATE NOCASE OR b=? COLLATE NOCASE",
+                     (old, old)).fetchall()
+    for r in rows:
+        a = new if _key(r["a"]) == _key(old) else r["a"]
+        b = new if _key(r["b"]) == _key(old) else r["b"]
+        c.execute("DELETE FROM person_links WHERE a=? AND b=? AND kind=?", (r["a"], r["b"], r["kind"]))
+        if _key(a) != _key(b):
+            c.execute("INSERT OR IGNORE INTO person_links(a, b, kind, note) VALUES (?,?,?,?)", (a, b, r["kind"], r["note"]))
+
+
+def links_of(lib: Library, name: str) -> list[dict]:
+    """Everyone linked to this person, as seen from them: {"other", "kind"} where the other is their <kind>."""
+    out = []
+    for r in lib.conn().execute(
+        "SELECT a, b, kind, note FROM person_links WHERE a=? COLLATE NOCASE OR b=? COLLATE NOCASE ORDER BY kind, a, b",
+        (name, name),
+    ):
+        mine, theirs = LINK_KINDS.get(r["kind"], (r["kind"], r["kind"]))
+        if _key(r["a"]) == _key(name):  # a is b's <kind>: b is my <their kind>
+            out.append({"other": r["b"], "kind": theirs, "note": r["note"]})
+        else:
+            out.append({"other": r["a"], "kind": mine, "note": r["note"]})
+    return out
+
+
+def details(lib: Library, name: str) -> dict:
+    stored = find(lib, name) or name
+    r = lib.conn().execute("SELECT * FROM people WHERE name=? COLLATE NOCASE", (stored,)).fetchone()
+    out = {"name": stored, "birth_date": None, "aliases": None}
+    out.update({f: None for f in DETAIL_FIELDS})
+    if r:
+        for k in ("birth_date", "aliases", *DETAIL_FIELDS):
+            out[k] = r[k] if k in r.keys() else None
+    out["links"] = links_of(lib, stored)
+    out["kinds"] = list(LINK_KINDS)
+    return out
+
+
+def save_details(lib: Library, name: str, fields: dict, links: list[dict] | None = None) -> dict:
+    """Save what the family knows about someone. ``links`` (if given) replaces their links: each is
+    {"other": name, "kind": "<the other is my ...>"}; a new name becomes a person."""
+    c = lib.conn()
+    stored = find(lib, name)
+    if not stored:
+        raise ValueError(f'There is nobody called "{name}".')
+    c.execute("INSERT OR IGNORE INTO people(name) VALUES (?)", (stored,))
+    vals = {f: ((fields.get(f) or "").strip() or None) for f in DETAIL_FIELDS if f in fields}
+    if vals:
+        c.execute("UPDATE people SET " + ", ".join(f"{f}=?" for f in vals) + " WHERE name=? COLLATE NOCASE",
+                  (*vals.values(), stored))
+    if links is not None:
+        c.execute("DELETE FROM person_links WHERE a=? COLLATE NOCASE OR b=? COLLATE NOCASE", (stored, stored))
+        for ln in links:
+            other = re.sub(r"\s+", " ", (ln.get("other") or "").strip())
+            kind = (ln.get("kind") or "").strip()
+            if not other or _key(other) == _key(stored):
+                continue
+            if kind not in LINK_KINDS:
+                raise ValueError(f'"{kind}" is not a kind of relationship Kinshelf knows.')
+            if several_people(other):
+                raise ValueError(f'"{other}" looks like several people. Add one link per person.')
+            o = find(lib, other)
+            if not o:
+                lib.tag_id("People", other)
+                c.execute("INSERT OR IGNORE INTO people(name) VALUES (?)", (other,))
+                o = other
+            # "<other> is my <kind>" is stored as a=<other>, b=<me>
+            c.execute("INSERT OR IGNORE INTO person_links(a, b, kind, note) VALUES (?,?,?,?)",
+                      (o, stored, kind, (ln.get("note") or "").strip() or None))
+    c.commit()
+    return details(lib, stored)
+
+
+def graph(lib: Library, together_min: int = 3, max_together: int = 400) -> dict:
+    """The People map: everyone with links or photos, the links the family set, and who's often photographed
+    together (pairs in at least ``together_min`` photos, strongest first)."""
+    c = lib.conn()
+    counts = {r[0]: r[1] for r in c.execute(
+        "SELECT t.name, COUNT(pt.photo_id) FROM tags t LEFT JOIN photo_tags pt ON pt.tag_id=t.id AND pt.status!='rejected'"
+        " WHERE t.grp='People' GROUP BY t.id")}
+    info = {r["name"]: dict(r) for r in c.execute("SELECT * FROM people")}
+    links = [dict(r) for r in c.execute("SELECT a, b, kind FROM person_links")]
+    together = [
+        {"a": r[0], "b": r[1], "photos": r[2]} for r in c.execute(
+            "SELECT ta.name, tb.name, COUNT(*) n FROM photo_tags x JOIN photo_tags y ON y.photo_id=x.photo_id AND y.tag_id>x.tag_id"
+            " JOIN tags ta ON ta.id=x.tag_id JOIN tags tb ON tb.id=y.tag_id"
+            " JOIN photos p ON p.id=x.photo_id"
+            " WHERE ta.grp='People' AND tb.grp='People' AND x.status!='rejected' AND y.status!='rejected'"
+            " AND p.status NOT IN ('missing','archived')"
+            " GROUP BY x.tag_id, y.tag_id HAVING n>=? ORDER BY n DESC LIMIT ?", (together_min, max_together))
+    ]
+    names: dict[str, None] = {}
+    for n in counts:
+        names[n] = None
+    for n in info:
+        names[n] = None
+    face = {}
+    try:
+        from . import faces
+
+        face = {k: v.get("face_id") for k, v in faces.people_faces(lib).items()}
+    except Exception:
+        pass
+    nodes = []
+    for n in names:
+        i = next((v for k, v in info.items() if _key(k) == _key(n)), {})
+        nodes.append({"name": n, "photos": counts.get(n, 0), "face_id": face.get(n.lower()),
+                      "relation": i.get("relation"), "location": i.get("location"),
+                      "work_school": i.get("work_school"), "known_from": i.get("known_from")})
+    return {"nodes": nodes, "links": links, "together": together}

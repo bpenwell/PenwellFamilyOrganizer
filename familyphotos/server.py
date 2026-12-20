@@ -370,7 +370,7 @@ def photo_detail(pid: int) -> dict:
 
 
 # --------------------------------------------------------------------------- faces
-def start_faces(redo_all: bool = False) -> dict:
+def start_faces(redo_all: bool = False, refresh_only: bool = False) -> dict:
     lib = STATE.require_lib()
     sup = faces.support()
     if not sup["ok"]:
@@ -380,7 +380,8 @@ def start_faces(redo_all: bool = False) -> dict:
             raise ApiError(409, "A scan is running. Faces are checked automatically when it finishes.")
         if STATE.faces and STATE.faces.active:
             return {"started": False, "running": True}
-        STATE.faces = faces.FaceJob(Library(lib.drive_root, lib.lib_dir), redo_all=redo_all).start()
+        extra = {"refresh_only": True} if refresh_only else {}
+        STATE.faces = faces.FaceJob(Library(lib.drive_root, lib.lib_dir), redo_all=redo_all, **extra).start()
     return {"started": True}
 
 
@@ -412,6 +413,8 @@ def faces_action(path: str, body: dict) -> dict:
             out = faces.confirm(lib, ids)
         elif path == "/api/faces/ignore":
             out = faces.ignore(lib, ids)
+        elif path == "/api/faces/unknown":
+            out = faces.set_unknown(lib, ids)
         else:
             raise ApiError(404, "Unknown API.")
     except ValueError as e:
@@ -448,6 +451,7 @@ def edit_tags(body: dict) -> dict:
             for pid in ids:
                 lib.set_tag(pid, grp, nm, "user", 1.0, "ok")
                 n += 1
+    people_removed = []
     for tid in body.get("remove", []):
         for pid in ids:
             c.execute(
@@ -455,6 +459,15 @@ def edit_tags(body: dict) -> dict:
                 (pid, int(tid)),
             )
             n += 1
+        t = c.execute("SELECT grp, name FROM tags WHERE id=?", (int(tid),)).fetchone()
+        if t and t["grp"] == "People":
+            people_removed.append(t["name"])
+    if people_removed:
+        c.commit()
+        # a face named that person in these photos isn't them either: unname it, so the face (and every
+        # face that was recognized from it) stops putting the wrong name on other photos
+        for name in people_removed:
+            faces.tag_removed(lib, ids, name)
     prev = datefix.before(lib, ids) if (body.get("date_from") or body.get("date")) else {}
     if body.get("date_from"):
         src = c.execute("SELECT taken_at FROM photos WHERE id=?", (int(body["date_from"]),)).fetchone()
@@ -823,7 +836,14 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             return self._json({"faces": faces.group_faces(STATE.require_lib(), int(m.group(1)))})
         if path == "/api/faces/unsorted":
-            return self._json(faces.unsorted_faces(STATE.require_lib(), int((params.get("offset") or ["0"])[0])))
+            return self._json(faces.unsorted_faces(STATE.require_lib(), int((params.get("offset") or ["0"])[0]),
+                                                   unknown=(params.get("unknown") or [""])[0] == "1"))
+        if path == "/api/faces/alike":
+            return self._json({"ids": faces.alike(STATE.require_lib(), int((params.get("id") or ["0"])[0]))})
+        if path == "/api/people/details":
+            return self._json(people.details(STATE.require_lib(), (params.get("name") or [""])[0]))
+        if path == "/api/people/graph":
+            return self._json(people.graph(STATE.require_lib()))
         if path == "/api/faces/person":
             return self._json(faces.person_faces(STATE.require_lib(), (params.get("name") or [""])[0]))
         if path == "/api/review":
@@ -1146,7 +1166,14 @@ class Handler(BaseHTTPRequestHandler):
             left = claude_tags.review_count(lib.conn())
             return self._json({"changed": changed, "remaining": left})
         if path == "/api/faces/scan":
-            return self._json(start_faces(bool(body.get("redo_all"))))
+            return self._json(start_faces(bool(body.get("redo_all")), bool(body.get("refresh_only"))))
+        if path == "/api/people/details":
+            lib = STATE.require_organize()
+            try:
+                return self._json(people.save_details(lib, body.get("name", ""), body.get("fields") or {},
+                                                      body.get("links")))
+            except ValueError as e:
+                raise ApiError(400, str(e))
         if path == "/api/faces/cancel":
             if STATE.faces:
                 STATE.faces.cancel()

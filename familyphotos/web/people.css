@@ -1,0 +1,61 @@
+/* people.css: the face sorter, faces in the viewer, People details and the People map (people.js) */
+.face.off img { opacity: .75; filter: grayscale(.6); }
+.face.off::after { content: "\00d7"; inset: auto 2px 2px auto; width: 22px; height: 22px; font-size: 18px; line-height: 1;
+  border-radius: 50%; background: var(--bad); color: #fff; }
+
+.modal.sorter-modal { width: min(1400px, 97vw); max-height: 94vh; }
+.sorter { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 14px; align-items: start; }
+.sorter-main { min-width: 0; }
+.sorter-bar { flex-wrap: wrap; gap: 6px; margin-bottom: 6px; position: sticky; top: -20px; background: var(--panel); padding: 6px 0; z-index: 2; }
+.sorter-bar .sizer { display: inline-flex; align-items: center; gap: 4px; }
+.sorter-bar input[type=range] { width: 110px; }
+.sorter-grid { max-height: 70vh; overflow-y: auto; padding: 4px; }
+.pile .sorter-grid { max-height: 60vh; }
+.sorter-grid .face { width: var(--face, 84px); height: var(--face, 84px); }
+.face.sorter-face.picked { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent); }
+.face.sorter-face.picked::after { content: "\2713"; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--accent); color: #fff; font-size: 13px; display: flex; align-items: center; justify-content: center; }
+.sorter-face .fit, .sorter-face .src, .sorter-face .tagged { position: absolute; font-size: 10px; line-height: 1; padding: 2px 4px; border-radius: 6px;
+  background: rgba(0,0,0,.62); color: #fff; pointer-events: none; }
+.sorter-face .fit { bottom: 4px; left: 50%; transform: translateX(-50%); }
+.sorter-face .src { top: 4px; right: 4px; }
+.sorter-face .src-user { background: #3c7a3c; }
+.sorter-face .src-suggested { background: #a0662a; }
+.sorter-face .tagged { top: 4px; right: 4px; background: transparent; font-size: 12px; }
+.sorter-side { position: sticky; top: 0; display: flex; flex-direction: column; gap: 8px; }
+.sorter-side input[type=text] { width: 100%; }
+.sorter-side .row { flex-wrap: wrap; gap: 6px; }
+.sorter-preview { min-height: 120px; }
+.sorter-preview img { width: 100%; max-width: 240px; aspect-ratio: 1; object-fit: cover; border-radius: 8px; display: block; margin-bottom: 4px; }
+.sorter-preview .path { word-break: break-all; }
+.picked-strip { display: flex; flex-wrap: wrap; gap: 3px; max-height: 150px; overflow-y: auto; margin-top: 4px; }
+.picked-strip .mini { width: 34px; height: 34px; padding: 0; border-radius: 50%; overflow: hidden; border: 2px solid var(--accent); }
+.picked-strip .mini img { width: 100%; height: 100%; object-fit: cover; display: block; }
+@media (max-width: 900px) { .sorter { grid-template-columns: 1fr; } .sorter-side { position: static; } }
+
+.modal h2.drag-handle { cursor: move; user-select: none; }
+
+/* a photo opened from a dialog shows above it */
+.viewer.over { z-index: 65; }
+.viewer-faces { margin-top: 12px; }
+.vface { display: flex; gap: 8px; align-items: flex-start; padding: 6px; border-radius: 8px; margin: 4px 0; }
+.vface:hover, .vface.focus { background: rgba(255,255,255,.07); }
+.vface img { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; flex: none; }
+.vface-who { flex: 1; min-width: 0; }
+.vface-who .row { gap: 4px; margin-top: 3px; flex-wrap: nowrap; }
+.vface-who input { flex: 1; min-width: 0; padding: 3px 6px; font-size: 12px; }
+.vface-who .link { color: #8fd3bd; padding: 0 2px; white-space: nowrap; }
+.face-box { position: absolute; border: 3px solid #ffd166; border-radius: 6px; box-shadow: 0 0 0 2px rgba(0,0,0,.5); pointer-events: none; z-index: 3; }
+
+.person-details textarea { width: 100%; }
+.link-row { gap: 6px; margin: 4px 0; flex-wrap: nowrap; }
+.link-row input { flex: 1; min-width: 0; }
+
+.people-map { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; margin-top: 8px; }
+.map-svg { width: 100%; height: auto; display: block; touch-action: none; }
+.map-node { cursor: pointer; }
+.map-node .ring { fill: var(--panel); stroke: var(--line-strong, #999); stroke-width: 2; }
+.map-node:hover .ring, .map-node:focus .ring { stroke: var(--accent); stroke-width: 3; }
+.map-node .label { font-size: 12px; fill: var(--fg, currentColor); paint-order: stroke; stroke: var(--panel); stroke-width: 3px; }
+.map-node .initial { font-size: 16px; font-weight: 700; fill: var(--muted); }
+.modal .sorter-bar select { width: auto; }
