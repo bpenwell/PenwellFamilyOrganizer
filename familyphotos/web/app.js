@@ -30,10 +30,10 @@ function add(el, ...kids) { el.append(...norm(kids)); return el; }
 // The working strip: a fixed bar along the bottom of the window that says what the app is doing, with a
 // moving bar while something loads and a filling bar with time left while a background job runs. It floats
 // over the page (nothing moves when it comes and goes) and only shows after a short moment.
-const LOAD_WORDS = [[/^\/api\/photos/, 'Loading photos'], [/^\/api\/facets/, 'Counting'], [/^\/api\/duplicates/, 'Looking for duplicates'],
+const LOAD_WORDS = [[/^\/api\/photos/, 'Loading photos'], [/^\/api\/facets/, 'Loading filters'], [/^\/api\/duplicates/, 'Looking for duplicates'],
   [/^\/api\/blurry/, 'Loading blurry photos'], [/^\/api\/events/, 'Loading events'], [/^\/api\/(people|faces)/, 'Loading people'],
   [/^\/api\/review/, 'Loading things to review'], [/^\/api\/search|^\/api\/suggest/, 'Searching'], [/^\/api\/similar/, 'Finding similar photos'],
-  [/^\/api\/photo\//, 'Loading photo details'], [/^\/api\/manage/, 'Counting what is waiting']];
+  [/^\/api\/photo\//, 'Loading photo details'], [/^\/api\/manage/, 'Loading']];
 const QUIET = /^\/api\/(jobs|delete|sharpen|scan|status|transcribe|update)(\?|$)/; // polling: never flashes the strip
 const WORK = { pending: new Map(), seq: 0, job: null, timer: null };
 function loadWords(path, body) {
@@ -1864,9 +1864,9 @@ const TOOLS = [
   ['Process', 'videos', '▶', 'Video previews', 'Still pictures for videos in the grid.',
     () => !S.posters ? '' : S.posters.state === 'working' ? `${S.posters.done.toLocaleString()} of ${S.posters.total.toLocaleString()} made` : S.posters.state === 'no-ffmpeg' ? 'Not available' : 'Up to date', plain(videoPanel)],
   ['Clean up', 'dupes', '⧉', 'Duplicates', 'Exact copies and look-alikes, cleaned up in one go.',
-    (m) => m.dupes == null ? 'Counting…' : m.dupes ? `${m.dupes.toLocaleString()} extra copies` : 'None found', (el) => viewDuplicates(el), null, 'warn', true],
+    (m) => m.dupes == null ? 'Loading…' : m.dupes ? `${m.dupes.toLocaleString()} extra copies` : 'None found', (el) => viewDuplicates(el), null, 'warn', true],
   ['Clean up', 'blurry', '◌', 'Blurry photos', 'Out-of-focus photos, with AI-sharpened copies.',
-    (m) => m.blurry == null ? 'Counting…' : m.blurry ? `${m.blurry.toLocaleString()} look blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
+    (m) => m.blurry == null ? 'Loading…' : m.blurry ? `${m.blurry.toLocaleString()} look blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
   ['Clean up', 'deleted', '⌫', 'Deleted folder', 'Files older versions set aside: put back or empty.',
     (m) => m.deleted == null ? '' : m.deleted ? `${m.deleted.toLocaleString()} files waiting` : 'Empty', plain(deletedPanel)],
   ['Fix', 'dates', '◷', 'Write fixed dates into files', 'So other apps see the dates you fixed.',

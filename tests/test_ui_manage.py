@@ -146,8 +146,8 @@ def test_working_strip_at_the_bottom(page):
     before = page.locator("h2.manage-title").bounding_box()
     page.click(".tool-card[data-tool=dupes]")
     page.wait_for_selector("#workbar.on .wb-text:has-text('Looking for duplicates')")
-    box = page.locator("#workbar").bounding_box()
-    assert abs(box["y"] + box["height"] - 800) <= 2  # along the bottom edge
+    # along the bottom edge, once it has slid in
+    page.wait_for_function("Math.abs(document.querySelector('#workbar').getBoundingClientRect().bottom - innerHeight) <= 1")
     page.wait_for_selector(".dup")
     page.wait_for_function("!document.querySelector('#workbar .wb-text').textContent.includes('Looking for duplicates')")
     assert before is not None

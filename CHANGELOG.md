@@ -8,6 +8,7 @@ While the app is working, a strip along the bottom of the window now says what i
 
 - Details on the strip opens Background work, where you can pause, stop or set the processor limit.
 - Messages and selection bars at the bottom move up while the strip shows, so they aren't covered.
+- The Duplicates and Blurry photos cards on Manage say "Loading…" while their counts are worked out.
 
 ## 1.9.0 — 2026-12-20
 
