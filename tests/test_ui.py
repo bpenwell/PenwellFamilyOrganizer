@@ -343,3 +343,43 @@ def test_manage_shows_speech_to_text(page):
     page.click(".tool-card[data-tool=jobs]")
     page.wait_for_selector(".panel.jobs .limit")
     assert not page.errors
+
+
+def test_did_you_mean_dialog_spells_out_both_choices(page, app_url):
+    """A tag close to an existing one asks in plain words: use the existing one, or add the new spelling."""
+    from familyphotos import server as srv_mod
+
+    page.evaluate("""() => fetch('/api/people', {method: 'POST', headers: {'Content-Type': 'application/json',
+        'X-Family-Photos': '1'}, body: JSON.stringify({name: 'Alex Sample', add: true})})""")
+    page.reload()
+    page.wait_for_selector(".cell")
+
+    def add_tag(typed):
+        if not page.locator(".actionbar").count():
+            page.locator(".cell").first.click(modifiers=["Control"])
+        page.locator(".actionbar button", has_text="Add tag").click()
+        page.locator(".modal input[list=taglist]").fill(typed)
+        page.locator(".modal .actions button", has_text="Add").click()
+        page.wait_for_selector(".dym-dialog")
+        assert "Did you mean Alex Sample?" in page.inner_text(".dym-dialog h2")
+        assert 'You typed "Alex Sampel"' in page.inner_text(".dym-dialog")
+
+    names = lambda: {r[0] for r in srv_mod.STATE.lib.conn().execute(  # noqa: E731
+        "SELECT name FROM tags WHERE grp='People'")}
+    add_tag("Alex Sampel")
+    page.locator(".dym-dialog button", has_text="Go back").click()
+    assert page.locator(".modal input[list=taglist]").is_visible(), "back to the tag box to fix the spelling"
+    page.locator(".modal .actions button", has_text="Cancel").click()
+
+    add_tag("Alex Sampel")
+    page.locator(".dym-dialog button", has_text="Yes, use Alex Sample").click()
+    page.wait_for_selector("text=Tag added.")
+    assert "Alex Sampel" not in names()
+
+    page.reload()
+    page.wait_for_selector(".cell")
+    add_tag("Alex Sampel")
+    page.locator(".dym-dialog button", has_text='No, add "Alex Sampel" as a new person').click()
+    page.wait_for_selector("text=Tag added.")
+    assert "Alex Sampel" in names()
+    assert not page.errors

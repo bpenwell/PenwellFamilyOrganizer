@@ -2,6 +2,14 @@
 
 Each version starts with a short summary, most important change first.
 
+## 1.8.3 — 2026-12-20
+
+Adding a person on the People tab now says it worked: the new person is highlighted in the list and a note explains how to put them in photos. Before, the list just reloaded with the new name at the bottom, so it looked like nothing happened. When a tag you type is close to one that already exists, the question now spells out both choices, "Yes, use …" or "No, add … as a new person", instead of a bare OK and Cancel.
+
+- Typing a name that's already in the list says so, instead of quietly clearing that person's birth date and nicknames.
+- Press Enter in the name or birth date box to add the person.
+- The "Did you mean" question also has Go back, to fix the spelling. Escape or clicking outside does the same.
+
 ## 1.8.2 — 2026-12-20
 
 Scanning makes previews about twice as fast, and searching, the sidebar counts and the Duplicates list are quicker on a big library. Face finding now stays under the processor limit too: the face detector used to spread itself over every processor thread whatever the limit said, which could make the whole computer sluggish. In a test with 100,000 photos, a word search went from about 240 ms to 150 ms, the sidebar for a search from 630 ms to 265 ms, and finding duplicates from 1.4 s to 1.0 s.

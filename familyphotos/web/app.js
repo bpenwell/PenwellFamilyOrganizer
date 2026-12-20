@@ -916,6 +916,33 @@ function closest(word, names) {
   return best && bestD > 0 && bestD <= allowed ? best : null;
 }
 
+// "You typed something close to an existing tag": spell out both choices instead of a bare OK / Cancel
+function didYouMean(group, typed, near) {
+  const isPerson = group === 'People';
+  const what = isPerson ? 'person' : (GROUP_WORDS[group] || 'tag').toLowerCase();
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    const close = modal(`Did you mean ${near}?`,
+      h('div', {},
+        h('p', {}, `You typed "${typed}". There is already a ${what} called "${near}".`),
+        h('p', { class: 'small muted' }, isPerson
+          ? 'Pick the existing person if it\'s the same one, so all their photos stay together under one name.'
+          : 'Pick the existing one if it\'s the same thing, so the photos stay together under one tag.')),
+      (cl) => [
+        h('button', { onclick: () => { finish(null); cl(); } }, 'Go back'),
+        h('button', { class: 'dym-new', onclick: () => { finish(typed); cl(); } }, `No, add "${typed}" as a new ${what}`),
+        h('button', { class: 'primary dym-use', onclick: () => { finish(near); cl(); } }, `Yes, use ${near}`)],
+      'dym-dialog');
+    // closing it any other way (Escape, clicking outside) is "Go back"
+    const bg = document.querySelector('.dym-dialog') && document.querySelector('.dym-dialog').parentElement;
+    if (bg) new MutationObserver((_, obs) => { if (!bg.isConnected) { obs.disconnect(); finish(null); } }).observe(document.body, { childList: true });
+    const yes = document.querySelector('.dym-dialog .dym-use');
+    if (yes) yes.focus();
+    return close;
+  });
+}
+
 async function addTagDialog(ids, after) {
   const tags = await tagOptions();
   const grp = groupSelect('People');
@@ -934,7 +961,11 @@ async function addTagDialog(ids, after) {
       if (exact) typed = exact.name; // reuse the existing spelling and capitals
       else {
         const near = closest(typed, same.map((t) => t.name));
-        if (near && confirm(`Did you mean "${near}"?\n\nOK uses "${near}". Cancel keeps "${typed}" as a new tag.`)) typed = near;
+        if (near) {
+          const pick = await didYouMean(grp.value, typed, near);
+          if (!pick) return name.focus(); // "Go back": fix the spelling
+          typed = pick;
+        }
       }
       const r = await guard(() => api('/api/tags', { ids, add: [{ group: grp.value, name: typed }] }));
       if (r) { close(); S.tagsCache = null; toast('Tag added.'); await refreshLib(); if (after) after(); else refreshPhotos(); }
@@ -1535,7 +1566,7 @@ async function viewPeople(v) {
     const al = h('input', { type: 'text', value: p.aliases || '', placeholder: 'nicknames, comma separated', disabled: !org });
     const rn = h('input', { type: 'text', value: p.name, disabled: !org });
     const f = p.faces;
-    return h('tr', {},
+    return h('tr', { 'data-person': p.name },
       h('td', { class: 'avatar' }, f && f.face_id ? h('img', { src: `/face/${f.face_id}`, alt: '' }) : h('span', { class: 'noface' }, p.name.slice(0, 1).toUpperCase())),
       h('td', {}, rn),
       h('td', {}, h('button', { class: 'link', onclick: () => { resetFilterOnly(); S.q = p.name; S.view = 'photos'; showLibrary(); } }, plural(p.n, 'photo'))),
@@ -1547,8 +1578,21 @@ async function viewPeople(v) {
         if (ok) { toast(rn.value !== p.name ? `Saved. ${p.name} is now ${rn.value}.` : 'Saved.'); S.tagsCache = null; viewPeople(v); }
       } }, 'Save') : null));
   });
-  const newName = h('input', { type: 'text', placeholder: 'Name' });
-  const newBd = h('input', { type: 'text', placeholder: 'Birth date YYYY-MM-DD' });
+  const newName = h('input', { type: 'text', placeholder: 'Name', 'aria-label': 'Name of the person to add' });
+  const newBd = h('input', { type: 'text', placeholder: 'Birth date YYYY-MM-DD', 'aria-label': 'Birth date of the person to add' });
+  const addPerson = async (e) => {
+    const name = newName.value.trim();
+    if (!name) { toast('Type a name first.'); newName.focus(); return; }
+    const r = await busy(addBtn, 'Adding…', () => guard(() => api('/api/people', { name, birth_date: newBd.value.trim(), add: true })));
+    if (!r) return;
+    S.tagsCache = null;
+    await viewPeople(v);
+    toast(`Added ${r.name}. To put ${r.name} in photos, name their faces above, or select photos and use Add tag › People.`);
+    const row = [...v.querySelectorAll('tr[data-person]')].find((x) => x.dataset.person === r.name);
+    if (row) { row.scrollIntoView({ block: 'center', behavior: 'smooth' }); row.classList.add('just-added'); }
+  };
+  const addBtn = h('button', { class: 'primary', onclick: addPerson }, 'Add');
+  [newName, newBd].forEach((el) => el.addEventListener('keydown', (e) => { if (e.key === 'Enter') addPerson(e); }));
   let shown = groups.groups.length;
   const groupBox = h('div', { class: 'facegroups' }, groups.groups.map((g) => groupCard(g, v)));
   const more = groups.total > shown ? h('button', { onclick: async () => {
@@ -1573,9 +1617,7 @@ async function viewPeople(v) {
     h('div', { class: 'panel' }, r.people.length ? h('table', { class: 'list' },
       h('tr', {}, ['', 'Name', 'Photos', 'Faces', 'Birth date', 'Nicknames', ''].map((x) => h('th', {}, x))), rows)
       : h('div', { class: 'muted' }, 'No people yet. Find faces above and name a group, or select photos and use Add tag › People.')),
-    org ? h('div', { class: 'panel row' }, h('b', {}, 'Add a person'), newName, newBd, h('button', { onclick: async () => {
-      if (await guard(() => api('/api/people', { name: newName.value, birth_date: newBd.value }))) viewPeople(v);
-    } }, 'Add')) : null,
+    org ? h('div', { class: 'panel row add-person' }, h('b', {}, 'Add a person'), newName, newBd, addBtn) : null,
     await unsortedSection(v)));
 }
 

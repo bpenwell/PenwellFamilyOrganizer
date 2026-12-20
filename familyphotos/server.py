@@ -946,11 +946,18 @@ class Handler(BaseHTTPRequestHandler):
             bd = (body.get("birth_date") or "").strip()
             if bd and not re.match(r"^\d{4}(-\d{2}-\d{2})?$", bd):
                 raise ApiError(400, "Birth dates look like 1985-03-21 (or just 1985).")
+            if body.get("add"):
+                # "Add a person": a name that's already there would silently lose its birth date and nicknames
+                c = lib.conn()
+                have = c.execute("SELECT name FROM tags WHERE grp='People' AND name=? COLLATE NOCASE", (name,)).fetchone() \
+                    or c.execute("SELECT name FROM people WHERE name=? COLLATE NOCASE", (name,)).fetchone()
+                if have:
+                    raise ApiError(409, f"{have[0]} is already in the list below.")
             if body.get("rename_to") and body["rename_to"].strip() != name:
                 _rename_person(lib, name, body["rename_to"].strip())
                 name = body["rename_to"].strip()
             lib.set_person(name, bd, body.get("aliases", ""))
-            return self._json({"ok": True})
+            return self._json({"ok": True, "name": name})
         if path == "/api/stories":
             lib = STATE.require_organize()
             try:

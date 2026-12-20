@@ -351,3 +351,7 @@ main.manage-tool { max-width: 1200px; }
 .tline .tt { color: #8a8a85; font-variant-numeric: tabular-nums; margin-right: 4px; }
 .tline.hit { background: #2d3a2f; }
 .tline.now { background: #23332d; color: #fff; }
+
+/* a person just added on the People tab: highlighted for a moment so it's easy to find in a long list */
+tr.just-added td { animation: just-added 2.5s ease-out; }
+@keyframes just-added { from { background: color-mix(in srgb, var(--accent, #3b82f6) 30%, transparent); } to { background: transparent; } }
