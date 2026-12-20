@@ -61,6 +61,23 @@ def _already_running(port: int) -> bool:
         return False
 
 
+def _end_old_copy(wait: float = 20) -> None:
+    """After an update the old copy should be gone. Copies before 2.0.4 could stay running in the background
+    (with face finding still going), keeping the catalog busy for the new one: "database is locked"."""
+    import logging
+
+    from . import diag
+
+    end = time.time() + wait
+    while diag.other_copies() and time.time() < end:
+        time.sleep(1)
+    left = diag.other_copies()
+    if left:
+        n = diag.close_other_copies()
+        logging.getLogger("familyphotos").warning("the copy from before the update was still running: ended %s "
+                                                  "process(es) %s", n, left)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="Kinshelf")
     ap.add_argument("--port", type=int, default=8765)
@@ -97,6 +114,8 @@ def main(argv=None) -> int:
 
     # after an update the old copy needs a moment to let go of the port
     port = _free_port(args.port, wait=30 if args.restart else 0)
+    if args.restart:
+        threading.Thread(target=_end_old_copy, daemon=True).start()
     srv = make_server(port)
     url = f"http://127.0.0.1:{port}/"
     print(f"Kinshelf {__version__} at {url}")

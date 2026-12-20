@@ -1,0 +1,12 @@
+{
+  "app": "python3 app.py",
+  "context": {
+    "ssmPrefix": "/kinshelf",
+    "mailFrom": "Kinshelf <hello@example.com>",
+    "mailDomain": "",
+    "domainName": "",
+    "certificateArn": "",
+    "alertEmail": "",
+    "monthlyBudgetUsd": 5
+  }
+}

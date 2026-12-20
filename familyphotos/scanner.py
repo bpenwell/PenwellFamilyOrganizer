@@ -109,6 +109,7 @@ class ScanJob:
             "state": self.state, "found": self.found, "done": self.done, "new": self.new,
             "updated": self.updated, "errors": self.errors, "current": self.current,
             "elapsed": round((self.finished or time.time()) - self.started, 1), "message": self.message,
+            "error_id": getattr(self, "error_id", None),
         }
 
     # ---- walking
@@ -264,7 +265,10 @@ class ScanJob:
             if inv:
                 self.message += f" Matched {inv['matched']:,} files to the drive survey."
         except Exception as e:  # report, don't crash the app
+            from . import diag
+
             self.state = "error"
+            self.error_id = diag.record("Scan", e)
             self.message = f"{type(e).__name__}: {e}"
         finally:
             self.current = ""
