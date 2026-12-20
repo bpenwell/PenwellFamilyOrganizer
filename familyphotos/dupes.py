@@ -5,9 +5,13 @@ Two kinds of matches:
   * look-alikes: pictures whose 64-bit "difference hash" (made from the grid tile) differs by a few bits,
     which catches resized or re-saved copies. They may also be burst shots, so the family decides.
 
-Deleting never removes a file straight away. It moves it into _PhotoLibrary/Deleted/<original path>
-on the same drive (an instant rename), copies its tags and stories onto the photo being kept, and remembers
-everything needed to put it back. Only "Empty" removes files for good.
+Deleting removes the file for good, after the family confirms it in the app (they asked for this: the
+Deleted folder was never used). Its tags and stories are copied onto the photo being kept first, and
+`lineage` keeps its original name, folder and fingerprint. Files deleted by older versions still wait in
+_PhotoLibrary/Deleted and can be put back or emptied from Manage.
+
+Nothing here picks what to delete on its own. `find_groups` only marks sets that are safe to tick (exact
+copies, and smaller resized copies of a photo with no people in it); the family ticks them and confirms.
 """
 from __future__ import annotations
 
@@ -102,6 +106,9 @@ def ensure_schema(c) -> None:
         c.execute("ALTER TABLE photos ADD COLUMN dhash TEXT")
     if "content_key" not in cols:
         c.execute("ALTER TABLE photos ADD COLUMN content_key TEXT")
+    if "sharpness" not in cols:
+        c.execute("ALTER TABLE photos ADD COLUMN sharpness REAL")
+    c.execute("CREATE TABLE IF NOT EXISTS dupe_keep_all (key TEXT PRIMARY KEY, at TEXT)")
     c.execute(
         "CREATE TABLE IF NOT EXISTS deleted_files (id INTEGER PRIMARY KEY, photo_id INTEGER, orig_path TEXT,"
         " trash_path TEXT, deleted_at TEXT, kept_id INTEGER, row_json TEXT, tags_json TEXT)"
@@ -189,19 +196,54 @@ TIERS = {
 BACKUPISH = re.compile(r"(^|/)(copy|copies|backup|backups|old|temp|tmp|downloads?|duplicates?|_set aside)(/|$)", re.I)
 
 
+def _name_score(filename: str) -> int:
+    """How good a file name is: a real name ('Grandma at the lake') beats a camera number ('IMG_1234'),
+    which beats a copy ('IMG_1234 copy', 'IMG_1234 (2)')."""
+    stem = os.path.splitext(filename or "")[0]
+    if re.search(r"copy|\(\d+\)$", stem, re.I):
+        return 0
+    if re.fullmatch(r"(img|dsc|dscn|dcim|pict|p|scan|image|photo|mvi|vid)?[ _-]?\d+([ _-]\d+)*", stem, re.I):
+        return 1
+    return 2
+
+
 def _keeper_score(r) -> tuple:
-    """Which copy to keep: a real camera date, family tags, the most pixels and bytes, not a 'copy' or a
-    file in a backup/downloads folder, then the shortest path."""
+    """Which copy to keep: the most pixels first (the sharpest scan wins, whatever its file size), then
+    the better file name, a real camera date, family tags, not in a backup/downloads folder, the most
+    bytes, then the shortest path. The kept copy gets the others' tags, stories and best date anyway."""
     reliable = r["date_source"] not in UNCERTAIN_SOURCES and r["date_source"] is not None
-    copyish = bool(re.search(r"copy|\(\d+\)$", os.path.splitext(r["filename"])[0], re.I)) or bool(BACKUPISH.search(r["folder"] or ""))
     return (
+        (r["width"] or 0) * (r["height"] or 0),
+        _name_score(r["filename"]),
         reliable,
         r["user_tags"] or 0,
-        (r["width"] or 0) * (r["height"] or 0),
+        not BACKUPISH.search(r["folder"] or ""),
         r["size"] or 0,
-        not copyish,
         -len(r["path"]),
     )
+
+
+def group_key(ids) -> str:
+    return ",".join(str(i) for i in sorted(int(x) for x in ids))
+
+
+def _people_counts(c, ids: list[int]) -> dict[int, int]:
+    """Faces found (and not ignored) or People tags, per photo."""
+    out: dict[int, int] = {}
+    if not ids:
+        return out
+    have_faces = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='faces'").fetchone()
+    for chunk in range(0, len(ids), 900):
+        part = ids[chunk:chunk + 900]
+        q = ",".join("?" * len(part))
+        if have_faces:
+            for r in c.execute(f"SELECT photo_id, COUNT(*) n FROM faces WHERE status='ok' AND photo_id IN ({q})"
+                               " GROUP BY photo_id", part):
+                out[r[0]] = r[1]
+        for r in c.execute(f"SELECT pt.photo_id, COUNT(*) n FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
+                           f" WHERE t.grp='People' AND pt.status!='rejected' AND pt.photo_id IN ({q}) GROUP BY pt.photo_id", part):
+            out[r[0]] = max(out.get(r[0], 0), r[1])
+    return out
 
 
 def find_groups(lib: Library, include_similar: bool = True) -> dict:
@@ -211,7 +253,7 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
     ensure_schema(c)
     rows = c.execute(
         "SELECT p.id, p.path, p.folder, p.filename, p.kind, p.size, p.width, p.height, p.taken_at, p.date_source,"
-        " p.thumb, p.quick_hash, p.sha1, p.dhash, p.content_key,"
+        " p.thumb, p.quick_hash, p.sha1, p.dhash, p.content_key, p.sharpness,"
         " (SELECT COUNT(*) FROM photo_tags pt WHERE pt.photo_id=p.id AND pt.source='user' AND pt.status!='rejected') AS user_tags"
         " FROM photos p WHERE p.status!='missing' AND p.kind IN ('photo','video')"
     ).fetchall()
@@ -300,15 +342,40 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
                 worst = max(neighbours[seed][o] for o in members[1:])
                 groups.append(("similar", min(98, round(100 - worst * 100 / 64)), keeper(members), members))
 
+    from .blur import blur_pct, is_blurry
+
+    kept_all = {r[0] for r in c.execute("SELECT key FROM dupe_keep_all")}
+    people = _people_counts(c, sorted({i for _, _, _, ids in groups for i in ids}))
     out = []
+    hidden = 0
     for tier, sim, keep, ids in groups:
+        if group_key(ids) in kept_all:
+            hidden += 1
+            continue
         members = sorted((by_id[i] for i in ids), key=_keeper_score, reverse=True)
         members.sort(key=lambda m: m["id"] != keep)
         dates = {(m["taken_at"] or "")[:10] for m in members}
+        items = []
+        for m in members:
+            it = {k: m[k] for k in ("id", "path", "folder", "filename", "kind", "size", "width", "height",
+                                    "taken_at", "date_source", "thumb", "user_tags")}
+            it["people"] = people.get(m["id"], 0)
+            it["blurry"] = m["kind"] == "photo" and is_blurry(m["sharpness"])
+            it["blur_pct"] = blur_pct(m["sharpness"])
+            items.append(it)
+        kp = items[0]
+        px = lambda x: (x["width"] or 0) * (x["height"] or 0)  # noqa: E731
+        ratio = lambda x: round((x["width"] or 0) / (x["height"] or 1), 2)  # noqa: E731
+        has_people = any(x["people"] for x in items)
+        # Safe to tick: nothing is lost (exact copies, the same picture data) or, for look-alikes, every
+        # other file is a smaller resized copy of the kept one (same shape, fewer pixels) with nobody in it.
+        resized = tier == "similar" and px(kp) > 0 and all(
+            0 < px(x) < px(kp) and abs(ratio(x) - ratio(kp)) <= 0.02 for x in items[1:])
         out.append({
             "kind": tier, "tier": tier, "similarity": sim, "keep": keep, "dates_differ": len(dates) > 1,
-            "items": [{k: m[k] for k in ("id", "path", "folder", "filename", "kind", "size", "width", "height",
-                                         "taken_at", "date_source", "thumb", "user_tags")} for m in members],
+            "key": group_key(ids), "people": has_people, "all_blurry": all(x["blurry"] for x in items),
+            "resized": resized, "safe": not has_people and (tier in ("exact", "same") or resized),
+            "items": items,
         })
     order = {"exact": 0, "same": 1, "similar": 2}
     out.sort(key=lambda g: (order[g["tier"]], -g["similarity"], -len(g["items"]), g["items"][0]["path"]))
@@ -319,14 +386,26 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
         t["extra_files"] += len(g["items"]) - 1
         t["bytes"] += sum(i["size"] or 0 for i in g["items"][1:])
     return {
-        "groups": out, "tiers": tiers,
+        "groups": out, "tiers": tiers, "kept_all": hidden,
         "exact": tiers["exact"]["sets"], "similar": tiers["same"]["sets"] + tiers["similar"]["sets"],
         "extra_files": sum(len(g["items"]) - 1 for g in out),
     }
 
 
+def keep_all(lib: Library, keys: list[str], on: bool = True) -> dict:
+    """'Not duplicates': these sets stop showing up (until a new look-alike joins one of them)."""
+    c = lib.conn()
+    ensure_schema(c)
+    if on:
+        c.executemany("INSERT OR REPLACE INTO dupe_keep_all (key, at) VALUES (?, ?)", [(str(k), now()) for k in keys])
+    else:
+        c.executemany("DELETE FROM dupe_keep_all WHERE key=?", [(str(k),) for k in keys])
+    c.commit()
+    return {"ok": True}
+
+
 def delete_tier(lib: Library, tier: str) -> dict:
-    """Keep the suggested copy of every set in a tier and move the others to Deleted (restorable)."""
+    """Keep the suggested copy of every set in a tier and delete the others."""
     if tier not in TIERS:
         raise ValueError("Unknown tier.")
     moved, errors, sets = 0, [], 0
@@ -349,16 +428,6 @@ def _check_writable(lib: Library) -> None:
     if (lib.info or {}).get("stored_on") == "computer":
         raise CantDelete("This library keeps its catalog on this computer so the drive is never written to. "
                          "Files on it can't be deleted from the app.")
-
-
-def _trash_target(lib: Library, rel: str) -> tuple[str, str]:
-    base = f"{TRASH}/{rel}"
-    trash_rel, n = base, 1
-    while os.path.exists(os.path.join(lib.lib_dir, *trash_rel.split("/"))):
-        stem, ext = os.path.splitext(base)
-        trash_rel = f"{stem} ({n}){ext}"
-        n += 1
-    return trash_rel, os.path.join(lib.lib_dir, *trash_rel.split("/"))
 
 
 def _merge_into(c, src_id: int, keep_id: int) -> None:
@@ -384,45 +453,98 @@ def _merge_into(c, src_id: int, keep_id: int) -> None:
     c.execute("UPDATE stories SET target_key=? WHERE target='photo' AND target_key=?", (keep["path"], src["path"]))
 
 
-def delete_files(lib: Library, ids: list[int], keep_id: int | None = None) -> dict:
+def delete_files(lib: Library, ids: list[int], keep_id: int | None = None, job: "jobs.Job | None" = None) -> dict:
+    """Delete these files for good (the family confirmed it in the app). With keep_id, their tags,
+    stories and best date go to that photo first. Returns how many went and any that couldn't."""
     _check_writable(lib)
     c = lib.conn()
     ensure_schema(c)
-    moved, errors = [], []
+    from . import lineage
+
+    moved, errors, freed = [], [], 0
     for pid in ids:
         if pid == keep_id:
             continue
+        if job is not None and not job.checkpoint():
+            break
         r = c.execute("SELECT * FROM photos WHERE id=?", (pid,)).fetchone()
         if not r:
+            if job is not None:
+                job.progress(job.done + 1)
             continue
         src = lib.abs_path(r["path"])
-        trash_rel, dst = _trash_target(lib, r["path"])
-        from . import lineage
-
-        lineage.record(lib, pid, "delete" + (f" (kept {keep_id})" if keep_id else ""), f"_PhotoLibrary/{trash_rel}", commit=False)
+        lineage.record(lib, pid, "delete" + (f" (kept {keep_id})" if keep_id else ""), "", commit=False)
         try:
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
             if os.path.exists(src):
-                os.replace(src, dst)
+                size = os.path.getsize(src)
+                os.remove(src)
+                freed += size
         except OSError as e:
+            c.rollback()
             errors.append({"path": r["path"], "error": str(e)})
+            if job is not None:
+                job.progress(job.done + 1)
             continue
-        tags = [dict(t) for t in c.execute("SELECT * FROM photo_tags WHERE photo_id=?", (pid,))]
+        if r["thumb"]:
+            try:
+                os.remove(os.path.join(lib.lib_dir, *r["thumb"].split("/")))
+            except OSError:
+                pass
         if keep_id:
             _merge_into(c, pid, keep_id)
-        c.execute(
-            "INSERT INTO deleted_files (photo_id, orig_path, trash_path, deleted_at, kept_id, row_json, tags_json)"
-            " VALUES (?,?,?,?,?,?,?)",
-            (pid, r["path"], trash_rel, now(), keep_id, json.dumps(dict(r)), json.dumps(tags)),
-        )
-        c.execute("DELETE FROM photo_tags WHERE photo_id=?", (pid,))
         c.execute("DELETE FROM photos WHERE id=?", (pid,))
         if r["event_id"]:
             c.execute("UPDATE events SET photo_count=(SELECT COUNT(*) FROM photos WHERE event_id=?) WHERE id=?",
                       (r["event_id"], r["event_id"]))
         c.commit()
         moved.append(r["path"])
-    return {"moved": len(moved), "errors": errors}
+        if job is not None:
+            job.progress(job.done + 1, detail=r["filename"])
+    return {"moved": len(moved), "deleted": len(moved), "freed": freed, "errors": errors}
+
+
+class Deleter:
+    """Background: delete what the family picked, set by set, with a progress bar and time left.
+    `plan` is a list of (ids to delete, id to keep or None)."""
+
+    def __init__(self, lib: Library, plan: list[tuple[list[int], int | None]]):
+        _check_writable(lib)
+        self.lib = Library(lib.drive_root, lib.lib_dir)
+        self.plan = [([int(i) for i in ids if int(i) != keep], keep) for ids, keep in plan]
+        self.stop = threading.Event()
+        self.ctl = jobs.Job("delete", "Deleting photos", stop=self.stop)
+        self.ctl.total = sum(len(ids) for ids, _ in self.plan)
+        self.result = {"deleted": 0, "freed": 0, "errors": [], "sets": 0}
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def start(self) -> "Deleter":
+        jobs.register(self.ctl)
+        self.thread.start()
+        return self
+
+    def status(self) -> dict:
+        return {**self.ctl.status(), **self.result}
+
+    def _run(self) -> None:
+        state = "done"
+        try:
+            for ids, keep in self.plan:
+                if self.stop.is_set():
+                    state = "stopped"
+                    break
+                r = delete_files(self.lib, ids, keep, job=self.ctl)
+                self.result["deleted"] += r["deleted"]
+                self.result["freed"] += r["freed"]
+                self.result["errors"] += r["errors"]
+                self.result["sets"] += 1
+            if self.stop.is_set():
+                state = "stopped"
+        except Exception as e:  # noqa: BLE001
+            self.result["errors"].append({"path": "", "error": str(e)})
+            state = "failed"
+        finally:
+            self.ctl.finish(state, f"Deleted {self.result['deleted']:,} files")
+            self.lib.close()
 
 
 def list_deleted(lib: Library) -> list[dict]:

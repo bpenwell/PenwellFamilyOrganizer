@@ -31,6 +31,7 @@ class AppState:
         self.looks = None
         self.sharp = None
         self.sharpening = None
+        self.deleting = None
         self.sharpen_setup = sharpen.Setup()
         self.transcribe: transcribe.TranscribeJob | None = None
 
@@ -192,36 +193,88 @@ def drives_skip():
     return SKIP_DIRS
 
 
+BLURRY_SHOW = {
+    "all": "All",
+    "sharper": "Has a sharper copy or look-alike",
+    "nopeople": "No people in it",
+    "people": "Has people",
+    "small": "Small pictures (under 1 megapixel)",
+}
+
+
+def _sharper_elsewhere(lib: Library) -> set[int]:
+    """Blurry photos that are in a duplicate or look-alike set with a sharp photo: deleting the blurry one
+    loses the least."""
+    d = _cached(lib, "dupes", "/api/duplicates?similar=1", lambda: dupes.find_groups(lib, True))
+    out: set[int] = set()
+    for g in d["groups"]:
+        if any(not x["blurry"] and x["blur_pct"] is not None for x in g["items"]):
+            out.update(x["id"] for x in g["items"] if x["blurry"])
+    return out
+
+
 def blurry_list(lib: Library, params: dict) -> dict:
-    """Photos that look out of focus or shaken, blurriest first (or by date). ?fine=1 lists ones marked fine."""
+    """Photos that look out of focus or shaken, blurriest first (or by date). ?fine=1 lists ones marked fine.
+    ?show= narrows the list (see BLURRY_SHOW); ?ids=1 answers only the ids of the whole list."""
     c = lib.conn()
     blur.ensure_schema(c)
+    dupes.ensure_schema(c)
     fine = (params.get("fine") or [""])[0] == "1"
-    where = ("p.status!='missing' AND p.kind='photo' AND p.blur_ok=1" if fine
-             else f"p.status!='missing' AND {blur.blurry_sql()}")
+    base = ("p.status!='missing' AND p.kind='photo' AND p.blur_ok=1" if fine
+            else f"p.status!='missing' AND {blur.blurry_sql()}")
+    have_faces = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='faces'").fetchone()
+    people = ("(EXISTS (SELECT 1 FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE pt.photo_id=p.id"
+              " AND t.grp='People' AND pt.status!='rejected')"
+              + (" OR EXISTS (SELECT 1 FROM faces f WHERE f.photo_id=p.id AND f.status='ok')" if have_faces else "")
+              + ")")
+    sharper = _sharper_elsewhere(lib) if not fine else set()
+    shows = {
+        "all": "1",
+        "sharper": f"p.id IN ({','.join(str(int(i)) for i in sharper) or 'NULL'})",
+        "nopeople": f"NOT {people}",
+        "people": people,
+        "small": "(p.width IS NOT NULL AND p.width * p.height < 1000000)",
+    }
+    show = (params.get("show") or ["all"])[0]
+    if show not in shows:
+        show = "all"
+    where = f"{base} AND {shows[show]}"
     args: list = []
     if params.get("year"):
         y = int(params["year"][0])
         where += " AND p.taken_at >= ? AND p.taken_at < ?"
         args += [f"{y:04d}", f"{y + 1:04d}"]
+    if (params.get("ids") or [""])[0] == "1":
+        return {"ids": [r[0] for r in c.execute(f"SELECT p.id FROM photos p WHERE {where}", args)]}
     order = ("p.taken_at IS NULL, p.taken_at, p.path" if (params.get("sort") or [""])[0] == "date"
              else "p.sharpness, p.path")
     limit = min(int((params.get("limit") or ["200"])[0]), 1000)
     offset = int((params.get("offset") or ["0"])[0])
     total = c.execute(f"SELECT COUNT(*) FROM photos p WHERE {where}", args).fetchone()[0]
     rows = c.execute(
-        f"SELECT p.id, p.path, p.filename, p.kind, p.taken_at, p.date_source, p.width, p.height, p.size, p.thumb,"
-        f" p.status, p.sharpness, (SELECT e.photo_id FROM enhanced e WHERE e.source_id=p.id ORDER BY e.id DESC LIMIT 1)"
+        f"SELECT p.id, p.path, p.folder, p.filename, p.kind, p.taken_at, p.date_source, p.width, p.height, p.size,"
+        f" p.thumb, p.status, p.sharpness, {people} AS people,"
+        f" (SELECT e.photo_id FROM enhanced e WHERE e.source_id=p.id ORDER BY e.id DESC LIMIT 1)"
         f" AS copy_id FROM photos p WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
         args + [limit, offset],
     ).fetchall()
+    items = []
+    for r in rows:
+        it = dict(r)
+        it["blur_pct"] = blur.blur_pct(r["sharpness"])
+        it["people"] = bool(r["people"])
+        it["sharper_copy"] = r["id"] in sharper
+        items.append(it)
     years = c.execute(
         f"SELECT substr(p.taken_at,1,4) y, COUNT(*) n FROM photos p WHERE"
         f" p.status!='missing' AND {blur.blurry_sql()} AND p.taken_at IS NOT NULL GROUP BY y ORDER BY y DESC"
     ).fetchall()
+    counts = {} if fine else {k: c.execute(f"SELECT COUNT(*) FROM photos p WHERE {base} AND {q}").fetchone()[0]
+                              for k, q in shows.items()}
     marked_fine = c.execute("SELECT COUNT(*) FROM photos WHERE status!='missing' AND blur_ok=1").fetchone()[0]
-    return {"total": total, "offset": offset, "items": [dict(r) for r in rows], "years": [dict(r) for r in years],
-            "marked_fine": marked_fine, "cutoff": blur.BLURRY_BELOW}
+    return {"total": total, "offset": offset, "items": items, "years": [dict(r) for r in years],
+            "marked_fine": marked_fine, "cutoff": blur.BLURRY_BELOW, "show": show,
+            "shows": [{"key": k, "label": v, "n": counts.get(k)} for k, v in BLURRY_SHOW.items()]}
 
 
 def manage_summary(lib: Library) -> dict:
@@ -618,6 +671,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/blurry":
             lib = STATE.require_lib()
             return self._json(_cached(lib, "blurry", self.path, lambda: blurry_list(lib, params)))
+        if path == "/api/delete":
+            return self._json(STATE.deleting.status() if STATE.deleting else {"state": "none"})
         if path == "/api/deleted":
             lib = STATE.require_lib()
             return self._json({"files": dupes.list_deleted(lib), "can_delete": (lib.info or {}).get("stored_on") != "computer"})
@@ -776,6 +831,30 @@ class Handler(BaseHTTPRequestHandler):
             if not ids:
                 raise ApiError(400, "Pick at least one photo.")
             return self._json(blur.set_ok(lib, ids, body.get("ok", True) is not False))
+        if path == "/api/delete":
+            # what the family picked and confirmed: [{"ids": [...], "keep_id": n or null}, ...]
+            lib = STATE.require_lib()
+            plan = [([int(i) for i in (x.get("ids") or [])], int(x["keep_id"]) if x.get("keep_id") else None)
+                    for x in body.get("sets") or []]
+            plan = [p for p in plan if p[0]]
+            if not plan:
+                raise ApiError(400, "Pick at least one file.")
+            if body.get("confirm") is not True:
+                raise ApiError(400, "Confirm the delete first.")
+            with STATE.lock:
+                if STATE.deleting and STATE.deleting.ctl.state == "working":
+                    raise ApiError(409, "Photos are already being deleted. Wait for that to finish.")
+                try:
+                    STATE.deleting = dupes.Deleter(lib, plan).start()
+                except dupes.CantDelete as e:
+                    raise ApiError(409, str(e))
+            return self._json(STATE.deleting.status())
+        if path == "/api/duplicates/keep-all":
+            lib = STATE.require_lib()
+            keys = [str(k) for k in body.get("keys") or []]
+            if not keys:
+                raise ApiError(400, "Pick at least one set.")
+            return self._json(dupes.keep_all(lib, keys, body.get("on", True) is not False))
         if path == "/api/duplicates/delete-tier":
             lib = STATE.require_lib()
             try:

@@ -541,24 +541,60 @@ def test_duplicates_delete_restore_empty(env):
     lib.set_tag(copy, "Things", "lighthouse", "user", 1.0, "ok")
     c.commit()
     r = dupes.delete_files(lib, [copy], keep_id=keep)
-    assert r["moved"] == 1 and not r["errors"]
+    assert r["deleted"] == 1 and not r["errors"] and r["freed"] > 0
+    # gone for good: not in its folder and not in a Deleted folder
     assert not os.path.exists(os.path.join(env, "Copies", "IMG_1001 copy.jpg"))
-    assert os.path.exists(os.path.join(lib.lib_dir, "Deleted", "Copies", "IMG_1001 copy.jpg"))
+    assert not os.path.exists(os.path.join(lib.lib_dir, "Deleted"))
     assert any(t["name"] == "lighthouse" and t["source"] == "user" for t in lib.photo_tags(keep))
     assert not c.execute("SELECT 1 FROM photos WHERE id=?", (copy,)).fetchone()
+    assert dupes.list_deleted(lib) == []
     # a rescan doesn't bring it back
     scan(lib)
     assert not c.execute("SELECT 1 FROM photos WHERE path='Copies/IMG_1001 copy.jpg'").fetchone()
+
+
+def test_files_deleted_by_older_versions_can_still_be_restored_or_emptied(env):
+    """Files an older version moved to _PhotoLibrary/Deleted can still be put back or removed."""
+    import json as _json
+    import shutil
+
+    from familyphotos import dupes
+
+    d = drives.list_drives()[0]
+    lib = Library.create(d["root"], os.path.join(d["root"], drives.LIB_DIR), "Test", d["volume_id"], "drive")
+    scan(lib)
+    c = lib.conn()
+    dupes.ensure_schema(c)
+    row = c.execute("SELECT * FROM photos WHERE path='Pictures/Maine/IMG_1001.jpg'").fetchone()
+    trash = os.path.join(lib.lib_dir, "Deleted", "Pictures", "Maine", "IMG_1001.jpg")
+    os.makedirs(os.path.dirname(trash))
+    shutil.move(os.path.join(env, "Pictures", "Maine", "IMG_1001.jpg"), trash)
+    c.execute("INSERT INTO deleted_files (photo_id, orig_path, trash_path, deleted_at, row_json, tags_json) VALUES (?,?,?,?,?,?)",
+              (row["id"], row["path"], "Deleted/Pictures/Maine/IMG_1001.jpg", "2026-01-01", _json.dumps(dict(row)), "[]"))
+    c.execute("DELETE FROM photos WHERE id=?", (row["id"],))
+    c.commit()
     deleted = dupes.list_deleted(lib)
     assert len(deleted) == 1 and deleted[0]["present"]
     assert dupes.restore(lib, [deleted[0]["id"]])["restored"] == 1
-    assert os.path.exists(os.path.join(env, "Copies", "IMG_1001 copy.jpg"))
-    back = c.execute("SELECT id FROM photos WHERE path='Copies/IMG_1001 copy.jpg'").fetchone()[0]
-    assert any(t["name"] == "lighthouse" for t in lib.photo_tags(back))
-    dupes.delete_files(lib, [back])
-    assert dupes.empty(lib)["removed"] == 1
-    assert not os.path.exists(os.path.join(lib.lib_dir, "Deleted", "Copies", "IMG_1001 copy.jpg"))
+    assert os.path.exists(os.path.join(env, "Pictures", "Maine", "IMG_1001.jpg"))
     assert dupes.list_deleted(lib) == []
+
+
+def test_keeper_prefers_resolution_then_file_name(env):
+    from familyphotos import dupes
+
+    def r(path, w, h, size, src="exif"):
+        folder, _, name = path.rpartition("/")
+        return {"path": path, "folder": folder, "filename": name, "width": w, "height": h, "size": size,
+                "date_source": src, "user_tags": 0}
+
+    big_scan = r("Scans/Grandma at the lake.jpg", 3000, 2000, 900_000, "folder")
+    small_heavy = r("Pictures/IMG_0001.jpg", 1500, 1000, 2_000_000)
+    assert max([small_heavy, big_scan], key=dupes._keeper_score) is big_scan  # pixels, not bytes
+    named = r("Pictures/Old/Christmas morning.jpg", 1500, 1000, 500_000)
+    numbered = r("Pictures/Christmas/IMG_0001.jpg", 1500, 1000, 500_000)
+    copy = r("Pictures/Christmas morning copy.jpg", 1500, 1000, 500_000)
+    assert max([numbered, copy, named], key=dupes._keeper_score) is named
 
 
 def test_old_catalog_gets_look_hashes(lib):
@@ -785,12 +821,12 @@ def test_bulk_delete_a_tier_keeps_one_of_each(env):
     assert before >= 2
     r = dupes.delete_tier(lib, "exact")
     assert r["moved"] == before and not r["errors"]
+    assert not os.path.exists(os.path.join(env, "Phone dump", "2016-08", "IMG_1001.jpg"))
     assert dupes.find_groups(lib)["tiers"]["exact"]["sets"] == 0
     # the one in Backup/ had a family tag, so it is the one kept, and nothing else was lost
     assert os.path.exists(os.path.join(env, "Backup", "IMG_1001.jpg"))
     assert any(t["name"] == "lighthouse" for t in lib.photo_tags(pid("Backup/IMG_1001.jpg")))
     assert os.path.exists(os.path.join(env, "Backup", "small.jpg"))  # look-alikes untouched
-    assert len(dupes.list_deleted(lib)) == before
 
 
 def _textured(path, blur_radius=0):

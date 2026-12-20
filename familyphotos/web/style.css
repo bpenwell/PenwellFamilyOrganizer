@@ -228,7 +228,29 @@ button.danger:hover { filter: brightness(1.08); }
 [hidden] { display: none !important; }
 .modal:has(.notes) { width: min(720px, 94vw); }
 #grid.stale { opacity: .45; transition: opacity .15s; pointer-events: none; }
-.blur-bar { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 8px 0; gap: 8px; }
+/* action bars stay in reach while you scroll, just under the top bar */
+.sticky-bar { position: sticky; top: var(--head, 54px); z-index: 5; background: var(--bg); padding: 8px 0; gap: 8px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.blur-bar { display: grid; gap: 6px; }
+button.danger.subtle { background: transparent; color: var(--bad); }
+.dup.picked { outline: 2px solid var(--bad); outline-offset: -1px; }
+.pick-label { display: inline-flex; gap: 4px; align-items: center; font-weight: 600; cursor: pointer; }
+.pick-label input, .blur-check input { width: 18px; height: 18px; }
+.dup-name { font-weight: 650; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+main.manage-tool:has(.blur-view) { max-width: none; }
+.blur-grid { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); gap: 12px; }
+.blur-tile { border: 2px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); min-width: 0; }
+.blur-tile.picked { border-color: var(--bad); }
+.blur-img { position: relative; background: var(--bg); }
+.blur-img img, .blur-img .fd-noimg { display: block; width: 100%; height: max(180px, calc((100vh - var(--head, 54px) - 230px) / 4)); object-fit: contain; cursor: zoom-in; }
+.blur-grid[style*="--cols: 6"] .blur-img img { height: max(140px, calc((100vh - var(--head, 54px) - 230px) / 6)); }
+.blur-grid[style*="--cols: 8"] .blur-img img { height: max(110px, calc((100vh - var(--head, 54px) - 230px) / 8)); }
+.blur-pct { position: absolute; left: 8px; top: 8px; background: rgba(0,0,0,.62); color: #fff; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; pointer-events: none; }
+.blur-check { position: absolute; right: 6px; top: 6px; background: rgba(0,0,0,.45); border-radius: 6px; padding: 4px 5px; line-height: 0; cursor: pointer; }
+.blur-foot { padding: 6px 8px; display: grid; gap: 2px; cursor: pointer; user-select: none; }
+.pager { display: inline-flex; gap: 6px; align-items: center; }
+.pager button { padding: 2px 10px; }
+.bar.big { height: 12px; border-radius: 6px; margin: 8px 0; }
+.bar.big > i { transition: width .3s; }
 
 .modal:has(.crop) { width: min(980px, 96vw); }
 .crop-stage { position: relative; display: block; width: fit-content; max-width: 100%; margin: 0 auto; overflow: hidden; touch-action: none; user-select: none; cursor: crosshair; }
