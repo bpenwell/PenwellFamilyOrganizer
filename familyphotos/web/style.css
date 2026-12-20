@@ -215,7 +215,7 @@ button.danger:hover { filter: brightness(1.08); }
 .dup-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .del-list { margin-top: 10px; max-height: 300px; overflow: auto; display: grid; gap: 2px; }
 .del-list .row { display: flex; gap: 8px; align-items: center; }
-.fd-plan { padding: 4px 0; border-bottom: 1px solid var(--line); }
+.fd-plan { padding: 6px 0; border-bottom: 1px solid var(--line); display: flex; gap: 12px; align-items: center; }
 .drive.lib { border-width: 1px; }
 .drive.lib.last { border: 2px solid var(--accent); }
 .drive .libname { font-weight: 650; font-size: 20px; }
@@ -430,3 +430,65 @@ main.content.archive-view { max-width: none; }
 .other-copies { border: 1px solid var(--warn); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; display: grid; gap: 6px; justify-items: start; }
 .other-copies b { color: var(--warn); }
 .save-state { min-width: 56px; display: inline-block; } .save-state.ok { color: var(--accent); }
+
+/* Write fixed dates (2.3): each fix with its photo, old date -> new date, Undo */
+.fd-plans { margin-top: 10px; max-height: 60vh; overflow: auto; }
+.fd-pic { padding: 0; border: none; background: var(--line); width: 88px; height: 88px; flex: none; border-radius: 4px; overflow: hidden; cursor: zoom-in; }
+.fd-pic img, .fd-pic .fd-noimg { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fd-what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fd-change { font-size: 15px; }
+.fd-before { text-decoration: line-through; color: var(--muted); }
+.fd-after { color: var(--accent); }
+.fd-runs { margin-top: 16px; }
+.fd-runs h3 { margin: 0 0 6px; font-size: 15px; }
+.fd-run { padding: 6px 0; border-top: 1px solid var(--line); }
+.fd-strip { display: flex; gap: 6px; overflow-x: auto; margin-top: 6px; }
+.fd-strip .fd-pic { width: 64px; height: 64px; }
+.fd-confirm { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; max-height: 50vh; overflow: auto; }
+.fd-confirm figure { margin: 0; text-align: center; }
+.fd-confirm img, .fd-confirm .fd-noimg { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; display: block; }
+.fd-says { margin-top: 4px; min-height: 18px; }
+.fd-says.ok b { color: var(--accent); }
+.toast-act { color: inherit; text-decoration: underline; font-weight: 600; padding: 0 2px; }
+
+/* Old Deleted folder as pictures (2.3) */
+.del-grid { margin-top: 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.del-tile { border: 1px solid var(--line); border-radius: 4px; overflow: hidden; background: var(--card, var(--bg)); display: flex; flex-direction: column; }
+.del-tile.gone { opacity: .5; }
+.del-img { padding: 0; border: none; border-radius: 0; background: var(--line); aspect-ratio: 1; width: 100%; cursor: zoom-in; display: flex; align-items: center; justify-content: center; }
+.del-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.del-noimg { color: var(--muted); font-size: 13px; }
+.del-foot { padding: 4px 8px 6px; }
+.del-foot .row { display: flex; gap: 6px; align-items: center; }
+
+/* Quick look (2.3): one picture big, arrows, a few buttons */
+.ql-bg { position: fixed; inset: 0; z-index: 60; background: rgba(12, 10, 8, .92); display: flex; flex-direction: column; }
+.ql-stage { flex: 1; min-height: 0; position: relative; display: flex; align-items: center; justify-content: center; padding: 16px 64px 0; }
+.ql-stage img { max-width: 100%; max-height: 100%; object-fit: contain; box-shadow: 0 6px 30px rgba(0,0,0,.5); background: #222; }
+.ql-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; border-radius: 50%; border: none; background: rgba(255,255,255,.12); color: #fff; font-size: 26px; line-height: 1; }
+.ql-nav:hover { background: rgba(255,255,255,.25); }
+.ql-nav.prev { left: 12px; } .ql-nav.next { right: 12px; }
+.ql-close { position: absolute; top: 10px; right: 12px; border: none; background: rgba(255,255,255,.12); color: #fff; border-radius: 50%; width: 36px; height: 36px; }
+.ql-bar { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 10px 20px 16px; color: #f3ece2; }
+.ql-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ql-cap .muted, .ql-count { color: #bfb5a6; }
+.ql-acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.ql-acts .rv-chip { color: var(--ink, #222); }
+.rotate-tools .rotate-note { align-self: center; background: rgba(0,0,0,.55); color: #fff; padding: 4px 8px; border-radius: 4px; }
+.ql-chips { margin-top: 4px; }
+.ql-chips .rv-chip { background: rgba(255,255,255,.14); color: #f3ece2; }
+.ql-chips .rv-chip.unsure { background: transparent; }
+.ql-chips .rv-chip button { color: #d8cfc2; }
+
+/* Review cards (2.3): which tag the buttons are about, removed tags that can be put back, zoom hint */
+.rv-ask { padding: 6px 10px 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-ask b { color: var(--ink, inherit); }
+.rv-chip.removed { background: transparent; border: 1px solid var(--line); }
+.rv-chip.removed .rv-chip-name { text-decoration: line-through; color: var(--muted); }
+.rv-chip .rv-putback, .rv-chip .rv-chip-yes { color: var(--accent); }
+.rv-img { position: relative; cursor: zoom-in; }
+.rv-zoom { position: absolute; right: 6px; bottom: 6px; background: rgba(0,0,0,.55); color: #fff; border-radius: 4px; padding: 0 6px; font-size: 14px; opacity: 0; transition: opacity .15s; }
+.rv-img:hover .rv-zoom, .rv-img:focus-visible .rv-zoom { opacity: 1; }
+.ql-acts button { background: #f6efe4; color: #2a2018; border: 1px solid rgba(255,255,255,.4); border-radius: 6px; padding: 7px 12px; font-weight: 500; }
+.ql-acts button:hover { background: #fff; }
+.ql-acts .rv-yes { color: var(--accent); } .ql-acts .rv-no { color: var(--bad); }

@@ -15,7 +15,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `scanner.py` read-only scan, thumbnails, event grouping
   * `metadata.py` EXIF / XMP / MP4 dates, GPS, existing keywords
   * `search.py` plain-English query → chips → SQL
-  * `claude_tags.py` work list out, tag files in, known places, review queue
+  * `claude_tags.py` work list out, tag files in, known places, review queue (live photos only; `tag_undo` lets a removal be put back)
   * `faces.py` face finding (OpenCV YuNet + SFace), look-alike groups, naming and matching; resumes after restart (`meta.faces_state`)
   * `people.py` one name per person: split "A and B", merge, delete, tidy-up suggestions
   * `diag.py` error ids with stack traces, "Copy diagnostics" report, watches every catalog save (who holds the
@@ -24,13 +24,15 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `posters.py` background video previews for videos scanned without ffmpeg
   * `lineage.py` original path/name/fingerprint of every photo the app changes (`lineage.record` before,
     `lineage.after` after); used by date writes, deletes, scan-found moves, crops, merges
-  * `datefix.py` writes fixed dates into files (EXIF + file name) with backups and undo
+  * `datefix.py` writes fixed dates into files (EXIF + file name) with backups and undo; `parse_typed_date` reads typed dates;
+    `date_fixes.prev_*` keeps the date a fix replaced so `forget` can undo it before it's written
   * `changelog.py` reads CHANGELOG.md for the in-app What's new
   * `dupes.py` exact and look-alike duplicates; keeper choice (resolution, then file name); the `Deleter` job
     that deletes for good, archives or puts back (`action`)
   * `archive.py` archived photos: moved to `_PhotoLibrary/Archive/<old path>`, `photos.status='archived'`,
     `archived_from`/`archived_at`; listing, put back, old Deleted folder moved in
-  * `crop.py` hand crop and rotate from the viewer: confirm, backup, replace the file, undo (JPEG rotate is lossless)
+  * `crop.py` hand crop and rotate from the viewer: confirm, backup, replace the file, undo (JPEG rotate is lossless);
+    `set_view_turns` remembers a turn for viewing only (`photos.view_turns`, turned preview, `/media` served turned), file untouched
   * `similar.py` Similar photos in the viewer, ranked from the dupes look fingerprints (numpy, cached per catalog change)
   * `sharpen.py` AI-sharpened copies (Real-ESRGAN, downloaded once to the app data folder), saved next to the original
   * `aimark.py` the "Edited with AI" corner label and EXIF note for AI-changed pictures
