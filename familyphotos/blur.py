@@ -62,6 +62,17 @@ def is_blurry(score) -> bool:
     return score is not None and score >= 0 and score < BLURRY_BELOW
 
 
+def blur_pct(score) -> int | None:
+    """How blurry, 0-100, for people to read: 100 is a smear (score 5 or less), 0 is clearly sharp
+    (score 1000 or more), on a log scale between. The Blurry list starts at about 21% (score 320)."""
+    import math
+
+    if score is None or score < 0:
+        return None
+    s = min(max(float(score), 5.0), 1000.0)
+    return round(100 * (math.log(1000) - math.log(s)) / (math.log(1000) - math.log(5)))
+
+
 def ensure_schema(c) -> None:
     cols = {r[1] for r in c.execute("PRAGMA table_info(photos)")}
     if "sharpness" not in cols:  # -1 = couldn't tell (no preview); NULL = not worked out yet
