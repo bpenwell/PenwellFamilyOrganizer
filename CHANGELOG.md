@@ -2,13 +2,22 @@
 
 Each version starts with a short summary, most important change first.
 
-## 1.8.3 — 2026-12-20
+## 1.9.2 — 2026-12-20
 
-Adding a person on the People tab now says it worked: the new person is highlighted in the list and a note explains how to put them in photos. Before, the list just reloaded with the new name at the bottom, so it looked like nothing happened. When a tag you type is close to one that already exists, the question now spells out both choices, "Yes, use …" or "No, add … as a new person", instead of a bare OK and Cancel.
+Fixes "database is locked" when starting face finding, and removing a tag no longer takes many seconds while a scan or face finding runs. Those jobs saved their work only every 100 to 200 photos and kept the catalog locked in between, longer still when they slowed down for the memory limit, so anything else that wanted to save had to wait and could give up. They now save after every photo. Removing a tag in the viewer is also instant, and adding a person on the People tab now says it worked.
 
-- Typing a name that's already in the list says so, instead of quietly clearing that person's birth date and nicknames.
-- Press Enter in the name or birth date box to add the person.
-- The "Did you mean" question also has Go back, to fix the spelling. Escape or clicking outside does the same.
+- Face finding and the scan save after every photo, and face grouping locks the catalog only for the moment it writes the groups.
+- Removing a tag: the tag disappears at once and a short note confirms it. If it couldn't be saved, it comes back with a message.
+- The "Did you mean …?" question when adding a tag is gone. What you type is used as typed (the same name in different capitals still joins the existing one).
+- Adding a person: a note confirms it, and the new person is highlighted in the list. Enter adds too. A name that's already there is refused, instead of quietly clearing that person's birth date and nicknames.
+
+## 1.9.0 — 2026-12-20
+
+The full-screen viewer now shows up to 10 similar photos on the right, so you can jump between shots of the same moment, scene or burst in one click. Photos can also be turned left or right in the viewer: the picture turns on screen first, and the file only changes when you press Save. Turning a JPEG is lossless (only its rotation flag changes), the original is copied to _PhotoLibrary\backups first, and "Put the original back" undoes it.
+
+- Similar photos use the look fingerprints the duplicate finder already keeps, so nothing extra is read from the drive and it stays fast on big libraries. Exact copies of the same file are left out, because the viewer already lists them.
+- Click a similar photo to open it. The left arrow goes back to the one you started from.
+- Press R to turn right and Shift+R to turn left. Other file types (PNG, TIFF, WebP, BMP) are saved turned upright.
 
 ## 1.8.2 — 2026-12-20
 

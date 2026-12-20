@@ -44,6 +44,11 @@ async function busy(btn, label, fn) {
   try { return await fn(); } finally { if (btn) { btn.disabled = false; btn.classList.remove('busy'); btn.textContent = old; } }
 }
 
+// for small edits shown on screen at once: no loading bar, an error toast (and false) if it didn't save
+async function apiQuiet(path, body) {
+  try { return await apiRaw(path, body); } catch (e) { toast(`That didn't save: ${e.message || e}`); return null; }
+}
+
 async function api(path, body) {
   loadingBar(1);
   try { return await apiRaw(path, body); } finally { loadingBar(-1); }
@@ -895,54 +900,6 @@ function groupSelect(value = 'People') {
   return h('select', {}, GROUPS.map((g) => h('option', { value: g, selected: g === value }, g)));
 }
 
-function editDistance(a, b) {
-  a = a.toLowerCase(); b = b.toLowerCase();
-  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
-  for (let j = 1; j <= b.length; j++) d[0][j] = j;
-  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
-    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
-  }
-  return d[a.length][b.length];
-}
-function closest(word, names) {
-  let best = null; let bestD = Infinity;
-  for (const n of names) {
-    if (!n || !word || n[0].toLowerCase() !== word[0].toLowerCase()) continue; // "Rodney" is not a typo of "Sydney"
-    const dist = editDistance(word, n);
-    if (dist < bestD) { best = n; bestD = dist; }
-  }
-  const allowed = word.length <= 4 ? 1 : word.length <= 8 ? 2 : 3;
-  return best && bestD > 0 && bestD <= allowed ? best : null;
-}
-
-// "You typed something close to an existing tag": spell out both choices instead of a bare OK / Cancel
-function didYouMean(group, typed, near) {
-  const isPerson = group === 'People';
-  const what = isPerson ? 'person' : (GROUP_WORDS[group] || 'tag').toLowerCase();
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = (v) => { if (!done) { done = true; resolve(v); } };
-    const close = modal(`Did you mean ${near}?`,
-      h('div', {},
-        h('p', {}, `You typed "${typed}". There is already a ${what} called "${near}".`),
-        h('p', { class: 'small muted' }, isPerson
-          ? 'Pick the existing person if it\'s the same one, so all their photos stay together under one name.'
-          : 'Pick the existing one if it\'s the same thing, so the photos stay together under one tag.')),
-      (cl) => [
-        h('button', { onclick: () => { finish(null); cl(); } }, 'Go back'),
-        h('button', { class: 'dym-new', onclick: () => { finish(typed); cl(); } }, `No, add "${typed}" as a new ${what}`),
-        h('button', { class: 'primary dym-use', onclick: () => { finish(near); cl(); } }, `Yes, use ${near}`)],
-      'dym-dialog');
-    // closing it any other way (Escape, clicking outside) is "Go back"
-    const bg = document.querySelector('.dym-dialog') && document.querySelector('.dym-dialog').parentElement;
-    if (bg) new MutationObserver((_, obs) => { if (!bg.isConnected) { obs.disconnect(); finish(null); } }).observe(document.body, { childList: true });
-    const yes = document.querySelector('.dym-dialog .dym-use');
-    if (yes) yes.focus();
-    return close;
-  });
-}
-
 async function addTagDialog(ids, after) {
   const tags = await tagOptions();
   const grp = groupSelect('People');
@@ -958,15 +915,7 @@ async function addTagDialog(ids, after) {
       if (!typed) return toast('Type a tag.');
       const same = tags.filter((t) => t.grp === grp.value);
       const exact = same.find((t) => t.name.toLowerCase() === typed.toLowerCase());
-      if (exact) typed = exact.name; // reuse the existing spelling and capitals
-      else {
-        const near = closest(typed, same.map((t) => t.name));
-        if (near) {
-          const pick = await didYouMean(grp.value, typed, near);
-          if (!pick) return name.focus(); // "Go back": fix the spelling
-          typed = pick;
-        }
-      }
+      if (exact) typed = exact.name; // same name in other capitals: reuse the existing spelling
       const r = await guard(() => api('/api/tags', { ids, add: [{ group: grp.value, name: typed }] }));
       if (r) { close(); S.tagsCache = null; toast('Tag added.'); await refreshLib(); if (after) after(); else refreshPhotos(); }
     } }, 'Add')]);
@@ -1052,6 +1001,7 @@ document.addEventListener('keydown', (e) => {
   const it = vItems()[viewerIdx];
   if (it && viewerReview === 'blurry' && (e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopPropagation(); viewerMarkFine(it); }
   if (it && viewerReview && e.key === 'Delete') { e.preventDefault(); viewerDelete(it); }
+  if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && $('.viewer')._turn) { e.preventDefault(); $('.viewer')._turn(e.shiftKey ? -1 : 1); }
 });
 function closeViewer() {
   const v = $('.viewer');
@@ -1111,8 +1061,16 @@ async function renderViewer() {
       const r = await guard(() => api('/api/review', { decisions: [{ photo_id: it.id, tag_id: t.id, accept: true }] }));
       if (r) { setReviewCount(r.remaining); renderViewer(); }
     } }, '✓') : null,
-    org && t.status !== 'rejected' ? h('button', { class: 'link', style: { color: '#ccc', padding: 0 }, 'aria-label': 'Remove tag', onclick: async () => {
-      if (await guard(() => api('/api/tags', { ids: [it.id], remove: [t.id] }))) { if (t.status === 'review') setReviewCount(S.lib.stats.review - 1); renderViewer(); }
+    org && t.status !== 'rejected' ? h('button', { class: 'link', style: { color: '#ccc', padding: 0 }, 'aria-label': 'Remove tag', onclick: async (e) => {
+      // gone at once; the catalog catches up in the background and the tag comes back only if that fails
+      const chip = e.currentTarget.closest('.tag');
+      if (chip) chip.classList.add('removing');
+      const ok = await apiQuiet('/api/tags', { ids: [it.id], remove: [t.id] });
+      if (!ok) { if (chip) chip.classList.remove('removing'); return; }
+      if (chip) chip.remove();
+      toast(`Removed ${t.name.split('/').pop()}.`);
+      if (t.status === 'review') setReviewCount(S.lib.stats.review - 1);
+      S.tagsCache = null;
     } }, '×') : null);
   const ageLine = d.ages.length ? d.ages.map((a) => `${a.name} ${a.age}`).join(', ') : null;
   put(info, 
@@ -1120,7 +1078,7 @@ async function renderViewer() {
     h('div', { class: UNCERTAIN.has(d.date_source) ? 'warn small' : 'muted small' }, 'Date from ', SOURCE_LABEL[d.date_source] || 'unknown', ' ',
       h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => fixDateDialog([it.id], renderViewer) }, 'Wrong date?')),
     ageLine ? h('div', { class: 'small', style: { marginTop: '4px' } }, 'Ages: ', ageLine) : null,
-    d.last_crop ? h('div', { class: 'small muted', style: { marginTop: '4px' } }, `Cropped in the app ${fmtDate(d.last_crop.made, true)}. `,
+    d.last_crop ? h('div', { class: 'small muted', style: { marginTop: '4px' } }, `${d.last_crop.kind === 'rotate' ? 'Rotated' : 'Cropped'} in the app ${fmtDate(d.last_crop.made, true)}. `,
       h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => undoCropDialog(it) }, 'Put the original back')) : null,
     d.sharpened_from ? h('div', { class: 'small ai-note', style: { marginTop: '4px' } }, 'AI-sharpened copy of ', d.sharpened_from.filename, '. ',
       h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => compareDialog(d.sharpened_from, { id: it.id, filename: d.filename }) }, 'Compare with the original')) : null,
@@ -1164,10 +1122,61 @@ async function renderViewer() {
       org ? h('button', { style: { marginTop: '6px' }, onclick: () => storyDialog(d, renderViewer) }, 'Add a story') : null),
     d.dupes.length ? h('div', { style: { marginTop: '14px' } }, h('div', { class: 'small muted' }, 'Same file also at'), d.dupes.map((x) => h('div', { class: 'small' }, x.path))) : null,
     !d.browser_can_show && d.kind === 'video' ? h('p', { class: 'small warn' }, 'This video format may not play in the browser. Open it from the folder instead.') : null);
+  if (it.kind === 'photo' && org && d.can_crop) addRotate(v, it, media);
+  if (it.kind === 'photo') similarPanel(it, info);
   if (it.kind === 'video') {
     const tb = await transcriptBox(it, media);
     if (tb && vItems()[viewerIdx] === it && info.isConnected) add(info, tb);
   }
+}
+
+// Similar photos: the closest look-alikes in the whole library, from the fingerprints the duplicate finder keeps.
+async function similarPanel(it, info) {
+  const box = h('div', { class: 'similar' }, h('div', { class: 'small muted' }, 'Similar photos'), h('div', { class: 'small muted' }, 'Looking…'));
+  add(info, box);
+  const r = await api(`/api/similar/${it.id}?n=10`).catch(() => null);
+  if (!box.isConnected || vItems()[viewerIdx] !== it) return;
+  if (!r || !r.items.length) { put(box, h('div', { class: 'small muted' }, 'Similar photos'), h('div', { class: 'small muted' }, 'None that look close.')); return; }
+  const list = r.items;
+  put(box, h('div', { class: 'small muted' }, 'Similar photos'),
+    h('div', { class: 'similar-grid' }, list.map((x, k) => h('button', {
+      class: 'similar-tile', title: `${x.filename} · ${fmtDate(x.taken_at)} · ${x.closeness}% alike`,
+      onclick: () => openViewerList([it, ...list], k + 1, viewerOnClose, null),
+    }, x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: x.filename, loading: 'lazy' }) : h('span', {}, x.filename),
+    h('span', { class: 'similar-pct' }, `${x.closeness}%`)))));
+}
+
+// Rotate: turn the picture on screen first; the file only changes when "Save" is pressed. The original is
+// copied to _PhotoLibrary/backups and "Put the original back" undoes it, like a crop.
+let viewerTurns = 0;
+let viewerTurnId = null;
+function addRotate(v, it, media) {
+  if (viewerTurnId !== it.id) { viewerTurns = 0; viewerTurnId = it.id; }
+  const stage = v.querySelector('.stage');
+  if (!stage || stage.querySelector('.rotate-tools')) return;
+  const bar = h('div', { class: 'rotate-tools' });
+  const show = () => {
+    const t = ((viewerTurns % 4) + 4) % 4;
+    media.style.transform = t ? `rotate(${t * 90}deg)` : '';
+    media.classList.toggle('turned', t % 2 === 1);
+    put(bar,
+      h('button', { title: 'Turn left (Shift+R)', 'aria-label': 'Turn left', onclick: () => turn(-1) }, '↺'),
+      h('button', { title: 'Turn right (R)', 'aria-label': 'Turn right', onclick: () => turn(1) }, '↻'),
+      t ? [h('button', { class: 'primary', onclick: (e) => save(e.currentTarget, t) }, 'Save rotation to the file'),
+        h('button', { onclick: () => { viewerTurns = 0; show(); } }, 'Cancel')] : null);
+  };
+  const turn = (d) => { viewerTurns += d; show(); };
+  const save = async (btn, t) => {
+    const r = await busy(btn, 'Saving…', () => guard(() => api('/api/rotate', { id: it.id, turns: t, confirm: true })));
+    if (!r) return;
+    viewerTurns = 0;
+    BUST[it.id] = Date.now().toString(36);
+    toast('Rotated. The original is in _PhotoLibrary\\backups, and "Put the original back" undoes it.');
+    renderViewer();
+  };
+  v._turn = turn;
+  show();
+  add(stage, bar);
 }
 
 // ---------------------------------------------------------------- crop by hand
@@ -1262,7 +1271,7 @@ function confirmCrop(it, d, img, box) {
 }
 
 function undoCropDialog(it) {
-  modal('Put the original back?', h('p', {}, 'The photo file goes back to exactly how it was before the crop.'),
+  modal('Put the original back?', h('p', {}, 'The photo file goes back to exactly how it was before it was cropped or rotated in the app.'),
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async () => {
       if (!await guard(() => api('/api/crop/undo', { id: it.id }))) return;
       close();
@@ -1673,10 +1682,11 @@ async function viewReview(v) {
       const drawOthers = () => put(others, it.other_tags.length ? it.other_tags.map((t) => h('span', { class: 'rv-chip' + (t.status === 'review' ? ' unsure' : ''), title: `${t.grp}${t.source === 'claude' ? `, from Claude (${Math.round(t.confidence * 100)}% sure)` : t.source === 'user' ? ', added by family' : ', from the file'}` },
         t.name.split('/').pop(),
         h('button', { 'aria-label': `Remove ${t.name}`, title: 'Remove this tag from this photo', onclick: async () => {
-          if (await guard(() => api('/api/tags', { ids: [it.photo_id], remove: [t.id] }))) {
-            it.other_tags = it.other_tags.filter((x) => x.id !== t.id); drawOthers();
+          const before = it.other_tags;
+          it.other_tags = it.other_tags.filter((x) => x.id !== t.id); drawOthers();  // gone at once
+          if (await apiQuiet('/api/tags', { ids: [it.photo_id], remove: [t.id] })) {
             if (t.status === 'review') { S.lib.stats.review -= 1; setReviewCount(S.lib.stats.review); }
-          }
+          } else { it.other_tags = before; drawOthers(); }
         } }, '×'))) : h('span', { class: 'small muted' }, 'No other tags'));
       drawOthers();
       add(el,

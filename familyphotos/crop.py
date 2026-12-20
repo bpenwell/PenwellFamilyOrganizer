@@ -98,7 +98,7 @@ def apply(lib: Library, pid: int, box) -> dict:
     src = lib.abs_path(r["path"])
     if not os.path.isfile(src):
         raise CantCrop("The file isn't on this drive any more.")
-    run = datetime.now().strftime("%Y%m%d-%H%M%S") + f"-{pid}"
+    run = datetime.now().strftime("%Y%m%d-%H%M%S-%f") + f"-{pid}"
     backup = os.path.join(lib.lib_dir, "backups", f"crop-{run}", *r["path"].split("/"))
     tmp = src + ".cropping" + os.path.splitext(src)[1]
     os.makedirs(os.path.dirname(backup), exist_ok=True)
@@ -135,6 +135,121 @@ def apply(lib: Library, pid: int, box) -> dict:
     return {"cropped": True, "width": width, "height": height, "backup": backup_rel}
 
 
+# ------------------------------------------------------------------ rotating
+# EXIF orientation after turning a picture 90° clockwise, for the four flags that only rotate
+_CW = {1: 6, 6: 3, 3: 8, 8: 1}
+
+
+def _orientation(path: str) -> int:
+    try:
+        with Image.open(path) as im:
+            return int(im.getexif().get(0x0112, 1) or 1)
+    except Exception:
+        return 1
+
+
+def _save_rotated(src: str, dst: str, turns: int) -> tuple[int, int, int]:
+    """Write the photo turned `turns` x 90° clockwise to dst. Returns (width, height, orientation flag).
+
+    A JPEG keeps its picture data untouched: only its rotation flag changes (lossless, and it still matches
+    its copies as a duplicate). Other files, and JPEGs with a mirrored flag, are saved turned upright."""
+    ext = os.path.splitext(src)[1].lower()
+    fmt = FORMATS.get(ext)
+    if not fmt:
+        raise CantCrop(f"The app can't rotate {ext or 'these'} files. JPEG, PNG, TIFF, WebP and BMP work.")
+    turns %= 4
+    o = _orientation(src)
+    if fmt == "JPEG" and o in _CW:
+        import piexif
+
+        new = o
+        for _ in range(turns):
+            new = _CW[new]
+        shutil.copy2(src, dst)
+        try:
+            exif = piexif.load(dst)
+        except Exception:
+            exif = {"0th": {}, "Exif": {}, "GPS": {}, "1st": {}, "thumbnail": None}
+        exif["0th"][piexif.ImageIFD.Orientation] = new
+        exif.pop("thumbnail", None)
+        exif["1st"] = {}
+        piexif.insert(piexif.dump(exif), dst)
+        with Image.open(dst) as im:
+            w, h = ImageOps.exif_transpose(im).size
+        return w, h, new
+    with Image.open(src) as im:
+        icc = im.info.get("icc_profile")
+        exif = im.getexif()
+        out = ImageOps.exif_transpose(im).rotate(-90 * turns, expand=True)
+        exif[0x0112] = 1
+        kw = {}
+        if icc:
+            kw["icc_profile"] = icc
+        if fmt in ("JPEG", "WEBP", "PNG", "TIFF"):
+            kw["exif"] = exif.tobytes()
+        if fmt == "JPEG":
+            if out.mode not in ("RGB", "L", "CMYK"):
+                out = out.convert("RGB")
+            kw.update(quality=95, optimize=True)
+        elif fmt == "WEBP":
+            kw.update(quality=95)
+        out.save(dst, fmt, **kw)
+        return out.size[0], out.size[1], 1
+
+
+def rotate(lib: Library, pid: int, turns: int) -> dict:
+    """Turn the photo file by 90° steps (1 = clockwise, -1 = counter-clockwise), after a backup, with an
+    undo file; "Put the original back" in the viewer undoes it like a crop."""
+    if (lib.info or {}).get("stored_on") == "computer":
+        raise CantCrop("This library keeps its catalog on this computer so the drive is never written to. "
+                       "Photos on it can't be rotated from the app.")
+    if int(turns) % 4 == 0:
+        raise CantCrop("Turn the photo first.")
+    c = lib.conn()
+    ensure_schema(c)
+    r = c.execute("SELECT * FROM photos WHERE id=?", (pid,)).fetchone()
+    if not r or r["kind"] != "photo":
+        raise CantCrop("Only photos can be rotated.")
+    src = lib.abs_path(r["path"])
+    if not os.path.isfile(src):
+        raise CantCrop("The file isn't on this drive any more.")
+    run = datetime.now().strftime("%Y%m%d-%H%M%S-%f") + f"-{pid}"
+    backup = os.path.join(lib.lib_dir, "backups", f"rotate-{run}", *r["path"].split("/"))
+    tmp = src + ".rotating" + os.path.splitext(src)[1]
+    os.makedirs(os.path.dirname(backup), exist_ok=True)
+    shutil.copy2(src, backup)
+    with open(backup, "rb") as f:
+        orig_sha1 = hashlib.sha1(f.read()).hexdigest()
+    orig_size = os.path.getsize(backup)
+    try:
+        width, height, orientation = _save_rotated(src, tmp, int(turns))
+        if lineage:
+            lineage.record(lib, pid, "rotate")
+        os.replace(tmp, src)
+    except CantCrop:
+        _discard(tmp, backup)
+        raise
+    except Exception as e:
+        _discard(tmp, backup)
+        raise CantCrop(f"The photo couldn't be rotated: {e}")
+    backup_rel = os.path.relpath(backup, lib.lib_dir).replace(os.sep, "/")
+    refresh_row(lib, r, width, height, orientation)
+    if lineage:
+        lineage.after(lib, pid)
+    c.execute("INSERT INTO crops (photo_id, run, path, backup, box, made, orig_filename, orig_size, orig_sha1,"
+              " orig_content_key) VALUES (?,?,?,?,?,?,?,?,?,?)",
+              (pid, run, r["path"], backup_rel, json.dumps({"rotate": int(turns) % 4}), now(), r["filename"],
+               orig_size, orig_sha1, r["content_key"]))
+    c.commit()
+    plans = os.path.join(lib.lib_dir, "plans")
+    os.makedirs(plans, exist_ok=True)
+    with open(os.path.join(plans, f"undo-rotate-{run}.json"), "w", encoding="utf-8") as f:
+        json.dump({"run": run, "kind": "rotate", "made": now(), "files": [
+            {"id": pid, "path": r["path"], "backup": backup_rel, "orig_sha1": orig_sha1,
+             "orig_content_key": r["content_key"]}]}, f, indent=1)
+    return {"rotated": True, "width": width, "height": height, "backup": backup_rel}
+
+
 def _discard(tmp: str, backup: str) -> None:
     for p in (tmp, backup):
         try:
@@ -147,7 +262,7 @@ def _discard(tmp: str, backup: str) -> None:
         pass
 
 
-def refresh_row(lib: Library, r, width: int | None = None, height: int | None = None) -> None:
+def refresh_row(lib: Library, r, width: int | None = None, height: int | None = None, orientation: int = 1) -> None:
     """The file's bytes and picture changed: new preview, fingerprints and sharpness."""
     from . import metadata
     from .blur import sharpness_of_file
@@ -175,9 +290,9 @@ def refresh_row(lib: Library, r, width: int | None = None, height: int | None = 
         sharp = sharpness_of_file(thumb_abs)
     c = lib.conn()
     c.execute("UPDATE photos SET width=?, height=?, size=?, mtime=?, quick_hash=?, sha1=NULL, content_key=?,"
-              " thumb=?, dhash=?, sharpness=?, orientation=1 WHERE id=?",
+              " thumb=?, dhash=?, sharpness=?, orientation=? WHERE id=?",
               (width, height, st.st_size, st.st_mtime, quick_hash(src, st.st_size), content_key(src),
-               thumb_rel if ok else None, dh, -1 if sharp is None else sharp, r["id"]))
+               thumb_rel if ok else None, dh, -1 if sharp is None else sharp, orientation, r["id"]))
     c.commit()
     old = r["thumb"]
     if old:
@@ -194,11 +309,11 @@ def refresh_row(lib: Library, r, width: int | None = None, height: int | None = 
 def last_crop(lib: Library, pid: int) -> dict | None:
     c = lib.conn()
     ensure_schema(c)
-    r = c.execute("SELECT id, made, backup FROM crops WHERE photo_id=? AND undone=0 ORDER BY id DESC LIMIT 1",
+    r = c.execute("SELECT id, made, backup, box FROM crops WHERE photo_id=? AND undone=0 ORDER BY id DESC LIMIT 1",
                   (pid,)).fetchone()
     if not r or not os.path.isfile(os.path.join(lib.lib_dir, *r["backup"].split("/"))):
         return None
-    return {"id": r["id"], "made": r["made"]}
+    return {"id": r["id"], "made": r["made"], "kind": "rotate" if '"rotate"' in (r["box"] or "") else "crop"}
 
 
 def undo(lib: Library, pid: int) -> dict:
@@ -217,7 +332,7 @@ def undo(lib: Library, pid: int) -> dict:
     shutil.copy2(backup, lib.abs_path(r["path"]))
     c.execute("UPDATE crops SET undone=1 WHERE id=?", (cr["id"],))
     c.commit()
-    refresh_row(lib, r)
+    refresh_row(lib, r, orientation=_orientation(lib.abs_path(r["path"])))
     if lineage:
         lineage.after(lib, pid)
     return {"restored": True}

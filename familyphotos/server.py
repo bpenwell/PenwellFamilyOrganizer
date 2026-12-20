@@ -677,6 +677,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/blurry":
             lib = STATE.require_lib()
             return self._json(_cached(lib, "blurry", self.path, lambda: blurry_list(lib, params)))
+        if path.startswith("/api/similar/"):
+            lib = STATE.require_lib()
+            from . import similar
+
+            pid = int(path.rsplit("/", 1)[1])
+            n = max(1, min(20, int((params.get("n") or ["10"])[0])))
+            return self._json({"items": similar.similar(lib, pid, n, _catalog_generation(lib))})
         if path == "/api/delete":
             return self._json(STATE.deleting.status() if STATE.deleting else {"state": "none"})
         if path == "/api/deleted":
@@ -825,6 +832,14 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, "Check the crop and confirm it first.")
             try:
                 return self._json(crop.apply(lib, int(body.get("id") or 0), body.get("box")))
+            except crop.CantCrop as e:
+                raise ApiError(409, str(e))
+        if path == "/api/rotate":
+            lib = STATE.require_lib()
+            if body.get("confirm") is not True:
+                raise ApiError(400, "Check the turned photo and confirm it first.")
+            try:
+                return self._json(crop.rotate(lib, int(body.get("id") or 0), int(body.get("turns") or 0)))
             except crop.CantCrop as e:
                 raise ApiError(409, str(e))
         if path == "/api/crop/undo":

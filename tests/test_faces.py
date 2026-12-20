@@ -252,3 +252,37 @@ def test_face_finding_keeps_opencv_under_the_processor_limit(lib, monkeypatch):
     assert calls and calls[0] == 2, "8 threads at 25% is 2 threads for the detector"
     assert not any(getattr(f, "_faces", False) for f in jobs._listeners), "the live listener is removed afterwards"
     jobs._limit = None
+
+
+
+def test_family_edits_dont_wait_for_face_finding(lib):
+    """Face finding commits after every photo, so a tag edit while it runs (or is paused) never waits for it."""
+    import sqlite3
+    import threading
+
+    gate = threading.Event()
+    seen = []
+
+    class Stuck(FakeEngine):
+        def analyze(self, img, hint=""):
+            seen.append(hint)
+            if len(seen) == 3:
+                gate.wait(20)  # the job sits here, between photos, like a slow or paused photo
+            return super().analyze(img, hint)
+
+    eng = Stuck()
+    job = FaceJob(Library(lib.drive_root, lib.lib_dir), engine_factory=lambda: eng).start()
+    for _ in range(200):
+        if len(seen) >= 3:
+            break
+        time.sleep(0.02)
+    try:
+        c = sqlite3.connect(lib.db_path, timeout=0.5)
+        c.execute("UPDATE photo_tags SET updated_at=datetime('now') WHERE rowid IN (SELECT rowid FROM photo_tags LIMIT 1)")
+        c.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('edit_test', '1')")
+        c.commit()  # raised "database is locked" when the job held its write lock for 100 photos at a time
+        c.close()
+    finally:
+        gate.set()
+        job._thread.join(60)
+    assert job.state == "done", job.message
