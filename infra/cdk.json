@@ -7,9 +7,8 @@
     "domainName": "",
     "certificateArn": "",
     "alertEmail": "",
-    "paddleEnv": "sandbox",
-    "paddleClientToken": "",
-    "paddlePrices": {"personal": "", "family": ""},
+    "stripeProducts": {"personal": "kinshelf_personal", "family": "kinshelf_family"},
+    "stripeAutomaticTax": false,
     "posthogKey": "phc_n8LHb33wjGuGWzLpnNxyXAd6yfr9kYMwCjygyZrsPhUE",
     "posthogHost": "https://us.i.posthog.com",
     "monthlyBudgetUsd": 5

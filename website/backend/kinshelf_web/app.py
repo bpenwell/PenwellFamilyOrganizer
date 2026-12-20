@@ -7,10 +7,11 @@ emailed link, which the page swaps for a 30-day session.
 Routes (all JSON):
   GET  /api/tiers                       prices and seats, from tiers.json
   GET  /api/config                      browser settings: the public PostHog key, or {} when analytics is off
-  POST /api/checkout                    {tier, email} -> Paddle checkout details (or the mock page url)
+  POST /api/checkout                    {tier, email} -> {url}: Stripe Checkout (or the mock page)
   GET  /api/checkout/status?session=    is the order paid yet (the thank-you page polls this)
-  POST /api/paddle/webhook              Paddle: transaction.completed -> keys by email
+  POST /api/stripe/webhook              Stripe: paid -> keys by email; refunded / dispute lost -> key revoked
   POST /api/mock/complete               {session} local testing only: "pay" a mock checkout
+  POST /api/mock/refund                 {session} local testing only: refund it (its key is revoked)
   POST /api/link                        {email} -> emails a link to that person's keys page
   POST /api/session                     {link} -> {token, account}: open the keys page from the emailed link
   GET  /api/account                     your plan, your keys, your invites  (session)
@@ -31,7 +32,7 @@ import urllib.parse
 from . import auth, emails, licence
 from .analytics import make_analytics
 from .mailer import make_mailer
-from .payments import make_payments, new_order_id, verify_paddle_signature
+from .payments import make_payments, new_order_id, verify_stripe_signature
 from .store import make_store
 
 LINK_GAP = 10 * 60        # at most one keys-page link email per 10 minutes per address
@@ -77,8 +78,9 @@ class App:
             ("GET", "/api/config"): self.site_config,
             ("POST", "/api/checkout"): self.checkout,
             ("GET", "/api/checkout/status"): self.checkout_status,
-            ("POST", "/api/paddle/webhook"): self.paddle_webhook,
+            ("POST", "/api/stripe/webhook"): self.stripe_webhook,
             ("POST", "/api/mock/complete"): self.mock_complete,
+            ("POST", "/api/mock/refund"): self.mock_refund,
             ("POST", "/api/link"): self.send_link,
             ("POST", "/api/session"): self.open_session,
             ("GET", "/api/account"): self.account,
@@ -130,7 +132,7 @@ class App:
     def _link(self, user):
         return auth.make_token(self.s.session_key, user["email"], user.get("link_version", 1), kind="link")
 
-    def _issue(self, user, tier, role, by=""):
+    def _issue(self, user, tier, role, by="", order=""):
         """A new licence key for this person, kept on their item. The caller saves the user."""
         if not self.s.licence_key:
             raise ApiError(503, "Licence keys can't be made: the signing key is missing")
@@ -139,7 +141,8 @@ class App:
                   "issued": time.strftime("%Y-%m-%d", time.gmtime()), "pcs": int(tier.get("pcs", 2))}
         key = licence.make_key(self.s.licence_key, claims)
         user.setdefault("licences", []).append({"id": lid, "key": key, "tier": tier["id"], "role": role,
-                                                "by": by, "issued": claims["issued"]})
+                                                "by": by, "issued": claims["issued"],
+                                                **({"order": order} if order else {})})
         return key
 
     def _revoke_all(self, user, by=None):
@@ -187,10 +190,11 @@ class App:
         tier = self._tier(body.get("tier"))
         email = auth.normalize_email(body.get("email"))
         oid = new_order_id()
-        out = self.pay.checkout(oid, tier, email, self.s.site_url + "/thanks.html")
+        out = self.pay.checkout(oid, tier, email, self.s.site_url)
         self.store.put_order({"id": oid, "status": "pending", "tier": tier["id"], "email": email,
-                              "amount": tier["price_cents"], "created_at": int(time.time())})
-        return {**out, "session": oid}
+                              "amount": tier["price_cents"], "created_at": int(time.time()),
+                              **({"stripe_session": out["stripe_session"]} if "stripe_session" in out else {})})
+        return {"url": out["url"], "session": oid}
 
     def checkout_status(self, req):
         o = self.store.get_order(req.query.get("session", ""))
@@ -200,42 +204,96 @@ class App:
         return {"status": o["status"], "tier": o["tier"], "email": f"{name[:2]}…@{domain}",
                 "amount": o.get("amount"), "currency": self.s.tiers["currency"]}
 
-    def paddle_webhook(self, req):
-        if self.pay.name != "paddle":
+    def stripe_webhook(self, req):
+        """Stripe events. Paid Checkout -> keys by email (once). A full refund or a lost dispute -> that
+        order's key is revoked. Everything else is acknowledged and ignored."""
+        if self.pay.name != "stripe":
             raise ApiError(404, "Not found")
-        event = verify_paddle_signature(req.body, req.headers.get("paddle-signature", ""),
-                                        self.s.paddle_webhook_secret)
+        event = verify_stripe_signature(req.body, req.headers.get("stripe-signature", ""),
+                                        self.s.stripe_webhook_secret)
         if not event:
-            raise ApiError(401, "Bad signature")
-        if event.get("event_type") != "transaction.completed":
-            return {"received": True}
-        data = event.get("data") or {}
-        by_price = {v: k for k, v in self.s.paddle_prices.items()}
-        tiers = [by_price[i["price"]["id"]] for i in data.get("items", [])
-                 if i.get("price", {}).get("id") in by_price]
-        if not tiers:
-            return {"received": True, "ignored": "no Kinshelf price"}
-        oid = ((data.get("custom_data") or {}).get("order") or "")[:64]
+            raise ApiError(400, "Bad signature")
+        if bool(event.get("livemode")) != self.s.stripe_live:
+            return {"received": True, "ignored": "other mode"}
+        kind = event.get("type")
+        obj = (event.get("data") or {}).get("object") or {}
+        if kind in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
+            return self._stripe_paid(obj)
+        if kind == "charge.refunded":
+            if obj.get("refunded") or obj.get("amount_refunded", 0) >= obj.get("amount", 1):
+                return self._stripe_take_back(obj.get("payment_intent"), "refunded")
+            return {"received": True, "ignored": "partial refund"}
+        if kind == "charge.dispute.closed" and obj.get("status") == "lost":
+            return self._stripe_take_back(obj.get("payment_intent"), "dispute_lost")
+        return {"received": True}
+
+    def _stripe_paid(self, cs):
+        if cs.get("mode") != "payment" or cs.get("payment_status") not in ("paid", "no_payment_required"):
+            return {"received": True, "ignored": "not paid yet"}   # async methods: wait for async_payment_succeeded
+        meta = cs.get("metadata") or {}
+        oid = (cs.get("client_reference_id") or meta.get("order") or "")[:64]
         order = self.store.get_order(oid) if oid else None
-        paid_email = self.pay.customer_email(data.get("customer_id"))
+        paid_email = (cs.get("customer_details") or {}).get("email") or cs.get("customer_email")
         if not order:
-            # bought without starting on our page (a Paddle payment link): needs the buyer's email
-            if not paid_email:
-                return {"received": True, "ignored": "no email"}
-            oid = "pdl_" + str(data.get("id", ""))[:60]
+            # paid without starting on our page (a Stripe payment link): needs the plan and an email
+            if meta.get("tier") not in {t["id"] for t in self.s.tiers["tiers"]} or not paid_email:
+                return {"received": True, "ignored": "not a Kinshelf order"}
+            oid = "cs_" + str(cs.get("id", ""))[-60:]
             if not self.store.get_order(oid):
-                self.store.put_order({"id": oid, "status": "pending", "tier": tiers[0],
+                self.store.put_order({"id": oid, "status": "pending", "tier": meta["tier"],
                                       "email": auth.normalize_email(paid_email), "created_at": int(time.time())})
             order = self.store.get_order(oid)
-        if order["tier"] not in tiers:   # paid for a different plan than the page asked for: trust the payment
-            order["tier"] = tiers[0]
-        if paid_email and paid_email.strip().lower() != order["email"]:
-            order["email"] = auth.normalize_email(paid_email)
-        order["paddle_transaction"] = data.get("id")
         if order["status"] == "pending":
+            if paid_email and paid_email.strip().lower() != order["email"]:
+                order["email"] = auth.normalize_email(paid_email)   # the email typed on Stripe's page wins
+            order.update(stripe_session=cs.get("id"), payment_intent=cs.get("payment_intent"),
+                         amount_paid=cs.get("amount_total"), currency=cs.get("currency"))
             self.store.put_order(order)
+            if cs.get("payment_intent"):
+                self.store.put_order({"id": "pi_" + str(cs["payment_intent"]), "status": "link", "order": oid})
         self.fulfill(oid)
         return {"received": True}
+
+    def _order_for_payment(self, payment_intent):
+        link = self.store.get_order("pi_" + str(payment_intent)) if payment_intent else None
+        return self.store.get_order(link["order"]) if link else None
+
+    def _stripe_take_back(self, payment_intent, why):
+        order = self._order_for_payment(payment_intent)
+        if not order:
+            return {"received": True, "ignored": "unknown payment"}
+        if order.get("status") != "fulfilled":
+            return {"received": True}
+        self.take_back_order(order, why)
+        return {"received": True}
+
+    def take_back_order(self, order, why):
+        """Refunded or charged back: revoke the key this order made. If that was the buyer's last key,
+        the family keys they gave are revoked too and the plan ends."""
+        order["status"] = why
+        self.store.put_order(order)
+        user = self.store.get_user(order["email"])
+        if not user:
+            return
+        for lic in user.get("licences", []):
+            if lic.get("order") == order["id"] and not lic.get("revoked"):
+                lic["revoked"] = True
+                self.store.add_revoked(lic["id"])
+        live = [lic for lic in user.get("licences", []) if not lic.get("revoked") and lic.get("role") == "owner"]
+        if user["role"] == "owner":
+            if not live:
+                for m in list(user.get("members", [])):
+                    mu = self.store.get_user(m)
+                    if mu and mu.get("owner") == user["email"]:
+                        self._revoke_all(mu, by=user["email"])
+                        self.store.delete_user(m)
+                user.update(tier=None, invites_allowed=0, members=[])
+            else:
+                best = max((self._tier(lic["tier"]) for lic in live), key=lambda t: t["invites"])
+                user.update(tier=best["id"], invites_allowed=best["invites"])
+        self.store.put_user(user)
+        if why == "refunded":
+            self.mail.send(user["email"], *emails.refunded(self.s, self._tier(order["tier"])))
 
     def mock_complete(self, req):
         if self.pay.name != "mock":
@@ -245,6 +303,15 @@ class App:
             raise ApiError(404, "No such order")
         self.fulfill(sid)
         return {"ok": True, "thanks": "/thanks.html?session=" + urllib.parse.quote(sid)}
+
+    def mock_refund(self, req):
+        if self.pay.name != "mock":
+            raise ApiError(404, "Not found")
+        order = self.store.get_order(req.json().get("session", ""))
+        if not order or order.get("status") != "fulfilled":
+            raise ApiError(404, "No paid order with that id")
+        self.take_back_order(order, "refunded")
+        return {"ok": True}
 
     def fulfill(self, order_id):
         """Paid: email the buyer a licence key and their keys-page link. Runs once per order."""
@@ -265,13 +332,13 @@ class App:
             if tier["invites"] >= user.get("invites_allowed", 0) or not user.get("tier"):
                 user.update(tier=tier["id"], invites_allowed=tier["invites"])   # keep the bigger plan
             user.setdefault("orders", []).append(order_id)
-            key = self._issue(user, tier, "owner")
+            key = self._issue(user, tier, "owner", order=order_id)
             self.store.put_user(user)
             self.mail.send(email, *emails.purchase_added(self.s, tier, key, self._link(user)))
             return True
         user = self._new_user(email, "owner", tier=tier["id"], invites_allowed=tier["invites"], members=[],
                               orders=[order_id])
-        key = self._issue(user, tier, "owner")
+        key = self._issue(user, tier, "owner", order=order_id)
         self.store.put_user(user)
         self.mail.send(email, *emails.welcome(self.s, tier, email, key, self._link(user)))
         return True

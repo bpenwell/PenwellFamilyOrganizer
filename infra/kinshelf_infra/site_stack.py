@@ -4,7 +4,7 @@
              └─ /api/*  ──> Lambda function URL (Python, arm64)              website/backend
                                ├─ DynamoDB table (on-demand)                  orders, licence keys, family invites
                                ├─ SES                                         key and invite emails
-                               └─ SSM Parameter Store (SecureString)          licence signing key, Paddle secrets
+                               └─ SSM Parameter Store (SecureString)          licence signing key, Stripe secrets
 
 No API Gateway, NAT, load balancer, VPC or always-on server: every piece is pay-per-use, and most
 of it sits inside the AWS always-free allowances. See infra/README.md for the cost estimate.
@@ -39,7 +39,7 @@ class KinshelfSiteStack(cdk.Stack):
         prefix = ctx("ssmPrefix", "/kinshelf").rstrip("/")
         domain, cert_arn = ctx("domainName"), ctx("certificateArn")
 
-        paddle_prices = ",".join(f"{k}={v}" for k, v in (ctx("paddlePrices", {}) or {}).items())
+        stripe_products = ",".join(f"{k}={v}" for k, v in (ctx("stripeProducts", {}) or {}).items() if v)
 
         # ---- data ----
         table = ddb.TableV2(
@@ -83,11 +83,10 @@ class KinshelfSiteStack(cdk.Stack):
                 "KINSHELF_TABLE": table.table_name,
                 "KINSHELF_MAIL": "ses",
                 "KINSHELF_MAIL_FROM": ctx("mailFrom", "Kinshelf <hello@example.com>"),
-                "KINSHELF_PAYMENTS": "paddle",
-                "PADDLE_ENV": ctx("paddleEnv", "sandbox"),
-                # public values: Paddle.js runs in the browser with the client token
-                "PADDLE_CLIENT_TOKEN": ctx("paddleClientToken"),
-                "PADDLE_PRICES": paddle_prices,
+                "KINSHELF_PAYMENTS": "stripe",
+                # not secret: which Stripe products the plans sell, and Stripe Tax on or off
+                "STRIPE_PRODUCTS": stripe_products,
+                "STRIPE_AUTOMATIC_TAX": "1" if ctx("stripeAutomaticTax", False) else "0",
                 # public too: the PostHog project key the pages send page views with (empty = no analytics)
                 "POSTHOG_KEY": ctx("posthogKey"),
                 "POSTHOG_HOST": ctx("posthogHost", "https://us.i.posthog.com"),
@@ -175,5 +174,5 @@ class KinshelfSiteStack(cdk.Stack):
                     for kind, pct in (("ACTUAL", 80), ("FORECASTED", 100))])
 
         cdk.CfnOutput(self, "SiteUrlOut", value=site_url)
-        cdk.CfnOutput(self, "PaddleWebhookUrl", value=f"{site_url}/api/paddle/webhook")
+        cdk.CfnOutput(self, "StripeWebhookUrl", value=f"{site_url}/api/stripe/webhook")
         cdk.CfnOutput(self, "TableName", value=table.table_name)

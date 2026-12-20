@@ -1,4 +1,4 @@
-"""Kinshelf website backend: buying, licence keys, the keys page, family invites, Paddle webhooks, Lambda."""
+"""Kinshelf website backend: buying, licence keys, the keys page, family invites, Stripe checkout and webhooks, Lambda."""
 import base64
 import json
 import re
@@ -14,7 +14,7 @@ from kinshelf_web import auth, lambda_entry, licence  # noqa: E402
 from kinshelf_web.app import App, Request  # noqa: E402
 from kinshelf_web.config import Settings, from_env, load_tiers, parse_prices  # noqa: E402
 from kinshelf_web.mailer import Outbox  # noqa: E402
-from kinshelf_web.payments import sign_paddle, verify_paddle_signature  # noqa: E402
+from kinshelf_web.payments import sign_stripe, verify_stripe_signature  # noqa: E402
 
 KEY = "11" * 32   # a fixed test signing key
 
@@ -224,87 +224,203 @@ def test_tokens_are_signed():
     assert auth.read_token("k" * 40, "garbage") is None
 
 
-# ---- Paddle ----
-PRICES = {"personal": "pri_personal", "family": "pri_family"}
+# ---- Stripe ----
+WHSEC = "whsec_test"
 
 
-def paddle_app(**kw):
-    return App(Settings(payments="paddle", session_key="s" * 40, licence_key=KEY, paddle_webhook_secret="pdl_ntf",
-                        paddle_client_token="test_tok", paddle_prices=PRICES, **kw))
+class FakeStripe:
+    """Stands in for api.stripe.com: records calls, answers like Stripe."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, method, path, params=None, idempotency_key=None):
+        self.calls.append((method, path, params, idempotency_key))
+        return {"id": "cs_test_1", "url": "https://checkout.stripe.com/c/pay/cs_test_1"}
 
 
-def completed(order, price="pri_family", txn="txn_1", event="transaction.completed"):
-    return json.dumps({"event_id": "evt_1", "event_type": event, "data": {
-        "id": txn, "status": "completed", "customer_id": "ctm_1", "custom_data": {"order": order} if order else None,
-        "items": [{"price": {"id": price}, "quantity": 1}]}}).encode()
+def stripe_app(**kw):
+    from kinshelf_web.payments import StripePayments
+    s = Settings(payments="stripe", mail="ses", session_key="s" * 40, licence_key=KEY,
+                 stripe_secret_key="sk_test_x", stripe_webhook_secret=WHSEC, **kw)
+    a = App(s, mailer=Outbox(), payments=StripePayments(s, http=FakeStripe()))
+    return a
 
 
-def test_paddle_checkout_gives_the_page_what_paddle_js_needs():
-    app = paddle_app()
+def event(kind, obj, livemode=False):
+    return json.dumps({"id": "evt_1", "type": kind, "livemode": livemode, "data": {"object": obj}}).encode()
+
+
+def paid(order, email="o@example.com", pi="pi_1", status="paid", tier="family", cs="cs_test_1"):
+    return {"id": cs, "object": "checkout.session", "mode": "payment", "payment_status": status,
+            "client_reference_id": order, "metadata": {"order": order or "", "tier": tier},
+            "customer_details": {"email": email}, "payment_intent": pi, "amount_total": 6900, "currency": "usd"}
+
+
+def post_event(app, payload, secret=WHSEC):
+    return call(app, "POST", "/api/stripe/webhook", payload, headers={"Stripe-Signature": sign_stripe(payload, secret)})
+
+
+def start(app, tier="family", email="o@example.com"):
+    st, d = call(app, "POST", "/api/checkout", {"tier": tier, "email": email})
+    assert st == 200, d
+    return d["session"]
+
+
+def test_stripe_checkout_session_is_built_from_tiers_json():
+    app = stripe_app()
+    st, d = call(app, "POST", "/api/checkout", {"tier": "family", "email": "O@Example.com"})
+    assert st == 200 and d["url"].startswith("https://checkout.stripe.com/")
+    method, path, p, idem = app.pay.http.calls[0]
+    assert (method, path, idem) == ("POST", "/checkout/sessions", d["session"])
+    family = next(t for t in app.s.tiers["tiers"] if t["id"] == "family")
+    assert p["line_items"] == [{"price_data": {"currency": "usd", "product": "kinshelf_family",
+                                               "unit_amount": family["price_cents"]}, "quantity": 1}]
+    assert p["mode"] == "payment" and p["customer_email"] == "o@example.com"
+    assert p["client_reference_id"] == d["session"] and p["metadata"]["order"] == d["session"]
+    assert p["success_url"].endswith("/thanks.html?session=" + d["session"])
+    assert "automatic_tax" not in p
+    assert app.store.get_order(d["session"])["stripe_session"] == "cs_test_1"
+
+
+def test_stripe_tax_and_form_encoding():
+    from kinshelf_web.payments import form_encode
+    app = stripe_app(stripe_automatic_tax=True)
+    start(app)
+    p = app.pay.http.calls[0][2]
+    assert p["automatic_tax"] == {"enabled": True}
+    assert p["line_items"][0]["price_data"]["tax_behavior"] == "exclusive"
+    enc = dict(form_encode(p))
+    assert enc["line_items[0][price_data][product]"] == "kinshelf_family"
+    assert enc["automatic_tax[enabled]"] == "true"
+    assert enc["payment_intent_data[metadata][order]"] == p["metadata"]["order"]
+
+
+def test_stripe_checkout_errors_are_friendly():
+    from kinshelf_web.payments import PaymentError
+    app = stripe_app()
+
+    def down(*a, **k):
+        raise PaymentError("boom")
+    app.pay.http = down
     st, d = call(app, "POST", "/api/checkout", {"tier": "family", "email": "o@example.com"})
-    assert st == 200
-    p = d["paddle"]
-    assert p["priceId"] == "pri_family" and p["token"] == "test_tok" and p["environment"] == "sandbox"
-    assert p["order"] == d["session"] and p["successUrl"].endswith("/thanks.html?session=" + d["session"])
-    # a plan without a Paddle price isn't sold
-    app.s.paddle_prices = {"family": "pri_family"}
+    assert st == 400 and "couldn't open" in d["error"]
+    app.s.stripe_products = {"family": "kinshelf_family"}     # a plan with no Stripe product isn't sold
     assert call(app, "POST", "/api/checkout", {"tier": "personal", "email": "o@example.com"})[0] == 400
 
 
-def test_paddle_webhook_fulfils_paid_orders():
-    app = paddle_app()
-    oid = call(app, "POST", "/api/checkout", {"tier": "family", "email": "o@example.com"})[1]["session"]
-    payload = completed(oid)
-    assert call(app, "POST", "/api/paddle/webhook", payload, headers={"Paddle-Signature": "ts=1;h1=bad"})[0] == 401
-    st, _ = call(app, "POST", "/api/paddle/webhook", payload,
-                 headers={"Paddle-Signature": sign_paddle(payload, "pdl_ntf")})
-    assert st == 200 and app.store.get_user("o@example.com")["tier"] == "family"
+def test_stripe_webhook_fulfils_paid_orders_once():
+    app = stripe_app()
+    oid = start(app)
+    payload = event("checkout.session.completed", paid(oid))
+    assert call(app, "POST", "/api/stripe/webhook", payload, headers={"Stripe-Signature": "t=1,v1=bad"})[0] == 400
+    assert post_event(app, payload)[0] == 200
+    user = app.store.get_user("o@example.com")
+    assert user["tier"] == "family" and user["licences"][0]["order"] == oid
     assert app.mail.sent[0]["subject"] == "Your Kinshelf Family key"
-    # Paddle retries: nothing happens twice
-    call(app, "POST", "/api/paddle/webhook", payload, headers={"Paddle-Signature": sign_paddle(payload, "pdl_ntf")})
+    assert app.store.get_order(oid)["payment_intent"] == "pi_1"
+    post_event(app, payload)       # Stripe retries: nothing happens twice
     assert len(app.mail.sent) == 1
+    assert call(app, "GET", "/api/checkout/status", query={"session": oid})[1]["status"] == "fulfilled"
 
 
-def test_paddle_webhook_trusts_the_payment_over_the_page():
-    app = paddle_app()
-    oid = call(app, "POST", "/api/checkout", {"tier": "family", "email": "typo@example.com"})[1]["session"]
-    app.pay.customer_email = lambda cid: "Real@Example.com"     # what the buyer typed in Paddle checkout
-    payload = completed(oid, price="pri_personal")
-    call(app, "POST", "/api/paddle/webhook", payload, headers={"Paddle-Signature": sign_paddle(payload, "pdl_ntf")})
-    assert app.store.get_user("real@example.com")["tier"] == "personal"
+def test_stripe_webhook_waits_for_async_payments_and_trusts_stripe_email():
+    app = stripe_app()
+    oid = start(app, email="typo@example.com")
+    post_event(app, event("checkout.session.completed", paid(oid, email="Real@Example.com", status="unpaid")))
+    assert app.mail.sent == []
+    post_event(app, event("checkout.session.async_payment_succeeded", paid(oid, email="Real@Example.com")))
+    assert app.store.get_user("real@example.com")["tier"] == "family"
     assert app.store.get_user("typo@example.com") is None
 
 
-def test_paddle_webhook_ignores_other_events_and_products():
-    app = paddle_app()
-    for payload in (completed("x", event="transaction.created"), completed("x", price="pri_other"),
-                    completed(None)):   # no order and no API key: no email to send the key to
-        st, d = call(app, "POST", "/api/paddle/webhook", payload,
-                     headers={"Paddle-Signature": sign_paddle(payload, "pdl_ntf")})
-        assert st == 200
+def test_stripe_webhook_ignores_other_events_modes_and_strangers():
+    app = stripe_app()
+    for payload in (event("payment_intent.created", {}), event("checkout.session.completed", paid("x"), livemode=True),
+                    event("checkout.session.completed", paid(None, tier="other"))):
+        assert post_event(app, payload)[0] == 200
     assert app.mail.sent == []
-    # a payment link sale (no order on our side) works when the buyer's email can be read from Paddle
-    app.pay.customer_email = lambda cid: "link@example.com"
-    payload = completed(None, txn="txn_9")
-    call(app, "POST", "/api/paddle/webhook", payload, headers={"Paddle-Signature": sign_paddle(payload, "pdl_ntf")})
-    assert app.store.get_user("link@example.com")["tier"] == "family"
+    # a payment link sale (no order on our side) with the plan in its metadata still gets a key
+    post_event(app, event("checkout.session.completed", paid(None, email="link@example.com", tier="personal",
+                                                             cs="cs_live_9", pi="pi_9")))
+    assert app.store.get_user("link@example.com")["tier"] == "personal"
 
 
-def test_paddle_signature_rules():
+def refund(pi="pi_1", amount=6900, refunded=6900):
+    return event("charge.refunded", {"id": "ch_1", "object": "charge", "payment_intent": pi, "amount": amount,
+                                     "amount_refunded": refunded, "refunded": refunded >= amount})
+
+
+def test_full_refund_revokes_the_key_and_family_keys():
+    app = stripe_app()
+    oid = start(app)
+    post_event(app, event("checkout.session.completed", paid(oid)))
+    tok, _ = session(app, "o@example.com")
+    call(app, "POST", "/api/invites", {"email": "kid@example.com"}, tok)
+    post_event(app, refund(refunded=1000))          # partial: nothing changes
+    assert app.store.revoked() == []
+    post_event(app, refund())
+    owner = app.store.get_user("o@example.com")
+    assert owner["licences"][0]["revoked"] and owner["tier"] is None and owner["members"] == []
+    assert app.store.get_user("kid@example.com") is None
+    assert len(app.store.revoked()) == 2
+    assert app.store.get_order(oid)["status"] == "refunded"
+    assert last_mail(app, "o@example.com")["subject"] == "Your Kinshelf Family refund"
+    n = len(app.mail.sent)
+    post_event(app, refund())                       # sent again: nothing twice
+    assert len(app.mail.sent) == n
+    st, d = call(app, "POST", "/api/licences/check", {"key": owner["licences"][0]["key"]})
+    assert d["revoked"] is True
+
+
+def test_refunding_one_of_two_orders_keeps_the_other_key():
+    app = stripe_app()
+    a = start(app, tier="personal")
+    post_event(app, event("checkout.session.completed", paid(a, pi="pi_a", tier="personal", cs="cs_a")))
+    b = start(app, tier="family")
+    post_event(app, event("checkout.session.completed", paid(b, pi="pi_b", cs="cs_b")))
+    post_event(app, refund(pi="pi_b"))
+    owner = app.store.get_user("o@example.com")
+    assert [lic.get("revoked", False) for lic in owner["licences"]] == [False, True]
+    assert owner["tier"] == "personal" and owner["invites_allowed"] == 0
+
+
+def test_lost_dispute_revokes_but_open_one_does_not():
+    app = stripe_app()
+    oid = start(app)
+    post_event(app, event("checkout.session.completed", paid(oid)))
+    post_event(app, event("charge.dispute.closed", {"payment_intent": "pi_1", "status": "won"}))
+    assert app.store.revoked() == []
+    post_event(app, event("charge.dispute.closed", {"payment_intent": "pi_1", "status": "lost"}))
+    assert len(app.store.revoked()) == 1 and app.store.get_order(oid)["status"] == "dispute_lost"
+
+
+def test_stripe_signature_rules():
     p = b'{"a":1}'
-    assert verify_paddle_signature(p, sign_paddle(p, "s"), "s") == {"a": 1}
-    assert verify_paddle_signature(p, sign_paddle(p, "s", now=time.time() - 1000), "s") is None
-    assert verify_paddle_signature(p, sign_paddle(p, "other"), "s") is None
-    assert verify_paddle_signature(p + b" ", sign_paddle(p, "s"), "s") is None   # the raw body is what's signed
-    assert verify_paddle_signature(p, "", "s") is None
-    assert verify_paddle_signature(p, "ts=x;h1=y", "s") is None
+    assert verify_stripe_signature(p, sign_stripe(p, "s"), "s") == {"a": 1}
+    assert verify_stripe_signature(p, sign_stripe(p, "s", now=time.time() - 1000), "s") is None
+    assert verify_stripe_signature(p, sign_stripe(p, "other"), "s") is None
+    assert verify_stripe_signature(p + b" ", sign_stripe(p, "s"), "s") is None   # the raw body is what's signed
+    assert verify_stripe_signature(p, "", "s") is None
+    assert verify_stripe_signature(p, "t=x,v1=y", "s") is None
+    # Stripe may send several v1 signatures while a secret is being rolled
+    hdr = sign_stripe(p, "new")
+    assert verify_stripe_signature(p, hdr + ",v1=" + "0" * 64, "new") == {"a": 1}
 
 
-def test_dev_routes_are_off_with_paddle():
-    app = paddle_app()
+def test_mock_refund_for_local_testing(app):
+    oid = buy(app)
+    assert call(app, "POST", "/api/mock/refund", {"session": oid})[0] == 200
+    assert app.store.get_user("owner@example.com")["licences"][0]["revoked"]
+    assert call(app, "POST", "/api/mock/refund", {"session": oid})[0] == 404
+
+
+def test_dev_routes_are_off_in_production():
+    app = stripe_app()
     assert call(app, "POST", "/api/mock/complete", {"session": "x"})[0] == 404
+    assert call(app, "POST", "/api/mock/refund", {"session": "x"})[0] == 404
     assert call(app, "GET", "/api/dev/outbox")[0] == 404
-    assert call(App(Settings(licence_key=KEY)), "POST", "/api/paddle/webhook", b"{}")[0] == 404
+    assert call(App(Settings(licence_key=KEY)), "POST", "/api/stripe/webhook", b"{}")[0] == 404
 
 
 def test_origin_secret_blocks_direct_calls():
@@ -314,13 +430,22 @@ def test_origin_secret_blocks_direct_calls():
 
 
 def test_real_settings_need_real_keys():
+    base = {"KINSHELF_PAYMENTS": "stripe", "KINSHELF_SESSION_KEY": "s" * 40}
     with pytest.raises(RuntimeError):
-        from_env({"KINSHELF_PAYMENTS": "paddle"})
+        from_env({"KINSHELF_PAYMENTS": "stripe"})
     with pytest.raises(RuntimeError, match="licence"):
-        from_env({"KINSHELF_PAYMENTS": "paddle", "KINSHELF_SESSION_KEY": "s" * 40})
-    s = from_env({"KINSHELF_PAYMENTS": "paddle", "KINSHELF_SESSION_KEY": "s" * 40, "KINSHELF_LICENCE_KEY": KEY,
-                  "PADDLE_PRICES": "personal=pri_a, family=pri_b"})
-    assert s.paddle_prices == {"personal": "pri_a", "family": "pri_b"}
+        from_env(base)
+    with pytest.raises(RuntimeError, match="secret key"):
+        from_env({**base, "KINSHELF_LICENCE_KEY": KEY})
+    with pytest.raises(RuntimeError, match="webhook"):
+        from_env({**base, "KINSHELF_LICENCE_KEY": KEY, "STRIPE_SECRET_KEY": "sk_live_x"})
+    s = from_env({**base, "KINSHELF_LICENCE_KEY": KEY, "STRIPE_SECRET_KEY": "sk_live_x",
+                  "STRIPE_WEBHOOK_SECRET": "whsec_x", "STRIPE_AUTOMATIC_TAX": "1"})
+    assert s.stripe_products == {"personal": "kinshelf_personal", "family": "kinshelf_family"}
+    assert s.stripe_live and s.stripe_automatic_tax and not s.stripe_promo_codes and not s.dev
+    s = from_env({**base, "KINSHELF_LICENCE_KEY": KEY, "STRIPE_SECRET_KEY": "sk_test_x",
+                  "STRIPE_WEBHOOK_SECRET": "whsec_x", "STRIPE_PRODUCTS": "personal=prod_a, family=prod_b"})
+    assert s.stripe_products == {"personal": "prod_a", "family": "prod_b"} and not s.stripe_live
     assert from_env({}).payments == "mock"
     assert parse_prices("") == {} and parse_prices("x") == {}
 

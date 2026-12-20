@@ -2,6 +2,7 @@
 
     python website/dev_server.py            then open http://localhost:8080
     python website/dev_server.py --port 9000 --reset
+    python website/dev_server.py --stripe   real Stripe test mode (see website/README.md)
 
 Nothing leaves the computer: "payments" go to a fake card page, emails are printed here and
 shown at /dev-inbox.html, and orders and keys are kept in website/.local/store.json. Licence keys are
@@ -92,16 +93,31 @@ def main(argv=None):
     p.add_argument("--port", type=int, default=8080)
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--reset", action="store_true", help="forget local orders, keys and emails")
+    p.add_argument("--stripe", action="store_true",
+                   help="pay on Stripe's test-mode page (needs STRIPE_SECRET_KEY=sk_test_... and "
+                        "STRIPE_WEBHOOK_SECRET from `stripe listen`); emails stay in the mock mailbox")
     a = p.parse_args(argv)
     if a.reset and LOCAL.exists():
         shutil.rmtree(LOCAL)
     site_url = f"http://localhost:{a.port}"
-    app = App(Settings(site_url=site_url, store="file", store_path=str(LOCAL / "store.json"),
-                       mail="outbox", outbox_dir=str(LOCAL / "outbox"), payments="mock",
-                       licence_key=dev_licence_key(),
-                       # analytics stay off locally unless you set POSTHOG_KEY (use a test project)
-                       posthog_key=os.environ.get("POSTHOG_KEY", ""), posthog_host=os.environ.get("POSTHOG_HOST", "")))
+    s = Settings(site_url=site_url, store="file", store_path=str(LOCAL / "store.json"),
+                 mail="outbox", outbox_dir=str(LOCAL / "outbox"), payments="mock",
+                 licence_key=dev_licence_key(),
+                 # analytics stay off locally unless you set POSTHOG_KEY (use a test project)
+                 posthog_key=os.environ.get("POSTHOG_KEY", ""), posthog_host=os.environ.get("POSTHOG_HOST", ""))
+    if a.stripe:
+        key = os.environ.get("STRIPE_SECRET_KEY", "")
+        if not key.startswith(("sk_test_", "rk_test_")):
+            sys.exit("--stripe needs STRIPE_SECRET_KEY set to a test-mode key (sk_test_...). Live keys are refused here.")
+        s.payments, s.stripe_secret_key = "stripe", key
+        s.stripe_webhook_secret = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
+        if os.environ.get("STRIPE_PRODUCTS"):
+            from kinshelf_web.config import parse_prices
+            s.stripe_products = parse_prices(os.environ["STRIPE_PRODUCTS"])
+    app = App(s)
     srv = ThreadingHTTPServer((a.host, a.port), make_handler(app))
+    if a.stripe:
+        print(f"Stripe test mode. In another window: stripe listen --forward-to {site_url}/api/stripe/webhook", flush=True)
     print(f"Kinshelf website (local test mode): {site_url}\n"
           f"Mock mailbox: {site_url}/dev-inbox.html   Stop with Ctrl+C", flush=True)
     try:

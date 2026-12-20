@@ -4,6 +4,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+DEFAULT_PRODUCTS = {"personal": "kinshelf_personal", "family": "kinshelf_family"}  # stripe_setup.py
 TIERS_FILE = Path(__file__).resolve().parent.parent / "tiers.json"
 
 
@@ -16,7 +17,7 @@ def load_tiers(path=None):
 
 
 def parse_prices(text):
-    """'personal=pri_1,family=pri_2' -> {'personal': 'pri_1', 'family': 'pri_2'} (Paddle price ids per tier)."""
+    """'personal=prod_1,family=prod_2' -> {'personal': 'prod_1', 'family': 'prod_2'} (Stripe product ids per tier)."""
     out = {}
     for part in (text or "").split(","):
         k, _, v = part.strip().partition("=")
@@ -34,14 +35,14 @@ class Settings:
     mail: str = "outbox"             # outbox | ses
     mail_from: str = "Kinshelf <hello@example.com>"
     outbox_dir: str = ""
-    payments: str = "mock"           # mock | paddle
+    payments: str = "mock"           # mock | stripe
     session_key: str = "dev-only-session-key-change-me"
     licence_key: str = ""            # Ed25519 private key, hex; signs licence keys
-    paddle_env: str = "sandbox"      # sandbox | production
-    paddle_client_token: str = ""    # public: Paddle.js runs in the browser with it
-    paddle_prices: dict = field(default_factory=dict)   # tier id -> Paddle price id
-    paddle_webhook_secret: str = ""
-    paddle_api_key: str = ""         # optional: reads the buyer's email from Paddle
+    stripe_secret_key: str = ""      # sk_test_... / sk_live_... (or a restricted rk_ key)
+    stripe_webhook_secret: str = ""  # whsec_...: checks Stripe-Signature on webhooks
+    stripe_products: dict = field(default_factory=lambda: dict(DEFAULT_PRODUCTS))  # tier id -> Stripe product id
+    stripe_automatic_tax: bool = False   # Stripe Tax: needs head office address + registrations first
+    stripe_promo_codes: bool = False     # show "Add promotion code" on the Stripe page
     posthog_key: str = ""            # public PostHog project key (phc_...); empty = no analytics
     posthog_host: str = ""           # PostHog ingest address, e.g. https://us.i.posthog.com
     origin_secret: str = ""          # CloudFront adds this header; requests without it are refused
@@ -49,17 +50,26 @@ class Settings:
 
     @property
     def dev(self):
-        return self.payments == "mock"
+        """Local testing: fake payments, or Stripe test mode with the mock mailbox (dev_server.py --stripe)."""
+        return self.payments == "mock" or (self.mail == "outbox" and not self.stripe_live and not self.origin_secret)
+
+    @property
+    def stripe_live(self):
+        return self.stripe_secret_key.startswith(("sk_live_", "rk_live_"))
 
 
 def _ssm_secrets(prefix):
-    """SecureString parameters <prefix>/session-key, licence-signing-key, paddle-webhook-secret,
-    paddle-api-key, and the plain <prefix>/site-url the CDK stack writes once CloudFront has an address."""
+    """SecureString parameters <prefix>/session-key, licence-signing-key, stripe-secret-key,
+    stripe-webhook-secret, and the plain <prefix>/site-url the CDK stack writes once CloudFront has an address."""
     import boto3
-    names = [f"{prefix}/{n}" for n in ("session-key", "licence-signing-key", "paddle-webhook-secret",
-                                       "paddle-api-key", "site-url")]
+    names = [f"{prefix}/{n}" for n in ("session-key", "licence-signing-key", "stripe-secret-key",
+                                       "stripe-webhook-secret", "site-url")]
     resp = boto3.client("ssm").get_parameters(Names=names, WithDecryption=True)
     return {p["Name"].rsplit("/", 1)[1]: p["Value"] for p in resp.get("Parameters", [])}
+
+
+def _flag(v):
+    return str(v or "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def from_env(env=None):
@@ -75,11 +85,11 @@ def from_env(env=None):
         payments=env.get("KINSHELF_PAYMENTS", "mock"),
         session_key=env.get("KINSHELF_SESSION_KEY", "dev-only-session-key-change-me"),
         licence_key=env.get("KINSHELF_LICENCE_KEY", ""),
-        paddle_env=env.get("PADDLE_ENV", "sandbox"),
-        paddle_client_token=env.get("PADDLE_CLIENT_TOKEN", ""),
-        paddle_prices=parse_prices(env.get("PADDLE_PRICES", "")),
-        paddle_webhook_secret=env.get("PADDLE_WEBHOOK_SECRET", ""),
-        paddle_api_key=env.get("PADDLE_API_KEY", ""),
+        stripe_secret_key=env.get("STRIPE_SECRET_KEY", ""),
+        stripe_webhook_secret=env.get("STRIPE_WEBHOOK_SECRET", ""),
+        stripe_products=parse_prices(env.get("STRIPE_PRODUCTS", "")) or dict(DEFAULT_PRODUCTS),
+        stripe_automatic_tax=_flag(env.get("STRIPE_AUTOMATIC_TAX")),
+        stripe_promo_codes=_flag(env.get("STRIPE_PROMO_CODES")),
         posthog_key=env.get("POSTHOG_KEY", ""),
         posthog_host=env.get("POSTHOG_HOST", ""),
         origin_secret=env.get("KINSHELF_ORIGIN_SECRET", ""),
@@ -89,8 +99,8 @@ def from_env(env=None):
         sec = _ssm_secrets(prefix)
         s.session_key = sec.get("session-key", "")
         s.licence_key = sec.get("licence-signing-key", s.licence_key)
-        s.paddle_webhook_secret = sec.get("paddle-webhook-secret", s.paddle_webhook_secret)
-        s.paddle_api_key = sec.get("paddle-api-key", s.paddle_api_key)
+        s.stripe_secret_key = sec.get("stripe-secret-key", s.stripe_secret_key)
+        s.stripe_webhook_secret = sec.get("stripe-webhook-secret", s.stripe_webhook_secret)
         if not env.get("KINSHELF_SITE_URL") and sec.get("site-url"):
             s.site_url = sec["site-url"].rstrip("/")
     if s.payments != "mock":
@@ -98,4 +108,9 @@ def from_env(env=None):
             raise RuntimeError("A real session key (32+ characters) is needed outside local testing")
         if len(s.licence_key) != 64:
             raise RuntimeError("The licence signing key (64 hex characters) is missing")
+        if s.payments == "stripe":
+            if not s.stripe_secret_key.startswith(("sk_", "rk_")):
+                raise RuntimeError("The Stripe secret key (sk_... or rk_...) is missing")
+            if not s.stripe_webhook_secret.startswith("whsec_"):
+                raise RuntimeError("The Stripe webhook signing secret (whsec_...) is missing")
     return s
