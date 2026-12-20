@@ -23,9 +23,9 @@ def test_dev_server_serves_site_and_api():
         html = urllib.request.urlopen(base + "/").read().decode()
         assert "Kinshelf" in html and "site.js" in html
         tiers = json.loads(urllib.request.urlopen(base + "/api/tiers").read())
-        assert len(tiers["tiers"]) == 3
+        assert len(tiers["tiers"]) == 2
         req = urllib.request.Request(base + "/api/checkout", method="POST",
-                                     data=json.dumps({"tier": "solo", "email": "a@b.co"}).encode())
+                                     data=json.dumps({"tier": "personal", "email": "a@b.co"}).encode())
         assert json.loads(urllib.request.urlopen(req).read())["url"].startswith("/mock-checkout.html")
         try:
             urllib.request.urlopen(base + "/../../CLAUDE.md")

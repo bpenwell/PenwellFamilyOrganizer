@@ -3,82 +3,53 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Your account – Kinshelf</title>
+<title>Your keys – Kinshelf</title>
 <meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
 <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <header class="bar"><div class="wrap"><a class="brand" href="/"><img src="assets/logo.svg" alt="">Kinshelf</a>
-<nav><a href="/#pricing">Price</a><a href="account.html">Sign in</a></nav></div></header>
+<nav><a href="/#pricing">Price</a><a href="account.html">Your keys</a></nav></div></header>
 <main class="page">
-  <div class="narrow">
-    <!-- sign in -->
-    <form class="panel" id="signin">
-      <span class="kicker">Welcome back</span>
-      <h2>Sign in</h2>
-      <p class="fine">Use the email you bought with, or the one you were invited with. The temporary password from the email works here.</p>
-      <label for="si-email">Email</label>
-      <input id="si-email" type="email" autocomplete="username" required>
-      <label for="si-pw">Password</label>
-      <input id="si-pw" type="password" autocomplete="current-password" required>
-      <div style="margin-top:22px; display:flex; gap:14px; flex-wrap:wrap; align-items:center">
-        <button class="btn" type="submit">Sign in</button>
-        <a href="#" id="forgot-link">Forgot password?</a>
-      </div>
-      <p class="msg" id="si-msg" role="status"></p>
+  <div class="narrow" style="width:min(680px,100% - 40px)">
+    <!-- no link yet: ask for one by email -->
+    <form class="panel" id="ask">
+      <span class="kicker">No passwords here</span>
+      <h2>Your keys</h2>
+      <p class="fine">Type the email you bought with, or the one a family member sent your key to. We'll email you a link to
+        your keys page. The link works for 7 days.</p>
+      <p class="msg bad" id="ask-expired" role="status"></p>
+      <label for="ask-email">Email</label>
+      <input id="ask-email" type="email" autocomplete="email" required>
+      <div style="margin-top:22px"><button class="btn" type="submit">Email me a link</button></div>
+      <p class="msg" id="ask-msg" role="status"></p>
     </form>
 
-    <!-- forgot -->
-    <form class="panel hidden" id="forgot">
-      <span class="kicker">No problem</span>
-      <h2>New temporary password</h2>
-      <p class="fine">We'll email a temporary password. Your old one keeps working until you use it.</p>
-      <label for="fg-email">Email</label>
-      <input id="fg-email" type="email" autocomplete="email" required>
-      <div style="margin-top:22px; display:flex; gap:14px; align-items:center">
-        <button class="btn" type="submit">Email me</button><a href="#" data-show="signin">Back to sign in</a>
-      </div>
-      <p class="msg" id="fg-msg" role="status"></p>
-    </form>
-
-    <!-- choose a password (first sign-in) or change it -->
-    <form class="panel hidden" id="setpw">
-      <span class="kicker" id="sp-kicker">One more step</span>
-      <h2 id="sp-title">Choose your password</h2>
-      <p class="fine">At least 10 characters. You'll use it here and in the Kinshelf app.</p>
-      <input type="email" id="sp-user" autocomplete="username" class="hidden" readonly>
-      <div id="sp-current-box" class="hidden">
-        <label for="sp-current">Current password</label>
-        <input id="sp-current" type="password" autocomplete="current-password">
-      </div>
-      <label for="sp-new">New password</label>
-      <input id="sp-new" type="password" autocomplete="new-password" minlength="10" required>
-      <label for="sp-new2">Type it again</label>
-      <input id="sp-new2" type="password" autocomplete="new-password" minlength="10" required>
-      <div style="margin-top:22px; display:flex; gap:14px; align-items:center">
-        <button class="btn" type="submit">Save password</button><a href="#" id="sp-cancel" class="hidden">Cancel</a>
-      </div>
-      <p class="msg" id="sp-msg" role="status"></p>
-    </form>
-
-    <!-- account -->
+    <!-- the keys page -->
     <div class="panel hidden" id="acct">
       <span class="kicker" id="ac-plan">Your plan</span>
-      <h2 id="ac-hello">Your Kinshelf</h2>
+      <h2 id="ac-hello">Your Kinshelf keys</h2>
       <p id="ac-who" class="fine"></p>
+      <p class="presale hidden" id="ac-presale">This is a pre-order. Kinshelf is free until the paid version comes out; then
+        paste your key into Kinshelf (Help › Enter licence key) to keep organizing.</p>
+      <div id="ac-keys"></div>
+
       <div id="ac-owner" class="hidden">
-        <h3 style="margin-top:28px">Family invites <span class="fine" id="ac-count"></span></h3>
-        <p class="fine">Each person gets an email with a temporary password and signs in to the app with their own email.</p>
+        <h3 style="margin-top:30px">Family keys <span class="fine" id="ac-count"></span></h3>
+        <p class="fine">Each person gets their own key by email. Relatives who only want to look don't need one: the free
+          Viewer opens any copy of the drive.</p>
         <ul class="members" id="ac-members"></ul>
         <form id="invite" style="display:flex; gap:10px; align-items:end; flex-wrap:wrap">
           <div style="flex:1; min-width:220px"><label for="iv-email">Their email</label><input id="iv-email" type="email" required></div>
-          <button class="btn" type="submit">Send invite</button>
+          <button class="btn" type="submit">Send a key</button>
         </form>
         <p class="msg" id="iv-msg" role="status"></p>
       </div>
       <div style="margin-top:28px; display:flex; gap:18px; flex-wrap:wrap">
-        <a href="#" id="change-pw">Change password</a><a href="#" id="signout">Sign out</a>
+        <a href="#" id="signout">Close this page</a>
+        <a href="#" id="signout-all">Sign out everywhere</a>
       </div>
     </div>
   </div>

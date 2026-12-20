@@ -1,17 +1,25 @@
 """The website API. One App instance handles requests from Lambda or from the local dev server.
 
+There are no passwords. Paying emails a licence key (checked offline by the app, see licence.py) and a
+link to the buyer's keys page; family invites email a key each. The keys page is opened with an
+emailed link, which the page swaps for a 30-day session.
+
 Routes (all JSON):
   GET  /api/tiers                       prices and seats, from tiers.json
-  POST /api/checkout                    {tier, email} -> {url} of Stripe Checkout (or the mock page)
+  POST /api/checkout                    {tier, email} -> Paddle checkout details (or the mock page url)
   GET  /api/checkout/status?session=    is the order paid yet (the thank-you page polls this)
-  POST /api/stripe/webhook              Stripe: checkout.session.completed -> create the account
+  POST /api/paddle/webhook              Paddle: transaction.completed -> keys by email
   POST /api/mock/complete               {session} local testing only: "pay" a mock checkout
-  POST /api/login                       {email, password} -> {token, must_change, account}
-  POST /api/password                    {new_password[, current_password]}  (signed in)
-  POST /api/password/forgot             {email} -> emails a new temporary password
-  GET  /api/account                     who you are, your plan, your invites  (signed in)
-  POST /api/invites                     {email} owner invites a family member  (signed in)
-  POST /api/invites/remove              {email} owner takes an invite back, freeing the seat
+  POST /api/link                        {email} -> emails a link to that person's keys page
+  POST /api/session                     {link} -> {token, account}: open the keys page from the emailed link
+  GET  /api/account                     your plan, your keys, your invites  (session)
+  POST /api/signout                     ends every link and session for this email  (session)
+  POST /api/invites                     {email} the buyer sends a family member a key  (session)
+  POST /api/invites/resend              {email} send that family member their key again  (session)
+  POST /api/invites/remove              {email} take a key back: it is revoked and the seat is free  (session)
+  GET  /api/licences/public-key         the public key the app checks licence keys with
+  GET  /api/licences/revoked            ids of keys that were taken back
+  POST /api/licences/check              {key} -> {valid, revoked, claims}
   GET  /api/dev/outbox                  local testing only: the mock mailbox
 """
 import hmac
@@ -19,14 +27,13 @@ import json
 import time
 import urllib.parse
 
-from . import auth, emails
+from . import auth, emails, licence
 from .mailer import make_mailer
-from .payments import make_payments, verify_stripe_signature
+from .payments import make_payments, new_order_id, verify_paddle_signature
 from .store import make_store
 
-MAX_FAILED = 10
-LOCK_SECONDS = 15 * 60
-RESET_GAP = 10 * 60
+LINK_GAP = 10 * 60        # at most one keys-page link email per 10 minutes per address
+RESEND_GAP = 10 * 60
 
 
 class ApiError(Exception):
@@ -61,18 +68,23 @@ class App:
         self.store = store or make_store(settings)
         self.mail = mailer or make_mailer(settings)
         self.pay = payments or make_payments(settings)
+        self.public_key = licence.public_key_hex(settings.licence_key) if settings.licence_key else ""
         self.routes = {
             ("GET", "/api/tiers"): self.tiers,
             ("POST", "/api/checkout"): self.checkout,
             ("GET", "/api/checkout/status"): self.checkout_status,
-            ("POST", "/api/stripe/webhook"): self.stripe_webhook,
+            ("POST", "/api/paddle/webhook"): self.paddle_webhook,
             ("POST", "/api/mock/complete"): self.mock_complete,
-            ("POST", "/api/login"): self.login,
-            ("POST", "/api/password"): self.set_password,
-            ("POST", "/api/password/forgot"): self.forgot,
+            ("POST", "/api/link"): self.send_link,
+            ("POST", "/api/session"): self.open_session,
             ("GET", "/api/account"): self.account,
+            ("POST", "/api/signout"): self.sign_out_everywhere,
             ("POST", "/api/invites"): self.invite,
+            ("POST", "/api/invites/resend"): self.resend_invite,
             ("POST", "/api/invites/remove"): self.uninvite,
+            ("GET", "/api/licences/public-key"): self.licence_public_key,
+            ("GET", "/api/licences/revoked"): self.licences_revoked,
+            ("POST", "/api/licences/check"): self.licence_check,
             ("GET", "/api/dev/outbox"): self.dev_outbox,
         }
 
@@ -107,45 +119,71 @@ class App:
         h = req.headers.get("authorization", "")
         got = auth.read_token(self.s.session_key, h[7:]) if h.lower().startswith("bearer ") else None
         user = self.store.get_user(got[0]) if got else None
-        if not user or user.get("pw_version", 0) != got[1]:
-            raise ApiError(401, "Please sign in again")
+        if not user or user.get("link_version", 1) != got[1]:
+            raise ApiError(401, "Please open the keys page from a fresh email link")
         return user
 
+    def _link(self, user):
+        return auth.make_token(self.s.session_key, user["email"], user.get("link_version", 1), kind="link")
+
+    def _issue(self, user, tier, role, by=""):
+        """A new licence key for this person, kept on their item. The caller saves the user."""
+        if not self.s.licence_key:
+            raise ApiError(503, "Licence keys can't be made: the signing key is missing")
+        lid = licence.new_id()
+        claims = {"id": lid, "tier": tier["id"], "email": user["email"], "role": role, "by": by,
+                  "issued": time.strftime("%Y-%m-%d", time.gmtime()), "pcs": int(tier.get("pcs", 2))}
+        key = licence.make_key(self.s.licence_key, claims)
+        user.setdefault("licences", []).append({"id": lid, "key": key, "tier": tier["id"], "role": role,
+                                                "by": by, "issued": claims["issued"]})
+        return key
+
+    def _revoke_all(self, user, by=None):
+        """Revoke this person's keys (only those `by` gave them, if set)."""
+        for lic in user.get("licences", []):
+            if not lic.get("revoked") and (by is None or lic.get("by") == by):
+                lic["revoked"] = True
+                self.store.add_revoked(lic["id"])
+
     def _summary(self, user):
-        out = {"email": user["email"], "role": user["role"], "must_change": bool(user.get("must_change"))}
+        out = {"email": user["email"], "role": user["role"], "presale": bool(self.s.tiers.get("presale")),
+               "keys": [{k: lic.get(k) for k in ("id", "key", "tier", "issued", "revoked")}
+                        for lic in user.get("licences", [])]}
         owner = user if user["role"] == "owner" else self.store.get_user(user.get("owner", ""))
         if owner:
             t = next((t for t in self.s.tiers["tiers"] if t["id"] == owner.get("tier")), None)
             out["plan"] = {"tier": owner.get("tier"), "name": t["name"] if t else owner.get("tier"),
-                           "owner": owner["email"]}
+                           "owner": owner["email"], "pcs": t.get("pcs", 2) if t else 2}
         if user["role"] == "owner":
             members = []
             for m in user.get("members", []):
-                mu = self.store.get_user(m)
-                members.append({"email": m, "joined": bool(mu and not mu.get("must_change"))})
+                mu = self.store.get_user(m) or {}
+                members.append({"email": m, "sent": mu.get("created_at", 0)})
             out["invites_allowed"] = user.get("invites_allowed", 0)
             out["members"] = members
         return out
 
-    def _new_user(self, email, role, temp, **extra):
-        return {"email": email, "role": role, "pw_hash": auth.hash_password(temp), "must_change": True,
-                "pw_version": 1, "failed": 0, "locked_until": 0, "created_at": int(time.time()), **extra}
+    def _new_user(self, email, role, **extra):
+        return {"email": email, "role": role, "link_version": 1, "licences": [],
+                "created_at": int(time.time()), **extra}
 
     # ---- buying ----
     def tiers(self, req):
         return {"currency": self.s.tiers["currency"], "payments": self.pay.name,
-                "tiers": [{k: t[k] for k in ("id", "name", "price_cents", "invites", "seats", "blurb",
-                                              "features", "featured") if k in t} for t in self.s.tiers["tiers"]]}
+                "presale": bool(self.s.tiers.get("presale")), "viewer": self.s.tiers.get("viewer"),
+                "tiers": [{k: t[k] for k in ("id", "name", "price_cents", "list_price_cents", "invites", "seats",
+                                              "pcs", "blurb", "features", "featured") if k in t}
+                          for t in self.s.tiers["tiers"]]}
 
     def checkout(self, req):
         body = req.json()
         tier = self._tier(body.get("tier"))
         email = auth.normalize_email(body.get("email"))
-        sid, url = self.pay.create_checkout(tier, email, self.s.tiers["currency"],
-                                            self.s.site_url + "/thanks.html", self.s.site_url + "/#pricing")
-        self.store.put_order({"id": sid, "status": "pending", "tier": tier["id"], "email": email,
+        oid = new_order_id()
+        out = self.pay.checkout(oid, tier, email, self.s.site_url + "/thanks.html")
+        self.store.put_order({"id": oid, "status": "pending", "tier": tier["id"], "email": email,
                               "amount": tier["price_cents"], "created_at": int(time.time())})
-        return {"url": url, "session": sid}
+        return {**out, "session": oid}
 
     def checkout_status(self, req):
         o = self.store.get_order(req.query.get("session", ""))
@@ -154,17 +192,41 @@ class App:
         name, _, domain = o["email"].partition("@")
         return {"status": o["status"], "tier": o["tier"], "email": f"{name[:2]}…@{domain}"}
 
-    def stripe_webhook(self, req):
-        if self.pay.name != "stripe":
+    def paddle_webhook(self, req):
+        if self.pay.name != "paddle":
             raise ApiError(404, "Not found")
-        event = verify_stripe_signature(req.body, req.headers.get("stripe-signature", ""),
-                                        self.s.stripe_webhook_secret)
+        event = verify_paddle_signature(req.body, req.headers.get("paddle-signature", ""),
+                                        self.s.paddle_webhook_secret)
         if not event:
-            raise ApiError(400, "Bad signature")
-        if event.get("type") in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
-            sess = event["data"]["object"]
-            if sess.get("payment_status") == "paid":
-                self.fulfill(sess["id"])
+            raise ApiError(401, "Bad signature")
+        if event.get("event_type") != "transaction.completed":
+            return {"received": True}
+        data = event.get("data") or {}
+        by_price = {v: k for k, v in self.s.paddle_prices.items()}
+        tiers = [by_price[i["price"]["id"]] for i in data.get("items", [])
+                 if i.get("price", {}).get("id") in by_price]
+        if not tiers:
+            return {"received": True, "ignored": "no Kinshelf price"}
+        oid = ((data.get("custom_data") or {}).get("order") or "")[:64]
+        order = self.store.get_order(oid) if oid else None
+        paid_email = self.pay.customer_email(data.get("customer_id"))
+        if not order:
+            # bought without starting on our page (a Paddle payment link): needs the buyer's email
+            if not paid_email:
+                return {"received": True, "ignored": "no email"}
+            oid = "pdl_" + str(data.get("id", ""))[:60]
+            if not self.store.get_order(oid):
+                self.store.put_order({"id": oid, "status": "pending", "tier": tiers[0],
+                                      "email": auth.normalize_email(paid_email), "created_at": int(time.time())})
+            order = self.store.get_order(oid)
+        if order["tier"] not in tiers:   # paid for a different plan than the page asked for: trust the payment
+            order["tier"] = tiers[0]
+        if paid_email and paid_email.strip().lower() != order["email"]:
+            order["email"] = auth.normalize_email(paid_email)
+        order["paddle_transaction"] = data.get("id")
+        if order["status"] == "pending":
+            self.store.put_order(order)
+        self.fulfill(oid)
         return {"received": True}
 
     def mock_complete(self, req):
@@ -177,34 +239,32 @@ class App:
         return {"ok": True, "thanks": "/thanks.html?session=" + urllib.parse.quote(sid)}
 
     def fulfill(self, order_id):
-        """Paid: make (or upgrade) the buyer's account and email a temporary password. Runs once per order."""
+        """Paid: email the buyer a licence key and their keys-page link. Runs once per order."""
         order = self.store.get_order(order_id)
         if not order or not self.store.claim_order(order_id):
             return False
         tier = self._tier(order["tier"])
         email = order["email"]
         user = self.store.get_user(email)
-        if user and user["role"] == "owner":
-            # bought again: keep the bigger plan
-            if tier["invites"] > user.get("invites_allowed", 0):
-                user.update(tier=tier["id"], invites_allowed=tier["invites"])
-            user.setdefault("orders", []).append(order_id)
-            self.store.put_user(user)
-            self.mail.send(email, *emails.purchase_added(self.s, tier))
-            return True
         if user and user["role"] == "member":
-            # a family member bought their own: leave the old family, keep their password
+            # a family member bought their own: leave the old family (its key goes back to that family)
             self._detach(user)
-            user.update(role="owner", tier=tier["id"], invites_allowed=tier["invites"], members=[],
-                        orders=[order_id])
+            self._revoke_all(user)
+            user.update(role="owner", tier=None, invites_allowed=0, members=[])
             user.pop("owner", None)
+        if user:
+            if tier["invites"] >= user.get("invites_allowed", 0) or not user.get("tier"):
+                user.update(tier=tier["id"], invites_allowed=tier["invites"])   # keep the bigger plan
+            user.setdefault("orders", []).append(order_id)
+            key = self._issue(user, tier, "owner")
             self.store.put_user(user)
-            self.mail.send(email, *emails.purchase_added(self.s, tier))
+            self.mail.send(email, *emails.purchase_added(self.s, tier, key, self._link(user)))
             return True
-        temp = auth.temp_password()
-        self.store.put_user(self._new_user(email, "owner", temp, tier=tier["id"],
-                                           invites_allowed=tier["invites"], members=[], orders=[order_id]))
-        self.mail.send(email, *emails.welcome(self.s, tier, email, temp))
+        user = self._new_user(email, "owner", tier=tier["id"], invites_allowed=tier["invites"], members=[],
+                              orders=[order_id])
+        key = self._issue(user, tier, "owner")
+        self.store.put_user(user)
+        self.mail.send(email, *emails.welcome(self.s, tier, email, key, self._link(user)))
         return True
 
     def _detach(self, member):
@@ -213,106 +273,108 @@ class App:
             owner["members"].remove(member["email"])
             self.store.put_user(owner)
 
-    # ---- signing in ----
-    def login(self, req):
-        body = req.json()
-        try:
-            email = auth.normalize_email(body.get("email"))
-        except ValueError:
-            raise ApiError(401, "Wrong email or password")
-        pw = body.get("password") or ""
-        user = self.store.get_user(email)
-        now = time.time()
-        if user and user.get("locked_until", 0) > now:
-            raise ApiError(429, "Too many tries. Wait 15 minutes, or use Forgot password.")
-        ok = user and auth.check_password(pw, user.get("pw_hash"))
-        used_reset = False
-        if user and not ok and user.get("reset_hash") and user.get("reset_until", 0) > now:
-            ok = used_reset = auth.check_password(pw, user["reset_hash"])
-        if not ok:
-            if user:
-                user["failed"] = user.get("failed", 0) + 1
-                if user["failed"] >= MAX_FAILED:
-                    user["failed"], user["locked_until"] = 0, int(now + LOCK_SECONDS)
-                self.store.put_user(user)
-            raise ApiError(401, "Wrong email or password")
-        user["failed"] = 0
-        if used_reset:
-            user.update(pw_hash=user["reset_hash"], must_change=True)
-        user.pop("reset_hash", None)
-        user.pop("reset_until", None)
-        self.store.put_user(user)
-        return {"token": auth.make_token(self.s.session_key, email, user.get("pw_version", 0)),
-                "must_change": bool(user.get("must_change")), "account": self._summary(user)}
-
-    def set_password(self, req):
-        user = self._signed_in(req)
-        body = req.json()
-        if not user.get("must_change") and not auth.check_password(body.get("current_password") or "",
-                                                                   user["pw_hash"]):
-            raise ApiError(403, "Your current password is wrong")
-        new = body.get("new_password")
-        auth.check_new_password(new)
-        user.update(pw_hash=auth.hash_password(new), must_change=False,
-                    pw_version=user.get("pw_version", 0) + 1)
-        self.store.put_user(user)
-        return {"token": auth.make_token(self.s.session_key, user["email"], user["pw_version"]),
-                "account": self._summary(user)}
-
-    def forgot(self, req):
+    # ---- the keys page ----
+    def send_link(self, req):
         try:
             email = auth.normalize_email(req.json().get("email"))
         except ValueError:
             return {"ok": True}
         user = self.store.get_user(email)
         now = time.time()
-        # same answer whether or not the account exists; at most one email per 10 minutes
-        if user and user.get("reset_sent", 0) + RESET_GAP < now:
-            temp = auth.temp_password()
-            # the old password keeps working until the temporary one is used
-            user.update(reset_hash=auth.hash_password(temp), reset_until=int(now + 86400), reset_sent=int(now))
+        # same answer whether or not the email has keys; at most one email per 10 minutes
+        if user and user.get("link_sent", 0) + LINK_GAP < now:
+            user["link_sent"] = int(now)
             self.store.put_user(user)
-            self.mail.send(email, *emails.reset(self.s, email, temp))
+            self.mail.send(email, *emails.sign_in_link(self.s, email, self._link(user)))
         return {"ok": True}
 
-    # ---- account and invites ----
+    def open_session(self, req):
+        got = auth.read_token(self.s.session_key, str(req.json().get("link") or ""), kind="link")
+        user = self.store.get_user(got[0]) if got else None
+        if not user or user.get("link_version", 1) != got[1]:
+            raise ApiError(401, "That link has run out. Ask for a new one below.")
+        return {"token": auth.make_token(self.s.session_key, user["email"], user.get("link_version", 1)),
+                "account": self._summary(user)}
+
     def account(self, req):
         return self._summary(self._signed_in(req))
 
+    def sign_out_everywhere(self, req):
+        user = self._signed_in(req)
+        user["link_version"] = user.get("link_version", 1) + 1
+        self.store.put_user(user)
+        return {"ok": True}
+
+    # ---- family invites ----
     def _owner(self, req):
         user = self._signed_in(req)
         if user["role"] != "owner":
-            raise ApiError(403, "Only the person who bought Kinshelf can invite people")
-        if user.get("must_change"):
-            raise ApiError(403, "Choose your own password first")
+            raise ApiError(403, "Only the person who bought Kinshelf can send keys")
         return user
 
     def invite(self, req):
         owner = self._owner(req)
         email = auth.normalize_email(req.json().get("email"))
         if email == owner["email"] or email in owner.get("members", []):
-            raise ApiError(409, "That person is already on your plan")
+            raise ApiError(409, "That person already has a key from you")
         if len(owner.get("members", [])) >= owner.get("invites_allowed", 0):
-            raise ApiError(409, "Every invite on your plan is used. Take one back, or move to a bigger plan.")
-        temp = auth.temp_password()
-        if not self.store.create_user(self._new_user(email, "member", temp, owner=owner["email"])):
-            raise ApiError(409, "That email already has a Kinshelf account")
+            raise ApiError(409, "Every key on your plan is in use. Take one back to give it to someone else.")
+        if self.store.get_user(email):
+            raise ApiError(409, "That email already has its own Kinshelf key")
+        member = self._new_user(email, "member", owner=owner["email"])
+        if not self.store.create_user(member):
+            raise ApiError(409, "That email already has its own Kinshelf key")
+        key = self._issue(member, self._tier(owner["tier"]), "family", by=owner["email"])
+        member["key_sent"] = int(time.time())
+        self.store.put_user(member)
         owner.setdefault("members", []).append(email)
         self.store.put_user(owner)
-        self.mail.send(email, *emails.invite(self.s, owner["email"], email, temp))
+        self.mail.send(email, *emails.invite(self.s, owner["email"], email, key, self._link(member)))
+        return self._summary(owner)
+
+    def _member_of(self, owner, req):
+        email = auth.normalize_email(req.json().get("email"))
+        member = self.store.get_user(email)
+        if email not in owner.get("members", []) or not member or member.get("owner") != owner["email"]:
+            raise ApiError(409, "That person doesn't have a key from you")
+        return member
+
+    def resend_invite(self, req):
+        owner = self._owner(req)
+        member = self._member_of(owner, req)
+        now = time.time()
+        if member.get("key_sent", 0) + RESEND_GAP > now:
+            raise ApiError(429, "Sent a few minutes ago. Ask them to check spam, then try again in 10 minutes.")
+        key = next((lic["key"] for lic in reversed(member.get("licences", [])) if not lic.get("revoked")), None)
+        if not key:
+            raise ApiError(409, "That key was taken back")
+        member["key_sent"] = int(now)
+        self.store.put_user(member)
+        self.mail.send(member["email"], *emails.invite(self.s, owner["email"], member["email"], key,
+                                                       self._link(member)))
         return self._summary(owner)
 
     def uninvite(self, req):
         owner = self._owner(req)
-        email = auth.normalize_email(req.json().get("email"))
-        if email not in owner.get("members", []):
-            raise ApiError(409, "That person isn't on your plan")
-        owner["members"].remove(email)
+        member = self._member_of(owner, req)
+        self._revoke_all(member, by=owner["email"])
+        owner["members"].remove(member["email"])
         self.store.put_user(owner)
-        member = self.store.get_user(email)
-        if member and member.get("role") == "member" and member.get("owner") == owner["email"]:
-            self.store.delete_user(email)
+        self.store.delete_user(member["email"])
         return self._summary(owner)
+
+    # ---- for the desktop app ----
+    def licence_public_key(self, req):
+        return {"algorithm": "ed25519", "public_key": self.public_key, "format": licence.PREFIX}
+
+    def licences_revoked(self, req):
+        return {"revoked": self.store.revoked()}
+
+    def licence_check(self, req):
+        claims = licence.read_key(self.public_key, req.json().get("key")) if self.public_key else None
+        if not claims:
+            return {"valid": False}
+        return {"valid": True, "revoked": claims.get("id") in set(self.store.revoked()), "claims": claims}
 
     def dev_outbox(self, req):
         if not self.s.dev or not hasattr(self.mail, "recent"):

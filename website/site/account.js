@@ -1,11 +1,10 @@
-// Account page: sign in, choose a password, invite family. The token lives in sessionStorage only.
+// Keys page: opened from an emailed link (#link=...), which is swapped for a session kept in sessionStorage.
+// Shows your licence keys and, for the buyer, sends and takes back family keys. No passwords anywhere.
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const panels = ["signin", "forgot", "setpw", "acct"];
 let token = sessionStorage.getItem("kinshelf-token");
-let account = null;
 
-function show(id) { panels.forEach((p) => $("#" + p).classList.toggle("hidden", p !== id)); }
+function show(id) { ["ask", "acct"].forEach((p) => $("#" + p).classList.toggle("hidden", p !== id)); }
 function say(el, text, kind) { el.textContent = text || ""; el.className = "msg" + (kind ? " " + kind : ""); }
 
 async function api(path, body) {
@@ -14,97 +13,101 @@ async function api(path, body) {
   if (body !== undefined) { opts.method = "POST"; opts.body = JSON.stringify(body); }
   const r = await fetch("/api/" + path, opts);
   const data = await r.json().catch(() => ({}));
-  if (r.status === 401 && path !== "login") { signOut(); }
+  if (r.status === 401 && path !== "session") close("Your page timed out. Ask for a new link below.");
   if (!r.ok) throw new Error(data.error || "Something went wrong");
   return data;
 }
 
-function signOut() { token = null; account = null; sessionStorage.removeItem("kinshelf-token"); show("signin"); }
-function keep(t) { token = t; sessionStorage.setItem("kinshelf-token", t); }
+function close(why) {
+  token = null; sessionStorage.removeItem("kinshelf-token");
+  say($("#ask-expired"), why || "", why ? "bad" : "");
+  show("ask");
+}
 
 function render(a) {
-  account = a;
-  if (a.must_change) { askPassword(true); return; }
   show("acct");
-  $("#ac-plan").textContent = a.plan ? a.plan.name : "No plan";
-  $("#ac-hello").textContent = a.role === "owner" ? "Your Kinshelf" : "You're on the family plan";
-  $("#ac-who").textContent = a.role === "owner"
-    ? `Signed in as ${a.email}. Use this email and password in the Kinshelf app.`
-    : `Signed in as ${a.email}. ${a.plan ? a.plan.owner + " shared Kinshelf with you." : ""} Use this email and password in the Kinshelf app.`;
   const owner = a.role === "owner";
+  $("#ac-plan").textContent = a.plan ? `Kinshelf ${a.plan.name}` : "No plan";
+  $("#ac-hello").textContent = owner ? "Your Kinshelf keys" : "Your key from the family";
+  $("#ac-who").textContent = owner
+    ? `For ${a.email}. Each key works on ${a.plan ? a.plan.pcs : 2} of your computers.`
+    : `For ${a.email}. ${a.plan ? a.plan.owner + " sent you this key." : ""}`;
+  $("#ac-presale").classList.toggle("hidden", !a.presale);
+  const keys = a.keys.filter((k) => !k.revoked);
+  $("#ac-keys").innerHTML = keys.length ? keys.map((k, i) => `
+      <label>${esc(k.tier)} key · ${esc(k.issued)}</label>
+      <div class="keybox" id="key-${i}">${esc(k.key)}</div>
+      <div class="keyrow"><button class="btn small" data-copy="key-${i}">Copy key</button><span class="fine" id="copied-${i}"></span></div>`).join("")
+    : '<p class="fine">No keys on this email yet.</p>';
   $("#ac-owner").classList.toggle("hidden", !owner || !a.invites_allowed);
-  if (owner) {
-    $("#ac-count").textContent = `(${a.members.length} of ${a.invites_allowed} used)`;
+  if (owner && a.invites_allowed) {
+    $("#ac-count").textContent = `(${a.members.length} of ${a.invites_allowed} sent)`;
     $("#ac-members").innerHTML = a.members.length ? a.members.map((m) => `
-      <li><span>${esc(m.email)} <span class="pill ${m.joined ? "ok" : "wait"}">${m.joined ? "Joined" : "Invited"}</span></span>
-      <button class="btn small ghost" data-remove="${esc(m.email)}">Take back</button></li>`).join("")
-      : '<li class="fine">Nobody yet.</li>';
+      <li><span>${esc(m.email)}</span>
+      <span style="display:flex; gap:8px"><button class="btn small ghost" data-resend="${esc(m.email)}">Send again</button>
+      <button class="btn small ghost" data-remove="${esc(m.email)}">Take back</button></span></li>`).join("")
+      : '<li class="fine">No family keys sent yet.</li>';
     $("#invite").classList.toggle("hidden", a.members.length >= a.invites_allowed);
   }
 }
 
-function askPassword(first) {
-  show("setpw");
-  $("#sp-user").value = account ? account.email : "";
-  $("#sp-kicker").textContent = first ? "One more step" : "Change password";
-  $("#sp-title").textContent = first ? "Choose your password" : "New password";
-  $("#sp-current-box").classList.toggle("hidden", first);
-  $("#sp-current").required = !first;
-  $("#sp-cancel").classList.toggle("hidden", first);
-  say($("#sp-msg"));
-}
-
-$("#signin").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  say($("#si-msg"), "Signing in…");
-  try {
-    const d = await api("login", { email: $("#si-email").value, password: $("#si-pw").value });
-    keep(d.token); $("#si-pw").value = ""; say($("#si-msg")); render(d.account);
-  } catch (err) { say($("#si-msg"), err.message, "bad"); }
-});
-
-$("#forgot-link").addEventListener("click", (e) => { e.preventDefault(); $("#fg-email").value = $("#si-email").value; show("forgot"); });
-document.querySelectorAll("[data-show]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); show(a.dataset.show); }));
-
-$("#forgot").addEventListener("submit", async (e) => {
+$("#ask").addEventListener("submit", async (e) => {
   e.preventDefault();
   try {
-    await api("password/forgot", { email: $("#fg-email").value });
-    say($("#fg-msg"), "If that email has a Kinshelf account, a temporary password is on its way.", "good");
-  } catch (err) { say($("#fg-msg"), err.message, "bad"); }
+    await api("link", { email: $("#ask-email").value });
+    say($("#ask-msg"), "If that email has a Kinshelf key, a link is on its way. Check spam too.", "good");
+    if (location.port) $("#ask-msg").innerHTML += ' Local test: see the <a href="/dev-inbox.html">mock mailbox</a>.';
+  } catch (err) { say($("#ask-msg"), err.message, "bad"); }
 });
 
-$("#setpw").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  if ($("#sp-new").value !== $("#sp-new2").value) { say($("#sp-msg"), "The two passwords don't match", "bad"); return; }
-  try {
-    const d = await api("password", { new_password: $("#sp-new").value, current_password: $("#sp-current").value });
-    keep(d.token); ["#sp-new", "#sp-new2", "#sp-current"].forEach((s) => ($(s).value = ""));
-    render(d.account);
-  } catch (err) { say($("#sp-msg"), err.message, "bad"); }
+document.addEventListener("click", async (e) => {
+  const copy = e.target.closest("[data-copy]");
+  if (copy) {
+    const n = copy.dataset.copy.split("-")[1];
+    try { await navigator.clipboard.writeText($("#" + copy.dataset.copy).textContent); $("#copied-" + n).textContent = "Copied."; }
+    catch (err) { $("#copied-" + n).textContent = "Select the key and copy it with Ctrl+C."; }
+  }
+  const resend = e.target.closest("[data-resend]");
+  if (resend) {
+    try { render(await api("invites/resend", { email: resend.dataset.resend })); say($("#iv-msg"), `Sent ${resend.dataset.resend} their key again.`, "good"); }
+    catch (err) { say($("#iv-msg"), err.message, "bad"); }
+  }
+  const remove = e.target.closest("[data-remove]");
+  if (remove) {
+    if (!confirm(`Take back the key you sent ${remove.dataset.remove}? It stops working and you can send it to someone else.`)) return;
+    try { render(await api("invites/remove", { email: remove.dataset.remove })); say($("#iv-msg"), "Key taken back. You can send it to someone else.", "good"); }
+    catch (err) { say($("#iv-msg"), err.message, "bad"); }
+  }
 });
-$("#sp-cancel").addEventListener("click", (e) => { e.preventDefault(); render(account); });
-$("#change-pw").addEventListener("click", (e) => { e.preventDefault(); askPassword(false); });
-$("#signout").addEventListener("click", (e) => { e.preventDefault(); signOut(); });
 
 $("#invite").addEventListener("submit", async (e) => {
   e.preventDefault();
   const email = $("#iv-email").value;
   try {
     const a = await api("invites", { email });
-    $("#iv-email").value = ""; render(a); say($("#iv-msg"), `Invite sent to ${email}.`, "good");
+    $("#iv-email").value = ""; render(a); say($("#iv-msg"), `Key sent to ${email}.`, "good");
   } catch (err) { say($("#iv-msg"), err.message, "bad"); }
 });
 
-$("#ac-members").addEventListener("click", async (e) => {
-  const b = e.target.closest("[data-remove]");
-  if (!b) return;
-  if (!confirm(`Take back the invite for ${b.dataset.remove}? They won't be able to sign in any more.`)) return;
-  try { render(await api("invites/remove", { email: b.dataset.remove })); say($("#iv-msg"), "Invite taken back. That seat is free again.", "good"); }
-  catch (err) { say($("#iv-msg"), err.message, "bad"); }
+$("#signout").addEventListener("click", (e) => { e.preventDefault(); close(); });
+$("#signout-all").addEventListener("click", async (e) => {
+  e.preventDefault();
+  if (!confirm("Every link we've emailed you, and this page on any other device, will stop working. Continue?")) return;
+  try { await api("signout", {}); } catch (err) { /* closing anyway */ }
+  close("Signed out everywhere. Ask for a new link any time.");
 });
 
 (async () => {
-  if (!token) { show("signin"); return; }
-  try { render(await api("account")); } catch (e) { signOut(); }
+  const link = new URLSearchParams(location.hash.slice(1)).get("link");
+  if (link) {
+    history.replaceState(null, "", location.pathname);   // keep the link out of history and bookmarks
+    try {
+      const d = await api("session", { link });
+      token = d.token; sessionStorage.setItem("kinshelf-token", token);
+      render(d.account);
+    } catch (err) { close(err.message); }
+    return;
+  }
+  if (!token) { show("ask"); return; }
+  try { render(await api("account")); } catch (e) { close(); }
 })();

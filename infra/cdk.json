@@ -7,6 +7,9 @@
     "domainName": "",
     "certificateArn": "",
     "alertEmail": "",
+    "paddleEnv": "sandbox",
+    "paddleClientToken": "",
+    "paddlePrices": {"personal": "", "family": ""},
     "monthlyBudgetUsd": 5
   }
 }
