@@ -18,6 +18,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `claude_tags.py` work list out, tag files in, known places, review queue
   * `faces.py` face finding (OpenCV YuNet + SFace), look-alike groups, naming and matching; resumes after restart (`meta.faces_state`)
   * `people.py` one name per person: split "A and B", merge, delete, tidy-up suggestions
+  * `diag.py` error ids with stack traces, "Copy diagnostics" report, watches every catalog save (who holds the
+    write lock, saves over 2 s logged), finds other copies of the app still running
   * `updater.py` in-app updates from GitHub releases (download, verify, swap exe, restart)
   * `posters.py` background video previews for videos scanned without ffmpeg
   * `lineage.py` original path/name/fingerprint of every photo the app changes (`lineage.record` before,
@@ -42,6 +44,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs, Manage hub `TOOLS`),
     `suggest.js` search suggestions, `home.js` On this day, `keys.js` shortcuts, `gallery.js` tile size
 * `docs/claude-tags-format.md` the contract for nightly tagging runs.
+* `website/` the Kinshelf marketing and purchase site (static `site/`, Python `backend/`, `dev_server.py` runs it
+  locally with fake payments and email); `infra/` its AWS CDK stack. Separate from the app: they don't import
+  `familyphotos`, and prices live only in `website/backend/tiers.json`.
 
 ## Rules
 
@@ -78,4 +83,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * Work that reads files ahead of a slower step uses `jobs.prefetch`, not `ThreadPoolExecutor.map`.
 * Background jobs commit after every item (never hold the catalog's write lock across a batch, a pause or a
   memory slowdown); the family's own changes run inside `jobs.user_action()` and come first.
+* Errors shown to the family carry an `error_id` from `diag.record` (the page shows "Copy error details"); catalog
+  connections are opened through `Library.conn()` (or passed to `diag.watch`) so a lock can be traced.
+* An update must leave only one copy running: `restart_into` stops every job and the old copy exits for sure.
 * Run `python -m pytest -q` before every commit.

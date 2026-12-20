@@ -322,3 +322,27 @@ def test_deleting_a_photo_while_faces_are_found(lib):
         gate.set()
         job._thread.join(60)
     assert job.state == "done", job.message
+
+
+def test_photo_deleted_while_faces_are_checked(lib):
+    """Ben's case: a photo deleted from the app while face finding still had it on its list stopped the whole
+    run with "FOREIGN KEY constraint failed". The deleted photo is skipped and the rest are checked."""
+    from familyphotos import dupes
+
+    gone = []
+
+    class Deleting(FakeEngine):
+        def analyze(self, img, hint=""):
+            if not gone:
+                other = Library(lib.drive_root, lib.lib_dir)
+                rows = other.conn().execute("SELECT id, path FROM photos WHERE path!=? AND kind='photo'", (hint,)).fetchall()
+                victim = next(r for r in rows if r["path"] in CAST)
+                dupes.delete_files(other, [victim["id"]])
+                gone.append(victim["path"])
+                other.close()
+            return super().analyze(img, hint)
+
+    job, _ = run_faces(lib, Deleting())
+    assert gone and job.state == "done", job.message
+    left = {r[0] for r in lib.conn().execute("SELECT p.path FROM faces f JOIN photos p ON p.id=f.photo_id")}
+    assert gone[0] not in left and len(left) >= 3

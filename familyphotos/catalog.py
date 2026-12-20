@@ -21,7 +21,7 @@ import threading
 import uuid
 from datetime import datetime
 
-from . import paths
+from . import diag, paths
 
 SCHEMA_VERSION = 1
 
@@ -179,6 +179,7 @@ class Library:
         c = getattr(self._local, "conn", None)
         if c is None:
             c = sqlite3.connect(self.db_path, timeout=30)
+            diag.watch(c)  # notes who is saving, so a "database is locked" can say what held the catalog
             c.row_factory = sqlite3.Row
             c.execute("PRAGMA foreign_keys = ON")
             # fewer trips to a slow external drive: big page cache, memory-mapped reads
