@@ -83,6 +83,8 @@ jobs:
           Stop-Process -Id $p.Id -Force
       - name: Smoke test an in-app update (download, swap, restart)
         run: python tests/smoke_update.py "dist/Kinshelf.exe"
+      - name: Smoke test an in-app update with the desktop window open (the old copy must exit)
+        run: python tests/smoke_update.py "dist/Kinshelf.exe" --window
       # Installs from before the rename must still find, install and restart into Kinshelf.exe.
       - name: Smoke test updating the last released exe to this one
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository

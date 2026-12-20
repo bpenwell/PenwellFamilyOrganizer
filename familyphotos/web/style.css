@@ -412,3 +412,11 @@ td.row-actions { white-space: nowrap; }
 td.row-actions button { margin-right: 4px; }
 .people-note { width: 100%; margin-bottom: 6px; font-size: 13px; }
 .people-note .link { font-weight: 600; padding-left: 0; }
+
+/* error details and diagnostics */
+#toast.has-error { pointer-events: auto; }
+#toast .copy-details { color: inherit; text-decoration: underline; margin-left: 4px; }
+.diag-text { width: 100%; min-height: 240px; max-height: 50vh; overflow: auto; font: 11px/1.4 ui-monospace, Consolas, monospace; white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+.other-copies { border: 1px solid var(--warn); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; display: grid; gap: 6px; justify-items: start; }
+.other-copies b { color: var(--warn); }
+.save-state { min-width: 56px; display: inline-block; } .save-state.ok { color: var(--accent); }

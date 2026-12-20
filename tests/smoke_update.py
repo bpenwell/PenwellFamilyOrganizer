@@ -42,7 +42,14 @@ def wait_for(fn, secs, what):
     raise SystemExit(f"FAILED waiting for {what}")
 
 
-def main(src, new=None):
+def alive(pid):
+    out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
+    return str(pid) in out
+
+
+def main(src, new=None, window=False):
+    """window=True runs the copy with its desktop window, as the family uses it, and checks that the old copy
+    really exits after the update (a copy left running keeps the catalog busy: "database is locked")."""
     work = tempfile.mkdtemp()
     exe = os.path.join(work, "Family Photos.exe")
     shutil.copy(src, exe)
@@ -74,6 +81,9 @@ def main(src, new=None):
 
     env = dict(os.environ, FAMILYPHOTOS_UPDATE_URL=base + "/latest", FAMILYPHOTOS_NO_BROWSER="1",
                FAMILYPHOTOS_ROOTS=roots, FAMILYPHOTOS_NO_AUTOIMPORT="1", FAMILYPHOTOS_DATA=os.path.join(work, "data"))
+    if window:
+        env.pop("FAMILYPHOTOS_NO_BROWSER")
+        env.pop("FAMILYPHOTOS_NO_WINDOW", None)
     first = subprocess.Popen([exe, "--port", str(PORT)], env=env, cwd=work)
     st = wait_for(lambda: call("/api/status"), 60, "first start")
     pid1 = st["pid"]
@@ -90,7 +100,15 @@ def main(src, new=None):
     if new:
         assert open(exe, "rb").read() == payload, "the installed file isn't the new exe"
         assert os.path.isdir(os.path.join(work, "data")), "the new version lost the settings folder"
-    first.wait(timeout=30)
+    try:
+        first.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"FAILED: the old copy (pid {first.pid}) is still running 30 s after the update")
+    end = time.time() + 30
+    while alive(pid1) and time.time() < end:
+        time.sleep(1)
+    if alive(pid1):
+        raise SystemExit(f"FAILED: the old copy's app process (pid {pid1}) is still running after the update")
     wait_for(lambda: not os.path.exists(exe + ".old"), 60, "old exe cleanup")
     assert os.path.exists(exe) and not os.path.exists(exe + ".download")
     subprocess.run(["taskkill", "/F", "/T", "/PID", str(st2["pid"])], check=False)
@@ -98,4 +116,5 @@ def main(src, new=None):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
+    args = [a for a in sys.argv[1:] if a != "--window"]
+    main(args[0], args[1] if len(args) > 1 else None, window="--window" in sys.argv)

@@ -1,0 +1,367 @@
+"""Error details and diagnostics the family can copy and send.
+
+* Every catalog connection is watched (`watch`): when it starts saving, what it saves first and on which
+  thread. A save held for more than a couple of seconds is noted with what that thread was doing, so a
+  "database is locked" can name what held the catalog.
+* `record` keeps the last errors with their full stack trace; the page shows a "Copy error details" button.
+* `report` puts it all in one plain-text block: version, system, catalog, running jobs, lock holders, other
+  copies of the app still running, recent errors and the end of the log. No photo or file contents.
+"""
+from __future__ import annotations
+
+import collections
+import itertools
+import os
+import platform
+import sqlite3
+import sys
+import threading
+import time
+import traceback
+import weakref
+
+LONG_HOLD = 2.0  # seconds a save may hold the catalog before it's noted
+
+_conns: dict[int, dict] = {}
+_conns_lock = threading.Lock()
+_errors: collections.deque = collections.deque(maxlen=25)
+_long_holds: collections.deque = collections.deque(maxlen=25)
+_ids = itertools.count(1)
+_watchdog: list = []
+
+
+# --------------------------------------------------------------------------- who is saving
+def watch(conn: sqlite3.Connection, what: str = "") -> sqlite3.Connection:
+    """Note when this connection starts and finishes saving (cheap: a few attribute writes a statement)."""
+    t = threading.current_thread()
+    rec = {"thread": t.name, "tid": t.ident, "what": what, "since": None, "sql": None, "noted": None}
+    key = id(conn)
+
+    def trace(stmt: str) -> None:
+        head = stmt[:8].upper()
+        if head.startswith("BEGIN"):
+            rec["since"] = time.monotonic()
+            rec["sql"] = None
+            rec["noted"] = None
+        elif rec["since"] is None:
+            return
+        elif head.startswith(("COMMIT", "ROLLBACK", "END")):
+            n = rec["noted"]
+            if n is not None:
+                n["held_s"] = round(time.monotonic() - rec["since"], 1)
+                n["open"] = False
+            rec["since"] = None
+        elif rec["sql"] is None:
+            rec["sql"] = " ".join(stmt.split())[:240]
+
+    try:
+        conn.set_trace_callback(trace)
+    except Exception:
+        return conn
+
+    def gone(_ref, key=key):
+        with _conns_lock:
+            _conns.pop(key, None)
+
+    try:
+        rec["ref"] = weakref.ref(conn, gone)
+    except TypeError:
+        rec["ref"] = lambda: conn
+    with _conns_lock:
+        _conns[key] = rec
+    _start_watchdog()
+    return conn
+
+
+def _where(tid: int | None) -> list[str]:
+    """What a thread is doing right now, innermost app lines last."""
+    f = sys._current_frames().get(tid) if tid else None
+    if f is None:
+        return []
+    out = []
+    for fs in traceback.extract_stack(f)[-14:]:
+        name = fs.filename.replace("\\", "/")
+        if "familyphotos/" in name:
+            name = "familyphotos/" + name.split("familyphotos/")[-1]
+        else:
+            name = os.path.basename(name)
+        out.append(f"{name}:{fs.lineno} in {fs.name}")
+    return out
+
+
+def _job_name(stack: list[str]) -> str:
+    for line in reversed(stack):
+        for mod, label in (("faces.py", "Face finding"), ("scanner.py", "Scan"), ("dupes.py", "Duplicates / delete"),
+                           ("blur.py", "Blur check"), ("posters.py", "Video previews"), ("transcribe.py", "Tape transcription"),
+                           ("claude_tags.py", "Claude tags import"), ("thumbcache.py", "Previews"),
+                           ("server.py", "Your change in the app")):
+            if f"familyphotos/{mod}" in line:
+                return label
+    return ""
+
+
+def holders(exclude_current: bool = True) -> list[dict]:
+    """Connections in this app that are saving right now, longest first."""
+    me = threading.get_ident()
+    now = time.monotonic()
+    out = []
+    with _conns_lock:
+        recs = list(_conns.values())
+    for rec in recs:
+        if rec["since"] is None or (exclude_current and rec["tid"] == me):
+            continue
+        stack = _where(rec["tid"])
+        out.append({"thread": rec["thread"], "what": rec["what"] or _job_name(stack), "for_s": round(now - rec["since"], 1),
+                    "first_statement": rec["sql"], "doing_now": stack})
+    return sorted(out, key=lambda h: -h["for_s"])
+
+
+def _watch_loop() -> None:
+    while True:
+        time.sleep(0.5)
+        now = time.monotonic()
+        with _conns_lock:
+            recs = list(_conns.values())
+        for rec in recs:
+            since = rec["since"]
+            if since is None or rec["noted"] is not None or now - since < LONG_HOLD:
+                continue
+            stack = _where(rec["tid"])
+            n = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "thread": rec["thread"], "what": rec["what"] or _job_name(stack),
+                 "held_s": round(now - since, 1), "open": True, "first_statement": rec["sql"], "doing_then": stack}
+            rec["noted"] = n
+            _long_holds.append(n)
+            try:
+                import logging
+
+                logging.getLogger("familyphotos").warning(
+                    "catalog held for %.1fs by %s (%s): %s | %s", n["held_s"], n["what"] or "?", n["thread"],
+                    n["first_statement"], " <- ".join(reversed(stack[-4:])))
+            except Exception:
+                pass
+
+
+def _start_watchdog() -> None:
+    if not _watchdog:
+        with _conns_lock:
+            if not _watchdog:
+                t = threading.Thread(target=_watch_loop, name="catalog-watch", daemon=True)
+                _watchdog.append(t)
+                t.start()
+
+
+# --------------------------------------------------------------------------- other copies of the app
+_EXE_NAMES = ("kinshelf.exe", "family photos.exe", "familyphotos.exe")
+
+
+def _list_processes() -> list[tuple[int, int, str]]:
+    """(pid, parent pid, exe name) of every process (Windows only)."""
+    if sys.platform != "win32":
+        return []
+    import ctypes
+    from ctypes import wintypes as wt
+
+    class PE(ctypes.Structure):
+        _fields_ = [("dwSize", wt.DWORD), ("cntUsage", wt.DWORD), ("th32ProcessID", wt.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wt.DWORD), ("cntThreads", wt.DWORD),
+                    ("th32ParentProcessID", wt.DWORD), ("pcPriClassBase", ctypes.c_long), ("dwFlags", wt.DWORD),
+                    ("szExeFile", ctypes.c_wchar * 260)]
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateToolhelp32Snapshot.restype = wt.HANDLE
+    k32.CreateToolhelp32Snapshot.argtypes = [wt.DWORD, wt.DWORD]
+    k32.Process32FirstW.argtypes = [wt.HANDLE, ctypes.POINTER(PE)]
+    k32.Process32NextW.argtypes = [wt.HANDLE, ctypes.POINTER(PE)]
+    k32.CloseHandle.argtypes = [wt.HANDLE]
+    snap = k32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if not snap or snap == wt.HANDLE(-1).value:
+        return []
+    out = []
+    try:
+        e = PE()
+        e.dwSize = ctypes.sizeof(PE)
+        ok = k32.Process32FirstW(snap, ctypes.byref(e))
+        while ok:
+            out.append((int(e.th32ProcessID), int(e.th32ParentProcessID), e.szExeFile))
+            ok = k32.Process32NextW(snap, ctypes.byref(e))
+    finally:
+        k32.CloseHandle(snap)
+    return out
+
+
+def other_copies() -> list[dict]:
+    """Other copies of Kinshelf (or Family Photos) running on this computer, e.g. one left over from an update.
+    A copy is its own process plus the small launcher process the exe starts first."""
+    try:
+        procs = _list_processes()
+    except Exception:
+        return []
+    me, parent = os.getpid(), os.getppid()
+    ours = {me, parent}
+    app = {pid: (ppid, name) for pid, ppid, name in procs if name.lower() in _EXE_NAMES}
+    others = {pid: v for pid, v in app.items() if pid not in ours and v[0] != me}
+    copies = []
+    for pid, (ppid, name) in others.items():
+        if ppid in others:
+            continue  # the app half of a copy: listed with its launcher
+        kids = [k for k, v in others.items() if v[0] == pid]
+        copies.append({"name": name, "pids": [pid] + kids})
+    return copies
+
+
+def close_other_copies() -> int:
+    """End the other copies (the family asked for it on screen). Returns how many processes were ended."""
+    if sys.platform != "win32":
+        return 0
+    import ctypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    n = 0
+    for c in other_copies():
+        for pid in reversed(c["pids"]):
+            h = k32.OpenProcess(0x0001, False, pid)  # PROCESS_TERMINATE
+            if h:
+                if k32.TerminateProcess(h, 0):
+                    n += 1
+                k32.CloseHandle(h)
+    return n
+
+
+# --------------------------------------------------------------------------- lock errors in plain words
+def is_lock_error(e: BaseException) -> bool:
+    return isinstance(e, sqlite3.OperationalError) and ("locked" in str(e) or "busy" in str(e))
+
+
+def explain_lock() -> str:
+    """What was holding the catalog, in a sentence the family can act on."""
+    copies = other_copies()
+    h = holders()
+    if copies:
+        n = len(copies)
+        return (f"{'Another copy' if n == 1 else f'{n} other copies'} of Kinshelf {'is' if n == 1 else 'are'} still running "
+                "on this computer (often one left behind by an update) and using the catalog. "
+                "Close it from Manage › Activity or restart the computer.")
+    if h:
+        top = h[0]
+        what = top["what"] or "A background task"
+        return f"{what} was saving to the catalog ({top['for_s']:.0f} s so far)."
+    return ("Nothing in this window was saving, so another program had the catalog open: a backup or sync "
+            "program (OneDrive, Dropbox, antivirus) or another copy of the app.")
+
+
+# --------------------------------------------------------------------------- recent errors
+def record(where: str, exc: BaseException | None = None, message: str = "") -> str:
+    """Keep this error with its stack trace and what held the catalog. Returns its id for the page."""
+    eid = f"E{next(_ids)}"
+    tb = "".join(traceback.format_exception(exc)) if exc is not None else ""
+    entry = {"id": eid, "at": time.strftime("%Y-%m-%d %H:%M:%S"), "where": where,
+             "message": message or (f"{type(exc).__name__}: {exc}" if exc is not None else ""), "traceback": tb}
+    if exc is not None and is_lock_error(exc):
+        entry["lock"] = {"explained": explain_lock(), "holders": holders(), "other_copies": other_copies()}
+    _errors.append(entry)
+    try:
+        import logging
+
+        logging.getLogger("familyphotos").error("%s %s: %s\n%s", eid, where, entry["message"], tb)
+    except Exception:
+        pass
+    return eid
+
+
+def errors() -> list[dict]:
+    return list(_errors)
+
+
+# --------------------------------------------------------------------------- the copyable report
+def _log_tail(lines: int = 150) -> list[str]:
+    try:
+        from . import paths
+
+        path = os.path.join(paths.app_data_dir(), "family-photos.log")
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 120_000))
+            return f.read().decode("utf-8", "replace").splitlines()[-lines:]
+    except OSError:
+        return []
+
+
+def _catalog_info(lib) -> dict:
+    out = {"catalog": lib.db_path, "stored_on": (lib.info or {}).get("stored_on")}
+    try:
+        c = sqlite3.connect(lib.db_path, timeout=2)
+        out["journal_mode"] = c.execute("PRAGMA journal_mode").fetchone()[0]
+        out["photos"] = c.execute("SELECT COUNT(*) FROM photos").fetchone()[0]
+        c.close()
+    except sqlite3.Error as e:
+        out["catalog_error"] = str(e)
+    for suffix in ("", "-wal", "-shm"):
+        try:
+            out[f"size{suffix or '_db'}"] = os.path.getsize(lib.db_path + suffix)
+        except OSError:
+            pass
+    return out
+
+
+def report(lib=None, drive: dict | None = None, error_id: str | None = None, extra: dict | None = None) -> str:
+    """Everything useful for finding a problem, as text to paste into a message."""
+    from . import __version__, jobs
+
+    lines = [f"Kinshelf {__version__} diagnostics, {time.strftime('%Y-%m-%d %H:%M:%S %Z')}",
+             f"System: {platform.platform()}, Python {platform.python_version()}, SQLite {sqlite3.sqlite_version}, "
+             f"{'exe' if getattr(sys, 'frozen', False) else 'source'}, process {os.getpid()}"]
+
+    def section(title, body):
+        lines.append("")
+        lines.append(f"== {title}")
+        if isinstance(body, str):
+            lines.append(body)
+        else:
+            lines.extend(body)
+
+    errs = errors()
+    if error_id:
+        picked = [e for e in errs if e["id"] == error_id]
+        errs = picked + [e for e in errs if e["id"] != error_id]
+    if errs:
+        body = []
+        for e in reversed(errs[-8:]) if not error_id else errs[:8]:
+            body.append(f"[{e['id']} {e['at']}] {e['where']}: {e['message']}")
+            if e.get("lock"):
+                body.append(f"  Catalog busy: {e['lock']['explained']}")
+                for hd in e["lock"]["holders"]:
+                    body.append(f"  held by {hd['what'] or hd['thread']} for {hd['for_s']} s, first: {hd['first_statement']}")
+                    body.extend(f"    {s}" for s in hd["doing_now"][-6:])
+            if e["traceback"]:
+                body.extend("  " + ln for ln in e["traceback"].rstrip().splitlines())
+        section("Errors (newest first)" if not error_id else f"Error {error_id} first, then others", body)
+    if lib is not None:
+        info = _catalog_info(lib)
+        section("Library", [f"{k}: {v}" for k, v in info.items()])
+    if drive:
+        section("Drive", [f"{k}: {drive.get(k)}" for k in ("root", "label", "fs", "kind", "free", "total") if k in drive])
+    try:
+        m = jobs.memory_status()
+        section("Limits", f"processor {jobs.cpu_limit()}% (whole app capped: {jobs.whole_app_limited()}), "
+                          f"memory limit {jobs.mem_limit()}%, computer memory {m.get('computer_pct')}%, "
+                          f"app memory {round((m.get('app_bytes') or 0) / 1e6)} MB")
+    except Exception:
+        pass
+    js = []
+    for j in jobs.all_status():
+        js.append(f"{j.get('title') or j.get('key')}: {j.get('state')} {j.get('done', '')}/{j.get('total', '')} {j.get('note') or ''}".rstrip())
+    section("Background jobs", js or ["none"])
+    for k, v in (extra or {}).items():
+        section(k, v if isinstance(v, (list, str)) else [str(v)])
+    h = holders(exclude_current=True)
+    section("Saving to the catalog right now", [f"{x['what'] or x['thread']} for {x['for_s']} s: {x['first_statement']}"
+                                                 for x in h] or ["nothing"])
+    lh = list(_long_holds)
+    section("Long saves (over 2 s)", [f"{x['at']} {x['what'] or x['thread']} held it {x['held_s']} s"
+                                      f"{' (still going)' if x['open'] else ''}: {x['first_statement']} | "
+                                      + " <- ".join(reversed(x["doing_then"][-4:])) for x in lh] or ["none"])
+    cp = other_copies()
+    section("Other copies of the app running", [f"{c['name']} (process {', '.join(map(str, c['pids']))})" for c in cp]
+            or ["none" if sys.platform == "win32" else "not checked on this system"])
+    section("Recent log", _log_tail())
+    return "\n".join(lines)

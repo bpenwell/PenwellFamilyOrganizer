@@ -24,6 +24,7 @@ Rules kept here
 from __future__ import annotations
 
 import hashlib
+import sqlite3
 import io
 import os
 import sys
@@ -564,11 +565,13 @@ def _set_wanted(db_path: str, value: str) -> None:
     """Remember whether face finding should carry on (running / paused) the next time the app opens, so a
     pause, closing the app or an update never loses its place. The photos already checked are kept anyway
     (face_scans), so it carries on with the next photo rather than starting over."""
-    import sqlite3
-
     try:
-        with sqlite3.connect(db_path, timeout=10) as c:
-            c.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('faces_state', ?)", (value,))
+        c = sqlite3.connect(db_path, timeout=30)
+        try:
+            with c:
+                c.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('faces_state', ?)", (value,))
+        finally:
+            c.close()
     except sqlite3.Error:
         pass
 
@@ -636,6 +639,7 @@ class FaceJob:
             "memory_note": self.ctl.memory_note if self.active else "",
             "paused": self.ctl.paused, "eta_seconds": self.ctl.status()["eta_seconds"] if self.state == "finding" else None,
             "elapsed": round((self.finished or time.time()) - self.started, 1),
+            "error_id": getattr(self, "error_id", None),
         }
 
     def _todo(self) -> list:
@@ -701,7 +705,12 @@ class FaceJob:
                 else:
                     self.errors += 1
                 img = None
-                crops.extend(self._save(r, found, src))
+                try:
+                    crops.extend(self._save(r, found, src))
+                except sqlite3.IntegrityError:
+                    # the photo was deleted from the app while it waited its turn here: nothing to save
+                    c.rollback()
+                    found = []
                 self.faces += len(found)
                 found = []
                 self.done += 1
@@ -728,8 +737,12 @@ class FaceJob:
             self.message = (f"Checked {self.done:,} photos and found {self.faces:,} new faces. "
                             f"{m['auto']:,} faces matched to people you've named, {g:,} groups to name.")
         except Exception as e:
+            from . import diag
+
             self.state = "error"
-            self.message = f"{type(e).__name__}: {e}"
+            self.error_id = diag.record("Face finding", e)
+            self.message = (f"Stopped: the catalog was busy. {diag.explain_lock()}" if diag.is_lock_error(e)
+                            else f"{type(e).__name__}: {e}")
         finally:
             if self.state == "done":
                 _set_wanted(self.lib.db_path, "done")
