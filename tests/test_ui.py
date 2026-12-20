@@ -315,10 +315,17 @@ def test_background_work_pause_and_limit(page):
         page.locator(".modal .job", has_text="Test task").locator("button", has_text="Resume").click()
         page.wait_for_timeout(300)
         assert not job.paused
-        page.locator(".modal input[type=range]").fill("30")
-        page.locator(".modal input[type=range]").dispatch_event("change")
+        cpu = page.get_by_label("Processor limit for Family Photos")
+        cpu.fill("30")
+        cpu.dispatch_event("change")
         page.wait_for_timeout(300)
         assert jobs.cpu_limit() == 30
+        mem = page.get_by_label("Memory limit for Family Photos")
+        mem.fill("25")
+        mem.dispatch_event("change")
+        page.wait_for_timeout(300)
+        assert jobs.mem_limit() == 25
+        jobs.set_mem_limit(jobs.DEFAULT_MEM_LIMIT)
         page.locator(".modal .job", has_text="Test task").locator("button", has_text="Stop").click()
         t.join(5)
         assert not t.is_alive()
