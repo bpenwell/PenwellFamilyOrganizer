@@ -1,5 +1,9 @@
 # Notes for Claude
 
+The app is called **Kinshelf** (it was *Family Photos* up to 1.9). Keep the internal names (`familyphotos`
+package, `FAMILYPHOTOS_*`, `%LOCALAPPDATA%\FamilyPhotos`, the `FamilyPhotos/` server header) so old installs keep working.
+Releases must carry exactly one `.exe` (copies from before the rename take the first one they find).
+
 This repo is public. Never commit photos, catalogs, thumbnails, real family names, birth dates or
 place names from the family's library. Test data comes from `tests/sample_drive.py` only.
 
@@ -30,6 +34,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     items ahead (never `pool.map`, which reads everything at once); memory limit and whole-app CPU cap
   * `transcribe.py` speech to text for videos (whisper.cpp on this computer, 5-minute pieces, resumable),
     imports tapes the old transcribe.ps1 finished; segments in `transcript_segments`, .srt files in `_PhotoLibrary/transcripts`
+  * `assets/` Kinshelf icon (`kinshelf.ico`, made from `web/logo.svg` by `tools/make_icons.py`)
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs, Manage hub `TOOLS`),
     `suggest.js` search suggestions, `home.js` On this day, `keys.js` shortcuts, `gallery.js` tile size
 * `docs/claude-tags-format.md` the contract for nightly tagging runs.

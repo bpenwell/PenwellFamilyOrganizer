@@ -1,6 +1,6 @@
-"""Update Family Photos from its GitHub releases, from inside the app.
+"""Update Kinshelf from its GitHub releases, from inside the app.
 
-How an update works (Windows, 'Family Photos.exe' only):
+How an update works (Windows, 'Kinshelf.exe' only; copies from before the rename are 'Family Photos.exe'):
   1. download the new exe next to the running one as '<name>.exe.download'
   2. check it: size matches, SHA-256 matches GitHub's digest when GitHub gives one, starts with 'MZ'
   3. rename the running exe to '<name>.exe.old' (Windows allows renaming a running program)
@@ -9,6 +9,10 @@ How an update works (Windows, 'Family Photos.exe' only):
   5. this one shuts down; the browser page reloads itself when the new version answers.
 If anything fails before step 4 finishes, the old exe is put back.
 The '.old' file is deleted the next time the app starts.
+
+The new exe always takes the running file's name, so a copy installed as 'Family Photos.exe' keeps that
+name (and any shortcut to it) after updating to Kinshelf. Releases carry exactly one .exe: copies from
+before the rename look for 'Family Photos' in the asset name and otherwise take the first .exe.
 """
 from __future__ import annotations
 
@@ -54,7 +58,7 @@ def is_newer(latest: str, current: str = __version__) -> bool:
 
 
 def exe_path() -> str | None:
-    """The running 'Family Photos.exe', or None when running from source.
+    """The running 'Kinshelf.exe' (or 'Family Photos.exe'), or None when running from source.
     FAMILYPHOTOS_EXE lets tests point at a stand-in file."""
     if os.environ.get("FAMILYPHOTOS_EXE"):
         return os.environ["FAMILYPHOTOS_EXE"]
@@ -99,9 +103,11 @@ def pick_asset(release: dict) -> dict | None:
     exes = [a for a in release.get("assets") or [] if str(a.get("name", "")).lower().endswith(".exe")]
     if not exes:
         return None
-    for a in exes:  # GitHub turns the space in 'Family Photos.exe' into a dot
-        if a["name"].lower().replace(".", " ").startswith("family photos"):
-            return a
+    # GitHub turns the space in 'Family Photos.exe' into a dot
+    for want in ("kinshelf", "family photos"):
+        for a in exes:
+            if a["name"].lower().replace(".", " ").startswith(want):
+                return a
     return exes[0]
 
 

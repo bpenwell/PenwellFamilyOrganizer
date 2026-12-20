@@ -1,7 +1,10 @@
-# Family Photos
+<p align="center"><img src="assets/kinshelf-256.png" width="128" height="128" alt="Kinshelf logo: two photo albums and a framed photo on a shelf"></p>
 
-A portable photo viewer and organizer that lives on each family photo drive.
-Plug in a drive, double-click **Family Photos.exe**, pick the drive, and browse by year,
+# Kinshelf
+
+A portable photo viewer and organizer that lives on each family photo drive: the family's shelf of albums,
+one drive at a time. (It was called *Family Photos* up to version 1.9.)
+Plug in a drive, double-click **Kinshelf.exe**, pick the drive, and browse by year,
 person, place, event, activity or thing. No install, no account, nothing uploaded.
 
 * **Any drive.** On start it lists every connected drive and opens the one you pick. The last one
@@ -33,12 +36,12 @@ person, place, event, activity or thing. No install, no account, nothing uploade
 
 ## Using it
 
-1. Download `Family Photos.exe` from the latest [release](../../releases) and copy it to the top of the drive.
+1. Download `Kinshelf.exe` from the latest [release](../../releases) and copy it to the top of the drive.
 2. Double-click it. A small window opens (keep it open) and your browser shows the app.
 3. Pick the drive. The first time, choose **Scan this drive**. Big drives take a while; later scans only
    look at new or changed files.
 
-Video previews are made with the ffmpeg that ships inside `Family Photos.exe`. Videos scanned by an older version get their previews in the background the next time a library is opened.
+Video previews are made with the ffmpeg that ships inside `Kinshelf.exe`. Videos scanned by an older version get their previews in the background the next time a library is opened.
 
 **Duplicates:** Manage › Duplicates lists exact copies and look-alikes (resized or re-saved copies). Pick the one to keep and delete the others: they move to `_PhotoLibrary\Deleted` on the same drive, their tags and stories go to the kept copy, and Manage › Deleted files can put them back. Emptying that folder asks twice and can't be undone.
 
@@ -49,6 +52,8 @@ Video previews are made with the ffmpeg that ships inside `Family Photos.exe`. V
 **Background work:** long tasks (scan, previews, faces, speech to text) can be paused, resumed and stopped from Library › Background work or the note at the top right, and show time left. A processor limit (default 50%) caps them; on Windows, programs like whisper run in a job object with a hard CPU cap, the same mechanism Opera GX's limiter uses.
 
 **Updates:** the app checks GitHub for a new release when it starts and every hour. "Update and restart" downloads the new exe, checks its SHA-256 against GitHub, swaps it in next to the running one (the old one is kept as `.old` until the new one starts) and restarts on the same address. The browser tab reloads itself.
+A copy installed before the rename keeps its file name (`Family Photos.exe`) when it updates, so shortcuts keep
+working; rename it to `Kinshelf.exe` any time the app is closed. Settings and the catalog are untouched either way.
 
 ## What's in `_PhotoLibrary`
 
@@ -78,7 +83,12 @@ FAMILYPHOTOS_ROOTS=/tmp/sample python -m familyphotos
 `FAMILYPHOTOS_ROOTS` (path list) replaces drive detection for testing; `FAMILYPHOTOS_DATA` moves the
 app's own settings folder.
 
-Every push to `main` builds `Family Photos.exe` on GitHub Actions, runs the tests on Windows, and publishes it
+Every push to `main` builds `Kinshelf.exe` on GitHub Actions, runs the tests on Windows, and publishes it
 as the release for the version in `familyphotos/__init__.py`. Bump `__version__` to start a new release.
+
+The logo is `familyphotos/web/logo.svg`. After changing it, `python tools/make_icons.py` redraws
+`assets/kinshelf.ico` (exe, window and taskbar icon) and `assets/kinshelf-256.png`.
+The Python package, `FAMILYPHOTOS_*` variables and the `%LOCALAPPDATA%\FamilyPhotos` settings folder keep
+their old names on purpose, so installs from before the rename find their settings.
 
 No photos, catalogs or personal data belong in this repository: only code.

@@ -315,12 +315,12 @@ def test_background_work_pause_and_limit(page):
         page.locator(".modal .job", has_text="Test task").locator("button", has_text="Resume").click()
         page.wait_for_timeout(300)
         assert not job.paused
-        cpu = page.get_by_label("Processor limit for Family Photos")
+        cpu = page.get_by_label("Processor limit for Kinshelf")
         cpu.fill("30")
         cpu.dispatch_event("change")
         page.wait_for_timeout(300)
         assert jobs.cpu_limit() == 30
-        mem = page.get_by_label("Memory limit for Family Photos")
+        mem = page.get_by_label("Memory limit for Kinshelf")
         mem.fill("25")
         mem.dispatch_event("change")
         page.wait_for_timeout(300)

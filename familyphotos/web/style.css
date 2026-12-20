@@ -37,6 +37,9 @@ h1 { font-size: 22px; margin: 0 0 4px; } h2 { font-size: 17px; margin: 18px 0 8p
 
 /* drive picker */
 .picker { max-width: 920px; margin: 48px auto; padding: 0 20px; }
+h1.brand { display: flex; align-items: center; gap: 12px; letter-spacing: -0.01em; }
+h1.brand img { width: 40px; height: 40px; flex: none; }
+header.top img.logo { width: 24px; height: 24px; flex: none; margin-right: -6px; }
 .drives { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; margin-top: 18px; }
 .drive { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px; }
 .drive.last { border-color: var(--accent); }
