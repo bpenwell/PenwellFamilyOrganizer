@@ -1,0 +1,31 @@
+{
+  "currency": "usd",
+  "note": "Prices are provisional. Change them here only: the site, checkout and the backend all read this file.",
+  "tiers": [
+    {
+      "id": "solo",
+      "name": "Just me",
+      "price_cents": 2000,
+      "invites": 0,
+      "blurb": "One person, every drive you own.",
+      "features": ["Kinshelf on all your own computers", "Every future 2.x update", "Pay once, no subscription"]
+    },
+    {
+      "id": "family",
+      "name": "Family",
+      "price_cents": 5000,
+      "invites": 5,
+      "featured": true,
+      "blurb": "You plus 5 people you hand a copy of the drive to.",
+      "features": ["Everything in Just me", "Invite 5 family members by email", "Swap invites any time"]
+    },
+    {
+      "id": "clan",
+      "name": "Extended family",
+      "price_cents": 10000,
+      "invites": 10,
+      "blurb": "For the cousins, the grandparents and everyone with a clone.",
+      "features": ["Everything in Family", "Invite 10 family members by email", "Swap invites any time"]
+    }
+  ]
+}

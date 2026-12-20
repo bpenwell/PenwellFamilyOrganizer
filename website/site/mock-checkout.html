@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test checkout – Kinshelf</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="bar"><div class="wrap"><a class="brand" href="/"><img src="assets/logo.svg" alt="">Kinshelf</a>
+<nav><a href="/#pricing">Price</a><a href="account.html">Sign in</a></nav></div></header>
+<div class="dev-note"><div>LOCAL TEST MODE · this page stands in for Stripe Checkout · no real card, no real money</div></div>
+<main class="page">
+  <div class="narrow panel">
+    <span class="kicker">Pretend payment</span>
+    <h2>Test checkout</h2>
+    <p class="fine" id="mc-info">Order <code id="mc-session"></code></p>
+    <label for="mc-card">Card number</label>
+    <input id="mc-card" type="text" value="4242 4242 4242 4242" readonly>
+    <div style="margin-top:22px; display:flex; gap:14px; align-items:center">
+      <button class="btn" id="mc-pay">Pay (pretend)</button><a href="/#pricing">Cancel</a>
+    </div>
+    <p class="msg" id="mc-msg" role="status"></p>
+  </div>
+</main>
+<script>
+const sid = new URLSearchParams(location.search).get("session") || "";
+document.getElementById("mc-session").textContent = sid;
+document.getElementById("mc-pay").addEventListener("click", async (e) => {
+  e.target.disabled = true;
+  const r = await fetch("/api/mock/complete", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session: sid }) });
+  const d = await r.json();
+  if (r.ok) location.href = d.thanks;
+  else { document.getElementById("mc-msg").textContent = d.error; e.target.disabled = false; }
+});
+</script>
+</body></html>

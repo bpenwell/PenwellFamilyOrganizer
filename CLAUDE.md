@@ -39,6 +39,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs, Manage hub `TOOLS`),
     `suggest.js` search suggestions, `home.js` On this day, `keys.js` shortcuts, `gallery.js` tile size
 * `docs/claude-tags-format.md` the contract for nightly tagging runs.
+* `website/` the Kinshelf marketing and purchase site (static `site/`, Python `backend/`, `dev_server.py` runs it
+  locally with fake payments and email); `infra/` its AWS CDK stack. Separate from the app: they don't import
+  `familyphotos`, and prices live only in `website/backend/tiers.json`.
 
 ## Rules
 

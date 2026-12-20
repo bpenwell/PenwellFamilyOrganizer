@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test mailbox – Kinshelf</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="bar"><div class="wrap"><a class="brand" href="/"><img src="assets/logo.svg" alt="">Kinshelf</a>
+<nav><a href="/#pricing">Price</a><a href="account.html">Sign in</a></nav></div></header>
+<div class="dev-note"><div>LOCAL TEST MODE · emails the site would have sent · nothing was really sent</div></div>
+<main class="page">
+  <div class="narrow" style="width:min(760px,100% - 40px)">
+    <span class="kicker">Mock mailbox</span>
+    <h2>Sent emails</h2>
+    <p><button class="btn small" onclick="load()">Refresh</button></p>
+    <div id="mails"><p class="fine">Loading…</p></div>
+  </div>
+</main>
+<script>
+const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+async function load() {
+  const r = await fetch("/api/dev/outbox");
+  const box = document.getElementById("mails");
+  if (!r.ok) { box.innerHTML = "<p>The mock mailbox only exists in local test mode.</p>"; return; }
+  const { emails } = await r.json();
+  box.innerHTML = emails.length ? emails.map((m) =>
+    `<h3>${esc(m.subject)}</h3><p class="fine">To ${esc(m.to)} · ${new Date(m.at * 1000).toLocaleString()}</p><div class="mail">${esc(m.text)}</div>`).join("")
+    : "<p>No emails yet. Buy something on the home page.</p>";
+}
+load();
+</script>
+</body></html>
