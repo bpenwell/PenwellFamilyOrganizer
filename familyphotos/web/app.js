@@ -2266,8 +2266,8 @@ const panelOf = (name, cls = 'panel') => (el) => { const f = window[name]; if (t
 // you start when you want to, 'more' tools sit in the folded "More tools" list.
 const n0 = (x) => (x || 0).toLocaleString();
 const TOOLS = [
-  ['act', 'dupes', '⧉', 'Duplicates', 'Exact copies and look-alikes, cleaned up in one go.',
-    (m) => m.dupes == null ? 'Loading…' : m.dupes ? `${m.dupes.toLocaleString()} extra copies` : 'None found', (el) => viewDuplicates(el), null, 'warn', true],
+  ['act', 'dupes', '⧉', 'Duplicates', 'Copies of the same photo, and look-alikes to check.',
+    (m) => m.dupes == null ? 'Loading…' : m.dupes ? dupesSummary(m) : 'None found', (el) => viewDuplicates(el), null, 'warn', true],
   ['act', 'blurry', '◌', 'Blurry photos', 'Out-of-focus photos, with AI-sharpened copies.',
     (m) => m.blurry == null ? 'Loading…' : m.blurry ? `${m.blurry.toLocaleString()} look blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
   ['act', 'dates', '◷', 'Write fixed dates into files', 'So other apps see the dates you fixed.',
@@ -2493,11 +2493,19 @@ function headHeight() {
 }
 window.addEventListener('resize', headHeight);
 
+// "3 exact copies · 12 same photo · 2,588 look-alikes": never call look-alikes copies
+function dupesSummary(m) {
+  const t = m.dupes_tiers;
+  if (!t) return `${m.dupes.toLocaleString()} to check`;
+  return [t.exact ? `${t.exact.toLocaleString()} exact ${t.exact === 1 ? 'copy' : 'copies'}` : '',
+    t.same ? `${t.same.toLocaleString()} same photo, other file` : '',
+    t.similar ? `${t.similar.toLocaleString()} look-alike${t.similar === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
+}
 const mp = (x) => (x.width && x.height ? x.width * x.height / 1e6 : 0);
 const DUP = { tier: 'exact', show: 'all', picked: new Set(), skipped: new Set(), shown: 40 };
 const TIER_HELP = {
   exact: 'The very same file in more than one place. Deleting the extras loses nothing.',
-  same: 'The same picture saved as a different file, for example after a date was written into one of them.',
+  same: 'The same photo in files that aren\'t byte for byte the same, for example a copy in another folder that was re-saved, or had a date written into it. The pictures match pixel for pixel.',
   similar: 'Resized or re-saved copies and different scans, but also burst shots that only look alike. Check these before deleting.',
 };
 const DUP_SHOW = [['all', 'All'], ['people', 'With people'], ['nopeople', 'No people'], ['blurry', 'All of them blurry']];
@@ -2593,7 +2601,7 @@ function dupCard(g, keepMap, onPick, reload) {
     put(card,
       h('div', { class: 'row' },
         h('label', { class: 'pick-label' }, tick, ' Pick'),
-        h('span', { class: 'badge' + (g.tier === 'similar' ? '' : ' ok') }, `${g.similarity}% the same`),
+        h('span', { class: 'badge' + (g.tier === 'similar' ? '' : ' ok') }, g.tier === 'exact' ? 'Exact copies' : g.tier === 'same' ? 'Same photo, different files' : `Look-alikes, ${g.similarity}% alike`),
         g.people ? h('span', { class: 'badge warnb', title: 'Faces or People tags were found. Check these by hand.' }, 'People in it') : null,
         g.all_blurry ? h('span', { class: 'badge grey' }, 'All blurry') : null,
         g.resized ? h('span', { class: 'badge grey', title: 'The others are smaller copies of the one kept' }, 'Resized copies') : null,
