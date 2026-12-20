@@ -235,8 +235,8 @@ def blurry_list(lib: Library, params: dict) -> dict:
     blur.ensure_schema(c)
     dupes.ensure_schema(c)
     fine = (params.get("fine") or [""])[0] == "1"
-    base = ("p.status!='missing' AND p.kind='photo' AND p.blur_ok=1" if fine
-            else f"p.status!='missing' AND {blur.blurry_sql()}")
+    base = ("p.status NOT IN ('missing','archived') AND p.kind='photo' AND p.blur_ok=1" if fine
+            else f"p.status NOT IN ('missing','archived') AND {blur.blurry_sql()}")
     have_faces = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='faces'").fetchone()
     people = ("(EXISTS (SELECT 1 FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE pt.photo_id=p.id"
               " AND t.grp='People' AND pt.status!='rejected')"
@@ -282,11 +282,11 @@ def blurry_list(lib: Library, params: dict) -> dict:
         items.append(it)
     years = c.execute(
         f"SELECT substr(p.taken_at,1,4) y, COUNT(*) n FROM photos p WHERE"
-        f" p.status!='missing' AND {blur.blurry_sql()} AND p.taken_at IS NOT NULL GROUP BY y ORDER BY y DESC"
+        f" p.status NOT IN ('missing','archived') AND {blur.blurry_sql()} AND p.taken_at IS NOT NULL GROUP BY y ORDER BY y DESC"
     ).fetchall()
     counts = {} if fine else {k: c.execute(f"SELECT COUNT(*) FROM photos p WHERE {base} AND {q}").fetchone()[0]
                               for k, q in shows.items()}
-    marked_fine = c.execute("SELECT COUNT(*) FROM photos WHERE status!='missing' AND blur_ok=1").fetchone()[0]
+    marked_fine = c.execute("SELECT COUNT(*) FROM photos WHERE status NOT IN ('missing','archived') AND blur_ok=1").fetchone()[0]
     return {"total": total, "offset": offset, "items": items, "years": [dict(r) for r in years],
             "marked_fine": marked_fine, "cutoff": blur.BLURRY_BELOW, "show": show,
             "shows": [{"key": k, "label": v, "n": counts.get(k)} for k, v in BLURRY_SHOW.items()]}
@@ -305,13 +305,17 @@ def manage_summary(lib: Library) -> dict:
     except Exception:
         out["blurry"] = None
     try:
+        out["archived"] = lib.conn().execute("SELECT COUNT(*) FROM photos WHERE status='archived'").fetchone()[0]
+    except Exception:
+        out["archived"] = 0
+    try:
         out["deleted"] = lib.conn().execute("SELECT COUNT(*) FROM deleted_files").fetchone()[0]
     except Exception:
         out["deleted"] = 0
     try:
         datefix.ensure_schema(lib.conn())
         out["dates"] = lib.conn().execute(
-            "SELECT COUNT(*) FROM date_fixes f JOIN photos p ON p.id=f.photo_id WHERE p.status!='missing'").fetchone()[0]
+            "SELECT COUNT(*) FROM date_fixes f JOIN photos p ON p.id=f.photo_id WHERE p.status NOT IN ('missing','archived')").fetchone()[0]
     except Exception:
         out["dates"] = None
     return out
@@ -339,7 +343,7 @@ def photo_detail(pid: int) -> dict:
                     ages.append({"name": t["name"], "age": _age_on(p["birth_date"], r["taken_at"])})
     out["ages"] = ages
     out["dupes"] = [dict(x) for x in c.execute(
-        "SELECT id, path FROM photos WHERE quick_hash=? AND id!=? AND status!='missing'", (r["quick_hash"], pid)
+        "SELECT id, path FROM photos WHERE quick_hash=? AND id!=? AND status NOT IN ('missing','archived')", (r["quick_hash"], pid)
     )] if r["quick_hash"] else []
     out["browser_can_show"] = r["ext"] in (
         metadata.BROWSER_IMAGE_EXTS | metadata.BROWSER_VIDEO_EXTS | metadata.BROWSER_DOC_EXTS
@@ -351,6 +355,9 @@ def photo_detail(pid: int) -> dict:
     out["last_crop"] = crop.last_crop(lib, pid) if r["kind"] == "photo" else None
     out["sharpened_from"] = sharpen.source_of(lib, pid) if r["kind"] == "photo" else None
     out["sharper_copies"] = sharpen.copies_of(lib, pid) if r["kind"] == "photo" else []
+    out["archived"] = r["status"] == "archived"
+    if out["archived"]:  # archived photos can be looked at, put back or deleted, not changed
+        out["can_crop"] = False
     out["can_sharpen"] = out["can_crop"] and not out["sharpened_from"]
     from . import lineage
 
@@ -487,13 +494,13 @@ def date_suggestions(pid: int) -> dict:
             out.append(d)
 
     if me["quick_hash"]:
-        add(c.execute(f"SELECT {cols} FROM photos WHERE quick_hash=? AND status!='missing'", (me["quick_hash"],)), "Same file")
+        add(c.execute(f"SELECT {cols} FROM photos WHERE quick_hash=? AND status NOT IN ('missing','archived')", (me["quick_hash"],)), "Same file")
     if me["dhash"]:
         near = [r for r in c.execute(f"SELECT {cols}, dhash FROM photos WHERE folder=? AND dhash IS NOT NULL AND dhash!=''", (me["folder"],))
                 if dupes.looks_alike(me["dhash"], r["dhash"])]
         add(near, "Looks the same")
     neighbours = c.execute(
-        f"SELECT {cols} FROM photos WHERE folder=? AND status!='missing' AND id!=? ORDER BY filename", (me["folder"], pid)
+        f"SELECT {cols} FROM photos WHERE folder=? AND status NOT IN ('missing','archived') AND id!=? ORDER BY filename", (me["folder"], pid)
     ).fetchall()
     names = [r["filename"] for r in neighbours]
     import bisect
@@ -520,7 +527,7 @@ def list_plans() -> list[dict]:
 def events_list(params: dict) -> list[dict]:
     lib = STATE.require_lib()
     status = (params.get("status") or [None])[0]
-    sql = ("SELECT e.*, (SELECT id FROM photos p WHERE p.event_id=e.id AND p.thumb IS NOT NULL ORDER BY p.taken_at LIMIT 1) AS cover_id"
+    sql = ("SELECT e.*, (SELECT id FROM photos p WHERE p.event_id=e.id AND p.thumb IS NOT NULL AND p.status!='archived' ORDER BY p.taken_at LIMIT 1) AS cover_id"
            " FROM events e WHERE e.photo_count > 0")
     args = []
     if status:
@@ -729,6 +736,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"items": similar.similar(lib, pid, n, _catalog_generation(lib))})
         if path == "/api/delete":
             return self._json(STATE.deleting.status() if STATE.deleting else {"state": "none"})
+        if path == "/api/archive":
+            lib = STATE.require_lib()
+            from . import archive
+
+            q = lambda k, d: (params.get(k) or [d])[0]  # noqa: E731
+            return self._json(archive.listing(lib, int(q("offset", "0")), int(q("limit", "60")), q("sort", "newest"),
+                                              ids_only=q("ids", "") == "1"))
         if path == "/api/deleted":
             lib = STATE.require_lib()
             return self._json({"files": dupes.list_deleted(lib), "can_delete": (lib.info or {}).get("stored_on") != "computer"})
@@ -901,19 +915,23 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(blur.set_ok(lib, ids, body.get("ok", True) is not False))
         if path == "/api/delete":
             # what the family picked and confirmed: [{"ids": [...], "keep_id": n or null}, ...]
+            # action: "delete" (for good), "archive" (into _PhotoLibrary/Archive) or "restore" (out of it)
             lib = STATE.require_lib()
+            action = str(body.get("action") or "delete")
+            if action not in dupes.ACTIONS:
+                raise ApiError(400, "Unknown action.")
             plan = [([int(i) for i in (x.get("ids") or [])], int(x["keep_id"]) if x.get("keep_id") else None)
                     for x in body.get("sets") or []]
             plan = [p for p in plan if p[0]]
             if not plan:
                 raise ApiError(400, "Pick at least one file.")
             if body.get("confirm") is not True:
-                raise ApiError(400, "Confirm the delete first.")
+                raise ApiError(400, "Confirm the delete first." if action == "delete" else "Confirm it first.")
             with STATE.lock:
-                if STATE.deleting and STATE.deleting.ctl.state == "working":
-                    raise ApiError(409, "Photos are already being deleted. Wait for that to finish.")
+                if STATE.deleting and STATE.deleting.ctl.state in ("working", "paused", "waiting", "stopping"):
+                    raise ApiError(409, "Photos are already being deleted, archived or put back. Wait for that to finish.")
                 try:
-                    STATE.deleting = dupes.Deleter(lib, plan).start()
+                    STATE.deleting = dupes.Deleter(lib, plan, action).start()
                 except dupes.CantDelete as e:
                     raise ApiError(409, str(e))
             return self._json(STATE.deleting.status())
@@ -931,6 +949,14 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(409, str(e))
             except ValueError as e:
                 raise ApiError(400, str(e))
+        if path == "/api/archive/adopt-deleted":
+            lib = STATE.require_lib()
+            from . import archive
+
+            try:
+                return self._json(archive.adopt_deleted(lib))
+            except archive.CantArchive as e:
+                raise ApiError(409, str(e))
         if path == "/api/deleted/restore":
             lib = STATE.require_lib()
             try:
@@ -1362,7 +1388,7 @@ def _suggest_vocab(lib: Library) -> list[dict]:
             put_term("Event", r["name"], r["n"] or 0, [r["name"]])
     decades: dict[int, int] = {}
     for r in c.execute("SELECT substr(taken_at, 1, 4) y, COUNT(*) n FROM photos"
-                       " WHERE taken_at IS NOT NULL AND status != 'missing' GROUP BY y"):
+                       " WHERE taken_at IS NOT NULL AND status NOT IN ('missing','archived') GROUP BY y"):
         if r["y"] and r["y"].isdigit():
             put_term("Year", r["y"], r["n"], [r["y"]])
             decades[int(r["y"]) // 10 * 10] = decades.get(int(r["y"]) // 10 * 10, 0) + r["n"]
@@ -1450,7 +1476,7 @@ def on_this_day(lib: Library, params: dict) -> dict:
             end = (mid + _dt.timedelta(days=window + 1)).isoformat()
             rows = c.execute(
                 "SELECT p.id, p.thumb, p.filename, p.taken_at, p.kind, p.date_source FROM photos p"
-                " WHERE p.taken_at >= ? AND p.taken_at < ? AND p.status != 'missing'"
+                " WHERE p.taken_at >= ? AND p.taken_at < ? AND p.status NOT IN ('missing','archived')"
                 " AND COALESCE(p.date_source, '') NOT IN ('folder', 'suspect', 'file')"
                 " ORDER BY p.taken_at LIMIT ?",
                 (start, end, per_year),

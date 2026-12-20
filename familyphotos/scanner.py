@@ -160,7 +160,8 @@ class ScanJob:
                 return
             known = {
                 r["path"]: (r["size"], r["mtime"], r["id"], bool(r["thumb"]) or r["status"] == "damaged" or r["kind"] in ("video", "document"), r["status"])
-                for r in c.execute("SELECT id, path, size, mtime, thumb, status, kind FROM photos")
+                # archived photos sit in _PhotoLibrary/Archive, which the scan never walks: leave them be
+                for r in c.execute("SELECT id, path, size, mtime, thumb, status, kind FROM photos WHERE status!='archived'")
             }
             self.state = "reading"
             ffmpeg = find_ffmpeg()
@@ -417,7 +418,7 @@ def build_events(lib: Library) -> None:
     """
     c = lib.conn()
     rows = c.execute(
-        "SELECT id, folder, taken_at, date_source FROM photos WHERE status!='missing' AND event_id IS NULL"
+        "SELECT id, folder, taken_at, date_source FROM photos WHERE status NOT IN ('missing','archived') AND event_id IS NULL"
     ).fetchall()
     by_folder: dict[str, list] = {}
     for r in rows:
@@ -426,7 +427,7 @@ def build_events(lib: Library) -> None:
         for part in split_into_events(items):
             _new_event(c, folder, part)
     c.execute(
-        "UPDATE events SET photo_count=(SELECT COUNT(*) FROM photos p WHERE p.event_id=events.id AND p.status!='missing')"
+        "UPDATE events SET photo_count=(SELECT COUNT(*) FROM photos p WHERE p.event_id=events.id AND p.status NOT IN ('missing','archived'))"
     )
     c.commit()
 
@@ -449,7 +450,7 @@ def regroup_events(lib: Library, apply: bool = False) -> dict:
     events = c.execute("SELECT * FROM events WHERE status != 'confirmed' AND photo_count > 0").fetchall()
     for ev in events:
         rows = c.execute(
-            "SELECT id, folder, taken_at, date_source FROM photos WHERE event_id=? AND status!='missing'", (ev["id"],)
+            "SELECT id, folder, taken_at, date_source FROM photos WHERE event_id=? AND status NOT IN ('missing','archived')", (ev["id"],)
         ).fetchall()
         report["events_checked"] += 1
         parts = split_into_events(rows)

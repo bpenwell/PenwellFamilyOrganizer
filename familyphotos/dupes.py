@@ -146,7 +146,7 @@ class LookHasher:
                 "SELECT id, thumb FROM photos WHERE kind='photo' AND thumb IS NOT NULL AND dhash IS NULL"
             ).fetchall()
             keyless = c.execute(
-                "SELECT id, path FROM photos WHERE kind='photo' AND content_key IS NULL AND status!='missing'"
+                "SELECT id, path FROM photos WHERE kind='photo' AND content_key IS NULL AND status NOT IN ('missing','archived')"
             ).fetchall()
             self.total = len(rows) + len(keyless)
             self.state = "working" if rows else "done"
@@ -254,6 +254,7 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
     rows = c.execute(
         "SELECT p.id, p.path, p.folder, p.filename, p.kind, p.size, p.width, p.height, p.taken_at, p.date_source,"
         " p.thumb, p.quick_hash, p.sha1, p.dhash, p.content_key, p.sharpness"
+        ", p.status='archived' AS archived"
         " FROM photos p WHERE p.status!='missing' AND p.kind IN ('photo','video')"
     ).fetchall()
     by_id = {r["id"]: r for r in rows}
@@ -261,8 +262,8 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
     user_tags = dict(c.execute(
         "SELECT photo_id, COUNT(*) FROM photo_tags WHERE source='user' AND status!='rejected' GROUP BY photo_id"))
 
-    def score(i):
-        return _keeper_score(by_id[i], user_tags.get(i, 0))
+    def score(i):  # an archived copy is never the one suggested to keep
+        return (not by_id[i]["archived"],) + _keeper_score(by_id[i], user_tags.get(i, 0))
 
     def clusters(ids, keyfuncs):
         parent = {i: i for i in ids}
@@ -300,6 +301,7 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
 
     # Only photos that share a key with another one can be copies. SQLite finds those in one pass, so the
     # sets below are worked out among the few photos that have copies instead of the whole library.
+    # archived photos still take part (marked), so a set shows what was already set aside
     live = "status!='missing' AND kind IN ('photo','video')"
     shared: set[int] = set()
     for q in (
@@ -379,6 +381,8 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
     out = []
     hidden = 0
     for tier, sim, keep, ids in groups:
+        if sum(1 for i in ids if not by_id[i]["archived"]) < 2:
+            continue  # the rest is archived already: nothing left to clean up here
         if group_key(ids) in kept_all:
             hidden += 1
             continue
@@ -393,6 +397,7 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
             it["people"] = people.get(m["id"], 0)
             it["blurry"] = m["kind"] == "photo" and is_blurry(m["sharpness"])
             it["blur_pct"] = blur_pct(m["sharpness"])
+            it["archived"] = bool(m["archived"])
             items.append(it)
         kp = items[0]
         px = lambda x: (x["width"] or 0) * (x["height"] or 0)  # noqa: E731
@@ -414,12 +419,12 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
     for g in out:
         t = tiers[g["tier"]]
         t["sets"] += 1
-        t["extra_files"] += len(g["items"]) - 1
-        t["bytes"] += sum(i["size"] or 0 for i in g["items"][1:])
+        t["extra_files"] += sum(1 for i in g["items"][1:] if not i["archived"])
+        t["bytes"] += sum(i["size"] or 0 for i in g["items"][1:] if not i["archived"])
     return {
         "groups": out, "tiers": tiers, "kept_all": hidden,
         "exact": tiers["exact"]["sets"], "similar": tiers["same"]["sets"] + tiers["similar"]["sets"],
-        "extra_files": sum(len(g["items"]) - 1 for g in out),
+        "extra_files": sum(sum(1 for i in g["items"][1:] if not i["archived"]) for g in out),
     }
 
 
@@ -534,18 +539,34 @@ def delete_files(lib: Library, ids: list[int], keep_id: int | None = None, job: 
     return {"moved": len(moved), "deleted": len(moved), "freed": freed, "errors": errors}
 
 
-class Deleter:
-    """Background: delete what the family picked, set by set, with a progress bar and time left.
-    `plan` is a list of (ids to delete, id to keep or None)."""
+ACTIONS = {"delete": ("Deleting photos", "Deleted"), "archive": ("Archiving photos", "Archived"),
+           "restore": ("Putting photos back", "Put back")}
 
-    def __init__(self, lib: Library, plan: list[tuple[list[int], int | None]]):
-        _check_writable(lib)
+
+class Deleter:
+    """Background: delete, archive or put back what the family picked, set by set, with a progress bar and
+    time left. `plan` is a list of (ids, id to keep or None). One of these runs at a time (job key "delete")."""
+
+    def __init__(self, lib: Library, plan: list[tuple[list[int], int | None]], action: str = "delete"):
+        if action not in ACTIONS:
+            raise ValueError("Unknown action.")
+        if action == "delete":
+            _check_writable(lib)
+        else:
+            from . import archive
+
+            try:
+                archive.archive_rel(lib)
+            except archive.CantArchive as e:
+                raise CantDelete(str(e)) from None
+        self.action = action
         self.lib = Library(lib.drive_root, lib.lib_dir)
         self.plan = [([int(i) for i in ids if int(i) != keep], keep) for ids, keep in plan]
         self.stop = threading.Event()
-        self.ctl = jobs.Job("delete", "Deleting photos", stop=self.stop)
+        self.ctl = jobs.Job("delete", ACTIONS[action][0], stop=self.stop)
         self.ctl.total = sum(len(ids) for ids, _ in self.plan)
-        self.result = {"deleted": 0, "freed": 0, "errors": [], "sets": 0}
+        self.result = {"action": action, "deleted": 0, "archived": 0, "restored": 0, "freed": 0, "bytes": 0,
+                       "errors": [], "sets": 0}
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> "Deleter":
@@ -557,15 +578,25 @@ class Deleter:
         return {**self.ctl.status(), **self.result}
 
     def _run(self) -> None:
+        from . import archive
+
         state = "done"
         try:
             for ids, keep in self.plan:
                 if self.stop.is_set():
                     state = "stopped"
                     break
-                r = delete_files(self.lib, ids, keep, job=self.ctl)
-                self.result["deleted"] += r["deleted"]
-                self.result["freed"] += r["freed"]
+                if self.action == "delete":
+                    r = delete_files(self.lib, ids, keep, job=self.ctl)
+                    self.result["deleted"] += r["deleted"]
+                    self.result["freed"] += r["freed"]
+                elif self.action == "archive":
+                    r = archive.archive_files(self.lib, ids, keep, job=self.ctl)
+                    self.result["archived"] += r["archived"]
+                    self.result["bytes"] += r["bytes"]
+                else:
+                    r = archive.restore_files(self.lib, ids, job=self.ctl)
+                    self.result["restored"] += r["restored"]
                 self.result["errors"] += r["errors"]
                 self.result["sets"] += 1
             if self.stop.is_set():
@@ -574,7 +605,8 @@ class Deleter:
             self.result["errors"].append({"path": "", "error": str(e)})
             state = "failed"
         finally:
-            self.ctl.finish(state, f"Deleted {self.result['deleted']:,} files")
+            n = self.result[{"delete": "deleted", "archive": "archived", "restore": "restored"}[self.action]]
+            self.ctl.finish(state, f"{ACTIONS[self.action][1]} {n:,} files")
             self.lib.close()
 
 
@@ -588,6 +620,26 @@ def list_deleted(lib: Library) -> list[dict]:
                     "thumb": row.get("thumb"), "kind": row.get("kind"),
                     "present": os.path.exists(os.path.join(lib.lib_dir, *r["trash_path"].split("/")))})
     return out
+
+
+def _row_back(c, row: dict, tags_json: str | None, **changes) -> int:
+    """Put a catalog row saved in deleted_files back (with `changes` applied), with its tags. Returns its id."""
+    cols = {x[1] for x in c.execute("PRAGMA table_info(photos)")}
+    row = {k: v for k, v in {**row, **changes}.items() if k in cols}
+    if c.execute("SELECT 1 FROM photos WHERE id=?", (row["id"],)).fetchone() or c.execute(
+        "SELECT 1 FROM photos WHERE path=?", (row["path"],)
+    ).fetchone():
+        row.pop("id")
+        c.execute("DELETE FROM photos WHERE path=?", (row["path"],))
+    c.execute(f"INSERT INTO photos ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
+    pid = c.execute("SELECT id FROM photos WHERE path=?", (row["path"],)).fetchone()[0]
+    for t in json.loads(tags_json or "[]"):
+        c.execute(
+            "INSERT OR IGNORE INTO photo_tags (photo_id, tag_id, source, confidence, status, note, updated_at)"
+            " VALUES (?,?,?,?,?,?,?)",
+            (pid, t["tag_id"], t["source"], t["confidence"], t["status"], t.get("note"), t.get("updated_at")),
+        )
+    return pid
 
 
 def restore(lib: Library, del_ids: list[int]) -> dict:
@@ -610,22 +662,7 @@ def restore(lib: Library, del_ids: list[int]) -> dict:
         except OSError as e:
             errors.append({"path": r["orig_path"], "error": str(e)})
             continue
-        row = json.loads(r["row_json"])
-        cols = {x[1] for x in c.execute("PRAGMA table_info(photos)")}
-        row = {k: v for k, v in row.items() if k in cols}
-        if c.execute("SELECT 1 FROM photos WHERE id=?", (row["id"],)).fetchone() or c.execute(
-            "SELECT 1 FROM photos WHERE path=?", (row["path"],)
-        ).fetchone():
-            row.pop("id")
-            c.execute("DELETE FROM photos WHERE path=?", (row["path"],))
-        c.execute(f"INSERT INTO photos ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
-        pid = c.execute("SELECT id FROM photos WHERE path=?", (row["path"],)).fetchone()[0]
-        for t in json.loads(r["tags_json"] or "[]"):
-            c.execute(
-                "INSERT OR IGNORE INTO photo_tags (photo_id, tag_id, source, confidence, status, note, updated_at)"
-                " VALUES (?,?,?,?,?,?,?)",
-                (pid, t["tag_id"], t["source"], t["confidence"], t["status"], t.get("note"), t.get("updated_at")),
-            )
+        _row_back(c, json.loads(r["row_json"]), r["tags_json"])
         c.execute("DELETE FROM deleted_files WHERE id=?", (did,))
         c.commit()
         done += 1

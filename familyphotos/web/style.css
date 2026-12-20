@@ -376,3 +376,13 @@ td.row-actions { white-space: nowrap; }
 td.row-actions button { margin-right: 4px; }
 .people-note { width: 100%; margin-bottom: 6px; font-size: 13px; }
 .people-note .link { font-weight: 600; padding-left: 0; }
+
+/* Archive tab and archived marks */
+main.content.archive-view { max-width: none; }
+.archive-space { max-width: 520px; margin: 8px 0 14px; display: grid; gap: 4px; }
+.archive-space .bar { height: 8px; }
+.archive-tile.picked { border-color: var(--accent, var(--bad)); }
+.archived-note { margin-top: 12px; padding: 8px 10px; border-radius: 8px; background: rgba(127,127,127,.15); }
+.similar-tile { position: relative; }
+.similar-archived { position: absolute; left: 2px; top: 2px; font-size: 10px; background: rgba(0,0,0,.65); color: #fff; border-radius: 4px; padding: 0 3px; }
+.archive-choice p { margin: 0 0 8px; }

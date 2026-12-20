@@ -414,7 +414,7 @@ class Warmer:
     def _work(self) -> None:
         try:
             rows = [r[0] for r in self.lib.conn().execute(
-                "SELECT thumb FROM photos WHERE thumb IS NOT NULL AND status!='missing' ORDER BY taken_at DESC"
+                "SELECT thumb FROM photos WHERE thumb IS NOT NULL AND status NOT IN ('missing','archived') ORDER BY taken_at DESC"
             )]
         except sqlite3.Error:
             return

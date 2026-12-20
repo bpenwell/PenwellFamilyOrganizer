@@ -24,7 +24,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `lineage.after` after); used by date writes, deletes, scan-found moves, crops, merges
   * `datefix.py` writes fixed dates into files (EXIF + file name) with backups and undo
   * `changelog.py` reads CHANGELOG.md for the in-app What's new
-  * `dupes.py` exact and look-alike duplicates; keeper choice (resolution, then file name); permanent delete job
+  * `dupes.py` exact and look-alike duplicates; keeper choice (resolution, then file name); the `Deleter` job
+    that deletes for good, archives or puts back (`action`)
+  * `archive.py` archived photos: moved to `_PhotoLibrary/Archive/<old path>`, `photos.status='archived'`,
+    `archived_from`/`archived_at`; listing, put back, old Deleted folder moved in
   * `crop.py` hand crop and rotate from the viewer: confirm, backup, replace the file, undo (JPEG rotate is lossless)
   * `similar.py` Similar photos in the viewer, ranked from the dupes look fingerprints (numpy, cached per catalog change)
   * `sharpen.py` AI-sharpened copies (Real-ESRGAN, downloaded once to the app data folder), saved next to the original
@@ -47,11 +50,16 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   `photos.date_source = 'user'`) must never be overwritten by a scan or by Claude.
 * File moves/renames are never done by the app directly: write a plan to `_PhotoLibrary/plans/`
   and apply it with a script that asks first and writes an undo file.
-  The one exception (asked for by the family): deleting from the app. Only photos the family picked are
+  The exceptions (asked for by the family): archiving from the app (moves into `_PhotoLibrary/Archive` and
+  back, after a confirmation, with `lineage.record` first) and deleting from the app. Only photos the family picked are
   deleted, after a confirmation, and they are removed for good (the family asked for this; they never used
   the Deleted folder). Automation may only tick photos for review, never delete them. Deletes run as a
   `dupes.Deleter` job with a progress bar. Files older versions moved to `_PhotoLibrary/Deleted/` can still
   be restored, and emptying that folder needs typing DELETE.
+* Archived photos (`photos.status='archived'`) are left out of everything a "live photos" query covers: use
+  `status NOT IN ('missing','archived')`, never just `!='missing'`. They stay in only on purpose: Similar
+  photos, Duplicates (marked, never the suggested keeper) and the Archive tab. The scan leaves them alone.
+  Every review that removes photos goes through `deleteFlow` in app.js, which offers Archive or Delete for good.
 * Fixed dates are saved in the catalog (`date_source = 'user'`) and queued in `date_fixes`. They reach the files
   only through Library › Write fixed dates (`datefix.py`): preview, confirmation, backups in `_PhotoLibrary/backups/`,
   undo file in `_PhotoLibrary/plans/`. Duplicates match on `content_key` (the JPEG image data), which those writes,

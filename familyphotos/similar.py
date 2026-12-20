@@ -7,6 +7,9 @@ only when the catalog changes. Ranking one photo against all of them takes a few
 
 Closeness = differing shape bits (0-64) + colour difference / 24, minus a little for the same event, so a
 burst or the same scene from a moment later ranks first. Photos further than MAX_DISTANCE aren't shown.
+
+Archived photos are included on purpose (marked `archived`): Similar photos is one of the two places the
+family can still come across them, with the Archive tab.
 """
 from __future__ import annotations
 
@@ -82,7 +85,7 @@ def similar(lib: Library, pid: int, n: int = 10, generation=None) -> list[dict]:
     mine = c.execute("SELECT quick_hash, content_key FROM photos WHERE id=?", (pid,)).fetchone()
     q = ",".join("?" * len(picked))
     rows = {r["id"]: r for r in c.execute(
-        f"SELECT id, path, filename, kind, thumb, taken_at, date_source, width, height, quick_hash, content_key"
+        f"SELECT id, path, filename, kind, thumb, taken_at, date_source, width, height, quick_hash, content_key, status"
         f" FROM photos WHERE id IN ({q})", [i for i, _ in picked])}
     out = []
     for i, d in picked:
@@ -93,6 +96,7 @@ def similar(lib: Library, pid: int, n: int = 10, generation=None) -> list[dict]:
         if len(out) >= n:
             break
         x = {k: r[k] for k in ("id", "path", "filename", "kind", "thumb", "taken_at", "date_source", "width", "height")}
+        x["archived"] = r["status"] == "archived"
         x["closeness"] = max(0, min(100, round(100 - max(d, 0) * 100 / 64)))
         out.append(x)
     return out

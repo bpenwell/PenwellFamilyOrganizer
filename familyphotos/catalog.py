@@ -229,6 +229,10 @@ class Library:
                     from .transcribe import ensure_schema as _speech_schema
 
                     _speech_schema(c)
+                if "archived_from" not in cols:  # Archive tab (v2.1)
+                    from .archive import ensure_schema as _archive_schema
+
+                    _archive_schema(c)
                 c.execute("CREATE TABLE IF NOT EXISTS enhanced (id INTEGER PRIMARY KEY, photo_id INTEGER UNIQUE,"
                           " source_id INTEGER, kind TEXT, model TEXT, made TEXT)")  # AI copies (sharpen.py)
                 if self.db_path not in _indexed:
@@ -430,7 +434,7 @@ class Library:
             "SELECT COUNT(*) n, SUM(kind='photo') photos, SUM(kind='video') videos, SUM(kind='document') documents, SUM(size) bytes,"
             " SUM(date_source IN ('folder','suspect','file')) uncertain, SUM(lat IS NOT NULL) gps,"
             " MIN(substr(taken_at,1,4)) first_year, MAX(substr(taken_at,1,4)) last_year"
-            " FROM photos WHERE status!='missing'"
+            " FROM photos WHERE status NOT IN ('missing','archived')"
         ).fetchone()
         out = dict(r)
         out["tagged"] = c.execute("SELECT COUNT(DISTINCT photo_id) FROM photo_tags WHERE status!='rejected'").fetchone()[0]
@@ -440,6 +444,7 @@ class Library:
         out["events_untagged"] = c.execute("SELECT COUNT(*) FROM events WHERE status='untagged'").fetchone()[0]
         out["missing"] = c.execute("SELECT COUNT(*) FROM photos WHERE status='missing'").fetchone()[0]
         out["damaged"] = c.execute("SELECT COUNT(*) FROM photos WHERE status='damaged'").fetchone()[0]
+        out["archived"] = c.execute("SELECT COUNT(*) FROM photos WHERE status='archived'").fetchone()[0]
         return out
 
     def describe(self) -> dict:

@@ -48,7 +48,7 @@ class Posters:
             c.execute("CREATE TABLE IF NOT EXISTS poster_failed (photo_id INTEGER PRIMARY KEY, at TEXT)")
             c.commit()
             rows = c.execute(
-                "SELECT id, path FROM photos WHERE kind='video' AND (thumb IS NULL OR thumb='') AND status!='missing'"
+                "SELECT id, path FROM photos WHERE kind='video' AND (thumb IS NULL OR thumb='') AND status NOT IN ('missing','archived')"
                 " AND id NOT IN (SELECT photo_id FROM poster_failed) ORDER BY taken_at DESC"
             ).fetchall()
             self.total = len(rows)

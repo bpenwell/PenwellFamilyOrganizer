@@ -23,9 +23,9 @@ def merge_library(src: Library, dst: Library, dry_run: bool = False) -> dict:
     by_hash: dict[str, list[int]] = {}
     by_sha: dict[str, list[int]] = {}
     by_ck: dict[str, list[int]] = {}
-    for r in d.execute("SELECT id, content_key FROM photos WHERE status!='missing' AND content_key IS NOT NULL AND content_key!=''"):
+    for r in d.execute("SELECT id, content_key FROM photos WHERE status NOT IN ('missing','archived') AND content_key IS NOT NULL AND content_key!=''"):
         by_ck.setdefault(r["content_key"], []).append(r["id"])
-    for r in d.execute("SELECT id, quick_hash, sha1 FROM photos WHERE status!='missing'"):
+    for r in d.execute("SELECT id, quick_hash, sha1 FROM photos WHERE status NOT IN ('missing','archived')"):
         if r["quick_hash"]:
             by_hash.setdefault(r["quick_hash"], []).append(r["id"])
         if r["sha1"]:
@@ -34,7 +34,7 @@ def merge_library(src: Library, dst: Library, dry_run: bool = False) -> dict:
 
     src_to_dst: dict[int, list[int]] = {}
     src_path_to_dst: dict[str, list[int]] = {}
-    for r in s.execute("SELECT id, path, quick_hash, sha1, content_key FROM photos WHERE status!='missing'"):
+    for r in s.execute("SELECT id, path, quick_hash, sha1, content_key FROM photos WHERE status NOT IN ('missing','archived')"):
         targets = ((by_sha.get(r["sha1"]) if r["sha1"] else None) or by_hash.get(r["quick_hash"] or "")
                    or (by_ck.get(r["content_key"]) if r["content_key"] else None) or [])  # same picture, re-dated file
         if targets:
