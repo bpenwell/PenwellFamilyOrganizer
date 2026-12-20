@@ -14,7 +14,7 @@ async function api(path, body) {
   const r = await fetch("/api/" + path, opts);
   const data = await r.json().catch(() => ({}));
   if (r.status === 401 && path !== "session") close("Your page timed out. Ask for a new link below.");
-  if (!r.ok) throw new Error(data.error || "Something went wrong");
+  if (!r.ok) throw new Error(data.error || "Something went wrong on our side. Please try again in a minute.");
   return data;
 }
 
@@ -55,7 +55,7 @@ $("#ask").addEventListener("submit", async (e) => {
   e.preventDefault();
   try {
     await api("link", { email: $("#ask-email").value });
-    say($("#ask-msg"), "If that email has a Kinshelf key, a link is on its way. Check spam too.", "good");
+    say($("#ask-msg"), "If that email has a Kinshelf key, a link is on its way. Check spam too; it can take a few minutes.", "good");
     if (location.port) $("#ask-msg").innerHTML += ' Local test: see the <a href="/dev-inbox.html">mock mailbox</a>.';
   } catch (err) { say($("#ask-msg"), err.message, "bad"); }
 });

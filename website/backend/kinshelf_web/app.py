@@ -120,7 +120,7 @@ class App:
         got = auth.read_token(self.s.session_key, h[7:]) if h.lower().startswith("bearer ") else None
         user = self.store.get_user(got[0]) if got else None
         if not user or user.get("link_version", 1) != got[1]:
-            raise ApiError(401, "Please open the keys page from a fresh email link")
+            raise ApiError(401, "This page needs a fresh link. Type your email below and we'll send one.")
         return user
 
     def _link(self, user):

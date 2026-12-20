@@ -6,6 +6,8 @@
 <title>Thank you – Kinshelf</title>
 <meta name="robots" content="noindex">
 <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<meta name="theme-color" content="#3b2416">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -14,7 +16,7 @@
 <nav><a href="/#pricing">Price</a><a href="account.html">Your keys</a></nav></div></header>
 <main id="main" class="page">
   <div class="narrow panel" style="text-align:center">
-    <span class="kicker">Paid in full. Forever.</span>
+    <span class="kicker">Pre-order confirmed</span>
     <h1 id="th-title">Thank you!</h1>
     <p id="th-text" role="status">Checking your payment…</p>
     <p><a class="btn" href="account.html">Your keys page</a></p>
@@ -40,7 +42,7 @@
     } catch (e) { /* keep trying */ }
     await new Promise((ok) => setTimeout(ok, 2000));
   }
-  text.textContent = "Your payment went through. The email with your key can take a few minutes; check spam too.";
+  text.textContent = "Your payment went through. The email with your key can take a few minutes; check spam too. Nothing after an hour? Ask for a new link on your keys page.";
 })();
 </script>
 <footer><div class="wrap"><span>© Kinshelf</span><span><a href="/">Home</a> · <a href="/#faq">Help</a></span></div></footer>

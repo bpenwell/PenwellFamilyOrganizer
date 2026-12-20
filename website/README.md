@@ -79,6 +79,8 @@ store it). Nothing in the app reads keys yet; that is the next app change once p
   * `store.py` memory / JSON file / DynamoDB
   * `mailer.py` mock outbox / Amazon SES; `emails.py` the email texts
   * `payments.py` mock / Paddle (checkout details for Paddle.js, `Paddle-Signature` webhook check)
+* `tools/make_og.py` redraws `site/assets/og.png` (link preview card) and `apple-touch-icon.png` from the logo shapes;
+  run it by hand after a logo change and commit the PNGs.
 * `tests/` run with `python -m pytest -q website`.
 
 ### Paddle

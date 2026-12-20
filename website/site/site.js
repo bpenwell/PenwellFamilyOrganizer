@@ -124,7 +124,7 @@ $("#buy-form").addEventListener("submit", async (e) => {
     const r = await fetch("/api/checkout", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ tier: chosen.id, email: $("#buy-email").value }) });
     const data = await r.json();
-    if (!r.ok) throw new Error(data.error || "Something went wrong");
+    if (!r.ok) throw new Error(data.error || "Something went wrong on our side. Please try again in a minute.");
     if (data.paddle) {
       const p = data.paddle;
       const Paddle = await loadPaddle(p);
