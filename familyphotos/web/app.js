@@ -2562,4 +2562,10 @@ checkUpdate(false);
 noticeUpdated();
 setTimeout(() => checkUpdate(false), 20000); // the first check runs in the background at start-up
 
-boot().catch((e) => { put(app(), h('div', { class: 'picker' }, brand(), h('p', { class: 'bad' }, e.message))); });
+function start() {
+  boot().catch((e) => { put(app(), h('div', { class: 'picker' }, brand(), h('p', { class: 'bad' }, e.message))); });
+}
+// Start once suggest.js, home.js, keys.js and gallery.js have run too: their functions are only used if
+// present, so a fast first answer from the server could otherwise draw the search page without suggestions.
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+else start();
