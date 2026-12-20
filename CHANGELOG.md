@@ -2,6 +2,18 @@
 
 Each version starts with a short summary, most important change first.
 
+## 1.8.0 — 2026-12-20
+
+Duplicates and Blurry photos are now much quicker to work through: you tick what to delete, the action bar stays at the top of the screen as you scroll, and Select all picks everything in the list. Deleting now removes files for good after you confirm (nothing waits in a Deleted folder any more), and every delete shows a progress bar with time left. Blurry photos fill the screen 16 big previews at a time, each with how blurry it is in %, and photos you mark as fine drop out of the list while you arrow through them in full screen. The app now suggests keeping the copy with the highest resolution and the better file name, and sets with people in them are never ticked for you.
+
+- Duplicates: each copy shows its file name in bold, with the folder underneath, plus its resolution in megapixels. "Highest resolution" marks the sharpest copy even when another file is bigger on disk.
+- "Later" hides a set until you next open Duplicates. "Not duplicates" hides it for good. "Delete all" removes every photo in a set, for memes or blurry landscapes you don't want at all.
+- Quick picks only tick, they never delete: exact copies without people, and look-alikes where every other file is a smaller resized copy with nobody in it. You check and confirm before anything is deleted. A filter shows sets with people, without people, or where every photo is blurry.
+- Blurry photos: "Show" narrows the list to the easy calls, such as photos with a sharper copy or look-alike elsewhere in the library, photos with no people, or small pictures. Pick a page, Select all, or Shift-click a range. 16, 36 or 64 per page.
+- In full screen from Blurry photos, press F for "it's fine" or Delete to delete. The photo leaves the list and the next one shows.
+- Closing a photo or deleting no longer jumps back to the top of the page.
+- Files that older versions moved to _PhotoLibrary\Deleted can still be put back or emptied from Manage › Deleted files.
+
 ## 1.7.0 — 2026-12-19
 
 The Photos tab now opens on a search page with one big search box, like a search engine: it suggests people, places, events and years as you type, remembers your recent searches, and shows "On this day" photos from earlier years. Browse the gallery switches to every photo by month, with the filters in a side panel you can open and close. Duplicates, blurry photos, Claude tagging, speech to text, video previews, background work and the library tools now all live on one Manage tab, as cards that say what is waiting. There is also a light and dark mode, and browsing is faster, especially on a large library.
