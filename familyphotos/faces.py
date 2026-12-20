@@ -57,6 +57,8 @@ SUGGEST_SIM = 0.40          # shown as "is this X?" on the People tab
 TOP_K = 3                   # compare with a person's 3 closest confirmed faces
 MAX_REFS = 400              # confirmed faces used per person (spread over time)
 CROP_SIZE = 160
+LOAD_WORKERS = 2            # threads reading photos while the detector works
+READ_AHEAD = 3              # decoded photos waiting for the detector, at most
 UNNAMED = "(f.person IS NULL OR f.person_source='suggested')"  # still to be named (a guess doesn't count)
 SAMPLE = 12                 # faces shown on each group card
 
@@ -305,6 +307,30 @@ def _matrix(rows, col="embedding"):
     return np.vstack([_vec(r[col]) for r in rows]).astype(np.float32)
 
 
+def _stream(c, sql: str, params=()) -> tuple[list, "np.ndarray"]:
+    """Run a query whose last column is ``embedding``: (the other columns as dicts, an n x 128 matrix).
+
+    The faceprints go straight into one float32 matrix as rows arrive, instead of keeping every row and
+    its blob around (with 200,000 faces that is about 100 MB instead of several hundred).
+    """
+    meta: list = []
+    buf = np.empty((1024, 128), dtype=np.float32)
+    n = 0
+    cur = c.execute(sql, params)
+    cols = [d[0] for d in cur.description][:-1]
+    while True:
+        chunk = cur.fetchmany(5000)
+        if not chunk:
+            break
+        for r in chunk:
+            if n == len(buf):
+                buf = np.resize(buf, (len(buf) * 2, 128))
+            buf[n] = np.frombuffer(r[-1], dtype=np.float32)
+            meta.append({k: r[i] for i, k in enumerate(cols)})
+            n += 1
+    return meta, buf[:n].copy()
+
+
 def _rejected(r) -> set[str]:
     return {x.lower() for x in (r["rejected"] or "").split("\n") if x}
 
@@ -350,10 +376,10 @@ def match_all(lib: Library) -> dict:
         return {"auto": 0, "suggested": 0}
     c = lib.conn()
     refs = _person_refs(lib)
-    rows = c.execute(
-        "SELECT id, photo_id, embedding, person, person_source, rejected FROM faces"
+    rows, M = _stream(
+        c, "SELECT id, photo_id, person, person_source, rejected, embedding FROM faces"
         " WHERE status='ok' AND embedding IS NOT NULL AND (person_source IS NULL OR person_source!='user')"
-    ).fetchall()
+    )
     # a People tag the family removed from a photo counts as "not this person" for its faces
     removed: dict[int, set[str]] = {}
     for r in c.execute(
@@ -368,7 +394,7 @@ def match_all(lib: Library) -> dict:
 
     decided: dict[int, tuple] = {}
     if refs and rows:
-        names, S = _scores(_matrix(rows), refs)
+        names, S = _scores(M, refs)
         lower = [n.lower() for n in names]
         for i, r in enumerate(rows):
             no = _rejected(r) | removed.get(r["photo_id"], set()) | confirmed_in.get(r["photo_id"], set())
@@ -461,15 +487,14 @@ def cluster_all(lib: Library, cancel: threading.Event | None = None) -> int:
     if np is None:
         return 0
     c = lib.conn()
-    rows = c.execute(
-        f"SELECT id, embedding FROM faces f WHERE status='ok' AND {UNNAMED} AND solo=0"
+    rows, X = _stream(
+        c, f"SELECT id, embedding FROM faces f WHERE status='ok' AND {UNNAMED} AND solo=0"
         " AND embedding IS NOT NULL ORDER BY score DESC, id"
-    ).fetchall()
+    )
     c.execute("UPDATE faces SET cluster_id=NULL WHERE cluster_id IS NOT NULL")
     if not rows:
         c.commit()
         return 0
-    X = _matrix(rows)
     n = len(X)
     cap = 1024
     sums = np.zeros((cap, X.shape[1]), dtype=np.float32)
@@ -556,6 +581,7 @@ class FaceJob:
         return {
             "state": self.state, "total": self.total, "done": self.done, "faces": self.faces,
             "errors": self.errors, "current": self.current, "message": self.message,
+            "memory_note": self.ctl.memory_note if self.active else "",
             "paused": self.ctl.paused, "eta_seconds": self.ctl.status()["eta_seconds"] if self.state == "finding" else None,
             "elapsed": round((self.finished or time.time()) - self.started, 1),
         }
@@ -593,7 +619,6 @@ class FaceJob:
             engine = self.engine_factory()
             store = crop_store(lib)
             crops: list = []
-            from concurrent.futures import ThreadPoolExecutor
 
             def load(r):
                 if not self.ctl.wait_while_paused():
@@ -601,30 +626,34 @@ class FaceJob:
                 img, src = load_for_faces(lib, r)
                 return r, img, src
 
-            # reading files overlaps with finding faces; the detector itself runs on this thread
-            with ThreadPoolExecutor(max_workers=3) as pool:
-                pending = 0
-                for r, img, src in pool.map(load, todo):
-                    if not self.ctl.checkpoint():
-                        break
-                    self.current = r["path"]
-                    found: list[Face] = []
-                    if img is not None:
-                        try:
-                            found = engine.analyze(img, r["path"])
-                        except Exception:
-                            self.errors += 1
-                    else:
+            # reading files overlaps with finding faces; the detector itself runs on this thread. At most
+            # READ_AHEAD decoded pictures wait in memory (none while memory is tight), each about 4 MB.
+            pending = 0
+            for r, img, src in jobs.prefetch(load, todo, self.ctl, workers=LOAD_WORKERS, ahead=READ_AHEAD):
+                if not self.ctl.checkpoint():
+                    break
+                self.current = r["path"]
+                found: list[Face] = []
+                if img is not None:
+                    try:
+                        found = engine.analyze(img, r["path"])
+                    except Exception:
                         self.errors += 1
-                    crops.extend(self._save(r, found, src))
-                    self.faces += len(found)
-                    self.done += 1
-                    self.ctl.progress(self.done, self.total)
-                    pending += 1
-                    if pending >= 100:
-                        c.commit()
-                        store.put_many(crops)
-                        crops, pending = [], 0
+                    finally:
+                        img.close()
+                else:
+                    self.errors += 1
+                img = None
+                crops.extend(self._save(r, found, src))
+                self.faces += len(found)
+                found = []
+                self.done += 1
+                self.ctl.progress(self.done, self.total)
+                pending += 1
+                if pending >= 100 or (pending and self.ctl.memory_note):
+                    c.commit()
+                    store.put_many(crops)
+                    crops, pending = [], 0
             c.commit()
             store.put_many(crops)
             if self._cancel.is_set():

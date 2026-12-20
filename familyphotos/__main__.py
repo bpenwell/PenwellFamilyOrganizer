@@ -78,6 +78,12 @@ def main(argv=None) -> int:
         log.info("already running: brought the open window forward")
         return 0
 
+    from . import jobs
+
+    # Opera GX style: the whole app, and every program it starts, stays under the processor limit
+    if jobs.limit_whole_app():
+        log.info("whole app capped at %s%% of the processor", jobs.cpu_limit())
+
     from .claude_tags import refresh_all_connected
 
     # bring in Claude's overnight results and queue the next batch for every connected library

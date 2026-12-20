@@ -2,6 +2,15 @@
 
 Each version starts with a short summary, most important change first.
 
+## 1.7.1 — 2026-12-20
+
+Finding faces no longer fills up the computer's memory. The app read photos much faster than it could look for faces in them, and kept every opened photo waiting in memory, so on a big library memory kept climbing until the computer struggled; now only three photos wait at a time. There is also a new memory limit next to the processor limit, and the processor limit now covers the whole app on Windows, like Opera GX's limiter. When memory gets tight, long tasks give back what they can and go slower instead of freezing the computer, and say so.
+
+- Manage › Background work has a Memory limit slider (40% of this computer's memory to start). Above it, or when the computer's memory is nearly full, scanning, previews and face finding slow down and show a note.
+- The processor limit now applies to the whole app and every program it starts (whisper, ffmpeg), not just the long tasks.
+- The scan and video previews read only a few files ahead too, and face matching and grouping use less memory on libraries with many faces.
+- When memory is tight, the small cache of recently viewed pictures is emptied first.
+
 ## 1.7.0 — 2026-12-19
 
 The Photos tab now opens on a search page with one big search box, like a search engine: it suggests people, places, events and years as you type, remembers your recent searches, and shows "On this day" photos from earlier years. Browse the gallery switches to every photo by month, with the filters in a side panel you can open and close. Duplicates, blurry photos, Claude tagging, speech to text, video previews, background work and the library tools now all live on one Manage tab, as cards that say what is waiting. There is also a light and dark mode, and browsing is faster, especially on a large library.

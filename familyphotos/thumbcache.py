@@ -106,6 +106,13 @@ def _mem_cap_from_env() -> int:
 MEM = MemCache(_mem_cap_from_env())
 
 
+def _empty_mem_cache() -> None:
+    MEM.clear()
+
+
+jobs.on_memory_tight(_empty_mem_cache)  # recently viewed pictures are the first thing to give back
+
+
 def configure_memory(max_bytes: int) -> MemCache:
     """Replace the shared memory cache (tests, or a settings change)."""
     global MEM

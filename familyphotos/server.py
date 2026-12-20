@@ -588,7 +588,11 @@ class Handler(BaseHTTPRequestHandler):
                 "last_volume_id": paths.settings().get("last_volume_id"),
             })
         if path == "/api/jobs":
-            return self._json({"limit": jobs.cpu_limit(), "cpus": jobs.CPUS, "jobs": jobs.all_status()})
+            m = jobs.memory_status()
+            return self._json({"limit": jobs.cpu_limit(), "cpus": jobs.CPUS, "jobs": jobs.all_status(),
+                               "whole_app": jobs.whole_app_limited(),
+                               "memory": {"limit": jobs.mem_limit(), "total": m["total"], "app_bytes": m["app_bytes"],
+                                          "computer_pct": m["computer_pct"], "note": m["note"]}})
         if path == "/api/transcribe":
             return self._json(transcribe_status())
         m = re.match(r"^/api/transcript/(\d+)$", path)
@@ -706,6 +710,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(updater.UPDATER.start_install(restart_into))
             except RuntimeError as e:
                 raise ApiError(409, str(e))
+        if path == "/api/jobs/mem-limit":
+            return self._json({"limit": jobs.set_mem_limit(int(body.get("limit", jobs.DEFAULT_MEM_LIMIT)))})
         if path == "/api/jobs/limit":
             return self._json({"limit": jobs.set_cpu_limit(int(body.get("limit", jobs.DEFAULT_LIMIT)))})
         m = re.match(r"^/api/jobs/([a-z_]+)/(pause|resume|stop)$", path)
