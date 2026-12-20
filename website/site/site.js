@@ -48,8 +48,38 @@ async function loadTiers() {
   if (!data.presale && $("#presale")) $("#presale").classList.add("hidden");
   box.innerHTML = (viewer ? viewerCard(viewer) : "") + tiers.map((t) => tierCard(t, data.presale)).join("");
   const cheapest = Math.min(...tiers.map((t) => t.price_cents));
-  if ($("#receipt-price")) $("#receipt-price").textContent = "from " + money(cheapest, currency);
+  if ($("#receipt-price")) $("#receipt-price").textContent = money(cheapest, currency);
+  if ($("#receipt-total") && $("#receipt-drive")) {
+    const drive = Number($("#receipt-drive").textContent) * 100;
+    $("#receipt-total").textContent = "~" + money(cheapest + drive, currency);
+  }
   document.querySelectorAll("[data-viewer]").forEach((a) => { if (viewer) a.href = viewer.download_url; });
+  addStructuredData(data);
+}
+
+// Search engines read these: what Kinshelf is and costs (from the same /api/tiers answer) and the questions below.
+function addStructuredData(data) {
+  const offers = [];
+  if (data.viewer) offers.push({ "@type": "Offer", name: data.viewer.name, price: "0", priceCurrency: data.currency.toUpperCase() });
+  for (const t of data.tiers) {
+    offers.push({ "@type": "Offer", name: t.name, price: (t.price_cents / 100).toFixed(2), priceCurrency: data.currency.toUpperCase(),
+      availability: data.presale ? "https://schema.org/PreOrder" : "https://schema.org/InStock" });
+  }
+  const faq = [...document.querySelectorAll("#faq details")].map((d) => ({
+    "@type": "Question", name: d.querySelector("summary").textContent.trim(),
+    acceptedAnswer: { "@type": "Answer", text: d.querySelector("p").textContent.trim() },
+  }));
+  const blocks = [
+    { "@context": "https://schema.org", "@type": "SoftwareApplication", name: "Kinshelf",
+      operatingSystem: "Windows 10, Windows 11", applicationCategory: "MultimediaApplication",
+      description: document.querySelector('meta[name="description"]').content, offers },
+    { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faq },
+  ];
+  for (const b of blocks) {
+    const el = document.createElement("script");
+    el.type = "application/ld+json"; el.textContent = JSON.stringify(b);
+    document.head.appendChild(el);
+  }
 }
 
 function openBuy(id) {
