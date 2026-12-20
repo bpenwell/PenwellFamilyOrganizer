@@ -692,10 +692,12 @@ class Handler(BaseHTTPRequestHandler):
             })
         if path == "/api/jobs":
             m = jobs.memory_status()
+            c = jobs.cpu_status()
             return self._json({"limit": jobs.cpu_limit(), "cpus": jobs.CPUS, "jobs": jobs.all_status(),
-                               "whole_app": jobs.whole_app_limited(),
+                               "whole_app": jobs.whole_app_limited(), "cpu_pct": c["app_pct"],
+                               "slowdown": jobs.slowdown_reason(c, m), "history": jobs.usage_history(),
                                "memory": {"limit": jobs.mem_limit(), "total": m["total"], "app_bytes": m["app_bytes"],
-                                          "computer_pct": m["computer_pct"], "note": m["note"]}})
+                                          "app_pct": m["app_pct"], "computer_pct": m["computer_pct"], "note": m["note"]}})
         if path == "/api/transcribe":
             return self._json(transcribe_status())
         m = re.match(r"^/api/transcript/(\d+)$", path)
