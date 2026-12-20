@@ -28,6 +28,8 @@
       [['←'], 'Previous photo'],
       [['→'], 'Next photo'],
       [['Esc'], 'Close the photo'],
+      [['f'], 'Blurry photos: it\'s fine (it drops out of the list)'],
+      [['Delete'], 'Blurry photos and duplicates: delete the photo (asks first)'],
     ]],
   ];
   // Rows like [['1'], '…', '5', label] show a range; others are [keys, label] where keys pressed together or in turn.
