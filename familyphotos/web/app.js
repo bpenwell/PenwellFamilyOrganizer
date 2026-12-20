@@ -27,15 +27,52 @@ function norm(kids) {
 function put(el, ...kids) { el.replaceChildren(...norm(kids)); return el; }
 function add(el, ...kids) { el.append(...norm(kids)); return el; }
 
-// a thin bar at the top shows while any request takes longer than a moment
-let pending = 0, barTimer = null;
-function loadingBar(delta) {
-  pending = Math.max(0, pending + delta);
-  let bar = document.getElementById('loadbar');
-  if (!bar) { bar = document.createElement('div'); bar.id = 'loadbar'; document.body.appendChild(bar); }
-  clearTimeout(barTimer);
-  if (pending) barTimer = setTimeout(() => bar.classList.add('on'), 250);
-  else bar.classList.remove('on');
+// The working strip: a fixed bar along the bottom of the window that says what the app is doing, with a
+// moving bar while something loads and a filling bar with time left while a background job runs. It floats
+// over the page (nothing moves when it comes and goes) and only shows after a short moment.
+const LOAD_WORDS = [[/^\/api\/photos/, 'Loading photos'], [/^\/api\/facets/, 'Loading filters'], [/^\/api\/duplicates/, 'Looking for duplicates'],
+  [/^\/api\/blurry/, 'Loading blurry photos'], [/^\/api\/events/, 'Loading events'], [/^\/api\/(people|faces)/, 'Loading people'],
+  [/^\/api\/review/, 'Loading things to review'], [/^\/api\/search|^\/api\/suggest/, 'Searching'], [/^\/api\/similar/, 'Finding similar photos'],
+  [/^\/api\/photo\//, 'Loading photo details'], [/^\/api\/manage/, 'Loading']];
+const QUIET = /^\/api\/(jobs|delete|sharpen|scan|status|transcribe|update)(\?|$)/; // polling: never flashes the strip
+const WORK = { pending: new Map(), seq: 0, job: null, timer: null };
+function loadWords(path, body) {
+  if (body !== undefined) return 'Saving';
+  const hit = LOAD_WORDS.find(([re]) => re.test(path));
+  return hit ? hit[1] : 'Loading';
+}
+function loadStart(path, body) {
+  if (QUIET.test(path) && body === undefined) return null;
+  const id = ++WORK.seq;
+  WORK.pending.set(id, loadWords(path, body));
+  setTimeout(renderWorkbar, 300);
+  return id;
+}
+function loadEnd(id) {
+  WORK.pending.delete(id);
+  renderWorkbar();
+}
+function renderWorkbar() {
+  let bar = document.getElementById('workbar');
+  if (!bar) {
+    bar = h('div', { id: 'workbar', role: 'status', 'aria-live': 'polite' }, h('div', { class: 'wb-track' }, h('i')), h('div', { class: 'wb-row' }, h('span', { class: 'wb-text' }), h('button', { class: 'link wb-more', onclick: () => openJobs() }, 'Details')));
+    document.body.appendChild(bar);
+  }
+  const loading = [...WORK.pending.values()];
+  const j = WORK.job;
+  const parts = [];
+  if (j) {
+    const pct = j.total ? Math.min(100, Math.round((j.done / j.total) * 100)) : null;
+    parts.push(j.state === 'paused' ? `Paused: ${j.label}` : [`Working: ${j.label}`, pct != null ? `${pct}%` : '', j.count > 1 ? `${j.count} tasks` : '', fmtEta(j.eta_seconds)].filter(Boolean).join(' · '));
+  }
+  if (loading.length) parts.unshift(`${loading[loading.length - 1]}…`);
+  const on = parts.length > 0;
+  bar.classList.toggle('on', on);
+  document.body.classList.toggle('working', on);
+  bar.classList.toggle('indeterminate', !!loading.length || !(j && j.total));
+  bar.querySelector('.wb-track i').style.width = j && j.total && !loading.length ? `${Math.min(100, (j.done / j.total) * 100)}%` : '';
+  bar.querySelector('.wb-text').textContent = parts.join('   ·   ');
+  bar.querySelector('.wb-more').hidden = !j;
 }
 // a button that shows it's working until the action finishes
 async function busy(btn, label, fn) {
@@ -50,8 +87,8 @@ async function apiQuiet(path, body) {
 }
 
 async function api(path, body) {
-  loadingBar(1);
-  try { return await apiRaw(path, body); } finally { loadingBar(-1); }
+  const tok = loadStart(path, body);
+  try { return await apiRaw(path, body); } finally { if (tok) loadEnd(tok); }
 }
 async function apiRaw(path, body) {
   const opts = body === undefined ? {} : {
@@ -419,8 +456,10 @@ async function jobsPill() {
     el.textContent = paused ? '⏸ Paused' : `${live.length === 1 ? main.label : `${live.length} tasks`} · ${pct}%`;
     el.title = live.map((j) => `${j.label}: ${JOB_STATE[j.state] || jobCounts(j)} ${j.state === 'working' ? fmtEta(j.eta_seconds) : ''}`).join('\n');
     el.classList.toggle('paused', paused);
-  }
-  jobsPillTimer = setTimeout(jobsPill, live.length ? 3000 : 8000);
+    WORK.job = { label: main.label, done: main.done, total: main.total, eta_seconds: main.state === 'working' ? main.eta_seconds : null, state: paused ? 'paused' : main.state, count: live.length };
+  } else WORK.job = null;
+  renderWorkbar();
+  jobsPillTimer = setTimeout(jobsPill, live.length ? 1500 : 5000);
 }
 function openJobs() {
   const box = h('div', { class: 'jobs' });
@@ -1956,9 +1995,9 @@ const TOOLS = [
   ['Process', 'videos', '▶', 'Video previews', 'Still pictures for videos in the grid.',
     () => !S.posters ? '' : S.posters.state === 'working' ? `${S.posters.done.toLocaleString()} of ${S.posters.total.toLocaleString()} made` : S.posters.state === 'no-ffmpeg' ? 'Not available' : 'Up to date', plain(videoPanel)],
   ['Clean up', 'dupes', '⧉', 'Duplicates', 'Exact copies and look-alikes, cleaned up in one go.',
-    (m) => m.dupes == null ? 'Counting…' : m.dupes ? `${m.dupes.toLocaleString()} extra copies` : 'None found', (el) => viewDuplicates(el), null, 'warn', true],
+    (m) => m.dupes == null ? 'Loading…' : m.dupes ? `${m.dupes.toLocaleString()} extra copies` : 'None found', (el) => viewDuplicates(el), null, 'warn', true],
   ['Clean up', 'blurry', '◌', 'Blurry photos', 'Out-of-focus photos, with AI-sharpened copies.',
-    (m) => m.blurry == null ? 'Counting…' : m.blurry ? `${m.blurry.toLocaleString()} look blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
+    (m) => m.blurry == null ? 'Loading…' : m.blurry ? `${m.blurry.toLocaleString()} look blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
   ['Clean up', 'deleted', '⌫', 'Deleted folder', 'Files older versions set aside: put back or empty.',
     (m) => m.deleted == null ? '' : m.deleted ? `${m.deleted.toLocaleString()} files waiting` : 'Empty', plain(deletedPanel)],
   ['Fix', 'dates', '◷', 'Write fixed dates into files', 'So other apps see the dates you fixed.',
