@@ -2,6 +2,14 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.0.1 — 2026-12-20
+
+Fixes "database is locked" when starting face finding, and removing a tag no longer takes many seconds while a scan or face finding runs. Those jobs saved their work only every 100 to 200 photos and kept the catalog locked in between, longer still when they slowed down for the memory limit, so anything else that wanted to save had to wait and could give up. They now save after every photo. Removing a tag in the viewer is also instant, and adding a person on the People tab now says it worked.
+
+- Face finding and the scan save after every photo, and face grouping locks the catalog only for the moment it writes the groups.
+- Removing a tag: the tag disappears at once and a short note confirms it. If it couldn't be saved, it comes back with a message.
+- The "Did you mean …?" question when adding a tag is gone. What you type is used as typed (the same name in different capitals still joins the existing one).
+- Adding a person: a note confirms it, and the new person is highlighted in the list. Enter adds too. A name that's already there is refused, instead of quietly clearing that person's birth date and nicknames.
 ## 2.0.0 — 2026-12-20
 
 Family Photos is now called Kinshelf, with a new logo: two photo albums and a framed photo on a shelf. The new name and icon show in the window title, the taskbar, the top of every page and the downloaded file, which is now Kinshelf.exe. Nothing else changes: your drives, tags, people, settings and catalog are all kept, and this update installs from the usual update card. A copy you already have keeps its file name (Family Photos.exe) after updating, so shortcuts keep working; you can rename it to Kinshelf.exe while the app is closed.

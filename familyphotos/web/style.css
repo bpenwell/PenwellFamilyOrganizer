@@ -355,6 +355,9 @@ main.manage-tool { max-width: 1200px; }
 .tline.hit { background: #2d3a2f; }
 .tline.now { background: #23332d; color: #fff; }
 
+/* a person just added on the People tab: highlighted for a moment so it's easy to find in a long list */
+tr.just-added td { animation: just-added 2.5s ease-out; }
+@keyframes just-added { from { background: color-mix(in srgb, var(--accent, #3b82f6) 30%, transparent); } to { background: transparent; } }
 /* viewer: rotate and similar photos */
 .viewer .stage img { transition: transform .2s; }
 .viewer .stage img.turned { max-width: 100vh; max-height: calc(100vw - 380px); }
@@ -366,3 +369,4 @@ main.manage-tool { max-width: 1200px; }
 .similar-tile { position: relative; padding: 0; aspect-ratio: 1; overflow: hidden; border-radius: 6px; border: 1px solid #333; background: #262624; }
 .similar-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .similar-pct { position: absolute; right: 2px; bottom: 2px; font-size: 10px; background: rgba(0,0,0,.6); color: #fff; border-radius: 4px; padding: 0 3px; }
+.tag.removing { opacity: .35; text-decoration: line-through; transition: opacity .15s; pointer-events: none; }

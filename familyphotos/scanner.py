@@ -216,7 +216,6 @@ class ScanJob:
 
             workers = self.workers
             already = self.done
-            batch = 0
             from .thumbcache import drive_store
 
             tiles = drive_store(lib)
@@ -235,10 +234,9 @@ class ScanJob:
                         tile_batch = []
                 self.done += 1
                 self.ctl.progress(self.done - already, len(todo))
-                batch += 1
-                if batch >= 200:
-                    c.commit()
-                    batch = 0
+                # commit after every file: until it does, the scan holds the catalog's write lock and family edits
+                # wait, also while the scan is paused or waits for the drive
+                c.commit()
             c.commit()
             tiles.put_many(tile_batch)
             if self._cancel.is_set():
