@@ -112,7 +112,12 @@ function thumbSrc(id, thumb, large) {
   const v = (String(thumb || '').split('/').pop() || '').replace(/\.jpg$/, '').slice(0, 8) + (BUST[id] || '');
   return `/thumb/${id}?${large ? 's=l&' : ''}v=${v}`;
 }
-const mediaSrc = (id) => `/media/${id}${BUST[id] ? `?v=${BUST[id]}` : ''}`;
+// the full photo: its address changes with its preview (a crop, a rotation or a turn for viewing makes a new one),
+// so a picture the browser kept from before isn't shown again
+const mediaSrc = (id, thumb) => {
+  const v = (BUST[id] || '') + (String(thumb || '').split('/').pop() || '').replace(/\.jpg$/, '').slice(0, 8);
+  return `/media/${id}${v ? `?v=${v}` : ''}`;
+};
 
 let toastTimer;
 // toast(msg) for a note; toast(msg, error) for a problem: it stays longer and has a "Copy error details" button
@@ -126,6 +131,14 @@ function toast(msg, err) {
   toastTimer = setTimeout(() => t.classList.remove('on'), err ? 12000 : 3500);
 }
 const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : (many || one + 's')}`;
+// a note with one button (Undo), kept on screen long enough to press it
+function toastAction(msg, label, fn) {
+  toast(msg);
+  const t = $('#toast');
+  t.append(' ', h('button', { class: 'link toast-act', onclick: () => { t.classList.remove('on'); fn(); } }, label));
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('on'), 9000);
+}
 async function guard(fn) {
   try { return await fn(); } catch (e) { toast(e.message, e); console.error(e); }
 }
@@ -1348,7 +1361,7 @@ let viewerPrefetch = [];
 function prefetchNeighbours() {
   const list = vItems();
   viewerPrefetch = [viewerIdx + 1, viewerIdx - 1].map((i) => list[i]).filter((n) => n && n.kind === 'photo' && n.thumb)
-    .flatMap((n) => [thumbSrc(n.id, n.thumb, true), mediaSrc(n.id)].map((src) => { const im = new Image(); im.src = src; return im; }));
+    .flatMap((n) => [thumbSrc(n.id, n.thumb, true), mediaSrc(n.id, n.thumb)].map((src) => { const im = new Image(); im.src = src; return im; }));
 }
 
 async function renderViewer() {
@@ -1367,9 +1380,11 @@ async function renderViewer() {
   if (it.kind === 'photo') {
     // The 512 px preview shows at once, already at the size the full photo will have (the catalog knows its
     // width and height), so swapping in the full photo only sharpens it instead of making it jump bigger.
-    if (it.width && it.height) { media.classList.add('sized'); media.style.setProperty('--w', `${it.width}px`); media.style.setProperty('--h', `${it.height}px`); }
+    // a photo turned for viewing comes from the server already turned: its width and height swap
+    const [pw, ph] = (it.view_turns || 0) % 2 ? [it.height, it.width] : [it.width, it.height];
+    if (pw && ph) { media.classList.add('sized'); media.style.setProperty('--w', `${pw}px`); media.style.setProperty('--h', `${ph}px`); }
     const full = new Image();
-    full.src = mediaSrc(it.id);
+    full.src = mediaSrc(it.id, it.thumb);
     const swap = () => { media.src = full.src; };
     (full.decode ? full.decode() : Promise.reject()).then(swap, () => { full.onload = swap; if (full.complete && full.naturalWidth) swap(); });
   }
@@ -1435,7 +1450,10 @@ async function renderViewer() {
       h('button', { onclick: () => addTagDialog([it.id], renderViewer) }, 'Add tag'),
       h('button', { onclick: () => thisIsDialog([it.id], renderViewer) }, 'This is…'),
       h('button', { onclick: () => fixDateDialog([it.id], renderViewer) }, 'Fix date'),
-      d.can_crop ? h('button', { onclick: () => cropDialog(it, d) }, 'Crop…') : null,
+      d.can_crop ? h('button', { onclick: () => {
+        if (d.view_turns) { toast('This photo is turned for viewing only. Save the rotation to the file first (the button on the photo), then crop.'); return; }
+        cropDialog(it, d);
+      } }, 'Crop…') : null,
       d.can_sharpen && !d.sharper_copies.length ? h('button', { onclick: () => sharpenFlow([it.id], renderViewer) }, 'Make a sharper copy') : null,
       d.archived ? null : h('button', { class: 'danger', onclick: () => viewerDelete(it) }, 'Archive or delete…'))
       : null,
@@ -1460,7 +1478,7 @@ async function renderViewer() {
       org ? h('button', { style: { marginTop: '6px' }, onclick: () => storyDialog(d, renderViewer) }, 'Add a story') : null),
     d.dupes.length ? h('div', { style: { marginTop: '14px' } }, h('div', { class: 'small muted' }, 'Same file also at'), d.dupes.map((x) => h('div', { class: 'small' }, x.path))) : null,
     !d.browser_can_show && d.kind === 'video' ? h('p', { class: 'small warn' }, 'This video format may not play in the browser. Open it from the folder instead.') : null);
-  if (it.kind === 'photo' && org && d.can_crop) addRotate(v, it, media);
+  if (it.kind === 'photo' && org && !d.archived) addRotate(v, it, media, d);
   if (typeof viewerFaces === 'function' && it.kind === 'photo') viewerFaces(it, d, info, media);
   if (it.kind === 'photo') similarPanel(it, info);
   if (it.kind === 'video') {
@@ -1486,30 +1504,48 @@ async function similarPanel(it, info) {
     h('span', { class: 'similar-pct' }, `${x.closeness}%`)))));
 }
 
-// Rotate: turn the picture on screen first; the file only changes when "Save" is pressed. The original is
-// copied to _PhotoLibrary/backups and "Put the original back" undoes it, like a crop.
-let viewerTurns = 0;
-let viewerTurnId = null;
-function addRotate(v, it, media) {
-  if (viewerTurnId !== it.id) { viewerTurns = 0; viewerTurnId = it.id; }
+// Rotate: a turn is remembered straight away for viewing (2.3, the family asked for it): the catalog keeps it
+// and the preview is made again turned, so the photo shows the right way up everywhere from then on. The
+// file itself only changes when "Save rotation to the file" is pressed; the original is copied to
+// _PhotoLibrary/backups and "Put the original back" undoes it, like a crop.
+let viewerTurns = 0;   // turns shown on screen on top of the picture as it was loaded
+function addRotate(v, it, media, d) {
   const stage = v.querySelector('.stage');
   if (!stage || stage.querySelector('.rotate-tools')) return;
+  viewerTurns = 0;  // the picture just loaded already has every remembered turn
+  let base = d.view_turns || 0;   // what the server has remembered
+  const saved = base;             // what the picture on screen was loaded with
   const bar = h('div', { class: 'rotate-tools' });
+  const total = () => (((saved + viewerTurns) % 4) + 4) % 4;
   const show = () => {
     const t = ((viewerTurns % 4) + 4) % 4;
     media.style.transform = t ? `rotate(${t * 90}deg)` : '';
     media.classList.toggle('turned', t % 2 === 1);
+    const all = total();
     put(bar,
       h('button', { title: 'Turn left (Shift+R)', 'aria-label': 'Turn left', onclick: () => turn(-1) }, '↺'),
       h('button', { title: 'Turn right (R)', 'aria-label': 'Turn right', onclick: () => turn(1) }, '↻'),
-      t ? [h('button', { class: 'primary', onclick: (e) => save(e.currentTarget, t) }, 'Save rotation to the file'),
-        h('button', { onclick: () => { viewerTurns = 0; show(); } }, 'Cancel')] : null);
+      all ? [h('span', { class: 'small rotate-note', title: 'Kinshelf remembers this turn. The photo file itself is not changed.' }, 'Turned for viewing'),
+        d.can_crop ? h('button', { class: 'primary', title: 'Turn the photo file itself, so other apps show it this way too', onclick: (e) => save(e.currentTarget, all) }, 'Save rotation to the file') : null] : null);
   };
-  const turn = (d) => { viewerTurns += d; show(); };
+  let queue = Promise.resolve();   // one save at a time, in the order the turns were made
+  const remember = () => { queue = queue.then(async () => {
+    const want = total();
+    if (want === base) return;
+    const r = await apiQuiet('/api/view-turn', { id: it.id, turns: want });
+    if (!r) return;
+    base = r.view_turns;
+    it.thumb = r.thumb; it.view_turns = r.view_turns;  // the grid and lists show the turned preview
+    d.view_turns = r.view_turns;
+  }); };
+  const turn = (k) => { viewerTurns += k; show(); remember(); };
   const save = async (btn, t) => {
     const r = await busy(btn, 'Saving…', () => guard(() => api('/api/rotate', { id: it.id, turns: t, confirm: true })));
     if (!r) return;
     viewerTurns = 0;
+    if (r.thumb) it.thumb = r.thumb;
+    it.view_turns = 0;
+    if (r.width) { it.width = r.width; it.height = r.height; }
     BUST[it.id] = Date.now().toString(36);
     toast('Rotated. The original is in _PhotoLibrary\\backups, and "Put the original back" undoes it.');
     renderViewer();
@@ -1534,7 +1570,7 @@ function cropDialog(it, d, start) {
     if (W) sizeNote.textContent = `New size about ${Math.round((r - l) * W)} × ${Math.round((b - t) * H)} pixels (now ${W} × ${H}).`;
   };
   img.addEventListener('load', place);
-  img.src = mediaSrc(it.id);
+  img.src = mediaSrc(it.id, it.thumb);
   let drag = null;
   const at = (e) => { const r = stage.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))]; };
   stage.addEventListener('pointerdown', (e) => {
@@ -1769,41 +1805,102 @@ async function viewReview(v) {
       countEl.textContent = `${left.toLocaleString()} ${left === 1 ? 'photo' : 'photos'}`;
       if (left <= 0) { card.classList.add('rv-gone'); setTimeout(() => card.remove(), 250); }
     };
+    const short = g.name.split('/').pop();
+    const asItem = (x) => ({ id: x.photo_id, filename: x.path.split('/').pop(), kind: x.kind || (/\.(mp4|m4v|mov|avi|mpg|mpeg|wmv|3gp|mts|m2ts|mkv)$/i.test(x.path) ? 'video' : /\.(pdf|txt|md|docx?|rtf|odt|xlsx?|pptx?)$/i.test(x.path) ? 'document' : 'photo'), thumb: x.thumb, taken_at: x.taken_at, date_source: x.date_source, view_turns: x.view_turns });
+    const tileOf = new Map();
+    // Keep / Remove are about the tag this card is for (its title), never the small tags under the photo
+    const act = async (it, accept) => {
+      const el = tileOf.get(it);
+      if (el) el.classList.add('rv-gone');
+      const res = await decide([{ photo_id: it.photo_id, tag_id: g.tag_id, accept }]);
+      if (!res) { if (el) el.classList.remove('rv-gone'); return false; }
+      if (el) setTimeout(() => el.remove(), 200);
+      shrink();
+      const undo = async () => {
+        const u = await guard(() => api('/api/review/putback', { photo_id: it.photo_id, tag_id: g.tag_id }));
+        if (!u) return;
+        setReviewCount(u.remaining); counter.textContent = u.remaining.toLocaleString();
+        if (!card.isConnected) { toast(`Put "${short}" back to check.`); renderView(); return; }
+        if (el) { el.classList.remove('rv-gone'); if (!el.isConnected) { const at = g.items.indexOf(it); const next = g.items.slice(at + 1).map((x) => tileOf.get(x)).find((x) => x && x.isConnected); tiles.insertBefore(el, next || null); } }
+        shrink(-1); card.classList.remove('rv-gone');
+        toast(`Put "${short}" back to check.`);
+      };
+      toastAction(accept ? `Kept "${short}".` : `Removed "${short}" from that photo.`, 'Undo', undo);
+      return true;
+    };
+    const chips = (it, redraw) => it.other_tags.length ? it.other_tags.map((t) => {
+      const removed = t.status === 'removed';
+      const title = removed ? `${t.grp}: you removed this. Put it back?` : `${t.grp}${t.source === 'claude' ? `, from Claude (${Math.round(t.confidence * 100)}% sure)` : t.source === 'user' ? ', added by family' : ', from the file'}${t.status === 'review' ? '. Claude wasn\'t sure about this one either.' : ''}`;
+      return h('span', { class: 'rv-chip' + (t.status === 'review' ? ' unsure' : '') + (removed ? ' removed' : ''), title },
+        h('span', { class: 'rv-chip-name' }, t.name.split('/').pop()),
+        removed
+          ? h('button', { class: 'rv-putback', 'aria-label': `Put ${t.name} back`, title: 'Put this tag back', onclick: async () => {
+            const r = await apiQuiet('/api/review/putback', { photo_id: it.photo_id, tag_id: t.id });
+            if (!r) return;
+            t.status = r.status || 'ok';
+            setReviewCount(r.remaining); counter.textContent = r.remaining.toLocaleString();
+            redraw();
+          } }, '↺')
+          : [t.status === 'review' ? h('button', { class: 'rv-chip-yes', 'aria-label': `Keep ${t.name}`, title: 'Claude wasn\'t sure. Keep this tag?', onclick: async () => {
+            const r = await decide([{ photo_id: it.photo_id, tag_id: t.id, accept: true }]);
+            if (r) { t.status = 'ok'; t.source = 'user'; redraw(); }
+          } }, '✓') : null,
+          h('button', { 'aria-label': `Remove ${t.name}`, title: 'Remove this tag from this photo (you can put it back)', onclick: async () => {
+            const was = t.status;
+            t.status = 'removed'; redraw();  // crossed out at once, with a way back
+            const r = await apiQuiet('/api/review/remove', { photo_id: it.photo_id, tag_id: t.id });
+            if (!r) { t.status = was; redraw(); return; }
+            setReviewCount(r.remaining); counter.textContent = r.remaining.toLocaleString();
+          } }, '×')]);
+    }) : h('span', { class: 'small muted' }, 'No other tags');
+    const look = (it) => {
+      const list = g.items.filter((x) => { const el = tileOf.get(x); return !el || el.isConnected; });
+      quickLook(list, Math.max(0, list.indexOf(it)), {
+        src: (x) => thumbSrc(x.photo_id, x.thumb, true),
+        full: (x) => (asItem(x).kind === 'photo' ? mediaSrc(x.photo_id, x.thumb) : null),
+        caption: (x) => {
+          const other = h('div', { class: 'rv-others ql-chips' });
+          const redraw = () => { put(other, chips(x, () => { redraw(); drawTile(x); })); };
+          redraw();
+          return [h('div', {}, h('b', {}, isEvent ? `Does this belong to "${g.name}"?` : `Is "${short}" right for this photo?`),
+            h('span', { class: 'muted' }, ` · ${Math.round(x.confidence * 100)}% sure · ${x.taken_at ? fmtDate(x.taken_at) : 'no date'}`)), other];
+        },
+        actions: (x, done) => [
+          h('button', { class: 'rv-yes', title: 'Key K', onclick: async () => { if (await act(x, true)) done(true); } }, isEvent ? '✓ Belongs' : `✓ Keep "${short}"`),
+          h('button', { class: 'rv-no', title: 'Key X', onclick: async () => { if (await act(x, false)) done(true); } }, isEvent ? '✕ Doesn\'t belong' : `✕ Not "${short}"`),
+          h('button', { title: 'Open the photo with all its tags', onclick: () => {
+            const all = g.items.map(asItem);
+            document.querySelector('.ql-bg') && document.querySelector('.ql-bg').remove();
+            openViewerList(all, g.items.indexOf(x), () => { if (S.view === 'review') renderView(); });
+          } }, 'All details')],
+        keys: {
+          k: async (x, done) => { if (await act(x, true)) done(true); },
+          x: async (x, done) => { if (await act(x, false)) done(true); },
+        },
+      });
+    };
+    const drawers = new Map();
+    const drawTile = (it) => { const f = drawers.get(it); if (f) f(); };
     const tile = (it) => {
       const el = h('div', { class: 'rv-tile' });
-      const act = async (accept) => {
-        el.classList.add('rv-gone');
-        const res = await decide([{ photo_id: it.photo_id, tag_id: g.tag_id, accept }]);
-        if (!res) { el.classList.remove('rv-gone'); return; }
-        setTimeout(() => el.remove(), 200);
-        shrink();
-        toast(accept ? `Kept "${g.name.split('/').pop()}".` : `Removed "${g.name.split('/').pop()}" from that photo.`);
-      };
+      tileOf.set(it, el);
       const pct = Math.round(it.confidence * 100);
       const others = h('div', { class: 'rv-others' });
-      const drawOthers = () => put(others, it.other_tags.length ? it.other_tags.map((t) => h('span', { class: 'rv-chip' + (t.status === 'review' ? ' unsure' : ''), title: `${t.grp}${t.source === 'claude' ? `, from Claude (${Math.round(t.confidence * 100)}% sure)` : t.source === 'user' ? ', added by family' : ', from the file'}` },
-        t.name.split('/').pop(),
-        h('button', { 'aria-label': `Remove ${t.name}`, title: 'Remove this tag from this photo', onclick: async () => {
-          const before = it.other_tags;
-          it.other_tags = it.other_tags.filter((x) => x.id !== t.id); drawOthers();  // gone at once
-          if (await apiQuiet('/api/tags', { ids: [it.photo_id], remove: [t.id] })) {
-            if (t.status === 'review') { S.lib.stats.review -= 1; setReviewCount(S.lib.stats.review); }
-          } else { it.other_tags = before; drawOthers(); }
-        } }, '×'))) : h('span', { class: 'small muted' }, 'No other tags'));
+      const drawOthers = () => put(others, chips(it, drawOthers));
+      drawers.set(it, drawOthers);
       drawOthers();
       add(el,
-        h('button', { class: 'rv-img', title: 'Open the photo with all its tags', onclick: () => {
-          const list = g.items.map((x) => ({ id: x.photo_id, filename: x.path.split('/').pop(), kind: /\.(mp4|m4v|mov|avi|mpg|mpeg|wmv|3gp|mts|m2ts|mkv)$/i.test(x.path) ? 'video' : /\.(pdf|txt|md|docx?|rtf|odt|xlsx?|pptx?)$/i.test(x.path) ? 'document' : 'photo', thumb: x.thumb, taken_at: x.taken_at, date_source: x.date_source }));
-          openViewerList(list, g.items.indexOf(it), () => { if (S.view === 'review') renderView(); });
-        } },
-          it.thumb ? h('img', { src: thumbSrc(it.photo_id, it.thumb), alt: '', loading: 'lazy', decoding: 'async' }) : h('div', { class: 'noimg' }, it.path.split('/').pop())),
+        h('button', { class: 'rv-img', title: 'See it bigger (then K keeps, X removes, arrows move on)', onclick: () => look(it) },
+          it.thumb ? h('img', { src: thumbSrc(it.photo_id, it.thumb), alt: '', loading: 'lazy', decoding: 'async' }) : h('div', { class: 'noimg' }, it.path.split('/').pop()),
+          h('span', { class: 'rv-zoom', 'aria-hidden': 'true' }, '⤢')),
         h('div', { class: 'rv-meta' },
           h('div', { class: 'rv-conf', title: `Claude was ${pct}% sure this tag fits` }, h('i', { style: { width: `${pct}%` } })),
           h('span', { class: 'small muted' }, `${pct}% sure · ${it.taken_at ? it.taken_at.slice(0, 4) : 'no date'}`),
           h('div', { class: 'small muted' }, 'Also tagged:'), others),
+        h('div', { class: 'rv-ask small' }, isEvent ? 'Belongs to this event?' : h('span', {}, 'Is it ', h('b', {}, short), '?')),
         h('div', { class: 'rv-actions' },
-          h('button', { class: 'rv-yes', onclick: () => act(true) }, isEvent ? '✓ Belongs' : '✓ Keep'),
-          h('button', { class: 'rv-no', onclick: () => act(false) }, '✕ Remove')));
+          h('button', { class: 'rv-yes', title: isEvent ? `Keep it in "${g.name}"` : `Keep "${short}" on this photo`, onclick: () => act(it, true) }, isEvent ? '✓ Belongs' : '✓ Keep'),
+          h('button', { class: 'rv-no', title: isEvent ? `Take it out of "${g.name}"` : `Remove "${short}" from this photo`, onclick: () => act(it, false) }, '✕ Remove')));
       return el;
     };
     g.items.forEach((it) => add(tiles, tile(it)));
@@ -1830,7 +1927,8 @@ async function viewReview(v) {
     h('div', { class: 'row' }, h('h2', { style: { margin: 0 } }, 'Check Claude\'s suggestions'), h('span', { class: 'spacer' }), h('span', { class: 'muted small' }, 'Show'), filter),
     h('p', { class: 'muted' },
       'Claude tags most photos by itself. These are the ', counter, ' tags it wasn\'t sure about (under 80% confident). ',
-      'Press Keep if the tag is right for that photo, or Remove if it isn\'t. Click a photo to see it bigger with all its tags. Your photos are never changed, and you can always add a tag back.'),
+      'Keep and Remove are about the tag in each card\'s title. Click a photo to see it bigger (K keeps, X removes, arrows move on). ',
+      'The small tags under a photo are its other tags: a dashed one is another tag Claude wasn\'t sure about, ✓ keeps it, × removes it, and ↺ puts a removed one back. Your photos are never changed.'),
     !r.groups.length ? h('div', { class: 'empty' }, 'All caught up. Nothing to check right now.') : r.groups.map(groupCard)));
 }
 
@@ -2045,12 +2143,38 @@ async function viewManage(v) {
 async function fixDateDialog(ids, after) {
   const sug = await guard(() => api(`/api/date-suggestions/${ids[0]}`));
   if (!sug) return;
-  const typed = h('input', { type: 'text', placeholder: '1987, 1987-07 or 1987-07-04' });
+  const typed = h('input', { type: 'text', placeholder: 'July 1987, July 4 1987, 7/4/1987 or 1987', 'aria-label': 'Date' });
+  const saysAs = h('div', { class: 'small muted fd-says', 'aria-live': 'polite' }, 'You can type it the way you\'d say it: "Summer 1998" and "Christmas 1998" work too.');
+  let parsed = null;
+  const check = debounce(async () => {
+    const q = typed.value.trim();
+    parsed = null;
+    if (!q) { put(saysAs, 'You can type it the way you\'d say it: "Summer 1998" and "Christmas 1998" work too.'); saysAs.className = 'small muted fd-says'; return; }
+    const r = await apiRaw(`/api/date-parse?q=${encodeURIComponent(q)}`).catch(() => null);
+    if (!r || typed.value.trim() !== q) return;
+    if (r.error) { put(saysAs, r.error); saysAs.className = 'small warn fd-says'; return; }
+    parsed = r.date;
+    put(saysAs, 'Saves as ', h('b', {}, r.label), r.date.length < 10 ? ' (the day isn\'t known, so it sorts at the start of it)' : '');
+    saysAs.className = 'small fd-says ok';
+  }, 200);
+  typed.addEventListener('input', check);
+  typed.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveTyped(); } });
   const many = ids.length > 1 ? ` (and ${ids.length - 1} more)` : '';
   let closeIt;
   const save = async (payload) => {
     const r = await guard(() => api('/api/tags', { ids, ...payload }));
-    if (r) { closeIt(); toast('Date fixed. The photo now sorts with the right ones.'); if (after) after(); }
+    if (!r) return;
+    closeIt();
+    if (after) after();
+    toastAction('Date fixed. The photo now sorts with the right ones.', 'Undo', async () => {
+      const u = await guard(() => api('/api/datefix/forget', { ids }));
+      if (u) { toast('Put the old date back.'); if (after) after(); }
+    });
+  };
+  const saveTyped = () => {
+    const v = typed.value.trim();
+    if (!v) { toast('Pick a photo above or type a date.'); typed.focus(); return; }
+    save({ date: parsed || v });
   };
   const rows = sug.suggestions.map((x) => h('div', { class: 'fd-row' },
     x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: '', loading: 'lazy' }) : h('div', { class: 'fd-noimg' }),
@@ -2059,14 +2183,11 @@ async function fixDateDialog(ids, after) {
       h('div', { class: 'small muted' }, `${x.why} · ${x.filename}`)),
     h('button', { onclick: () => save({ date_from: x.id }) }, 'Use this date')));
   closeIt = modal(`Fix the date${many}`, h('div', { class: 'fd' },
-    h('p', { class: 'small muted' }, `Now: ${fmtDate(sug.photo.taken_at, true)} (from ${SOURCE_LABEL[sug.photo.date_source] || 'unknown'}). The fix is saved in the catalog right away. To also write it into the file, use Manage › Write fixed dates into files.`),
-    rows.length ? [h('div', { class: 'small muted' }, 'Copy the date from a matching photo'), h('div', { class: 'fd-list' }, rows)] : null,
-    h('label', { style: { marginTop: '12px', display: 'block' } }, 'Or type the date'), typed),
-  (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: () => {
-    const v = typed.value.trim();
-    if (!v) { toast('Pick a photo above or type a date.'); return; }
-    save({ date: v });
-  } }, 'Save typed date')]);
+    h('p', { class: 'small muted' }, `Now: ${fmtDate(sug.photo.taken_at, true)} (from ${SOURCE_LABEL[sug.photo.date_source] || 'unknown'}). The fix is saved in the catalog right away and can be undone. To also write it into the file, use Manage › Write fixed dates into files.`),
+    h('label', { style: { marginTop: '4px', display: 'block' } }, 'Type the date'), typed, saysAs,
+    rows.length ? [h('div', { class: 'small muted', style: { marginTop: '12px' } }, 'Or copy the date from a matching photo'), h('div', { class: 'fd-list' }, rows)] : null),
+  (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: saveTyped }, 'Save typed date')]);
+  setTimeout(() => typed.focus(), 0);
 }
 
 // Every review offers two ways out (the family asked for this in 2.1): Archive moves the photos into
@@ -2512,40 +2633,73 @@ async function viewArchive(v, again) {
   syncTicks();
 }
 
+// Write fixed dates: each waiting fix shows the photo with its old date and the new one, and can be undone
+// (the photo gets its old date back) before anything is written. Writing asks once more, showing the photos.
 function dateFixPanel() {
   const box = h('div', { class: 'panel' }, h('div', { class: 'muted small' }, 'Checking…'));
+  const open = (list, i) => openViewerList(list.map((x) => ({ id: x.id, filename: x.filename || x.path.split('/').pop(), kind: x.kind || 'photo', thumb: x.thumb, taken_at: x.taken_at })), i, load);
+  const pic = (x, list, i) => h('button', { class: 'fd-pic', title: 'See it bigger', onclick: () => open(list, i) },
+    x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: x.filename || '', loading: 'lazy' }) : h('span', { class: 'fd-noimg' }));
+  const forget = async (ids, btn) => {
+    const r = await busy(btn, 'Undoing…', () => guard(() => api('/api/datefix/forget', ids === 'all' ? { all: true } : { ids })));
+    if (r) { toast(r.undone === 1 ? 'Put the old date back.' : `Put the old dates back on ${r.undone.toLocaleString()} photos.`); load(); }
+  };
   const load = async () => {
     const r = await api('/api/datefix').catch(() => null);
     if (!r) return;
-    const undoRow = r.runs.length ? h('div', { class: 'small', style: { marginTop: '10px' } }, 'Earlier writes: ', r.runs.slice(0, 5).map((x) =>
-      h('span', {}, `${fmtDate(x.made, true)} (${x.files} files) `, h('button', { class: 'link', onclick: async () => {
-        if (!confirm(`Put the ${x.files} files from ${fmtDate(x.made, true)} back exactly as they were? The fixed dates stay in the catalog.`)) return;
-        const u = await guard(() => api('/api/datefix/undo', { run: x.run }));
-        if (u) { toast(`Put back ${u.restored} files${u.errors.length ? `, ${u.errors.length} couldn't be` : ''}.`); load(); }
-      } }, 'Undo'), ' '))) : null;
-    if (!r.count) { put(box, h('p', { class: 'muted' }, 'No fixed dates waiting. When you fix a date in the app, it shows up here so you can write it into the file too.'), undoRow); return; }
-    if (!r.can_write) { put(box, h('p', { class: 'muted' }, `${r.count} fixed dates are saved in the catalog. This library keeps its catalog on this computer so the drive is never written to.`)); return; }
-    put(box,
-      h('p', {}, `${r.count.toLocaleString()} ${r.count === 1 ? "file has" : "files have"} a date you fixed. Writing them into the files means other apps (Windows Photos, Google Photos) see the right date too.`),
+    const undoRow = r.runs.length ? h('div', { class: 'fd-runs' }, h('h3', {}, 'Dates already written into files'), r.runs.slice(0, 5).map((x) =>
+      h('div', { class: 'fd-run' },
+        h('div', { class: 'row small' }, h('b', {}, fmtDate(x.made, true)), h('span', { class: 'muted' }, plural(x.files, 'file')), h('span', { class: 'spacer' }),
+          h('button', { onclick: async (e) => {
+            if (!confirm(`Put the ${x.files} files from ${fmtDate(x.made, true)} back exactly as they were? The fixed dates stay in the catalog.`)) return;
+            const u = await busy(e.currentTarget, 'Putting back…', () => guard(() => api('/api/datefix/undo', { run: x.run })));
+            if (u) { toast(`Put back ${u.restored} files${u.errors.length ? `, ${u.errors.length} couldn't be` : ''}.`); load(); }
+          } }, 'Undo this write')),
+        x.photos && x.photos.length ? h('div', { class: 'fd-strip' }, x.photos.map((p, i) => pic(p, x.photos, i))) : null))) : null;
+    if (!r.count) { put(box, h('p', { class: 'muted' }, 'No fixed dates waiting. When you fix a date in the app, it shows up here so you can check it and write it into the file too.'), undoRow); return; }
+    const items = r.items;
+    const rows = h('div', { class: 'fd-plans' }, items.slice(0, 300).map((x, i) => h('div', { class: 'fd-plan' },
+      pic(x, items, i),
+      h('div', { class: 'fd-what' },
+        h('div', { class: 'dup-name', title: x.path }, x.filename || x.path.split('/').pop()),
+        h('div', { class: 'small muted dup-path', title: x.path }, x.path),
+        h('div', { class: 'fd-change' },
+          h('span', { class: 'fd-before', title: 'The date it had' }, x.prev_taken_at ? fmtDate(x.prev_taken_at, true) : (x.current_file_date ? x.current_file_date.slice(0, 10).replaceAll(':', '-') : 'unknown before')),
+          h('span', { class: 'fd-arrow', 'aria-hidden': 'true' }, ' → '),
+          h('b', { class: 'fd-after', title: 'The date you fixed' }, fmtDate(x.taken_at, true))),
+        h('div', { class: 'small muted' },
+          x.write_date ? (x.current_file_date ? `The file says ${x.current_file_date.slice(0, 10).replaceAll(':', '-')} now.` : 'The file has no date yet.') : '',
+          x.new_filename ? ` Renamed to ${x.new_filename}.` : '', x.note ? ` ${x.note}` : '')),
+      h('button', { title: 'Give this photo its old date back', onclick: (e) => forget([x.id], e.currentTarget) }, 'Undo'))));
+    const head = h('p', {}, `${r.count.toLocaleString()} ${r.count === 1 ? 'photo has' : 'photos have'} a date you fixed. Check each one below: Undo puts the old date back. Writing them into the files means other apps (Windows Photos, Google Photos) see the right date too.`);
+    if (!r.can_write) {
+      put(box, head, h('p', { class: 'small muted' }, 'This library keeps its catalog on this computer so the drive is never written to; the fixed dates stay in the catalog.'), rows,
+        h('div', { class: 'row', style: { marginTop: '10px' } }, h('button', { onclick: (e) => forget('all', e.currentTarget) }, 'Undo all')));
+      return;
+    }
+    put(box, head,
       h('ul', { class: 'small' },
         h('li', {}, `${r.writes.toLocaleString()} get the date written into the photo's date field. The picture itself isn't re-saved.`),
         h('li', {}, `${r.renames.toLocaleString()} get a new file name because the old name holds the wrong date. Names without a date stay as they are.`),
-        h('li', {}, 'Each original is copied to _PhotoLibrary\\backups first, and you can undo the whole batch here. Tags, stories and duplicates stay linked.')),
-      h('div', { class: 'del-list' }, r.items.slice(0, 300).map((x) => h('div', { class: 'small fd-plan' },
-        h('div', { class: 'dup-path', title: x.path }, x.path),
-        h('div', { class: 'muted' }, '→ ', fmtDate(x.taken_at, true),
-          x.write_date ? (x.current_file_date ? ` (file now says ${x.current_file_date.slice(0, 10).replaceAll(':', '-')})` : ' (file has no date yet)') : '',
-          x.new_filename ? ` · rename to ${x.new_filename}` : '', x.note ? ` · ${x.note}` : '')))),
-      h('div', { class: 'row', style: { marginTop: '10px' } }, h('button', { class: 'primary', onclick: () => {
-        modal('Change the files?', h('p', {}, `Write the fixed dates into ${r.count.toLocaleString()} files${r.renames ? ` and rename ${r.renames.toLocaleString()} of them` : ''}? Backups are kept and you can undo it here.`),
+        h('li', {}, 'Each original is copied to _PhotoLibrary\\backups first, and you can undo the whole batch here afterwards. Tags, stories and duplicates stay linked.')),
+      rows,
+      h('div', { class: 'row', style: { marginTop: '10px' } },
+        h('button', { class: 'primary', onclick: () => {
+          modal('Write these dates into the files?', h('div', {},
+            h('p', {}, `Write the fixed dates into ${plural(r.count, 'file')}${r.renames ? ` and rename ${r.renames.toLocaleString()} of them` : ''}? Backups are kept and you can undo it on this page.`),
+            h('div', { class: 'fd-confirm' }, items.slice(0, 60).map((x) => h('figure', {},
+              x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: '', loading: 'lazy' }) : h('span', { class: 'fd-noimg' }),
+              h('figcaption', { class: 'small' }, fmtDate(x.taken_at))))),
+            items.length > 60 ? h('p', { class: 'small muted' }, `…and ${(items.length - 60).toLocaleString()} more.`) : null),
           (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
             const x = await busy(e.currentTarget, 'Changing files…', () => guard(() => api('/api/datefix/apply', {})));
             if (!x) return;
             close();
             toast(`Updated ${x.done} files${x.errors.length ? `; ${x.errors.length} couldn't be changed (${x.errors[0].error})` : ''}.`);
             load();
-          } }, 'Change the files')]);
-      } }, 'Write dates into the files…')),
+          } }, 'Change the files')], 'wide');
+        } }, 'Write dates into the files…'),
+        h('button', { onclick: (e) => { if (confirm(`Give all ${plural(r.count, 'photo')} their old dates back?`)) forget('all', e.currentTarget); } }, 'Undo all')),
       undoRow);
   };
   load();
@@ -2643,22 +2797,103 @@ function cleanupPanel() {
   return box;
 }
 
+// Quick look: one picture big over the page, ← → through the list, Esc closes. opts.src(item) is the big
+// picture, opts.caption(item) the line under it, opts.actions(item, done) the buttons (done(true) drops the
+// item from the list and moves on), opts.keys { key: (item, done) => … } extra keys.
+function quickLook(list, idx, opts) {
+  let i = idx;
+  const img = h('img', { alt: '' });
+  const cap = h('div', { class: 'ql-cap' });
+  const acts = h('div', { class: 'ql-acts' });
+  const count = h('span', { class: 'small ql-count' });
+  const close = () => { bg.remove(); document.removeEventListener('keydown', onKey, true); if (opts.onClose) opts.onClose(); };
+  const done = (drop) => {
+    if (drop) { list.splice(i, 1); if (!list.length) { close(); return; } if (i >= list.length) i = list.length - 1; }
+    show();
+  };
+  const show = () => {
+    const it = list[i];
+    img.src = opts.src(it);
+    const full = opts.full ? opts.full(it) : null;
+    if (full) {  // the preview shows at once; the full picture replaces it when it has loaded
+      const big = new Image();
+      big.onload = () => { if (list[i] === it && bg.isConnected) img.src = full; };
+      big.src = full;
+    }
+    img.alt = it.filename || '';
+    put(cap, opts.caption ? opts.caption(it) : '');
+    put(acts, opts.actions ? opts.actions(it, done) : null);
+    count.textContent = `${i + 1} of ${list.length}`;
+  };
+  const go = (d) => { const n = i + d; if (n >= 0 && n < list.length) { i = n; show(); } };
+  const onKey = (e) => {
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+    const k = e.key;
+    if (k === ' ' && e.target.tagName === 'BUTTON') return;
+    let used = true;
+    if (k === 'Escape' || k === ' ') close();
+    else if (k === 'ArrowRight') go(1);
+    else if (k === 'ArrowLeft') go(-1);
+    else if (opts.keys && opts.keys[k.toLowerCase()]) opts.keys[k.toLowerCase()](list[i], done);
+    else used = false;
+    if (used) { e.preventDefault(); e.stopPropagation(); }
+  };
+  const bg = h('div', { class: 'ql-bg', role: 'dialog', 'aria-label': 'Quick look', onclick: (e) => { if (e.target === bg || e.target.classList.contains('ql-stage')) close(); } },
+    h('div', { class: 'ql-stage' }, img,
+      h('button', { class: 'ql-nav prev', 'aria-label': 'Previous', onclick: () => go(-1) }, '‹'),
+      h('button', { class: 'ql-nav next', 'aria-label': 'Next', onclick: () => go(1) }, '›'),
+      h('button', { class: 'ql-close', 'aria-label': 'Close', title: 'Close (Esc)', onclick: close }, '✕')),
+    h('div', { class: 'ql-bar' }, h('div', { class: 'ql-text' }, cap, count), acts));
+  document.addEventListener('keydown', onKey, true);
+  add(document.body, bg);
+  show();
+  return close;
+}
+
+const DEL = { page: 0, per: 60 };
 function deletedPanel() {
   const box = h('div', { class: 'panel' }, h('div', { class: 'muted small' }, 'Loading…'));
+  const src = (f, large) => `/deleted-thumb/${f.id}?${large ? 's=l&' : ''}v=${encodeURIComponent(f.deleted_at || '')}`;
+  const restoreOne = async (f) => {
+    const x = await guard(() => api('/api/deleted/restore', { ids: [f.id] }));
+    if (x && x.restored) { toast(`Put back in ${f.path.split('/').slice(0, -1).join('/') || 'the top of the drive'}.`); return true; }
+    if (x) toast(x.errors[0].error);
+    return false;
+  };
   const load = async () => {
     const r = await api('/api/deleted').catch(() => null);
     if (!r) return;
     if (!r.files.length) { put(box, h('p', { class: 'muted' }, 'Nothing here. Photos you set aside now go to Manage › Archive.')); return; }
     const total = r.files.reduce((a, f) => a + (f.size || 0), 0);
+    const pages = Math.max(1, Math.ceil(r.files.length / DEL.per));
+    DEL.page = Math.min(DEL.page, pages - 1);
+    const shown = r.files.slice(DEL.page * DEL.per, (DEL.page + 1) * DEL.per);
+    const go = (p) => { DEL.page = Math.max(0, Math.min(pages - 1, p)); load(); };
+    const pager = () => pages > 1 ? h('span', { class: 'pager' },
+      h('button', { disabled: DEL.page === 0, onclick: () => go(DEL.page - 1), 'aria-label': 'Previous page' }, '‹'),
+      h('span', { class: 'small' }, `${(DEL.page * DEL.per + 1).toLocaleString()}–${Math.min(r.files.length, (DEL.page + 1) * DEL.per).toLocaleString()} of ${r.files.length.toLocaleString()}`),
+      h('button', { disabled: DEL.page >= pages - 1, onclick: () => go(DEL.page + 1), 'aria-label': 'Next page' }, '›')) : null;
+    const look = (k) => quickLook(shown.slice(), k, {
+      src: (f) => src(f, true),
+      caption: (f) => [h('b', {}, f.path.split('/').pop()), h('span', { class: 'muted' }, ` · ${f.path.split('/').slice(0, -1).join('/')} · ${fmtBytes(f.size)}`)],
+      actions: (f, done) => r.can_delete ? [h('button', { onclick: async () => { if (await restoreOne(f)) done(true); } }, 'Restore')] : null,
+      onClose: load,
+    });
     put(box,
-      h('p', { class: 'muted' }, `${r.files.length.toLocaleString()} files (${fmtBytes(total)}) in _PhotoLibrary\\Deleted, from older versions. Move them into the Archive to see and manage them with the rest, or put them back.`),
+      h('p', { class: 'muted' }, `${r.files.length.toLocaleString()} files (${fmtBytes(total)}) in _PhotoLibrary\\Deleted, from older versions. Click one to see it bigger. Move them into the Archive to see and manage them with the rest, or put them back.`),
       h('div', { class: 'row' },
         h('button', { class: 'primary', onclick: async (e) => { const x = await busy(e.currentTarget, 'Moving…', () => guard(() => api('/api/archive/adopt-deleted', {}))); if (x) { toast(`Moved ${plural(x.moved, 'file')} into the Archive.` + (x.errors.length ? ` ${x.errors.length} couldn't be moved: ${x.errors[0].error}` : '')); load(); if (box.closest('.archive-view')) keepScroll(renderView); } } }, 'Move them into the Archive'),
         h('button', { onclick: async (e) => { const x = await busy(e.currentTarget, 'Restoring…', () => guard(() => api('/api/deleted/restore', { ids: r.files.map((f) => f.id) }))); if (x) { toast(`Put back ${x.restored} files.`); load(); } } }, 'Restore all'),
-        h('button', { class: 'danger', onclick: () => emptyDeleted(r.files, load) }, 'Empty Deleted for good…')),
-      h('div', { class: 'del-list' }, r.files.slice(0, 200).map((f) => h('div', { class: 'row small' },
-        h('span', { class: 'dup-path', title: f.path }, f.path), h('span', { class: 'spacer' }), h('span', { class: 'muted' }, fmtBytes(f.size)),
-        h('button', { class: 'link', onclick: async () => { const x = await guard(() => api('/api/deleted/restore', { ids: [f.id] })); if (x && x.restored) { toast('Put back.'); load(); } else if (x) toast(x.errors[0].error); } }, 'Restore')))));
+        h('button', { class: 'danger', onclick: () => emptyDeleted(r.files, load) }, 'Empty Deleted for good…'),
+        h('span', { class: 'spacer' }), pager()),
+      h('div', { class: 'del-grid' }, shown.map((f, k) => h('div', { class: 'del-tile' + (f.present ? '' : ' gone') },
+        h('button', { class: 'del-img', title: f.present ? 'See it bigger' : 'This file is no longer in the Deleted folder', onclick: () => look(k) },
+          h('img', { src: src(f), alt: f.path.split('/').pop(), loading: 'lazy', onerror: (e) => { e.currentTarget.replaceWith(h('span', { class: 'del-noimg' }, f.kind === 'video' ? '▶ video' : f.path.split('.').pop().toUpperCase())); } })),
+        h('div', { class: 'del-foot' },
+          h('div', { class: 'dup-name small', title: f.path }, f.path.split('/').pop()),
+          h('div', { class: 'row small' }, h('span', { class: 'muted' }, fmtBytes(f.size)), h('span', { class: 'spacer' }),
+            h('button', { class: 'link', onclick: async () => { if (await restoreOne(f)) load(); } }, 'Restore')))))),
+      pages > 1 ? h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '10px' } }, pager()) : null);
   };
   load();
   return box;

@@ -355,6 +355,7 @@ def photo_detail(pid: int) -> dict:
     out["can_crop"] = (r["kind"] == "photo" and r["ext"] in crop.FORMATS
                        and (lib.info or {}).get("stored_on") != "computer")
     out["last_crop"] = crop.last_crop(lib, pid) if r["kind"] == "photo" else None
+    out["view_turns"] = (r["view_turns"] or 0) if "view_turns" in r.keys() else 0
     out["sharpened_from"] = sharpen.source_of(lib, pid) if r["kind"] == "photo" else None
     out["sharper_copies"] = sharpen.copies_of(lib, pid) if r["kind"] == "photo" else []
     out["archived"] = r["status"] == "archived"
@@ -467,6 +468,7 @@ def edit_tags(body: dict) -> dict:
         # face that was recognized from it) stops putting the wrong name on other photos
         for name in people_removed:
             faces.tag_removed(lib, ids, name)
+    prev = datefix.before(lib, ids) if (body.get("date_from") or body.get("date")) else {}
     if body.get("date_from"):
         src = c.execute("SELECT taken_at FROM photos WHERE id=?", (int(body["date_from"]),)).fetchone()
         if not src or not src["taken_at"]:
@@ -475,15 +477,16 @@ def edit_tags(body: dict) -> dict:
             c.execute("UPDATE photos SET taken_at=?, date_source='user' WHERE id=?", (src["taken_at"], pid))
             n += 1
     elif body.get("date"):
-        date = body["date"]
-        if not re.match(r"^\d{4}(-\d{2}(-\d{2})?)?$", date):
-            raise ApiError(400, "Dates look like 1987, 1987-07 or 1987-07-04.")
+        try:  # "January 1998", "7/4/1998", "Summer 1998" as well as 1998-07-04
+            date = datefix.parse_typed_date(str(body["date"]))
+        except ValueError as e:
+            raise ApiError(400, str(e))
         full = (date + "-01-01")[:10] if len(date) == 4 else (date + "-01")[:10] if len(date) == 7 else date
         for pid in ids:
             c.execute("UPDATE photos SET taken_at=?, date_source='user' WHERE id=?", (full + "T12:00:00", pid))
             n += 1
     if body.get("date_from") or body.get("date"):
-        datefix.remember(lib, ids)  # so the fix can be written into the files later
+        datefix.remember(lib, ids, prev)  # so the fix can be written into the files later, or undone
     c.commit()
     return {"changed": n, "split_into": split_into}
 
@@ -672,6 +675,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._media(int(path.split("/")[2]))
             if path.startswith("/face/"):
                 return self._face(int(path.split("/")[2]))
+            if path.startswith("/deleted-thumb/"):  # files in the old Deleted folder (Manage › Old Deleted folder)
+                data = dupes.deleted_preview(STATE.require_lib(), int(path.split("/")[2]), (params.get("s") or ["t"])[0] == "l")
+                if data is None:
+                    raise ApiError(404, "No preview.")
+                return self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=86400"})
             return self._static(path)
         except ApiError as e:
             self._json({"error": e.message}, e.status)
@@ -746,6 +754,12 @@ class Handler(BaseHTTPRequestHandler):
             lib = STATE.require_lib()
             return self._json({**datefix.plan(lib), "runs": datefix.runs(lib),
                                "can_write": (lib.info or {}).get("stored_on") != "computer"})
+        if path == "/api/date-parse":  # the Fix the date dialog's "Saves as" line, while typing
+            try:
+                d = datefix.parse_typed_date((params.get("q") or [""])[0])
+                return self._json({"date": d, "label": datefix.describe_typed(d)})
+            except ValueError as e:
+                return self._json({"error": str(e)})
         if path == "/api/sharpen":
             return self._json({"setup": STATE.sharpen_setup.status(),
                                "job": STATE.sharpening.status() if STATE.sharpening else None})
@@ -930,6 +944,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(crop.apply(lib, int(body.get("id") or 0), body.get("box")))
             except crop.CantCrop as e:
                 raise ApiError(409, str(e))
+        if path == "/api/view-turn":  # turned for viewing only: remembered in the catalog, the file is untouched
+            lib = STATE.require_organize()
+            try:
+                return self._json(crop.set_view_turns(lib, int(body.get("id") or 0), int(body.get("turns") or 0)))
+            except crop.CantCrop as e:
+                raise ApiError(409, str(e))
         if path == "/api/rotate":
             lib = STATE.require_lib()
             if body.get("confirm") is not True:
@@ -1015,6 +1035,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(datefix.apply(lib))
             except PermissionError as e:
                 raise ApiError(409, str(e))
+        if path == "/api/datefix/forget":  # undo fixed dates that are still only in the catalog
+            lib = STATE.require_organize()
+            ids = [int(i) for i in body.get("ids") or []]
+            if body.get("all"):
+                datefix.ensure_schema(lib.conn())
+                ids = [r[0] for r in lib.conn().execute("SELECT photo_id FROM date_fixes")]
+            return self._json(datefix.forget(lib, ids))
         if path == "/api/datefix/undo":
             lib = STATE.require_lib()
             try:
@@ -1129,10 +1156,14 @@ class Handler(BaseHTTPRequestHandler):
             lib = STATE.require_organize()
             lib.delete_story(int(body["id"]))
             return self._json({"ok": True})
+        if path in ("/api/review/remove", "/api/review/putback"):  # one tag on one photo, from the review page
+            lib = STATE.require_organize()
+            fn = claude_tags.remove_tag if path.endswith("remove") else claude_tags.put_back
+            return self._json(fn(lib, int(body["photo_id"]), int(body["tag_id"])))
         if path == "/api/review":
             lib = STATE.require_organize()
             changed = claude_tags.review_decide(lib, body.get("decisions", []))
-            left = lib.conn().execute("SELECT COUNT(*) FROM photo_tags WHERE status='review'").fetchone()[0]
+            left = claude_tags.review_count(lib.conn())
             return self._json({"changed": changed, "remaining": left})
         if path == "/api/faces/scan":
             return self._json(start_faces(bool(body.get("redo_all")), bool(body.get("refresh_only"))))
@@ -1235,12 +1266,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def _media(self, pid: int):
         lib = STATE.require_lib()
-        r = lib.conn().execute("SELECT path, ext, kind FROM photos WHERE id=?", (pid,)).fetchone()
+        r = lib.conn().execute("SELECT path, ext, kind, view_turns FROM photos WHERE id=?", (pid,)).fetchone()
         if not r:
             raise ApiError(404, "Not found.")
         p = lib.abs_path(r["path"])
         if not os.path.isfile(p):
             raise ApiError(404, "The file isn't on this drive any more.")
+        if r["kind"] == "photo" and r["view_turns"]:  # turned for viewing (the file itself isn't)
+            data = crop.render_turned(p, r["view_turns"])
+            if data is not None:
+                return self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=3600"})
         if r["kind"] == "photo" and r["ext"] not in metadata.BROWSER_IMAGE_EXTS:
             data = metadata.render_jpeg(p)
             if data is None:

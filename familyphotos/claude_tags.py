@@ -302,11 +302,65 @@ def this_is(lib: Library, photo_ids: list[int], name: str, location: str = "", c
 
 # ------------------------------------------------------------------ review queue
 
+# Archived and missing photos are out of the review queue (and its counts): the family set them aside or
+# deleted them, so asking about their tags again only confuses.
+LIVE_PHOTO = "p.status NOT IN ('missing','archived')"
+
+
+def review_count(c) -> int:
+    return c.execute(
+        f"SELECT COUNT(*) FROM photo_tags pt JOIN photos p ON p.id=pt.photo_id WHERE pt.status='review' AND {LIVE_PHOTO}"
+    ).fetchone()[0]
+
+
+def ensure_undo_schema(c) -> None:
+    """tag_undo: what a tag was before a family member removed it on the review page, so it can be put back
+    exactly as it was (still a suggestion to check, not a confirmed tag)."""
+    c.execute("CREATE TABLE IF NOT EXISTS tag_undo (photo_id INTEGER NOT NULL, tag_id INTEGER NOT NULL, source TEXT,"
+              " status TEXT, confidence REAL, at TEXT, PRIMARY KEY (photo_id, tag_id))")
+
+
+def _keep_undo(c, photo_id: int, tag_id: int) -> None:
+    r = c.execute("SELECT source, status, confidence FROM photo_tags WHERE photo_id=? AND tag_id=?",
+                  (photo_id, tag_id)).fetchone()
+    if r and r["status"] != "rejected":
+        c.execute("INSERT OR REPLACE INTO tag_undo VALUES (?,?,?,?,?,?)",
+                  (photo_id, tag_id, r["source"], r["status"], r["confidence"], now()))
+
+
+def remove_tag(lib: Library, photo_id: int, tag_id: int) -> dict:
+    """Remove one tag from one photo on the review page, remembering it so "Put back" can undo it."""
+    c = lib.conn()
+    ensure_undo_schema(c)
+    _keep_undo(c, photo_id, tag_id)
+    c.execute("UPDATE photo_tags SET status='rejected', source='user', updated_at=? WHERE photo_id=? AND tag_id=?",
+              (now(), photo_id, tag_id))
+    c.commit()
+    return {"removed": 1, "remaining": review_count(c)}
+
+
+def put_back(lib: Library, photo_id: int, tag_id: int) -> dict:
+    """Undo a removal made on the review page: the tag is back as it was (a suggestion stays a suggestion)."""
+    c = lib.conn()
+    ensure_undo_schema(c)
+    u = c.execute("SELECT * FROM tag_undo WHERE photo_id=? AND tag_id=?", (photo_id, tag_id)).fetchone()
+    if u:
+        c.execute("UPDATE photo_tags SET source=?, status=?, confidence=?, updated_at=? WHERE photo_id=? AND tag_id=?",
+                  (u["source"], u["status"], u["confidence"], now(), photo_id, tag_id))
+        c.execute("DELETE FROM tag_undo WHERE photo_id=? AND tag_id=?", (photo_id, tag_id))
+    else:  # removed some other way: putting it back by hand makes it the family's tag
+        c.execute("UPDATE photo_tags SET source='user', status='ok', updated_at=? WHERE photo_id=? AND tag_id=?",
+                  (now(), photo_id, tag_id))
+    c.commit()
+    r = c.execute("SELECT status FROM photo_tags WHERE photo_id=? AND tag_id=?", (photo_id, tag_id)).fetchone()
+    return {"status": r["status"] if r else None, "remaining": review_count(c)}
+
+
 def review_items(lib: Library, limit: int = 200) -> list[dict]:
     rows = lib.conn().execute(
         "SELECT pt.photo_id, pt.tag_id, pt.confidence, pt.source, pt.note, t.grp, t.name, p.thumb, p.path, p.taken_at"
         " FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id JOIN photos p ON p.id=pt.photo_id"
-        " WHERE pt.status='review' ORDER BY t.grp, t.name, p.taken_at LIMIT ?",
+        f" WHERE pt.status='review' AND {LIVE_PHOTO} ORDER BY t.grp, t.name, p.taken_at LIMIT ?",
         (limit,),
     ).fetchall()
     return [dict(r) for r in rows]
@@ -315,34 +369,39 @@ def review_items(lib: Library, limit: int = 200) -> list[dict]:
 def review_groups(lib: Library, grp: str | None = None, per_group: int = 60) -> dict:
     """Unsure suggestions grouped by tag, biggest groups first, with a few photos each."""
     c = lib.conn()
-    where, args = "pt.status='review'", []
+    ensure_undo_schema(c)
+    where, args = f"pt.status='review' AND {LIVE_PHOTO}", []
     if grp:
         where += " AND t.grp=?"
         args.append(grp)
-    total = c.execute("SELECT COUNT(*) FROM photo_tags WHERE status='review'").fetchone()[0]
+    total = review_count(c)
     by_group = {r[0]: r[1] for r in c.execute(
-        "SELECT t.grp, COUNT(*) FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE pt.status='review' GROUP BY t.grp"
+        "SELECT t.grp, COUNT(*) FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id JOIN photos p ON p.id=pt.photo_id"
+        f" WHERE pt.status='review' AND {LIVE_PHOTO} GROUP BY t.grp"
     )}
     picked = []
     for g in c.execute(
         f"SELECT t.id, t.grp, t.name, COUNT(*) n FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
-        f" WHERE {where} GROUP BY t.id ORDER BY n DESC, t.grp, t.name LIMIT 300", args
+        f" JOIN photos p ON p.id=pt.photo_id WHERE {where} GROUP BY t.id ORDER BY n DESC, t.grp, t.name LIMIT 300", args
     ).fetchall():
         items = c.execute(
-            "SELECT pt.photo_id, pt.confidence, pt.note, p.thumb, p.path, p.taken_at, p.date_source"
-            " FROM photo_tags pt JOIN photos p ON p.id=pt.photo_id WHERE pt.tag_id=? AND pt.status='review'"
+            "SELECT pt.photo_id, pt.confidence, pt.note, p.thumb, p.path, p.taken_at, p.date_source, p.kind, p.view_turns"
+            f" FROM photo_tags pt JOIN photos p ON p.id=pt.photo_id WHERE pt.tag_id=? AND pt.status='review' AND {LIVE_PHOTO}"
             " ORDER BY p.taken_at LIMIT ?",
             (g["id"], per_group),
         ).fetchall()
         picked.append((g, items))
-    # every shown photo's other tags in a few queries, not one per photo
+    # every shown photo's other tags in a few queries, not one per photo; a tag removed on this page stays
+    # listed (as removed) so it can be put back, even after switching what's shown
     tags_of: dict[int, list] = {}
     pids = sorted({i["photo_id"] for _, items in picked for i in items})
     for k in range(0, len(pids), 500):
         chunk = pids[k:k + 500]
         for t in c.execute(
-            "SELECT pt.photo_id, t.id, t.grp, t.name, pt.source, pt.confidence, pt.status FROM photo_tags pt"
-            " JOIN tags t ON t.id = pt.tag_id WHERE pt.photo_id IN (%s) AND pt.status!='rejected'"
+            "SELECT pt.photo_id, t.id, t.grp, t.name, pt.source, pt.confidence,"
+            " CASE WHEN pt.status='rejected' THEN 'removed' ELSE pt.status END AS status FROM photo_tags pt"
+            " JOIN tags t ON t.id = pt.tag_id WHERE pt.photo_id IN (%s) AND (pt.status!='rejected' OR EXISTS"
+            " (SELECT 1 FROM tag_undo u WHERE u.photo_id=pt.photo_id AND u.tag_id=pt.tag_id))"
             " ORDER BY pt.photo_id, t.grp, t.name" % ",".join("?" * len(chunk)), chunk
         ):
             tags_of.setdefault(t["photo_id"], []).append(t)
@@ -362,17 +421,22 @@ def review_groups(lib: Library, grp: str | None = None, per_group: int = 60) -> 
 
 
 def review_decide(lib: Library, decisions: list[dict]) -> int:
-    """decisions: [{photo_id, tag_id, accept: bool}] or [{tag_id, accept, all: true}] for every photo with that tag."""
+    """decisions: [{photo_id, tag_id, accept: bool}] or [{tag_id, accept, all: true}] for every photo with that tag.
+    A single "Remove" is remembered in tag_undo, so the page can offer Undo."""
     c = lib.conn()
+    ensure_undo_schema(c)
     n = 0
     for d in decisions:
         status = "ok" if d.get("accept") else "rejected"
         if d.get("all"):
             cur = c.execute(
-                "UPDATE photo_tags SET status=?, source='user', updated_at=? WHERE tag_id=? AND status='review'",
+                "UPDATE photo_tags SET status=?, source='user', updated_at=? WHERE tag_id=? AND status='review'"
+                " AND photo_id IN (SELECT id FROM photos p WHERE " + LIVE_PHOTO + ")",
                 (status, now(), d["tag_id"]),
             )
         else:
+            if status == "rejected":
+                _keep_undo(c, d["photo_id"], d["tag_id"])
             cur = c.execute(
                 "UPDATE photo_tags SET status=?, source='user', updated_at=? WHERE photo_id=? AND tag_id=?",
                 (status, now(), d["photo_id"], d["tag_id"]),

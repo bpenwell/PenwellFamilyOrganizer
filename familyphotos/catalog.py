@@ -236,6 +236,9 @@ class Library:
                     from .transcribe import ensure_schema as _speech_schema
 
                     _speech_schema(c)
+                if "view_turns" not in cols:  # a photo turned for viewing only, file untouched (v2.3)
+                    c.execute("ALTER TABLE photos ADD COLUMN view_turns INTEGER NOT NULL DEFAULT 0")
+                    c.commit()
                 if "archived_from" not in cols:  # Archive tab (v2.1)
                     from .archive import ensure_schema as _archive_schema
 
@@ -446,7 +449,9 @@ class Library:
         out = dict(r)
         out["tagged"] = c.execute("SELECT COUNT(DISTINCT photo_id) FROM photo_tags WHERE status!='rejected'").fetchone()[0]
         out["stories"] = c.execute("SELECT COUNT(*) FROM stories").fetchone()[0]
-        out["review"] = c.execute("SELECT COUNT(*) FROM photo_tags WHERE status='review'").fetchone()[0]
+        from .claude_tags import review_count
+
+        out["review"] = review_count(c)  # archived and missing photos aren't asked about
         out["events"] = c.execute("SELECT COUNT(*) FROM events").fetchone()[0]
         out["events_untagged"] = c.execute("SELECT COUNT(*) FROM events WHERE status='untagged'").fetchone()[0]
         out["missing"] = c.execute("SELECT COUNT(*) FROM photos WHERE status='missing'").fetchone()[0]

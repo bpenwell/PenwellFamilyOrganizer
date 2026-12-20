@@ -29,17 +29,148 @@ NAME_DATE = re.compile(
 
 
 def ensure_schema(c) -> None:
-    c.execute("CREATE TABLE IF NOT EXISTS date_fixes (photo_id INTEGER PRIMARY KEY, taken_at TEXT, fixed_at TEXT)")
+    c.execute("CREATE TABLE IF NOT EXISTS date_fixes (photo_id INTEGER PRIMARY KEY, taken_at TEXT, fixed_at TEXT,"
+              " prev_taken_at TEXT, prev_source TEXT)")
+    cols = {r[1] for r in c.execute("PRAGMA table_info(date_fixes)")}
+    if "prev_source" not in cols:  # before 2.3 the date a fix replaced wasn't kept
+        c.execute("ALTER TABLE date_fixes ADD COLUMN prev_taken_at TEXT")
+        c.execute("ALTER TABLE date_fixes ADD COLUMN prev_source TEXT")
 
 
-def remember(lib: Library, pids: list[int]) -> None:
-    """Called whenever a family member sets a date in the app."""
+def before(lib: Library, pids: list[int]) -> dict[int, tuple]:
+    """The dates these photos have now, taken just before a family member changes them (for Undo)."""
+    c = lib.conn()
+    out = {}
+    for pid in pids:
+        r = c.execute("SELECT taken_at, date_source FROM photos WHERE id=?", (pid,)).fetchone()
+        if r:
+            out[pid] = (r["taken_at"], r["date_source"])
+    return out
+
+
+def remember(lib: Library, pids: list[int], prev: dict[int, tuple] | None = None) -> None:
+    """Called whenever a family member sets a date in the app. `prev` (from `before`) is the date the
+    photo had; a second fix of the same photo keeps the first one's, so Undo goes back to the original."""
     c = lib.conn()
     ensure_schema(c)
+    prev = prev or {}
     for pid in pids:
         r = c.execute("SELECT taken_at FROM photos WHERE id=?", (pid,)).fetchone()
         if r and r["taken_at"]:
-            c.execute("INSERT OR REPLACE INTO date_fixes VALUES (?,?,?)", (pid, r["taken_at"], now()))
+            old = prev.get(pid, (None, None))
+            c.execute("INSERT INTO date_fixes (photo_id, taken_at, fixed_at, prev_taken_at, prev_source) VALUES (?,?,?,?,?)"
+                      " ON CONFLICT(photo_id) DO UPDATE SET taken_at=excluded.taken_at, fixed_at=excluded.fixed_at",
+                      (pid, r["taken_at"], now(), old[0], old[1]))
+
+
+def forget(lib: Library, pids: list[int]) -> dict:
+    """Undo fixed dates that haven't been written into the files yet: the photo gets back the date it had
+    before the fix (or, for fixes made before 2.3, the date its file gives) and leaves the waiting list."""
+    from . import metadata
+
+    c = lib.conn()
+    ensure_schema(c)
+    done = 0
+    for pid in pids:
+        f = c.execute("SELECT f.prev_taken_at, f.prev_source, p.path FROM date_fixes f JOIN photos p ON p.id=f.photo_id"
+                      " WHERE f.photo_id=?", (pid,)).fetchone()
+        if not f:
+            continue
+        taken, source = f["prev_taken_at"], f["prev_source"]
+        if not source:
+            try:
+                info = metadata.read_metadata(lib.abs_path(f["path"]), f["path"])
+                taken, source = info.get("taken_at"), info.get("date_source")
+            except Exception:  # the file is gone or unreadable: keep the fixed date, just stop waiting
+                taken = source = None
+        if source:
+            c.execute("UPDATE photos SET taken_at=?, date_source=? WHERE id=?", (taken, source, pid))
+        c.execute("DELETE FROM date_fixes WHERE photo_id=?", (pid,))
+        done += 1
+    c.commit()
+    return {"undone": done}
+
+
+MONTHS = {m: i + 1 for i, m in enumerate(
+    ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"])}
+MONTHS.update({k[:3]: v for k, v in list(MONTHS.items())})
+MONTHS["sept"] = 9
+SEASONS = {"spring": (4, None), "summer": (7, None), "fall": (10, None), "autumn": (10, None), "winter": (1, None),
+           "christmas": (12, 25), "xmas": (12, 25), "halloween": (10, 31), "new year's eve": (12, 31),
+           "new years eve": (12, 31), "new year's day": (1, 1), "new years day": (1, 1), "valentine's day": (2, 14),
+           "valentines day": (2, 14), "fourth july": (7, 4)}
+
+
+def _year(s: str) -> int:
+    y = int(s)
+    if len(s) == 2:  # 7/4/98 -> 1998, 7/4/05 -> 2005
+        y += 2000 if y <= datetime.now().year % 100 else 1900
+    return y
+
+
+def parse_typed_date(text: str) -> str:
+    """A date as a family member types it -> "YYYY", "YYYY-MM" or "YYYY-MM-DD". Raises ValueError.
+
+    Takes 1987, 1987-07, 1987-07-04, 7/4/1987 (month first; 25/12/1987 works too), 7/1987, July 1987,
+    Jul 4 1987, July 4th, 1987, 4 July 1987, Summer 1987 and Christmas 1987."""
+    s = (text or "").strip().lower().replace(",", " ").replace("’", "'")
+    s = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", s)
+    s = re.sub(r"\bof\b", " ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    y = m = d = None
+    for name, (mm, dd) in sorted(SEASONS.items(), key=lambda x: -len(x[0])):
+        hit = re.fullmatch(rf"{re.escape(name)} (\d{{4}})|(\d{{4}}) {re.escape(name)}", s)
+        if hit:
+            y, m, d = int(hit.group(1) or hit.group(2)), mm, dd
+            break
+    if y is None:
+        if re.fullmatch(r"\d{4}", s):
+            y = int(s)
+        elif hit := re.fullmatch(r"(\d{4})[-/. ](\d{1,2})(?:[-/. ](\d{1,2}))?", s):
+            y, m, d = int(hit.group(1)), int(hit.group(2)), hit.group(3) and int(hit.group(3))
+        elif hit := re.fullmatch(r"(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})", s):
+            a, b, y = int(hit.group(1)), int(hit.group(2)), _year(hit.group(3))
+            m, d = (b, a) if a > 12 >= b else (a, b)
+        elif hit := re.fullmatch(r"(\d{1,2})[-/.](\d{4})", s):
+            m, y = int(hit.group(1)), int(hit.group(2))
+        else:
+            words = s.replace(".", " ").split()
+            month_words = [w for w in words if w in MONTHS]
+            nums = [w for w in words if w.isdigit()]
+            if len(month_words) == 1 and len(month_words) + len(nums) == len(words) and nums:
+                m = MONTHS[month_words[0]]
+                years = [n for n in nums if len(n) == 4]
+                days = [n for n in nums if len(n) <= 2]
+                if len(years) == 1 and len(days) <= 1:
+                    y, d = int(years[0]), days and int(days[0])
+                elif not years and len(days) == 2:  # Jul 4 98
+                    y, d = _year(days[1]), int(days[0])
+    if y is None:
+        raise ValueError("Type a date like 1987, July 1987, July 4 1987 or 7/4/1987.")
+    if not 1826 <= y <= datetime.now().year + 1:
+        raise ValueError(f"{y} doesn't look like the year of a photo.")
+    if m is None:
+        return f"{y:04d}"
+    if not 1 <= m <= 12:
+        raise ValueError("That month doesn't exist. Type a date like July 1987 or 7/4/1987.")
+    if not d:
+        return f"{y:04d}-{m:02d}"
+    try:
+        datetime(y, m, d)
+    except ValueError:
+        raise ValueError("That day doesn't exist in that month.")
+    return f"{y:04d}-{m:02d}-{d:02d}"
+
+
+def describe_typed(date: str) -> str:
+    """"1987-07" -> "July 1987", for the dialog's "Saves as" line."""
+    parts = [int(x) for x in date.split("-")]
+    names = [k.capitalize() for k in list(MONTHS)[:12]]
+    if len(parts) == 1:
+        return str(parts[0])
+    if len(parts) == 2:
+        return f"{names[parts[1] - 1]} {parts[0]}"
+    return f"{names[parts[1] - 1]} {parts[2]}, {parts[0]}"
 
 
 def new_name(filename: str, taken_at: str) -> str | None:
@@ -73,7 +204,8 @@ def plan(lib: Library) -> dict:
     c = lib.conn()
     ensure_schema(c)
     rows = c.execute(
-        "SELECT f.photo_id, f.taken_at, p.path, p.folder, p.filename, p.ext, p.kind FROM date_fixes f"
+        "SELECT f.photo_id, f.taken_at, f.prev_taken_at, f.prev_source, p.path, p.folder, p.filename, p.ext, p.kind,"
+        " p.thumb FROM date_fixes f"
         " JOIN photos p ON p.id=f.photo_id WHERE p.status NOT IN ('missing','archived') ORDER BY p.path"
     ).fetchall()
     items = []
@@ -92,7 +224,8 @@ def plan(lib: Library) -> dict:
             taken.add(target)
             nm = target.rsplit("/", 1)[-1]
         items.append({
-            "id": r["photo_id"], "path": r["path"], "taken_at": r["taken_at"],
+            "id": r["photo_id"], "path": r["path"], "filename": r["filename"], "kind": r["kind"], "thumb": r["thumb"],
+            "taken_at": r["taken_at"], "prev_taken_at": r["prev_taken_at"], "prev_source": r["prev_source"],
             "write_date": exif, "current_file_date": _exif_date(lib.abs_path(r["path"])) if exif else None,
             "new_filename": nm,
             "note": None if exif else "This file type has no date field the app can write; the catalog keeps the date.",
@@ -182,6 +315,7 @@ def apply(lib: Library) -> dict:
         c.execute("DELETE FROM date_fixes WHERE photo_id=?", (it["id"],))
         c.commit()
         undo["files"].append({"id": it["id"], "old_path": it["path"], "new_path": new_rel,
+                              "prev_taken_at": it["prev_taken_at"], "prev_source": it["prev_source"],
                               "backup": os.path.relpath(backup, lib.lib_dir).replace(os.sep, "/")})
         done += 1
     plans = os.path.join(lib.lib_dir, "plans")
@@ -202,7 +336,12 @@ def runs(lib: Library) -> list[dict]:
                 except Exception:
                     continue
                 if not u.get("undone"):
-                    out.append({"run": u["run"], "made": u.get("made"), "files": len(u.get("files", []))})
+                    out.append({"run": u["run"], "made": u.get("made"), "files": len(u.get("files", [])),
+                                "ids": [f["id"] for f in u.get("files", [])[:24]]})
+    c = lib.conn()
+    for r in out[:5]:  # the page shows the last few runs with their photos
+        r["photos"] = [dict(x) for x in c.execute(
+            "SELECT id, thumb, filename, taken_at, kind FROM photos WHERE id IN (%s)" % ",".join("?" * len(r["ids"])), r["ids"])]
     return out
 
 
@@ -240,7 +379,8 @@ def undo(lib: Library, run: str) -> dict:
         ensure_schema(c)
         r = c.execute("SELECT taken_at FROM photos WHERE id=?", (f["id"],)).fetchone()
         if r:  # the catalog keeps the fixed date; it can be written again later
-            c.execute("INSERT OR REPLACE INTO date_fixes VALUES (?,?,?)", (f["id"], r["taken_at"], now()))
+            c.execute("INSERT OR REPLACE INTO date_fixes (photo_id, taken_at, fixed_at, prev_taken_at, prev_source)"
+                  " VALUES (?,?,?,?,?)", (f["id"], r["taken_at"], now(), f.get("prev_taken_at"), f.get("prev_source")))
         c.commit()
         done += 1
     u["undone"] = now()
