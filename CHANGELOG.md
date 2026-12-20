@@ -2,6 +2,16 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.3.0 — 2026-12-20
+
+Fixing a date now takes it the way you'd say it ("January 1998", "Jan 4 1998", "7/4/1998", even "Summer 1998" or "Christmas 1998") and shows what it will save before you press Save. Manage › Write fixed dates into files now shows each photo with its old date crossed out next to the new one, with an Undo on every row that puts the old date back, and it shows the photos again before it changes any file. Turning a photo in the viewer is now remembered for viewing straight away, so it stays the right way up in the viewer and on the Photos tab, without changing the file. On Check Claude's suggestions, archived and deleted photos no longer show up, a tag you remove by mistake stays crossed out with a button to put it back, and a click on a photo shows it big with Keep and Remove.
+
+- Write fixed dates: Undo all, and each earlier write shows its photos with "Undo this write". A date fixed in the viewer can also be undone from the note that appears.
+- Rotation: "Save rotation to the file" is still there to turn the file itself, so other apps show it turned too. Photos on a drive the app can't change can be turned for viewing too.
+- Old Deleted folder: the files show as pictures, 60 per page. Click one to see it big and restore it from there.
+- Check Claude's suggestions: each card says which tag Keep and Remove are about ("Is it home?"). The small tags under a photo are its other tags; dashed ones are other guesses you can keep with ✓. Remove on a card can be undone from the note.
+- Quick look: arrows move through the photos, K keeps, X removes, Esc closes, and "All details" opens the full viewer.
+
 ## 2.2.1 — 2026-12-20
 
 The same photo saved in two folders is now listed under "Same photo, different file", not as a 98% look-alike, even when the two files aren't byte for byte identical (for example a copy that another program re-saved). Kinshelf now compares the pictures pixel by pixel to tell. The Duplicates card on Manage now gives separate counts for exact copies, same photos and look-alikes, so look-alikes are no longer counted as copies.

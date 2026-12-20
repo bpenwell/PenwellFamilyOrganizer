@@ -353,7 +353,7 @@ def find_photos(lib: Library, params: dict) -> dict:
     total = c.execute(f"SELECT COUNT(*) FROM photos p WHERE {where}", args).fetchone()[0]
     rows = c.execute(
         f"SELECT p.id, p.path, p.filename, p.kind, p.taken_at, p.date_source, p.width, p.height, p.thumb,"
-        f" p.status FROM photos p WHERE {where} ORDER BY {order_sql} LIMIT ? OFFSET ?",
+        f" p.status, p.view_turns FROM photos p WHERE {where} ORDER BY {order_sql} LIMIT ? OFFSET ?",
         args + [limit, offset],
     ).fetchall()
     out = {"total": total, "offset": offset, "items": [dict(r) for r in rows], "chips": chips}
@@ -418,7 +418,7 @@ def _people_ranked(lib, params, rest, persons, some, limit, offset, order) -> di
     hits, hargs = _person_hits(persons)
     rows = c.execute(
         f"SELECT p.id, p.path, p.filename, p.kind, p.taken_at, p.date_source, p.width, p.height, p.thumb, p.status,"
-        f" {hits} AS people_found FROM photos p WHERE {where} AND {hits} > 0"
+        f" p.view_turns, {hits} AS people_found FROM photos p WHERE {where} AND {hits} > 0"
         f" ORDER BY people_found DESC, p.taken_at IS NULL, p.taken_at {order}, p.path LIMIT ? OFFSET ?",
         hargs + args + hargs + [limit, offset],
     ).fetchall()

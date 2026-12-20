@@ -353,6 +353,7 @@ class ScanJob:
             camera_model=info["camera_model"], lat=info["lat"], lon=info["lon"],
             orientation=info["orientation"], thumb=info["thumb"], status=status, error=info["error"],
             dhash=info.get("dhash"), content_key=info.get("content_key"), sharpness=info.get("sharpness"),
+            view_turns=0,  # a new or changed file: its fresh preview isn't turned
         )
         if existed:
             row = c.execute("SELECT id, date_source FROM photos WHERE path=?", (rel,)).fetchone()

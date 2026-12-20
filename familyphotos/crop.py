@@ -247,7 +247,8 @@ def rotate(lib: Library, pid: int, turns: int) -> dict:
         json.dump({"run": run, "kind": "rotate", "made": now(), "files": [
             {"id": pid, "path": r["path"], "backup": backup_rel, "orig_sha1": orig_sha1,
              "orig_content_key": r["content_key"]}]}, f, indent=1)
-    return {"rotated": True, "width": width, "height": height, "backup": backup_rel}
+    thumb = c.execute("SELECT thumb FROM photos WHERE id=?", (pid,)).fetchone()
+    return {"rotated": True, "width": width, "height": height, "backup": backup_rel, "thumb": thumb and thumb["thumb"]}
 
 
 def _discard(tmp: str, backup: str) -> None:
@@ -290,7 +291,7 @@ def refresh_row(lib: Library, r, width: int | None = None, height: int | None = 
         sharp = sharpness_of_file(thumb_abs)
     c = lib.conn()
     c.execute("UPDATE photos SET width=?, height=?, size=?, mtime=?, quick_hash=?, sha1=NULL, content_key=?,"
-              " thumb=?, dhash=?, sharpness=?, orientation=? WHERE id=?",
+              " thumb=?, dhash=?, sharpness=?, orientation=?, view_turns=0 WHERE id=?",
               (width, height, st.st_size, st.st_mtime, quick_hash(src, st.st_size), content_key(src),
                thumb_rel if ok else None, dh, -1 if sharp is None else sharp, orientation, r["id"]))
     c.commit()
@@ -304,6 +305,65 @@ def refresh_row(lib: Library, r, width: int | None = None, height: int | None = 
             os.remove(os.path.join(lib.lib_dir, *old.split("/")))
         except OSError:
             pass
+
+
+def set_view_turns(lib: Library, pid: int, turns: int) -> dict:
+    """Remember how a photo should be turned for viewing (0-3 quarter turns clockwise) without touching the
+    file: the catalog keeps the turn and the photo's preview is made again turned, so the grid, the viewer and
+    every list show it the right way up from now on. "Save rotation to the file" still turns the file itself."""
+    from . import metadata
+    from .thumbcache import drive_store, forget, make_tile
+
+    turns = int(turns) % 4
+    c = lib.conn()
+    r = c.execute("SELECT * FROM photos WHERE id=?", (pid,)).fetchone()
+    if not r or r["kind"] != "photo":
+        raise CantCrop("Only photos can be turned.")
+    if (r["view_turns"] or 0) == turns and r["thumb"]:
+        return {"thumb": r["thumb"], "view_turns": turns}
+    src = lib.abs_path(r["path"])
+    if not os.path.isfile(src):
+        raise CantCrop("The file isn't on this drive any more.")
+    st = os.stat(src)
+    key = hashlib.sha1(f"{r['path']}|{st.st_mtime_ns}|turn{turns}".encode("utf-8")).hexdigest()[:16]
+    thumb_rel = f"thumbs/{key[:2]}/{key}.jpg"
+    thumb_abs = os.path.join(lib.lib_dir, *thumb_rel.split("/"))
+    if not metadata.make_thumbnail(src, thumb_abs):
+        raise CantCrop("The photo couldn't be read.")
+    if turns:
+        with Image.open(thumb_abs) as im:
+            turned = im.rotate(-90 * turns, expand=True)
+        turned.save(thumb_abs, "JPEG", quality=82, optimize=True)
+    with open(thumb_abs, "rb") as f:
+        tile = make_tile(f.read())
+    if tile:
+        drive_store(lib).put(thumb_rel, tile)
+    c.execute("UPDATE photos SET view_turns=?, thumb=? WHERE id=?", (turns, thumb_rel, pid))
+    c.commit()
+    old = r["thumb"]
+    if old and old != thumb_rel:
+        forget(lib, old)
+        try:
+            os.remove(os.path.join(lib.lib_dir, *old.split("/")))
+        except OSError:
+            pass
+    return {"thumb": thumb_rel, "view_turns": turns}
+
+
+def render_turned(path: str, turns: int, max_side: int = 3000) -> bytes | None:
+    """The full photo turned for viewing (see set_view_turns), as a JPEG in memory."""
+    import io
+
+    try:
+        with Image.open(path) as im:
+            out = ImageOps.exif_transpose(im).convert("RGB")
+            out.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+            out = out.rotate(-90 * (int(turns) % 4), expand=True)
+            buf = io.BytesIO()
+            out.save(buf, "JPEG", quality=90)
+            return buf.getvalue()
+    except Exception:
+        return None
 
 
 def last_crop(lib: Library, pid: int) -> dict | None:

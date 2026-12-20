@@ -742,3 +742,46 @@ def empty(lib: Library, del_ids: list[int] | None = None) -> dict:
         gone += 1
     c.commit()
     return {"removed": gone, "freed": freed}
+
+
+def deleted_preview(lib: Library, del_id: int, large: bool = False) -> bytes | None:
+    """A JPEG preview of a file in the old _PhotoLibrary/Deleted folder, so the family can see what's there.
+    Uses the preview kept from the catalog when there is one, else makes one from the file (in memory only:
+    nothing is written)."""
+    import io
+
+    from PIL import Image, ImageOps
+
+    from . import metadata, thumbcache
+
+    c = lib.conn()
+    ensure_schema(c)
+    r = c.execute("SELECT trash_path, row_json FROM deleted_files WHERE id=?", (del_id,)).fetchone()
+    if not r:
+        return None
+    row = json.loads(r["row_json"] or "{}")
+    if row.get("thumb") and not large:
+        try:
+            data = thumbcache.read_tile(lib, row["thumb"])
+            if data:
+                return data
+        except Exception:
+            pass
+    src = os.path.join(lib.lib_dir, *r["trash_path"].split("/"))
+    if not os.path.isfile(src) or os.path.splitext(src)[1].lower() not in metadata.PHOTO_EXTS:
+        return None
+    if large:
+        return metadata.render_jpeg(src, 1800)
+    try:
+        with Image.open(src) as img:
+            try:
+                img.draft("RGB", (400, 400))
+            except Exception:
+                pass
+            img = ImageOps.exif_transpose(img).convert("RGB")
+            img.thumbnail((360, 360))
+            buf = io.BytesIO()
+            img.save(buf, "JPEG", quality=80)
+            return buf.getvalue()
+    except Exception:
+        return None
