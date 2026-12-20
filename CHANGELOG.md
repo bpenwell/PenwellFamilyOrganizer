@@ -10,6 +10,7 @@ Finding faces no longer fills up the computer's memory. The app read photos much
 - The processor limit now applies to the whole app and every program it starts (whisper, ffmpeg), not just the long tasks.
 - The scan and video previews read only a few files ahead too, and face matching and grouping use less memory on libraries with many faces.
 - When memory is tight, the small cache of recently viewed pictures is emptied first.
+- A new version now shows up while the app is open, not only when it starts: the app checks GitHub again every 10 minutes or so. It never updates or restarts by itself, and the update card says when a long task is running.
 
 ## 1.7.0 — 2026-12-19
 

@@ -2297,7 +2297,8 @@ function renderUpdateBar() {
         : h('a', { href: u.url, target: '_blank', rel: 'noopener' }, 'Download from GitHub'),
       h('button', { onclick: () => whatsNew(u) }, 'What\'s new'),
       h('button', { onclick: () => { UPD.dismissed = u.latest; renderUpdateBar(); } }, 'Later')),
-    !u.can_install && u.blocker ? h('div', { class: 'small muted' }, u.blocker) : null);
+    !u.can_install && u.blocker ? h('div', { class: 'small muted' }, u.blocker) : null,
+    u.can_install && u.busy_jobs && u.busy_jobs.length ? h('div', { class: 'small muted' }, `${u.busy_jobs.join(', ')} ${u.busy_jobs.length > 1 ? 'are' : 'is'} running. The app never restarts by itself; if you update now, it stops and you can start it again afterwards to carry on where it left off.`) : null);
 }
 // a small, safe Markdown subset for release notes: paragraphs, "- " bullets, ### headings, **bold**, [links](https://…)
 function mdInline(text) {
@@ -2394,7 +2395,9 @@ function updatesPanel() {
     h('div', { class: 'row' }, h('button', { onclick: async () => { out.textContent = 'Checking…'; show(await checkUpdate(true)); } }, 'Check for updates'),
       h('button', { onclick: () => showChangelog(false) }, 'What\'s new in each version')), out);
 }
-setInterval(() => checkUpdate(false), 15 * 60 * 1000);
+// the server checks GitHub at most every 10 minutes; asking often means a new version shows up while the app is open
+setInterval(() => checkUpdate(false), 5 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(false); });
 checkUpdate(false);
 noticeUpdated();
 setTimeout(() => checkUpdate(false), 20000); // the first check runs in the background at start-up

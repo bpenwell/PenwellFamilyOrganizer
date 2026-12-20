@@ -605,7 +605,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/update":
             if params.get("check", [""])[0] == "1":
                 return self._json(updater.UPDATER.check(force=True))
-            return self._json(updater.UPDATER.status())
+            if os.environ.get("FAMILYPHOTOS_NO_UPDATE_CHECK"):
+                return self._json(updater.UPDATER.status())
+            return self._json(updater.UPDATER.refresh())
         if path == "/api/duplicates":
             lib = STATE.require_lib()
             similar = params.get("similar", ["1"])[0] != "0"
