@@ -25,14 +25,14 @@
   const sid = new URLSearchParams(location.search).get("session");
   const text = document.getElementById("th-text");
   if (location.port) document.getElementById("th-dev").classList.remove("hidden");
-  if (!sid) { text.textContent = "Your licence key is on its way by email."; return; }
+  if (!sid) { text.textContent = "Your product key is on its way by email."; return; }
   for (let i = 0; i < 15; i++) {
     try {
       const r = await fetch("/api/checkout/status?session=" + encodeURIComponent(sid));
       if (r.ok) {
         const o = await r.json();
         if (o.status === "fulfilled") {
-          text.textContent = `We emailed your licence key to ${o.email}, with a link to your keys page, where you can send keys to family.`;
+          text.textContent = `We emailed your product key to ${o.email}, with a link to your keys page, where you can send keys to family.`;
           return;
         }
       }

@@ -10,11 +10,11 @@ def _presale(s):
         return ""
     return ("\nThis is a pre-order. Until the paid version comes out, the free Kinshelf does everything,\n"
             "so there is nothing to type in yet. When it comes out, paste this key into Kinshelf\n"
-            "(Help > Enter licence key). Changed your mind before then? Reply and we refund in full.\n")
+            "(Help > Enter product key). Changed your mind before then? Reply and we refund in full.\n")
 
 
 def _key_block(key):
-    return f"Your licence key (copy all of it, from KS1 to the end):\n\n{key}\n"
+    return f"Your product key (copy all of it, from KS1 to the end):\n\n{key}\n"
 
 
 def welcome(s, tier, email, key, link):
