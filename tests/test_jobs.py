@@ -253,3 +253,39 @@ def test_script_check_does_not_find_itself(tmp_path, monkeypatch):
     """Nothing is running here, so the check must say so (on Windows it must not count its own query)."""
     monkeypatch.setenv("FAMILYPHOTOS_SCRIPT_DIR", str(tmp_path))
     assert transcribe.script_running() is False
+
+
+def test_live_processor_use(monkeypatch):
+    """The Activity panel's processor reading: the app's share of the whole computer since the last look."""
+    monkeypatch.setattr(jobs, "CPUS", 2)
+    jobs._cpu_cache.clear()
+    clock = iter([10.0, 12.0, 12.5])
+    used = iter([1.0, 3.0])
+    monkeypatch.setattr(jobs.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(jobs, "app_cpu_seconds", lambda: next(used))
+    assert jobs.cpu_status()["app_pct"] is None, "nothing to compare with yet"
+    assert jobs.cpu_status()["app_pct"] == 50.0, "2 s of processor time in 2 s on 2 threads is half"
+    assert jobs.cpu_status()["app_pct"] == 50.0, "looked at again within a second: the same reading"
+    jobs._cpu_cache.clear()
+
+
+def test_real_processor_time_counts_up():
+    jobs._cpu_cache.clear()
+    a = jobs.app_cpu_seconds()
+    sum(i * i for i in range(300_000))
+    assert jobs.app_cpu_seconds() > a
+    assert jobs._proc_cpu_seconds(os.getpid()) >= 0
+
+
+def test_usage_history_is_kept_while_looked_at(monkeypatch):
+    monkeypatch.setattr(jobs, "USAGE_EVERY", 0.01)
+    jobs._usage.clear()
+    first = jobs.usage_history()
+    assert set(first) == {"every", "cpu", "memory"}
+    time.sleep(0.3)
+    h = jobs.usage_history()
+    assert 1 <= len(h["cpu"]) <= jobs.USAGE_POINTS and len(h["cpu"]) == len(h["memory"])
+    assert len(jobs._usage_thread) == 1, "one reader, however often the panel asks"
+    jobs._usage_seen[0] = 0  # nobody looking: the reader stops
+    time.sleep(0.2)
+    assert not jobs._usage_thread

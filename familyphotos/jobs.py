@@ -1,4 +1,4 @@
-"""Background work: pause, resume, stop, a processor limit and time-left estimates for every long job.
+"""Background work (the Activity panel): pause, resume, stop, limits, live usage and time left for every long job.
 
 Every long-running job (scan, previews, look hashes, sharpness, faces, speech to text) owns a `Job`:
 
@@ -17,7 +17,7 @@ Every long-running job (scan, previews, look hashes, sharpness, faces, speech to
   * `checkpoint()` also watches this computer's memory. Above `MEM_HIGH` percent in use, the job frees
     what it can, reads nothing ahead and goes slower, and says so ("Memory is 93% full, going slower").
 
-The limit is "at most N% of this computer's processor for background work", set in Library › Background work.
+The limit is "at most N% of this computer's processor for background work", set in Manage › Activity.
 It is a setting of this computer (settings.json), not of the drive, because it is about this computer's fans.
 """
 from __future__ import annotations
@@ -255,6 +255,126 @@ def free_memory() -> None:
         except Exception:
             pass
     gc.collect()
+
+
+# ------------------------------------------------------------------ live processor use
+_cpu_cache: dict = {}
+
+
+def _proc_cpu_seconds(pid: int) -> float:
+    """Processor time (user + kernel) used so far by another running process, in seconds; 0 if unknown."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.OpenProcess.restype = wintypes.HANDLE
+            h = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not h:
+                return 0.0
+            t = [wintypes.FILETIME() for _ in range(4)]
+            ok = k32.GetProcessTimes(h, *(ctypes.byref(x) for x in t))
+            k32.CloseHandle(h)
+            if not ok:
+                return 0.0
+            return sum((x.dwHighDateTime << 32 | x.dwLowDateTime) for x in t[2:]) / 1e7
+        with open(f"/proc/{pid}/stat") as f:
+            fields = f.read().rsplit(")", 1)[1].split()
+        return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+    except Exception:
+        return 0.0
+
+
+def _job_cpu_seconds() -> float | None:
+    """Processor time of everything in the whole-app job object (the app and every program it started)."""
+    if _app_job is None:
+        return None
+    try:
+        ct = _app_job.ctypes
+
+        class ACCT(ct.Structure):
+            _fields_ = [("TotalUserTime", ct.c_longlong), ("TotalKernelTime", ct.c_longlong),
+                        ("ThisPeriodTotalUserTime", ct.c_longlong), ("ThisPeriodTotalKernelTime", ct.c_longlong),
+                        ("TotalPageFaultCount", ct.c_uint32), ("TotalProcesses", ct.c_uint32),
+                        ("ActiveProcesses", ct.c_uint32), ("TotalTerminatedProcesses", ct.c_uint32)]
+
+        info = ACCT()
+        if not _app_job.k32.QueryInformationJobObject(_app_job.handle, 1, ct.byref(info), ct.sizeof(info), None):
+            return None
+        return (info.TotalUserTime + info.TotalKernelTime) / 1e7
+    except Exception:
+        return None
+
+
+def app_cpu_seconds() -> float:
+    """Processor time used so far by the app and the programs it is running (whisper, ffmpeg)."""
+    t = _job_cpu_seconds()
+    if t is not None:
+        return t
+    return time.process_time() + sum(_proc_cpu_seconds(p.pid) for p in list(_programs) if p.poll() is None)
+
+
+def cpu_status() -> dict:
+    """How much of this computer's processor the app used since the last look (0-100), at most once a second.
+
+    The first look has nothing to compare with, so it gives None. A program that finished between two looks
+    takes its time with it; that look counts as 0 rather than going below zero.
+    """
+    now = time.monotonic()
+    if _cpu_cache and now - _cpu_cache["_t"] < 1.0:
+        return _cpu_cache
+    used = app_cpu_seconds()
+    pct = None
+    if _cpu_cache:
+        wall = now - _cpu_cache["_t"]
+        pct = round(max(0.0, min(100.0, 100.0 * (used - _cpu_cache["_used"]) / wall / CPUS)), 1)
+    _cpu_cache.update({"_t": now, "_used": used, "app_pct": pct, "limit": cpu_limit()})
+    return _cpu_cache
+
+
+USAGE_POINTS = 60     # readings kept for the Activity panel's little charts
+USAGE_EVERY = 2.0     # seconds between readings
+_usage: collections.deque = collections.deque(maxlen=USAGE_POINTS)
+_usage_seen = [0.0]   # when the panel last asked; readings stop a minute after it closes
+_usage_thread: list = []
+
+
+def _sample_usage() -> None:
+    while time.monotonic() - _usage_seen[0] < 60:
+        c, m = cpu_status(), memory_status()
+        _usage.append((c["app_pct"], m["app_pct"]))
+        time.sleep(USAGE_EVERY)
+    with _lock:
+        _usage_thread.clear()
+
+
+def usage_history() -> dict:
+    """The last two minutes of the app's processor and memory use (percent of this computer), oldest first.
+
+    Readings are taken every two seconds while someone looks at the Activity panel (and a minute after),
+    so the charts are full when it opens again and nothing runs when nobody is looking.
+    """
+    _usage_seen[0] = time.monotonic()
+    with _lock:
+        if not _usage_thread:
+            t = threading.Thread(target=_sample_usage, name="usage", daemon=True)
+            _usage_thread.append(t)
+            t.start()
+    pts = list(_usage)
+    return {"every": USAGE_EVERY, "cpu": [p[0] for p in pts], "memory": [p[1] for p in pts]}
+
+
+def slowdown_reason(cpu: dict | None = None, mem: dict | None = None) -> str:
+    """One plain sentence on why background work is going slower right now, or "" if it isn't."""
+    mem = mem if mem is not None else memory_status()
+    if mem.get("note"):
+        return mem["note"]
+    cpu = cpu if cpu is not None else cpu_status()
+    if cpu.get("app_pct") is not None and cpu["limit"] < 100 and cpu["app_pct"] >= cpu["limit"] * 0.9 \
+            and any(j.state == "working" for j in list(_jobs.values())):
+        return f"Kinshelf is at its processor limit ({cpu['limit']}%), so background work is pacing itself."
+    return ""
 
 
 def prefetch(fn, items, job: "Job | None" = None, workers: int = 2, ahead: int | None = None):

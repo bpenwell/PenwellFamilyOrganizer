@@ -2,6 +2,17 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.0.3 — 2026-12-20
+
+Background work is now called Activity, and it shows live how hard Kinshelf is working: the processor and memory it uses right now, against the limits you chose, with a little chart of the last two minutes that updates every two seconds. Before, the panel only said how full the whole computer's memory was, which looked like a reading of Kinshelf and didn't seem to change. Three presets, Quiet, Balanced and Fast, set both limits in one click, and your own limits are still there under "Set your own limits". A line at the top says what Kinshelf is doing and, when it is going slower, why.
+
+- Manage › Activity (was Background jobs), and the note at the top right opens the same panel.
+- Processor and memory meters: Kinshelf's own use, how much is allowed, and a chart with the limit as a dashed line. The meter turns orange near the limit. The whole computer's memory use is shown underneath, labelled as such.
+- Quiet (25% processor, 25% memory), Balanced (50%, 40%, the usual) and Fast (no processor limit, 70% memory).
+- Running tasks come first with pause, stop and time left. Finished ones fold into a short list.
+- "When does Kinshelf slow down?" explains the limits, memory, waiting for a scan, and pause versus stop.
+- Fixed: moving a limit slider while a task ran could jump back, because the panel redrew itself every two seconds.
+
 ## 2.0.2 — 2026-12-20
 
 People are easier to keep tidy: typing "Sam and Alex" or "Sam, Alex" now adds two separate people, and the People tab offers to merge names that are the same person ("sam" and "Sam Sample") and to split names that hold several people. Searching for several people ("Sam, Alex, Jo") now shows the photos with the most of them first, instead of nothing when nobody is in one photo all together. Deleting or tagging while face finding or a scan runs no longer waits on them: background work steps aside for your change, and if the catalog is still busy, the app tries once more by itself. Face finding also picks up where it stopped after you close or update the app, still paused if you had paused it.
