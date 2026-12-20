@@ -59,3 +59,14 @@ def sign_in_link(s, email, link):
 
 It works for 7 days. If you didn't ask for it, ignore this email: nothing changes.
 """)
+
+
+def refunded(s, tier):
+    return (f"Your Kinshelf {tier['name']} refund", f"""Your payment for Kinshelf {tier['name']} was refunded in full.
+Banks usually show it within 5 to 10 days.
+
+The key from that order no longer works for organizing (any family keys it gave out stop too).
+The free Kinshelf Viewer keeps working, and nothing on your drive changes.
+
+If this was a mistake, just reply to this email.
+""")

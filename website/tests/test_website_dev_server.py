@@ -34,3 +34,11 @@ def test_dev_server_serves_site_and_api():
             assert e.code == 404
     finally:
         srv.shutdown()
+
+
+def test_preflight_lists_what_is_left():
+    import preflight
+    todo = preflight.problems()
+    # the legal drafts still have highlighted fill-ins until they're reviewed
+    assert all(isinstance(t, str) for t in todo)
+    assert not [t for t in todo if "footer has no link" in t]

@@ -7,9 +7,8 @@
     "domainName": "",
     "certificateArn": "",
     "alertEmail": "",
-    "paddleEnv": "sandbox",
-    "paddleClientToken": "",
-    "paddlePrices": {"personal": "", "family": ""},
+    "stripeProducts": {"personal": "kinshelf_personal", "family": "kinshelf_family"},
+    "stripeAutomaticTax": false,
     "monthlyBudgetUsd": 5
   }
 }

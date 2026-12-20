@@ -13,7 +13,7 @@ python website/dev_server.py --reset    # start over with no orders, keys or ema
 
 Python 3.10+ and nothing to install. Local test mode is fully offline:
 
-* **Payments are fake.** "Pre-order" goes to a pretend checkout page (`mock-checkout.html`) instead of Paddle.
+* **Payments are fake.** "Pre-order" goes to a pretend checkout page (`mock-checkout.html`) instead of Stripe.
 * **Emails are fake.** They're printed in the terminal and shown at http://localhost:8080/dev-inbox.html,
   with working links.
 * **Orders and keys** are kept in `website/.local/store.json`, and keys are signed with a test key made on
@@ -21,7 +21,20 @@ Python 3.10+ and nothing to install. Local test mode is fully offline:
 
 A full walk-through: pre-order Family with any email → Pay (pretend) → open the mock mailbox → click the
 keys-page link → copy your key → send a key to a family member → open their email in the mock mailbox →
-take their key back.
+take their key back. `POST /api/mock/refund {"session": "ord_…"}` plays a refund: the key is revoked.
+
+### With Stripe's test mode
+
+```
+export STRIPE_SECRET_KEY=sk_test_...        # Stripe Dashboard › Developers › API keys (test mode)
+stripe listen --forward-to localhost:8080/api/stripe/webhook   # prints whsec_...; leave it running
+export STRIPE_WEBHOOK_SECRET=whsec_...
+python website/dev_server.py --stripe
+```
+
+Pay with card 4242 4242 4242 4242 on Stripe's page; refund it in the Dashboard to see the key revoked.
+Emails still land in the mock mailbox. Live keys are refused in this mode. The test-mode account needs the
+two products too (`kinshelf_personal`, `kinshelf_family`; see [PRODUCTION.md](PRODUCTION.md)).
 
 ## Prices
 
@@ -69,25 +82,47 @@ store it). Nothing in the app reads keys yet; that is the next app change once p
 
 ## How it fits together
 
-* `site/` plain HTML, CSS and JavaScript (no build step, no web fonts, no trackers). Paddle.js loads from
-  Paddle's CDN only when someone clicks Pre-order. `mock-checkout.html` and `dev-inbox.html` exist only
-  locally; the AWS deploy leaves them out.
+* `site/` plain HTML, CSS and JavaScript (no build step, no web fonts). Checkout is Stripe's hosted page, so
+  no Stripe script runs on this site. `terms.html`, `privacy.html` and `refunds.html` are drafts to review
+  (fill-ins are highlighted). `mock-checkout.html` and `dev-inbox.html` exist only locally; the AWS deploy
+  leaves them out.
 * `backend/kinshelf_web/` the API (standard library Python; `boto3` in Lambda).
   The same `App` runs in Lambda (`lambda_entry.handler`) and in `dev_server.py`.
-  * `app.py` routes: tiers, checkout, Paddle webhook, keys page, family keys, licence checks
+  * `app.py` routes: tiers, checkout, Stripe webhook, refunds, keys page, family keys, licence checks
   * `licence.py` + `ed25519.py` licence keys; `auth.py` emails and signed page links
   * `store.py` memory / JSON file / DynamoDB
   * `mailer.py` mock outbox / Amazon SES; `emails.py` the email texts
-  * `payments.py` mock / Paddle (checkout details for Paddle.js, `Paddle-Signature` webhook check)
+  * `payments.py` mock / Stripe (Checkout Sessions over plain HTTPS, `Stripe-Signature` webhook check)
 * `tests/` run with `python -m pytest -q website`.
 
-### Paddle
+### Stripe
 
-Paddle is the merchant of record: it charges the card and files sales tax and VAT, for 5% + $0.50 a sale.
-The page asks for the email, then opens Paddle's overlay with the plan's price id and the order id in
-`customData`. Paddle's `transaction.completed` webhook (checked with `Paddle-Signature`, HMAC-SHA256 of
-`ts:body`) fulfils the order once. With a Paddle API key, the email the buyer typed in Paddle wins over
-the one on our page. Setup is in [`infra/README.md`](../infra/README.md).
+Stripe Checkout (hosted page, one-time payment). `POST /api/checkout` makes a Checkout Session for the plan's
+Stripe product with the amount from `tiers.json` (inline `price_data`, so prices still live in one file), the
+email typed on our page, and our order id as `client_reference_id`. Card statements read `<account>* KINSHELF`.
+
+The webhook (`/api/stripe/webhook`, checked with `Stripe-Signature`: HMAC-SHA256 of `t.body`) handles:
+
+| event | what happens |
+| --- | --- |
+| `checkout.session.completed` (paid) / `checkout.session.async_payment_succeeded` | the order is fulfilled once: licence key + keys-page link by email; the email typed on Stripe's page wins |
+| `charge.refunded` (full refund) | that order's key is revoked, a refund email goes out; if it was the buyer's last key, the family keys they gave are revoked too |
+| `charge.dispute.closed` (lost) | same as a refund, without the email |
+| anything else, or the other mode (test vs live) | acknowledged and ignored |
+
+Settings (environment variables; secrets come from SSM in AWS):
+
+| variable | |
+| --- | --- |
+| `KINSHELF_PAYMENTS=stripe` | turn Stripe on (`mock` locally) |
+| `STRIPE_SECRET_KEY` | `sk_test_…` / `sk_live_…`, or a restricted key with Checkout Sessions write. SSM: `<prefix>/stripe-secret-key` |
+| `STRIPE_WEBHOOK_SECRET` | `whsec_…` of the webhook endpoint. SSM: `<prefix>/stripe-webhook-secret` |
+| `STRIPE_PRODUCTS` | `personal=kinshelf_personal,family=kinshelf_family` (the default) |
+| `STRIPE_AUTOMATIC_TAX` | `1` to add sales tax / VAT with Stripe Tax (needs a tax registration first) |
+| `STRIPE_PROMO_CODES` | `1` to show "Add promotion code" on Stripe's page |
+
+Stripe is not a merchant of record: sales tax and VAT are the seller's to register for and file (Stripe Tax
+calculates and can file). See [PRODUCTION.md](PRODUCTION.md).
 
 ## Deploying
 

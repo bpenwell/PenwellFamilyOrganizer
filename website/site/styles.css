@@ -177,3 +177,10 @@ dialog::backdrop { background: rgba(28,17,10,.7); }
   word-break: break-all; user-select: all; }
 .keybox.revoked { opacity: .5; text-decoration: line-through; }
 .keyrow { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 18px; }
+
+/* terms, privacy and refunds */
+.legal { width: min(760px, 100% - 40px); }
+.legal h3 { font-size: 22px; margin: 30px 0 8px; }
+.legal p, .legal li { line-height: 1.6; }
+.legal ul { padding-left: 22px; }
+.legal .fill { background: #ffe58a; padding: 0 4px; }

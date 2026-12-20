@@ -1,5 +1,5 @@
 // Pricing and checkout. Prices come from /api/tiers (backend/tiers.json), so changing a price needs no HTML edit.
-// In production checkout is Paddle's overlay (Paddle.js, loaded only when someone buys); locally it's a pretend card page.
+// In production checkout is Stripe's own hosted page (no Stripe script on this site); locally it's a pretend card page.
 const $ = (s) => document.querySelector(s);
 const money = (cents, cur) => new Intl.NumberFormat("en-US", { style: "currency", currency: cur.toUpperCase(),
   minimumFractionDigits: cents % 100 ? 2 : 0 }).format(cents / 100);
@@ -99,23 +99,6 @@ document.addEventListener("click", (e) => {
   if (e.target.closest("[data-close]")) $("#buy").close();
 });
 
-let paddleReady = null;
-function loadPaddle(p) {
-  // Paddle.js comes from Paddle's own CDN, as Paddle requires; it isn't loaded until someone buys
-  paddleReady = paddleReady || new Promise((ok, fail) => {
-    const s = document.createElement("script");
-    s.src = "https://cdn.paddle.com/paddle/v2/paddle.js";
-    s.onload = () => {
-      if (p.environment === "sandbox") window.Paddle.Environment.set("sandbox");
-      window.Paddle.Initialize({ token: p.token });
-      ok(window.Paddle);
-    };
-    s.onerror = () => { paddleReady = null; fail(new Error("The payment page couldn't load. Check your connection and try again.")); };
-    document.head.appendChild(s);
-  });
-  return paddleReady;
-}
-
 $("#buy-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const go = $("#buy-go"), msg = $("#buy-msg");
@@ -125,19 +108,7 @@ $("#buy-form").addEventListener("submit", async (e) => {
       body: JSON.stringify({ tier: chosen.id, email: $("#buy-email").value }) });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || "Something went wrong");
-    if (data.paddle) {
-      const p = data.paddle;
-      const Paddle = await loadPaddle(p);
-      $("#buy").close();
-      Paddle.Checkout.open({
-        items: [{ priceId: p.priceId, quantity: 1 }],
-        customer: { email: p.email },
-        customData: { order: p.order },
-        settings: { displayMode: "overlay", successUrl: p.successUrl },
-      });
-    } else {
-      location.href = data.url;
-    }
+    location.href = data.url;   // Stripe's checkout page (locally: the pretend card page)
   } catch (err) {
     msg.className = "msg bad"; msg.textContent = err.message;
     go.disabled = false;
