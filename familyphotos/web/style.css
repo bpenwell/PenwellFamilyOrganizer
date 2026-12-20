@@ -351,3 +351,15 @@ main.manage-tool { max-width: 1200px; }
 .tline .tt { color: #8a8a85; font-variant-numeric: tabular-nums; margin-right: 4px; }
 .tline.hit { background: #2d3a2f; }
 .tline.now { background: #23332d; color: #fff; }
+
+/* viewer: rotate and similar photos */
+.viewer .stage img { transition: transform .2s; }
+.viewer .stage img.turned { max-width: 100vh; max-height: calc(100vw - 380px); }
+.rotate-tools { position: absolute; left: 12px; top: 12px; display: flex; gap: 6px; z-index: 3; }
+.rotate-tools button { background: rgba(0,0,0,.55); color: #fff; border-color: rgba(255,255,255,.25); }
+.rotate-tools button.primary { background: var(--accent); color: var(--accent-ink); }
+.similar { margin-top: 14px; }
+.similar-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-top: 6px; }
+.similar-tile { position: relative; padding: 0; aspect-ratio: 1; overflow: hidden; border-radius: 6px; border: 1px solid #333; background: #262624; }
+.similar-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.similar-pct { position: absolute; right: 2px; bottom: 2px; font-size: 10px; background: rgba(0,0,0,.6); color: #fff; border-radius: 4px; padding: 0 3px; }

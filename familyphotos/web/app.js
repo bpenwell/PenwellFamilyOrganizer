@@ -1006,6 +1006,7 @@ document.addEventListener('keydown', (e) => {
   const it = vItems()[viewerIdx];
   if (it && viewerReview === 'blurry' && (e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopPropagation(); viewerMarkFine(it); }
   if (it && viewerReview && e.key === 'Delete') { e.preventDefault(); viewerDelete(it); }
+  if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && $('.viewer')._turn) { e.preventDefault(); $('.viewer')._turn(e.shiftKey ? -1 : 1); }
 });
 function closeViewer() {
   const v = $('.viewer');
@@ -1074,7 +1075,7 @@ async function renderViewer() {
     h('div', { class: UNCERTAIN.has(d.date_source) ? 'warn small' : 'muted small' }, 'Date from ', SOURCE_LABEL[d.date_source] || 'unknown', ' ',
       h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => fixDateDialog([it.id], renderViewer) }, 'Wrong date?')),
     ageLine ? h('div', { class: 'small', style: { marginTop: '4px' } }, 'Ages: ', ageLine) : null,
-    d.last_crop ? h('div', { class: 'small muted', style: { marginTop: '4px' } }, `Cropped in the app ${fmtDate(d.last_crop.made, true)}. `,
+    d.last_crop ? h('div', { class: 'small muted', style: { marginTop: '4px' } }, `${d.last_crop.kind === 'rotate' ? 'Rotated' : 'Cropped'} in the app ${fmtDate(d.last_crop.made, true)}. `,
       h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => undoCropDialog(it) }, 'Put the original back')) : null,
     d.sharpened_from ? h('div', { class: 'small ai-note', style: { marginTop: '4px' } }, 'AI-sharpened copy of ', d.sharpened_from.filename, '. ',
       h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => compareDialog(d.sharpened_from, { id: it.id, filename: d.filename }) }, 'Compare with the original')) : null,
@@ -1118,10 +1119,61 @@ async function renderViewer() {
       org ? h('button', { style: { marginTop: '6px' }, onclick: () => storyDialog(d, renderViewer) }, 'Add a story') : null),
     d.dupes.length ? h('div', { style: { marginTop: '14px' } }, h('div', { class: 'small muted' }, 'Same file also at'), d.dupes.map((x) => h('div', { class: 'small' }, x.path))) : null,
     !d.browser_can_show && d.kind === 'video' ? h('p', { class: 'small warn' }, 'This video format may not play in the browser. Open it from the folder instead.') : null);
+  if (it.kind === 'photo' && org && d.can_crop) addRotate(v, it, media);
+  if (it.kind === 'photo') similarPanel(it, info);
   if (it.kind === 'video') {
     const tb = await transcriptBox(it, media);
     if (tb && vItems()[viewerIdx] === it && info.isConnected) add(info, tb);
   }
+}
+
+// Similar photos: the closest look-alikes in the whole library, from the fingerprints the duplicate finder keeps.
+async function similarPanel(it, info) {
+  const box = h('div', { class: 'similar' }, h('div', { class: 'small muted' }, 'Similar photos'), h('div', { class: 'small muted' }, 'Looking…'));
+  add(info, box);
+  const r = await api(`/api/similar/${it.id}?n=10`).catch(() => null);
+  if (!box.isConnected || vItems()[viewerIdx] !== it) return;
+  if (!r || !r.items.length) { put(box, h('div', { class: 'small muted' }, 'Similar photos'), h('div', { class: 'small muted' }, 'None that look close.')); return; }
+  const list = r.items;
+  put(box, h('div', { class: 'small muted' }, 'Similar photos'),
+    h('div', { class: 'similar-grid' }, list.map((x, k) => h('button', {
+      class: 'similar-tile', title: `${x.filename} · ${fmtDate(x.taken_at)} · ${x.closeness}% alike`,
+      onclick: () => openViewerList([it, ...list], k + 1, viewerOnClose, null),
+    }, x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: x.filename, loading: 'lazy' }) : h('span', {}, x.filename),
+    h('span', { class: 'similar-pct' }, `${x.closeness}%`)))));
+}
+
+// Rotate: turn the picture on screen first; the file only changes when "Save" is pressed. The original is
+// copied to _PhotoLibrary/backups and "Put the original back" undoes it, like a crop.
+let viewerTurns = 0;
+let viewerTurnId = null;
+function addRotate(v, it, media) {
+  if (viewerTurnId !== it.id) { viewerTurns = 0; viewerTurnId = it.id; }
+  const stage = v.querySelector('.stage');
+  if (!stage || stage.querySelector('.rotate-tools')) return;
+  const bar = h('div', { class: 'rotate-tools' });
+  const show = () => {
+    const t = ((viewerTurns % 4) + 4) % 4;
+    media.style.transform = t ? `rotate(${t * 90}deg)` : '';
+    media.classList.toggle('turned', t % 2 === 1);
+    put(bar,
+      h('button', { title: 'Turn left (Shift+R)', 'aria-label': 'Turn left', onclick: () => turn(-1) }, '↺'),
+      h('button', { title: 'Turn right (R)', 'aria-label': 'Turn right', onclick: () => turn(1) }, '↻'),
+      t ? [h('button', { class: 'primary', onclick: (e) => save(e.currentTarget, t) }, 'Save rotation to the file'),
+        h('button', { onclick: () => { viewerTurns = 0; show(); } }, 'Cancel')] : null);
+  };
+  const turn = (d) => { viewerTurns += d; show(); };
+  const save = async (btn, t) => {
+    const r = await busy(btn, 'Saving…', () => guard(() => api('/api/rotate', { id: it.id, turns: t, confirm: true })));
+    if (!r) return;
+    viewerTurns = 0;
+    BUST[it.id] = Date.now().toString(36);
+    toast('Rotated. The original is in _PhotoLibrary\\backups, and "Put the original back" undoes it.');
+    renderViewer();
+  };
+  v._turn = turn;
+  show();
+  add(stage, bar);
 }
 
 // ---------------------------------------------------------------- crop by hand
@@ -1216,7 +1268,7 @@ function confirmCrop(it, d, img, box) {
 }
 
 function undoCropDialog(it) {
-  modal('Put the original back?', h('p', {}, 'The photo file goes back to exactly how it was before the crop.'),
+  modal('Put the original back?', h('p', {}, 'The photo file goes back to exactly how it was before it was cropped or rotated in the app.'),
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async () => {
       if (!await guard(() => api('/api/crop/undo', { id: it.id }))) return;
       close();

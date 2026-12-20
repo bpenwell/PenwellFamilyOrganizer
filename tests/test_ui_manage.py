@@ -117,3 +117,23 @@ def test_marking_fine_in_the_viewer_drops_it_from_the_list(page):
     page.wait_for_selector(".viewer", state="detached")
     page.wait_for_function("document.querySelectorAll('.blur-tile').length === 16")
     assert not page.errors
+
+
+def test_viewer_similar_photos_and_rotate(page, env):  # noqa: F811
+    page.click(".tool-card[data-tool=blurry]")
+    page.wait_for_selector(".blur-tile")
+    page.locator(".blur-img img").first.click()
+    page.wait_for_selector(".viewer .similar-tile")
+    assert 1 <= page.locator(".viewer .similar-tile").count() <= 10
+    # a similar photo opens in the viewer
+    page.locator(".viewer .similar-tile").first.click()
+    page.wait_for_timeout(300)
+    assert page.locator(".viewer").count() == 1
+    page.wait_for_selector(".viewer .rotate-tools")
+    # turning only changes the screen until Save
+    page.keyboard.press("r")
+    page.wait_for_selector(".rotate-tools button:has-text('Save rotation')")
+    page.click(".rotate-tools button:has-text('Save rotation')")
+    page.wait_for_selector("#toast:has-text('Rotated')")
+    page.wait_for_selector(".viewer :text('Rotated in the app')")
+    assert not page.errors

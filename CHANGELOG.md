@@ -2,6 +2,14 @@
 
 Each version starts with a short summary, most important change first.
 
+## 1.9.0 — 2026-12-20
+
+The full-screen viewer now shows up to 10 similar photos on the right, so you can jump between shots of the same moment, scene or burst in one click. Photos can also be turned left or right in the viewer: the picture turns on screen first, and the file only changes when you press Save. Turning a JPEG is lossless (only its rotation flag changes), the original is copied to _PhotoLibrary\backups first, and "Put the original back" undoes it.
+
+- Similar photos use the look fingerprints the duplicate finder already keeps, so nothing extra is read from the drive and it stays fast on big libraries. Exact copies of the same file are left out, because the viewer already lists them.
+- Click a similar photo to open it. The left arrow goes back to the one you started from.
+- Press R to turn right and Shift+R to turn left. Other file types (PNG, TIFF, WebP, BMP) are saved turned upright.
+
 ## 1.8.0 — 2026-12-20
 
 Duplicates and Blurry photos are now much quicker to work through: you tick what to delete, the action bar stays at the top of the screen as you scroll, and Select all picks everything in the list. Deleting now removes files for good after you confirm (nothing waits in a Deleted folder any more), and every delete shows a progress bar with time left. Blurry photos fill the screen 16 big previews at a time, each with how blurry it is in %, and photos you mark as fine drop out of the list while you arrow through them in full screen. The app now suggests keeping the copy with the highest resolution and the better file name, and sets with people in them are never ticked for you.
