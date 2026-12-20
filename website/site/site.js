@@ -16,7 +16,7 @@ function viewerCard(v) {
       <span class="seats">No key needed</span>
       <p>${esc(v.blurb || "")}</p>
       <ul>${(v.features || []).map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
-      <a class="btn ghost" href="${esc(v.download_url)}" rel="noopener">Download for Windows</a>
+      <a class="btn ghost" href="${esc(v.download_url)}" rel="noopener" data-track="download_clicked" data-track-where="pricing">Download for Windows</a>
     </div>`;
 }
 
@@ -55,7 +55,21 @@ async function loadTiers() {
   }
   document.querySelectorAll("[data-viewer]").forEach((a) => { if (viewer) a.href = viewer.download_url; });
   addStructuredData(data);
+  watchPricing();
 }
+
+// Analytics (analytics.js): pricing seen once per page view, and which questions people open
+function watchPricing() {
+  const el = $("#pricing");
+  if (!el || !window.IntersectionObserver) return;
+  const io = new IntersectionObserver((seen) => {
+    if (seen.some((s) => s.isIntersecting)) { io.disconnect(); kTrack("pricing_viewed", { presale: !!$("#presale:not(.hidden)") }); }
+  }, { threshold: 0.35 });
+  io.observe(el);
+}
+document.querySelectorAll("#faq details").forEach((d) => d.addEventListener("toggle", () => {
+  if (d.open) kTrack("faq_opened", { question: d.querySelector("summary").textContent.trim().slice(0, 80) });
+}));
 
 // Search engines read these: what Kinshelf is and costs (from the same /api/tiers answer) and the questions below.
 function addStructuredData(data) {
@@ -90,6 +104,7 @@ function openBuy(id) {
   $("#buy-msg").className = "msg";
   $("#buy-go").disabled = false;
   $("#buy").showModal();
+  kTrack("checkout_opened", { tier: chosen.id, value: chosen.price_cents / 100, currency: currency.toUpperCase() });
   $("#buy-email").focus();
 }
 
@@ -108,9 +123,12 @@ $("#buy-form").addEventListener("submit", async (e) => {
       body: JSON.stringify({ tier: chosen.id, email: $("#buy-email").value }) });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || "Something went wrong");
+    kTrack("checkout_started", { tier: chosen.id, value: chosen.price_cents / 100, currency: currency.toUpperCase(),
+      payments: data.url && data.url.startsWith("https://checkout.stripe.com") ? "stripe" : "mock" });
     location.href = data.url;   // Stripe's checkout page (locally: the pretend card page)
   } catch (err) {
     msg.className = "msg bad"; msg.textContent = err.message;
+    kTrack("checkout_failed", { tier: chosen && chosen.id, error: String(err.message).slice(0, 120) });
     go.disabled = false;
   }
 });

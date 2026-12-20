@@ -56,9 +56,10 @@ def test_local_test_pages_are_not_deployed():
 
 
 def test_stripe_settings_reach_the_function():
-    t = make(stripeProducts={"personal": "prod_1", "family": "prod_2"}, stripeAutomaticTax=True)
+    t = make(stripeProducts={"personal": "prod_1", "family": "prod_2"}, stripeAutomaticTax=True, posthogKey="phc_abc")
     t.has_resource_properties("AWS::Lambda::Function", {"Environment": {"Variables": Match.object_like({
-        "STRIPE_PRODUCTS": "personal=prod_1,family=prod_2", "STRIPE_AUTOMATIC_TAX": "1"})}})
+        "STRIPE_PRODUCTS": "personal=prod_1,family=prod_2", "STRIPE_AUTOMATIC_TAX": "1",
+        "POSTHOG_KEY": "phc_abc", "POSTHOG_HOST": "https://us.i.posthog.com"})}})
     # secrets never go into the template: only SSM parameter names
     body = str(t.to_json())
     for secret in ("KINSHELF_LICENCE_KEY", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "KINSHELF_SESSION_KEY"):

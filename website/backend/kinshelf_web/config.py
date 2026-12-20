@@ -43,6 +43,8 @@ class Settings:
     stripe_products: dict = field(default_factory=lambda: dict(DEFAULT_PRODUCTS))  # tier id -> Stripe product id
     stripe_automatic_tax: bool = False   # Stripe Tax: needs head office address + registrations first
     stripe_promo_codes: bool = False     # show "Add promotion code" on the Stripe page
+    posthog_key: str = ""            # public PostHog project key (phc_...); empty = no analytics
+    posthog_host: str = ""           # PostHog ingest address, e.g. https://us.i.posthog.com
     origin_secret: str = ""          # CloudFront adds this header; requests without it are refused
     tiers: dict = field(default_factory=load_tiers)
 
@@ -88,6 +90,8 @@ def from_env(env=None):
         stripe_products=parse_prices(env.get("STRIPE_PRODUCTS", "")) or dict(DEFAULT_PRODUCTS),
         stripe_automatic_tax=_flag(env.get("STRIPE_AUTOMATIC_TAX")),
         stripe_promo_codes=_flag(env.get("STRIPE_PROMO_CODES")),
+        posthog_key=env.get("POSTHOG_KEY", ""),
+        posthog_host=env.get("POSTHOG_HOST", ""),
         origin_secret=env.get("KINSHELF_ORIGIN_SECRET", ""),
     )
     prefix = env.get("KINSHELF_SSM_PREFIX")

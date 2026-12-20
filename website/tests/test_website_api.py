@@ -471,3 +471,47 @@ def test_lambda_entry(monkeypatch):
     out = lambda_entry.handler({"rawPath": "/api/checkout", "requestContext": {"http": {"method": "POST"}},
                                 "headers": {}, "isBase64Encoded": True, "body": body}, None)
     assert out["statusCode"] == 200
+
+
+# ---- analytics ----
+from kinshelf_web.analytics import Analytics, Recorder  # noqa: E402
+
+
+def test_analytics_off_without_a_key(app):
+    assert call(app, "GET", "/api/config") == (200, {})
+    assert not app.analytics.on
+    buy(app)
+    assert app.analytics.sent == []
+
+
+def test_config_hands_the_public_key_to_the_pages():
+    a = App(Settings(licence_key=KEY, posthog_key="phc_abc"))
+    assert call(a, "GET", "/api/config")[1] == {"posthog": {"key": "phc_abc", "host": "https://us.i.posthog.com"}}
+    env = from_env({"POSTHOG_KEY": "phc_x", "POSTHOG_HOST": "https://eu.i.posthog.com/"})
+    assert App(env, analytics=None).analytics.browser_config()["posthog"]["host"] == "https://eu.i.posthog.com"
+
+
+def test_server_events_carry_no_email_or_key():
+    rec = Recorder()
+    a = App(Settings(licence_key=KEY), analytics=rec)
+    sid = buy(a, tier="family")
+    tok, _ = session(a, "owner@example.com")
+    call(a, "POST", "/api/invites", {"email": "kid@example.com"}, tok)
+    call(a, "POST", "/api/mock/complete", {"session": sid})   # fulfilling twice counts once
+    names = [e["event"] for e in rec.sent]
+    assert names == ["order_fulfilled", "family_key_sent"]
+    sale = rec.sent[0]
+    assert sale["distinct_id"] == sid
+    assert sale["properties"]["tier"] == "family" and sale["properties"]["revenue"] == 69
+    assert sale["properties"]["currency"] == "USD" and sale["properties"]["$process_person_profile"] is False
+    blob = json.dumps(rec.sent)
+    assert "example.com" not in blob and "KS1." not in blob
+    # the thank-you page gets the amount for its purchase event, and still no full email
+    st, o = call(a, "GET", "/api/checkout/status", query={"session": sid})
+    assert o["amount"] == 6900 and o["currency"] == "usd" and "owner@" not in o["email"]
+
+
+def test_a_failed_send_never_breaks_a_sale(monkeypatch):
+    a = App(Settings(licence_key=KEY), analytics=Analytics("phc_x", "http://127.0.0.1:9"))
+    buy(a)
+    assert a.analytics.sent and last_mail(a, "owner@example.com")

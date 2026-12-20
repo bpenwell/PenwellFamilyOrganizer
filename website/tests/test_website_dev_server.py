@@ -22,6 +22,8 @@ def test_dev_server_serves_site_and_api():
     try:
         html = urllib.request.urlopen(base + "/").read().decode()
         assert "Kinshelf" in html and "site.js" in html
+        assert "analytics.js" in html and urllib.request.urlopen(base + "/analytics.js").status == 200
+        assert json.loads(urllib.request.urlopen(base + "/api/config").read()) == {}
         tiers = json.loads(urllib.request.urlopen(base + "/api/tiers").read())
         assert len(tiers["tiers"]) == 2
         req = urllib.request.Request(base + "/api/checkout", method="POST",

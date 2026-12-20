@@ -82,7 +82,7 @@ store it). Nothing in the app reads keys yet; that is the next app change once p
 
 ## How it fits together
 
-* `site/` plain HTML, CSS and JavaScript (no build step, no web fonts). Checkout is Stripe's hosted page, so
+* `site/` plain HTML, CSS and JavaScript (no build step, no web fonts). Cookieless PostHog analytics, see below. Checkout is Stripe's hosted page, so
   no Stripe script runs on this site. `terms.html`, `privacy.html` and `refunds.html` are drafts to review
   (fill-ins are highlighted). `mock-checkout.html` and `dev-inbox.html` exist only locally; the AWS deploy
   leaves them out.
@@ -94,6 +94,39 @@ store it). Nothing in the app reads keys yet; that is the next app change once p
   * `mailer.py` mock outbox / Amazon SES; `emails.py` the email texts
   * `payments.py` mock / Stripe (Checkout Sessions over plain HTTPS, `Stripe-Signature` webhook check)
 * `tests/` run with `python -m pytest -q website`.
+
+### Analytics
+
+PostHog, set up to suit a family-photo audience: **cookieless** (`cookieless_mode: "always"`; PostHog counts
+visitors with a hash of the day, browser and IP that it never stores), no local storage, no person profiles,
+no session recording, no autocapture, no heatmaps. Visitors with Do Not Track or Global Privacy Control on
+send nothing. Page addresses lose their `#fragment` and every query value except campaign tags (`utm_*`,
+`gclid`, `ref`…) before they are sent, so keys-page links and order ids never reach PostHog.
+
+* Off unless `POSTHOG_KEY` is set (the public `phc_…` project key; `POSTHOG_HOST` defaults to
+  `https://us.i.posthog.com`). `GET /api/config` hands it to the pages; `site/analytics.js` then loads
+  posthog-js from PostHog's CDN. Locally it stays off unless you set `POSTHOG_KEY` before `dev_server.py`.
+* The PostHog project needs **Settings › Web analytics › Cookieless tracking** turned on, or it drops the events.
+* Blocked by an ad blocker? The site works the same; only the count is lower. A reverse proxy
+  (`/ingest` on CloudFront → PostHog) would fix that later; set `POSTHOG_HOST` to it.
+
+| Event | Where | Properties |
+| --- | --- | --- |
+| `$pageview`, `$pageleave` | every page | address (cleaned), referrer, campaign tags |
+| `cta_clicked` | hero and nav Pre-order buttons | `cta` |
+| `download_clicked` | free Viewer links | `where` |
+| `pricing_viewed` | price section scrolled into view (once a page view) | `presale` |
+| `faq_opened` | a question opened | `question` |
+| `checkout_opened` | a plan's Pre-order button (email box opens) | `tier`, `value`, `currency` |
+| `checkout_started` | the order is made and payment opens | `tier`, `value`, `currency`, `payments` |
+| `checkout_failed` | checkout answered with an error | `tier`, `error` |
+| `purchase_completed` | thank-you page once the order is paid (once per order) | `tier`, `revenue`, `currency` |
+| `key_copied` | keys page, Copy key | `tier` |
+| `order_fulfilled` | server, when an order is paid and its key emailed (the count to trust: ad blockers can't hide it) | `tier`, `revenue`, `currency`, `presale`, `repeat_buyer`, `payments` |
+| `family_key_sent` | server, a buyer sends a family key | `tier`, `keys_used`, `keys_allowed` |
+
+Server events use the order id (or a throwaway id) and never an email or a key. A new payment provider only
+needs to call `App.fulfill(order_id)`, which sends `order_fulfilled`; keep `checkout_started` in `site.js`.
 
 ### Stripe
 

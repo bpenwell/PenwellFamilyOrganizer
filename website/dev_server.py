@@ -9,8 +9,8 @@ shown at /dev-inbox.html, and orders and keys are kept in website/.local/store.j
 signed with a test key made on first run (website/.local/licence-signing-key.txt), never the real one.
 """
 import argparse
-import os
 import mimetypes
+import os
 import shutil
 import sys
 import urllib.parse
@@ -102,7 +102,9 @@ def main(argv=None):
     site_url = f"http://localhost:{a.port}"
     s = Settings(site_url=site_url, store="file", store_path=str(LOCAL / "store.json"),
                  mail="outbox", outbox_dir=str(LOCAL / "outbox"), payments="mock",
-                 licence_key=dev_licence_key())
+                 licence_key=dev_licence_key(),
+                 # analytics stay off locally unless you set POSTHOG_KEY (use a test project)
+                 posthog_key=os.environ.get("POSTHOG_KEY", ""), posthog_host=os.environ.get("POSTHOG_HOST", ""))
     if a.stripe:
         key = os.environ.get("STRIPE_SECRET_KEY", "")
         if not key.startswith(("sk_test_", "rk_test_")):

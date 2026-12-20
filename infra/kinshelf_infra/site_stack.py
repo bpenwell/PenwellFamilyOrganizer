@@ -87,6 +87,9 @@ class KinshelfSiteStack(cdk.Stack):
                 # not secret: which Stripe products the plans sell, and Stripe Tax on or off
                 "STRIPE_PRODUCTS": stripe_products,
                 "STRIPE_AUTOMATIC_TAX": "1" if ctx("stripeAutomaticTax", False) else "0",
+                # public too: the PostHog project key the pages send page views with (empty = no analytics)
+                "POSTHOG_KEY": ctx("posthogKey"),
+                "POSTHOG_HOST": ctx("posthogHost", "https://us.i.posthog.com"),
                 "KINSHELF_SSM_PREFIX": prefix,
                 "KINSHELF_ORIGIN_SECRET": origin_secret,
                 **({"KINSHELF_SITE_URL": f"https://{domain}"} if domain else {}),

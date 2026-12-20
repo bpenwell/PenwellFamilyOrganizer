@@ -6,6 +6,7 @@ emailed link, which the page swaps for a 30-day session.
 
 Routes (all JSON):
   GET  /api/tiers                       prices and seats, from tiers.json
+  GET  /api/config                      browser settings: the public PostHog key, or {} when analytics is off
   POST /api/checkout                    {tier, email} -> {url}: Stripe Checkout (or the mock page)
   GET  /api/checkout/status?session=    is the order paid yet (the thank-you page polls this)
   POST /api/stripe/webhook              Stripe: paid -> keys by email; refunded / dispute lost -> key revoked
@@ -29,6 +30,7 @@ import time
 import urllib.parse
 
 from . import auth, emails, licence
+from .analytics import make_analytics
 from .mailer import make_mailer
 from .payments import make_payments, new_order_id, verify_stripe_signature
 from .store import make_store
@@ -64,14 +66,16 @@ class Request:
 
 
 class App:
-    def __init__(self, settings, store=None, mailer=None, payments=None):
+    def __init__(self, settings, store=None, mailer=None, payments=None, analytics=None):
         self.s = settings
         self.store = store or make_store(settings)
         self.mail = mailer or make_mailer(settings)
         self.pay = payments or make_payments(settings)
+        self.analytics = analytics or make_analytics(settings)
         self.public_key = licence.public_key_hex(settings.licence_key) if settings.licence_key else ""
         self.routes = {
             ("GET", "/api/tiers"): self.tiers,
+            ("GET", "/api/config"): self.site_config,
             ("POST", "/api/checkout"): self.checkout,
             ("GET", "/api/checkout/status"): self.checkout_status,
             ("POST", "/api/stripe/webhook"): self.stripe_webhook,
@@ -178,6 +182,9 @@ class App:
                                               "pcs", "blurb", "features", "featured") if k in t}
                           for t in self.s.tiers["tiers"]]}
 
+    def site_config(self, req):
+        return self.analytics.browser_config()
+
     def checkout(self, req):
         body = req.json()
         tier = self._tier(body.get("tier"))
@@ -194,7 +201,8 @@ class App:
         if not o:
             raise ApiError(404, "No such order")
         name, _, domain = o["email"].partition("@")
-        return {"status": o["status"], "tier": o["tier"], "email": f"{name[:2]}…@{domain}"}
+        return {"status": o["status"], "tier": o["tier"], "email": f"{name[:2]}…@{domain}",
+                "amount": o.get("amount"), "currency": self.s.tiers["currency"]}
 
     def stripe_webhook(self, req):
         """Stripe events. Paid Checkout -> keys by email (once). A full refund or a lost dispute -> that
@@ -313,6 +321,7 @@ class App:
         tier = self._tier(order["tier"])
         email = order["email"]
         user = self.store.get_user(email)
+        self._track_sale(order, tier, repeat=bool(user and user["role"] == "owner"))
         if user and user["role"] == "member":
             # a family member bought their own: leave the old family (its key goes back to that family)
             self._detach(user)
@@ -333,6 +342,12 @@ class App:
         self.store.put_user(user)
         self.mail.send(email, *emails.welcome(self.s, tier, email, key, self._link(user)))
         return True
+
+    def _track_sale(self, order, tier, repeat):
+        cents = order.get("amount", tier["price_cents"])
+        self.analytics.capture("order_fulfilled", order["id"], {
+            "tier": tier["id"], "revenue": cents / 100, "currency": self.s.tiers["currency"].upper(),
+            "presale": bool(self.s.tiers.get("presale")), "repeat_buyer": repeat, "payments": self.pay.name})
 
     def _detach(self, member):
         owner = self.store.get_user(member.get("owner", ""))
@@ -397,6 +412,8 @@ class App:
         owner.setdefault("members", []).append(email)
         self.store.put_user(owner)
         self.mail.send(email, *emails.invite(self.s, owner["email"], email, key, self._link(member)))
+        self.analytics.capture("family_key_sent", licence.new_id(), {   # a throwaway id: no email
+            "tier": owner["tier"], "keys_used": len(owner["members"]), "keys_allowed": owner.get("invites_allowed", 0)})
         return self._summary(owner)
 
     def _member_of(self, owner, req):
