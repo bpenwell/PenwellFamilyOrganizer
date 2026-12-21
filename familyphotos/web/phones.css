@@ -87,3 +87,6 @@ details.ph-other .ph-choices { margin: 0; }
 .ph-phone-done { border-color: var(--accent); }
 .ph-active-list { margin: 4px 0; }
 .ph-inlib { margin-top: 6px; }
+.ph-steps-build { max-width: 75ch; margin: 6px 0 0 18px; }
+.ph-steps-build ol { margin: 4px 0 10px; padding-left: 22px; }
+.ph-steps-build li { margin: 3px 0; }

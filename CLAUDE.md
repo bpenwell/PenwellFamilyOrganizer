@@ -68,7 +68,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `<dest>/.kinshelf-incoming`, `Placer` files into `<dest>/<phone>/<YYYY-MM>/`, never overwrites, Live Photo pairs and
     .AAE together, then scans the new folders), `WifiReceiver` (second server on the LAN address only while the page is
     open, token in the URL, phone page + `check` + streamed `upload`, nothing else; plus the whole-years routes
-    `job`/`count`/`years`/`has`/`finished` for the Kinshelf iPhone shortcut, see `docs/phone-shortcut.md`, and
+    `job`/`count`/`years`/`has`/`finished` for the Hand-Down Drive iPhone shortcut, see `docs/phone-shortcut.md`, and
     Android's whole-folder pick on the phone page)
   * `qr.py` QR code encoder (byte mode, versions 1–40) drawn as SVG, for the Wi-Fi import
   * `lucky.py` I'm feeling lucky: random live photo (by person, decade, favorites; skips recent, low priority last) with
@@ -81,7 +81,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     imports tapes the old transcribe.ps1 finished; segments in `transcript_segments`, .srt files in `_PhotoLibrary/transcripts`
   * `videos.py` the Videos tab: videos with length (transcript or MP4 header, kept in `video_info`), tape number, people,
     transcript lines that match the search; the Photos tab sends `novideo=1` (`search.hide_videos`) to leave videos out
-  * `assets/` app icon (`kinshelf.ico`, made from `web/logo.svg` by `tools/make_icons.py`)
+  * `assets/` app icon (`kinshelf.ico`, made from `web/logo.svg` and, at 32 px and below, `web/favicon.svg` by `tools/make_icons.py`);
+    the brand kit (icon, favicon, lockups, one-colour mark, share card) is `brand/` at the repo root, copied into the website by `website/tools/make_og.py`
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage hub `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),
     `people.js` the People page (face sorter, faces in the viewer, People details and map),
     `suggest.js` search suggestions, `organize.js` Organize folders page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import from phone page, `vault.js` Hidden photos page and the hide/unlock dialogs, `home.js` On this day, `lucky.js` I'm feeling lucky (full-screen random photo, shuffle play) and A day from the past, `aitags.js` Manage › AI tags, `keys.js` shortcuts, `gallery.js` tile size, `videos.js` Videos tab

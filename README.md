@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/kinshelf-256.png" width="128" height="128" alt="Hand-Down Drive logo: two photo albums and a framed photo on a shelf"></p>
+<p align="center"><img src="brand/icon.svg" width="128" height="128" alt="Hand-Down Drive logo: a family photo handed down into an open hand"></p>
 
 # Hand-Down Drive
 
@@ -86,8 +86,10 @@ app's own settings folder.
 Every push to `main` builds `HandDownDrive.exe` on GitHub Actions, runs the tests on Windows, and publishes it
 as the release for the version in `familyphotos/__init__.py`. Bump `__version__` to start a new release.
 
-The logo is `familyphotos/web/logo.svg`. After changing it, `python tools/make_icons.py` redraws
-`assets/kinshelf.ico` (exe, window and taskbar icon) and `assets/kinshelf-256.png`.
+The logo is `familyphotos/web/logo.svg` (with `favicon.svg`, the simpler drawing used at 32 px and below);
+the whole brand kit (lockups, one-colour mark, share card) is in `brand/`. After changing the logo,
+`python tools/make_icons.py` redraws `assets/kinshelf.ico` (exe, window and taskbar icon) and
+`website/tools/make_og.py` redraws the website's icons and link-preview card.
 The Python package, `FAMILYPHOTOS_*` variables and the `%LOCALAPPDATA%\FamilyPhotos` settings folder keep
 their old names on purpose, so installs from before the rename find their settings.
 
