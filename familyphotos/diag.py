@@ -151,7 +151,7 @@ def _start_watchdog() -> None:
 
 
 # --------------------------------------------------------------------------- other copies of the app
-_EXE_NAMES = ("kinshelf.exe", "family photos.exe", "familyphotos.exe")
+_EXE_NAMES = ("handdowndrive.exe", "kinshelf.exe", "family photos.exe", "familyphotos.exe")
 
 
 def _list_processes() -> list[tuple[int, int, str]]:
@@ -190,7 +190,7 @@ def _list_processes() -> list[tuple[int, int, str]]:
 
 
 def other_copies() -> list[dict]:
-    """Other copies of Kinshelf (or Family Photos) running on this computer, e.g. one left over from an update.
+    """Other copies of Hand-Down Drive (or Kinshelf, Family Photos) running on this computer, e.g. one left over from an update.
     A copy is its own process plus the small launcher process the exe starts first."""
     try:
         procs = _list_processes()
@@ -238,7 +238,7 @@ def explain_lock() -> str:
     h = holders()
     if copies:
         n = len(copies)
-        return (f"{'Another copy' if n == 1 else f'{n} other copies'} of Kinshelf {'is' if n == 1 else 'are'} still running "
+        return (f"{'Another copy' if n == 1 else f'{n} other copies'} of Hand-Down Drive {'is' if n == 1 else 'are'} still running "
                 "on this computer (often one left behind by an update) and using the catalog. "
                 "Close it from Manage › Activity or restart the computer.")
     if h:
@@ -307,7 +307,7 @@ def report(lib=None, drive: dict | None = None, error_id: str | None = None, ext
     """Everything useful for finding a problem, as text to paste into a message."""
     from . import __version__, jobs
 
-    lines = [f"Kinshelf {__version__} diagnostics, {time.strftime('%Y-%m-%d %H:%M:%S %Z')}",
+    lines = [f"Hand-Down Drive {__version__} diagnostics, {time.strftime('%Y-%m-%d %H:%M:%S %Z')}",
              f"System: {platform.platform()}, Python {platform.python_version()}, SQLite {sqlite3.sqlite_version}, "
              f"{'exe' if getattr(sys, 'frozen', False) else 'source'}, process {os.getpid()}"]
 

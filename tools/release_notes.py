@@ -11,4 +11,4 @@ for sec in parse(open("CHANGELOG.md", encoding="utf-8").read()):
         print(sec["summary"] + "\n\n" + sec["details"])
         break
 else:
-    print(f"Kinshelf {version}")
+    print(f"Hand-Down Drive {version}")

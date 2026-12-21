@@ -1,4 +1,4 @@
-"""Draw the Kinshelf logo (familyphotos/web/logo.svg) into the Windows icon and the README picture.
+"""Draw the Hand-Down Drive logo (familyphotos/web/logo.svg) into the Windows icon and the README picture.
 
 Run after changing the logo:  python tools/make_icons.py
 Needs Playwright with Chromium (it renders the SVG exactly as the app's window does) and Pillow.
