@@ -284,6 +284,12 @@ def test_real_processor_time_counts_up():
 
 
 def test_usage_history_is_kept_while_looked_at(monkeypatch):
+    # a page an earlier test opened may have left the reader asleep for its usual 2 seconds: let that one stop first
+    jobs._usage_seen[0] = float("-inf")
+    end = time.monotonic() + 10
+    while jobs._usage_thread and time.monotonic() < end:
+        time.sleep(0.05)
+    assert not jobs._usage_thread
     monkeypatch.setattr(jobs, "USAGE_EVERY", 0.01)
     jobs._usage.clear()
     first = jobs.usage_history()
@@ -292,6 +298,6 @@ def test_usage_history_is_kept_while_looked_at(monkeypatch):
     h = jobs.usage_history()
     assert 1 <= len(h["cpu"]) <= jobs.USAGE_POINTS and len(h["cpu"]) == len(h["memory"])
     assert len(jobs._usage_thread) == 1, "one reader, however often the panel asks"
-    jobs._usage_seen[0] = 0  # nobody looking: the reader stops
+    jobs._usage_seen[0] = float("-inf")  # nobody looking: the reader stops
     time.sleep(0.2)
     assert not jobs._usage_thread

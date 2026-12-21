@@ -86,6 +86,17 @@ class ApiError(Exception):
 STATE = AppState()
 
 
+def _stop_imports_for(lib_dir: str) -> None:
+    """Another library is being opened: an import into the one open now stops (it goes on in the background, so
+    nothing else would). Opening the same one again leaves it running."""
+    if STATE.lib is None or STATE.lib.lib_dir == lib_dir:
+        return
+    if STATE.wifi and STATE.wifi.on:
+        STATE.wifi.stop("closed", wait=False)
+    if STATE.phone_import and STATE.phone_import.running():
+        STATE.phone_import.stop.set()
+
+
 def open_library(volume_id: str) -> dict:
     d = drives.get_drive(volume_id)
     if not d:
@@ -95,6 +106,7 @@ def open_library(volume_id: str) -> dict:
     with STATE.lock:
         if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
             raise ApiError(409, "A scan is running. Wait for it to finish or stop it first.")
+        _stop_imports_for(d["library"])
         if STATE.lib:
             STATE.lib.release()
         vault.SESSION.lock_all()  # another drive (or the same one again): its hidden photos start locked
@@ -148,6 +160,7 @@ def start_scan(body: dict) -> dict:
             lib = Library.create(d["root"], lib_dir, body.get("name") or d["label"] or "Family Photos", d["volume_id"], location)
         else:
             lib = Library(d["root"], lib_dir)
+        _stop_imports_for(lib_dir)
         if STATE.lib and STATE.lib is not lib:
             STATE.lib.release()
         STATE.lib, STATE.drive = lib.hold(), d
@@ -472,13 +485,18 @@ def clone_post(path: str, body: dict) -> dict:
     raise ApiError(404, "Not found.")
 
 
-def _phone_scan(folders: list[str]):
-    """Scan the folders an import just filled. None: another scan is running (ask again); False: no library."""
+def _phone_scan(folders: list[str], lib_dir: str | None = None):
+    """Scan the folders an import just filled. None: another scan (or a job moving files) is running, ask again;
+    False: no library, or another one is open now than the one (`lib_dir`) the import filled."""
     with STATE.lock:
         lib = STATE.lib
-        if lib is None:
+        if lib is None or (lib_dir is not None and lib.lib_dir != lib_dir):
             return False
         if STATE.scanning():
+            return None
+        # an import over Wi-Fi goes on while the family does other things: don't read folders being moved
+        if (STATE.reorganizing and STATE.reorganizing.running()) or (STATE.vault_job and STATE.vault_job.running()) or \
+                (STATE.deleting and STATE.deleting.ctl.state in ("working", "paused", "waiting", "stopping")):
             return None
         if STATE.faces and STATE.faces.active:
             STATE.faces.ctl.halt()
@@ -493,7 +511,7 @@ def _wifi_stopped(rx, folders: list[str]) -> None:
     stays on until that scan is done, so the page can hold See them / Organize these until then."""
     try:
         for _ in range(3600):
-            job = _phone_scan(folders) if folders else False
+            job = _phone_scan(folders, rx.lib.lib_dir) if folders else False
             if job is not None:
                 t = getattr(job, "_thread", None) if job else None
                 while t is not None and t.is_alive():
@@ -507,7 +525,7 @@ def _wifi_stopped(rx, folders: list[str]) -> None:
 def _wifi_quiet(rx, folders: list[str], n: int) -> bool:
     """The phone paused while sending over Wi-Fi: add what came in so far to the library now, so the photos
     show up without waiting for Finish. False if a scan is already running (the receiver asks again later)."""
-    job = _phone_scan(folders) if folders else False
+    job = _phone_scan(folders, rx.lib.lib_dir) if folders else False
     if not job:
         return False
     rx.scanning_now = True
@@ -601,7 +619,8 @@ def phones_post(path: str, body: dict) -> dict:
                     raise ApiError(409, "Everything on it is in your library already.")
                 phones.save_options(lib, dest)
                 phones.set_phone_name(lib, lst.source.device_key, label)
-                imp = phones.Importer(lib, lst.source, items, dest, label, scan=_phone_scan)
+                imp = phones.Importer(lib, lst.source, items, dest, label,
+                                      scan=lambda folders: _phone_scan(folders, lib.lib_dir))
                 imp.start()
                 STATE.phone_import = imp
 

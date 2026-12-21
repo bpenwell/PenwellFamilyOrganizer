@@ -87,6 +87,49 @@ details.ph-other .ph-choices { margin: 0; }
 .ph-phone-done { border-color: var(--accent); }
 .ph-active-list { margin: 4px 0; }
 .ph-inlib { margin-top: 6px; }
+
+/* an import under way takes over the page: the workflow steps and the step it's on, nothing else */
+.ph-focusing .ph-head, .ph-focusing .ph-choices, .ph-focusing .ph-found, .ph-focusing .ph-other, .ph-focusing .ph-done { display: none; }
+.ph-wifi.focusing > :not(.ph-focus-view) { display: none; }
+.ph-focus-view:empty { display: none; }
+.ph-focus-view { max-width: 960px; margin: 8px auto 0; }
+.ph-focus-view > .ph-phone { max-width: 760px; margin-left: auto; margin-right: auto; }
+.ph-focus-foot { text-align: center; margin-top: 18px; }
+.ph-flow { list-style: none; display: flex; gap: 6px; padding: 0; margin: 4px 0 22px; flex-wrap: wrap; justify-content: center; }
+.ph-flow li { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
+.ph-flow li + li::before { content: ""; width: 22px; height: 2px; background: var(--line); margin-right: 2px; }
+.ph-flow li.done::before, .ph-flow li.now::before { background: var(--accent); }
+.ph-flow-dot { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; font-weight: 700; font-size: 13px;
+  border: 2px solid var(--line); background: var(--panel); }
+.ph-flow li.done { color: var(--ink); }
+.ph-flow li.done .ph-flow-dot { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.ph-flow li.now { color: var(--ink); font-weight: 700; }
+.ph-flow li.now .ph-flow-dot { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
+.ph-phone-big { padding: 28px 30px; text-align: center; box-shadow: var(--shadow); }
+.ph-phone-big .bar, .ph-phone-big .ph-line { text-align: left; }
+.ph-patient-title { font-family: var(--serif); font-size: clamp(22px, 3vw, 32px); font-weight: 700; line-height: 1.25; }
+.ph-patient-time { font-size: 18px; margin-top: 8px; color: var(--accent); font-variant-numeric: tabular-nums; font-weight: 600; }
+.ph-patient p { max-width: 58ch; margin: 14px auto 0; }
+.ph-patient-note { font-weight: 600; }
+/* the glisten: a band of light sweeping across the words and along the bar */
+.ph-glisten { color: var(--ink); background: linear-gradient(100deg, var(--ink) 0%, var(--ink) 40%, var(--accent) 48%,
+  color-mix(in srgb, var(--accent) 35%, #fff) 50%, var(--accent) 52%, var(--ink) 60%, var(--ink) 100%);
+  background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  animation: ph-glisten 2.8s linear infinite; }
+@keyframes ph-glisten { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+.ph-shimmer { position: relative; height: 8px; border-radius: 99px; overflow: hidden; margin: 18px auto 0; max-width: 420px;
+  background: color-mix(in srgb, var(--accent) 16%, var(--panel)); }
+.ph-shimmer i, .ph-glisten-bar::after { position: absolute; inset: 0; width: 40%;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 70%, #fff), transparent);
+  animation: ph-sweep 1.8s ease-in-out infinite; }
+.ph-glisten-bar { position: relative; overflow: hidden; }
+.ph-glisten-bar::after { content: ""; background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); }
+@keyframes ph-sweep { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@media (prefers-reduced-motion: reduce) {
+  .ph-glisten { animation: none; -webkit-text-fill-color: currentColor; background: none; }
+  .ph-shimmer i, .ph-glisten-bar::after { animation: none; display: none; }
+}
+.ph-phone-big .ph-line { font-family: var(--serif); font-size: 22px; font-weight: 700; margin-bottom: 10px; }
 .ph-steps-build { max-width: 75ch; margin: 6px 0 0 18px; }
 .ph-steps-build ol { margin: 4px 0 10px; padding-left: 22px; }
 .ph-steps-build li { margin: 3px 0; }
