@@ -1033,6 +1033,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/faces/unsorted":
             return self._json(faces.unsorted_faces(STATE.require_lib(), int((params.get("offset") or ["0"])[0]),
                                                    unknown=(params.get("unknown") or [""])[0] == "1"))
+        if path == "/api/faces/alike" and (params.get("full") or [""])[0] == "1":
+            return self._json({"faces": faces.alike_faces(STATE.require_lib(), int((params.get("id") or ["0"])[0]))})
         if path == "/api/faces/alike":
             return self._json({"ids": faces.alike(STATE.require_lib(), int((params.get("id") or ["0"])[0]))})
         if path == "/api/people/details":

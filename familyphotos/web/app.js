@@ -2101,7 +2101,7 @@ const TOOLS = [
     () => S.lib.last_scan ? `Last scan ${fmtDate(S.lib.last_scan)}` : 'Never scanned', plain(scanPanel)],
   ['run', 'tagging', '✦', 'Claude tagging', 'Tag events with places, occasions and things.',
     () => S.lib.stats.events_untagged ? `${S.lib.stats.events_untagged.toLocaleString()} events waiting` : 'All events tagged', plain(taggingPanel)],
-  ['run', 'faces', '☺', 'Find faces', 'Look for faces in new photos, or bring names and groups up to date.',
+  ['run', 'faces', '☺', 'Find faces', 'Find faces in new photos, or re-match them using the names you gave and corrected.',
     () => 'Naming happens on the People page', panelOf('facesToolPanel', 'face-tool'), () => typeof window.facesToolPanel === 'function'],
   ['run', 'transcribe', '♪', 'Tape transcription', 'Turn speech in home videos into searchable text.',
     (m) => m.transcribe || '', panelOf('transcribePanel'), () => typeof window.transcribePanel === 'function'],

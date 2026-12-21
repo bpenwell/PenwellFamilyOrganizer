@@ -2,6 +2,15 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.8.1 — 2026-12-21
+
+Naming and correcting faces now shows that the app learns from it: every name, move or "Not them" is matched against all the other faces straight away, and the message says how many more faces it found. Manage › Find faces is split into plain steps: find faces in photos (once for the whole library, then only new photos, also by itself after each scan), and "Re-match using my corrections", which goes over every face again with everything you've named and rebuilds the look-alike groups. The page no longer flickers while it works, and it counts the faces you've named or corrected since the last re-match. The face sorter's buttons are clearer and stay greyed out until you select faces.
+
+- Buttons now read Name selected, Name all but selected, Remove from group, Move selected, Select all and Invert selection, and show how many faces they act on.
+- Naming faces on the People page keeps your place: no jump to the bottom, "Show more groups" stays expanded, and Unsorted faces stays open.
+- Click a ×96 on an unsorted face (or "See all look-alikes") to check every face like it and name them together.
+- Unsorted faces suggests naming and merging the groups above first, then re-matching, with the button right there.
+
 ## 2.8.0 — 2026-12-21
 
 Duplicates and Blurry photos have a new Swipe review: one set at a time, full screen, every photo of the set side by side as big as the screen allows. Press 1, 2, 3… to keep that photo and send the rest of the set away, or Enter to keep the suggested one; the button at the top (or M) switches whether the rest are archived or deleted for good, and archiving is the default. Nothing changes on the drive while you swipe: Z undoes any call, and Done shows what will happen before anything is archived or deleted. The pictures on the Duplicates and Blurry photos pages now fill the width of the window, with a size slider to make them bigger or smaller, and look-alikes that are 98% alike or more are now listed in the middle Duplicates tab with the same-picture sets.
