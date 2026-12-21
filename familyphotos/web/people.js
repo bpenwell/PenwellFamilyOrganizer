@@ -293,8 +293,10 @@ function faceSorter(title, help, opts) {
   const onChange = opts.onChange;
   opts.onChange = () => { changed = true; };
   const body = sorterBody(opts);
-  modal(title, h('div', {}, help ? h('p', { class: 'small muted' }, help) : null, body),
-    (close) => [h('button', { onclick: () => { close(); if (changed && onChange) onChange(); } }, 'Done')], 'wide sorter-modal sticky');
+  // closing is an ✕ in the corner, not a button at the bottom: a "Done" there read as "save what I selected"
+  const close = modal(title, h('div', {}, help ? h('p', { class: 'small muted' }, help) : null, body),
+    () => [], 'wide sorter-modal sticky', () => { if (changed && onChange) onChange(); });
+  body.closest('.modal').prepend(h('button', { class: 'sorter-close', onclick: close, 'aria-label': 'Close', title: 'Close (Esc)' }, '✕'));
 }
 
 async function groupDialog(g, v) {
