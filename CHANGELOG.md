@@ -2,6 +2,13 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.12.2 — 2026-12-21
+
+Once a phone starts sending over Wi-Fi, Import from phone now shows only that import: the steps along the top (pick on the phone, phone gets them ready, sending, adding to your library, done) and the step it's on, big, in the middle. While an iPhone gets the picked photos ready, which can take a few minutes, the page says so in large letters with a running time, a glistening shine and a note to be patient. The long list of file names is gone; the progress bar and counts say how far it has got.
+
+- A memory card or cable import shows the same steps while it copies.
+- "Show the code and the other options again" under the import brings back the QR code if a phone stopped halfway.
+
 ## 2.12.1 — 2026-12-21
 
 On Check Claude's suggestions, the buttons at the top of a card now act only on the photos the card shows. Before, "Keep all" kept the tag on every photo waiting with it, so a card showing 60 photos could change 300. The buttons now say how many they change ("Keep on these 60"), the card says "Showing 60 of 300 photos", and once those are done the next photos come in by themselves.
