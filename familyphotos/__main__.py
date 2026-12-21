@@ -95,7 +95,12 @@ def main(argv=None) -> int:
         log.info("already running: brought the open window forward")
         return 0
 
-    from . import jobs
+    from . import jobs, portable
+
+    if portable.runs_from_removable():
+        # the app's code is read from the exe; load it all while the drive the exe is on is still plugged in
+        log.info("running from a drive other than the system drive: %s", portable.running_exe())
+        threading.Thread(target=portable.preload, daemon=True).start()
 
     # Opera GX style: the whole app, and every program it starts, stays under the processor limit
     if jobs.limit_whole_app():
@@ -117,6 +122,10 @@ def main(argv=None) -> int:
     if args.restart:
         threading.Thread(target=_end_old_copy, daemon=True).start()
     srv = make_server(port)
+    from . import server as _server
+
+    if _server.open_home_drive():  # started from a photo drive: open its library straight away
+        log.info("opened the library on the drive the app runs from")
     url = f"http://127.0.0.1:{port}/"
     print(f"Hand-Down Drive {__version__} at {url}")
     no_window = args.no_window or os.environ.get("FAMILYPHOTOS_NO_WINDOW") or os.environ.get("FAMILYPHOTOS_NO_BROWSER")

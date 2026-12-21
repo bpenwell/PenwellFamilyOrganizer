@@ -1,0 +1,48 @@
+# Running Hand-Down Drive from the photo drive
+
+Should the app live on the hard drive with the photos instead of being installed on each computer?
+
+**Yes, on Windows.** The same `HandDownDrive.exe` works both ways, and putting it at the top of the drive is what
+makes a drive a thing you can hand down: plug it into any Windows computer, open the drive, double-click
+`HandDownDrive.exe`, and the library is there. Nothing is installed on that computer. The catalog
+(`_PhotoLibrary/`) already lives on the drive and stores every path relative to the drive root, so the drive
+letter never mattered to the catalog. Keep the computer copy working too: some families will still want a
+desktop shortcut, and the exe doesn't care where it runs from.
+
+## What was missing or broken, and what 2.13.0 changes
+
+| Problem when the exe lives on the drive | Now |
+| --- | --- |
+| Nothing put the app on the drive (the drive's README already told family to double-click it there). | Manage › App on this drive copies the running exe to the top of the drive and notes its version in `_PhotoLibrary/app.json`. It offers to update an older copy. |
+| On a computer that had never seen the drive, the app opened on the drive picker (no "opened last time"). | Started from a drive with a library, the app opens that library at once. The picker lists that drive first ("The app runs from this drive"). The system drive (C:) is never opened this way. |
+| Unplugging the drive, or plugging it back under another letter, left the app pointing at the old path: file and catalog errors everywhere. | Every request checks that the open library is still there (its `library.json` id). If the drive comes back anywhere, the library is opened again by itself; until then the page says the drive isn't connected. A different drive that took the old letter isn't mistaken for it. |
+| The exe's Python code is read from the exe file itself. With the exe on a USB drive that was re-plugged, any part of the app not loaded yet failed to load. | A copy running from a drive other than the system drive imports all its modules (and numpy, OpenCV, Pillow's formats) at start. |
+
+## What stays per computer (on purpose)
+
+Settings, the product key, the log, the fast tile cache and downloaded tools (whisper, sharpening) stay in
+`%LOCALAPPDATA%\FamilyPhotos` on each computer. That keeps the drive free of anything private and keeps browsing
+fast. The face models are inside the exe, so face finding works on a new computer without a download.
+
+The key never goes on the drive, so a copy of the drive given to family opens in the free viewer until they add
+their own key. A family that buys a drive with the software types the key from the box or email the first time
+on each computer they use.
+
+## Known limits
+
+* **Windows only.** The exe doesn't run on a Mac. A drive formatted NTFS is read-only on a Mac; exFAT works on
+  both, so Mac owners can at least see and copy the photos. A Mac version would be a separate build that needs
+  Apple signing and notarization.
+* **File system.** Never FAT32 (4 GB file limit cuts long videos). NTFS is the safer choice for Windows-only
+  families because it journals, which matters when someone pulls the drive out. exFAT if the family also has a Mac.
+* **Unplugging.** Windows can't safely eject a drive while a program on it is running. Close the app first
+  (the App on this drive page says so).
+* **Start-up time.** The one-file exe unpacks itself to the computer's temp folder at every start. From a USB 3
+  drive that's a few seconds; from USB 2 it's slower. A one-folder build would be worse on USB (thousands of
+  small files).
+* **No autorun.** Windows hasn't started programs from USB drives by itself since Windows 7, so people open the
+  drive and double-click. A printed quick-start card in the box and a clear drive name help.
+* **SmartScreen and antivirus.** The exe is unsigned. Before selling preloaded drives, sign it with a code
+  signing certificate so Windows shows the publisher instead of "unknown publisher".
+* **Two copies.** Only one copy runs at a time. Starting the drive's copy while a computer copy is open brings
+  the open one forward; pick the drive there.
