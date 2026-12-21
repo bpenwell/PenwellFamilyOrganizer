@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import (__version__, bestshot, blur, changelog, claude_tags, crop, datefix, diag, drives, dupes, faces, inventory, jobs, licensing, livephotos, merge,
-               metadata, paths, people, posters, search, sharpen, thumbcache, transcribe, updater, vault, videos)
+               metadata, paths, people, portable, posters, search, sharpen, thumbcache, transcribe, updater, vault, videos)
 from .catalog import Library
 from .scanner import ScanJob
 
@@ -66,6 +66,9 @@ class AppState:
     def require_lib(self) -> Library:
         if not self.lib:
             raise ApiError(409, "No library is open. Pick a drive first.")
+        if drive_gone(self.lib) and not reconnect_drive():
+            raise ApiError(409, "The drive with your photos isn't connected any more. Plug it back in, "
+                                "then try again: Hand-Down Drive finds it by itself, even under another letter.")
         return self.lib
 
     def require_organize(self) -> Library:
@@ -81,6 +84,58 @@ class ApiError(Exception):
 
 
 STATE = AppState()
+
+
+def drive_gone(lib: Library) -> bool:
+    """The open library's drive was pulled out, or came back under another letter (or another drive took its letter)."""
+    if not os.path.isdir(lib.drive_root):
+        return True
+    if lib.info.get("stored_on") == "computer":
+        return False
+    info = paths.read_json(os.path.join(lib.lib_dir, drives.MARKER), None)
+    return not info or info.get("id") != lib.info.get("id")
+
+
+_reconnect_lock = threading.Lock()
+
+
+def reconnect_drive() -> bool:
+    """Open the library again where its drive is now (same volume, new letter). False if it isn't connected."""
+    with _reconnect_lock:
+        lib, drive = STATE.lib, STATE.drive
+        if not lib or not drive_gone(lib):
+            return True
+        want = lib.info.get("id")
+        found = None
+        for d in drives.list_drives():  # same drive under a new letter (or a new mount path)
+            if d.get("library") and (d.get("library_info") or {}).get("id") == want:
+                found = d
+                if d["volume_id"] == (drive or {}).get("volume_id"):
+                    break
+        if not found:
+            return False
+        try:
+            open_library(found["volume_id"])
+        except ApiError:
+            return False
+        import logging
+
+        logging.getLogger("familyphotos").info("the drive came back at %s: library opened again", found["root"])
+        return True
+
+
+def open_home_drive() -> str | None:
+    """When the app runs from a photo drive, open that drive's library at start (a new computer knows no other)."""
+    if STATE.lib:
+        return None
+    try:
+        vid = portable.home_volume_id()
+        if vid:
+            open_library(vid)
+            return vid
+    except Exception:
+        pass
+    return None
 
 
 def _stop_imports_for(lib_dir: str) -> None:
@@ -132,6 +187,7 @@ def open_library(volume_id: str) -> dict:
         _resume_transcribe(STATE.lib)
         _resume_faces(STATE.lib)
     claude_tags.refresh(STATE.lib)
+    portable.note_running(STATE.lib, d)
     s = paths.settings()
     s["last_volume_id"] = volume_id
     paths.save_settings(s)
@@ -1131,14 +1187,16 @@ class Handler(BaseHTTPRequestHandler):
     # -- GET API
     def _get_api(self, path: str, params: dict):
         if path == "/api/status":
+            gone = bool(STATE.lib) and drive_gone(STATE.lib) and not reconnect_drive()
             return self._json({
+                "drive_gone": gone,
                 "version": __version__,
                 "pid": os.getpid(),
                 "ffmpeg": _ffmpeg_name(),
                 "video_previews": STATE.posters.status() if STATE.posters and STATE.lib else None,
                 "look_hashes": STATE.looks.status() if STATE.looks and STATE.lib else None,
                 "sharpness": STATE.sharp.status() if STATE.sharp and STATE.lib else None,
-                "library": library_summary(STATE.lib) if STATE.lib else None,
+                "library": library_summary(STATE.lib) if STATE.lib and not gone else None,
                 "drive": STATE.drive,
                 "scan": STATE.scan.status() if STATE.scan else None,
                 "last_volume_id": paths.settings().get("last_volume_id"),
@@ -1256,7 +1314,13 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             return self._json(date_suggestions(int(m.group(1))))
         if path == "/api/drives":
-            return self._json({"drives": drives.list_drives(), "last_volume_id": paths.settings().get("last_volume_id")})
+            ds = drives.list_drives()
+            home = portable.home_drive(ds)
+            return self._json({"drives": ds, "last_volume_id": paths.settings().get("last_volume_id"),
+                               "home_volume_id": home["volume_id"] if home and not portable.is_system_drive(home["root"]) else None})
+        if path == "/api/portable":
+            lib = STATE.require_lib()
+            return self._json(portable.status(lib, STATE.drive))
         if path == "/api/folders":
             return self._json({"folders": top_folders(params.get("volume_id", [""])[0])})
         if path == "/api/scan":
@@ -1352,6 +1416,12 @@ class Handler(BaseHTTPRequestHandler):
     def _post(self, path: str, body: dict):
         if path == "/api/open":
             return self._json(open_library(body.get("volume_id", "")))
+        if path == "/api/portable/copy":
+            lib = STATE.require_lib()
+            try:
+                return self._json(portable.copy_to_drive(lib, STATE.drive))
+            except portable.CantCopy as e:
+                raise ApiError(409, str(e))
         if path == "/api/other-copies/close":
             return self._json({"closed": diag.close_other_copies(), "other_copies": diag.other_copies()})
         if path == "/api/focus":
