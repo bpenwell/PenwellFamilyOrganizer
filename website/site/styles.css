@@ -204,3 +204,21 @@ dialog::backdrop { background: rgba(28,17,10,.7); }
 .legal p, .legal li { line-height: 1.6; }
 .legal ul { padding-left: 22px; }
 .legal .fill { background: #ffe58a; padding: 0 4px; }
+
+/* Get it: one card per platform, Windows available, the rest with a waitlist */
+.platforms { display: grid; grid-template-columns: repeat(5, 1fr); gap: 22px; margin-top: 36px; }
+@media (max-width: 1100px) { .platforms { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 760px) { .platforms { grid-template-columns: 1fr; } }
+.plat { display: flex; flex-direction: column; background: var(--frame); border: 3px solid var(--ink); border-radius: 3px;
+  padding: 22px 20px 20px; box-shadow: 5px 5px 0 var(--ink-soft); }
+.plat.ready { box-shadow: 5px 5px 0 var(--rust); }
+.plat h3 { margin: 10px 0 6px; }
+.plat p { margin: 0 0 18px; color: var(--ink-soft); font-size: 16px; flex: 1; }
+.plat .state { align-self: flex-start; font: 700 13px var(--mono); letter-spacing: .1em; text-transform: uppercase;
+  padding: 4px 8px; background: var(--paper-2); color: var(--ink-soft); }
+.plat.ready .state { background: rgba(79,93,47,.16); color: var(--moss); }
+.plat .btn { text-align: center; }
+label.consent { display: flex; gap: 10px; align-items: flex-start; text-transform: none; letter-spacing: 0;
+  font: 15px/1.45 var(--body); margin-top: 18px; }
+label.consent input { margin-top: 3px; width: 18px; height: 18px; flex: none; }
+.hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }

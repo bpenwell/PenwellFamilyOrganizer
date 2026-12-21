@@ -77,3 +77,17 @@ def test_optional_budget_and_domain():
     t.resource_count_is("AWS::SES::EmailIdentity", 1)
     t.has_resource_properties("AWS::CloudFront::Distribution", {"DistributionConfig": Match.object_like(
         {"Aliases": ["www.example.com"]})})
+
+
+def test_waitlist_table():
+    t = make()
+    t.resource_count_is("AWS::DynamoDB::GlobalTable", 2)
+    t.has_resource("AWS::DynamoDB::GlobalTable", {
+        "DeletionPolicy": "Retain",
+        "Properties": Match.object_like({
+            "BillingMode": "PAY_PER_REQUEST",
+            "KeySchema": [{"AttributeName": "platform", "KeyType": "HASH"},
+                          {"AttributeName": "email", "KeyType": "RANGE"}]})})
+    t.has_resource_properties("AWS::Lambda::Function", {"Environment": {"Variables": Match.object_like({
+        "KINSHELF_WAITLIST_TABLE": Match.any_value()})}})
+    t.has_output("WaitlistTableName", {})
