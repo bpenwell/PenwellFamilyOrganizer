@@ -1430,8 +1430,9 @@ class Importer:
             clean_staging(self.staging)  # left from an import the app was closed in the middle of
             os.makedirs(self.staging, exist_ok=True)
             done_bytes = 0
-            for it, staged, err in self.source.fetch(self.items, self.staging, self.ctl):
+            for n, (it, staged, err) in enumerate(self.source.fetch(self.items, self.staging, self.ctl), 1):
                 done_bytes += it.size
+                self.ctl.note = f"{n:,} of {len(self.items):,} files"
                 self.ctl.progress(done_bytes, detail=it.name)
                 if err or not staged:
                     self._fail(it, err or "It didn't copy.")
@@ -1467,6 +1468,7 @@ class Importer:
         if folders and self.scan is not None and not self.no_scan:
             self.result["phase"] = "adding"
             self.ctl.detail = "Adding them to the library"
+            self.ctl.note = "adding them to your library"
             deadline = time.time() + 3600
             job = None
             while job is None and time.time() < deadline and not self.no_scan:
@@ -1570,8 +1572,10 @@ class WifiReceiver:
     """The Over Wi-Fi import: a second, tiny web server for the phone.
 
     Safety rules (the main app server stays on 127.0.0.1 and never changes):
-    * It runs only while the import page is open: it stops when the page stops asking about it (about a
-      minute), after 30 minutes without a phone, or when the family presses Finish or Stop.
+    * It runs only while there is something to receive. With the import page open: until 30 minutes pass without
+      a phone, or the family presses Finish or Stop. After the family leaves the page it carries on in the
+      background only if a phone has connected, and stops by itself once the phone says it's finished or nothing
+      new has happened for `BACKGROUND_IDLE` (about a minute after leaving if no phone ever connected).
     * It listens on the home-network address only, and answers only on `/<token>/...`, where the token is
       a long random string that is only in the QR code. Every other address gets a plain 404.
     * It answers to its own address only (Host header), so a web page can't reach it by a trick name.
@@ -1585,6 +1589,8 @@ class WifiReceiver:
 
     IDLE_STOP = 30 * 60
     PAGE_GONE = 75
+    BACKGROUND_IDLE = 10 * 60  # page left, phone connected but not sending: how long to wait for more
+    QUIET_PICK = 10 * 60       # a phone choosing or preparing that says nothing for this long closed its page
     FIREWALL_HINT_AFTER = 45
     QUIET_ADD = 6        # seconds without uploads before what came in is added to the library (page still open)
     PHONE_STALE = 25     # a phone that was sending and hasn't said anything for this long has probably gone to sleep
@@ -1675,6 +1681,9 @@ class WifiReceiver:
             self.server.server_close()
         except Exception:  # noqa: BLE001
             pass
+        with self.lock:  # the finished line in Activity: how many came in all together
+            self.ctl.unit, self.ctl.note = "files", ""
+            self.ctl.total = self.ctl.done = self.added + self.dupes
         self.ctl.finish("done" if reason in ("finished", "closed", "idle") else "stopped",
                         f"Received {self.added:,} photos and videos")
         clean_staging(self.staging)  # half-sent files: the phone still has them
@@ -1694,11 +1703,89 @@ class WifiReceiver:
                 self._add_now()
             if t - self.last_phone > self.IDLE_STOP:
                 self.stop("idle")
-            elif t - self.last_pc > self.PAGE_GONE:
+            elif t - self.last_pc > self.PAGE_GONE and self._background_over(t):
                 self.stop("closed")
+            self._sync_job()
         # the family pressed Stop in Activity
         if not self.stopped_reason:
             self.stop("stopped")
+
+    BUSY = ("choosing", "preparing", "checking", "sending")
+
+    def _background_over(self, t: float) -> bool:
+        """The import page isn't open any more: is there nothing left to wait for?"""
+        if self.phone_seen is None:
+            return True
+        if self.scanning_now or (self.unscanned and self.on_quiet is not None):
+            return False
+        with self.lock:
+            phones = [dict(p) for p in self.phones.values()]
+            busy = self._busy_phones(t)
+            plan = dict(self.years_plan) if self.years_plan else {}
+        if busy:
+            return False  # IDLE_STOP ends it if that phone never comes back
+        if phones and all(p["phase"] == "finished" for p in phones):
+            return True
+        last = max([self.phone_seen, self.last_upload, self.counted_at or 0, self.shortcut_seen or 0,
+                    plan.get("picked") or 0] + [p["since"] for p in phones])
+        return t - last > self.BACKGROUND_IDLE
+
+    def _busy_phones(self, t: float) -> list[dict]:
+        """Phones in the middle of something (call with the lock held). A page that was closed halfway and opened
+        again (a new session from the same phone) doesn't count twice."""
+        out = []
+        for p in self.phones.values():
+            quiet = t - p["at"]
+            if p["phase"] not in self.BUSY or (p["phase"] != "sending" and quiet > self.QUIET_PICK):
+                continue
+            if quiet > self.PHONE_STALE and any(q["device"] == p["device"] and q["since"] > p["at"]
+                                                for q in self.phones.values() if q is not p):
+                continue
+            out.append(dict(p))
+        return out
+
+    def _sync_job(self) -> None:
+        """Put what the phones are doing into the job, so the bottom bar shows it on every page."""
+        if self.stop_event.is_set():
+            return
+        t = time.time()
+        with self.lock:
+            busy = self._busy_phones(t)
+            active = len(self.active)
+        names = sorted({p["device"] for p in busy} or self.devices)
+        who = names[0] if len(names) == 1 else f"{len(names)} phones" if names else "the phone"
+        sending = [p for p in busy if p["phase"] == "sending"]
+        done = total = 0
+        unit = "files"
+        if sending:
+            files = sum(max(0, p.get("total", 0) - p.get("have", 0) - p.get("skipped", 0)) for p in sending)
+            sent = sum(p.get("sent", 0) for p in sending)
+            if all(p.get("bytes_total") for p in sending):  # the shortcut (whole years) counts files only
+                unit = "bytes"
+                total, done = sum(p["bytes_total"] for p in sending), sum(p.get("bytes_sent", 0) for p in sending)
+            else:
+                total, done = files, sent + sum(p.get("failed", 0) for p in sending)
+            quiet = all(t - p["at"] > self.PHONE_STALE for p in sending) and not active
+            note = f"{who} went quiet, unlock it to carry on" if quiet else f"{min(files, sent + 1):,} of {files:,}"
+        elif busy:
+            phases = {p["phase"] for p in busy}
+            note = ("checking which are new" if "checking" in phases else
+                    "the phone is getting the photos ready" if "preparing" in phases else "choosing photos on the phone")
+        elif active:
+            note = "receiving"
+        elif self.scanning_now or (self.unscanned and self.on_quiet is not None):
+            note = "adding them to your library"
+        else:
+            note = ""
+        with self.lock:
+            if self.stop_event.is_set():
+                return
+            if self.ctl.unit != unit:
+                self.ctl.unit = unit
+                self.ctl._samples.clear()  # bytes and files don't make one speed
+            self.ctl.label = f"Importing from {who}"
+            self.ctl.note = note
+            self.ctl.progress(min(done, total), total)
 
     def _add_now(self) -> None:
         """The phone paused: add what came in to the library now, so it shows up without pressing Finish."""
@@ -1716,6 +1803,7 @@ class WifiReceiver:
         """Called by the app when an add to the library (started by `on_quiet`) is finished."""
         with self.lock:
             self.in_library += n
+        self._sync_job()
 
     def pc_poll(self) -> None:
         self.last_pc = time.time()
@@ -1756,6 +1844,7 @@ class WifiReceiver:
                 cur["_b"], cur["_t"] = b, t
             cur["at"] = t
             self.last_phone = t
+        self._sync_job()
         return self.phone_side()
 
     def phone_side(self) -> dict:
@@ -2056,7 +2145,7 @@ class WifiReceiver:
                     self.added += media
                     self.unscanned += 1
                 self.received.append({"name": name, "outcome": r["outcome"], "path": r.get("path"), "size": size})
-                self.ctl.progress(self.added + self.dupes, detail=name)
+                self.ctl.detail = name
             self._plan_step("have" if r["outcome"] == "dupe" else "sent", name)
             self.last_upload = time.time()
             return r
@@ -2064,6 +2153,7 @@ class WifiReceiver:
             with self.lock:
                 self.active.pop(token, None)
             self.lib.close()
+            self._sync_job()
 
 
 class _Reply(Exception):

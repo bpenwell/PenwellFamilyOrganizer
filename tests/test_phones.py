@@ -908,3 +908,70 @@ def test_an_iphone_windows_only_lists_as_a_usb_device_can_be_reconnected():
     d = look["devices"][0]
     assert d["state"] == "nodriver" and d["pnp_id"] == "USB\\VID_05AC&PID_12A8\\00008030001A2B3C"
     assert phones.UsbSource(d, "").public()["reconnect"] is True
+
+
+# ------------------------------------------------------------------ in the background, with the page closed
+def _say(rx, **kw):
+    assert _req(rx, "POST", f"/{rx.token}/state", json.dumps({"session": "s1", **kw}))[0] == 200
+
+
+def test_wifi_goes_on_in_the_background_until_the_phone_is_done(wifi):
+    lib, rx = wifi
+    t = time.time() + rx.PAGE_GONE + 1
+    assert rx._background_over(t)  # nobody ever connected
+    _say(rx, phase="preparing")
+    assert not rx._background_over(t)
+    _say(rx, phase="sending", total=10, sent=2)
+    assert not rx._background_over(t + 20 * 60)  # locked halfway: IDLE_STOP decides
+    _say(rx, phase="done")
+    assert not rx._background_over(t) and rx._background_over(t + rx.BACKGROUND_IDLE)  # it may send more
+    _say(rx, phase="finished")
+    rx.unscanned, rx.on_quiet = 1, lambda folders, n: False
+    assert not rx._background_over(t)  # what came in goes into the library first
+    rx.unscanned = 0
+    assert rx._background_over(t)
+    rx.last_pc = time.time() - rx.PAGE_GONE - 1
+    for _ in range(50):
+        if rx.stopped_reason:
+            break
+        time.sleep(0.1)
+    assert rx.stopped_reason == "closed"
+
+
+def test_wifi_progress_is_in_the_job_list(wifi):
+    from familyphotos import jobs
+
+    lib, rx = wifi
+
+    def job():
+        return next((j for j in jobs.all_status() if j["key"] == "phone_wifi"), None)
+
+    assert not job()["note"] and not job()["total"]  # waiting for a phone: nothing in the bar
+    _say(rx, phase="preparing")
+    assert job()["label"] == "Importing from iPhone" and "getting the photos ready" in job()["note"]
+    _say(rx, phase="sending", total=50, have=10, sent=4, bytes_total=4000, bytes_sent=1000)
+    j = job()
+    assert (j["done"], j["total"], j["unit"], j["note"]) == (1000, 4000, "bytes", "5 of 40")
+    # the page was closed and opened again: the half-done one doesn't count twice
+    rx.phones["s1"]["at"] -= rx.PHONE_STALE + 5
+    rx._sync_job()
+    assert "unlock" in job()["note"]
+    _req(rx, "POST", f"/{rx.token}/state", json.dumps({"session": "s2", "phase": "sending", "total": 30, "sent": 0,
+                                                       "bytes_total": 3000, "bytes_sent": 0}))
+    assert job()["total"] == 3000 and job()["note"] == "1 of 30"
+    _req(rx, "POST", f"/{rx.token}/state", json.dumps({"session": "s2", "phase": "done"}))
+    assert not job()["note"] and not job()["total"]
+
+
+def test_an_import_never_scans_another_library_or_folders_being_moved(base, monkeypatch):
+    from familyphotos import server as srv_mod
+
+    url, lib = base
+    assert srv_mod._phone_scan(["From phones"], "/somewhere/else") is False
+
+    class Busy:
+        def running(self):
+            return True
+
+    monkeypatch.setattr(srv_mod.STATE, "reorganizing", Busy())
+    assert srv_mod._phone_scan(["From phones"], srv_mod.STATE.lib.lib_dir) is None
