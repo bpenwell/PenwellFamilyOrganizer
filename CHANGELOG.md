@@ -2,6 +2,17 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.7.0 — 2026-12-21
+
+Kinshelf can now move your photos and videos into one tidy folder layout, from Manage › Organize folders. Pick by year and month, by event, by year keeping the old folder names, by year only, by person or by place, preview every move and the new folders before anything changes, then move them with a progress bar you can pause or stop. Files are only moved on the drive, never copied, deleted or put over another file, and every reorganize can be undone from the same page. After the first time, new photos copied onto the drive show up on the Manage card so you can file them the same way.
+
+- Tags, people, faces, events, stories and duplicates stay linked to each photo after it moves, and each photo still knows where it was first.
+- Photos without a sure date go to "Date unknown", inside a folder named like the one they came from.
+- Editing files next to a photo (.xmp, .aae, .thm and RAW files shot with a JPEG) move with it. Folders left empty are removed.
+- Archived photos, hidden photos, documents and the _PhotoLibrary folder are never moved.
+- Options: put the photos in any folder on the drive, move only new photos, everything or one folder, keep videos in their own Videos folder, and start file names with the date.
+- Claude's tag files still find photos that moved since they were written.
+
 ## 2.6.0 — 2026-12-20
 
 Photos can now be hidden: a hidden photo is locked into a vault on the drive with your passcode and taken out of the library, so anyone using a copy of the drive made afterwards never sees it. The file is encrypted, and its preview, name, folder, date, tags, faces and stories are locked away with it; Manage › Hidden photos shows them while unlocked and can put any of them back exactly as they were. Setting the passcode gives you a recovery code to write down, because without one of the two nobody can open the hidden photos, Kinshelf included. Photos can also be marked Favorite, so they come first in search results, or Low priority, so they come last but are still shared.
