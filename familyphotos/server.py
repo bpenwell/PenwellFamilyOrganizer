@@ -36,12 +36,25 @@ class AppState:
         self.bestshot_at = 0.0
         self.sharpening = None
         self.deleting = None
+        self.reorganizing = None  # reorganize.Reorganizer
         self.sharpen_setup = sharpen.Setup()
         self.transcribe: transcribe.TranscribeJob | None = None
         self.vault_job: vault.VaultJob | None = None
 
     def scanning(self) -> bool:
         return bool(self.scan and self.scan.state in ("starting", "finding", "reading", "grouping"))
+
+    def moving_files(self) -> str | None:
+        """Why files can't be moved right now (another job is moving or reading them), or None."""
+        if self.scanning():
+            return "A scan is running. Wait for it to finish first."
+        if self.reorganizing and self.reorganizing.running():
+            return "Folders are being reorganized. Wait for that to finish."
+        if self.deleting and self.deleting.ctl.state in ("working", "paused", "waiting", "stopping"):
+            return "Photos are being deleted, archived or put back. Wait for that to finish."
+        if self.vault_job and self.vault_job.running():
+            return "Photos are being hidden or put back. Wait for that to finish."
+        return None
 
     def require_lib(self) -> Library:
         if not self.lib:
@@ -115,6 +128,8 @@ def start_scan(body: dict) -> dict:
     with STATE.lock:
         if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
             raise ApiError(409, "A scan is already running.")
+        if STATE.reorganizing and STATE.reorganizing.running():
+            raise ApiError(409, "Folders are being reorganized. Scan again when that's done.")
         lib_dir = d["library"]
         if not lib_dir:
             if location == "drive" and d["read_only"]:
@@ -345,7 +360,58 @@ def manage_summary(lib: Library) -> dict:
             "SELECT COUNT(*) FROM date_fixes f JOIN photos p ON p.id=f.photo_id WHERE p.status NOT IN ('missing','archived')").fetchone()[0]
     except Exception:
         out["dates"] = None
+    try:
+        from . import reorganize
+
+        out["organize"] = reorganize.waiting(lib)
+    except Exception:
+        out["organize"] = None
     return out
+
+
+def reorganize_info() -> dict:
+    """Manage › Organize folders: the layouts, the options used last time, past runs and the job."""
+    from . import reorganize
+
+    lib = STATE.require_lib()
+    saved = reorganize.saved_options(lib)
+    lib_rel = os.path.relpath(lib.lib_dir, lib.drive_root).replace(os.sep, "/")
+    folders = []
+    try:  # the drive's top folders, for "only this folder"
+        for n in sorted(os.listdir(lib.drive_root), key=str.lower):
+            if os.path.isdir(os.path.join(lib.drive_root, n)) and n != lib_rel and \
+                    n.lower() not in reorganize._SKIP_TOP and not n.startswith("."):
+                folders.append(n)
+    except OSError:
+        pass
+    return {"layouts": [{"key": k, **v} for k, v in reorganize.LAYOUTS.items()],
+            "options": {**reorganize.default_options(), **(saved or {})}, "first_time": not (saved or {}).get("applied"),
+            "waiting": reorganize.waiting(lib), "cant": reorganize.can_apply(lib), "runs": reorganize.runs(lib)[:10],
+            "folders": folders[:200], "busy": STATE.moving_files(),
+            "job": STATE.reorganizing.status() if STATE.reorganizing else None}
+
+
+def reorganize_post(path: str, body: dict) -> dict:
+    from . import reorganize
+
+    lib = STATE.require_lib()
+    try:
+        if path == "/api/reorganize/preview":
+            p = reorganize.plan(lib, body.get("options") or {}, write=reorganize.can_apply(lib) is None)
+            return {**reorganize.summary(p), "cant": reorganize.can_apply(lib)}
+        if path in ("/api/reorganize/apply", "/api/reorganize/undo"):
+            if body.get("confirm") is not True:
+                raise ApiError(400, "Confirm it first.")
+            with STATE.lock:
+                busy = STATE.moving_files()
+                if busy:
+                    raise ApiError(409, busy)
+                STATE.reorganizing = reorganize.Reorganizer(lib, str(body.get("run") or ""),
+                                                            undo=path.endswith("/undo")).start()
+            return STATE.reorganizing.status()
+    except reorganize.CantReorganize as e:
+        raise ApiError(409, str(e))
+    raise ApiError(404, "Not found.")
 
 
 def photo_detail(pid: int) -> dict:
@@ -475,6 +541,8 @@ def vault_post(path: str, body: dict) -> dict:
             with STATE.lock:
                 if STATE.vault_job and STATE.vault_job.running():
                     raise ApiError(409, "Hidden photos are already being changed. Wait for that to finish.")
+                if STATE.reorganizing and STATE.reorganizing.running():
+                    raise ApiError(409, "Folders are being reorganized. Wait for that to finish.")
                 STATE.vault_job = vault.VaultJob(lib, key, items, action).start()
             return STATE.vault_job.status()
     except vault.Locked as e:
@@ -896,6 +964,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"items": similar.similar(lib, pid, n, _catalog_generation(lib))})
         if path == "/api/delete":
             return self._json(STATE.deleting.status() if STATE.deleting else {"state": "none"})
+        if path == "/api/reorganize":
+            return self._json(reorganize_info())
+        if path == "/api/reorganize/job":
+            return self._json(STATE.reorganizing.status() if STATE.reorganizing else {"state": "none"})
         if path.startswith("/api/vault"):
             return self._json(vault_get(path, params))
         if path == "/api/archive":
@@ -1124,6 +1196,8 @@ class Handler(BaseHTTPRequestHandler):
             with STATE.lock:
                 if STATE.deleting and STATE.deleting.ctl.state in ("working", "paused", "waiting", "stopping"):
                     raise ApiError(409, "Photos are already being deleted, archived or put back. Wait for that to finish.")
+                if STATE.reorganizing and STATE.reorganizing.running():
+                    raise ApiError(409, "Folders are being reorganized. Wait for that to finish.")
                 try:
                     STATE.deleting = dupes.Deleter(lib, plan, action).start()
                 except dupes.CantDelete as e:
@@ -1143,6 +1217,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(409, str(e))
             except ValueError as e:
                 raise ApiError(400, str(e))
+        if path.startswith("/api/reorganize/"):
+            return self._json(reorganize_post(path, body))
         if path == "/api/archive/adopt-deleted":
             lib = STATE.require_lib()
             from . import archive
@@ -1799,9 +1875,11 @@ def restart_into(new_exe: str) -> None:
             STATE.scan.cancel()
         if STATE.deleting:
             STATE.deleting.stop.set()
+        if STATE.reorganizing:
+            STATE.reorganizing.stop.set()
         AUTO_IMPORT_STOP.set()
     for t in [STATE.faces and STATE.faces._thread, STATE.scan and getattr(STATE.scan, "_thread", None),
-              STATE.deleting and STATE.deleting.thread]:
+              STATE.deleting and STATE.deleting.thread, STATE.reorganizing and STATE.reorganizing.thread]:
         if t is not None and t.is_alive():
             t.join(10)
     with STATE.lock:

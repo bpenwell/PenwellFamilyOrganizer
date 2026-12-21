@@ -39,6 +39,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `vault.py` hidden photos: AES-256-GCM sealed files in `_PhotoLibrary/Vault/<random id>/` (data, thumb, meta, extras),
     key wrapped by scrypt from the passcode and from a recovery code (`Vault/vault.json`), unlocked key in memory only
     (`SESSION`, auto-lock), hide/put back/delete as a `VaultJob`; `vault_wipe` finishes an interrupted hide on open
+  * `reorganize.py` Manage › Organize folders: layouts (year/month, year/event, year + old folder name, year, person,
+    place), `plan` writes `plans/reorganize-<run>.json` (preview, nothing moves), `Reorganizer` job applies it
+    (undo line in `plans/undo-reorganize-<run>.jsonl` before each move, `lineage.record`, sidecars along, never
+    over another file) or undoes it; `meta.reorganize` keeps the options so new photos are counted on the Manage card
   * `aimark.py` the "Edited with AI" corner label and EXIF note for AI-changed pictures
   * `blur.py` sharpness score from each preview, Manage › Blurry photos and filter; "it's fine" marks (`photos.blur_ok`)
   * `jobs.py` pause / resume / stop, processor limit and time left for every long job; `jobs.run` runs programs
@@ -51,7 +55,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `assets/` Kinshelf icon (`kinshelf.ico`, made from `web/logo.svg` by `tools/make_icons.py`)
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage hub `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),
     `people.js` the People page (face sorter, faces in the viewer, People details and map),
-    `suggest.js` search suggestions, `vault.js` Hidden photos page and the hide/unlock dialogs, `home.js` On this day, `keys.js` shortcuts, `gallery.js` tile size, `videos.js` Videos tab
+    `suggest.js` search suggestions, `organize.js` Organize folders page, `vault.js` Hidden photos page and the hide/unlock dialogs, `home.js` On this day, `keys.js` shortcuts, `gallery.js` tile size, `videos.js` Videos tab
 * `docs/claude-tags-format.md` the contract for nightly tagging runs.
 * `website/` the Kinshelf marketing and purchase site (static `site/`, Python `backend/`, `dev_server.py` runs it
   locally with fake payments and email); `infra/` its AWS CDK stack. Separate from the app: they don't import
@@ -64,7 +68,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   `photos.date_source = 'user'`) must never be overwritten by a scan or by Claude.
 * File moves/renames are never done by the app directly: write a plan to `_PhotoLibrary/plans/`
   and apply it with a script that asks first and writes an undo file.
-  The exceptions (asked for by the family): archiving from the app (moves into `_PhotoLibrary/Archive` and
+  The exceptions (asked for by the family): Manage › Organize folders (`reorganize.py`: the plan file is the
+  preview, the family confirms, an undo file is written as it goes and each run can be undone), archiving from the app (moves into `_PhotoLibrary/Archive` and
   back, after a confirmation, with `lineage.record` first) and deleting from the app. Only photos the family picked are
   deleted, after a confirmation, and they are removed for good (the family asked for this; they never used
   the Deleted folder). Automation may only tick photos for review, never delete them. Deletes run as a

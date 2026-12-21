@@ -2,7 +2,7 @@
 
 Each version starts with a short summary, most important change first.
 
-## 2.7.0 — 2026-12-21
+## 2.8.0 — 2026-12-21
 
 Duplicates and Blurry photos have a new Swipe review: one set at a time, full screen, every photo of the set side by side as big as the screen allows. Press 1, 2, 3… to keep that photo and send the rest of the set away, or Enter to keep the suggested one; the button at the top (or M) switches whether the rest are archived or deleted for good, and archiving is the default. Nothing changes on the drive while you swipe: Z undoes any call, and Done shows what will happen before anything is archived or deleted. The pictures on the Duplicates and Blurry photos pages now fill the width of the window, with a size slider to make them bigger or smaller, and look-alikes that are 98% alike or more are now listed in the middle Duplicates tab with the same-picture sets.
 
@@ -10,6 +10,17 @@ Duplicates and Blurry photos have a new Swipe review: one set at a time, full sc
 - Each photo also has Delete, Archive, Keep and Keep only this buttons, with its size, file size, date and how blurry it is.
 - In each set, the photo kept gets the tags, stories and best date of the ones that go, as before.
 - The size slider is remembered on this computer.
+
+## 2.7.0 — 2026-12-21
+
+Kinshelf can now move your photos and videos into one tidy folder layout, from Manage › Organize folders. Pick by year and month, by event, by year keeping the old folder names, by year only, by person or by place, preview every move and the new folders before anything changes, then move them with a progress bar you can pause or stop. Files are only moved on the drive, never copied, deleted or put over another file, and every reorganize can be undone from the same page. After the first time, new photos copied onto the drive show up on the Manage card so you can file them the same way.
+
+- Tags, people, faces, events, stories and duplicates stay linked to each photo after it moves, and each photo still knows where it was first.
+- Photos without a sure date go to "Date unknown", inside a folder named like the one they came from.
+- Editing files next to a photo (.xmp, .aae, .thm and RAW files shot with a JPEG) move with it. Folders left empty are removed.
+- Archived photos, hidden photos, documents and the _PhotoLibrary folder are never moved.
+- Options: put the photos in any folder on the drive, move only new photos, everything or one folder, keep videos in their own Videos folder, and start file names with the date.
+- Claude's tag files still find photos that moved since they were written.
 
 ## 2.6.0 — 2026-12-20
 

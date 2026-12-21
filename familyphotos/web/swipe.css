@@ -1,4 +1,4 @@
-/* Swipe review (2.7): one set of photos side by side, full screen */
+/* Swipe review (2.8): one set of photos side by side, full screen */
 body.sw-open { overflow: hidden; }
 .sw-bg { position: fixed; inset: 0; z-index: 61; background: #0d0b09; opacity: 1; color: #f3ece2; display: flex; flex-direction: column; outline: none; }
 .sw-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid rgba(255,255,255,.08); }

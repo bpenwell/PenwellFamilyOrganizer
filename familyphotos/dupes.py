@@ -247,7 +247,7 @@ NEARLY_SAME = 98  # look-alikes this alike (%) are listed with the same-picture 
 TIERS = {
     "exact": "Exact copies",                 # the same file, byte for byte
     "same": "Same picture, different file",  # same image data, different metadata (date written, tags...),
-                                             # and look-alikes NEARLY_SAME % alike or more (2.7)
+                                             # and look-alikes NEARLY_SAME % alike or more (2.8)
     "similar": "Look-alikes",                # resized or re-saved copies, or burst shots
 }
 BACKUPISH = re.compile(r"(^|/)(copy|copies|backup|backups|old|temp|tmp|downloads?|duplicates?|_set aside)(/|$)", re.I)
@@ -607,7 +607,7 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
         # Safe to tick: nothing is lost (exact copies, the same picture data) or, for look-alikes, every
         # other file is a smaller resized copy of the kept one (same shape, fewer pixels) with nobody in it.
         # look-alikes 98% alike or more show in the middle tab with the "same picture" sets (the family asked
-        # for this in 2.7); they keep their own kind, best-shot keeper and are never ticked as safe for that
+        # for this in 2.8); they keep their own kind, best-shot keeper and are never ticked as safe for that
         shown = "same" if tier == "similar" and sim >= NEARLY_SAME else tier
         resized = tier == "similar" and px(kp) > 0 and all(
             0 < px(x) < px(kp) and abs(ratio(x) - ratio(kp)) <= 0.02 for x in items[1:])
