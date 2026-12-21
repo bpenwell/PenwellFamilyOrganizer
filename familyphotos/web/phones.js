@@ -145,6 +145,13 @@ function phCable(body, box, info) {
       inf.usb_error ? h('p', { class: 'ph-warn' }, inf.usb_error) : null,
       (inf.waiting || []).map((w) => h('div', { class: 'ph-waiting', 'data-state': w.state },
         h('b', {}, w.name), h('div', {}, w.message),
+        w.reconnect ? h('div', { class: 'ph-reconnect' },
+          h('button', { class: 'ph-reconnect-btn', onclick: async (e) => {
+            const note = e.currentTarget.nextElementSibling;
+            const r = await busy(e.currentTarget, 'Reconnecting…', () => api('/api/phones/reconnect', { source: w.id }).catch((err) => ({ error: err.message })));
+            if (r) put(note, r.error || r.message);
+          } }, 'Reconnect it for me'),
+          h('span', { class: 'small muted', 'aria-live': 'polite' }, 'Same as unplugging and plugging it back in. Windows asks for permission first.')) : null,
         w.hint ? h('div', { class: 'small ph-stuck' }, w.hint, ' ',
           h('button', { class: 'link small', onclick: () => { PH.mode = 'wifi'; window.phonesPanel(box); } }, 'Use Wi-Fi instead')) : null)),
       srcs.map((s) => h('button', { class: 'ph-source' + (PH.source === s.id ? ' on' : ''), 'data-source': s.id, onclick: () => { PH.source = s.id; draw(inf); phPreview(preview, s.id, box); } },

@@ -671,3 +671,28 @@ def test_live_photo_clip_goes_with_its_photo_on_another_phone(setup):
     phones.classify(lib, "another phone", items, src.fingerprint)
     by = {i.name: i.status for i in items}
     assert by["IMG_0001.JPG"] != "new" and by["IMG_0001.MOV"] != "new" and by["IMG_0001.AAE"] != "new", by
+
+
+def test_reconnect_restarts_the_phone_like_a_replug(monkeypatch):
+    wpd = "::{20D04FE0}\\\\?\\usb#vid_05ac&pid_12a8&mi_00#00008030001a2b3c#{6ac27878-a6fa-4155-ba85-f98f491d4f33}"
+    assert phones.instance_id({"path": wpd}) == "USB\\VID_05AC&PID_12A8\\00008030001A2B3C"
+    assert phones.instance_id({"path": "\\\\?\\usb#vid_05ac&pid_12a8&mi_00#6&2a1b&0&0000#{x}"}) == \
+        "USB\\VID_05AC&PID_12A8&MI_00\\6&2A1B&0&0000"
+    assert phones.instance_id({"path": "USB\\VID_05AC&PID_12A8\\0001"}) == "USB\\VID_05AC&PID_12A8\\0001"
+    assert phones.instance_id({"path": "::{F02C1A0D}"}) == ""
+    dev = {"name": "Apple iPhone", "apple": True, "state": "locked", "path": wpd, "serial": "00008030001a2b3c"}
+    assert phones.UsbSource(dev, "").public()["reconnect"] is True
+
+    monkeypatch.setattr(phones, "usb_supported", lambda: True)
+    scripts, answer = [], ["EXIT 0"]
+    monkeypatch.setattr(phones, "_ps_lines", lambda s, timeout=0: (scripts.append(s), answer)[1])
+    assert "Reconnected" in phones.reconnect(dev)
+    assert "pnputil.exe" in scripts[0] and "/restart-device" in scripts[0] and "-Verb RunAs" in scripts[0]
+    assert '"USB\\VID_05AC&PID_12A8\\00008030001A2B3C"' in scripts[0]
+    for out, words in (("NO The operation was canceled by the user.", "permission"),
+                       ("EXIT 1", "2004"), ("EXIT 3010", "restart the computer"), ("", "didn't answer")):
+        answer[:] = [out] if out else []
+        with pytest.raises(phones.CantImport, match=words):
+            phones.reconnect(dev)
+    with pytest.raises(phones.CantImport, match="plug it back in"):
+        phones.reconnect({"name": "x", "path": "::{F02C1A0D}"})

@@ -75,3 +75,4 @@ details.ph-other > summary { cursor: pointer; color: var(--muted); font-size: 14
 details.ph-other[open] > summary { margin-bottom: 10px; }
 details.ph-other .ph-choices { margin: 0; }
 .ph-stuck { margin-top: 6px; }
+.ph-reconnect { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; }

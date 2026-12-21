@@ -122,3 +122,25 @@ def test_header_button_and_wifi_import(page, tmp_path):
     assert not rx.on
     assert os.path.exists(os.path.join(page.drive, "From phones", "iPhone", "2025-02", "IMG_7000.JPG"))
     assert not page.errors, page.errors
+
+
+def test_stuck_iphone_can_be_reconnected_from_the_page(page, monkeypatch):
+    from familyphotos import phones
+
+    dev = {"name": "Apple iPhone", "apple": True, "state": "locked", "message": phones.IPHONE_LOCKED,
+           "hint": phones.IPHONE_STUCK, "path": "USB\\VID_05AC&PID_12A8\\0001", "serial": "", "storages": []}
+    monkeypatch.setattr(phones, "usb_devices", lambda: ([dev], None))
+    monkeypatch.setattr(phones.USB, "devices", [dev])
+    asked = []
+    monkeypatch.setattr(phones, "reconnect", lambda d: asked.append(d) or "Reconnected. Keep the phone unlocked.")
+    page.click(".tool-card[data-tool=phones]")
+    page.wait_for_selector(".ph-qr")
+    page.click(".ph-other summary")
+    page.click(".ph-choice[data-mode=cable]")
+    page.wait_for_selector(".ph-waiting[data-state=locked]")
+    assert "Trust" in page.locator(".ph-waiting").inner_text()
+    assert "Use Wi-Fi instead" in page.locator(".ph-stuck").inner_text()
+    page.click(".ph-reconnect-btn")
+    page.wait_for_selector(".ph-reconnect :text('Reconnected')")
+    assert asked and asked[0]["path"] == dev["path"]
+    assert not page.errors, page.errors
