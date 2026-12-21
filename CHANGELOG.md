@@ -2,6 +2,14 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.12.2 — 2026-12-21
+
+A photo open full screen now stays put: the page of pictures behind it no longer scrolls when you turn the mouse wheel or press Page Down. Instead, the mouse wheel zooms the photo, in towards wherever the pointer is and back out to the fitted size. Once zoomed in, drag the photo to look around, and double-click to fit it again (or to zoom in on a spot). When you close the photo, the pictures behind it are exactly where you left them.
+
+- Keys in the viewer: + zooms in, - zooms out, 0 fits the photo again. They are listed under Keyboard shortcuts.
+- The next or previous photo always starts fitted, and zoom works on turned photos too.
+- I'm feeling lucky and Swipe review no longer let the page behind them scroll either.
+
 ## 2.12.1 — 2026-12-21
 
 On Check Claude's suggestions, the buttons at the top of a card now act only on the photos the card shows. Before, "Keep all" kept the tag on every photo waiting with it, so a card showing 60 photos could change 300. The buttons now say how many they change ("Keep on these 60"), the card says "Showing 60 of 300 photos", and once those are done the next photos come in by themselves.
