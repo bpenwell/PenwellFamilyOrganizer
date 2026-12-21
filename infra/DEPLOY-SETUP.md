@@ -46,23 +46,16 @@ Still in CloudShell. These never go into GitHub or the repository.
 
 ```
 git clone --depth 1 https://github.com/bpenwell/PenwellFamilyOrganizer && cd PenwellFamilyOrganizer
-python3 website/make_licence_key.py
+python3 infra/deploy.py secrets
 ```
 
-It prints the licence signing key and the `aws ssm put-parameter ...` command that stores it: run that
-command, and **save the private key somewhere safe offline** (a password manager). Without it no new
-licence keys can be made. Then:
+It makes the session key and the **licence signing key** and stores them in SSM Parameter Store. It shows
+the licence signing key once: **copy both lines into a password manager right away.** Without the private
+key no new licence keys can be made (keys already sold keep working); the public key goes into the app.
 
-```
-aws ssm put-parameter --type SecureString --name /handdowndrive/session-key --value "$(openssl rand -hex 32)"
-aws ssm put-parameter --type SecureString --name /handdowndrive/stripe-secret-key --value rk_live_PASTE_HERE
-aws ssm put-parameter --type SecureString --name /handdowndrive/stripe-webhook-secret --value whsec_pending
-```
-
-* `rk_live_...` is a Stripe **restricted key** with only *Checkout Sessions: Write*
-  (Stripe › Developers › API keys › Create restricted key). Never the full secret key.
-* `whsec_pending` is a placeholder so the first deploy starts. The real one comes from the Stripe webhook,
-  which needs the site's address (see "After the first deploy").
+It then asks for a Stripe **restricted key** (Stripe › Developers › API keys › Create restricted key: *Checkout
+Sessions: Write*, everything else *None*; never the full secret key). Test mode (`rk_test_…`) is fine to start.
+It also stores a placeholder webhook secret so the first deploy starts; step 7 replaces it.
 
 ## 5. Tell GitHub the role names (1 minute)
 
@@ -79,21 +72,45 @@ GitHub › **Actions › Website and infra › Run workflow** (branch `main`). E
 `website/` or `infra/` deploys again. The run's summary shows the stack outputs: the site address
 (`https://....cloudfront.net` until the domain is set up) and the Stripe webhook URL.
 
-## After the first deploy
+## 7. After the first deploy: Stripe (2 minutes)
 
-* **Stripe webhook**: Stripe › Developers › Webhooks › Add endpoint at the `StripeWebhookUrl` output, events
-  `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `charge.refunded`,
-  `charge.dispute.closed`. Put its signing secret in place of the placeholder:
-  `aws ssm put-parameter --overwrite --type SecureString --name /handdowndrive/stripe-webhook-secret --value whsec_...`
-  then re-run the workflow (the function reads secrets when it starts).
+Back in CloudShell (in the `PenwellFamilyOrganizer` folder from step 4; `git pull` if it's been a while):
+
+```
+python3 infra/deploy.py stripe
+```
+
+It asks once for the Stripe **secret key** (`sk_…`, same page as step 4; used for that minute only, never
+saved), makes the two products, adds the webhook at the site's address with the four events the site
+handles, stores the webhook's signing secret and restarts the API. Nothing to copy by hand.
+
+To switch from test mode to live later, run it again with the live keys.
+
+## 8. Everything else, and what's left
+
+```
+python3 infra/deploy.py check
+```
+
+lists what's still missing before taking real orders, and checks the live site answers. The usual items:
+
+* **Business details** for the terms, privacy and refunds pages: `python3 infra/deploy.py setup` fills
+  them in (and finds the domain's Route 53 zone); commit the changed files, and merging deploys them.
 * **Domain** `handdowndrive.com`: register it in **Route 53 › Registered domains** (about $15 a year; Route 53
-  makes its hosted zone). Put the zone's id (`Z...`, Route 53 › Hosted zones) in `infra/cdk.json` as
-  `hostedZoneId` and deploy: the stack adds the certificate, `handdowndrive.com` and `www.`, and the SES
-  email records, and sends mail from `hello@handdowndrive.com`. A domain bought elsewhere: point its name
-  servers at a Route 53 hosted zone you create, then the same.
-* **SES production access**: new accounts can only email verified addresses. SES › Account dashboard ›
-  Request production access (transactional emails: licence keys after purchase). Approval takes about a day.
-* `alertEmail` in `infra/cdk.json` turns on the $5 a month budget alarm.
+  makes its hosted zone). `setup` puts the zone's id in `infra/cdk.json` (or copy the `Z...` id from Route 53 ›
+  Hosted zones into `hostedZoneId`); deploy and the stack adds the certificate, `handdowndrive.com` and `www.`,
+  and the SES email records, and sends mail from `hello@handdowndrive.com`. A domain bought elsewhere: point
+  its name servers at a Route 53 hosted zone you create, then the same. Then run `deploy.py stripe` once
+  more, so the webhook moves to the new address.
+* **SES production access**: new accounts can only email verified addresses, so buyers wouldn't get their
+  keys. SES › Account dashboard › Request production access: *Transactional*, and say something like
+  "Licence keys and sign-in links for buyers of Hand-Down Drive, a desktop photo app; only people who bought
+  or asked for a sign-in link are emailed; about 100 a month." Approval takes about a day.
+* **Budget alarm**: add the repository variable `ALERT_EMAIL` (your email; kept out of the public repo) and
+  the next deploy emails you at 80% of $5 a month.
+* **Test, then go live**: buy with card `4242 4242 4242 4242` in test mode, check the key email, refund it in
+  Stripe and check the key is taken back. Then `deploy.py stripe` with live keys, one real purchase with your
+  own card, and refund it.
 
 ## Taking access away
 

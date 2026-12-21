@@ -17,3 +17,5 @@ _PhotoLibrary/
 # face models are downloaded by CI / on first use, not committed
 familyphotos/models/
 *.onnx
+# the website's own logo pictures (made by website/tools/make_og.py) are not photos
+!website/site/assets/*.png
