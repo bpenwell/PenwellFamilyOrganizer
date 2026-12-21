@@ -16,6 +16,8 @@ button.ph-source.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--a
 .ph-source-icon { font-size: 22px; }
 .ph-waiting, .ph-warn { padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 10%, var(--panel)); margin: 6px 0; }
 .ph-waiting b { display: block; margin-bottom: 2px; }
+.ph-waiting .ph-state { font-weight: 400; color: var(--muted); }
+.ph-waiting button { margin-top: 6px; }
 .ph-warn ul { margin: 6px 0 0; padding-left: 20px; }
 .ph-none, .ph-reading, .ph-connected, .ph-active { display: flex; gap: 10px; align-items: center; padding: 10px 0; flex-wrap: wrap; }
 .ph-reading .small { flex-basis: 100%; }

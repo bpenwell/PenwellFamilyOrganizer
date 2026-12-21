@@ -345,7 +345,7 @@ def save_details(lib: Library, name: str, fields: dict, links: list[dict] | None
             if not other or _key(other) == _key(stored):
                 continue
             if kind not in LINK_KINDS:
-                raise ValueError(f'"{kind}" is not a kind of relationship Kinshelf knows.')
+                raise ValueError(f'"{kind}" is not a kind of relationship Hand-Down Drive knows.')
             if several_people(other):
                 raise ValueError(f'"{other}" looks like several people. Add one link per person.')
             o = find(lib, other)

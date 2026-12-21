@@ -75,7 +75,7 @@ function vaultShowRecovery(code, first) {
       h('div', { class: 'row' }, h('button', { onclick: async (e) => {
         try { await navigator.clipboard.writeText(code); e.currentTarget.textContent = 'Copied'; } catch (x) { toast('Select the code and press Ctrl+C.'); }
       } }, 'Copy')),
-      h('p', { class: 'small warn' }, 'Keep it somewhere that isn\'t on this drive (a note in your wallet, a password manager). Without the passcode or this code, hidden photos can\'t be opened by anyone, Kinshelf included.'),
+      h('p', { class: 'small warn' }, 'Keep it somewhere that isn\'t on this drive (a note in your wallet, a password manager). Without the passcode or this code, hidden photos can\'t be opened by anyone, Hand-Down Drive included.'),
       h('label', { class: 'check' }, ok, ' I\'ve written it down somewhere safe')),
     () => [go], 'sticky');
     go.addEventListener('click', close);
@@ -114,7 +114,7 @@ function vaultUnlockDialog() {
     const unlockBtn = h('button', { class: 'primary', onclick: (e) => submit(e.currentTarget) }, 'Unlock');
     for (const inp of [pass, code]) inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(unlockBtn); });
     const close = modal('Unlock hidden photos', h('div', { class: 'vault-form' }, field, err, h('p', {}, swap),
-      h('p', { class: 'small muted' }, `It locks again by itself after ${(VAULT.status && VAULT.status.auto_lock_minutes) || 15} minutes without use, and when Kinshelf closes.`)),
+      h('p', { class: 'small muted' }, `It locks again by itself after ${(VAULT.status && VAULT.status.auto_lock_minutes) || 15} minutes without use, and when Hand-Down Drive closes.`)),
     (c) => [h('button', { onclick: c }, 'Cancel'), unlockBtn]);
     draw();
     onGone(err, () => { if (!done) resolve(false); });
@@ -207,7 +207,7 @@ window.viewVault = async function viewVault(v) {
   const about = h('details', { class: 'vault-about' }, h('summary', {}, 'How hiding keeps photos out of copies of the drive'),
     h('ul', { class: 'small' },
       h('li', {}, 'A hidden photo is encrypted (AES-256) into _PhotoLibrary\\Vault on this drive. The original file, its preview and everything the catalog knew about it (name, folder, date, place, tags, faces, stories) are removed from the library and the drive.'),
-      h('li', {}, 'Whoever copies the drive gets the locked vault only. Without the passcode or the recovery code it can\'t be opened, by Kinshelf or anything else.'),
+      h('li', {}, 'Whoever copies the drive gets the locked vault only. Without the passcode or the recovery code it can\'t be opened, by Hand-Down Drive or anything else.'),
       h('li', {}, 'Copies made before a photo was hidden still have it. Hiding can\'t take it back from those.'),
       h('li', {}, 'Someone with a copy can see that a vault exists and roughly how big it is, and could delete it from their copy. Your own drive is not affected.'),
       h('li', {}, 'Forget the passcode and lose the recovery code, and the hidden photos are gone for good.')));

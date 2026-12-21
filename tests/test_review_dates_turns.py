@@ -241,6 +241,8 @@ def test_turned_photo_stays_turned_in_the_grid_and_after_reload(page):
     page.wait_for_selector(".cell")
     cell = '.cell img[alt="IMG_1001.jpg"]'
     size = lambda sel: page.evaluate(f"(() => {{ const i = document.querySelector({sel!r}); return [i.naturalWidth, i.naturalHeight]; }})()")
+    # the tile's img is in the page before its picture has loaded (naturalWidth is 0 until then)
+    page.wait_for_function(f"(() => {{ const i = document.querySelector({cell!r}); return i && i.complete && i.naturalWidth > 0; }})()")
     w, hgt = size(cell)
     assert w > hgt  # a landscape sample
     page.locator(cell).click()

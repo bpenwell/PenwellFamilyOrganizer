@@ -1,5 +1,10 @@
 name: Website and infra
 
+# Tests and `cdk synth` always. With the AWS roles set up (infra/DEPLOY-SETUP.md) and their ARNs in the
+# repository variables AWS_DEPLOY_ROLE_ARN / AWS_PLAN_ROLE_ARN, pull requests also show `cdk diff`, and
+# main (or a manual run on main) deploys the HandDownDriveSite CloudFormation stack. No AWS keys are stored:
+# GitHub's OpenID Connect token is swapped for short-lived role credentials.
+
 on:
   push:
     branches: [main]
@@ -10,6 +15,11 @@ on:
 
 permissions:
   contents: read
+
+env:
+  AWS_REGION: us-east-1          # CloudFront certificates must be in us-east-1
+  CDK_DISABLE_CLI_TELEMETRY: "true"
+  CDK_VERSION: "2"
 
 jobs:
   website:
@@ -29,6 +39,68 @@ jobs:
         run: python -m pytest -q infra/tests
       - name: CDK synth (no AWS account needed)
         working-directory: infra
-        run: npx -y aws-cdk@2 synth --quiet
-        env:
-          CDK_DISABLE_CLI_TELEMETRY: "true"
+        run: npx -y aws-cdk@${{ env.CDK_VERSION }} synth --quiet
+      - name: Go-live checklist (informational)
+        run: python website/preflight.py || true
+
+  diff:
+    name: What a merge would change (cdk diff)
+    needs: website
+    if: github.event_name == 'pull_request' && vars.AWS_PLAN_ROLE_ARN != '' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install -r infra/requirements.txt
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: cdk diff
+        working-directory: infra
+        run: npx -y aws-cdk@${{ env.CDK_VERSION }} diff HandDownDriveSite 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy to AWS (CloudFormation)
+    needs: website
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.AWS_DEPLOY_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-website
+      cancel-in-progress: false   # never stop a CloudFormation update halfway
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install -r infra/requirements.txt
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: cdk deploy
+        working-directory: infra
+        run: >
+          npx -y aws-cdk@${{ env.CDK_VERSION }} deploy HandDownDriveSite
+          --require-approval never --outputs-file cdk-outputs.json
+      - name: Stack outputs
+        working-directory: infra
+        run: |
+          echo '### HandDownDriveSite outputs' >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          cat cdk-outputs.json >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"

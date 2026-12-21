@@ -1,0 +1,111 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Hand-Down Drive: lets GitHub Actions in one repository deploy the website with AWS CDK, with no stored
+  AWS keys (GitHub OpenID Connect). Launch once, in us-east-1, from the CloudFormation console.
+  See infra/DEPLOY-SETUP.md.
+
+Parameters:
+  GitHubRepo:
+    Type: String
+    Default: bpenwell/PenwellFamilyOrganizer
+    Description: owner/name of the only repository allowed to use these roles
+  DeployBranch:
+    Type: String
+    Default: main
+    Description: only workflows running on this branch can deploy
+  CreateOidcProvider:
+    Type: String
+    AllowedValues: ["yes", "no"]
+    Default: "yes"
+    Description: >-
+      "no" if this account already has the token.actions.githubusercontent.com identity provider
+      (IAM > Identity providers); a second one can't be made.
+  CdkQualifier:
+    Type: String
+    Default: hnb659fds
+    Description: the CDK bootstrap qualifier (leave as is unless you bootstrapped with --qualifier)
+
+Conditions:
+  MakeProvider: !Equals [!Ref CreateOidcProvider, "yes"]
+
+Resources:
+  GitHubOidc:
+    Type: AWS::IAM::OIDCProvider
+    Condition: MakeProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+      # AWS no longer checks this thumbprint for GitHub (it trusts GitHub's certificate authority),
+      # but the field is still required.
+      ThumbprintList: [6938fd4d98bab03faadb97b34396831e3780aea1]
+      Tags: [{Key: app, Value: handdowndrive}]
+
+  # Deploys: only from the deploy branch of the one repository. It can do nothing itself except pass
+  # through to the roles `cdk bootstrap` made, which run CloudFormation; so every change is a stack update.
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: HandDownDrive-GitHubDeploy
+      Description: GitHub Actions deploys of the Hand-Down Drive website (CDK)
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubRepo}:ref:refs/heads/${DeployBranch}
+      Policies:
+        - PolicyName: use-cdk-bootstrap-roles
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: sts:AssumeRole
+                Resource:
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-${CdkQualifier}-deploy-role-${AWS::AccountId}-*
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-${CdkQualifier}-file-publishing-role-${AWS::AccountId}-*
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-${CdkQualifier}-image-publishing-role-${AWS::AccountId}-*
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-${CdkQualifier}-lookup-role-${AWS::AccountId}-*
+      Tags: [{Key: app, Value: handdowndrive}]
+
+  # Pull requests: read-only. Shows `cdk diff` (what a merge would change) and can't change anything.
+  # GitHub gives no token to pull requests from forks, so only branches in the repository get here.
+  PlanRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: HandDownDrive-GitHubPlan
+      Description: GitHub Actions read-only cdk diff on pull requests (Hand-Down Drive website)
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubRepo}:pull_request
+      Policies:
+        - PolicyName: cdk-lookup-only
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: sts:AssumeRole
+                Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-${CdkQualifier}-lookup-role-${AWS::AccountId}-*
+      Tags: [{Key: app, Value: handdowndrive}]
+
+Outputs:
+  DeployRoleArn:
+    Description: paste into the GitHub repository variable AWS_DEPLOY_ROLE_ARN
+    Value: !GetAtt DeployRole.Arn
+  PlanRoleArn:
+    Description: paste into the GitHub repository variable AWS_PLAN_ROLE_ARN
+    Value: !GetAtt PlanRole.Arn
