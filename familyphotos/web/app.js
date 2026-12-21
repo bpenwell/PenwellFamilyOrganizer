@@ -1448,6 +1448,12 @@ document.addEventListener('keydown', (e) => {
   if (it && viewerReview && e.key === 'Delete') { e.preventDefault(); viewerDelete(it, viewerReview === 'archive'); }
   if ((e.key === 'i' || e.key === 'I') && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); toggleViewerInfo(); }
   if ((e.key === 'l' || e.key === 'L') && !e.ctrlKey && !e.metaKey && $('.viewer').livePlay) { e.preventDefault(); $('.viewer').livePlay(); }
+  const zst = $('.viewer .stage');
+  if (zst && zst._zoomBy && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (e.key === '+' || e.key === '=') { e.preventDefault(); zst._zoomBy(1.25); }
+    if (e.key === '-' || e.key === '_') { e.preventDefault(); zst._zoomBy(0.8); }
+    if (e.key === '0') { e.preventDefault(); zst._zoomReset(); }
+  }
   if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && $('.viewer')._turn) { e.preventDefault(); $('.viewer')._turn(e.shiftKey ? -1 : 1); }
 });
 // the details panel beside the photo: hidden, the photo gets the whole screen (remembered on this computer)
@@ -1538,6 +1544,7 @@ async function renderViewer() {
       h('button', { class: 'vinfo-toggle', onclick: toggleViewerInfo, 'aria-label': 'Show or hide the details', title: 'Show or hide the details (key I). Hidden, the photo gets the whole screen.' }, 'ⓘ')),
     info);
   v.classList.toggle('info-off', !PREF.get('vinfo', true));
+  if (it.kind === 'photo') addZoom(v.querySelector('.stage'), media);
   const d = await guard(() => api(`/api/photo/${it.id}`));
   if (!d || vItems()[viewerIdx] !== it) return;
   if (d.live) addLivePlay(v, it, media);
@@ -1700,6 +1707,64 @@ function addRotate(v, it, media, d) {
   v._turn = turn;
   show();
   add(stage, bar);
+}
+
+// ---------------------------------------------------------------- zoom with the mouse wheel
+// Wheel up zooms in towards the pointer, wheel down zooms back out; drag moves a zoomed photo around and a
+// double-click (or key 0) fits it again. Uses the CSS scale/translate properties, so it stacks with a turn
+// (which sets transform) instead of undoing it. A new photo starts fitted.
+const ZOOM_MAX = 8;
+function addZoom(stage, media) {
+  if (!stage || !media) return;
+  let s = 1, tx = 0, ty = 0;
+  const show = () => {
+    media.style.scale = s === 1 ? '' : String(s);
+    media.style.translate = s === 1 ? '' : `${tx}px ${ty}px`;
+    stage.classList.toggle('zoomed', s > 1);
+  };
+  // keep the photo covering its side of the screen: no dragging it off into the dark
+  const clamp = () => {
+    const sw = stage.clientWidth, sh = stage.clientHeight;
+    const w = media.offsetWidth * s, hgt = media.offsetHeight * s;
+    const mx = Math.max(0, (w - sw) / 2), my = Math.max(0, (hgt - sh) / 2);
+    tx = Math.min(mx, Math.max(-mx, tx)); ty = Math.min(my, Math.max(-my, ty));
+  };
+  const zoomTo = (ns, cx, cy) => {
+    ns = Math.min(ZOOM_MAX, Math.max(1, ns));
+    if (ns === s) return;
+    if (ns === 1) { s = 1; tx = 0; ty = 0; show(); return; }
+    // the point of the photo under the pointer stays under the pointer
+    const r = media.getBoundingClientRect();
+    const mx = cx - (r.left + r.width / 2), my = cy - (r.top + r.height / 2);
+    tx += mx * (1 - ns / s); ty += my * (1 - ns / s);
+    s = ns; clamp(); show();
+  };
+  stage.addEventListener('wheel', (e) => {
+    if (e.target.closest('button, .rotate-tools, .crop-box, video')) return;
+    e.preventDefault();
+    const px = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+    // a mouse notch (about 100) is a 25% step; a trackpad's small steps and pinch (Ctrl) zoom smoothly
+    zoomTo(s * Math.exp(-Math.max(-100, Math.min(100, px)) * (e.ctrlKey ? 0.01 : 0.00223)), e.clientX, e.clientY);
+  }, { passive: false });
+  let drag = null;
+  media.addEventListener('pointerdown', (e) => {
+    if (s === 1 || e.button !== 0) return;
+    e.preventDefault();
+    drag = { x: e.clientX - tx, y: e.clientY - ty };
+    media.setPointerCapture(e.pointerId);
+    stage.classList.add('dragging');
+  });
+  media.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    tx = e.clientX - drag.x; ty = e.clientY - drag.y; clamp(); show();
+  });
+  const end = () => { drag = null; stage.classList.remove('dragging'); };
+  media.addEventListener('pointerup', end);
+  media.addEventListener('pointercancel', end);
+  media.addEventListener('dragstart', (e) => { if (s > 1) e.preventDefault(); });
+  media.addEventListener('dblclick', (e) => { if (s > 1) zoomTo(1); else zoomTo(2.5, e.clientX, e.clientY); });
+  stage._zoomReset = () => zoomTo(1);
+  stage._zoomBy = (f) => { const r = stage.getBoundingClientRect(); zoomTo(s * f, r.left + r.width / 2, r.top + r.height / 2); };
 }
 
 // ---------------------------------------------------------------- crop by hand
