@@ -169,7 +169,8 @@ Settings (environment variables; secrets come from SSM in AWS):
 | `KINSHELF_PAYMENTS=stripe` | turn Stripe on (`mock` locally) |
 | `STRIPE_SECRET_KEY` | `sk_test_…` / `sk_live_…`, or a restricted key with Checkout Sessions write. SSM: `<prefix>/stripe-secret-key` |
 | `STRIPE_WEBHOOK_SECRET` | `whsec_…` of the webhook endpoint. SSM: `<prefix>/stripe-webhook-secret` |
-| `STRIPE_PRODUCTS` | `personal=kinshelf_personal,family=kinshelf_family` (the default) |
+| `STRIPE_PRODUCTS` | only the ones that differ from the defaults `personal=kinshelf_personal,family=kinshelf_family,drive-2tb=handdown_drive_2tb,drive-5tb=handdown_drive_5tb` |
+| `KINSHELF_ORDERS_EMAIL` | who sets up and ships drives: gets one email per paid drive order, with the address |
 | `STRIPE_AUTOMATIC_TAX` | `1` to add sales tax / VAT with Stripe Tax (needs a tax registration first) |
 | `STRIPE_PROMO_CODES` | `1` to show "Add promotion code" on Stripe's page |
 

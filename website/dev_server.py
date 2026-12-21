@@ -113,7 +113,7 @@ def main(argv=None):
         s.stripe_webhook_secret = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
         if os.environ.get("STRIPE_PRODUCTS"):
             from kinshelf_web.config import parse_prices
-            s.stripe_products = parse_prices(os.environ["STRIPE_PRODUCTS"])
+            s.stripe_products = {**s.stripe_products, **parse_prices(os.environ["STRIPE_PRODUCTS"])}
     app = App(s)
     srv = ThreadingHTTPServer((a.host, a.port), make_handler(app))
     if a.stripe:

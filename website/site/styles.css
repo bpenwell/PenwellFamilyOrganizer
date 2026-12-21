@@ -46,6 +46,7 @@ h3 { font-size: 24px; }
 .bar nav a { white-space: nowrap; }
 /* tablet widths: keep the nav on one line */
 @media (max-width: 1040px) { .bar nav a[href="#features"], .bar nav a[href="#cloud"], .bar nav a[href="#faq"] { display: none; } }
+@media (max-width: 1320px) and (min-width: 1041px) { .bar nav a[href="#cloud"] { display: none; } }
 
 /* buttons: stamped, chunky */
 .btn { display: inline-block; cursor: pointer; border: 3px solid var(--ink); background: var(--rust); color: #fff8ec;
@@ -223,3 +224,14 @@ label.consent { display: flex; gap: 10px; align-items: flex-start; text-transfor
   font: 15px/1.45 var(--body); margin-top: 18px; }
 label.consent input { margin-top: 3px; width: 18px; height: 18px; flex: none; }
 .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+
+/* Drives we set up and ship (#drives) */
+.tiers.drives { grid-template-columns: repeat(2, minmax(0, 420px)); justify-content: center; min-height: 0; }
+@media (max-width: 900px) { .tiers.drives { grid-template-columns: 1fr; } }
+.drive-steps { display: flex; flex-wrap: wrap; gap: 12px 28px; margin-top: 22px; font: 16px/1.4 var(--body); }
+.drive-steps b { display: inline-flex; width: 28px; height: 28px; border-radius: 50%; background: var(--rust); color: #fff;
+  align-items: center; justify-content: center; font: 900 14px var(--mono); margin-right: 8px; }
+.drive-sw { display: grid; gap: 6px; font: 700 14px var(--mono); margin-bottom: 16px; }
+.drive-sw select { font: 16px var(--body); padding: 10px; border: 2px solid var(--ink); border-radius: 4px; background: #fff; }
+#drives-fine { text-align: center; margin-top: 22px; }
+.tier.drive { color: var(--ink); }
