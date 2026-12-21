@@ -2,6 +2,14 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.13.0 — 2026-12-21
+
+New ways to sort the Photos tab. Next to Newest first and Oldest first, the sort menu now has Shuffle, which deals your photos out in a random order (press 🔀 Shuffle again for a new one), plus Favorites first, This time of year and Most people first. This time of year shows photos taken around today's date from every year, so in December you see every Christmas at once. Most people first puts the big family group photos on top.
+
+- A shuffled list stays the same as you scroll, open photos and come back, or refresh the page, so nothing repeats or goes missing.
+- The new sorts work with any search or filter, and show one heading over the photos instead of month headings.
+- The ⓘ next to the menu explains each sort.
+
 ## 2.12.1 — 2026-12-21
 
 On Check Claude's suggestions, the buttons at the top of a card now act only on the photos the card shows. Before, "Keep all" kept the tag on every photo waiting with it, so a card showing 60 photos could change 300. The buttons now say how many they change ("Keep on these 60"), the card says "Showing 60 of 300 photos", and once those are done the next photos come in by themselves.
