@@ -639,6 +639,97 @@ def test_live_photo_clip_goes_with_its_photo_on_another_phone(setup):
     assert by["IMG_0001.JPG"] != "new" and by["IMG_0001.MOV"] != "new" and by["IMG_0001.AAE"] != "new", by
 
 
+# ------------------------------------------------------------------ two-way progress, parallel uploads
+def test_wifi_phone_and_computer_tell_each_other_where_they_are(wifi):
+    lib, rx = wifi
+    t = rx.token
+    st, raw = _req(rx, "POST", f"/{t}/state", json.dumps({"session": "abc", "phase": "preparing"}))
+    assert st == 200, raw
+    pc = json.loads(raw)
+    assert pc["on"] and pc["added"] == 0 and pc["library_added"] == 0 and pc["adding"] is False
+    p = rx.status()["phones"][0]
+    assert p["phase"] == "preparing" and p["device"] == "iPhone" and p["session"] == "abc"
+    _req(rx, "POST", f"/{t}/state", json.dumps({"session": "abc", "phase": "sending", "total": 800, "have": 20,
+                                                 "bytes_total": 4_000_000_000, "bytes_sent": 0, "sent": 0}))
+    rx.phones["abc"]["_t"] -= 4  # four seconds later, 40 MB sent
+    _req(rx, "POST", f"/{t}/state", json.dumps({"session": "abc", "bytes_sent": 40_000_000, "sent": 12}))
+    p = rx.status()["phones"][0]
+    assert p["phase"] == "sending" and p["sent"] == 12 and p["total"] == 800 and p["have"] == 20
+    assert 9_000_000 < p["rate"] < 11_000_000 and 350 < p["secs_left"] < 420 and not p["stale"]
+    rx.phones["abc"]["at"] -= rx.PHONE_STALE + 1  # the phone went quiet mid-send (screen locked)
+    assert rx.status()["phones"][0]["stale"]
+    # junk is turned away or ignored
+    assert _req(rx, "POST", f"/{t}/state", b"[1]")[0] == 400
+    assert _req(rx, "POST", f"/{t}/state", b"x" * 30_000)[0] == 413
+    _req(rx, "POST", f"/{t}/state", json.dumps({"session": "<b>", "phase": "rm -rf", "total": "lots"}))
+    assert {q["session"] for q in rx.status()["phones"]} == {"abc", "b"}
+    assert next(q for q in rx.status()["phones"] if q["session"] == "b")["phase"] == "choosing"
+
+
+def test_wifi_takes_several_files_at_once_and_adds_them_while_still_open(wifi, tmp_path):
+    lib, rx = wifi
+    t = rx.token
+    quiet = []
+    rx.QUIET_ADD = 0.5
+    rx.on_quiet = lambda folders, n: quiet.append((folders, n)) or True
+    blobs = [_photo_bytes(tmp_path, f"IMG_{6000 + i}.JPG", color=(i * 9 % 255, 40, 200 - i)) for i in range(12)]
+    results = [None] * len(blobs)
+
+    def up(i):
+        results[i] = _req(rx, "POST", f"/{t}/upload?name=IMG_{6000 + i}.JPG&size={len(blobs[i])}&offset=0", blobs[i])
+
+    ths = [threading.Thread(target=up, args=(i,)) for i in range(len(blobs))]
+    for th in ths:
+        th.start()
+    for th in ths:
+        th.join(20)
+    assert all(r and r[0] == 200 for r in results), results
+    paths = {json.loads(r[1])["path"] for r in results}
+    assert len(paths) == 12 and rx.added == 12
+    for _ in range(60):
+        if quiet:
+            break
+        time.sleep(0.1)
+    assert quiet and quiet[0][1] == 12 and quiet[0][0] == ["From phones/iPhone/2025-05"]
+    assert rx.unscanned == 0
+    rx.library_done(12)
+    assert json.loads(_req(rx, "POST", f"/{t}/state", b"{}")[1])["library_added"] == 12
+
+
+def test_wifi_tries_the_library_add_again_when_a_scan_is_busy(wifi, tmp_path):
+    lib, rx = wifi
+    rx.QUIET_ADD = 0.2
+    calls = []
+    rx.on_quiet = lambda folders, n: (calls.append(n), len(calls) > 1)[1]
+    data = _photo_bytes(tmp_path)
+    assert _req(rx, "POST", f"/{rx.token}/upload?name=IMG_5000.JPG&size={len(data)}&offset=0", data)[0] == 200
+    for _ in range(80):
+        if len(calls) >= 2 and not rx.unscanned:
+            break
+        time.sleep(0.1)
+    assert calls[:2] == [1, 1] and rx.unscanned == 0
+
+
+def test_api_wifi_adds_photos_to_the_library_before_finish(base, tmp_path):
+    url, lib = base
+    from familyphotos import server as srv_mod
+
+    st, raw, _ = call(url, "/api/phones/wifi/start", {"dest": "From phones"})
+    assert st == 200, raw
+    rx = srv_mod.STATE.wifi
+    rx.QUIET_ADD = 0.3
+    data = _photo_bytes(tmp_path, "IMG_8100.JPG")
+    assert _req(rx, "POST", f"/{rx.token}/upload?name=IMG_8100.JPG&size={len(data)}&offset=0", data)[0] == 200
+    for _ in range(150):
+        if rx.in_library:
+            break
+        time.sleep(0.1)
+    assert rx.in_library == 1 and rx.on
+    assert lib.conn().execute("SELECT COUNT(*) FROM photos WHERE filename='IMG_8100.JPG'").fetchone()[0] == 1
+    w = _get(url, "/api/phones/wifi")
+    assert w["in_library"] == 1 and w["on"]
+
+
 SHORTCUTS = "Shortcuts/2607.0.2 CFNetwork/1568 Darwin/24.0.0"
 
 

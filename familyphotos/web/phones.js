@@ -296,6 +296,42 @@ function phDone(st, box) {
 }
 
 // ---------------------------------------------------------------- over Wi-Fi
+const phSecs = (s) => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : s >= 90 ? `${Math.round(s / 60)} min` : `${Math.max(1, Math.round(s))} seconds`;
+
+// what one phone says it is doing (its page reports it every second or so while it works)
+function phWifiPhone(p, w) {
+  const who = p.device || 'The phone';
+  const n = Math.max(0, p.total - p.have - (p.skipped || 0));
+  const pulse = () => h('span', { class: 'ph-pulse', 'aria-hidden': 'true' });
+  const card = (cls, ...kids) => h('div', { class: `ph-phone ${cls}`, 'data-phase': p.phase }, ...kids);
+  if (p.phase === 'choosing') return card('', pulse(), `${who} is choosing photos…`);
+  if (p.phase === 'preparing') {
+    return card('', h('div', {}, pulse(), h('b', {}, `${who} is getting the photos ready to send (${phSecs(p.for_s)} so far)`)),
+      h('div', { class: 'small muted' }, 'After Add is tapped, the phone copies every picked photo before it can send any. With hundreds of photos, or videos, that takes a few minutes. Nothing arrives here until it\'s done.'));
+  }
+  if (p.phase === 'checking') return card('', pulse(), `${who} picked ${p.total.toLocaleString()}. Checking which are new…`);
+  if (p.phase === 'picker_failed') {
+    return card('ph-warn', h('b', {}, `${who}'s photo picker closed without handing over the photos.`),
+      h('div', { class: 'small' }, 'Usually the phone ran out of space while copying them, or photos kept in iCloud couldn\'t be downloaded. Pick fewer at a time (about 100). Closing the tab on the phone gives back the space it used.'));
+  }
+  if (p.phase === 'sending') {
+    // the Kinshelf shortcut (whole years) counts files, not bytes
+    const pct = p.bytes_total ? Math.min(100, (p.bytes_sent / p.bytes_total) * 100) : n ? Math.min(100, (p.sent / n) * 100) : 0;
+    const bar = h('div', { class: 'bar big' }, h('i', { style: { width: `${pct.toFixed(1)}%` } }));
+    const line = `Receiving ${Math.min(n, p.sent + 1).toLocaleString()} of ${n.toLocaleString()} from ${who}` + (p.label ? ` (${p.label})` : '');
+    const sub = [p.bytes_total ? `${fmtBytes(p.bytes_sent)} of ${fmtBytes(p.bytes_total)}` : '',
+      p.bytes_total ? (p.secs_left != null ? `about ${phSecs(p.secs_left)} left` : 'working out the time left…') : '',
+      p.have ? `${p.have.toLocaleString()} already here` : '', p.failed ? `${p.failed} failed` : ''].filter(Boolean).join(' · ');
+    return card(p.stale ? 'stale' : '', h('div', { class: 'ph-line' }, line), bar, h('div', { class: 'small muted' }, sub),
+      p.stale ? h('div', { class: 'ph-warn small' }, `${who} hasn't sent anything for ${phSecs(p.quiet_s)}. Its screen may have turned off: unlock it and keep the page open. If the page was closed, scan the code again and pick the same photos: what's already here is skipped and a half-sent file carries on.`) : null);
+  }
+  if (p.phase === 'done' || p.phase === 'stopped') {
+    const sent = p.sent.toLocaleString();
+    return card('ph-phone-done', `✓ ${who} finished: ${sent} sent` + (p.have ? `, ${p.have.toLocaleString()} were already here` : '') + (p.failed ? `, ${p.failed} didn't make it` : '') + '.');
+  }
+  return null;
+}
+
 async function phWifi(body, box, info) {
   const el = h('div', { class: 'ph-wifi' }, h('div', { class: 'muted small' }, 'Turning on Wi-Fi import…'));
   add(body, el);
@@ -354,10 +390,15 @@ async function phWifi(body, box, info) {
         h('button', { onclick: () => window.phonesPanel(box) }, 'Turn it on again')));
       return false;
     }
-    put(status, w.active.length
-      ? w.active.map((a) => h('div', { class: 'ph-active' }, h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), `Receiving ${a.name} · ${Math.round((a.done / Math.max(1, a.size)) * 100)}%`))
-      : w.phone_seen ? h('div', { class: 'ph-connected' }, `✓ ${(w.devices || []).join(', ') || 'A phone'} connected. Waiting for photos…`)
-        : h('div', { class: 'ph-none' }, h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), 'Waiting for the phone…'));
+    const phones = (w.phones || []).filter((p) => p.phase !== 'cancelled');
+    put(status, phones.length ? phones.map((p) => phWifiPhone(p, w)) : null,
+      w.active.length
+        ? h('div', { class: 'ph-active-list small muted' }, w.active.slice(0, 4).map((a) => h('div', { class: 'ph-active' }, h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), `Receiving ${a.name} · ${Math.round((a.done / Math.max(1, a.size)) * 100)}%`)))
+        : phones.length ? null
+          : w.phone_seen ? h('div', { class: 'ph-connected' }, `✓ ${(w.devices || []).join(', ') || 'A phone'} connected. Waiting for photos…`)
+            : h('div', { class: 'ph-none' }, h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), 'Waiting for the phone…'),
+      w.scanning ? h('div', { class: 'ph-adding small' }, h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), 'Adding what came in to your library…')
+        : w.in_library ? h('div', { class: 'small muted ph-inlib' }, `✓ ${plural(w.in_library, 'photo is', 'photos are')} in your library already.`) : null);
     put(hint,
       w.firewall_hint ? h('div', { class: 'ph-warn' }, h('b', {}, 'Phone can\'t reach the computer?'),
         h('ul', { class: 'small' },
@@ -366,12 +407,8 @@ async function phWifi(body, box, info) {
           h('li', {}, 'In Windows Settings › Network & internet › Wi-Fi, set this network to Private network.'))) : null,
       !w.private ? h('div', { class: 'ph-warn small' }, 'This computer\'s address doesn\'t look like a home network. Wi-Fi import works on home Wi-Fi, not on public or office networks.') : null);
     const yp = w.years && w.years.plan;
-    put(years, yp && yp.phase !== 'ready' ? h('div', { class: 'ph-years' },
-      h('div', {}, h('b', {}, yp.phase === 'done' ? `Whole years ${yp.label}: done` : yp.quiet ? `Whole years ${yp.label}: paused on the phone` : `Whole years ${yp.label}: ${yp.done.toLocaleString()} of ${yp.total.toLocaleString()}`),
-        h('span', { class: 'muted' }, [yp.sent ? ` · ${yp.sent.toLocaleString()} sent` : '', yp.have ? ` · ${yp.have.toLocaleString()} already here` : '', yp.failed ? ` · ${yp.failed.toLocaleString()} didn't make it` : ''].join(''))),
-      h('progress', { max: Math.max(1, yp.total), value: Math.min(yp.done, yp.total) }),
-      yp.quiet ? h('div', { class: 'small muted' }, 'The shortcut on the phone stopped (the phone may have locked). On the phone, tap Carry on sending.') : null)
-      : w.years && w.years.counts && w.years.counts.length && !yp ? h('div', { class: 'small muted ph-years' }, `The phone counted ${w.years.counts.reduce((a, r) => a + r.count, 0).toLocaleString()} photos and videos in ${plural(w.years.counts.length, 'year', 'years')}. Waiting for years to be picked on the phone…`) : null);
+    // a Shortcut run shows as a phone card (phone_state, session "shortcut"); before that, what it counted
+    put(years, w.years && w.years.counts && w.years.counts.length && !yp ? h('div', { class: 'small muted ph-years' }, `The phone counted ${w.years.counts.reduce((a, r) => a + r.count, 0).toLocaleString()} photos and videos in ${plural(w.years.counts.length, 'year', 'years')}. Waiting for years to be picked on the phone…`) : null);
     const rows = w.received || [];
     put(recv, rows.length || w.added || w.dupes ? [
       h('div', { class: 'ph-big' }, h('b', {}, `${w.added.toLocaleString()} received`), w.dupes ? h('span', { class: 'muted' }, ` · ${w.dupes.toLocaleString()} already in your library`) : null),
