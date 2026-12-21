@@ -39,7 +39,7 @@ def test_sort_faces_pick_and_name_then_move(page):
     assert dlg.is_visible()
     assert dlg.locator(".picked-strip .mini").count() == 2
     # bigger faces
-    dlg.locator("input[type=range]").fill("150")
+    dlg.locator("input[type=range]").fill("152")
     assert dlg.locator(".sorter-face").first.bounding_box()["width"] > 140
     dlg.locator(".sorter-side input[type=text]").fill("Alex")
     dlg.locator("button:has-text('Name selected')").click()

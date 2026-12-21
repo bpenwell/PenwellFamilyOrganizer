@@ -234,11 +234,11 @@ def test_organize_folders_moves_the_clip_with_its_photo_and_leaves_real_videos(b
             break
         time.sleep(0.05)
     assert s["state"] == "done" and not s["errors"], s
-    new = os.path.join(phone, "Photos", "2022", "2022-05 May")
+    new = os.path.join(phone, "Photos", "2022", "May")
     names = set(os.listdir(new))
     assert {"IMG_0001.HEIC", "IMG_0001.MOV", "IMG_0001.AAE", "IMG_0002.MOV"} <= names
     rows = {r["path"]: r for r in _rows_all()}
-    pid = rows["Photos/2022/2022-05 May/IMG_0001.HEIC"]["id"]
+    pid = rows["Photos/2022/May/IMG_0001.HEIC"]["id"]
     assert json.loads(call(base, f"/api/photo/{pid}")[1])["live"]
     vid = [r for r in rows.values() if r["filename"] == "IMG_0003.MOV"]
     assert len(vid) == 1 and vid[0]["kind"] == "video"  # the real video is filed by its own date, as a video

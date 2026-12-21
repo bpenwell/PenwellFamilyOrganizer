@@ -4,6 +4,13 @@ The family asked for this (2.7): when the drive is first set up, and again whene
 onto it, Hand-Down Drive can file everything into one tidy folder layout. It works like every other change to
 family files:
 
+Options (`default_options`, checked by `check_options`): `layout` (LAYOUTS), `dest`, `scope` (all / outside / folder)
+and `folder`; `months` (MONTH_STYLES: "name" 2009/July, "number" 2009/07, "legacy" 2009/2009-07 July, which
+options saved before month styles existed come back as, so new photos join the old folders); `decades` (1990s/1994/...);
+`undated` ("folder": Date unknown/<old folder>, "stay": left where they are); `videos` ("together": photos and
+videos share folders, and "Lake trip videos" or "Videos" in an old folder name is merged with "Lake trip";
+"separate": a Videos folder of their own); `names` ("keep", or "date" to start file names with the date).
+
 1. `plan(lib, options)` works out where each photo goes and writes the whole plan to
    `_PhotoLibrary/plans/reorganize-<run>.json`. Nothing on the drive changes. The page shows a preview:
    the new folders with counts, and every move.
@@ -42,20 +49,29 @@ DEFAULT_DEST = "Photos"
 KINDS = ("photo", "video")
 
 LAYOUTS = {
-    "year_month": {"title": "Year, then month", "example": "2009/2009-07 July/IMG_1234.jpg",
-                   "blurb": "One folder per year, with a folder for each month inside."},
-    "year_event": {"title": "Year, then event", "example": "2009/2009-07-04 Lake trip/IMG_1234.jpg",
-                   "blurb": "Each event (a day or trip) gets its own folder, named like it is in Events."},
+    "year_month": {"title": "Year, then month", "example": "2009/July/IMG_1234.jpg",
+                   "blurb": "A folder for each year, and a folder for each month inside it."},
+    "year_event": {"title": "Year, then event", "example": "2009/July 4 Lake trip/IMG_1234.jpg",
+                   "blurb": "A folder for each year, and one for each day or trip inside it."},
     "year_folder": {"title": "Year, keeping folder names", "example": "2009/Lake trip/IMG_1234.jpg",
-                    "blurb": "Sorted into years, but each photo stays with the folder name it came from."},
+                    "blurb": "A folder for each year. Photos keep the name of the folder they were in."},
     "year": {"title": "Year only", "example": "2009/IMG_1234.jpg",
-             "blurb": "One folder per year, nothing inside."},
+             "blurb": "Just one folder for each year."},
     "person": {"title": "Person, then year", "example": "Alex/2009/IMG_1234.jpg",
-               "blurb": "Photos of one named person go to their folder. Photos with several people go to "
-                        "\"Several people\", photos with no one named to \"No one named\"."},
+               "blurb": "A folder for each named person. Photos of more than one person go to "
+                        "\"Several people\", photos of no one named to \"No one named\"."},
     "place": {"title": "Place, then year", "example": "USA/Maine/Bar Harbor/2009/IMG_1234.jpg",
-              "blurb": "By the most exact place tagged (or the event's place). Others go to \"Place unknown\"."},
+              "blurb": "A folder for each place. Photos with no place go to \"Place unknown\"."},
 }
+
+# how month and day folders are named ("legacy" is how it named them at first; families who filed that way keep it)
+MONTH_STYLES = {
+    "name": {"title": "Month names", "example": "2009/July", "event_example": "2009/July 4 Lake trip"},
+    "number": {"title": "Month numbers", "example": "2009/07", "event_example": "2009/07-04 Lake trip"},
+    "legacy": {"title": "Year, number and name", "example": "2009/2009-07 July",
+               "event_example": "2009/2009-07-04 Lake trip"},
+}
+UNDATED = ("folder", "stay")
 
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
           "November", "December"]
@@ -79,6 +95,15 @@ _RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f
 _SKIP_TOP = {"system volume information", "$recycle.bin", "recycler", "found.000"}
 _LEAD_DATE = re.compile(r"^\s*(19|20)\d\d([-_. ]\d\d){0,2}\s*[-_.]?\s*")
 _NAME_DATE = re.compile(r"(?<!\d)(19|20)\d\d[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?!\d)")
+# "videos" "home movies" "pictures": words that only say what kind of file is inside. With videos kept together,
+# "Lake trip videos", "Lake trip - Photos" and "Lake trip" are one folder, and a folder called just "Videos" (or a
+# camera's "DCIM", "100APPLE") says nothing about the photos, so it adds no folder of its own
+_MEDIA = r"(?:home\s+(?:movies?|videos?)|videos?|movies?|clips|photos|pictures|pics|images)"
+_TRAIL_MEDIA = re.compile(rf"[\s\-_.,&+]*[(\[]?\s*(?<![A-Za-z0-9]){_MEDIA}\s*[)\]]?\s*$", re.IGNORECASE)
+_LEAD_MEDIA = re.compile(rf"^\s*[(\[]?\s*{_MEDIA}(?![A-Za-z0-9])(?:\s+(?:of|from))?\s*[)\]]?[\s\-_.,:&+]*",
+                         re.IGNORECASE)
+_GENERIC = re.compile(rf"^(?:(?:my|our|the|all)\s+{_MEDIA}|{_MEDIA}|dcim|camera|camera roll|camera uploads|"
+                      r"\d{3}[a-z0-9_]{5})$", re.IGNORECASE)  # 100APPLE, 101CANON, 100_PANA: a camera's own folders
 MAX_PATH = 259  # Windows Explorer still trips over longer paths
 
 
@@ -143,10 +168,38 @@ def _strip_year(name: str, year: str) -> str:
     return name
 
 
+def media_folder_name(name: str) -> str:
+    """A folder name without the words that only say photos or videos are in it: 'Lake trip videos',
+    'Lake trip - Photos' and 'Videos (Lake trip)' are all 'Lake trip'. '' for a folder that is only such a word
+    ('Videos', 'Home Movies', 'My Pictures') or a camera's own folder ('DCIM', '100APPLE')."""
+    s = str(name or "").strip()
+    if not s or _GENERIC.match(s):
+        return ""
+    for _ in range(4):
+        t = _LEAD_MEDIA.sub("", _TRAIL_MEDIA.sub("", s, count=1), count=1).strip(" -_.,()[]")
+        if t == s:
+            break
+        s = t
+    return "" if not s or _GENERIC.match(s) else s
+
+
+def _folder_leaf(folder: str, together: bool) -> str:
+    """The name the old folder lends a new one. With videos kept together, media words are left out, and a folder
+    called just 'Videos' or 'DCIM' lends its parent's name ('Lake trip/Videos' is 'Lake trip')."""
+    parts = [p for p in (folder or "").split("/") if p]
+    if not together:
+        return parts[-1] if parts else ""
+    for p in reversed(parts[-4:]):
+        leaf = media_folder_name(p)
+        if leaf:
+            return leaf
+    return ""
+
+
 # ------------------------------------------------------------------ options
 def default_options() -> dict:
     return {"layout": "year_month", "dest": DEFAULT_DEST, "scope": "outside", "folder": "",
-            "videos": "together", "names": "keep"}
+            "videos": "together", "names": "keep", "months": "name", "decades": False, "undated": "folder"}
 
 
 def check_options(lib: Library, opts: dict | None) -> dict:
@@ -159,6 +212,11 @@ def check_options(lib: Library, opts: dict | None) -> dict:
         o["videos"] = "together"
     if o["names"] not in ("keep", "date"):
         o["names"] = "keep"
+    if o["months"] not in MONTH_STYLES:
+        o["months"] = "name"
+    if o["undated"] not in UNDATED:
+        o["undated"] = "folder"
+    o["decades"] = o["decades"] is True or str(o["decades"]).lower() in ("1", "true", "yes", "on")
     o["dest"] = clean_dest(lib, o["dest"])
     o["folder"] = "/".join(p for p in re.split(r"[\\/]+", str(o.get("folder") or "")) if p.strip())
     if o["scope"] == "folder" and not o["folder"]:
@@ -167,11 +225,16 @@ def check_options(lib: Library, opts: dict | None) -> dict:
 
 
 def saved_options(lib: Library) -> dict | None:
+    """The options of the last reorganize. Ones applied before month styles existed filed months as
+    '2009-07 July': they come back as "legacy", so new photos go into the same folders as the old ones."""
     try:
         v = lib.meta_get(META_KEY)
-        return json.loads(v) if v else None
+        o = json.loads(v) if v else None
     except (ValueError, TypeError):
         return None
+    if isinstance(o, dict) and o.get("applied") and "months" not in o:
+        o["months"] = "legacy"
+    return o if isinstance(o, dict) else None
 
 
 def save_options(lib: Library, opts: dict) -> None:
@@ -231,50 +294,77 @@ def _dated(r) -> bool:
     return bool(r["taken_at"]) and (r["date_source"] or "") not in GUESSED_DATES
 
 
-def _undated_folder(r, facts: _Facts) -> str:
+def _undated_folder(r, facts: _Facts, together: bool = True) -> str:
     """'Date unknown/<the folder it came from>', so photos without a sure date keep their context."""
     orig = facts.orig_folder.get(r["id"], r["folder"]) if facts.orig_folder else r["folder"]
-    leaf = _split(orig or "")[1]
-    return _join(NO_DATE, clean(leaf, "")) if leaf else NO_DATE
+    leaf = clean(_folder_leaf(orig or "", together), "")
+    return _join(NO_DATE, leaf) if leaf else NO_DATE
 
 
-def target_folder(r, layout: str, facts: _Facts) -> str:
-    """The folder (relative to the destination) one photo belongs in."""
+def _year_dir(year: str, decades: bool) -> str:
+    """'1994', or '1990s/1994' with decade folders."""
+    return _join(f"{year[:3]}0s", year) if decades and year[:3].isdigit() else year
+
+
+def _month_label(year: str, m: int, style: str) -> str:
+    if style == "number":
+        return f"{m:02d}"
+    if style == "legacy":
+        return f"{year}-{m:02d} {MONTHS[m - 1]}"
+    return MONTHS[m - 1]
+
+
+def _day_label(day: str, style: str) -> str:
+    """The date part of an event folder: 'July 4', '07-04' or '2009-07-04'."""
+    if style == "legacy" or not re.fullmatch(r"\d{4}-\d\d-\d\d", day or "") or not 1 <= int(day[5:7]) <= 12:
+        return day
+    if style == "number":
+        return day[5:10]
+    return f"{MONTHS[int(day[5:7]) - 1]} {int(day[8:10])}"
+
+
+def target_folder(r, layout, facts: _Facts) -> str:
+    """The folder (relative to the destination) one photo belongs in. `layout` is the checked options (or, as
+    before, just the layout's key, with every other option at its default)."""
+    o = {**default_options(), **(layout if isinstance(layout, dict) else {"layout": layout})}
+    layout, style, together = o["layout"], o["months"], o["videos"] != "separate"
     dated = _dated(r)
     year = r["taken_at"][:4] if dated else ""
+    ydir = _year_dir(year, o["decades"]) if year else ""
     if layout == "person":
         names = facts.people.get(r["id"]) or []
         who = clean(names[0], NO_ONE) if len(names) == 1 else SEVERAL if names else NO_ONE
-        return _join(who, year or NO_DATE)
+        return _join(who, ydir or NO_DATE)
     if layout == "place":
         places = facts.places.get(r["id"]) or []
         place = max(places, key=lambda p: (p.count("/"), len(p))) if places else \
             ((facts.events.get(r["event_id"]) or {}).get("place") or "")
         parts = [clean(p, "") for p in re.split(r"[/|]", place) if p.strip()] if place else []
         parts = [p for p in parts if p][:6]
-        return _join(*(parts or [NO_PLACE]), year or NO_DATE)
+        return _join(*(parts or [NO_PLACE]), ydir or NO_DATE)
     if not dated:
-        return _undated_folder(r, facts)
+        return _undated_folder(r, facts, together)
     if layout == "year":
-        return year
+        return ydir
     if layout == "year_month":
         m = int(r["taken_at"][5:7] or 0) if len(r["taken_at"]) >= 7 else 0
-        return _join(year, f"{year}-{m:02d} {MONTHS[m - 1]}") if 1 <= m <= 12 else year
+        return _join(ydir, _month_label(year, m, style)) if 1 <= m <= 12 else ydir
     if layout == "year_folder":
         orig = facts.orig_folder.get(r["id"], r["folder"]) or ""
-        leaf = clean(_strip_year(_split(orig)[1], year), "") if orig else ""
-        return _join(year, leaf) if leaf and leaf != year else year
+        leaf = clean(_strip_year(_folder_leaf(orig, together), year), "") if orig else ""
+        return _join(ydir, leaf) if leaf and leaf != year else ydir
     # year_event
     ev = facts.events.get(r["event_id"]) if r["event_id"] else None
     if not ev:
-        return _join(year, NO_EVENT)
+        return _join(ydir, NO_EVENT)
     day = (ev.get("start_at") or r["taken_at"])[:10]
-    name = ev.get("name") or _split(ev.get("folder") or "")[1]
+    name = ev.get("name") or _folder_leaf(ev.get("folder") or "", together)
     name = clean(_strip_year(name, year), "") if name else ""
     if name and name.startswith(day):
         name = clean(name[len(day):], "")
-    label = f"{day} {name}".strip() if name else day
-    return _join(year, clean(label, day))
+    when = _day_label(day, style)
+    label = f"{when} {name}".strip() if name else when
+    return _join(ydir, clean(label, when))
 
 
 def target_name(r, names: str) -> str:
@@ -359,7 +449,7 @@ def plan(lib: Library, options: dict | None = None, write: bool = True) -> dict:
     disk = _Disk(lib)
     taken: set[str] = set()       # lower-cased paths claimed by this plan (photos and sidecars)
     sidecar_src: set[str] = set()  # sidecars already given to a photo
-    moves, skipped, unchanged, renamed, sidecar_n, size = [], [], 0, 0, 0, 0
+    moves, skipped, unchanged, renamed, sidecar_n, size, left_undated = [], [], 0, 0, 0, 0, 0
     root_len = len(os.path.abspath(lib.drive_root).rstrip("\\/")) + 1
 
     def free(rel: str, me: int) -> bool:
@@ -372,7 +462,11 @@ def plan(lib: Library, options: dict | None = None, write: bool = True) -> dict:
         return not disk.exists(rel)
 
     for r in rows:
-        sub = target_folder(r, o["layout"], facts)
+        if o["undated"] == "stay" and not _dated(r):
+            left_undated += 1  # no sure date: left where it is
+            taken.add(r["path"].lower())
+            continue
+        sub = target_folder(r, o, facts)
         if o["videos"] == "separate" and r["kind"] == "video":
             sub = _join(VIDEOS, sub)
         folder = _join(o["dest"], sub)
@@ -414,7 +508,7 @@ def plan(lib: Library, options: dict | None = None, write: bool = True) -> dict:
     run = datetime.now().strftime("%Y%m%d-%H%M%S-%f")[:-3]
     out = {"run": run, "made": now(), "kind": "reorganize", "options": o, "considered": len(rows),
            "moves": moves, "unchanged": unchanged, "skipped": skipped, "renamed": renamed,
-           "sidecars": sidecar_n, "bytes": size}
+           "sidecars": sidecar_n, "bytes": size, "left_undated": left_undated}
     if write:
         d = os.path.join(lib.lib_dir, "plans")
         os.makedirs(d, exist_ok=True)
@@ -443,8 +537,33 @@ def _prune_previews(d: str, keep: int = 3) -> None:
             pass
 
 
+def _by_date(name: str) -> tuple:
+    """Month folders in calendar order: 'July 4 Lake trip' before 'August'."""
+    first, _, rest = name.partition(" ")
+    if first in MONTHS:
+        day = rest.split(" ", 1)[0]
+        return (MONTHS.index(first) + 1, int(day) if day.isdigit() else 0, name.lower())
+    return (0 if name[:1].isdigit() else 13, 0, name.lower())
+
+
+class _Thumbs:
+    """Up to `n` pictures for a folder's preview: photos with a preview first, then videos, then the rest."""
+
+    def __init__(self, n: int = 4):
+        self.n = n
+        self.ranks: list[list[dict]] = [[], [], []]
+
+    def add(self, m: dict) -> None:
+        rank = 2 if not m.get("thumb") else 0 if m.get("kind") == "photo" else 1
+        if len(self.ranks[rank]) < self.n:
+            self.ranks[rank].append({"id": m["id"], "thumb": m.get("thumb")})
+
+    def list(self) -> list[dict]:
+        return [t for r in self.ranks for t in r][:self.n]
+
+
 def summary(p: dict, limit: int = 300) -> dict:
-    """What the preview page shows: the new folders with counts and the first moves."""
+    """What the preview page shows: the new folders with counts, a few pictures from each, and the first moves."""
     tree: dict[str, dict] = {}
     dest = p["options"]["dest"]
     folders = set()
@@ -453,17 +572,21 @@ def summary(p: dict, limit: int = 300) -> dict:
         parts = rel.split("/")[:-1]
         folders.add(_split(m["to"])[0].lower())
         top = parts[0] if parts else "(top)"
-        t = tree.setdefault(top, {"name": top, "count": 0, "children": {}})
+        t = tree.setdefault(top, {"name": top, "count": 0, "children": {}, "thumbs": _Thumbs()})
         t["count"] += 1
+        t["thumbs"].add(m)
         if len(parts) > 1:
-            ch = t["children"].setdefault(parts[1], {"name": parts[1], "count": 0})
+            ch = t["children"].setdefault(parts[1], {"name": parts[1], "count": 0, "thumbs": _Thumbs()})
             ch["count"] += 1
-    tree_list = [{"name": t["name"], "count": t["count"],
-                  "children": sorted(t["children"].values(), key=lambda x: x["name"])}
+            ch["thumbs"].add(m)
+    tree_list = [{"name": t["name"], "count": t["count"], "thumbs": t["thumbs"].list(),
+                  "children": [{"name": c["name"], "count": c["count"], "thumbs": c["thumbs"].list()}
+                               for c in sorted(t["children"].values(), key=lambda x: _by_date(x["name"]))]}
                  for t in sorted(tree.values(), key=lambda x: x["name"])]
     return {"run": p["run"], "made": p["made"], "options": p["options"], "considered": p["considered"],
             "count": len(p["moves"]), "unchanged": p["unchanged"], "skipped": p["skipped"][:50],
             "skipped_count": len(p["skipped"]), "renamed": p["renamed"], "sidecars": p["sidecars"],
+            "left_undated": p.get("left_undated", 0),
             "bytes": p["bytes"], "folders": len(folders), "tree": tree_list,
             "moves": [{k: m[k] for k in ("id", "from", "to", "kind", "thumb", "taken_at")} for m in p["moves"][:limit]]}
 
