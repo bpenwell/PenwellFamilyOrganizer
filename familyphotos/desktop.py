@@ -59,7 +59,7 @@ def close_window() -> None:
 
 
 def icon_path() -> str | None:
-    """The Kinshelf icon for the window and taskbar (bundled into the exe, or assets/ when run from source)."""
+    """The Hand-Down Drive icon for the window and taskbar (bundled into the exe, or assets/ when run from source)."""
     import sys
 
     here = os.path.dirname(os.path.abspath(__file__))

@@ -50,14 +50,14 @@ const PH_STEPS = {
     label: 'iPhone',
     steps: [
       'Unlock the iPhone first and stay on the Home Screen (Windows only looks at it the moment it\'s plugged in).',
-      'Plug it into this computer with its charging cable. When it asks "Trust This Computer?", tap Trust and type your passcode.',
-      'Keep it unlocked on the Home Screen while it copies. It shows up below in a few seconds.',
+      'Plug it into this computer with its charging cable. When it asks "Trust This Computer?" (or "Allow this device to access photos and videos?"), tap Trust or Allow and type your passcode.',
+      'Keep it unlocked on the Home Screen while it copies. It shows up below in a few seconds. Still says locked after that? Unplug it and plug it in again while it\'s unlocked.',
     ],
     tips: [
-      ['Best quality', 'On the iPhone, open Settings › Apps › Photos (Settings › Photos on older iPhones) and, at the bottom under "Transfer to Mac or PC", pick Keep Originals. Kinshelf reads the original HEIC photos and keeps Live Photos whole. With Automatic, the iPhone converts them to JPG on the way.'],
+      ['Best quality', 'On the iPhone, open Settings › Apps › Photos (Settings › Photos on older iPhones) and, at the bottom under "Transfer to Mac or PC", pick Keep Originals. Hand-Down Drive reads the original HEIC photos and keeps Live Photos whole. With Automatic, the iPhone converts them to JPG on the way.'],
       ['A big first import?', 'Thousands of photos can take an hour. Set Auto-Lock to Never for now (Settings › Display & Brightness › Auto-Lock) and keep the iPhone charging. If it locks, unlock it and press Import again: what was already copied is skipped.'],
       ['Photos in iCloud', 'If "Optimize iPhone Storage" is on, many full-size photos live only in iCloud and the cable can\'t see them. Turn on "Download and Keep Originals" in the same Photos settings and wait for them to download, or use Wi-Fi below for a few at a time.'],
-      ['Says it\'s locked, but it isn\'t?', 'Windows only asks an iPhone for its photos at the moment it\'s plugged in, so a phone that was locked then stays "locked". Unlock it, stay on the Home Screen, then unplug the cable and plug it back in and tap Trust. If it never asks, reset that question on the iPhone (Settings › General › Transfer or Reset iPhone › Reset › Reset Location & Privacy).'],
+      ['Says it\'s locked, but it isn\'t?', 'Windows only asks an iPhone for its photos at the moment it\'s plugged in, so a phone that was locked then stays "locked". Unlock it, stay on the Home Screen, then press Reconnect it for me (or unplug the cable and plug it back in) and tap Trust. If it never asks, reset that question on the iPhone (Settings › General › Transfer or Reset iPhone › Reset › Reset Location & Privacy).'],
       ['Nothing shows up?', 'Try another cable (some only charge) or another USB port, unplug and plug in again, and unlock the phone. Still nothing: install Apple Devices from the Microsoft Store once; it adds the iPhone driver Windows needs.'],
     ],
   },
@@ -144,7 +144,7 @@ function phCable(body, box, info) {
     put(list,
       inf.usb_error ? h('p', { class: 'ph-warn' }, inf.usb_error) : null,
       (inf.waiting || []).map((w) => h('div', { class: 'ph-waiting', 'data-state': w.state },
-        h('b', {}, w.name), h('div', {}, w.message),
+        h('b', {}, w.name, w.title ? h('span', { class: 'ph-state' }, ` · ${w.title}`) : null), h('div', {}, w.message),
         w.reconnect ? h('div', { class: 'ph-reconnect' },
           h('button', { class: 'ph-reconnect-btn', onclick: async (e) => {
             const note = e.currentTarget.nextElementSibling;
@@ -152,7 +152,7 @@ function phCable(body, box, info) {
             if (r) put(note, r.error || r.message);
           } }, 'Reconnect it for me'),
           h('span', { class: 'small muted', 'aria-live': 'polite' }, 'Same as unplugging and plugging it back in. Windows asks for permission first.')) : null,
-        w.hint ? h('div', { class: 'small ph-stuck' }, w.hint, ' ',
+        w.stuck ? h('div', { class: 'small ph-stuck' }, copyDetailsButton(w.error_id || null, 'Copy error details'), ' ',
           h('button', { class: 'link small', onclick: () => { PH.mode = 'wifi'; window.phonesPanel(box); } }, 'Use Wi-Fi instead')) : null)),
       srcs.map((s) => h('button', { class: 'ph-source' + (PH.source === s.id ? ' on' : ''), 'data-source': s.id, onclick: () => { PH.source = s.id; draw(inf); phPreview(preview, s.id, box); } },
         h('span', { class: 'ph-source-icon', 'aria-hidden': 'true' }, s.kind === 'usb' ? '📱' : '💾'),
@@ -175,8 +175,8 @@ function phCable(body, box, info) {
     const inf = await api('/api/phones').catch(() => null);
     if (seq !== PH.seq || !box.isConnected) return;
     if (inf) {
-      const was = (PH.info.sources || []).map((s) => s.id + (s.new ?? '')).join() + (PH.info.waiting || []).map((w) => w.name + w.state + (w.hint ? '!' : '')).join() + (PH.info.usb_checking ? '?' : '') + (PH.info.usb_error || '');
-      const now = (inf.sources || []).map((s) => s.id + (s.new ?? '')).join() + (inf.waiting || []).map((w) => w.name + w.state + (w.hint ? '!' : '')).join() + (inf.usb_checking ? '?' : '') + (inf.usb_error || '');
+      const was = (PH.info.sources || []).map((s) => s.id + (s.new ?? '')).join() + (PH.info.waiting || []).map((w) => w.name + w.state + (w.stuck ? '!' : '')).join() + (PH.info.usb_checking ? '?' : '') + (PH.info.usb_error || '');
+      const now = (inf.sources || []).map((s) => s.id + (s.new ?? '')).join() + (inf.waiting || []).map((w) => w.name + w.state + (w.stuck ? '!' : '')).join() + (inf.usb_checking ? '?' : '') + (inf.usb_error || '');
       PH.info = inf;
       if (was !== now) draw(inf);
     }
@@ -230,7 +230,7 @@ async function phPreview(el, sourceId, box, refresh) {
     h('div', { class: 'ph-summary' },
       h('div', { class: 'ph-big' }, h('b', {}, `${p.new.toLocaleString()} new`), h('span', { class: 'muted' }, ` ${counts} · ${fmtBytes(p.bytes)}`)),
       h('div', { class: 'muted' }, p.already ? `${plural(p.already, 'photo or video', 'photos and videos')} on ${p.label} ${p.already === 1 ? 'is' : 'are'} already in your library and won't be copied again. ` : '', again)),
-    p.vault_locked ? h('div', { class: 'ph-warn small ph-vault' }, 'Your hidden photos are locked, so Kinshelf can\'t tell whether any of these are hidden ones. ',
+    p.vault_locked ? h('div', { class: 'ph-warn small ph-vault' }, 'Your hidden photos are locked, so Hand-Down Drive can\'t tell whether any of these are hidden ones. ',
       'If you hid photos that are still on this phone, unlock Hidden photos (Manage › Hidden photos) first, then press Look again.') : null,
     p.months.length > 1 ? h('div', { class: 'ph-months small' }, p.months.slice(0, 18).map((m) => h('span', { class: 'pill' }, `${m.month === 'Date unknown' ? m.month : fmtMonth(m.month)} · ${m.count.toLocaleString()}`))) : null,
     grid,
@@ -256,7 +256,7 @@ function phProgress(el, box) {
   const stop = h('button', { class: 'ph-stop' }, 'Stop');
   const card = h('div', { class: 'ph-progress' }, h('h3', {}, 'Copying'), h('div', { class: 'bar big' }, bar), line, sub,
     h('div', { class: 'row' }, pause, stop),
-    h('p', { class: 'small muted' }, 'Keep the phone plugged in and unlocked. You can use the rest of Kinshelf meanwhile; Pause or Stop keeps what\'s copied so far.'));
+    h('p', { class: 'small muted' }, 'Keep the phone plugged in and unlocked. You can use the rest of Hand-Down Drive meanwhile; Pause or Stop keeps what\'s copied so far.'));
   put(el, card);
   let paused = false;
   pause.onclick = async () => { await guard(() => api(`/api/jobs/phone_import/${paused ? 'resume' : 'pause'}`, {})); };
@@ -416,7 +416,7 @@ async function phWifi(body, box, info) {
       w.firewall_hint ? h('div', { class: 'ph-warn' }, h('b', {}, 'Phone can\'t reach the computer?'),
         h('ul', { class: 'small' },
           h('li', {}, 'Check the phone is on the same Wi-Fi as this computer (not mobile data, and not a "guest" network).'),
-          h('li', {}, 'Windows Firewall may have asked whether Kinshelf can use the network. If you missed it or pressed Cancel: open Start, type "Allow an app through Windows Firewall", press Change settings, and tick Kinshelf (or Python) under Private.'),
+          h('li', {}, 'Windows Firewall may have asked whether Hand-Down Drive can use the network. If you missed it or pressed Cancel: open Start, type "Allow an app through Windows Firewall", press Change settings, and tick Hand-Down Drive (or Python) under Private.'),
           h('li', {}, 'In Windows Settings › Network & internet › Wi-Fi, set this network to Private network.'))) : null,
       !w.private ? h('div', { class: 'ph-warn small' }, 'This computer\'s address doesn\'t look like a home network. Wi-Fi import works on home Wi-Fi, not on public or office networks.') : null);
     const rows = w.received || [];

@@ -1,4 +1,4 @@
-"""Entry point used by PyInstaller to build 'Kinshelf.exe'."""
+"""Entry point used by PyInstaller to build 'HandDownDrive.exe'."""
 import sys
 
 from familyphotos.__main__ import main

@@ -1095,7 +1095,10 @@ class Handler(BaseHTTPRequestHandler):
             })
         if path == "/api/diagnostics":
             lib = STATE.lib
-            text = diag.report(lib, STATE.drive, (params.get("error") or [None])[0])
+            from . import phones
+
+            extra = {"Phones on a cable": phones.USB.report()} if phones.usb_supported() else None
+            text = diag.report(lib, STATE.drive, (params.get("error") or [None])[0], extra=extra)
             return self._json({"text": text, "other_copies": diag.other_copies()})
         if path == "/api/jobs":
             m = jobs.memory_status()
