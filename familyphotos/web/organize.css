@@ -1,0 +1,28 @@
+/* Manage › Organize folders (organize.js) */
+.org-layouts { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin: 8px 0 14px; }
+.org-layout { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); cursor: pointer; }
+.org-layout:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.org-layout input { margin-top: 3px; }
+.org-layout-text { display: grid; gap: 4px; min-width: 0; }
+.org-example { color: var(--muted); overflow-wrap: anywhere; }
+.org-dest-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 10px; }
+.org-dest { width: 16em; }
+.org-scope { display: grid; gap: 6px; margin: 6px 0 10px; }
+.org-choice { display: flex; gap: 8px; align-items: center; }
+.org-choice select { margin-left: 4px; max-width: 18em; }
+.org-cant, .org-waiting { padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--warn); }
+.org-preview { margin-top: 14px; }
+.org-cols { display: grid; grid-template-columns: minmax(200px, 1fr) 2fr; gap: 16px; align-items: start; margin: 8px 0 12px; }
+@media (max-width: 760px) { .org-cols { grid-template-columns: 1fr; } }
+.org-cols h4 { margin: 0 0 6px; }
+.org-tree, .org-tree ul { list-style: none; margin: 0; padding-left: 0; }
+.org-tree ul { padding-left: 18px; }
+.org-tree li { padding: 2px 0; }
+.org-tree { max-height: 60vh; overflow: auto; }
+.org-moves { display: grid; gap: 4px; max-height: 60vh; overflow: auto; }
+.org-move { display: flex; gap: 10px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.org-move img, .org-move .fd-noimg { width: 44px; height: 44px; object-fit: cover; border-radius: 4px; flex: none; }
+.org-move-text { min-width: 0; }
+.org-from, .org-to { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.org-runs { margin-top: 18px; }
+.org-run { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
