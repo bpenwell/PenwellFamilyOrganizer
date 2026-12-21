@@ -2,12 +2,15 @@
 
 Each version starts with a short summary, most important change first.
 
-## 2.13.4 — 2026-12-21
+## 2.14.0 — 2026-12-21
 
-The first screen, where you pick a drive, no longer has a dark bar across the top. It also fits the window now, so there is no scrollbar when you open a drive and wait for it to load. The scanning screen had the same bar and scrollbar, and both are gone there too.
+New: carry Hand-Down Drive on the photo drive itself. Manage › App on this drive puts the app at the top of the drive, so the drive opens on any Windows computer with a double-click on HandDownDrive.exe and nothing to install. Started from the drive, the app opens that drive's library straight away, even on a computer it has never seen, and updates itself on the drive so every computer gets the new version. If the drive is pulled out and plugged back in under another letter, the app finds it again by itself instead of showing file errors.
 
-- While a drive opens, the strip at the bottom says "Opening your photos" instead of "Saving".
-- With more drives than fit in the window, the page still scrolls.
+- The drive picker lists the drive the app runs from first, marked "The app runs from this drive".
+- App on this drive shows which version the drive carries and offers to update an older copy.
+- Your product key stays on each computer and never goes on the drive, so a copy of the drive given to family opens in the free viewer until they add their own key.
+- A copy running from a USB drive loads all of its parts at start, so it keeps working if the drive comes back under another letter.
+- The first screen, where you pick a drive, no longer has a dark bar across the top or a scrollbar while a drive opens, and the strip at the bottom says "Opening your photos" instead of "Saving".
 
 ## 2.13.3 — 2026-12-21
 

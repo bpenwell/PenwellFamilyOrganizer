@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 env:
-  AWS_REGION: us-east-1          # CloudFront certificates must be in us-east-1
+  AWS_REGION: us-east-2   # the whole stack; only the CloudFront certificate has to be in us-east-1 (site_stack.py)
   CDK_DISABLE_CLI_TELEMETRY: "true"
   CDK_VERSION: "2"
 

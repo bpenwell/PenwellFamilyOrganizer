@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   Hand-Down Drive: lets GitHub Actions in one repository deploy the website with AWS CDK, with no stored
-  AWS keys (GitHub OpenID Connect). Launch once, in us-east-1, from the CloudFormation console.
+  AWS keys (GitHub OpenID Connect). Launch once, in us-east-2, from the CloudFormation console.
   See infra/DEPLOY-SETUP.md.
 
 Parameters:
