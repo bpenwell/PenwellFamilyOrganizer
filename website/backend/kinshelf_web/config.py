@@ -34,7 +34,7 @@ class Settings:
     table: str = ""                  # dynamodb table name
     waitlist_table: str = ""         # dynamodb table for the platform waitlists (keys platform, email)
     mail: str = "outbox"             # outbox | ses
-    mail_from: str = "Kinshelf <hello@example.com>"
+    mail_from: str = "Hand-Down Drive <hello@example.com>"
     outbox_dir: str = ""
     payments: str = "mock"           # mock | stripe
     session_key: str = "dev-only-session-key-change-me"
@@ -82,7 +82,7 @@ def from_env(env=None):
         table=env.get("KINSHELF_TABLE", ""),
         waitlist_table=env.get("KINSHELF_WAITLIST_TABLE", ""),
         mail=env.get("KINSHELF_MAIL", "outbox"),
-        mail_from=env.get("KINSHELF_MAIL_FROM", "Kinshelf <hello@example.com>"),
+        mail_from=env.get("KINSHELF_MAIL_FROM", "Hand-Down Drive <hello@example.com>"),
         outbox_dir=env.get("KINSHELF_OUTBOX_DIR", ""),
         payments=env.get("KINSHELF_PAYMENTS", "mock"),
         session_key=env.get("KINSHELF_SESSION_KEY", "dev-only-session-key-change-me"),

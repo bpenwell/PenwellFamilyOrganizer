@@ -1,4 +1,4 @@
-"""Kinshelf website on AWS, built to cost close to nothing at low traffic.
+"""Hand-Down Drive website on AWS, built to cost close to nothing at low traffic.
 
   CloudFront ── /*      ──> S3 bucket (private, Origin Access Control)       static site
              └─ /api/*  ──> Lambda function URL (Python, arm64)              website/backend
@@ -22,6 +22,8 @@ from aws_cdk import (
     aws_iam as iam,
     aws_lambda as lambda_,
     aws_logs as logs,
+    aws_route53 as r53,
+    aws_route53_targets as r53t,
     aws_s3 as s3,
     aws_s3_deployment as s3deploy,
     aws_ses as ses,
@@ -33,12 +35,22 @@ WEBSITE = Path(__file__).resolve().parents[2] / "website"
 LOCAL_ONLY_PAGES = ["mock-checkout.html", "dev-inbox.html"]
 
 
-class KinshelfSiteStack(cdk.Stack):
+class HandDownDriveSiteStack(cdk.Stack):
     def __init__(self, scope: Construct, cid: str, **kw):
         super().__init__(scope, cid, **kw)
         ctx = lambda k, d="": self.node.try_get_context(k) or d  # noqa: E731
-        prefix = ctx("ssmPrefix", "/kinshelf").rstrip("/")
-        domain, cert_arn = ctx("domainName"), ctx("certificateArn")
+        prefix = ctx("ssmPrefix", "/handdowndrive").rstrip("/")
+        domain, cert_arn, zone_id = ctx("domainName"), ctx("certificateArn"), ctx("hostedZoneId")
+        # With a Route 53 hosted zone for the domain the stack makes the certificate, the www name,
+        # the DNS records and the SES DKIM records itself. Without one, a certificateArn is needed.
+        zone = (r53.HostedZone.from_hosted_zone_attributes(self, "Zone", hosted_zone_id=zone_id, zone_name=domain)
+                if domain and zone_id else None)
+        names = [domain, f"www.{domain}"] if zone else [domain]
+        mail_domain = ctx("mailDomain") or (domain if zone else "")
+        mail_from = ctx("mailFrom", "")
+        if (not mail_from or "example.com" in mail_from) and mail_domain:
+            mail_from = f"Hand-Down Drive <hello@{mail_domain}>"
+        mail_from = mail_from or "Hand-Down Drive <hello@example.com>"
 
         stripe_products = ",".join(f"{k}={v}" for k, v in (ctx("stripeProducts", {}) or {}).items() if v)
 
@@ -96,7 +108,7 @@ class KinshelfSiteStack(cdk.Stack):
                 "KINSHELF_TABLE": table.table_name,
                 "KINSHELF_WAITLIST_TABLE": waitlist_table.table_name,
                 "KINSHELF_MAIL": "ses",
-                "KINSHELF_MAIL_FROM": ctx("mailFrom", "Kinshelf <hello@example.com>"),
+                "KINSHELF_MAIL_FROM": mail_from,
                 "KINSHELF_PAYMENTS": "stripe",
                 # not secret: which Stripe products the plans sell, and Stripe Tax on or off
                 "STRIPE_PRODUCTS": stripe_products,
@@ -106,7 +118,7 @@ class KinshelfSiteStack(cdk.Stack):
                 "POSTHOG_HOST": ctx("posthogHost", "https://us.i.posthog.com"),
                 "KINSHELF_SSM_PREFIX": prefix,
                 "KINSHELF_ORIGIN_SECRET": origin_secret,
-                **({"KINSHELF_SITE_URL": f"https://{domain}"} if domain else {}),
+                **({"KINSHELF_SITE_URL": f"https://{domain}"} if domain and (cert_arn or zone) else {}),
             },
         )
         table.grant_read_write_data(fn)
@@ -124,6 +136,13 @@ class KinshelfSiteStack(cdk.Stack):
         fn_url = fn.add_function_url(auth_type=lambda_.FunctionUrlAuthType.NONE)
 
         # ---- CDN ----
+        if domain and cert_arn:
+            certificate = acm.Certificate.from_certificate_arn(self, "Cert", cert_arn)
+        elif zone:   # CloudFront certificates live in us-east-1, which is where this stack deploys
+            certificate = acm.Certificate(self, "Cert", domain_name=domain, subject_alternative_names=names[1:],
+                                          validation=acm.CertificateValidation.from_dns(zone))
+        else:
+            certificate = None
         api = cf.BehaviorOptions(
             origin=origins.FunctionUrlOrigin(fn_url, custom_headers={"X-Origin-Secret": origin_secret}),
             allowed_methods=cf.AllowedMethods.ALLOW_ALL,
@@ -146,9 +165,14 @@ class KinshelfSiteStack(cdk.Stack):
                                               response_page_path="/404.html", ttl=cdk.Duration.minutes(5))],
             price_class=cf.PriceClass.PRICE_CLASS_100,   # US, Canada, Europe edges only: cheapest
             http_version=cf.HttpVersion.HTTP2_AND_3,
-            domain_names=[domain] if domain and cert_arn else None,
-            certificate=acm.Certificate.from_certificate_arn(self, "Cert", cert_arn) if domain and cert_arn else None,
+            domain_names=names if domain and (cert_arn or zone) else None,
+            certificate=certificate,
         )
+        if zone:
+            target = r53.RecordTarget.from_alias(r53t.CloudFrontTarget(dist))
+            for i, name in enumerate(names):
+                r53.ARecord(self, f"Alias{i}", zone=zone, record_name=name, target=target)
+                r53.AaaaRecord(self, f"Alias{i}v6", zone=zone, record_name=name, target=target)
         # let CloudFront see that a missing page is missing (404), not forbidden (403)
         bucket.add_to_resource_policy(iam.PolicyStatement(
             actions=["s3:ListBucket"], resources=[bucket.bucket_arn],
@@ -156,7 +180,7 @@ class KinshelfSiteStack(cdk.Stack):
             conditions={"StringEquals": {"AWS:SourceArn": self.format_arn(
                 service="cloudfront", region="", resource="distribution", resource_name=dist.distribution_id)}}))
 
-        site_url = f"https://{domain}" if domain else f"https://{dist.distribution_domain_name}"
+        site_url = f"https://{domain}" if domain and (cert_arn or zone) else f"https://{dist.distribution_domain_name}"
         ssm.StringParameter(self, "SiteUrl", parameter_name=f"{prefix}/site-url", string_value=site_url)
 
         s3deploy.BucketDeployment(
@@ -169,8 +193,9 @@ class KinshelfSiteStack(cdk.Stack):
         )
 
         # ---- email ----
-        if ctx("mailDomain"):
-            ses.EmailIdentity(self, "MailDomain", identity=ses.Identity.domain(ctx("mailDomain")))
+        if mail_domain:   # with the hosted zone, the DKIM records are added for you
+            ses.EmailIdentity(self, "MailDomain", identity=ses.Identity.public_hosted_zone(zone)
+                              if zone and mail_domain == domain else ses.Identity.domain(mail_domain))
 
         # ---- cost alarm (AWS Budgets: the first two budgets are free) ----
         if ctx("alertEmail"):
@@ -188,7 +213,9 @@ class KinshelfSiteStack(cdk.Stack):
                             subscription_type="EMAIL", address=ctx("alertEmail"))])
                     for kind, pct in (("ACTUAL", 80), ("FORECASTED", 100))])
 
+        cdk.Tags.of(self).add("app", "handdowndrive")
         cdk.CfnOutput(self, "SiteUrlOut", value=site_url)
+        cdk.CfnOutput(self, "CloudFrontDomain", value=dist.distribution_domain_name)
         cdk.CfnOutput(self, "StripeWebhookUrl", value=f"{site_url}/api/stripe/webhook")
         cdk.CfnOutput(self, "TableName", value=table.table_name)
         cdk.CfnOutput(self, "WaitlistTableName", value=waitlist_table.table_name)

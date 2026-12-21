@@ -3,7 +3,7 @@
 An iPhone saves a Live Photo as two files with the same name: the picture (IMG_1234.HEIC, or IMG_1234.JPG
 when it was exported "most compatible") and a short clip (IMG_1234.MOV, about 3 seconds). Edits made on
 the phone add IMG_1234.AAE (the edit recipe; IMG_O1234.AAE keeps the original's). The family thinks of all of
-that as one photo, so Kinshelf does too:
+that as one photo, so Hand-Down Drive does too:
 
 * The scan does not catalog the clip as a video. The photo gets `photos.live = 1` and a LIVE mark, and the
   viewer plays the clip (`/media/<id>/live`, turned into a plain H.264 MP4 once and kept in
