@@ -333,7 +333,7 @@ function phWifiPhone(p, w) {
       h('div', { class: 'small' }, 'Usually the phone ran out of space while copying them, or photos kept in iCloud couldn\'t be downloaded. Pick fewer at a time (about 100). Closing the tab on the phone gives back the space it used.'));
   }
   if (p.phase === 'sending') {
-    // the Kinshelf shortcut (whole years) counts files, not bytes
+    // the Hand-Down Drive shortcut (whole years) counts files, not bytes
     const pct = p.bytes_total ? Math.min(100, (p.bytes_sent / p.bytes_total) * 100) : n ? Math.min(100, (p.sent / n) * 100) : 0;
     const bar = h('div', { class: 'bar big' }, h('i', { style: { width: `${pct.toFixed(1)}%` } }));
     const line = `Receiving ${Math.min(n, p.sent + 1).toLocaleString()} of ${n.toLocaleString()} from ${who}` + (p.label ? ` (${p.label})` : '');
@@ -343,11 +343,53 @@ function phWifiPhone(p, w) {
     return card(p.stale ? 'stale' : '', h('div', { class: 'ph-line' }, line), bar, h('div', { class: 'small muted' }, sub),
       p.stale ? h('div', { class: 'ph-warn small' }, `${who} hasn't sent anything for ${phSecs(p.quiet_s)}. Its screen may have turned off: unlock it and keep the page open. If the page was closed, scan the code again and pick the same photos: what's already here is skipped and a half-sent file carries on.`) : null);
   }
-  if (p.phase === 'done' || p.phase === 'stopped') {
+  if (p.phase === 'done' || p.phase === 'stopped' || p.phase === 'finished') {
     const sent = p.sent.toLocaleString();
-    return card('ph-phone-done', `✓ ${who} finished: ${sent} sent` + (p.have ? `, ${p.have.toLocaleString()} were already here` : '') + (p.failed ? `, ${p.failed} didn't make it` : '') + '.');
+    return card('ph-phone-done', `✓ ${who} finished: ${sent} sent` + (p.have ? `, ${p.have.toLocaleString()} were already here` : '') + (p.failed ? `, ${p.failed} didn't make it` : '') + '.',
+      h('div', { class: 'small muted' }, p.phase === 'finished' ? 'The phone is finished. Closing its browser tab gives back the space it used for copies.'
+        : 'When it\'s done, Free up space and finish on the phone gives back the space its browser used for copies.'));
   }
   return null;
+}
+
+// How to build the Hand-Down Drive shortcut by hand, once (docs/phone-shortcut.md has the same steps). A new shortcut
+// that only has the name does nothing: the phone page says so when it runs without reaching the computer.
+const PH_SHORTCUT = [
+  ['Make the shortcut', [
+    'In the Shortcuts app tap +. Tap the name at the top, choose Rename and type Hand-Down Drive (exactly).',
+    'Everything below is an action: tap Search Actions (at the bottom), type its name and tap it. Blue words in an action are filled in by tapping them. "Base", "Job" and the like are variables: tap a field, then choose the variable (or the earlier action\'s result) from the list above the keyboard.']],
+  ['Start', [
+    'Set Variable: name it Base, value Shortcut Input. (If Shortcut Input isn\'t offered, tap ⓘ at the bottom, turn on Show in Share Sheet, and set the input to Text.)',
+    'Get Contents of URL: URL = Base, then type job right after it (no space).',
+    'Get Dictionary Value: Value for do in Contents of URL. Then Set Variable: Do.',
+    'Get Dictionary Value: Value for years in Contents of URL. Then Set Variable: Years.',
+    'If: Do is count.']],
+  ['Inside If (counting)', [
+    'Repeat with Each: item in Years.',
+    'Inside the repeat: Get Dictionary Value from in Repeat Item → Date (Specified Date: that value) → Set Variable From.',
+    'Get Dictionary Value to in Repeat Item → Date → Set Variable To.',
+    'Get Dictionary Value year in Repeat Item → Set Variable Year.',
+    'Find Photos: Add Filter → Date Taken is between From and To.',
+    'Count: Items in Photos.',
+    'Get Contents of URL: Base + count?year= + Year + &n= + Count.']],
+  ['Under Otherwise (sending)', [
+    'Repeat with Each: item in Years. Inside it, make From and To exactly as when counting.',
+    'Find Photos: Date Taken is between From and To. Sort by Date Taken, Oldest First.',
+    'Repeat with Each: item in Photos (this is Repeat Item 2).',
+    'Inside it: Get Name of Repeat Item 2 → URL Encode → Set Variable Name.',
+    'Get Details of Images: Date Taken of Repeat Item 2 → Format Date: ISO 8601, include time → URL Encode → Set Variable Taken.',
+    'Get Contents of URL: Base + has?name= + Name + &modified= + Taken.',
+    'Get Dictionary Value: send in Contents of URL. If: Dictionary Value is yes.',
+    'Inside that If: Get Contents of URL: Base + upload?name= + Name + &modified= + Taken. Show More: Method POST, Request Body File, File = Repeat Item 2.',
+    'After both repeats end: Get Contents of URL: Base + finished.']],
+  ['Try it', [
+    'Done. On the phone page tap Count my photos by year. The years should appear on the phone within a minute.',
+    'Then share it so others get it in one tap: press and hold Hand-Down Drive › Share › Copy iCloud Link.']],
+];
+function phShortcutSteps() {
+  return h('div', { class: 'small ph-steps-build' },
+    h('p', {}, 'The phone page can only run a shortcut called Hand-Down Drive; it can\'t add one. Make it once on the iPhone with these steps (about 25 actions). A shortcut that only has the name does nothing.'),
+    PH_SHORTCUT.map(([title, steps]) => [h('b', {}, title), h('ol', {}, steps.map((t) => h('li', {}, t)))]));
 }
 
 async function phWifi(body, box, info) {
@@ -396,7 +438,8 @@ async function phWifi(body, box, info) {
         h('details', { class: 'ph-tip' }, h('summary', {}, 'iPhone: send the originals'),
           h('p', { class: 'small' }, 'In the photo picker, tap Options at the top and choose Current. Otherwise the iPhone sends smaller JPG copies and squeezes videos. Live Photos arrive as the still photo; for the whole Live Photo, use the cable.')),
         h('details', { class: 'ph-tip' }, h('summary', {}, 'Send whole years'),
-          h('p', { class: 'small' }, 'On the phone page, tick the years to send instead of picking photos one by one. iPhone does this with the free Kinshelf shortcut (the page links to it); Android picks the Camera folder.')),
+          h('p', { class: 'small' }, 'On the phone page, tick the years to send instead of picking photos one by one. iPhone does this with the free Hand-Down Drive shortcut; Android picks the Camera folder.')),
+        h('details', { class: 'ph-tip ph-build' }, h('summary', {}, 'Build the iPhone shortcut'), phShortcutSteps()),
         status, hint)),
     years,
     recv,

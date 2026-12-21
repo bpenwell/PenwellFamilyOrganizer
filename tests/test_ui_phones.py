@@ -192,6 +192,17 @@ def test_phone_page_sends_many_with_progress_on_both_sides(page, tmp_path):
     assert "finished: 40 sent" in page.locator(".ph-phone").inner_text()
     page.wait_for_selector(".ph-inlib", timeout=10000)
     assert rx.on and rx.in_library == 40
+    # no list of 40 "Sent" rows: just the two next steps
+    assert not phone.is_visible("#list")
+    assert phone.is_visible("#pick") and "Upload more" in phone.locator("#pick").inner_text()
+    assert "Free up space" in phone.locator("#finish-btn").inner_text()
+    assert "Photos app" in phone.locator("#finish-why").inner_text()
+    phone.click("#finish-btn")
+    phone.wait_for_selector("#closetab:not(.hide)")
+    assert "Close This Tab" in phone.locator("#closetab").inner_text()
+    assert not phone.is_visible("#pick") and not phone.is_visible("#progress")
+    page.wait_for_selector(".ph-phone[data-phase=finished]", timeout=10000)
+    assert "finished: 40 sent" in page.locator(".ph-phone").inner_text()
     assert not errors, errors
     assert not page.errors, page.errors
     ctx.close()
@@ -208,6 +219,20 @@ def test_whole_years_on_the_phone_page(page, tmp_path):
     page.click(".ph-choice[data-mode=wifi]")
     page.wait_for_selector(".ph-qr")
     rx = srv_mod.STATE.wifi
+    # an empty "Hand-Down Drive" shortcut: Shortcuts comes back (x-success) but the computer never heard from it
+    ctx = page.context.browser.new_context(user_agent=IPHONE, viewport={"width": 390, "height": 844})
+    phone = ctx.new_page()
+    phone.goto(rx.url)
+    phone.wait_for_selector("#years-ios:not([hidden])")
+    phone.evaluate("localStorage.setItem('ks-ran', String(Date.now() - 3000))")
+    phone.goto("about:blank")
+    phone.goto(rx.url + "#shortcut-ran")
+    phone.wait_for_selector("#years-missing:visible", timeout=8000)
+    assert "probably empty" in phone.locator("#years-missing").inner_text()
+    assert "Build the iPhone shortcut" in phone.locator("#years-first").inner_text()
+    ctx.close()
+    page.click(".ph-build summary")
+    assert "Hand-Down Drive (exactly)" in page.locator(".ph-build").inner_text()
     phones.SHORTCUT_URL = "https://www.icloud.com/shortcuts/0123456789abcdef"
     ctx = page.context.browser.new_context(user_agent=IPHONE, viewport={"width": 390, "height": 844})
     phone = ctx.new_page()
@@ -215,7 +240,8 @@ def test_whole_years_on_the_phone_page(page, tmp_path):
     phone.wait_for_selector("#years-add:visible")
     assert phone.locator("#years-add").get_attribute("href") == phones.SHORTCUT_URL
     assert phone.locator("#years-count").inner_text() == "2. Count my photos by year"
-    rx.shortcut_job("iPhone")  # the shortcut ran once: it's installed
+    rx.shortcut_job("iPhone")  # the shortcut ran once and counted: it's installed and built
+    rx.add_count(2022, 1)
     phone.wait_for_selector("#years-add", state="hidden")
     ctx.close()
     phones.SHORTCUT_URL = ""

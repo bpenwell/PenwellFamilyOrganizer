@@ -1,4 +1,7 @@
-"""Draw the Hand-Down Drive logo (familyphotos/web/logo.svg) into the Windows icon and the README picture.
+"""Draw the Hand-Down Drive logo into the Windows icon and the README picture.
+
+The full icon is familyphotos/web/logo.svg; at 32 px and below the simpler drawing in
+familyphotos/web/favicon.svg is used (bigger photo, no sleeve), as on the website.
 
 Run after changing the logo:  python tools/make_icons.py
 Needs Playwright with Chromium (it renders the SVG exactly as the app's window does) and Pillow.
@@ -14,6 +17,8 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SVG = os.path.join(HERE, "familyphotos", "web", "logo.svg")
+SMALL_SVG = os.path.join(HERE, "familyphotos", "web", "favicon.svg")
+SMALL_MAX = 32  # sizes up to this use the favicon drawing
 OUT = os.path.join(HERE, "assets")
 SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
 
@@ -37,7 +42,9 @@ def render(svg: str, sizes) -> dict[int, Image.Image]:
 
 def main() -> None:
     svg = open(SVG, encoding="utf-8").read()
-    imgs = render(svg, SIZES)
+    small = open(SMALL_SVG, encoding="utf-8").read()
+    imgs = render(svg, [s for s in SIZES if s > SMALL_MAX])
+    imgs.update(render(small, [s for s in SIZES if s <= SMALL_MAX]))
     os.makedirs(OUT, exist_ok=True)
     big = imgs[256]
     big.save(os.path.join(OUT, "kinshelf-256.png"))
