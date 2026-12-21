@@ -117,8 +117,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   undo file in `_PhotoLibrary/plans/` and "Put the original back" in the viewer.
 * Any picture the app changes with AI (sharpening) is saved as a new copy next to the original, never over it,
   and always carries `aimark.stamp` (visible "Edited with AI" label, bottom right) and `aimark.mark_exif`.
-* Every release needs a `## x.y.z — date` section in CHANGELOG.md that opens with a 3–4 sentence summary,
-  most important change first. It becomes the GitHub release text and the app's What's new.
+* Never edit `__version__` or CHANGELOG.md in a pull request, and leave version numbers out of its title. A change to
+  the app adds one new file, `changes/<name>.md`: `patch` or `minor` on the first line, then a 3–4 sentence summary,
+  most important change first, then `-` details (`changes/README.md`). The build on main turns the waiting files into
+  the next version (`tools/next_release.py`); they become the GitHub release text and the app's What's new.
 * Any code that rewrites, renames or moves a family file must call `lineage.record(lib, photo_id, reason, new_path)`
   first, so each photo can be linked back to its untouched original on the master drive.
 * Any new long-running job uses a `jobs.Job` (call `checkpoint()` between pieces, `progress()` for time left) so the
