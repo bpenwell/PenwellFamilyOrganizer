@@ -481,7 +481,7 @@ main.content.archive-view { max-width: none; }
 .ql-chips .rv-chip button { color: #d8cfc2; }
 
 /* Review cards (2.3): which tag the buttons are about, removed tags that can be put back, zoom hint */
-/* 2.8.1: the question is the main thing on a card, big enough to read from across the room */
+/* 2.9.1: the question is the main thing on a card, big enough to read from across the room */
 .rv-ask { padding: 10px 10px 2px; font-size: 20px; line-height: 1.25; color: var(--ink, inherit); overflow-wrap: anywhere; }
 .rv-ask b { font-weight: 700; }
 .rv-chip.removed { background: transparent; border: 1px solid var(--line); }
@@ -508,3 +508,15 @@ main.content.archive-view { max-width: none; }
 .cmp-label { position: absolute; top: 8px; left: 8px; background: rgba(0, 0, 0, .6); color: #fff; padding: 2px 8px; border-radius: 4px; font-size: 12px; }
 .check-line { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
 .dup-tile .why { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0; }
+
+/* iPhone Live Photos: LIVE on the tile, and a button in the viewer that plays the clip over the photo */
+.cell .live-badge { position: absolute; top: 6px; right: 6px; font-size: 10px; font-weight: 700; letter-spacing: .08em;
+  color: #fff; background: rgba(0,0,0,.55); padding: 2px 6px; border-radius: 10px; pointer-events: none; }
+.viewer .stage .live-play { position: absolute; bottom: 14px; left: 14px; z-index: 3; display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; font-weight: 700; letter-spacing: .08em; color: #fff; background: rgba(0,0,0,.55); border: 0;
+  padding: 5px 10px 5px 8px; border-radius: 14px; cursor: pointer; }
+.viewer .stage .live-play:hover, .viewer .stage .live-play:focus-visible { background: rgba(0,0,0,.75); }
+.viewer .stage .live-ring { width: 12px; height: 12px; border-radius: 50%; border: 2px dotted #fff; box-sizing: border-box; }
+.viewer .stage .live-play.on .live-ring { border-style: solid; background: #fff; }
+.viewer .stage video.live-clip { position: absolute; inset: 24px; width: calc(100% - 48px); height: calc(100% - 48px);
+  max-width: none; max-height: none; object-fit: contain; z-index: 2; }

@@ -14,7 +14,7 @@ import threading
 import time
 from datetime import datetime
 
-from . import jobs, metadata
+from . import jobs, livephotos, metadata
 from .catalog import Library, now
 
 SKIP_DIRS = {
@@ -93,6 +93,8 @@ class ScanJob:
         self.workers = max(2, min(8, (os.cpu_count() or 4)))
         self.ctl = jobs.Job("scan", "Scanning the drive", stop=self._cancel, threads=self.workers, unit="files")
         self._thread = threading.Thread(target=self._run, daemon=True)
+        self.live_paths: set[str] = set()  # photos with an iPhone Live clip beside them (livephotos.py)
+        self.clip_paths: set[str] = set()  # those clips: part of their photo, not videos of their own
         self.after = None  # called with the library when a scan finishes well (the app checks new photos for faces)
 
     def start(self) -> "ScanJob":
@@ -123,6 +125,16 @@ class ScanJob:
                 entries = list(os.scandir(abs_dir))
             except OSError:
                 continue
+            names = []
+            for e in entries:
+                try:
+                    if e.is_file(follow_symlinks=False):
+                        names.append(e.name)
+                except OSError:
+                    pass
+            live, clips = livephotos.pair_folder(names, abs_dir)
+            for n in live:
+                self.live_paths.add(f"{rel_dir}/{n}" if rel_dir else n)
             for e in sorted(entries, key=lambda x: x.name.lower(), reverse=True):
                 if not self.ctl.wait_while_paused():
                     return
@@ -135,6 +147,9 @@ class ScanJob:
                         stack.append(rel)
                     elif e.is_file(follow_symlinks=False):
                         if name_l in SKIP_FILES or name_l.startswith("._"):
+                            continue
+                        if e.name in clips:  # a Live Photo's clip goes with its photo
+                            self.clip_paths.add(rel)
                             continue
                         kind = metadata.kind_for(e.name)
                         if not kind or (kind == "document" and not self.include_documents):
@@ -177,6 +192,7 @@ class ScanJob:
                     self.done += 1
                     continue
                 todo.append((rel, abs_path, size, mtime))
+            seen.update(p for p in self.clip_paths if p in known)  # not gone: absorbed into their photo below
             todo = self._follow_moves(todo, known, seen)
 
             def work(item):
@@ -250,6 +266,7 @@ class ScanJob:
             if self._cancel.is_set():
                 self.state, self.message = "cancelled", "Scan stopped. Run it again to continue where it left off."
                 return
+            self._live_photos(known, seen)
             # files that disappeared since the last scan are marked, never deleted from the catalog
             scanned_prefixes = tuple(f.strip("/") + "/" for f in self.folders if f.strip("/"))
             for path in known:
@@ -286,6 +303,44 @@ class ScanJob:
                 self.after(lib)
             except Exception:
                 pass
+
+    def _live_photos(self, known: dict, seen: set) -> None:
+        """Mark photos that have a Live clip, and fold clips an older scan cataloged as videos into their photo
+        (tags, stories and a fixed date go to the photo; the clip file itself is left alone)."""
+        from .dupes import _merge_into
+
+        c = self.lib.conn()
+        live_now = {r["path"]: r["id"] for r in c.execute("SELECT id, path FROM photos WHERE live=1 AND status!='archived'")}
+        for path in sorted(self.live_paths - set(live_now)):
+            c.execute("UPDATE photos SET live=1 WHERE path=?", (path,))
+        for path, pid in live_now.items():
+            if path in seen and path not in self.live_paths:
+                c.execute("UPDATE photos SET live=0 WHERE id=?", (pid,))
+        c.commit()
+        for rel in sorted(self.clip_paths):
+            if rel not in known:
+                continue
+            r = c.execute("SELECT id, thumb, event_id FROM photos WHERE path=?", (rel,)).fetchone()
+            known.pop(rel, None)
+            if not r:
+                continue
+            stem = os.path.splitext(rel)[0].lower()
+            owner = c.execute(
+                "SELECT id FROM photos WHERE kind='photo' AND live=1 AND status NOT IN ('missing','archived')"
+                " AND lower(substr(path, 1, length(path) - length(ext))) = ? ORDER BY lower(ext) IN ('.heic','.heif') DESC, id",
+                (stem,)).fetchone()
+            if owner:
+                _merge_into(c, r["id"], owner["id"])
+            c.execute("DELETE FROM photos WHERE id=?", (r["id"],))
+            if r["event_id"]:
+                c.execute("UPDATE events SET photo_count=(SELECT COUNT(*) FROM photos WHERE event_id=?) WHERE id=?",
+                          (r["event_id"], r["event_id"]))
+            c.commit()
+            if r["thumb"]:
+                try:
+                    os.remove(os.path.join(self.lib.lib_dir, *r["thumb"].split("/")))
+                except OSError:
+                    pass
 
     def _follow_moves(self, todo: list, known: dict, seen: set) -> list:
         """Files that were moved or renamed keep their tags, stories and dates.

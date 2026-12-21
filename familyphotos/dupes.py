@@ -714,12 +714,17 @@ def delete_files(lib: Library, ids: list[int], keep_id: int | None = None, job: 
                 job.progress(job.done + 1)
             continue
         src = lib.abs_path(r["path"])
+        from . import livephotos
+
+        comps = livephotos.companions(lib, r["path"], c)  # a Live Photo's clip and edit files go too
         lineage.record(lib, pid, "delete" + (f" (kept {keep_id})" if keep_id else ""), "", commit=False)
         try:
             if os.path.exists(src):
                 size = os.path.getsize(src)
                 os.remove(src)
                 freed += size
+            freed += livephotos.remove(lib, comps)
+            livephotos.forget_cache(lib, pid)
         except OSError as e:
             c.rollback()
             errors.append({"path": r["path"], "error": str(e)})
