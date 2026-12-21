@@ -224,7 +224,7 @@ const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = se
 const S = {
   lib: null, drive: null, view: 'photos', q: '', mode: 'search', tool: null,
   f: { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null, priority: null },
-  order: 'desc', items: [], total: 0, tagNames: {}, selected: new Set(), lastClicked: null, tagsCache: null, facetsOpen: {},
+  order: 'desc', seed: 1, items: [], total: 0, tagNames: {}, selected: new Set(), lastClicked: null, tagsCache: null, facetsOpen: {},
 };
 const app = () => $('#app');
 
@@ -235,6 +235,7 @@ function queryString(extra = {}) {
   for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'priority']) if (S.f[k] != null) p.set(k, S.f[k]);
   for (const k of ['uncertain', 'untagged', 'gps', 'dupes', 'blurry']) if (S.f[k]) p.set(k, '1');
   p.set('order', S.order);
+  if (S.order === 'shuffle') p.set('seed', S.seed);
   if (S.q && S.peopleAny === S.q) p.set('people', 'any');
   for (const [k, v] of Object.entries(extra)) p.set(k, v);
   return p.toString();
@@ -1137,12 +1138,31 @@ function renderChips(chips, dym, people) {
   if (S.f.event != null) filterChip('One event', () => { S.f.event = null; refreshPhotos(); });
   if (S.f.folder != null) filterChip(`Folder: ${S.f.folder}`, () => { S.f.folder = null; refreshPhotos(); });
   const total = h('span', { class: 'muted small total' }, `${S.total.toLocaleString()} ${S.total === 1 ? 'item' : 'items'}`);
-  const order = h('select', { 'aria-label': 'Sort order' }, h('option', { value: 'desc', selected: S.order === 'desc' }, 'Newest first'), h('option', { value: 'asc', selected: S.order === 'asc' }, 'Oldest first'));
-  order.addEventListener('change', () => { S.order = order.value; loadPhotos(true); });
+  const order = h('select', { 'aria-label': 'Sort order', title: PHOTO_SORTS.find(([v]) => v === S.order)?.[2] },
+    PHOTO_SORTS.map(([v, label]) => h('option', { value: v, selected: S.order === v }, label)));
+  order.addEventListener('change', () => {
+    S.order = order.value;
+    if (S.order === 'shuffle') S.seed = newSeed();
+    loadPhotos(true);
+  });
+  const again = S.order === 'shuffle' ? h('button', { class: 'link shuffle-again', title: 'Deal the photos out in a new random order',
+    onclick: () => { S.seed = newSeed(); loadPhotos(true); } }, '🔀 Shuffle again') : null;
   const any = S.q || anyFilter();
-  add(box, h('span', { class: 'spacer' }), total, order,
+  add(box, h('span', { class: 'spacer' }), total, order, again,
+    infoTip('Newest and Oldest go by the date each photo was taken. Shuffle deals them out in a random order (Shuffle again for a new one). Favorites first puts your hearted photos on top. This time of year shows photos taken around today\'s date, from every year. Most people first puts the big group photos on top.', { right: true }),
     any ? h('button', { class: 'link', onclick: () => { const q = $('header.top input[type=search]'); if (q) q.value = ''; S.q = ''; resetFilterOnly(); refreshPhotos(); } }, 'Clear all') : null);
 }
+// The Photos tab's sort menu: [value, label, what it does]. The server knows the same values (search.PHOTO_SORTS).
+const PHOTO_SORTS = [
+  ['desc', 'Newest first', 'By the date taken, newest first'],
+  ['asc', 'Oldest first', 'By the date taken, oldest first'],
+  ['shuffle', 'Shuffle', 'A random order, a new one each time you pick it'],
+  ['favorites', 'Favorites first', 'Your favorite photos first, then the rest, newest first'],
+  ['season', 'This time of year', "Photos taken around today's date, from every year, closest days first"],
+  ['people', 'Most people first', 'Photos with the most people named in them first'],
+];
+const SORT_HEAD = { shuffle: 'Shuffled', favorites: 'Favorites first', season: 'Around this time of year', people: 'Most people first' };
+const newSeed = () => 1 + Math.floor(Math.random() * 2000000000);
 function resetFilterOnly() { S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null, priority: null }; }
 
 let loading = 0;      // the request number of the page load in flight, 0 when idle
@@ -1206,16 +1226,17 @@ function renderGrid(from = 0) {
   const frag = document.createDocumentFragment();
   for (let idx = from; idx < S.items.length; idx++) {
     const it = S.items[idx];
-    const k = S.f.dupes ? 'dupes' : it.taken_at ? it.taken_at.slice(0, 7) : 'none';
+    // month headings only make sense in date order; the other sorts get one heading over the lot
+    const k = S.f.dupes ? 'dupes' : SORT_HEAD[S.order] ? 'sort' : it.taken_at ? it.taken_at.slice(0, 7) : 'none';
     if (k !== G.key) {
       G.key = k; G.unsure = 0;
-      const label = k === 'dupes' ? 'Possible duplicates (same-looking files are next to each other)' : k === 'none' ? 'Unknown date' : `${MONTHS[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}`;
+      const label = k === 'dupes' ? 'Possible duplicates (same-looking files are next to each other)' : k === 'sort' ? SORT_HEAD[S.order] : k === 'none' ? 'Unknown date' : `${MONTHS[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}`;
       G.note = h('span', { class: 'muted small' });
       frag.append(h('div', { class: 'month' }, label, G.note));
       G.grid = h('div', { class: 'grid' });
       frag.append(G.grid);
     }
-    if (UNCERTAIN.has(it.date_source)) { G.unsure++; G.note.textContent = `  ${G.unsure} with approximate dates`; }
+    if (G.key !== 'sort' && UNCERTAIN.has(it.date_source)) { G.unsure++; G.note.textContent = `  ${G.unsure} with approximate dates`; }
     G.grid.append(cell(it, idx));
   }
   box.append(frag);
@@ -1451,6 +1472,12 @@ document.addEventListener('keydown', (e) => {
   if (it && viewerReview && e.key === 'Delete') { e.preventDefault(); viewerDelete(it, viewerReview === 'archive'); }
   if ((e.key === 'i' || e.key === 'I') && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); toggleViewerInfo(); }
   if ((e.key === 'l' || e.key === 'L') && !e.ctrlKey && !e.metaKey && $('.viewer').livePlay) { e.preventDefault(); $('.viewer').livePlay(); }
+  const zst = $('.viewer .stage');
+  if (zst && zst._zoomBy && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (e.key === '+' || e.key === '=') { e.preventDefault(); zst._zoomBy(1.25); }
+    if (e.key === '-' || e.key === '_') { e.preventDefault(); zst._zoomBy(0.8); }
+    if (e.key === '0') { e.preventDefault(); zst._zoomReset(); }
+  }
   if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && $('.viewer')._turn) { e.preventDefault(); $('.viewer')._turn(e.shiftKey ? -1 : 1); }
 });
 // the details panel beside the photo: hidden, the photo gets the whole screen (remembered on this computer)
@@ -1541,6 +1568,7 @@ async function renderViewer() {
       h('button', { class: 'vinfo-toggle', onclick: toggleViewerInfo, 'aria-label': 'Show or hide the details', title: 'Show or hide the details (key I). Hidden, the photo gets the whole screen.' }, 'ⓘ')),
     info);
   v.classList.toggle('info-off', !PREF.get('vinfo', true));
+  if (it.kind === 'photo') addZoom(v.querySelector('.stage'), media);
   const d = await guard(() => api(`/api/photo/${it.id}`));
   if (!d || vItems()[viewerIdx] !== it) return;
   if (d.live) addLivePlay(v, it, media);
@@ -1703,6 +1731,64 @@ function addRotate(v, it, media, d) {
   v._turn = turn;
   show();
   add(stage, bar);
+}
+
+// ---------------------------------------------------------------- zoom with the mouse wheel
+// Wheel up zooms in towards the pointer, wheel down zooms back out; drag moves a zoomed photo around and a
+// double-click (or key 0) fits it again. Uses the CSS scale/translate properties, so it stacks with a turn
+// (which sets transform) instead of undoing it. A new photo starts fitted.
+const ZOOM_MAX = 8;
+function addZoom(stage, media) {
+  if (!stage || !media) return;
+  let s = 1, tx = 0, ty = 0;
+  const show = () => {
+    media.style.scale = s === 1 ? '' : String(s);
+    media.style.translate = s === 1 ? '' : `${tx}px ${ty}px`;
+    stage.classList.toggle('zoomed', s > 1);
+  };
+  // keep the photo covering its side of the screen: no dragging it off into the dark
+  const clamp = () => {
+    const sw = stage.clientWidth, sh = stage.clientHeight;
+    const w = media.offsetWidth * s, hgt = media.offsetHeight * s;
+    const mx = Math.max(0, (w - sw) / 2), my = Math.max(0, (hgt - sh) / 2);
+    tx = Math.min(mx, Math.max(-mx, tx)); ty = Math.min(my, Math.max(-my, ty));
+  };
+  const zoomTo = (ns, cx, cy) => {
+    ns = Math.min(ZOOM_MAX, Math.max(1, ns));
+    if (ns === s) return;
+    if (ns === 1) { s = 1; tx = 0; ty = 0; show(); return; }
+    // the point of the photo under the pointer stays under the pointer
+    const r = media.getBoundingClientRect();
+    const mx = cx - (r.left + r.width / 2), my = cy - (r.top + r.height / 2);
+    tx += mx * (1 - ns / s); ty += my * (1 - ns / s);
+    s = ns; clamp(); show();
+  };
+  stage.addEventListener('wheel', (e) => {
+    if (e.target.closest('button, .rotate-tools, .crop-box, video')) return;
+    e.preventDefault();
+    const px = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+    // a mouse notch (about 100) is a 25% step; a trackpad's small steps and pinch (Ctrl) zoom smoothly
+    zoomTo(s * Math.exp(-Math.max(-100, Math.min(100, px)) * (e.ctrlKey ? 0.01 : 0.00223)), e.clientX, e.clientY);
+  }, { passive: false });
+  let drag = null;
+  media.addEventListener('pointerdown', (e) => {
+    if (s === 1 || e.button !== 0) return;
+    e.preventDefault();
+    drag = { x: e.clientX - tx, y: e.clientY - ty };
+    media.setPointerCapture(e.pointerId);
+    stage.classList.add('dragging');
+  });
+  media.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    tx = e.clientX - drag.x; ty = e.clientY - drag.y; clamp(); show();
+  });
+  const end = () => { drag = null; stage.classList.remove('dragging'); };
+  media.addEventListener('pointerup', end);
+  media.addEventListener('pointercancel', end);
+  media.addEventListener('dragstart', (e) => { if (s > 1) e.preventDefault(); });
+  media.addEventListener('dblclick', (e) => { if (s > 1) zoomTo(1); else zoomTo(2.5, e.clientX, e.clientY); });
+  stage._zoomReset = () => zoomTo(1);
+  stage._zoomBy = (f) => { const r = stage.getBoundingClientRect(); zoomTo(s * f, r.left + r.width / 2, r.top + r.height / 2); };
 }
 
 // ---------------------------------------------------------------- crop by hand
@@ -3268,7 +3354,8 @@ async function applyRoute() {
         S.f.tag = p.getAll('tag');
         for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'priority']) if (p.has(k)) S.f[k] = p.get(k);
         for (const k of ['uncertain', 'untagged', 'gps', 'dupes', 'blurry']) S.f[k] = p.get(k) === '1';
-        S.order = p.get('order') || 'desc';
+        S.order = PHOTO_SORTS.some(([v]) => v === p.get('order')) ? p.get('order') : 'desc';
+        S.seed = Number(p.get('seed')) || newSeed();
       }
       if (S.view === 'review') reviewFilter = p.get('grp') || '';
       if (S.view === 'videos' && typeof videoApplyRoute === 'function') videoApplyRoute(p);

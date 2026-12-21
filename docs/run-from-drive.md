@@ -9,7 +9,7 @@ makes a drive a thing you can hand down: plug it into any Windows computer, open
 letter never mattered to the catalog. Keep the computer copy working too: some families will still want a
 desktop shortcut, and the exe doesn't care where it runs from.
 
-## What was missing or broken, and what 2.13.0 changes
+## What was missing or broken, and what 2.14.0 changes
 
 | Problem when the exe lives on the drive | Now |
 | --- | --- |
