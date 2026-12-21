@@ -2442,8 +2442,59 @@ details summary { padding: 6px 0; }
 .pc:empty { display:none; }
 .spin { width:18px; height:18px; border-radius:50%; border:3px solid var(--line); border-top-color: var(--accent); animation: spin 0.9s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
+/* ---- phone finish: nothing left to send, so nothing else on the page */
+body.over { padding: calc(18px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(28px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left)); }
+body.over > :not(.brand):not(#alldone):not(#fin-say) { display:none !important; }
+#alldone { max-width:440px; margin:0 auto; padding-top:9vh; text-align:center; }
+#alldone h2 { font: 700 28px/1.2 Rockwell, "Roboto Slab", Georgia, serif; margin:20px 0 6px; text-wrap:balance; outline:none; }
+#alldone .big, #alldone .second { min-height:52px; margin-top:12px; }
+.fin-mark { display:block; width:104px; height:104px; margin:0 auto; color:var(--ok); }
+.fin-mark circle { fill:currentColor; }
+.fin-mark path { fill:none; stroke:var(--bg); stroke-width:7; stroke-linecap:round; stroke-linejoin:round; }
+.fin-mark .fin-bang { display:none; }
+#alldone.fail .fin-mark { width:72px; height:72px; color:var(--bad); }
+#alldone.fail .fin-tick { display:none; }
+#alldone.fail .fin-bang { display:inline; }
+/* two lines are kept free, so the buttons stay put when the computer's side changes the words */
+#fin-line { min-height:2.9em; margin:0 0 10px; color:var(--muted); text-wrap:balance; }
+#alldone.fail #fin-line { min-height:0; color:var(--ink); }
+#alldone .files { text-align:left; max-height:40vh; overflow-y:auto; margin:16px 0 4px; }
+#alldone .files li { flex-wrap:wrap; column-gap:10px; row-gap:0; }
+#alldone .files .n { flex:1 1 9em; }
+#alldone .files .s { white-space:normal; }
+#alldone .files button { display:none; } /* Try again does them all */
+#fin-how { text-align:left; margin-top:10px; }
+#fin-how summary { min-height:44px; padding:10px 0; text-align:center; color:var(--accent); }
+.sr { position:absolute; width:1px; height:1px; margin:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+#alldone :focus-visible { outline:3px solid var(--accent); outline-offset:3px; }
+#alldone h2:focus-visible { outline:none; }
+@media (prefers-reduced-motion: no-preference) {
+  #alldone:not(.hide) .fin-mark { animation: fin-pop .35s ease-out; }
+  #alldone:not(.hide) .fin-tick { stroke-dasharray:70; animation: fin-draw .45s .15s ease-out backwards; }
+}
+@keyframes fin-pop { from { transform:scale(.6); opacity:0; } }
+@keyframes fin-draw { from { stroke-dashoffset:70; } to { stroke-dashoffset:0; } }
 </style></head><body>
 <div class="brand">Hand-Down Drive</div>
+<div class="hide" id="alldone">
+  <svg class="fin-mark" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48"/><path class="fin-tick" d="M29 52l15 15 28-32"/><path class="fin-bang" d="M50 27v28M50 72v.5"/></svg>
+  <h2 id="fin-title" tabindex="-1"></h2>
+  <p id="fin-line"></p>
+  <button class="big hide" id="retry">Try again</button>
+  <div id="fin-list"></div>
+  <button class="big" id="finish-btn">Done</button>
+  <button class="second" id="fin-more">Send more</button>
+  <details class="hide" id="fin-how">
+    <summary>How to close this tab</summary>
+    <ol>
+      <li>Press and hold the <b>tabs</b> button (two squares, bottom right or top right).</li>
+      <li>Tap <b>Close This Tab</b>.</li>
+    </ol>
+    <p class="muted small">Safari keeps copies of the photos you picked until this tab is closed. Reloading the page
+      or going to another site doesn't remove them.</p>
+  </details>
+</div>
+<p class="sr" id="fin-say" role="status"></p>
 <h1>Send photos to the computer</h1>
 <p class="muted">They go straight to the family photo drive. Nothing is deleted from this phone.</p>
 
@@ -2470,26 +2521,7 @@ details summary { padding: 6px 0; }
   <div class="bar" style="margin-top:10px"><i id="overall"></i></div>
   <p class="muted" id="detail"></p>
   <p class="pc" id="pc"></p>
-  <button class="second hide" id="retry">Try the failed ones again</button>
   <ul class="files" id="list" hidden></ul>
-</div>
-
-<div class="card hide" id="closetab">
-  <b id="closetab-title">Last step: close this tab</b>
-  <div id="closetab-ios">
-    <p>The phone's copies are removed as soon as this tab is closed. A web page isn't allowed to close a tab
-      it didn't open, so please close it yourself:</p>
-    <ol>
-      <li>Press and hold the <b>tabs</b> button (two squares, bottom right or top right).</li>
-      <li>Tap <b>Close This Tab</b>.</li>
-    </ol>
-    <p class="muted small">Or tap the tabs button and swipe this page away. Reloading the page or going to
-      another site isn't enough: only closing the tab frees the space. If Safari is closed some other way,
-      iPhone clears the copies by itself when it needs the space.</p>
-  </div>
-  <p id="closetab-android" class="hide">Nothing else to clean up: this browser read your photos where they are
-    and didn't keep copies. You can close this page.</p>
-  <p class="muted small">Your photos stay in the Photos app. Only the browser's copies for sending go away.</p>
 </div>
 
 <div class="card hide warn" id="copies">
@@ -2512,10 +2544,6 @@ details summary { padding: 6px 0; }
   That sends the originals.</p>
 <label class="big" id="pick" for="file">Choose photos and videos</label>
 <input type="file" id="file" multiple accept="image/*,video/*,image/heic,image/heif,.heic,.heif,.mov,.mp4">
-<div class="hide" id="finish">
-  <button class="second" id="finish-btn">Free up space and finish</button>
-  <p class="muted small" id="finish-why"></p>
-</div>
 <p class="muted small" id="batch-tip">Tip: about 100 at a time works best. The phone copies what you pick
   before sending it, and needs free space for that.</p>
 <button class="tips-toggle hide" id="tips-again">How to pick photos</button>
@@ -2671,33 +2699,113 @@ function waitingText() {
   }
 }
 
-// ---- finished: the iPhone keeps its own copy of every picked photo for this tab (WebKit removes them only
-// when the tab is closed), so say so and help close the tab. A page can't delete those copies itself.
-let finished = false;
+// ---- nothing left to send: the finish screen takes over the page (body.over hides everything else).
+// The iPhone keeps its own copy of every picked photo for this tab (WebKit removes them only when the tab is
+// closed), and a page can't close a tab it didn't open: after Done the page asks for that, and nothing more.
+let finished = false;      // Done was tapped
+let aside = false;         // "Send other years" was tapped: the page is open again although nothing is on its way
+let yearsEnd = null;       // the iPhone shortcut's run is over: its counts, and what the buttons do (second script)
+let otherYears = null;     // the last batch came from a whole folder: back to its years
+let pickedBytes = 0;       // about how much the iPhone keeps for this tab
+let pcBefore = null;       // the computer's answer from before the last file: too old to say "in the library"
+const VIDEO = /\.(mp4|mov|m4v|3gp|avi|mkv|webm|mts|m2ts|mpg|mpeg|wmv)$/i;
+const many = (n) => n.toLocaleString();
 function showFinish(c) {
-  const idle = queue.length && !c.left && !pickOpened && !finished;
-  $('finish').classList.toggle('hide', !idle);
-  if (idle) {
-    $('finish-btn').textContent = ios ? 'Free up space and finish' : 'I\'m finished';
-    const picked = queue.reduce((a, f) => a + f.file.size, 0);
-    $('finish-why').textContent = ios
-      ? `While this tab is open, the iPhone keeps its own copy of the photos picked here (about ${fmt(picked)}). Freeing up space removes those copies. Your photos stay in the Photos app.`
-      : 'Your photos stay on this phone.';
+  if (finished) return;
+  const between = phase === 'checking' || phase === 'held';
+  const idle = !c.left && !pickOpened && !between
+    && (yearsEnd || (queue.length && !aside && (phase === 'done' || phase === 'stopped')));
+  const was = document.body.classList.contains('over');
+  document.body.classList.toggle('over', !!idle);
+  $('alldone').classList.toggle('hide', !idle);
+  if (!idle) {
+    if (was) { $('fin-say').textContent = ''; $('progress').append($('list')); }
+    return;
+  }
+  if (!was) pcBefore = pc;
+  const e = yearsEnd || c;
+  const gone = stopped || !!(pc && (!pc.on || pc.closing));  // this page's address has stopped working for good
+  const one = queue.find((f) => f.state === 'done');
+  let title, line = '';
+  if (e.failed) {
+    title = (e.sent ? `${many(e.sent)} sent, ` : '') + `${many(e.failed)} didn't make it`;
+    if (gone) line = 'The computer stopped receiving. To send the rest, scan the code on the computer again.';
+    else if (e.have) line = `${many(e.have)} ${e.have === 1 ? 'was' : 'were'} already there`;
+  } else if (e.sent) {
+    title = e.sent > 1 ? `${many(e.sent)} photos and videos sent`
+      : yearsEnd ? '1 photo or video sent' : VIDEO.test(one.file.name) ? '1 video sent' : '1 photo sent';
+    const bits = [];
+    if (e.copies) bits.push(`${many(e.copies)} came as smaller copies. The cable gets the originals.`);
+    else {
+      if (e.have) bits.push(`${many(e.have)} ${e.have === 1 ? 'was' : 'were'} already there`);
+      if (e.skipped) bits.push(`${many(e.skipped)} left out (not ${e.skipped === 1 ? 'a photo or video' : 'photos or videos'})`);
+      else if (!yearsEnd && pc && pc !== pcBefore && pc.on) {
+        if (pc.adding || pc.added > pc.library_added) bits.push('Adding to the photo library');
+        else if (pc.library_added) bits.push('In the photo library');
+      }
+    }
+    line = bits.join(' · ');
+  } else if (e.have) {
+    title = 'Nothing new to send';
+    line = 'The computer already has ' + (e.have === 1 ? 'this one.' : 'these.');
+  } else {
+    title = 'Nothing to send';
+    line = yearsEnd ? 'No photos came from the years you picked.' : c.skipped === 1 ? 'That file isn\'t a photo or video.' : 'Those files aren\'t photos or videos.';
+  }
+  const put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
+  put('fin-title', title);
+  put('fin-line', line);
+  $('alldone').classList.toggle('fail', !!e.failed);
+  $('retry').classList.toggle('hide', !e.failed || gone);
+  $('finish-btn').className = e.failed && !gone ? 'second' : 'big';
+  put('fin-more', yearsEnd || otherYears ? 'Send other years' : 'Send more');
+  $('fin-more').classList.toggle('hide', !!e.failed || gone);
+  if ($('list').parentNode !== $('fin-list')) $('fin-list').append($('list'));
+  $('list').hidden = !!yearsEnd || !c.failed;
+  if (!was) {
+    window.scrollTo({ top: 0 });
+    $('fin-say').textContent = title + (line ? '. ' + line : '');  // said once; later changes to the line are quiet
   }
 }
+// back to the sending view, without the last batch's full bar
+function reopen() {
+  document.body.classList.remove('over');
+  $('alldone').classList.add('hide');
+  $('fin-say').textContent = '';
+  $('progress').append($('list'));
+  $('progress').classList.add('hide');
+  $('overall').style.width = '0';
+  $('pick').classList.remove('hide');
+}
+function endYears(e) { yearsEnd = e; draw(); }
+$('fin-more').addEventListener('click', () => {
+  const again = yearsEnd ? yearsEnd.again : otherYears;
+  yearsEnd = null;
+  reopen();
+  if (!again) { $('pick').click(); return; }
+  aside = true;
+  $('years').classList.remove('hide');
+  again();
+  $('years').scrollIntoView();
+});
 $('finish-btn').addEventListener('click', () => {
   finished = true;
-  setPhase('finished');  // tells the computer (with the counts) before the files are let go
+  clearTimeout(reportTimer);
+  if (queue.length) setPhase('finished');  // tells the computer (with the counts) before the files are let go
+  if (yearsEnd) yearsEnd.close();
   queue = [];
   $('list').replaceChildren();
   $('file').value = '';
-  ['finish', 'progress', 'opt-tip', 'pick', 'batch-tip', 'tips-again', 'years', 'pickfail', 'waiting'].forEach((id) => $(id).classList.add('hide'));
-  document.querySelectorAll('[id^=tips-]').forEach((t) => { t.hidden = true; });
-  $('closetab-ios').classList.toggle('hide', !ios);
-  $('closetab-android').classList.toggle('hide', ios);
-  $('closetab-title').textContent = ios ? 'Last step: close this tab' : 'All done';
-  $('closetab').classList.remove('hide');
+  ['retry', 'fin-list', 'finish-btn', 'fin-more'].forEach((id) => $(id).classList.add('hide'));
+  $('alldone').classList.remove('fail');
+  const copies = ios && pickedBytes;
+  $('fin-title').textContent = 'All done';
+  $('fin-line').textContent = copies ? `Close this tab to free about ${fmt(pickedBytes)} on this ${/iPhone/.test(ua) ? 'iPhone' : 'iPad'}. Your photos stay in the Photos app.`
+    : 'You can close this page.';
+  $('fin-how').classList.toggle('hide', !copies);
+  $('fin-say').textContent = '';
   window.scrollTo({ top: 0 });
+  $('fin-title').focus();
   try { window.close(); } catch (e) { /* only works for tabs a page opened itself */ }
 });
 
@@ -2707,29 +2815,17 @@ function draw() {
   requestAnimationFrame(() => { drawQueued = false; drawNow(); });
 }
 function drawNow() {
-  if (!queue.length) return;
   const c = counts();
   showFinish(c);
-  // one step at a time: while sending there is only the progress; afterwards, Upload more or Free up space
-  $('pick').classList.toggle('hide', c.left > 0 || finished);
+  if (!c.left) return;
+  $('progress').classList.remove('hide');
+  $('pick').classList.add('hide');
   $('batch-tip').classList.add('hide');
   $('list').hidden = !queue.some((f) => !f.li.hidden);
   const n = queue.length - c.have - c.skipped;
-  $('overall').style.width = (!c.left || !c.total ? 100 : Math.min(100, (c.done / c.total) * 100)) + '%';
-  $('retry').classList.toggle('hide', !c.failed || c.left > 0);
-  if (c.left) {
-    $('summary').textContent = `Sending ${Math.min(n, c.sent + 1).toLocaleString()} of ${n.toLocaleString()}…`;
-    $('detail').textContent = `${fmt(c.done)} of ${fmt(c.total)}` + (c.have ? ` · ${c.have.toLocaleString()} already on the computer` : '');
-  } else {
-    $('summary').innerHTML = '';
-    const d = document.createElement('div'); d.className = 'done';
-    d.textContent = c.failed ? `${c.sent} sent, ${c.failed} didn't make it` : 'Done! ✓';
-    $('summary').append(d);
-    $('detail').textContent = [c.sent ? `${c.sent.toLocaleString()} sent to the computer` : '', c.have ? `${c.have.toLocaleString()} were already there` : '',
-      stopped ? 'The computer stopped receiving. To send more, scan the code on the computer again.'
-        : c.failed ? 'Tap Retry on the ones that failed.'
-          : 'Upload more, or finish below.'].filter(Boolean).join(' · ');
-  }
+  $('overall').style.width = (!c.total ? 100 : Math.min(100, (c.done / c.total) * 100)) + '%';
+  $('summary').textContent = `Sending ${Math.min(n, c.sent + 1).toLocaleString()} of ${n.toLocaleString()}…`;
+  $('detail').textContent = `${fmt(c.done)} of ${fmt(c.total)}` + (c.have ? ` · ${c.have.toLocaleString()} already on the computer` : '');
   // the computer's side
   if (pc) {
     const bits = [];
@@ -2746,7 +2842,6 @@ function drawNow() {
 // ---- picking
 $('pick').addEventListener('click', () => {
   pickOpened = Date.now();
-  $('finish').classList.add('hide');
   $('pickfail').classList.add('hide');
   $('wait-title').textContent = 'Choose your photos…';
   $('waiting').classList.remove('hide');
@@ -2889,7 +2984,6 @@ function askCopies(found) {
   $('copies-send').textContent = again ? 'Send these' : 'Send these anyway';
   $('copies-note').textContent = 'Is Settings › Camera › Formats on this iPhone set to Most Compatible? Then these are the originals and fine to send.';
   $('progress').classList.add('hide');
-  $('finish').classList.add('hide');
   ['pick', 'opt-tip', 'batch-tip', 'tips-again'].forEach((id) => $(id).classList.add('hide'));
   $('copies').classList.remove('hide');
   window.scrollTo({ top: 0 });
@@ -2906,14 +3000,17 @@ function askCopies(found) {
 }
 
 // hand files to the queue (the picker below, or another way of choosing them on this page)
-async function addFiles(files, why) {
+async function addFiles(files, why, again) {
   if (!files.length) return;
+  otherYears = again || null;
+  aside = false;
+  files.forEach((f) => { pickedBytes += f.size; });
   label = why || label;
   $('progress').classList.remove('hide');
   // the steps have done their job: make room for the progress, keep them one tap away
   document.querySelectorAll('[id^=tips-]').forEach((t) => { if (t.id !== 'tips-again') t.hidden = true; });
   $('tips-again').classList.remove('hide');
-  $('pick').textContent = 'Upload more';
+  $('pick').textContent = 'Send more';
   $('years').classList.add('hide');
   window.scrollTo({ top: 0, behavior: 'smooth' });
   $('summary').textContent = `Checking which of ${files.length.toLocaleString()} the computer already has…`;
@@ -2953,14 +3050,14 @@ $('file').addEventListener('change', async (e) => {
   e.target.value = '';
   pickClosed();
   $('pickfail').classList.add('hide');
-  if (!files.length) { setPhase(queue.length ? phase : 'cancelled'); return; }
+  if (!files.length) { setPhase(queue.length ? 'done' : 'cancelled'); return; }
   await addFiles(files, '');
 });
 $('tips-again').addEventListener('click', () => { document.getElementById(ios ? 'tips-ios' : 'tips-android').hidden = false; $('tips-again').classList.add('hide'); });
-$('retry').addEventListener('click', () => { queue.forEach((f) => { if (f.state === 'failed') { f.state = 'waiting'; f.tries = 0; setRow(f, 'Waiting'); } }); pump(); });
+$('retry').addEventListener('click', () => { if (yearsEnd) { yearsEnd.retry(); return; } queue.forEach((f) => { if (f.state === 'failed') { f.state = 'waiting'; f.tries = 0; setRow(f, 'Waiting'); } }); pump(); });
 window.addEventListener('beforeunload', (e) => { if (queue.some((f) => f.state === 'sending' || f.state === 'waiting')) { e.preventDefault(); e.returnValue = ''; } });
 // the screen went off or the tab was put away: say so when it comes back (sending pauses meanwhile on iPhone)
-document.addEventListener('visibilitychange', () => { if (!document.hidden) report(true); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !finished) report(true); });
 </script>
 <script>
 'use strict';
@@ -2979,6 +3076,11 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) repo
     set: (v) => { try { localStorage.setItem('ks-ran', String(v)); } catch (e) { /* private mode */ } } };
   let ranAt = store.get();
   if (Date.now() - ranAt > 30 * 60 * 1000) ranAt = 0;
+  // the years picked on this phone (their `picked` time): only this phone gets the finish screen, and only once
+  let mine = 0;
+  let through = 0;
+  try { mine = Number(localStorage.getItem('ks-plan') || 0); } catch (e) { /* private mode */ }
+  const setMine = (v) => { mine = v; try { localStorage.setItem('ks-plan', String(v)); } catch (e) { /* private mode */ } };
   const back = (why) => encodeURIComponent(base + '#shortcut-' + why);
   const run = () => {
     ranAt = Date.now(); store.set(ranAt);
@@ -3040,8 +3142,28 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) repo
       }
       timer = setTimeout(poll, y && y.plan && y.plan.phase === 'sending' ? 1000 : 2500);
     }
+    const sendYears = async (years) => {
+      const r = await fetch('years', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ years }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'failed');
+      setMine((d.plan || {}).picked || 0);
+      run();
+    };
+    function ended(y, p) {
+      const over = () => { through = p.picked; setMine(0); };
+      endYears({ sent: p.sent, have: p.have, failed: p.failed, copies: p.copies, close: over,
+        again: () => { over(); picked.clear(); shown = ''; draw({ ...y, plan: null }); },
+        retry: async () => {
+          const b = $('retry');
+          b.disabled = true;
+          // what already arrived is skipped
+          try { await sendYears(p.years); shown = ''; reopen(); endYears(null); } catch (e) { $('fin-line').textContent = 'The computer didn\'t answer. Scan the code on the computer again.'; }
+          b.disabled = false;
+        } });
+    }
     function draw(y) {
-      const p = y.plan;
+      const p = y.plan && y.plan.picked === through ? null : y.plan;
+      if (p && p.phase === 'done' && p.picked === mine) { ended(y, p); return; }
       if (p && p.phase !== 'ready' && (p.phase === 'sending' || p.phase === 'done')) {
         const pct = p.total ? Math.min(100, (p.done / p.total) * 100) : 0;
         const head = p.phase === 'done' ? (p.failed ? `Done: ${num(p.sent)} sent, ${num(p.failed)} didn't make it` : 'Done! ✓')
@@ -3054,7 +3176,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) repo
           p.quiet ? el('p', {}, 'The shortcut stopped (the phone may have locked). Tap below to carry on; what already arrived is skipped.') : null,
           p.phase === 'sending' && !p.quiet ? el('p', { class: 'muted' }, 'Keep Shortcuts open and the screen on. You can watch here or on the computer.') : null,
           p.quiet ? el('button', { class: 'big', onclick: run }, 'Carry on sending') : null,
-          p.phase === 'done' ? el('button', { class: 'second', onclick: () => { shown = 'again'; draw({ ...y, plan: null }); } }, 'Send other years') : null);
+          p.phase === 'done' ? el('button', { class: 'second', onclick: () => { through = p.picked; shown = ''; draw({ ...y, plan: null }); } }, 'Send other years') : null);
         $('years-count').hidden = true;
         return;
       }
@@ -3071,10 +3193,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) repo
       const go = el('button', { class: 'big', disabled: true, onclick: async () => {
         go.disabled = true; go.textContent = 'Getting ready…';
         try {
-          const r = await fetch('years', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ years: [...picked] }) });
-          const d = await r.json();
-          if (!r.ok) throw new Error(d.error || 'failed');
-          run();
+          await sendYears([...picked]);
         } catch (e) { go.textContent = e.message || 'Something went wrong. Try again.'; go.disabled = false; }
       } }, 'Tick the years to send');
       const upd = () => { const t = total(); go.disabled = !t; go.textContent = t ? `Send ${num(t)} photos and videos` : 'Tick the years to send'; };
@@ -3116,16 +3235,22 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) repo
         put(body, el('p', { class: 'muted' }, `Found ${num(all.length)} photos and videos. Checked ${num(Math.min(all.length, i + 2000))}…`));
       }
     } catch (e) { /* the computer skips copies anyway */ }
+    const show = () => {
     const rows = [...byYear.entries()].sort((a, b) => (b[0] === 'Date unknown' ? -1 : Number(b[0])) - (a[0] === 'Date unknown' ? -1 : Number(a[0])))
       .map(([year, files]) => { const fresh = files.filter((f) => !have.has(f)); return { year, files: fresh, count: fresh.length, extra: fresh.length ? `${num(fresh.length)} new` + (fresh.length < files.length ? ` · ${num(files.length - fresh.length)} already there` : '') : 'All on the computer' }; });
     const picked = new Set();
     const go = el('button', { class: 'big', disabled: true, onclick: async () => {
       const files = rows.filter((r) => picked.has(r.year)).flatMap((r) => r.files);
       put(body, el('p', { class: 'muted' }, `Sending ${num(files.length)} from ${[...picked].join(', ')}. Progress is at the top.`));
-      if (window.ksQueue) await window.ksQueue(files, 'Years ' + [...picked].join(', '));
+      if (window.ksQueue) await window.ksQueue(files, 'Years ' + [...picked].join(', '), () => {
+        queue.forEach((f) => { if (f.state === 'done' || f.state === 'have') have.add(f.file); });
+        show();
+      });
     } }, 'Tick the years to send');
     const upd = () => { const n = rows.filter((r) => picked.has(r.year)).reduce((a, r) => a + r.count, 0); go.disabled = !n; go.textContent = n ? `Send ${num(n)} photos and videos` : 'Tick the years to send'; };
     put(body, yearList(rows, picked, upd), go);
+    };
+    show();
   });
 })();
 </script>

@@ -257,25 +257,23 @@ def test_phone_page_sends_many_with_progress_on_both_sides(page, tmp_path):
     page.wait_for_selector(".ph-phone[data-phase=choosing]", timeout=10000)
     assert "choosing photos" in page.locator(".ph-phone").inner_text()
     chooser.value.set_files(files)
-    phone.wait_for_selector(".done", timeout=60000)
-    assert "Done" in phone.locator("#summary").inner_text()
-    assert "40 sent to the computer" in phone.locator("#detail").inner_text()
+    phone.wait_for_selector("#alldone:not(.hide)", timeout=60000)
+    assert phone.locator("#fin-title").inner_text() == "40 photos and videos sent"
     assert max(seen_parallel) >= 2  # more than one file on its way at once
     # the computer's side reaches the phone, and the photos reach the library while the import is still open
-    phone.wait_for_function("() => /40 in the photo library/.test(document.getElementById('pc').textContent)", timeout=30000)
+    phone.wait_for_function("() => /In the photo library/.test(document.getElementById('fin-line').textContent)", timeout=30000)
     page.wait_for_selector(".ph-phone[data-phase=done]", timeout=10000)
     assert "finished: 40 sent" in page.locator(".ph-phone").inner_text()
     page.wait_for_selector(".ph-inlib", timeout=10000)
     assert rx.on and rx.in_library == 40
-    # no list of 40 "Sent" rows: just the two next steps
-    assert not phone.is_visible("#list")
-    assert phone.is_visible("#pick") and "Upload more" in phone.locator("#pick").inner_text()
-    assert "Free up space" in phone.locator("#finish-btn").inner_text()
-    assert "Photos app" in phone.locator("#finish-why").inner_text()
+    # nothing else on the phone: no list of 40 "Sent" rows, no bar, just the two next steps
+    for gone in ("#list", "#progress", "#pick", "h1", "#retry", "#tips-again"):
+        assert not phone.is_visible(gone), gone
+    assert phone.locator("#finish-btn").inner_text() == "Done" and phone.locator("#fin-more").inner_text() == "Send more"
     phone.click("#finish-btn")
-    phone.wait_for_selector("#closetab:not(.hide)")
-    assert "Close This Tab" in phone.locator("#closetab").inner_text()
-    assert not phone.is_visible("#pick") and not phone.is_visible("#progress")
+    assert phone.locator("#fin-title").inner_text() == "All done"
+    assert "Close this tab to free about" in phone.locator("#fin-line").inner_text()
+    assert not phone.is_visible("#pick") and not phone.is_visible("#progress") and not phone.is_visible("#fin-more")
     page.wait_for_selector(".ph-phone[data-phase=finished]", timeout=10000)
     assert "finished: 40 sent" in page.locator(".ph-phone").inner_text()
     assert not errors, errors
@@ -365,7 +363,7 @@ def test_whole_years_on_the_phone_page(page, tmp_path):
     assert "2024" in txt and "2 new" in txt and "2023" in txt and "1 new" in txt
     phone.locator("#folder-body .years input").first.check()
     phone.locator("#folder-body .big").click()
-    phone.wait_for_selector("#summary .done", timeout=15000)
+    phone.wait_for_selector("#alldone:not(.hide)", timeout=15000)
     assert rx.added == 2
     assert os.path.exists(os.path.join(page.drive, "From phones", "Android phone", "2024-06", "PXL_20240607_080808.jpg"))
     assert not errors, errors
