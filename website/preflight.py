@@ -26,10 +26,12 @@ def problems():
         if missing:
             out.append(f"site/{page}: footer has no link to {', '.join(missing)}")
     ctx = json.loads((ROOT / "infra" / "cdk.json").read_text("utf-8"))["context"]
-    if "example.com" in ctx.get("mailFrom", "example.com"):
-        out.append("infra/cdk.json: set mailFrom to the real sender (and mailDomain so SES verifies it)")
-    if not ctx.get("domainName"):
-        out.append("infra/cdk.json: domainName + certificateArn for the real address (else *.cloudfront.net)")
+    zone = ctx.get("domainName") and ctx.get("hostedZoneId")
+    if not ctx.get("domainName") or not (ctx.get("hostedZoneId") or ctx.get("certificateArn")):
+        out.append("infra/cdk.json: domainName + hostedZoneId (Route 53) or certificateArn for the real address "
+                   "(else *.cloudfront.net)")
+    if not zone and ("example.com" in (ctx.get("mailFrom") or "example.com") or not ctx.get("mailDomain")):
+        out.append("infra/cdk.json: mailFrom + mailDomain for the sender SES verifies (automatic with hostedZoneId)")
     if not ctx.get("alertEmail"):
         out.append("infra/cdk.json: alertEmail so the AWS budget alarm reaches someone")
     if not ctx.get("stripeAutomaticTax"):

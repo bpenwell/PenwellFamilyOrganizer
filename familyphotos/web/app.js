@@ -1,5 +1,5 @@
 'use strict';
-/* Kinshelf (formerly Family Photos): single-page app. No build step, no outside libraries. */
+/* Hand-Down Drive (formerly Family Photos): single-page app. No build step, no outside libraries. */
 
 // ---------------------------------------------------------------- helpers
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -249,7 +249,7 @@ async function boot() {
 }
 
 // ---------------------------------------------------------------- drive picker
-const APP_NAME = 'Kinshelf';
+const APP_NAME = 'Hand-Down Drive';
 function brand() {
   return h('h1', { class: 'brand' }, h('img', { src: '/logo.svg', alt: '', width: 40, height: 40 }), APP_NAME);
 }
@@ -534,7 +534,7 @@ function usageMeter(name) {
   const el = h('div', { class: 'meter', role: 'group', 'aria-label': name },
     h('div', { class: 'meter-head' }, h('span', {}, name), h('span', {}, big, ' ', of)),
     h('div', { class: 'bar meter-bar' }, fill, mark), canvas, foot);
-  // hist: recent readings (% of the computer used by Kinshelf), now: the latest; limit: % allowed
+  // hist: recent readings (% of the computer used by Hand-Down Drive), now: the latest; limit: % allowed
   el.update = (hist, now, limit, [bigText, ofText, footText]) => {
     big.textContent = bigText; of.textContent = ofText; foot.textContent = footText || '';
     const share = now == null ? 0 : limit >= 100 ? now : Math.min(100, (now / limit) * 100);
@@ -548,7 +548,7 @@ function usageMeter(name) {
 }
 function limitSlider(label, value, fmt, url, done) {
   const out = h('span', { class: 'small limit-value' }, fmt(value));
-  const range = h('input', { type: 'range', min: 10, max: 100, step: 5, value, 'aria-label': `${label} limit for Kinshelf` });
+  const range = h('input', { type: 'range', min: 10, max: 100, step: 5, value, 'aria-label': `${label} limit for Hand-Down Drive` });
   range.addEventListener('input', () => { out.textContent = fmt(Number(range.value)); });
   range.addEventListener('change', () => api(url, { limit: Number(range.value) }).then((r) => done(r.limit)));
   const el = h('div', { class: 'limit' }, h('div', {}, label), h('div', { class: 'row' }, range, out));
@@ -557,11 +557,11 @@ function limitSlider(label, value, fmt, url, done) {
 }
 function buildActivity(box) {
   const ui = { status: h('div', { class: 'activity-status' }), cpu: usageMeter('Processor'), mem: usageMeter('Memory'),
-    presets: h('div', { class: 'presets', role: 'radiogroup', 'aria-label': 'How hard Kinshelf may work' }),
+    presets: h('div', { class: 'presets', role: 'radiogroup', 'aria-label': 'How hard Hand-Down Drive may work' }),
     presetNote: h('div', { class: 'small muted' }), tasks: h('div', { class: 'tasks' }), st: null };
   const apply = async (cpu, mem, name) => {
     await Promise.all([api('/api/jobs/limit', { limit: cpu }), api('/api/jobs/mem-limit', { limit: mem })]);
-    toast(`${name}: Kinshelf may use ${cpu >= 100 ? 'the whole processor' : `${cpu}% of the processor`} and ${mem >= 100 ? 'all the memory it needs' : `${mem}% of the memory`}.`);
+    toast(`${name}: Hand-Down Drive may use ${cpu >= 100 ? 'the whole processor' : `${cpu}% of the processor`} and ${mem >= 100 ? 'all the memory it needs' : `${mem}% of the memory`}.`);
     jobsPanel(box);
   };
   ui.presetButtons = SPEED_PRESETS.map(([key, name, cpu, mem, note]) => {
@@ -571,17 +571,17 @@ function buildActivity(box) {
   });
   add(ui.presets, ui.presetButtons);
   const pctText = (v) => (v >= 100 ? 'No limit' : `${v}%`);
-  ui.cpuSlider = limitSlider('Processor', 50, pctText, '/api/jobs/limit', (v) => { toast(v >= 100 ? 'Kinshelf can use the whole processor.' : `Kinshelf now uses at most ${v}% of the processor.`); jobsPanel(box); });
+  ui.cpuSlider = limitSlider('Processor', 50, pctText, '/api/jobs/limit', (v) => { toast(v >= 100 ? 'Hand-Down Drive can use the whole processor.' : `Hand-Down Drive now uses at most ${v}% of the processor.`); jobsPanel(box); });
   ui.memSlider = limitSlider('Memory', 40, (v) => (v >= 100 ? 'No limit' : ui.st && ui.st.memory.total ? `${v}% (${gbText(ui.st.memory.total * v / 100)})` : `${v}%`),
-    '/api/jobs/mem-limit', (v) => { toast(v >= 100 ? 'Kinshelf can use all the memory it needs.' : `Kinshelf now slows down above ${v}% of this computer's memory.`); jobsPanel(box); });
+    '/api/jobs/mem-limit', (v) => { toast(v >= 100 ? 'Hand-Down Drive can use all the memory it needs.' : `Hand-Down Drive now slows down above ${v}% of this computer's memory.`); jobsPanel(box); });
   ui.custom = h('details', { class: 'fine-tune' }, h('summary', {}, 'Set your own limits'), ui.cpuSlider, ui.memSlider);
   ui.allBtn = h('div', { class: 'row', style: { margin: '6px 0' } });
   put(box,
     ui.status,
     h('div', { class: 'meters' }, ui.cpu, ui.mem),
-    h('h3', {}, 'How hard may Kinshelf work?'), ui.presets, ui.presetNote, ui.custom,
+    h('h3', {}, 'How hard may Hand-Down Drive work?'), ui.presets, ui.presetNote, ui.custom,
     h('h3', {}, 'Tasks'), ui.allBtn, ui.tasks,
-    h('details', { class: 'small muted why-slow' }, h('summary', {}, 'When does Kinshelf slow down?'),
+    h('details', { class: 'small muted why-slow' }, h('summary', {}, 'When does Hand-Down Drive slow down?'),
       h('ul', {},
         h('li', {}, 'When it reaches the processor limit, long tasks rest between pieces of work so the fans stay quiet. Programs it starts (speech to text, video previews) are capped too.'),
         h('li', {}, 'When it reaches the memory limit, or the whole computer’s memory is nearly full (88%), tasks let go of what they were holding, stop reading ahead and go slower instead of freezing the computer.'),
@@ -611,7 +611,7 @@ async function jobsPanel(box) {
   const copies = st.other_copies || [];
   if (!box._copies) { box._copies = h('div'); box.prepend(box._copies); }
   put(box._copies, copies.length ? h('div', { class: 'other-copies warn-box' },
-    h('b', {}, copies.length === 1 ? 'Another copy of Kinshelf is running' : `${copies.length} other copies of Kinshelf are running`),
+    h('b', {}, copies.length === 1 ? 'Another copy of Hand-Down Drive is running' : `${copies.length} other copies of Hand-Down Drive are running`),
     h('div', { class: 'small' }, 'Usually one left behind by an update. Both copies save to the same catalog, which makes saving slow or fail with "database is locked".'),
     h('button', { class: 'primary', onclick: async (e) => {
       const r = await busy(e.currentTarget, 'Closing…', () => guard(() => api('/api/other-copies/close', {})));
@@ -645,7 +645,7 @@ async function jobsPanel(box) {
   const finished = st.jobs.filter((j) => !live.includes(j));
   if (ui.doneList && ui.doneList.isConnected) ui.doneOpen = ui.doneList.open;
   ui.doneList = finished.length ? h('details', { class: 'done-tasks', open: !!ui.doneOpen },
-    h('summary', { class: 'small muted' }, `Finished since Kinshelf opened (${finished.length})`),
+    h('summary', { class: 'small muted' }, `Finished since Hand-Down Drive opened (${finished.length})`),
     finished.map((j) => h('div', { class: 'small done-task' }, h('span', {}, j.label),
       h('span', { class: 'muted' }, [JOB_STATE[j.state], jobCounts(j)].filter(Boolean).join(' · '))))) : null;
   put(ui.tasks, live.length ? live.map((j) => jobRow(j, refresh)) : h('div', { class: 'muted small' }, 'Nothing is running right now. Scans, previews, face finding and speech to text show up here while they run.'),
@@ -851,7 +851,7 @@ function showLibrary() {
           label, k === 'manage' ? h('span', { id: 'review-count', class: 'tab-badge', title: 'Tags to check in Review', hidden: !reviewCount }, reviewCount ? reviewCount.toLocaleString() : '') : null))),
       h('span', { class: 'spacer' }),
       h('button', { class: 'phones-btn', 'data-phones': '1', title: 'Copy new photos from a phone, camera or memory card', 'aria-label': 'Import from phone', onclick: () => typeof window.openPhones === 'function' && window.openPhones() }, '📱 Import', h('span', { class: 'ph-btn-long' }, ' from phone')),
-      h('button', { id: 'jobs-pill', class: 'jobs-pill', hidden: true, onclick: openJobs, 'aria-label': 'Activity: what Kinshelf is working on' }),
+      h('button', { id: 'jobs-pill', class: 'jobs-pill', hidden: true, onclick: openJobs, 'aria-label': 'Activity: what Hand-Down Drive is working on' }),
       themeSwitch(),
       h('button', { class: 'icon', title: 'Keyboard shortcuts (?)', 'aria-label': 'Keyboard shortcuts', onclick: () => typeof shortcutsHelp === 'function' && shortcutsHelp() }, '?')),
     h('div', { id: 'view' }));
@@ -1644,7 +1644,7 @@ function addRotate(v, it, media, d) {
     put(bar,
       h('button', { title: 'Turn left (Shift+R)', 'aria-label': 'Turn left', onclick: () => turn(-1) }, '↺'),
       h('button', { title: 'Turn right (R)', 'aria-label': 'Turn right', onclick: () => turn(1) }, '↻'),
-      all ? [h('span', { class: 'small rotate-note', title: 'Kinshelf remembers this turn. The photo file itself is not changed.' }, 'Turned for viewing'),
+      all ? [h('span', { class: 'small rotate-note', title: 'Hand-Down Drive remembers this turn. The photo file itself is not changed.' }, 'Turned for viewing'),
         d.can_crop ? h('button', { class: 'primary', title: 'Turn the photo file itself, so other apps show it this way too', onclick: (e) => save(e.currentTarget, all) }, 'Save rotation to the file') : null] : null);
   };
   let queue = Promise.resolve();   // one save at a time, in the order the turns were made
@@ -2138,7 +2138,7 @@ const TOOLS = [
     () => 'Naming happens on the People page', panelOf('facesToolPanel', 'face-tool'), () => typeof window.facesToolPanel === 'function'],
   ['run', 'transcribe', '♪', 'Tape transcription', 'Turn speech in home videos into searchable text.',
     (m) => m.transcribe || '', panelOf('transcribePanel'), () => typeof window.transcribePanel === 'function'],
-  ['more', 'jobs', '≡', 'Activity', 'What Kinshelf is working on, and how hard it may work.',
+  ['more', 'jobs', '≡', 'Activity', 'What Hand-Down Drive is working on, and how hard it may work.',
     (m) => m.jobs || '', panelOf('jobsPanel', 'panel jobs'), () => typeof window.jobsPanel === 'function'],
   ['more', 'videos', '▶', 'Video previews', 'Still pictures for videos in the grid.',
     () => !S.posters ? '' : S.posters.state === 'working' ? `${S.posters.done.toLocaleString()} of ${S.posters.total.toLocaleString()} made` : S.posters.state === 'no-ffmpeg' ? 'Not available' : 'Up to date', plain(videoPanel)],

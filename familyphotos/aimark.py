@@ -36,5 +36,5 @@ def stamp(im: Image.Image) -> Image.Image:
 def mark_exif(exif: Image.Exif) -> Image.Exif:
     """Say in the metadata that AI changed the picture."""
     exif[0x010E] = LABEL  # ImageDescription
-    exif[0x0131] = "Kinshelf (Edited with AI)"  # Software
+    exif[0x0131] = "Hand-Down Drive (Edited with AI)"  # Software
     return exif

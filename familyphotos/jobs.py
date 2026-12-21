@@ -221,7 +221,7 @@ def memory_status() -> dict:
             out["app_pct"] = round(100.0 * app / total, 1)
             if out["limit"] < 100 and out["app_pct"] >= out["limit"]:
                 out["tight"] = True
-                out["note"] = (f"Kinshelf is using {app / 1024**3:.1f} GB, its memory limit, "
+                out["note"] = (f"Hand-Down Drive is using {app / 1024**3:.1f} GB, its memory limit, "
                                "so background work is going slower.")
             elif out["computer_pct"] >= MEM_HIGH:
                 out["tight"] = True
@@ -373,7 +373,7 @@ def slowdown_reason(cpu: dict | None = None, mem: dict | None = None) -> str:
     cpu = cpu if cpu is not None else cpu_status()
     if cpu.get("app_pct") is not None and cpu["limit"] < 100 and cpu["app_pct"] >= cpu["limit"] * 0.9 \
             and any(j.state == "working" for j in list(_jobs.values())):
-        return f"Kinshelf is at its processor limit ({cpu['limit']}%), so background work is pacing itself."
+        return f"Hand-Down Drive is at its processor limit ({cpu['limit']}%), so background work is pacing itself."
     return ""
 
 

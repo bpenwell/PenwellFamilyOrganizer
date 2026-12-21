@@ -356,7 +356,7 @@ def _os_error(e: OSError) -> str:
     if isinstance(e, FileNotFoundError):
         return "The file isn't on the phone any more (or the phone was unplugged)."
     if isinstance(e, PermissionError):
-        return "Windows wouldn't let Kinshelf read or write it."
+        return "Windows wouldn't let Hand-Down Drive read or write it."
     return str(e.strerror or e)
 
 
@@ -400,23 +400,62 @@ function FileName($i) {
 }
 """
 
+# One look for phones. Nothing here is skipped quietly: a phone Windows can't open says why (`error`), and a
+# phone that shows no photos yet is asked again a few times, because right after "Trust" (or unlocking) Windows
+# often answers with an empty phone for a second or two. Then what Windows' device list says about Apple
+# devices on USB (`apple_usb`), so a missing or broken iPhone driver can be told apart from a locked iPhone.
 PS_DEVICES = _PS_HEAD + r"""
-foreach ($dev in $pc.Items()) {
-  if ($dev.IsFileSystem) { continue }
-  $o = @{ t = 'device'; name = [string]$dev.Name; type = [string]$dev.Type; path = [string]$dev.Path; storages = @() }
-  try { $kids = @($dev.GetFolder.Items()) } catch { $kids = @(); $o.error = [string]$_.Exception.Message }
+function Look($dev) {
+  $r = @{ storages = @(); error = $null }
+  $kids = @()
+  try { $f = $dev.GetFolder; if ($f) { $kids = @($f.Items()) } } catch { $r.error = [string]$_.Exception.Message }
   foreach ($s in $kids) {
-    if (-not $s.IsFolder) { continue }
-    $dcim = $false; $count = -1
+    # not $s.IsFolder: a phone's storage isn't always marked as a folder, so just try to open it
+    $one = @{ name = [string]$s.Name; dcim = $false; items = -1 }
     try {
-      $inside = @($s.GetFolder.Items())
-      $count = $inside.Count
-      foreach ($k in $inside) { if ($k.Name -eq 'DCIM') { $dcim = $true; break } }
-    } catch {}
-    $o.storages += @{ name = [string]$s.Name; dcim = $dcim; items = $count }
+      $sf = $s.GetFolder
+      if ($sf) {
+        $inside = @($sf.Items())
+        $one.items = $inside.Count
+        foreach ($k in $inside) { if ([string]$k.Name -eq 'DCIM') { $one.dcim = $true; break } }
+      }
+    } catch { $one.error = [string]$_.Exception.Message }
+    $r.storages += $one
   }
+  return $r
+}
+foreach ($dev in @($pc.Items())) {
+  if ($dev.IsFileSystem) { continue }
+  $path = [string]$dev.Path
+  $o = @{ t = 'device'; name = [string]$dev.Name; type = [string]$dev.Type; path = $path; tries = 0 }
+  $usb = $path -match 'usb#'
+  while ($true) {
+    $o.tries++
+    $r = Look $dev
+    $ready = @($r.storages | Where-Object { $_.dcim }).Count -gt 0
+    if ($ready -or -not $usb -or $o.tries -ge 3) { break }
+    Start-Sleep -Milliseconds 1200
+    # a fresh look at This PC: the old one can keep showing the phone as it was before Trust
+    $pc = $shell.NameSpace(17)
+    $again = $null
+    foreach ($i in @($pc.Items())) { if ([string]$i.Path -eq $path) { $again = $i; break } }
+    if (-not $again) { break }
+    $dev = $again
+  }
+  $o.storages = $r.storages
+  if ($r.error) { $o.error = $r.error }
   Emit $o
 }
+try {
+  $pnp = @(Get-CimInstance -ClassName Win32_PnPEntity -Filter "DeviceID LIKE 'USB\\VID_05AC%' OR (PNPClass = 'WPD' AND ConfigManagerErrorCode <> 0)" -ErrorAction Stop)
+  foreach ($p in $pnp) {
+    Emit @{ t = 'pnp'; name = [string]$p.Name; id = [string]$p.DeviceID; cls = [string]$p.PNPClass; service = [string]$p.Service; code = [int]$p.ConfigManagerErrorCode }
+  }
+} catch { Emit @{ t = 'pnp_error'; message = [string]$_.Exception.Message } }
+try {
+  $svc = @(Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'Apple Mobile Device*' -or $_.DisplayName -like 'Apple Mobile Device*' })
+  if ($svc.Count) { Emit @{ t = 'apple_service'; status = [string]$svc[0].Status } } else { Emit @{ t = 'apple_service'; status = 'missing' } }
+} catch {}
 Emit @{ t = 'end' }
 """
 
@@ -522,9 +561,9 @@ def _ps_lines(script: str, timeout: float = 60, on_line=None, stop: threading.Ev
     """Run a listing script; its output lines (stdout). Raises CantImport if PowerShell can't run."""
     kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
     try:
-        p = subprocess.Popen(_ps_cmd(script), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, **kw)
+        p = subprocess.Popen(_ps_cmd(script), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, **kw)
     except OSError as e:
-        raise CantImport(f"Windows PowerShell didn't start ({e}). Kinshelf needs it to read phones on a cable.") from e
+        raise CantImport(f"Windows PowerShell didn't start ({e}). Hand-Down Drive needs it to read phones on a cable.") from e
     lines: list[str] = []
     killer = threading.Timer(timeout, p.kill)
     killer.daemon = True
@@ -565,43 +604,114 @@ def _as_list(v) -> list:
     return v if isinstance(v, list) else [v]
 
 
-def parse_devices(lines: list[str]) -> list[dict]:
-    """What PS_DEVICES printed → phones (and their state, with what to do about it in plain words)."""
-    out = []
+IPHONE_TRUST = ("Unlock your iPhone. When it asks \"Trust This Computer?\" (or \"Allow this device to access photos "
+                "and videos?\"), tap Trust or Allow and type your passcode. Then keep it unlocked.")
+IPHONE_LOCKED = ("Your iPhone is connected but locked, so Windows can't see the photos yet. Unlock it and keep it on "
+                 "the Home Screen.")
+IPHONE_NODRIVER = ("Windows sees an iPhone on the cable but has no working driver for it, so it can't show its photos. "
+                   "Install Apple Devices from the Microsoft Store (it's free and adds the iPhone driver), then unplug "
+                   "the iPhone and plug it in again.")
+ANDROID_MTP = ("Unlock the phone, swipe down from the top, tap the USB notice (\"Charging this device via USB\") "
+               "and choose File transfer (sometimes called Transfer files / Android Auto, or MTP).")
+ANDROID_NODCIM = ("The phone is connected, but there's no camera folder (DCIM) on it. Unlock it and choose File "
+                  "transfer in the USB notice. If it's set to Charging only or PTP, photos may not show.")
+# shown when a phone stays in the same state for a while although the family did what it said
+STUCK_HINT = {
+    "trust": "Already did that? Unplug the cable and plug it back in with the iPhone unlocked, then look for the "
+             "question again. Windows often only sees the photos after that. If the question never shows up, "
+             "open Settings › General › Transfer or Reset iPhone › Reset › Reset Location & Privacy on the iPhone, "
+             "then plug it in again.",
+    "locked": "Already unlocked? Unplug the cable and plug it back in with the iPhone unlocked. Windows often only "
+              "sees the photos after that.",
+    "nodriver": "Already installed? Restart the computer once, then plug the iPhone in again.",
+    "error": "Unplug the phone, plug it back in and unlock it. If it keeps saying this, restart the computer once.",
+}
+STATE_TITLES = {"trust": "Waiting for Trust", "locked": "Locked", "nodriver": "iPhone driver missing",
+                "error": "Windows can't open it", "nodcim": "No camera folder", "android": "Needs File transfer"}
+_IPHONE_PNP = re.compile(r"iphone|ipad|ipod|apple mobile device", re.I)
+
+
+def _apple_phone_pnp(p: dict) -> bool:
+    """An iPhone / iPad entry in Windows' device list (not an Apple keyboard or mouse on USB)."""
+    did = str(p.get("id") or "").upper()
+    return did.startswith("USB\\VID_05AC") and ("&PID_12" in did or bool(_IPHONE_PNP.search(str(p.get("name") or ""))))
+
+
+def parse_look(lines: list[str]) -> dict:
+    """Everything PS_DEVICES printed: phones (with their state and what to do, in plain words), what Windows'
+    device list says about iPhones (`pnp`), the Apple Mobile Device service, and whether the look finished."""
+    devices, pnp, service, ended, pnp_error = [], [], None, False, None
     for line in lines:
         o = _loads(line)
-        if not o or o.get("t") != "device":
+        if not o:
             continue
-        name = str(o.get("name") or "Phone")
-        storages = [s for s in _as_list(o.get("storages")) if isinstance(s, dict)]
-        path = str(o.get("path") or "")
-        low = path.lower()
-        wpd = "usb#" in low or "\\\\?\\" in path  # a portable device (phone, camera) Windows reads over USB
-        if not wpd and not PHONEISH.search(name + " " + str(o.get("type") or "")):
-            continue  # some other shell item under This PC (network places, media servers, Control Panel)
-        m = re.search(r"usb#vid_([0-9a-f]{4})&pid_[0-9a-f]{4}[^#]*#([^#]+)#", low)
-        apple = bool(APPLE.search(name)) or bool(m and m.group(1) == "05ac")
-        serial = m.group(2) if m and "&" not in m.group(2) else ""  # "6&2a1b..." is a port, not the phone's own number
-        dev = {"name": name, "apple": apple, "storages": [], "state": "ready", "message": "", "path": path,
-               "serial": serial}
-        with_dcim = [s for s in storages if s.get("dcim")]
-        if with_dcim:
-            dev["storages"] = [str(s.get("name") or "") for s in with_dcim]
-        elif not storages:
-            dev["state"] = "locked"
-            dev["message"] = ("Unlock your iPhone. If it asks \"Trust This Computer?\", tap Trust and type your passcode. "
-                              "Then leave it unlocked while it copies." if apple else
-                              "Unlock the phone, swipe down from the top, tap the USB notice (\"Charging this device via USB\") "
-                              "and choose File transfer (sometimes called Transfer files / Android Auto, or MTP).")
-        else:
-            empty = all((s.get("items") or 0) <= 0 for s in storages)
-            dev["state"] = "locked" if apple or empty else "nodcim"
-            dev["message"] = ("Your iPhone is connected but locked, so Windows can't see the photos yet. Unlock it and keep "
-                              "it on the Home Screen." if apple else
-                              "The phone is connected, but there's no camera folder (DCIM) on it. Unlock it and choose "
-                              "File transfer in the USB notice. If it's set to Charging only or PTP, photos may not show.")
-        out.append(dev)
-    return out
+        t = o.get("t")
+        if t == "end":
+            ended = True
+        elif t == "pnp":
+            pnp.append({k: o.get(k) for k in ("name", "id", "cls", "service", "code")})
+        elif t == "pnp_error":
+            pnp_error = str(o.get("message") or "")
+        elif t == "apple_service":
+            service = str(o.get("status") or "")
+        elif t == "device":
+            d = _device(o)
+            if d:
+                devices.append(d)
+    apple_pnp = [p for p in pnp if _apple_phone_pnp(p)]
+    broken = [p for p in apple_pnp if int(p.get("code") or 0) not in (0, 22)]  # 22: switched off by hand
+    if apple_pnp and not any(d["apple"] for d in devices):
+        # plugged in, but nothing under This PC: Windows has no working iPhone driver (or is still loading it)
+        why = "; ".join(f"{p.get('name')}: code {p.get('code')}" for p in broken)
+        devices.append({"name": "iPhone", "apple": True, "storages": [], "path": "", "serial": "",
+                        "state": "nodriver", "title": STATE_TITLES["nodriver"], "message": IPHONE_NODRIVER,
+                        "detail": why or "The iPhone is on USB, but Windows doesn't show it as a phone."})
+    elif broken:
+        for d in devices:
+            if d["apple"] and d["state"] != "ready":
+                d["detail"] = "; ".join(f"{p.get('name')}: code {p.get('code')}" for p in broken)
+    return {"devices": devices, "pnp": pnp, "pnp_error": pnp_error, "apple_service": service, "ended": ended}
+
+
+def parse_devices(lines: list[str]) -> list[dict]:
+    """What PS_DEVICES printed → phones (and their state, with what to do about it in plain words)."""
+    return parse_look(lines)["devices"]
+
+
+def _device(o: dict) -> dict | None:
+    name = str(o.get("name") or "Phone")
+    storages = [s for s in _as_list(o.get("storages")) if isinstance(s, dict)]
+    path = str(o.get("path") or "")
+    low = path.lower()
+    wpd = "usb#" in low or "\\\\?\\" in path  # a portable device (phone, camera) Windows reads over USB
+    if not wpd and not PHONEISH.search(name + " " + str(o.get("type") or "")):
+        return None  # some other shell item under This PC (network places, media servers, Control Panel)
+    m = re.search(r"usb#vid_([0-9a-f]{4})&pid_[0-9a-f]{4}[^#]*#([^#]+)#", low)
+    apple = bool(APPLE.search(name)) or bool(m and m.group(1) == "05ac")
+    serial = m.group(2) if m and "&" not in m.group(2) else ""  # "6&2a1b..." is a port, not the phone's own number
+    dev = {"name": name, "apple": apple, "storages": [], "state": "ready", "title": "", "message": "", "path": path,
+           "serial": serial, "detail": ""}
+    errors = [str(x) for x in [o.get("error"), *(s.get("error") for s in storages)] if x]
+    with_dcim = [s for s in storages if s.get("dcim")]
+    if with_dcim:
+        dev["storages"] = [str(s.get("name") or "") for s in with_dcim]
+        return dev
+    if errors and not any((s.get("items") or 0) > 0 for s in storages):
+        # Windows answered with an error, not an empty phone: say so instead of guessing "locked"
+        dev["state"] = "error"
+        dev["message"] = (f"Windows couldn't open the {'iPhone' if apple else 'phone'}: {errors[0]} "
+                          + ("Unlock it, and if it asks, tap Trust." if apple else "Unlock it and choose File transfer."))
+    elif not storages:
+        # an iPhone shows no storage at all until it's unlocked and has trusted this computer
+        dev["state"] = "trust" if apple else "locked"
+        dev["message"] = IPHONE_TRUST if apple else ANDROID_MTP
+    else:
+        empty = all((s.get("items") or 0) <= 0 for s in storages)
+        dev["state"] = "locked" if apple or empty else "nodcim"
+        dev["message"] = IPHONE_LOCKED if apple else ANDROID_MTP if empty else ANDROID_NODCIM
+    dev["title"] = STATE_TITLES["android" if dev["state"] == "locked" and not apple else dev["state"]]
+    dev["detail"] = "; ".join(errors)
+    return dev
 
 
 def parse_items(lines: list[str]) -> tuple[list[Item], str | None]:
@@ -676,10 +786,13 @@ class UsbSource(Source):
         self.device_key = f"usb:{self.device}|{storage}" + (f"|{serial}" if serial else "")
         self.state = device.get("state", "ready")
         self.message = device.get("message", "")
+        self.title = device.get("title", "")
+        self.stuck = bool(device.get("stuck"))
+        self.error_id = device.get("error_id")
 
     def public(self) -> dict:
         return {"id": self.id, "kind": self.kind, "name": self.name, "state": self.state, "message": self.message,
-                "apple": self.apple}
+                "apple": self.apple, "title": self.title, "stuck": self.stuck, "error_id": self.error_id}
 
     def _job_file(self, payload: dict) -> str:
         import tempfile
@@ -707,7 +820,7 @@ class UsbSource(Source):
             _rm(jf)
         items, err = parse_items(lines)
         if err:
-            raise CantImport(COPY_ERRORS.get(err, "The phone stopped answering while Kinshelf listed its photos. "
+            raise CantImport(COPY_ERRORS.get(err, "The phone stopped answering while Hand-Down Drive listed its photos. "
                                                   "Unlock it and try again."))
         return items
 
@@ -780,10 +893,16 @@ class UsbSource(Source):
 class _UsbWatch:
     """Looks for phones on a cable in the background while the import page is open, so the page never waits
     for Windows: `devices()` answers at once from the last look. Checking starts on the first ask and stops
-    by itself a little after the page stops asking."""
+    by itself a little after the page stops asking.
+
+    It also remembers how long each phone has been in the state it's in: a phone still not readable after
+    `STUCK` seconds gets the next thing to try added to its message, and its details are kept for
+    "Copy error details" (`report()`)."""
 
     EVERY = 3.0      # seconds between looks while the page is open
     KEEP_ON = 20.0   # stop looking this long after the last ask
+    SETTLE = 10.0    # an iPhone on USB that This PC doesn't show yet: Windows may still be loading its driver
+    STUCK = 20.0     # seconds in the same not-ready state before the message offers the next thing to try
 
     def __init__(self):
         self.devices: list[dict] = []
@@ -793,6 +912,9 @@ class _UsbWatch:
         self.busy = 0            # a phone is being listed or copied: don't talk to Windows' phone layer meanwhile
         self.lock = threading.Lock()
         self.thread: threading.Thread | None = None
+        self.since: dict[tuple, float] = {}   # (phone, state) -> first seen in that state
+        self.recorded: dict[tuple, str] = {}  # (phone, state) -> error id, once it got stuck
+        self.last: dict = {}                  # the last look, for the diagnostics report
 
     def hold(self, on: bool) -> None:
         with self.lock:
@@ -806,19 +928,90 @@ class _UsbWatch:
                 self.thread.start()
         return self.devices, self.error, self.looked
 
+    def _look(self) -> tuple[list[dict], str | None]:
+        started = time.time()
+        lines = _ps_lines(_ps_script(PS_DEVICES), timeout=40)
+        look = parse_look(lines)
+        self.last = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "seconds": round(time.time() - started, 1),
+                     "look": look, "raw": lines[-60:]}
+        error = None if look["ended"] else ("Hand-Down Drive couldn't finish looking for phones (Windows didn't answer in "
+                                            "time). Unplug the phone, plug it back in and unlock it.")
+        return self.settle(look["devices"]), error
+
+    def settle(self, devices: list[dict], now: float | None = None) -> list[dict]:
+        """Add how long each phone has been waiting, and what to try next once it's stuck."""
+        now = time.time() if now is None else now
+        seen = set()
+        out = []
+        for d in devices:
+            d = dict(d)
+            key = (d.get("path") or d["name"], d["state"])
+            seen.add(key)
+            first = self.since.setdefault(key, now)
+            waited = now - first
+            if d["state"] == "nodriver" and waited < self.SETTLE:
+                d.update(state="connecting", title="Getting ready",
+                         message="Windows is getting the iPhone ready. Unlock it while you wait.")
+            elif d["state"] != "ready" and waited >= self.STUCK:
+                d["stuck"] = True
+                hint = STUCK_HINT.get(d["state"])
+                if hint:
+                    d["message"] = f"{d['message']} {hint}"
+                if key not in self.recorded:
+                    from . import diag
+
+                    self.recorded[key] = diag.record(
+                        "phones.usb", message=f"{d['name']} still '{d['state']}' after {round(waited)} s"
+                                              + (f": {d['detail']}" if d.get("detail") else ""))
+                d["error_id"] = self.recorded[key]
+            out.append(d)
+        for key in list(self.since):
+            if key not in seen:  # unplugged or moved on: start counting afresh next time
+                self.since.pop(key, None)
+                self.recorded.pop(key, None)
+        return out
+
     def _run(self) -> None:
         while time.time() - self.asked < self.KEEP_ON:
             if self.busy > 0:  # the phone stays as it was last seen while it's being read
                 time.sleep(self.EVERY)
                 continue
             try:
-                devices, error = parse_devices(_ps_lines(_ps_script(PS_DEVICES), timeout=40)), None
+                devices, error = self._look()
             except CantImport as e:
                 devices, error = [], str(e)
             except Exception as e:  # noqa: BLE001 - keep looking; tell the page once
-                devices, error = self.devices, f"Kinshelf couldn't look for phones: {e}"
+                from . import diag
+
+                devices, error = self.devices, f"Hand-Down Drive couldn't look for phones: {e}"
+                self.last = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "failed": diag.record("phones.usb", e)}
             self.devices, self.error, self.looked = devices, error, True
             time.sleep(self.EVERY)
+
+    def report(self) -> list[str]:
+        """The last look at phones on a cable, for "Copy error details"."""
+        if not usb_supported():
+            return ["not on Windows"]
+        last = self.last
+        if not last:
+            return ["no look yet (open Import from phone first)"]
+        if last.get("failed"):
+            return [f"{last['at']}: the look failed, see error {last['failed']}"]
+        look = last["look"]
+        out = [f"looked {last['at']}, took {last['seconds']} s, finished: {look['ended']}",
+               f"Apple Mobile Device service: {look['apple_service'] or 'not checked'}"]
+        for d in self.devices:
+            out.append(f"phone: {d['name']} | state {d['state']} | apple {d['apple']} | storages {d['storages']}"
+                       + (f" | {d['detail']}" if d.get("detail") else "") + (" | stuck" if d.get("stuck") else ""))
+        if not self.devices:
+            out.append("phone: none found")
+        for p in look["pnp"]:
+            out.append(f"windows device: {p['name']} | {p['cls']} | driver {p['service'] or 'none'} | code {p['code']}")
+        if look["pnp_error"]:
+            out.append(f"windows device list failed: {look['pnp_error']}")
+        out.append("raw:")
+        out.extend("  " + ln[:400] for ln in last["raw"])
+        return out
 
 
 USB = _UsbWatch()
@@ -852,7 +1045,7 @@ def all_sources(lib: Library | None) -> tuple[list[Source], list[dict], str | No
 def can_import(lib: Library) -> str | None:
     if (lib.info or {}).get("stored_on") == "computer":
         return ("This library keeps its catalog on this computer so its drive is never written to, "
-                "so Kinshelf can't copy photos onto it.")
+                "so Hand-Down Drive can't copy photos onto it.")
     if not os.access(lib.drive_root, os.W_OK):
         return "The photos' drive is read-only, so nothing can be copied onto it."
     return None
@@ -1047,7 +1240,7 @@ class Lister:
         except Exception as e:  # noqa: BLE001
             from . import diag
 
-            self.state, self.error = "error", f"Kinshelf couldn't read the photos on {self.source.name}: {e}"
+            self.state, self.error = "error", f"Hand-Down Drive couldn't read the photos on {self.source.name}: {e}"
             self.error_id = diag.record("Import from phone (listing)", e)
         finally:
             self.lib.close()
@@ -1353,7 +1546,7 @@ class WifiReceiver:
             except OSError:
                 continue
         else:
-            raise CantImport("Kinshelf couldn't open a connection for the phone. Close other copies of Kinshelf and try again.")
+            raise CantImport("Hand-Down Drive couldn't open a connection for the phone. Close other copies of Hand-Down Drive and try again.")
         self.server.daemon_threads = True
         self.port = self.server.server_address[1]
         self.url = f"http://{ip}:{self.port}/{self.token}/"
@@ -1640,7 +1833,7 @@ class _Reply(Exception):
 class _PhoneHandler(BaseHTTPRequestHandler):
     rx: WifiReceiver
     protocol_version = "HTTP/1.1"
-    server_version = "Kinshelf"
+    server_version = "Hand-Down Drive"
     sys_version = ""
     timeout = 120  # a stalled upload lets go of its thread
 
@@ -1785,7 +1978,7 @@ PHONE_PAGE = r"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>Send photos to Kinshelf</title>
+<title>Send photos to Hand-Down Drive</title>
 <style>
 :root { color-scheme: light dark; --bg:#ece2cd; --card:#fbf5e8; --ink:#2a1c12; --muted:#7b6550; --accent:#a8431f; --accent-ink:#fff7ea; --line:#d8c6a4; --bad:#8f2a1d; --ok:#3f6b2a; }
 @media (prefers-color-scheme: dark) { :root { --bg:#17110c; --card:#231a13; --ink:#f2e5cd; --muted:#b39c80; --accent:#e47b44; --accent-ink:#1d0f06; --line:#3e3024; --bad:#ec7a68; --ok:#9cc27e; } }
@@ -1824,7 +2017,7 @@ li { margin: 4px 0; }
 .spin { width:18px; height:18px; border-radius:50%; border:3px solid var(--line); border-top-color: var(--accent); animation: spin 0.9s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 </style></head><body>
-<div class="brand">Kinshelf</div>
+<div class="brand">Hand-Down Drive</div>
 <h1>Send photos to the computer</h1>
 <p class="muted">They go straight to the family photo drive. Nothing is deleted from this phone.</p>
 
