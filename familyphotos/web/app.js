@@ -140,6 +140,7 @@ function toast(msg, err) {
   const t = $('#toast');
   t.textContent = msg;
   t.classList.toggle('has-error', !!err);
+  t.classList.remove('has-action');
   if (err) t.append(' ', copyDetailsButton(err.errorId || null, 'Copy error details'));
   t.classList.add('on');
   clearTimeout(toastTimer);
@@ -150,6 +151,7 @@ const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : (many 
 function toastAction(msg, label, fn) {
   toast(msg);
   const t = $('#toast');
+  t.classList.add('has-action');
   t.append(' ', h('button', { class: 'link toast-act', onclick: () => { t.classList.remove('on'); fn(); } }, label));
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('on'), 9000);
@@ -1943,13 +1945,52 @@ async function viewReview(v) {
   const groupCard = (g) => {
     let left = g.count;
     const isEvent = g.grp === 'Events';
-    const countEl = h('span', { class: 'muted' }, `${left.toLocaleString()} ${left === 1 ? 'photo' : 'photos'}`);
+    const countEl = h('span', { class: 'muted' });
     const tiles = h('div', { class: 'rv-tiles' });
     const card = h('section', { class: 'panel rv-group' });
+    // what the card shows right now: the bulk buttons only ever act on these photos
+    const shownItems = () => g.items.filter((x) => { const el = tileOf.get(x); return el && el.parentNode === tiles && !el.classList.contains('rv-gone'); });
+    const yesAll = h('button', { class: 'rv-yes' });
+    const noAll = h('button', { class: 'rv-no' });
+    const everyBtn = h('button', { class: 'link small' });
+    const moreNote = h('div', { class: 'small muted rv-more' });
+    const sync = () => {
+      const n = shownItems().length;
+      countEl.textContent = left > n && n ? `Showing ${n.toLocaleString()} of ${plural(left, 'photo')}` : plural(left, 'photo');
+      const these = n === 1 ? 'this photo' : `these ${n.toLocaleString()}`;
+      yesAll.textContent = isEvent ? (n === 1 ? '✓ It belongs' : `✓ All ${n.toLocaleString()} belong`) : `✓ Keep on ${these}`;
+      noAll.textContent = isEvent ? (n === 1 ? '✕ It doesn\'t belong' : `✕ None of these ${n.toLocaleString()}`) : `✕ Remove from ${these}`;
+      yesAll.title = isEvent ? `Keep the ${plural(n, 'photo')} shown here in "${g.name}". Photos not shown yet aren't changed.`
+        : `Keep "${short}" on the ${plural(n, 'photo')} shown here. Photos not shown yet aren't changed.`;
+      noAll.title = isEvent ? `Take the ${plural(n, 'photo')} shown here out of "${g.name}". Photos not shown yet aren't changed.`
+        : `Remove "${short}" from the ${plural(n, 'photo')} shown here. Photos not shown yet aren't changed.`;
+      yesAll.hidden = noAll.hidden = !n;
+      // deciding for photos nobody has looked at is possible, but only on purpose, with the real number
+      everyBtn.hidden = !(left > n);
+      everyBtn.textContent = `Decide for all ${plural(left, 'photo')}…`;
+      everyBtn.title = `Keep or remove it on every one of the ${plural(left, 'photo')}, including the ones not shown yet. Asks first.`;
+      moreNote.textContent = left > n ? `${plural(left - n, 'more photo')} after these. They show up here once these are done.` : '';
+    };
     const shrink = (n = 1) => {
       left -= n;
-      countEl.textContent = `${left.toLocaleString()} ${left === 1 ? 'photo' : 'photos'}`;
-      if (left <= 0) { card.classList.add('rv-gone'); setTimeout(() => card.remove(), 250); }
+      sync();
+      if (left <= 0) { card.classList.add('rv-gone'); setTimeout(() => card.remove(), 250); return; }
+      if (!shownItems().length) loadMore();
+    };
+    let loading = false;
+    const loadMore = async () => {
+      if (loading) return;
+      loading = true;
+      put(tiles, h('div', { class: 'muted small' }, 'Loading the next photos…'));
+      const r2 = await guard(() => api(`/api/review?tag=${g.tag_id}`));
+      loading = false;
+      const fresh = r2 && r2.groups.find((x) => x.tag_id === g.tag_id);
+      if (!fresh) { left = 0; card.classList.add('rv-gone'); setTimeout(() => card.remove(), 250); return; }
+      left = fresh.count;
+      g.items = fresh.items;
+      tileOf.clear();
+      put(tiles, g.items.map(tile));
+      sync();
     };
     const short = g.name.split('/').pop();
     const asItem = (x) => ({ id: x.photo_id, filename: x.path.split('/').pop(), kind: x.kind || (/\.(mp4|m4v|mov|avi|mpg|mpeg|wmv|3gp|mts|m2ts|mkv)$/i.test(x.path) ? 'video' : /\.(pdf|txt|md|docx?|rtf|odt|xlsx?|pptx?)$/i.test(x.path) ? 'document' : 'photo'), thumb: x.thumb, taken_at: x.taken_at, date_source: x.date_source, view_turns: x.view_turns });
@@ -1966,7 +2007,7 @@ async function viewReview(v) {
         const u = await guard(() => api('/api/review/putback', { photo_id: it.photo_id, tag_id: g.tag_id }));
         if (!u) return;
         setReviewCount(u.remaining); counter.textContent = u.remaining.toLocaleString();
-        if (!card.isConnected) { toast(`Put "${short}" back to check.`); renderView(); return; }
+        if (!card.isConnected || !g.items.includes(it)) { toast(`Put "${short}" back to check.`); renderView(); return; }
         if (el) { el.classList.remove('rv-gone'); if (!el.isConnected) { const at = g.items.indexOf(it); const next = g.items.slice(at + 1).map((x) => tileOf.get(x)).find((x) => x && x.isConnected); tiles.insertBefore(el, next || null); } }
         shrink(-1); card.classList.remove('rv-gone');
         toast(`Put "${short}" back to check.`);
@@ -2014,28 +2055,67 @@ async function viewReview(v) {
       return el;
     };
     g.items.forEach((it) => add(tiles, tile(it)));
-    const all = async (accept) => {
-      const res = await decide([{ tag_id: g.tag_id, accept, all: true }]);
-      if (res) { toast(accept ? `Kept "${g.name}" on all ${left} photos.` : `Removed "${g.name}" from all ${left} photos.`); shrink(left); }
+    // Keep / Remove for the photos on this card only, with one Undo for the batch
+    const batch = async (accept, btn) => {
+      const items = shownItems();
+      if (!items.length) return;
+      const ids = items.map((x) => x.photo_id);
+      const res = await busy(btn, 'Saving…', () => decide([{ tag_id: g.tag_id, accept, photo_ids: ids }]));
+      if (!res) return sync();
+      items.forEach((x) => { const el = tileOf.get(x); if (el) { el.classList.add('rv-gone'); setTimeout(() => el.remove(), 200); } });
+      const n = ids.length;
+      const undo = async () => {
+        const u = await guard(() => api('/api/review/putback', { tag_id: g.tag_id, photo_ids: ids }));
+        if (!u) return;
+        setReviewCount(u.remaining);
+        toast(`Put ${plural(n, 'photo')} back to check.`);
+        renderView();
+      };
+      toastAction(isEvent ? (accept ? `${plural(n, 'photo')} kept in "${g.name}".` : `${plural(n, 'photo')} taken out of "${g.name}".`)
+        : (accept ? `Kept "${short}" on ${plural(n, 'photo')}.` : `Removed "${short}" from ${plural(n, 'photo')}.`), 'Undo', undo);
+      setTimeout(() => shrink(res.changed || n), 220);
     };
+    // every photo still waiting with this tag, shown or not: only after a confirmation that says how many
+    const every = () => {
+      const n = left;
+      const what = isEvent ? `"${g.name}"` : `"${short}"`;
+      const go = async (accept, btn, close) => {
+        const res = await busy(btn, 'Saving…', () => decide([{ tag_id: g.tag_id, accept, all: true }]));
+        if (!res) return;
+        close();
+        toast(isEvent ? (accept ? `All ${plural(res.changed, 'photo')} kept in ${what}.` : `All ${plural(res.changed, 'photo')} taken out of ${what}.`)
+          : (accept ? `Kept ${what} on all ${plural(res.changed, 'photo')}.` : `Removed ${what} from all ${plural(res.changed, 'photo')}.`));
+        left = 0; sync(); card.classList.add('rv-gone'); setTimeout(() => card.remove(), 250);
+      };
+      modal(`Decide for all ${plural(n, 'photo')}?`,
+        h('p', {}, `This card shows ${plural(shownItems().length, 'photo')}, but ${what} is waiting on ${plural(n, 'photo')} in all. `,
+          `This decides for every one of them, including the ${plural(Math.max(0, n - shownItems().length), 'photo')} you haven't seen yet. `,
+          'To go through them a screen at a time instead, use the buttons on the card.'),
+        (close) => [
+          h('button', { class: 'rv-yes', onclick: (e) => go(true, e.currentTarget, close) }, isEvent ? `All ${n.toLocaleString()} belong` : `Keep on all ${n.toLocaleString()}`),
+          h('button', { class: 'rv-no', onclick: (e) => go(false, e.currentTarget, close) }, isEvent ? `None of the ${n.toLocaleString()} belong` : `Remove from all ${n.toLocaleString()}`),
+          h('button', { onclick: close }, 'Cancel')]);
+    };
+    yesAll.addEventListener('click', (e) => batch(true, e.currentTarget));
+    noAll.addEventListener('click', (e) => batch(false, e.currentTarget));
+    everyBtn.addEventListener('click', every);
     add(card,
       h('div', { class: 'rv-head' },
         h('div', {},
           h('div', { class: 'small muted' }, isEvent ? 'Claude grouped these photos into the event' : `${GROUP_WORDS[g.grp] || g.grp} Claude suggested`),
           h('div', { class: 'rv-title' }, g.name.split('/').join(' › ')),
           countEl),
-        h('div', { class: 'row' },
-          h('button', { class: 'rv-yes', onclick: () => all(true) }, isEvent ? 'All belong' : 'Keep all'),
-          h('button', { class: 'rv-no', onclick: () => all(false) }, isEvent ? 'None belong' : 'Remove from all'))),
+        h('div', { class: 'row' }, yesAll, noAll, everyBtn)),
       g.items[0] && g.items[0].note ? h('div', { class: 'small muted' }, `Claude's note: ${g.items[0].note}`) : null,
       tiles,
-      g.count > g.items.length ? h('div', { class: 'small muted', style: { marginTop: '8px' } }, `Showing the first ${g.items.length}. The rest appear here as you go.`) : null);
+      moreNote);
+    sync();
     return card;
   };
 
   put(v, h('main', { class: 'content' },
     h('div', { class: 'row' }, h('h2', { style: { margin: 0 } }, 'Check Claude\'s suggestions'),
-      infoTip('Keep and Remove are about the tag in each card\'s title. Click a photo to see it bigger (K keeps, X removes, arrows move on). The small tags under a photo are its other tags: a dashed one is another tag Claude wasn\'t sure about, ✓ keeps it, × removes it, and ↺ puts a removed one back. Your photos are never changed.'),
+      infoTip('Keep and Remove are about the tag in each card\'s title, and the buttons at the top of a card act only on the photos it shows. Click a photo to see it bigger (K keeps, X removes, arrows move on). The small tags under a photo are its other tags: a dashed one is another tag Claude wasn\'t sure about, ✓ keeps it, × removes it, and ↺ puts a removed one back. Your photos are never changed.'),
       h('span', { class: 'spacer' }), h('span', { class: 'muted small' }, 'Show'), filter),
     h('p', { class: 'muted' }, 'Claude tags most photos by itself. These are the ', counter, ' tags it wasn\'t sure about (under 80% confident).'),
     !r.groups.length ? h('div', { class: 'empty' }, 'All caught up. Nothing to check right now.') : r.groups.map(groupCard)));

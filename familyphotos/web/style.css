@@ -430,7 +430,7 @@ main.content.archive-view { max-width: none; }
 .archive-choice p { margin: 0 0 8px; }
 
 /* error details and diagnostics */
-#toast.has-error { pointer-events: auto; }
+#toast.has-error.on, #toast.has-action.on { pointer-events: auto; }
 #toast .copy-details { color: inherit; text-decoration: underline; margin-left: 4px; }
 .diag-text { width: 100%; min-height: 240px; max-height: 50vh; overflow: auto; font: 11px/1.4 ui-monospace, Consolas, monospace; white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
 .other-copies { border: 1px solid var(--warn); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; display: grid; gap: 6px; justify-items: start; }

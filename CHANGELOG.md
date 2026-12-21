@@ -2,6 +2,15 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.12.1 — 2026-12-21
+
+On Check Claude's suggestions, the buttons at the top of a card now act only on the photos the card shows. Before, "Keep all" kept the tag on every photo waiting with it, so a card showing 60 photos could change 300. The buttons now say how many they change ("Keep on these 60"), the card says "Showing 60 of 300 photos", and once those are done the next photos come in by themselves.
+
+- Deciding for every photo at once, including ones you haven't seen, is still there as "Decide for all 300 photos…", and it asks first with the real number.
+- Keeping or removing a whole card can be undone from the note that appears, and Undo after a single Keep now puts the photo back to check instead of keeping it.
+- The Undo button on those notes works again (the note let clicks pass through it).
+- A card never changes a tag someone already decided, even if the page was open for a while.
+
 ## 2.12.0 — 2026-12-21
 
 New: I'm feeling lucky. Press the 🎲 Lucky button at the top of any page (or the L key, or I'm feeling lucky under the search box) and a photo from anywhere in your library fills the screen, with when it was taken, how many years ago, who is in it and how old they were, and where. Press Space or click the photo for another one, ← to go back, or Shuffle play to let it pick a new photo every few seconds like a slideshow. The search home page also shows A day from the past: one day picked at random with its photos, and a button for another day.

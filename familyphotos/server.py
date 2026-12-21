@@ -1310,7 +1310,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/review":
             lib = STATE.require_lib()
             return self._json(_cached(lib, "review", self.path,
-                                      lambda: claude_tags.review_groups(lib, (params.get("grp") or [None])[0])))
+                                      lambda: claude_tags.review_groups(
+                                          lib, (params.get("grp") or [None])[0],
+                                          tag_id=int(params["tag"][0]) if params.get("tag") else None)))
         if path == "/api/events":
             lib = STATE.require_lib()
             return self._json(_cached(lib, "events", self.path, lambda: {"events": events_list(params)}))
@@ -1678,6 +1680,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if path in ("/api/review/remove", "/api/review/putback"):  # one tag on one photo, from the review page
             lib = STATE.require_organize()
+            if path.endswith("putback") and "photo_ids" in body:  # Undo for a whole card's batch
+                return self._json(claude_tags.put_back_many(lib, int(body["tag_id"]), body["photo_ids"] or []))
             fn = claude_tags.remove_tag if path.endswith("remove") else claude_tags.put_back
             return self._json(fn(lib, int(body["photo_id"]), int(body["tag_id"])))
         if path == "/api/review":
