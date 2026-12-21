@@ -536,3 +536,13 @@ main.content.archive-view { max-width: none; }
 .licence-admin { margin-top: 14px; }
 .licence-admin summary { cursor: pointer; }
 .licence-viewer b { color: var(--warn, #b26a00); }
+
+/* full-screen views: the page behind them stays put (no scrolling the grid under a photo) */
+html:has(body > .viewer), html:has(body > .lucky), html:has(body > .sw-bg) { overflow: hidden; scrollbar-gutter: stable; }
+.viewer, .lucky, .sw-bg { overscroll-behavior: contain; }
+/* mouse-wheel zoom in the viewer (addZoom in app.js) */
+.viewer .stage { overflow: hidden; }
+.viewer .stage img { transition: transform .2s, scale .12s, translate .12s; }
+.viewer .stage.zoomed img { cursor: grab; }
+.viewer .stage.zoomed.dragging img { cursor: grabbing; transition: transform .2s; }
+.viewer .stage.zoomed .nav { opacity: .35; }

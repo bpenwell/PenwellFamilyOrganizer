@@ -2,12 +2,20 @@
 
 Each version starts with a short summary, most important change first.
 
-## 2.12.3 — 2026-12-21
+## 2.12.4 — 2026-12-21
 
 The first screen, where you pick a drive, no longer has a dark bar across the top. It also fits the window now, so there is no scrollbar when you open a drive and wait for it to load. The scanning screen had the same bar and scrollbar, and both are gone there too.
 
 - While a drive opens, the strip at the bottom says "Opening your photos" instead of "Saving".
 - With more drives than fit in the window, the page still scrolls.
+
+## 2.12.3 — 2026-12-21
+
+A photo open full screen now stays put: the page of pictures behind it no longer scrolls when you turn the mouse wheel or press Page Down. Instead, the mouse wheel zooms the photo, in towards wherever the pointer is and back out to the fitted size. Once zoomed in, drag the photo to look around, and double-click to fit it again (or to zoom in on a spot). When you close the photo, the pictures behind it are exactly where you left them.
+
+- Keys in the viewer: + zooms in, - zooms out, 0 fits the photo again. They are listed under Keyboard shortcuts.
+- The next or previous photo always starts fitted, and zoom works on turned photos too.
+- I'm feeling lucky and Swipe review no longer let the page behind them scroll either.
 
 ## 2.12.2 — 2026-12-21
 
