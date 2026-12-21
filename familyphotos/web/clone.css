@@ -1,0 +1,25 @@
+/* Manage › Hand down a copy (clone.js) */
+.clone-intro h2 { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.clone-intro p { max-width: 60em; }
+.clone-what { display: grid; gap: 8px; }
+.clone-size b { font-family: var(--serif); font-size: 18px; }
+.clone-opt { display: flex; gap: 8px; align-items: center; }
+.clone-drives { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin: 8px 0 14px; }
+.clone-drive { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); cursor: pointer; }
+.clone-drive:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.clone-drive.off { opacity: .65; cursor: default; }
+.clone-drive input { margin-top: 3px; }
+.clone-drive-text { display: grid; gap: 3px; min-width: 0; }
+.clone-drive-text .ok { color: var(--accent-deep, var(--accent)); }
+.clone-none { text-align: left; }
+.clone-actions { flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.clone-progress { display: grid; gap: 8px; }
+.clone-file { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.clone-done { border: 2px solid var(--accent); }
+.clone-done-head { display: flex; gap: 10px; align-items: center; }
+.clone-check { width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: flex; align-items: center; justify-content: center; flex: none; }
+.clone-stopped { border: 1px solid var(--warn); }
+/* the last step under the Manage checklist */
+.manage button.step.final { border-style: dashed; }
+.manage button.step.final .step-num { border-style: dashed; }
+.final-tag { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--chip); color: var(--muted); font-family: var(--sans, inherit); font-weight: normal; vertical-align: middle; }
