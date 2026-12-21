@@ -200,3 +200,53 @@ def test_working_strip_at_the_bottom(page):
     page.wait_for_function("!document.querySelector('#workbar .wb-text').textContent.includes('Looking for duplicates')")
     assert before is not None
     assert not page.errors
+
+
+def test_swipe_review_keep_one_archive_rest_with_undo(page, env):  # noqa: F811
+    page.click(".tool-card[data-tool=dupes]")
+    page.wait_for_selector(".dup")
+    assert page.locator(".rv-size input").count() == 1  # the picture size slider
+    page.click("button.swipe-go")
+    page.wait_for_selector(".sw-bg .sw-card")
+    rest = page.locator(".sw-card").count() - 1
+    assert rest >= 1
+    # the rest of a set is archived unless the mode says delete; M switches
+    assert "on" in page.locator(".sw-m-archive").get_attribute("class")
+    page.keyboard.press("m")
+    assert "on" in page.locator(".sw-m-delete").get_attribute("class")
+    page.keyboard.press("m")
+    page.keyboard.press("1")  # keep photo 1, archive the rest
+    page.wait_for_selector(f".sw-t-arc:has-text('{rest} to archive')")
+    page.wait_for_selector(".sw-title:has-text('Set 2 of')")
+    page.keyboard.press("z")  # one undo takes back the whole set
+    page.wait_for_selector(".sw-t-arc:has-text('0 to archive')")
+    page.wait_for_selector(".sw-title:has-text('Set 1 of')")
+    page.keyboard.press("2")
+    page.wait_for_selector(f".sw-t-arc:has-text('{rest} to archive')")
+    page.click(".sw-head button.primary:has-text('Done')")
+    page.wait_for_selector(".modal:has-text('Apply your calls?')")
+    assert "for good" not in page.locator(".modal").inner_text().split("Photos marked Keep")[0]
+    page.click(f".modal button.primary:has-text('Archive {rest}')")
+    page.wait_for_selector("#toast:has-text('Archived')")
+    assert page.locator(".sw-bg").count() == 0
+    assert os.listdir(os.path.join(env, drives.LIB_DIR, "Archive"))
+    assert not page.errors
+
+
+def test_swipe_review_blurry_one_at_a_time(page):
+    page.click(".tool-card[data-tool=blurry]")
+    page.wait_for_selector(".blur-tile")
+    page.click("button.swipe-go")
+    page.wait_for_selector(".sw-bg .sw-card")
+    assert page.locator(".sw-card").count() == 1
+    first = page.locator(".sw-name").inner_text()
+    page.keyboard.press("ArrowLeft")  # delete
+    page.wait_for_function(f"document.querySelector('.sw-name') && document.querySelector('.sw-name').textContent !== {first!r}")
+    page.keyboard.press("ArrowRight")  # keep
+    page.wait_for_selector(".sw-t-del:has-text('1 to delete')")
+    page.wait_for_selector(".sw-t-keep:has-text('1 kept')")
+    page.keyboard.press("Escape")  # asks before anything happens
+    page.wait_for_selector(".modal:has-text('Delete 1 photo for good.')")
+    page.click(".modal button:has-text('Throw away my calls')")
+    page.wait_for_selector(".sw-bg", state="detached")
+    assert not page.errors

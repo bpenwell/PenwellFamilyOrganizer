@@ -2,6 +2,15 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.8.0 — 2026-12-21
+
+Duplicates and Blurry photos have a new Swipe review: one set at a time, full screen, every photo of the set side by side as big as the screen allows. Press 1, 2, 3… to keep that photo and send the rest of the set away, or Enter to keep the suggested one; the button at the top (or M) switches whether the rest are archived or deleted for good, and archiving is the default. Nothing changes on the drive while you swipe: Z undoes any call, and Done shows what will happen before anything is archived or deleted. The pictures on the Duplicates and Blurry photos pages now fill the width of the window, with a size slider to make them bigger or smaller, and look-alikes that are 98% alike or more are now listed in the middle Duplicates tab with the same-picture sets.
+
+- One photo at a time: ← (or drag it left) deletes, ↓ (or drag down) archives, → (or drag right) keeps the highlighted photo; Tab moves the highlight, S skips the set and Back returns to the one before.
+- Each photo also has Delete, Archive, Keep and Keep only this buttons, with its size, file size, date and how blurry it is.
+- In each set, the photo kept gets the tags, stories and best date of the ones that go, as before.
+- The size slider is remembered on this computer.
+
 ## 2.7.0 — 2026-12-21
 
 Kinshelf can now move your photos and videos into one tidy folder layout, from Manage › Organize folders. Pick by year and month, by event, by year keeping the old folder names, by year only, by person or by place, preview every move and the new folders before anything changes, then move them with a progress bar you can pause or stop. Files are only moved on the drive, never copied, deleted or put over another file, and every reorganize can be undone from the same page. After the first time, new photos copied onto the drive show up on the Manage card so you can file them the same way.
