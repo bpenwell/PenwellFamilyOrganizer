@@ -76,3 +76,10 @@ details.ph-other[open] > summary { margin-bottom: 10px; }
 details.ph-other .ph-choices { margin: 0; }
 .ph-stuck { margin-top: 6px; }
 .ph-reconnect { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; }
+.ph-phone { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); margin: 6px 0; }
+.ph-phone .ph-pulse { margin-right: 6px; }
+.ph-phone .ph-warn { margin-top: 6px; }
+.ph-phone.ph-warn { border-color: var(--warn); }
+.ph-phone-done { border-color: var(--accent); }
+.ph-active-list { margin: 4px 0; }
+.ph-inlib { margin-top: 6px; }

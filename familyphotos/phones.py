@@ -1439,8 +1439,10 @@ class WifiReceiver:
     * It listens on the home-network address only, and answers only on `/<token>/...`, where the token is
       a long random string that is only in the QR code. Every other address gets a plain 404.
     * It answers to its own address only (Host header), so a web page can't reach it by a trick name.
-    * It serves the phone page, `check` (which of these files are already here) and `upload` (one file,
-      streamed straight to a staging file on the drive in small pieces, never held in memory). A file name
+    * It serves the phone page, `check` (which of these files are already here), `state` (the phone says
+      where it is, the computer answers with its side, so both show the same progress) and `upload` (one file,
+      streamed straight to a staging file on the drive in small pieces, never held in memory; the phone
+      sends a few at once). A file name
       is reduced to a plain name, only photos, videos and edit files are taken, and nothing is written
       outside the destination's staging folder until it is moved into the phone's folder by the Placer.
     """
@@ -1448,6 +1450,8 @@ class WifiReceiver:
     IDLE_STOP = 30 * 60
     PAGE_GONE = 75
     FIREWALL_HINT_AFTER = 45
+    QUIET_ADD = 6        # seconds without uploads before what came in is added to the library (page still open)
+    PHONE_STALE = 25     # a phone that was sending and hasn't said anything for this long has probably gone to sleep
 
     def __init__(self, lib: Library, dest_rel: str, port: int = 0, ip: str | None = None):
         why = can_import(lib)
@@ -1480,7 +1484,12 @@ class WifiReceiver:
         self.closing = False     # Finish pressed: taking no new files, finishing the ones on their way
         self.adding = False      # what came in is being scanned into the library (set by the app)
         self.devices: set[str] = set()
+        self.phones: dict[str, dict] = {}   # what each phone page (or Shortcut run) says it is doing, by session
         self.on_stop = None  # called with the folders that got photos, once it stops (the app scans them)
+        self.on_quiet = None  # called with the folders that got photos when the phone pauses (the app scans them)
+        self.unscanned = 0    # photos placed since the last add to the library
+        self.in_library = 0   # photos already added to the library while the import was open
+        self.last_upload = 0.0
         self.lock = threading.Lock()
         handler = type("PhoneHandler", (_PhoneHandler,), {"rx": self})
         for p in ([port] if port else [8766, 8767, 8768, 0]):
@@ -1498,6 +1507,7 @@ class WifiReceiver:
     # -- life
     def start(self) -> "WifiReceiver":
         os.makedirs(self.staging, exist_ok=True)
+        self.lib.hold()  # every upload opens and closes its own connection: keep the -wal file in place meanwhile
         jobs.register(self.ctl)
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.5}, daemon=True).start()
         threading.Thread(target=self._watch, daemon=True).start()
@@ -1527,7 +1537,7 @@ class WifiReceiver:
         self.ctl.finish("done" if reason in ("finished", "closed", "idle") else "stopped",
                         f"Received {self.added:,} photos and videos")
         clean_staging(self.staging)  # half-sent files: the phone still has them
-        self.lib.close()
+        self.lib.release()
         if self.on_stop is not None:
             try:
                 self.on_stop(self.folders())
@@ -1539,6 +1549,8 @@ class WifiReceiver:
             t = time.time()
             if self.active or self.closing:
                 continue
+            if self.unscanned and t - self.last_upload > self.QUIET_ADD and self.on_quiet is not None:
+                self._add_now()
             if t - self.last_phone > self.IDLE_STOP:
                 self.stop("idle")
             elif t - self.last_pc > self.PAGE_GONE:
@@ -1547,8 +1559,89 @@ class WifiReceiver:
         if not self.stopped_reason:
             self.stop("stopped")
 
+    def _add_now(self) -> None:
+        """The phone paused: add what came in to the library now, so it shows up without pressing Finish."""
+        with self.lock:
+            n, self.unscanned = self.unscanned, 0
+        try:
+            started = self.on_quiet(self.folders(), n)
+        except Exception:  # noqa: BLE001 - Finish adds them anyway
+            started = False
+        if not started:
+            with self.lock:
+                self.unscanned += n  # another scan is running: try again on the next quiet moment
+
+    def library_done(self, n: int) -> None:
+        """Called by the app when an add to the library (started by `on_quiet`) is finished."""
+        with self.lock:
+            self.in_library += n
+
     def pc_poll(self) -> None:
         self.last_pc = time.time()
+
+    # -- what the phone says it is doing
+    PHASES = ("choosing", "preparing", "checking", "sending", "done", "picker_failed", "cancelled", "stopped")
+    NUMS = ("total", "bytes_total", "sent", "bytes_sent", "have", "failed", "skipped")
+
+    def phone_state(self, data: dict, device: str) -> dict:
+        """The phone page reports where it is (`state`); the answer is the computer's side of it."""
+        sid = re.sub(r"[^A-Za-z0-9_-]", "", str(data.get("session") or ""))[:40] or "phone"
+        t = time.time()
+        with self.lock:
+            cur = self.phones.get(sid)
+            if cur is None:
+                if len(self.phones) >= 20:  # forget the oldest
+                    self.phones.pop(min(self.phones, key=lambda k: self.phones[k]["at"]), None)
+                cur = self.phones[sid] = {"session": sid, "device": device, "phase": "choosing", "since": t,
+                                          "rate": 0.0, "_b": 0, "_t": t}
+            phase = str(data.get("phase") or cur["phase"])
+            if phase in self.PHASES and phase != cur["phase"]:
+                cur["phase"], cur["since"] = phase, t
+                cur["_b"], cur["_t"] = cur.get("bytes_sent", 0), t
+            for k in self.NUMS:
+                if k in data:
+                    try:
+                        cur[k] = max(0, min(int(data[k]), 10 ** 15))
+                    except (TypeError, ValueError):
+                        pass
+            if "label" in data:
+                cur["label"] = str(data.get("label") or "")[:80]
+            # bytes a second, smoothed (the phone's own count: it knows what it has sent)
+            b = cur.get("bytes_sent", 0)
+            if cur["phase"] == "sending" and t - cur["_t"] >= 2.0:
+                r = max(0.0, (b - cur["_b"]) / (t - cur["_t"]))
+                cur["rate"] = r if not cur["rate"] else cur["rate"] * 0.6 + r * 0.4
+                cur["_b"], cur["_t"] = b, t
+            cur["at"] = t
+            self.last_phone = t
+        return self.phone_side()
+
+    def phone_side(self) -> dict:
+        """What the phone page shows about the computer."""
+        with self.lock:
+            return {"on": self.on, "closing": self.closing and self.on, "added": self.added, "dupes": self.dupes,
+                    "errors": len(self.errors), "active": len(self.active),
+                    "adding": self.adding or self.scanning_now, "library_added": self.in_library,
+                    "stopped_reason": self.stopped_reason}
+
+    scanning_now = False  # set by the app while an add to the library (from `on_quiet`) runs
+
+    def _phones_public(self) -> list[dict]:
+        t = time.time()
+        out = []
+        with self.lock:
+            items = [dict(v) for v in self.phones.values()]
+        for p in sorted(items, key=lambda v: v["at"], reverse=True):
+            if p["phase"] in ("done", "cancelled") and t - p["at"] > 120:
+                continue  # an old finished pick: the received list says what came of it
+            left = max(0, p.get("bytes_total", 0) - p.get("bytes_sent", 0))
+            secs = round(left / p["rate"]) if p["phase"] == "sending" and p.get("rate", 0) > 1000 else None
+            out.append({k: p.get(k, 0) for k in self.NUMS} | {
+                "session": p["session"], "device": p["device"], "phase": p["phase"], "label": p.get("label", ""),
+                "for_s": round(t - p["since"]), "quiet_s": round(t - p["at"]), "secs_left": secs,
+                "rate": round(p.get("rate", 0)),
+                "stale": p["phase"] in ("sending", "checking") and t - p["at"] > self.PHONE_STALE})
+        return out
 
     def placer_for(self, device: str) -> Placer:
         p = self.placers.get(device)
@@ -1574,7 +1667,8 @@ class WifiReceiver:
                 "firewall_hint": self.phone_seen is None and t - self.started > self.FIREWALL_HINT_AFTER,
                 "private": _private(self.ip), "stopped_reason": self.stopped_reason, "closing": self.closing and self.on,
                 "adding": self.adding, "ips": lan_ips(),
-                "folders": self.folders(), "folder": folder,
+                "folders": self.folders(), "folder": folder, "phones": self._phones_public(),
+                "in_library": self.in_library, "scanning": self.scanning_now,
                 "idle_minutes_left": max(0, round((self.IDLE_STOP - (t - self.last_phone)) / 60))}
 
     # -- uploads
@@ -1635,7 +1729,7 @@ class WifiReceiver:
                 raise _Reply(503, {"error": "The computer has stopped receiving. Scan the code again to send more."})
             if any(a["key"] == key for a in self.active.values()):
                 raise _Reply(409, {"error": "This file is already being sent.", "offset": have})
-            self.active[token] = {"key": key, "name": name, "size": size, "done": offset}
+            self.active[token] = {"key": key, "name": name, "size": size, "done": offset, "device": device}
         try:
             os.makedirs(self.staging, exist_ok=True)
             left = length
@@ -1648,7 +1742,7 @@ class WifiReceiver:
                         break
                     out.write(buf)
                     left -= len(buf)
-                    self.last_phone = time.time()
+                    self.last_phone = self.last_upload = time.time()
                     self.active[token]["done"] = size - left
             if left > 0:
                 raise _Reply(400, {"error": "The connection dropped.", "offset": size - left})
@@ -1672,8 +1766,10 @@ class WifiReceiver:
                     self.dupes += media
                 else:
                     self.added += media
+                    self.unscanned += 1
                 self.received.append({"name": name, "outcome": r["outcome"], "path": r.get("path"), "size": size})
                 self.ctl.progress(self.added + self.dupes, detail=name)
+            self.last_upload = time.time()
             return r
         finally:
             with self.lock:
@@ -1744,7 +1840,7 @@ class _PhoneHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return None
-        if rest not in ("", "check", "upload"):
+        if rest not in ("", "check", "upload", "state"):
             self._nope()
             return None
         rx.last_phone = time.time()
@@ -1783,6 +1879,16 @@ class _PhoneHandler(BaseHTTPRequestHandler):
             self.close_connection = True
             return self._json(411, {"error": "Send the file size."})
         try:
+            if r == "state":
+                if n > 20_000:
+                    raise _Reply(413, {"error": "Too big."})
+                try:
+                    data = json.loads(self.rfile.read(n) or b"{}")
+                except ValueError:
+                    raise _Reply(400, {"error": "Bad request."}) from None
+                if not isinstance(data, dict):
+                    raise _Reply(400, {"error": "Bad request."})
+                return self._json(200, self.rx.phone_state(data, device))
             if r == "check":
                 if n > 4_000_000:
                     raise _Reply(413, {"error": "Too many files at once."})
@@ -1855,21 +1961,50 @@ li { margin: 4px 0; }
 .files button { font-size:14px; padding:6px 10px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); }
 .done { font-size: 20px; font-weight:600; }
 .hide { display:none; }
+.small { font-size: 14px; }
+.row { display:flex; gap:10px; align-items:center; }
+.warn { border-color: var(--bad); }
+.warn ul { padding-left: 20px; margin: 6px 0 0; }
+.pc { margin: 6px 0 0; font-size: 15px; color: var(--ok); }
+.pc:empty { display:none; }
+.spin { width:18px; height:18px; border-radius:50%; border:3px solid var(--line); border-top-color: var(--accent); animation: spin 0.9s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
 </style></head><body>
 <div class="brand">Kinshelf</div>
 <h1>Send photos to the computer</h1>
 <p class="muted">They go straight to the family photo drive. Nothing is deleted from this phone.</p>
 
+<div class="card hide" id="waiting">
+  <div class="row"><span class="spin" aria-hidden="true"></span><b id="wait-title">Choose your photos…</b></div>
+  <p class="muted" id="wait-detail">After you tap <b>Add</b>, the phone makes a copy of every photo you picked before
+    it hands them to this page. With a few hundred photos, or with videos, that can take a few minutes. Keep this
+    page open and the screen on.</p>
+</div>
+
+<div class="card hide warn" id="pickfail">
+  <b>The phone didn't hand over the photos.</b>
+  <p>This happens when the phone runs out of space while it copies the photos for sending, or when a photo
+    stored in iCloud can't be downloaded. Nothing was sent and nothing was changed.</p>
+  <ul>
+    <li>Pick fewer at a time: about 100 photos, or a few videos.</li>
+    <li>Close this tab and scan the code on the computer again. That gives back the space the phone used for
+      its copies.</li>
+  </ul>
+</div>
+
 <div class="card hide" id="progress">
   <div id="summary">Getting ready…</div>
   <div class="bar" style="margin-top:10px"><i id="overall"></i></div>
   <p class="muted" id="detail"></p>
+  <p class="pc" id="pc"></p>
   <button class="second hide" id="retry">Try the failed ones again</button>
   <ul class="files" id="list"></ul>
 </div>
 
 <label class="big" id="pick" for="file">Choose photos and videos</label>
 <input type="file" id="file" multiple accept="image/*,video/*,image/heic,image/heif,.heic,.heif,.mov,.mp4">
+<p class="muted small" id="batch-tip">Tip: about 100 at a time works best. The phone copies what you pick
+  before sending it, and needs free space for that.</p>
 <button class="tips-toggle hide" id="tips-again">How to pick photos</button>
 
 <div class="card" id="tips-ios" hidden>
@@ -1879,9 +2014,10 @@ li { margin: 4px 0; }
     <li>Tap <b>Options</b> near the top and pick <b>Current</b>. That sends the originals (HEIC photos,
       full-quality videos). <b>Automatic</b> sends smaller JPG copies.</li>
     <li>Tap the photos you want (drag your finger across a row to pick many), then tap <b>Add</b>.</li>
-    <li>Keep this page open and the screen on until it says Done.</li>
+    <li>Wait while the phone gets them ready, then keep this page open and the screen on until it says Done.</li>
   </ol>
-  <p class="muted">Live Photos arrive as the still photo. For the whole Live Photo, use the cable instead.</p>
+  <p class="muted">Videos take longest: the iPhone saves a fresh copy of each one before sending. Send them in a
+    smaller batch of their own. Live Photos arrive as the still photo. For the whole Live Photo, use the cable instead.</p>
 </div>
 <div class="card" id="tips-android" hidden>
   <b>On Android</b>
@@ -1900,10 +2036,20 @@ const ua = navigator.userAgent;
 const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 document.getElementById(ios ? 'tips-ios' : 'tips-android').hidden = false;
 const $ = (id) => document.getElementById(id);
+const PARALLEL = 3;        // files on their way at once: hides the wait between one file and the next
+const session = Math.random().toString(36).slice(2) + Date.now().toString(36);
 let queue = [];
-let running = false;
-let stopped = false;  // Finish was pressed on the computer
+let workers = 0;
+let stopped = false;       // Finish was pressed on the computer
+let phase = '';            // what this page tells the computer it is doing
+let label = '';
+let pickOpened = 0;        // when the photo picker was opened (0: not open)
+let pc = null;             // the computer's side, from the last `state` answer
+let lastReport = 0;
+let reportTimer = null;
+let drawQueued = false;
 const fmt = (n) => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
+const mmss = (s) => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : s >= 90 ? `${Math.round(s / 60)} min` : `${Math.max(1, Math.round(s))} s`;
 
 function row(f) {
   const li = document.createElement('li');
@@ -1914,6 +2060,8 @@ function row(f) {
   $('list').append(li);
 }
 function setRow(f, text, cls) {
+  if (f.shown === text + (cls || '')) return;
+  f.shown = text + (cls || '');
   f.s.textContent = text; f.s.className = 's' + (cls ? ' ' + cls : '');
   const old = f.li.querySelector('button'); if (old) old.remove();
   if (f.state === 'failed') {
@@ -1922,29 +2070,110 @@ function setRow(f, text, cls) {
     f.li.append(b);
   }
 }
-function overall() {
-  const total = queue.reduce((a, f) => a + (f.have ? 0 : f.file.size), 0);
-  const done = queue.reduce((a, f) => a + (f.have ? 0 : f.state === 'done' ? f.file.size : (f.sent || 0)), 0);
-  const left0 = queue.some((f) => f.state === 'waiting' || f.state === 'sending');
-  $('overall').style.width = (!left0 || !total ? 100 : Math.min(100, (done / total) * 100)) + '%';
-  const sent = queue.filter((f) => f.state === 'done').length;
-  const have = queue.filter((f) => f.have).length;
-  const failed = queue.filter((f) => f.state === 'failed').length;
-  const left = queue.filter((f) => f.state === 'waiting' || f.state === 'sending').length;
-  $('retry').classList.toggle('hide', !failed || left > 0);
-  if (left) {
-    $('summary').textContent = `Sending ${sent + 1} of ${queue.length - have}…`;
-    $('detail').textContent = `${fmt(done)} of ${fmt(total)}` + (have ? ` · ${have} already on the computer` : '');
+
+function counts() {
+  let total = 0, done = 0, sent = 0, have = 0, failed = 0, left = 0, skipped = 0;
+  for (const f of queue) {
+    if (f.state === 'have') { have++; continue; }
+    if (f.state === 'skipped') { skipped++; continue; }
+    total += f.file.size;
+    if (f.state === 'done') { sent++; done += f.file.size; } else done += f.sent || 0;
+    if (f.state === 'failed') failed++;
+    if (f.state === 'waiting' || f.state === 'sending') left++;
+  }
+  return { total, done, sent, have, failed, left, skipped };
+}
+
+// ---- the page and the computer tell each other where they are
+async function report(now) {
+  const t = Date.now();
+  if (!now && t - lastReport < 1000) {
+    if (!reportTimer) reportTimer = setTimeout(() => { reportTimer = null; report(true); }, 1000 - (t - lastReport));
+    return;
+  }
+  lastReport = t;
+  const c = counts();
+  const body = { session, phase, label, total: queue.length, bytes_total: c.total, sent: c.sent, bytes_sent: c.done,
+    have: c.have, failed: c.failed, skipped: c.skipped };
+  try {
+    const r = await fetch('state', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (r.ok) { pc = await r.json(); draw(); }
+  } catch (e) { /* the computer isn't reachable right now: the uploads say so */ }
+}
+function setPhase(p) { if (phase !== p) { phase = p; report(true); } }
+// keep saying where we are while something is going on, and hear back what the computer did with it
+setInterval(() => {
+  const busy = phase === 'sending' || phase === 'checking' || phase === 'choosing' || phase === 'preparing';
+  const settling = pc && (pc.adding || (pc.added > pc.library_added && pc.on));
+  if (busy || (phase === 'done' && settling)) report();
+  if (pickOpened) waitingText();
+}, 1500);
+
+function waitingText() {
+  const s = Math.round((Date.now() - pickOpened) / 1000);
+  if (s > 20) {
+    if (phase === 'choosing') setPhase('preparing');
+    $('wait-title').textContent = `Waiting for the phone to hand over the photos… (${mmss(s)})`;
+  }
+}
+
+function draw() {
+  if (drawQueued) return;
+  drawQueued = true;
+  requestAnimationFrame(() => { drawQueued = false; drawNow(); });
+}
+function drawNow() {
+  if (!queue.length) return;
+  const c = counts();
+  const n = queue.length - c.have - c.skipped;
+  $('overall').style.width = (!c.left || !c.total ? 100 : Math.min(100, (c.done / c.total) * 100)) + '%';
+  $('retry').classList.toggle('hide', !c.failed || c.left > 0);
+  if (c.left) {
+    $('summary').textContent = `Sending ${Math.min(n, c.sent + 1).toLocaleString()} of ${n.toLocaleString()}…`;
+    $('detail').textContent = `${fmt(c.done)} of ${fmt(c.total)}` + (c.have ? ` · ${c.have.toLocaleString()} already on the computer` : '');
   } else {
     $('summary').innerHTML = '';
     const d = document.createElement('div'); d.className = 'done';
-    d.textContent = failed ? `${sent} sent, ${failed} didn't make it` : 'Done! ✓';
+    d.textContent = c.failed ? `${c.sent} sent, ${c.failed} didn't make it` : 'Done! ✓';
     $('summary').append(d);
-    $('detail').textContent = [sent ? `${sent} sent to the computer` : '', have ? `${have} were already there` : '',
+    $('detail').textContent = [c.sent ? `${c.sent.toLocaleString()} sent to the computer` : '', c.have ? `${c.have.toLocaleString()} were already there` : '',
       stopped ? 'The computer stopped receiving. To send more, scan the code on the computer again.'
-        : failed ? 'Tap Retry on the ones that failed.' : 'You can choose more, or close this page.'].filter(Boolean).join(' · ');
+        : c.failed ? 'Tap Retry on the ones that failed.'
+          : ios ? 'You can choose more. When you\'re finished, close this tab: that gives back the space the phone used while sending.'
+            : 'You can choose more, or close this page.'].filter(Boolean).join(' · ');
+  }
+  // the computer's side
+  if (pc) {
+    const bits = [];
+    if (!pc.on) bits.push('The computer has stopped receiving.');
+    else {
+      if (pc.added || pc.dupes) bits.push(`On the computer: ${pc.added.toLocaleString()} saved` + (pc.dupes ? `, ${pc.dupes.toLocaleString()} it already had` : ''));
+      if (pc.adding) bits.push('Adding them to the photo library…');
+      else if (pc.library_added) bits.push(`${pc.library_added.toLocaleString()} in the photo library`);
+    }
+    $('pc').textContent = bits.join(' · ');
   }
 }
+
+// ---- picking
+$('pick').addEventListener('click', () => {
+  pickOpened = Date.now();
+  $('pickfail').classList.add('hide');
+  $('wait-title').textContent = 'Choose your photos…';
+  $('waiting').classList.remove('hide');
+  setPhase('choosing');
+});
+function pickClosed() {
+  pickOpened = 0;
+  $('waiting').classList.add('hide');
+}
+$('file').addEventListener('cancel', () => {
+  const long = pickOpened && Date.now() - pickOpened > 20000;
+  pickClosed();
+  // a picker that was open a long time and closed without photos: the phone gave up while copying them
+  if (long) { $('pickfail').classList.remove('hide'); setPhase('picker_failed'); }
+  else setPhase(queue.some((f) => f.state === 'waiting' || f.state === 'sending') ? 'sending' : queue.length ? 'done' : 'cancelled');
+});
 
 async function check(files) {
   const body = JSON.stringify(files.map((f) => ({ name: f.name, size: f.size, modified: f.lastModified })));
@@ -1959,7 +2188,7 @@ function send(f) {
     const q = new URLSearchParams({ name: f.file.name, size: String(f.file.size), offset: String(f.offset || 0), modified: String(f.file.lastModified || '') });
     x.open('POST', 'upload?' + q.toString());
     x.setRequestHeader('Content-Type', 'application/octet-stream');
-    x.upload.onprogress = (e) => { f.sent = (f.offset || 0) + e.loaded; setRow(f, Math.round((f.sent / f.file.size) * 100) + '%'); overall(); };
+    x.upload.onprogress = (e) => { f.sent = (f.offset || 0) + e.loaded; setRow(f, Math.round((f.sent / f.file.size) * 100) + '%'); draw(); report(); };
     x.onload = () => { let d = {}; try { d = JSON.parse(x.responseText); } catch (e) { /* not JSON */ } resolve({ status: x.status, data: d }); };
     x.onerror = () => resolve({ status: 0, data: {} });
     x.ontimeout = () => resolve({ status: 0, data: {} });
@@ -1967,9 +2196,8 @@ function send(f) {
   });
 }
 
-async function pump() {
-  if (running) return;
-  running = true;
+async function worker() {
+  workers++;
   try {
     for (;;) {
       const f = queue.find((q) => q.state === 'waiting');
@@ -1977,10 +2205,11 @@ async function pump() {
       f.state = 'sending'; setRow(f, '0%');
       const r = await send(f);
       if (r.status === 200) {
-        f.state = 'done';
+        f.state = 'done'; f.sent = f.file.size;
         setRow(f, r.data.outcome === 'dupe' ? 'Already there' : 'Sent ✓', 'ok');
       } else if (r.status === 409 && typeof r.data.offset === 'number') {
-        f.offset = r.data.offset; f.state = 'waiting';
+        f.offset = r.data.offset; f.sent = f.offset; f.state = 'waiting';
+        await new Promise((res) => setTimeout(res, 300));
       } else if (r.status === 415) {
         f.state = 'skipped'; setRow(f, 'Not a photo or video', 'bad');
       } else if (r.status === 503) {
@@ -1988,7 +2217,7 @@ async function pump() {
         stopped = true;
       } else {
         f.tries = (f.tries || 0) + 1;
-        try { const c = await check([f.file]); f.offset = c[0].offset || 0; } catch (e) { /* computer not reachable yet */ }
+        try { const c = await check([f.file]); f.offset = c[0].offset || 0; f.sent = f.offset; } catch (e) { /* computer not reachable yet */ }
         if (f.tries < 6 && r.status !== 507) {
           f.state = 'waiting'; setRow(f, 'Trying again…', 'bad');
           await new Promise((res) => setTimeout(res, 1500 * f.tries));
@@ -1997,37 +2226,63 @@ async function pump() {
           setRow(f, r.status === 507 ? 'Computer drive is full' : r.status === 0 ? 'Lost the connection' : (r.data.error || 'Failed'), 'bad');
         }
       }
-      overall();
+      draw();
     }
-  } finally { running = false; overall(); }
+  } finally {
+    workers--;
+    if (!workers) { setPhase(stopped ? 'stopped' : 'done'); report(true); }
+    draw();
+  }
+}
+function pump() {
+  if (queue.some((f) => f.state === 'waiting')) setPhase('sending');
+  const want = Math.min(PARALLEL, queue.filter((f) => f.state === 'waiting').length);
+  while (workers < want) worker();  // worker() counts itself before its first wait
 }
 
-$('file').addEventListener('change', async (e) => {
-  const files = [...e.target.files];
-  e.target.value = '';
+// hand files to the queue (the picker below, or another way of choosing them on this page)
+async function addFiles(files, why) {
   if (!files.length) return;
+  label = why || label;
   $('progress').classList.remove('hide');
   // the steps have done their job: make room for the progress, keep them one tap away
   document.querySelectorAll('[id^=tips-]').forEach((t) => { if (t.id !== 'tips-again') t.hidden = true; });
   $('tips-again').classList.remove('hide');
   $('pick').textContent = 'Choose more';
   window.scrollTo({ top: 0, behavior: 'smooth' });
-  $('summary').textContent = 'Checking what the computer already has…';
+  $('summary').textContent = `Checking which of ${files.length.toLocaleString()} the computer already has…`;
+  setPhase('checking');
   let info = [];
   try { info = await check(files); } catch (err) { info = files.map(() => ({ have: false, offset: 0, ok: true })); }
+  const frag = document.createDocumentFragment();
+  const list = $('list');
   files.forEach((file, i) => {
     const c = info[i] || {};
-    const f = { file, have: !!c.have, offset: c.offset || 0, state: c.have ? 'have' : c.ok === false ? 'skipped' : 'waiting' };
-    queue.push(f); row(f);
+    const f = { file, have: !!c.have, offset: c.offset || 0, sent: c.offset || 0, state: c.have ? 'have' : c.ok === false ? 'skipped' : 'waiting' };
+    queue.push(f); row(f); frag.append(f.li);
     if (f.have) setRow(f, 'Already there', 'ok');
     else if (f.state === 'skipped') setRow(f, 'Not a photo or video', 'bad');
   });
-  overall();
-  pump();
+  list.append(frag);
+  draw();
+  if (queue.some((f) => f.state === 'waiting')) pump();
+  else setPhase('done');
+}
+window.ksQueue = addFiles;
+
+$('file').addEventListener('change', async (e) => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  pickClosed();
+  $('pickfail').classList.add('hide');
+  if (!files.length) { setPhase(queue.length ? phase : 'cancelled'); return; }
+  await addFiles(files, '');
 });
 $('tips-again').addEventListener('click', () => { document.getElementById(ios ? 'tips-ios' : 'tips-android').hidden = false; $('tips-again').classList.add('hide'); });
 $('retry').addEventListener('click', () => { queue.forEach((f) => { if (f.state === 'failed') { f.state = 'waiting'; f.tries = 0; setRow(f, 'Waiting'); } }); pump(); });
 window.addEventListener('beforeunload', (e) => { if (queue.some((f) => f.state === 'sending' || f.state === 'waiting')) { e.preventDefault(); e.returnValue = ''; } });
+// the screen went off or the tab was put away: say so when it comes back (sending pauses meanwhile on iPhone)
+document.addEventListener('visibilitychange', () => { if (!document.hidden) report(true); });
 </script>
 </body></html>
 """

@@ -144,3 +144,54 @@ def test_stuck_iphone_can_be_reconnected_from_the_page(page, monkeypatch):
     page.wait_for_selector(".ph-reconnect :text('Reconnected')")
     assert asked and asked[0]["path"] == dev["path"]
     assert not page.errors, page.errors
+
+
+def test_phone_page_sends_many_with_progress_on_both_sides(page, tmp_path):
+    """The phone page: 40 photos go 3 at a time, the phone reports its progress to the computer, the computer's
+    side shows on the phone, and the photos reach the library without pressing Finish."""
+    from familyphotos import server as srv_mod
+
+    page.goto(page.url.split("#")[0] + "#/photos")
+    page.wait_for_selector("header.top .phones-btn")
+    page.click("header.top .phones-btn")
+    page.wait_for_selector(".ph-choice[data-mode=wifi]")
+    page.click(".ph-choice[data-mode=wifi]")
+    page.wait_for_selector(".ph-qr")
+    rx = srv_mod.STATE.wifi
+    rx.QUIET_ADD = 1.0
+    seen_parallel = []
+    orig = rx.receive
+
+    def counting(*a, **k):
+        seen_parallel.append(len(rx.active) + 1)
+        return orig(*a, **k)
+
+    rx.receive = counting
+    files = []
+    for i in range(40):
+        p = str(tmp_path / f"IMG_{7100 + i}.JPG")
+        _img(p, ((i * 37) % 255, (i * 11) % 255, 90), exif_date="2025:03:04 05:06:07")
+        files.append(p)
+    ctx = page.context.browser.new_context(user_agent=IPHONE, viewport={"width": 390, "height": 844})
+    phone = ctx.new_page()
+    errors = []
+    phone.on("pageerror", lambda e: errors.append(str(e)))
+    phone.goto(rx.url)
+    with phone.expect_file_chooser() as chooser:
+        phone.click("#pick")  # the picker opens: the computer hears about it
+    page.wait_for_selector(".ph-phone[data-phase=choosing]", timeout=10000)
+    assert "choosing photos" in page.locator(".ph-phone").inner_text()
+    chooser.value.set_files(files)
+    phone.wait_for_selector(".done", timeout=60000)
+    assert "Done" in phone.locator("#summary").inner_text()
+    assert "40 sent to the computer" in phone.locator("#detail").inner_text()
+    assert max(seen_parallel) >= 2  # more than one file on its way at once
+    # the computer's side reaches the phone, and the photos reach the library while the import is still open
+    phone.wait_for_function("() => /40 in the photo library/.test(document.getElementById('pc').textContent)", timeout=30000)
+    page.wait_for_selector(".ph-phone[data-phase=done]", timeout=10000)
+    assert "finished: 40 sent" in page.locator(".ph-phone").inner_text()
+    page.wait_for_selector(".ph-inlib", timeout=10000)
+    assert rx.on and rx.in_library == 40
+    assert not errors, errors
+    assert not page.errors, page.errors
+    ctx.close()
