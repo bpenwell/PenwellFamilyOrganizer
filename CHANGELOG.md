@@ -2,7 +2,7 @@
 
 Each version starts with a short summary, most important change first.
 
-## 2.13.0 — 2026-12-21
+## 2.14.0 — 2026-12-21
 
 Organize folders is now Sort into folders, with a simpler page and tidier folder names. Month folders are just "July" now instead of "2009-07 July" (or "07" if you like them in calendar order), and event folders read "July 4 Lake trip" inside their year. Photos and videos go into the same folders by default, and folders that were split apart, like "Lake trip" and "Lake trip videos", or a "Videos" folder inside a trip, are merged into one. Before anything moves you now see each new folder as a card with its photos.
 
@@ -10,6 +10,14 @@ Organize folders is now Sort into folders, with a simpler page and tidier folder
 - New: group years into decades (1990s › 1994), and leave photos without a sure date where they are instead of putting them in "Date unknown".
 - If you already sorted with the old "2009-07 July" names, new photos keep going into those folders until you pick another month style. Pick "Every photo" under More options to rename the existing folders too, and Undo still puts everything back.
 - The less-used choices (main folder, which photos, dates in file names) are tucked under More options.
+
+## 2.13.0 — 2026-12-21
+
+New ways to sort the Photos tab. Next to Newest first and Oldest first, the sort menu now has Shuffle, which deals your photos out in a random order (press 🔀 Shuffle again for a new one), plus Favorites first, This time of year and Most people first. This time of year shows photos taken around today's date from every year, so in December you see every Christmas at once. Most people first puts the big family group photos on top.
+
+- A shuffled list stays the same as you scroll, open photos and come back, or refresh the page, so nothing repeats or goes missing.
+- The new sorts work with any search or filter, and show one heading over the photos instead of month headings.
+- The ⓘ next to the menu explains each sort.
 
 ## 2.12.3 — 2026-12-21
 

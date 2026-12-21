@@ -105,3 +105,24 @@ def test_viewer_details_hide_for_a_full_screen_photo(page):
     pg.click(".viewer .vinfo-toggle")
     assert pg.is_visible(".viewer .info")
     assert pg.errors == []
+
+
+def test_sort_menu_shuffles_and_keeps_the_order_on_refresh(page):
+    pg = page
+    sel = "select[aria-label='Sort order']"
+    pg.wait_for_selector(sel)
+    labels = pg.eval_on_selector(sel, "s => [...s.options].map((o) => o.textContent)")
+    assert labels[:3] == ["Newest first", "Oldest first", "Shuffle"] and "This time of year" in labels
+    pg.select_option(sel, "shuffle")
+    pg.wait_for_selector(".shuffle-again")
+    pg.wait_for_function("() => document.querySelector('#grid .month')?.textContent.startsWith('Shuffled')")
+    assert pg.locator("#grid .month").count() == 1  # one heading, not a month heading per photo
+    pg.wait_for_function("() => location.hash.includes('order=shuffle') && location.hash.includes('seed=')")
+    first = pg.eval_on_selector_all(".cell img", "imgs => imgs.map((i) => i.src).join()")
+    pg.reload()
+    pg.wait_for_selector(".shuffle-again")
+    pg.wait_for_selector(".cell img")
+    assert pg.eval_on_selector_all(".cell img", "imgs => imgs.map((i) => i.src).join()") == first
+    pg.click(".shuffle-again")
+    pg.wait_for_function("(a) => [...document.querySelectorAll('.cell img')].map((i) => i.src).join() !== a", arg=first)
+    assert not pg.errors
