@@ -535,3 +535,41 @@ main.content.archive-view { max-width: none; }
 .licence-admin { margin-top: 14px; }
 .licence-admin summary { cursor: pointer; }
 .licence-viewer b { color: var(--warn, #b26a00); }
+
+/* photoedit.js: quick look with the edit panel beside the picture (Review page), Change event dialog, tag chips */
+.ql-main { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.ql-bg.ql-editing { flex-direction: row; }
+.ql-panel { width: 340px; flex: none; overflow-y: auto; padding: 16px 16px 24px; background: #1c1511; border-left: 3px solid var(--accent); color: #f2e5cd; }
+.ql-panel-off .ql-panel { display: none; }
+.ql-panel-toggle { position: absolute; top: 10px; right: 58px; border: none; background: rgba(255,255,255,.12); color: #fff; border-radius: 18px; height: 36px; padding: 0 12px; }
+.ql-panel-toggle:hover { background: rgba(255,255,255,.25); }
+.ql-editing:not(.ql-panel-off) .ql-panel-toggle { background: rgba(255,255,255,.28); }
+.ql-panel .muted { color: #b39c80; }
+.ql-panel button.link { color: #f19a68; padding: 0; }
+.ql-panel button:not(.link) { background: #f6efe4; color: #2a2018; border: 1px solid rgba(255,255,255,.4); border-radius: 6px; padding: 5px 10px; }
+.ql-panel button.primary { background: var(--accent); color: #fff; }
+.ql-panel input, .ql-panel select { background: #fffaf2; color: #2a2018; border-radius: 6px; border: 1px solid #5a3c25; padding: 5px 7px; }
+.pe-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin-bottom: 6px; }
+.pe-file { flex-basis: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pe-sec { margin-top: 14px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.pe-grp { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.pe-glabel { min-width: 74px; }
+.pe-add { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
+.pe-add input { flex: 1; min-width: 140px; }
+.pe-btns { margin-top: 4px; }
+.pe-story { background: rgba(255,255,255,.06); border-radius: 8px; padding: 8px 10px; width: 100%; box-sizing: border-box; }
+.pe-story-body { white-space: pre-wrap; }
+.ql-panel .tag { display: inline-flex; gap: 4px; align-items: center; background: #3a2617; border: 1px solid #5a3c25; color: #f6e2c4; border-radius: 99px; padding: 2px 9px; margin: 2px; font-size: 12px; }
+.ql-panel .tag.review { background: #4f3410; border-color: #8a5a18; }
+.tag.tag-edit { cursor: pointer; }
+.tag.tag-edit:hover, .tag.tag-edit:focus-visible { outline: 1px solid var(--accent); }
+.tag .tag-keep, .tag .tag-x { padding: 0; background: none; border: none; }
+.tag .tag-keep { color: #8fd3bd; } .tag .tag-x { color: #ccc; }
+.pe-evdialog section { margin-bottom: 14px; display: flex; flex-direction: column; gap: 6px; }
+.pe-evdialog h4 { margin: 0; }
+.pe-events { max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.pe-event { text-align: left; }
+@media (max-width: 800px) {
+  .ql-bg.ql-editing { flex-direction: column; }
+  .ql-panel { width: auto; max-height: 45vh; border-left: none; border-top: 3px solid var(--accent); }
+}
