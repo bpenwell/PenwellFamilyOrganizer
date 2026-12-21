@@ -37,7 +37,7 @@ function learnedNote(r) {
 }
 const namedMessage = (r) => `Named ${plural(r.named, 'face')} ${r.name}. ${r.name} is now in ${plural(r.photos, 'photo')}.${learnedNote(r)}`;
 // The People page keeps its place when it redraws after a change: how many groups were shown, which lists were open.
-const PEOPLE_UI = { shown: 0, piles: new Map() };
+const PEOPLE_UI = { shown: 0, piles: new Map(), everyone: false };
 const refreshPeople = (v) => keepScroll(() => viewPeople(v));
 
 // Open the photo a face is in. From a dialog, the photo opens on top of it (Esc or ✕ comes back to the dialog,
@@ -502,6 +502,7 @@ async function savePerson(row, p, fields, v, merge = false) {
   S.tagsCache = null;
   if (name !== p.name) {
     const col = [fields.rn, fields.bd, fields.al].indexOf(document.activeElement);
+    PEOPLE_KEEP.add(name.toLowerCase());
     toast(`Saved. ${p.name} is now ${name}.`);
     await viewPeople(v);
     const nrow = v.querySelector(`tr[data-person="${CSS.escape(name)}"]`);
@@ -518,7 +519,7 @@ function confirmMerge(from, into, v, extra) {
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
       const r = await busy(e.currentTarget, 'Merging…', () => guard(() => api('/api/people/merge', { from, into })));
       if (!r) return;
-      close(); S.tagsCache = null;
+      close(); S.tagsCache = null; PEOPLE_KEEP.add(r.name.toLowerCase());
       toast(`Merged. ${from} is now part of ${r.name}.`);
       await viewPeople(v);
       const row = v.querySelector(`tr[data-person="${CSS.escape(r.name)}"]`);
@@ -734,6 +735,24 @@ async function viewPeopleMap(v, sub) {
 }
 
 // ---------------------------------------------------------------- the People page
+// People with only a few photos are left out of the Everyone list, so it stays short in a big library. They're
+// never lost: the page says how many are hidden, with a button to show them, and search and every name box still
+// know them. Always listed: anyone the family described (relation, birth date, nicknames) or just added or
+// renamed, anyone with guesses to check, and everyone while the whole list is short.
+const SHORT_PEOPLE_LIST = 20;
+// A fixed number, not a share of the library: nobody should drop off the list because more photos came in.
+const FEW_PHOTOS = 10;
+const FEW_CHOICES = [5, 10, 20, 50];
+const PEOPLE_KEEP = new Set();
+function fewPhotos(r) {
+  const pick = PREF.get('peopleMin', 'auto');
+  return pick === 'auto' ? (r.people.length > SHORT_PEOPLE_LIST ? FEW_PHOTOS : 0) : +pick || 0;
+}
+function fewHidden(r) {
+  const min = fewPhotos(r);
+  return r.people.filter((p) => p.n < min && !p.relation && !p.birth_date && !p.aliases
+    && !(p.faces && p.faces.suggested) && !PEOPLE_KEEP.has(p.name.toLowerCase()));
+}
 async function viewPeople(v) {
   const sub = subTabs([['', 'People'], ['map', 'People map'], ['places', 'Places']], S.sub || '', (k) => { S.sub = k || null; renderView(); });
   if (S.sub === 'places') return viewPlaces(v, sub);
@@ -773,14 +792,39 @@ async function viewPeople(v) {
     }
     return tr;
   });
+  const few = fewHidden(r);
+  const fewNames = new Set(few.map((p) => p.name));
+  const fewRows = rows.filter((tr) => fewNames.has(tr.dataset.person));
+  const fewBtn = h('button', { onclick: () => { PEOPLE_UI.everyone = !PEOPLE_UI.everyone; drawFew(); } });
+  const fewNote = h('span', { class: 'muted', 'aria-live': 'polite' });
+  const drawFew = () => {
+    const all = PEOPLE_UI.everyone;
+    fewRows.forEach((tr) => { tr.hidden = !all; });
+    fewNote.textContent = all ? 'Showing everyone.'
+      : `${few.length === 1 ? '1 person' : `${few.length.toLocaleString()} people`} with fewer than ${fewPhotos(r)} photos ${few.length === 1 ? 'is' : 'are'} hidden.`;
+    fewBtn.textContent = all ? `Hide the ${few.length.toLocaleString()} with only a few photos` : `Show all ${r.people.length.toLocaleString()} people`;
+  };
+  if (few.length) drawFew();
+  const fewPick = h('select', { 'aria-label': 'Who to list' },
+    h('option', { value: 'auto' }, r.people.length > SHORT_PEOPLE_LIST ? `Automatic (${FEW_PHOTOS} or more photos)` : 'Automatic (everyone)'),
+    FEW_CHOICES.map((n) => h('option', { value: n }, `${n} or more photos`)), h('option', { value: 0 }, 'Everyone'));
+  fewPick.value = String(PREF.get('peopleMin', 'auto'));
+  fewPick.addEventListener('change', () => {
+    PREF.set('peopleMin', fewPick.value === 'auto' ? 'auto' : +fewPick.value);
+    PEOPLE_UI.everyone = false;
+    refreshPeople(v);
+  });
   const newName = h('input', { type: 'text', placeholder: 'Name', 'aria-label': 'Name of the person to add' });
   const newBd = h('input', { type: 'text', placeholder: 'Birth date YYYY-MM-DD', 'aria-label': 'Birth date of the person to add' });
   const addPerson = async () => {
     const name = newName.value.trim();
     if (!name) { toast('Type a name first.'); newName.focus(); return; }
+    // already here but hidden: show the list whole, so "already in the list below" is true
+    if (few.some((p) => p.name.toLowerCase() === name.toLowerCase())) { PEOPLE_UI.everyone = true; drawFew(); }
     const res = await busy(addBtn, 'Adding…', () => guard(() => api('/api/people', { name, birth_date: newBd.value.trim(), add: true })));
     if (!res) return;
     S.tagsCache = null;
+    (res.added || res.names || []).concat(res.name || []).forEach((n) => PEOPLE_KEEP.add(n.toLowerCase()));
     await viewPeople(v);
     if (res.split) toast(res.added.length ? `"${name}" is ${res.names.length} people, so they were added separately: ${res.names.join(', ')}.` : `${res.names.join(' and ')} are already in the list.`);
     else toast(`Added ${res.name}. To put ${res.name} in photos, name their faces above, or select photos and use Add tag › People.`);
@@ -820,6 +864,10 @@ async function viewPeople(v) {
       groupBox, more] : null,
     org ? await tidyPeople(v) : null,
     h('h2', {}, 'Everyone ', infoTip('Most photos first. Birth dates make searches like "Alex when he was 10" work. "Details" keeps relationships, where you know someone from, where they live and more, and fills the People map. A name on the wrong faces? Click their face count, pick the wrong ones and move them to the right person.')),
+    r.people.length ? h('div', { class: 'row small people-few', style: { marginBottom: '10px' } },
+      h('label', {}, 'List people with ', fewPick),
+      infoTip('Leaves out people who are in only a few photos, so the list stays short. Nothing is deleted: they keep their name, their faces and their photos, search still finds them, and Show all people brings them back. Anyone with a relation, a birth date or nicknames, or with faces to check, is always listed.'),
+      few.length ? [fewNote, fewBtn] : null) : null,
     h('div', { class: 'panel' }, r.people.length ? h('table', { class: 'list' },
       h('tr', {}, ['', 'Name', 'Photos', 'Faces', 'Birth date', 'Nicknames', ''].map((x) => h('th', {}, x))), rows)
       : h('div', { class: 'muted' }, 'No people yet. Find faces above and name a group, or select photos and use Add tag › People.')),
