@@ -67,7 +67,7 @@ button.link:hover { text-decoration: underline; color: var(--accent-deep); }
 button.danger { box-shadow: 0 2px 0 color-mix(in srgb, var(--bad) 70%, #000); }
 button.pill { background: var(--chip); border: 1px dashed var(--line-strong); font-family: var(--type); font-size: 13px; }
 button.pill:hover { border-style: solid; }
-input[type=text], input[type=search], input[type=date], select, textarea { border-color: var(--line-strong); background: var(--card); border-radius: 5px;
+input[type=text], input[type=search], input[type=date], input[type=password], input[type=number], input[type=email], select, textarea { border-color: var(--line-strong); background: var(--card); border-radius: 5px;
   box-shadow: inset 0 1px 2px rgba(60, 35, 15, .12); }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
 .seg { border-color: var(--line-strong); border-radius: 5px; background: var(--card); }
@@ -131,13 +131,14 @@ input.hero-input:focus { border-color: var(--accent); box-shadow: 5px 5px 0 var(
 .cell img { border-radius: 1px; }
 .cell:hover { transform: translateY(-3px) scale(1.012); box-shadow: var(--shadow-lift); z-index: 2; }
 .cell.selected { outline: 3px solid var(--accent); outline-offset: 1px; }
-.cell .noimg { background: color-mix(in srgb, var(--line) 60%, var(--print)); font-family: var(--type); }
+/* a file with no picture: a blank in the print. Mixed with the card colour so its muted label stays readable in the darkroom too */
+.cell .noimg { background: color-mix(in srgb, var(--line) 60%, var(--card)); color: var(--muted); font-family: var(--type); }
 .cell .vid { left: 10px; bottom: 10px; font-family: var(--type); font-weight: 700; background: rgba(20,10,4,.72); }
 .cell .live-badge { right: 10px; top: 10px; font-family: var(--type); background: rgba(20,10,4,.72); }
 .cell .sel { top: 10px; left: 10px; }
 #grid .month { font-family: var(--serif); font-size: 20px; font-weight: 700; border-bottom: 2px solid var(--line-strong); padding-bottom: 6px; top: 57px;
   background: color-mix(in srgb, var(--bg) 92%, transparent); }
-#grid .month .muted { font-family: var(--type); font-size: 12px; font-weight: 400; color: var(--stamp); margin-left: 6px; }
+#grid .month .muted { font-family: var(--type); font-size: 12px; font-weight: 400; color: color-mix(in srgb, var(--stamp) 70%, var(--ink)); margin-left: 6px; }
 aside.side { border-right: 2px solid var(--line); background: color-mix(in srgb, var(--panel) 50%, transparent); }
 aside.side h3 { font-family: var(--type); color: var(--accent-deep); letter-spacing: .08em; }
 .facet { border-radius: 4px; }
