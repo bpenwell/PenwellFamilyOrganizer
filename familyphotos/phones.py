@@ -1568,6 +1568,13 @@ def device_from_agent(ua: str) -> str:
     return "Phone"
 
 
+class _PhoneServer(ThreadingHTTPServer):
+    daemon_threads = True
+    # On Windows "reuse" lets two servers share one port, and the phone could reach the wrong one (another copy of
+    # the app, or a receiver still closing). Without it a taken port is refused and the next one is tried.
+    allow_reuse_address = os.name != "nt"
+
+
 class WifiReceiver:
     """The Over Wi-Fi import: a second, tiny web server for the phone.
 
@@ -1641,13 +1648,12 @@ class WifiReceiver:
         handler = type("PhoneHandler", (_PhoneHandler,), {"rx": self})
         for p in ([port] if port else [8766, 8767, 8768, 0]):
             try:
-                self.server = ThreadingHTTPServer((ip, p), handler)
+                self.server = _PhoneServer((ip, p), handler)
                 break
             except OSError:
                 continue
         else:
             raise CantImport("Hand-Down Drive couldn't open a connection for the phone. Close other copies of Hand-Down Drive and try again.")
-        self.server.daemon_threads = True
         self.port = self.server.server_address[1]
         self.url = f"http://{ip}:{self.port}/{self.token}/"
 

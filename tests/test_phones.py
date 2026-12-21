@@ -805,6 +805,7 @@ def test_wifi_whole_years_with_the_shortcut(wifi, tmp_path):
     # once Finish is pressed the Shortcut skips the rest without sending
     rx.closing = True
     assert get(f"has?name=IMG_8000&modified={urllib.parse.quote(taken)}") == {"have": True, "send": "no", "stopped": True}
+    rx.closing = False  # so the fixture really stops it
 
 
 def test_sniff_ext():
@@ -975,3 +976,14 @@ def test_an_import_never_scans_another_library_or_folders_being_moved(base, monk
 
     monkeypatch.setattr(srv_mod.STATE, "reorganizing", Busy())
     assert srv_mod._phone_scan(["From phones"], srv_mod.STATE.lib.lib_dir) is None
+
+
+def test_two_wifi_receivers_never_share_a_port(wifi):
+    lib, rx = wifi
+    other = phones.WifiReceiver(lib, "From phones", port=0).start()
+    try:
+        assert other.port != rx.port
+        for r in (rx, other):
+            _say(r, phase="choosing")
+    finally:
+        other.stop("closed")
