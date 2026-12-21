@@ -35,7 +35,7 @@ const STEPS = [
     left: () => S.lib.stats.review || 0,
     line: (n) => `${plural(n, 'tag')} Claude wasn't sure about`,
     open: () => openTab('review') },
-  { key: 'faces', page: 'people', icon: '☺', title: 'Name faces',
+  { key: 'naming', page: 'people', icon: '☺', title: 'Name faces',
     tip: 'Faces that look alike are grouped together. Type a name once and Kinshelf finds that person in the rest of your photos. Guesses are faces it thinks it knows, waiting for a yes or no.',
     left: (m) => (m.faces_groups == null ? undefined : m.faces_groups + (m.faces_guesses || 0)),
     line: (n, m) => [m.faces_groups ? plural(m.faces_groups, 'group') + ' to name' : '', m.faces_guesses ? plural(m.faces_guesses, 'guess', 'guesses') + ' to check' : ''].filter(Boolean).join(' · '),
@@ -210,10 +210,10 @@ function manageHub(v) {
     const prog = manageProgress(m);
     const steps = shownSteps(m);
     const shown = TOOLS.filter((t) => !t.available || t.available());
-    const stepKeys = new Set(steps.map((st) => st.key));
+    const stepKeys = new Set(steps.filter((st) => st.tool).map((st) => st.key));  // tools shown as steps
     const updatesWaiting = shown.find((t) => t.key === 'updates' && toolWaiting(t, m));
     const tools = shown.filter((t) => !stepKeys.has(t.key) && (t.group === 'run' || t.key === 'organize' || t === updatesWaiting));
-    const more = shown.filter((t) => !stepKeys.has(t.key) && !tools.includes(t) && !(t.group === 'act' && STEPS.some((st) => st.key === t.key && !st.optional)));
+    const more = shown.filter((t) => !stepKeys.has(t.key) && !tools.includes(t) && !(t.group === 'act' && STEPS.some((st) => st.tool && st.key === t.key && !st.optional)));
     const moreBox = h('details', { class: 'more-tools', open: PREF.get('moreTools', false) },
       h('summary', {}, h('span', {}, 'More tools'), h('span', { class: 'muted small' }, ` ${more.length} · settings, updates and rarely used jobs`)),
       h('div', { class: 'tool-cards' }, more.map((t) => toolTile(t, m))));
