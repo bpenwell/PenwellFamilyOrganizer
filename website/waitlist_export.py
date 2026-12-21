@@ -1,6 +1,6 @@
 """Export the platform waitlists (Mac, Linux, iPhone and iPad, Android) to a CSV you can mail from.
 
-    python website/waitlist_export.py                         every platform, from AWS (stack KinshelfSite)
+    python website/waitlist_export.py                         every platform, from AWS (stack HandDownDriveSite)
     python website/waitlist_export.py --platform linux -o linux.csv
     python website/waitlist_export.py --table <name>          a table name instead of the stack's output
     python website/waitlist_export.py --local                 the local test site's list (website/.local)
@@ -43,7 +43,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--platform", choices=sorted(PLATFORMS), help="only this platform's list")
     p.add_argument("-o", "--out", help="CSV file to write (default: print it)")
-    p.add_argument("--stack", default="KinshelfSite", help="CloudFormation stack name (default KinshelfSite)")
+    p.add_argument("--stack", default="HandDownDriveSite", help="CloudFormation stack name (default HandDownDriveSite)")
     p.add_argument("--table", help="the waitlist table's name, instead of looking it up")
     p.add_argument("--region", help="AWS region (default: your AWS settings)")
     p.add_argument("--local", action="store_true", help="read the local test site's website/.local/store.json")
