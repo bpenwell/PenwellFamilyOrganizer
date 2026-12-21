@@ -102,6 +102,7 @@
   let pendingG = 0;
   document.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
+    if ($('.ql-bg') || $('.sw-bg')) return; // quick look and swipe review handle their own keys
     const modalOpen = $('.modal-bg');
     if (modalOpen) {
       // Escape normally reaches the modal itself; this covers focus having wandered outside it

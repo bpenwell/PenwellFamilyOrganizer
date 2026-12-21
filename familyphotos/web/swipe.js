@@ -275,7 +275,7 @@
           else ok = await archiveJob('delete', del, nd, () => opts.onDone && opts.onDone(), btn);
           if (ok) { closeModal(); close(); }
         } }, [na ? `Archive ${na.toLocaleString()}` : '', nd ? `delete ${nd.toLocaleString()} for good` : ''].filter(Boolean).join(' and ').replace(/^d/, 'D')),
-      ]);
+      ], 'sticky', () => { if (bg.isConnected && bg.style.display === 'none') { bg.style.display = ''; bg.focus(); } }); // Escape is Go back
     }
 
     document.addEventListener('keydown', onKey, true);
