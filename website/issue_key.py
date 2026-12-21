@@ -1,4 +1,4 @@
-"""Sign a Kinshelf key by hand: for yourself, a tester or a gift. Offline; nothing is stored or emailed.
+"""Sign a product key by hand: for yourself, a tester or a gift. Offline; nothing is stored or emailed.
 
     KINSHELF_LICENCE_SIGNING_KEY=<64 hex> python website/issue_key.py you@example.com [--tier family]
 

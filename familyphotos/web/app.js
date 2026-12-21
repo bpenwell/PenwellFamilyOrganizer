@@ -2120,7 +2120,7 @@ const TOOLS = [
   ['more', 'library', 'ℹ', 'Library details', 'Counts, sizes, last scan and file plans.', () => fmtBytes(S.lib.stats.bytes), plain(libraryPanel)],
   ['more', 'updates', '↑', 'App updates', 'Check for a new version, see what\'s new.',
     () => (UPD.status && UPD.status.available ? `Version ${UPD.status.latest} is ready` : UPD.status ? `Version ${UPD.status.current}` : ''), plain(updatesPanel)],
-  ['more', 'licence', '⚿', 'Kinshelf key', 'Your key, what it unlocks, and the admin override.',
+  ['more', 'licence', '⚿', 'Product key', 'Your key, what it unlocks, and the admin override.',
     () => (typeof window.licenceCardStatus === 'function' ? window.licenceCardStatus() : ''), panelOf('licencePanel'),
     () => typeof window.licencePanel === 'function'],
   ['more', 'diagnostics', '⚕', 'Copy diagnostics', 'Details to send when something goes wrong.', () => '', plain(diagnosticsPanel)],

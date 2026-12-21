@@ -1,4 +1,4 @@
-"""Kinshelf keys in the app (licensing.py): offline check of website keys, the admin override, the Viewer lock."""
+"""Product keys in the app (licensing.py): offline check of website keys, the admin override, the Viewer lock."""
 import json
 import sys
 import threading
@@ -150,7 +150,7 @@ def test_http_viewer_lock(server, monkeypatch):
     assert call(server, "/api/tags", {"ids": []})[0] != 402
     assert call(server, "/api/licence/override", {"mode": "off"})[1]["level"] == "viewer"
     st, body = call(server, "/api/tags", {"ids": []})
-    assert st == 402 and body["licence_needed"] and "Kinshelf key" in body["error"]
+    assert st == 402 and body["licence_needed"] and "product key" in body["error"]
     assert call(server, "/api/licence/override", {"mode": "on"})[0] == 400
     monkeypatch.setenv("KINSHELF_LICENCE_PUBLIC_KEY", PUBLIC)
     assert call(server, "/api/licence/key", {"key": "nope"})[0] == 400
@@ -200,7 +200,7 @@ def test_ui_key_page_and_prompt(tmp_path, monkeypatch, data):
             pg.evaluate("document.querySelector('.more-tools').open = true")
             pg.wait_for_function("(document.querySelector('[data-tool=licence] .tool-status') || {}).textContent === 'Everything unlocked'")
             pg.click(".tool-card[data-tool=licence]")
-            pg.wait_for_selector("text=Kinshelf keys aren't on sale yet")
+            pg.wait_for_selector("text=Product keys aren't on sale yet")
             # override off: the Viewer; anything that organizes asks for a key
             pg.click(".licence-admin summary")
             pg.click(".licence-admin input[type=checkbox]")

@@ -1,17 +1,17 @@
-# Kinshelf keys: design (website + app)
+# Hand-Down Drive product keys: design (website + app)
 
-How Kinshelf is sold and unlocked. The website half is built (`website/backend/kinshelf_web`, see
+How Hand-Down Drive is sold and unlocked. The website half is built (`website/backend/kinshelf_web`, see
 [website/README.md](../website/README.md) › Licence keys); the app half is `familyphotos/licensing.py`.
 This page is the contract between the two.
 
 ## The model: signed keys checked offline, no accounts
 
-Paying emails the buyer a **Kinshelf key**, a short text signed by the website. The app checks it with a
+Paying emails the buyer a **product key**, a short text signed by the website. The app checks it with a
 public key built into the exe, on the computer, with no login and no network.
 
 Why this and not a login or online activation:
 
-* **The product outlives the shop.** Kinshelf is for a drive that gets handed down. A key keeps working
+* **The product outlives the shop.** Hand-Down Drive is for a drive that gets handed down. A key keeps working
   with no internet and even if the website, the AWS account or the company is gone. A login can't promise that.
 * **Families hate passwords.** No account, no password reset, nothing to forget. The keys page opens from an
   emailed link.
@@ -39,7 +39,7 @@ If key sharing turns out to matter, the optional activation call below can be ad
 
 The app enforces this on the server: every `POST` not in `licensing.FREE_POSTS` (or under `/api/jobs/`)
 answers **402** `{"error", "licence_needed": true}` when the computer isn't unlocked, and the page opens the
-"Organizing needs a Kinshelf key" dialog. `GET`s are never locked. A new endpoint is locked until it is
+"Organizing needs a product key" dialog. `GET`s are never locked. A new endpoint is locked until it is
 added to `FREE_POSTS` on purpose, so a forgotten one fails closed.
 
 Seats: Personal is 1 key, Family is 5 (buyer + 4 sent by email). Each key says `pcs: 2`; the app shows it
@@ -59,7 +59,7 @@ future format gets a new prefix (`KS2`), and the app keeps reading `KS1`.
 
 ## Website endpoints
 
-All exist today and deploy with the `KinshelfSite` stack (CloudFront `/api/*` → Lambda). No new routes or
+All exist today and deploy with the `HandDownDriveSite` stack (CloudFront `/api/*` → Lambda). No new routes or
 infra are needed for the app.
 
 | Endpoint | Who calls it | What |
@@ -87,7 +87,7 @@ in SSM: `/kinshelf/licence-signing-key`, `/kinshelf/session-key`, the Stripe pai
   background at most once a week and keeps the list in `settings.json`. Offline or site down: the last list
   stays and nothing else changes. With `SITE_URL` empty the app never goes online for keys.
 * **Levels** (`GET /api/licence`): `admin` (override), `licensed` (genuine, not revoked key), `viewer`.
-* **Page:** Manage › More tools › Kinshelf key (`web/licence.js`): the level, the key's plan and email,
+* **Page:** Manage › More tools › Product key (`web/licence.js`): the level, the key's plan and email,
   paste/replace/remove, links to buy and to the keys page once `SITE_URL` is set, and the admin override.
 * **App endpoints:** `GET /api/licence`; `POST /api/licence/key {key}`, `/api/licence/remove`,
   `/api/licence/override {mode: auto|off}`, `/api/licence/refresh`.
@@ -98,7 +98,7 @@ So the app works today, before the website sells anything, with everything unloc
 
 | Mode | Where it's set | Effect |
 | --- | --- | --- |
-| `auto` (default) | nothing set, or Manage › Kinshelf key, or `settings.json` `licence_override` | everything unlocked **while the app has no public key built in**; once a release carries one, `auto` unlocks nothing |
+| `auto` (default) | nothing set, or Manage › Product key, or `settings.json` `licence_override` | everything unlocked **while the app has no public key built in**; once a release carries one, `auto` unlocks nothing |
 | `off` | the same places, or `KINSHELF_LICENCE_OVERRIDE=off` | the real thing: Viewer unless there's a key. Use it to see what a family without a key sees |
 | `on` | `KINSHELF_LICENCE_OVERRIDE=on`, **from source only** | everything unlocked always; ignored by the released exe |
 

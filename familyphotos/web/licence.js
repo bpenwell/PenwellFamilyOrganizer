@@ -1,6 +1,6 @@
 'use strict';
-/* Kinshelf key (licensing.py): the free Viewer looks, searches and plays; organizing needs a key.
-   Manage › Kinshelf key shows the key and the admin override; anything the Viewer can't do opens the key dialog. */
+/* Product key (licensing.py): the free Viewer looks, searches and plays; organizing needs a key.
+   Manage › Product key shows the key and the admin override; anything the Viewer can't do opens the key dialog. */
 
 const LIC = { status: null };
 
@@ -21,7 +21,7 @@ window.licenceCardStatus = () => {
 };
 
 function keyField() {
-  return h('textarea', { class: 'licence-key-input', rows: 3, placeholder: 'Paste your key: KS1.…', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Kinshelf key' });
+  return h('textarea', { class: 'licence-key-input', rows: 3, placeholder: 'Paste your key: KS1.…', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Product key' });
 }
 
 async function saveKey(field, after) {
@@ -46,7 +46,7 @@ window.licencePanel = async (box) => {
       'A key unlocks organizing: naming faces, tags, dates, duplicates, importing from phones, moving and hiding photos. ',
       'Keys are checked on this computer, with no account and no internet. The key stays on this computer, not on the drive, so copies you hand down carry the photos, not your key.'),
     k ? h('div', { class: 'licence-key' },
-      h('div', {}, `Kinshelf ${k.tier} · ${k.email}${k.role === 'family' && k.by ? ` (from ${k.by})` : ''} · since ${k.issued}`),
+      h('div', {}, `Hand-Down Drive ${k.tier} · ${k.email}${k.role === 'family' && k.by ? ` (from ${k.by})` : ''} · since ${k.issued}`),
       h('div', { class: 'small muted' }, `Works on ${k.pcs || 2} computers.`)) : null,
     st.key_problem ? h('p', { class: 'warn small' }, st.key_problem) : null,
     h('label', { class: 'small' }, st.has_key ? 'Replace the key' : 'Enter your key'),
@@ -60,7 +60,7 @@ window.licencePanel = async (box) => {
       h('summary', {}, 'Admin override'),
       h('p', { class: 'small muted' }, st.keys_on_sale
         ? 'This version checks keys. The override no longer unlocks anything here.'
-        : 'Kinshelf keys aren\'t on sale yet, so the override keeps everything unlocked. Turn it off to see what a family without a key sees.'),
+        : 'Product keys aren\'t on sale yet, so the override keeps everything unlocked. Turn it off to see what a family without a key sees.'),
       st.override_changeable
         ? h('label', { class: 'row' },
           h('input', { type: 'checkbox', checked: st.override !== 'off', onchange: async (e) => {
@@ -75,7 +75,7 @@ function needKey(message) {
   if (document.querySelector('.modal.licence-needed')) return;
   const field = keyField();
   const st = LIC.status || {};
-  modal('Organizing needs a Kinshelf key', h('div', {},
+  modal('Organizing needs a product key', h('div', {},
     h('p', {}, message || 'Looking, searching and playing stay free. A key unlocks naming faces, tags, dates, clean-up and importing.'),
     field,
     st.buy_url ? h('p', { class: 'small' }, h('a', { href: st.buy_url, target: '_blank', rel: 'noopener' }, 'Get a key'), ' · ',

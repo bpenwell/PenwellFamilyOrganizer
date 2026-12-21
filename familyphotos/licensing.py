@@ -1,7 +1,7 @@
-"""Kinshelf keys: what this computer may do (docs/licensing.md).
+"""Product keys: what this computer may do (docs/licensing.md).
 
 The free Viewer browses, searches and plays; organizing (tagging, naming faces, fixing dates, cleaning up,
-importing, moving, hiding) needs a Kinshelf key. A key is the website's Ed25519-signed text
+importing, moving, hiding) needs a product key. A key is the website's Ed25519-signed text
 
     KS1.<payload>.<signature>    signature over b"kinshelf-licence-v1\\n" + payload
 
@@ -11,7 +11,7 @@ computer's settings.json, never on the drive: copying the drive for family hands
 
 Admin override ("auto", the default): while this app has no public key built in (the website isn't selling
 keys yet) everything is unlocked, so the app works today exactly as before. A build that carries a public
-key stops unlocking by itself. Turning the override off ("off", in Manage › Kinshelf key, settings.json
+key stops unlocking by itself. Turning the override off ("off", in Manage › Product key, settings.json
 ``licence_override`` or ``KINSHELF_LICENCE_OVERRIDE=off``) shows what a family without a key sees. "on"
 unlocks everything for good, and only when running from source (never in the released exe), for development.
 
@@ -131,20 +131,20 @@ def status() -> dict:
         info["revoked"] = claims.get("id") in _revoked()
     problem = None
     if key and not ready:
-        problem = "Saved. It will be checked once this version of Kinshelf can read keys."
+        problem = "Saved. It will be checked once this version of Hand-Down Drive can read keys."
     elif key and not claims:
-        problem = "This key isn't a genuine Kinshelf key. Copy it again from your email."
+        problem = "This key isn't a genuine Hand-Down Drive key. Copy it again from your email."
     elif info and info["revoked"]:
         problem = "This key was taken back (refunded, or the family member's seat was freed)."
 
     if mode == "on":
         level, why = "admin", "Everything is unlocked (admin override, from source)."
     elif info and not info["revoked"]:
-        level, why = "licensed", f"Kinshelf {str(info['tier']).title()} key for {info['email']}."
+        level, why = "licensed", f"Hand-Down Drive {str(info['tier']).title()} key for {info['email']}."
     elif mode == "auto" and not ready:
-        level, why = "admin", "Everything is unlocked: Kinshelf keys aren't on sale yet (admin override)."
+        level, why = "admin", "Everything is unlocked: Product keys aren't on sale yet (admin override)."
     else:
-        level, why = "viewer", "Viewer: browse, search and play for free. Organizing needs a Kinshelf key."
+        level, why = "viewer", "Viewer: browse, search and play for free. Organizing needs a product key."
     site = site_url()
     checked = (s.get("licence_revoked") or {}).get("checked")
     return {
@@ -162,16 +162,16 @@ def allowed(path: str) -> bool:
     return status()["unlocked"]
 
 
-NEEDED = "Organizing needs a Kinshelf key. Looking, searching and playing stay free."
+NEEDED = "Organizing needs a product key. Looking, searching and playing stay free."
 
 
 # ---- changes from the page ----
 def save_key(key: str) -> dict:
     key = "".join((key or "").split())
     if not key.startswith(PREFIX + "."):
-        raise ValueError("A Kinshelf key starts with KS1. Copy the whole key from your email.")
+        raise ValueError("A product key starts with KS1. Copy the whole key from your email.")
     if public_key() and not read_key(key):
-        raise ValueError("This isn't a genuine Kinshelf key. Copy it again from your email, all of it.")
+        raise ValueError("This isn't a genuine Hand-Down Drive key. Copy it again from your email, all of it.")
     with _lock:
         s = paths.settings()
         s["licence_key"] = key
@@ -214,7 +214,7 @@ def refresh_revoked(background: bool = False, force: bool = False, fetch=None) -
             if fetch:
                 data = fetch(site + "/api/licences/revoked")
             else:
-                req = urllib.request.Request(site + "/api/licences/revoked", headers={"User-Agent": "Kinshelf"})
+                req = urllib.request.Request(site + "/api/licences/revoked", headers={"User-Agent": "HandDownDrive"})
                 with urllib.request.urlopen(req, timeout=15) as r:
                     data = json.loads(r.read(1_000_000))
             ids = [str(i) for i in (data.get("revoked") or [])][:100_000]
