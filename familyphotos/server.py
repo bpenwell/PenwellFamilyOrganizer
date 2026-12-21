@@ -582,6 +582,11 @@ def phones_post(path: str, body: dict) -> dict:
                 rx.on_quiet = lambda folders, n, rx=rx: _wifi_quiet(rx, folders, n)
                 STATE.wifi = rx.start()
             return STATE.wifi.status()
+        if path == "/api/phones/reconnect":
+            dev = phones.USB.find(str(body.get("source") or ""))
+            if dev is None:
+                raise phones.CantImport("That phone isn't on the cable any more.")
+            return {"message": phones.reconnect(dev)}
         if path == "/api/phones/wifi/stop":
             rx = STATE.wifi
             if rx is None:

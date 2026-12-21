@@ -663,7 +663,8 @@ def parse_look(lines: list[str]) -> dict:
     if apple_pnp and not any(d["apple"] for d in devices):
         # plugged in, but nothing under This PC: Windows has no working iPhone driver (or is still loading it)
         why = "; ".join(f"{p.get('name')}: code {p.get('code')}" for p in broken)
-        devices.append({"name": "iPhone", "apple": True, "storages": [], "path": "", "serial": "",
+        pnp_id = next((str(p.get("id") or "") for p in apple_pnp if "&MI_" not in str(p.get("id") or "").upper()), "")
+        devices.append({"name": "iPhone", "apple": True, "storages": [], "path": "", "serial": "", "pnp_id": pnp_id,
                         "state": "nodriver", "title": STATE_TITLES["nodriver"], "message": IPHONE_NODRIVER,
                         "detail": why or "The iPhone is on USB, but Windows doesn't show it as a phone."})
     elif broken:
@@ -789,10 +790,12 @@ class UsbSource(Source):
         self.title = device.get("title", "")
         self.stuck = bool(device.get("stuck"))
         self.error_id = device.get("error_id")
+        self.iid = instance_id(device)
 
     def public(self) -> dict:
         return {"id": self.id, "kind": self.kind, "name": self.name, "state": self.state, "message": self.message,
-                "apple": self.apple, "title": self.title, "stuck": self.stuck, "error_id": self.error_id}
+                "apple": self.apple, "title": self.title, "stuck": self.stuck, "error_id": self.error_id,
+                "reconnect": bool(self.state != "ready" and self.iid)}
 
     def _job_file(self, payload: dict) -> str:
         import tempfile
@@ -890,6 +893,58 @@ class UsbSource(Source):
                 return
 
 
+def instance_id(device: dict) -> str:
+    """The Windows device instance id to restart for a phone on the cable ("USB\\VID_05AC&PID_12A8\\<serial>"),
+    or "" when it can't be told from what Windows gave us."""
+    if device.get("pnp_id"):  # an iPhone This PC doesn't show: Windows' device list already named it
+        return str(device["pnp_id"])
+    m = re.search(r"usb#(vid_[0-9a-f]{4}&pid_[0-9a-f]{4})(&mi_[0-9a-f]{2})?#([^#]+)#", str(device.get("path") or ""), re.I)
+    if not m:
+        return ""
+    vidpid, mi, serial = m.group(1).upper(), (m.group(2) or "").upper(), m.group(3).upper()
+    if "&" in serial and mi:
+        # an id Windows made up from the USB port belongs to the interface, not the whole phone: restart that
+        return f"USB\\{vidpid}{mi}\\{serial}"
+    return f"USB\\{vidpid}\\{serial}"
+
+
+def reconnect(device: dict) -> str:
+    """Restart the phone's USB connection in Windows, the same as unplugging it and plugging it back in: Windows
+    asks the phone for its photos again (it only does that when the phone arrives, so a phone that was locked then
+    stays empty). Restarting a device needs an administrator, so Windows asks the family member once (the usual
+    "allow this app to make changes" question). Returns what happened, in plain words."""
+    iid = instance_id(device)
+    if not iid or not usb_supported():
+        raise CantImport("Hand-Down Drive can't reconnect this phone by itself. Unplug the cable and plug it back in.")
+    q = iid.replace("'", "''")
+    script = (
+        "$ErrorActionPreference = 'Stop'\n"
+        "try {\n"
+        f"  $p = Start-Process -FilePath pnputil.exe -ArgumentList '/restart-device', '\"{q}\"' -Verb RunAs "
+        "-WindowStyle Hidden -Wait -PassThru\n"
+        "  [Console]::Out.WriteLine('EXIT ' + $p.ExitCode)\n"
+        "} catch { [Console]::Out.WriteLine('NO ' + ($_.Exception.Message -replace '[\\r\\n]+', ' ')) }\n"
+    )
+    lines = _ps_lines(script, timeout=180)
+    out = next((ln for ln in lines if ln.startswith(("EXIT ", "NO "))), "")
+    USB.forget(device)
+    if out == "EXIT 0":
+        return "Reconnected. Keep the phone unlocked: it shows up again in a few seconds (tap Trust if it asks)."
+    if out.startswith("NO "):
+        if re.search(r"cancel", out, re.I):
+            raise CantImport("Windows didn't get permission, so nothing changed. You can unplug the cable and plug "
+                             "it back in instead.")
+        raise CantImport(f"Windows couldn't reconnect the phone ({out[3:].strip().rstrip('.')}). "
+                         "Unplug the cable and plug it back in instead.")
+    if out == "EXIT 3010":
+        raise CantImport("Windows says it needs to restart the computer to reconnect the phone. Unplug the cable "
+                         "and plug it back in instead.")
+    if out.startswith("EXIT "):
+        raise CantImport("Windows couldn't reconnect the phone (this needs Windows 10 version 2004 or newer). "
+                         "Unplug the cable and plug it back in instead.")
+    raise CantImport("Windows didn't answer. Unplug the cable and plug it back in instead.")
+
+
 class _UsbWatch:
     """Looks for phones on a cable in the background while the import page is open, so the page never waits
     for Windows: `devices()` answers at once from the last look. Checking starts on the first ask and stops
@@ -919,6 +974,20 @@ class _UsbWatch:
     def hold(self, on: bool) -> None:
         with self.lock:
             self.busy += 1 if on else -1
+
+    def forget(self, device: dict) -> None:
+        """Start the "still stuck?" clock again for a phone that was just reconnected."""
+        who = device.get("path") or device.get("name")
+        for key in [k for k in self.since if k[0] == who]:
+            self.since.pop(key, None)
+            self.recorded.pop(key, None)
+
+    def find(self, source_id: str) -> dict | None:
+        """A phone from the last look, by the id the page knows it by."""
+        for d in self.devices:
+            if any(UsbSource(d, st).id == source_id for st in (d.get("storages") or [""])):
+                return d
+        return None
 
     def get(self) -> tuple[list[dict], str | None, bool]:
         self.asked = time.time()

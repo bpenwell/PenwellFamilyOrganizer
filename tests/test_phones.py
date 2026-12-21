@@ -637,6 +637,31 @@ def test_live_photo_clip_goes_with_its_photo_on_another_phone(setup):
     assert by["IMG_0001.JPG"] != "new" and by["IMG_0001.MOV"] != "new" and by["IMG_0001.AAE"] != "new", by
 
 
+def test_reconnect_restarts_the_phone_like_a_replug(monkeypatch):
+    wpd = "::{20D04FE0}\\\\?\\usb#vid_05ac&pid_12a8&mi_00#00008030001a2b3c#{6ac27878-a6fa-4155-ba85-f98f491d4f33}"
+    assert phones.instance_id({"path": wpd}) == "USB\\VID_05AC&PID_12A8\\00008030001A2B3C"
+    assert phones.instance_id({"path": "\\\\?\\usb#vid_05ac&pid_12a8&mi_00#6&2a1b&0&0000#{x}"}) == \
+        "USB\\VID_05AC&PID_12A8&MI_00\\6&2A1B&0&0000"
+    assert phones.instance_id({"path": "", "pnp_id": "USB\\VID_05AC&PID_12A8\\0001"}) == "USB\\VID_05AC&PID_12A8\\0001"
+    assert phones.instance_id({"path": "::{F02C1A0D}"}) == ""
+    dev = {"name": "Apple iPhone", "apple": True, "state": "locked", "path": wpd, "serial": "00008030001a2b3c"}
+    assert phones.UsbSource(dev, "").public()["reconnect"] is True
+
+    monkeypatch.setattr(phones, "usb_supported", lambda: True)
+    scripts, answer = [], ["EXIT 0"]
+    monkeypatch.setattr(phones, "_ps_lines", lambda s, timeout=0: (scripts.append(s), answer)[1])
+    assert "Reconnected" in phones.reconnect(dev)
+    assert "pnputil.exe" in scripts[0] and "/restart-device" in scripts[0] and "-Verb RunAs" in scripts[0]
+    assert '"USB\\VID_05AC&PID_12A8\\00008030001A2B3C"' in scripts[0]
+    for out, words in (("NO The operation was canceled by the user.", "permission"),
+                       ("EXIT 1", "2004"), ("EXIT 3010", "restart the computer"), ("", "didn't answer")):
+        answer[:] = [out] if out else []
+        with pytest.raises(phones.CantImport, match=words):
+            phones.reconnect(dev)
+    with pytest.raises(phones.CantImport, match="plug it back in"):
+        phones.reconnect({"name": "x", "path": "::{F02C1A0D}"})
+
+
 # ------------------------------------------------------------------ two-way progress, parallel uploads
 def test_wifi_phone_and_computer_tell_each_other_where_they_are(wifi):
     lib, rx = wifi
@@ -812,3 +837,12 @@ def test_device_script_does_not_skip_storages_or_errors():
     s = phones.PS_DEVICES
     assert "continue" not in s.split("function Look", 1)[1].split("foreach ($dev", 1)[0]  # every storage is tried
     assert "$r.error = " in s and "$one.error = " in s and "Win32_PnPEntity" in s and "Start-Sleep" in s
+
+
+def test_an_iphone_windows_only_lists_as_a_usb_device_can_be_reconnected():
+    look = phones.parse_look(['{"t":"pnp","name":"Apple Mobile Device USB Composite Device","id":"USB\\\\VID_05AC&PID_12A8\\\\00008030001A2B3C","cls":"USB","service":"usbccgp","code":0}',
+                              '{"t":"pnp","name":"Apple iPhone","id":"USB\\\\VID_05AC&PID_12A8&MI_00\\\\7&1","cls":"WPD","service":"","code":28}',
+                              '{"t":"end"}'])
+    d = look["devices"][0]
+    assert d["state"] == "nodriver" and d["pnp_id"] == "USB\\VID_05AC&PID_12A8\\00008030001A2B3C"
+    assert phones.UsbSource(d, "").public()["reconnect"] is True
