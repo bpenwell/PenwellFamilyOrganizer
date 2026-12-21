@@ -284,6 +284,7 @@ main.manage-tool:has(.blur-view), main.manage-tool:has(.dup-list) { max-width: n
 #workbar.indeterminate .wb-track i { width: 35% !important; animation: workbar 1.2s ease-in-out infinite; }
 @keyframes workbar { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
 #workbar .wb-row { display: flex; align-items: center; gap: 10px; padding: 5px 16px; font-size: 13px; min-height: 28px; }
+#workbar .wb-verb { font-style: italic; white-space: nowrap; }
 #workbar .wb-text { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body.working #toast { bottom: 54px; }
 body.working .actionbar { bottom: 52px; }
