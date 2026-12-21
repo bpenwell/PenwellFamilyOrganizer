@@ -1033,7 +1033,8 @@ class Handler(BaseHTTPRequestHandler):
                 body = self._body()
                 if not licensing.allowed(path):  # the free Viewer looks; organizing needs a key (licensing.py)
                     return self._json({"error": licensing.NEEDED, "licence_needed": True}, 402)
-                with jobs.user_action():  # background jobs hold back while the family's change is saved
+                USER_CHANGES[0] += 1  # (and again once it's saved) slow answers kept during jobs are stale now
+                with jobs.user_action(), _bump_after():  # background jobs hold back while the family's change is saved
                     try:
                         return self._post(path, body)
                     except sqlite3.OperationalError as e:
@@ -1942,6 +1943,23 @@ def _catalog_generation(lib: Library) -> tuple:
     return tuple(out)
 
 
+class _bump_after:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        USER_CHANGES[0] += 1
+        return False
+
+
+# the answers that take seconds on a big library (duplicates and blurry photos read every photo). While a
+# background job commits after every photo, every commit made them stale, so the Manage tab worked them out
+# again on each visit for hours. Then the last answer is kept a little while, unless the family changed something.
+SLOW_KINDS = {"dupes": 30.0, "blurry": 30.0}
+_slow_last: dict = {}
+USER_CHANGES = [0]  # bumped after every POST: the family's own change always shows at once
+
+
 def _cached(lib: Library, kind: str, url: str, compute):
     """Answer repeat questions (going back to a year, the sidebar counts) from memory."""
     key = (lib.db_path, kind, url, _catalog_generation(lib))
@@ -1949,11 +1967,21 @@ def _cached(lib: Library, kind: str, url: str, compute):
         if key in _cache:
             _cache.move_to_end(key)
             return _cache[key]
+        slow = key[:3]
+        last = _slow_last.get(slow) if kind in SLOW_KINDS else None
+        if (last and last[0] == USER_CHANGES[0] and time.monotonic() - last[1] < SLOW_KINDS[kind]
+                and _busy_writing()):
+            return last[2]
+    user_gen = USER_CHANGES[0]
     value = compute()
     with _cache_lock:
         _cache[key] = value
         while len(_cache) > 200:
             _cache.popitem(last=False)
+        if kind in SLOW_KINDS:
+            _slow_last[key[:3]] = (user_gen, time.monotonic(), value)
+            while len(_slow_last) > 50:
+                _slow_last.pop(next(iter(_slow_last)))
     return value
 
 
