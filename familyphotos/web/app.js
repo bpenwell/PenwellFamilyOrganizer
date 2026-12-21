@@ -154,6 +154,13 @@ function toastAction(msg, label, fn) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('on'), 9000);
 }
+// a safety net: an action whose error nobody caught still says something instead of silently doing nothing
+window.addEventListener('unhandledrejection', (e) => {
+  const err = e.reason;
+  if (!err || err.name === 'AbortError') return;
+  console.error(err);
+  toast(`Something didn't work: ${err.message || err}`, err instanceof Error ? err : null);
+});
 async function guard(fn) {
   try { return await fn(); } catch (e) { toast(e.message, e); console.error(e); }
 }
@@ -2341,9 +2348,18 @@ function deleteProgress(n, after, action = 'delete') {
   let stop;
   const close = modal(`${doing} ${plural(n, 'file')}`, h('div', { class: 'del-progress' }, h('div', { class: 'bar big' }, bar), line),
     () => [stop = h('button', { onclick: async () => { stop.disabled = true; await api('/api/jobs/delete/stop', {}).catch(() => {}); } }, 'Stop')]);
+  let misses = 0;
   const tick = async () => {
     const st = await api('/api/delete').catch(() => null);
-    if (!st || st.state === 'none') { setTimeout(tick, 700); return; }
+    if (!st || st.state === 'none') {
+      if (++misses < 15) { setTimeout(tick, 700); return; }
+      // not "after": that may start the next step (a delete after an archive) without knowing how this went
+      close();
+      toast('Couldn\'t follow the job here. Activity at the top shows how it went.');
+      if (S.lib && S.lib.stats) refreshLib().catch(() => {});
+      return;
+    }
+    misses = 0;
     const pct = st.total ? Math.min(100, Math.round((st.done / st.total) * 100)) : 0;
     bar.style.width = pct + '%';
     if (['working', 'paused', 'waiting', 'stopping'].includes(st.state)) {
@@ -2862,22 +2878,25 @@ async function sharpenFlow(ids, after) {
     return;
   }
   const bar = h('div', { class: 'small muted' });
-  let started = false;
+  let started = false, setupBtn;
   const closeIt = modal('Set up AI sharpening', h('div', {},
     h('p', {}, `This downloads Real-ESRGAN, a free AI tool for sharpening photos (${st.setup.download_mb} MB, from its official GitHub page), onto this computer. It runs on this computer's graphics card. Your photos are never uploaded.`),
     h('p', { class: 'small muted' }, 'It is set up once and kept in the app\'s folder on this computer.'), bar),
-  (close) => [h('button', { onclick: () => { clearInterval(t); close(); } }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
+  (close) => [h('button', { onclick: () => close() }, 'Cancel'), setupBtn = h('button', { class: 'primary', onclick: async () => {
     if (started) return;
-    started = true; e.target.disabled = true;
-    if (!await guard(() => api('/api/sharpen/setup', {}))) { started = false; e.target.disabled = false; }
-  } }, 'Download and set up')]);
+    started = true; setupBtn.disabled = true; bar.className = 'small muted'; bar.textContent = 'Starting…';
+    if (!await guard(() => api('/api/sharpen/setup', {}))) { started = false; setupBtn.disabled = false; }
+  } }, 'Download and set up')], '', () => clearInterval(t)); // however it's closed, stop asking
   const t = setInterval(async () => {
     if (!started) return;
     const x = await api('/api/sharpen').catch(() => null);
     if (!x) return;
     if (x.setup.state === 'downloading') bar.textContent = `Downloading… ${Math.round(x.setup.progress * 100)}%`;
-    if (x.setup.state === 'failed') { clearInterval(t); bar.textContent = x.setup.error; bar.className = 'small bad'; started = false; }
-    if (x.setup.installed) { clearInterval(t); closeIt(); toast('AI sharpening is ready.'); go(); }
+    if (x.setup.state === 'failed') { // can be tried again: the button comes back
+      bar.textContent = x.setup.error; bar.className = 'small bad'; started = false;
+      setupBtn.disabled = false; setupBtn.textContent = 'Try again';
+    }
+    if (x.setup.installed) { closeIt(); toast('AI sharpening is ready.'); go(); }
   }, 700);
 }
 
