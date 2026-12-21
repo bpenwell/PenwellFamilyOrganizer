@@ -2,6 +2,15 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.12.3 — 2026-12-21
+
+Video titles are readable again in the dark look: the cards on the Videos tab kept their cream colour in dark mode, so the light writing on them disappeared, and they now turn dark like the rest of the page. A check of every page, dialog and suggestion list in both looks found a few more spots where writing was hard to read, and they are fixed too. A new automatic test now goes through the pages in the light and the dark look and fails if any writing is too faint for its background.
+
+- The search suggestions under the top search box showed pale writing on a pale list in the light look.
+- Files without a picture (PDFs, documents) in the gallery have a darker blank in dark mode, so their names can be read.
+- Passcode boxes for Hidden photos match the other boxes instead of showing up grey.
+- The "with approximate dates" note beside each month, finished steps on Manage and the ⓘ on A day from the past are a little darker in the light look.
+
 ## 2.12.2 — 2026-12-21
 
 Sending photos from a phone over Wi-Fi is now one step at a time: while photos go, the phone shows only the progress bar, and when they're done it offers two choices, Upload more or Free up space and finish. The long list of every photo is gone; only photos that failed are listed, each with Retry. On iPhone, Safari keeps its own copy of every photo picked on the page until that tab is closed, so Free up space and finish lets go of the photos, tells the computer the phone is done, and shows how to close the tab (press and hold the tabs button, then Close This Tab). Your photos stay in the Photos app either way.
