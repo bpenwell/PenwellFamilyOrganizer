@@ -279,6 +279,11 @@ def test_crop_by_hand_needs_the_check(page, env):  # noqa: F811
 
 def test_blurry_tab_opens(page):
     page.click("nav.tabs button:has-text('Manage')")
+    # the cards are sorted once the Manage summary arrives: with nothing blurry waiting, this one moves under More tools
+    page.wait_for_selector(".tool-card[data-tool=blurry]")
+    settle(page)
+    if not page.is_visible(".tool-card[data-tool=blurry]"):
+        page.click("details summary:has-text('More tools')")
     page.click(".tool-card[data-tool=blurry]")
     page.wait_for_selector("h2:has-text('Blurry photos')")
     page.get_by_label("Show ones marked fine").check()
