@@ -298,6 +298,12 @@ class Job:
                     self.errors.append({"id": pid, "filename": self.current, "error": f"{type(e).__name__}: {e}"})
                 self.done += 1
             self.state = "stopped" if self.stop.is_set() else "done"
+        except Exception as e:  # never left "working", which would refuse every later run until a restart
+            from . import diag
+
+            eid = diag.record("Making sharper copies", e)
+            self.errors.append({"id": None, "filename": self.current, "error": f"{type(e).__name__}: {e}", "error_id": eid})
+            self.state = "failed"
         finally:
             self.current = None
             self.lib.close()

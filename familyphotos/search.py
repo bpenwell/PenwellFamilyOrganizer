@@ -366,8 +366,8 @@ def find_photos(lib: Library, params: dict) -> dict:
         order_sql = f"p.taken_at IS NULL, p.taken_at {order}, p.path"
         if ranked(q):  # a search: favorites first, low priority last, by date within each
             order_sql = "p.priority DESC, " + order_sql
-    limit = min(int((params.get("limit") or ["300"])[0]), 1000)
-    offset = int((params.get("offset") or ["0"])[0])
+    limit = max(1, min(int((params.get("limit") or ["300"])[0]), 1000))  # -1 would mean no limit to SQLite
+    offset = max(0, int((params.get("offset") or ["0"])[0]))
     c = lib.conn()
     where, args = _narrow(c, where, args)
     if hide_videos(params, chips):
