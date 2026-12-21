@@ -37,8 +37,7 @@ h3 { font-size: 24px; }
 .bar .wrap { display: flex; align-items: center; gap: 22px; height: 66px; }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--paper); text-decoration: none; font: 900 26px var(--display); white-space: nowrap; }
 @media (max-width: 420px) { .brand { font-size: 21px; gap: 8px; } }
-.brand img { width: 40px; height: 40px; padding: 3px; background: var(--frame); border-radius: 4px;
-  box-shadow: 2px 2px 0 rgba(0,0,0,.45); transform: rotate(-3deg); }
+.brand img { width: 40px; height: 40px; flex: none; }
 .bar nav { margin-left: auto; display: flex; gap: 22px; align-items: center; }
 .bar nav a { color: var(--paper); text-decoration: none; font: 700 16px var(--mono); letter-spacing: .08em; text-transform: uppercase; }
 .bar nav a:hover { color: var(--ember); }
