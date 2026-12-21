@@ -233,6 +233,12 @@ def classify(lib: Library, device: str, items: list[Item], fingerprint=None) -> 
                 it.status = "library"
         elif known.has_name(it.name, it.size):
             it.status = "library"
+    # a Live Photo's clip (IMG_1.MOV next to IMG_1.HEIC) isn't in the catalog on its own (livephotos.py):
+    # it goes with its photo, so it's only new when the photo is
+    photo_seen = {i.group: i.status for i in items if i.kind == "photo"}
+    for it in items:
+        if it.kind == "video" and it.status == "new" and photo_seen.get(it.group, "new") != "new":
+            it.status = photo_seen[it.group]
     # edit files go with their photo: new if any photo or video of the same name is new
     groups_new = {i.group for i in items if i.kind in ("photo", "video") and i.status == "new"}
     for it in items:

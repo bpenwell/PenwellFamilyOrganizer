@@ -494,7 +494,8 @@ def test_api_lists_previews_imports_and_scans(base):
     assert j["folder"] == "From phones/Kids' card"
     assert j["scan"] and j["scan"]["state"] == "done"
     paths = {r[0] for r in lib.conn().execute("SELECT path FROM photos WHERE path LIKE 'From phones/%'")}
-    assert "From phones/Kids' card/2024-07/IMG_0001.JPG" in paths and "From phones/Kids' card/2024-07/IMG_0001.MOV" in paths
+    assert "From phones/Kids' card/2024-07/IMG_0001.JPG" in paths  # its Live Photo clip is part of the photo
+    assert os.path.exists(os.path.join(lib.drive_root, "From phones", "Kids' card", "2024-07", "IMG_0001.MOV"))
     # the name is remembered, and the phone shows nothing new now
     time.sleep(0.2)
     info = _get(url, "/api/phones")
@@ -621,3 +622,16 @@ def test_finish_waits_for_a_file_on_its_way(wifi, tmp_path):
     path = json.loads(r.read())["path"]
     t.join(10)
     assert not rx.on and os.path.getsize(lib.abs_path(path)) == len(data)
+
+
+def test_live_photo_clip_goes_with_its_photo_on_another_phone(setup):
+    """The scan keeps a Live Photo's clip out of the catalog, so another phone with the same pair mustn't offer
+    the clip as new on its own."""
+    lib, card = setup
+    src = _source(lib)
+    _import(lib, src)
+    scan(lib)
+    items = src.list_items()
+    phones.classify(lib, "another phone", items, src.fingerprint)
+    by = {i.name: i.status for i in items}
+    assert by["IMG_0001.JPG"] != "new" and by["IMG_0001.MOV"] != "new" and by["IMG_0001.AAE"] != "new", by
