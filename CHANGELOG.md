@@ -4,13 +4,12 @@ Each version starts with a short summary, most important change first.
 
 ## 2.14.0 — 2026-12-21
 
-Claude tagging is now AI tags, and you choose how it runs: Hand-Down Drive cloud (included with a product key), your own API key, or your own AI agent on a schedule, the way it worked before. Checking suggestions is much faster: tick the photos that are wrong on a card (Shift-click picks a run), remove them, and keep the rest with one more click, or rename a suggestion like "Beach" to "Lake Tahoe" for every photo at once. Clicking a photo while you check now opens an edit panel beside it, so you can add or rename tags, set the place, move it to another event and write a story without leaving the page. Every screen now says "AI" instead of "Claude", including Tidy older AI tags.
+New: carry Hand-Down Drive on the photo drive itself. Manage › App on this drive puts the app at the top of the drive, so the drive opens on any Windows computer with a double-click on HandDownDrive.exe and nothing to install. Started from the drive, the app opens that drive's library straight away, even on a computer it has never seen, and updates itself on the drive so every computer gets the new version. If the drive is pulled out and plugged back in under another letter, the app finds it again by itself instead of showing file errors.
 
-- Before the first AI run the app shows exactly what leaves the computer (small previews and folder and date details), and asks first. Hidden and archived photos are never sent.
-- A pasted API key is kept on this computer only, never on the drive, and shown masked.
-- AI tagging runs as a job you can pause, stop and limit, and picks up where it left off.
-- In the photo viewer, click a tag to rename it, and use Change event to rename the event or move the photo to another one. Events you set are never changed by the AI.
-- Your own AI agent still uses the same files, now described in docs/ai-tags.md and docs/claude-tags-format.md for any agent.
+- The drive picker lists the drive the app runs from first, marked "The app runs from this drive".
+- App on this drive shows which version the drive carries and offers to update an older copy.
+- Your product key stays on each computer and never goes on the drive, so a copy of the drive given to family opens in the free viewer until they add their own key.
+- A copy running from a USB drive loads all of its parts at start, so it keeps working if the drive comes back under another letter.
 
 ## 2.13.3 — 2026-12-21
 

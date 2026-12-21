@@ -15,7 +15,7 @@ from handdowndrive_infra.site_stack import HandDownDriveSiteStack  # noqa: E402
 def make(**context):
     app = cdk.App(context={"ssmPrefix": "/handdowndrive", **context})
     return Template.from_stack(HandDownDriveSiteStack(app, "T", env=cdk.Environment(account="111111111111",
-                                                                              region="us-east-1")))
+                                                                              region="us-east-2")))
 
 
 def test_pay_per_use_only():
@@ -82,9 +82,11 @@ def test_optional_budget_and_domain():
 
 def test_domain_from_hosted_zone_makes_certificate_records_and_dkim():
     t = make(domainName="handdowndrive.com", hostedZoneId="Z0123456789ABCDEFGHIJ")
-    t.resource_count_is("AWS::CertificateManager::Certificate", 1)
-    t.has_resource_properties("AWS::CertificateManager::Certificate", {
-        "DomainName": "handdowndrive.com", "SubjectAlternativeNames": ["www.handdowndrive.com"]})
+    # CloudFront only takes certificates from us-east-1, so none is made in the stack's own region
+    t.resource_count_is("AWS::CertificateManager::Certificate", 0)
+    t.has_resource_properties("AWS::CloudFormation::CustomResource", {
+        "DomainName": "handdowndrive.com", "SubjectAlternativeNames": ["www.handdowndrive.com"],
+        "Region": "us-east-1", "HostedZoneId": "Z0123456789ABCDEFGHIJ"})
     t.has_resource_properties("AWS::CloudFront::Distribution", {"DistributionConfig": Match.object_like(
         {"Aliases": ["handdowndrive.com", "www.handdowndrive.com"]})})
     t.resource_count_is("AWS::Route53::RecordSet", 4 + 3)   # A + AAAA for both names, 3 DKIM CNAMEs
@@ -97,6 +99,7 @@ def test_domain_from_hosted_zone_makes_certificate_records_and_dkim():
 def test_domain_alone_is_not_used_until_dns_is_ready():
     t = make(domainName="handdowndrive.com")
     t.resource_count_is("AWS::CertificateManager::Certificate", 0)
+    t.resource_count_is("AWS::CloudFormation::CustomResource", 0)
     dist = list(t.find_resources("AWS::CloudFront::Distribution").values())[0]["Properties"]["DistributionConfig"]
     assert "Aliases" not in dist
 

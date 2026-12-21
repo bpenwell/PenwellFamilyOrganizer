@@ -278,15 +278,18 @@ async function showPicker(fromRoute) {
   const data = await guard(() => api('/api/drives'));
   if (!data) return;
   const box = $('#drives');
-  const libs = data.drives.filter((d) => d.has_library)
-    .sort((a, b) => (b.volume_id === data.last_volume_id) - (a.volume_id === data.last_volume_id));
+  // the drive the app runs from comes first, then the one opened last time on this computer
+  const rank = (d) => (d.volume_id === data.home_volume_id ? 2 : 0) + (d.volume_id === data.last_volume_id ? 1 : 0);
+  const libs = data.drives.filter((d) => d.has_library).sort((a, b) => rank(b) - rank(a));
   const others = data.drives.filter((d) => !d.has_library);
   const refresh = h('button', { class: 'link', onclick: showPicker }, 'Refresh');
   const libCard = (d) => {
     const last = d.volume_id === data.last_volume_id;
+    const home = d.volume_id === data.home_volume_id;
     const libName = (d.library_info && d.library_info.name) || 'Family Photos';
-    return h('div', { class: 'drive lib' + (last ? ' last' : '') },
-      last ? h('div', {}, h('span', { class: 'badge ok' }, '✓ Opened last time')) : null,
+    return h('div', { class: 'drive lib' + (last || home ? ' last' : '') },
+      home ? h('div', {}, h('span', { class: 'badge ok', title: 'Hand-Down Drive was started from this drive.' }, '✓ The app runs from this drive'))
+        : last ? h('div', {}, h('span', { class: 'badge ok' }, '✓ Opened last time')) : null,
       h('div', { class: 'libname' }, libName),
       h('div', { class: 'small muted' }, `On ${d.label || 'drive'} (${d.letter})${d.library_on === 'computer' ? ' · catalog kept on this computer' : ''}`),
       h('div', { class: 'row' }, h('button', { class: 'primary', onclick: (e) => openDrive(d, e.currentTarget) }, 'Open')));
@@ -2459,6 +2462,8 @@ const TOOLS = [
     () => !S.posters ? '' : S.posters.state === 'working' ? `${S.posters.done.toLocaleString()} of ${S.posters.total.toLocaleString()} made` : S.posters.state === 'no-ffmpeg' ? 'Not available' : 'Up to date', plain(videoPanel)],
   ['more', 'tidy', '✎', 'Tidy older AI tags', 'Clean up tags left by early AI tagging runs.', () => '', plain(cleanupPanel)],
   ['more', 'library', 'ℹ', 'Library details', 'Counts, sizes, last scan and file plans.', () => fmtBytes(S.lib.stats.bytes), plain(libraryPanel)],
+  ['more', 'carry', '⛁', 'App on this drive', 'Put Hand-Down Drive on the drive, so it opens on any Windows computer.',
+    () => '', plain(carryPanel)],
   ['more', 'updates', '↑', 'App updates', 'Check for a new version, see what\'s new.',
     () => (UPD.status && UPD.status.available ? `Version ${UPD.status.latest} is ready` : UPD.status ? `Version ${UPD.status.current}` : ''), plain(updatesPanel)],
   ['more', 'licence', '⚿', 'Product key', 'Your key, what it unlocks, and the admin override.',
@@ -3647,6 +3652,40 @@ async function installUpdate() {
     }
   }
 }
+// Manage › App on this drive: a copy of the app at the top of the drive, so the drive opens on any Windows computer
+function carryPanel() {
+  const out = h('div', { class: 'small', style: { marginTop: '8px' } });
+  const box = h('div', { class: 'panel' }, h('div', { class: 'muted' }, 'Checking the drive…'));
+  const where = S.drive ? `${S.drive.label || 'This drive'} (${S.drive.letter})` : 'This drive';
+  const show = (st) => {
+    if (!st) return;
+    const what = st.here
+      ? `You're running Hand-Down Drive from ${where}. It updates itself there, so every computer you plug the drive into gets the new version.`
+      : st.on_drive
+        ? (st.up_to_date ? `${where} carries this version of Hand-Down Drive (${st.current}).`
+          : `${where} carries ${st.drive_version ? 'version ' + st.drive_version : 'an older copy'} of Hand-Down Drive. This computer has ${st.current}.`)
+        : `${where} doesn't have the app on it yet.`;
+    const copy = h('button', { class: st.on_drive && st.up_to_date ? '' : 'primary', onclick: async (e) => {
+      const r = await busy(e.currentTarget, 'Copying…', () => guard(() => api('/api/portable/copy', {})));
+      if (!r) return;
+      toast('Hand-Down Drive is on the drive.');
+      put(out, `Saved as ${r.path}.`);
+      show(r.status);
+    } }, st.on_drive ? (st.up_to_date ? 'Copy it again' : 'Update the copy on the drive') : 'Put the app on this drive');
+    put(box,
+      h('p', {}, what),
+      h('p', { class: 'muted' }, 'With the app on the drive, plug it into any Windows computer, open the drive and double-click ',
+        h('b', {}, 'HandDownDrive.exe'), '. Nothing is installed on that computer and this library opens by itself. ',
+        'Your product key stays on this computer (it never goes on the drive), so a copy of the drive given to family opens in the free viewer until they add their own key. ',
+        'Close the app before you unplug the drive.'),
+      !st.here && st.can_copy ? h('div', { class: 'row' }, copy, st.size ? h('span', { class: 'muted small' }, `${fmtBytes(st.size)} on the drive`) : null) : null,
+      !st.here && !st.can_copy && st.blocker ? h('p', { class: 'muted small' }, st.blocker) : null,
+      out);
+  };
+  guard(() => api('/api/portable')).then(show);
+  return box;
+}
+
 function updatesPanel() {
   const out = h('div', { class: 'small update-result', style: { marginTop: '8px' } });
   const intro = h('p', { class: 'muted' });

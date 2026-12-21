@@ -32,6 +32,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     on the drive), the free Viewer lock (every POST not in `FREE_POSTS` answers 402), admin override `auto` (unlocked while
     `PUBLIC_KEY_HEX` is empty) / `off` / `on` (from source only); `web/licence.js` Manage › Product key
   * `updater.py` in-app updates from GitHub releases (download, verify, swap exe, restart)
+  * `portable.py` the app carried on the photo drive (docs/run-from-drive.md): `home_drive` (the exe's own drive, opened
+    at start by `server.open_home_drive`), Manage › App on this drive (`copy_to_drive`, `_PhotoLibrary/app.json`),
+    `preload` (a copy on a USB drive imports everything at start); `server.drive_gone`/`reconnect_drive` reopen a
+    library whose drive came back under another letter
   * `posters.py` background video previews for videos scanned without ffmpeg
   * `lineage.py` original path/name/fingerprint of every photo the app changes (`lineage.record` before,
     `lineage.after` after); used by date writes, deletes, scan-found moves, crops, merges
@@ -124,8 +128,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   undo file in `_PhotoLibrary/plans/` and "Put the original back" in the viewer.
 * Any picture the app changes with AI (sharpening) is saved as a new copy next to the original, never over it,
   and always carries `aimark.stamp` (visible "Edited with AI" label, bottom right) and `aimark.mark_exif`.
-* Every release needs a `## x.y.z — date` section in CHANGELOG.md that opens with a 3–4 sentence summary,
-  most important change first. It becomes the GitHub release text and the app's What's new.
+* Never edit `__version__` or CHANGELOG.md in a pull request, and leave version numbers out of its title. A change to
+  the app adds one new file, `changes/<name>.md`: `patch` or `minor` on the first line, then a 3–4 sentence summary,
+  most important change first, then `-` details (`changes/README.md`). The build on main turns the waiting files into
+  the next version (`tools/next_release.py`); they become the GitHub release text and the app's What's new.
 * Any code that rewrites, renames or moves a family file must call `lineage.record(lib, photo_id, reason, new_path)`
   first, so each photo can be linked back to its untouched original on the master drive.
 * Any new long-running job uses a `jobs.Job` (call `checkpoint()` between pieces, `progress()` for time left) so the

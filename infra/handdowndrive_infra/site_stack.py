@@ -167,9 +167,12 @@ class HandDownDriveSiteStack(cdk.Stack):
         # ---- CDN ----
         if domain and cert_arn:
             certificate = acm.Certificate.from_certificate_arn(self, "Cert", cert_arn)
-        elif zone:   # CloudFront certificates live in us-east-1, which is where this stack deploys
-            certificate = acm.Certificate(self, "Cert", domain_name=domain, subject_alternative_names=names[1:],
-                                          validation=acm.CertificateValidation.from_dns(zone))
+        elif zone:
+            # CloudFront only takes certificates from us-east-1, and this stack deploys elsewhere. CDK marks this
+            # construct deprecated, but its replacement is a second stack with us-east-1 bootstrapped too.
+            certificate = acm.DnsValidatedCertificate(self, "Cert", domain_name=domain,
+                                                      subject_alternative_names=names[1:],
+                                                      hosted_zone=zone, region="us-east-1")
         else:
             certificate = None
         api = cf.BehaviorOptions(

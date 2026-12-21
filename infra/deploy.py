@@ -85,7 +85,7 @@ def aws_session(required=True):
         if required:
             die("boto3 is missing: pip install boto3 (CloudShell has it)")
         return None
-    s = boto3.Session(region_name=os.environ.get("AWS_REGION") or "us-east-1")
+    s = boto3.Session(region_name=os.environ.get("AWS_REGION") or "us-east-2")
     try:
         s.account = s.client("sts").get_caller_identity()["Account"]
     except Exception as e:   # no credentials, expired sign-in, …
