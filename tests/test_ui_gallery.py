@@ -1,4 +1,4 @@
-"""Browser tests for gallery.js: picture size control and sticky month headings.
+"""Browser tests for gallery.js: picture size control, photo-shaped tiles, sticky month headings, the viewer's details toggle.
 
 Skipped when Playwright or a Chromium build isn't installed. CI installs both.
 """
@@ -46,17 +46,17 @@ def _set_size(pg, px):
 def test_tile_size_changes_and_is_remembered(page):
     pg = page
     pg.wait_for_selector("#gtools #tile-size")
-    _set_size(pg, 100)
+    _set_size(pg, 120)
     small = _tile_width(pg)
-    _set_size(pg, 280)
+    _set_size(pg, 480)
     big = _tile_width(pg)
     assert big > small * 1.8, (small, big)
-    assert pg.evaluate("localStorage.getItem('fp.tile')") == "280"
+    assert pg.evaluate("localStorage.getItem('fp.tile')") == "480"
 
     pg.reload()
     pg.wait_for_selector("#gtools #tile-size")
     pg.wait_for_selector(".cell")
-    assert pg.eval_on_selector("#tile-size", "r => r.value") == "280"
+    assert pg.eval_on_selector("#tile-size", "r => r.value") == "480"
     assert abs(_tile_width(pg) - big) < 2
     # only one control, even after the view re-renders
     pg.goto(pg.url.split("#")[0] + "#/photos?mode=gallery&q=")
@@ -74,4 +74,34 @@ def test_month_headings_stick_and_pictures_show(page):
     assert 40 <= hh <= 60
     pg.wait_for_function("[...document.querySelectorAll('#grid .cell img')].every(i => i.complete)")
     assert pg.locator("#grid .cell img.loading").count() == 0
+    assert pg.errors == []
+
+
+def test_tiles_keep_the_photo_shape_and_fill_the_width(page):
+    pg = page
+    pg.wait_for_function("[...document.querySelectorAll('#grid .cell img')].every(i => i.complete)")
+    shapes = pg.evaluate("""[...document.querySelectorAll('#grid .cell')].map(c => {
+        const r = c.getBoundingClientRect(); return [Number(c.style.getPropertyValue('--r')), r.width / r.height]; })""")
+    # the sample drive has 800x600 photos: their tiles are wider than tall, not squares
+    assert any(abs(r - 4 / 3) < 0.01 for r, _ in shapes), shapes
+    for r, seen in shapes:
+        assert abs(seen - r) < 0.08, (r, seen)
+    # the toolbar is one row: the count and the sort order sit beside Filters
+    row = pg.evaluate("""[...document.querySelectorAll('#filters-btn, #chips select')].map(e => Math.round(e.getBoundingClientRect().top))""")
+    assert len(row) == 2 and abs(row[0] - row[1]) < 12, row
+    assert pg.errors == []
+
+
+def test_viewer_details_hide_for_a_full_screen_photo(page):
+    pg = page
+    pg.click("#grid .cell img")
+    pg.wait_for_selector(".viewer .vinfo-toggle")
+    assert pg.is_visible(".viewer .info")
+    pg.keyboard.press("i")
+    assert not pg.is_visible(".viewer .info")
+    stage = pg.eval_on_selector(".viewer .stage", "s => s.getBoundingClientRect().width")
+    assert stage > 1150, stage
+    assert pg.evaluate("localStorage.getItem('fp.vinfo')") == "false"
+    pg.click(".viewer .vinfo-toggle")
+    assert pg.is_visible(".viewer .info")
     assert pg.errors == []

@@ -64,7 +64,10 @@ def page(env, tmp_path, monkeypatch):  # noqa: F811
 
 def test_import_from_a_card_then_organize_these(page):
     page.click(".tool-card[data-tool=phones]")
-    page.wait_for_selector(".ph-choice[data-mode=cable]")
+    page.wait_for_selector(".ph-qr")  # Wi-Fi is the way in; the card is under "Other ways"
+    assert not page.locator(".ph-choice[data-mode=cable]").is_visible()
+    assert "Found" in page.locator(".ph-found").inner_text()
+    page.click(".ph-other summary")
     assert page.locator(".ph-choice").count() == 2
     page.click(".ph-choice[data-mode=cable]")
     page.wait_for_selector(".ph-go", timeout=15000)  # the only card is picked and read by itself
@@ -118,6 +121,28 @@ def test_header_button_and_wifi_import(page, tmp_path):
     assert "1 photo or video added" in page.locator(".ph-done-title").inner_text()
     assert not rx.on
     assert os.path.exists(os.path.join(page.drive, "From phones", "iPhone", "2025-02", "IMG_7000.JPG"))
+    assert not page.errors, page.errors
+
+
+def test_stuck_iphone_can_be_reconnected_from_the_page(page, monkeypatch):
+    from familyphotos import phones
+
+    dev = {"name": "Apple iPhone", "apple": True, "state": "locked", "title": "Locked", "message": phones.IPHONE_LOCKED,
+           "stuck": True, "path": "", "pnp_id": "USB\\VID_05AC&PID_12A8\\0001", "serial": "", "storages": []}
+    monkeypatch.setattr(phones, "usb_devices", lambda: ([dev], None))
+    monkeypatch.setattr(phones.USB, "devices", [dev])
+    asked = []
+    monkeypatch.setattr(phones, "reconnect", lambda d: asked.append(d) or "Reconnected. Keep the phone unlocked.")
+    page.click(".tool-card[data-tool=phones]")
+    page.wait_for_selector(".ph-qr")
+    page.click(".ph-other summary")
+    page.click(".ph-choice[data-mode=cable]")
+    page.wait_for_selector(".ph-waiting[data-state=locked]")
+    assert "Reconnect it for me" in page.locator(".ph-waiting").inner_text()
+    assert "Use Wi-Fi instead" in page.locator(".ph-stuck").inner_text()
+    page.click(".ph-reconnect-btn")
+    page.wait_for_selector(".ph-reconnect :text('Reconnected')")
+    assert asked and asked[0]["pnp_id"] == dev["pnp_id"]
     assert not page.errors, page.errors
 
 

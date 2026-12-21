@@ -5,7 +5,7 @@
 
 const PH = { mode: null, tab: null, source: null, timer: null, wifiTimer: null, seq: 0, info: null };
 
-window.phonesCardStatus = () => 'By cable or Wi-Fi';
+window.phonesCardStatus = () => 'Over Wi-Fi, or from a memory card';
 
 // from anywhere: the header button, the search home, the Manage card
 window.openPhones = function openPhones() {
@@ -38,17 +38,26 @@ function phOrganize(folder) {
 }
 
 const PH_STEPS = {
+  camera: {
+    label: 'Camera or memory card',
+    steps: [
+      'Put the memory card in the computer\'s card reader (or plug the camera in and turn it on).',
+      'It shows up below in a few seconds, like any drive with a DCIM folder.',
+    ],
+    tips: [],
+  },
   iphone: {
     label: 'iPhone',
     steps: [
-      'Plug the iPhone into this computer with its charging cable.',
-      'Unlock the iPhone. When it asks "Trust This Computer?" (or "Allow this device to access photos and videos?"), tap Trust or Allow and type your passcode.',
+      'Unlock the iPhone first and stay on the Home Screen (Windows only looks at it the moment it\'s plugged in).',
+      'Plug it into this computer with its charging cable. When it asks "Trust This Computer?" (or "Allow this device to access photos and videos?"), tap Trust or Allow and type your passcode.',
       'Keep it unlocked on the Home Screen while it copies. It shows up below in a few seconds. Still says locked after that? Unplug it and plug it in again while it\'s unlocked.',
     ],
     tips: [
       ['Best quality', 'On the iPhone, open Settings › Apps › Photos (Settings › Photos on older iPhones) and, at the bottom under "Transfer to Mac or PC", pick Keep Originals. Hand-Down Drive reads the original HEIC photos and keeps Live Photos whole. With Automatic, the iPhone converts them to JPG on the way.'],
       ['A big first import?', 'Thousands of photos can take an hour. Set Auto-Lock to Never for now (Settings › Display & Brightness › Auto-Lock) and keep the iPhone charging. If it locks, unlock it and press Import again: what was already copied is skipped.'],
       ['Photos in iCloud', 'If "Optimize iPhone Storage" is on, many full-size photos live only in iCloud and the cable can\'t see them. Turn on "Download and Keep Originals" in the same Photos settings and wait for them to download, or use Wi-Fi below for a few at a time.'],
+      ['Says it\'s locked, but it isn\'t?', 'Windows only asks an iPhone for its photos at the moment it\'s plugged in, so a phone that was locked then stays "locked". Unlock it, stay on the Home Screen, then press Reconnect it for me (or unplug the cable and plug it back in) and tap Trust. If it never asks, reset that question on the iPhone (Settings › General › Transfer or Reset iPhone › Reset › Reset Location & Privacy).'],
       ['Nothing shows up?', 'Try another cable (some only charge) or another USB port, unplug and plug in again, and unlock the phone. Still nothing: install Apple Devices from the Microsoft Store once; it adds the iPhone driver Windows needs.'],
     ],
   },
@@ -64,14 +73,6 @@ const PH_STEPS = {
       ['Memory card in the phone?', 'It shows up as its own entry below (for example "Card"), so you can import from both.'],
     ],
   },
-  camera: {
-    label: 'Camera or memory card',
-    steps: [
-      'Put the memory card in the computer\'s card reader (or plug the camera in and turn it on).',
-      'It shows up below in a few seconds, like any drive with a DCIM folder.',
-    ],
-    tips: [],
-  },
 };
 
 window.phonesPanel = async function phonesPanel(box) {
@@ -81,7 +82,7 @@ window.phonesPanel = async function phonesPanel(box) {
   const info = await guard(() => api('/api/phones'));
   if (!info || seq !== PH.seq) return;
   PH.info = info;
-  if (!PH.tab) PH.tab = 'iphone';
+  if (!PH.tab) PH.tab = 'camera';
   const head = h('div', { class: 'ph-head' },
     h('h2', {}, 'Import from phone'),
     h('p', { class: 'muted' }, 'Copy new photos and videos from a phone, camera or memory card onto ', S.drive ? `${S.drive.label || 'this drive'} (${S.drive.letter})` : 'this drive',
@@ -91,7 +92,9 @@ window.phonesPanel = async function phonesPanel(box) {
   if (info.cant) { add(body, h('p', { class: 'ph-warn' }, info.cant)); return; }
   const job = info.job;
   if (job && (['working', 'paused', 'waiting', 'stopping'].includes(job.state) || job.phase === 'adding')) return phProgress(body, box);
-  if (info.wifi && info.wifi.on && !PH.mode) PH.mode = 'wifi';
+  // Wi-Fi is the way in; a memory card, camera or phone on a cable is tucked under "Other ways" (phones on a
+  // cable need unlocking, trusting and often replugging before Windows lets anyone read them)
+  if (!PH.mode) PH.mode = 'wifi';
   const choose = async (m) => {
     if (m !== 'wifi' && PH.mode === 'wifi') await api('/api/phones/wifi/stop', { finish: true }).catch(() => {});
     if (m !== PH.mode) PH.dismissed = true;  // the last import's Done card belongs to the other way in
@@ -101,9 +104,15 @@ window.phonesPanel = async function phonesPanel(box) {
   const choice = (key, icon, title, blurb) => h('button', { class: 'ph-choice' + (PH.mode === key ? ' on' : ''), 'data-mode': key, onclick: () => choose(key) },
     h('span', { class: 'ph-choice-icon', 'aria-hidden': 'true' }, icon),
     h('span', { class: 'ph-choice-text' }, h('b', {}, title), h('span', { class: 'muted small' }, blurb)));
+  const found = PH.mode !== 'cable' ? (info.sources || []) : [];
   add(body, h('div', { class: 'ph-choices' },
-    choice('cable', '🔌', 'Plug in with a cable', 'Fastest, and the best quality. iPhone, Android, cameras and memory cards.'),
-    choice('wifi', '📶', 'Over Wi-Fi', 'No cable: point the phone\'s camera at a code and pick the photos to send.')));
+    choice('wifi', '📶', 'Over Wi-Fi', 'No cable: point the phone\'s camera at a code and pick the photos to send.')),
+    found.length ? h('div', { class: 'ph-found small' }, `Found ${found.length === 1 ? found[0].label || found[0].name : plural(found.length, 'phone or card', 'phones or cards')}. `,
+      h('button', { class: 'link small', onclick: () => choose('cable') }, 'Import from it instead')) : null,
+    h('details', { class: 'ph-other', open: PH.mode === 'cable' },
+      h('summary', {}, 'Other ways: memory card, camera or USB cable'),
+      h('div', { class: 'ph-choices' },
+        choice('cable', '🔌', 'Memory card, camera or USB cable', 'Put a card in the card reader or plug in a camera. A phone on a cable works too, but it has to be unlocked and trusted first, and Windows can be fussy about it.'))));
   if (job && ['done', 'stopped', 'failed'].includes(job.phase) && !PH.dismissed) add(body, phDone(job, box));
   if (PH.mode === 'cable') phCable(body, box, info);
   else if (PH.mode === 'wifi') phWifi(body, box, info);
@@ -136,7 +145,15 @@ function phCable(body, box, info) {
       inf.usb_error ? h('p', { class: 'ph-warn' }, inf.usb_error) : null,
       (inf.waiting || []).map((w) => h('div', { class: 'ph-waiting', 'data-state': w.state },
         h('b', {}, w.name, w.title ? h('span', { class: 'ph-state' }, ` · ${w.title}`) : null), h('div', {}, w.message),
-        w.stuck ? copyDetailsButton(w.error_id || null, 'Copy error details') : null)),
+        w.reconnect ? h('div', { class: 'ph-reconnect' },
+          h('button', { class: 'ph-reconnect-btn', onclick: async (e) => {
+            const note = e.currentTarget.nextElementSibling;
+            const r = await busy(e.currentTarget, 'Reconnecting…', () => api('/api/phones/reconnect', { source: w.id }).catch((err) => ({ error: err.message })));
+            if (r) put(note, r.error || r.message);
+          } }, 'Reconnect it for me'),
+          h('span', { class: 'small muted', 'aria-live': 'polite' }, 'Same as unplugging and plugging it back in. Windows asks for permission first.')) : null,
+        w.stuck ? h('div', { class: 'small ph-stuck' }, copyDetailsButton(w.error_id || null, 'Copy error details'), ' ',
+          h('button', { class: 'link small', onclick: () => { PH.mode = 'wifi'; window.phonesPanel(box); } }, 'Use Wi-Fi instead')) : null)),
       srcs.map((s) => h('button', { class: 'ph-source' + (PH.source === s.id ? ' on' : ''), 'data-source': s.id, onclick: () => { PH.source = s.id; draw(inf); phPreview(preview, s.id, box); } },
         h('span', { class: 'ph-source-icon', 'aria-hidden': 'true' }, s.kind === 'usb' ? '📱' : '💾'),
         h('span', {}, h('b', {}, s.label || s.name), h('span', { class: 'muted small' }, s.kind === 'usb' ? ' · on the cable' : (s.label || s.name) === s.name ? ' · memory card or drive' : ` · ${s.name}`),

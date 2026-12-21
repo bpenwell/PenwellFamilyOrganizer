@@ -33,6 +33,13 @@ is in **[DEPLOY-SETUP.md](DEPLOY-SETUP.md)**.
 Secrets live in SSM Parameter Store (SecureString, free) under `/handdowndrive/`: `licence-signing-key`,
 `session-key`, `stripe-secret-key`, `stripe-webhook-secret`. The stack writes `/handdowndrive/site-url`.
 
+The steps around the deploy are one command each in [`deploy.py`](deploy.py) (CloudShell or your computer):
+`secrets` makes or asks for those four, `stripe` makes the Stripe products and webhook and stores its secret
+(again with live keys to go live), `setup` fills in the domain and the legal pages' business details, and
+`check` lists what's left. After each deploy the workflow checks the live site and its API answer. The deployed
+`index.html` carries the site's full address (link previews, canonical), with `sitemap.xml` and its line in
+`robots.txt` made at deploy time.
+
 Settings in `cdk.json` › `context` (or `-c key=value`), none secret:
 
 * `domainName` (`handdowndrive.com`) + `hostedZoneId` (its Route 53 zone): the stack makes the certificate,

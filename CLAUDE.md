@@ -21,6 +21,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     location, work/school, description), `person_links` between people, and the People map (`graph`)
   * `diag.py` error ids with stack traces, "Copy diagnostics" report, watches every catalog save (who holds the
     write lock, saves over 2 s logged), finds other copies of the app still running
+  * `licensing.py` product keys (docs/licensing.md): offline Ed25519 check of website keys, key in settings.json (never
+    on the drive), the free Viewer lock (every POST not in `FREE_POSTS` answers 402), admin override `auto` (unlocked while
+    `PUBLIC_KEY_HEX` is empty) / `off` / `on` (from source only); `web/licence.js` Manage › Product key
   * `updater.py` in-app updates from GitHub releases (download, verify, swap exe, restart)
   * `posters.py` background video previews for videos scanned without ffmpeg
   * `lineage.py` original path/name/fingerprint of every photo the app changes (`lineage.record` before,
@@ -122,4 +125,6 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * Errors shown to the family carry an `error_id` from `diag.record` (the page shows "Copy error details"); catalog
   connections are opened through `Library.conn()` (or passed to `diag.watch`) so a lock can be traced.
 * An update must leave only one copy running: `restart_into` stops every job and the old copy exits for sure.
+* A new POST endpoint that only looks (no change to the library) must be added to `licensing.FREE_POSTS`;
+  everything else is locked for the free Viewer. Never let the page or a released exe force the override `on`.
 * Run `python -m pytest -q` before every commit.

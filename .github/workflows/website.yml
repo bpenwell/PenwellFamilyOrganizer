@@ -97,6 +97,8 @@ jobs:
         run: >
           npx -y aws-cdk@${{ env.CDK_VERSION }} deploy HandDownDriveSite
           --require-approval never --outputs-file cdk-outputs.json
+        env:
+          KINSHELF_ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}   # turns on the budget alarm; kept out of the public repo
       - name: Stack outputs
         working-directory: infra
         run: |
@@ -104,3 +106,14 @@ jobs:
           echo '```json' >> "$GITHUB_STEP_SUMMARY"
           cat cdk-outputs.json >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Check the live site answers
+        working-directory: infra
+        run: |
+          site=$(python -c "import json; print(json.load(open('cdk-outputs.json'))['HandDownDriveSite']['SiteUrlOut'])")
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsS "$site/" -o /dev/null && curl -fsS "$site/api/tiers" | grep -q '"tiers"'; then
+              echo "Live: $site" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
+            fi
+            sleep 30   # CloudFront takes a few minutes the first time
+          done
+          echo "::warning::$site didn't answer yet. If /api fails, run python3 infra/deploy.py check (DEPLOY-SETUP.md)."

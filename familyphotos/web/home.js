@@ -8,7 +8,8 @@
   function tile(list, idx) {
     const p = list[idx];
     const label = `${p.filename || 'Photo'}, ${fmtDate(p.taken_at)}`;
-    return h('button', { class: 'home-tile', title: label, 'aria-label': label, onclick: () => openViewerList(list, idx) },
+    const r = typeof cellRatio === 'function' ? cellRatio(p) : 1;   // the photo's own shape, as in the gallery
+    return h('button', { class: 'home-tile', title: label, 'aria-label': label, style: { '--r': String(r) }, onclick: () => openViewerList(list, idx) },
       h('img', { src: thumbSrc(p.id, p.thumb), alt: '', loading: 'lazy', decoding: 'async' }),
       p.kind === 'video' ? h('span', { class: 'home-play', 'aria-hidden': 'true' }, '▶') : null);
   }
@@ -52,7 +53,7 @@
       const latest = await apiRaw('/api/photos?order=desc&limit=40');
       if (!stillHome(el)) return;
       // only things with a picture: documents and unreadable files have no preview
-      const items = (latest.items || []).filter((p) => p.thumb).slice(0, 12);
+      const items = (latest.items || []).filter((p) => p.thumb).slice(0, 24);
       if (!items.length) return;
       put(el, h('section', { class: 'home-sec' },
         h('h2', { class: 'home-h' }, 'Latest photos'),
