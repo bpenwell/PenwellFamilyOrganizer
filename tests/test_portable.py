@@ -33,6 +33,7 @@ def exe_here(tmp_path, monkeypatch):
 
 
 def test_home_drive_is_the_drive_the_exe_runs_from(lib, monkeypatch):
+    monkeypatch.setenv("SystemDrive", "Z:")  # on Windows the test drive is a folder on C:
     d = drives.list_drives()[0]
     monkeypatch.setenv("FAMILYPHOTOS_EXE", os.path.join(d["root"], "HandDownDrive.exe"))
     assert portable.home_drive()["volume_id"] == d["volume_id"]
@@ -112,9 +113,12 @@ def test_drive_back_under_another_letter_is_opened_again(lib, env, tmp_path, mon
     srv, url = _start(srv_mod)
     try:
         lib_id = srv_mod.STATE.lib.info["id"]
-        # unplugged: a clear message instead of file errors
+        # unplugged: a clear message instead of file errors. (Windows can't move a folder with the catalog open,
+        # so the drive comes back as a copy at another place and the old place stops looking like our library.)
         moved = str(tmp_path / "other-letter")
-        shutil.move(env, moved)
+        shutil.copytree(env, moved)
+        marker = os.path.join(env, drives.LIB_DIR, drives.MARKER)
+        os.replace(marker, marker + ".gone")
         st, body, _ = call(url, "/api/manage")
         assert st == 409 and "isn't connected" in json.loads(body)["error"]
         st, body, _ = call(url, "/api/status")
