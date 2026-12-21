@@ -827,7 +827,7 @@ function showLibrary() {
       h('button', { class: 'title', title: 'Search home', onclick: () => { S.q = ''; S.mode = 'search'; resetFilterOnly(); S.view = 'photos'; search.value = ''; renderView(); } }, S.lib.name || 'Family Photos'),
       h('div', { class: 'search' }, search),
       h('nav', { class: 'tabs', id: 'tabs' }, shownTabs().map(([k, label]) =>
-        h('button', { class: tabOf(S.view) === k ? 'on' : '', 'data-tab': k, onclick: () => openTab(k) },
+        h('button', { class: (tabOf(S.view) === k ? 'on' : '') + (k === 'manage' && updateReady() ? ' shine' : ''), 'data-tab': k, onclick: () => openTab(k) },
           label, k === 'manage' ? h('span', { id: 'review-count', class: 'tab-badge', title: 'Tags to check in Review', hidden: !reviewCount }, reviewCount ? reviewCount.toLocaleString() : '') : null))),
       h('span', { class: 'spacer' }),
       h('button', { id: 'jobs-pill', class: 'jobs-pill', hidden: true, onclick: openJobs, 'aria-label': 'Activity: what Kinshelf is working on' }),
@@ -2134,13 +2134,13 @@ const PLACES = [
 
 // a tool has something to do when its count is above zero (or its count isn't known yet)
 const toolCount = (t, m) => ({ dupes: m.dupes, blurry: m.blurry, dates: m.dates, deleted: m.deleted, organize: m.organize }[t.key]);
-const toolWaiting = (t, m) => t.tone === 'warn' && (toolCount(t, m) == null ? !('dupes' in m) && (t.key === 'dupes' || t.key === 'blurry') : toolCount(t, m) > 0);
+const toolWaiting = (t, m) => (t.key === 'updates' && updateReady()) || t.tone === 'warn' && (toolCount(t, m) == null ? !('dupes' in m) && (t.key === 'dupes' || t.key === 'blurry') : toolCount(t, m) > 0);
 
 function toolCard(t, m, cards) {
   const waiting = toolWaiting(t, m);
   const st = h('div', { class: 'tool-status small' + (waiting && toolCount(t, m) ? ' todo' : '') }, t.status(m) || '');
   cards[t.key] = st;
-  return h('button', { class: 'tool-card' + (waiting ? ' waiting' : ''), 'data-tool': t.key, onclick: async () => {
+  return h('button', { class: 'tool-card' + (waiting ? ' waiting' : '') + (t.key === 'updates' && updateReady() ? ' shine' : ''), 'data-tool': t.key, onclick: async () => {
     if (t.key === 'drives') { await api('/api/close', {}); showPicker(); return; }
     S.tool = t.key; renderView();
   } },
@@ -2170,11 +2170,11 @@ async function viewManage(v) {
   const draw = (m) => {
     const cards = {};
     const shown = TOOLS.filter((t) => !t.available || t.available());
-    const act = shown.filter((t) => t.group === 'act' && toolWaiting(t, m));
+    const act = shown.filter((t) => (t.group === 'act' || t.key === 'updates') && toolWaiting(t, m));
     // Organize folders waits under "Run when you need to" until new photos arrive outside the organized folder
     const runIdle = (t) => t.key === 'organize' && !toolWaiting(t, m);
     const run = shown.filter((t) => t.group === 'run' || runIdle(t));
-    const more = shown.filter((t) => t.group === 'more' || (t.group === 'act' && !toolWaiting(t, m) && !runIdle(t)));
+    const more = shown.filter((t) => (t.group === 'more' && !(t.key === 'updates' && toolWaiting(t, m))) || (t.group === 'act' && !toolWaiting(t, m) && !runIdle(t)));
     const moreBox = h('details', { class: 'more-tools', open: PREF.get('moreTools', false) },
       h('summary', {}, h('span', {}, 'More tools'), h('span', { class: 'muted small' }, ` ${more.length} · nothing waiting in these`)),
       h('div', { class: 'tool-cards' }, more.map((t) => toolCard(t, m, cards))));
@@ -3157,13 +3157,23 @@ function closeViewerQuiet() {
 window.addEventListener('popstate', () => { applyRoute(); });
 
 // ---------------------------------------------------------------- updates
-const UPD = { dismissed: null, status: null };
+const UPD = { dismissed: null, status: null, listeners: new Set() };
+// a new version is waiting to be installed: the Manage tab, the App updates card and the update buttons shine
+const updateReady = () => !!(UPD.status && UPD.status.available && UPD.status.state !== 'restarting');
+function markUpdateShine() {
+  const on = updateReady();
+  const tab = document.querySelector('#tabs [data-tab="manage"]');
+  if (tab) { tab.classList.toggle('shine', on); tab.title = on ? `Version ${UPD.status.latest} is ready: Manage › App updates` : ''; }
+  document.querySelectorAll('[data-tool="updates"]').forEach((c) => c.classList.toggle('shine', on));
+  for (const fn of UPD.listeners) fn(UPD.status);
+}
 async function checkUpdate(force) {
   const u = await api('/api/update' + (force ? '?check=1' : '')).catch(() => null);
   if (u) { UPD.status = u; renderUpdateBar(); }
   return u;
 }
 function renderUpdateBar() {
+  markUpdateShine();
   const bar = $('#update-bar');
   const u = UPD.status;
   const busy = u && ['downloading', 'installing', 'restarting'].includes(u.state);
@@ -3188,7 +3198,7 @@ function renderUpdateBar() {
   }
   put(bar, h('div', {}, h('b', {}, `Version ${u.latest} is ready`), h('span', { class: 'muted' }, ` (you have ${u.current})`)),
     h('div', { class: 'row' },
-      u.can_install ? h('button', { class: 'primary', onclick: installUpdate }, 'Update and restart')
+      u.can_install ? h('button', { class: 'primary shine', onclick: installUpdate }, 'Update and restart')
         : h('a', { href: u.url, target: '_blank', rel: 'noopener' }, 'Download from GitHub'),
       h('button', { onclick: () => whatsNew(u) }, 'What\'s new'),
       h('button', { onclick: () => { UPD.dismissed = u.latest; renderUpdateBar(); } }, 'Later')),
@@ -3278,20 +3288,40 @@ async function installUpdate() {
   }
 }
 function updatesPanel() {
-  const out = h('div', { class: 'small', style: { marginTop: '8px' } });
+  const out = h('div', { class: 'small update-result', style: { marginTop: '8px' } });
+  const intro = h('p', { class: 'muted' });
+  let checking = true;
   const show = (u) => {
-    if (!u) { out.textContent = 'Couldn\'t reach the app.'; return; }
-    if (u.check_error) out.textContent = u.check_error;
-    else if (u.available) { out.textContent = `Version ${u.latest} is ready.`; UPD.dismissed = null; renderUpdateBar(); }
-    else out.textContent = `You have the newest version (${u.current}).`;
+    if (!out.isConnected && !checking) { UPD.listeners.delete(show); return; }
+    intro.textContent = `This is version ${u ? u.current : (UPD.status ? UPD.status.current : '…')}. The app checks GitHub for a new version when it starts, when you open this page and every 5 minutes. Updating downloads the new version, swaps it in for this one (same file name, so shortcuts keep working), and restarts. Your photos, tags and catalog are not touched.`;
+    if (checking) { put(out, 'Checking for a new version…'); return; }
+    if (!u) { put(out, 'Couldn\'t reach the app.'); return; }
+    const busy = ['downloading', 'installing', 'restarting'].includes(u.state);
+    if (busy) { put(out, u.state === 'downloading' ? `Downloading version ${u.latest}…` : u.state === 'installing' ? 'Installing…' : 'Restarting with the new version…'); return; }
+    if (u.available) {
+      put(out, h('div', { class: 'update-ready' }, h('b', {}, `Version ${u.latest} is ready`), h('span', { class: 'muted' }, ` (you have ${u.current})`)),
+        h('div', { class: 'row' },
+          u.can_install ? h('button', { class: 'primary shine', onclick: installUpdate }, 'Update and restart')
+            : u.url ? h('a', { href: u.url, target: '_blank', rel: 'noopener' }, 'Download from GitHub') : null,
+          h('button', { onclick: () => whatsNew(u) }, `What's new in ${u.latest}`)),
+        !u.can_install && u.blocker ? h('div', { class: 'small muted' }, u.blocker) : null,
+        u.check_error ? h('div', { class: 'small muted' }, u.check_error) : null);
+      return;
+    }
+    const when = u.checked_at ? ` Checked ${new Date(u.checked_at * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : '';
+    put(out, u.check_error || `You have the newest version (${u.current}).${when}`);
   };
-  return h('div', { class: 'panel' },
-    h('p', { class: 'muted' }, `This is version ${UPD.status ? UPD.status.current : '…'}. The app checks GitHub for a new version when it starts and every hour. Updating downloads the new version, swaps it in for this one (same file name, so shortcuts keep working), and restarts. Your photos, tags and catalog are not touched.`),
-    h('div', { class: 'row' }, h('button', { onclick: async () => { out.textContent = 'Checking…'; show(await checkUpdate(true)); } }, 'Check for updates'),
+  const check = async () => { checking = true; show(UPD.status); const u = await checkUpdate(true); checking = false; show(u || UPD.status); };
+  UPD.listeners.add(show);
+  show(UPD.status);
+  check(); // no need to press anything: opening the page checks
+  return h('div', { class: 'panel' }, intro,
+    h('div', { class: 'row' }, h('button', { onclick: check }, 'Check again'),
       h('button', { onclick: () => showChangelog(false) }, 'What\'s new in each version')), out);
 }
-// the server checks GitHub at most every 10 minutes; asking often means a new version shows up while the app is open
-setInterval(() => checkUpdate(false), 5 * 60 * 1000);
+// the server checks GitHub at most every 5 minutes (updater.CHECK_EVERY) and in the background, so asking every
+// minute here shows a new version within a minute of that check, while the app is open
+setInterval(() => checkUpdate(false), 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(false); });
 checkUpdate(false);
 noticeUpdated();

@@ -248,3 +248,19 @@ details.more-tools .tool-icon { width: 36px; height: 36px; font-size: 16px; }
 }
 /* links in the viewer's side panel carry their colour inline: rust instead of teal here */
 .viewer .info button.link, .viewer .info a { color: #f19a68 !important; }
+
+/* a new version is ready: the Manage tab, the App updates card and "Update and restart" shine */
+@keyframes update-glow { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
+  50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 0%, transparent), 0 0 18px 2px color-mix(in srgb, var(--accent) 45%, transparent); } }
+@keyframes update-sweep { 0%, 55% { transform: translateX(-120%) skewX(-20deg); } 100% { transform: translateX(260%) skewX(-20deg); } }
+.shine { position: relative; overflow: hidden; animation: update-glow 2.2s ease-in-out infinite; }
+.shine::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 40%; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); animation: update-sweep 2.8s ease-in-out infinite; }
+nav.tabs button.shine { border-radius: 5px; }
+nav.tabs button.shine:not(.on) { color: var(--wood-ink); }
+button.tool-card.shine { border: 2px solid var(--accent); }
+.update-result .update-ready { font-size: 15px; margin-bottom: 8px; }
+@media (prefers-reduced-motion: reduce) {
+  .shine, button.shine { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
+  .shine::after { display: none; }
+}
