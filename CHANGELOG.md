@@ -9,6 +9,13 @@ The phone page now stops before an iPhone sends smaller copies instead of the or
 - Picking JPG photos or screenshots on an iPhone no longer makes Safari convert them to HEIC on the way.
 - Photos sent by the whole-years shortcut are checked as they arrive, and the import page says if they look like smaller copies.
 
+## 2.13.1 — 2026-12-21
+
+Once a phone starts sending over Wi-Fi, Import from phone now shows only that import: the steps along the top (pick on the phone, phone gets them ready, sending, adding to your library, done) and the step it's on, big, in the middle. While an iPhone gets the picked photos ready, which can take a few minutes, the page says so in large letters with a running time, a glistening shine and a note to be patient. The long list of file names is gone; the progress bar and counts say how far it has got.
+
+- A memory card or cable import shows the same steps while it copies.
+- "Show the code and the other options again" under the import brings back the QR code if a phone stopped halfway.
+
 ## 2.13.0 — 2026-12-21
 
 New ways to sort the Photos tab. Next to Newest first and Oldest first, the sort menu now has Shuffle, which deals your photos out in a random order (press 🔀 Shuffle again for a new one), plus Favorites first, This time of year and Most people first. This time of year shows photos taken around today's date from every year, so in December you see every Christmas at once. Most people first puts the big family group photos on top.
