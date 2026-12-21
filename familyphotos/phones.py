@@ -1600,9 +1600,9 @@ function setRow(f, text, cls) {
   }
 }
 function overall() {
-  const total = queue.reduce((a, f) => a + (f.have ? 0 : f.file.size), 0) || 1;
+  const total = queue.reduce((a, f) => a + (f.have ? 0 : f.file.size), 0);
   const done = queue.reduce((a, f) => a + (f.have ? 0 : f.state === 'done' ? f.file.size : (f.sent || 0)), 0);
-  $('overall').style.width = Math.min(100, (done / total) * 100) + '%';
+  $('overall').style.width = (total ? Math.min(100, (done / total) * 100) : 100) + '%';
   const sent = queue.filter((f) => f.state === 'done').length;
   const have = queue.filter((f) => f.have).length;
   const failed = queue.filter((f) => f.state === 'failed').length;
