@@ -2,7 +2,7 @@
 
 Each version starts with a short summary, most important change first.
 
-## 2.13.0 — 2026-12-21
+## 2.14.0 — 2026-12-21
 
 Claude tagging is now AI tags, and you choose how it runs: Hand-Down Drive cloud (included with a product key), your own API key, or your own AI agent on a schedule, the way it worked before. Checking suggestions is much faster: tick the photos that are wrong on a card (Shift-click picks a run), remove them, and keep the rest with one more click, or rename a suggestion like "Beach" to "Lake Tahoe" for every photo at once. Clicking a photo while you check now opens an edit panel beside it, so you can add or rename tags, set the place, move it to another event and write a story without leaving the page. Every screen now says "AI" instead of "Claude", including Tidy older AI tags.
 
@@ -11,6 +11,14 @@ Claude tagging is now AI tags, and you choose how it runs: Hand-Down Drive cloud
 - AI tagging runs as a job you can pause, stop and limit, and picks up where it left off.
 - In the photo viewer, click a tag to rename it, and use Change event to rename the event or move the photo to another one. Events you set are never changed by the AI.
 - Your own AI agent still uses the same files, now described in docs/ai-tags.md and docs/claude-tags-format.md for any agent.
+
+## 2.13.0 — 2026-12-21
+
+New ways to sort the Photos tab. Next to Newest first and Oldest first, the sort menu now has Shuffle, which deals your photos out in a random order (press 🔀 Shuffle again for a new one), plus Favorites first, This time of year and Most people first. This time of year shows photos taken around today's date from every year, so in December you see every Christmas at once. Most people first puts the big family group photos on top.
+
+- A shuffled list stays the same as you scroll, open photos and come back, or refresh the page, so nothing repeats or goes missing.
+- The new sorts work with any search or filter, and show one heading over the photos instead of month headings.
+- The ⓘ next to the menu explains each sort.
 
 ## 2.12.3 — 2026-12-21
 
