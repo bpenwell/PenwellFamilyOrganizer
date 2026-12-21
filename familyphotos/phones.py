@@ -1871,8 +1871,8 @@ class WifiReceiver:
         with self.lock:
             items = [dict(v) for v in self.phones.values()]
         for p in sorted(items, key=lambda v: v["at"], reverse=True):
-            if p["phase"] in ("done", "cancelled", "finished") and t - p["at"] > 120:
-                continue  # an old finished pick: the received list says what came of it
+            if p["phase"] == "cancelled" and t - p["at"] > 120:
+                continue  # finished picks stay: the finish screen counts them, however late the family looks
             left = max(0, p.get("bytes_total", 0) - p.get("bytes_sent", 0))
             secs = round(left / p["rate"]) if p["phase"] == "sending" and p.get("rate", 0) > 1000 else None
             out.append({k: p.get(k, 0) for k in self.NUMS} | {

@@ -1,0 +1,258 @@
+"""Browser test for the finish screen of Import from phone: what came in and the next step, nothing else."""
+import json
+import os
+
+import pytest
+
+from .sample_drive import _img
+from .test_app import env  # noqa: F401  (fixture)
+from .test_phones import _req
+from .test_ui_phones import page  # noqa: F401  (fixture)
+
+SHOTS = os.environ.get("PHONE_SHOTS")
+GONE = (".ph-qr", ".ph-head", ".ph-choices", ".ph-other", ".ph-finish", ".ph-recv", ".ph-flow", ".ph-phone", ".tool-head")
+
+
+def shots(pg, name):
+    """With PHONE_SHOTS=<folder> each screen is saved wide and phone-sized, light and dark."""
+    if not SHOTS:
+        return
+    for w, hh in ((1280, 900), (390, 844)):
+        for theme in ("light", "dark"):
+            pg.set_viewport_size({"width": w, "height": hh})
+            pg.evaluate("t => { document.documentElement.dataset.theme = t; }", theme)
+            pg.wait_for_timeout(700)
+            pg.screenshot(path=os.path.join(SHOTS, f"{name}-{w}-{theme}.png"))
+    pg.set_viewport_size({"width": 1280, "height": 900})
+
+
+class Phone:
+    def __init__(self, rx, tmp_path, session="s1"):
+        self.rx, self.tmp, self.session = rx, tmp_path, session
+
+    def say(self, phase, **kw):
+        st, raw = _req(self.rx, "POST", f"/{self.rx.token}/state", json.dumps({"session": self.session, "phase": phase, **kw}))
+        assert st == 200, raw
+
+    def send(self, *nums, ext="JPG"):
+        for n in nums:
+            p = str(self.tmp / f"IMG_{n}.JPG")
+            _img(p, (n * 37 % 255, n * 91 % 255, 140), exif_date="2025:03:04 05:06:07")
+            data = open(p, "rb").read()
+            st, raw = _req(self.rx, "POST", f"/{self.rx.token}/upload?name=IMG_{n}.{ext}&size={len(data)}&offset=0", data)
+            assert st == 200, raw
+
+
+@pytest.fixture()
+def wifi(page, tmp_path):  # noqa: F811
+    from familyphotos import server as srv_mod
+
+    page.click(".tool-card[data-tool=phones]")
+    page.wait_for_selector(".ph-qr")
+    return page, Phone(srv_mod.STATE.wifi, tmp_path), srv_mod.STATE.wifi
+
+
+def title(pg):
+    return pg.locator(".ph-done-title").inner_text()
+
+
+def only_the_finish(pg):
+    for sel in GONE:
+        assert not any(x.is_visible() for x in pg.locator(sel).all()), sel
+
+
+def test_wifi_finish_takes_over_by_itself(wifi):
+    pg, ph, rx = wifi
+    # note every screen the page goes through from here on
+    pg.evaluate("""() => { window.seen = []; setInterval(() => {
+      const vis = (s) => { const e = document.querySelector(s); return !!e && e.offsetParent !== null; };
+      const now = vis('.ph-finale') ? 'finish' : vis('[data-phase=adding]') ? 'adding' : vis('.ph-qr') ? 'qr' : vis('.ph-phone') ? 'phone' : '';
+      if (now && seen[seen.length - 1] !== now) seen.push(now); }, 40); }""")
+    ph.say("sending", total=6, bytes_total=600)
+    pg.wait_for_selector(".ph-phone[data-phase=sending]")
+    ph.send(1, 2, 3, 4, 5, 6)
+    ph.say("done", sent=6, bytes_sent=600)
+    pg.wait_for_selector("[data-phase=adding]", timeout=5000)  # also through the quiet seconds before the scan
+    pg.wait_for_selector(".ph-finale", timeout=30000)
+    assert title(pg) == "6 photos and videos added"
+    assert pg.evaluate("seen") == ["qr", "phone", "adding", "finish"]
+    assert rx.on and rx.in_library == 6
+    only_the_finish(pg)
+    assert pg.locator(".ph-see").is_enabled() and pg.locator(".ph-organize").inner_text() == "Sort into folders"
+    pg.wait_for_function("() => { const i = [...document.querySelectorAll('.ph-fan img')]; return i.length === 5 && i.every((x) => x.naturalWidth); }")
+    shots(pg, "finish")
+    # polling leaves it alone: focus stays, nothing is rebuilt or read out again
+    pg.evaluate("() => { window.changes = 0; new MutationObserver((m) => { changes += m.length; }).observe(document.querySelector('.ph-focus-view'), { childList: true, subtree: true, characterData: true }); }")
+    assert pg.locator(".ph-say").text_content() == "6 photos and videos added"
+    pg.focus(".ph-organize")
+    ph.say("finished")
+    pg.wait_for_timeout(3500)
+    assert pg.evaluate("document.activeElement.className").endswith("ph-organize") and pg.evaluate("changes") == 0
+    # the phone picks more: progress again, then the total of this import
+    rx.QUIET_ADD = 0.5
+    ph.say("choosing")
+    pg.wait_for_selector(".ph-phone[data-phase=choosing]")
+    assert pg.locator(".ph-finale").count() == 0
+    ph.say("sending", total=8, sent=6)
+    ph.send(7, 8)
+    ph.say("done", sent=8)
+    pg.wait_for_selector(".ph-done-title:text('8 photos and videos added')", timeout=20000)
+    pg.click(".ph-see")
+    pg.wait_for_function("() => document.querySelectorAll('.cell').length === 8")
+    assert not pg.errors, pg.errors
+
+
+def test_import_more_stays_on_the_code(wifi):
+    pg, ph, rx = wifi
+    rx.QUIET_ADD = 0.5
+    ph.say("sending", total=2)
+    ph.send(11, 12)
+    ph.say("done", sent=2)
+    pg.wait_for_selector(".ph-finale", timeout=20000)
+    pg.click(".ph-more")
+    pg.wait_for_selector(".ph-qr")
+    pg.wait_for_timeout(3500)
+    assert pg.locator(".ph-qr").is_visible() and pg.locator(".ph-finale").count() == 0
+    assert pg.locator(".ph-finish").inner_text() == "Finish" and pg.locator(".ph-recv").inner_text() == ""
+    pg.click("#tabs button[data-tab=photos]")
+    pg.click("header.top .phones-btn")
+    pg.wait_for_selector(".ph-qr")
+    ph.say("finished")  # only tidying up on the phone: nothing new
+    pg.wait_for_timeout(2500)
+    assert pg.locator(".ph-qr").is_visible() and pg.locator(".ph-finale").count() == 0
+    # a picker that fails is still said
+    ph.say("picker_failed")
+    pg.wait_for_selector(".ph-phone.ph-warn")
+    # new photos: only those are counted
+    ph.say("sending", total=3, sent=2)
+    ph.send(13)
+    ph.say("done", sent=3)
+    pg.wait_for_selector(".ph-finale", timeout=20000)
+    assert title(pg) == "1 photo or video added"
+    assert not pg.errors, pg.errors
+
+
+def test_nothing_new_and_a_late_look(wifi):
+    pg, ph, rx = wifi
+    ph.say("choosing")
+    pg.click("#tabs button[data-tab=photos]")
+    ph.say("done", total=40, have=40)
+    rx.phones["s1"]["at"] -= 500  # the family comes back much later
+    rx.phones["s1"]["since"] -= 500
+    pg.click("header.top .phones-btn")
+    pg.wait_for_selector(".ph-finale")
+    assert title(pg) == "Everything you picked is already in your library"
+    assert pg.locator(".ph-see").count() == 0 and pg.locator(".ph-organize").count() == 0
+    only_the_finish(pg)
+    shots(pg, "nothing-new")
+
+
+def test_not_done_while_a_phone_still_has_photos(wifi, tmp_path):
+    pg, ph, rx = wifi
+    rx.QUIET_ADD = 0.5
+    two = Phone(rx, tmp_path, "s2")
+    two.say("sending", total=10, sent=4)
+    ph.say("sending", total=2)
+    ph.send(21, 22)
+    ph.say("done", sent=2)
+    pg.wait_for_function("() => document.querySelector('.ph-phone[data-phase=sending]')")
+    # that phone goes to sleep: still not done, however long it takes
+    rx.phones["s2"]["at"] -= 60
+    pg.wait_for_selector(".ph-phone.stale")
+    for _ in range(40):
+        if rx.in_library == 2:
+            break
+        pg.wait_for_timeout(250)
+    pg.wait_for_timeout(2000)
+    assert pg.locator(".ph-finale").count() == 0
+    # Finish anyway: says what is missing
+    pg.click(".ph-unfocus")
+    pg.click(".ph-finish")
+    pg.wait_for_selector(".ph-finale.partly")
+    assert title(pg) == "Stopped: 2 photos and videos added"
+    assert "6 were not sent yet" in pg.locator(".ph-done-line").inner_text()
+    only_the_finish(pg)
+    pg.wait_for_selector(".ph-see:enabled", timeout=20000)
+    shots(pg, "stopped")
+    pg.click(".ph-more")
+    pg.wait_for_selector(".ph-qr")
+    assert not pg.errors, pg.errors
+
+
+def test_reopened_phone_page_replaces_the_old_one(wifi, tmp_path):
+    pg, ph, rx = wifi
+    rx.QUIET_ADD = 0.5
+    ph.say("sending", total=3)
+    ph.send(31)
+    ph.say("sending", sent=1)
+    rx.phones["s1"]["at"] -= 60
+    again = Phone(rx, tmp_path, "s2")
+    again.say("sending", total=3, have=1)
+    again.send(32, 33)
+    again.say("done", sent=2)
+    pg.wait_for_selector(".ph-finale", timeout=20000)
+    assert title(pg) == "3 photos and videos added"
+    assert pg.locator(".ph-done-line").count() == 0  # the one resent isn't called "already there"
+
+
+def test_failed_files_are_folded_away(wifi):
+    pg, ph, rx = wifi
+    rx.QUIET_ADD = 0.5
+    ph.say("sending", total=4)
+    ph.send(41, 42)
+    rx.errors += [{"name": "IMG_41.JPG", "error": "Busy, tried again."}, {"name": "IMG_43.JPG", "error": "The drive is <full>."},
+                  {"name": "IMG_43.JPG", "error": "The drive is <full>."}]
+    ph.say("done", sent=2, failed=1, have=1)
+    pg.wait_for_selector(".ph-finale.partly", timeout=20000)
+    assert title(pg) == "2 photos and videos added"
+    assert pg.locator(".ph-done-line").inner_text() == "1 was already in your library"
+    assert pg.locator(".ph-errors summary").inner_text() == "1 file didn't copy"
+    assert not pg.locator(".ph-errors ul").is_visible()
+    shots(pg, "failed")
+    pg.click(".ph-errors summary")
+    assert pg.locator(".ph-errors li").all_inner_texts() == ["IMG_43.JPG: The drive is <full>."]
+    assert not pg.errors, pg.errors
+
+
+def test_finish_button_and_videos_only(wifi):
+    pg, ph, rx = wifi
+    ph.send(51, ext="MOV")
+    pg.wait_for_selector(".ph-recv :text('1 received')")
+    pg.focus(".ph-finish")
+    pg.keyboard.press("Enter")
+    pg.wait_for_selector(".ph-finale")
+    assert title(pg) == "1 photo or video added"
+    only_the_finish(pg)
+    assert pg.evaluate("document.activeElement.className") == "ph-done-title"
+    pg.wait_for_selector(".ph-see:enabled", timeout=20000)
+    assert not pg.locator(".ph-finale .ph-adding").is_visible()
+    pg.click(".ph-see")  # the Photos tab leaves videos out, so ask for them
+    pg.wait_for_selector(".cell")
+    pg.click("header.top .phones-btn")  # seen: the page starts fresh
+    pg.wait_for_selector(".ph-qr")
+    assert not pg.errors, pg.errors
+
+
+def test_card_finish_and_import_more(page):  # noqa: F811
+    page.click(".tool-card[data-tool=phones]")
+    page.wait_for_selector(".ph-qr")
+    page.click(".ph-other summary")
+    page.click(".ph-choice[data-mode=cable]")
+    page.wait_for_selector(".ph-go", timeout=15000)
+    page.click(".ph-go")
+    page.wait_for_selector(".ph-finale", timeout=30000)
+    assert title(page) == "4 photos and videos added"
+    only_the_finish(page)
+    assert page.locator(".ph-sources").count() == 0
+    page.wait_for_function("() => { const i = [...document.querySelectorAll('.ph-fan img')]; return i.length > 1 && i.every((x) => x.naturalWidth); }")
+    shots(page, "card")
+    page.click("#tabs button[data-tab=photos]")
+    page.click("header.top .phones-btn")
+    page.wait_for_selector(".ph-finale")  # not acted on yet: still there
+    page.click(".ph-more")
+    page.wait_for_selector(".ph-allin", timeout=15000)
+    assert page.locator(".ph-finale").count() == 0
+    page.click("#tabs button[data-tab=photos]")
+    page.click("header.top .phones-btn")
+    page.wait_for_selector(".ph-allin", timeout=15000)
+    assert not page.errors, page.errors
