@@ -376,9 +376,11 @@ function phWifiPhone(p, w) {
     return card(p.stale ? 'ph-phone-big stale' : 'ph-phone-big', h('div', { class: 'ph-line' }, line), bar, h('div', { class: 'small muted' }, sub),
       p.stale ? h('div', { class: 'ph-warn small' }, `${who} hasn't sent anything for ${phSecs(p.quiet_s)}. Its screen may have turned off: unlock it and keep the page open. If the page was closed, scan the code again and pick the same photos: what's already here is skipped and a half-sent file carries on.`) : null);
   }
-  if (p.phase === 'done' || p.phase === 'stopped') {
+  if (p.phase === 'done' || p.phase === 'stopped' || p.phase === 'finished') {
     const sent = p.sent.toLocaleString();
-    return card('ph-phone-done', `✓ ${who} finished: ${sent} sent` + (p.have ? `, ${p.have.toLocaleString()} were already here` : '') + (p.failed ? `, ${p.failed} didn't make it` : '') + '.');
+    return card('ph-phone-done', `✓ ${who} finished: ${sent} sent` + (p.have ? `, ${p.have.toLocaleString()} were already here` : '') + (p.failed ? `, ${p.failed} didn't make it` : '') + '.',
+      h('div', { class: 'small muted' }, p.phase === 'finished' ? 'The phone is finished. Closing its browser tab gives back the space it used for copies.'
+        : 'When it\'s done, Free up space and finish on the phone gives back the space its browser used for copies.'));
   }
   return null;
 }
