@@ -110,8 +110,9 @@ store it). The app side (offline check, the free Viewer lock, the admin override
   * `store.py` memory / JSON file / DynamoDB
   * `mailer.py` mock outbox / Amazon SES; `emails.py` the email texts
   * `payments.py` mock / Stripe (Checkout Sessions over plain HTTPS, `Stripe-Signature` webhook check)
-* `tools/make_og.py` redraws `site/assets/og.png` (link preview card) and `apple-touch-icon.png` from the logo shapes;
-  run it by hand after a logo change and commit the PNGs.
+* `tools/make_og.py` copies the logo from `brand/` (repository root) into `site/assets/` and redraws `og.png` (link
+  preview card), `apple-touch-icon.png`, `icon-512.png` and `site/favicon.ico`; run it by hand after a logo change
+  and commit the results (needs Playwright with Chromium).
 * `tests/` run with `python -m pytest -q website`.
 
 ### Analytics

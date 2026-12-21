@@ -864,7 +864,7 @@ function showLibrary() {
   put(app(),
     h('header', { class: 'top' },
       h('button', { class: 'logo-btn', title: 'Search home', 'aria-label': 'Search home', onclick: goHome },
-        h('img', { class: 'logo', src: '/logo.svg', alt: '', width: 24, height: 24 })),
+        h('img', { class: 'logo', src: '/favicon.svg', alt: '', width: 24, height: 24 })),
       h('button', { class: 'title', title: 'Search home', onclick: goHome }, S.lib.name || 'Family Photos'),
       h('div', { class: 'search' }, search),
       h('nav', { class: 'tabs', id: 'tabs' }, shownTabs().map(([k, label]) =>
