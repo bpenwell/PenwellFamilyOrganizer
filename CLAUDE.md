@@ -52,7 +52,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     PowerShell Shell.Application script run with `jobs.run`, parsers `parse_devices`/`parse_items`/`parse_copy_line`),
     what's new (`classify`: per-phone ledger `phone_imports`, then `Known`: library incl. archived, photos deleted for good via
     `lineage.origins`, hidden photos only while unlocked; name + size confirmed by `quick_hash` where the file can be read),
-    `USB` background look for cable phones (the page never waits for PowerShell; paused while a phone is read), `Importer` job (staging folder
+    `USB` background look for cable phones (the page never waits for PowerShell; paused while a phone is read;
+    `parse_look` tells ready / trust / locked / nodriver (Windows device list) / error apart, `settle` adds the next thing
+    to try after `STUCK` seconds, `USB.report()` goes into Copy diagnostics), `Importer` job (staging folder
     `<dest>/.kinshelf-incoming`, `Placer` files into `<dest>/<phone>/<YYYY-MM>/`, never overwrites, Live Photo pairs and
     .AAE together, then scans the new folders), `WifiReceiver` (second server on the LAN address only while the page is
     open, token in the URL, phone page + `check` + streamed `upload`, nothing else)

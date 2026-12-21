@@ -42,8 +42,8 @@ const PH_STEPS = {
     label: 'iPhone',
     steps: [
       'Plug the iPhone into this computer with its charging cable.',
-      'Unlock the iPhone. When it asks "Trust This Computer?", tap Trust and type your passcode.',
-      'Keep it unlocked on the Home Screen while it copies. It shows up below in a few seconds.',
+      'Unlock the iPhone. When it asks "Trust This Computer?" (or "Allow this device to access photos and videos?"), tap Trust or Allow and type your passcode.',
+      'Keep it unlocked on the Home Screen while it copies. It shows up below in a few seconds. Still says locked after that? Unplug it and plug it in again while it\'s unlocked.',
     ],
     tips: [
       ['Best quality', 'On the iPhone, open Settings › Apps › Photos (Settings › Photos on older iPhones) and, at the bottom under "Transfer to Mac or PC", pick Keep Originals. Kinshelf reads the original HEIC photos and keeps Live Photos whole. With Automatic, the iPhone converts them to JPG on the way.'],
@@ -135,7 +135,8 @@ function phCable(body, box, info) {
     put(list,
       inf.usb_error ? h('p', { class: 'ph-warn' }, inf.usb_error) : null,
       (inf.waiting || []).map((w) => h('div', { class: 'ph-waiting', 'data-state': w.state },
-        h('b', {}, w.name), h('div', {}, w.message))),
+        h('b', {}, w.name, w.title ? h('span', { class: 'ph-state' }, ` · ${w.title}`) : null), h('div', {}, w.message),
+        w.stuck ? copyDetailsButton(w.error_id || null, 'Copy error details') : null)),
       srcs.map((s) => h('button', { class: 'ph-source' + (PH.source === s.id ? ' on' : ''), 'data-source': s.id, onclick: () => { PH.source = s.id; draw(inf); phPreview(preview, s.id, box); } },
         h('span', { class: 'ph-source-icon', 'aria-hidden': 'true' }, s.kind === 'usb' ? '📱' : '💾'),
         h('span', {}, h('b', {}, s.label || s.name), h('span', { class: 'muted small' }, s.kind === 'usb' ? ' · on the cable' : (s.label || s.name) === s.name ? ' · memory card or drive' : ` · ${s.name}`),
@@ -157,8 +158,8 @@ function phCable(body, box, info) {
     const inf = await api('/api/phones').catch(() => null);
     if (seq !== PH.seq || !box.isConnected) return;
     if (inf) {
-      const was = (PH.info.sources || []).map((s) => s.id + (s.new ?? '')).join() + (PH.info.waiting || []).map((w) => w.name + w.state).join() + (PH.info.usb_checking ? '?' : '') + (PH.info.usb_error || '');
-      const now = (inf.sources || []).map((s) => s.id + (s.new ?? '')).join() + (inf.waiting || []).map((w) => w.name + w.state).join() + (inf.usb_checking ? '?' : '') + (inf.usb_error || '');
+      const was = (PH.info.sources || []).map((s) => s.id + (s.new ?? '')).join() + (PH.info.waiting || []).map((w) => w.name + w.state + (w.stuck ? '!' : '')).join() + (PH.info.usb_checking ? '?' : '') + (PH.info.usb_error || '');
+      const now = (inf.sources || []).map((s) => s.id + (s.new ?? '')).join() + (inf.waiting || []).map((w) => w.name + w.state + (w.stuck ? '!' : '')).join() + (inf.usb_checking ? '?' : '') + (inf.usb_error || '');
       PH.info = inf;
       if (was !== now) draw(inf);
     }
