@@ -28,6 +28,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import secrets
@@ -1383,6 +1384,7 @@ class Importer:
         total = sum(i.size for i in self.items)
         self.ctl = jobs.Job("phone_import", f"Importing from {source.name}", stop=self.stop, unit="bytes")
         self.ctl.total = total
+        self.ctl.note = "getting the first files"
         self.result = {"added": 0, "dupes": 0, "errors": [], "phase": "copying", "folder": self.placer.base_rel,
                        "folders": [], "files": len(self.items), "bytes": total, "source": source.name,
                        "scan": None, "error_id": None}
@@ -1433,7 +1435,8 @@ class Importer:
             for n, (it, staged, err) in enumerate(self.source.fetch(self.items, self.staging, self.ctl), 1):
                 done_bytes += it.size
                 self.ctl.note = f"{n:,} of {len(self.items):,} files"
-                self.ctl.progress(done_bytes, detail=it.name)
+                # a phone copies a whole batch, then hands it over file by file: don't step back to its first file
+                self.ctl.progress(max(done_bytes, self.ctl.done), detail=it.name)
                 if err or not staged:
                     self._fail(it, err or "It didn't copy.")
                     continue
@@ -1620,6 +1623,8 @@ class WifiReceiver:
         self.stop_event = threading.Event()
         self.ctl = jobs.Job("phone_wifi", "Receiving photos over Wi-Fi", stop=self.stop_event, unit="files",
                             can_pause=False)
+        self._left: float | None = None  # seconds left, the same number both screens show (`_sync_job`)
+        self.ctl.eta = lambda: self._left if self.on else None
         self.started = time.time()
         self.phone_seen: float | None = None
         self.last_phone = time.time()
@@ -1751,6 +1756,55 @@ class WifiReceiver:
             out.append(dict(p))
         return out
 
+    def _silent(self, p: dict, t: float) -> float:
+        """Seconds since anything was heard from this phone: its page, or a long file still coming in
+        (call with the lock held)."""
+        busy = any(a["device"] == p["device"] for a in self.active.values())
+        return t - (max(p["at"], self.last_upload) if busy else p["at"])
+
+    @staticmethod
+    def _batch(p: dict) -> tuple[int, int, int, int]:
+        """The pick under way: files, files dealt with, bytes, bytes sent. The phone's other numbers cover
+        everything since its page was opened; the shortcut (whole years) counts files only."""
+        if p.get("batch_total"):
+            return p["batch_total"], p.get("batch_done", 0), p.get("batch_bytes", 0), p.get("batch_bytes_sent", 0)
+        files = max(0, p.get("total", 0) - p.get("skipped", 0))
+        done = p.get("sent", 0) + p.get("failed", 0)
+        if not p.get("bytes_total"):
+            return files, done + p.get("have", 0), 0, 0  # it finds out what's here already as it goes
+        return max(0, files - p.get("have", 0)), done, p["bytes_total"], p.get("bytes_sent", 0)
+
+    def _measure(self, p: dict, t: float) -> None:
+        """How far one phone is and how long it still needs, steady enough to show (call with the lock held)."""
+        files, done, size, sent = self._batch(p)
+        part = sent / size if size else done / files if files else 0.0
+        # a file that starts again sends some of it twice: the bar waits there instead of going back
+        p["_part"] = max(p.get("_part", 0.0), min(1.0, part))
+        dt = t - p["_t"]
+        if dt < 2.0:
+            return
+        b = p.get("bytes_sent", 0)
+        if not p["rate"] or dt <= self.PHONE_STALE:  # the time it was asleep says nothing about its speed
+            now = max(0.0, (b - p["_b"]) / dt)
+            # smoothed over a dozen seconds or so, whatever the time between two reports
+            p["rate"] = p["rate"] + (now - p["rate"]) * (1 - math.exp(-dt / 12)) if p["rate"] else now
+            p["_seen"] = p.get("_seen", 0.0) + dt
+        p["_b"], p["_t"] = b, t
+        if not size or p["rate"] <= 1000 or p.get("_seen", 0.0) < 4:
+            p["_left"] = None
+            return
+        left = max(0, size - sent) / p["rate"]
+        if p.get("_left") is not None:  # count down, and lean towards the new estimate rather than jump to it
+            down = p["_left"] - min(dt, self.PHONE_STALE)
+            left = down + (left - down) * 0.25
+        p["_left"] = max(1.0, left)
+
+    def _secs_left(self, p: dict, t: float) -> int | None:
+        """Seconds left for one phone; None when it isn't known (call with the lock held)."""
+        if p["phase"] != "sending" or p.get("_left") is None or self._silent(p, t) > self.PHONE_STALE:
+            return None
+        return max(1, round(p["_left"] - min(5.0, t - p["_t"])))
+
     def _sync_job(self) -> None:
         """Put what the phones are doing into the job, so the bottom bar shows it on every page."""
         if self.stop_event.is_set():
@@ -1759,20 +1813,21 @@ class WifiReceiver:
         with self.lock:
             busy = self._busy_phones(t)
             active = len(self.active)
+            silent = {p["session"]: self._silent(p, t) for p in busy}
+            left = [self._secs_left(p, t) for p in busy if p["phase"] == "sending"]
         names = sorted({p["device"] for p in busy} or self.devices)
         who = names[0] if len(names) == 1 else f"{len(names)} phones" if names else "the phone"
         sending = [p for p in busy if p["phase"] == "sending"]
         done = total = 0
         unit = "files"
         if sending:
-            files = sum(max(0, p.get("total", 0) - p.get("have", 0) - p.get("skipped", 0)) for p in sending)
-            sent = sum(p.get("sent", 0) for p in sending)
-            if all(p.get("bytes_total") for p in sending):  # the shortcut (whole years) counts files only
-                unit = "bytes"
-                total, done = sum(p["bytes_total"] for p in sending), sum(p.get("bytes_sent", 0) for p in sending)
-            else:
-                total, done = files, sent + sum(p.get("failed", 0) for p in sending)
-            quiet = all(t - p["at"] > self.PHONE_STALE for p in sending) and not active
+            batches = [self._batch(p) for p in sending]
+            files, sent = sum(b[0] for b in batches), sum(b[1] for b in batches)
+            k = 2 if all(b[2] for b in batches) else 0  # the shortcut (whole years) counts files only
+            unit = "bytes" if k else "files"
+            total = sum(b[k] for b in batches)
+            done = sum(max(b[k + 1], round(b[k] * p.get("_part", 0.0))) for b, p in zip(batches, sending))
+            quiet = all(silent[p["session"]] > self.PHONE_STALE for p in sending)
             note = f"{who} went quiet, unlock it to carry on" if quiet else f"{min(files, sent + 1):,} of {files:,}"
         elif busy:
             phases = {p["phase"] for p in busy}
@@ -1793,6 +1848,7 @@ class WifiReceiver:
                 self.ctl._samples.clear()  # bytes and files don't make one speed
             self.ctl.label = f"Importing from {who}"
             self.ctl.note = note
+            self._left = max(left) if left and None not in left else None
             self.ctl.progress(min(done, total), total)
 
     def _add_now(self) -> None:
@@ -1819,7 +1875,8 @@ class WifiReceiver:
     # -- what the phone says it is doing
     PHASES = ("choosing", "preparing", "checking", "held", "sending", "done", "picker_failed", "cancelled", "stopped",
               "finished")
-    NUMS = ("total", "bytes_total", "sent", "bytes_sent", "have", "failed", "skipped")
+    NUMS = ("total", "bytes_total", "sent", "bytes_sent", "have", "failed", "skipped",
+            "batch_total", "batch_done", "batch_bytes", "batch_bytes_sent")
 
     def phone_state(self, data: dict, device: str) -> dict:
         """The phone page reports where it is (`state`); the answer is the computer's side of it."""
@@ -1835,7 +1892,7 @@ class WifiReceiver:
             phase = str(data.get("phase") or cur["phase"])
             if phase in self.PHASES and phase != cur["phase"]:
                 cur["phase"], cur["since"] = phase, t
-                cur["_b"], cur["_t"] = cur.get("bytes_sent", 0), t
+                cur["_part"], cur["_left"], cur["_seen"], cur["_b"] = 0.0, None, 0.0, None  # a new batch, its own bar
             for k in self.NUMS:
                 if k in data:
                     try:
@@ -1844,16 +1901,15 @@ class WifiReceiver:
                         pass
             if "label" in data:
                 cur["label"] = str(data.get("label") or "")[:80]
-            # bytes a second, smoothed (the phone's own count: it knows what it has sent)
-            b = cur.get("bytes_sent", 0)
-            if cur["phase"] == "sending" and t - cur["_t"] >= 2.0:
-                r = max(0.0, (b - cur["_b"]) / (t - cur["_t"]))
-                cur["rate"] = r if not cur["rate"] else cur["rate"] * 0.6 + r * 0.4
-                cur["_b"], cur["_t"] = b, t
             cur["at"] = t
+            if cur["_b"] is None:  # what it starts with (half-sent files carry on) wasn't sent just now
+                cur["_b"], cur["_t"] = cur.get("bytes_sent", 0), t
+            if cur["phase"] == "sending":
+                self._measure(cur, t)  # from the phone's own count: it knows what it has sent
+            left = self._secs_left(cur, t)
             self.last_phone = t
         self._sync_job()
-        return self.phone_side()
+        return {**self.phone_side(), "secs_left": left}  # the phone shows the same time left as the computer
 
     def phone_side(self) -> dict:
         """What the phone page shows about the computer."""
@@ -1869,17 +1925,18 @@ class WifiReceiver:
         t = time.time()
         out = []
         with self.lock:
-            items = [dict(v) for v in self.phones.values()]
-        for p in sorted(items, key=lambda v: v["at"], reverse=True):
+            items = [{**v, "_quiet": self._silent(v, t), "_secs": self._secs_left(v, t)} for v in self.phones.values()]
+        # newest first, by when each began its step: by last report, two phones would keep swapping places
+        for p in sorted(items, key=lambda v: v["since"], reverse=True):
             if p["phase"] in ("done", "cancelled", "finished") and t - p["at"] > 120:
                 continue  # an old finished pick: the received list says what came of it
-            left = max(0, p.get("bytes_total", 0) - p.get("bytes_sent", 0))
-            secs = round(left / p["rate"]) if p["phase"] == "sending" and p.get("rate", 0) > 1000 else None
+            files, done, size, sent = self._batch(p)
             out.append({k: p.get(k, 0) for k in self.NUMS} | {
                 "session": p["session"], "device": p["device"], "phase": p["phase"], "label": p.get("label", ""),
-                "for_s": round(t - p["since"]), "quiet_s": round(t - p["at"]), "secs_left": secs,
-                "rate": round(p.get("rate", 0)),
-                "stale": p["phase"] in ("sending", "checking") and t - p["at"] > self.PHONE_STALE})
+                "for_s": round(t - p["since"]), "quiet_s": round(p["_quiet"]), "secs_left": p["_secs"],
+                "rate": round(p.get("rate", 0)), "pct": round(p.get("_part", 0.0) * 100, 1),
+                "batch_total": files, "batch_done": done, "batch_bytes": size, "batch_bytes_sent": sent,
+                "stale": p["phase"] in ("sending", "checking") and p["_quiet"] > self.PHONE_STALE})
         return out
 
     def placer_for(self, device: str) -> Placer:
@@ -2044,7 +2101,8 @@ class WifiReceiver:
             if p["heic"]:  # HEIC came through as it is, so the JPGs were JPGs on the phone too
                 p["copies"] = 0
             # the Shortcut doesn't say when it's cut off (phone locked, Shortcuts closed): call it paused
-            p["quiet"] = p["phase"] == "sending" and time.time() - p.get("last", p.get("started", time.time())) > 90
+            p["quiet"] = p["phase"] == "sending" and \
+                time.time() - max(p.get("last", p.get("started", time.time())), self.last_upload) > 90
         seen = self.shortcut_seen
         return {"counts": [{"year": int(y), "count": n} for y, n in sorted(counts.items(), reverse=True)],
                 "counted": self.counted_at is not None, "plan": p,
@@ -2442,13 +2500,37 @@ details summary { padding: 6px 0; }
 .pc:empty { display:none; }
 .spin { width:18px; height:18px; border-radius:50%; border:3px solid var(--line); border-top-color: var(--accent); animation: spin 0.9s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
+/* progress and waiting */
+.step { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--accent); }
+.step:empty, #lost:empty { display: none; }
+#summary, #wait-title { display: block; font-size: 20px; font-weight: 600; line-height: 1.3; }
+#detail, #wait-time { font-variant-numeric: tabular-nums; }
+#wait-time { margin: 4px 0 0; }
+#wait-time:empty { display: none; }
+.bar { position: relative; }
+.bar.wait i { visibility: hidden; }
+.bar i { position: relative; overflow: hidden; }
+.bar.wait::after, .bar.moving i::after { content: ""; position: absolute; inset: 0; width: 40%; animation: sweep 1.8s ease-in-out infinite; }
+.bar.wait::after { background: linear-gradient(90deg, transparent, var(--accent), transparent); }
+.bar.moving i::after { background: linear-gradient(90deg, transparent, rgba(255,255,255,.5), transparent); }
+@keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+.bar.still i { opacity: .5; }
+#lost { font-weight: 600; }
+@media (prefers-reduced-motion: reduce) {
+  .bar i { transition: none; }
+  .bar.moving i::after { display: none; }
+  .bar.wait::after { animation: none; width: 100%; background: var(--accent); opacity: .35; }
+}
 </style></head><body>
 <div class="brand">Hand-Down Drive</div>
 <h1>Send photos to the computer</h1>
 <p class="muted">They go straight to the family photo drive. Nothing is deleted from this phone.</p>
 
 <div class="card hide" id="waiting">
-  <div class="row"><span class="spin" aria-hidden="true"></span><b id="wait-title">Choose your photos…</b></div>
+  <p class="step" id="wait-step"></p>
+  <b id="wait-title" role="status">Choose your photos…</b>
+  <p class="muted" id="wait-time"></p>
+  <div class="bar wait" style="margin-top:12px" aria-hidden="true"><i></i></div>
   <p class="muted" id="wait-detail">After you tap <b>Add</b>, the phone makes a copy of every photo you picked before
     it hands them to this page. With a few hundred photos, or with videos, that can take a few minutes. Keep this
     page open and the screen on.</p>
@@ -2466,9 +2548,12 @@ details summary { padding: 6px 0; }
 </div>
 
 <div class="card hide" id="progress">
+  <p class="step" id="step" role="status"></p>
   <div id="summary">Getting ready…</div>
-  <div class="bar" style="margin-top:10px"><i id="overall"></i></div>
+  <div class="bar" id="bar" style="margin-top:10px" role="progressbar" aria-label="Sending" aria-valuemin="0" aria-valuemax="100"><i id="overall"></i></div>
   <p class="muted" id="detail"></p>
+  <p id="lost" role="status"></p>
+  <p class="muted small hide" id="keepopen">Keep this page open and the screen on.</p>
   <p class="pc" id="pc"></p>
   <button class="second hide" id="retry">Try the failed ones again</button>
   <ul class="files" id="list" hidden></ul>
@@ -2599,8 +2684,27 @@ let pc = null;             // the computer's side, from the last `state` answer
 let lastReport = 0;
 let reportTimer = null;
 let drawQueued = false;
-const fmt = (n) => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
-const mmss = (s) => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : s >= 90 ? `${Math.round(s / 60)} min` : `${Math.max(1, Math.round(s))} s`;
+// sizes, times and step names as the computer's page writes them, so both screens read the same
+function fmt(n) {
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return `${n.toFixed(n < 10 && i ? 1 : 0)} ${u[i]}`;
+}
+function mmss(s) {
+  const m = Math.round(s / 60);
+  if (s < 90) return Math.round(s) === 1 ? '1 second' : `${Math.round(s)} seconds`;
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+function timeLeft(s) {
+  if (s == null) return '';
+  const m = Math.round(s / 60);
+  if (s < 60) return 'less than a minute left';
+  return m < 60 ? `about ${m} min left` : m % 60 ? `about ${Math.floor(m / 60)} h ${m % 60} min left` : `about ${m / 60} h left`;
+}
+const STEPS = ['Pick on the phone', 'Phone gets them ready', 'Sending', 'Adding to your library', 'Done'];
+const stepText = (i) => `Step ${i + 1} of ${STEPS.length} · ${STEPS[i]}`;
+const say = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };  // read out only when it changes
 
 function row(f) {
   const li = document.createElement('li');
@@ -2638,6 +2742,25 @@ function counts() {
   return { total, done, sent, have, failed, left, skipped };
 }
 
+// the files picked last (or tried again): each batch has its own bar, however many went before it on this page
+let peak = 0;              // how far this batch's bar has been: it waits there while part of a file is sent again
+function newBatch() {
+  // while others are still being sent, what's waiting joins their batch
+  queue.forEach((f) => { if (f.state === 'waiting') f.past = false; else if (!workers) f.past = true; });
+  if (!workers) peak = 0;
+}
+function batch() {
+  let files = 0, done = 0, bytes = 0, sent = 0;
+  for (const f of queue) {
+    if (f.past || f.state === 'have' || f.state === 'skipped') continue;
+    files++;
+    bytes += f.file.size;
+    sent += f.state === 'done' ? f.file.size : f.sent || 0;
+    if (f.state === 'done' || f.state === 'failed') done++;
+  }
+  return { files, done, bytes, sent };
+}
+
 // ---- the page and the computer tell each other where they are
 async function report(now) {
   const t = Date.now();
@@ -2647,7 +2770,8 @@ async function report(now) {
   }
   lastReport = t;
   const c = counts();
-  const body = { session, phase, label, total: heldTotal || queue.length, bytes_total: c.total, sent: c.sent, bytes_sent: c.done,
+  const b = batch();
+  const body = { session, phase, label, batch_total: b.files, batch_done: b.done, batch_bytes: b.bytes, batch_bytes_sent: b.sent, total: heldTotal || queue.length, bytes_total: c.total, sent: c.sent, bytes_sent: c.done,
     have: c.have, failed: c.failed, skipped: c.skipped };
   try {
     const r = await fetch('state', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -2663,12 +2787,41 @@ setInterval(() => {
   if (pickOpened) waitingText();
 }, 1500);
 
+let readySince = 0;        // when the phone began handing over the picked photos (as far as this page can tell)
 function waitingText() {
-  const s = Math.round((Date.now() - pickOpened) / 1000);
-  if (s > 20) {
-    if (phase === 'choosing') setPhase('preparing');
-    $('wait-title').textContent = `Waiting for the phone to hand over the photos… (${mmss(s)})`;
-  }
+  if (Date.now() - pickOpened > 20000 && phase === 'choosing') { readySince = Date.now(); setPhase('preparing'); }
+  const ready = phase === 'preparing';
+  say('wait-step', stepText(ready ? 1 : 0));
+  say('wait-title', ready ? 'Getting the photos ready to send…' : 'Choose your photos…');
+  say('wait-time', ready ? `${mmss(Math.max(1, (Date.now() - readySince) / 1000))} so far` : '');
+}
+
+const hideChoices = () => ['pick', 'finish', 'opt-tip', 'batch-tip', 'retry', 'keepopen'].forEach((id) => { if ($(id)) $(id).classList.add('hide'); });
+// picked, not sending yet: which of them are new, and are they the originals? Both take a moment with many photos
+function drawChecking(text) {
+  $('progress').classList.remove('hide');
+  hideChoices();
+  $('list').hidden = true;
+  say('step', stepText(2));
+  say('summary', text);
+  say('detail', '');
+  say('pc', '');
+  $('bar').className = 'bar wait';
+  $('bar').removeAttribute('aria-valuenow');
+}
+function drawSending(c) {
+  const b = batch();
+  const lost = typeof offline !== 'undefined' && offline;
+  peak = Math.max(peak, b.bytes ? Math.min(100, (b.sent / b.bytes) * 100) : 0);
+  const at = `${Math.min(b.files, b.done + 1).toLocaleString()} of ${b.files.toLocaleString()}`;
+  say('step', stepText(2));
+  say('summary', lost ? `Paused at ${at}` : `Sending ${at}`);
+  $('bar').className = 'bar ' + (lost ? 'still' : peak ? 'moving' : 'wait');
+  $('bar').setAttribute('aria-valuenow', Math.round(peak));
+  $('overall').style.width = peak + '%';
+  say('detail', [`${Math.round(peak)}%`, `${fmt(b.sent)} of ${fmt(b.bytes)}`, lost || !pc ? '' : timeLeft(pc.secs_left),
+    c.have ? `${c.have.toLocaleString()} already on the computer` : ''].filter(Boolean).join(' · '));
+  say('lost', lost ? 'Lost the connection. Carrying on by itself when it\'s back.' : '');
 }
 
 // ---- finished: the iPhone keeps its own copy of every picked photo for this tab (WebKit removes them only
@@ -2710,17 +2863,20 @@ function drawNow() {
   if (!queue.length) return;
   const c = counts();
   showFinish(c);
+  if (heldTotal) { hideChoices(); return; }  // checking a new pick, or asking about it: that's what shows, not the last one
+  $('keepopen').classList.toggle('hide', !c.left);
   // one step at a time: while sending there is only the progress; afterwards, Upload more or Free up space
   $('pick').classList.toggle('hide', c.left > 0 || finished);
   $('batch-tip').classList.add('hide');
   $('list').hidden = !queue.some((f) => !f.li.hidden);
-  const n = queue.length - c.have - c.skipped;
-  $('overall').style.width = (!c.left || !c.total ? 100 : Math.min(100, (c.done / c.total) * 100)) + '%';
   $('retry').classList.toggle('hide', !c.failed || c.left > 0);
   if (c.left) {
-    $('summary').textContent = `Sending ${Math.min(n, c.sent + 1).toLocaleString()} of ${n.toLocaleString()}…`;
-    $('detail').textContent = `${fmt(c.done)} of ${fmt(c.total)}` + (c.have ? ` · ${c.have.toLocaleString()} already on the computer` : '');
+    drawSending(c);
   } else {
+    $('overall').style.width = '100%';
+    $('bar').className = 'bar';
+    say('step', '');
+    say('lost', '');
     $('summary').innerHTML = '';
     const d = document.createElement('div'); d.className = 'done';
     d.textContent = c.failed ? `${c.sent} sent, ${c.failed} didn't make it` : 'Done! ✓';
@@ -2748,9 +2904,9 @@ $('pick').addEventListener('click', () => {
   pickOpened = Date.now();
   $('finish').classList.add('hide');
   $('pickfail').classList.add('hide');
-  $('wait-title').textContent = 'Choose your photos…';
   $('waiting').classList.remove('hide');
   setPhase('choosing');
+  waitingText();
 });
 function pickClosed() {
   pickOpened = 0;
@@ -2825,6 +2981,7 @@ async function worker() {
   }
 }
 function pump() {
+  newBatch();
   if (queue.some((f) => f.state === 'waiting')) setPhase('sending');
   const want = Math.min(PARALLEL, queue.filter((f) => f.state === 'waiting').length);
   while (workers < want) worker();  // worker() counts itself before its first wait
@@ -2874,7 +3031,7 @@ async function findCopies(files) {
   return found;
 }
 let timesHeld = 0;
-let heldTotal = 0;         // picked, but held back until the family chooses
+let heldTotal = 0;         // picked, but not in the queue yet: being checked, or held back until the family chooses
 let copiesOk = false;      // "Send these anyway" was tapped: don't ask again on this page
 function askCopies(found) {
   timesHeld++;
@@ -2916,12 +3073,14 @@ async function addFiles(files, why) {
   $('pick').textContent = 'Upload more';
   $('years').classList.add('hide');
   window.scrollTo({ top: 0, behavior: 'smooth' });
-  $('summary').textContent = `Checking which of ${files.length.toLocaleString()} the computer already has…`;
+  heldTotal = files.length;  // the computer hears how many were picked
+  drawChecking(`Checking which of ${files.length.toLocaleString()} are new…`);
   setPhase('checking');
   let info = [];
   try { info = await check(files); } catch (err) { info = files.map(() => ({ have: false, offset: 0, ok: true })); }
   if (!copiesOk) {
     const fresh = files.filter((f, i) => !(info[i] || {}).have && (info[i] || {}).ok !== false);
+    if (ios && fresh.length) drawChecking('Checking that they\'re the originals…');
     const found = await findCopies(fresh);
     if (found.photos || found.videos) {
       heldTotal = files.length;
@@ -2931,6 +3090,7 @@ async function addFiles(files, why) {
       if (!send) return;  // choosing again: these are let go, nothing was sent
     }
   }
+  heldTotal = 0;
   $('opt-tip').classList.add('hide');
   const frag = document.createDocumentFragment();
   const list = $('list');
