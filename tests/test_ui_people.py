@@ -39,13 +39,18 @@ def test_sort_faces_pick_and_name_then_move(page):
     assert dlg.is_visible()
     assert dlg.locator(".picked-strip .mini").count() == 2
     # bigger faces
-    dlg.locator("input[type=range]").fill("152")  # a value the slider can stop at
+    dlg.locator("input[type=range]").fill("152")
     assert dlg.locator(".sorter-face").first.bounding_box()["width"] > 140
     dlg.locator(".sorter-side input[type=text]").fill("Alex")
     dlg.locator("button:has-text('Name selected')").click()
     _toast(page, "Named 2 faces Alex")
     page.wait_for_function("document.querySelectorAll('.sorter-modal .sorter-face').length < 4")
-    dlg.locator("button:has-text('Done')").click()
+    # it closes with an ✕ in the top right; there is no "Done" to mistake for saving the selection
+    assert dlg.locator("button:has-text('Done')").count() == 0
+    x, box = dlg.locator("button[aria-label=Close]").bounding_box(), dlg.bounding_box()
+    assert x["y"] - box["y"] < 40 and box["x"] + box["width"] - (x["x"] + x["width"]) < 40
+    dlg.locator("button[aria-label=Close]").click()
+    dlg.wait_for(state="detached")
     page.wait_for_selector("tr[data-person='Alex']")
     # Alex's faces: move one to someone else; the photo's tag follows
     page.locator("tr[data-person='Alex'] td:nth-child(4) button").click()
