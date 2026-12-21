@@ -930,7 +930,7 @@ def list_plans() -> list[dict]:
 def events_list(params: dict) -> list[dict]:
     lib = STATE.require_lib()
     status = (params.get("status") or [None])[0]
-    sql = ("SELECT e.*, (SELECT id FROM photos p WHERE p.event_id=e.id AND p.thumb IS NOT NULL AND p.status!='archived' ORDER BY p.taken_at LIMIT 1) AS cover_id"
+    sql = ("SELECT e.*, (SELECT id FROM photos p WHERE p.event_id=e.id AND p.thumb IS NOT NULL AND p.status NOT IN ('missing','archived') ORDER BY p.taken_at LIMIT 1) AS cover_id"
            " FROM events e WHERE e.photo_count > 0")
     args = []
     if status:
@@ -2035,6 +2035,7 @@ def _suggest_vocab(lib: Library) -> list[dict]:
     rows = c.execute(
         "SELECT t.grp, t.name, COUNT(pt.photo_id) n, p.aliases FROM tags t"
         " JOIN photo_tags pt ON pt.tag_id = t.id AND pt.status != 'rejected'"
+        " AND NOT EXISTS (SELECT 1 FROM photos lp WHERE lp.id=pt.photo_id AND lp.status IN ('missing','archived'))"
         " LEFT JOIN people p ON t.grp = 'People' AND p.name = t.name COLLATE NOCASE"
         " GROUP BY t.id"
     ).fetchall()
