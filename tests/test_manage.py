@@ -146,3 +146,19 @@ def test_blurry_list_shows_how_blurry_and_filters(base):
     assert all(x["people"] for x in ppl["items"]) and not any(x["people"] for x in nop["items"])
     ids = json.loads(call(base, "/api/blurry?ids=1")[1])["ids"]
     assert sorted(ids) == sorted(x["id"] for x in r["items"])
+
+
+def test_manage_counts_the_guided_steps(base):
+    """The checklist on Manage also counts events Claude wants checked and faces still to name."""
+    from familyphotos import server as srv_mod
+
+    m = manage(base)
+    assert m["events_review"] == 0
+    assert m["faces_groups"] is None  # faces never turned on: no "Name faces" step
+    lib = srv_mod.STATE.require_lib()
+    with lib.conn() as c:
+        c.execute("UPDATE events SET status='review' WHERE id=(SELECT MIN(id) FROM events)")
+    assert manage(base)["events_review"] == 1
+    lib.meta_set("faces_enabled", "1")
+    m = manage(base)
+    assert m["faces_groups"] == 0 and m["faces_guesses"] == 0
