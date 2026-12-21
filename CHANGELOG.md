@@ -2,6 +2,14 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.8.1 — 2026-12-21
+
+A photo you turn in the viewer now stays turned everywhere straight away: the tile on the Photos tab behind the viewer changes as soon as you turn it, instead of staying sideways until the app is opened again. A turn is also kept when another program touches the photo file (for example to add a rating) and the next scan reads it again, as long as the picture itself is the same. On Check Claude's suggestions, each photo now asks one big, easy-to-read question ("Is it home?"), and the small "Also tagged" list under it is gone, because it made Keep and Remove look like they were about those other tags.
+
+- Check Claude's suggestions: the "Is it …?" question is about twice its old size, and the big view of a photo asks the same single question.
+- Rotation: "Save rotation to the file" also updates the tiles already on the page.
+- Fix the date: a date Kinshelf can't read now shows in red right under the box, and the box turns red, instead of a note at the bottom of the screen that was easy to miss.
+
 ## 2.8.0 — 2026-12-21
 
 Duplicates and Blurry photos have a new Swipe review: one set at a time, full screen, every photo of the set side by side as big as the screen allows. Press 1, 2, 3… to keep that photo and send the rest of the set away, or Enter to keep the suggested one; the button at the top (or M) switches whether the rest are archived or deleted for good, and archiving is the default. Nothing changes on the drive while you swipe: Z undoes any call, and Done shows what will happen before anything is archived or deleted. The pictures on the Duplicates and Blurry photos pages now fill the width of the window, with a size slider to make them bigger or smaller, and look-alikes that are 98% alike or more are now listed in the middle Duplicates tab with the same-picture sets.

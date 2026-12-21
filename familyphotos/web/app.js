@@ -112,6 +112,14 @@ function thumbSrc(id, thumb, large) {
   const v = (String(thumb || '').split('/').pop() || '').replace(/\.jpg$/, '').slice(0, 8) + (BUST[id] || '');
   return `/thumb/${id}?${large ? 's=l&' : ''}v=${v}`;
 }
+// a photo's preview changed (turned, rotated): every tile of it already on the page shows the new one
+function swapThumbs(id, thumb) {
+  document.querySelectorAll(`img[src*="/thumb/${id}?"]`).forEach((img) => {
+    const u = new URL(img.src, location.href);
+    if (u.pathname !== `/thumb/${id}`) return;
+    img.src = thumbSrc(id, thumb, u.searchParams.get('s') === 'l');
+  });
+}
 // the full photo: its address changes with its preview (a crop, a rotation or a turn for viewing makes a new one),
 // so a picture the browser kept from before isn't shown again
 const mediaSrc = (id, thumb) => {
@@ -1591,6 +1599,7 @@ function addRotate(v, it, media, d) {
     base = r.view_turns;
     it.thumb = r.thumb; it.view_turns = r.view_turns;  // the grid and lists show the turned preview
     d.view_turns = r.view_turns;
+    swapThumbs(it.id, r.thumb);  // tiles already on the page behind the viewer, too
   }); };
   const turn = (k) => { viewerTurns += k; show(); remember(); };
   const save = async (btn, t) => {
@@ -1601,6 +1610,7 @@ function addRotate(v, it, media, d) {
     it.view_turns = 0;
     if (r.width) { it.width = r.width; it.height = r.height; }
     BUST[it.id] = Date.now().toString(36);
+    swapThumbs(it.id, it.thumb);
     toast('Rotated. The original is in _PhotoLibrary\\backups, and "Put the original back" undoes it.');
     renderViewer();
   };
@@ -1882,43 +1892,13 @@ async function viewReview(v) {
       toastAction(accept ? `Kept "${short}".` : `Removed "${short}" from that photo.`, 'Undo', undo);
       return true;
     };
-    const chips = (it, redraw) => it.other_tags.length ? it.other_tags.map((t) => {
-      const removed = t.status === 'removed';
-      const title = removed ? `${t.grp}: you removed this. Put it back?` : `${t.grp}${t.source === 'claude' ? `, from Claude (${Math.round(t.confidence * 100)}% sure)` : t.source === 'user' ? ', added by family' : ', from the file'}${t.status === 'review' ? '. Claude wasn\'t sure about this one either.' : ''}`;
-      return h('span', { class: 'rv-chip' + (t.status === 'review' ? ' unsure' : '') + (removed ? ' removed' : ''), title },
-        h('span', { class: 'rv-chip-name' }, t.name.split('/').pop()),
-        removed
-          ? h('button', { class: 'rv-putback', 'aria-label': `Put ${t.name} back`, title: 'Put this tag back', onclick: async () => {
-            const r = await apiQuiet('/api/review/putback', { photo_id: it.photo_id, tag_id: t.id });
-            if (!r) return;
-            t.status = r.status || 'ok';
-            setReviewCount(r.remaining); counter.textContent = r.remaining.toLocaleString();
-            redraw();
-          } }, '↺')
-          : [t.status === 'review' ? h('button', { class: 'rv-chip-yes', 'aria-label': `Keep ${t.name}`, title: 'Claude wasn\'t sure. Keep this tag?', onclick: async () => {
-            const r = await decide([{ photo_id: it.photo_id, tag_id: t.id, accept: true }]);
-            if (r) { t.status = 'ok'; t.source = 'user'; redraw(); }
-          } }, '✓') : null,
-          h('button', { 'aria-label': `Remove ${t.name}`, title: 'Remove this tag from this photo (you can put it back)', onclick: async () => {
-            const was = t.status;
-            t.status = 'removed'; redraw();  // crossed out at once, with a way back
-            const r = await apiQuiet('/api/review/remove', { photo_id: it.photo_id, tag_id: t.id });
-            if (!r) { t.status = was; redraw(); return; }
-            setReviewCount(r.remaining); counter.textContent = r.remaining.toLocaleString();
-          } }, '×')]);
-    }) : h('span', { class: 'small muted' }, 'No other tags');
     const look = (it) => {
       const list = g.items.filter((x) => { const el = tileOf.get(x); return !el || el.isConnected; });
       quickLook(list, Math.max(0, list.indexOf(it)), {
         src: (x) => thumbSrc(x.photo_id, x.thumb, true),
         full: (x) => (asItem(x).kind === 'photo' ? mediaSrc(x.photo_id, x.thumb) : null),
-        caption: (x) => {
-          const other = h('div', { class: 'rv-others ql-chips' });
-          const redraw = () => { put(other, chips(x, () => { redraw(); drawTile(x); })); };
-          redraw();
-          return [h('div', {}, h('b', {}, isEvent ? `Does this belong to "${g.name}"?` : `Is "${short}" right for this photo?`),
-            h('span', { class: 'muted' }, ` · ${Math.round(x.confidence * 100)}% sure · ${x.taken_at ? fmtDate(x.taken_at) : 'no date'}`)), other];
-        },
+        caption: (x) => h('div', {}, h('b', {}, isEvent ? `Does this belong to "${g.name}"?` : `Is "${short}" right for this photo?`),
+          h('span', { class: 'muted' }, ` · ${Math.round(x.confidence * 100)}% sure · ${x.taken_at ? fmtDate(x.taken_at) : 'no date'}`)),
         actions: (x, done) => [
           h('button', { class: 'rv-yes', title: 'Key K', onclick: async () => { if (await act(x, true)) done(true); } }, isEvent ? '✓ Belongs' : `✓ Keep "${short}"`),
           h('button', { class: 'rv-no', title: 'Key X', onclick: async () => { if (await act(x, false)) done(true); } }, isEvent ? '✕ Doesn\'t belong' : `✕ Not "${short}"`),
@@ -1933,25 +1913,19 @@ async function viewReview(v) {
         },
       });
     };
-    const drawers = new Map();
-    const drawTile = (it) => { const f = drawers.get(it); if (f) f(); };
     const tile = (it) => {
       const el = h('div', { class: 'rv-tile' });
       tileOf.set(it, el);
       const pct = Math.round(it.confidence * 100);
-      const others = h('div', { class: 'rv-others' });
-      const drawOthers = () => put(others, chips(it, drawOthers));
-      drawers.set(it, drawOthers);
-      drawOthers();
       add(el,
         h('button', { class: 'rv-img', title: 'See it bigger (then K keeps, X removes, arrows move on)', onclick: () => look(it) },
           it.thumb ? h('img', { src: thumbSrc(it.photo_id, it.thumb), alt: '', loading: 'lazy', decoding: 'async' }) : h('div', { class: 'noimg' }, it.path.split('/').pop()),
           h('span', { class: 'rv-zoom', 'aria-hidden': 'true' }, '⤢')),
         h('div', { class: 'rv-meta' },
           h('div', { class: 'rv-conf', title: `Claude was ${pct}% sure this tag fits` }, h('i', { style: { width: `${pct}%` } })),
-          h('span', { class: 'small muted' }, `${pct}% sure · ${it.taken_at ? it.taken_at.slice(0, 4) : 'no date'}`),
-          h('div', { class: 'small muted' }, 'Also tagged:'), others),
-        h('div', { class: 'rv-ask small' }, isEvent ? 'Belongs to this event?' : h('span', {}, 'Is it ', h('b', {}, short), '?')),
+          h('span', { class: 'small muted' }, `${pct}% sure · ${it.taken_at ? it.taken_at.slice(0, 4) : 'no date'}`)),
+        h('div', { class: 'rv-ask', title: isEvent ? `Does it belong to "${g.name}"?` : `Is it ${short}?` },
+          isEvent ? 'Belongs to this event?' : h('span', {}, 'Is it ', h('b', {}, short), '?')),
         h('div', { class: 'rv-actions' },
           h('button', { class: 'rv-yes', title: isEvent ? `Keep it in "${g.name}"` : `Keep "${short}" on this photo`, onclick: () => act(it, true) }, isEvent ? '✓ Belongs' : '✓ Keep'),
           h('button', { class: 'rv-no', title: isEvent ? `Take it out of "${g.name}"` : `Remove "${short}" from this photo`, onclick: () => act(it, false) }, '✕ Remove')));
@@ -2207,17 +2181,34 @@ async function fixDateDialog(ids, after) {
   const typed = h('input', { type: 'text', placeholder: 'July 1987, July 4 1987, 7/4/1987 or 1987', 'aria-label': 'Date' });
   const saysAs = h('div', { class: 'small muted fd-says', 'aria-live': 'polite' }, 'You can type it the way you\'d say it: "Summer 1998" and "Christmas 1998" work too.');
   let parsed = null;
-  const check = debounce(async () => {
+  // a date it can't read is shown in red right under the box, and the box itself turns red (2.8.1: the note
+  // at the bottom of the screen was easy to miss)
+  const bad = (msg) => {
+    put(saysAs, '⚠ ', msg);
+    saysAs.className = 'fd-says fd-bad';
+    saysAs.setAttribute('role', 'alert');
+    typed.classList.add('fd-bad-input');
+    typed.setAttribute('aria-invalid', 'true');
+  };
+  const notBad = (cls) => {
+    saysAs.className = cls;
+    saysAs.removeAttribute('role');
+    typed.classList.remove('fd-bad-input');
+    typed.removeAttribute('aria-invalid');
+  };
+  const parse = async () => {
     const q = typed.value.trim();
     parsed = null;
-    if (!q) { put(saysAs, 'You can type it the way you\'d say it: "Summer 1998" and "Christmas 1998" work too.'); saysAs.className = 'small muted fd-says'; return; }
+    if (!q) { put(saysAs, 'You can type it the way you\'d say it: "Summer 1998" and "Christmas 1998" work too.'); notBad('small muted fd-says'); return null; }
     const r = await apiRaw(`/api/date-parse?q=${encodeURIComponent(q)}`).catch(() => null);
-    if (!r || typed.value.trim() !== q) return;
-    if (r.error) { put(saysAs, r.error); saysAs.className = 'small warn fd-says'; return; }
+    if (!r || typed.value.trim() !== q) return null;
+    if (r.error) { bad(r.error); return null; }
     parsed = r.date;
     put(saysAs, 'Saves as ', h('b', {}, r.label), r.date.length < 10 ? ' (the day isn\'t known, so it sorts at the start of it)' : '');
-    saysAs.className = 'small fd-says ok';
-  }, 200);
+    notBad('small fd-says ok');
+    return parsed;
+  };
+  const check = debounce(parse, 200);
   typed.addEventListener('input', check);
   typed.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveTyped(); } });
   const many = ids.length > 1 ? ` (and ${ids.length - 1} more)` : '';
@@ -2232,10 +2223,12 @@ async function fixDateDialog(ids, after) {
       if (u) { toast('Put the old date back.'); if (after) after(); }
     });
   };
-  const saveTyped = () => {
+  const saveTyped = async () => {
     const v = typed.value.trim();
-    if (!v) { toast('Pick a photo above or type a date.'); typed.focus(); return; }
-    save({ date: parsed || v });
+    if (!v) { bad('Type a date here, or pick a photo below to copy its date.'); typed.focus(); return; }
+    const d = parsed || await parse();
+    if (!d) { if (!typed.classList.contains('fd-bad-input')) bad('That date couldn\'t be read. Try "July 1987" or "7/4/1987".'); typed.focus(); return; }
+    save({ date: d });
   };
   const rows = sug.suggestions.map((x) => h('div', { class: 'fd-row' },
     x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: '', loading: 'lazy' }) : h('div', { class: 'fd-noimg' }),
