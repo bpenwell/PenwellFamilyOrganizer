@@ -127,7 +127,7 @@ def test_refresh_job_opens_no_photos(lib):
 
     job = FaceJob(Library(lib.drive_root, lib.lib_dir), engine_factory=Boom, refresh_only=True).start()
     job._thread.join(30)
-    assert job.state == "done" and "up to date" in job.message
+    assert job.state == "done" and "Re-matched" in job.message and job.result is not None
     assert lib.meta_get("faces_state", "") == "done"  # a refresh never asks to be carried on after a restart
 
 
@@ -153,3 +153,32 @@ def test_people_details_links_and_map(lib):
     people.delete(lib, "Sam")
     assert [x["other"] for x in people.details(lib, "Alex")["links"]] == ["Mom"]
     assert people.details(lib, "Alex")["location"] == "Maine"
+
+
+def test_corrections_are_learned_and_counted(lib):
+    """Naming faces matches the others straight away and says how many more it found; a re-match says what
+    changed and resets the "corrections since" count shown on Find faces."""
+    run_faces(lib)
+    gid = group_of(lib, face_ids(lib, LAKE2, 0))
+    members = [f["id"] for f in faces.group_faces(lib, gid)]
+    r = faces.name_faces(lib, members[:2], "Alex")
+    assert r["new_auto"] == len(members) - 2  # the rest of the group, newly recognized
+    assert faces.summary(lib)["edits_since_rematch"] == 2
+    again = faces.match_all(lib)  # nothing new taught: nothing changes
+    assert again["new_auto"] == 0 and again["new_suggested"] == 0 and again["dropped"] == 0
+    out = faces.not_person(lib, members[2:3], "Alex")
+    assert out["new_auto"] == 0
+    assert faces.summary(lib)["edits_since_rematch"] == 3
+    job = FaceJob(Library(lib.drive_root, lib.lib_dir), refresh_only=True).start()
+    job._thread.join(30)
+    assert job.state == "done" and job.message.startswith("Re-matched with your corrections")
+    assert faces.summary(lib)["edits_since_rematch"] == 0
+
+
+def test_alike_faces_lists_the_lookalikes_with_the_clicked_face_first(lib):
+    run_faces(lib)
+    pile = faces.unsorted_faces(lib)["faces"]
+    f = pile[0]
+    got = faces.alike_faces(lib, f["id"])
+    assert got[0]["id"] == f["id"] and len(got) == f["alike"] + 1
+    assert all("path" in x and "tagged" in x for x in got)
