@@ -1,10 +1,10 @@
-# The Kinshelf shortcut (send whole years from an iPhone)
+# The Hand-Down Drive shortcut (send whole years from an iPhone)
 
 A web page on an iPhone can only see the photos someone taps in the photo picker: Safari has no way to
 ask for the whole library, and every picked photo is copied (and often converted) before the page gets
 it. That is why picking hundreds of photos is slow and fills the phone's storage.
 
-The Shortcuts app can read the whole library. The Kinshelf shortcut does the library work, and the phone
+The Shortcuts app can read the whole library. The Hand-Down Drive shortcut does the library work, and the phone
 page (the one the QR code opens) does the choosing and shows the progress:
 
 1. On the phone page, **Count my photos by year** runs the shortcut. It counts the photos and videos of
@@ -30,13 +30,23 @@ only while the Import from phone page is open on the computer.
 
 The phone page uses `GET years` (counts and progress) and `POST years` (`{"years": [2019, 2020]}`).
 
+## "This shortcut contains no actions"
+
+The phone page runs a shortcut called **Hand-Down Drive**; it can't create one. Making a new shortcut and
+naming it Hand-Down Drive gives an empty shortcut, which runs, does nothing and returns to Safari. The phone
+page notices (the shortcut never asked the computer for its `job`) and says the shortcut is probably
+empty. Fix: open Shortcuts, tap ••• on Hand-Down Drive and add the actions below. The same steps are on the
+computer under Import from phone › Over Wi-Fi › **Build the iPhone shortcut**, which is easier to read
+while building on the phone.
+
 ## Building it (once, on an iPhone)
 
-Make a new shortcut named exactly **Kinshelf** (the page runs it by that name). In its details set
-**Receive Text input from Nowhere**, *If there's no input:* **Ask For
-Text** (prompt: "Kinshelf address from the computer"). Then add these actions:
+In Shortcuts tap **+**, tap the name at the top › **Rename** and type exactly **Hand-Down Drive** (the page runs
+it by that name). Add each action below with **Search Actions** at the bottom. To put a variable or an
+earlier result into a field, tap the field and pick it from the bar above the keyboard.
 
-1. **Set Variable** `Base` to *Shortcut Input*.
+1. **Set Variable** `Base` to *Shortcut Input*. (If *Shortcut Input* isn't offered, tap ⓘ at the bottom,
+   turn on **Show in Share Sheet** and set the input to Text. The page passes its own address as text.)
 2. **Get Contents of URL** `Base` + `job` (method GET). Call the result `Job`.
 3. **Get Dictionary Value** `do` in `Job` → **Set Variable** `Do`.
 4. **Get Dictionary Value** `years` in `Job` → **Set Variable** `Years`.
@@ -74,7 +84,7 @@ sees the photos picked there), maybe for the local network (**Allow**), and to a
 computer's address (**Always Allow**, or it asks every run). For big batches, turn on **Settings › Apps ›
 Shortcuts › Advanced › Allow Sharing Large Amounts of Data**. The phone page lists these steps.
 
-The page runs the shortcut with `shortcuts://x-callback-url/run-shortcut?name=Kinshelf&input=text&text=<page>`
+The page runs the shortcut with `shortcuts://x-callback-url/run-shortcut?name=Hand-Down%20Drive&input=text&text=<page>`
 and `x-success`/`x-cancel`/`x-error` back to the page. The shortcut's first request (`job`) tells the computer
 it's installed: if the page comes back without that request, it says the shortcut didn't start and offers
 the Add button again.
@@ -85,7 +95,7 @@ shortcut is built by hand once and shared as an iCloud link, which installs with
 To share it: in Shortcuts, press and hold the shortcut › Share › **Copy iCloud Link**. A link is a copy of
 the shortcut as it was then: after changing the shortcut, share it again and update the link. Put that link in
 `SHORTCUT_URL` in `familyphotos/phones.py` (or the `FAMILYPHOTOS_SHORTCUT_URL` setting) and the phone
-page shows "Get the Kinshelf shortcut" with it.
+page shows "Get the Hand-Down Drive shortcut" with it.
 
 ## Limits
 

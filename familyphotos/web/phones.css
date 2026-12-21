@@ -130,3 +130,6 @@ details.ph-other .ph-choices { margin: 0; }
   .ph-shimmer i, .ph-glisten-bar::after { animation: none; display: none; }
 }
 .ph-phone-big .ph-line { font-family: var(--serif); font-size: 22px; font-weight: 700; margin-bottom: 10px; }
+.ph-steps-build { max-width: 75ch; margin: 6px 0 0 18px; }
+.ph-steps-build ol { margin: 4px 0 10px; padding-left: 22px; }
+.ph-steps-build li { margin: 3px 0; }
