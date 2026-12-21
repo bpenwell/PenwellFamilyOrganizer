@@ -310,18 +310,29 @@ function resetFilters() {
   S.selected.clear(); S.view = 'photos'; S.tagsCache = null;
 }
 
-function modal(title, body, actions, cls) {
+function modal(title, body, actions, cls, onClose) {
   // a click beside the box closes it, except for dialogs where you pick things (the face sorter): there a stray
   // click would lose the picks
   const bg = h('div', { class: 'modal-bg', onclick: (e) => { if (e.target === bg && !(cls || '').includes('sticky')) close(); } });
-  const close = () => bg.remove();
+  const opener = document.activeElement;
+  const close = () => {
+    if (!bg.isConnected) return;
+    const hadFocus = bg.contains(document.activeElement); // give focus back only if it was still in this dialog
+    bg.remove();
+    if (onClose) onClose();
+    if (hadFocus && opener && opener.isConnected && opener.focus) opener.focus();
+  };
+  // a dialog opened from a full-screen photo view goes on top of it, not under it
+  if ($('.viewer.over') || $('.ql-bg') || $('.sw-bg')) bg.style.zIndex = 70;
   const box = h('div', { class: 'modal' + (cls ? ' ' + cls : ''), role: 'dialog', 'aria-label': title }, h('h2', { style: { marginTop: 0 } }, title), body,
     h('div', { class: 'actions' }, actions(close)));
   add(bg, box);
   add(document.body, bg);
   dragByTitle(box);
+  // focus goes into the dialog (its first box, or the dialog itself) so Escape and Tab work in it
+  bg.tabIndex = -1;
   const first = box.querySelector('input,select,textarea');
-  if (first) first.focus();
+  (first || bg).focus();
   bg.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
   return close;
 }
@@ -1389,6 +1400,7 @@ function openViewer(idx, keepList) {
   let v = $('.viewer');
   if (!v) {
     v = h('div', { class: 'viewer', tabindex: -1 });
+    v._opener = document.activeElement;
     add(document.body, v);
   }
   renderViewer();
@@ -1397,6 +1409,8 @@ function openViewer(idx, keepList) {
 }
 document.addEventListener('keydown', (e) => {
   if (!$('.viewer') || ($('.modal-bg') && !$('.viewer.over'))) return; // a photo opened from a dialog sits on top of it
+  const lastModal = [...document.querySelectorAll('.modal-bg')].pop(); // ...unless a dialog was opened from that photo
+  if (lastModal && ($('.viewer').compareDocumentPosition(lastModal) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
   if (e.key === 'Escape') closeViewer();
   if (e.key === 'ArrowRight') step(1);
@@ -1409,7 +1423,7 @@ document.addEventListener('keydown', (e) => {
 });
 function closeViewer() {
   const v = $('.viewer');
-  if (v) v.remove();
+  if (v) { v.remove(); if (v._opener && v._opener.isConnected && v._opener.focus) v._opener.focus({ preventScroll: true }); }
   const cb = viewerOnClose;
   viewerList = null; viewerOnClose = null; viewerReview = null;
   if (viewerPushed) { viewerPushed = false; routing = true; history.back(); setTimeout(() => { routing = false; }, 0); }

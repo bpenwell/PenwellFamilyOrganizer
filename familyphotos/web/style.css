@@ -134,6 +134,7 @@ pre.plan { max-height: 260px; overflow: auto; background: var(--bg); padding: 8p
 
 /* dialog */
 .modal-bg { position: fixed; inset: 0; background: var(--scrim); z-index: 60; display: flex; align-items: center; justify-content: center; }
+.modal-bg:focus { outline: none; }
 .modal { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; width: min(520px, 92vw); max-height: 90vh; overflow-y: auto; box-shadow: var(--shadow); }
 .modal label { display: block; margin: 10px 0 4px; font-weight: 500; }
 .modal input[type=text], .modal textarea, .modal select { width: 100%; }
@@ -287,6 +288,8 @@ main.manage-tool:has(.blur-view), main.manage-tool:has(.dup-list) { max-width: n
 body.working #toast { bottom: 54px; }
 body.working .actionbar { bottom: 52px; }
 body.working .sharpen-status { bottom: 52px; }
+/* room under the buttons at the bottom of the full-screen views, so the strip never covers them */
+body.working .ql-bar, body.working .viewer .info, body.working .sw-help { padding-bottom: 50px; }
 button.busy { cursor: progress; opacity: .75; }
 button.busy::after { content: ""; display: inline-block; width: 10px; height: 10px; margin-left: 8px; vertical-align: -1px;
   border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
