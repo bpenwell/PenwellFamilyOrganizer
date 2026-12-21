@@ -2,6 +2,15 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.14.0 — 2026-12-21
+
+New: carry Hand-Down Drive on the photo drive itself. Manage › App on this drive puts the app at the top of the drive, so the drive opens on any Windows computer with a double-click on HandDownDrive.exe and nothing to install. Started from the drive, the app opens that drive's library straight away, even on a computer it has never seen, and updates itself on the drive so every computer gets the new version. If the drive is pulled out and plugged back in under another letter, the app finds it again by itself instead of showing file errors.
+
+- The drive picker lists the drive the app runs from first, marked "The app runs from this drive".
+- App on this drive shows which version the drive carries and offers to update an older copy.
+- Your product key stays on each computer and never goes on the drive, so a copy of the drive given to family opens in the free viewer until they add their own key.
+- A copy running from a USB drive loads all of its parts at start, so it keeps working if the drive comes back under another letter.
+
 ## 2.13.3 — 2026-12-21
 
 Video titles are readable again in the dark look: the cards on the Videos tab kept their cream colour in dark mode, so the light writing on them disappeared, and they now turn dark like the rest of the page. A check of every page, dialog and suggestion list in both looks found a few more spots where writing was hard to read, and they are fixed too. A new automatic test now goes through the pages in the light and the dark look and fails if any writing is too faint for its background.
