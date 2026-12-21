@@ -1544,23 +1544,7 @@ async function renderViewer() {
   const byGroup = {};
   for (const t of d.tags) (byGroup[t.grp] = byGroup[t.grp] || []).push(t);
   const org = organizeOn();
-  const tagEl = (t) => h('span', { class: `tag ${t.status}`, title: `${t.source === 'claude' ? 'Suggested by Claude' : t.source === 'file' ? 'From the file' : t.source === 'user' ? 'Added by family' : t.source === 'face' ? (t.confidence < 1 ? 'Recognized face' : 'Face named by family') : t.source}${t.confidence < 1 ? `, ${Math.round(t.confidence * 100)}% sure` : ''}${t.status === 'review' ? ' (needs a check)' : ''}` },
-    t.name.split('/').join(' › '), t.status === 'review' ? ' ?' : '',
-    t.status === 'review' ? h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, 'aria-label': 'Keep tag', title: 'Claude wasn\'t sure. Keep it?', onclick: async () => {
-      const r = await guard(() => api('/api/review', { decisions: [{ photo_id: it.id, tag_id: t.id, accept: true }] }));
-      if (r) { setReviewCount(r.remaining); renderViewer(); }
-    } }, '✓') : null,
-    org && t.status !== 'rejected' ? h('button', { class: 'link', style: { color: '#ccc', padding: 0 }, 'aria-label': 'Remove tag', onclick: async (e) => {
-      // gone at once; the catalog catches up in the background and the tag comes back only if that fails
-      const chip = e.currentTarget.closest('.tag');
-      if (chip) chip.classList.add('removing');
-      const ok = await apiQuiet('/api/tags', { ids: [it.id], remove: [t.id] });
-      if (!ok) { if (chip) chip.classList.remove('removing'); return; }
-      if (chip) chip.remove();
-      toast(`Removed ${t.name.split('/').pop()}.`);
-      if (t.status === 'review') setReviewCount(S.lib.stats.review - 1);
-      S.tagsCache = null;
-    } }, '×') : null);
+  const tagEl = (t) => photoTagChip(it, t, renderViewer, org); // photoedit.js: click renames, ✓ keeps, × removes
   const ageLine = d.ages.length ? d.ages.map((a) => `${a.name} ${a.age}`).join(', ') : null;
   put(info, 
     h('div', { class: 'vhead' }, h('h2', { style: { margin: 0 } }, fmtDate(d.taken_at, true)), closeX()),
@@ -1578,7 +1562,8 @@ async function renderViewer() {
       h('dt', {}, 'File'), h('dd', {}, d.filename),
       d.origin && d.origin.orig_path !== d.path ? [h('dt', {}, 'Original'), h('dd', { title: `First recorded ${d.origin.recorded_at}` }, d.origin.orig_path)] : null,
       h('dt', {}, 'Folder'), h('dd', {}, h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0, textAlign: 'left' }, onclick: () => { closeViewer(); resetFilterOnly(); S.f.folder = d.folder; S.q = ''; showLibrary(); } }, d.folder || '(top of drive)')),
-      d.event && (d.event.name || d.event.place) ? [h('dt', {}, 'Event'), h('dd', {}, [d.event.name, d.event.place].filter(Boolean).join(' · '))] : null,
+      d.event || (org && !d.archived) ? [h('dt', {}, 'Event'), h('dd', {}, d.event ? [d.event.name, d.event.place].filter(Boolean).join(' · ') || eventLabel(d.event) : h('span', { class: 'muted' }, 'None'),
+        org && !d.archived ? [' ', h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => changeEventDialog([it.id], d, renderViewer) }, d.event ? 'Change…' : 'Add to an event…')] : null)] : null,
       d.camera_model ? [h('dt', {}, 'Camera'), h('dd', {}, [d.camera_make, d.camera_model].filter(Boolean).join(' '))] : null,
       d.width ? [h('dt', {}, 'Size'), h('dd', {}, `${d.width} × ${d.height} · ${fmtBytes(d.size)}`)] : [h('dt', {}, 'Size'), h('dd', {}, fmtBytes(d.size))],
       d.lat != null ? [h('dt', {}, 'GPS'), h('dd', {}, `${d.lat.toFixed(5)}, ${d.lon.toFixed(5)}`)] : null,
@@ -2096,6 +2081,7 @@ async function viewReview(v) {
       quickLook(list, Math.max(0, list.indexOf(it)), {
         src: (x) => thumbSrc(x.photo_id, x.thumb, true),
         full: (x) => (asItem(x).kind === 'photo' ? mediaSrc(x.photo_id, x.thumb) : null),
+        edit: (x) => asItem(x),  // tags, place, event and stories can be changed right here (photoedit.js)
         caption: (x) => h('div', {}, h('b', {}, isEvent ? `Does this belong to "${g.name}"?` : `Is "${short}" right for this photo?`),
           h('span', { class: 'muted' }, ` · ${Math.round(x.confidence * 100)}% sure · ${x.taken_at ? fmtDate(x.taken_at) : 'no date'}`)),
         actions: (x, done) => [
@@ -3204,13 +3190,17 @@ function cleanupPanel() {
 
 // Quick look: one picture big over the page, ← → through the list, Esc closes. opts.src(item) is the big
 // picture, opts.caption(item) the line under it, opts.actions(item, done) the buttons (done(true) drops the
-// item from the list and moves on), opts.keys { key: (item, done) => … } extra keys.
+// item from the list and moves on), opts.keys { key: (item, done) => … } extra keys. opts.edit(item) gives
+// the photo ({ id, … }) to edit: a panel beside the picture (photoedit.js) adds and renames tags, sets the
+// place and event and adds stories. The panel folds away (key I) so the picture can fill the screen.
 function quickLook(list, idx, opts) {
   let i = idx;
   const img = h('img', { alt: '' });
   const cap = h('div', { class: 'ql-cap' });
   const acts = h('div', { class: 'ql-acts' });
   const count = h('span', { class: 'small ql-count' });
+  const panel = opts.edit && typeof photoEditPanel === 'function' ? h('aside', { class: 'ql-panel', 'aria-label': 'Photo details' }) : null;
+  const togglePanel = () => { if (!panel) return; const on = bg.classList.toggle('ql-panel-off'); PREF.set('qlpanel', !on); };
   const close = () => { bg.remove(); document.removeEventListener('keydown', onKey, true); if (opts.onClose) opts.onClose(); };
   const done = (drop) => {
     if (drop) { list.splice(i, 1); if (!list.length) { close(); return; } if (i >= list.length) i = list.length - 1; }
@@ -3229,26 +3219,34 @@ function quickLook(list, idx, opts) {
     put(cap, opts.caption ? opts.caption(it) : '');
     put(acts, opts.actions ? opts.actions(it, done) : null);
     count.textContent = `${i + 1} of ${list.length}`;
+    if (panel) quickLookPanel(panel, opts.edit(it), () => bg.isConnected && list[i] === it);
   };
   const go = (d) => { const n = i + d; if (n >= 0 && n < list.length) { i = n; show(); } };
   const onKey = (e) => {
-    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || e.target.isContentEditable) return;
+    // a dialog opened from quick look (add a story, change event…) has the keys while it is open
+    const lastModal = [...document.querySelectorAll('.modal-bg')].pop();
+    if (lastModal && (bg.compareDocumentPosition(lastModal) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
     const k = e.key;
     if (k === ' ' && e.target.tagName === 'BUTTON') return;
     let used = true;
     if (k === 'Escape' || k === ' ') close();
     else if (k === 'ArrowRight') go(1);
     else if (k === 'ArrowLeft') go(-1);
+    else if (panel && (k === 'i' || k === 'I') && !e.ctrlKey && !e.metaKey && !e.altKey) togglePanel();
     else if (opts.keys && opts.keys[k.toLowerCase()]) opts.keys[k.toLowerCase()](list[i], done);
     else used = false;
     if (used) { e.preventDefault(); e.stopPropagation(); }
   };
-  const bg = h('div', { class: 'ql-bg', role: 'dialog', 'aria-label': 'Quick look', onclick: (e) => { if (e.target === bg || e.target.classList.contains('ql-stage')) close(); } },
-    h('div', { class: 'ql-stage' }, img,
-      h('button', { class: 'ql-nav prev', 'aria-label': 'Previous', onclick: () => go(-1) }, '‹'),
-      h('button', { class: 'ql-nav next', 'aria-label': 'Next', onclick: () => go(1) }, '›'),
-      h('button', { class: 'ql-close', 'aria-label': 'Close', title: 'Close (Esc)', onclick: close }, '✕')),
-    h('div', { class: 'ql-bar' }, h('div', { class: 'ql-text' }, cap, count), acts));
+  const bg = h('div', { class: 'ql-bg' + (panel ? ' ql-editing' + (PREF.get('qlpanel', true) ? '' : ' ql-panel-off') : ''), role: 'dialog', 'aria-label': 'Quick look', onclick: (e) => { if (e.target === bg || e.target.classList.contains('ql-stage')) close(); } },
+    h('div', { class: 'ql-main' },
+      h('div', { class: 'ql-stage' }, img,
+        h('button', { class: 'ql-nav prev', 'aria-label': 'Previous', onclick: () => go(-1) }, '‹'),
+        h('button', { class: 'ql-nav next', 'aria-label': 'Next', onclick: () => go(1) }, '›'),
+        panel ? h('button', { class: 'ql-panel-toggle', 'aria-label': 'Show or hide the details', title: 'Tags, place, event and stories: show or hide (key I)', onclick: togglePanel }, 'ⓘ Edit details') : null,
+        h('button', { class: 'ql-close', 'aria-label': 'Close', title: 'Close (Esc)', onclick: close }, '✕')),
+      h('div', { class: 'ql-bar' }, h('div', { class: 'ql-text' }, cap, count), acts)),
+    panel);
   document.addEventListener('keydown', onKey, true);
   add(document.body, bg);
   show();

@@ -823,6 +823,7 @@ def edit_tags(body: dict) -> dict:
     c = lib.conn()
     n = 0
     split_into: list[str] = []
+    added: set[int] = set()
     for t in body.get("add", []):
         grp, name = t.get("group"), (t.get("name") or "").strip()
         if grp not in claude_tags.GROUPS or not name:
@@ -835,10 +836,12 @@ def edit_tags(body: dict) -> dict:
             names = [people.find(lib, x) or x for x in names]  # "sam" joins "Sam"
         for nm in names:
             for pid in ids:
-                lib.set_tag(pid, grp, nm, "user", 1.0, "ok")
+                added.add(lib.set_tag(pid, grp, nm, "user", 1.0, "ok"))
                 n += 1
     people_removed = []
     for tid in body.get("remove", []):
+        if int(tid) in added:  # a rename that only changed capitals: the tag just added stays
+            continue
         for pid in ids:
             c.execute(
                 "UPDATE photo_tags SET status='rejected', source='user', updated_at=datetime('now') WHERE photo_id=? AND tag_id=?",
@@ -1726,6 +1729,18 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(faces_action(path, body))
         if path == "/api/events":
             return self._json(update_event(body))
+        if path == "/api/events/move":  # the family moves photos to another event, or a new one
+            from .scanner import CantMove, move_to_event
+
+            lib = STATE.require_organize()
+            try:
+                eid = body.get("event_id")
+                new = body.get("new") or {}
+                return self._json(move_to_event(lib, [int(i) for i in body.get("ids") or []],
+                                                int(eid) if eid not in (None, "") else None,
+                                                new.get("name"), new.get("place")))
+            except CantMove as e:
+                raise ApiError(400, str(e))
         if path == "/api/events/regroup":
             from .scanner import regroup_events
 
