@@ -1,13 +1,17 @@
 /* gallery.js: gallery polish that sits on top of app.js without changing it.
- *  - Tile size slider in the photo toolbar (#gtools), remembered on this computer (PREF 'tile'),
- *    applied through the --tile CSS variable; Ctrl+mouse wheel over the grid changes it too.
+ *  - Picture size slider in the photo toolbar (#gtools), remembered on this computer (PREF 'tile'),
+ *    applied through the --tile CSS variable (the gallery's row height; tiles keep each photo's shape); Ctrl+mouse wheel over the grid changes it too.
  *  - Tiles fade in as their picture arrives (only pictures not yet loaded are hidden, so nothing
  *    stays blank if this file fails). Sticky month headings are pure CSS in gallery.css.
  * Loaded after app.js and uses its helpers ($, h, PREF, ...). */
 (() => {
-  const TILE_MIN = 100, TILE_MAX = 280, TILE_DEF = 150;
+  const TILE_MIN = 120, TILE_MAX = 480, TILE_DEF = 230;
   const clampTile = (px) => Math.max(TILE_MIN, Math.min(TILE_MAX, Math.round(Number(px) || TILE_DEF)));
-  let tile = clampTile(PREF.get('tile', TILE_DEF));
+  // 'tile' was a square's width before 2.x (100-280, 150 by default); it is a row height now, so the old
+  // default grows to the new one instead of keeping the small squares
+  let saved = PREF.get('tile', TILE_DEF);
+  if (!PREF.get('tile2', false)) { saved = Math.max(TILE_DEF, Number(saved) || TILE_DEF); PREF.set('tile2', true); }
+  let tile = clampTile(saved);
 
   function applyTile(px, save) {
     tile = clampTile(px);
@@ -58,6 +62,6 @@
   document.addEventListener('wheel', (e) => {
     if (!(e.ctrlKey || e.metaKey) || !e.target.closest || !e.target.closest('#grid')) return;
     e.preventDefault();
-    applyTile(tile + (e.deltaY < 0 ? 20 : -20), true);
+    applyTile(tile + (e.deltaY < 0 ? 30 : -30), true);
   }, { passive: false });
 })();
