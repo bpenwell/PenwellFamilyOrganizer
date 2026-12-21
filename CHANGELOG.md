@@ -8,6 +8,11 @@ The window for sorting faces that look alike now closes with an ✕ in the top r
 
 - Closing with Esc now also refreshes the People page behind the window, as the button did.
 
+The first screen, where you pick a drive, no longer has a dark bar across the top. It also fits the window now, so there is no scrollbar when you open a drive and wait for it to load. The scanning screen had the same bar and scrollbar, and both are gone there too.
+
+- While a drive opens, the strip at the bottom says "Opening your photos" instead of "Saving".
+- With more drives than fit in the window, the page still scrolls.
+
 ## 2.14.0 — 2026-12-21
 
 New: carry Hand-Down Drive on the photo drive itself. Manage › App on this drive puts the app at the top of the drive, so the drive opens on any Windows computer with a double-click on HandDownDrive.exe and nothing to install. Started from the drive, the app opens that drive's library straight away, even on a computer it has never seen, and updates itself on the drive so every computer gets the new version. If the drive is pulled out and plugged back in under another letter, the app finds it again by itself instead of showing file errors.
