@@ -29,7 +29,7 @@ from . import __version__
 
 REPO = "bpenwell/PenwellFamilyOrganizer"
 RELEASES_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
-CHECK_EVERY = 600  # seconds between automatic checks
+CHECK_EVERY = 300  # seconds between automatic checks (every 5 minutes)
 
 
 def releases_url() -> str:

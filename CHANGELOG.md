@@ -2,7 +2,7 @@
 
 Each version starts with a short summary, most important change first.
 
-## 2.8.1 — 2026-12-21
+## 2.9.1 — 2026-12-21
 
 Naming and correcting faces now shows that the app learns from it: every name, move or "Not them" is matched against all the other faces straight away, and the message says how many more faces it found. Manage › Find faces is split into plain steps: find faces in photos (once for the whole library, then only new photos, also by itself after each scan), and "Re-match using my corrections", which goes over every face again with everything you've named and rebuilds the look-alike groups. The page no longer flickers while it works, and it counts the faces you've named or corrected since the last re-match. The face sorter's buttons are clearer and stay greyed out until you select faces.
 
@@ -10,6 +10,17 @@ Naming and correcting faces now shows that the app learns from it: every name, m
 - Naming faces on the People page keeps your place: no jump to the bottom, "Show more groups" stays expanded, and Unsorted faces stays open.
 - Click a ×96 on an unsorted face (or "See all look-alikes") to check every face like it and name them together.
 - Unsorted faces suggests naming and merging the groups above first, then re-matching, with the button right there.
+
+## 2.9.0 — 2026-12-21
+
+iPhone Live Photos are now one photo in Kinshelf: the picture (HEIC or JPG) and the short clip the iPhone saves with it are kept together, marked LIVE in the grid, and the viewer plays the clip when you press LIVE (or L). The clips no longer show up as separate videos on the Videos tab, and archiving, putting back, deleting, hiding, organizing folders and writing fixed dates all take the clip along with its photo. HEIC photos from iPhones could already be scanned, searched and viewed; they can now also be cropped and turned. Nothing needs installing: the HEIC reader and the video converter come with Kinshelf.
+
+- The clip plays on any Windows computer: Kinshelf turns the iPhone's HEVC clip into a standard video the first time it's played and keeps that copy in the library folder.
+- iPhone edit files (.AAE) stay with their photo too.
+- When the same photo is there twice, as HEIC and as JPG, both show LIVE. Removing one leaves the clip with the other; it only goes when the last copy goes.
+- A video that happens to have the same name as a photo but is longer than a few seconds stays a video of its own.
+- Clips that an older version listed as videos are folded into their photo on the next scan; any tags or stories on them move to the photo.
+- Type "live photos" in the search box to see only Live Photos.
 
 ## 2.8.0 — 2026-12-21
 

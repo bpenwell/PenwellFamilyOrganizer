@@ -23,6 +23,7 @@ import json
 import os
 import shutil
 
+from . import livephotos
 from .catalog import Library, now
 
 FOLDER = "Archive"
@@ -105,6 +106,7 @@ def archive_files(lib: Library, ids: list[int], keep_id: int | None = None, job=
             if job is not None:
                 job.progress(job.done + 1)
             continue
+        comps = livephotos.companions(lib, r["path"], c)  # a Live Photo's clip and edit files go along
         lineage.record(lib, pid, "archive" + (f" (kept {keep_id})" if keep_id else ""), dst, commit=False)
         try:
             os.makedirs(os.path.dirname(dst_abs), exist_ok=True)
@@ -115,6 +117,7 @@ def archive_files(lib: Library, ids: list[int], keep_id: int | None = None, job=
             if job is not None:
                 job.progress(job.done + 1)
             continue
+        livephotos.move_with(lib, comps, r["path"], dst)
         if keep_id:
             _merge_into(c, pid, keep_id)  # also hands this photo's stories to the one kept
         else:
@@ -161,6 +164,7 @@ def restore_files(lib: Library, ids: list[int], job=None) -> dict:
         if not os.path.exists(src_abs):
             fail("The archived file isn't in the Archive folder any more.")
             continue
+        comps = livephotos.companions(lib, r["path"], c, shared=True)
         lineage.record(lib, pid, "restore from archive", orig, commit=False)
         try:
             os.makedirs(os.path.dirname(dst_abs), exist_ok=True)
@@ -169,6 +173,7 @@ def restore_files(lib: Library, ids: list[int], job=None) -> dict:
             c.rollback()
             fail(str(e))
             continue
+        livephotos.move_with(lib, comps, r["path"], orig)
         folder, filename = _split(orig)
         c.execute("UPDATE photos SET path=?, folder=?, filename=?, status='ok', archived_from=NULL, archived_at=NULL"
                   " WHERE id=?", (orig, folder, filename, pid))

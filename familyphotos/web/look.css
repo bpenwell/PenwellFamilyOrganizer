@@ -132,6 +132,7 @@ input.hero-input:focus { border-color: var(--accent); box-shadow: 5px 5px 0 var(
 .cell.selected { outline: 3px solid var(--accent); outline-offset: 1px; }
 .cell .noimg { background: color-mix(in srgb, var(--line) 60%, var(--print)); font-family: var(--type); }
 .cell .vid { left: 10px; bottom: 10px; font-family: var(--type); font-weight: 700; background: rgba(20,10,4,.72); }
+.cell .live-badge { right: 10px; top: 10px; font-family: var(--type); background: rgba(20,10,4,.72); }
 .cell .sel { top: 10px; left: 10px; }
 #grid .month { font-family: var(--serif); font-size: 20px; font-weight: 700; border-bottom: 2px solid var(--line-strong); padding-bottom: 6px; top: 57px;
   background: color-mix(in srgb, var(--bg) 92%, transparent); }
@@ -248,3 +249,19 @@ details.more-tools .tool-icon { width: 36px; height: 36px; font-size: 16px; }
 }
 /* links in the viewer's side panel carry their colour inline: rust instead of teal here */
 .viewer .info button.link, .viewer .info a { color: #f19a68 !important; }
+
+/* a new version is ready: the Manage tab, the App updates card and "Update and restart" shine */
+@keyframes update-glow { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
+  50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 0%, transparent), 0 0 18px 2px color-mix(in srgb, var(--accent) 45%, transparent); } }
+@keyframes update-sweep { 0%, 55% { transform: translateX(-120%) skewX(-20deg); } 100% { transform: translateX(260%) skewX(-20deg); } }
+.shine { position: relative; overflow: hidden; animation: update-glow 2.2s ease-in-out infinite; }
+.shine::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 40%; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); animation: update-sweep 2.8s ease-in-out infinite; }
+nav.tabs button.shine { border-radius: 5px; }
+nav.tabs button.shine:not(.on) { color: var(--wood-ink); }
+button.tool-card.shine { border: 2px solid var(--accent); }
+.update-result .update-ready { font-size: 15px; margin-bottom: 8px; }
+@media (prefers-reduced-motion: reduce) {
+  .shine, button.shine { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
+  .shine::after { display: none; }
+}
