@@ -2,11 +2,20 @@
 
 Each version starts with a short summary, most important change first.
 
-## 2.13.4 — 2026-12-21
+## 2.14.1 — 2026-12-21
 
 The window for sorting faces that look alike now closes with an ✕ in the top right corner. Before, it had a Done button at the bottom right, which looked like it would save the faces you had selected, when it only closed the window. To name or move faces, use the buttons on the right, such as Name selected: each one saves straight away and says what it did. The ✕ stays in view while you scroll, and the Esc key closes the window too.
 
 - Closing with Esc now also refreshes the People page behind the window, as the button did.
+
+## 2.14.0 — 2026-12-21
+
+New: carry Hand-Down Drive on the photo drive itself. Manage › App on this drive puts the app at the top of the drive, so the drive opens on any Windows computer with a double-click on HandDownDrive.exe and nothing to install. Started from the drive, the app opens that drive's library straight away, even on a computer it has never seen, and updates itself on the drive so every computer gets the new version. If the drive is pulled out and plugged back in under another letter, the app finds it again by itself instead of showing file errors.
+
+- The drive picker lists the drive the app runs from first, marked "The app runs from this drive".
+- App on this drive shows which version the drive carries and offers to update an older copy.
+- Your product key stays on each computer and never goes on the drive, so a copy of the drive given to family opens in the free viewer until they add their own key.
+- A copy running from a USB drive loads all of its parts at start, so it keeps working if the drive comes back under another letter.
 
 ## 2.13.3 — 2026-12-21
 
