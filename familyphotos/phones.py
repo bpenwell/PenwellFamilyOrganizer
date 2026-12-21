@@ -1545,6 +1545,76 @@ def lan_ip() -> str | None:
     return ips[0] if ips else None
 
 
+# What Windows calls the network the phone should join, whether it's Wi-Fi, and whether Windows treats it as Public
+# (then the firewall usually keeps phones out). `netsh wlan show interfaces` would name the Wi-Fi too, but Windows 11
+# asks for the location permission for that; the connection profile doesn't need it. Windows adds a number to the
+# name of a network it has met before ("Home 2"), so that is taken off when a saved Wi-Fi goes by the plain name.
+PS_NETWORK = r"""
+$ErrorActionPreference = 'Stop'
+try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch {}
+$a = Get-NetIPAddress -AddressFamily IPv4 -IPAddress $jobFile | Select-Object -First 1
+$p = Get-NetConnectionProfile -InterfaceIndex $a.InterfaceIndex | Select-Object -First 1
+$wifi = $null
+try { $wifi = ([int](Get-NetAdapter -InterfaceIndex $a.InterfaceIndex).NdisPhysicalMedium -eq 9) } catch {}
+$name = [string]$p.Name
+if ($wifi -and $name -match '^(.+?) \d+$') {
+  $plain = $Matches[1]
+  try {
+    $saved = @(netsh wlan show profiles | ForEach-Object { $x = $_ -split ' : ', 2; if ($x.Count -eq 2) { $x[1].Trim() } })
+    if (($saved -ccontains $plain) -and -not ($saved -ccontains $name)) { $name = $plain }
+  } catch {}
+}
+[Console]::Out.WriteLine((@{ name = $name; category = [string]$p.NetworkCategory; wifi = $wifi } | ConvertTo-Json -Compress))
+"""
+
+
+def parse_network(lines: list[str]) -> dict:
+    for line in lines:
+        o = _loads(line)
+        if o is not None:
+            return {"name": str(o.get("name") or "").strip()[:64], "wifi": o.get("wifi"),
+                    "public": o.get("category") == "Public"}
+    return {}
+
+
+class _NetLook:
+    """The network's name for the import page, looked up in the background (the page never waits for PowerShell)."""
+
+    FRESH = 20
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.ip = ""
+        self.info: dict = {}
+        self.at = 0.0
+        self.looking = False
+
+    def get(self, ip: str) -> dict:
+        """What is known now ({} until the first look is done, and off Windows)."""
+        if not usb_supported():
+            return {}
+        with self.lock:
+            if ip != self.ip:
+                self.ip, self.info, self.at = ip, {}, 0.0
+            if not self.looking and time.time() - self.at > self.FRESH:
+                self.looking = True
+                threading.Thread(target=self._run, args=(ip,), daemon=True).start()
+            return dict(self.info)
+
+    def _run(self, ip: str) -> None:
+        try:
+            info = parse_network(_ps_lines(_ps_script(PS_NETWORK, ip), timeout=20))
+        except Exception:  # noqa: BLE001 - only a name for the page: it says "the same Wi-Fi" without it
+            info = {}
+        with self.lock:
+            self.looking = False
+            if ip == self.ip:
+                self.info, self.at = info, time.time()
+
+
+NET = _NetLook()
+
+
 def _private(ip: str) -> bool:
     import ipaddress
 
@@ -1599,7 +1669,7 @@ class WifiReceiver:
     PAGE_GONE = 75
     BACKGROUND_IDLE = 10 * 60  # page left, phone connected but not sending: how long to wait for more
     QUIET_PICK = 10 * 60       # a phone choosing or preparing that says nothing for this long closed its page
-    FIREWALL_HINT_AFTER = 45
+    FIREWALL_HINT_AFTER = 25
     QUIET_ADD = 6        # seconds without uploads before what came in is added to the library (page still open)
     PHONE_STALE = 25     # a phone that was sending and hasn't said anything for this long has probably gone to sleep
 
@@ -1609,8 +1679,8 @@ class WifiReceiver:
             raise CantImport(why)
         ip = ip if ip and ip in lan_ips() else lan_ip()
         if not ip:
-            raise CantImport("This computer doesn't seem to be on a Wi-Fi or home network. Connect it to the same "
-                             "Wi-Fi as the phone and try again.")
+            raise CantImport("This computer isn't on Wi-Fi or a home network right now. Your phone and computer need "
+                             "to be on the same Wi-Fi: connect this computer, then try again.")
         self.lib = Library(lib.drive_root, lib.lib_dir)
         self.dest_rel = dest_rel
         self.ip = ip
@@ -1894,8 +1964,14 @@ class WifiReceiver:
             out |= p.folders
         return sorted(out)
 
+    def net_state(self, ips: list[str] | None = None) -> str:
+        """`ok`, `none` (this computer has no network now) or `changed` (it moved to another one: the code is dead)."""
+        ips = lan_ips() if ips is None else ips
+        return "ok" if self.ip in ips else "changed" if ips else "none"
+
     def status(self) -> dict:
         t = time.time()
+        ips = lan_ips()
         with self.lock:
             active = [dict(v) for v in self.active.values()]
         folder = next(iter(self.placers.values())).base_rel if len(self.placers) == 1 else self.dest_rel
@@ -1905,7 +1981,7 @@ class WifiReceiver:
                 "devices": sorted(self.devices),
                 "firewall_hint": self.phone_seen is None and t - self.started > self.FIREWALL_HINT_AFTER,
                 "private": _private(self.ip), "stopped_reason": self.stopped_reason, "closing": self.closing and self.on,
-                "adding": self.adding, "ips": lan_ips(),
+                "adding": self.adding, "ips": ips, "net": self.net_state(ips), "network": NET.get(self.ip),
                 "folders": self.folders(), "folder": folder, "years": self.years_status(), "phones": self._phones_public(),
                 "in_library": self.in_library, "scanning": self.scanning_now,
                 "idle_minutes_left": max(0, round((self.IDLE_STOP - (t - self.last_phone)) / 60))}
@@ -2447,6 +2523,19 @@ details summary { padding: 6px 0; }
 <h1>Send photos to the computer</h1>
 <p class="muted">They go straight to the family photo drive. Nothing is deleted from this phone.</p>
 
+<div class="card hide warn" id="lost" role="alert">
+  <b>Can't reach the computer</b>
+  <p>Your phone and computer need to be on the same Wi-Fi.</p>
+  <ul>
+    <li>Open <b>Settings › Wi-Fi</b> on this phone and join the network the computer is on (its name is on the
+      computer screen). Not a guest network.</li>
+    <li>Using a VPN? Turn it off for now.</li>
+    <li>Import from phone still has to be on at the computer. If it shows a new code, scan that one.</li>
+  </ul>
+  <button class="second" id="lost-retry">Try again</button>
+  <p class="muted small" id="lost-note">This page also keeps trying by itself.</p>
+</div>
+
 <div class="card hide" id="waiting">
   <div class="row"><span class="spin" aria-hidden="true"></span><b id="wait-title">Choose your photos…</b></div>
   <p class="muted" id="wait-detail">After you tap <b>Add</b>, the phone makes a copy of every photo you picked before
@@ -2639,6 +2728,38 @@ function counts() {
 }
 
 // ---- the page and the computer tell each other where they are
+// Can't reach the computer (the phone left the Wi-Fi, or the computer did): say so after two misses in a row, keep
+// trying, and carry on with what failed once it answers again.
+let misses = 0;
+let lost = false;
+function reached(ok) {
+  misses = ok ? 0 : misses + 1;
+  const was = lost;
+  lost = !finished && (ok ? false : lost || misses >= 2);
+  if (was === lost) return;
+  $('lost').classList.toggle('hide', !lost);
+  if (lost) { $('lost-note').textContent = 'This page also keeps trying by itself.'; window.scrollTo({ top: 0 }); return; }
+  queue.forEach((f) => { if (f.state === 'failed' && f.unreached) { f.state = 'waiting'; f.tries = 0; f.unreached = false; setRow(f, 'Waiting'); } });
+  pump();
+}
+async function postState(body) {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 10000);  // off the Wi-Fi, a phone can wait a minute for an answer
+  try {
+    const r = await fetch('state', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: stop.signal });
+    reached(true);
+    if (r.ok) { pc = await r.json(); draw(); }
+  } catch (e) { reached(false); } finally { clearTimeout(timer); }
+}
+$('lost-retry').addEventListener('click', async () => {
+  const b = $('lost-retry');
+  b.disabled = true; b.textContent = 'Trying…';
+  await report(true);
+  b.disabled = false; b.textContent = 'Try again';
+  if (lost) $('lost-note').textContent = 'Still can\'t reach it. Check the Wi-Fi name on both, then try again.';
+});
+setInterval(() => { if (lost && !document.hidden) report(); }, 4000);
+
 async function report(now) {
   const t = Date.now();
   if (!now && t - lastReport < 1000) {
@@ -2649,10 +2770,7 @@ async function report(now) {
   const c = counts();
   const body = { session, phase, label, total: heldTotal || queue.length, bytes_total: c.total, sent: c.sent, bytes_sent: c.done,
     have: c.have, failed: c.failed, skipped: c.skipped };
-  try {
-    const r = await fetch('state', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (r.ok) { pc = await r.json(); draw(); }
-  } catch (e) { /* the computer isn't reachable right now: the uploads say so */ }
+  await postState(body);
 }
 function setPhase(p) { if (phase !== p) { phase = p; report(true); } }
 // keep saying where we are while something is going on, and hear back what the computer did with it
@@ -2812,7 +2930,7 @@ async function worker() {
           f.state = 'waiting'; setRow(f, 'Trying again…', 'bad');
           await new Promise((res) => setTimeout(res, 1500 * f.tries));
         } else {
-          f.state = 'failed';
+          f.state = 'failed'; f.unreached = r.status === 0;
           setRow(f, r.status === 507 ? 'Computer drive is full' : r.status === 0 ? 'Lost the connection' : (r.data.error || 'Failed'), 'bad');
         }
       }
