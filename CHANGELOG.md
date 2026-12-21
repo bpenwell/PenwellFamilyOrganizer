@@ -2,12 +2,20 @@
 
 Each version starts with a short summary, most important change first.
 
-## 2.12.4 — 2026-12-21
+## 2.13.1 — 2026-12-21
 
 The first screen, where you pick a drive, no longer has a dark bar across the top. It also fits the window now, so there is no scrollbar when you open a drive and wait for it to load. The scanning screen had the same bar and scrollbar, and both are gone there too.
 
 - While a drive opens, the strip at the bottom says "Opening your photos" instead of "Saving".
 - With more drives than fit in the window, the page still scrolls.
+
+## 2.13.0 — 2026-12-21
+
+New ways to sort the Photos tab. Next to Newest first and Oldest first, the sort menu now has Shuffle, which deals your photos out in a random order (press 🔀 Shuffle again for a new one), plus Favorites first, This time of year and Most people first. This time of year shows photos taken around today's date from every year, so in December you see every Christmas at once. Most people first puts the big family group photos on top.
+
+- A shuffled list stays the same as you scroll, open photos and come back, or refresh the page, so nothing repeats or goes missing.
+- The new sorts work with any search or filter, and show one heading over the photos instead of month headings.
+- The ⓘ next to the menu explains each sort.
 
 ## 2.12.3 — 2026-12-21
 

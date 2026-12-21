@@ -1266,3 +1266,62 @@ def test_same_photo_resaved_in_another_folder_is_not_a_look_alike(env):
     assert "same" in tier_of.get("Other folder/IMG_1001.jpg", set())
     assert "similar" not in tier_of.get("Other folder/IMG_1001.jpg", set())
     assert "same" not in tier_of.get("Other folder/edited.jpg", set())
+
+
+# ---------------------------------------------------------------- Photos tab sorts
+def _ids(lib, **params):
+    return [i["id"] for i in search.find_photos(lib, {k: [str(v)] for k, v in params.items()} | {"limit": ["1000"]})["items"]]
+
+
+def test_shuffle_is_random_but_steady_for_a_seed_and_pages_carry_on(lib):
+    by_date = _ids(lib)
+    a = _ids(lib, order="shuffle", seed=42)
+    assert sorted(a) == sorted(by_date) and a != by_date
+    assert _ids(lib, order="shuffle", seed=42) == a  # same seed, same order
+    assert _ids(lib, order="shuffle", seed=43) != a  # Shuffle again deals a new one
+    half = len(a) // 2
+    p1 = [i["id"] for i in search.find_photos(lib, {"order": ["shuffle"], "seed": ["42"], "limit": [str(half)]})["items"]]
+    p2 = [i["id"] for i in search.find_photos(lib, {"order": ["shuffle"], "seed": ["42"], "limit": ["1000"], "offset": [str(half)]})["items"]]
+    assert p1 + p2 == a  # the next page picks up where the last one stopped, no repeats
+
+
+def test_shuffle_key_mixes_neighbouring_ids():
+    import sqlite3
+    c = sqlite3.connect(":memory:")
+    c.execute("CREATE TABLE photos(id INTEGER PRIMARY KEY)")
+    c.executemany("INSERT INTO photos VALUES (?)", [(i,) for i in range(1, 2001)])
+    order = [r[0] for r in c.execute(f"SELECT id FROM photos p ORDER BY {search.shuffle_key(7)}, p.id")]
+    assert sorted(order) == list(range(1, 2001))
+    # not a stride through the ids: neighbours in the list are rarely a fixed step apart
+    steps = [b - a for a, b in zip(order, order[1:])]
+    assert max(steps.count(s) for s in set(steps)) < 20
+    # the first hundred come from all over the library, not one stretch of it
+    first = order[:100]
+    assert min(first) < 300 and max(first) > 1700
+
+
+def test_other_sorts(lib):
+    c = lib.conn()
+    ids = _ids(lib)
+    with c:
+        c.execute("UPDATE photos SET priority=1 WHERE id=?", (ids[-1],))
+    assert _ids(lib, order="favorites")[0] == ids[-1]
+    assert _ids(lib, order="bogus") == ids  # unknown sorts fall back to newest first
+    # most people first: the photos with the most People tags come first
+    people = dict(c.execute("SELECT pt.photo_id, COUNT(*) FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
+                            " WHERE t.grp='People' AND pt.status!='rejected' GROUP BY pt.photo_id").fetchall())
+    counts = [people.get(i, 0) for i in _ids(lib, order="people")]
+    assert counts == sorted(counts, reverse=True)
+    # this time of year: closest day of the year to today first, whatever the year
+    from datetime import date
+    rows = dict(c.execute("SELECT id, taken_at FROM photos").fetchall())
+    today = date.today().timetuple().tm_yday
+
+    def gap(i):
+        t = rows[i]
+        if not t:
+            return 999
+        d = abs(date.fromisoformat(t[:10]).timetuple().tm_yday - today)
+        return min(d, 365 - d)
+    gaps = [gap(i) for i in _ids(lib, order="season")]
+    assert gaps == sorted(gaps)
