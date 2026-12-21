@@ -724,9 +724,8 @@ async function viewPeopleMap(v, sub) {
     put(holder, svg);
   };
   together.addEventListener('change', draw);
-  put(v, h('main', { class: 'content', style: { maxWidth: '1200px' } }, sub,
-    h('h2', {}, 'People map'),
-    h('p', { class: 'muted small' }, 'Family and friends as you\'ve described them (open someone\'s Details on the People list to add them). Solid lines are relationships; dotted lines join people who are often in the same photos, thicker for more. Drag people around, click someone for their details, double-click for their photos.'),
+  put(v, h('main', { class: 'content' }, sub,
+    h('h2', {}, 'People map ', infoTip('Family and friends as you\'ve described them (open someone\'s Details on the People list to add them). Solid lines are relationships; dotted lines join people who are often in the same photos, thicker for more. Drag people around, click someone for their details, double-click for their photos.')),
     h('label', { class: 'row small' }, together, 'Show who is photographed together'),
     holder));
   draw();
@@ -807,18 +806,18 @@ async function viewPeople(v) {
     PEOPLE_UI.shown = shown;
     if (shown >= g2.total) more.remove();
   } }, 'Show more groups') : null;
-  put(v, h('main', { class: 'content', style: { maxWidth: '1200px' } },
+  put(v, h('main', { class: 'content' },
     sub,
     h('h2', {}, 'People'),
     !org ? h('p', { class: 'warn' }, 'Turn on Organize (top right) to name faces and edit people.') : null,
     panel,
     groups.total ? [
-      h('h2', {}, `Name these faces (${plural(groups.total, 'group')}, biggest first)`),
-      h('p', { class: 'muted small' }, 'Each group is faces that look alike. Groups can have mistakes: click any face that doesn\'t belong (it gets a red ring) before you name the group, or use "Sort faces" to see every face, the least alike last, and pick the right ones. A person can have several groups (as a baby, as an adult); give them the same name.'),
+      h('h2', {}, `Name these faces (${plural(groups.total, 'group')}, biggest first) `,
+        infoTip('Each group is faces that look alike. Groups can have mistakes: click any face that doesn\'t belong (it gets a red ring) before you name the group, or use "Sort faces" to see every face, the least alike last, and pick the right ones. A person can have several groups (as a baby, as an adult); give them the same name.')),
+      h('p', { class: 'muted small' }, 'Click a face that doesn\'t belong before you name the group.'),
       groupBox, more] : null,
     org ? await tidyPeople(v) : null,
-    h('h2', {}, 'Everyone'),
-    h('p', { class: 'muted small' }, 'Most photos first. Birth dates make searches like "Alex when he was 10" work. "Details" keeps relationships, where you know someone from, where they live and more, and fills the People map. A name on the wrong faces? Click their face count, pick the wrong ones and move them to the right person.'),
+    h('h2', {}, 'Everyone ', infoTip('Most photos first. Birth dates make searches like "Alex when he was 10" work. "Details" keeps relationships, where you know someone from, where they live and more, and fills the People map. A name on the wrong faces? Click their face count, pick the wrong ones and move them to the right person.')),
     h('div', { class: 'panel' }, r.people.length ? h('table', { class: 'list' },
       h('tr', {}, ['', 'Name', 'Photos', 'Faces', 'Birth date', 'Nicknames', ''].map((x) => h('th', {}, x))), rows)
       : h('div', { class: 'muted' }, 'No people yet. Find faces above and name a group, or select photos and use Add tag › People.')),

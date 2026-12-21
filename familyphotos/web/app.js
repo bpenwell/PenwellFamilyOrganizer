@@ -4,13 +4,20 @@
 // ---------------------------------------------------------------- helpers
 const $ = (sel, el = document) => el.querySelector(sel);
 
+// A small ⓘ that explains something on hover or keyboard focus, so pages can stay short and the photos stay
+// in front. The text is also the title (for screen readers and as a fallback) — keep it to a few sentences.
+function infoTip(text, opts = {}) {
+  return h('span', { class: 'info-tip' + (opts.right ? ' right' : ''), tabindex: 0, role: 'img', 'aria-label': text },
+    h('span', { 'aria-hidden': 'true' }, 'i'),
+    h('span', { class: 'tip-bubble', role: 'tooltip', 'aria-hidden': 'true' }, text));
+}
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v == null || v === false) continue;
     if (k === 'class') el.className = v;
     else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
-    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    else if (k === 'style' && typeof v === 'object') for (const [sk, sv] of Object.entries(v)) { if (sk.startsWith('--')) el.style.setProperty(sk, sv); else el.style[sk] = sv; }
     else if (v === true) el.setAttribute(k, '');
     else el.setAttribute(k, v);
   }
@@ -958,10 +965,10 @@ function viewPhotos(v) {
     h('main', { class: 'content' },
       h('div', { class: 'gtools', id: 'gtools' }, fb,
         h('div', { class: 'seg', role: 'group', 'aria-label': 'View' },
-          h('button', { class: S.mode !== 'gallery' ? 'on' : '', onclick: () => { if (S.mode === 'gallery') { S.mode = 'search'; renderView(); } } }, 'Search'),
-          h('button', { class: S.mode === 'gallery' ? 'on' : '', onclick: () => { if (S.mode !== 'gallery') { S.mode = 'gallery'; S.q = ''; const q = $('header.top input[type=search]'); if (q) q.value = ''; renderView(); } } }, 'Gallery')),
-        h('span', { class: 'spacer' })),
-      h('div', { class: 'chips', id: 'chips' }),
+          h('button', { class: S.mode !== 'gallery' ? 'on' : '', title: 'Search: the best matches for what you typed come first', onclick: () => { if (S.mode === 'gallery') { S.mode = 'search'; renderView(); } } }, 'Search'),
+          h('button', { class: S.mode === 'gallery' ? 'on' : '', title: 'Gallery: every photo, month by month', onclick: () => { if (S.mode !== 'gallery') { S.mode = 'gallery'; S.q = ''; const q = $('header.top input[type=search]'); if (q) q.value = ''; renderView(); } } }, 'Gallery')),
+        // search chips, the count and the sort order share the toolbar row, so the photos start higher up
+        h('div', { class: 'chips', id: 'chips' })),
       h('div', { class: 'vidnote small muted', id: 'vidnote', hidden: true }),
       h('div', { id: 'grid' }),
       h('div', { id: 'sentinel', style: { height: '1px' } }))));
@@ -1199,9 +1206,18 @@ function refreshSelection() {
   renderActionBar();
 }
 
+// the shape a tile keeps in the gallery (width / height), so photos aren't cut to squares;
+// very tall or very wide ones are held between 1:2 and 5:2 so a panorama doesn't fill a whole row
+function cellRatio(it) {
+  let w = Number(it.width) || 0, hh = Number(it.height) || 0;
+  if (!w || !hh) return it.kind === 'video' ? 1.5 : 1;
+  if ((it.view_turns || 0) % 2) [w, hh] = [hh, w];
+  return Math.round(Math.max(0.5, Math.min(2.5, w / hh)) * 1000) / 1000;
+}
 function cell(it, idx) {
   const sel = S.selected.has(it.id);
-  const c = h('div', { class: 'cell' + (sel ? ' selected' : ''), tabindex: 0, 'data-idx': idx, title: `${it.filename}\n${fmtDate(it.taken_at, true)}` },
+  const c = h('div', { class: 'cell' + (sel ? ' selected' : ''), tabindex: 0, 'data-idx': idx, title: `${it.filename}\n${fmtDate(it.taken_at, true)}`,
+    style: { '--r': String(cellRatio(it)) } },
     it.thumb ? h('img', { src: thumbSrc(it.id, it.thumb), loading: 'lazy', decoding: 'async', alt: it.filename }) : h('div', { class: 'noimg' }, it.kind === 'video' ? '▶ ' + it.filename : it.kind === 'document' ? ['📄', h('br'), it.filename] : it.filename),
     it.kind === 'video' ? h('span', { class: 'vid' }, '▶ video') : null,
     it.priority > 0 ? h('span', { class: 'fav-badge', title: 'Favorite' }, '★') : null,
@@ -1406,9 +1422,18 @@ document.addEventListener('keydown', (e) => {
   const it = vItems()[viewerIdx];
   if (it && viewerReview === 'blurry' && (e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopPropagation(); viewerMarkFine(it); }
   if (it && viewerReview && e.key === 'Delete') { e.preventDefault(); viewerDelete(it, viewerReview === 'archive'); }
+  if ((e.key === 'i' || e.key === 'I') && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); toggleViewerInfo(); }
   if ((e.key === 'l' || e.key === 'L') && !e.ctrlKey && !e.metaKey && $('.viewer').livePlay) { e.preventDefault(); $('.viewer').livePlay(); }
   if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && $('.viewer')._turn) { e.preventDefault(); $('.viewer')._turn(e.shiftKey ? -1 : 1); }
 });
+// the details panel beside the photo: hidden, the photo gets the whole screen (remembered on this computer)
+function toggleViewerInfo() {
+  const v = $('.viewer');
+  if (!v) return;
+  const on = v.classList.contains('info-off');
+  PREF.set('vinfo', on);
+  v.classList.toggle('info-off', !on);
+}
 function closeViewer() {
   const v = $('.viewer');
   if (v) v.remove();
@@ -1485,8 +1510,10 @@ async function renderViewer() {
     h('div', { class: 'stage' }, media,
       h('button', { class: 'nav prev', onclick: () => step(-1), 'aria-label': 'Previous' }, '‹'),
       h('button', { class: 'nav next', onclick: () => step(1), 'aria-label': 'Next' }, '›'),
-      h('button', { class: 'close m-only', onclick: closeViewer, 'aria-label': 'Close' }, '✕')),
+      h('button', { class: 'close m-only', onclick: closeViewer, 'aria-label': 'Close' }, '✕'),
+      h('button', { class: 'vinfo-toggle', onclick: toggleViewerInfo, 'aria-label': 'Show or hide the details', title: 'Show or hide the details (key I). Hidden, the photo gets the whole screen.' }, 'ⓘ')),
     info);
+  v.classList.toggle('info-off', !PREF.get('vinfo', true));
   const d = await guard(() => api(`/api/photo/${it.id}`));
   if (!d || vItems()[viewerIdx] !== it) return;
   if (d.live) addLivePlay(v, it, media);
@@ -1793,7 +1820,7 @@ async function viewEvents(v) {
   const box = h('div', { class: 'events' }, h('div', { class: 'muted' }, 'Loading…'));
   put(v, h('main', { class: 'content' },
     regroupPanel(),
-    h('div', { class: 'row' }, h('h2', { style: { margin: 0 } }, 'Events'), status, h('span', { class: 'muted small' }, 'Groups of photos from the same folder taken close together. Claude names them with the specific place and occasion; you can confirm or fix them.')),
+    h('div', { class: 'row' }, h('h2', { style: { margin: 0 } }, 'Events'), infoTip('Groups of photos from the same folder taken close together. Claude names them with the specific place and occasion; you can confirm or fix them.'), status),
     h('div', { style: { height: '12px' } }), box));
   const load = async () => {
     const r = await guard(() => api('/api/events' + (status.value ? `?status=${status.value}` : '')));
@@ -2061,12 +2088,11 @@ async function viewReview(v) {
     return card;
   };
 
-  put(v, h('main', { class: 'content', style: { maxWidth: '1200px' } },
-    h('div', { class: 'row' }, h('h2', { style: { margin: 0 } }, 'Check Claude\'s suggestions'), h('span', { class: 'spacer' }), h('span', { class: 'muted small' }, 'Show'), filter),
-    h('p', { class: 'muted' },
-      'Claude tags most photos by itself. These are the ', counter, ' tags it wasn\'t sure about (under 80% confident). ',
-      'Keep and Remove are about the tag in each card\'s title, and the buttons at the top of a card act only on the photos it shows. Click a photo to see it bigger (K keeps, X removes, arrows move on). ',
-      'The small tags under a photo are its other tags: a dashed one is another tag Claude wasn\'t sure about, ✓ keeps it, × removes it, and ↺ puts a removed one back. Your photos are never changed.'),
+  put(v, h('main', { class: 'content' },
+    h('div', { class: 'row' }, h('h2', { style: { margin: 0 } }, 'Check Claude\'s suggestions'),
+      infoTip('Keep and Remove are about the tag in each card\'s title, and the buttons at the top of a card act only on the photos it shows. Click a photo to see it bigger (K keeps, X removes, arrows move on). The small tags under a photo are its other tags: a dashed one is another tag Claude wasn\'t sure about, ✓ keeps it, × removes it, and ↺ puts a removed one back. Your photos are never changed.'),
+      h('span', { class: 'spacer' }), h('span', { class: 'muted small' }, 'Show'), filter),
+    h('p', { class: 'muted' }, 'Claude tags most photos by itself. These are the ', counter, ' tags it wasn\'t sure about (under 80% confident).'),
     !r.groups.length ? h('div', { class: 'empty' }, 'All caught up. Nothing to check right now.') : r.groups.map(groupCard)));
 }
 

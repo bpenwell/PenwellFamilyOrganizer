@@ -41,6 +41,7 @@
       [['←'], 'Previous photo'],
       [['→'], 'Next photo'],
       [['Esc'], 'Close the photo'],
+      [['i'], 'Show or hide the details beside the photo'],
       [['r'], 'Turn the photo right (Shift+R turns left); Save writes it to the file'],
       [['l'], 'Play a Live Photo (iPhone photos marked LIVE)'],
       [['f'], 'Blurry photos: it\'s fine (it drops out of the list)'],
