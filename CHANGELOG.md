@@ -2,6 +2,13 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.12.3 — 2026-12-21
+
+The first screen, where you pick a drive, no longer has a dark bar across the top. It also fits the window now, so there is no scrollbar when you open a drive and wait for it to load. The scanning screen had the same bar and scrollbar, and both are gone there too.
+
+- While a drive opens, the strip at the bottom says "Opening your photos" instead of "Saving".
+- With more drives than fit in the window, the page still scrolls.
+
 ## 2.12.2 — 2026-12-21
 
 Sending photos from a phone over Wi-Fi is now one step at a time: while photos go, the phone shows only the progress bar, and when they're done it offers two choices, Upload more or Free up space and finish. The long list of every photo is gone; only photos that failed are listed, each with Retry. On iPhone, Safari keeps its own copy of every photo picked on the page until that tab is closed, so Free up space and finish lets go of the photos, tells the computer the phone is done, and shows how to close the tab (press and hold the tabs button, then Close This Tab). Your photos stay in the Photos app either way.

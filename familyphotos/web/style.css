@@ -36,7 +36,8 @@ h1 { font-size: 22px; margin: 0 0 4px; } h2 { font-size: 17px; margin: 18px 0 8p
 .spacer { flex: 1; }
 
 /* drive picker */
-.picker { max-width: 920px; margin: 48px auto; padding: 0 20px; }
+/* padding, not margin: a top margin would push the whole page down, leaving a bar on top and a scrollbar */
+.picker { max-width: 920px; margin: 0 auto; padding: 48px 20px; }
 h1.brand { display: flex; align-items: center; gap: 12px; letter-spacing: -0.01em; }
 h1.brand img { width: 40px; height: 40px; flex: none; }
 header.top img.logo { width: 24px; height: 24px; flex: none; margin-right: -6px; }

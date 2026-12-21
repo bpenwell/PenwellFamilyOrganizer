@@ -44,6 +44,7 @@ const LOAD_WORDS = [[/^\/api\/photos/, 'Loading photos'], [/^\/api\/facets/, 'Lo
 const QUIET = /^\/api\/(jobs|delete|sharpen|scan|status|transcribe|update|vault\/job|reorganize\/job|phones|phones\/preview|phones\/job|phones\/wifi)(\?|$)/; // polling: never flashes the strip
 const WORK = { pending: new Map(), seq: 0, job: null, timer: null };
 function loadWords(path, body) {
+  if (path === '/api/open') return 'Opening your photos';
   if (body !== undefined) return 'Saving';
   const hit = LOAD_WORDS.find(([re]) => re.test(path));
   return hit ? hit[1] : 'Loading';
