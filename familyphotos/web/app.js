@@ -213,7 +213,7 @@ function fmtDate(iso, withTime) {
 }
 const SOURCE_LABEL = {
   exif: 'camera', xmp: 'photo metadata', video: 'video metadata', filename: 'file name',
-  claude: 'estimated by Claude', user: 'set by family', folder: 'folder name (approximate)', suspect: 'camera, but it looks wrong (clock reset or scan date)',
+  claude: 'estimated by AI', user: 'set by family', folder: 'folder name (approximate)', suspect: 'camera, but it looks wrong (clock reset or scan date)',
   file: 'file date (approximate, often the download date)',
 };
 const GROUPS = ['People', 'Places', 'Events', 'Occasions', 'Activities', 'Things', 'Setting', 'Keywords'];
@@ -1363,7 +1363,7 @@ function thisIsDialog(ids, after) {
   modal(`These ${ids.length} ${ids.length === 1 ? 'photo is' : 'photos are'}…`,
     h('div', {}, h('label', {}, 'This is'), kind, h('label', {}, 'Name'), name, h('label', {}, 'Where is it (country/state/town)?'), loc,
       h('label', {}, 'How to recognize it'), cues,
-      h('p', { class: 'small muted' }, 'Places are saved to known-places.json on this drive. Claude uses them on its next tagging run to find other photos of the same place.')),
+      h('p', { class: 'small muted' }, 'Places are saved to known-places.json on this drive. The AI uses them on its next tagging run to find other photos of the same place.')),
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async () => {
       const r = await guard(() => api('/api/this-is', { ids, name: name.value, location: loc.value, cues: cues.value, kind: kind.value }));
       if (r) { close(); S.tagsCache = null; toast(`Tagged ${r.tagged} as ${r.tag}.`); if (after) after(); else refreshPhotos(); }
@@ -1840,12 +1840,12 @@ function storyDialog(d, after, existing) {
 
 // ---------------------------------------------------------------- events
 async function viewEvents(v) {
-  const status = h('select', {}, [['', 'All events'], ['untagged', 'Not tagged yet'], ['review', 'Needs a check'], ['tagged', 'Tagged by Claude'], ['confirmed', 'Confirmed']].map(([k, l]) => h('option', { value: k }, l)));
+  const status = h('select', {}, [['', 'All events'], ['untagged', 'Not tagged yet'], ['review', 'Needs a check'], ['tagged', 'Named by AI'], ['confirmed', 'Confirmed']].map(([k, l]) => h('option', { value: k }, l)));
   if (S.eventsStatus) { status.value = S.eventsStatus; S.eventsStatus = null; }  // Manage's "Check event names" step
   const box = h('div', { class: 'events' }, h('div', { class: 'muted' }, 'Loading…'));
   put(v, h('main', { class: 'content' },
     regroupPanel(),
-    h('div', { class: 'row' }, h('h2', { style: { margin: 0 } }, 'Events'), infoTip('Groups of photos from the same folder taken close together. Claude names them with the specific place and occasion; you can confirm or fix them.'), status),
+    h('div', { class: 'row' }, h('h2', { style: { margin: 0 } }, 'Events'), infoTip('Groups of photos from the same folder taken close together. AI tagging names them with the specific place and occasion; you can confirm or fix them.'), status),
     h('div', { style: { height: '12px' } }), box));
   const load = async () => {
     const r = await guard(() => api('/api/events' + (status.value ? `?status=${status.value}` : '')));
@@ -1862,11 +1862,11 @@ function regroupPanel() {
   const box = h('div', { class: 'panel', style: { display: 'none' } });
   const describe = (r) => [
     h('b', {}, r.applied ? 'Done. ' : `${r.events_split.toLocaleString()} events mix photos from different years, or mix dated photos with ones whose date is only a guess.`),
-    r.applied ? `Split ${r.events_split} events: ${r.photos_moved.toLocaleString()} photos moved into ${r.new_events} new events, which are now on Claude's list to be named.` : '',
+    r.applied ? `Split ${r.events_split} events: ${r.photos_moved.toLocaleString()} photos moved into ${r.new_events} new events, which are now on the AI's list to be named.` : '',
     !r.applied ? h('p', { class: 'small' },
       `Fixing them moves ${r.photos_moved.toLocaleString()} photos into ${r.new_events} new events. The biggest part of each event keeps its name. `
-      + `The moved photos lose the ${r.claude_tags_removed.toLocaleString()} event-wide tags Claude gave the old event (its name, place, occasion or setting), and Claude names the new events next. `
-      + 'Tags you added, tags from the files, and Claude\'s tags for what is in each photo all stay. Events you confirmed are not touched.') : null,
+      + `The moved photos lose the ${r.claude_tags_removed.toLocaleString()} event-wide tags the AI gave the old event (its name, place, occasion or setting), and the AI names the new events next. `
+      + 'Tags you added, tags from the files, and the AI\'s tags for what is in each photo all stay. Events you confirmed are not touched.') : null,
     !r.applied && r.examples.length ? h('ul', { class: 'small' }, r.examples.map((e) => h('li', {}, `${e.event}: keeps ${e.keeps}; splits off ${e.split_off.join(' and ')}`))) : null,
     !r.applied ? h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async () => {
       const done = await guard(() => api('/api/events/regroup', { apply: true }));
@@ -1879,7 +1879,7 @@ function regroupPanel() {
   return box;
 }
 
-const EVENT_STATUS = { untagged: ['Waiting for Claude', ' grey'], review: ['Needs a check', ' warnb'], tagged: ['Named by Claude', ''], confirmed: ['Confirmed', ' ok'] };
+const EVENT_STATUS = { untagged: ['Waiting for AI tagging', ' grey'], review: ['Needs a check', ' warnb'], tagged: ['Named by AI', ''], confirmed: ['Confirmed', ' ok'] };
 
 function eventCard(e, reload) {
   const open = () => { resetFilterOnly(); S.f.event = e.id; S.q = ''; S.view = 'photos'; showLibrary(); };
@@ -1905,7 +1905,7 @@ function eventCard(e, reload) {
         h('button', { class: 'primary', onclick: async () => {
           if (await guard(() => api('/api/events', { id: e.id, name: name.value, place: place.value }))) {
             Object.assign(e, { name: name.value.trim() || null, place: place.value.trim() || null, status: 'confirmed' });
-            toast('Saved. Claude won\'t change this event now.'); S.tagsCache = null; showView();
+            toast('Saved. AI tagging won\'t change this event now.'); S.tagsCache = null; showView();
           }
         } }, 'Save')));
     name.focus();
@@ -1954,6 +1954,12 @@ async function viewReview(v) {
     const noAll = h('button', { class: 'rv-no' });
     const everyBtn = h('button', { class: 'link small' });
     const moreNote = h('div', { class: 'small muted rv-more' });
+    // picking photos on the card: tick the wrong ones, Remove selected, then Keep the rest (two clicks)
+    const selected = new Set();
+    let lastPick = null;
+    let followUp = null; // after a decision on the picked photos: {accept, n} offers the opposite for the rest
+    const selBar = h('div', { class: 'rv-selbar', role: 'toolbar', 'aria-label': `Pick photos on the "${g.name}" card` });
+    const picked = () => shownItems().filter((x) => selected.has(x));
     const sync = () => {
       const n = shownItems().length;
       countEl.textContent = left > n && n ? `Showing ${n.toLocaleString()} of ${plural(left, 'photo')}` : plural(left, 'photo');
@@ -1970,7 +1976,76 @@ async function viewReview(v) {
       everyBtn.textContent = `Decide for all ${plural(left, 'photo')}…`;
       everyBtn.title = `Keep or remove it on every one of the ${plural(left, 'photo')}, including the ones not shown yet. Asks first.`;
       moreNote.textContent = left > n ? `${plural(left - n, 'more photo')} after these. They show up here once these are done.` : '';
+      syncSel();
     };
+    const syncSel = () => {
+      const shown = shownItems();
+      [...selected].forEach((x) => { if (!shown.includes(x)) selected.delete(x); });
+      const k = selected.size;
+      shown.forEach((x) => {
+        const el = tileOf.get(x);
+        if (!el) return;
+        el.classList.toggle('rv-sel', selected.has(x));
+        const box = el.querySelector('.rv-pick input');
+        if (box) box.checked = selected.has(x);
+      });
+      card.classList.toggle('rv-picking', k > 0);
+      const what = isEvent ? `"${g.name}"` : `"${short}"`;
+      const sel = (label, fn, cls, title) => h('button', { class: cls || 'link small', title, onclick: (e) => fn(e.currentTarget) }, label);
+      const renameBtn = sel(k ? `Rename for the ${k.toLocaleString()} selected…` : 'Rename…', () => renameDialog(), 'small',
+        `Change the suggestion ${what} to another name or kind of tag, on ${k ? 'the selected photos' : 'every photo it\'s waiting on'}`);
+      if (!shown.length) { put(selBar); return; }
+      if (k) {
+        followUp = null;
+        put(selBar,
+          h('b', { class: 'rv-selcount', 'aria-live': 'polite' }, `${k.toLocaleString()} of ${shown.length.toLocaleString()} selected`),
+          sel(isEvent ? '✓ Selected belong' : '✓ Keep selected', (b) => batch(true, b, picked()), 'rv-yes small',
+            isEvent ? `Keep the selected photos in "${g.name}"` : `Keep "${short}" on the selected photos`),
+          sel(isEvent ? '✕ Selected don\'t belong' : '✕ Remove selected', (b) => batch(false, b, picked()), 'rv-no small',
+            isEvent ? `Take the selected photos out of "${g.name}" (Delete key)` : `Remove "${short}" from the selected photos (Delete key)`),
+          renameBtn,
+          h('span', { class: 'spacer' }),
+          sel('Select all', () => { shown.forEach((x) => selected.add(x)); syncSel(); }, null, 'Select every photo on this card (Ctrl+A)'),
+          sel('Invert', () => { shown.forEach((x) => (selected.has(x) ? selected.delete(x) : selected.add(x))); syncSel(); }, null,
+            'Select the ones that aren\'t selected, and the other way round'),
+          sel('Clear', () => { selected.clear(); syncSel(); }, null, 'Select none (Esc)'));
+        return;
+      }
+      if (followUp) {
+        const m = shown.length;
+        const fu = followUp;
+        put(selBar,
+          h('span', { class: 'rv-selcount' }, isEvent ? (fu.accept ? `Kept ${plural(fu.n, 'photo')} in it.` : `Took ${plural(fu.n, 'photo')} out.`)
+            : (fu.accept ? `Kept ${what} on ${plural(fu.n, 'photo')}.` : `Removed ${what} from ${plural(fu.n, 'photo')}.`)),
+          sel(fu.accept ? (isEvent ? `✕ The other ${m.toLocaleString()} don't belong` : `✕ Remove from the other ${m.toLocaleString()} here`)
+            : (isEvent ? `✓ The other ${m.toLocaleString()} belong` : `✓ Keep on the other ${m.toLocaleString()} here`),
+          (b) => batch(!fu.accept, b, shownItems()), fu.accept ? 'rv-no small rv-rest' : 'rv-yes small rv-rest',
+          `Decide the opposite for the ${plural(m, 'photo')} still on this card`),
+          sel('Not now', () => { followUp = null; syncSel(); }));
+        return;
+      }
+      put(selBar,
+        h('span', { class: 'small muted' }, 'Some right, some wrong? Tick the wrong ones (Shift-click picks a range), then Remove selected.'),
+        h('span', { class: 'spacer' }),
+        sel('Select all', () => { shown.forEach((x) => selected.add(x)); syncSel(); }, null, 'Select every photo on this card (Ctrl+A)'),
+        renameBtn);
+    };
+    // Shift picks every photo between the last one picked and this one
+    const pick = (it, on, range) => {
+      const shown = shownItems();
+      const a = range && lastPick ? shown.indexOf(lastPick) : -1;
+      const b = shown.indexOf(it);
+      if (a >= 0 && b >= 0) shown.slice(Math.min(a, b), Math.max(a, b) + 1).forEach((x) => (on ? selected.add(x) : selected.delete(x)));
+      else if (on) selected.add(it); else selected.delete(it);
+      lastPick = it;
+      syncSel();
+    };
+    card.addEventListener('keydown', (e) => {
+      if (e.target.closest('input[type=text],textarea,select')) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); shownItems().forEach((x) => selected.add(x)); syncSel(); }
+      else if (e.key === 'Escape' && selected.size) { e.stopPropagation(); selected.clear(); syncSel(); }
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && selected.size) { e.preventDefault(); batch(false, null, picked()); }
+    });
     const shrink = (n = 1) => {
       left -= n;
       sync();
@@ -1989,6 +2064,7 @@ async function viewReview(v) {
       left = fresh.count;
       g.items = fresh.items;
       tileOf.clear();
+      selected.clear(); lastPick = null; followUp = null;
       put(tiles, g.items.map(tile));
       sync();
     };
@@ -2040,12 +2116,20 @@ async function viewReview(v) {
       const el = h('div', { class: 'rv-tile' });
       tileOf.set(it, el);
       const pct = Math.round(it.confidence * 100);
+      const box = h('input', { type: 'checkbox', 'aria-label': `Select ${it.path.split('/').pop()}` });
+      box.addEventListener('click', (e) => pick(it, box.checked, e.shiftKey));
       add(el,
-        h('button', { class: 'rv-img', title: 'See it bigger (then K keeps, X removes, arrows move on)', onclick: () => look(it) },
+        h('label', { class: 'rv-pick', title: 'Select (Shift-click picks a range)' }, box),
+        h('button', { class: 'rv-img', title: 'See it bigger (then K keeps, X removes, arrows move on). While photos are selected, a click selects.',
+          onclick: (e) => {
+            // once picking has started, a click on a photo picks it (the ⤢ corner still shows it bigger)
+            if (selected.size && !e.target.closest('.rv-zoom')) pick(it, !selected.has(it), e.shiftKey);
+            else look(it);
+          } },
           it.thumb ? h('img', { src: thumbSrc(it.photo_id, it.thumb), alt: '', loading: 'lazy', decoding: 'async' }) : h('div', { class: 'noimg' }, it.path.split('/').pop()),
           h('span', { class: 'rv-zoom', 'aria-hidden': 'true' }, '⤢')),
         h('div', { class: 'rv-meta' },
-          h('div', { class: 'rv-conf', title: `Claude was ${pct}% sure this tag fits` }, h('i', { style: { width: `${pct}%` } })),
+          h('div', { class: 'rv-conf', title: `The AI was ${pct}% sure this tag fits` }, h('i', { style: { width: `${pct}%` } })),
           h('span', { class: 'small muted' }, `${pct}% sure · ${it.taken_at ? it.taken_at.slice(0, 4) : 'no date'}`)),
         h('div', { class: 'rv-ask', title: isEvent ? `Does it belong to "${g.name}"?` : `Is it ${short}?` },
           isEvent ? 'Belongs to this event?' : h('span', {}, 'Is it ', h('b', {}, short), '?')),
@@ -2056,14 +2140,19 @@ async function viewReview(v) {
     };
     g.items.forEach((it) => add(tiles, tile(it)));
     // Keep / Remove for the photos on this card only, with one Undo for the batch
-    const batch = async (accept, btn) => {
-      const items = shownItems();
+    // (or on the photos picked on the card: then the rest are offered the opposite, one click)
+    const batch = async (accept, btn, list) => {
+      const items = list || shownItems();
       if (!items.length) return;
       const ids = items.map((x) => x.photo_id);
       const res = await busy(btn, 'Saving…', () => decide([{ tag_id: g.tag_id, accept, photo_ids: ids }]));
       if (!res) return sync();
-      items.forEach((x) => { const el = tileOf.get(x); if (el) { el.classList.add('rv-gone'); setTimeout(() => el.remove(), 200); } });
+      items.forEach((x) => { selected.delete(x); const el = tileOf.get(x); if (el) { el.classList.add('rv-gone'); setTimeout(() => el.remove(), 200); } });
       const n = ids.length;
+      const rest = shownItems().length;
+      followUp = list && rest ? { accept, n } : null;
+      syncSel();
+      if (followUp) { const b = selBar.querySelector('.rv-rest'); if (b) b.focus(); }
       const undo = async () => {
         const u = await guard(() => api('/api/review/putback', { tag_id: g.tag_id, photo_ids: ids }));
         if (!u) return;
@@ -2074,6 +2163,61 @@ async function viewReview(v) {
       toastAction(isEvent ? (accept ? `${plural(n, 'photo')} kept in "${g.name}".` : `${plural(n, 'photo')} taken out of "${g.name}".`)
         : (accept ? `Kept "${short}" on ${plural(n, 'photo')}.` : `Removed "${short}" from ${plural(n, 'photo')}.`), 'Undo', undo);
       setTimeout(() => shrink(res.changed || n), 220);
+    };
+    // "It's not Beach, it's Lake Tahoe": a new name (or kind of tag) for the picked photos or every waiting one
+    const renameDialog = async () => {
+      const tags = await guard(tagOptions);
+      if (!tags) return;
+      const pickedNow = picked();
+      const grp = groupSelect(g.grp);
+      const dl = h('datalist', { id: 'rv-taglist' });
+      const fill = () => put(dl, ...tags.filter((t) => t.grp === grp.value && t.id !== g.tag_id).map((t) => h('option', { value: t.name })));
+      grp.addEventListener('change', fill); fill();
+      const name = h('input', { type: 'text', list: 'rv-taglist', value: g.name, 'aria-label': 'New name' });
+      const scopeName = `rv-scope-${g.tag_id}`;
+      const onlyPicked = h('input', { type: 'radio', name: scopeName, value: 'picked', checked: !!pickedNow.length });
+      const everyOne = h('input', { type: 'radio', name: scopeName, value: 'all', checked: !pickedNow.length });
+      const scope = pickedNow.length
+        ? h('div', { class: 'rv-scope' },
+          h('label', {}, onlyPicked, ` Only the ${plural(pickedNow.length, 'selected photo')}`),
+          h('label', {}, everyOne, ` All ${plural(left, 'photo')} waiting with "${short}"`))
+        : h('p', { class: 'small' }, `This changes it on all ${plural(left, 'photo')} still waiting with "${short}". To change only some, close this, select them on the card and choose Rename again.`);
+      const go = async (btn, close) => {
+        const typed = name.value.trim();
+        if (!typed) { toast('Type the new name.'); name.focus(); return; }
+        const all = !pickedNow.length || everyOne.checked;
+        const ids = pickedNow.map((x) => x.photo_id);
+        const res = await busy(btn, 'Saving…', () => guard(() => api('/api/review/rename',
+          all ? { tag_id: g.tag_id, grp: grp.value, name: typed, all: true } : { tag_id: g.tag_id, grp: grp.value, name: typed, photo_ids: ids })));
+        if (!res) return;
+        close();
+        S.tagsCache = null;
+        setReviewCount(res.remaining); counter.textContent = res.remaining.toLocaleString();
+        const label = `${res.grp === g.grp ? '' : `${GROUP_WORDS[res.grp] || res.grp} `}"${res.name.split('/').join(' › ')}"`;
+        const msg = `Renamed to ${label} on ${plural(res.renamed, 'photo')}.`;
+        if (res.run) {
+          toastAction(msg, 'Undo', async () => {
+            const u = await guard(() => api('/api/review/rename/undo', { run: res.run }));
+            if (!u) return;
+            setReviewCount(u.remaining); S.tagsCache = null;
+            toast(`Put "${short}" back to check on ${plural(u.restored, 'photo')}.`);
+            renderView();
+          });
+        } else toast('Nothing changed: those photos were already decided.');
+        if (all) { left = 0; selected.clear(); sync(); card.classList.add('rv-gone'); setTimeout(() => card.remove(), 250); return; }
+        followUp = null;
+        pickedNow.forEach((x) => { selected.delete(x); const el = tileOf.get(x); if (el) { el.classList.add('rv-gone'); setTimeout(() => el.remove(), 200); } });
+        setTimeout(() => shrink(res.renamed || pickedNow.length), 220);
+      };
+      name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(null, closeIt); } });
+      const closeIt = modal(isEvent ? `Rename the event "${g.name}"` : `Rename "${short}"`,
+        h('div', {},
+          h('p', { class: 'small muted' }, `What is it really? The new name is saved as your family's own tag, so the AI won't change it, and "${short}" won't be suggested again on those photos.`),
+          h('label', {}, 'Kind of tag'), grp, h('label', {}, 'New name'), name, dl,
+          h('p', { class: 'small muted' }, 'Places can have levels separated by /, e.g. USA/California/Lake Tahoe.'),
+          scope),
+        (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: (e) => go(e.currentTarget, close) }, 'Rename')]);
+      name.select();
     };
     // every photo still waiting with this tag, shown or not: only after a confirmation that says how many
     const every = () => {
@@ -2102,11 +2246,12 @@ async function viewReview(v) {
     add(card,
       h('div', { class: 'rv-head' },
         h('div', {},
-          h('div', { class: 'small muted' }, isEvent ? 'Claude grouped these photos into the event' : `${GROUP_WORDS[g.grp] || g.grp} Claude suggested`),
+          h('div', { class: 'small muted' }, isEvent ? 'The AI grouped these photos into the event' : `${GROUP_WORDS[g.grp] || g.grp} the AI suggested`),
           h('div', { class: 'rv-title' }, g.name.split('/').join(' › ')),
           countEl),
         h('div', { class: 'row' }, yesAll, noAll, everyBtn)),
-      g.items[0] && g.items[0].note ? h('div', { class: 'small muted' }, `Claude's note: ${g.items[0].note}`) : null,
+      g.items[0] && g.items[0].note ? h('div', { class: 'small muted' }, `The AI's note: ${g.items[0].note}`) : null,
+      selBar,
       tiles,
       moreNote);
     sync();
@@ -2114,10 +2259,10 @@ async function viewReview(v) {
   };
 
   put(v, h('main', { class: 'content' },
-    h('div', { class: 'row' }, h('h2', { style: { margin: 0 } }, 'Check Claude\'s suggestions'),
-      infoTip('Keep and Remove are about the tag in each card\'s title, and the buttons at the top of a card act only on the photos it shows. Click a photo to see it bigger (K keeps, X removes, arrows move on). The small tags under a photo are its other tags: a dashed one is another tag Claude wasn\'t sure about, ✓ keeps it, × removes it, and ↺ puts a removed one back. Your photos are never changed.'),
+    h('div', { class: 'row' }, h('h2', { style: { margin: 0 } }, 'Check AI suggestions'),
+      infoTip('Keep and Remove are about the tag in each card\'s title, and the buttons at the top of a card act only on the photos it shows. Some right, some wrong? Tick the wrong ones (Shift-click picks a range, Ctrl+A picks the whole card), choose Remove selected, then Keep on the other ones with one more click. Every choice can be undone. Rename… changes a wrong suggestion ("Beach" is really "Lake Tahoe") on the selected photos or on all of them, and can move it to another kind of tag. Click a photo to see it bigger (K keeps, X removes, arrows move on). Your photos are never changed.'),
       h('span', { class: 'spacer' }), h('span', { class: 'muted small' }, 'Show'), filter),
-    h('p', { class: 'muted' }, 'Claude tags most photos by itself. These are the ', counter, ' tags it wasn\'t sure about (under 80% confident).'),
+    h('p', { class: 'muted' }, 'The AI tags most photos by itself. These are the ', counter, ' tags it wasn\'t sure about (under 80% confident).'),
     !r.groups.length ? h('div', { class: 'empty' }, 'All caught up. Nothing to check right now.') : r.groups.map(groupCard)));
 }
 
@@ -2128,7 +2273,7 @@ async function viewPlaces(v, sub) {
   put(v, h('main', { class: 'content', style: { maxWidth: '900px' } },
     sub,
     h('h2', {}, 'Known places'),
-    h('p', { class: 'muted' }, 'Places your family has taught Claude. Select photos and choose "This is…" to add one. Claude uses these on every tagging run to recognize the same place in other photos, and the list travels with the drive.'),
+    h('p', { class: 'muted' }, 'Places your family has taught the AI. Select photos and choose "This is…" to add one. AI tagging uses these on every run to recognize the same place in other photos, and the list travels with the drive.'),
     !r.places.length ? h('div', { class: 'empty' }, 'No places yet.') : null,
     r.places.map((p) => h('div', { class: 'panel' },
       h('div', { class: 'row' }, h('b', {}, p.name), p.location ? h('span', { class: 'muted' }, p.location.split('/').join(' › ')) : null, h('span', { class: 'spacer' }),
@@ -2229,7 +2374,7 @@ const TOOLS = [
     (m) => m.jobs || '', panelOf('jobsPanel', 'panel jobs'), () => typeof window.jobsPanel === 'function'],
   ['more', 'videos', '▶', 'Video previews', 'Still pictures for videos in the grid.',
     () => !S.posters ? '' : S.posters.state === 'working' ? `${S.posters.done.toLocaleString()} of ${S.posters.total.toLocaleString()} made` : S.posters.state === 'no-ffmpeg' ? 'Not available' : 'Up to date', plain(videoPanel)],
-  ['more', 'tidy', '✎', 'Tidy older Claude tags', 'Clean up tags from early tagging runs.', () => '', plain(cleanupPanel)],
+  ['more', 'tidy', '✎', 'Tidy older AI tags', 'Clean up tags left by early AI tagging runs.', () => '', plain(cleanupPanel)],
   ['more', 'library', 'ℹ', 'Library details', 'Counts, sizes, last scan and file plans.', () => fmtBytes(S.lib.stats.bytes), plain(libraryPanel)],
   ['more', 'updates', '↑', 'App updates', 'Check for a new version, see what\'s new.',
     () => (UPD.status && UPD.status.available ? `Version ${UPD.status.latest} is ready` : UPD.status ? `Version ${UPD.status.current}` : ''), plain(updatesPanel)],
@@ -2244,10 +2389,10 @@ const TOOLS = [
 
 // the pages that used to be tabs, as the first row of Manage
 const PLACES = [
-  ['events', '❖', 'Events', 'Photos grouped by day and place, named by Claude.',
+  ['events', '❖', 'Events', 'Photos grouped by day and place, named by AI.',
     () => `${n0(S.lib.stats.events)} events${S.lib.stats.events_untagged ? ` · ${n0(S.lib.stats.events_untagged)} not named yet` : ''}`, () => 0],
   ['people', '☺', 'People', 'Name faces, birth dates and nicknames; places too.', () => 'Faces and places', () => 0],
-  ['review', '✓', 'Review', 'Tags Claude wasn\'t sure about. Yes or no for each.',
+  ['review', '✓', 'Check AI suggestions', 'Tags the AI wasn\'t sure about. Keep, remove or rename them, many at a time.',
     () => S.lib.stats.review ? `${n0(S.lib.stats.review)} to check` : 'Nothing to check', () => S.lib.stats.review || 0],
   ['archive', '▤', 'Archive', 'Photos set aside: put them back or delete them for good.',
     () => S.lib.stats.archived ? `${n0(S.lib.stats.archived)} archived` : 'Nothing archived', () => 0],
@@ -3039,18 +3184,18 @@ function cleanupPanel() {
     const r = await api('/api/claude/cleanup', {}).catch(() => null);
     if (!r) return;
     const total = r.note_keywords + r.settings_split + r.event_names;
-    if (!total) { put(box, h('p', { class: 'muted' }, 'Nothing to tidy. Claude\'s tags all follow the current rules.')); return; }
+    if (!total) { put(box, h('p', { class: 'muted' }, 'Nothing to tidy. The AI\'s tags all follow the current rules.')); return; }
     put(box,
-      h('p', {}, 'Claude\'s first tagging runs used older rules. This fixes what they left behind. Tags you or the family added are never touched.'),
+      h('p', {}, 'Early AI tagging runs used older rules. This fixes what they left behind. Tags you or the family added are never touched.'),
       h('ul', {},
         r.note_keywords ? h('li', {}, `Remove ${r.note_keywords.toLocaleString()} remark-style keywords such as "low value", "blurry" or "near-duplicate of…". They describe the picture rather than what's in it.`) : null,
         r.settings_split ? h('li', {}, `Split ${r.settings_split.toLocaleString()} joined settings such as "home; school" into separate tags, and send them to Review.`) : null,
         r.event_names ? h('li', {}, `Take ${r.event_names.toLocaleString()} unsure event names (${r.events} ${r.events === 1 ? "event" : "events"}) off the individual photos, so they stop filling Review. Each event keeps the suggested name, marked "Needs a check" on the Events tab.`) : null),
       r.examples.length ? h('details', {}, h('summary', { class: 'small' }, 'Examples'), h('ul', { class: 'small' }, r.examples.map((x) => h('li', {}, x)))) : null,
       h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async (e) => {
-        if (!confirm('Apply these fixes to Claude\'s tags?')) return;
+        if (!confirm('Apply these fixes to the AI\'s tags?')) return;
         const x = await busy(e.currentTarget, 'Tidying…', () => guard(() => api('/api/claude/cleanup', { apply: true })));
-        if (x) { toast('Claude\'s older tags are tidied.'); S.tagsCache = null; await refreshLib(); showLibrary(); }
+        if (x) { toast('The older AI tags are tidied.'); S.tagsCache = null; await refreshLib(); showLibrary(); }
       } }, 'Apply these fixes')));
   };
   load();
