@@ -2,12 +2,20 @@
 
 Each version starts with a short summary, most important change first.
 
-## 2.13.0 — 2026-12-21
+## 2.14.0 — 2026-12-21
 
 The phone page now stops before an iPhone sends smaller copies instead of the originals. If the photos you picked came as JPG from an iPhone that normally saves HEIC (or videos as H.264 instead of HEVC), nothing is sent: the page explains how to set Options to Current and offers Choose again. The iPhone doesn't let a web page read or change that setting, so the check goes by the files themselves, and Send these anyway is there for cameras set to save JPG. The computer shows when a phone is waiting on this choice.
 
 - Picking JPG photos or screenshots on an iPhone no longer makes Safari convert them to HEIC on the way.
 - Photos sent by the whole-years shortcut are checked as they arrive, and the import page says if they look like smaller copies.
+
+## 2.13.0 — 2026-12-21
+
+New ways to sort the Photos tab. Next to Newest first and Oldest first, the sort menu now has Shuffle, which deals your photos out in a random order (press 🔀 Shuffle again for a new one), plus Favorites first, This time of year and Most people first. This time of year shows photos taken around today's date from every year, so in December you see every Christmas at once. Most people first puts the big family group photos on top.
+
+- A shuffled list stays the same as you scroll, open photos and come back, or refresh the page, so nothing repeats or goes missing.
+- The new sorts work with any search or filter, and show one heading over the photos instead of month headings.
+- The ⓘ next to the menu explains each sort.
 
 ## 2.12.3 — 2026-12-21
 
