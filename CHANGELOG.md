@@ -10,6 +10,11 @@ New: Hand down a copy, the last step of Manage. Plug in a second drive, pick it,
 - The copy shows its progress and time left, can be paused or stopped, and starting again with the same drive picks up where it left off.
 - It checks there's room before it starts, and says how much the copy needs.
 - When the checklist is all done, Next up offers Hand down a copy.
+## 2.12.2 — 2026-12-21
+
+Sending photos from a phone over Wi-Fi is now one step at a time: while photos go, the phone shows only the progress bar, and when they're done it offers two choices, Upload more or Free up space and finish. The long list of every photo is gone; only photos that failed are listed, each with Retry. On iPhone, Safari keeps its own copy of every photo picked on the page until that tab is closed, so Free up space and finish lets go of the photos, tells the computer the phone is done, and shows how to close the tab (press and hold the tabs button, then Close This Tab). Your photos stay in the Photos app either way.
+
+- The computer's Import from phone page says when a phone has finished, and reminds you that closing the phone's tab gives back its space.
 
 ## 2.12.1 — 2026-12-21
 
