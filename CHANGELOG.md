@@ -2,13 +2,19 @@
 
 Each version starts with a short summary, most important change first.
 
-## 2.12.2 — 2026-12-21
+## 2.12.3 — 2026-12-21
 
 A photo open full screen now stays put: the page of pictures behind it no longer scrolls when you turn the mouse wheel or press Page Down. Instead, the mouse wheel zooms the photo, in towards wherever the pointer is and back out to the fitted size. Once zoomed in, drag the photo to look around, and double-click to fit it again (or to zoom in on a spot). When you close the photo, the pictures behind it are exactly where you left them.
 
 - Keys in the viewer: + zooms in, - zooms out, 0 fits the photo again. They are listed under Keyboard shortcuts.
 - The next or previous photo always starts fitted, and zoom works on turned photos too.
 - I'm feeling lucky and Swipe review no longer let the page behind them scroll either.
+
+## 2.12.2 — 2026-12-21
+
+Sending photos from a phone over Wi-Fi is now one step at a time: while photos go, the phone shows only the progress bar, and when they're done it offers two choices, Upload more or Free up space and finish. The long list of every photo is gone; only photos that failed are listed, each with Retry. On iPhone, Safari keeps its own copy of every photo picked on the page until that tab is closed, so Free up space and finish lets go of the photos, tells the computer the phone is done, and shows how to close the tab (press and hold the tabs button, then Close This Tab). Your photos stay in the Photos app either way.
+
+- The computer's Import from phone page says when a phone has finished, and reminds you that closing the phone's tab gives back its space.
 
 ## 2.12.1 — 2026-12-21
 
@@ -18,6 +24,7 @@ On Check Claude's suggestions, the buttons at the top of a card now act only on 
 - Keeping or removing a whole card can be undone from the note that appears, and Undo after a single Keep now puts the photo back to check instead of keeping it.
 - The Undo button on those notes works again (the note let clicks pass through it).
 - A card never changes a tag someone already decided, even if the page was open for a while.
+- New logo: a family photo handed down into an open hand. It shows on the app's window, taskbar and desktop shortcut, at the top of every page and in the browser tab, with a simpler drawing at small sizes so it stays clear.
 
 ## 2.12.0 — 2026-12-21
 
