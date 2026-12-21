@@ -1,0 +1,71 @@
+/* Import from phone (phones.js). Colours come from look.css. */
+.ph-head h2 { margin: 0 0 4px; font-family: var(--serif); }
+.ph-head p { margin: 0 0 14px; max-width: 70ch; }
+.ph-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin: 4px 0 18px; }
+button.ph-choice { display: flex; gap: 14px; align-items: center; text-align: left; padding: 18px 20px; border-radius: var(--radius);
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink); box-shadow: var(--shadow); cursor: pointer; }
+button.ph-choice:hover { border-color: var(--line-strong); box-shadow: var(--shadow-lift); color: var(--ink); }
+button.ph-choice.on { border: 2px solid var(--accent); box-shadow: var(--hard); background: var(--card); }
+.ph-choice-icon { font-size: 34px; line-height: 1; }
+.ph-choice-text { display: grid; gap: 4px; }
+.ph-choice-text b { font-family: var(--serif); font-size: 18px; }
+.ph-sources { display: grid; gap: 8px; margin: 6px 0 12px; }
+button.ph-source { display: flex; gap: 10px; align-items: center; text-align: left; padding: 12px 14px; border-radius: var(--radius);
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+button.ph-source.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.ph-source-icon { font-size: 22px; }
+.ph-waiting, .ph-warn { padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 10%, var(--panel)); margin: 6px 0; }
+.ph-waiting b { display: block; margin-bottom: 2px; }
+.ph-warn ul { margin: 6px 0 0; padding-left: 20px; }
+.ph-none, .ph-reading, .ph-connected, .ph-active { display: flex; gap: 10px; align-items: center; padding: 10px 0; flex-wrap: wrap; }
+.ph-reading .small { flex-basis: 100%; }
+.ph-connected { color: var(--accent); font-weight: 600; }
+.ph-pulse { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); flex: none; animation: ph-pulse 1.4s ease-in-out infinite; }
+@keyframes ph-pulse { 0%, 100% { opacity: .25; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.15); } }
+@media (prefers-reduced-motion: reduce) { .ph-pulse { animation: none; } }
+.ph-guide { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 12px 16px; }
+.ph-tabs { margin-bottom: 8px; }
+.ph-steplist { margin: 6px 0 10px; padding-left: 22px; }
+.ph-steplist li { margin: 6px 0; font-size: 15.5px; }
+.ph-tip { margin: 6px 0; }
+.ph-tip summary { cursor: pointer; font-weight: 600; }
+.ph-tip p { margin: 6px 0 0 18px; max-width: 70ch; }
+.ph-preview { margin: 4px 0 16px; }
+.ph-summary { margin: 6px 0 10px; }
+.ph-big { font-size: 22px; font-family: var(--serif); }
+.ph-months { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.ph-months .pill { cursor: default; display: inline-block; padding: 2px 10px; border-radius: 999px; background: var(--chip); border: 1px solid var(--line); }
+.ph-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; margin: 8px 0; max-height: 330px; overflow: auto; }
+.ph-tile { aspect-ratio: 1; border-radius: 4px; overflow: hidden; background: var(--chip); display: flex; align-items: center; justify-content: center; }
+.ph-tile img { width: 100%; height: 100%; object-fit: cover; }
+.ph-tile-name { font-size: 11px; padding: 4px; text-align: center; overflow-wrap: anywhere; color: var(--muted); }
+.ph-where-box { margin: 10px 0; }
+.ph-where-box summary { cursor: pointer; }
+.ph-where { overflow-wrap: anywhere; }
+.ph-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.ph-row span { min-width: 15em; }
+.ph-row input { width: 18em; }
+button.big { font-size: 17px; padding: 12px 22px; }
+.ph-allin { padding: 14px 16px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--panel); }
+.ph-progress, .ph-done { padding: 16px 18px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--panel); box-shadow: var(--shadow); margin: 6px 0 16px; }
+.ph-progress h3 { margin-top: 0; }
+.ph-line { margin-top: 8px; font-weight: 600; }
+.ph-done { border: 2px solid var(--accent); }
+.ph-done.partly { border-color: var(--warn); }
+.ph-done-title { font-family: var(--serif); font-size: 22px; margin-bottom: 4px; }
+.ph-errors { margin: 8px 0; }
+.ph-wifi-cols { display: grid; grid-template-columns: auto 1fr; gap: 22px; align-items: start; margin: 6px 0 12px; }
+@media (max-width: 760px) { .ph-wifi-cols { grid-template-columns: 1fr; } }
+.ph-qr-box { display: grid; gap: 6px; justify-items: center; max-width: 280px; }
+.ph-qr { width: 240px; height: 240px; background: #fff; padding: 6px; border-radius: 6px; box-shadow: var(--shadow); image-rendering: pixelated; }
+.ph-url { font-size: 13px; overflow-wrap: anywhere; text-align: center; user-select: all; }
+.ph-recv { margin: 8px 0; }
+.ph-recv-list { list-style: none; padding: 0; margin: 6px 0; max-height: 220px; overflow: auto; }
+.ph-recv-list li { padding: 2px 0; }
+header.top button.phones-btn { white-space: nowrap; }
+.ph-progress .row, .ph-done .row { margin-top: 12px; }
+.ph-adding { display: flex; gap: 8px; align-items: center; margin: 10px 0 0; }
+.ph-ips { text-align: center; }
+.ph-ips button { margin: 2px 4px; }
+.ph-url { font-size: 12px; }
+@media (max-width: 1100px) { header.top button.phones-btn .ph-btn-long { display: none; } }

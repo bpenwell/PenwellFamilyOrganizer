@@ -1,0 +1,637 @@
+"""Import from phone: what's new, copying into the phone's folder, Live Photo pairs, never overwriting, the
+ledger, the Wi-Fi upload server and the QR code. The USB (Windows Shell) part is tested through its parsers
+with canned PowerShell output; the PowerShell itself only runs on Windows."""
+import http.client
+import json
+import os
+import shutil
+import socket
+import threading
+import time
+
+import pytest
+
+from familyphotos import drives, phones, qr
+from familyphotos.catalog import Library
+
+from .sample_drive import _img
+from .test_app import call, env, scan  # noqa: F401
+
+pytestmark = pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+
+
+def _mov(path, n=40_000, seed=1):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(b"\x00\x00\x00\x18ftypqt  " + bytes((i * seed) % 251 for i in range(n)))
+
+
+def _card(root):
+    """A memory card / phone with a DCIM folder: two Live Photo pairs, an edit file, and two copies of photos
+    that are on the library drive already (one under its own name, one renamed)."""
+    d = os.path.join(root, "DCIM", "100APPLE")
+    _img(os.path.join(d, "IMG_0001.JPG"), (10, 120, 200), exif_date="2024:07:04 10:00:00", make="Apple", model="iPhone 15")
+    _mov(os.path.join(d, "IMG_0001.MOV"), seed=3)
+    with open(os.path.join(d, "IMG_0001.AAE"), "w") as f:
+        f.write("<?xml version='1.0'?><plist><dict><key>adjustmentFormatIdentifier</key></dict></plist>" * 5)
+    _img(os.path.join(d, "IMG_0002.JPG"), (200, 30, 90), exif_date="2024:08:10 18:30:00", make="Apple", model="iPhone 15")
+    _mov(os.path.join(d, "IMG_0003.MOV"), seed=7)  # a video on its own
+    from datetime import datetime
+
+    for n, when in (("IMG_0001", "2024-07-04 10:00:00"), ("IMG_0002", "2024-08-10 18:30:00"), ("IMG_0003", "2024-08-11 09:00:00")):
+        t = datetime.fromisoformat(when).timestamp()  # cameras and phones date their files when the picture was taken
+        for ext in (".JPG", ".MOV", ".AAE"):
+            if os.path.exists(os.path.join(d, n + ext)):
+                os.utime(os.path.join(d, n + ext), (t, t))
+    return d
+
+
+@pytest.fixture()
+def setup(env, tmp_path, monkeypatch):  # noqa: F811
+    card = str(tmp_path / "card")
+    d = _card(card)
+    monkeypatch.setenv("FAMILYPHOTOS_ROOTS", env + os.pathsep + card)
+    lib_drive = next(x for x in drives.list_drives() if x["root"] == os.path.abspath(env))
+    lib = Library.create(env, os.path.join(env, drives.LIB_DIR), "Test", lib_drive["volume_id"], "drive")
+    scan(lib)
+    shutil.copy2(os.path.join(env, "Pictures", "2005 Lake Trip", "DSC0001.jpg"), os.path.join(d, "DSC0001.jpg"))
+    shutil.copy2(os.path.join(env, "Pictures", "Maine", "IMG_1001.jpg"), os.path.join(d, "IMG_0099.JPG"))  # renamed
+    return lib, card
+
+
+def _source(lib):
+    srcs = phones.folder_sources(lib)
+    assert len(srcs) == 1, srcs  # the library's own drive is never offered
+    return srcs[0]
+
+
+def _import(lib, src, dest="From phones", label="Card"):
+    items = src.list_items()
+    phones.classify(lib, src.device_key, items, src.fingerprint)
+    new = [i for i in items if i.status == "new"]
+    imp = phones.Importer(lib, src, new, dest, label).start()
+    imp.thread.join(60)
+    assert not imp.thread.is_alive()
+    return imp
+
+
+def _files(root, sub):
+    out = set()
+    base = os.path.join(root, sub)
+    for d, _, files in os.walk(base):
+        for f in files:
+            out.add(os.path.relpath(os.path.join(d, f), base).replace(os.sep, "/"))
+    return out
+
+
+def test_whats_new_counts_copies_already_in_the_library(setup):
+    lib, card = setup
+    src = _source(lib)
+    items = src.list_items()
+    s = phones.classify(lib, src.device_key, items, src.fingerprint)
+    by = {i.name: i.status for i in items}
+    assert by["DSC0001.jpg"] == "library"       # same name and size
+    assert by["IMG_0099.JPG"] == "library"      # renamed, found by its fingerprint
+    assert by["IMG_0001.JPG"] == by["IMG_0001.MOV"] == by["IMG_0001.AAE"] == "new"
+    assert s["new"] == 4 and s["already"] == 2 and s["photos"] == 2 and s["videos"] == 2
+    assert s["new_files"] == 5  # the edit file comes along
+    assert {m["month"] for m in s["months"]} >= {"2024-07", "2024-08"}
+
+
+def test_import_copies_into_month_folders_keeps_pairs_and_remembers(setup):
+    lib, card = setup
+    src = _source(lib)
+    before = _files(card, "DCIM")
+    imp = _import(lib, src)
+    st = imp.status()
+    assert st["state"] == "done", st
+    assert st["added"] == 4 and not st["errors"], st
+    got = _files(lib.drive_root, "From phones")
+    assert {"Card/2024-07/IMG_0001.JPG", "Card/2024-07/IMG_0001.MOV", "Card/2024-07/IMG_0001.AAE",
+            "Card/2024-08/IMG_0002.JPG"} <= got
+    assert not any(".kinshelf" in p or p.endswith(".part") for p in got)
+    assert not os.path.exists(os.path.join(lib.drive_root, "From phones", phones.STAGING))
+    assert _files(card, "DCIM") == before  # nothing deleted or changed on the phone
+    with open(os.path.join(card, "DCIM", "100APPLE", "IMG_0001.MOV"), "rb") as a, \
+            open(os.path.join(lib.drive_root, "From phones", "Card", "2024-07", "IMG_0001.MOV"), "rb") as b:
+        assert a.read() == b.read()
+    # plugged in again: the ledger knows all of it at once
+    items = src.list_items()
+    s = phones.classify(lib, src.device_key, items, src.fingerprint)
+    assert s["new"] == 0 and s["already"] == 6
+
+
+def test_import_never_overwrites_and_pairs_share_the_new_name(setup):
+    lib, card = setup
+    taken = os.path.join(lib.drive_root, "From phones", "Card", "2024-07", "IMG_0001.JPG")
+    os.makedirs(os.path.dirname(taken))
+    with open(taken, "wb") as f:
+        f.write(b"someone else's file")
+    imp = _import(lib, _source(lib))
+    assert imp.status()["state"] == "done"
+    with open(taken, "rb") as f:
+        assert f.read() == b"someone else's file"
+    got = _files(lib.drive_root, "From phones")
+    assert {"Card/2024-07/IMG_0001 (2).JPG", "Card/2024-07/IMG_0001 (2).MOV", "Card/2024-07/IMG_0001 (2).AAE"} <= got
+
+
+def test_same_photo_twice_in_one_import_is_added_once(setup):
+    lib, card = setup
+    d = os.path.join(card, "DCIM", "100APPLE")
+    shutil.copy2(os.path.join(d, "IMG_0002.JPG"), os.path.join(d, "IMG_0002 copy.JPG"))
+    imp = _import(lib, _source(lib))
+    st = imp.status()
+    assert st["added"] == 4 and st["dupes"] == 1, st
+    assert "Card/2024-08/IMG_0002 copy.JPG" not in _files(lib.drive_root, "From phones")
+
+
+def test_stop_and_errors_leave_no_partial_files(setup):
+    lib, card = setup
+    src = _source(lib)
+    items = src.list_items()
+    phones.classify(lib, src.device_key, items, src.fingerprint)
+    new = [i for i in items if i.status == "new"]
+    gone = phones.Item("x|1", "IMG_0404.JPG", 50_000, None, "100APPLE", os.path.join(card, "DCIM", "missing.jpg"))
+    imp = phones.Importer(lib, src, [gone] + new, "From phones", "Card").start()
+    imp.thread.join(60)
+    st = imp.status()
+    assert st["added"] == 4 and len(st["errors"]) == 1 and "isn't on the phone" in st["errors"][0]["error"]
+    assert not os.path.exists(os.path.join(lib.drive_root, "From phones", phones.STAGING))
+    # stopped before it began: nothing copied, nothing left behind
+    lib2 = lib
+    imp = phones.Importer(lib2, src, new, "From phones", "Card 2")
+    imp.stop.set()
+    imp.start()
+    imp.thread.join(30)
+    assert imp.status()["state"] == "stopped"
+    assert not os.path.exists(os.path.join(lib.drive_root, "From phones", "Card 2"))
+    assert not os.path.exists(os.path.join(lib.drive_root, "From phones", phones.STAGING))
+
+
+def test_destination_must_be_a_plain_folder_on_the_drive(setup):
+    lib, _ = setup
+    assert phones.clean_dest(lib, "") == "From phones"
+    assert phones.clean_dest(lib, "Family/From phones") == "Family/From phones"
+    for bad in ("_PhotoLibrary", "_PhotoLibrary/x", "../outside", "C:/Users", "System Volume Information"):
+        with pytest.raises(phones.CantImport):
+            phones.clean_dest(lib, bad)
+
+
+def test_not_enough_room_is_said_before_starting(setup, monkeypatch):
+    lib, _ = setup
+    src = _source(lib)
+    items = src.list_items()
+    monkeypatch.setattr(phones.shutil, "disk_usage", lambda p: type("U", (), {"free": 1000, "total": 10, "used": 0})())
+    with pytest.raises(phones.CantImport, match="enough room"):
+        phones.Importer(lib, src, items, "From phones", "Card").start()
+
+
+def test_placer_checks_the_size_and_keeps_a_converted_jpg_name(setup, tmp_path):
+    lib, _ = setup
+    p = phones.Placer(lib, "From phones", "iPhone")
+    staged = os.path.join(lib.drive_root, "staged-IMG_7.JPG")
+    _img(staged, (1, 2, 3), exif_date="2023:01:02 03:04:05")
+    with pytest.raises(phones.CantImport, match="different size"):
+        p.place(staged, phones.Item("k", "IMG_7.JPG", 5), expect_size=5)
+    # iPhone "Automatic" transfer: listed as HEIC, a JPG arrived
+    r = p.place(staged, phones.Item("k", "IMG_7.HEIC", 999, "2023-01-02T03:04:05"))
+    assert r == {"outcome": "added", "path": "From phones/iPhone/2023-01/IMG_7.JPG"}
+
+
+# ------------------------------------------------------------------ USB phones (Windows Shell), from canned output
+DEVICES_OUT = [
+    '{"t":"device","name":"Apple iPhone","type":"Portable Media Player","path":"::{20D04FE0}\\\\\\\\?\\\\usb#vid_05ac&pid_12a8",'
+    '"storages":{"name":"Internal Storage","dcim":true,"items":1}}',
+    '{"t":"device","name":"Apple iPhone","type":"Portable Media Player","path":"::{20D04FE0}\\\\\\\\?\\\\usb#vid_05ac","storages":[]}',
+    '{"t":"device","name":"Pixel 8","type":"Mobile Phone","path":"\\\\\\\\?\\\\usb#vid_18d1",'
+    '"storages":[{"name":"Internal shared storage","dcim":false,"items":0}]}',
+    '{"t":"device","name":"Galaxy S24","type":"Mobile Phone","path":"\\\\\\\\?\\\\usb#vid_04e8",'
+    '"storages":[{"name":"Phone","dcim":true,"items":12},{"name":"Card","dcim":true,"items":3}]}',
+    '{"t":"device","name":"Media server","type":"Network","path":"::{F02C1A0D}","storages":[]}',
+    'some PowerShell warning text',
+    '{"t":"end"}',
+]
+
+
+def test_parse_devices_explains_each_state():
+    devs = phones.parse_devices(DEVICES_OUT)
+    assert [d["name"] for d in devs] == ["Apple iPhone", "Apple iPhone", "Pixel 8", "Galaxy S24"]
+    ready, locked, android, two = devs
+    assert ready["state"] == "ready" and ready["storages"] == ["Internal Storage"] and ready["apple"]
+    assert locked["state"] == "locked" and "Trust" in locked["message"]
+    assert android["state"] == "locked" and "File transfer" in android["message"]
+    assert two["storages"] == ["Phone", "Card"]
+    srcs = [phones.UsbSource(two, s) for s in two["storages"]]
+    assert [s.name for s in srcs] == ["Galaxy S24 (Phone)", "Galaxy S24 (Card)"]
+    assert len({s.id for s in srcs}) == 2
+
+
+def test_parse_items_and_copy_lines():
+    out = [
+        '\ufeff{"t":"item","folder":"100APPLE","name":"IMG_0001.HEIC","size":2345678,"date":"2024-07-04T10:00:00"}',
+        '{"t":"item","folder":"100APPLE","name":"IMG_0001.MOV","size":3456789,"date":"2024-07-04T10:00:01"}',
+        '{"t":"item","folder":"100APPLE","name":"IMG_0001.AAE","size":800,"date":null}',
+        '{"t":"item","folder":"","name":".thumbnails","size":1,"date":null}',
+        '{"t":"item","folder":"202407__","name":"notes.txt","size":10,"date":null}',
+        '{"t":"end"}',
+    ]
+    items, err = phones.parse_items(out)
+    assert err is None
+    assert [(i.name, i.size, i.folder) for i in items] == [("IMG_0001.HEIC", 2345678, "100APPLE"),
+                                                          ("IMG_0001.MOV", 3456789, "100APPLE"),
+                                                          ("IMG_0001.AAE", 800, "100APPLE")]
+    assert items[0].date == "2024-07-04T10:00:00" and items[0].key == "100APPLE/IMG_0001.HEIC|2345678"
+    assert len({i.group for i in items}) == 1
+    assert phones.parse_items(out[:2])[1] == "cut"  # PowerShell stopped early
+    assert phones.parse_items(['{"t":"error","code":"locked"}'])[1] == "locked"
+    assert phones.parse_copy_line("OK\t3\tIMG_0001.JPG\t123456\r\n") == ("OK", 3, "IMG_0001.JPG", 123456)
+    assert phones.parse_copy_line("FAIL\t4\ttimeout") == ("FAIL", 4, "timeout", None)
+    assert phones.parse_copy_line("WARNING: something") is None
+    assert phones.stem_of("IMG_O1234.AAE") == phones.stem_of("IMG_1234.HEIC") == "img_1234"
+
+
+def test_powershell_script_quotes_the_job_path():
+    s = phones._ps_script(phones.PS_LIST, r"C:\Users\O'Brien\AppData\Local\Temp\job.json")
+    assert s.startswith(r"$jobFile = 'C:\Users\O''Brien\AppData\Local\Temp\job.json'")
+    cmd = phones._ps_cmd(s)
+    assert cmd[0] == "powershell.exe" and "-EncodedCommand" in cmd
+    import base64
+
+    assert base64.b64decode(cmd[-1]).decode("utf-16-le") == s
+
+
+def test_usb_fetch_reads_copy_results(setup, monkeypatch, tmp_path):
+    """The copy batch runs PowerShell through jobs.run; here a stand-in writes the files and prints what the
+    real script prints."""
+    lib, _ = setup
+    dev = {"name": "Apple iPhone", "apple": True, "storages": ["Internal Storage"], "state": "ready"}
+    src = phones.UsbSource(dev, "Internal Storage")
+    items = [phones.Item("100APPLE/IMG_1.HEIC|10", "IMG_1.HEIC", 10, "2024-01-01T00:00:00", "100APPLE"),
+             phones.Item("100APPLE/IMG_2.HEIC|10", "IMG_2.HEIC", 10, None, "100APPLE")]
+
+    def fake_run(cmd, job, on_line=None, **kw):
+        import base64
+
+        script = base64.b64decode(cmd[-1]).decode("utf-16-le")
+        path = script.split("'", 2)[1].replace("''", "'")
+        todo = json.load(open(path, encoding="utf-8"))["items"]
+        os.makedirs(todo[0]["out"])
+        with open(os.path.join(todo[0]["out"], "IMG_1.JPG"), "wb") as f:  # "Automatic": a JPG arrives
+            f.write(b"x" * 12)
+        on_line(f"OK\t{todo[0]['i']}\tIMG_1.JPG\t12")
+        on_line(f"FAIL\t{todo[1]['i']}\ttimeout")
+        return 0
+
+    monkeypatch.setattr(phones.jobs, "run", fake_run)
+    staging = str(tmp_path / "stage")
+    os.makedirs(staging)
+    got = list(src.fetch(items, staging, phones.jobs.Job("t", "t")))
+    assert got[0][0] is items[0] and got[0][1].endswith("IMG_1.JPG") and got[0][2] is None
+    assert got[1][1] is None and "stopped sending" in got[1][2]
+
+
+# ------------------------------------------------------------------ QR code
+def test_qr_code_reads_back():
+    cv2 = pytest.importorskip("cv2")
+    import numpy as np
+
+    detectors = [cv2.QRCodeDetector()] + ([cv2.QRCodeDetectorAruco()] if hasattr(cv2, "QRCodeDetectorAruco") else [])
+    texts = ["hi", "http://192.168.1.23:8766/" + "Ab-_9" * 6 + "/", "http://10.0.0.5:8767/" + "x" * 100 + "/",
+             "Kinshelf ✓ " * 12]
+    for t in texts:
+        for ecl in "LMQH":
+            ok = False
+            for scale in (6, 8, 10):
+                im = np.array(qr.image(t, scale=scale, ecl=ecl))
+                if any(d.detectAndDecode(im)[0] == t for d in detectors):
+                    ok = True
+                    break
+            assert ok, (t, ecl)
+    svg = qr.svg(texts[1])
+    assert svg.startswith("<svg") and 'viewBox="0 0 41 41"' in svg  # version 4 at M, plus the quiet zone
+    with pytest.raises(qr.TooLong):
+        qr.encode("x" * 5000)
+
+
+# ------------------------------------------------------------------ Wi-Fi
+@pytest.fixture()
+def wifi(setup, monkeypatch):
+    lib, _ = setup
+    monkeypatch.setenv("FAMILYPHOTOS_LAN_IP", "127.0.0.1")
+    rx = phones.WifiReceiver(lib, "From phones", port=0).start()
+    yield lib, rx
+    rx.stop("closed")
+
+
+IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Version/18.1 Mobile/15E148 Safari/604.1"
+
+
+def _req(rx, method, path, body=None, headers=None):
+    c = http.client.HTTPConnection(rx.ip, rx.port, timeout=10)
+    h = {"Host": f"{rx.ip}:{rx.port}", "User-Agent": IPHONE}
+    h.update(headers or {})
+    c.request(method, path, body=body, headers=h)
+    r = c.getresponse()
+    data = r.read()
+    c.close()
+    return r.status, data
+
+
+def test_wifi_needs_the_token_and_answers_only_its_own_pages(wifi):
+    lib, rx = wifi
+    t = rx.token
+    assert rx.url == f"http://127.0.0.1:{rx.port}/{t}/"
+    st, page = _req(rx, "GET", f"/{t}/")
+    assert st == 200 and b"Choose photos and videos" in page and b"Options" in page
+    for path in ("/", "/index.html", f"/{t}x/", f"/{t[:-1]}/", f"/{t}/../catalog.sqlite", f"/{t}/%2e%2e/x",
+                 f"/{t}/..%2fcatalog.sqlite", f"/{t}/check/../upload", f"/{t}/app.js", "/api/status", "/favicon.ico"):
+        assert _req(rx, "GET", path)[0] == 404, path
+    assert _req(rx, "GET", f"/{t}/", headers={"Host": "evil.example"})[0] == 404  # DNS rebinding
+    assert _req(rx, "HEAD", f"/{t}/")[0] == 404
+    assert _req(rx, "PUT", f"/{t}/upload", body=b"x")[0] == 404
+    st, _ = _req(rx, "GET", f"/{t}")
+    assert st == 301
+
+
+def _photo_bytes(tmp_path, name="IMG_5000.JPG", color=(5, 200, 100), date="2025:05:06 07:08:09"):
+    p = str(tmp_path / name)
+    _img(p, color, exif_date=date)
+    return open(p, "rb").read()
+
+
+def test_wifi_upload_check_resume_and_skip_copies(wifi, tmp_path):
+    lib, rx = wifi
+    t = rx.token
+    data = _photo_bytes(tmp_path)
+    q = f"name=IMG_5000.JPG&size={len(data)}&modified=1746515289000"
+    # which files are new
+    st, raw = _req(rx, "POST", f"/{t}/check", json.dumps([{"name": "IMG_5000.JPG", "size": len(data), "modified": 1746515289000},
+                                                          {"name": "DSC0001.jpg", "size": os.path.getsize(os.path.join(lib.drive_root, "Pictures", "2005 Lake Trip", "DSC0001.jpg"))},
+                                                          {"name": "setup.exe", "size": 10}]),
+                   {"Content-Type": "application/json"})
+    files = json.loads(raw)["files"]
+    assert [f["have"] for f in files] == [False, True, False] and files[2]["ok"] is False
+    # the connection drops half way
+    half = len(data) // 2
+    s = socket.create_connection((rx.ip, rx.port))
+    s.sendall((f"POST /{t}/upload?{q}&offset=0 HTTP/1.1\r\nHost: {rx.ip}:{rx.port}\r\nUser-Agent: {IPHONE}\r\n"
+               f"Content-Length: {len(data)}\r\n\r\n").encode() + data[:half])
+    time.sleep(0.3)
+    s.close()
+    for _ in range(50):
+        if not rx.active:
+            break
+        time.sleep(0.1)
+    st, raw = _req(rx, "POST", f"/{t}/check", json.dumps([{"name": "IMG_5000.JPG", "size": len(data), "modified": 1746515289000}]))
+    assert json.loads(raw)["files"][0]["offset"] == half
+    # a wrong offset is answered with the right one
+    st, raw = _req(rx, "POST", f"/{t}/upload?{q}&offset=0", data)
+    assert st == 409 and json.loads(raw)["offset"] == half
+    st, raw = _req(rx, "POST", f"/{t}/upload?{q}&offset={half}", data[half:])
+    assert st == 200, raw
+    r = json.loads(raw)
+    assert r == {"outcome": "added", "path": "From phones/iPhone/2025-05/IMG_5000.JPG"}
+    with open(os.path.join(lib.drive_root, "From phones", "iPhone", "2025-05", "IMG_5000.JPG"), "rb") as f:
+        assert f.read() == data
+    # the same picture again under another name: not added twice
+    st, raw = _req(rx, "POST", f"/{t}/upload?name=IMG_5000%20copy.JPG&size={len(data)}&offset=0", data)
+    assert st == 200 and json.loads(raw)["outcome"] == "dupe"
+    # only photos and videos, sizes that add up, no hidden folders
+    assert _req(rx, "POST", f"/{t}/upload?name=setup.exe&size=4&offset=0", b"MZ\x00\x00")[0] == 415
+    assert _req(rx, "POST", f"/{t}/upload?name=a.jpg&size=99&offset=0", b"abc")[0] == 400
+    st, raw = _req(rx, "POST", f"/{t}/upload?name=..%2F..%2Fevil.jpg&size=3000&offset=0", b"\xff" * 3000)
+    assert st == 200 and json.loads(raw)["path"].startswith("From phones/iPhone/")
+    assert not os.path.exists(os.path.join(lib.drive_root, "evil.jpg"))
+    st = rx.status()
+    assert st["added"] == 2 and st["dupes"] == 1 and st["phone_seen"] and st["devices"] == ["iPhone"]
+    assert st["folders"] == ["From phones/iPhone/2025-05", "From phones/iPhone/Date unknown"] or \
+        "From phones/iPhone/2025-05" in st["folders"]
+
+
+def test_wifi_streams_big_files_and_stops(wifi, tmp_path):
+    lib, rx = wifi
+    t = rx.token
+    big = os.urandom(12 * 1024 * 1024)
+    st, raw = _req(rx, "POST", f"/{t}/upload?name=IMG_9000.MOV&size={len(big)}&offset=0", big)
+    assert st == 200, raw
+    assert os.path.getsize(lib.abs_path(json.loads(raw)["path"])) == len(big)
+    got = []
+    rx.on_stop = got.append
+    rx.stop("finished")
+    assert got and got[0] and got[0][0].startswith("From phones/iPhone/")
+    assert not os.path.exists(os.path.join(lib.drive_root, "From phones", phones.STAGING))
+    with pytest.raises(OSError):
+        _req(rx, "GET", f"/{t}/")
+    assert rx.status()["on"] is False
+
+
+def test_wifi_turns_itself_off_when_the_page_is_gone(wifi, monkeypatch):
+    lib, rx = wifi
+    rx.last_pc = time.time() - rx.PAGE_GONE - 1
+    for _ in range(40):
+        if not rx.on:
+            break
+        time.sleep(0.1)
+    assert not rx.on and rx.stopped_reason == "closed"
+
+
+# ------------------------------------------------------------------ through the app's API
+@pytest.fixture()
+def base(setup, monkeypatch):
+    from familyphotos import server as srv_mod
+
+    lib, card = setup
+    monkeypatch.setenv("FAMILYPHOTOS_NO_UPDATE_CHECK", "1")
+    monkeypatch.setenv("FAMILYPHOTOS_NO_AUTOIMPORT", "1")
+    monkeypatch.setenv("FAMILYPHOTOS_LAN_IP", "127.0.0.1")
+    srv_mod.STATE.__init__()
+    vid = next(x for x in drives.list_drives() if x["root"] == os.path.abspath(lib.drive_root))["volume_id"]
+    srv_mod.open_library(vid)
+    srv = srv_mod.make_server(0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}", lib
+    if srv_mod.STATE.wifi:
+        srv_mod.STATE.wifi.stop("closed")
+    srv.shutdown()
+    srv.server_close()
+    for job in (srv_mod.STATE.warmer, srv_mod.STATE.posters, srv_mod.STATE.looks, srv_mod.STATE.sharp):
+        if job:
+            job.stop.set()
+
+
+def _get(base, path):
+    st, raw, _ = call(base, path)
+    assert st == 200, raw
+    return json.loads(raw)
+
+
+def test_api_lists_previews_imports_and_scans(base):
+    url, lib = base
+    info = _get(url, "/api/phones")
+    assert info["cant"] is None and info["options"]["dest"] == "From phones"
+    (src,) = info["sources"]
+    assert src["kind"] == "folder"
+    for _ in range(100):
+        p = _get(url, f"/api/phones/preview?source={src['id']}")
+        if p["state"] in ("ready", "error"):
+            break
+        time.sleep(0.05)
+    assert p["state"] == "ready", p
+    assert p["new"] == 4 and p["already"] == 2 and p["thumbs"]
+    key = next(s["key"] for s in p["sample"] if s["kind"] == "photo")
+    st, raw, hdr = call(url, f"/api/phones/thumb?source={src['id']}&key={key}")
+    assert st == 200 and raw[:2] == b"\xff\xd8"
+    st, raw, _ = call(url, "/api/phones/import", {"source": src["id"], "dest": "_PhotoLibrary", "name": "Kids' card"})
+    assert st == 409
+    st, raw, _ = call(url, "/api/phones/import", {"source": src["id"], "dest": "From phones", "name": "Kids' card"})
+    assert st == 200, raw
+    for _ in range(300):
+        j = _get(url, "/api/phones/job")
+        if j["phase"] in ("done", "stopped", "failed"):
+            break
+        time.sleep(0.1)
+    assert j["phase"] == "done" and j["added"] == 4, j
+    assert j["folder"] == "From phones/Kids' card"
+    assert j["scan"] and j["scan"]["state"] == "done"
+    paths = {r[0] for r in lib.conn().execute("SELECT path FROM photos WHERE path LIKE 'From phones/%'")}
+    assert "From phones/Kids' card/2024-07/IMG_0001.JPG" in paths  # its Live Photo clip is part of the photo
+    assert os.path.exists(os.path.join(lib.drive_root, "From phones", "Kids' card", "2024-07", "IMG_0001.MOV"))
+    # the name is remembered, and the phone shows nothing new now
+    time.sleep(0.2)
+    info = _get(url, "/api/phones")
+    assert info["sources"][0]["label"] == "Kids' card"
+    for _ in range(100):
+        p = _get(url, f"/api/phones/preview?source={src['id']}")
+        if p["state"] in ("ready", "error"):
+            break
+        time.sleep(0.05)
+    assert p["new"] == 0
+    # Organize folders can take just these photos
+    st, raw, _ = call(url, "/api/reorganize/preview", {"options": {"layout": "year_month", "dest": "Photos", "scope": "folder",
+                                                                   "folder": "From phones"}})
+    assert st == 200, raw
+    moves = json.loads(raw)["moves"]
+    assert moves and all(m["from"].startswith("From phones/") for m in moves)
+
+
+def test_api_wifi_start_qr_and_finish(base):
+    url, lib = base
+    st, raw, _ = call(url, "/api/phones/wifi/start", {"dest": "From phones"})
+    assert st == 200, raw
+    w = json.loads(raw)
+    assert w["on"] and w["url"].startswith("http://127.0.0.1:")
+    st, svg, hdr = call(url, "/api/phones/qr.svg")
+    assert st == 200 and svg.startswith(b"<svg") and hdr["Content-Type"].startswith("image/svg")
+    # the main server stays on 127.0.0.1 and the phone server doesn't answer the app's API
+    from familyphotos import server as srv_mod
+
+    rx = srv_mod.STATE.wifi
+    assert _req(rx, "GET", "/api/phones")[0] == 404
+    st, raw, _ = call(url, "/api/phones/wifi/stop", {"finish": True})
+    assert st == 200 and json.loads(raw)["on"] is False
+    assert _get(url, "/api/phones")["wifi"]["stopped_reason"] == "finished"
+
+
+# ------------------------------------------------------------------ review fixes
+def test_same_name_and_size_from_another_camera_is_still_new(setup):
+    """IMG_0001.JPG repeats across phones: a name and size match is confirmed by the fingerprint."""
+    lib, card = setup
+    src_file = os.path.join(lib.drive_root, "Pictures", "2005 Lake Trip", "DSC0001.jpg")
+    other = os.path.join(card, "DCIM", "100APPLE", "DSC0001.jpg")
+    data = bytearray(open(src_file, "rb").read())
+    data[len(data) // 3 if len(data) < 131072 else 40000] ^= 0xFF  # same size, a different picture
+    with open(other, "wb") as f:
+        f.write(bytes(data))
+    src = _source(lib)
+    items = src.list_items()
+    phones.classify(lib, src.device_key, items, src.fingerprint)
+    assert {i.name: i.status for i in items}["DSC0001.jpg"] == "new"
+
+
+def test_photos_deleted_for_good_are_not_brought_back(setup):
+    from familyphotos import lineage
+
+    lib, card = setup
+    c = lib.conn()
+    pid = c.execute("SELECT id FROM photos WHERE path LIKE '%Maine/IMG_1001.jpg'").fetchone()[0]
+    lineage.record(lib, pid, "delete", "")
+    c.execute("DELETE FROM photos WHERE id=?", (pid,))
+    c.commit()
+    src = _source(lib)
+    items = src.list_items()
+    phones.classify(lib, src.device_key, items, src.fingerprint)
+    assert {i.name: i.status for i in items}["IMG_0099.JPG"] == "library"  # its copy on the card
+
+
+def test_locked_hidden_photos_are_mentioned(setup, monkeypatch):
+    lib, _ = setup
+    monkeypatch.setattr("familyphotos.vault.entry_count", lambda lib: 3)
+    monkeypatch.setattr("familyphotos.vault.SESSION.get", lambda lib: None)
+    src = _source(lib)
+    assert phones.classify(lib, src.device_key, src.list_items(), src.fingerprint)["vault_locked"] is True
+
+
+def test_devices_need_a_usb_path_and_tell_two_iphones_apart():
+    base = '{"t":"device","name":"Apple iPhone","type":"Portable Media Player","path":"::{20D04FE0}\\\\\\\\?\\\\usb#vid_05ac&pid_12a8#%s#{6ac27878}","storages":[{"name":"Internal Storage","dcim":true,"items":1}]}'
+    other = '{"t":"device","name":"Network folder","type":"","path":"::{F02C1A0D}\\\\x","storages":[{"name":"Share","dcim":false,"items":4}]}'
+    devs = phones.parse_devices([base % "00008030001a2b3c", base % "00008110000c4d5e", other, base % "7&2a1b&0&0000"])
+    assert len(devs) == 3  # a non-USB shell folder with subfolders isn't a phone
+    a, b, port = (phones.UsbSource(d, "Internal Storage") for d in devs)
+    assert a.device_key != b.device_key and a.id != b.id and a.apple
+    assert port.device_key == "usb:Apple iPhone|Internal Storage"  # a port number isn't the phone's own
+    assert a.path.endswith("{6ac27878}")
+
+
+def test_copy_lines_ignore_a_leading_byte_order_mark():
+    assert phones.parse_copy_line("\ufeffOK\t0\tIMG_1.HEIC\t10") == ("OK", 0, "IMG_1.HEIC", 10)
+
+
+def test_home_network_address_comes_first(monkeypatch):
+    monkeypatch.delenv("FAMILYPHOTOS_LAN_IP", raising=False)
+    monkeypatch.setattr(phones.socket, "gethostbyname_ex",
+                        lambda h: (h, [], ["172.20.1.5", "10.8.0.2", "169.254.3.3", "192.168.56.1", "192.168.1.20"]))
+    ips = phones.lan_ips()
+    assert ips[0] == "192.168.1.20" and ips.index("10.8.0.2") < ips.index("172.20.1.5")
+    assert "169.254.3.3" not in ips and ips.index("192.168.56.1") > ips.index("10.8.0.2")
+
+
+def test_finish_waits_for_a_file_on_its_way(wifi, tmp_path):
+    lib, rx = wifi
+    data = os.urandom(3 * 1024 * 1024)
+    c = http.client.HTTPConnection(rx.ip, rx.port, timeout=20)
+    c.putrequest("POST", f"/{rx.token}/upload?name=IMG_9100.MOV&size={len(data)}&offset=0", skip_host=True)
+    c.putheader("Host", f"{rx.ip}:{rx.port}")
+    c.putheader("User-Agent", IPHONE)
+    c.putheader("Content-Length", str(len(data)))
+    c.endheaders()
+    c.send(data[:1024 * 1024])
+    for _ in range(100):
+        if rx.active:
+            break
+        time.sleep(0.05)
+    assert rx.active
+    t = threading.Thread(target=rx.stop, args=("finished",))
+    t.start()
+    time.sleep(0.5)
+    assert rx.closing and rx.on and t.is_alive()  # waiting for it
+    st, raw = _req(rx, "POST", f"/{rx.token}/upload?name=IMG_9101.JPG&size=10&offset=0", b"x" * 10)
+    assert st == 503  # nothing new once Finish is pressed
+    c.send(data[1024 * 1024:])
+    r = c.getresponse()
+    assert r.status == 200, r.read()
+    path = json.loads(r.read())["path"]
+    t.join(10)
+    assert not rx.on and os.path.getsize(lib.abs_path(path)) == len(data)
+
+
+def test_live_photo_clip_goes_with_its_photo_on_another_phone(setup):
+    """The scan keeps a Live Photo's clip out of the catalog, so another phone with the same pair mustn't offer
+    the clip as new on its own."""
+    lib, card = setup
+    src = _source(lib)
+    _import(lib, src)
+    scan(lib)
+    items = src.list_items()
+    phones.classify(lib, "another phone", items, src.fingerprint)
+    by = {i.name: i.status for i in items}
+    assert by["IMG_0001.JPG"] != "new" and by["IMG_0001.MOV"] != "new" and by["IMG_0001.AAE"] != "new", by

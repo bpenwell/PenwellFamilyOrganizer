@@ -2,6 +2,18 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.10.0 — 2026-12-21
+
+Kinshelf can now import photos and videos straight from an iPhone, an Android phone, a camera or a memory card: press Import from phone at the top of the window, plug the phone in (or pick Over Wi-Fi) and press one Import button. It copies only what isn't in your library yet, so plugging the same phone in again offers just the new photos, and a photo already on the drive under another name is never added twice. Photos land in From phones › the phone's name › one folder per month, Live Photos keep their video and editing files next to them, nothing is ever overwritten and nothing is ever deleted from the phone. When it's done, the new photos are already in the library, with See them and Organize these into folders one click away.
+
+- By cable: the page finds the phone while it's open and says what to do when it can't see the photos yet (unlock the iPhone and tap Trust, or choose File transfer on Android), with step-by-step help for iPhone, Android and memory cards.
+- Over Wi-Fi: point the phone's camera at the code on screen, tap Choose photos and videos and pick them. Each file shows its progress, a dropped connection picks up where it left off, and the page tells iPhone users how to send originals instead of smaller JPG copies.
+- The Wi-Fi import is a separate little connection that only runs while the page is open (and turns itself off after 30 minutes without a phone), needs the long secret address in the code, and can only receive photos and videos. If the phone can't reach the computer, the page explains how to allow Kinshelf in Windows Firewall.
+- Before copying it shows how many are new and how many are already in the library, by month, with previews from memory cards. It checks there's room on the drive first, and Pause, Stop and time left work like every other job.
+- Photos you deleted for good aren't brought back from the phone, archived ones count as already in the library, and a same-named photo from another camera (IMG_0001.JPG repeats) is checked by its fingerprint before it's skipped. If you have hidden photos, unlock them first so any still on the phone are skipped too; the page reminds you.
+- Finish on the Wi-Fi import waits for files still on their way, and See them and Organize wait until the new photos are in the library. If the phone can't open the page (a VPN or virtual network can get in the way), you can switch to another of the computer's addresses.
+- Organize folders can now be opened for just the photos you imported.
+
 ## 2.9.2 — 2026-12-21
 
 Naming and correcting faces now shows that the app learns from it: every name, move or "Not them" is matched against all the other faces straight away, and the message says how many more faces it found. Manage › Find faces is split into plain steps: find faces in photos (once for the whole library, then only new photos, also by itself after each scan), and "Re-match using my corrections", which goes over every face again with everything you've named and rebuilds the look-alike groups. The page no longer flickers while it works, and it counts the faces you've named or corrected since the last re-match. The face sorter's buttons are clearer and stay greyed out until you select faces.
