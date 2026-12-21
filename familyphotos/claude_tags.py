@@ -11,6 +11,7 @@ import glob
 import json
 import os
 import re
+import sqlite3
 
 from . import paths
 from .catalog import Library, now
@@ -77,7 +78,14 @@ def import_batch(lib: Library, data: dict) -> dict:
 
     def photo_id(path: str):
         if path not in ids_by_path:
-            row = c.execute("SELECT id FROM photos WHERE path=?", (path.replace("\\", "/").lstrip("/"),)).fetchone()
+            rel = path.replace("\\", "/").lstrip("/")
+            row = c.execute("SELECT id FROM photos WHERE path=?", (rel,)).fetchone()
+            if not row:  # moved since the work list was written (a reorganize, a date-write rename)
+                try:
+                    row = c.execute("SELECT photo_id FROM file_changes WHERE from_path=? ORDER BY id DESC LIMIT 1",
+                                    (rel,)).fetchone()
+                except sqlite3.OperationalError:  # no file_changes table until the first change
+                    row = None
             ids_by_path[path] = row[0] if row else None
         return ids_by_path[path]
 

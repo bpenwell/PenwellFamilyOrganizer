@@ -34,7 +34,7 @@ const LOAD_WORDS = [[/^\/api\/photos/, 'Loading photos'], [/^\/api\/facets/, 'Lo
   [/^\/api\/blurry/, 'Loading blurry photos'], [/^\/api\/events/, 'Loading events'], [/^\/api\/(people|faces)/, 'Loading people'],
   [/^\/api\/review/, 'Loading things to review'], [/^\/api\/search|^\/api\/suggest/, 'Searching'], [/^\/api\/similar/, 'Finding similar photos'],
   [/^\/api\/photo\//, 'Loading photo details'], [/^\/api\/manage/, 'Loading']];
-const QUIET = /^\/api\/(jobs|delete|sharpen|scan|status|transcribe|update|vault\/job)(\?|$)/; // polling: never flashes the strip
+const QUIET = /^\/api\/(jobs|delete|sharpen|scan|status|transcribe|update|vault\/job|reorganize\/job)(\?|$)/; // polling: never flashes the strip
 const WORK = { pending: new Map(), seq: 0, job: null, timer: null };
 function loadWords(path, body) {
   if (body !== undefined) return 'Saving';
@@ -2092,6 +2092,9 @@ const TOOLS = [
     (m) => m.blurry == null ? 'Loading…' : m.blurry ? `${m.blurry.toLocaleString()} look blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
   ['act', 'dates', '◷', 'Write fixed dates into files', 'So other apps see the dates you fixed.',
     (m) => m.dates == null ? '' : m.dates ? `${m.dates.toLocaleString()} ready to write` : 'Nothing waiting', plain(dateFixPanel), null, 'warn'],
+  ['act', 'organize', '▦', 'Organize folders', 'Move photos and videos into a tidy folder layout, by year, event, person or place.',
+    (m) => (typeof window.organizeCardStatus === 'function' ? window.organizeCardStatus(m) : ''), panelOf('organizePanel'),
+    () => typeof window.organizePanel === 'function', 'warn'],
   ['act', 'deleted', '⌫', 'Old Deleted folder', 'Files older versions set aside: move them to the Archive.',
     (m) => m.deleted == null ? '' : m.deleted ? `${m.deleted.toLocaleString()} files waiting` : 'Empty', plain(deletedPanel), null, 'warn'],
   ['run', 'scan', '⟳', 'Scan for new photos', 'Find photos and videos added to the drive.',
@@ -2130,7 +2133,7 @@ const PLACES = [
 ];
 
 // a tool has something to do when its count is above zero (or its count isn't known yet)
-const toolCount = (t, m) => ({ dupes: m.dupes, blurry: m.blurry, dates: m.dates, deleted: m.deleted }[t.key]);
+const toolCount = (t, m) => ({ dupes: m.dupes, blurry: m.blurry, dates: m.dates, deleted: m.deleted, organize: m.organize }[t.key]);
 const toolWaiting = (t, m) => t.tone === 'warn' && (toolCount(t, m) == null ? !('dupes' in m) && (t.key === 'dupes' || t.key === 'blurry') : toolCount(t, m) > 0);
 
 function toolCard(t, m, cards) {
@@ -2168,8 +2171,10 @@ async function viewManage(v) {
     const cards = {};
     const shown = TOOLS.filter((t) => !t.available || t.available());
     const act = shown.filter((t) => t.group === 'act' && toolWaiting(t, m));
-    const run = shown.filter((t) => t.group === 'run');
-    const more = shown.filter((t) => t.group === 'more' || (t.group === 'act' && !toolWaiting(t, m)));
+    // Organize folders waits under "Run when you need to" until new photos arrive outside the organized folder
+    const runIdle = (t) => t.key === 'organize' && !toolWaiting(t, m);
+    const run = shown.filter((t) => t.group === 'run' || runIdle(t));
+    const more = shown.filter((t) => t.group === 'more' || (t.group === 'act' && !toolWaiting(t, m) && !runIdle(t)));
     const moreBox = h('details', { class: 'more-tools', open: PREF.get('moreTools', false) },
       h('summary', {}, h('span', {}, 'More tools'), h('span', { class: 'muted small' }, ` ${more.length} · nothing waiting in these`)),
       h('div', { class: 'tool-cards' }, more.map((t) => toolCard(t, m, cards))));
