@@ -61,7 +61,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `<dest>/.kinshelf-incoming`, `Placer` files into `<dest>/<phone>/<YYYY-MM>/`, never overwrites, Live Photo pairs and
     .AAE together, then scans the new folders), `WifiReceiver` (second server on the LAN address only while the page is
     open, token in the URL, phone page + `check` + streamed `upload`, nothing else; plus the whole-years routes
-    `job`/`count`/`years`/`has`/`finished` for the Kinshelf iPhone shortcut, see `docs/phone-shortcut.md`, and
+    `job`/`count`/`years`/`has`/`finished` for the Hand-Down Drive iPhone shortcut, see `docs/phone-shortcut.md`, and
     Android's whole-folder pick on the phone page)
   * `qr.py` QR code encoder (byte mode, versions 1–40) drawn as SVG, for the Wi-Fi import
   * `lucky.py` I'm feeling lucky: random live photo (by person, decade, favorites; skips recent, low priority last) with

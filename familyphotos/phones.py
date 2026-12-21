@@ -1561,7 +1561,7 @@ def device_from_agent(ua: str) -> str:
         return "iPhone"
     if "Android" in ua:
         return "Android phone"
-    if ua.startswith("Shortcuts/") or ("CFNetwork/" in ua and "Darwin/" in ua):  # the Kinshelf shortcut
+    if ua.startswith("Shortcuts/") or ("CFNetwork/" in ua and "Darwin/" in ua):  # the Hand-Down Drive shortcut
         return "iPhone"
     return "Phone"
 
@@ -1631,7 +1631,7 @@ class WifiReceiver:
         self.year_counts: dict[str, int] = {}
         self.counted_at: float | None = None
         self.years_plan: dict | None = None
-        self.shortcut_seen: float | None = None  # the Kinshelf shortcut last asked for its job (so it's installed)
+        self.shortcut_seen: float | None = None  # the Hand-Down Drive shortcut last asked for its job (so it's installed)
         handler = type("PhoneHandler", (_PhoneHandler,), {"rx": self})
         for p in ([port] if port else [8766, 8767, 8768, 0]):
             try:
@@ -1846,7 +1846,7 @@ class WifiReceiver:
         return os.path.join(self.staging, f"{h}-{name}.part")
 
     # -- whole years (the iPhone Shortcut; see docs/phone-shortcut.md)
-    # A phone's browser only sees the photos tapped in its picker. The Kinshelf Shortcut can read the whole
+    # A phone's browser only sees the photos tapped in its picker. The Hand-Down Drive Shortcut can read the whole
     # library: it counts photos per year (`count`), the phone page shows the years, the family ticks some
     # (`years`), and the Shortcut sends each photo of those years (`has` to skip what's here, then `upload`).
     FIRST_YEAR = 1995
@@ -2265,8 +2265,8 @@ class _PhoneHandler(BaseHTTPRequestHandler):
                 pass
 
 
-# The Kinshelf shortcut for iPhone (docs/phone-shortcut.md): its iCloud link, shown on the phone page as
-# "Get the Kinshelf shortcut". Empty until one is shared; the page then just says to run it.
+# The Hand-Down Drive shortcut for iPhone (docs/phone-shortcut.md): its iCloud link, shown on the phone page as
+# "Get the Hand-Down Drive shortcut". Empty until one is shared; the page then just says to run it.
 SHORTCUT_URL = os.environ.get("FAMILYPHOTOS_SHORTCUT_URL", "")
 
 
@@ -2367,18 +2367,19 @@ details summary { padding: 6px 0; }
 <div class="card" id="years">
   <b>Send whole years</b>
   <div id="years-ios" hidden>
-    <p class="muted">This page can only see the photos you tap. The free <b>Kinshelf</b> shortcut can look
+    <p class="muted">This page can only see the photos you tap. The free <b>Hand-Down Drive</b> shortcut can look
       through your whole library, so you can send whole years at once. It sends one photo at a time, so it
       doesn't need free space on the phone the way picking hundreds of photos here does.</p>
     <div id="years-body"></div>
-    <p class="warn" id="years-missing" hidden>The shortcut didn't start. If Shortcuts said it couldn't find
-      "Kinshelf", add it first (button below), then tap Count again.</p>
-    <a class="big" id="years-add" href="#" hidden>1. Add the Kinshelf shortcut</a>
+    <p class="warn" id="years-missing" hidden></p>
+    <a class="big" id="years-add" href="#" hidden>1. Add the Hand-Down Drive shortcut</a>
     <button class="second" id="years-count">Count my photos by year</button>
     <details id="years-first">
       <summary class="muted">First time: what to tap</summary>
       <ol>
-        <li id="years-add-step">Tap <b>Add the Kinshelf shortcut</b>, then <b>Add Shortcut</b>, and come back here.</li>
+        <li id="years-add-step">Tap <b>Add the Hand-Down Drive shortcut</b>, then <b>Add Shortcut</b>, and come back here.</li>
+        <li id="years-build-step">Build the <b>Hand-Down Drive</b> shortcut in the Shortcuts app once. The steps are on the
+          computer: Import from phone › Over Wi-Fi › <b>Build the iPhone shortcut</b>.</li>
         <li>Tap <b>Count my photos by year</b>. If Safari asks to open Shortcuts, tap <b>Open</b>.</li>
         <li>When asked about Photos, tap <b>Allow Full Access</b> (with limited access the shortcut sees only a few photos).</li>
         <li>When asked about sending to this computer, tap <b>Always Allow</b>.</li>
@@ -2675,7 +2676,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) repo
 <script>
 'use strict';
 // Send whole years. A phone's browser only sees what is tapped in its picker, so:
-// * iPhone: the Kinshelf shortcut counts the photo library by year (job/count), this page shows the years,
+// * iPhone: the Hand-Down Drive shortcut counts the photo library by year (job/count), this page shows the years,
 //   the ticked ones go to the computer (years), and the shortcut sends them (has + upload).
 // * Android: the browser can open a whole folder (webkitdirectory); years come from file names and dates.
 (() => {
@@ -2684,13 +2685,32 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) repo
   const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const SHORTCUT = __SHORTCUT_URL__;
   const base = location.href.split('#')[0].split('?')[0];
-  let ranAt = 0;
-  const back = encodeURIComponent(base);
+  // when the shortcut was last run from here (Shortcuts may come back in a new tab, so not sessionStorage)
+  const store = { get: () => { try { return Number(localStorage.getItem('ks-ran') || 0); } catch (e) { return 0; } },
+    set: (v) => { try { localStorage.setItem('ks-ran', String(v)); } catch (e) { /* private mode */ } } };
+  let ranAt = store.get();
+  if (Date.now() - ranAt > 30 * 60 * 1000) ranAt = 0;
+  const back = (why) => encodeURIComponent(base + '#shortcut-' + why);
   const run = () => {
-    ranAt = Date.now();
-    location.href = 'shortcuts://x-callback-url/run-shortcut?name=Kinshelf&input=text&text=' + back
-      + '&x-success=' + back + '&x-cancel=' + back + '&x-error=' + encodeURIComponent(base + '#shortcut-error');
+    ranAt = Date.now(); store.set(ranAt);
+    location.href = 'shortcuts://x-callback-url/run-shortcut?name=Hand-Down%20Drive&input=text&text=' + encodeURIComponent(base)
+      + '&x-success=' + back('ran') + '&x-cancel=' + back('cancel') + '&x-error=' + back('error');
   };
+  // what came back from Shortcuts (#shortcut-ran / -cancel / -error), checked against what the computer heard
+  let came = (location.hash.match(/^#shortcut-(ran|cancel|error)$/) || [])[1] || '';
+  window.addEventListener('hashchange', () => { came = (location.hash.match(/^#shortcut-(ran|cancel|error)$/) || [])[1] || came; });
+  const STEPS = 'Open the Shortcuts app, tap ••• on Hand-Down Drive and add the steps from the computer screen (Import from phone › Over Wi-Fi › Build the iPhone shortcut).';
+  function problem(y) {
+    if (!ranAt) return '';
+    const heard = y.shortcut_seen != null && y.shortcut_seen * 1000 < Date.now() - ranAt + 2000;
+    if (came === 'cancel') return '';
+    if (came === 'error' && !heard) return 'Shortcuts couldn\'t run Hand-Down Drive. If it said there is no shortcut called "Hand-Down Drive", make one with exactly that name. ' + STEPS;
+    if (came === 'ran' && !heard) return 'Your Hand-Down Drive shortcut ran but never reached the computer, so it is probably empty or its first steps are missing. ' + STEPS;
+    if (came === 'error' && heard) return 'The shortcut started but stopped with an error. Open it in Shortcuts and check the step it stopped on against the steps on the computer screen.';
+    if (came === 'ran' && heard && !y.counted && !(y.plan && y.plan.phase !== 'ready')) return 'The shortcut reached the computer but sent no counts. Check the "count" steps (5.1 to 5.6) on the computer screen.';
+    if (!came && !document.hidden && Date.now() - ranAt > 6000 && !heard) return 'The shortcut didn\'t start. Is there a shortcut called exactly "Hand-Down Drive" in the Shortcuts app? ' + STEPS;
+    return '';
+  }
   const num = (n) => Number(n).toLocaleString();
   const el = (tag, attrs, ...kids) => {
     const e = document.createElement(tag);
@@ -2710,8 +2730,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) repo
   // ---------------------------------------------------------------- iPhone: the shortcut
   if (ios) {
     $('years-ios').hidden = false;
-    if (SHORTCUT) { $('years-add').href = SHORTCUT; $('years-add').hidden = false; $('years-count').textContent = '2. Count my photos by year'; } else $('years-add-step').hidden = true;
-    if (location.hash === '#shortcut-error') $('years-missing').hidden = false;
+    if (SHORTCUT) { $('years-add').href = SHORTCUT; $('years-add').hidden = false; $('years-count').textContent = '2. Count my photos by year'; $('years-build-step').hidden = true; } else $('years-add-step').hidden = true;
     $('years-count').addEventListener('click', run);
     const body = $('years-body');
     const picked = new Set();
@@ -2722,11 +2741,12 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) repo
       let y = null;
       try { const r = await fetch('years', { cache: 'no-store' }); if (r.ok) y = await r.json(); } catch (e) { /* computer not reachable */ }
       if (y) {
-        // tapped Count/Send, came back, and the shortcut never asked the computer anything: not installed?
-        const since = y.shortcut_seen == null ? Infinity : y.shortcut_seen * 1000;
-        if (ranAt && !document.hidden && Date.now() - ranAt > 4000 && since > Date.now() - ranAt) $('years-missing').hidden = false;
-        if (since < Date.now() - ranAt || y.shortcut_seen != null && y.shortcut_seen < 30) $('years-missing').hidden = true;
-        if (y.shortcut_seen != null) { $('years-add').hidden = true; $('years-count').textContent = y.counts.length ? 'Count again' : 'Count my photos by year'; $('years-first').hidden = true; }
+        // tapped Count/Send and came back: did the shortcut reach the computer? (missing, empty, half built)
+        const why = problem(y);
+        $('years-missing').textContent = why;
+        $('years-missing').hidden = !why;
+        if (why && !$('years-missing').dataset.opened) { $('years-first').open = true; $('years-missing').dataset.opened = '1'; }
+        if (y.shortcut_seen != null && y.counted) { $('years-add').hidden = true; $('years-count').textContent = y.counts.length ? 'Count again' : 'Count my photos by year'; $('years-first').hidden = true; }
         draw(y);
       }
       timer = setTimeout(poll, y && y.plan && y.plan.phase === 'sending' ? 1000 : 2500);
