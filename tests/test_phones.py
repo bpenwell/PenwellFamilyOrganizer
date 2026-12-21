@@ -8,6 +8,8 @@ import shutil
 import socket
 import threading
 import time
+import urllib.parse
+from datetime import datetime
 
 import pytest
 
@@ -751,6 +753,66 @@ def test_api_wifi_adds_photos_to_the_library_before_finish(base, tmp_path):
     assert lib.conn().execute("SELECT COUNT(*) FROM photos WHERE filename='IMG_8100.JPG'").fetchone()[0] == 1
     w = _get(url, "/api/phones/wifi")
     assert w["in_library"] == 1 and w["on"]
+
+
+SHORTCUTS = "Shortcuts/2607.0.2 CFNetwork/1568 Darwin/24.0.0"
+
+
+def test_wifi_whole_years_with_the_shortcut(wifi, tmp_path):
+    """The iPhone Shortcut: count by year, the page picks years, the Shortcut sends them (no size, no type)."""
+    lib, rx = wifi
+    t = rx.token
+    get = lambda path: json.loads(_req(rx, "GET", f"/{t}/{path}")[1])  # noqa: E731
+    # nothing picked yet: the Shortcut is asked to count every year
+    job = get("job")
+    assert job["do"] == "count" and job["years"][0]["year"] == datetime.now().year
+    assert job["years"][-1] == {"year": 1995, "from": "1995-01-01 00:00:00", "to": "1995-12-31 23:59:59"}
+    assert get("count?year=2025&n=2") == {"ok": True}
+    st, _ = _req(rx, "POST", f"/{t}/count", json.dumps({"year": "2024", "n": "7"}))
+    assert st == 200
+    assert _req(rx, "GET", f"/{t}/count?year=1200&n=3")[0] == 400
+    y = get("years")
+    assert y["counts"] == [{"year": 2025, "count": 2}, {"year": 2024, "count": 7}] and y["plan"] is None
+    # the phone page picks 2025 (a year the Shortcut didn't count is ignored)
+    st, raw = _req(rx, "POST", f"/{t}/years", json.dumps({"years": [2025, 2001]}))
+    assert st == 200 and json.loads(raw)["plan"]["total"] == 2
+    assert _req(rx, "POST", f"/{t}/years", json.dumps({"years": [1999]}))[0] == 400
+    job = get("job")
+    assert job == {"do": "send", "years": [{"year": 2025, "from": "2025-01-01 00:00:00", "to": "2025-12-31 23:59:59"}], "total": 2}
+    # first photo: not here yet, sent without its type or size
+    data = _photo_bytes(tmp_path, "a.jpg", date="2025:05:06 07:08:09")
+    taken = "2025-05-06T07:08:09-07:00"
+    q = f"name=IMG_7001&modified={urllib.parse.quote(taken)}"
+    assert get(f"has?{q}") == {"have": False, "send": "yes"}
+    st, raw = _req(rx, "POST", f"/{t}/upload?{q}", data, {"User-Agent": SHORTCUTS})
+    assert st == 200, raw
+    assert json.loads(raw) == {"outcome": "added", "path": "From phones/iPhone/2025-05/IMG_7001.jpg"}
+    # a second run skips it, also by the photo's own name
+    assert get(f"has?{q}") == {"have": True, "send": "no"}
+    assert get(f"has?name=IMG_7001.JPG&modified={urllib.parse.quote(taken)}") == {"have": True, "send": "no"}
+    assert get(f"has?name=IMG_7001&modified=2025-05-06T07:09:09") == {"have": False, "send": "yes"}
+    # a photo already on the drive (same name, same minute) is skipped too
+    c = lib.conn()
+    fn, taken_at = c.execute("SELECT filename, taken_at FROM photos WHERE taken_at IS NOT NULL LIMIT 1").fetchone()
+    assert get(f"has?name={urllib.parse.quote(os.path.splitext(fn)[0])}&modified={taken_at}") == {"have": True, "send": "no"}
+    # not a photo, even after a look at its first bytes
+    assert _req(rx, "POST", f"/{t}/upload?name=notes", b"hello there")[0] == 415
+    p = get("years")["plan"]
+    assert p["phase"] == "sending" and p["sent"] == 1 and p["have"] == 3 and p["failed"] == 1 and p["label"] == "2025"
+    assert rx.status()["years"]["plan"]["done"] == 5
+    assert get("finished") == {"ok": True}
+    assert get("years")["plan"]["phase"] == "done"
+    # once Finish is pressed the Shortcut skips the rest without sending
+    rx.closing = True
+    assert get(f"has?name=IMG_8000&modified={urllib.parse.quote(taken)}") == {"have": True, "send": "no", "stopped": True}
+
+
+def test_sniff_ext():
+    assert phones.sniff_ext(b"\xff\xd8\xff\xe1") == ".jpg"
+    assert phones.sniff_ext(b"\x00\x00\x00\x18ftypheic") == ".heic"
+    assert phones.sniff_ext(b"\x00\x00\x00\x14ftypqt  ") == ".mov"
+    assert phones.sniff_ext(b"\x00\x00\x00\x18ftypisom") == ".mp4"
+    assert phones.sniff_ext(b"hello") == ""
 
 
 # ------------------------------------------------------------------ why a phone on the cable isn't ready

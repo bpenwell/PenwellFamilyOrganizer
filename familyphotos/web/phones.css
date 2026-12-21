@@ -61,6 +61,8 @@ button.big { font-size: 17px; padding: 12px 22px; }
 .ph-qr-box { display: grid; gap: 6px; justify-items: center; max-width: 280px; }
 .ph-qr { width: 240px; height: 240px; background: #fff; padding: 6px; border-radius: 6px; box-shadow: var(--shadow); image-rendering: pixelated; }
 .ph-url { font-size: 13px; overflow-wrap: anywhere; text-align: center; user-select: all; }
+.ph-years { margin: 10px 0; }
+.ph-years progress { width: 100%; height: 12px; margin-top: 6px; }
 .ph-recv { margin: 8px 0; }
 .ph-recv-list { list-style: none; padding: 0; margin: 6px 0; max-height: 220px; overflow: auto; }
 .ph-recv-list li { padding: 2px 0; }

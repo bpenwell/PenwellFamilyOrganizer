@@ -68,6 +68,24 @@ def wanted(name: str) -> bool:
     return metadata.kind_for(low) in ("photo", "video") or ext in SIDECARS
 
 
+def sniff_ext(head: bytes) -> str:
+    """A photo or video's type from its first bytes, for files sent without one (".heic", ".jpg", ...)."""
+    if head[:3] == b"\xff\xd8\xff":
+        return ".jpg"
+    if head[:8] == b"\x89PNG\r\n\x1a\n":
+        return ".png"
+    if head[:6] in (b"GIF87a", b"GIF89a"):
+        return ".gif"
+    if head[4:8] == b"ftyp":
+        brand = head[8:12]
+        if brand in (b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1"):
+            return ".heic"
+        if brand == b"qt  ":
+            return ".mov"
+        return ".mp4"
+    return ""
+
+
 def clean_name(name: str, fallback: str = "photo") -> str:
     from .reorganize import clean
 
@@ -1543,6 +1561,8 @@ def device_from_agent(ua: str) -> str:
         return "iPhone"
     if "Android" in ua:
         return "Android phone"
+    if ua.startswith("Shortcuts/") or ("CFNetwork/" in ua and "Darwin/" in ua):  # the Kinshelf shortcut
+        return "iPhone"
     return "Phone"
 
 
@@ -1607,6 +1627,11 @@ class WifiReceiver:
         self.in_library = 0   # photos already added to the library while the import was open
         self.last_upload = 0.0
         self.lock = threading.Lock()
+        # whole years (iPhone Shortcut): what the phone counted per year, and the years picked to send
+        self.year_counts: dict[str, int] = {}
+        self.counted_at: float | None = None
+        self.years_plan: dict | None = None
+        self.shortcut_seen: float | None = None  # the Kinshelf shortcut last asked for its job (so it's installed)
         handler = type("PhoneHandler", (_PhoneHandler,), {"rx": self})
         for p in ([port] if port else [8766, 8767, 8768, 0]):
             try:
@@ -1783,7 +1808,7 @@ class WifiReceiver:
                 "firewall_hint": self.phone_seen is None and t - self.started > self.FIREWALL_HINT_AFTER,
                 "private": _private(self.ip), "stopped_reason": self.stopped_reason, "closing": self.closing and self.on,
                 "adding": self.adding, "ips": lan_ips(),
-                "folders": self.folders(), "folder": folder, "phones": self._phones_public(),
+                "folders": self.folders(), "folder": folder, "years": self.years_status(), "phones": self._phones_public(),
                 "in_library": self.in_library, "scanning": self.scanning_now,
                 "idle_minutes_left": max(0, round((self.IDLE_STOP - (t - self.last_phone)) / 60))}
 
@@ -1820,15 +1845,157 @@ class WifiReceiver:
         h = hashlib.sha1(key.encode("utf-8")).hexdigest()[:16]
         return os.path.join(self.staging, f"{h}-{name}.part")
 
+    # -- whole years (the iPhone Shortcut; see docs/phone-shortcut.md)
+    # A phone's browser only sees the photos tapped in its picker. The Kinshelf Shortcut can read the whole
+    # library: it counts photos per year (`count`), the phone page shows the years, the family ticks some
+    # (`years`), and the Shortcut sends each photo of those years (`has` to skip what's here, then `upload`).
+    FIRST_YEAR = 1995
+
+    def year_ranges(self, years=None) -> list[dict]:
+        this = datetime.now().year
+        ys = sorted({int(y) for y in years}, reverse=True) if years is not None else range(this, self.FIRST_YEAR - 1, -1)
+        return [{"year": y, "from": f"{y}-01-01 00:00:00", "to": f"{y}-12-31 23:59:59"} for y in ys]
+
+    def shortcut_job(self, device: str) -> dict:
+        """What the Shortcut should do now: send the years picked on the phone page, or count every year."""
+        with self.lock:
+            self.shortcut_seen = time.time()
+            plan = self.years_plan
+            if plan and plan["phase"] in ("ready", "sending") and not self.closing:
+                plan["phase"] = "sending"
+                plan["device"] = device
+                plan.setdefault("started", time.time())
+                job = {"do": "send", "years": self.year_ranges(plan["years"]), "total": plan["total"]}
+            else:
+                job = None
+                self.year_counts = {}
+                self.counted_at = None
+        if job:
+            self._shortcut_card()
+            return job
+        return {"do": "count", "years": self.year_ranges()}
+
+    def add_count(self, year, n) -> dict:
+        try:
+            y, k = int(str(year).strip()), int(float(str(n).strip() or 0))
+        except (TypeError, ValueError):
+            raise _Reply(400, {"error": "Bad request."}) from None
+        if not (self.FIRST_YEAR <= y <= datetime.now().year + 1) or k < 0:
+            raise _Reply(400, {"error": "Bad request."})
+        with self.lock:
+            if k:
+                self.year_counts[str(y)] = k
+            else:
+                self.year_counts.pop(str(y), None)
+            self.counted_at = time.time()
+        return {"ok": True}
+
+    def pick_years(self, years: list) -> dict:
+        """The phone page's choice: these years go next time the Shortcut runs."""
+        try:
+            ys = sorted({int(y) for y in years}, reverse=True)
+        except (TypeError, ValueError):
+            raise _Reply(400, {"error": "Bad request."}) from None
+        with self.lock:
+            ys = [y for y in ys if str(y) in self.year_counts]
+            if not ys:
+                raise _Reply(400, {"error": "Pick at least one year."})
+            if self.closing or self.stop_event.is_set():
+                raise _Reply(503, {"error": "The computer has stopped receiving. Scan the code again to send more."})
+            self.years_plan = {"years": ys, "total": sum(self.year_counts[str(y)] for y in ys), "sent": 0,
+                               "have": 0, "failed": 0, "phase": "ready", "picked": time.time(), "current": ""}
+        return self.years_status()
+
+    def shortcut_finished(self) -> dict:
+        with self.lock:
+            if self.years_plan and self.years_plan["phase"] == "sending":
+                self.years_plan["phase"] = "done"
+                self.years_plan["ended"] = time.time()
+        self._shortcut_card()
+        return {"ok": True}
+
+    def _plan_step(self, what: str, name: str = "") -> None:
+        with self.lock:
+            p = self.years_plan
+            if not (p and p["phase"] == "sending"):
+                return
+            p[what] += 1
+            p["current"] = name
+            p["last"] = time.time()
+        self._shortcut_card()
+
+    def _shortcut_card(self) -> None:
+        """Show the Shortcut's run on the computer like any phone page's (`phone_state`, session "shortcut")."""
+        with self.lock:
+            p = dict(self.years_plan) if self.years_plan else None
+        if not p or p["phase"] not in ("sending", "done"):
+            return
+        self.phone_state({"session": "shortcut", "phase": p["phase"], "total": p["total"], "sent": p["sent"],
+                          "have": p["have"], "failed": p["failed"],
+                          "label": "Years " + ", ".join(str(y) for y in sorted(p["years"]))},
+                         p.get("device") or "iPhone")
+
+    def years_status(self) -> dict:
+        with self.lock:
+            p = dict(self.years_plan) if self.years_plan else None
+            counts = dict(self.year_counts)
+        if p:
+            p["done"] = p["sent"] + p["have"] + p["failed"]
+            p["label"] = ", ".join(str(y) for y in sorted(p["years"]))
+            # the Shortcut doesn't say when it's cut off (phone locked, Shortcuts closed): call it paused
+            p["quiet"] = p["phase"] == "sending" and time.time() - p.get("last", p.get("started", time.time())) > 90
+        seen = self.shortcut_seen
+        return {"counts": [{"year": int(y), "count": n} for y, n in sorted(counts.items(), reverse=True)],
+                "counted": self.counted_at is not None, "plan": p,
+                "shortcut_seen": None if seen is None else round(time.time() - seen, 1)}
+
+    def has(self, name: str, modified, device: str) -> dict:
+        """Is this photo (name as the Shortcut gives it, date taken) here already? Asked before each upload,
+        so a Shortcut run that was cut off picks up where it stopped without sending anything twice."""
+        if self.closing or self.stop_event.is_set():
+            return {"have": True, "send": "no", "stopped": True}  # the Shortcut skips the rest quickly
+        name = clean_name(name)
+        iso = _iso(modified)
+        stem = os.path.splitext(name)[0].lower()
+        if not stem or not iso:
+            return {"have": False, "send": "yes"}
+        esc = lambda v: v.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")  # noqa: E731
+        c = self.lib.conn()
+        ensure_schema(c, self.lib.db_path)
+        try:
+            have = c.execute("SELECT 1 FROM phone_imports WHERE device=? AND (item_key LIKE ? ESCAPE '\\' OR "
+                             "item_key LIKE ? ESCAPE '\\') LIMIT 1",
+                             (f"wifi:{device}", f"{esc(stem)}|%|{iso}", f"{esc(stem)}.%|%|{iso}")).fetchone() is not None
+            if not have:  # on the drive already (a cable import, a copy from the computer): same name, same minute
+                have = c.execute("SELECT 1 FROM photos WHERE status != 'missing' AND (lower(filename) = ? OR "
+                                 "lower(filename) LIKE ? ESCAPE '\\') AND substr(taken_at, 1, 16) = ? LIMIT 1",
+                                 (name.lower(), esc(stem) + ".%", iso[:16])).fetchone() is not None
+        finally:
+            self.lib.close()
+        if have:
+            self._plan_step("have", name)
+        return {"have": have, "send": "no" if have else "yes"}  # "send" is easy to test in a Shortcut
+
     def receive(self, rfile, length: int, name: str, size: int, offset: int, modified, device: str) -> dict:
         name = clean_name(name)
+        if size <= 0 and offset == 0:  # the Shortcut doesn't know the size in bytes: the request does
+            size = length
+        head = b""
+        sent_name = name
+        if not wanted(name) and offset == 0 and not metadata.kind_for(name) and 0 < length <= MAX_UPLOAD:
+            # the Shortcut may give a photo's name without its type (IMG_1234): look at the first bytes
+            head = rfile.read(min(64, length))
+            ext = sniff_ext(head)
+            if ext:
+                name = clean_name(name + ext)
         if not wanted(name):
+            self._plan_step("failed", name)
             raise _Reply(415, {"error": "Only photos and videos can be sent."})
         if self.closing or self.stop_event.is_set():
             raise _Reply(503, {"error": "The computer has stopped receiving. Scan the code again to send more."})
         if size <= 0 or size > MAX_UPLOAD or offset < 0 or offset > size or length != size - offset:
             raise _Reply(400, {"error": "That file's size doesn't add up."})
-        key = self._key(name, size, modified)
+        key = self._key(sent_name, size, modified)
         part = self._part(key, name)
         have = os.path.getsize(part) if os.path.isfile(part) else 0
         if have != offset:
@@ -1850,6 +2017,9 @@ class WifiReceiver:
             os.makedirs(self.staging, exist_ok=True)
             left = length
             with open(part, "ab") as out:
+                if head:
+                    out.write(head)
+                    left -= len(head)
                 while left > 0:
                     if self.stop_event.is_set():
                         raise _Reply(503, {"error": "The computer stopped receiving."})
@@ -1874,6 +2044,7 @@ class WifiReceiver:
                 _rm(staged)
                 msg = str(e) if isinstance(e, CantImport) else _os_error(e)
                 self.errors.append({"name": name, "error": msg})
+                self._plan_step("failed", name)
                 raise _Reply(500, {"error": msg}) from None
             media = it.kind in ("photo", "video")
             remember(self.lib, f"wifi:{device}", it, r.get("path"), r["outcome"])
@@ -1885,6 +2056,7 @@ class WifiReceiver:
                     self.unscanned += 1
                 self.received.append({"name": name, "outcome": r["outcome"], "path": r.get("path"), "size": size})
                 self.ctl.progress(self.added + self.dupes, detail=name)
+            self._plan_step("have" if r["outcome"] == "dupe" else "sent", name)
             self.last_upload = time.time()
             return r
         finally:
@@ -1956,7 +2128,7 @@ class _PhoneHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return None
-        if rest not in ("", "check", "upload", "state"):
+        if rest not in ("", "check", "upload", "state") + self.YEAR_ROUTES:
             self._nope()
             return None
         rx.last_phone = time.time()
@@ -1965,13 +2137,36 @@ class _PhoneHandler(BaseHTTPRequestHandler):
         rx.devices.add(device_from_agent(self.headers.get("User-Agent", "")))
         return rest
 
+    # the whole-years routes (WifiReceiver.shortcut_job and below); the Shortcut asks with GET where it can
+    YEAR_ROUTES = ("job", "count", "years", "has", "finished")
+
+    def _query(self) -> dict:
+        q = parse_qs(urlparse(self.path).query)
+        return {k: v[0] for k, v in q.items() if v}
+
     def do_GET(self):
         r = self._route()
         if r is None:
             return
-        if r != "":
-            return self._nope()
-        self._send(200, PHONE_PAGE.encode("utf-8"), "text/html; charset=utf-8")
+        rx = self.rx
+        device = device_from_agent(self.headers.get("User-Agent", ""))
+        q = self._query()
+        try:
+            if r == "":
+                return self._send(200, phone_page().encode("utf-8"), "text/html; charset=utf-8")
+            if r == "job":
+                return self._json(200, rx.shortcut_job(device))
+            if r == "years":
+                return self._json(200, {**rx.years_status(), "on": rx.on, "closing": rx.closing})
+            if r == "has":
+                return self._json(200, rx.has(q.get("name", ""), q.get("modified"), device))
+            if r == "count":
+                return self._json(200, rx.add_count(q.get("year"), q.get("n")))
+            if r == "finished":
+                return self._json(200, rx.shortcut_finished())
+        except _Reply as e:
+            return self._json(e.status, e.body)
+        self._nope()
 
     def do_HEAD(self):
         self._nope()
@@ -2015,6 +2210,33 @@ class _PhoneHandler(BaseHTTPRequestHandler):
                 if not isinstance(files, list):
                     raise _Reply(400, {"error": "Bad request."})
                 return self._json(200, {"files": self.rx.check(files, device), "device": device})
+            if r == "years":
+                if n > 100_000:
+                    raise _Reply(413, {"error": "Too big."})
+                try:
+                    body = json.loads(self.rfile.read(n) or b"{}")
+                except ValueError:
+                    raise _Reply(400, {"error": "Bad request."}) from None
+                years = body.get("years") if isinstance(body, dict) else None
+                if not isinstance(years, list):
+                    raise _Reply(400, {"error": "Bad request."})
+                return self._json(200, self.rx.pick_years(years))
+            if r in ("count", "has", "job", "finished"):
+                if n > 100_000:
+                    raise _Reply(413, {"error": "Too big."})
+                raw = self.rfile.read(n) if n else b""
+                try:
+                    body = json.loads(raw) if raw.strip() else {}
+                except ValueError:
+                    body = {}
+                q = {**self._query(), **(body if isinstance(body, dict) else {})}
+                if r == "count":
+                    return self._json(200, self.rx.add_count(q.get("year"), q.get("n")))
+                if r == "has":
+                    return self._json(200, self.rx.has(str(q.get("name") or ""), q.get("modified"), device))
+                if r == "job":
+                    return self._json(200, self.rx.shortcut_job(device))
+                return self._json(200, self.rx.shortcut_finished())
             if r == "upload":
                 q = parse_qs(urlparse(self.path).query)
                 g = lambda k, d="": (q.get(k) or [d])[0]  # noqa: E731
@@ -2041,6 +2263,16 @@ class _PhoneHandler(BaseHTTPRequestHandler):
                 self._json(500, {"error": "Something went wrong on the computer."})
             except OSError:
                 pass
+
+
+# The Kinshelf shortcut for iPhone (docs/phone-shortcut.md): its iCloud link, shown on the phone page as
+# "Get the Kinshelf shortcut". Empty until one is shared; the page then just says to run it.
+SHORTCUT_URL = os.environ.get("FAMILYPHOTOS_SHORTCUT_URL", "")
+
+
+def phone_page() -> str:
+    url = SHORTCUT_URL if SHORTCUT_URL.startswith("https://www.icloud.com/shortcuts/") else ""
+    return PHONE_PAGE.replace("__SHORTCUT_URL__", json.dumps(url))
 
 
 PHONE_PAGE = r"""<!DOCTYPE html>
@@ -2076,6 +2308,14 @@ li { margin: 4px 0; }
 .files .bad { color: var(--bad); }
 .files button { font-size:14px; padding:6px 10px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); }
 .done { font-size: 20px; font-weight:600; }
+.years { list-style:none; padding:0; margin:8px 0; }
+.years li { display:flex; gap:10px; align-items:center; padding:10px 0; border-top:1px solid var(--line); }
+.years label { flex:1; display:flex; gap:10px; align-items:center; }
+.years input { width:22px; height:22px; accent-color: var(--accent); }
+.years .s { color: var(--muted); white-space:nowrap; font-size:15px; }
+.warn { color: var(--bad); font-weight:600; }
+[hidden] { display:none !important; }
+details summary { padding: 6px 0; }
 .hide { display:none; }
 .small { font-size: 14px; }
 .row { display:flex; gap:10px; align-items:center; }
@@ -2123,6 +2363,38 @@ li { margin: 4px 0; }
   before sending it, and needs free space for that.</p>
 <button class="tips-toggle hide" id="tips-again">How to pick photos</button>
 
+
+<div class="card" id="years">
+  <b>Send whole years</b>
+  <div id="years-ios" hidden>
+    <p class="muted">This page can only see the photos you tap. The free <b>Kinshelf</b> shortcut can look
+      through your whole library, so you can send whole years at once. It sends one photo at a time, so it
+      doesn't need free space on the phone the way picking hundreds of photos here does.</p>
+    <div id="years-body"></div>
+    <p class="warn" id="years-missing" hidden>The shortcut didn't start. If Shortcuts said it couldn't find
+      "Kinshelf", add it first (button below), then tap Count again.</p>
+    <a class="big" id="years-add" href="#" hidden>1. Add the Kinshelf shortcut</a>
+    <button class="second" id="years-count">Count my photos by year</button>
+    <details id="years-first">
+      <summary class="muted">First time: what to tap</summary>
+      <ol>
+        <li id="years-add-step">Tap <b>Add the Kinshelf shortcut</b>, then <b>Add Shortcut</b>, and come back here.</li>
+        <li>Tap <b>Count my photos by year</b>. If Safari asks to open Shortcuts, tap <b>Open</b>.</li>
+        <li>When asked about Photos, tap <b>Allow Full Access</b> (with limited access the shortcut sees only a few photos).</li>
+        <li>When asked about sending to this computer, tap <b>Always Allow</b>.</li>
+        <li>Sending a lot? In <b>Settings › Apps › Shortcuts › Advanced</b>, turn on <b>Allow Sharing Large Amounts of Data</b>.</li>
+      </ol>
+    </details>
+  </div>
+  <div id="years-folder" hidden>
+    <p class="muted">Pick the <b>Camera</b> folder (in <b>DCIM</b>) and choose which years to send.</p>
+    <label class="second" for="folder" style="text-align:center">Choose the Camera folder</label>
+    <input type="file" id="folder" webkitdirectory multiple>
+    <div id="folder-body"></div>
+  </div>
+  <p class="muted" id="years-none" hidden>This phone's browser can't look through whole folders. Pick photos
+    with the button above instead.</p>
+</div>
 <div class="card" id="tips-ios" hidden>
   <b>On iPhone</b>
   <ol>
@@ -2399,6 +2671,153 @@ $('retry').addEventListener('click', () => { queue.forEach((f) => { if (f.state 
 window.addEventListener('beforeunload', (e) => { if (queue.some((f) => f.state === 'sending' || f.state === 'waiting')) { e.preventDefault(); e.returnValue = ''; } });
 // the screen went off or the tab was put away: say so when it comes back (sending pauses meanwhile on iPhone)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) report(true); });
+</script>
+<script>
+'use strict';
+// Send whole years. A phone's browser only sees what is tapped in its picker, so:
+// * iPhone: the Kinshelf shortcut counts the photo library by year (job/count), this page shows the years,
+//   the ticked ones go to the computer (years), and the shortcut sends them (has + upload).
+// * Android: the browser can open a whole folder (webkitdirectory); years come from file names and dates.
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const ua = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const SHORTCUT = __SHORTCUT_URL__;
+  const base = location.href.split('#')[0].split('?')[0];
+  let ranAt = 0;
+  const back = encodeURIComponent(base);
+  const run = () => {
+    ranAt = Date.now();
+    location.href = 'shortcuts://x-callback-url/run-shortcut?name=Kinshelf&input=text&text=' + back
+      + '&x-success=' + back + '&x-cancel=' + back + '&x-error=' + encodeURIComponent(base + '#shortcut-error');
+  };
+  const num = (n) => Number(n).toLocaleString();
+  const el = (tag, attrs, ...kids) => {
+    const e = document.createElement(tag);
+    Object.entries(attrs || {}).forEach(([k, v]) => { if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v); });
+    kids.flat().forEach((k) => { if (k != null && k !== false) e.append(k.nodeType ? k : String(k)); });
+    return e;
+  };
+  const put = (box, ...kids) => { box.replaceChildren(); kids.flat().forEach((k) => { if (k) box.append(k); }); };
+
+  function yearList(rows, picked, onchange) {
+    return el('ul', { class: 'years' }, rows.map((r) => el('li', {},
+      el('label', {}, el('input', { type: 'checkbox', checked: picked.has(r.year), onchange: (e) => { if (e.target.checked) picked.add(r.year); else picked.delete(r.year); onchange(); } }),
+        el('b', {}, r.year)),
+      el('span', { class: 's' }, r.extra || `${num(r.count)} photos and videos`))));
+  }
+
+  // ---------------------------------------------------------------- iPhone: the shortcut
+  if (ios) {
+    $('years-ios').hidden = false;
+    if (SHORTCUT) { $('years-add').href = SHORTCUT; $('years-add').hidden = false; $('years-count').textContent = '2. Count my photos by year'; } else $('years-add-step').hidden = true;
+    if (location.hash === '#shortcut-error') $('years-missing').hidden = false;
+    $('years-count').addEventListener('click', run);
+    const body = $('years-body');
+    const picked = new Set();
+    let shown = '';
+    let timer = null;
+    async function poll() {
+      clearTimeout(timer);
+      let y = null;
+      try { const r = await fetch('years', { cache: 'no-store' }); if (r.ok) y = await r.json(); } catch (e) { /* computer not reachable */ }
+      if (y) {
+        // tapped Count/Send, came back, and the shortcut never asked the computer anything: not installed?
+        const since = y.shortcut_seen == null ? Infinity : y.shortcut_seen * 1000;
+        if (ranAt && !document.hidden && Date.now() - ranAt > 4000 && since > Date.now() - ranAt) $('years-missing').hidden = false;
+        if (since < Date.now() - ranAt || y.shortcut_seen != null && y.shortcut_seen < 30) $('years-missing').hidden = true;
+        if (y.shortcut_seen != null) { $('years-add').hidden = true; $('years-count').textContent = y.counts.length ? 'Count again' : 'Count my photos by year'; $('years-first').hidden = true; }
+        draw(y);
+      }
+      timer = setTimeout(poll, y && y.plan && y.plan.phase === 'sending' ? 1000 : 2500);
+    }
+    function draw(y) {
+      const p = y.plan;
+      if (p && p.phase !== 'ready' && (p.phase === 'sending' || p.phase === 'done')) {
+        const pct = p.total ? Math.min(100, (p.done / p.total) * 100) : 0;
+        const head = p.phase === 'done' ? (p.failed ? `Done: ${num(p.sent)} sent, ${num(p.failed)} didn't make it` : 'Done! ✓')
+          : p.quiet ? 'Paused' : `Sending ${num(Math.min(p.done + 1, p.total))} of ${num(p.total)}…`;
+        const bits = [`${p.label}`, p.sent ? `${num(p.sent)} sent` : '', p.have ? `${num(p.have)} already on the computer` : ''].filter(Boolean).join(' · ');
+        put(body, el('div', { class: p.phase === 'done' ? 'done' : '' }, head),
+          el('div', { class: 'bar', style: 'margin-top:10px' }, el('i', { style: `width:${pct}%` })),
+          el('p', { class: 'muted' }, bits),
+          p.quiet ? el('p', {}, 'The shortcut stopped (the phone may have locked). Tap below to carry on; what already arrived is skipped.') : null,
+          p.phase === 'sending' && !p.quiet ? el('p', { class: 'muted' }, 'Keep Shortcuts open and the screen on. You can watch here or on the computer.') : null,
+          p.quiet ? el('button', { class: 'big', onclick: run }, 'Carry on sending') : null,
+          p.phase === 'done' ? el('button', { class: 'second', onclick: () => { shown = 'again'; draw({ ...y, plan: null }); } }, 'Send other years') : null);
+        $('years-count').hidden = true;
+        return;
+      }
+      $('years-count').hidden = false;
+      if (!y.counts.length) {
+        put(body, y.counted ? el('p', {}, 'The shortcut found no photos.') : null);
+        return;
+      }
+      const key = JSON.stringify(y.counts);
+      if (key === shown) return;  // don't redraw under the finger
+      shown = key;
+      $('years-count').textContent = 'Count again';
+      const total = () => y.counts.filter((r) => picked.has(r.year)).reduce((a, r) => a + r.count, 0);
+      const go = el('button', { class: 'big', disabled: true, onclick: async () => {
+        go.disabled = true; go.textContent = 'Getting ready…';
+        try {
+          const r = await fetch('years', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ years: [...picked] }) });
+          const d = await r.json();
+          if (!r.ok) throw new Error(d.error || 'failed');
+          run();
+        } catch (e) { go.textContent = e.message || 'Something went wrong. Try again.'; go.disabled = false; }
+      } }, 'Tick the years to send');
+      const upd = () => { const t = total(); go.disabled = !t; go.textContent = t ? `Send ${num(t)} photos and videos` : 'Tick the years to send'; };
+      put(body, el('p', {}, 'Your photos by year:'), yearList(y.counts, picked, upd), go,
+        el('p', { class: 'muted' }, 'Shortcuts opens and sends them one by one. Photos already on the computer are skipped.'));
+      upd();
+    }
+    poll();
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+    return;
+  }
+
+  // ---------------------------------------------------------------- Android: a whole folder
+  const inp = $('folder');
+  if (!('webkitdirectory' in inp)) { $('years-none').hidden = false; return; }
+  $('years-folder').hidden = false;
+  const MEDIA = /\.(jpe?g|heic|heif|png|gif|webp|dng|mp4|mov|3gp|m4v|webm|avi|mkv)$/i;
+  const yearOf = (f) => {
+    const m = f.name.match(/(?:^|[^0-9])((?:19|20)\d\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?:[^0-9]|$)/);
+    if (m) return Number(m[1]);
+    return f.lastModified ? new Date(f.lastModified).getFullYear() : 0;
+  };
+  inp.addEventListener('change', async () => {
+    const all = [...inp.files].filter((f) => MEDIA.test(f.name) && !/(^|\/)\./.test(f.webkitRelativePath || ''));
+    inp.value = '';
+    const body = $('folder-body');
+    if (!all.length) { put(body, el('p', {}, 'No photos or videos in that folder. Try DCIM › Camera.')); return; }
+    put(body, el('p', { class: 'muted' }, `Found ${num(all.length)} photos and videos. Checking what the computer already has…`));
+    const byYear = new Map();
+    all.forEach((f) => { const y = yearOf(f) || 'Date unknown'; if (!byYear.has(y)) byYear.set(y, []); byYear.get(y).push(f); });
+    // what's new, a few thousand at a time
+    const have = new Set();
+    try {
+      for (let i = 0; i < all.length; i += 2000) {
+        const part = all.slice(i, i + 2000);
+        const r = await fetch('check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(part.map((f) => ({ name: f.name, size: f.size, modified: f.lastModified }))) });
+        const d = await r.json();
+        (d.files || []).forEach((c, j) => { if (c.have) have.add(part[j]); });
+        put(body, el('p', { class: 'muted' }, `Found ${num(all.length)} photos and videos. Checked ${num(Math.min(all.length, i + 2000))}…`));
+      }
+    } catch (e) { /* the computer skips copies anyway */ }
+    const rows = [...byYear.entries()].sort((a, b) => (b[0] === 'Date unknown' ? -1 : Number(b[0])) - (a[0] === 'Date unknown' ? -1 : Number(a[0])))
+      .map(([year, files]) => { const fresh = files.filter((f) => !have.has(f)); return { year, files: fresh, count: fresh.length, extra: fresh.length ? `${num(fresh.length)} new` + (fresh.length < files.length ? ` · ${num(files.length - fresh.length)} already there` : '') : 'All on the computer' }; });
+    const picked = new Set();
+    const go = el('button', { class: 'big', disabled: true, onclick: async () => {
+      const files = rows.filter((r) => picked.has(r.year)).flatMap((r) => r.files);
+      put(body, el('p', { class: 'muted' }, `Sending ${num(files.length)} from ${[...picked].join(', ')}. Progress is at the top.`));
+      if (window.ksQueue) await window.ksQueue(files, 'Years ' + [...picked].join(', '));
+    } }, 'Tick the years to send');
+    const upd = () => { const n = rows.filter((r) => picked.has(r.year)).reduce((a, r) => a + r.count, 0); go.disabled = !n; go.textContent = n ? `Send ${num(n)} photos and videos` : 'Tick the years to send'; };
+    put(body, yearList(rows, picked, upd), go);
+  });
+})();
 </script>
 </body></html>
 """

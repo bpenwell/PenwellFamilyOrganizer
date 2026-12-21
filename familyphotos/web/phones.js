@@ -333,11 +333,12 @@ function phWifiPhone(p, w) {
       h('div', { class: 'small' }, 'Usually the phone ran out of space while copying them, or photos kept in iCloud couldn\'t be downloaded. Pick fewer at a time (about 100). Closing the tab on the phone gives back the space it used.'));
   }
   if (p.phase === 'sending') {
-    const pct = p.bytes_total ? Math.min(100, (p.bytes_sent / p.bytes_total) * 100) : 0;
+    // the Kinshelf shortcut (whole years) counts files, not bytes
+    const pct = p.bytes_total ? Math.min(100, (p.bytes_sent / p.bytes_total) * 100) : n ? Math.min(100, (p.sent / n) * 100) : 0;
     const bar = h('div', { class: 'bar big' }, h('i', { style: { width: `${pct.toFixed(1)}%` } }));
-    const line = `Receiving ${Math.min(n, p.sent + 1).toLocaleString()} of ${n.toLocaleString()} from ${who}`;
-    const sub = [`${fmtBytes(p.bytes_sent)} of ${fmtBytes(p.bytes_total)}`,
-      p.secs_left != null ? `about ${phSecs(p.secs_left)} left` : 'working out the time left…',
+    const line = `Receiving ${Math.min(n, p.sent + 1).toLocaleString()} of ${n.toLocaleString()} from ${who}` + (p.label ? ` (${p.label})` : '');
+    const sub = [p.bytes_total ? `${fmtBytes(p.bytes_sent)} of ${fmtBytes(p.bytes_total)}` : '',
+      p.bytes_total ? (p.secs_left != null ? `about ${phSecs(p.secs_left)} left` : 'working out the time left…') : '',
       p.have ? `${p.have.toLocaleString()} already here` : '', p.failed ? `${p.failed} failed` : ''].filter(Boolean).join(' · ');
     return card(p.stale ? 'stale' : '', h('div', { class: 'ph-line' }, line), bar, h('div', { class: 'small muted' }, sub),
       p.stale ? h('div', { class: 'ph-warn small' }, `${who} hasn't sent anything for ${phSecs(p.quiet_s)}. Its screen may have turned off: unlock it and keep the page open. If the page was closed, scan the code again and pick the same photos: what's already here is skipped and a half-sent file carries on.`) : null);
@@ -357,6 +358,7 @@ async function phWifi(body, box, info) {
   const qrImg = h('img', { class: 'ph-qr', src: `/api/phones/qr.svg?t=${Date.now()}`, alt: `QR code for ${st.url}`, width: 240, height: 240 });
   const status = h('div', { class: 'ph-wifi-status', 'aria-live': 'polite' });
   const recv = h('div', { class: 'ph-recv' });
+  const years = h('div', { class: 'ph-years-box', 'aria-live': 'polite' });
   const hint = h('div', { class: 'ph-hints' });
   const finish = h('button', { class: 'primary ph-finish', onclick: async (e) => {
     const r = await busy(e.currentTarget, 'Finishing…', () => guard(() => api('/api/phones/wifi/stop', { finish: true })));
@@ -393,7 +395,10 @@ async function phWifi(body, box, info) {
           h('li', {}, 'On the page that opens, tap ', h('b', {}, 'Choose photos and videos'), ' and pick them. Keep that page open until it says Done.')),
         h('details', { class: 'ph-tip' }, h('summary', {}, 'iPhone: send the originals'),
           h('p', { class: 'small' }, 'In the photo picker, tap Options at the top and choose Current. Otherwise the iPhone sends smaller JPG copies and squeezes videos. Live Photos arrive as the still photo; for the whole Live Photo, use the cable.')),
+        h('details', { class: 'ph-tip' }, h('summary', {}, 'Send whole years'),
+          h('p', { class: 'small' }, 'On the phone page, tick the years to send instead of picking photos one by one. iPhone does this with the free Kinshelf shortcut (the page links to it); Android picks the Camera folder.')),
         status, hint)),
+    years,
     recv,
     h('div', { class: 'row' }, finish, h('span', { class: 'small muted' }, 'Wi-Fi import turns itself off when you leave this page, or after 30 minutes without a phone.')));
   const seq = PH.seq;
@@ -419,6 +424,9 @@ async function phWifi(body, box, info) {
           h('li', {}, 'Windows Firewall may have asked whether Hand-Down Drive can use the network. If you missed it or pressed Cancel: open Start, type "Allow an app through Windows Firewall", press Change settings, and tick Hand-Down Drive (or Python) under Private.'),
           h('li', {}, 'In Windows Settings › Network & internet › Wi-Fi, set this network to Private network.'))) : null,
       !w.private ? h('div', { class: 'ph-warn small' }, 'This computer\'s address doesn\'t look like a home network. Wi-Fi import works on home Wi-Fi, not on public or office networks.') : null);
+    const yp = w.years && w.years.plan;
+    // a Shortcut run shows as a phone card (phone_state, session "shortcut"); before that, what it counted
+    put(years, w.years && w.years.counts && w.years.counts.length && !yp ? h('div', { class: 'small muted ph-years' }, `The phone counted ${w.years.counts.reduce((a, r) => a + r.count, 0).toLocaleString()} photos and videos in ${plural(w.years.counts.length, 'year', 'years')}. Waiting for years to be picked on the phone…`) : null);
     const rows = w.received || [];
     put(recv, rows.length || w.added || w.dupes ? [
       h('div', { class: 'ph-big' }, h('b', {}, `${w.added.toLocaleString()} received`), w.dupes ? h('span', { class: 'muted' }, ` · ${w.dupes.toLocaleString()} already in your library`) : null),
