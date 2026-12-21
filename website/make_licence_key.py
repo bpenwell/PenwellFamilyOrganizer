@@ -18,4 +18,4 @@ if __name__ == "__main__":
     print("Private key (secret):", private)
     print("Public key (for the app):", public_key_hex(private))
     print("\nStore the private key in AWS:\n"
-          f"  aws ssm put-parameter --type SecureString --name /kinshelf/licence-signing-key --value {private}")
+          f"  aws ssm put-parameter --type SecureString --name /handdowndrive/licence-signing-key --value {private}")

@@ -71,7 +71,7 @@ document.querySelectorAll("#faq details").forEach((d) => d.addEventListener("tog
   if (d.open) kTrack("faq_opened", { question: d.querySelector("summary").textContent.trim().slice(0, 80) });
 }));
 
-// Search engines read these: what Kinshelf is and costs (from the same /api/tiers answer) and the questions below.
+// Search engines read these: what Hand-Down Drive is and costs (from the same /api/tiers answer) and the questions below.
 function addStructuredData(data) {
   const offers = [];
   if (data.viewer) offers.push({ "@type": "Offer", name: data.viewer.name, price: "0", priceCurrency: data.currency.toUpperCase() });
@@ -84,7 +84,7 @@ function addStructuredData(data) {
     acceptedAnswer: { "@type": "Answer", text: d.querySelector("p").textContent.trim() },
   }));
   const blocks = [
-    { "@context": "https://schema.org", "@type": "SoftwareApplication", name: "Kinshelf",
+    { "@context": "https://schema.org", "@type": "SoftwareApplication", name: "Hand-Down Drive",
       operatingSystem: "Windows 10, Windows 11", applicationCategory: "MultimediaApplication",
       description: document.querySelector('meta[name="description"]').content, offers },
     { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faq },

@@ -1,4 +1,4 @@
-"""Run the Kinshelf website on this computer, with fake payments and a fake mailbox.
+"""Run the Hand-Down Drive website on this computer, with fake payments and a fake mailbox.
 
     python website/dev_server.py            then open http://localhost:8080
     python website/dev_server.py --port 9000 --reset
@@ -118,7 +118,7 @@ def main(argv=None):
     srv = ThreadingHTTPServer((a.host, a.port), make_handler(app))
     if a.stripe:
         print(f"Stripe test mode. In another window: stripe listen --forward-to {site_url}/api/stripe/webhook", flush=True)
-    print(f"Kinshelf website (local test mode): {site_url}\n"
+    print(f"Hand-Down Drive website (local test mode): {site_url}\n"
           f"Mock mailbox: {site_url}/dev-inbox.html   Stop with Ctrl+C", flush=True)
     try:
         srv.serve_forever()

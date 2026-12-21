@@ -34,7 +34,7 @@
       const data = await r.json();
       if (!r.ok) throw new Error(data.error || "Something went wrong on our side. Please try again in a minute.");
       msg.className = "msg good";
-      msg.textContent = `You're on the list. We'll email you when Kinshelf for ${names[platform]} is ready.`;
+      msg.textContent = `You're on the list. We'll email you when Hand-Down Drive for ${names[platform]} is ready.`;
       go.classList.add("hidden");
     } catch (err) {
       msg.className = "msg bad"; msg.textContent = err.message;
