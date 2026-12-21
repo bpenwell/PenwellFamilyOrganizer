@@ -179,3 +179,28 @@ def test_previews_decode_small(tmp_path):
     assert metadata.make_thumbnail(str(src), str(out))
     with Image.open(out) as im:
         assert max(im.size) == 512 and im.size == (512, 384)
+
+
+def test_slow_answers_kept_while_a_background_job_writes(lib, monkeypatch):
+    """Duplicates/blurry take seconds on a big library. A job committing after every photo shouldn't make the
+    Manage tab work them out again on every visit; the family's own change still shows at once."""
+    calls = []
+
+    def compute():
+        calls.append(1)
+        return {"n": len(calls)}
+
+    monkeypatch.setattr(srv_mod, "_busy_writing", lambda: True)
+    srv_mod._cache.clear()
+    srv_mod._slow_last.clear()
+    gen = [0]
+    monkeypatch.setattr(srv_mod, "_catalog_generation", lambda _lib: gen[0])
+    assert srv_mod._cached(lib, "dupes", "/x", compute) == {"n": 1}
+    gen[0] += 1  # a background commit
+    assert srv_mod._cached(lib, "dupes", "/x", compute) == {"n": 1}
+    assert srv_mod._cached(lib, "photos", "/x", compute) == {"n": 2}  # quick answers are never kept stale
+    srv_mod.USER_CHANGES[0] += 1  # the family saved something
+    assert srv_mod._cached(lib, "dupes", "/x", compute) == {"n": 3}
+    monkeypatch.setattr(srv_mod, "_busy_writing", lambda: False)
+    gen[0] += 1
+    assert srv_mod._cached(lib, "dupes", "/x", compute) == {"n": 4}  # no job running: always fresh

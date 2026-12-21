@@ -2,7 +2,7 @@
 
 Each version starts with a short summary, most important change first.
 
-## 2.11.1 — 2026-12-21
+## 2.12.1 — 2026-12-21
 
 On Check Claude's suggestions, the buttons at the top of a card now act only on the photos the card shows. Before, "Keep all" kept the tag on every photo waiting with it, so a card showing 60 photos could change 300. The buttons now say how many they change ("Keep on these 60"), the card says "Showing 60 of 300 photos", and once those are done the next photos come in by themselves.
 
@@ -10,6 +10,16 @@ On Check Claude's suggestions, the buttons at the top of a card now act only on 
 - Keeping or removing a whole card can be undone from the note that appears, and Undo after a single Keep now puts the photo back to check instead of keeping it.
 - The Undo button on those notes works again (the note let clicks pass through it).
 - A card never changes a tag someone already decided, even if the page was open for a while.
+
+## 2.12.0 — 2026-12-21
+
+New: I'm feeling lucky. Press the 🎲 Lucky button at the top of any page (or the L key, or I'm feeling lucky under the search box) and a photo from anywhere in your library fills the screen, with when it was taken, how many years ago, who is in it and how old they were, and where. Press Space or click the photo for another one, ← to go back, or Shuffle play to let it pick a new photo every few seconds like a slideshow. The search home page also shows A day from the past: one day picked at random with its photos, and a button for another day.
+
+- Narrow the luck to one person, one decade or just your favorites; the page remembers your choice.
+- Make a photo a favorite right there with the heart (or F). Favorites turn up a little more often and come first in searches.
+- The whole day opens every photo from that day in the viewer, and Details opens the photo with its tags, date and people.
+- Archived, hidden and low-priority photos stay out of it (low-priority ones only when nothing else fits), and a photo you've just seen doesn't come straight back.
+
 ## 2.11.0 — 2026-12-21
 
 Kinshelf is now called Hand-Down Drive, a name that says what it is for: a family drive of photos, home videos and papers that you can copy and hand down, with every name and story going along. The new name shows in the window title, the top of the app and the downloaded file, which is now HandDownDrive.exe. Nothing else changes: your drives, tags, people, hidden photos, settings and catalog are all kept, and this update installs from the usual update card. A copy you already have keeps its file name (Kinshelf.exe or Family Photos.exe) after updating, so shortcuts keep working; you can rename it while the app is closed.

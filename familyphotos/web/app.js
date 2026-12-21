@@ -156,6 +156,13 @@ function toastAction(msg, label, fn) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('on'), 9000);
 }
+// a safety net: an action whose error nobody caught still says something instead of silently doing nothing
+window.addEventListener('unhandledrejection', (e) => {
+  const err = e.reason;
+  if (!err || err.name === 'AbortError') return;
+  console.error(err);
+  toast(`Something didn't work: ${err.message || err}`, err instanceof Error ? err : null);
+});
 async function guard(fn) {
   try { return await fn(); } catch (e) { toast(e.message, e); console.error(e); }
 }
@@ -863,6 +870,7 @@ function showLibrary() {
         h('button', { class: (tabOf(S.view) === k ? 'on' : '') + (k === 'manage' && updateReady() ? ' shine' : ''), 'data-tab': k, onclick: () => openTab(k) },
           label, k === 'manage' ? h('span', { id: 'review-count', class: 'tab-badge', title: 'Tags to check in Review', hidden: !reviewCount }, reviewCount ? reviewCount.toLocaleString() : '') : null))),
       h('span', { class: 'spacer' }),
+      typeof window.luckyButton === 'function' ? window.luckyButton() : null,
       h('button', { class: 'phones-btn', 'data-phones': '1', title: 'Copy new photos from a phone, camera or memory card', 'aria-label': 'Import from phone', onclick: () => typeof window.openPhones === 'function' && window.openPhones() }, '📱 Import', h('span', { class: 'ph-btn-long' }, ' from phone')),
       h('button', { id: 'jobs-pill', class: 'jobs-pill', hidden: true, onclick: openJobs, 'aria-label': 'Activity: what Hand-Down Drive is working on' }),
       themeSwitch(),
@@ -950,7 +958,8 @@ async function searchHome(v) {
     h('div', { class: 'hero-box' }, h('span', { class: 'hero-icon', 'aria-hidden': 'true' }, '⌕'), box),
     h('div', { class: 'hero-actions' },
       h('button', { class: 'primary', onclick: () => box.value.trim() && go(box.value) }, 'Search'),
-      h('button', { onclick: () => { S.mode = 'gallery'; renderView(); } }, 'Browse the gallery')),
+      h('button', { onclick: () => { S.mode = 'gallery'; renderView(); } }, 'Browse the gallery'),
+      typeof window.openLucky === 'function' ? h('button', { class: 'hero-lucky', title: 'A random photo from anywhere in your library (L)', onclick: () => window.openLucky() }, '🎲 I\'m feeling lucky') : null),
     recent.length ? h('div', { class: 'hero-row' }, h('span', { class: 'muted small' }, 'Recent'),
       recent.map((q) => h('button', { class: 'pill', onclick: () => go(q) }, q)),
       h('button', { class: 'link small', onclick: () => { PREF.set('recent', []); renderView(); } }, 'Clear')) : null,
@@ -2419,9 +2428,18 @@ function deleteProgress(n, after, action = 'delete') {
   let stop;
   const close = modal(`${doing} ${plural(n, 'file')}`, h('div', { class: 'del-progress' }, h('div', { class: 'bar big' }, bar), line),
     () => [stop = h('button', { onclick: async () => { stop.disabled = true; await api('/api/jobs/delete/stop', {}).catch(() => {}); } }, 'Stop')]);
+  let misses = 0;
   const tick = async () => {
     const st = await api('/api/delete').catch(() => null);
-    if (!st || st.state === 'none') { setTimeout(tick, 700); return; }
+    if (!st || st.state === 'none') {
+      if (++misses < 15) { setTimeout(tick, 700); return; }
+      // not "after": that may start the next step (a delete after an archive) without knowing how this went
+      close();
+      toast('Couldn\'t follow the job here. Activity at the top shows how it went.');
+      if (S.lib && S.lib.stats) refreshLib().catch(() => {});
+      return;
+    }
+    misses = 0;
     const pct = st.total ? Math.min(100, Math.round((st.done / st.total) * 100)) : 0;
     bar.style.width = pct + '%';
     if (['working', 'paused', 'waiting', 'stopping'].includes(st.state)) {
@@ -2940,22 +2958,25 @@ async function sharpenFlow(ids, after) {
     return;
   }
   const bar = h('div', { class: 'small muted' });
-  let started = false;
+  let started = false, setupBtn;
   const closeIt = modal('Set up AI sharpening', h('div', {},
     h('p', {}, `This downloads Real-ESRGAN, a free AI tool for sharpening photos (${st.setup.download_mb} MB, from its official GitHub page), onto this computer. It runs on this computer's graphics card. Your photos are never uploaded.`),
     h('p', { class: 'small muted' }, 'It is set up once and kept in the app\'s folder on this computer.'), bar),
-  (close) => [h('button', { onclick: () => { clearInterval(t); close(); } }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
+  (close) => [h('button', { onclick: () => close() }, 'Cancel'), setupBtn = h('button', { class: 'primary', onclick: async () => {
     if (started) return;
-    started = true; e.target.disabled = true;
-    if (!await guard(() => api('/api/sharpen/setup', {}))) { started = false; e.target.disabled = false; }
-  } }, 'Download and set up')]);
+    started = true; setupBtn.disabled = true; bar.className = 'small muted'; bar.textContent = 'Starting…';
+    if (!await guard(() => api('/api/sharpen/setup', {}))) { started = false; setupBtn.disabled = false; }
+  } }, 'Download and set up')], '', () => clearInterval(t)); // however it's closed, stop asking
   const t = setInterval(async () => {
     if (!started) return;
     const x = await api('/api/sharpen').catch(() => null);
     if (!x) return;
     if (x.setup.state === 'downloading') bar.textContent = `Downloading… ${Math.round(x.setup.progress * 100)}%`;
-    if (x.setup.state === 'failed') { clearInterval(t); bar.textContent = x.setup.error; bar.className = 'small bad'; started = false; }
-    if (x.setup.installed) { clearInterval(t); closeIt(); toast('AI sharpening is ready.'); go(); }
+    if (x.setup.state === 'failed') { // can be tried again: the button comes back
+      bar.textContent = x.setup.error; bar.className = 'small bad'; started = false;
+      setupBtn.disabled = false; setupBtn.textContent = 'Try again';
+    }
+    if (x.setup.installed) { closeIt(); toast('AI sharpening is ready.'); go(); }
   }, 700);
 }
 

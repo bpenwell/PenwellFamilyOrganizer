@@ -145,3 +145,31 @@ def test_search_for_several_people(lib):
     assert r["total"] == 2 and r["people"]["all"] == 2 and r["people"]["total"] == 3 and "mode" not in r["people"]
     r = search.find_photos(lib, {"q": ["robin sample, casey sample"], "people": ["any"]})
     assert r["total"] == 3 and r["people"]["mode"] == "some"
+
+
+def test_archived_photos_leave_the_face_sorter_and_people_counts(lib):  # noqa: F811
+    """Archived photos keep their faces and tags (for putting back) but are left out like any live-photos list."""
+    import numpy as np
+
+    from familyphotos import faces
+
+    emb = np.ones(128, dtype=np.float32).tobytes()
+    c = lib.conn()
+    a, b = [r[0] for r in c.execute("SELECT id FROM photos WHERE kind='photo' ORDER BY id LIMIT 2")]
+    for pid, person, src in ((a, "Sam Sample", "user"), (b, "Sam Sample", "user"), (a, None, None), (b, None, None)):
+        c.execute("INSERT INTO faces(photo_id, x, y, w, h, score, embedding, person, person_source, status)"
+                  " VALUES (?,?,?,?,?,?,?,?,?, 'ok')", (pid, 0, 0, 10, 10, 0.9, emb, person, src))
+    lib.set_tag(a, "People", "Sam Sample", source="user")
+    lib.set_tag(b, "People", "Sam Sample", source="user")
+    c.commit()
+    before = faces.summary(lib)
+    assert before["confirmed"] == 2 and before["unsorted"] == 2
+    c.execute("UPDATE photos SET status='archived' WHERE id=?", (b,))
+    c.commit()
+    after = faces.summary(lib)
+    assert after["confirmed"] == 1 and after["unsorted"] == 1
+    assert faces.people_faces(lib)["sam sample"]["confirmed"] == 1
+    assert [f["photo_id"] for f in faces.person_faces(lib, "Sam Sample")["user"]] == [a]
+    assert faces.unsorted_faces(lib)["total"] == 1
+    assert faces.person_photo_count(lib, "Sam Sample") == 1
+    assert {p["name"]: p["n"] for p in lib.people()}["Sam Sample"] == 1

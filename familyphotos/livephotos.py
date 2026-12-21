@@ -24,6 +24,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 
 from .catalog import Library
 
@@ -104,7 +105,28 @@ def _listdir(abs_dir: str) -> list[str]:
         return []
 
 
-def companions(lib: Library, rel: str, c=None, shared: bool = False) -> list[str]:
+# the viewer asks clip_of for every photo it shows: stepping through a folder of thousands of phone photos
+# would read the whole folder off the drive each time, so the listing is kept for a few seconds
+_LIST_TTL = 10.0
+_list_cache: dict[str, tuple[float, list[str]]] = {}
+_list_lock = threading.Lock()
+
+
+def _listdir_cached(abs_dir: str) -> list[str]:
+    now = time.monotonic()
+    with _list_lock:
+        hit = _list_cache.get(abs_dir)
+        if hit and now - hit[0] < _LIST_TTL:
+            return hit[1]
+    names = _listdir(abs_dir)
+    with _list_lock:
+        if len(_list_cache) > 64:
+            _list_cache.clear()
+        _list_cache[abs_dir] = (now, names)
+    return names
+
+
+def companions(lib: Library, rel: str, c=None, shared: bool = False, cached: bool = False) -> list[str]:
     """Drive paths of the Live clip and edit recipes that go with this photo.
 
     With shared=False (moving or removing the photo), nothing is returned while another live copy of the same
@@ -114,7 +136,8 @@ def companions(lib: Library, rel: str, c=None, shared: bool = False) -> list[str
     if ext.lower() not in STILL_EXTS:
         return []
     c = c or lib.conn()
-    names = _listdir(lib.abs_path(folder) if folder else lib.drive_root)
+    abs_dir = lib.abs_path(folder) if folder else lib.drive_root
+    names = _listdir_cached(abs_dir) if cached else _listdir(abs_dir)
     low, o_low = stem.lower(), (_orig_stem(stem) or "").lower()
     out, siblings = [], []
     for n in names:
@@ -138,8 +161,9 @@ def companions(lib: Library, rel: str, c=None, shared: bool = False) -> list[str
     return sorted(out)
 
 
-def clip_of(lib: Library, rel: str, c=None) -> str | None:
-    for p in companions(lib, rel, c, shared=True):
+def clip_of(lib: Library, rel: str, c=None, cached: bool = False) -> str | None:
+    """The Live clip of this photo. cached=True (only for showing it): the folder listing may be a few seconds old."""
+    for p in companions(lib, rel, c, shared=True, cached=cached):
         if os.path.splitext(p)[1].lower() in CLIP_EXTS:
             return p
     return None

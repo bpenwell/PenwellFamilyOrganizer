@@ -1,0 +1,157 @@
+"""I'm feeling lucky (lucky.py, lucky.js): random picks, the words under them, the choices, A day from the past."""
+import datetime
+import json
+import os
+
+import pytest
+
+from familyphotos import lucky, server as srv_mod
+
+from .test_app import env, lib, scan  # noqa: F401  (fixtures and helper)
+from .test_ui import app_url, page  # noqa: F401  (fixtures)
+
+TODAY = datetime.date(2026, 12, 21)
+
+
+def _live_ids(lib):
+    return [r[0] for r in lib.conn().execute(
+        "SELECT id FROM photos WHERE status NOT IN ('missing','archived') AND kind='photo' AND thumb IS NOT NULL ORDER BY id")]
+
+
+def test_pick_only_live_photos_and_skips_recent(lib):  # noqa: F811
+    ids = _live_ids(lib)
+    assert len(ids) >= 3
+    c = lib.conn()
+    c.execute("UPDATE photos SET status='archived' WHERE id=?", (ids[0],))
+    c.commit()
+    seen = {lucky.pick(lib, {})["photo"]["id"] for _ in range(60)}
+    assert ids[0] not in seen and seen <= set(ids[1:])
+    assert len(seen) > 1  # it really is random
+    # recently shown ones don't come straight back while there are others
+    skip = ids[1:-1]
+    for _ in range(10):
+        assert lucky.pick(lib, {"skip": ",".join(map(str, skip))})["photo"]["id"] == ids[-1]
+    # every photo skipped: still answers with one
+    assert lucky.pick(lib, {"skip": ",".join(map(str, ids))})["photo"]["id"] in ids[1:]
+
+
+def test_low_priority_only_when_nothing_else(lib):  # noqa: F811
+    ids = _live_ids(lib)
+    c = lib.conn()
+    c.execute("UPDATE photos SET priority=-1")
+    c.execute("UPDATE photos SET priority=0 WHERE id=?", (ids[1],))
+    c.commit()
+    assert {lucky.pick(lib, {})["photo"]["id"] for _ in range(20)} == {ids[1]}
+    c.execute("UPDATE photos SET priority=-1")
+    c.commit()
+    assert lucky.pick(lib, {})["photo"]["id"] in ids
+
+
+def test_filters_who_decade_favorites(lib):  # noqa: F811
+    ids = _live_ids(lib)
+    c = lib.conn()
+    c.execute("UPDATE photos SET taken_at='2012-05-01T10:00:00', date_source='exif'")
+    c.execute("UPDATE photos SET taken_at='1994-08-20T09:00:00', date_source='exif' WHERE id=?", (ids[2],))
+    c.execute("UPDATE photos SET taken_at='1995-08-20T09:00:00', date_source='folder' WHERE id=?", (ids[3],))  # a guess
+    c.execute("UPDATE photos SET priority=1 WHERE id=?", (ids[1],))
+    c.execute("INSERT OR IGNORE INTO tags (grp, name) VALUES ('People', 'Robin Test')")
+    tid = c.execute("SELECT id FROM tags WHERE grp='People' AND name='Robin Test'").fetchone()[0]
+    for pid in ids[:2]:
+        c.execute("INSERT OR REPLACE INTO photo_tags (photo_id, tag_id, source) VALUES (?, ?, 'user')", (pid, tid))
+    c.execute("INSERT OR REPLACE INTO people (name, birth_date) VALUES ('Robin Test', '2005-06-01')")
+    c.commit()
+    for _ in range(15):
+        assert lucky.pick(lib, {"who": "robin test"})["photo"]["id"] in ids[:2]
+        assert lucky.pick(lib, {"decade": "1990"})["photo"]["id"] == ids[2]
+        assert lucky.pick(lib, {"fav": "1"})["photo"]["id"] == ids[1]
+    assert lucky.pick(lib, {"decade": "1960"})["photo"] is None
+    r = lucky.about(lib, c.execute(f"SELECT {lucky.FIELDS} FROM photos p WHERE id=?", (ids[0],)).fetchone(), TODAY)
+    assert r["people"] == [{"name": "Robin Test", "age": 6}]
+    assert r["ago"] == 14 and r["sure"] and r["year"] == 2012
+    assert r["same_day"] == len(ids) - 2
+    guess = lucky.about(lib, c.execute(f"SELECT {lucky.FIELDS} FROM photos p WHERE id=?", (ids[3],)).fetchone(), TODAY)
+    assert guess["ago"] is None and not guess["sure"] and guess["year"] == 1995 and guess["same_day"] == 0
+    o = lucky.options(lib)
+    assert o["people"] == [{"name": "Robin Test", "n": 2}]
+    assert o["decades"] == ["1990", "2010"] and o["favorites"] == 1
+
+
+def test_day_from_the_past(lib):  # noqa: F811
+    ids = _live_ids(lib)
+    c = lib.conn()
+    c.execute("UPDATE photos SET taken_at='2001-01-01T10:00:00', date_source='folder'")  # guesses never make a day
+    for k, pid in enumerate(ids[:4]):
+        c.execute("UPDATE photos SET taken_at=?, date_source='exif' WHERE id=?", (f"2009-06-13T1{k}:00:00", pid))
+    c.commit()
+    d = lucky.day(lib, {}, TODAY)
+    assert d["date"] == "2009-06-13" and d["count"] == 4 and d["ago"] == 17
+    assert [i["id"] for i in d["items"]] == ids[:4]
+    assert lucky.day(lib, {"skip": "2009-06-13"}, TODAY)["date"] is None
+    whole = lucky.day(lib, {"date": "2009-06-13"}, TODAY)
+    assert [i["id"] for i in whole["items"]] == ids[:4]
+    with pytest.raises(ValueError):
+        lucky.day(lib, {"date": "june"})
+
+
+def test_lucky_over_http(app_url):  # noqa: F811
+    from .test_app import call
+
+    base = app_url.rstrip("/")
+    st, body, _ = call(base, "/api/lucky")
+    assert st == 200 and json.loads(body)["photo"]["id"]
+    st, body, _ = call(base, "/api/lucky/options")
+    assert st == 200 and "decades" in json.loads(body)
+    assert call(base, "/api/lucky/day")[0] == 200
+    assert call(base, "/api/lucky/day?date=xx")[0] == 400
+    assert srv_mod.STATE.lib is not None
+
+
+# ---------------------------------------------------------------- in the browser
+if os.environ.get("FAMILYPHOTOS_REQUIRE_UI_TESTS"):
+    import playwright.sync_api  # noqa: F401
+else:
+    pytest.importorskip("playwright.sync_api")
+
+
+def test_lucky_page(page):  # noqa: F811
+    page.click("header.top .lucky-btn")
+    page.wait_for_selector(".lucky .lk-img.on")
+    page.wait_for_selector(".lucky .lk-date")
+    first = page.get_attribute(".lucky .lk-img.on", "src")
+    page.keyboard.press(" ")
+    page.wait_for_function("document.querySelectorAll('.lucky .lk-img.on').length >= 1 && !document.querySelector('.lk-back').disabled")
+    page.keyboard.press("ArrowLeft")
+    page.wait_for_timeout(100)
+    assert page.get_attribute(".lucky .lk-img.on:last-of-type", "src").split("?")[0].replace("/media/", "/thumb/") \
+        == first.split("?")[0].replace("/media/", "/thumb/")
+    # f makes it a favorite (not the filter sidebar underneath)
+    page.keyboard.press("f")
+    page.wait_for_selector(".lucky .lk-fav.on")
+    # shuffle play on and off
+    page.keyboard.press("p")
+    page.wait_for_selector(".lucky.playing")
+    page.keyboard.press("p")
+    page.wait_for_selector(".lucky:not(.playing)")
+    # details open the viewer on top; Escape there goes back to Lucky
+    page.keyboard.press("i")
+    page.wait_for_selector(".viewer")
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".viewer", state="detached")
+    assert page.query_selector(".lucky")
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".lucky", state="detached")
+    # L opens it from anywhere
+    page.keyboard.press("l")
+    page.wait_for_selector(".lucky .lk-img.on")
+    page.keyboard.press("Escape")
+    assert not page.errors
+
+
+def test_home_lucky_button_and_day(page):  # noqa: F811
+    page.click("header.top .logo-btn")
+    page.wait_for_selector(".hero-lucky")
+    page.wait_for_selector(".lk-dayhome .home-tile")
+    assert "A day from the past" in page.inner_text(".lk-dayhome")
+    page.click(".hero-lucky")
+    page.wait_for_selector(".lucky .lk-img.on")
+    assert not page.errors

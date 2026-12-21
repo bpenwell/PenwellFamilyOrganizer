@@ -48,9 +48,10 @@ class AppState:
     def scanning(self) -> bool:
         return bool(self.scan and self.scan.state in ("starting", "finding", "reading", "grouping"))
 
-    def moving_files(self) -> str | None:
-        """Why files can't be moved right now (another job is moving or reading them), or None."""
-        if self.scanning():
+    def moving_files(self, scan: bool = True) -> str | None:
+        """Why files can't be moved right now (another job is moving or reading them), or None.
+        scan=False: a running scan is fine (it notices a photo that moved on the next pass)."""
+        if scan and self.scanning():
             return "A scan is running. Wait for it to finish first."
         if self.reorganizing and self.reorganizing.running():
             return "Folders are being reorganized. Wait for that to finish."
@@ -306,8 +307,8 @@ def blurry_list(lib: Library, params: dict) -> dict:
         return {"ids": [r[0] for r in c.execute(f"SELECT p.id FROM photos p WHERE {where}", args)]}
     order = ("p.taken_at IS NULL, p.taken_at, p.path" if (params.get("sort") or [""])[0] == "date"
              else "p.sharpness, p.path")
-    limit = min(int((params.get("limit") or ["200"])[0]), 1000)
-    offset = int((params.get("offset") or ["0"])[0])
+    limit = max(1, min(int((params.get("limit") or ["200"])[0]), 1000))  # -1 would mean no limit to SQLite
+    offset = max(0, int((params.get("offset") or ["0"])[0]))
     total = c.execute(f"SELECT COUNT(*) FROM photos p WHERE {where}", args).fetchone()[0]
     rows = c.execute(
         f"SELECT p.id, p.path, p.folder, p.filename, p.kind, p.taken_at, p.date_source, p.width, p.height, p.size,"
@@ -651,7 +652,7 @@ def photo_detail(pid: int) -> dict:
     out["sharper_copies"] = sharpen.copies_of(lib, pid) if r["kind"] == "photo" else []
     out["archived"] = r["status"] == "archived"
     # an iPhone Live Photo: the short clip beside it plays from the viewer
-    out["live"] = bool(r["kind"] == "photo" and livephotos.clip_of(lib, r["path"], c))
+    out["live"] = bool(r["kind"] == "photo" and livephotos.clip_of(lib, r["path"], c, cached=True))
     if out["archived"]:  # archived photos can be looked at, put back or deleted, not changed
         out["can_crop"] = False
     out["can_sharpen"] = out["can_crop"] and not out["sharpened_from"]
@@ -742,8 +743,9 @@ def vault_post(path: str, body: dict) -> dict:
             with STATE.lock:
                 if STATE.vault_job and STATE.vault_job.running():
                     raise ApiError(409, "Hidden photos are already being changed. Wait for that to finish.")
-                if STATE.reorganizing and STATE.reorganizing.running():
-                    raise ApiError(409, "Folders are being reorganized. Wait for that to finish.")
+                busy = STATE.moving_files(scan=False)  # deleting, reorganizing or importing the same files
+                if busy:
+                    raise ApiError(409, busy)
                 STATE.vault_job = vault.VaultJob(lib, key, items, action).start()
             return STATE.vault_job.status()
     except vault.Locked as e:
@@ -928,7 +930,7 @@ def list_plans() -> list[dict]:
 def events_list(params: dict) -> list[dict]:
     lib = STATE.require_lib()
     status = (params.get("status") or [None])[0]
-    sql = ("SELECT e.*, (SELECT id FROM photos p WHERE p.event_id=e.id AND p.thumb IS NOT NULL AND p.status!='archived' ORDER BY p.taken_at LIMIT 1) AS cover_id"
+    sql = ("SELECT e.*, (SELECT id FROM photos p WHERE p.event_id=e.id AND p.thumb IS NOT NULL AND p.status NOT IN ('missing','archived') ORDER BY p.taken_at LIMIT 1) AS cover_id"
            " FROM events e WHERE e.photo_count > 0")
     args = []
     if status:
@@ -1031,12 +1033,24 @@ class Handler(BaseHTTPRequestHandler):
                 body = self._body()
                 if not licensing.allowed(path):  # the free Viewer looks; organizing needs a key (licensing.py)
                     return self._json({"error": licensing.NEEDED, "licence_needed": True}, 402)
-                with jobs.user_action():  # background jobs hold back while the family's change is saved
+                USER_CHANGES[0] += 1  # (and again once it's saved) slow answers kept during jobs are stale now
+                with jobs.user_action(), _bump_after():  # background jobs hold back while the family's change is saved
                     try:
                         return self._post(path, body)
                     except sqlite3.OperationalError as e:
                         if "locked" not in str(e) and "busy" not in str(e):
                             raise
+                        if path in FILE_CHANGING_POSTS:
+                            # the file may already be changed: running it again would turn or crop it twice
+                            if STATE.lib is not None:
+                                try:
+                                    STATE.lib.conn().rollback()
+                                except Exception:
+                                    pass
+                            eid = diag.record(f"Saving ({path})", e)
+                            return self._json({"error": "This may not have been saved because the catalog was busy. "
+                                                        "Look at the photo before trying again. " + diag.explain_lock(),
+                                               "error_id": eid}, 503)
                         # something else was writing: undo the half-done change and try once more
                         if STATE.lib is not None:
                             try:
@@ -1231,6 +1245,17 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/onthisday":
             lib = STATE.require_lib()
             return self._json(_cached(lib, "onthisday", self.path, lambda: on_this_day(lib, params)))
+        if path in ("/api/lucky", "/api/lucky/day", "/api/lucky/options"):  # I'm feeling lucky (lucky.py)
+            from . import lucky
+
+            lib = STATE.require_lib()
+            flat = {k: (v or [""])[0] for k, v in params.items()}
+            if path == "/api/lucky/options":
+                return self._json(_cached(lib, "lucky", self.path, lambda: lucky.options(lib)))
+            try:
+                return self._json(lucky.day(lib, flat) if path == "/api/lucky/day" else lucky.pick(lib, flat))
+            except ValueError as e:
+                raise ApiError(400, str(e))
         if path == "/api/videos":
             lib = STATE.require_lib()
             return self._json(_cached(lib, "videos", self.path, lambda: videos.find_videos(lib, params)))
@@ -1385,10 +1410,16 @@ class Handler(BaseHTTPRequestHandler):
             with STATE.lock:
                 if STATE.sharpening and STATE.sharpening.state == "working":
                     raise ApiError(409, "Sharper copies are already being made. Wait for those to finish.")
+                busy = STATE.moving_files(scan=False)
+                if busy:
+                    raise ApiError(409, busy)
                 STATE.sharpening = sharpen.Job(lib, ids, archive_original=body.get("archive_original", True) is not False).start()
             return self._json(STATE.sharpening.status())
         if path == "/api/crop":
             lib = STATE.require_lib()
+            busy = STATE.moving_files(scan=False)  # the photo may be moving under us
+            if busy:
+                raise ApiError(409, busy)
             if body.get("confirm") is not True:
                 raise ApiError(400, "Check the crop and confirm it first.")
             try:
@@ -1403,6 +1434,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(409, str(e))
         if path == "/api/rotate":
             lib = STATE.require_lib()
+            busy = STATE.moving_files(scan=False)  # the photo may be moving under us
+            if busy:
+                raise ApiError(409, busy)
             if body.get("confirm") is not True:
                 raise ApiError(400, "Check the turned photo and confirm it first.")
             try:
@@ -1411,6 +1445,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(409, str(e))
         if path == "/api/crop/undo":
             lib = STATE.require_lib()
+            busy = STATE.moving_files(scan=False)  # the photo may be moving under us
+            if busy:
+                raise ApiError(409, busy)
             try:
                 return self._json(crop.undo(lib, int(body.get("id") or 0)))
             except crop.CantCrop as e:
@@ -1452,8 +1489,9 @@ class Handler(BaseHTTPRequestHandler):
             with STATE.lock:
                 if STATE.deleting and STATE.deleting.ctl.state in ("working", "paused", "waiting", "stopping"):
                     raise ApiError(409, "Photos are already being deleted, archived or put back. Wait for that to finish.")
-                if STATE.reorganizing and STATE.reorganizing.running():
-                    raise ApiError(409, "Folders are being reorganized. Wait for that to finish.")
+                busy = STATE.moving_files(scan=False)  # hiding, reorganizing or importing the same files
+                if busy:
+                    raise ApiError(409, busy)
                 try:
                     STATE.deleting = dupes.Deleter(lib, plan, action).start()
                 except dupes.CantDelete as e:
@@ -1531,6 +1569,15 @@ class Handler(BaseHTTPRequestHandler):
                     STATE.transcribe.halt()
                 if STATE.wifi:
                     STATE.wifi.stop("closed", wait=False)
+                # the jobs that work on the library's files stop between files too: left running, they kept saving
+                # to a library the page shows as closed and blocked the same jobs on the next drive
+                if STATE.faces and STATE.faces.active:
+                    STATE.faces.ctl.halt()
+                if STATE.scan:
+                    STATE.scan.cancel()
+                for job in (STATE.deleting, STATE.vault_job, STATE.reorganizing, STATE.phone_import):
+                    if job:
+                        job.stop.set()
                 STATE.warmer = STATE.posters = STATE.transcribe = STATE.wifi = None
                 STATE.phone_listers = {}
                 if STATE.lib:
@@ -1900,6 +1947,23 @@ def _catalog_generation(lib: Library) -> tuple:
     return tuple(out)
 
 
+class _bump_after:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        USER_CHANGES[0] += 1
+        return False
+
+
+# the answers that take seconds on a big library (duplicates and blurry photos read every photo). While a
+# background job commits after every photo, every commit made them stale, so the Manage tab worked them out
+# again on each visit for hours. Then the last answer is kept a little while, unless the family changed something.
+SLOW_KINDS = {"dupes": 30.0, "blurry": 30.0}
+_slow_last: dict = {}
+USER_CHANGES = [0]  # bumped after every POST: the family's own change always shows at once
+
+
 def _cached(lib: Library, kind: str, url: str, compute):
     """Answer repeat questions (going back to a year, the sidebar counts) from memory."""
     key = (lib.db_path, kind, url, _catalog_generation(lib))
@@ -1907,11 +1971,21 @@ def _cached(lib: Library, kind: str, url: str, compute):
         if key in _cache:
             _cache.move_to_end(key)
             return _cache[key]
+        slow = key[:3]
+        last = _slow_last.get(slow) if kind in SLOW_KINDS else None
+        if (last and last[0] == USER_CHANGES[0] and time.monotonic() - last[1] < SLOW_KINDS[kind]
+                and _busy_writing()):
+            return last[2]
+    user_gen = USER_CHANGES[0]
     value = compute()
     with _cache_lock:
         _cache[key] = value
         while len(_cache) > 200:
             _cache.popitem(last=False)
+        if kind in SLOW_KINDS:
+            _slow_last[key[:3]] = (user_gen, time.monotonic(), value)
+            while len(_slow_last) > 50:
+                _slow_last.pop(next(iter(_slow_last)))
     return value
 
 
@@ -1965,6 +2039,7 @@ def _suggest_vocab(lib: Library) -> list[dict]:
     rows = c.execute(
         "SELECT t.grp, t.name, COUNT(pt.photo_id) n, p.aliases FROM tags t"
         " JOIN photo_tags pt ON pt.tag_id = t.id AND pt.status != 'rejected'"
+        " AND NOT EXISTS (SELECT 1 FROM photos lp WHERE lp.id=pt.photo_id AND lp.status IN ('missing','archived'))"
         " LEFT JOIN people p ON t.grp = 'People' AND p.name = t.name COLLATE NOCASE"
         " GROUP BY t.id"
     ).fetchall()
@@ -2095,6 +2170,14 @@ def on_this_day(lib: Library, params: dict) -> dict:
 AUTO_IMPORT_STOP = threading.Event()  # set when this copy hands over to an update
 
 
+# POSTs that change a family file before they save the catalog: never re-run after a "database is locked"
+FILE_CHANGING_POSTS = frozenset({
+    "/api/crop", "/api/rotate", "/api/crop/undo", "/api/datefix/apply", "/api/datefix/undo",
+    "/api/deleted/restore", "/api/deleted/empty", "/api/archive/adopt-deleted",
+    "/api/duplicates/delete", "/api/duplicates/delete-tier",
+})
+
+
 def _auto_import_loop(interval: int = 300) -> None:
     """While the app is open, pick up new Claude tag files every few minutes."""
     while not AUTO_IMPORT_STOP.wait(interval):
@@ -2106,6 +2189,8 @@ def _auto_import_loop(interval: int = 300) -> None:
         bg = Library(lib.drive_root, lib.lib_dir)
         try:
             claude_tags.refresh(bg)
+        except Exception as e:  # a locked catalog or a bad file: try again next time, don't stop for good
+            diag.record("Picking up Claude's tag files", e)
         finally:
             bg.close()
 
@@ -2150,6 +2235,8 @@ def restart_into(new_exe: str) -> None:
             STATE.deleting.stop.set()
         if STATE.reorganizing:
             STATE.reorganizing.stop.set()
+        if STATE.vault_job:  # a hide stops between photos: each one is sealed and checked before its original goes
+            STATE.vault_job.stop.set()
         if STATE.phone_import:
             STATE.phone_import.no_scan = True
             STATE.phone_import.stop.set()
@@ -2158,7 +2245,8 @@ def restart_into(new_exe: str) -> None:
         AUTO_IMPORT_STOP.set()
     for t in [STATE.faces and STATE.faces._thread, STATE.scan and getattr(STATE.scan, "_thread", None),
               STATE.deleting and STATE.deleting.thread, STATE.reorganizing and STATE.reorganizing.thread,
-              STATE.phone_import and STATE.phone_import.thread]:
+              STATE.phone_import and STATE.phone_import.thread, STATE.vault_job and STATE.vault_job.thread,
+              STATE.sharpening and STATE.sharpening.thread]:
         if t is not None and t.is_alive():
             t.join(10)
     with STATE.lock:

@@ -141,8 +141,8 @@ def find_videos(lib: Library, params: dict) -> dict:
     hits = _hits(c, ids, phrases)
     if phrases:  # videos where the words were said come first
         rows.sort(key=lambda r: -bool(hits.get(r["id"])))
-    limit = min(int((params.get("limit") or ["200"])[0]), 1000)
-    offset = int((params.get("offset") or ["0"])[0])
+    limit = max(1, min(int((params.get("limit") or ["200"])[0]), 1000))  # -1 would mean no limit to SQLite
+    offset = max(0, int((params.get("offset") or ["0"])[0]))
     page = rows[offset:offset + limit]
     _fill_lengths(lib, page)
     for r in page:

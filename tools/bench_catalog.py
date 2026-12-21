@@ -97,7 +97,7 @@ def build(lib_dir: str, n: int, seed: int = 1) -> Library:
                   " VALUES (?,?,?,?,?,?,?,?,?,?)", faces)
     c.executemany("INSERT INTO stories(target, target_key, title, body) VALUES (?,?,?,?)",
                   [("photo", rows[rnd.randrange(n)][1], "t", "a story about the lake") for _ in range(200)])
-    c.executemany("INSERT OR IGNORE INTO date_fixes VALUES (?,?,?)",
+    c.executemany("INSERT OR IGNORE INTO date_fixes(photo_id, taken_at, fixed_at) VALUES (?,?,?)",
                   [(rnd.randint(1, n), "2001-01-01T00:00:00", None) for _ in range(300)])
     c.commit()
     c.execute("PRAGMA wal_checkpoint(TRUNCATE)")

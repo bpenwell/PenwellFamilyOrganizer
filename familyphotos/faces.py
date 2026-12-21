@@ -62,6 +62,9 @@ LOAD_WORKERS = 2            # threads reading photos while the detector works
 READ_AHEAD = 3              # decoded photos waiting for the detector, at most
 COMMIT_EVERY = 2.0          # seconds between writes of face crops to faces.sqlite
 UNNAMED = "(f.person IS NULL OR f.person_source='suggested')"  # still to be named (a guess doesn't count)
+# a face on a live photo: archived and missing photos keep their faces (for putting back), but the sorter and the
+# People counts leave them out like every other live-photos list
+LIVE = "NOT EXISTS (SELECT 1 FROM photos lp WHERE lp.id=f.photo_id AND lp.status IN ('missing','archived'))"
 SAMPLE = 12                 # faces shown on each group card
 
 MODELS = {
@@ -884,7 +887,7 @@ class FaceJob:
 
 def _group_count(c) -> int:
     return c.execute(f"SELECT COUNT(DISTINCT cluster_id) FROM faces f WHERE status='ok' AND {UNNAMED}"
-                     " AND cluster_id IS NOT NULL").fetchone()[0]
+                     f" AND cluster_id IS NOT NULL AND {LIVE}").fetchone()[0]
 
 
 def rematch_message(m: dict, groups_before: int, groups: int) -> str:
@@ -1100,7 +1103,8 @@ def rename_person(lib: Library, old: str, new: str) -> None:
 def person_photo_count(lib: Library, name: str) -> int:
     return lib.conn().execute(
         "SELECT COUNT(DISTINCT pt.photo_id) FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
-        " WHERE t.grp='People' AND t.name=? COLLATE NOCASE AND pt.status!='rejected'", (name,)
+        " WHERE t.grp='People' AND t.name=? COLLATE NOCASE AND pt.status!='rejected'"
+        " AND NOT EXISTS (SELECT 1 FROM photos lp WHERE lp.id=pt.photo_id AND lp.status IN ('missing','archived'))", (name,)
     ).fetchone()[0]
 
 
@@ -1111,7 +1115,7 @@ def summary(lib: Library) -> dict:
         f" SUM(person_source='suggested') suggested, SUM({UNNAMED} AND cluster_id IS NOT NULL) grouped,"
         f" COUNT(DISTINCT cluster_id) groups, SUM({UNNAMED} AND cluster_id IS NULL AND unknown=0) unsorted,"
         f" SUM({UNNAMED} AND unknown=1) unknown"
-        " FROM faces f WHERE status='ok'"
+        f" FROM faces f WHERE status='ok' AND {LIVE}"
     ).fetchone()
     out = {k: (r[k] or 0) for k in r.keys()}
     out["photos_checked"] = c.execute("SELECT COUNT(*) FROM face_scans").fetchone()[0]
@@ -1152,11 +1156,12 @@ def groups(lib: Library, offset: int = 0, limit: int = 40) -> dict:
     c = lib.conn()
     total = c.execute(
         f"SELECT COUNT(DISTINCT cluster_id) FROM faces f WHERE status='ok' AND {UNNAMED} AND cluster_id IS NOT NULL"
+        f" AND {LIVE}"
     ).fetchone()[0]
     rows = c.execute(
         "SELECT cluster_id, COUNT(*) n, COUNT(DISTINCT photo_id) photos, MIN(p.taken_at) first, MAX(p.taken_at) last"
         " FROM faces f JOIN photos p ON p.id=f.photo_id"
-        f" WHERE f.status='ok' AND {UNNAMED} AND f.cluster_id IS NOT NULL"
+        f" WHERE f.status='ok' AND {UNNAMED} AND f.cluster_id IS NOT NULL AND p.status NOT IN ('missing','archived')"
         " GROUP BY cluster_id ORDER BY n DESC, cluster_id LIMIT ? OFFSET ?",
         (limit, offset),
     ).fetchall()
@@ -1166,7 +1171,8 @@ def groups(lib: Library, offset: int = 0, limit: int = 40) -> dict:
         faces = c.execute(
             "SELECT f.id, f.photo_id, f.person, f.person_source, f.match, f.embedding, p.taken_at, p.path"
             " FROM faces f JOIN photos p ON p.id=f.photo_id"
-            f" WHERE f.cluster_id=? AND {UNNAMED} AND f.status='ok' ORDER BY f.score DESC",
+            f" WHERE f.cluster_id=? AND {UNNAMED} AND f.status='ok' AND p.status NOT IN ('missing','archived')"
+            " ORDER BY f.score DESC",
             (g["cluster_id"],),
         ).fetchall()
         guess = None
@@ -1187,7 +1193,8 @@ def group_faces(lib: Library, cluster_id: int) -> list[dict]:
     rows = lib.conn().execute(
         "SELECT f.id, f.photo_id, f.person, f.person_source, f.match, p.taken_at, p.path, f.embedding"
         " FROM faces f JOIN photos p ON p.id=f.photo_id"
-        f" WHERE f.cluster_id=? AND {UNNAMED} AND f.status='ok' ORDER BY p.taken_at, f.id LIMIT 3000",
+        f" WHERE f.cluster_id=? AND {UNNAMED} AND f.status='ok' AND p.status NOT IN ('missing','archived')"
+        " ORDER BY p.taken_at, f.id LIMIT 3000",
         (cluster_id,),
     ).fetchall()
     fits = _fits(rows)
@@ -1220,8 +1227,8 @@ def unsorted_faces(lib: Library, offset: int = 0, limit: int = 200, unknown: boo
     """Faces that belong to no group and no name yet, the ones with the most look-alikes first (the people
     who turn up most often), then the clearest. ``unknown`` lists the "Don't know yet" pile instead."""
     c = lib.conn()
-    where = (f"f.status='ok' AND {UNNAMED} AND f.unknown=1" if unknown
-             else f"f.status='ok' AND {UNNAMED} AND f.cluster_id IS NULL AND f.unknown=0")
+    where = (f"f.status='ok' AND {UNNAMED} AND f.unknown=1 AND {LIVE}" if unknown
+             else f"f.status='ok' AND {UNNAMED} AND f.cluster_id IS NULL AND f.unknown=0 AND {LIVE}")
     rows, M = _stream(
         c, f"SELECT f.id, f.photo_id, f.person, f.person_source, f.match, f.score, p.taken_at, p.path, f.embedding"
         f" FROM faces f JOIN photos p ON p.id=f.photo_id WHERE {where} AND f.embedding IS NOT NULL"
@@ -1253,7 +1260,7 @@ def alike(lib: Library, face_id: int, limit: int = 300) -> list[int]:
     if not me or me["embedding"] is None:
         return []
     rows, M = _stream(c, f"SELECT f.id, f.embedding FROM faces f WHERE f.status='ok' AND {UNNAMED}"
-                         " AND f.cluster_id IS NULL AND f.embedding IS NOT NULL")
+                         f" AND f.cluster_id IS NULL AND f.embedding IS NOT NULL AND {LIVE}")
     if not rows:
         return []
     sims = M @ _vec(me["embedding"])
@@ -1296,7 +1303,8 @@ def person_faces(lib: Library, name: str, limit: int = 1500) -> dict:
         lists[src] = c.execute(
             "SELECT f.id, f.photo_id, f.person, f.person_source, f.match, p.taken_at, p.path, f.embedding"
             " FROM faces f JOIN photos p ON p.id=f.photo_id"
-            f" WHERE f.person=? COLLATE NOCASE AND f.person_source=? AND f.status='ok' ORDER BY {order} LIMIT ?",
+            f" WHERE f.person=? COLLATE NOCASE AND f.person_source=? AND f.status='ok'"
+            f" AND p.status NOT IN ('missing','archived') ORDER BY {order} LIMIT ?",
             (name, src, limit),
         ).fetchall()
     centre = None
@@ -1316,12 +1324,13 @@ def people_faces(lib: Library) -> dict[str, dict]:
     out: dict[str, dict] = {}
     for r in c.execute(
         "SELECT person, SUM(person_source='user') confirmed, SUM(person_source='auto') auto,"
-        " SUM(person_source='suggested') suggested FROM faces WHERE status='ok' AND person IS NOT NULL GROUP BY person"
+        f" SUM(person_source='suggested') suggested FROM faces f WHERE status='ok' AND person IS NOT NULL AND {LIVE}"
+        " GROUP BY person"
     ):
         out[r["person"].lower()] = {"confirmed": r["confirmed"] or 0, "auto": r["auto"] or 0,
                                     "suggested": r["suggested"] or 0, "face_id": None}
     for r in c.execute(
-        "SELECT person, id FROM faces WHERE status='ok' AND person_source='user' ORDER BY score DESC, id"
+        f"SELECT person, id FROM faces f WHERE status='ok' AND person_source='user' AND {LIVE} ORDER BY score DESC, id"
     ):
         p = out.get(r["person"].lower())
         if p is not None and p["face_id"] is None:

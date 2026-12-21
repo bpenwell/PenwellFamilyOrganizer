@@ -18,6 +18,16 @@
       [['g', 'a'], 'Go to Archive'],
       [['1'], '…', '3', 'Go to a tab, in the order of the top bar'],
       [['t'], 'Switch light / dark look'],
+      [['l'], "I'm feeling lucky: a random photo"],
+    ]],
+    ["I'm feeling lucky", [
+      [['Space'], 'Another random photo'],
+      [['←'], 'The one before'],
+      [['p'], 'Shuffle play: a new photo every few seconds'],
+      [['f'], 'Make it a favorite (or not)'],
+      [['d'], 'Every photo from that day'],
+      [['i'], 'Open it in the viewer for the details'],
+      [['Esc'], 'Close'],
     ]],
     ['Photos', [
       [['f'], 'Show or hide the filters'],
