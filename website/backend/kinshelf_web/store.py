@@ -6,6 +6,9 @@ One DynamoDB table, keys pk/sk:
   LICENCES      / REVOKED   ids of licence keys the family took back (a string set)
 An owner keeps its member emails in a list on its own item (at most a handful), so no index is needed.
 Each person's licence keys (a handful at most) are a list on their own item.
+
+The waitlist (people waiting for Mac, Linux, iPhone and Android) is its own table, keys platform/email, so it
+can be exported or emptied without touching orders and keys. waitlist_export.py turns it into a CSV.
 """
 import copy
 import json
@@ -24,12 +27,15 @@ class Store:
     def claim_order(self, order_id): raise NotImplementedError   # pending -> fulfilled, True once
     def add_revoked(self, licence_id): raise NotImplementedError
     def revoked(self): raise NotImplementedError                 # sorted list of licence ids
+    def join_waitlist(self, entry): raise NotImplementedError    # {platform, email, ...}: False if already on it
+    def waitlist(self, platform=None): raise NotImplementedError  # entries, oldest first
 
 
 class MemoryStore(Store):
     def __init__(self):
         self._lock = threading.RLock()
         self.users, self.orders, self._revoked = {}, {}, set()
+        self._waitlist = {}   # "platform email" -> entry
 
     def _saved(self):
         pass
@@ -83,6 +89,20 @@ class MemoryStore(Store):
         with self._lock:
             return sorted(self._revoked)
 
+    def join_waitlist(self, entry):
+        with self._lock:
+            k = f"{entry['platform']} {entry['email']}"
+            if k in self._waitlist:
+                return False
+            self._waitlist[k] = copy.deepcopy(entry)
+            self._saved()
+            return True
+
+    def waitlist(self, platform=None):
+        with self._lock:
+            rows = [copy.deepcopy(e) for e in self._waitlist.values() if platform in (None, e["platform"])]
+        return sorted(rows, key=lambda e: (e.get("joined_at", 0), e["platform"], e["email"]))
+
 
 class FileStore(MemoryStore):
     """MemoryStore saved to one JSON file, for the local dev server."""
@@ -94,19 +114,23 @@ class FileStore(MemoryStore):
             data = json.loads(self.path.read_text("utf-8"))
             self.users, self.orders = data.get("users", {}), data.get("orders", {})
             self._revoked = set(data.get("revoked", []))
+            self._waitlist = {f"{e['platform']} {e['email']}": e for e in data.get("waitlist", [])}
 
     def _saved(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps({"users": self.users, "orders": self.orders,
-                                   "revoked": sorted(self._revoked)}, indent=1), "utf-8")
+                                   "revoked": sorted(self._revoked),
+                                   "waitlist": list(self._waitlist.values())}, indent=1), "utf-8")
         os.replace(tmp, self.path)
 
 
 class DynamoStore(Store):
-    def __init__(self, table_name):
+    def __init__(self, table_name, waitlist_table=""):
         import boto3
-        self.table = boto3.resource("dynamodb").Table(table_name)
+        db = boto3.resource("dynamodb")
+        self.table = db.Table(table_name)
+        self.waitlist_table = db.Table(waitlist_table) if waitlist_table else None
 
     @staticmethod
     def _plain(item):
@@ -166,10 +190,38 @@ class DynamoStore(Store):
         item = self.table.get_item(Key={"pk": "LICENCES", "sk": "REVOKED"}).get("Item") or {}
         return sorted(item.get("ids", set()))
 
+    def _waitlist_table(self):
+        if self.waitlist_table is None:
+            raise RuntimeError("KINSHELF_WAITLIST_TABLE is not set")
+        return self.waitlist_table
+
+    def join_waitlist(self, entry):
+        from botocore.exceptions import ClientError
+        try:
+            self._waitlist_table().put_item(Item=entry, ConditionExpression="attribute_not_exists(email)")
+            return True
+        except ClientError as e:
+            if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+                return False
+            raise
+
+    def waitlist(self, platform=None):
+        table, rows, kw = self._waitlist_table(), [], {}
+        if platform:
+            from boto3.dynamodb.conditions import Key
+            kw["KeyConditionExpression"] = Key("platform").eq(platform)
+        while True:
+            page = table.query(**kw) if platform else table.scan(**kw)
+            rows += [self._plain(i) for i in page.get("Items", [])]
+            if "LastEvaluatedKey" not in page:
+                break
+            kw["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+        return sorted(rows, key=lambda e: (e.get("joined_at", 0), e["platform"], e["email"]))
+
 
 def make_store(settings):
     if settings.store == "dynamodb":
-        return DynamoStore(settings.table)
+        return DynamoStore(settings.table, settings.waitlist_table)
     if settings.store == "file":
         return FileStore(settings.store_path)
     return MemoryStore()

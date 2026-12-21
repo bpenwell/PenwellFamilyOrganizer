@@ -27,6 +27,7 @@
     <nav>
       <a href="#features">What it does</a>
       <a href="#cloud">Vs. the cloud</a>
+      <a href="#platforms">Get it</a>
       <a href="#pricing">Price</a>
       <a href="#faq">Questions</a>
       <a href="account.html">Your keys</a>
@@ -48,7 +49,7 @@
         <a class="btn" href="#pricing" data-track="cta_clicked" data-track-cta="hero_preorder">Pre-order – pay once</a>
         <a class="btn ghost" href="#pricing" data-viewer data-track="download_clicked" data-track-where="hero">Try it free on Windows</a>
       </div>
-      <p class="fine">Windows 10 and 11 · Any USB or internal drive · No account, no monthly bill</p>
+      <p class="fine">Windows 10 and 11 today · <a href="#platforms">Mac, Linux, iPhone and Android coming</a> · No account, no monthly bill</p>
     </div>
     <div class="pile" aria-hidden="true">
       <figure class="polaroid p1"><div class="pic lake"></div><figcaption>the lake, '94</figcaption></figure>
@@ -82,6 +83,47 @@
       <div class="card"><span class="ico">1</span><h3>Put it on the drive</h3><p>One file at the top of the photo drive. No install, no account on the computer you plug into.</p></div>
       <div class="card"><span class="ico">2</span><h3>Scan once</h3><p>It reads your photos and never changes them. Its catalog goes in a _PhotoLibrary folder on the drive, so it travels with it.</p></div>
       <div class="card"><span class="ico">3</span><h3>Copy it for the family</h3><p>Copy the drive for your siblings or kids. Names, tags and stories come along, and anyone can look for free. Send a key to whoever wants to organize too.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="platforms">
+  <div class="wrap">
+    <span class="kicker">Get it</span>
+    <h2>On Windows today. Everywhere else, soon.</h2>
+    <p>The same drive works on every computer: names, tags and stories are kept on the drive, not in the app.
+      Join a waitlist and we'll email you once, the day that version is ready.</p>
+    <div class="platforms">
+      <div class="plat ready">
+        <span class="state">Available now</span>
+        <h3>Windows</h3>
+        <p>Windows 10 and 11. One file on the drive, nothing to install.</p>
+        <a class="btn" href="#pricing" data-viewer data-track="download_clicked" data-track-where="platforms">Download free</a>
+      </div>
+      <div class="plat">
+        <span class="state">Coming soon</span>
+        <h3>Mac</h3>
+        <p>The same app for macOS, reading the same drive.</p>
+        <button class="btn ghost" type="button" data-waitlist="mac">Join the waitlist</button>
+      </div>
+      <div class="plat">
+        <span class="state">Coming soon</span>
+        <h3>Linux</h3>
+        <p>One download that runs on Ubuntu, Mint, Fedora and the rest.</p>
+        <button class="btn ghost" type="button" data-waitlist="linux">Join the waitlist</button>
+      </div>
+      <div class="plat">
+        <span class="state">Coming soon</span>
+        <h3>iPhone and iPad</h3>
+        <p>Browse and search the family drive from the couch, over your home Wi-Fi.</p>
+        <button class="btn ghost" type="button" data-waitlist="ios">Join the waitlist</button>
+      </div>
+      <div class="plat">
+        <span class="state">Coming soon</span>
+        <h3>Android</h3>
+        <p>The same couch browsing for Android phones and tablets.</p>
+        <button class="btn ghost" type="button" data-waitlist="android">Join the waitlist</button>
+      </div>
     </div>
   </div>
 </section>
@@ -137,7 +179,7 @@
     <details><summary>How do family keys work?</summary><p>With Family, your email has a link to your keys page. Type a family member's email there and they get their own key by email, no password needed. Take a key back any time and send it to someone else. Relatives who only want to look don't need a key at all.</p></details>
     <details><summary>Does it work without the internet?</summary><p>Yes. The first time you use faces or speech to text, Hand-Down Drive downloads those free tools once. After that everything runs on your computer, with or without a connection. When you're online it checks for updates now and then, and only installs one when you click "Update and restart".</p></details>
     <details><summary>Is it a Picasa replacement?</summary><p>For organizing, yes: like Picasa did, it finds and groups faces on your own computer, sorts photos by date and place, and searches them, without moving your folders. It adds searchable home videos and copies that keep every name. It isn't a photo editor; it only crops and rotates.</p></details>
-    <details><summary>Mac? Phone?</summary><p>Windows 10 and 11 only for now, and there's no phone app. Want a Mac version? Reply to your key email and say so; those replies decide what we build next.</p></details>
+    <details><summary>Mac? Linux? Phone?</summary><p>Windows 10 and 11 today. Mac, Linux, iPhone and iPad, and Android versions are coming, and the drive works with all of them: nothing needs converting. Join the waitlist for yours under Get it and we'll email you once when it's ready. Your key will work on those versions too.</p></details>
     <details><summary>What if Hand-Down Drive goes away?</summary><p>Your photos stay exactly where they are, in normal folders, and names, tags and stories are kept on the drive too, in a standard database file anyone can open (stories also as a plain text file). Keys are checked on your computer, not by our website, so they'll keep working even if this website disappears. You'd keep the version you have; only new updates would stop.</p></details>
   </div>
 </section>
@@ -162,7 +204,24 @@
     <p class="msg" id="buy-msg" role="status"></p>
   </form>
 </dialog>
+<dialog id="wait" aria-labelledby="wait-title">
+  <form class="panel" id="wait-form" method="dialog">
+    <button class="close" type="button" aria-label="Close" data-close-wait>×</button>
+    <span class="kicker">Waitlist</span>
+    <h3 style="font-size:32px" id="wait-title">Hand-Down Drive for <span id="wait-name">Linux</span></h3>
+    <p class="fine">We'll email you once, the day it's ready. Nothing else.</p>
+    <label for="wait-email">Your email</label>
+    <input id="wait-email" type="email" autocomplete="email" required maxlength="254">
+    <div class="hp" aria-hidden="true"><label for="wait-website">Leave this empty</label>
+      <input id="wait-website" type="text" tabindex="-1" autocomplete="off"></div>
+    <label class="consent"><input id="wait-consent" type="checkbox" required>
+      <span>Email me once when it's ready. I can ask to be removed any time (<a href="privacy.html">privacy</a>).</span></label>
+    <div style="margin-top:22px"><button class="btn" id="wait-go" type="submit">Join the waitlist</button></div>
+    <p class="msg" id="wait-msg" role="status"></p>
+  </form>
+</dialog>
 <script src="analytics.js"></script>
 <script src="site.js"></script>
+<script src="waitlist.js"></script>
 </body>
 </html>

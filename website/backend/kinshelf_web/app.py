@@ -23,13 +23,15 @@ Routes (all JSON):
   GET  /api/licences/revoked            ids of keys that were taken back
   POST /api/licences/check              {key} -> {valid, revoked, claims}
   GET  /api/dev/outbox                  local testing only: the mock mailbox
+  GET  /api/waitlist                    the platforms with a waitlist (Windows is available, so it has none)
+  POST /api/waitlist                    {platform, email, consent: true} join that platform's waitlist
 """
 import hmac
 import json
 import time
 import urllib.parse
 
-from . import auth, emails, licence
+from . import auth, emails, licence, waitlist
 from .analytics import make_analytics
 from .mailer import make_mailer
 from .payments import make_payments, new_order_id, verify_stripe_signature
@@ -92,7 +94,10 @@ class App:
             ("GET", "/api/licences/revoked"): self.licences_revoked,
             ("POST", "/api/licences/check"): self.licence_check,
             ("GET", "/api/dev/outbox"): self.dev_outbox,
+            ("GET", "/api/waitlist"): self.waitlist_platforms,
+            ("POST", "/api/waitlist"): self.join_waitlist,
         }
+        self.waitlist_limit = waitlist.RateLimit()
 
     # ---- plumbing ----
     def handle(self, req):
@@ -464,3 +469,27 @@ class App:
         if not self.s.dev or not hasattr(self.mail, "recent"):
             raise ApiError(404, "Not found")
         return {"emails": self.mail.recent()}
+
+    # ---- waitlists for platforms that aren't ready yet ----
+    def waitlist_platforms(self, req):
+        return {"platforms": [{"id": k, "name": v} for k, v in waitlist.PLATFORMS.items()],
+                "consent": waitlist.CONSENT}
+
+    def join_waitlist(self, req):
+        body = req.json()
+        if body.get("website"):   # a hidden field people never see: only bots fill it in
+            return {"ok": True}
+        platform = str(body.get("platform") or "")
+        if platform not in waitlist.PLATFORMS:
+            raise ApiError(400, "Pick Mac, Linux, iPhone and iPad, or Android")
+        email = auth.normalize_email(body.get("email"))
+        if body.get("consent") is not True:
+            raise ApiError(400, "Tick the box so we may email you when it's ready")
+        if not self.waitlist_limit.allow(waitlist.client_ip(req.headers)):
+            raise ApiError(429, "That's a lot of sign-ups. Try again in a few minutes.")
+        new = self.store.join_waitlist({"platform": platform, "email": email, "joined_at": int(time.time()),
+                                        "consent": waitlist.CONSENT})
+        if new:
+            self.analytics.capture("waitlist_joined", licence.new_id(), {"platform": platform})   # no email
+        # the same answer either way, so the form can't be used to check who signed up
+        return {"ok": True, "platform": platform, "name": waitlist.PLATFORMS[platform]}
