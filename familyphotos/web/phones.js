@@ -328,6 +328,10 @@ function phWifiPhone(p, w) {
       h('div', { class: 'small muted' }, 'After Add is tapped, the phone copies every picked photo before it can send any. With hundreds of photos, or videos, that takes a few minutes. Nothing arrives here until it\'s done.'));
   }
   if (p.phase === 'checking') return card('', pulse(), `${who} picked ${p.total.toLocaleString()}. Checking which are new…`);
+  if (p.phase === 'held') {
+    return card('ph-warn', h('b', {}, `${who} picked ${p.total.toLocaleString()}, but they look like smaller copies, not the originals.`),
+      h('div', { class: 'small' }, 'Nothing was sent yet. On the phone, tap Choose again and set Options to Current in the photo picker, or send them as they are.'));
+  }
   if (p.phase === 'picker_failed') {
     return card('ph-warn', h('b', {}, `${who}'s photo picker closed without handing over the photos.`),
       h('div', { class: 'small' }, 'Usually the phone ran out of space while copying them, or photos kept in iCloud couldn\'t be downloaded. Pick fewer at a time (about 100). Closing the tab on the phone gives back the space it used.'));
@@ -436,7 +440,7 @@ async function phWifi(body, box, info) {
           h('li', {}, 'Open the phone\'s Camera and point it at the code. Tap the link that pops up.'),
           h('li', {}, 'On the page that opens, tap ', h('b', {}, 'Choose photos and videos'), ' and pick them. Keep that page open until it says Done.')),
         h('details', { class: 'ph-tip' }, h('summary', {}, 'iPhone: send the originals'),
-          h('p', { class: 'small' }, 'In the photo picker, tap Options at the top and choose Current. Otherwise the iPhone sends smaller JPG copies and squeezes videos. Live Photos arrive as the still photo; for the whole Live Photo, use the cable.')),
+          h('p', { class: 'small' }, 'In the photo picker, tap Options and choose Current. Otherwise the iPhone sends smaller JPG copies and squeezes videos. The phone page checks what was picked and stops to ask before sending copies. It can\'t see the setting itself, so a camera set to save JPG (Settings › Camera › Formats › Most Compatible) is asked too. Live Photos arrive as the still photo; for the whole Live Photo, use the cable.')),
         h('details', { class: 'ph-tip' }, h('summary', {}, 'Send whole years'),
           h('p', { class: 'small' }, 'On the phone page, tick the years to send instead of picking photos one by one. iPhone does this with the free Hand-Down Drive shortcut; Android picks the Camera folder.')),
         h('details', { class: 'ph-tip ph-build' }, h('summary', {}, 'Build the iPhone shortcut'), phShortcutSteps()),
@@ -468,6 +472,7 @@ async function phWifi(body, box, info) {
           h('li', {}, 'In Windows Settings › Network & internet › Wi-Fi, set this network to Private network.'))) : null,
       !w.private ? h('div', { class: 'ph-warn small' }, 'This computer\'s address doesn\'t look like a home network. Wi-Fi import works on home Wi-Fi, not on public or office networks.') : null);
     const yp = w.years && w.years.plan;
+    if (yp && yp.copies) add(status, h('div', { class: 'ph-warn small ph-copies' }, `${plural(yp.copies, 'file', 'files')} from the shortcut look like smaller JPG or H.264 copies, not the originals. If the iPhone's camera is set to Most Compatible, they are the originals. Otherwise import those years by cable.`));
     // a Shortcut run shows as a phone card (phone_state, session "shortcut"); before that, what it counted
     put(years, w.years && w.years.counts && w.years.counts.length && !yp ? h('div', { class: 'small muted ph-years' }, `The phone counted ${w.years.counts.reduce((a, r) => a + r.count, 0).toLocaleString()} photos and videos in ${plural(w.years.counts.length, 'year', 'years')}. Waiting for years to be picked on the phone…`) : null);
     const rows = w.received || [];

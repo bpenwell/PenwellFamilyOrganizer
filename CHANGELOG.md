@@ -2,6 +2,13 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.13.0 — 2026-12-21
+
+The phone page now stops before an iPhone sends smaller copies instead of the originals. If the photos you picked came as JPG from an iPhone that normally saves HEIC (or videos as H.264 instead of HEVC), nothing is sent: the page explains how to set Options to Current and offers Choose again. The iPhone doesn't let a web page read or change that setting, so the check goes by the files themselves, and Send these anyway is there for cameras set to save JPG. The computer shows when a phone is waiting on this choice.
+
+- Picking JPG photos or screenshots on an iPhone no longer makes Safari convert them to HEIC on the way.
+- Photos sent by the whole-years shortcut are checked as they arrive, and the import page says if they look like smaller copies.
+
 ## 2.12.2 — 2026-12-21
 
 Sending photos from a phone over Wi-Fi is now one step at a time: while photos go, the phone shows only the progress bar, and when they're done it offers two choices, Upload more or Free up space and finish. The long list of every photo is gone; only photos that failed are listed, each with Retry. On iPhone, Safari keeps its own copy of every photo picked on the page until that tab is closed, so Free up space and finish lets go of the photos, tells the computer the phone is done, and shows how to close the tab (press and hold the tabs button, then Close This Tab). Your photos stay in the Photos app either way.
