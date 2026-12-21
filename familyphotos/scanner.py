@@ -418,8 +418,13 @@ class ScanJob:
             sharp_v=info.get("sharp_v"), look=info.get("look"),
         )
         if existed:
-            row = c.execute("SELECT id, date_source FROM photos WHERE path=?", (rel,)).fetchone()
+            row = c.execute("SELECT id, date_source, view_turns, content_key, orientation FROM photos WHERE path=?",
+                            (rel,)).fetchone()
             pid = row["id"]
+            # a turn for viewing outlives a file another program only touched (same picture, same orientation)
+            keep_turns = (row["view_turns"] or 0) if (
+                info["kind"] == "photo" and info["thumb"] and info.get("content_key")
+                and row["content_key"] == info["content_key"] and row["orientation"] == info["orientation"]) else 0
             if row["date_source"] == "user" or (
                 row["date_source"] == "claude" and info["date_source"] in metadata.UNCERTAIN_SOURCES
             ):
@@ -428,6 +433,14 @@ class ScanJob:
             sets = ", ".join(f"{k}=?" for k in vals if k != "path")
             c.execute(f"UPDATE photos SET {sets} WHERE id=?", [v for k, v in vals.items() if k != "path"] + [pid])
             self.updated += 1
+            if keep_turns:
+                from . import crop
+
+                try:  # the fresh preview is made again turned; its unturned tile isn't needed
+                    crop.set_view_turns(self.lib, pid, keep_turns)
+                    info["tile"] = None
+                except crop.CantCrop:
+                    pass
         else:
             vals["added_at"] = now()
             cols = ", ".join(vals)

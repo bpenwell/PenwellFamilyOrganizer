@@ -86,6 +86,14 @@ def test_turn_for_viewing_keeps_the_file_and_turns_the_preview(lib):
     big = Image.open(io.BytesIO(crop.render_turned(path, 1)))
     assert big.width < big.height
     assert not os.path.exists(os.path.join(lib.lib_dir, *before["thumb"].split("/")))
+    # another program touches the file (same picture): a rescan keeps the turn and turns the fresh preview
+    st = os.stat(path)
+    os.utime(path, (st.st_atime, st.st_mtime + 60))
+    scan(lib)
+    again = lib.conn().execute("SELECT * FROM photos WHERE id=?", (pid,)).fetchone()
+    assert again["view_turns"] == 1 and again["mtime"] != after["mtime"]
+    with Image.open(os.path.join(lib.lib_dir, *again["thumb"].split("/"))) as im:
+        assert im.width < im.height
     # saving the rotation to the file makes the file the truth again
     crop.rotate(lib, pid, 1)
     assert lib.conn().execute("SELECT view_turns FROM photos WHERE id=?", (pid,)).fetchone()[0] == 0
@@ -188,23 +196,17 @@ def page(lib, monkeypatch):
             job.stop.set()
 
 
-def test_review_put_back_survives_switching_and_quick_look(page):
+def test_review_card_asks_one_big_question_without_other_tags(page):
     page.goto(page.url0 + "#/review")
     page.wait_for_selector(".rv-tile")
     card = page.locator(".rv-group", has_text="home").first
     card.locator(".rv-ask").first.wait_for()
-    assert "home" in card.locator(".rv-ask").first.inner_text()
-    chip = card.locator(".rv-chip", has_text="park").first
-    chip.locator("button[aria-label^='Remove']").click()
-    page.wait_for_selector(".rv-chip.removed")
-    page.wait_for_timeout(300)
-    # switch what's shown and back: the removed tag is still there, crossed out, with a way back
-    page.select_option(".content select", "Things")
-    page.wait_for_timeout(400)
-    page.select_option(".content select", "")
-    page.wait_for_selector(".rv-chip.removed")
-    page.locator(".rv-chip.removed .rv-putback").first.click()
-    page.wait_for_function("!document.querySelector('.rv-group .rv-chip.removed')")
+    assert "Is it home?" in card.locator(".rv-ask").first.inner_text()
+    size = float(card.locator(".rv-ask").first.evaluate("e => parseFloat(getComputedStyle(e).fontSize)"))
+    assert size >= 18
+    # the photo's other tags ("Also tagged") are gone: they confused people about what Keep and Remove do
+    assert card.locator(".rv-chip").count() == 0
+    assert "Also tagged" not in card.inner_text()
     # a click shows the photo big; K keeps the card's tag and moves on
     card = page.locator(".rv-group", has_text="home").first
     card.locator(".rv-img").first.click()
@@ -212,8 +214,48 @@ def test_review_put_back_survives_switching_and_quick_look(page):
     assert "home" in page.locator(".ql-bar").inner_text()
     page.keyboard.press("k")
     page.wait_for_selector("#toast:has-text('Kept')")
+    assert page.locator(".ql-bg .rv-chip").count() == 0
     page.keyboard.press("Escape")
     page.wait_for_function("!document.querySelector('.ql-bg')")
+    assert not page.errors
+
+
+def test_fix_date_shows_an_unreadable_date_right_at_the_box(page):
+    page.goto(page.url0 + "#/photos?mode=gallery")
+    page.wait_for_selector(".cell")
+    page.locator('.cell img[alt="IMG_1001.jpg"]').click()
+    page.click(".viewer button:has-text('Fix date')")
+    page.fill(".modal input[aria-label='Date']", "sometime long ago")
+    page.click(".modal button:has-text('Save typed date')")
+    page.wait_for_selector(".fd-says.fd-bad")
+    assert page.locator(".modal input[aria-label='Date']").get_attribute("aria-invalid") == "true"
+    assert page.locator(".modal").count() == 1  # still open, nothing saved
+    page.fill(".modal input[aria-label='Date']", "July 1987")
+    page.wait_for_selector(".fd-says.ok")
+    assert page.locator(".modal input[aria-label='Date']").get_attribute("aria-invalid") is None
+    assert not page.errors
+
+
+def test_turned_photo_stays_turned_in_the_grid_and_after_reload(page):
+    page.goto(page.url0 + "#/photos?mode=gallery")
+    page.wait_for_selector(".cell")
+    cell = '.cell img[alt="IMG_1001.jpg"]'
+    size = lambda sel: page.evaluate(f"(() => {{ const i = document.querySelector({sel!r}); return [i.naturalWidth, i.naturalHeight]; }})()")
+    w, hgt = size(cell)
+    assert w > hgt  # a landscape sample
+    page.locator(cell).click()
+    page.wait_for_selector(".rotate-tools")
+    page.click(".rotate-tools button[aria-label='Turn right']")
+    page.wait_for_selector(".rotate-note")
+    page.keyboard.press("Escape")
+    # the tile behind the viewer shows the turned preview at once, without a reload
+    page.wait_for_function(f"(() => {{ const i = document.querySelector({cell!r}); return i.complete && i.naturalHeight > i.naturalWidth; }})()")
+    page.reload()
+    page.wait_for_selector(".cell")
+    page.wait_for_function(f"(() => {{ const i = document.querySelector({cell!r}); return i && i.complete && i.naturalHeight > i.naturalWidth; }})()")
+    page.locator(cell).click()
+    page.wait_for_function("(() => { const i = document.querySelector('.viewer .stage img'); return i && i.src.includes('/media/') && i.naturalHeight > i.naturalWidth; })()")
+    assert page.locator(".rotate-note").count() == 1
     assert not page.errors
 
 

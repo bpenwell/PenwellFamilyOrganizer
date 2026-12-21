@@ -447,6 +447,8 @@ main.content.archive-view { max-width: none; }
 .fd-confirm img, .fd-confirm .fd-noimg { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; display: block; }
 .fd-says { margin-top: 4px; min-height: 18px; }
 .fd-says.ok b { color: var(--accent); }
+.fd-says.fd-bad { color: var(--bad); font-weight: 600; font-size: 15px; background: color-mix(in srgb, var(--bad) 10%, transparent); border-left: 3px solid var(--bad); padding: 6px 10px; border-radius: 4px; margin-top: 6px; }
+.fd input.fd-bad-input { border-color: var(--bad); outline: 2px solid var(--bad); outline-offset: 0; }
 .toast-act { color: inherit; text-decoration: underline; font-weight: 600; padding: 0 2px; }
 
 /* Old Deleted folder as pictures (2.3) */
@@ -479,8 +481,9 @@ main.content.archive-view { max-width: none; }
 .ql-chips .rv-chip button { color: #d8cfc2; }
 
 /* Review cards (2.3): which tag the buttons are about, removed tags that can be put back, zoom hint */
-.rv-ask { padding: 6px 10px 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rv-ask b { color: var(--ink, inherit); }
+/* 2.9.1: the question is the main thing on a card, big enough to read from across the room */
+.rv-ask { padding: 10px 10px 2px; font-size: 20px; line-height: 1.25; color: var(--ink, inherit); overflow-wrap: anywhere; }
+.rv-ask b { font-weight: 700; }
 .rv-chip.removed { background: transparent; border: 1px solid var(--line); }
 .rv-chip.removed .rv-chip-name { text-decoration: line-through; color: var(--muted); }
 .rv-chip .rv-putback, .rv-chip .rv-chip-yes { color: var(--accent); }

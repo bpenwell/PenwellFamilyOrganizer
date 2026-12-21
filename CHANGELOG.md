@@ -2,7 +2,7 @@
 
 Each version starts with a short summary, most important change first.
 
-## 2.9.1 — 2026-12-21
+## 2.9.2 — 2026-12-21
 
 Naming and correcting faces now shows that the app learns from it: every name, move or "Not them" is matched against all the other faces straight away, and the message says how many more faces it found. Manage › Find faces is split into plain steps: find faces in photos (once for the whole library, then only new photos, also by itself after each scan), and "Re-match using my corrections", which goes over every face again with everything you've named and rebuilds the look-alike groups. The page no longer flickers while it works, and it counts the faces you've named or corrected since the last re-match. The face sorter's buttons are clearer and stay greyed out until you select faces.
 
@@ -10,6 +10,14 @@ Naming and correcting faces now shows that the app learns from it: every name, m
 - Naming faces on the People page keeps your place: no jump to the bottom, "Show more groups" stays expanded, and Unsorted faces stays open.
 - Click a ×96 on an unsorted face (or "See all look-alikes") to check every face like it and name them together.
 - Unsorted faces suggests naming and merging the groups above first, then re-matching, with the button right there.
+
+## 2.9.1 — 2026-12-21
+
+A photo you turn in the viewer now stays turned everywhere straight away: the tile on the Photos tab behind the viewer changes as soon as you turn it, instead of staying sideways until the app is opened again. A turn is also kept when another program touches the photo file (for example to add a rating) and the next scan reads it again, as long as the picture itself is the same. On Check Claude's suggestions, each photo now asks one big, easy-to-read question ("Is it home?"), and the small "Also tagged" list under it is gone, because it made Keep and Remove look like they were about those other tags.
+
+- Check Claude's suggestions: the "Is it …?" question is about twice its old size, and the big view of a photo asks the same single question.
+- Rotation: "Save rotation to the file" also updates the tiles already on the page.
+- Fix the date: a date Kinshelf can't read now shows in red right under the box, and the box turns red, instead of a note at the bottom of the screen that was easy to miss.
 
 ## 2.9.0 — 2026-12-21
 
