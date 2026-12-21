@@ -33,7 +33,7 @@ If key sharing turns out to matter, the optional activation call below can be ad
 | Search, On this day, stories, play home videos, Similar photos | ✓ | ✓ |
 | Turn a photo for viewing, look at hidden photos with the passcode | ✓ | ✓ |
 | App updates, activity, pause and stop jobs | ✓ | ✓ |
-| Tag, name faces, people details, fix dates, Claude tagging | | ✓ |
+| Tag, name faces, people details, fix dates, AI tagging | | ✓ |
 | Duplicates, blurry, archive, delete, crop, sharpen | | ✓ |
 | Import from phone, Organize folders, hide photos, speech to text | | ✓ |
 

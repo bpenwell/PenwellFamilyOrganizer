@@ -1684,6 +1684,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(claude_tags.put_back_many(lib, int(body["tag_id"]), body["photo_ids"] or []))
             fn = claude_tags.remove_tag if path.endswith("remove") else claude_tags.put_back
             return self._json(fn(lib, int(body["photo_id"]), int(body["tag_id"])))
+        if path == "/api/review/rename":  # "it's not Beach, it's Lake Tahoe": all waiting photos or the picked ones
+            lib = STATE.require_organize()
+            try:
+                return self._json(claude_tags.rename_suggestion(
+                    lib, int(body["tag_id"]), body.get("grp", ""), body.get("name", ""),
+                    body.get("photo_ids"), bool(body.get("all"))))
+            except ValueError as e:
+                raise ApiError(400, str(e))
+        if path == "/api/review/rename/undo":
+            lib = STATE.require_organize()
+            return self._json(claude_tags.rename_undo(lib, int(body["run"])))
         if path == "/api/review":
             lib = STATE.require_organize()
             changed = claude_tags.review_decide(lib, body.get("decisions", []))
@@ -2179,7 +2190,7 @@ FILE_CHANGING_POSTS = frozenset({
 
 
 def _auto_import_loop(interval: int = 300) -> None:
-    """While the app is open, pick up new Claude tag files every few minutes."""
+    """While the app is open, pick up new AI tag files every few minutes."""
     while not AUTO_IMPORT_STOP.wait(interval):
         lib = STATE.lib
         if lib is None or (STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping")):
@@ -2190,7 +2201,7 @@ def _auto_import_loop(interval: int = 300) -> None:
         try:
             claude_tags.refresh(bg)
         except Exception as e:  # a locked catalog or a bad file: try again next time, don't stop for good
-            diag.record("Picking up Claude's tag files", e)
+            diag.record("Picking up AI tag files", e)
         finally:
             bg.close()
 

@@ -93,7 +93,7 @@ def _job_name(stack: list[str]) -> str:
     for line in reversed(stack):
         for mod, label in (("faces.py", "Face finding"), ("scanner.py", "Scan"), ("dupes.py", "Duplicates / delete"),
                            ("blur.py", "Blur check"), ("posters.py", "Video previews"), ("transcribe.py", "Tape transcription"),
-                           ("claude_tags.py", "Claude tags import"), ("thumbcache.py", "Previews"),
+                           ("claude_tags.py", "AI tags import"), ("thumbcache.py", "Previews"),
                            ("server.py", "Your change in the app")):
             if f"familyphotos/{mod}" in line:
                 return label

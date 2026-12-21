@@ -18,7 +18,7 @@ person, place, event, activity or thing. No install, no account, nothing uploade
   `Alex when he was 10` (uses birth dates from the People tab), `1990s beach`. The chips under the
   search box show how it was understood.
 * **Browse vs Organize.** Every drive opens read-only. Tick **Organize** to tag, name people,
-  set dates, confirm events and review Claude's suggestions.
+  set dates, confirm events and check AI suggestions (keep, remove or rename many at a time).
 * **Claude tagging.** Claude reviews events in batches and writes richer tags (specific places when it
   is sure, occasions, activities, things, settings). See [docs/claude-tags-format.md](docs/claude-tags-format.md).
 * **Stories.** Add your own words to a photo, a whole event, a person or a place ("We flew out to
@@ -32,7 +32,7 @@ person, place, event, activity or thing. No install, no account, nothing uploade
   their name finds them. Close calls wait under *Check faces* for a yes or no; anything you correct
   stays corrected. New photos are checked after each scan.
 * **Teach it places once.** Select photos, choose **This is…**, type *Grandma's lake cabin*. The place
-  goes into `known-places.json` on the drive, and Claude uses it to tag other photos of the same place.
+  goes into `known-places.json` on the drive, and AI tagging uses it to tag other photos of the same place.
 
 ## Using it
 
@@ -62,10 +62,10 @@ working; rename it to `HandDownDrive.exe` any time the app is closed. Settings a
 | `library.json` | Library name and unique id (so copies of the same library are recognized) |
 | `catalog.sqlite` | Every photo and video, its date and where the date came from, tags, people, events |
 | `faces.sqlite` | Small crops of every face found (the catalog holds the faces and names) |
-| `thumbs/` | 512px previews (the viewer and Claude's tagging read these) |
+| `thumbs/` | 512px previews (the viewer and AI tagging read these) |
 | `tiles.sqlite` | 256px grid tiles packed in one file, so the grid loads fast from a hard drive |
-| `claude-work/`, `claude-tags/` | Work lists for Claude and its answers |
-| `known-places.json` | Places the family has taught Claude |
+| `claude-work/`, `claude-tags/` | Work lists for AI tagging and its answers |
+| `known-places.json` | Places the family has taught the AI |
 | `stories.json` | A readable copy of every story (the catalog holds the working copy) |
 | `transcripts/` | An .srt subtitle file for each video whose speech has been turned into text |
 | `plans/` | Proposed file moves/renames, applied only by scripts that ask first and write an undo file |
