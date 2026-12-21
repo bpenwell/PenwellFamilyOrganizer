@@ -375,7 +375,7 @@ def _os_error(e: OSError) -> str:
     if isinstance(e, FileNotFoundError):
         return "The file isn't on the phone any more (or the phone was unplugged)."
     if isinstance(e, PermissionError):
-        return "Windows wouldn't let Kinshelf read or write it."
+        return "Windows wouldn't let Hand-Down Drive read or write it."
     return str(e.strerror or e)
 
 
@@ -543,7 +543,7 @@ def _ps_lines(script: str, timeout: float = 60, on_line=None, stop: threading.Ev
     try:
         p = subprocess.Popen(_ps_cmd(script), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, **kw)
     except OSError as e:
-        raise CantImport(f"Windows PowerShell didn't start ({e}). Kinshelf needs it to read phones on a cable.") from e
+        raise CantImport(f"Windows PowerShell didn't start ({e}). Hand-Down Drive needs it to read phones on a cable.") from e
     lines: list[str] = []
     killer = threading.Timer(timeout, p.kill)
     killer.daemon = True
@@ -726,7 +726,7 @@ class UsbSource(Source):
             _rm(jf)
         items, err = parse_items(lines)
         if err:
-            raise CantImport(COPY_ERRORS.get(err, "The phone stopped answering while Kinshelf listed its photos. "
+            raise CantImport(COPY_ERRORS.get(err, "The phone stopped answering while Hand-Down Drive listed its photos. "
                                                   "Unlock it and try again."))
         return items
 
@@ -835,7 +835,7 @@ class _UsbWatch:
             except CantImport as e:
                 devices, error = [], str(e)
             except Exception as e:  # noqa: BLE001 - keep looking; tell the page once
-                devices, error = self.devices, f"Kinshelf couldn't look for phones: {e}"
+                devices, error = self.devices, f"Hand-Down Drive couldn't look for phones: {e}"
             self.devices, self.error, self.looked = devices, error, True
             time.sleep(self.EVERY)
 
@@ -871,7 +871,7 @@ def all_sources(lib: Library | None) -> tuple[list[Source], list[dict], str | No
 def can_import(lib: Library) -> str | None:
     if (lib.info or {}).get("stored_on") == "computer":
         return ("This library keeps its catalog on this computer so its drive is never written to, "
-                "so Kinshelf can't copy photos onto it.")
+                "so Hand-Down Drive can't copy photos onto it.")
     if not os.access(lib.drive_root, os.W_OK):
         return "The photos' drive is read-only, so nothing can be copied onto it."
     return None
@@ -1066,7 +1066,7 @@ class Lister:
         except Exception as e:  # noqa: BLE001
             from . import diag
 
-            self.state, self.error = "error", f"Kinshelf couldn't read the photos on {self.source.name}: {e}"
+            self.state, self.error = "error", f"Hand-Down Drive couldn't read the photos on {self.source.name}: {e}"
             self.error_id = diag.record("Import from phone (listing)", e)
         finally:
             self.lib.close()
@@ -1373,7 +1373,7 @@ class WifiReceiver:
             except OSError:
                 continue
         else:
-            raise CantImport("Kinshelf couldn't open a connection for the phone. Close other copies of Kinshelf and try again.")
+            raise CantImport("Hand-Down Drive couldn't open a connection for the phone. Close other copies of Hand-Down Drive and try again.")
         self.server.daemon_threads = True
         self.port = self.server.server_address[1]
         self.url = f"http://{ip}:{self.port}/{self.token}/"
@@ -1665,7 +1665,7 @@ class WifiReceiver:
 
 
     # -- whole years from an iPhone Shortcut (a web page can't see the photo library; the Shortcuts app can)
-    SHORTCUT_NAME = "Send to Kinshelf"
+    SHORTCUT_NAME = "Send to Hand-Down Drive"
 
     def make_plan(self, data: dict) -> dict:
         """The phone page asks for whole years. The Shortcut (started by the page with this receiver's address as
@@ -1890,7 +1890,7 @@ class _Reply(Exception):
 class _PhoneHandler(BaseHTTPRequestHandler):
     rx: WifiReceiver
     protocol_version = "HTTP/1.1"
-    server_version = "Kinshelf"
+    server_version = "Hand-Down Drive"
     sys_version = ""
     timeout = 120  # a stalled upload lets go of its thread
 
@@ -2113,7 +2113,7 @@ PHONE_PAGE = r"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>Send photos to Kinshelf</title>
+<title>Send photos to Hand-Down Drive</title>
 <style>
 :root { color-scheme: light dark; --bg:#ece2cd; --card:#fbf5e8; --ink:#2a1c12; --muted:#7b6550; --accent:#a8431f; --accent-ink:#fff7ea; --line:#d8c6a4; --bad:#8f2a1d; --ok:#3f6b2a; }
 @media (prefers-color-scheme: dark) { :root { --bg:#17110c; --card:#231a13; --ink:#f2e5cd; --muted:#b39c80; --accent:#e47b44; --accent-ink:#1d0f06; --line:#3e3024; --bad:#ec7a68; --ok:#9cc27e; } }
@@ -2152,7 +2152,7 @@ li { margin: 4px 0; }
 .spin { width:18px; height:18px; border-radius:50%; border:3px solid var(--line); border-top-color: var(--accent); animation: spin 0.9s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 </style></head><body>
-<div class="brand">Kinshelf</div>
+<div class="brand">Hand-Down Drive</div>
 <h1>Send photos to the computer</h1>
 <p class="muted">They go straight to the family photo drive. Nothing is deleted from this phone.</p>
 
@@ -2222,7 +2222,7 @@ li { margin: 4px 0; }
     <p class="small" id="y-status"></p>
     <details id="y-setup"><summary>First time: make the Shortcut (about 5 minutes, once)</summary>
       <ol class="small">
-        <li>Open the <b>Shortcuts</b> app, tap <b>+</b>, and name the new Shortcut exactly <b>Send to Kinshelf</b>.</li>
+        <li>Open the <b>Shortcuts</b> app, tap <b>+</b>, and name the new Shortcut exactly <b>Send to Hand-Down Drive</b>.</li>
         <li>Tap <b>ⓘ</b> (or the name › Details), turn on <b>Show in Share Sheet</b> and set it to receive <b>Text</b> and <b>URLs</b>.
           That gives you the <b>Shortcut Input</b> used below: the computer's address.</li>
         <li>Add <b>Get Contents of URL</b>. URL: <b>Shortcut Input</b> followed by the word <code>start</code>.
@@ -2248,7 +2248,7 @@ li { margin: 4px 0; }
     </details>
   </div>
   <p class="muted small" id="years-android" hidden>A web page can't look through the phone's photos by year. For whole
-    years, plug the phone into the computer with a cable and choose <b>File transfer</b>: Kinshelf then shows its photos
+    years, plug the phone into the computer with a cable and choose <b>File transfer</b>: Hand-Down Drive then shows its photos
     by year and you tick the years you want.</p>
 </div>
 

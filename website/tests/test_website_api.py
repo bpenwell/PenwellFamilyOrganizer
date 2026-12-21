@@ -1,4 +1,4 @@
-"""Kinshelf website backend: buying, licence keys, the keys page, family invites, Stripe checkout and webhooks, Lambda."""
+"""Hand-Down Drive website backend: buying, licence keys, the keys page, family invites, Stripe checkout and webhooks, Lambda."""
 import base64
 import json
 import re
@@ -88,7 +88,7 @@ def test_purchase_emails_a_key_once(app):
     assert call(app, "GET", "/api/checkout/status", query={"session": sid})[1]["status"] == "fulfilled"
     assert len(app.mail.sent) == 1
     mail = app.mail.sent[0]
-    assert mail["subject"] == "Your Kinshelf Family key" and "temporary password" not in mail["text"].lower()
+    assert mail["subject"] == "Your Hand-Down Drive Family key" and "temporary password" not in mail["text"].lower()
     claims = licence.read_key(licence.public_key_hex(KEY), key_from(app, "owner@example.com"))
     assert claims["tier"] == "family" and claims["email"] == "owner@example.com" and claims["role"] == "owner"
     # paying the same order again (a repeated webhook) does nothing
@@ -121,7 +121,7 @@ def test_link_email_is_throttled_and_says_nothing(app):
     assert len(app.mail.sent) == n
     call(app, "POST", "/api/link", {"email": "Owner@Example.com "})
     call(app, "POST", "/api/link", {"email": "owner@example.com"})  # throttled
-    assert len(app.mail.sent) == n + 1 and last_mail(app, "owner@example.com")["subject"] == "Your Kinshelf keys"
+    assert len(app.mail.sent) == n + 1 and last_mail(app, "owner@example.com")["subject"] == "Your Hand-Down Drive keys"
     session(app, "owner@example.com")
 
 
@@ -173,7 +173,7 @@ def test_cannot_invite_someone_with_their_own_key(app):
 def test_buying_again_upgrades_and_adds_a_key(app):
     buy(app, tier="personal")
     buy(app, tier="family")
-    assert last_mail(app, "owner@example.com")["subject"] == "Your Kinshelf Family key"
+    assert last_mail(app, "owner@example.com")["subject"] == "Your Hand-Down Drive Family key"
     tok, acct = session(app, "owner@example.com")
     assert acct["invites_allowed"] == 4 and acct["plan"]["tier"] == "family" and len(acct["keys"]) == 2
     buy(app, tier="personal")   # a smaller plan later doesn't take invites away
@@ -317,7 +317,7 @@ def test_stripe_webhook_fulfils_paid_orders_once():
     assert post_event(app, payload)[0] == 200
     user = app.store.get_user("o@example.com")
     assert user["tier"] == "family" and user["licences"][0]["order"] == oid
-    assert app.mail.sent[0]["subject"] == "Your Kinshelf Family key"
+    assert app.mail.sent[0]["subject"] == "Your Hand-Down Drive Family key"
     assert app.store.get_order(oid)["payment_intent"] == "pi_1"
     post_event(app, payload)       # Stripe retries: nothing happens twice
     assert len(app.mail.sent) == 1
@@ -365,7 +365,7 @@ def test_full_refund_revokes_the_key_and_family_keys():
     assert app.store.get_user("kid@example.com") is None
     assert len(app.store.revoked()) == 2
     assert app.store.get_order(oid)["status"] == "refunded"
-    assert last_mail(app, "o@example.com")["subject"] == "Your Kinshelf Family refund"
+    assert last_mail(app, "o@example.com")["subject"] == "Your Hand-Down Drive Family refund"
     n = len(app.mail.sent)
     post_event(app, refund())                       # sent again: nothing twice
     assert len(app.mail.sent) == n

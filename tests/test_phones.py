@@ -798,7 +798,7 @@ def test_shortcut_sends_whole_years(wifi, tmp_path):
     st, raw = _req(rx, "POST", f"/{t}/plan", json.dumps({"session": "pg1", "years": [2021, "2019", "x", 1800]}))
     assert st == 200, raw
     p = json.loads(raw)
-    assert p == {"shortcut": "Send to Kinshelf", "input": rx.url, "years": [2019, 2021]}
+    assert p == {"shortcut": "Send to Hand-Down Drive", "input": rx.url, "years": [2019, 2021]}
     assert _req(rx, "GET", f"/{t}/start")[1] == b"January 1, 2019"
     assert _req(rx, "GET", f"/{t}/end")[1] == b"January 1, 2022"
     assert _req(rx, "POST", f"/{t}/plan", json.dumps({"years": []}))[0] == 400

@@ -1,14 +1,22 @@
-# What's new in Kinshelf
+# What's new in Hand-Down Drive
 
 Each version starts with a short summary, most important change first.
 
-## 2.11.0 — 2026-12-21
+## 2.12.0 — 2026-12-21
 
 You can now import whole years of photos at a time. When a phone is plugged in (or a memory card), the page lists the new photos by year and you tap the years to leave out, so the Import button brings in just 2019, or 2015 to 2018. From an iPhone over Wi-Fi, a web page can't look through the photo library, so the phone page now offers Send whole years: choose the years and the Shortcuts app finds every photo and video taken in them and sends them one at a time, skipping what the computer already has, with no picking by hand and no extra space needed on the phone. Big videos over Wi-Fi now go in 8 MB pieces, so a dropped connection or a locked screen costs one piece instead of the whole video.
 
 - Send whole years needs a small Shortcut made once on the iPhone; the phone page shows the steps. Its progress (how many it found, how many are sent, how many were already there) shows on the phone page and on the computer, like the photo picker's.
 - Running the Shortcut again carries on where it stopped: what already came is skipped.
 - On Android, Send whole years points to the cable import, which now picks by year.
+
+## 2.11.0 — 2026-12-21
+
+Kinshelf is now called Hand-Down Drive, a name that says what it is for: a family drive of photos, home videos and papers that you can copy and hand down, with every name and story going along. The new name shows in the window title, the top of the app and the downloaded file, which is now HandDownDrive.exe. Nothing else changes: your drives, tags, people, hidden photos, settings and catalog are all kept, and this update installs from the usual update card. A copy you already have keeps its file name (Kinshelf.exe or Family Photos.exe) after updating, so shortcuts keep working; you can rename it while the app is closed.
+
+- The README.txt written into a new drive's _PhotoLibrary folder now says to open HandDownDrive.exe (or Kinshelf.exe, Family Photos.exe on older copies).
+- Pictures sharpened with AI are now marked "Hand-Down Drive (Edited with AI)" in their file details.
+- Older copies running at the same time are still found and closed after an update, whatever they are called.
 
 ## 2.10.0 — 2026-12-21
 

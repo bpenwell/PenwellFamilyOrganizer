@@ -1,8 +1,8 @@
 # Notes for Claude
 
-The app is called **Kinshelf** (it was *Family Photos* up to 1.9). Keep the internal names (`familyphotos`
-package, `FAMILYPHOTOS_*`, `%LOCALAPPDATA%\FamilyPhotos`, the `FamilyPhotos/` server header) so old installs keep working.
-Releases must carry exactly one `.exe` (copies from before the rename take the first one they find).
+The app is called **Hand-Down Drive** (it was *Kinshelf* in 2.0 to 2.8 and *Family Photos* up to 1.9). Keep the internal names (`familyphotos`
+package, `kinshelf_web`, `KINSHELF_*`, the licence and vault key labels, `FAMILYPHOTOS_*`, `%LOCALAPPDATA%\FamilyPhotos`, the `FamilyPhotos/` server header) so old installs keep working.
+Releases must carry exactly one `.exe`, `HandDownDrive.exe` (copies from before a rename take the first one they find).
 
 This repo is public. Never commit photos, catalogs, thumbnails, real family names, birth dates or
 place names from the family's library. Test data comes from `tests/sample_drive.py` only.
@@ -67,12 +67,12 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     imports tapes the old transcribe.ps1 finished; segments in `transcript_segments`, .srt files in `_PhotoLibrary/transcripts`
   * `videos.py` the Videos tab: videos with length (transcript or MP4 header, kept in `video_info`), tape number, people,
     transcript lines that match the search; the Photos tab sends `novideo=1` (`search.hide_videos`) to leave videos out
-  * `assets/` Kinshelf icon (`kinshelf.ico`, made from `web/logo.svg` by `tools/make_icons.py`)
+  * `assets/` app icon (`kinshelf.ico`, made from `web/logo.svg` by `tools/make_icons.py`)
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage hub `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),
     `people.js` the People page (face sorter, faces in the viewer, People details and map),
     `suggest.js` search suggestions, `organize.js` Organize folders page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import from phone page, `vault.js` Hidden photos page and the hide/unlock dialogs, `home.js` On this day, `keys.js` shortcuts, `gallery.js` tile size, `videos.js` Videos tab
 * `docs/claude-tags-format.md` the contract for nightly tagging runs.
-* `website/` the Kinshelf marketing and purchase site (static `site/`, Python `backend/`, `dev_server.py` runs it
+* `website/` the Hand-Down Drive marketing and purchase site (static `site/`, Python `backend/`, `dev_server.py` runs it
   locally with fake payments and email); `infra/` its AWS CDK stack. Separate from the app: they don't import
   `familyphotos`, and prices live only in `website/backend/tiers.json`.
 
