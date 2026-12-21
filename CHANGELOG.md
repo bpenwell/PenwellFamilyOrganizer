@@ -2,7 +2,7 @@
 
 Each version starts with a short summary, most important change first.
 
-## 2.12.3 — 2026-12-21
+## 2.12.4 — 2026-12-21
 
 Video titles are readable again in the dark look: the cards on the Videos tab kept their cream colour in dark mode, so the light writing on them disappeared, and they now turn dark like the rest of the page. A check of every page, dialog and suggestion list in both looks found a few more spots where writing was hard to read, and they are fixed too. A new automatic test now goes through the pages in the light and the dark look and fails if any writing is too faint for its background.
 
@@ -10,6 +10,14 @@ Video titles are readable again in the dark look: the cards on the Videos tab ke
 - Files without a picture (PDFs, documents) in the gallery have a darker blank in dark mode, so their names can be read.
 - Passcode boxes for Hidden photos match the other boxes instead of showing up grey.
 - The "with approximate dates" note beside each month, finished steps on Manage and the ⓘ on A day from the past are a little darker in the light look.
+
+## 2.12.3 — 2026-12-21
+
+A photo open full screen now stays put: the page of pictures behind it no longer scrolls when you turn the mouse wheel or press Page Down. Instead, the mouse wheel zooms the photo, in towards wherever the pointer is and back out to the fitted size. Once zoomed in, drag the photo to look around, and double-click to fit it again (or to zoom in on a spot). When you close the photo, the pictures behind it are exactly where you left them.
+
+- Keys in the viewer: + zooms in, - zooms out, 0 fits the photo again. They are listed under Keyboard shortcuts.
+- The next or previous photo always starts fitted, and zoom works on turned photos too.
+- I'm feeling lucky and Swipe review no longer let the page behind them scroll either.
 
 ## 2.12.2 — 2026-12-21
 
