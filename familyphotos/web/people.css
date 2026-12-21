@@ -4,7 +4,11 @@
   border-radius: 50%; background: var(--bad); color: #fff; }
 
 .modal.sorter-modal { width: min(1400px, 97vw); max-height: 94vh; }
-.sorter { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 14px; align-items: start; }
+/* the ✕ stays in the top right corner while the dialog scrolls */
+.sorter-close { position: sticky; top: 0; z-index: 4; float: right; width: 36px; height: 36px; margin: -6px -6px 8px 12px; padding: 0;
+  display: grid; place-items: center; font-size: 18px; line-height: 1; }
+.sorter-modal .actions { display: none; }
+.sorter { clear: both; display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 14px; align-items: start; }
 .sorter-main { min-width: 0; }
 .sorter-bar { flex-wrap: wrap; gap: 6px; margin-bottom: 6px; position: sticky; top: -20px; background: var(--panel); padding: 6px 0; z-index: 2; }
 .sorter-bar .sizer { display: inline-flex; align-items: center; gap: 4px; }
