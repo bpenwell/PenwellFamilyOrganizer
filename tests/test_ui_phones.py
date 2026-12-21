@@ -192,6 +192,17 @@ def test_phone_page_sends_many_with_progress_on_both_sides(page, tmp_path):
     assert "finished: 40 sent" in page.locator(".ph-phone").inner_text()
     page.wait_for_selector(".ph-inlib", timeout=10000)
     assert rx.on and rx.in_library == 40
+    # no list of 40 "Sent" rows: just the two next steps
+    assert not phone.is_visible("#list")
+    assert phone.is_visible("#pick") and "Upload more" in phone.locator("#pick").inner_text()
+    assert "Free up space" in phone.locator("#finish-btn").inner_text()
+    assert "Photos app" in phone.locator("#finish-why").inner_text()
+    phone.click("#finish-btn")
+    phone.wait_for_selector("#closetab:not(.hide)")
+    assert "Close This Tab" in phone.locator("#closetab").inner_text()
+    assert not phone.is_visible("#pick") and not phone.is_visible("#progress")
+    page.wait_for_selector(".ph-phone[data-phase=finished]", timeout=10000)
+    assert "finished: 40 sent" in page.locator(".ph-phone").inner_text()
     assert not errors, errors
     assert not page.errors, page.errors
     ctx.close()

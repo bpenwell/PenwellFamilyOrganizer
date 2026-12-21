@@ -1721,7 +1721,8 @@ class WifiReceiver:
         self.last_pc = time.time()
 
     # -- what the phone says it is doing
-    PHASES = ("choosing", "preparing", "checking", "sending", "done", "picker_failed", "cancelled", "stopped")
+    PHASES = ("choosing", "preparing", "checking", "sending", "done", "picker_failed", "cancelled", "stopped",
+              "finished")
     NUMS = ("total", "bytes_total", "sent", "bytes_sent", "have", "failed", "skipped")
 
     def phone_state(self, data: dict, device: str) -> dict:
@@ -1773,7 +1774,7 @@ class WifiReceiver:
         with self.lock:
             items = [dict(v) for v in self.phones.values()]
         for p in sorted(items, key=lambda v: v["at"], reverse=True):
-            if p["phase"] in ("done", "cancelled") and t - p["at"] > 120:
+            if p["phase"] in ("done", "cancelled", "finished") and t - p["at"] > 120:
                 continue  # an old finished pick: the received list says what came of it
             left = max(0, p.get("bytes_total", 0) - p.get("bytes_sent", 0))
             secs = round(left / p["rate"]) if p["phase"] == "sending" and p.get("rate", 0) > 1000 else None
@@ -2354,11 +2355,33 @@ details summary { padding: 6px 0; }
   <p class="muted" id="detail"></p>
   <p class="pc" id="pc"></p>
   <button class="second hide" id="retry">Try the failed ones again</button>
-  <ul class="files" id="list"></ul>
+  <ul class="files" id="list" hidden></ul>
+</div>
+
+<div class="card hide" id="closetab">
+  <b id="closetab-title">Last step: close this tab</b>
+  <div id="closetab-ios">
+    <p>The phone's copies are removed as soon as this tab is closed. A web page isn't allowed to close a tab
+      it didn't open, so please close it yourself:</p>
+    <ol>
+      <li>Press and hold the <b>tabs</b> button (two squares, bottom right or top right).</li>
+      <li>Tap <b>Close This Tab</b>.</li>
+    </ol>
+    <p class="muted small">Or tap the tabs button and swipe this page away. Reloading the page or going to
+      another site isn't enough: only closing the tab frees the space. If Safari is closed some other way,
+      iPhone clears the copies by itself when it needs the space.</p>
+  </div>
+  <p id="closetab-android" class="hide">Nothing else to clean up: this browser read your photos where they are
+    and didn't keep copies. You can close this page.</p>
+  <p class="muted small">Your photos stay in the Photos app. Only the browser's copies for sending go away.</p>
 </div>
 
 <label class="big" id="pick" for="file">Choose photos and videos</label>
 <input type="file" id="file" multiple accept="image/*,video/*,image/heic,image/heif,.heic,.heif,.mov,.mp4">
+<div class="hide" id="finish">
+  <button class="second" id="finish-btn">Free up space and finish</button>
+  <p class="muted small" id="finish-why"></p>
+</div>
 <p class="muted small" id="batch-tip">Tip: about 100 at a time works best. The phone copies what you pick
   before sending it, and needs free space for that.</p>
 <button class="tips-toggle hide" id="tips-again">How to pick photos</button>
@@ -2444,6 +2467,7 @@ function row(f) {
   const n = document.createElement('span'); n.className = 'n'; n.textContent = f.file.name;
   const s = document.createElement('span'); s.className = 's'; s.textContent = 'Waiting';
   li.append(n, s);
+  li.hidden = true;
   f.li = li; f.s = s;
   $('list').append(li);
 }
@@ -2451,6 +2475,8 @@ function setRow(f, text, cls) {
   if (f.shown === text + (cls || '')) return;
   f.shown = text + (cls || '');
   f.s.textContent = text; f.s.className = 's' + (cls ? ' ' + cls : '');
+  // the list only shows the ones that need attention (a few hundred "Sent" rows helped nobody)
+  f.li.hidden = cls !== 'bad';
   const old = f.li.querySelector('button'); if (old) old.remove();
   if (f.state === 'failed') {
     const b = document.createElement('button'); b.textContent = 'Retry';
@@ -2505,6 +2531,36 @@ function waitingText() {
   }
 }
 
+// ---- finished: the iPhone keeps its own copy of every picked photo for this tab (WebKit removes them only
+// when the tab is closed), so say so and help close the tab. A page can't delete those copies itself.
+let finished = false;
+function showFinish(c) {
+  const idle = queue.length && !c.left && !pickOpened && !finished;
+  $('finish').classList.toggle('hide', !idle);
+  if (idle) {
+    $('finish-btn').textContent = ios ? 'Free up space and finish' : 'I\'m finished';
+    const picked = queue.reduce((a, f) => a + f.file.size, 0);
+    $('finish-why').textContent = ios
+      ? `While this tab is open, the iPhone keeps its own copy of the photos picked here (about ${fmt(picked)}). Freeing up space removes those copies. Your photos stay in the Photos app.`
+      : 'Your photos stay on this phone.';
+  }
+}
+$('finish-btn').addEventListener('click', () => {
+  finished = true;
+  setPhase('finished');  // tells the computer (with the counts) before the files are let go
+  queue = [];
+  $('list').replaceChildren();
+  $('file').value = '';
+  ['finish', 'progress', 'pick', 'batch-tip', 'tips-again', 'years', 'pickfail', 'waiting'].forEach((id) => $(id).classList.add('hide'));
+  document.querySelectorAll('[id^=tips-]').forEach((t) => { t.hidden = true; });
+  $('closetab-ios').classList.toggle('hide', !ios);
+  $('closetab-android').classList.toggle('hide', ios);
+  $('closetab-title').textContent = ios ? 'Last step: close this tab' : 'All done';
+  $('closetab').classList.remove('hide');
+  window.scrollTo({ top: 0 });
+  try { window.close(); } catch (e) { /* only works for tabs a page opened itself */ }
+});
+
 function draw() {
   if (drawQueued) return;
   drawQueued = true;
@@ -2513,6 +2569,11 @@ function draw() {
 function drawNow() {
   if (!queue.length) return;
   const c = counts();
+  showFinish(c);
+  // one step at a time: while sending there is only the progress; afterwards, Upload more or Free up space
+  $('pick').classList.toggle('hide', c.left > 0 || finished);
+  $('batch-tip').classList.add('hide');
+  $('list').hidden = !queue.some((f) => !f.li.hidden);
   const n = queue.length - c.have - c.skipped;
   $('overall').style.width = (!c.left || !c.total ? 100 : Math.min(100, (c.done / c.total) * 100)) + '%';
   $('retry').classList.toggle('hide', !c.failed || c.left > 0);
@@ -2527,8 +2588,7 @@ function drawNow() {
     $('detail').textContent = [c.sent ? `${c.sent.toLocaleString()} sent to the computer` : '', c.have ? `${c.have.toLocaleString()} were already there` : '',
       stopped ? 'The computer stopped receiving. To send more, scan the code on the computer again.'
         : c.failed ? 'Tap Retry on the ones that failed.'
-          : ios ? 'You can choose more. When you\'re finished, close this tab: that gives back the space the phone used while sending.'
-            : 'You can choose more, or close this page.'].filter(Boolean).join(' · ');
+          : 'Upload more, or finish below.'].filter(Boolean).join(' · ');
   }
   // the computer's side
   if (pc) {
@@ -2546,6 +2606,7 @@ function drawNow() {
 // ---- picking
 $('pick').addEventListener('click', () => {
   pickOpened = Date.now();
+  $('finish').classList.add('hide');
   $('pickfail').classList.add('hide');
   $('wait-title').textContent = 'Choose your photos…';
   $('waiting').classList.remove('hide');
@@ -2554,6 +2615,7 @@ $('pick').addEventListener('click', () => {
 function pickClosed() {
   pickOpened = 0;
   $('waiting').classList.add('hide');
+  draw();
 }
 $('file').addEventListener('cancel', () => {
   const long = pickOpened && Date.now() - pickOpened > 20000;
@@ -2636,7 +2698,8 @@ async function addFiles(files, why) {
   // the steps have done their job: make room for the progress, keep them one tap away
   document.querySelectorAll('[id^=tips-]').forEach((t) => { if (t.id !== 'tips-again') t.hidden = true; });
   $('tips-again').classList.remove('hide');
-  $('pick').textContent = 'Choose more';
+  $('pick').textContent = 'Upload more';
+  $('years').classList.add('hide');
   window.scrollTo({ top: 0, behavior: 'smooth' });
   $('summary').textContent = `Checking which of ${files.length.toLocaleString()} the computer already has…`;
   setPhase('checking');
