@@ -51,6 +51,21 @@ and the invite limits read that file, so a price change is a one-line edit.
 `price_cents` to the list price. Anyone can browse a drive with the free Viewer; a key is for organizing.
 The reasoning is in the market research doc (Hand-Down Drive market feasibility).
 
+## Waitlists
+
+Windows is available now; Mac, Linux, iPhone and iPad, and Android have a waitlist in the "Get it" section of the
+home page. `POST /api/waitlist {platform, email, consent: true}` saves the email in its own DynamoDB table
+(`platform` / `email`, output `WaitlistTableName`). Joining sends no email. A hidden honeypot field and a
+per-address limit keep scripts out. The platforms are listed in `backend/kinshelf_web/waitlist.py`.
+
+To write to everyone when a version ships, export the list (your own AWS credentials, read-only):
+
+```
+python website/waitlist_export.py -o waitlist.csv            # every platform
+python website/waitlist_export.py --platform linux -o linux.csv
+python website/waitlist_export.py --local                    # the local test site's list
+```
+
 ## Licence keys
 
 No accounts and no passwords. Paying emails the buyer a **licence key** and a link to their **keys page**.

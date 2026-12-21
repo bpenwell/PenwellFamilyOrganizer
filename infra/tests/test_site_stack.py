@@ -106,3 +106,17 @@ def test_resources_are_tagged_with_the_new_name():
     fn = list(t.find_resources("AWS::Lambda::Function").values())
     assert any({"Key": "app", "Value": "handdowndrive"} in f["Properties"].get("Tags", []) for f in fn)
     assert "kinshelf" not in json.dumps(t.find_outputs("*")).lower()
+
+
+def test_waitlist_table():
+    t = make()
+    t.resource_count_is("AWS::DynamoDB::GlobalTable", 2)
+    t.has_resource("AWS::DynamoDB::GlobalTable", {
+        "DeletionPolicy": "Retain",
+        "Properties": Match.object_like({
+            "BillingMode": "PAY_PER_REQUEST",
+            "KeySchema": [{"AttributeName": "platform", "KeyType": "HASH"},
+                          {"AttributeName": "email", "KeyType": "RANGE"}]})})
+    t.has_resource_properties("AWS::Lambda::Function", {"Environment": {"Variables": Match.object_like({
+        "KINSHELF_WAITLIST_TABLE": Match.any_value()})}})
+    t.has_output("WaitlistTableName", {})

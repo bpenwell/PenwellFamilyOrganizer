@@ -3,6 +3,7 @@
   CloudFront ── /*      ──> S3 bucket (private, Origin Access Control)       static site
              └─ /api/*  ──> Lambda function URL (Python, arm64)              website/backend
                                ├─ DynamoDB table (on-demand)                  orders, licence keys, family invites
+                               ├─ DynamoDB table (on-demand)                  waitlists for Mac, Linux, iPhone, Android
                                ├─ SES                                         key and invite emails
                                └─ SSM Parameter Store (SecureString)          licence signing key, Stripe secrets
 
@@ -64,6 +65,18 @@ class HandDownDriveSiteStack(cdk.Stack):
             removal_policy=cdk.RemovalPolicy.RETAIN,  # paid orders and keys must survive a stack delete
         )
 
+        # people waiting for a platform: platform / email. Its own table, so it can be exported or emptied alone
+        # (website/waitlist_export.py reads it).
+        waitlist_table = ddb.TableV2(
+            self, "Waitlist",
+            partition_key=ddb.Attribute(name="platform", type=ddb.AttributeType.STRING),
+            sort_key=ddb.Attribute(name="email", type=ddb.AttributeType.STRING),
+            billing=ddb.Billing.on_demand(),
+            point_in_time_recovery_specification=ddb.PointInTimeRecoverySpecification(
+                point_in_time_recovery_enabled=True),
+            removal_policy=cdk.RemovalPolicy.RETAIN,  # the list must survive a stack delete
+        )
+
         # ---- static site ----
         bucket = s3.Bucket(
             self, "Site",
@@ -93,6 +106,7 @@ class HandDownDriveSiteStack(cdk.Stack):
             environment={
                 "KINSHELF_STORE": "dynamodb",
                 "KINSHELF_TABLE": table.table_name,
+                "KINSHELF_WAITLIST_TABLE": waitlist_table.table_name,
                 "KINSHELF_MAIL": "ses",
                 "KINSHELF_MAIL_FROM": mail_from,
                 "KINSHELF_PAYMENTS": "stripe",
@@ -108,6 +122,7 @@ class HandDownDriveSiteStack(cdk.Stack):
             },
         )
         table.grant_read_write_data(fn)
+        waitlist_table.grant_write_data(fn)   # the site only adds people; reading the list is for the export
         # ARNs built from names (not references) so the function doesn't depend on the distribution
         fn.add_to_role_policy(iam.PolicyStatement(
             actions=["ssm:GetParameters", "ssm:GetParameter"],
@@ -203,3 +218,4 @@ class HandDownDriveSiteStack(cdk.Stack):
         cdk.CfnOutput(self, "CloudFrontDomain", value=dist.distribution_domain_name)
         cdk.CfnOutput(self, "StripeWebhookUrl", value=f"{site_url}/api/stripe/webhook")
         cdk.CfnOutput(self, "TableName", value=table.table_name)
+        cdk.CfnOutput(self, "WaitlistTableName", value=waitlist_table.table_name)
