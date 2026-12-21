@@ -66,8 +66,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `parse_look` tells ready / trust / locked / nodriver (Windows device list) / error apart, `settle` adds the next thing
     to try after `STUCK` seconds, `USB.report()` goes into Copy diagnostics), `Importer` job (staging folder
     `<dest>/.kinshelf-incoming`, `Placer` files into `<dest>/<phone>/<YYYY-MM>/`, never overwrites, Live Photo pairs and
-    .AAE together, then scans the new folders), `WifiReceiver` (second server on the LAN address only while the page is
-    open, token in the URL, phone page + `check` + streamed `upload`, nothing else; plus the whole-years routes
+    .AAE together, then scans the new folders), `WifiReceiver` (second server on the LAN address, on while the page is
+    open and, once a phone has connected, in the background until that phone is done: `_background_over`; `_sync_job`
+    puts its progress in the job for the bottom bar; token in the URL, phone page + `check` + streamed `upload`, nothing else; plus the whole-years routes
     `job`/`count`/`years`/`has`/`finished` for the Hand-Down Drive iPhone shortcut, see `docs/phone-shortcut.md`, and
     Android's whole-folder pick on the phone page)
   * `qr.py` QR code encoder (byte mode, versions 1–40) drawn as SVG, for the Wi-Fi import
