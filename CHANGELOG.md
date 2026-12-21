@@ -2,7 +2,7 @@
 
 Each version starts with a short summary, most important change first.
 
-## 2.12.4 — 2026-12-21
+## 2.13.1 — 2026-12-21
 
 Video titles are readable again in the dark look: the cards on the Videos tab kept their cream colour in dark mode, so the light writing on them disappeared, and they now turn dark like the rest of the page. A check of every page, dialog and suggestion list in both looks found a few more spots where writing was hard to read, and they are fixed too. A new automatic test now goes through the pages in the light and the dark look and fails if any writing is too faint for its background.
 
@@ -10,6 +10,14 @@ Video titles are readable again in the dark look: the cards on the Videos tab ke
 - Files without a picture (PDFs, documents) in the gallery have a darker blank in dark mode, so their names can be read.
 - Passcode boxes for Hidden photos match the other boxes instead of showing up grey.
 - The "with approximate dates" note beside each month, finished steps on Manage and the ⓘ on A day from the past are a little darker in the light look.
+
+## 2.13.0 — 2026-12-21
+
+New ways to sort the Photos tab. Next to Newest first and Oldest first, the sort menu now has Shuffle, which deals your photos out in a random order (press 🔀 Shuffle again for a new one), plus Favorites first, This time of year and Most people first. This time of year shows photos taken around today's date from every year, so in December you see every Christmas at once. Most people first puts the big family group photos on top.
+
+- A shuffled list stays the same as you scroll, open photos and come back, or refresh the page, so nothing repeats or goes missing.
+- The new sorts work with any search or filter, and show one heading over the photos instead of month headings.
+- The ⓘ next to the menu explains each sort.
 
 ## 2.12.3 — 2026-12-21
 

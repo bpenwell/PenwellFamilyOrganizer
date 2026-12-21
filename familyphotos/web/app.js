@@ -224,7 +224,7 @@ const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = se
 const S = {
   lib: null, drive: null, view: 'photos', q: '', mode: 'search', tool: null,
   f: { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null, priority: null },
-  order: 'desc', items: [], total: 0, tagNames: {}, selected: new Set(), lastClicked: null, tagsCache: null, facetsOpen: {},
+  order: 'desc', seed: 1, items: [], total: 0, tagNames: {}, selected: new Set(), lastClicked: null, tagsCache: null, facetsOpen: {},
 };
 const app = () => $('#app');
 
@@ -235,6 +235,7 @@ function queryString(extra = {}) {
   for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'priority']) if (S.f[k] != null) p.set(k, S.f[k]);
   for (const k of ['uncertain', 'untagged', 'gps', 'dupes', 'blurry']) if (S.f[k]) p.set(k, '1');
   p.set('order', S.order);
+  if (S.order === 'shuffle') p.set('seed', S.seed);
   if (S.q && S.peopleAny === S.q) p.set('people', 'any');
   for (const [k, v] of Object.entries(extra)) p.set(k, v);
   return p.toString();
@@ -1134,12 +1135,31 @@ function renderChips(chips, dym, people) {
   if (S.f.event != null) filterChip('One event', () => { S.f.event = null; refreshPhotos(); });
   if (S.f.folder != null) filterChip(`Folder: ${S.f.folder}`, () => { S.f.folder = null; refreshPhotos(); });
   const total = h('span', { class: 'muted small total' }, `${S.total.toLocaleString()} ${S.total === 1 ? 'item' : 'items'}`);
-  const order = h('select', { 'aria-label': 'Sort order' }, h('option', { value: 'desc', selected: S.order === 'desc' }, 'Newest first'), h('option', { value: 'asc', selected: S.order === 'asc' }, 'Oldest first'));
-  order.addEventListener('change', () => { S.order = order.value; loadPhotos(true); });
+  const order = h('select', { 'aria-label': 'Sort order', title: PHOTO_SORTS.find(([v]) => v === S.order)?.[2] },
+    PHOTO_SORTS.map(([v, label]) => h('option', { value: v, selected: S.order === v }, label)));
+  order.addEventListener('change', () => {
+    S.order = order.value;
+    if (S.order === 'shuffle') S.seed = newSeed();
+    loadPhotos(true);
+  });
+  const again = S.order === 'shuffle' ? h('button', { class: 'link shuffle-again', title: 'Deal the photos out in a new random order',
+    onclick: () => { S.seed = newSeed(); loadPhotos(true); } }, '🔀 Shuffle again') : null;
   const any = S.q || anyFilter();
-  add(box, h('span', { class: 'spacer' }), total, order,
+  add(box, h('span', { class: 'spacer' }), total, order, again,
+    infoTip('Newest and Oldest go by the date each photo was taken. Shuffle deals them out in a random order (Shuffle again for a new one). Favorites first puts your hearted photos on top. This time of year shows photos taken around today\'s date, from every year. Most people first puts the big group photos on top.', { right: true }),
     any ? h('button', { class: 'link', onclick: () => { const q = $('header.top input[type=search]'); if (q) q.value = ''; S.q = ''; resetFilterOnly(); refreshPhotos(); } }, 'Clear all') : null);
 }
+// The Photos tab's sort menu: [value, label, what it does]. The server knows the same values (search.PHOTO_SORTS).
+const PHOTO_SORTS = [
+  ['desc', 'Newest first', 'By the date taken, newest first'],
+  ['asc', 'Oldest first', 'By the date taken, oldest first'],
+  ['shuffle', 'Shuffle', 'A random order, a new one each time you pick it'],
+  ['favorites', 'Favorites first', 'Your favorite photos first, then the rest, newest first'],
+  ['season', 'This time of year', "Photos taken around today's date, from every year, closest days first"],
+  ['people', 'Most people first', 'Photos with the most people named in them first'],
+];
+const SORT_HEAD = { shuffle: 'Shuffled', favorites: 'Favorites first', season: 'Around this time of year', people: 'Most people first' };
+const newSeed = () => 1 + Math.floor(Math.random() * 2000000000);
 function resetFilterOnly() { S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null, priority: null }; }
 
 let loading = 0;      // the request number of the page load in flight, 0 when idle
@@ -1203,16 +1223,17 @@ function renderGrid(from = 0) {
   const frag = document.createDocumentFragment();
   for (let idx = from; idx < S.items.length; idx++) {
     const it = S.items[idx];
-    const k = S.f.dupes ? 'dupes' : it.taken_at ? it.taken_at.slice(0, 7) : 'none';
+    // month headings only make sense in date order; the other sorts get one heading over the lot
+    const k = S.f.dupes ? 'dupes' : SORT_HEAD[S.order] ? 'sort' : it.taken_at ? it.taken_at.slice(0, 7) : 'none';
     if (k !== G.key) {
       G.key = k; G.unsure = 0;
-      const label = k === 'dupes' ? 'Possible duplicates (same-looking files are next to each other)' : k === 'none' ? 'Unknown date' : `${MONTHS[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}`;
+      const label = k === 'dupes' ? 'Possible duplicates (same-looking files are next to each other)' : k === 'sort' ? SORT_HEAD[S.order] : k === 'none' ? 'Unknown date' : `${MONTHS[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}`;
       G.note = h('span', { class: 'muted small' });
       frag.append(h('div', { class: 'month' }, label, G.note));
       G.grid = h('div', { class: 'grid' });
       frag.append(G.grid);
     }
-    if (UNCERTAIN.has(it.date_source)) { G.unsure++; G.note.textContent = `  ${G.unsure} with approximate dates`; }
+    if (G.key !== 'sort' && UNCERTAIN.has(it.date_source)) { G.unsure++; G.note.textContent = `  ${G.unsure} with approximate dates`; }
     G.grid.append(cell(it, idx));
   }
   box.append(frag);
@@ -3328,7 +3349,8 @@ async function applyRoute() {
         S.f.tag = p.getAll('tag');
         for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'priority']) if (p.has(k)) S.f[k] = p.get(k);
         for (const k of ['uncertain', 'untagged', 'gps', 'dupes', 'blurry']) S.f[k] = p.get(k) === '1';
-        S.order = p.get('order') || 'desc';
+        S.order = PHOTO_SORTS.some(([v]) => v === p.get('order')) ? p.get('order') : 'desc';
+        S.seed = Number(p.get('seed')) || newSeed();
       }
       if (S.view === 'review') reviewFilter = p.get('grp') || '';
       if (S.view === 'videos' && typeof videoApplyRoute === 'function') videoApplyRoute(p);
