@@ -4,10 +4,10 @@ import os
 
 import aws_cdk as cdk
 
-from kinshelf_infra.site_stack import KinshelfSiteStack
+from handdowndrive_infra.site_stack import HandDownDriveSiteStack
 
 app = cdk.App()
-KinshelfSiteStack(app, "KinshelfSite",
+HandDownDriveSiteStack(app, "HandDownDriveSite",
                   env=cdk.Environment(account=os.environ.get("CDK_DEFAULT_ACCOUNT"),
                                       region=os.environ.get("CDK_DEFAULT_REGION", "us-east-1")))
 app.synth()

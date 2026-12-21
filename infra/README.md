@@ -1,6 +1,6 @@
 # Hand-Down Drive website infrastructure (AWS CDK, Python)
 
-One stack, `KinshelfSite`:
+One CloudFormation stack, `HandDownDriveSite`, deployed by GitHub Actions ([DEPLOY-SETUP.md](DEPLOY-SETUP.md)):
 
 ```
 CloudFront ── /*      ──> S3 (private, Origin Access Control)    website/site
@@ -23,37 +23,34 @@ python -m pytest -q tests
 npx aws-cdk@2 synth          # writes the CloudFormation template to cdk.out/
 ```
 
-## Deploy (when ready; nothing here has been deployed)
+## Deploy
 
-1. `aws configure` with an account, then once per account/region: `npx aws-cdk@2 bootstrap`.
-2. Stripe: create the products `kinshelf_personal` and `kinshelf_family` in the Hand-Down Drive account, in test mode
-   and live (see `website/PRODUCTION.md`). Make a **restricted
-   key** (Developers › API keys › Create restricted key) with *Checkout Sessions: Write* and nothing else.
-   The webhook comes after deploy (step 5).
-3. Secrets, as SecureString parameters (free), never in the repo:
-   ```
-   python website/make_licence_key.py     # prints the licence signing key and the command below
-   aws ssm put-parameter --type SecureString --name /kinshelf/licence-signing-key --value <64 hex characters>
-   aws ssm put-parameter --type SecureString --name /kinshelf/session-key --value "$(openssl rand -hex 32)"
-   aws ssm put-parameter --type SecureString --name /kinshelf/stripe-secret-key --value rk_live_...
-   aws ssm put-parameter --type SecureString --name /kinshelf/stripe-webhook-secret --value whsec_...
-   ```
-   Keep an offline copy of the licence signing key: without it no new keys can be made (sold keys keep working).
-4. Settings in `cdk.json` → `context` (or `-c key=value`):
-   * `stripeProducts` (`{"personal": "kinshelf_personal", "family": "kinshelf_family"}`) and
-     `stripeAutomaticTax` (`true` once a tax registration is added in Stripe Tax). Not secret.
-   * `posthogKey` + `posthogHost` the PostHog project the site's analytics go to (public values; empty
-     `posthogKey` turns analytics off). See "Analytics" in `website/README.md`.
-   * `mailFrom` the sender, e.g. `Hand-Down Drive <hello@yourdomain>`; `mailDomain` to have SES verify that domain
-     (add the DKIM records it shows). New SES accounts are in the sandbox: request production access in the SES console.
-   * `domainName` + `certificateArn` (an ACM certificate in us-east-1) for a custom domain. Without them the
-     site is on its `*.cloudfront.net` address.
-   * `alertEmail` creates an AWS Budget that emails at 80% of `monthlyBudgetUsd` (default $5).
-5. `npx aws-cdk@2 deploy`. The outputs show the site address and the Stripe webhook URL. In Stripe,
-   Developers › Webhooks › Add endpoint at that URL with the events `checkout.session.completed`,
-   `checkout.session.async_payment_succeeded`, `charge.refunded` and `charge.dispute.closed`, then put its
-   signing secret in `/kinshelf/stripe-webhook-secret` (step 3). The function reads secrets when it starts,
-   so redeploy or wait for a cold start after changing one.
+Deploys run from GitHub Actions (`.github/workflows/website.yml`): `cdk diff` on pull requests, `cdk deploy`
+on `main` or a manual run, signed in through GitHub OpenID Connect (no stored AWS keys). The one-time AWS
+side, roles from [`github-deploy-access.yaml`](github-deploy-access.yaml), `cdk bootstrap` and the secrets,
+is in **[DEPLOY-SETUP.md](DEPLOY-SETUP.md)**.
+
+Secrets live in SSM Parameter Store (SecureString, free) under `/handdowndrive/`: `licence-signing-key`,
+`session-key`, `stripe-secret-key`, `stripe-webhook-secret`. The stack writes `/handdowndrive/site-url`.
+
+Settings in `cdk.json` › `context` (or `-c key=value`), none secret:
+
+* `domainName` (`handdowndrive.com`) + `hostedZoneId` (its Route 53 zone): the stack makes the certificate,
+  serves `handdowndrive.com` and `www.handdowndrive.com`, adds the DNS records and verifies the domain in SES
+  (DKIM records included). Until `hostedZoneId` is set the site is on its `*.cloudfront.net` address. A
+  domain with DNS elsewhere: `certificateArn` (ACM, us-east-1) instead of `hostedZoneId`, records by hand.
+* `mailFrom` / `mailDomain`: only needed without `hostedZoneId` (then `hello@<domainName>`).
+* `stripeProducts`: the Stripe product ids per plan. They stay `kinshelf_personal` / `kinshelf_family`:
+  Stripe product ids can't be renamed, and buyers only see the product names (Hand-Down Drive Personal / Family).
+  `stripeAutomaticTax`: `true` once a tax registration is added in Stripe Tax.
+* `posthogKey` + `posthogHost`: analytics (empty `posthogKey` turns them off). See `website/README.md`.
+* `alertEmail`: an AWS Budget that emails at 80% of `monthlyBudgetUsd` (default $5).
+
+By hand, with admin credentials: `cd infra && npx aws-cdk@2 deploy HandDownDriveSite`.
+
+Everything in the stack is tagged `app=handdowndrive`. Kept from the Kinshelf days on purpose, because the
+code and sold keys depend on them: the backend package `kinshelf_web`, its `KINSHELF_*` settings, and the
+Stripe product ids.
 
 ## What it costs
 

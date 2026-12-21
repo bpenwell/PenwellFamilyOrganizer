@@ -2,7 +2,7 @@
 // Shows your licence keys and, for the buyer, sends and takes back family keys. No passwords anywhere.
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-let token = sessionStorage.getItem("kinshelf-token");
+let token = sessionStorage.getItem("handdowndrive-token");
 
 function show(id) { ["ask", "acct"].forEach((p) => $("#" + p).classList.toggle("hidden", p !== id)); }
 function say(el, text, kind) { el.textContent = text || ""; el.className = "msg" + (kind ? " " + kind : ""); }
@@ -19,7 +19,7 @@ async function api(path, body) {
 }
 
 function close(why) {
-  token = null; sessionStorage.removeItem("kinshelf-token");
+  token = null; sessionStorage.removeItem("handdowndrive-token");
   say($("#ask-expired"), why || "", why ? "bad" : "");
   show("ask");
 }
@@ -103,7 +103,7 @@ $("#signout-all").addEventListener("click", async (e) => {
     history.replaceState(null, "", location.pathname);   // keep the link out of history and bookmarks
     try {
       const d = await api("session", { link });
-      token = d.token; sessionStorage.setItem("kinshelf-token", token);
+      token = d.token; sessionStorage.setItem("handdowndrive-token", token);
       render(d.account);
     } catch (err) { close(err.message); }
     return;

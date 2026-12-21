@@ -1,13 +1,17 @@
 {
   "app": "python3 app.py",
   "context": {
-    "ssmPrefix": "/kinshelf",
-    "mailFrom": "Hand-Down Drive <hello@example.com>",
+    "ssmPrefix": "/handdowndrive",
+    "mailFrom": "",
     "mailDomain": "",
-    "domainName": "",
+    "domainName": "handdowndrive.com",
     "certificateArn": "",
+    "hostedZoneId": "",
     "alertEmail": "",
-    "stripeProducts": {"personal": "kinshelf_personal", "family": "kinshelf_family"},
+    "stripeProducts": {
+      "personal": "kinshelf_personal",
+      "family": "kinshelf_family"
+    },
     "stripeAutomaticTax": false,
     "posthogKey": "phc_n8LHb33wjGuGWzLpnNxyXAd6yfr9kYMwCjygyZrsPhUE",
     "posthogHost": "https://us.i.posthog.com",

@@ -1,4 +1,5 @@
 """The CDK stack builds, and keeps the cheap, safe choices. Skipped when aws-cdk-lib isn't installed."""
+import json
 import sys
 from pathlib import Path
 
@@ -8,12 +9,12 @@ cdk = pytest.importorskip("aws_cdk")
 from aws_cdk.assertions import Match, Template  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from kinshelf_infra.site_stack import KinshelfSiteStack  # noqa: E402
+from handdowndrive_infra.site_stack import HandDownDriveSiteStack  # noqa: E402
 
 
 def make(**context):
-    app = cdk.App(context={"ssmPrefix": "/kinshelf", **context})
-    return Template.from_stack(KinshelfSiteStack(app, "T", env=cdk.Environment(account="111111111111",
+    app = cdk.App(context={"ssmPrefix": "/handdowndrive", **context})
+    return Template.from_stack(HandDownDriveSiteStack(app, "T", env=cdk.Environment(account="111111111111",
                                                                               region="us-east-1")))
 
 
@@ -50,7 +51,7 @@ def test_api_route_and_origin_secret():
 def test_local_test_pages_are_not_deployed():
     t = make()
     # the bucket deployment excludes the fake checkout and mailbox
-    from kinshelf_infra import site_stack
+    from handdowndrive_infra import site_stack
     assert "mock-checkout.html" in site_stack.LOCAL_ONLY_PAGES and "dev-inbox.html" in site_stack.LOCAL_ONLY_PAGES
     t.resource_count_is("Custom::CDKBucketDeployment", 1)
 
@@ -77,3 +78,31 @@ def test_optional_budget_and_domain():
     t.resource_count_is("AWS::SES::EmailIdentity", 1)
     t.has_resource_properties("AWS::CloudFront::Distribution", {"DistributionConfig": Match.object_like(
         {"Aliases": ["www.example.com"]})})
+
+
+def test_domain_from_hosted_zone_makes_certificate_records_and_dkim():
+    t = make(domainName="handdowndrive.com", hostedZoneId="Z0123456789ABCDEFGHIJ")
+    t.resource_count_is("AWS::CertificateManager::Certificate", 1)
+    t.has_resource_properties("AWS::CertificateManager::Certificate", {
+        "DomainName": "handdowndrive.com", "SubjectAlternativeNames": ["www.handdowndrive.com"]})
+    t.has_resource_properties("AWS::CloudFront::Distribution", {"DistributionConfig": Match.object_like(
+        {"Aliases": ["handdowndrive.com", "www.handdowndrive.com"]})})
+    t.resource_count_is("AWS::Route53::RecordSet", 4 + 3)   # A + AAAA for both names, 3 DKIM CNAMEs
+    t.has_resource_properties("AWS::SES::EmailIdentity", {"EmailIdentity": "handdowndrive.com"})
+    t.has_resource_properties("AWS::Lambda::Function", {"Environment": {"Variables": Match.object_like({
+        "KINSHELF_MAIL_FROM": "Hand-Down Drive <hello@handdowndrive.com>",
+        "KINSHELF_SITE_URL": "https://handdowndrive.com"})}})
+
+
+def test_domain_alone_is_not_used_until_dns_is_ready():
+    t = make(domainName="handdowndrive.com")
+    t.resource_count_is("AWS::CertificateManager::Certificate", 0)
+    dist = list(t.find_resources("AWS::CloudFront::Distribution").values())[0]["Properties"]["DistributionConfig"]
+    assert "Aliases" not in dist
+
+
+def test_resources_are_tagged_with_the_new_name():
+    t = make()
+    fn = list(t.find_resources("AWS::Lambda::Function").values())
+    assert any({"Key": "app", "Value": "handdowndrive"} in f["Properties"].get("Tags", []) for f in fn)
+    assert "kinshelf" not in json.dumps(t.find_outputs("*")).lower()

@@ -134,7 +134,7 @@ needs to call `App.fulfill(order_id)`, which sends `order_fulfilled`; keep `chec
 
 Stripe Checkout (hosted page, one-time payment). `POST /api/checkout` makes a Checkout Session for the plan's
 Stripe product with the amount from `tiers.json` (inline `price_data`, so prices still live in one file), the
-email typed on our page, and our order id as `client_reference_id`. Card statements read `<account>* KINSHELF`.
+email typed on our page, and our order id as `client_reference_id`. Card statements read `HANDDOWN* DRIVE` (the account's short descriptor `HANDDOWN` plus the suffix `DRIVE`).
 
 The webhook (`/api/stripe/webhook`, checked with `Stripe-Signature`: HMAC-SHA256 of `t.body`) handles:
 

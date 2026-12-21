@@ -85,8 +85,8 @@ class StripePayments:
             "metadata": {"order": order_id, "tier": tier["id"]},
             "payment_intent_data": {"metadata": {"order": order_id, "tier": tier["id"]},
                                     "description": f"Hand-Down Drive {tier['name']}",
-                                    # card statements read "<account name>* KINSHELF"
-                                    "statement_descriptor_suffix": "KINSHELF"},
+                                    # card statements read "HANDDOWN* DRIVE" (account short descriptor HANDDOWN)
+                                    "statement_descriptor_suffix": "DRIVE"},
             "success_url": f"{site_url}/thanks.html?session={urllib.parse.quote(order_id)}",
             "cancel_url": f"{site_url}/#pricing",
             "submit_type": "pay",
