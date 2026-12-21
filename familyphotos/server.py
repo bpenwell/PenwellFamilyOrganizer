@@ -40,6 +40,10 @@ class AppState:
         self.sharpen_setup = sharpen.Setup()
         self.transcribe: transcribe.TranscribeJob | None = None
         self.vault_job: vault.VaultJob | None = None
+        self.phone_listers: dict = {}  # source id -> phones.Lister
+        self.phone_import = None       # phones.Importer
+        self.phone_import_at = 0.0     # when the last import finished (listings older than this are redone)
+        self.wifi = None               # phones.WifiReceiver
 
     def scanning(self) -> bool:
         return bool(self.scan and self.scan.state in ("starting", "finding", "reading", "grouping"))
@@ -54,6 +58,8 @@ class AppState:
             return "Photos are being deleted, archived or put back. Wait for that to finish."
         if self.vault_job and self.vault_job.running():
             return "Photos are being hidden or put back. Wait for that to finish."
+        if self.phone_import and self.phone_import.running():
+            return "Photos are being imported from a phone. Wait for that to finish."
         return None
 
     def require_lib(self) -> Library:
@@ -410,6 +416,143 @@ def reorganize_post(path: str, body: dict) -> dict:
                                                             undo=path.endswith("/undo")).start()
             return STATE.reorganizing.status()
     except reorganize.CantReorganize as e:
+        raise ApiError(409, str(e))
+    raise ApiError(404, "Not found.")
+
+
+def _phone_scan(folders: list[str]):
+    """Scan the folders an import just filled. None: another scan is running (ask again); False: no library."""
+    with STATE.lock:
+        lib = STATE.lib
+        if lib is None:
+            return False
+        if STATE.scanning():
+            return None
+        if STATE.faces and STATE.faces.active:
+            STATE.faces.ctl.halt()
+        STATE.scan = ScanJob(Library(lib.drive_root, lib.lib_dir), folders)
+        STATE.scan.after = _faces_after_scan
+        STATE.scan.start()
+        return STATE.scan
+
+
+def _wifi_stopped(folders: list[str]) -> None:
+    """When the Wi-Fi import stops (Finish, page closed, idle): add what came in to the catalog."""
+    if not folders:
+        return
+    for _ in range(3600):
+        job = _phone_scan(folders)
+        if job is not None:
+            return
+        time.sleep(1.0)
+
+
+def phones_info() -> dict:
+    """Import from phone: phones and cards found now, the options, and any import or Wi-Fi session."""
+    from . import phones
+
+    lib = STATE.require_lib()
+    sources, waiting, usb_error = phones.all_sources(lib)
+    out = []
+    for src in sources:
+        d = src.public()
+        lst = STATE.phone_listers.get(src.id)
+        if lst is not None and lst.state == "ready" and lst.at >= STATE.phone_import_at:
+            d["new"], d["already"] = lst.summary.get("new"), lst.summary.get("already")
+        d["label"] = phones.phone_names(lib).get(src.device_key) or src.name
+        out.append(d)
+    imp = STATE.phone_import
+    return {"sources": out, "waiting": waiting, "usb": phones.usb_supported(), "usb_error": usb_error,
+            "options": phones.options(lib), "cant": phones.can_import(lib), "busy": STATE.moving_files(),
+            "job": imp.status() if imp else None, "wifi": STATE.wifi.status() if STATE.wifi else None,
+            "platform": sys.platform}
+
+
+def _phone_source(source_id: str):
+    from . import phones
+
+    lst = STATE.phone_listers.get(source_id)
+    sources, _, _ = phones.all_sources(STATE.lib)
+    for src in sources:
+        if src.id == source_id:
+            return src
+    if lst is not None:
+        return lst.source
+    raise ApiError(404, "That phone or card isn't connected any more. Plug it in again.")
+
+
+def phones_preview(source_id: str, refresh: bool = False) -> dict:
+    from . import phones
+
+    lib = STATE.require_lib()
+    with STATE.lock:
+        lst = STATE.phone_listers.get(source_id)
+        stale = lst is not None and lst.state in ("ready", "error") and (refresh or lst.at < STATE.phone_import_at)
+        if lst is None or stale:
+            src = _phone_source(source_id)
+            lst = STATE.phone_listers[source_id] = phones.Lister(lib, src).start()
+    st = lst.status()
+    st["label"] = phones.phone_names(lib).get(lst.source.device_key) or lst.source.name
+    return st
+
+
+def phones_post(path: str, body: dict) -> dict:
+    from . import phones
+
+    lib = STATE.require_lib()
+    try:
+        if path == "/api/phones/import":
+            why = phones.can_import(lib)
+            if why:
+                raise ApiError(409, why)
+            with STATE.lock:
+                if STATE.phone_import and STATE.phone_import.running():
+                    raise ApiError(409, "An import is already running.")
+                busy = STATE.moving_files()
+                if busy and not STATE.scanning():
+                    raise ApiError(409, busy)
+                lst = STATE.phone_listers.get(str(body.get("source") or ""))
+                if lst is None or lst.state != "ready":
+                    raise ApiError(409, "Look at the phone first (it's still being read).")
+                dest = phones.clean_dest(lib, body.get("dest"))
+                label = str(body.get("name") or "").strip() or phones.phone_names(lib).get(lst.source.device_key) or lst.source.name
+                label = phones.device_folder(label)
+                items = [i for i in lst.items if i.status == "new"]
+                if not items:
+                    raise ApiError(409, "Everything on it is in your library already.")
+                phones.save_options(lib, dest)
+                phones.set_phone_name(lib, lst.source.device_key, label)
+                imp = phones.Importer(lib, lst.source, items, dest, label, scan=_phone_scan)
+                imp.start()
+                STATE.phone_import = imp
+
+                def mark_done(imp=imp):
+                    imp.thread.join()
+                    STATE.phone_import_at = time.time()
+
+                threading.Thread(target=mark_done, daemon=True).start()
+            return imp.status()
+        if path == "/api/phones/wifi/start":
+            why = phones.can_import(lib)
+            if why:
+                raise ApiError(409, why)
+            with STATE.lock:
+                if STATE.wifi and STATE.wifi.on:
+                    STATE.wifi.pc_poll()
+                    return STATE.wifi.status()
+                dest = phones.clean_dest(lib, body.get("dest"))
+                phones.save_options(lib, dest)
+                rx = phones.WifiReceiver(lib, dest)
+                rx.on_stop = lambda folders: threading.Thread(target=_wifi_stopped, args=(folders,), daemon=True).start()
+                STATE.wifi = rx.start()
+            return STATE.wifi.status()
+        if path == "/api/phones/wifi/stop":
+            rx = STATE.wifi
+            if rx is None:
+                return {"on": False}
+            rx.stop("finished" if body.get("finish") else "closed")
+            return rx.status()
+    except phones.CantImport as e:
         raise ApiError(409, str(e))
     raise ApiError(404, "Not found.")
 
@@ -969,6 +1112,33 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"items": similar.similar(lib, pid, n, _catalog_generation(lib))})
         if path == "/api/delete":
             return self._json(STATE.deleting.status() if STATE.deleting else {"state": "none"})
+        if path == "/api/phones":
+            return self._json(phones_info())
+        if path == "/api/phones/preview":
+            return self._json(phones_preview((params.get("source") or [""])[0], (params.get("refresh") or [""])[0] == "1"))
+        if path == "/api/phones/job":
+            return self._json(STATE.phone_import.status() if STATE.phone_import else {"state": "none"})
+        if path == "/api/phones/wifi":
+            if STATE.wifi is None:
+                return self._json({"on": False})
+            STATE.wifi.pc_poll()
+            return self._json(STATE.wifi.status())
+        if path == "/api/phones/qr.svg":
+            from . import qr
+
+            if STATE.wifi is None or not STATE.wifi.on:
+                raise ApiError(404, "Wi-Fi import isn't on.")
+            return self._send(200, qr.svg(STATE.wifi.url).encode(), "image/svg+xml", {"Cache-Control": "no-store"})
+        if path == "/api/phones/thumb":
+            from . import phones
+
+            lst = STATE.phone_listers.get((params.get("source") or [""])[0])
+            key = (params.get("key") or [""])[0]
+            it = next((i for i in (lst.items if lst else []) if i.key == key), None)
+            data = phones.thumb(lst.source, it) if it is not None and lst.source.kind == "folder" else None
+            if not data:
+                raise ApiError(404, "No preview.")
+            return self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=600"})
         if path == "/api/reorganize":
             return self._json(reorganize_info())
         if path == "/api/reorganize/job":
@@ -1226,6 +1396,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, str(e))
         if path.startswith("/api/reorganize/"):
             return self._json(reorganize_post(path, body))
+        if path.startswith("/api/phones/"):
+            return self._json(phones_post(path, body))
         if path == "/api/archive/adopt-deleted":
             lib = STATE.require_lib()
             from . import archive
@@ -1278,7 +1450,10 @@ class Handler(BaseHTTPRequestHandler):
                         job.stop.set()
                 if STATE.transcribe:
                     STATE.transcribe.halt()
-                STATE.warmer = STATE.posters = STATE.transcribe = None
+                if STATE.wifi:
+                    STATE.wifi.stop("closed")
+                STATE.warmer = STATE.posters = STATE.transcribe = STATE.wifi = None
+                STATE.phone_listers = {}
                 if STATE.lib:
                     STATE.lib.release()
                 STATE.lib = STATE.drive = None
@@ -1894,9 +2069,15 @@ def restart_into(new_exe: str) -> None:
             STATE.deleting.stop.set()
         if STATE.reorganizing:
             STATE.reorganizing.stop.set()
+        if STATE.phone_import:
+            STATE.phone_import.no_scan = True
+            STATE.phone_import.stop.set()
+        if STATE.wifi:
+            STATE.wifi.stop("closed")
         AUTO_IMPORT_STOP.set()
     for t in [STATE.faces and STATE.faces._thread, STATE.scan and getattr(STATE.scan, "_thread", None),
-              STATE.deleting and STATE.deleting.thread, STATE.reorganizing and STATE.reorganizing.thread]:
+              STATE.deleting and STATE.deleting.thread, STATE.reorganizing and STATE.reorganizing.thread,
+              STATE.phone_import and STATE.phone_import.thread]:
         if t is not None and t.is_alive():
             t.join(10)
     with STATE.lock:
