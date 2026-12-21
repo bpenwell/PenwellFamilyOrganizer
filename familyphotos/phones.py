@@ -38,7 +38,7 @@ import sys
 import threading
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -103,6 +103,19 @@ def _month(iso: str | None) -> str | None:
     if iso and re.match(r"^(19[7-9]\d|20\d\d)-(0[1-9]|1[0-2])", iso):
         return iso[:7]
     return None
+
+
+def _year(iso: str | None) -> str:
+    m = _month(iso)
+    return m[:4] if m else "unknown"
+
+
+def only_years(items: list[Item], years) -> list[Item]:
+    """The new items of the chosen years ("unknown" for photos without a date). A Live Photo's clip and edit
+    files go with their photo, so a group is in when any of its photos or videos is."""
+    want = {str(y) for y in years}
+    groups = {i.group for i in items if i.kind in ("photo", "video") and _year(i.date) in want}
+    return [i for i in items if i.group in groups]
 
 
 class Item:
@@ -251,7 +264,13 @@ def classify(lib: Library, device: str, items: list[Item], fingerprint=None) -> 
         m = _month(i.date) or "Date unknown"
         months[m] = months.get(m, 0) + 1
     media = [i for i in items if i.kind in ("photo", "video")]
+    years: dict[str, list[int]] = {}
+    for i in media_new:
+        y = years.setdefault(_year(i.date), [0, 0])
+        y[0] += 1
+        y[1] += i.size
     return {"total": len(media), "new": len(media_new), "new_files": len(new),
+            "years": [{"year": k, "count": v[0], "bytes": v[1]} for k, v in sorted(years.items(), reverse=True)],
             "already": sum(1 for i in media if i.status != "new"),
             "photos": sum(1 for i in media_new if i.kind == "photo"), "videos": sum(1 for i in media_new if i.kind == "video"),
             "bytes": sum(i.size for i in new), "vault_locked": known.vault_locked,
@@ -1339,6 +1358,7 @@ class WifiReceiver:
         self.adding = False      # what came in is being scanned into the library (set by the app)
         self.devices: set[str] = set()
         self.phones: dict[str, dict] = {}   # what each phone page (or Shortcut run) says it is doing, by session
+        self.plan: dict | None = None       # the whole years last asked for on a phone page, for the Shortcut
         self.on_stop = None  # called with the folders that got photos, once it stops (the app scans them)
         self.on_quiet = None  # called with the folders that got photos when the phone pauses (the app scans them)
         self.unscanned = 0    # photos placed since the last add to the library
@@ -1434,12 +1454,12 @@ class WifiReceiver:
         self.last_pc = time.time()
 
     # -- what the phone says it is doing
-    PHASES = ("choosing", "preparing", "checking", "sending", "done", "picker_failed", "cancelled", "stopped")
+    PHASES = ("shortcut", "choosing", "preparing", "checking", "sending", "done", "picker_failed", "cancelled", "stopped")
     NUMS = ("total", "bytes_total", "sent", "bytes_sent", "have", "failed", "skipped")
 
     def phone_state(self, data: dict, device: str) -> dict:
         """The phone page reports where it is (`state`); the answer is the computer's side of it."""
-        sid = re.sub(r"[^A-Za-z0-9_-]", "", str(data.get("session") or ""))[:40] or "phone"
+        sid = _sid(data.get("session"))
         t = time.time()
         with self.lock:
             cur = self.phones.get(sid)
@@ -1468,12 +1488,14 @@ class WifiReceiver:
                 cur["_b"], cur["_t"] = b, t
             cur["at"] = t
             self.last_phone = t
-        return self.phone_side()
+        return self.phone_side(sid)
 
-    def phone_side(self) -> dict:
-        """What the phone page shows about the computer."""
+    def phone_side(self, sid: str = "") -> dict:
+        """What the phone page shows about the computer (and about the Shortcut it started, if any)."""
         with self.lock:
-            return {"on": self.on, "closing": self.closing and self.on, "added": self.added, "dupes": self.dupes,
+            sc = self.phones.get(f"{sid}-sc") if sid else None
+            return {"shortcut": {k: sc.get(k) for k in ("phase", "total", "sent", "have", "failed", "skipped",
+                                                        "bytes_sent", "label")} if sc else None,"on": self.on, "closing": self.closing and self.on, "added": self.added, "dupes": self.dupes,
                     "errors": len(self.errors), "active": len(self.active),
                     "adding": self.adding or self.scanning_now, "library_added": self.in_library,
                     "stopped_reason": self.stopped_reason}
@@ -1488,10 +1510,14 @@ class WifiReceiver:
         for p in sorted(items, key=lambda v: v["at"], reverse=True):
             if p["phase"] in ("done", "cancelled") and t - p["at"] > 120:
                 continue  # an old finished pick: the received list says what came of it
+            if p.get("shortcut") and p.get("sent"):  # it can't know sizes ahead: guess from what came so far
+                todo = max(p["sent"], p.get("total", 0) - p.get("have", 0) - p.get("skipped", 0) - p.get("failed", 0))
+                p["bytes_total"] = round(p["bytes_sent"] / p["sent"] * todo)
             left = max(0, p.get("bytes_total", 0) - p.get("bytes_sent", 0))
             secs = round(left / p["rate"]) if p["phase"] == "sending" and p.get("rate", 0) > 1000 else None
             out.append({k: p.get(k, 0) for k in self.NUMS} | {
                 "session": p["session"], "device": p["device"], "phase": p["phase"], "label": p.get("label", ""),
+                "shortcut": bool(p.get("shortcut")),
                 "for_s": round(t - p["since"]), "quiet_s": round(t - p["at"]), "secs_left": secs,
                 "rate": round(p.get("rate", 0)),
                 "stale": p["phase"] in ("sending", "checking") and t - p["at"] > self.PHONE_STALE})
@@ -1558,13 +1584,18 @@ class WifiReceiver:
         h = hashlib.sha1(key.encode("utf-8")).hexdigest()[:16]
         return os.path.join(self.staging, f"{h}-{name}.part")
 
-    def receive(self, rfile, length: int, name: str, size: int, offset: int, modified, device: str) -> dict:
+    def receive(self, rfile, length: int, name: str, size: int, offset: int, modified, device: str,
+                piece: bool = False) -> dict:
+        """One file, or with `piece` one piece of it (the phone page sends big files in pieces of a few MB, so a
+        dropped connection costs one piece, not the whole video). A piece that doesn't finish the file is
+        answered with {"outcome": "partial", "offset": bytes the computer has}."""
         name = clean_name(name)
         if not wanted(name):
             raise _Reply(415, {"error": "Only photos and videos can be sent."})
         if self.closing or self.stop_event.is_set():
             raise _Reply(503, {"error": "The computer has stopped receiving. Scan the code again to send more."})
-        if size <= 0 or size > MAX_UPLOAD or offset < 0 or offset > size or length != size - offset:
+        if size <= 0 or size > MAX_UPLOAD or offset < 0 or offset > size or length > size - offset \
+                or (length != size - offset and not (piece and length > 0)):
             raise _Reply(400, {"error": "That file's size doesn't add up."})
         key = self._key(name, size, modified)
         part = self._part(key, name)
@@ -1597,9 +1628,11 @@ class WifiReceiver:
                     out.write(buf)
                     left -= len(buf)
                     self.last_phone = self.last_upload = time.time()
-                    self.active[token]["done"] = size - left
+                    self.active[token]["done"] = offset + length - left
             if left > 0:
-                raise _Reply(400, {"error": "The connection dropped.", "offset": size - left})
+                raise _Reply(400, {"error": "The connection dropped.", "offset": offset + length - left})
+            if offset + length < size:  # one piece of a bigger file: more to come
+                return {"outcome": "partial", "offset": offset + length}
             staged = part[:-5]
             os.replace(part, staged)
             # each file on its own: a phone's browser may call every photo "image.jpg", so a shared name
@@ -1629,6 +1662,223 @@ class WifiReceiver:
             with self.lock:
                 self.active.pop(token, None)
             self.lib.close()
+
+
+    # -- whole years from an iPhone Shortcut (a web page can't see the photo library; the Shortcuts app can)
+    SHORTCUT_NAME = "Send to Kinshelf"
+
+    def make_plan(self, data: dict) -> dict:
+        """The phone page asks for whole years. The Shortcut (started by the page with this receiver's address as
+        its input) then reads `start` and `end`, and its uploads count towards that page's progress."""
+        sid = _sid(data.get("session"))
+        years = sorted({int(y) for y in (data.get("years") or []) if str(y).isdigit() and 1900 < int(y) < 2200})
+        if not years:
+            raise _Reply(400, {"error": "Pick at least one year."})
+        with self.lock:
+            self.plan = {"years": years, "session": sid, "at": time.time()}
+            self.phones.pop(f"{sid}-sc", None)  # a new run of the Shortcut starts its count again
+        return {"shortcut": self.SHORTCUT_NAME, "input": self.url, "years": years}
+
+    def plan_date(self, which: str) -> str:
+        """`start` / `end`: plain text dates the Shortcut's Find Photos can use ("January 1, 2019")."""
+        p = self.plan
+        if not p:
+            raise _Reply(404, {"error": "Choose the years on the page first."})
+        y = p["years"][0] if which == "start" else p["years"][-1] + 1
+        return f"January 1, {y}"
+
+    def _sc_sid(self, q: dict) -> str:
+        return _sid(q.get("s") or (self.plan or {}).get("session") or "shortcut")
+
+    def _sc(self, sid: str, device: str) -> dict:
+        """The progress entry of a Shortcut run (lock held). It shows on the computer like a phone page."""
+        key = _sid(sid) + "-sc"
+        cur = self.phones.get(key)
+        t = time.time()
+        if cur is None:
+            cur = self.phones[key] = {"session": key, "device": device, "phase": "sending", "since": t, "rate": 0.0,
+                                      "_b": 0, "_t": t, "label": "Whole years (Shortcut)", "shortcut": True}
+            for k in self.NUMS:
+                cur[k] = 0
+        cur["at"] = t
+        return cur
+
+    def shortcut_note(self, q: dict, device: str) -> str:
+        with self.lock:
+            cur = self._sc(self._sc_sid(q), device)
+            phase = q.get("phase", "")
+            if phase in ("sending", "done", "stopped") and phase != cur["phase"]:
+                cur["phase"], cur["since"] = phase, time.time()
+            if phase == "sending" and q.get("total", "").strip().isdigit():
+                cur["total"] = min(int(q["total"].strip()), 10 ** 7)
+                for k in ("sent", "bytes_sent", "have", "failed", "skipped", "bytes_total"):
+                    cur[k] = 0
+            if self.plan:
+                y = self.plan["years"]
+                cur["label"] = f"Whole years {y[0]}" + (f" to {y[-1]}" if y[-1] != y[0] else "") + " (Shortcut)"
+            self.last_phone = time.time()
+        return "ok"
+
+    def shortcut_have(self, q: dict, device: str) -> str:
+        """"yes" when this photo (name and time taken) came from this phone before or is in the library."""
+        name = clean_name(q.get("name", ""))
+        taken = _loose_date(q.get("taken"))
+        key = _sc_key(name, taken)
+        have = key in ledger_keys(self.lib, f"wifi:{device}")
+        if not have and taken:
+            t = datetime.fromisoformat(taken)
+            lo, hi = t.replace(second=0).isoformat(), (t.replace(second=0) + timedelta(minutes=1)).isoformat()
+            stem = os.path.splitext(name)[0].lower()
+            for (fn,) in self.lib.conn().execute(
+                    "SELECT lower(filename) FROM photos WHERE taken_at >= ? AND taken_at < ? AND status != 'missing'",
+                    (lo, hi)):
+                if os.path.splitext(fn)[0] == stem or re.sub(r" \(\d+\)$", "", os.path.splitext(fn)[0]) == stem:
+                    have = True
+                    break
+        self.lib.close()
+        with self.lock:
+            cur = self._sc(self._sc_sid(q), device)
+            if have:
+                cur["have"] += 1
+            self.last_phone = time.time()
+        return "yes" if have else "no"
+
+    def receive_shortcut(self, chunks, length: int | None, q: dict, device: str) -> dict:
+        """One photo from the Shortcut: sent whole (no resume: running the Shortcut again skips what came)."""
+        if self.closing or self.stop_event.is_set():
+            return {"outcome": "stopped", "error": "The computer has stopped receiving."}
+        name = clean_name(q.get("name", ""), "photo")
+        taken = _loose_date(q.get("taken"))
+        if length is not None and length > MAX_UPLOAD:
+            raise _Reply(413, {"error": "That file is too big."})
+        try:
+            free = shutil.disk_usage(self.lib.drive_root).free
+        except OSError:
+            free = None
+        if free is not None and free < (length or 0) + SPARE_BYTES:
+            raise _Reply(507, {"error": "The computer's photo drive is full."})
+        token = uuid.uuid4().hex
+        os.makedirs(self.staging, exist_ok=True)
+        part = os.path.join(self.staging, f"sc-{token}.part")
+        sid = self._sc_sid(q)
+        with self.lock:
+            self.active[token] = {"key": token, "name": name, "size": length or 0, "done": 0, "device": device}
+        staged = None
+        try:
+            got = 0
+            head = b""
+            with open(part, "wb") as out:
+                for buf in chunks:
+                    if self.stop_event.is_set():
+                        raise _Reply(503, {"error": "The computer stopped receiving."})
+                    if len(head) < 32:
+                        head += buf[:32]
+                    out.write(buf)
+                    got += len(buf)
+                    if got > MAX_UPLOAD:
+                        raise _Reply(413, {"error": "That file is too big."})
+                    self.last_phone = self.last_upload = time.time()
+                    self.active[token]["done"] = got
+            if got == 0 or (length is not None and got != length):
+                raise _Reply(400, {"error": "The connection dropped."})
+            ext = sniff_ext(head) or os.path.splitext(name)[1].lower()
+            if not ext or not wanted("x" + ext):
+                with self.lock:
+                    self._sc(sid, device)["skipped"] += 1
+                return {"outcome": "skipped", "error": "Not a photo or video."}
+            stem = os.path.splitext(name)[0] if wanted(name) else name
+            item_name = stem + (os.path.splitext(name)[1] if wanted(name) else ext)
+            staged = os.path.join(self.staging, f"sc-{token}{ext}")
+            os.replace(part, staged)
+            it = Item(_sc_key(item_name, taken), item_name, got, taken, folder=f"wifi-{token}")
+            try:
+                r = self.placer_for(device).place(staged, it)
+            except (OSError, CantImport) as e:
+                msg = str(e) if isinstance(e, CantImport) else _os_error(e)
+                self.errors.append({"name": item_name, "error": msg})
+                with self.lock:
+                    self._sc(sid, device)["failed"] += 1
+                return {"outcome": "failed", "error": msg}
+            remember(self.lib, f"wifi:{device}", it, r.get("path"), r["outcome"])
+            with self.lock:
+                if r["outcome"] == "dupe":
+                    self.dupes += 1
+                else:
+                    self.added += 1
+                    self.unscanned += 1
+                self.received.append({"name": item_name, "outcome": r["outcome"], "path": r.get("path"), "size": got})
+                self.ctl.progress(self.added + self.dupes, detail=item_name)
+                cur = self._sc(sid, device)
+                cur["sent"] += 1
+                cur["bytes_sent"] += got
+                cur["bytes_total"] = max(cur["bytes_total"], cur["bytes_sent"])
+                t = time.time()
+                if t - cur["_t"] >= 2.0:
+                    r8 = (cur["bytes_sent"] - cur["_b"]) / (t - cur["_t"])
+                    cur["rate"] = r8 if not cur["rate"] else cur["rate"] * 0.6 + r8 * 0.4
+                    cur["_b"], cur["_t"] = cur["bytes_sent"], t
+            self.last_upload = time.time()
+            return r
+        finally:
+            _rm(part)
+            if staged:
+                _rm(staged)  # only still there if it wasn't placed
+            with self.lock:
+                self.active.pop(token, None)
+            self.lib.close()
+
+
+def _sid(v) -> str:
+    return re.sub(r"[^A-Za-z0-9_-]", "", str(v or ""))[:40] or "phone"
+
+
+def _sc_key(name: str, taken: str | None) -> str:
+    """A Shortcut upload's ledger key: the phone's name for the photo and when it was taken (the Shortcut can't
+    tell the size before sending)."""
+    return f"sc|{os.path.splitext(name)[0].lower()}|{(taken or '')[:19]}"
+
+
+_DATE_FORMATS = ("%b %d, %Y at %I:%M:%S %p", "%b %d, %Y at %I:%M %p", "%B %d, %Y at %I:%M:%S %p",
+                 "%B %d, %Y at %I:%M %p", "%b %d, %Y, %I:%M:%S %p", "%b %d, %Y, %I:%M %p", "%Y-%m-%d %H:%M:%S",
+                 "%d %b %Y at %H:%M:%S", "%d %B %Y at %H:%M:%S", "%d %b %Y at %H:%M", "%m/%d/%y, %I:%M %p",
+                 "%m/%d/%Y, %I:%M %p")
+
+
+def _loose_date(value) -> str | None:
+    """The time a photo was taken, as a Shortcut writes it: ISO 8601 (with or without a time zone, which
+    stays local time, like EXIF), or the phone's own wording ("Jul 4, 2019 at 3:22:01 PM")."""
+    s = re.sub(r"[\u202f\u00a0]", " ", str(value or "")).strip()
+    if not s:
+        return None
+    m = re.match(r"^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d(:\d\d)?)", s)
+    if m:
+        return _iso(m.group(1) + "T" + (m.group(2) if m.group(3) else m.group(2) + ":00"))
+    for f in _DATE_FORMATS:
+        try:
+            return datetime.strptime(s, f).isoformat(timespec="seconds")
+        except ValueError:
+            continue
+    return _iso(s)
+
+
+def sniff_ext(head: bytes) -> str | None:
+    """The file type from its first bytes (a Shortcut may send a photo without its file name)."""
+    if head[:3] == b"\xff\xd8\xff":
+        return ".jpg"
+    if head[:8] == b"\x89PNG\r\n\x1a\n":
+        return ".png"
+    if head[:4] == b"GIF8":
+        return ".gif"
+    if head[4:8] == b"ftyp":
+        brand = head[8:12]
+        if brand in (b"heic", b"heix", b"hevc", b"heim", b"heis", b"mif1", b"msf1"):
+            return ".heic"
+        if brand == b"qt  ":
+            return ".mov"
+        if brand in (b"avif", b"avis", b"crx "):
+            return None
+        return ".mp4"
+    return None
 
 
 class _Reply(Exception):
@@ -1694,7 +1944,7 @@ class _PhoneHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return None
-        if rest not in ("", "check", "upload", "state"):
+        if rest not in ("", "check", "upload", "state", "plan", "start", "end", "have", "note"):
             self._nope()
             return None
         rx.last_phone = time.time()
@@ -1703,13 +1953,56 @@ class _PhoneHandler(BaseHTTPRequestHandler):
         rx.devices.add(device_from_agent(self.headers.get("User-Agent", "")))
         return rest
 
+    def _query(self) -> dict:
+        return {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
+
     def do_GET(self):
         r = self._route()
         if r is None:
             return
+        device = device_from_agent(self.headers.get("User-Agent", ""))
+        try:
+            if r in ("start", "end"):  # the Shortcut asks which dates to look for
+                return self._send(200, self.rx.plan_date(r).encode(), "text/plain; charset=utf-8")
+            if r == "have":  # the Shortcut asks, photo by photo, whether to send it (plain yes / no)
+                return self._send(200, self.rx.shortcut_have(self._query(), device).encode(), "text/plain; charset=utf-8")
+            if r == "note":  # the Shortcut says how many it found, and when it's done
+                return self._send(200, self.rx.shortcut_note(self._query(), device).encode(), "text/plain; charset=utf-8")
+        except _Reply as e:
+            return self._json(e.status, e.body)
         if r != "":
             return self._nope()
         self._send(200, PHONE_PAGE.encode("utf-8"), "text/html; charset=utf-8")
+
+    def _chunks(self, n: int | None):
+        """The request body in pieces of up to 1 MB: Content-Length, or chunked (a Shortcut may send that)."""
+        if n is not None:
+            left = n
+            while left > 0:
+                buf = self.rfile.read(min(1024 * 1024, left))
+                if not buf:
+                    return
+                left -= len(buf)
+                yield buf
+            return
+        while True:
+            line = self.rfile.readline(100)
+            try:
+                size = int(line.split(b";")[0].strip() or b"x", 16)
+            except ValueError:
+                raise _Reply(400, {"error": "Bad request."}) from None
+            if size == 0:
+                while self.rfile.readline(1000) not in (b"\r\n", b"\n", b""):
+                    pass
+                return
+            left = size
+            while left > 0:
+                buf = self.rfile.read(min(1024 * 1024, left))
+                if not buf:
+                    return
+                left -= len(buf)
+                yield buf
+            self.rfile.readline(10)
 
     def do_HEAD(self):
         self._nope()
@@ -1720,6 +2013,27 @@ class _PhoneHandler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         self._nope()
 
+    def _shortcut_upload(self, n: int | None, device: str) -> None:
+        """A Shortcut stops at the first failed request, so every answer it can carry on from is a 200."""
+        try:
+            res = self.rx.receive_shortcut(self._chunks(n), n, self._query(), device)
+            self._json(200, res)
+        except _Reply as e:
+            self.close_connection = True
+            self._json(e.status, e.body)
+        except (BrokenPipeError, ConnectionResetError, socket.timeout):
+            self.close_connection = True
+        except Exception as e:  # noqa: BLE001
+            from . import diag
+
+            eid = diag.record("Import over Wi-Fi (Shortcut)", e)
+            self.rx.errors.append({"name": "", "error": f"{type(e).__name__}: {e}", "error_id": eid})
+            self.close_connection = True
+            try:
+                self._json(500, {"error": "Something went wrong on the computer."})
+            except OSError:
+                pass
+
     def do_POST(self):
         r = self._route()
         if r is None:
@@ -1729,10 +2043,23 @@ class _PhoneHandler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or -1)
         except ValueError:
             n = -1
+        chunked = "chunked" in (self.headers.get("Transfer-Encoding") or "").lower()
+        if r == "upload" and self._query().get("via") == "shortcut" and (n >= 0 or chunked):
+            return self._shortcut_upload(None if chunked else n, device)
         if n < 0 or self.headers.get("Transfer-Encoding"):
             self.close_connection = True
             return self._json(411, {"error": "Send the file size."})
         try:
+            if r == "plan":
+                if n > 20_000:
+                    raise _Reply(413, {"error": "Too big."})
+                try:
+                    data = json.loads(self.rfile.read(n) or b"{}")
+                except ValueError:
+                    raise _Reply(400, {"error": "Bad request."}) from None
+                if not isinstance(data, dict):
+                    raise _Reply(400, {"error": "Bad request."})
+                return self._json(200, self.rx.make_plan(data))
             if r == "state":
                 if n > 20_000:
                     raise _Reply(413, {"error": "Too big."})
@@ -1760,7 +2087,8 @@ class _PhoneHandler(BaseHTTPRequestHandler):
                     size, offset = int(g("size", "0")), int(g("offset", "0"))
                 except ValueError:
                     raise _Reply(400, {"error": "Bad request."}) from None
-                res = self.rx.receive(self.rfile, n, unquote(g("name")), size, offset, g("modified") or None, device)
+                res = self.rx.receive(self.rfile, n, unquote(g("name")), size, offset, g("modified") or None, device,
+                                      piece=g("piece") == "1")
                 return self._json(200, res)
             self._nope()
         except _Reply as e:
@@ -1883,14 +2211,56 @@ li { margin: 4px 0; }
   </ol>
 </div>
 
+<div class="card" id="years">
+  <b>Send whole years</b>
+  <div id="years-ios" hidden>
+    <p class="muted small">A web page can't look through your photo library, but Apple's <b>Shortcuts</b> app can.
+      With a small Shortcut, the phone finds every photo and video taken in the years you choose and sends them one at a
+      time, so it never needs extra space and nothing has to be picked by hand. What the computer already has is skipped.</p>
+    <div class="row"><label>From <select id="y-from"></select></label><label>to <select id="y-to"></select></label></div>
+    <button class="big" id="y-go" style="margin-top:10px">Send these years</button>
+    <p class="small" id="y-status"></p>
+    <details id="y-setup"><summary>First time: make the Shortcut (about 5 minutes, once)</summary>
+      <ol class="small">
+        <li>Open the <b>Shortcuts</b> app, tap <b>+</b>, and name the new Shortcut exactly <b>Send to Kinshelf</b>.</li>
+        <li>Tap <b>ⓘ</b> (or the name › Details), turn on <b>Show in Share Sheet</b> and set it to receive <b>Text</b> and <b>URLs</b>.
+          That gives you the <b>Shortcut Input</b> used below: the computer's address.</li>
+        <li>Add <b>Get Contents of URL</b>. URL: <b>Shortcut Input</b> followed by the word <code>start</code>.
+          Then add <b>Set Variable</b>: name it <b>From</b>.</li>
+        <li>Again: <b>Get Contents of URL</b> with <b>Shortcut Input</b> + <code>end</code>, then <b>Set Variable</b> <b>To</b>.</li>
+        <li>Add <b>Find Photos</b>. Add filters: <b>Date Taken</b> <i>is after</i> <b>From</b>, and <b>Date Taken</b> <i>is before</i> <b>To</b>.
+          Sort by <b>Date Taken</b>, Oldest First, no limit.</li>
+        <li>Add <b>Count</b> (of Photos), then <b>Get Contents of URL</b>: <b>Shortcut Input</b> + <code>note?phase=sending&amp;total=</code> + <b>Count</b>.</li>
+        <li>Add <b>Repeat with Each</b> (item in Photos). Inside it:
+          <ol>
+            <li><b>Get Contents of URL</b>: <b>Shortcut Input</b> + <code>have?name=</code> + <b>Repeat Item</b> › Name +
+              <code>&amp;taken=</code> + <b>Repeat Item</b> › Date Taken (tap it and choose Date Format <b>ISO 8601</b>, with time).</li>
+            <li><b>If</b> Contents of URL <i>is</i> <code>no</code>:</li>
+            <li><b>Get Contents of URL</b>: <b>Shortcut Input</b> + <code>upload?via=shortcut&amp;name=</code> + Name +
+              <code>&amp;taken=</code> + Date Taken (ISO 8601) as before. Method <b>POST</b>, Request Body <b>File</b>: <b>Repeat Item</b>.</li>
+          </ol></li>
+        <li>After <b>End Repeat</b>: <b>Get Contents of URL</b>: <b>Shortcut Input</b> + <code>note?phase=done</code>.</li>
+        <li>Done. Come back here, choose the years and tap <b>Send these years</b>.</li>
+      </ol>
+      <p class="muted small">Keep the phone unlocked with Shortcuts open while it sends. If it stops, run it again from
+        here: what already came is skipped. Photos kept only in iCloud are downloaded one at a time as it goes.
+        Live Photos arrive as the still photo.</p>
+    </details>
+  </div>
+  <p class="muted small" id="years-android" hidden>A web page can't look through the phone's photos by year. For whole
+    years, plug the phone into the computer with a cable and choose <b>File transfer</b>: Kinshelf then shows its photos
+    by year and you tick the years you want.</p>
+</div>
 
 <script>
 'use strict';
 const ua = navigator.userAgent;
 const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 document.getElementById(ios ? 'tips-ios' : 'tips-android').hidden = false;
+document.getElementById(ios ? 'years-ios' : 'years-android').hidden = false;
 const $ = (id) => document.getElementById(id);
 const PARALLEL = 3;        // files on their way at once: hides the wait between one file and the next
+const PIECE = 8 * 1024 * 1024;  // big files go in pieces of this size
 const session = Math.random().toString(36).slice(2) + Date.now().toString(36);
 let queue = [];
 let workers = 0;
@@ -1977,6 +2347,7 @@ function draw() {
   requestAnimationFrame(() => { drawQueued = false; drawNow(); });
 }
 function drawNow() {
+  drawShortcut();
   if (!queue.length) return;
   const c = counts();
   const n = queue.length - c.have - c.skipped;
@@ -2036,17 +2407,20 @@ async function check(files) {
   return (await r.json()).files;
 }
 
+// one piece of a file (the next PIECE bytes from where the computer is): a dropped connection costs one piece
 function send(f) {
   return new Promise((resolve) => {
     const x = new XMLHttpRequest();
-    const q = new URLSearchParams({ name: f.file.name, size: String(f.file.size), offset: String(f.offset || 0), modified: String(f.file.lastModified || '') });
+    const from = f.offset || 0;
+    const to = Math.min(f.file.size, from + PIECE);
+    const q = new URLSearchParams({ name: f.file.name, size: String(f.file.size), offset: String(from), modified: String(f.file.lastModified || ''), piece: '1' });
     x.open('POST', 'upload?' + q.toString());
     x.setRequestHeader('Content-Type', 'application/octet-stream');
     x.upload.onprogress = (e) => { f.sent = (f.offset || 0) + e.loaded; setRow(f, Math.round((f.sent / f.file.size) * 100) + '%'); draw(); report(); };
     x.onload = () => { let d = {}; try { d = JSON.parse(x.responseText); } catch (e) { /* not JSON */ } resolve({ status: x.status, data: d }); };
     x.onerror = () => resolve({ status: 0, data: {} });
     x.ontimeout = () => resolve({ status: 0, data: {} });
-    x.send(f.offset ? f.file.slice(f.offset) : f.file);
+    x.send(from === 0 && to === f.file.size ? f.file : f.file.slice(from, to));
   });
 }
 
@@ -2057,7 +2431,11 @@ async function worker() {
       const f = queue.find((q) => q.state === 'waiting');
       if (!f) break;
       f.state = 'sending'; setRow(f, '0%');
-      const r = await send(f);
+      let r = await send(f);
+      while (r.status === 200 && r.data.outcome === 'partial' && typeof r.data.offset === 'number' && !stopped) {
+        f.offset = r.data.offset; f.sent = f.offset; f.tries = 0;
+        r = await send(f);
+      }
       if (r.status === 200) {
         f.state = 'done'; f.sent = f.file.size;
         setRow(f, r.data.outcome === 'dupe' ? 'Already there' : 'Sent ✓', 'ok');
@@ -2134,6 +2512,44 @@ $('file').addEventListener('change', async (e) => {
 });
 $('tips-again').addEventListener('click', () => { document.getElementById(ios ? 'tips-ios' : 'tips-android').hidden = false; $('tips-again').classList.add('hide'); });
 $('retry').addEventListener('click', () => { queue.forEach((f) => { if (f.state === 'failed') { f.state = 'waiting'; f.tries = 0; setRow(f, 'Waiting'); } }); pump(); });
+// ---- whole years, sent by the Shortcuts app (it can see the photo library; this page can't)
+(function years() {
+  const now = new Date().getFullYear();
+  for (const id of ['y-from', 'y-to']) {
+    const sel = $(id);
+    for (let y = now; y >= 1990; y--) { const o = document.createElement('option'); o.value = o.textContent = String(y); sel.append(o); }
+    sel.value = String(now);
+  }
+  $('y-go').addEventListener('click', async () => {
+    let a = +$('y-from').value, b = +$('y-to').value;
+    if (a > b) [a, b] = [b, a];
+    const ys = []; for (let y = a; y <= b; y++) ys.push(y);
+    $('y-status').textContent = 'Opening Shortcuts…';
+    let r;
+    try {
+      r = await fetch('plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session, years: ys }) });
+    } catch (e) { $('y-status').textContent = 'The computer isn\'t answering. Check it is still on this page.'; return; }
+    if (!r.ok) { $('y-status').textContent = 'The computer didn\'t take that. Try again.'; return; }
+    const p = await r.json();
+    if (!phase || phase === 'cancelled' || phase === 'choosing') phase = 'shortcut';
+    scStarted = Date.now();
+    location.href = 'shortcuts://run-shortcut?name=' + encodeURIComponent(p.shortcut) + '&input=text&text=' + encodeURIComponent(p.input);
+    $('y-status').textContent = `Sending ${a === b ? a : a + ' to ' + b} with the Shortcut. If Shortcuts says it can't find "${p.shortcut}", make it first (below).`;
+  });
+})();
+let scStarted = 0;
+function drawShortcut() {
+  const sc = pc && pc.shortcut;
+  if (!sc) return;
+  const n = Math.max(0, (sc.total || 0) - (sc.have || 0) - (sc.skipped || 0));
+  const bits = [];
+  if (sc.phase === 'done') bits.push(`✓ The Shortcut is done: ${sc.sent.toLocaleString()} sent` + (sc.have ? `, ${sc.have.toLocaleString()} were already on the computer` : '') + (sc.failed ? `, ${sc.failed} didn't make it` : '') + '.');
+  else if (sc.total) bits.push(`The Shortcut found ${sc.total.toLocaleString()}. Sent ${sc.sent.toLocaleString()} of ${n.toLocaleString()} new (${fmt(sc.bytes_sent || 0)})` + (sc.have ? `, ${sc.have.toLocaleString()} already there` : '') + '.');
+  else bits.push('The Shortcut is looking for the photos…');
+  $('y-status').textContent = bits.join(' ');
+}
+setInterval(() => { if (scStarted && !document.hidden && Date.now() - scStarted < 6 * 3600e3) report(true); }, 3000);
+
 window.addEventListener('beforeunload', (e) => { if (queue.some((f) => f.state === 'sending' || f.state === 'waiting')) { e.preventDefault(); e.returnValue = ''; } });
 // the screen went off or the tab was put away: say so when it comes back (sending pauses meanwhile on iPhone)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) report(true); });

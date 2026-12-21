@@ -55,7 +55,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `USB` background look for cable phones (the page never waits for PowerShell; paused while a phone is read), `Importer` job (staging folder
     `<dest>/.kinshelf-incoming`, `Placer` files into `<dest>/<phone>/<YYYY-MM>/`, never overwrites, Live Photo pairs and
     .AAE together, then scans the new folders), `WifiReceiver` (second server on the LAN address only while the page is
-    open, token in the URL, phone page + `check` + streamed `upload`, nothing else)
+    open, token in the URL, phone page + `check` + `state` + streamed `upload` in 8 MB pieces (`piece=1`); whole years from an iPhone
+    Shortcut: the page posts `plan`, the Shortcut reads `start`/`end`, asks `have`, reports `note`, sends `upload?via=shortcut`;
+    nothing else); `only_years` for the cable import's year choice
   * `qr.py` QR code encoder (byte mode, versions 1–40) drawn as SVG, for the Wi-Fi import
   * `blur.py` sharpness score from each preview, Manage › Blurry photos and filter; "it's fine" marks (`photos.blur_ok`)
   * `jobs.py` pause / resume / stop, processor limit and time left for every long job; `jobs.run` runs programs

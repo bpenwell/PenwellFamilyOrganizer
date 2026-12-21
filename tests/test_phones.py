@@ -726,3 +726,154 @@ def test_api_wifi_adds_photos_to_the_library_before_finish(base, tmp_path):
     assert lib.conn().execute("SELECT COUNT(*) FROM photos WHERE filename='IMG_8100.JPG'").fetchone()[0] == 1
     w = _get(url, "/api/phones/wifi")
     assert w["in_library"] == 1 and w["on"]
+
+
+# ------------------------------------------------------------------ pieces, many files, whole years
+def test_wifi_big_file_in_pieces_resumes_from_the_last_piece(wifi):
+    lib, rx = wifi
+    t = rx.token
+    big = os.urandom(20 * 1024 * 1024 + 123)
+    piece = 8 * 1024 * 1024
+    q = f"name=IMG_9100.MOV&size={len(big)}&modified=1746515289000&piece=1"
+    st, raw = _req(rx, "POST", f"/{t}/upload?{q}&offset=0", big[:piece])
+    assert st == 200 and json.loads(raw) == {"outcome": "partial", "offset": piece}
+    assert rx.added == 0 and not os.path.exists(os.path.join(lib.drive_root, "From phones", "iPhone"))
+    # the phone page was closed and opened again: check says where to carry on
+    st, raw = _req(rx, "POST", f"/{t}/check", json.dumps([{"name": "IMG_9100.MOV", "size": len(big), "modified": 1746515289000}]))
+    assert json.loads(raw)["files"][0]["offset"] == piece
+    assert _req(rx, "POST", f"/{t}/upload?{q}&offset=0", big[:10])[0] == 409  # never written twice
+    st, raw = _req(rx, "POST", f"/{t}/upload?{q}&offset={piece}", big[piece:2 * piece])
+    assert json.loads(raw)["offset"] == 2 * piece
+    st, raw = _req(rx, "POST", f"/{t}/upload?{q}&offset={2 * piece}", big[2 * piece:])
+    r = json.loads(raw)
+    assert st == 200 and r["outcome"] == "added", raw
+    with open(lib.abs_path(r["path"]), "rb") as f:
+        assert f.read() == big
+    # without piece=1 a short body is still refused (the old page, or a mistake)
+    assert _req(rx, "POST", f"/{t}/upload?name=b.jpg&size=99&offset=0", b"abc")[0] == 400
+
+
+def test_wifi_hundreds_of_photos_three_at_a_time(wifi, tmp_path):
+    """Ben picked 100 photos and waited: the computer side must keep up with a few hundred without slowing down."""
+    lib, rx = wifi
+    t = rx.token
+    n = 300
+    src = str(tmp_path / "one.jpg")
+    _img(src, (90, 30, 160), exif_date="2023:03:04 05:06:07")
+    base = open(src, "rb").read()
+    # each one a different picture as far as the fingerprint goes: change bytes at the end of the file
+    blobs = [base + i.to_bytes(4, "big") * 256 for i in range(n)]
+    done = []
+    lock = threading.Lock()
+
+    def worker(ids):
+        c = http.client.HTTPConnection(rx.ip, rx.port, timeout=20)
+        for i in ids:
+            c.request("POST", f"/{t}/upload?name=IMG_{i:04d}.JPG&size={len(blobs[i])}&offset=0&piece=1", body=blobs[i],
+                      headers={"Host": f"{rx.ip}:{rx.port}", "User-Agent": IPHONE})
+            r = c.getresponse()
+            body = r.read()
+            with lock:
+                done.append((r.status, json.loads(body)))
+        c.close()
+
+    t0 = time.time()
+    ths = [threading.Thread(target=worker, args=(range(k, n, 3),)) for k in range(3)]
+    for th in ths:
+        th.start()
+    for th in ths:
+        th.join(120)
+    took = time.time() - t0
+    assert len(done) == n and all(s == 200 and d["outcome"] == "added" for s, d in done), done[:3]
+    assert rx.added == n and len(set(d["path"] for _, d in done)) == n
+    assert took < 60, took  # about 2-5 s on a laptop; the phone's Wi-Fi is the slow part, not the computer
+    files = os.listdir(os.path.join(lib.drive_root, "From phones", "iPhone", "2023-03"))
+    assert len(files) == n
+
+
+def test_shortcut_sends_whole_years(wifi, tmp_path):
+    lib, rx = wifi
+    t = rx.token
+    assert _req(rx, "GET", f"/{t}/start")[0] == 404  # no years chosen yet
+    st, raw = _req(rx, "POST", f"/{t}/plan", json.dumps({"session": "pg1", "years": [2021, "2019", "x", 1800]}))
+    assert st == 200, raw
+    p = json.loads(raw)
+    assert p == {"shortcut": "Send to Kinshelf", "input": rx.url, "years": [2019, 2021]}
+    assert _req(rx, "GET", f"/{t}/start")[1] == b"January 1, 2019"
+    assert _req(rx, "GET", f"/{t}/end")[1] == b"January 1, 2022"
+    assert _req(rx, "POST", f"/{t}/plan", json.dumps({"years": []}))[0] == 400
+    # the Shortcut found 3
+    assert _req(rx, "GET", f"/{t}/note?phase=sending&total=3")[1] == b"ok"
+    sc = next(x for x in rx.status()["phones"] if x["shortcut"])
+    assert sc["total"] == 3 and sc["phase"] == "sending" and sc["label"] == "Whole years 2019 to 2021 (Shortcut)"
+    # one by one: ask, then send (a photo comes without its extension, and as a chunked body)
+    jpg = _photo_bytes(tmp_path, "x.jpg", color=(1, 2, 3), date="2019:07:04 15:22:01")
+    taken = "2019-07-04T15:22:01-07:00"
+    assert _req(rx, "GET", f"/{t}/have?name=IMG_0042&taken={taken}")[1] == b"no"
+    s = socket.create_connection((rx.ip, rx.port))
+    body = b"".join(f"{len(jpg[i:i + 5000]):x}\r\n".encode() + jpg[i:i + 5000] + b"\r\n" for i in range(0, len(jpg), 5000))
+    s.sendall((f"POST /{t}/upload?via=shortcut&name=IMG_0042&taken={taken} HTTP/1.1\r\nHost: {rx.ip}:{rx.port}\r\n"
+               f"User-Agent: Shortcuts/1 CFNetwork Darwin iPhone\r\nTransfer-Encoding: chunked\r\n\r\n").encode() + body + b"0\r\n\r\n")
+    resp = b""
+    while b"}" not in resp:
+        resp += s.recv(4096)
+    s.close()
+    assert b"200 OK" in resp, resp
+    r = json.loads(resp.split(b"\r\n\r\n", 1)[1])
+    assert r["outcome"] == "added" and r["path"].endswith("/2019-07/IMG_0042.jpg"), r
+    # asked again (the Shortcut was run a second time): it's there
+    assert _req(rx, "GET", f"/{t}/have?name=IMG_0042&taken={taken}")[1] == b"yes"
+    # a HEIC named like a JPG keeps its real type; something that isn't a photo is skipped, not an error
+    heic = b"\x00\x00\x00\x18ftypheic" + os.urandom(5000)
+    st, raw = _req(rx, "POST", f"/{t}/upload?via=shortcut&name=IMG_0043.JPG&taken=Jul%204,%202019%20at%203:30%20PM", heic)
+    r = json.loads(raw)
+    assert st == 200 and r["path"].endswith("IMG_0043.heic"), raw
+    st, raw = _req(rx, "POST", f"/{t}/upload?via=shortcut&name=notes", b"hello there")
+    assert st == 200 and json.loads(raw)["outcome"] == "skipped"
+    # a photo already in the library (same name, same minute) is never asked for
+    row = lib.conn().execute("SELECT filename, taken_at FROM photos WHERE taken_at IS NOT NULL LIMIT 1").fetchone()
+    lib.close()
+    from urllib.parse import quote
+
+    assert _req(rx, "GET", f"/{t}/have?name={quote(os.path.splitext(row[0])[0])}&taken={row[1]}")[1] == b"yes"
+    _req(rx, "GET", f"/{t}/note?phase=done")
+    sc = next(x for x in rx.status()["phones"] if x["shortcut"])
+    assert sc["phase"] == "done" and sc["sent"] == 2 and sc["have"] == 2 and sc["skipped"] == 1
+    # the phone page that asked for these years sees the Shortcut's progress too
+    side = json.loads(_req(rx, "POST", f"/{t}/state", json.dumps({"session": "pg1"}))[1])
+    assert side["shortcut"]["sent"] == 2 and side["shortcut"]["phase"] == "done"
+    assert rx.added == 2
+
+
+def test_loose_dates_and_file_types():
+    assert phones._loose_date("2019-07-04T15:22:01-07:00") == "2019-07-04T15:22:01"
+    assert phones._loose_date("2019-07-04T15:22+01:00") == "2019-07-04T15:22:00"
+    assert phones._loose_date("Jul 4, 2019 at 3:22:01\u202fPM") == "2019-07-04T15:22:01"
+    assert phones._loose_date("July 4, 2019 at 3:22 PM") == "2019-07-04T15:22:00"
+    assert phones._loose_date("") is None and phones._loose_date("soon") is None
+    assert phones.sniff_ext(b"\xff\xd8\xff\xe0") == ".jpg"
+    assert phones.sniff_ext(b"\x00\x00\x00\x18ftypmif1") == ".heic"
+    assert phones.sniff_ext(b"\x00\x00\x00\x14ftypqt  ") == ".mov"
+    assert phones.sniff_ext(b"\x00\x00\x00\x18ftypisom") == ".mp4"
+    assert phones.sniff_ext(b"hello") is None
+
+
+def test_import_only_the_chosen_years(setup):
+    lib, card = setup
+    src = _source(lib)
+    d = os.path.join(card, "DCIM", "100APPLE")
+    _img(os.path.join(d, "IMG_0500.JPG"), (40, 50, 60), exif_date="2019:01:02 03:04:05")
+    from datetime import datetime
+
+    ts = datetime(2019, 1, 2, 3, 4, 5).timestamp()
+    os.utime(os.path.join(d, "IMG_0500.JPG"), (ts, ts))
+    items = src.list_items()
+    summary = phones.classify(lib, src.device_key, items, src.fingerprint)
+    years = {y["year"]: y["count"] for y in summary["years"]}
+    assert years == {"2024": 4, "2019": 1}, summary["years"]
+    new = [i for i in items if i.status == "new"]
+    only = phones.only_years(new, ["2024"])
+    # the Live Photo's clip and edit file come along with their photo
+    assert sorted(i.name for i in only) == ["IMG_0001.AAE", "IMG_0001.JPG", "IMG_0001.MOV", "IMG_0002.JPG", "IMG_0003.MOV"]
+    assert [i.name for i in phones.only_years(new, [2019])] == ["IMG_0500.JPG"]
+    assert phones.only_years(new, []) == []

@@ -545,6 +545,10 @@ def phones_post(path: str, body: dict) -> dict:
                 label = str(body.get("name") or "").strip() or phones.phone_names(lib).get(lst.source.device_key) or lst.source.name
                 label = phones.device_folder(label)
                 items = [i for i in lst.items if i.status == "new"]
+                if isinstance(body.get("years"), list):  # only the years the family ticked
+                    items = phones.only_years(items, body["years"])
+                    if not items:
+                        raise ApiError(409, "Tick at least one year to import.")
                 if not items:
                     raise ApiError(409, "Everything on it is in your library already.")
                 phones.save_options(lib, dest)

@@ -2,6 +2,14 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.11.0 — 2026-12-21
+
+You can now import whole years of photos at a time. When a phone is plugged in (or a memory card), the page lists the new photos by year and you tap the years to leave out, so the Import button brings in just 2019, or 2015 to 2018. From an iPhone over Wi-Fi, a web page can't look through the photo library, so the phone page now offers Send whole years: choose the years and the Shortcuts app finds every photo and video taken in them and sends them one at a time, skipping what the computer already has, with no picking by hand and no extra space needed on the phone. Big videos over Wi-Fi now go in 8 MB pieces, so a dropped connection or a locked screen costs one piece instead of the whole video.
+
+- Send whole years needs a small Shortcut made once on the iPhone; the phone page shows the steps. Its progress (how many it found, how many are sent, how many were already there) shows on the phone page and on the computer, like the photo picker's.
+- Running the Shortcut again carries on where it stopped: what already came is skipped.
+- On Android, Send whole years points to the cable import, which now picks by year.
+
 ## 2.10.0 — 2026-12-21
 
 Kinshelf can now import photos and videos straight from an iPhone, an Android phone, a camera or a memory card: press Import from phone at the top of the window, plug the phone in (or pick Over Wi-Fi) and press one Import button. It copies only what isn't in your library yet, so plugging the same phone in again offers just the new photos, and a photo already on the drive under another name is never added twice. Photos land in From phones › the phone's name › one folder per month, Live Photos keep their video and editing files next to them, nothing is ever overwritten and nothing is ever deleted from the phone. When it's done, the new photos are already in the library, with See them and Organize these into folders one click away.

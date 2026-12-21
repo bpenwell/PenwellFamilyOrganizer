@@ -76,3 +76,8 @@ header.top button.phones-btn { white-space: nowrap; }
 .ph-phone-done { border-color: var(--accent); }
 .ph-active-list { margin: 4px 0; }
 .ph-inlib { margin-top: 6px; }
+.ph-years { margin: 8px 0 12px; }
+.ph-year-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.ph-year { display: inline-flex; gap: 6px; align-items: baseline; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line-strong, var(--line)); background: var(--chip); cursor: pointer; }
+.ph-year span { font-size: 12px; opacity: .75; }
+.ph-year[aria-pressed="false"] { background: transparent; opacity: .55; text-decoration: line-through; }

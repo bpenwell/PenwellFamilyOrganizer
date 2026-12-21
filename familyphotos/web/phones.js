@@ -202,8 +202,33 @@ async function phPreview(el, sourceId, box, refresh) {
   const grid = h('div', { class: 'ph-grid' }, p.sample.map((s) => h('div', { class: 'ph-tile', title: `${s.name}${s.date ? ' · ' + fmtDate(s.date) : ''}` },
     p.thumbs && s.kind === 'photo' ? h('img', { src: `/api/phones/thumb?source=${encodeURIComponent(sourceId)}&key=${encodeURIComponent(s.key)}`, alt: '', loading: 'lazy' })
       : h('span', { class: 'ph-tile-name' }, s.kind === 'video' ? '▶ ' : '', s.name))));
+  // which years to bring in (all ticked to start with): Ben imports a phone a few whole years at a time
+  const years = p.years || [];
+  const picked = new Set(years.map((y) => y.year));
+  const yearName = (y) => (y === 'unknown' ? 'Date unknown' : y);
+  const goLabel = () => {
+    const ys = years.filter((y) => picked.has(y.year));
+    const n = ys.reduce((a, y) => a + y.count, 0);
+    const b = ys.reduce((a, y) => a + y.bytes, 0);
+    if (!n) return 'Tick at least one year';
+    return `Import ${plural(n, 'photo or video', 'photos and videos')}` + (ys.length < years.length ? ` from ${ys.length === 1 ? yearName(ys[0].year) : plural(ys.length, 'year')} (${fmtBytes(b)})` : '');
+  };
+  const yearBox = years.length > 1 ? h('div', { class: 'ph-years' },
+    h('div', { class: 'small' }, h('b', {}, 'Which years? '), h('span', { class: 'muted' }, 'Tap a year to leave it out. '),
+      h('button', { class: 'link small', onclick: () => { years.forEach((y) => picked.add(y.year)); syncYears(); } }, 'All'), ' · ',
+      h('button', { class: 'link small', onclick: () => { picked.clear(); syncYears(); } }, 'None')),
+    h('div', { class: 'ph-year-list' }, years.map((y) => h('button', { class: 'ph-year', 'data-year': y.year, 'aria-pressed': 'true',
+      title: fmtBytes(y.bytes), onclick: () => { if (picked.has(y.year)) picked.delete(y.year); else picked.add(y.year); syncYears(); } },
+    h('b', {}, yearName(y.year)), h('span', {}, y.count.toLocaleString()))))) : null;
+  function syncYears() {
+    if (yearBox) yearBox.querySelectorAll('.ph-year').forEach((b) => b.setAttribute('aria-pressed', picked.has(b.dataset.year) ? 'true' : 'false'));
+    go.textContent = goLabel();
+    go.disabled = !picked.size;
+  }
   const go = h('button', { class: 'primary big ph-go', onclick: async (e) => {
-    const st = await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/phones/import', { source: sourceId, dest: dest.value, name: name.value })));
+    const req = { source: sourceId, dest: dest.value, name: name.value };
+    if (yearBox && picked.size < years.length) req.years = [...picked];
+    const st = await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/phones/import', req)));
     if (!st) return;
     PH.dismissed = false;
     phProgress(box.querySelector('.ph-body') || el, box);
@@ -214,7 +239,8 @@ async function phPreview(el, sourceId, box, refresh) {
       h('div', { class: 'muted' }, p.already ? `${plural(p.already, 'photo or video', 'photos and videos')} on ${p.label} ${p.already === 1 ? 'is' : 'are'} already in your library and won't be copied again. ` : '', again)),
     p.vault_locked ? h('div', { class: 'ph-warn small ph-vault' }, 'Your hidden photos are locked, so Kinshelf can\'t tell whether any of these are hidden ones. ',
       'If you hid photos that are still on this phone, unlock Hidden photos (Manage › Hidden photos) first, then press Look again.') : null,
-    p.months.length > 1 ? h('div', { class: 'ph-months small' }, p.months.slice(0, 18).map((m) => h('span', { class: 'pill' }, `${m.month === 'Date unknown' ? m.month : fmtMonth(m.month)} · ${m.count.toLocaleString()}`))) : null,
+    yearBox,
+    !yearBox && p.months.length > 1 ? h('div', { class: 'ph-months small' }, p.months.slice(0, 18).map((m) => h('span', { class: 'pill' }, `${m.month === 'Date unknown' ? m.month : fmtMonth(m.month)} · ${m.count.toLocaleString()}`))) : null,
     grid,
     p.new > p.sample.length ? h('div', { class: 'small muted' }, `The newest ${p.sample.length} of ${p.new.toLocaleString()} are shown.`) : null,
     h('details', { class: 'ph-where-box' }, h('summary', {}, 'Where they go: ', where),
@@ -222,6 +248,7 @@ async function phPreview(el, sourceId, box, refresh) {
       h('label', { class: 'ph-row' }, h('span', {}, 'Folder for this phone'), name),
       h('p', { class: 'small muted' }, 'Inside, one folder per month the photos were taken. Live Photos keep their video and editing files next to them. Nothing is ever overwritten. After copying you can file them into your own folders with Organize folders.')),
     h('div', { class: 'row' }, go));
+  syncYears();
 }
 
 const fmtMonth = (ym) => {
@@ -317,7 +344,8 @@ function phWifiPhone(p, w) {
   if (p.phase === 'sending') {
     const pct = p.bytes_total ? Math.min(100, (p.bytes_sent / p.bytes_total) * 100) : 0;
     const bar = h('div', { class: 'bar big' }, h('i', { style: { width: `${pct.toFixed(1)}%` } }));
-    const line = `Receiving ${Math.min(n, p.sent + 1).toLocaleString()} of ${n.toLocaleString()} from ${who}`;
+    if (p.shortcut && !p.total) return card('', pulse(), `The Shortcut on ${who} is looking for the photos…`);
+    const line = `Receiving ${Math.min(n, p.sent + 1).toLocaleString()} of ${n.toLocaleString()} from ${who}` + (p.shortcut && p.label ? ` · ${p.label}` : '');
     const sub = [`${fmtBytes(p.bytes_sent)} of ${fmtBytes(p.bytes_total)}`,
       p.secs_left != null ? `about ${phSecs(p.secs_left)} left` : 'working out the time left…',
       p.have ? `${p.have.toLocaleString()} already here` : '', p.failed ? `${p.failed} failed` : ''].filter(Boolean).join(' · ');
