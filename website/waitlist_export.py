@@ -1,0 +1,69 @@
+"""Export the platform waitlists (Mac, Linux, iPhone and iPad, Android) to a CSV you can mail from.
+
+    python website/waitlist_export.py                         every platform, from AWS (stack KinshelfSite)
+    python website/waitlist_export.py --platform linux -o linux.csv
+    python website/waitlist_export.py --table <name>          a table name instead of the stack's output
+    python website/waitlist_export.py --local                 the local test site's list (website/.local)
+
+AWS mode uses your own AWS credentials (`aws configure`), read-only: it looks up the stack's
+WaitlistTableName output and reads the table. Columns: platform, email, joined (UTC), consent.
+"""
+import argparse
+import csv
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE / "backend"))
+
+from kinshelf_web.store import DynamoStore, FileStore  # noqa: E402
+from kinshelf_web.waitlist import PLATFORMS  # noqa: E402
+
+
+def table_from_stack(stack, region=None):
+    import boto3
+    cf = boto3.client("cloudformation", region_name=region)
+    outputs = cf.describe_stacks(StackName=stack)["Stacks"][0].get("Outputs", [])
+    for o in outputs:
+        if o["OutputKey"] == "WaitlistTableName":
+            return o["OutputValue"]
+    sys.exit(f"Stack {stack} has no WaitlistTableName output yet. Deploy it first, or pass --table.")
+
+
+def write_csv(rows, out):
+    w = csv.writer(out)
+    w.writerow(["platform", "email", "joined", "consent"])
+    for r in rows:
+        joined = time.strftime("%Y-%m-%d %H:%M", time.gmtime(r.get("joined_at", 0)))
+        w.writerow([PLATFORMS.get(r["platform"], r["platform"]), r["email"], joined, r.get("consent", "")])
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--platform", choices=sorted(PLATFORMS), help="only this platform's list")
+    p.add_argument("-o", "--out", help="CSV file to write (default: print it)")
+    p.add_argument("--stack", default="KinshelfSite", help="CloudFormation stack name (default KinshelfSite)")
+    p.add_argument("--table", help="the waitlist table's name, instead of looking it up")
+    p.add_argument("--region", help="AWS region (default: your AWS settings)")
+    p.add_argument("--local", action="store_true", help="read the local test site's website/.local/store.json")
+    a = p.parse_args(argv)
+    if a.local:
+        store = FileStore(HERE / ".local" / "store.json")
+    else:
+        import boto3
+        if a.region:
+            boto3.setup_default_session(region_name=a.region)
+        store = DynamoStore("unused", a.table or table_from_stack(a.stack, a.region))
+    rows = store.waitlist(a.platform)
+    if a.out:
+        with open(a.out, "w", newline="", encoding="utf-8") as f:
+            write_csv(rows, f)
+    else:
+        write_csv(rows, sys.stdout)
+    counts = {PLATFORMS[k]: sum(r["platform"] == k for r in rows) for k in PLATFORMS}
+    print(f"{len(rows)} on the waitlist: " + ", ".join(f"{n} {k}" for k, n in counts.items()), file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

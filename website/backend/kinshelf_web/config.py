@@ -32,6 +32,7 @@ class Settings:
     store: str = "memory"            # memory | file | dynamodb
     store_path: str = ""             # file store
     table: str = ""                  # dynamodb table name
+    waitlist_table: str = ""         # dynamodb table for the platform waitlists (keys platform, email)
     mail: str = "outbox"             # outbox | ses
     mail_from: str = "Kinshelf <hello@example.com>"
     outbox_dir: str = ""
@@ -79,6 +80,7 @@ def from_env(env=None):
         store=env.get("KINSHELF_STORE", "memory"),
         store_path=env.get("KINSHELF_STORE_PATH", ""),
         table=env.get("KINSHELF_TABLE", ""),
+        waitlist_table=env.get("KINSHELF_WAITLIST_TABLE", ""),
         mail=env.get("KINSHELF_MAIL", "outbox"),
         mail_from=env.get("KINSHELF_MAIL_FROM", "Kinshelf <hello@example.com>"),
         outbox_dir=env.get("KINSHELF_OUTBOX_DIR", ""),
