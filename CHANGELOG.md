@@ -24,6 +24,7 @@ On Check Claude's suggestions, the buttons at the top of a card now act only on 
 - Keeping or removing a whole card can be undone from the note that appears, and Undo after a single Keep now puts the photo back to check instead of keeping it.
 - The Undo button on those notes works again (the note let clicks pass through it).
 - A card never changes a tag someone already decided, even if the page was open for a while.
+- New logo: a family photo handed down into an open hand. It shows on the app's window, taskbar and desktop shortcut, at the top of every page and in the browser tab, with a simpler drawing at small sizes so it stays clear.
 
 ## 2.12.0 — 2026-12-21
 
