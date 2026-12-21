@@ -374,14 +374,18 @@ def review_items(lib: Library, limit: int = 200) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-def review_groups(lib: Library, grp: str | None = None, per_group: int = 60) -> dict:
-    """Unsure suggestions grouped by tag, biggest groups first, with a few photos each."""
+def review_groups(lib: Library, grp: str | None = None, per_group: int = 60, tag_id: int | None = None) -> dict:
+    """Unsure suggestions grouped by tag, biggest groups first, with a few photos each (only that tag's
+    group with tag_id: the page asks for it to show the next photos after a card's shown ones are done)."""
     c = lib.conn()
     ensure_undo_schema(c)
     where, args = f"pt.status='review' AND {LIVE_PHOTO}", []
     if grp:
         where += " AND t.grp=?"
         args.append(grp)
+    if tag_id is not None:
+        where += " AND t.id=?"
+        args.append(int(tag_id))
     total = review_count(c)
     by_group = {r[0]: r[1] for r in c.execute(
         "SELECT t.grp, COUNT(*) FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id JOIN photos p ON p.id=pt.photo_id"
@@ -429,29 +433,46 @@ def review_groups(lib: Library, grp: str | None = None, per_group: int = 60) -> 
 
 
 def review_decide(lib: Library, decisions: list[dict]) -> int:
-    """decisions: [{photo_id, tag_id, accept: bool}] or [{tag_id, accept, all: true}] for every photo with that tag.
-    A single "Remove" is remembered in tag_undo, so the page can offer Undo."""
+    """decisions: [{photo_id, tag_id, accept: bool}] for one photo, [{tag_id, accept, photo_ids: [...]}] for the
+    photos shown on a card, or [{tag_id, accept, all: true}] for every photo still waiting with that tag.
+    Only photos whose tag is still waiting to be checked change. Every decision is remembered in tag_undo
+    (what the tag was before), so the page can offer Undo for one photo or for a whole batch."""
     c = lib.conn()
     ensure_undo_schema(c)
     n = 0
     for d in decisions:
         status = "ok" if d.get("accept") else "rejected"
+        tag_id = int(d["tag_id"])
         if d.get("all"):
-            cur = c.execute(
-                "UPDATE photo_tags SET status=?, source='user', updated_at=? WHERE tag_id=? AND status='review'"
-                " AND photo_id IN (SELECT id FROM photos p WHERE " + LIVE_PHOTO + ")",
-                (status, now(), d["tag_id"]),
-            )
+            ids = [r[0] for r in c.execute(
+                "SELECT pt.photo_id FROM photo_tags pt JOIN photos p ON p.id=pt.photo_id"
+                f" WHERE pt.tag_id=? AND pt.status='review' AND {LIVE_PHOTO}", (tag_id,))]
+        elif "photo_ids" in d:
+            ids = [int(i) for i in d.get("photo_ids") or []]
         else:
-            if status == "rejected":
-                _keep_undo(c, d["photo_id"], d["tag_id"])
+            ids = [int(d["photo_id"])]
+        for pid in ids:
+            # a batch only touches tags that are still waiting: never one the family already decided
+            if "photo_id" not in d:
+                r = c.execute("SELECT 1 FROM photo_tags pt JOIN photos p ON p.id=pt.photo_id WHERE pt.photo_id=?"
+                              f" AND pt.tag_id=? AND pt.status='review' AND {LIVE_PHOTO}", (pid, tag_id)).fetchone()
+                if not r:
+                    continue
+            _keep_undo(c, pid, tag_id)
             cur = c.execute(
                 "UPDATE photo_tags SET status=?, source='user', updated_at=? WHERE photo_id=? AND tag_id=?",
-                (status, now(), d["photo_id"], d["tag_id"]),
+                (status, now(), pid, tag_id),
             )
-        n += cur.rowcount
+            n += cur.rowcount
     c.commit()
     return n
+
+
+def put_back_many(lib: Library, tag_id: int, photo_ids: list[int]) -> dict:
+    """Undo a batch decision from the review page: each tag goes back to how it was before."""
+    for pid in photo_ids:
+        put_back(lib, int(pid), int(tag_id))
+    return {"remaining": review_count(lib.conn())}
 
 
 def refresh(lib: Library, import_first: bool = True) -> dict:

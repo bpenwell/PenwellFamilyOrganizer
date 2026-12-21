@@ -2,6 +2,15 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.10.1 — 2026-12-21
+
+On Check Claude's suggestions, the buttons at the top of a card now act only on the photos the card shows. Before, "Keep all" kept the tag on every photo waiting with it, so a card showing 60 photos could change 300. The buttons now say how many they change ("Keep on these 60"), the card says "Showing 60 of 300 photos", and once those are done the next photos come in by themselves.
+
+- Deciding for every photo at once, including ones you haven't seen, is still there as "Decide for all 300 photos…", and it asks first with the real number.
+- Keeping or removing a whole card can be undone from the note that appears, and Undo after a single Keep now puts the photo back to check instead of keeping it.
+- The Undo button on those notes works again (the note let clicks pass through it).
+- A card never changes a tag someone already decided, even if the page was open for a while.
+
 ## 2.10.0 — 2026-12-21
 
 Kinshelf can now import photos and videos straight from an iPhone, an Android phone, a camera or a memory card: press Import from phone at the top of the window, plug the phone in (or pick Over Wi-Fi) and press one Import button. It copies only what isn't in your library yet, so plugging the same phone in again offers just the new photos, and a photo already on the drive under another name is never added twice. Photos land in From phones › the phone's name › one folder per month, Live Photos keep their video and editing files next to them, nothing is ever overwritten and nothing is ever deleted from the phone. When it's done, the new photos are already in the library, with See them and Organize these into folders one click away.
