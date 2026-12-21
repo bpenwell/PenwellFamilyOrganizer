@@ -15,7 +15,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import (__version__, bestshot, blur, changelog, claude_tags, crop, datefix, diag, drives, dupes, faces, inventory, jobs, livephotos, merge,
+from . import (__version__, bestshot, blur, changelog, claude_tags, crop, datefix, diag, drives, dupes, faces, inventory, jobs, licensing, livephotos, merge,
                metadata, paths, people, posters, search, sharpen, thumbcache, transcribe, updater, vault, videos)
 from .catalog import Library
 from .scanner import ScanJob
@@ -1009,6 +1009,8 @@ class Handler(BaseHTTPRequestHandler):
                 if self.headers.get("X-Family-Photos") != "1":
                     raise ApiError(403, "Missing app header.")
                 body = self._body()
+                if not licensing.allowed(path):  # the free Viewer looks; organizing needs a key (licensing.py)
+                    return self._json({"error": licensing.NEEDED, "licence_needed": True}, 402)
                 with jobs.user_action():  # background jobs hold back while the family's change is saved
                     try:
                         return self._post(path, body)
@@ -1088,6 +1090,9 @@ class Handler(BaseHTTPRequestHandler):
                 "scan": STATE.scan.status() if STATE.scan else None,
                 "last_volume_id": paths.settings().get("last_volume_id"),
             })
+        if path == "/api/licence":
+            licensing.refresh_revoked(background=True)
+            return self._json(licensing.status())
         if path == "/api/diagnostics":
             lib = STATE.lib
             from . import phones
@@ -1295,6 +1300,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(updater.UPDATER.start_install(restart_into))
             except RuntimeError as e:
                 raise ApiError(409, str(e))
+        if path.startswith("/api/licence/"):
+            try:
+                if path == "/api/licence/key":
+                    return self._json(licensing.save_key(str(body.get("key") or "")))
+                if path == "/api/licence/remove":
+                    return self._json(licensing.remove_key())
+                if path == "/api/licence/override":
+                    return self._json(licensing.set_override(str(body.get("mode") or "")))
+                if path == "/api/licence/refresh":
+                    licensing.refresh_revoked(force=True)
+                    return self._json(licensing.status())
+            except ValueError as e:
+                raise ApiError(400, str(e))
         if path == "/api/jobs/mem-limit":
             return self._json({"limit": jobs.set_mem_limit(int(body.get("limit", jobs.DEFAULT_MEM_LIMIT)))})
         if path == "/api/jobs/limit":

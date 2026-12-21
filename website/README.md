@@ -93,7 +93,9 @@ the `cryptography` package.
 * For the app and support: `GET /api/licences/public-key`, `POST /api/licences/check {key}`.
 
 Make the real signing key once with `python website/make_licence_key.py` (it prints the AWS command to
-store it). Nothing in the app reads keys yet; that is the next app change once pre-orders justify it.
+store it). The app side (offline check, the free Viewer lock, the admin override until keys go on sale) is
+`familyphotos/licensing.py`; the contract between the two is [docs/licensing.md](../docs/licensing.md).
+`python website/issue_key.py you@example.com` signs a key by hand (yourself, testers, gifts).
 
 ## How it fits together
 

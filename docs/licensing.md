@@ -1,0 +1,129 @@
+# Hand-Down Drive product keys: design (website + app)
+
+How Hand-Down Drive is sold and unlocked. The website half is built (`website/backend/kinshelf_web`, see
+[website/README.md](../website/README.md) › Licence keys); the app half is `familyphotos/licensing.py`.
+This page is the contract between the two.
+
+## The model: signed keys checked offline, no accounts
+
+Paying emails the buyer a **product key**, a short text signed by the website. The app checks it with a
+public key built into the exe, on the computer, with no login and no network.
+
+Why this and not a login or online activation:
+
+* **The product outlives the shop.** Hand-Down Drive is for a drive that gets handed down. A key keeps working
+  with no internet and even if the website, the AWS account or the company is gone. A login can't promise that.
+* **Families hate passwords.** No account, no password reset, nothing to forget. The keys page opens from an
+  emailed link.
+* **Least data held.** The site stores an email per key and nothing else about the family. No photo, name or
+  device ever reaches it.
+* **Cheap and simple to run.** Signing happens once per sale; the app never calls the site to work.
+* **The cost:** an offline check can't stop someone sharing a key or patching the exe. For a $39–69
+  family product that's an acceptable loss; the free Viewer and the 30-day refund already set an honest tone.
+
+Rejected: accounts with login (password and session plumbing on both sides, the app breaks when the site
+does); online activation per PC (a server dependency for every install, and support load when a PC dies).
+If key sharing turns out to matter, the optional activation call below can be added without changing keys.
+
+## What is free and what a key unlocks
+
+| | Viewer (free, no key) | Personal / Family key |
+| --- | --- | --- |
+| Open and scan a drive, browse by year, person, place, event | ✓ | ✓ |
+| Search, On this day, stories, play home videos, Similar photos | ✓ | ✓ |
+| Turn a photo for viewing, look at hidden photos with the passcode | ✓ | ✓ |
+| App updates, activity, pause and stop jobs | ✓ | ✓ |
+| Tag, name faces, people details, fix dates, Claude tagging | | ✓ |
+| Duplicates, blurry, archive, delete, crop, sharpen | | ✓ |
+| Import from phone, Organize folders, hide photos, speech to text | | ✓ |
+
+The app enforces this on the server: every `POST` not in `licensing.FREE_POSTS` (or under `/api/jobs/`)
+answers **402** `{"error", "licence_needed": true}` when the computer isn't unlocked, and the page opens the
+"Organizing needs a product key" dialog. `GET`s are never locked. A new endpoint is locked until it is
+added to `FREE_POSTS` on purpose, so a forgotten one fails closed.
+
+Seats: Personal is 1 key, Family is 5 (buyer + 4 sent by email). Each key says `pcs: 2`; the app shows it
+but doesn't count computers (honour system, see "Possible later").
+
+## The key
+
+```
+KS1.<payload>.<signature>                     base64url, no padding
+payload  {"by":"","email":"ann@example.com","id":"k7m2q9xd4b","issued":"2026-12-20","pcs":2,
+          "role":"owner","tier":"family","v":1}     compact JSON, sorted keys
+signature  Ed25519 over b"kinshelf-licence-v1\n" + payload
+```
+
+`role` is `owner` (bought it) or `family` (sent by an owner, `by` = owner's email). `v` must be 1; a
+future format gets a new prefix (`KS2`), and the app keeps reading `KS1`.
+
+## Website endpoints
+
+All exist today and deploy with the `HandDownDriveSite` stack (CloudFront `/api/*` → Lambda). No new routes or
+infra are needed for the app.
+
+| Endpoint | Who calls it | What |
+| --- | --- | --- |
+| `GET /api/tiers` | site | prices and seats from `tiers.json` |
+| `POST /api/checkout` → Stripe → `POST /api/stripe/webhook` | site, Stripe | pay; webhook signs and emails the key |
+| `POST /api/link`, `POST /api/session`, `GET /api/account`, `POST /api/signout` | keys page | emailed sign-in link, 30-day page session |
+| `POST /api/invites`, `/api/invites/resend`, `/api/invites/remove` | keys page (Family owner) | send, resend, take back a family key |
+| `GET /api/licences/public-key` | support, build check | `{algorithm, public_key, format}` |
+| `GET /api/licences/revoked` | **the app**, weekly | `{"revoked": [key ids]}`: refunds, lost disputes, taken-back family keys |
+| `POST /api/licences/check {key}` | support | `{valid, revoked, claims}` |
+
+Data (DynamoDB, `store.py`): a user item per email (`role`, `licences[]` with id, key, tier, order, revoked;
+owners also `members[]`, `invites_allowed`, `tier`); an order item per checkout; a revoked-ids item. Secrets
+in SSM: `/kinshelf/licence-signing-key`, `/kinshelf/session-key`, the Stripe pair.
+
+## The app side (`familyphotos/licensing.py`)
+
+* **Where the key lives:** `settings.json` in the app data folder (`%LOCALAPPDATA%\FamilyPhotos`), never
+  on the drive. Copying the drive for family hands down the photos, not the buyer's key; each family member
+  enters their own (Family plan) or uses the free Viewer.
+* **Check:** `read_key` verifies the signature with `PUBLIC_KEY_HEX` (the `cryptography` package, already a
+  dependency for hidden photos). Spaces and line breaks pasted from an email are ignored.
+* **Revoked keys:** when `SITE_URL` is set and a key is saved, the app fetches `/api/licences/revoked` in the
+  background at most once a week and keeps the list in `settings.json`. Offline or site down: the last list
+  stays and nothing else changes. With `SITE_URL` empty the app never goes online for keys.
+* **Levels** (`GET /api/licence`): `admin` (override), `licensed` (genuine, not revoked key), `viewer`.
+* **Page:** Manage › More tools › Product key (`web/licence.js`): the level, the key's plan and email,
+  paste/replace/remove, links to buy and to the keys page once `SITE_URL` is set, and the admin override.
+* **App endpoints:** `GET /api/licence`; `POST /api/licence/key {key}`, `/api/licence/remove`,
+  `/api/licence/override {mode: auto|off}`, `/api/licence/refresh`.
+
+## Admin override
+
+So the app works today, before the website sells anything, with everything unlocked.
+
+| Mode | Where it's set | Effect |
+| --- | --- | --- |
+| `auto` (default) | nothing set, or Manage › Product key, or `settings.json` `licence_override` | everything unlocked **while the app has no public key built in**; once a release carries one, `auto` unlocks nothing |
+| `off` | the same places, or `KINSHELF_LICENCE_OVERRIDE=off` | the real thing: Viewer unless there's a key. Use it to see what a family without a key sees |
+| `on` | `KINSHELF_LICENCE_OVERRIDE=on`, **from source only** | everything unlocked always; ignored by the released exe |
+
+Why it's safe to leave in: `auto` turns itself off when keys go on sale, the page can only choose `auto` or
+`off`, and nothing in a released exe can force `on` or swap the public key (`KINSHELF_LICENCE_PUBLIC_KEY`
+and `KINSHELF_SITE_URL` are also honoured from source only, for tests and the local test site).
+
+After launch, Ben unlocks his own copies with a real key: buy one, or sign one with
+`website/issue_key.py` (offline, uses the signing key; not on the site's records, so no keys page).
+
+## Going live (app)
+
+1. `python website/make_licence_key.py` once; store the private key in SSM (see `infra/README.md`) and offline.
+2. Paste the public key into `familyphotos/licensing.py` `PUBLIC_KEY_HEX` and the site address into
+   `SITE_URL`. Check it matches `GET <site>/api/licences/public-key`.
+3. Sign a key for yourself (`website/issue_key.py`) or buy one, and enter it in the new build before release.
+4. Release. From that version on, computers without a key are in the Viewer.
+
+To try the whole loop before then, run from source against the local test site:
+`KINSHELF_LICENCE_PUBLIC_KEY=<public key printed for website/.local/licence-signing-key.txt>`
+`KINSHELF_SITE_URL=http://localhost:8080 python run_app.py`.
+
+## Possible later (not built)
+
+* `POST /api/licences/activate {key, device}` → `{ok, used, allowed}`: count computers per key (`pcs`).
+  The app would call it once when a key is entered and keep working if the site doesn't answer.
+* Short-lived signed "revoked list" so a cached list can't be edited (today a person can delete it from
+  `settings.json`, the same as never going online).
