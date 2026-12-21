@@ -2,14 +2,6 @@
 
 Each version starts with a short summary, most important change first.
 
-## 2.14.1 — 2026-12-21
-
-The bar at the bottom now keeps count when you sort faces quickly. Name one group, set another aside and move on: it says which change it's on and what that change is, such as "Reminiscing… 1/2 · Naming 12 faces Alex", then "2/2 · Setting 3 faces aside". Faces and groups you've dealt with dim at once, so you can pick the next ones without waiting. The page redraws once, after the last change.
-
-- Changes are saved one after the other, in the order you made them. If you close the window while some are still waiting, it asks first.
-- Faces already being saved are no longer part of the next selection. Before, pressing a second button quickly could change the first faces again.
-- If a change doesn't save, its faces go back to being selected.
-
 ## 2.14.0 — 2026-12-21
 
 New: carry Hand-Down Drive on the photo drive itself. Manage › App on this drive puts the app at the top of the drive, so the drive opens on any Windows computer with a double-click on HandDownDrive.exe and nothing to install. Started from the drive, the app opens that drive's library straight away, even on a computer it has never seen, and updates itself on the drive so every computer gets the new version. If the drive is pulled out and plugged back in under another letter, the app finds it again by itself instead of showing file errors.

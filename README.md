@@ -84,7 +84,9 @@ FAMILYPHOTOS_ROOTS=/tmp/sample python -m familyphotos
 app's own settings folder.
 
 Every push to `main` builds `HandDownDrive.exe` on GitHub Actions, runs the tests on Windows, and publishes it
-as the release for the version in `familyphotos/__init__.py`. Bump `__version__` to start a new release.
+as the release for the version in `familyphotos/__init__.py`. The version and
+`CHANGELOG.md` are updated by that build from the notes in `changes/`, so a pull request adds a note there and never
+bumps the version itself (see `changes/README.md`).
 
 The logo is `familyphotos/web/logo.svg` (with `favicon.svg`, the simpler drawing used at 32 px and below);
 the whole brand kit (lockups, one-colour mark, share card) is in `brand/`. After changing the logo,
