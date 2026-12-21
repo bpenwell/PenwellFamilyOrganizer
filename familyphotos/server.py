@@ -372,6 +372,21 @@ def manage_summary(lib: Library) -> dict:
         out["organize"] = reorganize.waiting(lib)
     except Exception:
         out["organize"] = None
+    # the guided steps on the Manage page: faces still to name and events Claude wants checked
+    try:
+        c = lib.conn()
+        r = c.execute(
+            f"SELECT COUNT(DISTINCT CASE WHEN {faces.UNNAMED} AND cluster_id IS NOT NULL THEN cluster_id END) g,"
+            " SUM(person_source='suggested') s FROM faces f WHERE status='ok'").fetchone()
+        out["faces_groups"], out["faces_guesses"] = r[0] or 0, r[1] or 0
+        if lib.meta_get("faces_enabled", "0") != "1" and not (r[0] or r[1]):
+            raise LookupError("faces aren't turned on")
+    except Exception:  # faces never turned on: the step stays off the checklist
+        out["faces_groups"] = out["faces_guesses"] = None
+    try:
+        out["events_review"] = lib.conn().execute("SELECT COUNT(*) FROM events WHERE status='review'").fetchone()[0]
+    except Exception:
+        out["events_review"] = None
     return out
 
 

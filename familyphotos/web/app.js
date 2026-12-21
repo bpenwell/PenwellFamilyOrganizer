@@ -892,7 +892,8 @@ function renderView() {
   if (UNDER_MANAGE[S.view]) {
     // a page that opens from Manage: a way back above it
     const inner = h('div', { class: 'under-manage' });
-    put(v, h('div', { class: 'crumb' }, h('button', { class: 'link back', onclick: () => openTab('manage') }, '‹ Manage')), inner);
+    const guide = typeof manageGuide === 'function' ? manageGuide(S.view) : null;  // manage.js: step, what's left, next
+    put(v, guide || h('div', { class: 'crumb' }, h('button', { class: 'link back', onclick: () => openTab('manage') }, '‹ Manage')), inner);
     return views[S.view](inner);
   }
   views[S.view](v);
@@ -1815,6 +1816,7 @@ function storyDialog(d, after, existing) {
 // ---------------------------------------------------------------- events
 async function viewEvents(v) {
   const status = h('select', {}, [['', 'All events'], ['untagged', 'Not tagged yet'], ['review', 'Needs a check'], ['tagged', 'Tagged by Claude'], ['confirmed', 'Confirmed']].map(([k, l]) => h('option', { value: k }, l)));
+  if (S.eventsStatus) { status.value = S.eventsStatus; S.eventsStatus = null; }  // Manage's "Check event names" step
   const box = h('div', { class: 'events' }, h('div', { class: 'muted' }, 'Loading…'));
   put(v, h('main', { class: 'content' },
     regroupPanel(),
@@ -2184,56 +2186,21 @@ function toolCard(t, m, cards) {
   h('span', { class: 'tool-text' }, h('b', {}, t.title), h('span', { class: 'muted small' }, t.blurb), st));
 }
 
-let manageSummary = {};
 async function viewManage(v) {
   const tool = TOOLS.find((t) => t.key === S.tool && t.render && (!t.available || t.available()));
   if (tool) {
     const body = h('div', { class: 'tool-body' });
+    // a step of the Manage checklist gets the guide bar (step, what's left, next step); other tools a way back
+    const guide = typeof manageGuide === 'function' ? manageGuide(tool.key) : null;
     put(v, h('main', { class: 'content manage-tool' },
-      h('div', { class: 'tool-head' },
-        h('button', { class: 'link back', onclick: () => { S.tool = null; renderView(); } }, '‹ Manage'),
+      h('div', { class: 'tool-head' + (guide ? ' guided' : '') },
+        guide || h('button', { class: 'link back', onclick: () => { S.tool = null; renderView(); } }, '‹ Manage'),
         tool.ownHead ? null : h('h2', {}, tool.title)),
       body));
     tool.render(body);
     return;
   }
-  S.tool = null;
-  const box = h('div', { class: 'manage-sections' });
-  put(v, h('main', { class: 'content manage' },
-    h('h2', { class: 'manage-title' }, 'Manage'),
-    h('p', { class: 'muted manage-sub' }, 'Things that want your attention come first. Everything else is folded away under More tools.'),
-    box));
-  const draw = (m) => {
-    const cards = {};
-    const shown = TOOLS.filter((t) => !t.available || t.available());
-    const act = shown.filter((t) => (t.group === 'act' || t.key === 'updates') && toolWaiting(t, m));
-    // Organize folders waits under "Run when you need to" until new photos arrive outside the organized folder
-    const runIdle = (t) => t.key === 'organize' && !toolWaiting(t, m);
-    const run = shown.filter((t) => t.group === 'run' || runIdle(t));
-    const more = shown.filter((t) => (t.group === 'more' && !(t.key === 'updates' && toolWaiting(t, m))) || (t.group === 'act' && !toolWaiting(t, m) && !runIdle(t)));
-    const moreBox = h('details', { class: 'more-tools', open: PREF.get('moreTools', false) },
-      h('summary', {}, h('span', {}, 'More tools'), h('span', { class: 'muted small' }, ` ${more.length} · nothing waiting in these`)),
-      h('div', { class: 'tool-cards' }, more.map((t) => toolCard(t, m, cards))));
-    moreBox.addEventListener('toggle', () => PREF.set('moreTools', moreBox.open));
-    put(box,
-      h('div', { class: 'place-cards' }, PLACES.map(([k, icon, title, blurb, status, count]) =>
-        h('button', { class: 'place-card' + (count() ? ' waiting' : ''), 'data-place': k, onclick: () => openTab(k) },
-          h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, icon),
-          h('span', { class: 'tool-text' }, h('b', {}, title), h('span', { class: 'muted small' }, blurb),
-            h('span', { class: 'tool-status small' + (count() ? ' todo' : '') }, status()))))),
-      h('h3', { class: 'manage-group' }, 'Needs your attention'),
-      act.length ? h('div', { class: 'tool-cards' }, act.map((t) => toolCard(t, m, cards)))
-        : h('div', { class: 'all-clear' }, '✓ Nothing waiting. Duplicates, blurry photos and fixed dates are all taken care of.'),
-      h('h3', { class: 'manage-group' }, 'Run when you need to'),
-      h('div', { class: 'tool-cards' }, run.map((t) => toolCard(t, m, cards))),
-      moreBox);
-  };
-  draw(manageSummary);
-  refreshLib().then(() => api('/api/manage')).then((m) => {
-    manageSummary = m || {};
-    if (S.view !== 'manage' || S.tool || !box.isConnected) return;
-    draw(manageSummary);
-  }).catch(() => {});
+  manageHub(v);  // manage.js: Next up, the checklist, Library and tools
 }
 
 // ---------------------------------------------------------------- dates, duplicates, deleting
