@@ -875,10 +875,16 @@ def _move_new(src: str, dst: str) -> None:
 
 
 def clean_staging(path: str) -> None:
-    """Leftovers of an import that was stopped or cut off (our own temporary copies, never family files)."""
-    if not os.path.isdir(path) or os.path.basename(path) != STAGING:
+    """Leftovers of an import that was stopped or cut off (our own temporary copies, never family files).
+    `path` is one import's folder inside the staging folder; the staging folder goes too once it's empty."""
+    parent = os.path.dirname(path)
+    if os.path.basename(parent) != STAGING:
         return
     shutil.rmtree(path, ignore_errors=True)
+    try:
+        os.rmdir(parent)
+    except OSError:
+        pass  # a Wi-Fi import is using it too
 
 
 # ------------------------------------------------------------------ listing (a phone with thousands of photos takes a while)
@@ -974,7 +980,7 @@ class Importer:
         self.result = {"added": 0, "dupes": 0, "errors": [], "phase": "copying", "folder": self.placer.base_rel,
                        "folders": [], "files": len(self.items), "bytes": total, "source": source.name,
                        "scan": None, "error_id": None}
-        self.staging = os.path.join(self.lib.abs_path(dest_rel), STAGING)
+        self.staging = os.path.join(self.lib.abs_path(dest_rel), STAGING, "cable")
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     @staticmethod
@@ -1015,6 +1021,7 @@ class Importer:
         state = "done"
         dev = self.source.device_key
         try:
+            clean_staging(self.staging)  # left from an import the app was closed in the middle of
             os.makedirs(self.staging, exist_ok=True)
             done_bytes = 0
             for it, staged, err in self.source.fetch(self.items, self.staging, self.ctl):
@@ -1212,11 +1219,7 @@ class WifiReceiver:
             pass
         self.ctl.finish("done" if reason in ("finished", "closed", "idle") else "stopped",
                         f"Received {self.added:,} photos and videos")
-        shutil.rmtree(self.staging, ignore_errors=True)  # half-sent files: the phone still has them
-        try:
-            os.rmdir(os.path.dirname(self.staging))
-        except OSError:
-            pass
+        clean_staging(self.staging)  # half-sent files: the phone still has them
         self.lib.close()
         if self.on_stop is not None:
             try:
