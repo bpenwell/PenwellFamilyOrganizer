@@ -246,6 +246,10 @@ class Library:
                 if "priority" not in cols:  # favorites (1) and low priority (-1) for searches (v2.6)
                     c.execute("ALTER TABLE photos ADD COLUMN priority INTEGER NOT NULL DEFAULT 0")
                     c.commit()
+                if "live" not in cols:  # iPhone Live Photos: the photo has a short clip beside it (v2.7)
+                    from .livephotos import ensure_schema as _live_schema
+
+                    _live_schema(c)
                 if "archived_from" not in cols:  # Archive tab (v2.1)
                     from .archive import ensure_schema as _archive_schema
 

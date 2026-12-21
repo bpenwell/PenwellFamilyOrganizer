@@ -32,7 +32,7 @@ import re
 import threading
 from datetime import datetime
 
-from . import jobs
+from . import jobs, livephotos
 from .catalog import Library, now
 
 PLAN_PREFIX = "reorganize-"
@@ -70,8 +70,10 @@ VIDEOS = "Videos"
 # which year folder it belongs in: those keep their old folder name under "Date unknown"
 GUESSED_DATES = {"folder", "suspect", "file"}
 # files that belong to a photo and move with it: edit notes, iPhone edits, video thumbnails and camera RAW
-# files shot alongside a JPEG (Hand-Down Drive doesn't list RAW files, so they would be left behind)
-SIDECAR_EXTS = (".xmp", ".aae", ".thm", ".cr2", ".cr3", ".nef", ".arw", ".dng", ".orf", ".rw2", ".raf")
+# files shot alongside a JPEG (Hand-Down Drive doesn't list RAW files, so they would be left behind), and an iPhone Live
+# Photo's clip (IMG_1.MOV beside IMG_1.HEIC; livephotos.py keeps it out of the catalog, while a real video of the
+# same name is in the catalog and so never taken for a sidecar)
+SIDECAR_EXTS = (".xmp", ".aae", ".thm", ".cr2", ".cr3", ".nef", ".arw", ".dng", ".orf", ".rw2", ".raf", ".mov", ".mp4")
 _BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
 _SKIP_TOP = {"system volume information", "$recycle.bin", "recycler", "found.000"}
@@ -310,6 +312,9 @@ def _sidecars(disk: _Disk, r, catalog_paths: dict[str, int], taken: set[str]) ->
     folder, fn = _split(r["path"])
     stem = os.path.splitext(fn)[0].lower()
     want = {fn.lower() + e for e in SIDECAR_EXTS} | {stem + e for e in SIDECAR_EXTS}
+    o_stem = livephotos._orig_stem(stem)
+    if o_stem:  # IMG_O1.AAE: the iPhone's recipe for the unedited photo
+        want.add(o_stem + ".aae")
     out = []
     for low, real in disk.names(folder).items():
         rel = _join(folder, real)
@@ -319,6 +324,8 @@ def _sidecars(disk: _Disk, r, catalog_paths: dict[str, int], taken: set[str]) ->
 
 
 def _sidecar_name(sidecar: str, old_name: str, new_name: str) -> str:
+    if (livephotos._orig_stem(os.path.splitext(old_name)[0]) or "\0").lower() == os.path.splitext(sidecar)[0].lower():
+        return livephotos.new_name(sidecar, old_name, new_name)
     if sidecar.lower().startswith(old_name.lower()):
         return new_name + sidecar[len(old_name):]
     old_stem, new_stem = os.path.splitext(old_name)[0], os.path.splitext(new_name)[0]

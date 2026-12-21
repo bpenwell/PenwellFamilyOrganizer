@@ -27,7 +27,7 @@ import zipfile
 
 from PIL import Image, ImageOps
 
-from . import aimark, paths
+from . import aimark, metadata, paths  # noqa: F401  (metadata lets Pillow open HEIC photos)
 from .catalog import Library, now
 
 TOOL_URL = ("https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/"

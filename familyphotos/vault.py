@@ -46,7 +46,7 @@ import uuid
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from . import jobs, paths
+from . import jobs, livephotos, paths
 from .catalog import Library, now
 
 FOLDER = "Vault"
@@ -501,6 +501,15 @@ def hide_one(lib: Library, key: bytes, pid: int) -> dict:
             if os.path.isfile(cand):
                 extras.append(cand)
         extras += glob.glob(os.path.join(lib.lib_dir, "transcripts", f"*[[]{pid}].srt"))
+        # an iPhone Live Photo's clip and edit files are sealed with it (and checked like the photo)
+        comps = livephotos.companions(lib, r["path"], c)
+        comp_meta = []
+        for n, p in enumerate(comps):
+            part = os.path.join(folder, f"comp-{n}")
+            _, csha = seal_file(key, lib.abs_path(p), part, f"{entry}/comp-{n}")
+            if _sha_of_sealed(key, part, f"{entry}/comp-{n}") != csha:
+                raise VaultError("The hidden copy didn't read back the same, so the photo was left where it was.")
+            comp_meta.append({"file": f"comp-{n}", "path": p})
         extra_meta = []
         for n, p in enumerate(extras):
             seal_file(key, p, os.path.join(folder, f"extra-{n}"), f"{entry}/extra-{n}")
@@ -520,7 +529,7 @@ def hide_one(lib: Library, key: bytes, pid: int) -> dict:
         meta = {
             "version": 1, "entry": entry, "hidden_at": now(), "sha256": sha, "size": size,
             "photo": {k: _enc(v) for k, v in dict(r).items()}, "tables": tables, "tags": tags, "stories": stories,
-            "thumb": has_thumb, "extras": extra_meta,
+            "thumb": has_thumb, "extras": extra_meta, "companions": comp_meta,
         }
         seal_file(key, json.dumps(meta).encode("utf-8"), os.path.join(folder, "meta"), f"{entry}/meta")
     except BaseException:
@@ -539,6 +548,7 @@ def hide_one(lib: Library, key: bytes, pid: int) -> dict:
                   " AND status NOT IN ('missing','archived')) WHERE id=?", (r["event_id"], r["event_id"]))
     drive_rel = lambda p: os.path.relpath(p, lib.drive_root).replace(os.sep, "/")  # noqa: E731
     to_wipe = [r["path"]] + ([drive_rel(thumb_abs)] if has_thumb else []) + [drive_rel(p) for p in extras]
+    to_wipe += comps + [drive_rel(p) for p in livephotos.cached_clips(lib, pid)]
     c.executemany("INSERT OR IGNORE INTO vault_wipe(path, at) VALUES (?,?)", [(p, now()) for p in to_wipe])
     c.commit()
     for rel in to_wipe:
@@ -699,6 +709,13 @@ def put_back(lib: Library, key: bytes, entry: str) -> dict:
             s.pop("id", None)
             s["target_key"] = rel
             _insert(c, "stories", s)
+        for x in m.get("companions", []):  # a Live Photo's clip and edit files, named after the photo again
+            dst_x = lib.abs_path(livephotos.new_name(x["path"], m["photo"]["path"], rel))
+            if not os.path.exists(dst_x):
+                os.makedirs(os.path.dirname(dst_x), exist_ok=True)
+                with open(dst_x, "wb") as f:
+                    for piece in open_sealed(key, os.path.join(folder, x["file"]), f"{entry}/{x['file']}"):
+                        f.write(piece)
         for x in m.get("extras", []):
             dst_x = os.path.join(lib.lib_dir, *x["lib_rel"].split("/"))
             if not os.path.exists(dst_x):

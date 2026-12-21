@@ -2,13 +2,24 @@
 
 Each version starts with a short summary, most important change first.
 
-## 2.9.0 — 2026-12-21
+## 2.10.0 — 2026-12-21
 
 Kinshelf is now called Hand-Down Drive, a name that says what it is for: a family drive of photos, home videos and papers that you can copy and hand down, with every name and story going along. The new name shows in the window title, the top of the app and the downloaded file, which is now HandDownDrive.exe. Nothing else changes: your drives, tags, people, hidden photos, settings and catalog are all kept, and this update installs from the usual update card. A copy you already have keeps its file name (Kinshelf.exe or Family Photos.exe) after updating, so shortcuts keep working; you can rename it while the app is closed.
 
 - The README.txt written into a new drive's _PhotoLibrary folder now says to open HandDownDrive.exe (or Kinshelf.exe, Family Photos.exe on older copies).
 - Pictures sharpened with AI are now marked "Hand-Down Drive (Edited with AI)" in their file details.
 - Older copies running at the same time are still found and closed after an update, whatever they are called.
+
+## 2.9.0 — 2026-12-21
+
+iPhone Live Photos are now one photo in Kinshelf: the picture (HEIC or JPG) and the short clip the iPhone saves with it are kept together, marked LIVE in the grid, and the viewer plays the clip when you press LIVE (or L). The clips no longer show up as separate videos on the Videos tab, and archiving, putting back, deleting, hiding, organizing folders and writing fixed dates all take the clip along with its photo. HEIC photos from iPhones could already be scanned, searched and viewed; they can now also be cropped and turned. Nothing needs installing: the HEIC reader and the video converter come with Kinshelf.
+
+- The clip plays on any Windows computer: Kinshelf turns the iPhone's HEVC clip into a standard video the first time it's played and keeps that copy in the library folder.
+- iPhone edit files (.AAE) stay with their photo too.
+- When the same photo is there twice, as HEIC and as JPG, both show LIVE. Removing one leaves the clip with the other; it only goes when the last copy goes.
+- A video that happens to have the same name as a photo but is longer than a few seconds stays a video of its own.
+- Clips that an older version listed as videos are folded into their photo on the next scan; any tags or stories on them move to the photo.
+- Type "live photos" in the search box to see only Live Photos.
 
 ## 2.8.0 — 2026-12-21
 

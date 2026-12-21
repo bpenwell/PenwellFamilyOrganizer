@@ -43,6 +43,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     place), `plan` writes `plans/reorganize-<run>.json` (preview, nothing moves), `Reorganizer` job applies it
     (undo line in `plans/undo-reorganize-<run>.jsonl` before each move, `lineage.record`, sidecars along, never
     over another file) or undoes it; `meta.reorganize` keeps the options so new photos are counted on the Manage card
+  * `livephotos.py` iPhone Live Photos: IMG_1.HEIC/JPG + a short IMG_1.MOV (and IMG_1.AAE) are one photo. The scan
+    leaves the clip out of the catalog and sets `photos.live`; `companions()` finds the clip and edit files, and every
+    move, archive, put back, delete, hide and date rename takes them along (only with the last copy when HEIC and JPG
+    twins share a clip); `/media/<id>/live` plays it as H.264 cached in `_PhotoLibrary/live/`
   * `aimark.py` the "Edited with AI" corner label and EXIF note for AI-changed pictures
   * `blur.py` sharpness score from each preview, Manage › Blurry photos and filter; "it's fine" marks (`photos.blur_ok`)
   * `jobs.py` pause / resume / stop, processor limit and time left for every long job; `jobs.run` runs programs

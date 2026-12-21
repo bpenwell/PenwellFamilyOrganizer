@@ -15,7 +15,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import (__version__, bestshot, blur, changelog, claude_tags, crop, datefix, diag, drives, dupes, faces, inventory, jobs, merge,
+from . import (__version__, bestshot, blur, changelog, claude_tags, crop, datefix, diag, drives, dupes, faces, inventory, jobs, livephotos, merge,
                metadata, paths, people, posters, search, sharpen, thumbcache, transcribe, updater, vault, videos)
 from .catalog import Library
 from .scanner import ScanJob
@@ -451,6 +451,8 @@ def photo_detail(pid: int) -> dict:
     out["sharpened_from"] = sharpen.source_of(lib, pid) if r["kind"] == "photo" else None
     out["sharper_copies"] = sharpen.copies_of(lib, pid) if r["kind"] == "photo" else []
     out["archived"] = r["status"] == "archived"
+    # an iPhone Live Photo: the short clip beside it plays from the viewer
+    out["live"] = bool(r["kind"] == "photo" and livephotos.clip_of(lib, r["path"], c))
     if out["archived"]:  # archived photos can be looked at, put back or deleted, not changed
         out["can_crop"] = False
     out["can_sharpen"] = out["can_crop"] and not out["sharpened_from"]
@@ -854,7 +856,10 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/thumb/"):
                 return self._thumb(int(path.split("/")[2]), (params.get("s") or ["t"])[0])
             if path.startswith("/media/"):
-                return self._media(int(path.split("/")[2]))
+                parts = path.split("/")
+                if len(parts) == 4 and parts[3] == "live":  # an iPhone Live Photo's clip (livephotos.py)
+                    return self._live_clip(int(parts[2]))
+                return self._media(int(parts[2]))
             if path.startswith("/face/"):
                 return self._face(int(path.split("/")[2]))
             if path.startswith("/vault/"):  # a hidden photo, unsealed in memory while the vault is unlocked
@@ -1506,6 +1511,16 @@ class Handler(BaseHTTPRequestHandler):
         if r["ext"] == ".mov":
             ctype = "video/mp4"  # most phone .mov files play fine this way in Chrome/Edge
         self._send_file_range(p, ctype)
+
+    def _live_clip(self, pid: int):
+        lib = STATE.require_lib()
+        c = lib.conn()
+        r = c.execute("SELECT path, kind FROM photos WHERE id=?", (pid,)).fetchone()
+        clip = livephotos.clip_of(lib, r["path"], c) if r and r["kind"] == "photo" else None
+        if not clip or not os.path.isfile(lib.abs_path(clip)):
+            raise ApiError(404, "This photo has no Live clip.")
+        f, ctype = livephotos.playable(lib, pid, lib.abs_path(clip))
+        self._send_file_range(f, ctype, {"Cache-Control": "private, max-age=3600"})
 
     def _send_file_range(self, p: str, ctype: str, extra: dict | None = None):
         def read(start, length):
