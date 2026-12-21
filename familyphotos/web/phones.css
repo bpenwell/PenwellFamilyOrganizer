@@ -16,6 +16,8 @@ button.ph-source.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--a
 .ph-source-icon { font-size: 22px; }
 .ph-waiting, .ph-warn { padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 10%, var(--panel)); margin: 6px 0; }
 .ph-waiting b { display: block; margin-bottom: 2px; }
+.ph-waiting .ph-state { font-weight: 400; color: var(--muted); }
+.ph-waiting button { margin-top: 6px; }
 .ph-warn ul { margin: 6px 0 0; padding-left: 20px; }
 .ph-none, .ph-reading, .ph-connected, .ph-active { display: flex; gap: 10px; align-items: center; padding: 10px 0; flex-wrap: wrap; }
 .ph-reading .small { flex-basis: 100%; }
@@ -69,3 +71,10 @@ header.top button.phones-btn { white-space: nowrap; }
 .ph-ips button { margin: 2px 4px; }
 .ph-url { font-size: 12px; }
 @media (max-width: 1100px) { header.top button.phones-btn .ph-btn-long { display: none; } }
+.ph-phone { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); margin: 6px 0; }
+.ph-phone .ph-pulse { margin-right: 6px; }
+.ph-phone .ph-warn { margin-top: 6px; }
+.ph-phone.ph-warn { border-color: var(--warn); }
+.ph-phone-done { border-color: var(--accent); }
+.ph-active-list { margin: 4px 0; }
+.ph-inlib { margin-top: 6px; }

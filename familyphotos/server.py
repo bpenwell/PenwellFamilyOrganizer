@@ -452,6 +452,27 @@ def _wifi_stopped(rx, folders: list[str]) -> None:
         rx.adding = False
 
 
+def _wifi_quiet(rx, folders: list[str], n: int) -> bool:
+    """The phone paused while sending over Wi-Fi: add what came in so far to the library now, so the photos
+    show up without waiting for Finish. False if a scan is already running (the receiver asks again later)."""
+    job = _phone_scan(folders) if folders else False
+    if not job:
+        return False
+    rx.scanning_now = True
+
+    def wait():
+        try:
+            t = getattr(job, "_thread", None)
+            while t is not None and t.is_alive():
+                t.join(0.5)
+            rx.library_done(n)
+        finally:
+            rx.scanning_now = False
+
+    threading.Thread(target=wait, daemon=True).start()
+    return True
+
+
 def phones_info() -> dict:
     """Import from phone: phones and cards found now, the options, and any import or Wi-Fi session."""
     from . import phones
@@ -558,6 +579,7 @@ def phones_post(path: str, body: dict) -> dict:
                     threading.Thread(target=_wifi_stopped, args=(rx, folders), daemon=True).start()
 
                 rx.on_stop = stopped
+                rx.on_quiet = lambda folders, n, rx=rx: _wifi_quiet(rx, folders, n)
                 STATE.wifi = rx.start()
             return STATE.wifi.status()
         if path == "/api/phones/wifi/stop":
@@ -1073,7 +1095,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(licensing.status())
         if path == "/api/diagnostics":
             lib = STATE.lib
-            text = diag.report(lib, STATE.drive, (params.get("error") or [None])[0])
+            from . import phones
+
+            extra = {"Phones on a cable": phones.USB.report()} if phones.usb_supported() else None
+            text = diag.report(lib, STATE.drive, (params.get("error") or [None])[0], extra=extra)
             return self._json({"text": text, "other_copies": diag.other_copies()})
         if path == "/api/jobs":
             m = jobs.memory_status()

@@ -143,7 +143,7 @@ def test_install_takes_the_newest_even_if_an_older_one_was_shown(fake):
     assert u.state == "restarting", u.error
 
 
-# ---- the rename to Kinshelf must not strand copies installed as 'Family Photos.exe'
+# ---- the renames (Family Photos > Kinshelf > Hand-Down Drive) must not strand older copies
 
 def _pick_before_rename(release):
     """pick_asset exactly as released up to 1.9.0, before the rename."""
@@ -157,19 +157,44 @@ def _pick_before_rename(release):
 
 
 def test_old_copies_pick_the_renamed_exe():
-    rel = {"assets": [{"name": "Kinshelf.exe"}]}
-    assert _pick_before_rename(rel)["name"] == "Kinshelf.exe"
-    assert updater.pick_asset(rel)["name"] == "Kinshelf.exe"
+    rel = {"assets": [{"name": "HandDownDrive.exe"}]}
+    assert _pick_before_rename(rel)["name"] == "HandDownDrive.exe"
+    assert updater.pick_asset(rel)["name"] == "HandDownDrive.exe"
     # a release that still carried both would hand old copies the old name, so releases carry one exe
-    both = {"assets": [{"name": "Family.Photos.exe"}, {"name": "Kinshelf.exe"}]}
-    assert updater.pick_asset(both)["name"] == "Kinshelf.exe"
+    both = {"assets": [{"name": "Family.Photos.exe"}, {"name": "HandDownDrive.exe"}]}
+    assert updater.pick_asset(both)["name"] == "HandDownDrive.exe"
     assert updater.pick_asset({"assets": [{"name": "Family.Photos.exe"}]})["name"] == "Family.Photos.exe"
 
 
-def test_release_workflow_publishes_one_kinshelf_exe():
+def _pick_kinshelf_era(release):
+    """pick_asset exactly as released in 2.0.0 to 2.8.0, while the app was called Kinshelf."""
+    exes = [a for a in release.get("assets") or [] if str(a.get("name", "")).lower().endswith(".exe")]
+    if not exes:
+        return None
+    for want in ("kinshelf", "family photos"):
+        for a in exes:
+            if a["name"].lower().replace(".", " ").startswith(want):
+                return a
+    return exes[0]
+
+
+def test_kinshelf_copies_pick_the_renamed_exe():
+    rel = {"assets": [{"name": "HandDownDrive.exe"}]}
+    assert _pick_kinshelf_era(rel)["name"] == "HandDownDrive.exe"
+    assert updater.pick_asset({"assets": [{"name": "Kinshelf.exe"}, {"name": "HandDownDrive.exe"}]})["name"] \
+        == "HandDownDrive.exe"
+
+
+def test_kinshelf_copies_are_seen_as_other_copies():
+    from familyphotos import diag
+
+    assert {"handdowndrive.exe", "kinshelf.exe", "family photos.exe"} <= set(diag._EXE_NAMES)
+
+
+def test_release_workflow_publishes_one_exe():
     wf = open(os.path.join(os.path.dirname(__file__), "..", ".github", "workflows", "build.yml"), encoding="utf-8").read()
     files = [ln.split(":", 1)[1].strip() for ln in wf.splitlines() if ln.strip().startswith("files:")]
-    assert files == ["dist/Kinshelf.exe"]
+    assert files == ["dist/HandDownDrive.exe"]
     assert '--icon "assets/kinshelf.ico"' in wf
 
 
@@ -186,7 +211,7 @@ def test_settings_folder_and_handover_names_survive_the_rename(monkeypatch):
 
 def test_update_from_old_name_keeps_the_file_name(fake):
     exe, new_exe, release = fake
-    release(name="Kinshelf.exe")
+    release(name="HandDownDrive.exe")
     u = updater.Updater()
     started = []
     u.start_install(lambda path: started.append(path))

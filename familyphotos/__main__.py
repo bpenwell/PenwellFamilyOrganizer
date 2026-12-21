@@ -1,4 +1,4 @@
-"""Start Kinshelf: run the local server and open it in the default browser."""
+"""Start Hand-Down Drive: run the local server and open it in the default browser."""
 from __future__ import annotations
 
 import argparse
@@ -49,7 +49,7 @@ def _setup_logging() -> None:
 
 
 def _already_running(port: int) -> bool:
-    """If Kinshelf is already open, bring its window forward instead of starting a second copy."""
+    """If Hand-Down Drive is already open, bring its window forward instead of starting a second copy."""
     import urllib.request
 
     try:
@@ -79,7 +79,7 @@ def _end_old_copy(wait: float = 20) -> None:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="Kinshelf")
+    ap = argparse.ArgumentParser(prog="Hand-Down Drive")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--no-window", action="store_true", help="no desktop window: serve only (tests) or use the browser")
@@ -89,7 +89,7 @@ def main(argv=None) -> int:
     import logging
 
     log = logging.getLogger("familyphotos")
-    log.info("Kinshelf %s starting%s", __version__, " after an update" if args.restart else "")
+    log.info("Hand-Down Drive %s starting%s", __version__, " after an update" if args.restart else "")
 
     if not args.restart and _already_running(args.port):
         log.info("already running: brought the open window forward")
@@ -118,7 +118,7 @@ def main(argv=None) -> int:
         threading.Thread(target=_end_old_copy, daemon=True).start()
     srv = make_server(port)
     url = f"http://127.0.0.1:{port}/"
-    print(f"Kinshelf {__version__} at {url}")
+    print(f"Hand-Down Drive {__version__} at {url}")
     no_window = args.no_window or os.environ.get("FAMILYPHOTOS_NO_WINDOW") or os.environ.get("FAMILYPHOTOS_NO_BROWSER")
     want_browser = not args.no_browser and not args.restart and not os.environ.get("FAMILYPHOTOS_NO_BROWSER")
     try:
@@ -142,7 +142,7 @@ def main(argv=None) -> int:
         if not no_window:
             srv.shutdown()  # the window was closed: stop serving (returns at once if already stopped)
         srv.server_close()
-        log.info("Kinshelf stopped")
+        log.info("Hand-Down Drive stopped")
     return 0
 
 

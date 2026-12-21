@@ -1,8 +1,8 @@
 """Windows CI check of a real in-app update: the built exe downloads 'itself' from a fake release,
-swaps the file, restarts on the same port and cleans up. Run: python tests/smoke_update.py "dist/Kinshelf.exe"
+swaps the file, restarts on the same port and cleans up. Run: python tests/smoke_update.py "dist/HandDownDrive.exe"
 
 With a second exe, the first one is the installed copy and the second is the update it is offered:
-python tests/smoke_update.py "old/Family Photos.exe" "dist/Kinshelf.exe" checks that the last release from
+python tests/smoke_update.py "old/Family Photos.exe" "dist/HandDownDrive.exe" checks that the last release from
 before the rename finds, installs and restarts into the renamed exe, keeping its own file name and data folder.
 Either way the installed copy is named 'Family Photos.exe', like every install from before the rename.
 (Not collected by pytest.)"""
@@ -72,10 +72,10 @@ def main(src, new=None, window=False):
 
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
     base = f"http://127.0.0.1:{srv.server_address[1]}"
-    files["/dl/Kinshelf.exe"] = payload
+    files["/dl/HandDownDrive.exe"] = payload
     files["/latest"] = json.dumps({"tag_name": "v99.0.0", "body": "smoke", "html_url": base,
-                                   "assets": [{"name": "Kinshelf.exe", "size": len(payload),
-                                               "browser_download_url": base + "/dl/Kinshelf.exe",
+                                   "assets": [{"name": "HandDownDrive.exe", "size": len(payload),
+                                               "browser_download_url": base + "/dl/HandDownDrive.exe",
                                                "digest": "sha256:" + hashlib.sha256(payload).hexdigest()}]}).encode()
     threading.Thread(target=srv.serve_forever, daemon=True).start()
 
