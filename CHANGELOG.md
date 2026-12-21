@@ -11,6 +11,15 @@ New: Hand down a copy, the last step of Manage. Plug in a second drive, pick it,
 - It checks there's room before it starts, and says how much the copy needs.
 - When the checklist is all done, Next up offers Hand down a copy.
 
+## 2.13.3 — 2026-12-21
+
+Video titles are readable again in the dark look: the cards on the Videos tab kept their cream colour in dark mode, so the light writing on them disappeared, and they now turn dark like the rest of the page. A check of every page, dialog and suggestion list in both looks found a few more spots where writing was hard to read, and they are fixed too. A new automatic test now goes through the pages in the light and the dark look and fails if any writing is too faint for its background.
+
+- The search suggestions under the top search box showed pale writing on a pale list in the light look.
+- Files without a picture (PDFs, documents) in the gallery have a darker blank in dark mode, so their names can be read.
+- Passcode boxes for Hidden photos match the other boxes instead of showing up grey.
+- The "with approximate dates" note beside each month, finished steps on Manage and the ⓘ on A day from the past are a little darker in the light look.
+
 ## 2.13.2 — 2026-12-21
 
 Importing from a phone now carries on in the background. Once your phone has opened the import page you can go anywhere in Hand-Down Drive: the photos keep coming in, and the bar at the bottom of every page shows how many have arrived, how far along it is and about how long is left. When they're all in your library a note says how many were added, with a See them button. Before, leaving the Import from phone page turned Wi-Fi import off, even halfway through.
