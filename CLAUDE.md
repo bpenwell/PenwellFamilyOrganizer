@@ -36,6 +36,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `set_view_turns` remembers a turn for viewing only (`photos.view_turns`, turned preview, `/media` served turned), file untouched
   * `similar.py` Similar photos in the viewer, ranked from the dupes look fingerprints (numpy, cached per catalog change)
   * `sharpen.py` AI-sharpened copies (Real-ESRGAN, downloaded once to the app data folder), saved next to the original
+  * `vault.py` hidden photos: AES-256-GCM sealed files in `_PhotoLibrary/Vault/<random id>/` (data, thumb, meta, extras),
+    key wrapped by scrypt from the passcode and from a recovery code (`Vault/vault.json`), unlocked key in memory only
+    (`SESSION`, auto-lock), hide/put back/delete as a `VaultJob`; `vault_wipe` finishes an interrupted hide on open
   * `aimark.py` the "Edited with AI" corner label and EXIF note for AI-changed pictures
   * `blur.py` sharpness score from each preview, Manage › Blurry photos and filter; "it's fine" marks (`photos.blur_ok`)
   * `jobs.py` pause / resume / stop, processor limit and time left for every long job; `jobs.run` runs programs
@@ -48,7 +51,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `assets/` Kinshelf icon (`kinshelf.ico`, made from `web/logo.svg` by `tools/make_icons.py`)
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage hub `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),
     `people.js` the People page (face sorter, faces in the viewer, People details and map),
-    `suggest.js` search suggestions, `home.js` On this day, `keys.js` shortcuts, `gallery.js` tile size, `videos.js` Videos tab
+    `suggest.js` search suggestions, `vault.js` Hidden photos page and the hide/unlock dialogs, `home.js` On this day, `keys.js` shortcuts, `gallery.js` tile size, `videos.js` Videos tab
 * `docs/claude-tags-format.md` the contract for nightly tagging runs.
 * `website/` the Kinshelf marketing and purchase site (static `site/`, Python `backend/`, `dev_server.py` runs it
   locally with fake payments and email); `infra/` its AWS CDK stack. Separate from the app: they don't import
@@ -71,6 +74,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   `status NOT IN ('missing','archived')`, never just `!='missing'`. They stay in only on purpose: Similar
   photos, Duplicates (marked, never the suggested keeper) and the Archive page under Manage. The scan leaves them alone.
   Every review that removes photos goes through `deleteFlow` in app.js, which offers Archive or Delete for good.
+* Hidden photos (`vault.py`) must leave nothing readable on the drive: the file, preview, catalog rows (with
+  `secure_delete`), tile and face caches, stories.json and Claude's work files lose every trace, and the original is
+  wiped only after its sealed copy reads back the same. Never store the passcode, the recovery code or the key on disk.
+  `photos.priority` (1 favorite, 0 normal, -1 low) only orders searches (`search.ranked`); it never hides anything.
 * Fixed dates are saved in the catalog (`date_source = 'user'`) and queued in `date_fixes`. They reach the files
   only through Library › Write fixed dates (`datefix.py`): preview, confirmation, backups in `_PhotoLibrary/backups/`,
   undo file in `_PhotoLibrary/plans/`. Duplicates match on `content_key` (the JPEG image data), which those writes,

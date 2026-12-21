@@ -243,6 +243,9 @@ class Library:
                 if "view_turns" not in cols:  # a photo turned for viewing only, file untouched (v2.3)
                     c.execute("ALTER TABLE photos ADD COLUMN view_turns INTEGER NOT NULL DEFAULT 0")
                     c.commit()
+                if "priority" not in cols:  # favorites (1) and low priority (-1) for searches (v2.6)
+                    c.execute("ALTER TABLE photos ADD COLUMN priority INTEGER NOT NULL DEFAULT 0")
+                    c.commit()
                 if "archived_from" not in cols:  # Archive tab (v2.1)
                     from .archive import ensure_schema as _archive_schema
 

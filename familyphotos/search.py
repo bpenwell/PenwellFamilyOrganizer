@@ -30,6 +30,9 @@ DECADE_RX = re.compile(r"\b(?:the\s+)?(?:(18|19|20)(\d)0'?s|'?(\d)0s)\b", re.I)
 BLURRY_RX = re.compile(r"\b(?:blurry|blurred|blurriest|blury|out[ -]of[ -]focus|unfocused|fuzzy)\b", re.I)
 # "videos of Alex", "home movies 1996": only videos (the Videos tab, or the Photos tab with the Videos chip)
 VIDEO_RX = re.compile(r"\b(?:home\s+movies?|home\s+videos?|video\s+clips?|videos?|tapes?|vhs|camcorder)\b", re.I)
+# "favorite photos of Alex": the photos the family starred (photos.priority = 1)
+FAVORITE_RX = re.compile(r"\b(?:my\s+)?(?:favou?rites?|starred)\b", re.I)
+PRIORITY = {"favorite": 1, "normal": 0, "low": -1}  # photos.priority; searches rank favorites first, low ones last
 YEAR_RANGE_RX = re.compile(r"\b(18[5-9]\d|19\d\d|20[0-4]\d)\s*(?:-|to|through|until)\s*(18[5-9]\d|19\d\d|20[0-4]\d)\b")
 GROUP_LABEL = {
     "People": "person", "Places": "place", "Events": "event", "Occasions": "occasion",
@@ -155,6 +158,10 @@ def parse_query(lib: Library, q: str, correct: bool = False) -> list[dict]:
         chips.append({"type": "blurry", "label": "Blurry"})
         text = BLURRY_RX.sub(" ", text)
 
+    if FAVORITE_RX.search(text):
+        chips.append({"type": "priority", "level": 1, "label": "Favorites"})
+        text = FAVORITE_RX.sub(" ", text)
+
     if VIDEO_RX.search(text):
         chips.append({"type": "kind", "kind": "video", "label": "Videos"})
         text = VIDEO_RX.sub(" ", text)
@@ -258,6 +265,9 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
         elif ch["type"] == "kind":
             where.append("p.kind = ?")
             args.append(ch["kind"])
+        elif ch["type"] == "priority":
+            where.append("p.priority = ?")
+            args.append(int(ch["level"]))
         elif ch["type"] == "text":
             for w in ch["text"].split():
                 like = f"%{w}%"
@@ -303,6 +313,9 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
         where.append(blurry_sql())
     if params.get("gps"):
         where.append("p.lat IS NOT NULL")
+    if (params.get("priority") or [""])[0] in PRIORITY:
+        where.append("p.priority = ?")
+        args.append(PRIORITY[params["priority"][0]])
     if params.get("dupes"):
         where.append("p.quick_hash IN (SELECT quick_hash FROM photos WHERE status NOT IN ('missing','archived')"
                      " GROUP BY quick_hash HAVING COUNT(*) > 1)")
@@ -344,6 +357,8 @@ def find_photos(lib: Library, params: dict) -> dict:
         order_sql = f"p.quick_hash, p.taken_at {order}"
     else:
         order_sql = f"p.taken_at IS NULL, p.taken_at {order}, p.path"
+        if ranked(q):  # a search: favorites first, low priority last, by date within each
+            order_sql = "p.priority DESC, " + order_sql
     limit = min(int((params.get("limit") or ["300"])[0]), 1000)
     offset = int((params.get("offset") or ["0"])[0])
     c = lib.conn()
@@ -353,7 +368,7 @@ def find_photos(lib: Library, params: dict) -> dict:
     total = c.execute(f"SELECT COUNT(*) FROM photos p WHERE {where}", args).fetchone()[0]
     rows = c.execute(
         f"SELECT p.id, p.path, p.filename, p.kind, p.taken_at, p.date_source, p.width, p.height, p.thumb,"
-        f" p.status, p.view_turns FROM photos p WHERE {where} ORDER BY {order_sql} LIMIT ? OFFSET ?",
+        f" p.status, p.view_turns, p.priority FROM photos p WHERE {where} ORDER BY {order_sql} LIMIT ? OFFSET ?",
         args + [limit, offset],
     ).fetchall()
     out = {"total": total, "offset": offset, "items": [dict(r) for r in rows], "chips": chips}
@@ -371,6 +386,11 @@ def find_photos(lib: Library, params: dict) -> dict:
     if total == 0 and q.strip() and offset == 0:
         out["did_you_mean"] = suggest(lib, params, q)
     return out
+
+
+def ranked(q: str) -> bool:
+    """Searches (words typed in the box) rank by priority; browsing by date or folder stays in date order."""
+    return bool((q or "").strip())
 
 
 def _person_hits(persons: list[dict]) -> tuple[str, list]:
@@ -418,8 +438,8 @@ def _people_ranked(lib, params, rest, persons, some, limit, offset, order) -> di
     hits, hargs = _person_hits(persons)
     rows = c.execute(
         f"SELECT p.id, p.path, p.filename, p.kind, p.taken_at, p.date_source, p.width, p.height, p.thumb, p.status,"
-        f" p.view_turns, {hits} AS people_found FROM photos p WHERE {where} AND {hits} > 0"
-        f" ORDER BY people_found DESC, p.taken_at IS NULL, p.taken_at {order}, p.path LIMIT ? OFFSET ?",
+        f" p.view_turns, p.priority, {hits} AS people_found FROM photos p WHERE {where} AND {hits} > 0"
+        f" ORDER BY people_found DESC, p.priority DESC, p.taken_at IS NULL, p.taken_at {order}, p.path LIMIT ? OFFSET ?",
         hargs + args + hargs + [limit, offset],
     ).fetchall()
     return {"total": some["total"], "items": [dict(r) for r in rows]}
@@ -481,6 +501,7 @@ def facets(lib: Library, params: dict) -> dict:
         f" GROUP BY cam ORDER BY n DESC LIMIT 30",
         args,
     ).fetchall()
+    prio = {int(r[0]): r[1] for r in c.execute(f"SELECT p.priority, COUNT(*) FROM photos p WHERE {where} GROUP BY p.priority", args)}
     groups: dict[str, list] = {}
     for r in tags:
         groups.setdefault(r["grp"], []).append({"id": r["id"], "name": r["name"], "n": r["n"]})
@@ -489,6 +510,7 @@ def facets(lib: Library, params: dict) -> dict:
         "tags": groups,
         "cameras": [dict(r) for r in cameras],
         "kinds": [dict(r) for r in kinds],
+        "priority": {"favorite": prio.get(1, 0), "low": prio.get(-1, 0)},
         "videos_hidden": videos_hidden,
         "chips": chips,
     }

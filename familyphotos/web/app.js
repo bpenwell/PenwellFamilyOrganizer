@@ -34,7 +34,7 @@ const LOAD_WORDS = [[/^\/api\/photos/, 'Loading photos'], [/^\/api\/facets/, 'Lo
   [/^\/api\/blurry/, 'Loading blurry photos'], [/^\/api\/events/, 'Loading events'], [/^\/api\/(people|faces)/, 'Loading people'],
   [/^\/api\/review/, 'Loading things to review'], [/^\/api\/search|^\/api\/suggest/, 'Searching'], [/^\/api\/similar/, 'Finding similar photos'],
   [/^\/api\/photo\//, 'Loading photo details'], [/^\/api\/manage/, 'Loading']];
-const QUIET = /^\/api\/(jobs|delete|sharpen|scan|status|transcribe|update)(\?|$)/; // polling: never flashes the strip
+const QUIET = /^\/api\/(jobs|delete|sharpen|scan|status|transcribe|update|vault\/job)(\?|$)/; // polling: never flashes the strip
 const WORK = { pending: new Map(), seq: 0, job: null, timer: null };
 function loadWords(path, body) {
   if (body !== undefined) return 'Saving';
@@ -199,7 +199,7 @@ const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = se
 // ---------------------------------------------------------------- state
 const S = {
   lib: null, drive: null, view: 'photos', q: '', mode: 'search', tool: null,
-  f: { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null },
+  f: { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null, priority: null },
   order: 'desc', items: [], total: 0, tagNames: {}, selected: new Set(), lastClicked: null, tagsCache: null, facetsOpen: {},
 };
 const app = () => $('#app');
@@ -208,7 +208,7 @@ function queryString(extra = {}) {
   const p = new URLSearchParams();
   if (S.q) p.set('q', S.q);
   for (const t of S.f.tag) p.append('tag', t);
-  for (const k of ['year', 'kind', 'camera', 'event', 'folder']) if (S.f[k] != null) p.set(k, S.f[k]);
+  for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'priority']) if (S.f[k] != null) p.set(k, S.f[k]);
   for (const k of ['uncertain', 'untagged', 'gps', 'dupes', 'blurry']) if (S.f[k]) p.set(k, '1');
   p.set('order', S.order);
   if (S.q && S.peopleAny === S.q) p.set('people', 'any');
@@ -298,7 +298,7 @@ async function openDrive(d, btn) {
 }
 
 function resetFilters() {
-  S.q = ''; S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null };
+  S.q = ''; S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null, priority: null };
   S.selected.clear(); S.view = 'photos'; S.tagsCache = null;
 }
 
@@ -758,7 +758,7 @@ async function transcriptBox(it, video) {
 const TABS = [['photos', 'Photos'], ['videos', 'Videos'], ['manage', 'Manage']];
 const shownTabs = () => TABS.filter(([k]) => k !== 'videos' || typeof window.viewVideos === 'function');
 // Events, People and Review were tabs before 2.1: they still have their own address, but open from Manage
-const UNDER_MANAGE = { events: 'Events', people: 'People', review: 'Review', archive: 'Archive' };
+const UNDER_MANAGE = { events: 'Events', people: 'People', review: 'Review', archive: 'Archive', vault: 'Hidden photos' };
 const tabOf = (view) => (UNDER_MANAGE[view] ? 'manage' : view);
 // Older addresses (bookmarks, Back) for tabs that now live elsewhere
 const OLD_TABS = { dupes: ['manage', 'dupes'], blurry: ['manage', 'blurry'], library: ['manage', 'library'], places: ['people', 'places'] };
@@ -866,6 +866,7 @@ function renderView() {
   if (S.view !== 'photos') { syncRoute(); shownKey = routeKey(location.hash); }
   const views = { photos: viewPhotos, events: viewEvents, people: viewPeople, review: viewReview, manage: viewManage, archive: viewArchive };
   if (typeof window.viewVideos === 'function') views.videos = (el) => window.viewVideos(el);
+  if (typeof window.viewVault === 'function') views.vault = (el) => window.viewVault(el);
   if (!views[S.view]) S.view = 'photos';
   if (UNDER_MANAGE[S.view]) {
     // a page that opens from Manage: a way back above it
@@ -889,7 +890,7 @@ function setSide(open) {
   if (b) b.classList.toggle('on', open);
 }
 function activeFilterCount() {
-  return S.f.tag.length + ['year', 'kind', 'camera', 'event', 'folder', 'uncertain', 'untagged', 'gps', 'dupes', 'blurry'].filter((k) => S.f[k]).length;
+  return S.f.tag.length + ['year', 'kind', 'camera', 'event', 'folder', 'priority', 'uncertain', 'untagged', 'gps', 'dupes', 'blurry'].filter((k) => S.f[k]).length;
 }
 
 function rememberSearch(q) {
@@ -997,6 +998,12 @@ async function loadFacets(attempt = 0) {
     }));
     section(g, rows, g);
   }
+  const pr = f.priority || {};
+  section('Priority', [
+    pr.favorite || S.f.priority === 'favorite' ? facet('★ Favorites', pr.favorite || 0, () => S.f.priority === 'favorite', () => toggle('priority', 'favorite'),
+      'Photos you starred. Searches show them first.') : null,
+    pr.low || S.f.priority === 'low' ? facet('Low priority', pr.low || 0, () => S.f.priority === 'low', () => toggle('priority', 'low'),
+      'Photos you set to low priority. Searches show them last.') : null].filter(Boolean), 'priority');
   section('Camera', f.cameras.filter((c) => c.cam).map((c) => facet(c.cam, c.n, () => S.f.camera === c.cam, () => toggle('camera', c.cam))), 'cam', 6);
   const flag = (k, label, title) => facet(label, null, () => !!S.f[k], () => { S.f[k] = !S.f[k]; refreshPhotos(); }, title);
   section('Check', [
@@ -1067,7 +1074,7 @@ function renderChips(chips, dym, people) {
       ` (${dym.total.toLocaleString()} ${dym.total === 1 ? 'item' : 'items'})?`));
   }
   for (const c of chips) {
-    const kind = c.type === 'tag' ? c.group : c.type === 'years' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' ? 'look' : c.type === 'kind' ? 'type' : 'words';
+    const kind = c.type === 'tag' ? c.group : c.type === 'years' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' ? 'look' : c.type === 'kind' ? 'type' : c.type === 'priority' ? 'level' : 'words';
     add(box, h('span', { class: 'chip' + (c.missing_birth_date ? ' warn' : ''), title: c.missing_birth_date ? 'Add a birth date on the People tab to search by age' : null },
       h('b', {}, kind), c.label));
   }
@@ -1075,6 +1082,7 @@ function renderChips(chips, dym, people) {
   if (S.f.year != null) filterChip(`Year ${S.f.year}`, () => { S.f.year = null; refreshPhotos(); });
   if (S.f.kind != null) filterChip({ photo: 'Photos', video: 'Videos', document: 'Documents' }[S.f.kind] || S.f.kind, () => { S.f.kind = null; refreshPhotos(); });
   if (S.f.camera != null) filterChip(`Camera: ${S.f.camera}`, () => { S.f.camera = null; refreshPhotos(); });
+  if (S.f.priority != null) filterChip(PRIORITY_LABEL[S.f.priority] || S.f.priority, () => { S.f.priority = null; refreshPhotos(); });
   for (const id of S.f.tag) filterChip(S.tagNames[id] || 'Tag', () => { S.f.tag = S.f.tag.filter((x) => x !== id); refreshPhotos(); });
   for (const [k, label] of [['uncertain', 'Approximate dates'], ['untagged', 'No tags yet'], ['gps', 'Has GPS'], ['dupes', 'Possible duplicates'], ['blurry', 'Blurry']]) {
     if (S.f[k]) filterChip(label, () => { S.f[k] = false; refreshPhotos(); });
@@ -1088,7 +1096,7 @@ function renderChips(chips, dym, people) {
   add(box, h('span', { class: 'spacer' }), total, order,
     any ? h('button', { class: 'link', onclick: () => { const q = $('header.top input[type=search]'); if (q) q.value = ''; S.q = ''; resetFilterOnly(); refreshPhotos(); } }, 'Clear all') : null);
 }
-function resetFilterOnly() { S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null }; }
+function resetFilterOnly() { S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null, priority: null }; }
 
 let loading = 0;      // the request number of the page load in flight, 0 when idle
 let observer;
@@ -1180,6 +1188,7 @@ function cell(it, idx) {
   const c = h('div', { class: 'cell' + (sel ? ' selected' : ''), tabindex: 0, 'data-idx': idx, title: `${it.filename}\n${fmtDate(it.taken_at, true)}` },
     it.thumb ? h('img', { src: thumbSrc(it.id, it.thumb), loading: 'lazy', decoding: 'async', alt: it.filename }) : h('div', { class: 'noimg' }, it.kind === 'video' ? '▶ ' + it.filename : it.kind === 'document' ? ['📄', h('br'), it.filename] : it.filename),
     it.kind === 'video' ? h('span', { class: 'vid' }, '▶ video') : null,
+    it.priority > 0 ? h('span', { class: 'fav-badge', title: 'Favorite' }, '★') : null,
     h('span', { class: 'sel', onclick: (e) => { e.stopPropagation(); toggleSelect(it.id, idx, e.shiftKey); } }));
   c.addEventListener('click', (e) => {
     if (e.ctrlKey || e.metaKey || e.shiftKey || S.selected.size) toggleSelect(it.id, idx, e.shiftKey);
@@ -1199,6 +1208,42 @@ function toggleSelect(id, idx, range) {
   refreshSelection();
 }
 
+// ---------------------------------------------------------------- priority: favorite, normal, low
+// Where a photo comes in search results: favorites first, low priority last (browsing by date isn't changed).
+const PRIORITY_LABEL = { favorite: '★ Favorites', low: 'Low priority', normal: 'Normal' };
+const PRIORITY_LEVELS = [['favorite', '★ Favorite', 'Comes first in searches'], ['normal', 'Normal', 'As it was'], ['low', 'Low priority', 'Still shared, but comes last in searches']];
+const levelOf = (p) => (p > 0 ? 'favorite' : p < 0 ? 'low' : 'normal');
+async function setPriority(ids, level) {
+  const r = await apiQuiet('/api/priority', { ids, level });
+  if (!r) return false;
+  const value = { favorite: 1, normal: 0, low: -1 }[level];
+  for (const x of S.items) if (ids.includes(x.id)) x.priority = value;
+  return true;
+}
+function priorityPicker(it, d) {
+  const box = h('div', { class: 'priority-pick', role: 'group', 'aria-label': 'Priority' });
+  const draw = (cur) => put(box, h('span', { class: 'small muted' }, 'Priority'),
+    PRIORITY_LEVELS.map(([k, label, tip]) => h('button', { class: 'seg' + (cur === k ? ' on' : ''), 'aria-pressed': cur === k ? 'true' : 'false', title: tip,
+      onclick: async () => {
+        if (cur === k) return;
+        if (await setPriority([it.id], k)) { d.priority = { favorite: 1, normal: 0, low: -1 }[k]; it.priority = d.priority; draw(k); toast(k === 'favorite' ? 'Favorite: it comes first in searches.' : k === 'low' ? 'Low priority: it comes last in searches.' : 'Back to normal.'); }
+      } }, label)));
+  draw(levelOf(d.priority || 0));
+  return box;
+}
+function priorityDialog(ids, after) {
+  modal(`Priority of ${plural(ids.length, 'photo')}`, h('div', {},
+    h('p', { class: 'small muted' }, 'Favorites come first in search results and low priority ones last. Everyone with a copy of the drive still sees them. To keep a photo to yourself, use Hide instead.')),
+  (close) => [h('button', { onclick: close }, 'Cancel'),
+    ...PRIORITY_LEVELS.map(([k, label]) => h('button', { class: k === 'favorite' ? 'primary' : '', onclick: async (e) => {
+      const ok = await busy(e.currentTarget, 'Saving…', () => setPriority(ids, k));
+      if (!ok) return;
+      close();
+      toast(`${plural(ids.length, 'photo')} set to ${label.replace('★ ', '').toLowerCase()}.`);
+      if (after) after();
+    } }, label))]);
+}
+
 function renderActionBar() {
   const old = $('.actionbar');
   if (old) old.remove();
@@ -1210,6 +1255,12 @@ function renderActionBar() {
     h('button', { onclick: needOrg(() => thisIsDialog(ids)) }, 'This is…'),
     h('button', { onclick: needOrg(() => addTagDialog(ids)) }, 'Add tag'),
     h('button', { onclick: needOrg(() => setDateDialog(ids)) }, 'Set date'),
+    h('button', { title: 'Favorite, normal or low priority: where they come in search results', onclick: () => priorityDialog(ids, () => {
+      S.selected.clear(); refreshSelection(); refreshPhotos();
+    }) }, '★ Priority…'),
+    typeof window.hideFlow === 'function' ? h('button', { title: 'Lock them away in the hidden vault, out of every copy of this drive', onclick: () => window.hideFlow(ids, () => {
+      S.selected.clear(); refreshSelection(); refreshPhotos();
+    }) }, '🔒 Hide…') : null,
     h('button', { class: 'danger', title: 'Move the picked photos to the Archive, or delete them for good', onclick: () => deleteFlow([{ ids, keep_id: null }], () => {
       S.selected.clear(); refreshSelection(); refreshPhotos();
     }) }, 'Archive or delete…'),
@@ -1452,8 +1503,14 @@ async function renderViewer() {
         cropDialog(it, d);
       } }, 'Crop…') : null,
       d.can_sharpen && !d.sharper_copies.length ? h('button', { onclick: () => sharpenFlow([it.id], renderViewer) }, 'Make a sharper copy') : null,
+      typeof window.hideFlow === 'function' ? h('button', { title: 'Lock it away in the hidden vault, out of every copy of this drive', onclick: () => window.hideFlow([it.id], () => {
+        if (viewerList && viewerOnClose) { viewerDrop(it.id); return; }
+        closeViewer();
+        if (S.view === 'photos') refreshPhotos(); else keepScroll(renderView);
+      }) }, '🔒 Hide…') : null,
       d.archived ? null : h('button', { class: 'danger', onclick: () => viewerDelete(it) }, 'Archive or delete…'))
       : null,
+    org ? priorityPicker(it, d) : null,
     d.archived ? h('div', { class: 'archived-note' },
       h('div', {}, h('span', { class: 'badge grey' }, 'Archived'), ` ${fmtDate(d.archived_at, true)}`),
       h('div', { class: 'small muted' }, `It was in ${d.archived_from}. Archived photos don't show in searches or the Photos views.`),
@@ -2068,6 +2125,8 @@ const PLACES = [
     () => S.lib.stats.review ? `${n0(S.lib.stats.review)} to check` : 'Nothing to check', () => S.lib.stats.review || 0],
   ['archive', '▤', 'Archive', 'Photos set aside: put them back or delete them for good.',
     () => S.lib.stats.archived ? `${n0(S.lib.stats.archived)} archived` : 'Nothing archived', () => 0],
+  ['vault', '🔒', 'Hidden photos', 'Kept to yourself: locked, and out of every copy of this drive.',
+    () => (typeof window.vaultCardStatus === 'function' ? window.vaultCardStatus() : ''), () => 0],
 ];
 
 // a tool has something to do when its count is above zero (or its count isn't known yet)
@@ -3038,7 +3097,7 @@ async function applyRoute() {
         resetFilterOnly();
         S.q = p.get('q') || '';
         S.f.tag = p.getAll('tag');
-        for (const k of ['year', 'kind', 'camera', 'event', 'folder']) if (p.has(k)) S.f[k] = p.get(k);
+        for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'priority']) if (p.has(k)) S.f[k] = p.get(k);
         for (const k of ['uncertain', 'untagged', 'gps', 'dupes', 'blurry']) S.f[k] = p.get(k) === '1';
         S.order = p.get('order') || 'desc';
       }

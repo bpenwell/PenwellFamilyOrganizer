@@ -1,0 +1,30 @@
+/* Hidden photos (vault.js) and the favorite / priority controls. Colours come from look.css. */
+.cell .fav-badge { position: absolute; top: 6px; left: 6px; font-size: 15px; line-height: 1; color: #f5c542;
+  text-shadow: 0 1px 3px rgba(0,0,0,.7); pointer-events: none; }
+.priority-pick { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 10px; }
+.priority-pick .small { margin-right: 4px; }
+.priority-pick .seg { padding: 3px 10px; font-size: 13px; }
+.priority-pick .seg.on { background: var(--accent, #2d7a64); color: var(--accent-ink, #fff); border-color: transparent; }
+.vault-form label { display: block; margin-top: 8px; }
+.vault-form label.check { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; }
+.vault-form input[type=password], .vault-form input[type=text] { width: 100%; box-sizing: border-box; }
+.vault-form ul { padding-left: 18px; margin: 8px 0; }
+.vault-form li { margin: 4px 0; }
+.recovery-code { font-family: ui-monospace, Consolas, monospace; font-size: 20px; letter-spacing: 1px; text-align: center;
+  padding: 14px 10px; margin: 10px 0; border: 2px dashed var(--line-strong, #888); border-radius: 8px; user-select: all; }
+.vault-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.vault-head .spacer { flex: 1; }
+.vault-locked { text-align: center; padding: 40px 10px; }
+.vault-lock-icon { font-size: 56px; }
+.vault-about { margin-top: 24px; }
+.vault-about summary { cursor: pointer; }
+.vault-about ul { padding-left: 18px; max-width: 760px; }
+.vault-about li { margin: 6px 0; }
+.modal.vault-viewer { max-width: min(1100px, 96vw); width: 96vw; }
+.vault-stage { display: flex; justify-content: center; align-items: center; background: #111; border-radius: 6px; min-height: 240px; }
+.vault-stage img, .vault-stage video { max-width: 100%; max-height: 72vh; display: block; }
+.vault-stage a { color: #8fd3bd; padding: 30px; }
+.modal.vault-viewer .actions .spacer { flex: 1; }
+/* the picked-photos bar has Priority and Hide too: let it be as wide as its buttons (it used to squeeze them) */
+.actionbar { width: max-content; max-width: calc(100vw - 32px); flex-wrap: wrap; justify-content: center; }
+.actionbar button { white-space: nowrap; }
