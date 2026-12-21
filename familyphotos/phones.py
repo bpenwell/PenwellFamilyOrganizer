@@ -401,21 +401,40 @@ function FileName($i) {
 """
 
 PS_DEVICES = _PS_HEAD + r"""
+$appleSeen = $false
 foreach ($dev in $pc.Items()) {
   if ($dev.IsFileSystem) { continue }
   $o = @{ t = 'device'; name = [string]$dev.Name; type = [string]$dev.Type; path = [string]$dev.Path; storages = @() }
-  try { $kids = @($dev.GetFolder.Items()) } catch { $kids = @(); $o.error = [string]$_.Exception.Message }
-  foreach ($s in $kids) {
-    if (-not $s.IsFolder) { continue }
-    $dcim = $false; $count = -1
-    try {
-      $inside = @($s.GetFolder.Items())
-      $count = $inside.Count
-      foreach ($k in $inside) { if ($k.Name -eq 'DCIM') { $dcim = $true; break } }
-    } catch {}
-    $o.storages += @{ name = [string]$s.Name; dcim = $dcim; items = $count }
+  if ($o.name -match 'iPhone|iPad|iPod|Apple' -or $o.path -match 'vid_05ac') { $appleSeen = $true }
+  # a phone that was just unlocked or trusted can show its storage a moment before the DCIM folder: look twice
+  for ($try = 0; $try -lt 2; $try++) {
+    $o.storages = @(); $o.Remove('error')
+    try { $kids = @($dev.GetFolder.Items()) } catch { $kids = @(); $o.error = [string]$_.Exception.Message }
+    $anyDcim = $false
+    foreach ($s in $kids) {
+      if (-not $s.IsFolder) { continue }
+      $dcim = $false; $count = -1
+      try {
+        $inside = @($s.GetFolder.Items())
+        $count = $inside.Count
+        foreach ($k in $inside) { if ($k.Name -eq 'DCIM') { $dcim = $true; break } }
+      } catch {}
+      if ($dcim) { $anyDcim = $true }
+      $o.storages += @{ name = [string]$s.Name; dcim = $dcim; items = $count }
+    }
+    if ($anyDcim -or $o.storages.Count -eq 0) { break }
+    Start-Sleep -Milliseconds 1500
   }
   Emit $o
+}
+# an iPhone on the cable that Windows doesn't show as a portable device: not trusted yet, or no working driver
+if (-not $appleSeen) {
+  try {
+    foreach ($p in @(Get-CimInstance Win32_PnPEntity -Filter "DeviceID LIKE 'USB\\VID_05AC&PID_12%'" -ErrorAction Stop)) {
+      if ([string]$p.DeviceID -match '&MI_') { continue }  # one line per phone, not per USB interface
+      Emit @{ t = 'usb'; name = [string]$p.Name; id = [string]$p.DeviceID; problem = [int]$p.ConfigManagerErrorCode }
+    }
+  } catch {}
 }
 Emit @{ t = 'end' }
 """
@@ -565,12 +584,50 @@ def _as_list(v) -> list:
     return v if isinstance(v, list) else [v]
 
 
+IPHONE_LOCKED = ("Unlock your iPhone. If it asks \"Trust This Computer?\", tap Trust and type your passcode. "
+                 "Then leave it unlocked while it copies.")
+IPHONE_NO_PHOTOS = ("Kinshelf can see your iPhone but not its photos yet. Unlock it and keep it on the Home Screen. "
+                    "If it asks \"Trust This Computer?\", tap Trust and type your passcode.")
+ANDROID_LOCKED = ("Unlock the phone, swipe down from the top, tap the USB notice (\"Charging this device via USB\") "
+                  "and choose File transfer (sometimes called Transfer files / Android Auto, or MTP).")
+ANDROID_NO_DCIM = ("The phone is connected, but there's no camera folder (DCIM) on it. Unlock it and choose "
+                   "File transfer in the USB notice. If it's set to Charging only or PTP, photos may not show.")
+# shown once a phone has been stuck like that for STUCK_AFTER seconds: what usually fixes it
+STUCK_AFTER = 15.0
+IPHONE_STUCK = ("Unlocked and still stuck? Windows only asks an iPhone for its photos when it's plugged in. With the "
+                "iPhone unlocked on the Home Screen, unplug the cable and plug it back in, and tap Trust if it asks. "
+                "If it never asks, reset that question on the iPhone (Settings › General › Transfer or Reset iPhone › "
+                "Reset › Reset Location & Privacy) and plug in again. Or skip the cable and use Wi-Fi.")
+ANDROID_STUCK = ("Still stuck? Unplug the cable and plug it back in with the phone unlocked, then pick File transfer "
+                 "in the USB notice again (it goes back to Charging every time). Or skip the cable and use Wi-Fi.")
+
+
 def parse_devices(lines: list[str]) -> list[dict]:
-    """What PS_DEVICES printed → phones (and their state, with what to do about it in plain words)."""
+    """What PS_DEVICES printed → phones, and their state with what to do about it in plain words:
+    ready, locked (no storage shown), nodcim (storage but no camera folder), nodriver / untrusted (an iPhone on
+    the USB cable that Windows doesn't show as a phone) or error (Windows refused to open it)."""
     out = []
     for line in lines:
         o = _loads(line)
-        if not o or o.get("t") != "device":
+        if not o:
+            continue
+        if o.get("t") == "usb":
+            problem = int(o.get("problem") or 0)
+            dev = {"name": "Apple iPhone" if not re.search(r"ipad|ipod", str(o.get("name") or ""), re.I)
+                   else str(o.get("name")), "apple": True, "storages": [], "path": str(o.get("id") or ""), "serial": ""}
+            if problem:
+                dev["state"] = "nodriver"
+                dev["message"] = (f"Windows sees an iPhone on the cable, but its driver isn't working (code {problem}). "
+                                  "Install or update Apple Devices from the Microsoft Store, then unplug the iPhone "
+                                  "and plug it back in. Or use Wi-Fi instead, which needs no driver.")
+            else:
+                dev["state"] = "untrusted"
+                dev["message"] = ("Your iPhone is on the cable but hasn't let this computer in yet. Unlock it: if it "
+                                  "asks \"Trust This Computer?\", tap Trust and type your passcode. No question? "
+                                  "Unplug it and plug it back in while it's unlocked.")
+            out.append(dev)
+            continue
+        if o.get("t") != "device":
             continue
         name = str(o.get("name") or "Phone")
         storages = [s for s in _as_list(o.get("storages")) if isinstance(s, dict)]
@@ -585,23 +642,42 @@ def parse_devices(lines: list[str]) -> list[dict]:
         dev = {"name": name, "apple": apple, "storages": [], "state": "ready", "message": "", "path": path,
                "serial": serial}
         with_dcim = [s for s in storages if s.get("dcim")]
+        err = str(o.get("error") or "").strip()
         if with_dcim:
             dev["storages"] = [str(s.get("name") or "") for s in with_dcim]
+        elif not storages and err:
+            # not the same as locked: Windows itself couldn't open the phone (a driver or a stuck connection)
+            dev["state"] = "error"
+            dev["message"] = (f"Windows couldn't open the {'iPhone' if apple else 'phone'} ({err.rstrip('.')}). "
+                              "Unlock it, unplug the cable and plug it back in. "
+                              + ("If that doesn't help, install or update Apple Devices from the Microsoft Store."
+                                 if apple else "Then choose File transfer in the USB notice."))
         elif not storages:
             dev["state"] = "locked"
-            dev["message"] = ("Unlock your iPhone. If it asks \"Trust This Computer?\", tap Trust and type your passcode. "
-                              "Then leave it unlocked while it copies." if apple else
-                              "Unlock the phone, swipe down from the top, tap the USB notice (\"Charging this device via USB\") "
-                              "and choose File transfer (sometimes called Transfer files / Android Auto, or MTP).")
+            dev["message"] = IPHONE_LOCKED if apple else ANDROID_LOCKED
         else:
             empty = all((s.get("items") or 0) <= 0 for s in storages)
             dev["state"] = "locked" if apple or empty else "nodcim"
-            dev["message"] = ("Your iPhone is connected but locked, so Windows can't see the photos yet. Unlock it and keep "
-                              "it on the Home Screen." if apple else
-                              "The phone is connected, but there's no camera folder (DCIM) on it. Unlock it and choose "
-                              "File transfer in the USB notice. If it's set to Charging only or PTP, photos may not show.")
+            dev["message"] = IPHONE_NO_PHOTOS if apple else ANDROID_NO_DCIM
         out.append(dev)
     return out
+
+
+def mark_stuck(devices: list[dict], since: dict, now: float) -> None:
+    """Add a `hint` to phones that have been connected but not ready for STUCK_AFTER seconds. `since` maps a
+    phone to when it was first seen not ready (kept between looks; phones that went away or got ready leave it)."""
+    seen = set()
+    for d in devices:
+        if d.get("state") == "ready":
+            continue
+        key = f"{d.get('name')}|{d.get('serial') or d.get('path')}"
+        seen.add(key)
+        first = since.setdefault(key, now)
+        if now - first >= STUCK_AFTER:
+            d["hint"] = IPHONE_STUCK if d.get("apple") else ANDROID_STUCK
+    for k in list(since):
+        if k not in seen:
+            del since[k]
 
 
 def parse_items(lines: list[str]) -> tuple[list[Item], str | None]:
@@ -676,10 +752,11 @@ class UsbSource(Source):
         self.device_key = f"usb:{self.device}|{storage}" + (f"|{serial}" if serial else "")
         self.state = device.get("state", "ready")
         self.message = device.get("message", "")
+        self.hint = device.get("hint", "")
 
     def public(self) -> dict:
         return {"id": self.id, "kind": self.kind, "name": self.name, "state": self.state, "message": self.message,
-                "apple": self.apple}
+                "apple": self.apple, "hint": self.hint}
 
     def _job_file(self, payload: dict) -> str:
         import tempfile
@@ -793,6 +870,7 @@ class _UsbWatch:
         self.busy = 0            # a phone is being listed or copied: don't talk to Windows' phone layer meanwhile
         self.lock = threading.Lock()
         self.thread: threading.Thread | None = None
+        self.since: dict[str, float] = {}  # phone -> when it was first seen connected but not ready
 
     def hold(self, on: bool) -> None:
         with self.lock:
@@ -817,6 +895,7 @@ class _UsbWatch:
                 devices, error = [], str(e)
             except Exception as e:  # noqa: BLE001 - keep looking; tell the page once
                 devices, error = self.devices, f"Kinshelf couldn't look for phones: {e}"
+            mark_stuck(devices, self.since, time.time())
             self.devices, self.error, self.looked = devices, error, True
             time.sleep(self.EVERY)
 

@@ -226,6 +226,42 @@ def test_parse_devices_explains_each_state():
     assert len({s.id for s in srcs}) == 2
 
 
+def test_parse_devices_tells_locked_from_other_trouble():
+    devs = phones.parse_devices([
+        # Windows couldn't open it at all: not the same as locked
+        '{"t":"device","name":"Apple iPhone","path":"\\\\\\\\?\\\\usb#vid_05ac","storages":[],"error":"The device is not ready."}',
+        # storage shown, camera folder not yet
+        '{"t":"device","name":"Apple iPhone","path":"\\\\\\\\?\\\\usb#vid_05ac","storages":[{"name":"Internal Storage","dcim":false,"items":0}]}',
+        # on the USB cable but not a portable device: not trusted yet, or a broken driver
+        '{"t":"usb","name":"Apple Mobile Device USB Composite Device","id":"USB\\\\VID_05AC&PID_12A8\\\\0000","problem":0}',
+        '{"t":"usb","name":"Apple iPhone","id":"USB\\\\VID_05AC&PID_12A8\\\\0001","problem":28}',
+        '{"t":"end"}',
+    ])
+    assert [d["state"] for d in devs] == ["error", "locked", "untrusted", "nodriver"]
+    assert "not ready" in devs[0]["message"] and "plug it back in" in devs[0]["message"]
+    assert "Trust" in devs[1]["message"] and "photos" in devs[1]["message"]
+    assert devs[2]["name"] == "Apple iPhone" and "Trust" in devs[2]["message"]
+    assert "code 28" in devs[3]["message"] and "Apple Devices" in devs[3]["message"]
+    assert all(d["apple"] for d in devs)
+
+
+def test_a_phone_stuck_not_ready_gets_a_hint():
+    since = {}
+    locked = lambda: [dict(name="Apple iPhone", apple=True, state="locked", serial="abc", path="p"),  # noqa: E731
+                      dict(name="Pixel 8", apple=False, state="ready", serial="", path="q")]
+    d = locked()
+    phones.mark_stuck(d, since, 100.0)
+    assert "hint" not in d[0] and "hint" not in d[1]
+    d = locked()
+    phones.mark_stuck(d, since, 100.0 + phones.STUCK_AFTER)
+    assert "unplug the cable" in d[0]["hint"] and "Wi-Fi" in d[0]["hint"] and "hint" not in d[1]
+    assert phones.UsbSource(d[0], "").public()["hint"] == d[0]["hint"]
+    phones.mark_stuck([], since, 200.0)  # unplugged: the clock starts again next time
+    d = locked()
+    phones.mark_stuck(d, since, 201.0)
+    assert "hint" not in d[0]
+
+
 def test_parse_items_and_copy_lines():
     out = [
         '\ufeff{"t":"item","folder":"100APPLE","name":"IMG_0001.HEIC","size":2345678,"date":"2024-07-04T10:00:00"}',

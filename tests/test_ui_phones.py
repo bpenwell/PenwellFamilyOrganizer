@@ -64,7 +64,10 @@ def page(env, tmp_path, monkeypatch):  # noqa: F811
 
 def test_import_from_a_card_then_organize_these(page):
     page.click(".tool-card[data-tool=phones]")
-    page.wait_for_selector(".ph-choice[data-mode=cable]")
+    page.wait_for_selector(".ph-qr")  # Wi-Fi is the way in; the card is under "Other ways"
+    assert not page.locator(".ph-choice[data-mode=cable]").is_visible()
+    assert "Found" in page.locator(".ph-found").inner_text()
+    page.click(".ph-other summary")
     assert page.locator(".ph-choice").count() == 2
     page.click(".ph-choice[data-mode=cable]")
     page.wait_for_selector(".ph-go", timeout=15000)  # the only card is picked and read by itself
