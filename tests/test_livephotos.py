@@ -216,3 +216,36 @@ def test_clip_cataloged_by_an_older_version_is_folded_into_its_photo(phone, monk
     assert heic["live"] == 1 and any(t["name"] == "Alex" for t in lib.photo_tags(heic["id"]))
     assert os.path.exists(os.path.join(phone, "iPhone", "IMG_0001.MOV"))  # the file itself is left alone
 
+
+
+def test_organize_folders_moves_the_clip_with_its_photo_and_leaves_real_videos(base, phone):
+    import time
+
+    from familyphotos import reorganize
+
+    st, raw, _ = call(base, "/api/reorganize/preview", {"options": {"layout": "year_month", "dest": "Photos", "scope": "all"}})
+    assert st == 200, raw
+    p = json.loads(raw)
+    assert p["sidecars"] == 3  # IMG_0001.MOV and .AAE, and IMG_0002.MOV (with one of its two copies)
+    assert call(base, "/api/reorganize/apply", {"run": p["run"], "confirm": True})[0] == 200
+    for _ in range(200):
+        s = json.loads(call(base, "/api/reorganize/job")[1])
+        if s["state"] not in reorganize.ACTIVE:
+            break
+        time.sleep(0.05)
+    assert s["state"] == "done" and not s["errors"], s
+    new = os.path.join(phone, "Photos", "2022", "2022-05 May")
+    names = set(os.listdir(new))
+    assert {"IMG_0001.HEIC", "IMG_0001.MOV", "IMG_0001.AAE", "IMG_0002.MOV"} <= names
+    rows = {r["path"]: r for r in _rows_all()}
+    pid = rows["Photos/2022/2022-05 May/IMG_0001.HEIC"]["id"]
+    assert json.loads(call(base, f"/api/photo/{pid}")[1])["live"]
+    vid = [r for r in rows.values() if r["filename"] == "IMG_0003.MOV"]
+    assert len(vid) == 1 and vid[0]["kind"] == "video"  # the real video is filed by its own date, as a video
+    assert os.path.isfile(os.path.join(phone, *vid[0]["path"].split("/")))
+    scan(_lib())
+    assert not any(p.endswith("IMG_0001.MOV") for p in {r["path"] for r in _rows_all()})
+
+
+def _rows_all():
+    return [dict(r) for r in _lib().conn().execute("SELECT * FROM photos")]

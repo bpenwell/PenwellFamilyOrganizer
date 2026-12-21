@@ -2,6 +2,17 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.8.0 — 2026-12-21
+
+iPhone Live Photos are now one photo in Kinshelf: the picture (HEIC or JPG) and the short clip the iPhone saves with it are kept together, marked LIVE in the grid, and the viewer plays the clip when you press LIVE (or L). The clips no longer show up as separate videos on the Videos tab, and archiving, putting back, deleting, hiding, organizing folders and writing fixed dates all take the clip along with its photo. HEIC photos from iPhones could already be scanned, searched and viewed; they can now also be cropped and turned. Nothing needs installing: the HEIC reader and the video converter come with Kinshelf.
+
+- The clip plays on any Windows computer: Kinshelf turns the iPhone's HEVC clip into a standard video the first time it's played and keeps that copy in the library folder.
+- iPhone edit files (.AAE) stay with their photo too.
+- When the same photo is there twice, as HEIC and as JPG, both show LIVE. Removing one leaves the clip with the other; it only goes when the last copy goes.
+- A video that happens to have the same name as a photo but is longer than a few seconds stays a video of its own.
+- Clips that an older version listed as videos are folded into their photo on the next scan; any tags or stories on them move to the photo.
+- Type "live photos" in the search box to see only Live Photos.
+
 ## 2.7.0 — 2026-12-21
 
 Kinshelf can now move your photos and videos into one tidy folder layout, from Manage › Organize folders. Pick by year and month, by event, by year keeping the old folder names, by year only, by person or by place, preview every move and the new folders before anything changes, then move them with a progress bar you can pause or stop. Files are only moved on the drive, never copied, deleted or put over another file, and every reorganize can be undone from the same page. After the first time, new photos copied onto the drive show up on the Manage card so you can file them the same way.
