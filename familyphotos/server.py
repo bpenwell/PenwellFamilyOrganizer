@@ -2027,7 +2027,7 @@ def on_this_day(lib: Library, params: dict) -> dict:
             start = (mid - _dt.timedelta(days=window)).isoformat()
             end = (mid + _dt.timedelta(days=window + 1)).isoformat()
             rows = c.execute(
-                "SELECT p.id, p.thumb, p.filename, p.taken_at, p.kind, p.date_source FROM photos p"
+                "SELECT p.id, p.thumb, p.filename, p.taken_at, p.kind, p.date_source, p.width, p.height, p.view_turns FROM photos p"
                 " WHERE p.taken_at >= ? AND p.taken_at < ? AND p.status NOT IN ('missing','archived')"
                 " AND COALESCE(p.date_source, '') NOT IN ('folder', 'suspect', 'file')"
                 " ORDER BY p.taken_at LIMIT ?",

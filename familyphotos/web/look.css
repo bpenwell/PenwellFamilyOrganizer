@@ -125,11 +125,11 @@ input.hero-input:focus { border-color: var(--accent); box-shadow: 5px 5px 0 var(
 .home-tile:hover { transform: rotate(0) translateY(-3px) scale(1.04); box-shadow: var(--shadow-lift); z-index: 1; }
 
 /* ---------------------------------------------------------------- the gallery: prints on the table */
-#grid .grid { gap: 12px; }
-.cell { background: var(--print); padding: 5px 5px 5px; border-radius: 2px; box-shadow: var(--shadow); overflow: hidden;
+#grid .grid { gap: 8px; }
+.cell { background: var(--print); padding: 4px; border-radius: 2px; box-shadow: var(--shadow); overflow: hidden;
   transition: transform .15s ease, box-shadow .15s ease; }
 .cell img { border-radius: 1px; }
-.cell:hover { transform: translateY(-3px) rotate(-.6deg); box-shadow: var(--shadow-lift); z-index: 2; }
+.cell:hover { transform: translateY(-3px) scale(1.012); box-shadow: var(--shadow-lift); z-index: 2; }
 .cell.selected { outline: 3px solid var(--accent); outline-offset: 1px; }
 .cell .noimg { background: color-mix(in srgb, var(--line) 60%, var(--print)); font-family: var(--type); }
 .cell .vid { left: 10px; bottom: 10px; font-family: var(--type); font-weight: 700; background: rgba(20,10,4,.72); }
@@ -166,7 +166,7 @@ table.list th { font-family: var(--type); color: var(--accent-deep); letter-spac
 .sticky-bar { background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(6px); border-bottom: 2px solid var(--line-strong); }
 
 /* ---------------------------------------------------------------- Manage: a shelf of labelled boxes */
-main.manage { max-width: 1120px; padding-top: 22px; }
+main.manage { max-width: none; padding-top: 22px; }
 .manage-title { font-size: 34px; margin: 0; }
 .manage-sub { margin-top: 4px; }
 h3.manage-group { font-family: var(--type); font-size: 13px; color: var(--accent-deep); letter-spacing: .12em; margin: 28px 0 10px;
@@ -203,15 +203,30 @@ details.more-tools > summary .muted { text-transform: none; letter-spacing: 0; f
 details.more-tools button.tool-card { box-shadow: none; background: transparent; border-style: dashed; }
 details.more-tools button.tool-card:hover { background: var(--panel); border-style: solid; box-shadow: var(--shadow); }
 details.more-tools .tool-icon { width: 36px; height: 36px; font-size: 16px; }
-.crumb { max-width: 1400px; padding: 14px 16px 0; }
+.crumb { max-width: none; padding: 14px 16px 0; }
 .crumb .back, .tool-head .back { font-family: var(--type); font-size: 13px; padding: 2px 0; }
 
 /* ---------------------------------------------------------------- the viewer: a darkroom */
 .viewer { background: radial-gradient(ellipse at center, #2a1d14 0%, #120b07 70%, #0a0604 100%); }
-.viewer .stage img.sized { width: min(100% - 48px, var(--w)); height: min(100vh - 48px, var(--h)); max-width: none; max-height: none; object-fit: contain;
+/* the photo fills the stage; small old scans may grow up to twice their size so they don't sit tiny in the middle */
+.viewer .stage img.sized { width: min(100% - 32px, var(--w) * 2); height: min(100vh - 32px, var(--h) * 2); max-width: none; max-height: none; object-fit: contain;
   filter: drop-shadow(0 18px 36px rgba(0,0,0,.7)); }
-.viewer .stage img.sized.turned { width: min(100vh - 48px, var(--w)); height: min(100vw - 428px, var(--h)); }
-@media (max-width: 800px) { .viewer .stage img.sized.turned { height: min(100vw - 48px, var(--h)); } }
+.viewer .stage img.sized.turned { width: min(100vh - 32px, var(--w) * 2); height: min(100vw - 412px, var(--h) * 2); }
+.viewer.info-off .stage img.sized.turned { height: min(100vw - 32px, var(--h) * 2); }
+@media (max-width: 800px) { .viewer .stage img.sized.turned { height: min(100vw - 32px, var(--h) * 2); } }
+/* details panel hidden (ⓘ or the I key): the photo gets the whole screen */
+.viewer.info-off { grid-template-columns: 1fr; }
+.viewer.info-off .info { display: none; }
+.viewer .vinfo-toggle { position: absolute; top: 12px; right: 12px; z-index: 3; width: 38px; height: 38px; padding: 0; border-radius: 50%;
+  font-size: 19px; line-height: 1; background: rgba(246,233,210,.1); border: 1px solid rgba(246,233,210,.2); color: #f6e9d2; opacity: .75;
+  backdrop-filter: blur(6px); }
+.viewer .vinfo-toggle:hover { opacity: 1; background: var(--accent); border-color: var(--accent); color: #fff7ea; }
+.viewer:not(.info-off) .vinfo-toggle { background: rgba(228,123,68,.35); }
+.viewer.info-off .stage .close.m-only { display: block; width: 38px; height: 38px; padding: 0; border-radius: 50%; background: rgba(246,233,210,.1);
+  border: 1px solid rgba(246,233,210,.2); color: #f6e9d2; }
+.viewer.info-off .stage .close.m-only:hover { background: var(--accent); border-color: var(--accent); }
+.viewer.info-off .vinfo-toggle { right: 58px; }
+@media (max-width: 800px) { .viewer .vinfo-toggle { display: none; } }
 .viewer .nav { width: 46px; height: 46px; border-radius: 50%; font-size: 26px; line-height: 1; background: rgba(246,233,210,.1); border: 1px solid rgba(246,233,210,.2);
   backdrop-filter: blur(6px); color: #f6e9d2; opacity: .75; }
 .viewer .nav:hover { opacity: 1; background: var(--accent); border-color: var(--accent); color: #fff7ea; }
@@ -266,3 +281,17 @@ button.tool-card.shine { border: 2px solid var(--accent); }
   .shine, button.shine { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
   .shine::after { display: none; }
 }
+
+/* ---------------------------------------------------------------- info hovers: a small ⓘ that explains a page or a control */
+.info-tip { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 18px; height: 18px;
+  margin: 0 4px; vertical-align: middle; border-radius: 50%; border: 1.5px solid var(--line-strong); color: var(--muted); background: var(--card);
+  font: italic 700 11px/1 var(--serif); cursor: help; }
+.info-tip:hover, .info-tip:focus-visible { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); outline: none; }
+.info-tip .tip-bubble { position: absolute; z-index: 40; top: calc(100% + 8px); left: -10px; width: max-content; max-width: min(360px, 80vw);
+  padding: 10px 12px; border-radius: 4px; background: var(--wood); color: var(--wood-ink); border-top: 3px solid var(--accent);
+  box-shadow: 0 12px 30px -8px rgba(20,10,4,.6); font: 400 13px/1.45 "Segoe UI", system-ui, sans-serif; letter-spacing: 0; text-align: left;
+  text-transform: none; white-space: normal; opacity: 0; visibility: hidden; transform: translateY(-3px); pointer-events: none;
+  transition: opacity .12s ease, transform .12s ease, visibility 0s linear .12s; }
+.info-tip.right .tip-bubble { left: auto; right: -10px; }
+.info-tip:hover .tip-bubble, .info-tip:focus .tip-bubble { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+@media (prefers-reduced-motion: reduce) { .info-tip .tip-bubble { transition: none; } }

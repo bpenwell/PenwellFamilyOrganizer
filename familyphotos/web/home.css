@@ -1,17 +1,19 @@
 /* styles for home.js: "On this day" / "Latest photos" under the search box */
-main.hero .hero-strip { width: min(960px, 92vw); margin-top: 18px; text-align: left; }
+/* the strip uses the whole width of the window; tiles keep each photo's shape and fill their rows edge to edge */
+main.hero .hero-strip { width: 100%; margin-top: 22px; text-align: left; }
 .home-sec { display: flex; flex-direction: column; gap: 14px; }
 .home-h { font-size: 15px; font-weight: 600; margin: 0; color: var(--ink); }
 .home-year { display: flex; flex-direction: column; gap: 6px; }
 .home-yh { display: flex; align-items: baseline; gap: 10px; font-size: 13px; color: var(--muted); }
 .home-yh .link { padding: 0; }
-.home-row { display: flex; flex-wrap: wrap; gap: 8px; }
-.home-tile { position: relative; width: 110px; height: 110px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius);
+.home-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.home-row::after { content: ""; flex: 1e6 1 0; }
+.home-tile { --r: 1; position: relative; flex: calc(var(--r) * 100) 1 calc(var(--r) * 200px); aspect-ratio: var(--r); max-height: 380px; min-width: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius);
   overflow: hidden; background: var(--panel); transition: transform .12s ease, box-shadow .12s ease; }
 .home-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .home-tile:hover { transform: translateY(-1px); box-shadow: var(--shadow); }
 .home-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .home-play { position: absolute; right: 6px; bottom: 6px; font-size: 11px; color: #fff; background: rgba(0,0,0,.55);
   border-radius: 999px; padding: 2px 6px; }
-@media (max-width: 560px) { .home-tile { width: 84px; height: 84px; } }
+@media (max-width: 560px) { .home-tile { flex-basis: calc(var(--r) * 110px); } }
 @media (prefers-reduced-motion: reduce) { .home-tile { transition: none; } }

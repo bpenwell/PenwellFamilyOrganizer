@@ -1,12 +1,18 @@
 /* styles for gallery.js: tile size, sticky month headings, tile fade-in */
-:root { --tile: 150px; }
-#grid .grid { grid-template-columns: repeat(auto-fill, minmax(min(var(--tile), 100%), 1fr)); }
-#grid .cell { contain-intrinsic-size: var(--tile) var(--tile); }
+/* --tile is the row height. Each tile keeps its photo's shape (--r = width / height, set by app.js) and rows
+   are filled edge to edge: a tile grows in step with its shape, so every tile in a row ends up the same height.
+   The ::after filler takes the leftover space on a month's last row, so a short row isn't blown up. */
+:root { --tile: 230px; }
+#grid .grid { display: flex; flex-wrap: wrap; gap: 6px; }
+#grid .grid::after { content: ""; flex: 1e6 1 0; }
+#grid .cell { --r: 1; flex: calc(var(--r) * 100) 1 calc(var(--r) * var(--tile)); aspect-ratio: var(--r); min-width: 0;
+  max-height: calc(var(--tile) * 1.9); contain-intrinsic-size: auto calc(var(--r) * var(--tile)) auto var(--tile); }
+@media (max-width: 600px) { #grid .cell { flex-basis: calc(var(--r) * min(var(--tile), 34vw)); } }
 
 .tile-size { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); cursor: default; }
 .tile-size .ts-small { font-size: 9px; }
 .tile-size .ts-big { font-size: 15px; }
-.tile-size input[type=range] { width: 110px; padding: 0; border: none; background: none; accent-color: var(--accent); cursor: pointer; }
+.tile-size input[type=range] { width: 130px; padding: 0; border: none; background: none; accent-color: var(--accent); cursor: pointer; }
 
 /* month headings stay in view under the top bar while scrolling */
 #grid .month { position: sticky; top: 54px; z-index: 5; margin: 12px 0 4px; padding: 8px 2px 6px;
