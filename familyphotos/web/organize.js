@@ -22,7 +22,15 @@ window.organizePanel = async function organizePanel(box) {
   const info = await guard(() => api('/api/reorganize'));
   if (!info) return;
   ORG.info = info;
-  const o = info.options;
+  const o = { ...info.options };
+  // "Organize these into folders" after an import from a phone: just the photos in that folder
+  const preset = window.ORG_PRESET;
+  window.ORG_PRESET = null;
+  if (preset && preset.folder) {
+    o.scope = 'folder';
+    o.folder = preset.folder;
+    if (!info.folders.includes(preset.folder)) info.folders = [preset.folder, ...info.folders];
+  }
   const layoutCards = h('div', { class: 'org-layouts' }, info.layouts.map((l) => h('label', { class: 'org-layout', 'data-layout': l.key },
     h('input', { type: 'radio', name: 'org-layout', value: l.key, checked: o.layout === l.key }),
     h('span', { class: 'org-layout-text' },
@@ -64,6 +72,7 @@ window.organizePanel = async function organizePanel(box) {
       'You see every move before anything changes. Files are only moved on this drive, never copied or deleted, and you can undo it here.'),
     info.cant ? h('p', { class: 'org-cant' }, info.cant, ' You can still preview a layout.') : null,
     info.busy ? h('p', { class: 'org-cant' }, info.busy) : null,
+    preset && preset.folder ? h('p', { class: 'org-waiting org-preset' }, `Only the photos you just imported (in ${preset.folder}) are picked. Pick a layout and press Preview the moves.`) : null,
     !info.first_time && info.waiting ? h('p', { class: 'org-waiting' },
       `${plural(info.waiting, 'photo or video', 'photos and videos')} ${info.waiting === 1 ? 'is' : 'are'} outside ${info.options.dest} since you last organized. Preview to file ${info.waiting === 1 ? 'it' : 'them'} the same way.`) : null,
     h('h3', {}, '1. Pick a layout'),

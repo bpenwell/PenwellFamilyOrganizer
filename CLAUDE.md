@@ -48,6 +48,15 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     move, archive, put back, delete, hide and date rename takes them along (only with the last copy when HEIC and JPG
     twins share a clip); `/media/<id>/live` plays it as H.264 cached in `_PhotoLibrary/live/`
   * `aimark.py` the "Edited with AI" corner label and EXIF note for AI-changed pictures
+  * `phones.py` Import from phone: sources (`FolderSource` DCIM on a drive letter, `UsbSource` phones on a cable via a
+    PowerShell Shell.Application script run with `jobs.run`, parsers `parse_devices`/`parse_items`/`parse_copy_line`),
+    what's new (`classify`: per-phone ledger `phone_imports`, then `Known`: library incl. archived, photos deleted for good via
+    `lineage.origins`, hidden photos only while unlocked; name + size confirmed by `quick_hash` where the file can be read),
+    `USB` background look for cable phones (the page never waits for PowerShell; paused while a phone is read), `Importer` job (staging folder
+    `<dest>/.kinshelf-incoming`, `Placer` files into `<dest>/<phone>/<YYYY-MM>/`, never overwrites, Live Photo pairs and
+    .AAE together, then scans the new folders), `WifiReceiver` (second server on the LAN address only while the page is
+    open, token in the URL, phone page + `check` + streamed `upload`, nothing else)
+  * `qr.py` QR code encoder (byte mode, versions 1–40) drawn as SVG, for the Wi-Fi import
   * `blur.py` sharpness score from each preview, Manage › Blurry photos and filter; "it's fine" marks (`photos.blur_ok`)
   * `jobs.py` pause / resume / stop, processor limit and time left for every long job; `jobs.run` runs programs
     (whisper, ffmpeg) under a Windows job object CPU cap and suspends them on pause; `jobs.prefetch` reads a few
@@ -59,7 +68,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `assets/` app icon (`kinshelf.ico`, made from `web/logo.svg` by `tools/make_icons.py`)
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage hub `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),
     `people.js` the People page (face sorter, faces in the viewer, People details and map),
-    `suggest.js` search suggestions, `organize.js` Organize folders page, `vault.js` Hidden photos page and the hide/unlock dialogs, `home.js` On this day, `keys.js` shortcuts, `gallery.js` tile size, `videos.js` Videos tab
+    `suggest.js` search suggestions, `organize.js` Organize folders page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import from phone page, `vault.js` Hidden photos page and the hide/unlock dialogs, `home.js` On this day, `keys.js` shortcuts, `gallery.js` tile size, `videos.js` Videos tab
 * `docs/claude-tags-format.md` the contract for nightly tagging runs.
 * `website/` the Hand-Down Drive marketing and purchase site (static `site/`, Python `backend/`, `dev_server.py` runs it
   locally with fake payments and email); `infra/` its AWS CDK stack. Separate from the app: they don't import
@@ -72,7 +81,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   `photos.date_source = 'user'`) must never be overwritten by a scan or by Claude.
 * File moves/renames are never done by the app directly: write a plan to `_PhotoLibrary/plans/`
   and apply it with a script that asks first and writes an undo file.
-  The exceptions (asked for by the family): Manage › Organize folders (`reorganize.py`: the plan file is the
+  The exceptions (asked for by the family): Import from phone (`phones.py`: only adds new files under the chosen
+  folder, never overwrites or deletes anything, never touches the phone), Manage › Organize folders (`reorganize.py`: the plan file is the
   preview, the family confirms, an undo file is written as it goes and each run can be undone), archiving from the app (moves into `_PhotoLibrary/Archive` and
   back, after a confirmation, with `lineage.record` first) and deleting from the app. Only photos the family picked are
   deleted, after a confirmation, and they are removed for good (the family asked for this; they never used
