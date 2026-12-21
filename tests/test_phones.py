@@ -218,7 +218,7 @@ def test_parse_devices_explains_each_state():
     assert [d["name"] for d in devs] == ["Apple iPhone", "Apple iPhone", "Pixel 8", "Galaxy S24"]
     ready, locked, android, two = devs
     assert ready["state"] == "ready" and ready["storages"] == ["Internal Storage"] and ready["apple"]
-    assert locked["state"] == "locked" and "Trust" in locked["message"]
+    assert locked["state"] == "trust" and "Trust" in locked["message"] and locked["title"] == "Waiting for Trust"
     assert android["state"] == "locked" and "File transfer" in android["message"]
     assert two["storages"] == ["Phone", "Card"]
     srcs = [phones.UsbSource(two, s) for s in two["storages"]]
@@ -726,3 +726,89 @@ def test_api_wifi_adds_photos_to_the_library_before_finish(base, tmp_path):
     assert lib.conn().execute("SELECT COUNT(*) FROM photos WHERE filename='IMG_8100.JPG'").fetchone()[0] == 1
     w = _get(url, "/api/phones/wifi")
     assert w["in_library"] == 1 and w["on"]
+
+
+# ------------------------------------------------------------------ why a phone on the cable isn't ready
+IPHONE = '{"t":"device","name":"Apple iPhone","type":"Portable Media Player","path":"::{20D04FE0}\\\\\\\\?\\\\usb#vid_05ac&pid_12a8&mi_00#6&2a1b&0&0000#{6ac27878}",%s}'
+
+
+def test_iphone_states_from_what_windows_answered():
+    look = phones.parse_look([
+        IPHONE % '"storages":[{"name":"Internal Storage","dcim":false,"items":0}],"tries":3',
+        '{"t":"apple_service","status":"Running"}', '{"t":"end"}'])
+    (d,) = look["devices"]
+    assert d["state"] == "locked" and d["title"] == "Locked" and look["ended"] and look["apple_service"] == "Running"
+    # an error from Windows is shown as it is, not guessed to be "locked"
+    (d,) = phones.parse_devices([IPHONE % '"storages":[],"error":"The device is not ready."', '{"t":"end"}'])
+    assert d["state"] == "error" and "The device is not ready." in d["message"] and d["detail"] == "The device is not ready."
+    (d,) = phones.parse_devices([IPHONE % '"storages":[{"name":"Internal Storage","dcim":false,"items":-1,"error":"Access is denied."}]'])
+    assert d["state"] == "error" and "Access is denied." in d["message"]
+    # a phone that shows photos is ready even if another storage failed
+    (d,) = phones.parse_devices([IPHONE % '"storages":[{"name":"Internal Storage","dcim":true,"items":1},{"name":"X","error":"no"}]'])
+    assert d["state"] == "ready" and d["storages"] == ["Internal Storage"]
+    assert not phones.parse_look([IPHONE % '"storages":[]'])["ended"]  # PowerShell was cut off
+
+
+def test_missing_iphone_driver_is_told_apart_from_a_locked_iphone():
+    pnp = '{"t":"pnp","name":"Apple iPhone","id":"USB\\\\VID_05AC&PID_12A8&MI_00\\\\6&2A1B","cls":"WPD","service":"","code":28}'
+    keyboard = '{"t":"pnp","name":"Magic Keyboard","id":"USB\\\\VID_05AC&PID_026C\\\\1","cls":"HIDClass","service":"HidUsb","code":0}'
+    look = phones.parse_look([pnp, keyboard, '{"t":"apple_service","status":"missing"}', '{"t":"end"}'])
+    (d,) = look["devices"]
+    assert d["state"] == "nodriver" and "Apple Devices" in d["message"] and "code 28" in d["detail"]
+    # only an Apple keyboard on USB: no phone
+    assert phones.parse_devices([keyboard, '{"t":"end"}']) == []
+    # the iPhone is under This PC and its driver works: the Shell answer decides
+    ok = '{"t":"pnp","name":"Apple iPhone","id":"USB\\\\VID_05AC&PID_12A8&MI_00\\\\6&2A1B","cls":"WPD","service":"WUDFWpdMtp","code":0}'
+    (d,) = phones.parse_devices([IPHONE % '"storages":[]', ok, '{"t":"end"}'])
+    assert d["state"] == "trust" and d["detail"] == ""
+
+
+def test_watch_waits_before_blaming_the_driver_and_says_what_to_try_when_stuck(monkeypatch):
+    from familyphotos import diag
+
+    w = phones._UsbWatch()
+    nodriver = phones.parse_devices(['{"t":"pnp","name":"iPhone","id":"USB\\\\VID_05AC&PID_12A8\\\\X","code":28}'])
+    (d,) = w.settle(nodriver, now=100)
+    assert d["state"] == "connecting"  # Windows may still be loading the driver
+    (d,) = w.settle(nodriver, now=100 + w.SETTLE)
+    assert d["state"] == "nodriver" and not d.get("stuck")
+
+    trust = phones.parse_devices([IPHONE % '"storages":[]'])
+    (d,) = w.settle(trust, now=200)
+    assert not d.get("stuck") and "Unplug" not in d["message"]
+    (d,) = w.settle(trust, now=200 + w.STUCK)
+    assert d["stuck"] and "Unplug the cable" in d["message"] and d["error_id"]
+    eid = d["error_id"]
+    assert any(e["id"] == eid and "still 'trust'" in e["message"] for e in diag.errors())
+    (d,) = w.settle(trust, now=200 + w.STUCK + 3)
+    assert d["error_id"] == eid  # recorded once, not every look
+    src = phones.UsbSource(d, "")
+    assert src.public()["stuck"] and src.public()["error_id"] == eid and src.public()["title"] == "Waiting for Trust"
+    # Trust tapped: ready, and the clock starts afresh if it ever goes back
+    ready = phones.parse_devices([IPHONE % '"storages":[{"name":"Internal Storage","dcim":true,"items":1}]'])
+    (d,) = w.settle(ready, now=300)
+    assert d["state"] == "ready" and not d.get("stuck")
+    (d,) = w.settle(trust, now=301)
+    assert not d.get("stuck")
+
+
+def test_watch_report_for_copy_error_details(monkeypatch):
+    monkeypatch.setattr(phones, "usb_supported", lambda: True)
+    w = phones._UsbWatch()
+    assert "no look yet" in w.report()[0]
+    lines = [IPHONE % '"storages":[],"tries":3',
+             '{"t":"pnp","name":"Apple iPhone","id":"USB\\\\VID_05AC&PID_12A8&MI_00\\\\6&2A1B","cls":"WPD","service":"WUDFWpdMtp","code":0}',
+             '{"t":"apple_service","status":"missing"}', 'Get-CimInstance : some warning', '{"t":"end"}']
+    monkeypatch.setattr(phones, "_ps_lines", lambda *a, **k: lines)
+    w.devices, w.error = w._look()
+    text = "\n".join(w.report())
+    assert "state trust" in text and "service: missing" in text and "driver WUDFWpdMtp | code 0" in text
+    assert "Get-CimInstance : some warning" in text and w.error is None
+    monkeypatch.setattr(phones, "_ps_lines", lambda *a, **k: lines[:1])
+    assert w._look()[1] and "didn't answer" in w._look()[1]
+
+
+def test_device_script_does_not_skip_storages_or_errors():
+    s = phones.PS_DEVICES
+    assert "continue" not in s.split("function Look", 1)[1].split("foreach ($dev", 1)[0]  # every storage is tried
+    assert "$r.error = " in s and "$one.error = " in s and "Win32_PnPEntity" in s and "Start-Sleep" in s

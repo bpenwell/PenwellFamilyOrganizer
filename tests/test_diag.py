@@ -68,14 +68,14 @@ def test_other_copies_of_the_app_are_found(monkeypatch):
 
     me, parent = os.getpid(), os.getppid()
     procs = [
-        (parent, 1, "Kinshelf.exe"), (me, parent, "Kinshelf.exe"),  # this copy: launcher + app
+        (parent, 1, "HandDownDrive.exe"), (me, parent, "HandDownDrive.exe"),  # this copy: launcher + app
         (500, 1, "Family Photos.exe"), (501, 500, "Family Photos.exe"),  # a copy left from an update
         (600, 1, "notepad.exe"),
     ]
     monkeypatch.setattr(diag, "_list_processes", lambda: procs)
     copies = diag.other_copies()
     assert copies == [{"name": "Family Photos.exe", "pids": [500, 501]}]
-    assert "Another copy of Kinshelf is still running" in diag.explain_lock()
+    assert "Another copy of Hand-Down Drive is still running" in diag.explain_lock()
 
 
 def test_errors_carry_an_id_and_diagnostics_can_be_copied(server, env, monkeypatch):
@@ -96,7 +96,7 @@ def test_errors_carry_an_id_and_diagnostics_can_be_copied(server, env, monkeypat
     out = json.loads(body)
     assert st == 500 and out["error_id"] and "something broke" in out["error"]
     text = json.loads(call(server, f"/api/diagnostics?error={out['error_id']}")[1])["text"]
-    assert text.startswith("Kinshelf ") and "RuntimeError: something broke deep inside" in text
+    assert text.startswith("Hand-Down Drive ") and "RuntimeError: something broke deep inside" in text
     assert "Traceback" in text and "== Library" in text and "journal_mode: wal" in text and "== Background jobs" in text
 
 
@@ -117,8 +117,8 @@ def test_a_busy_catalog_on_save_names_the_holder(server, env, monkeypatch):
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(srv_mod.Handler, "_post", locked)
-    monkeypatch.setattr(diag, "_list_processes", lambda: [(4242, 1, "Kinshelf.exe")])
+    monkeypatch.setattr(diag, "_list_processes", lambda: [(4242, 1, "HandDownDrive.exe")])
     st, body, _ = call(server, "/api/photo/1/tags", {"add": []})
     out = json.loads(body)
     assert st == 503 and len(calls) == 2 and out["error_id"]
-    assert "wasn't saved" in out["error"] and "Another copy of Kinshelf" in out["error"]
+    assert "wasn't saved" in out["error"] and "Another copy of Hand-Down Drive" in out["error"]

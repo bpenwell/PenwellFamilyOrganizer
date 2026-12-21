@@ -147,7 +147,7 @@ class Library:
         os.makedirs(lib_dir, exist_ok=True)
         marker = os.path.join(lib_dir, "library.json")
         info = paths.read_json(marker) or {
-            "app": "Kinshelf",
+            "app": "Kinshelf",  # marker only; kept from before the rename
             "id": str(uuid.uuid4()),
             "name": name or "Family Photos",
             "created": now(),
@@ -165,11 +165,11 @@ class Library:
         if not os.path.exists(readme):
             with open(readme, "w", encoding="utf-8") as f:
                 f.write(
-                    "This folder holds the Kinshelf catalog for this drive: tags, people,\n"
+                    "This folder holds the Hand-Down Drive catalog for this drive: tags, people,\n"
                     "events and small previews. Keep it with the photos. Copying the whole drive\n"
                     "(including this folder) to a new drive keeps every tag.\n\n"
-                    "To browse, double-click 'Kinshelf.exe' at the top of the drive\n"
-                    "(older copies of the app are called 'Family Photos.exe').\n"
+                    "To browse, double-click 'HandDownDrive.exe' at the top of the drive\n"
+                    "(older copies of the app are called 'Kinshelf.exe' or 'Family Photos.exe').\n"
                 )
         lib = cls(drive_root, lib_dir)
         lib.conn()  # creates the schema
