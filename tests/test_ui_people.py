@@ -42,7 +42,7 @@ def test_sort_faces_pick_and_name_then_move(page):
     dlg.locator("input[type=range]").fill("150")
     assert dlg.locator(".sorter-face").first.bounding_box()["width"] > 140
     dlg.locator(".sorter-side input[type=text]").fill("Alex")
-    dlg.locator("button:has-text('Name the picked faces')").click()
+    dlg.locator("button:has-text('Name selected')").click()
     _toast(page, "Named 2 faces Alex")
     page.wait_for_function("document.querySelectorAll('.sorter-modal .sorter-face').length < 4")
     dlg.locator("button:has-text('Done')").click()
@@ -53,7 +53,7 @@ def test_sort_faces_pick_and_name_then_move(page):
     dlg.locator(".sorter-face").first.wait_for()
     dlg.locator(".sorter-face").first.click()
     dlg.locator(".sorter-side input[type=text]").fill("Robin")
-    dlg.locator("button:has-text('Move the picked here')").click()
+    dlg.locator("button:has-text('Move selected')").click()
     _toast(page, "Named 1 face Robin")
     fresh = Library(lib.drive_root, lib.lib_dir)
     assert faces.person_faces(fresh, "Robin")["user"]
@@ -107,4 +107,58 @@ def test_details_and_map(page):
     page.click(".seg.sub button:has-text('People map')")
     page.wait_for_selector(".map-svg .map-node")
     assert page.locator(".map-svg .map-node").count() >= 2
+    assert not page.errors
+
+
+def test_sorter_buttons_wait_for_a_selection(page):
+    from familyphotos import server as srv_mod
+
+    run_faces(srv_mod.STATE.lib)
+    _people_page(page)
+    page.locator(".facegroup").first.locator("button:has-text('Sort')").click()
+    dlg = page.locator(".modal.sorter-modal")
+    dlg.locator(".sorter-face").first.wait_for()
+    name_btn = dlg.locator(".sorter-side button:has-text('Name selected')")
+    out_btn = dlg.locator(".sorter-side button:has-text('Remove from group')")
+    assert name_btn.is_disabled() and out_btn.is_disabled()
+    assert dlg.locator(".sorter-side button:has-text('Name all 4')").is_enabled()
+    dlg.locator(".sorter-face").first.click()
+    assert name_btn.is_enabled() and out_btn.is_enabled()
+    assert "(1)" in name_btn.inner_text()
+    assert "Name all but selected (3)" in dlg.locator(".sorter-side").inner_text()
+    assert not page.errors
+
+
+def test_unsorted_faces_stay_open_after_a_change(page):
+    from familyphotos import server as srv_mod
+
+    run_faces(srv_mod.STATE.lib)
+    _people_page(page)
+    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+    pile = page.locator("details.pile").first
+    pile.locator("summary").click()
+    pile.locator(".sorter-face").first.wait_for()
+    page.evaluate("document.querySelector('details.pile')._mark = 1")
+    assert "Re-match using my corrections" in pile.inner_text()  # the tip: name above first, then re-match
+    pile.locator(".sorter-face").first.click()
+    pile.locator("button:has-text(\"Don't know them\")").click()
+    _toast(page, "set aside")
+    page.wait_for_timeout(800)
+    assert page.evaluate("document.querySelector('details.pile').open && document.querySelector('details.pile')._mark === 1")
+    assert not page.errors
+
+
+def test_find_faces_page_updates_in_place(page, monkeypatch):
+    from familyphotos import server as srv_mod
+
+    monkeypatch.setattr(faces, "support", lambda: {"ok": True, "models_ready": True, "reason": ""})
+    run_faces(srv_mod.STATE.lib)
+    page.click("nav.tabs button:has-text('Manage')")
+    page.click(".tool-card[data-tool=faces]")
+    page.wait_for_selector(".face-status h3:has-text('Re-match using your corrections')")
+    assert "Every photo has been checked" in page.locator(".face-status").inner_text()
+    page.evaluate("document.querySelector('.face-status')._mark = 1")
+    page.click(".face-status button:has-text('Re-match using my corrections')")
+    page.wait_for_selector(".face-status :text('Re-matched with your corrections')")
+    assert page.evaluate("document.querySelector('.face-status')._mark === 1")  # never redrawn from scratch
     assert not page.errors

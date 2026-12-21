@@ -392,7 +392,7 @@ def _scores(cands: "np.ndarray", refs: dict[str, "np.ndarray"]) -> tuple[list[st
 def match_all(lib: Library) -> dict:
     """Compare every face nobody named by hand with each person's confirmed faces."""
     if np is None:
-        return {"auto": 0, "suggested": 0}
+        return {"auto": 0, "suggested": 0, "new_auto": 0, "new_suggested": 0, "dropped": 0, "from_tags": 0}
     c = lib.conn()
     refs = _person_refs(lib)
     rows, M = _stream(
@@ -436,7 +436,8 @@ def match_all(lib: Library) -> dict:
             k = (pid, name)
             if k not in best_in_photo or s > best_in_photo[k][1]:
                 best_in_photo[k] = (fid, s)
-    counts = {"auto": 0, "suggested": 0}
+    # what changed since the last match, so the family can see their corrections at work
+    counts = {"auto": 0, "suggested": 0, "new_auto": 0, "new_suggested": 0, "dropped": 0}
     updates = []
     for r in rows:
         d = decided.get(r["id"])
@@ -454,6 +455,17 @@ def match_all(lib: Library) -> dict:
     c.commit()
     counts["from_tags"] = resolve_from_tags(lib, refs)
     counts["auto"] += counts["from_tags"]
+    before = {r["id"]: (r["person"], r["person_source"]) for r in rows}
+    for r in c.execute("SELECT id, person, person_source FROM faces WHERE status='ok' AND embedding IS NOT NULL"
+                       " AND (person_source IS NULL OR person_source!='user')"):
+        old = before.get(r["id"])
+        if old is None:
+            continue
+        name, src = r["person"], r["person_source"]
+        if src and ((old[0] or "").lower() != name.lower() or src == "auto" and old[1] != "auto"):
+            counts["new_" + src] += 1
+        elif old[1] == "auto" and src != "auto":
+            counts["dropped"] += 1
     # named faces leave the look-alike groups (a mere guess stays in its group)
     c.execute("UPDATE faces SET cluster_id=NULL WHERE person_source IN ('user','auto') AND cluster_id IS NOT NULL")
     c.commit()
@@ -688,6 +700,7 @@ class FaceJob:
         self.errors = 0
         self.current = ""
         self.message = ""
+        self.result: dict | None = None
         self.started = time.time()
         self.finished: float | None = None
         self._cancel = threading.Event()
@@ -717,7 +730,7 @@ class FaceJob:
             "memory_note": self.ctl.memory_note if self.active else "",
             "paused": self.ctl.paused, "eta_seconds": self.ctl.status()["eta_seconds"] if self.state == "finding" else None,
             "elapsed": round((self.finished or time.time()) - self.started, 1),
-            "error_id": getattr(self, "error_id", None),
+            "error_id": getattr(self, "error_id", None), "refresh_only": self.refresh_only, "result": self.result,
         }
 
     def _todo(self) -> list:
@@ -735,15 +748,16 @@ class FaceJob:
         c = lib.conn()
         try:
             if self.refresh_only:  # names and groups again, without opening a single photo
+                groups_before = _group_count(c)
                 self.state = "matching"
                 m = match_all(lib)
                 self.state = "grouping"
                 g = cluster_all(lib, self._cancel)
                 self.state = "done"
-                tagged = m.get("from_tags", 0)
-                extra = f" ({tagged:,} of them from the photos' People tags)" if tagged else ""
-                self.message = (f"Brought up to date: {m['auto']:,} faces matched to people you've named{extra},"
-                                f" {g:,} groups to name.")
+                lib.meta_set(EDITS_KEY, 0)
+                self.result = {"new_auto": m["new_auto"], "new_suggested": m["new_suggested"], "dropped": m["dropped"],
+                               "auto": m["auto"], "groups_before": groups_before, "groups": g}
+                self.message = rematch_message(m, groups_before, g)
                 return
             if self.engine_factory is Engine and not all(find_model(k) for k in MODELS):
                 self.state = "downloading"
@@ -823,6 +837,7 @@ class FaceJob:
             self.state = "grouping"
             g = cluster_all(lib, self._cancel)
             self.state = "done"
+            lib.meta_set(EDITS_KEY, 0)
             self.message = (f"Checked {self.done:,} photos and found {self.faces:,} new faces. "
                             f"{m['auto']:,} faces matched to people you've named, {g:,} groups to name.")
         except Exception as e:
@@ -867,6 +882,30 @@ class FaceJob:
         return out
 
 
+def _group_count(c) -> int:
+    return c.execute(f"SELECT COUNT(DISTINCT cluster_id) FROM faces f WHERE status='ok' AND {UNNAMED}"
+                     " AND cluster_id IS NOT NULL").fetchone()[0]
+
+
+def rematch_message(m: dict, groups_before: int, groups: int) -> str:
+    """What a re-match changed, in plain words."""
+    parts = []
+    if m["new_auto"]:
+        tagged = m.get("from_tags", 0)
+        extra = f" ({tagged:,} from the photos' People tags)" if tagged else ""
+        parts.append(f"{m['new_auto']:,} more faces now recognized{extra}")
+    if m["new_suggested"]:
+        parts.append(f"{m['new_suggested']:,} new guesses to check")
+    if m["dropped"]:
+        parts.append(f"{m['dropped']:,} matches taken back because of your corrections")
+    head = "Re-matched with your corrections: " + ("; ".join(parts) + "." if parts else "no faces changed name.")
+    if groups != groups_before:
+        head += f" Groups to name went from {groups_before:,} to {groups:,}."
+    else:
+        head += f" {groups:,} groups to name."
+    return f"{head} {m['auto']:,} faces are recognized in all."
+
+
 def _same_spot(old, box):
     best, best_iou = None, 0.5
     for o in old:
@@ -882,6 +921,17 @@ def _same_spot(old, box):
 
 
 # --------------------------------------------------------------------------- family actions
+EDITS_KEY = "faces_edits_since_rematch"
+
+
+def _note_edits(lib: Library, n: int) -> None:
+    """Count the faces the family named or corrected since the last full re-match (shown on Find faces)."""
+    try:
+        lib.meta_set(EDITS_KEY, int(lib.meta_get(EDITS_KEY, "0") or 0) + n)
+    except (ValueError, sqlite3.Error):
+        pass
+
+
 def _ids(face_ids) -> list[int]:
     return [int(i) for i in face_ids]
 
@@ -928,8 +978,10 @@ def name_faces(lib: Library, face_ids, name: str) -> dict:
         [lib.tag_id("People", name)] + ids,
     )
     c.commit()
+    _note_edits(lib, len(ids))
     m = match_all(lib)
     return {"name": name, "named": len(ids), "auto": m["auto"], "suggested": m["suggested"],
+            "new_auto": m["new_auto"], "new_suggested": m["new_suggested"], "dropped": m["dropped"],
             "photos": person_photo_count(lib, name)}
 
 
@@ -956,8 +1008,10 @@ def not_person(lib: Library, face_ids, name: str | None = None) -> dict:
         else:
             c.execute("UPDATE faces SET cluster_id=NULL, solo=1, updated_at=? WHERE id=?", (now(), fid))
     c.commit()
+    _note_edits(lib, len(ids))
     m = match_all(lib)
-    return {"changed": len(ids), "auto": m["auto"], "suggested": m["suggested"]}
+    return {"changed": len(ids), "auto": m["auto"], "suggested": m["suggested"],
+            "new_auto": m["new_auto"], "new_suggested": m["new_suggested"], "dropped": m["dropped"]}
 
 
 def confirm(lib: Library, face_ids) -> dict:
@@ -969,8 +1023,10 @@ def confirm(lib: Library, face_ids) -> dict:
         [now()] + ids,
     )
     c.commit()
+    _note_edits(lib, len(ids))
     m = match_all(lib)
-    return {"confirmed": len(ids), "auto": m["auto"], "suggested": m["suggested"]}
+    return {"confirmed": len(ids), "auto": m["auto"], "suggested": m["suggested"],
+            "new_auto": m["new_auto"], "new_suggested": m["new_suggested"], "dropped": m["dropped"]}
 
 
 def ignore(lib: Library, face_ids) -> dict:
@@ -983,6 +1039,7 @@ def ignore(lib: Library, face_ids) -> dict:
         [now()] + ids,
     )
     c.commit()
+    _note_edits(lib, len(ids))
     sync_tags(lib)
     return {"ignored": len(ids)}
 
@@ -1001,6 +1058,7 @@ def set_unknown(lib: Library, face_ids) -> dict:
         [now()] + ids,
     )
     c.commit()
+    _note_edits(lib, len(ids))
     return {"unknown": len(ids)}
 
 
@@ -1025,7 +1083,9 @@ def refresh(lib: Library) -> dict:
     """Name matches and regroup, without looking at any photo again (quick; the full run isn't needed)."""
     m = match_all(lib)
     g = cluster_all(lib)
-    return {"auto": m["auto"], "suggested": m["suggested"], "from_tags": m.get("from_tags", 0), "groups": g}
+    lib.meta_set(EDITS_KEY, 0)
+    return {"auto": m["auto"], "suggested": m["suggested"], "from_tags": m.get("from_tags", 0), "groups": g,
+            "new_auto": m["new_auto"], "new_suggested": m["new_suggested"], "dropped": m["dropped"]}
 
 
 def rename_person(lib: Library, old: str, new: str) -> None:
@@ -1061,6 +1121,10 @@ def summary(lib: Library) -> dict:
         " AND (s.photo_id IS NULL OR COALESCE(s.quick_hash,'') != COALESCE(p.quick_hash,''))"
     ).fetchone()[0]
     out["enabled"] = lib.meta_get("faces_enabled", "0") == "1"
+    try:
+        out["edits_since_rematch"] = int(lib.meta_get(EDITS_KEY, "0") or 0)
+    except ValueError:
+        out["edits_since_rematch"] = 0
     return out
 
 
@@ -1195,6 +1259,31 @@ def alike(lib: Library, face_id: int, limit: int = 300) -> list[int]:
     sims = M @ _vec(me["embedding"])
     idx = [int(i) for i in np.argsort(-sims) if sims[i] >= ALIKE_SIM][:limit]
     return [rows[i]["id"] for i in idx]
+
+
+def alike_faces(lib: Library, face_id: int, limit: int = 300) -> list[dict]:
+    """The clicked face and the unnamed faces that look like it, to check them one by one (the ×96 on a face).
+    ``fit`` is how alike each one is to the clicked face."""
+    ids = alike(lib, face_id, limit)
+    if int(face_id) not in ids:
+        ids = [int(face_id)] + ids
+    c = lib.conn()
+    rows = c.execute(
+        "SELECT f.id, f.photo_id, f.person, f.person_source, f.match, p.taken_at, p.path, f.embedding"
+        f" FROM faces f JOIN photos p ON p.id=f.photo_id WHERE f.id IN ({_in(ids)})", ids
+    ).fetchall()
+    me = next((r for r in rows if r["id"] == int(face_id)), None)
+    hints = _tag_hints(c, [r["photo_id"] for r in rows])
+    out = []
+    for r in rows:
+        fit = None
+        if np is not None and me is not None and r["embedding"] is not None and me["embedding"] is not None:
+            fit = float(_vec(r["embedding"]) @ _vec(me["embedding"]))
+        f = _face_row(r, fit)
+        f["tagged"] = hints.get(r["photo_id"], [])
+        out.append(f)
+    out.sort(key=lambda f: -(f.get("fit") if f.get("fit") is not None else -2))
+    return out
 
 
 def person_faces(lib: Library, name: str, limit: int = 1500) -> dict:
