@@ -119,3 +119,66 @@ def test_header_button_and_wifi_import(page, tmp_path):
     assert not rx.on
     assert os.path.exists(os.path.join(page.drive, "From phones", "iPhone", "2025-02", "IMG_7000.JPG"))
     assert not page.errors, page.errors
+
+
+ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
+
+
+def test_whole_years_on_the_phone_page(page, tmp_path):
+    """iPhone: years the Shortcut counted are ticked on the phone page; Android: years from a whole folder."""
+    from familyphotos import server as srv_mod
+
+    page.click("header.top .phones-btn")
+    page.click(".ph-choice[data-mode=wifi]")
+    page.wait_for_selector(".ph-qr")
+    rx = srv_mod.STATE.wifi
+    rx.add_count(2024, 3)
+    rx.add_count(2023, 5)
+    ctx = page.context.browser.new_context(user_agent=IPHONE, viewport={"width": 390, "height": 844})
+    phone = ctx.new_page()
+    errors = []
+    phone.on("pageerror", lambda e: errors.append(str(e)))
+    phone.goto(rx.url)
+    phone.wait_for_selector("#years-ios .years li")
+    assert "2024" in phone.locator(".years").inner_text() and "5 photos and videos" in phone.locator(".years").inner_text()
+    phone.route("shortcuts://**", lambda r: r.abort())
+    phone.locator(".years input").first.check()
+    assert phone.locator("#years-body .big").inner_text() == "Send 3 photos and videos"
+    phone.locator("#years-body .big").click()
+    phone.wait_for_function("() => document.querySelector('#years-body .big') && /Getting ready|Send/.test(document.querySelector('#years-body .big').textContent)")
+    for _ in range(50):
+        if rx.years_plan:
+            break
+        phone.wait_for_timeout(100)
+    assert rx.years_plan["years"] == [2024] and rx.years_plan["total"] == 3
+    assert rx.shortcut_job("iPhone")["do"] == "send"  # the Shortcut starts
+    rx._plan_step("sent", "IMG_1.HEIC")
+    phone.wait_for_selector("#years-body :text('Sending 2 of 3')", timeout=10000)
+    page.wait_for_selector(".ph-years :text('Whole years 2024: 1 of 3')", timeout=10000)
+    assert not errors, errors
+    ctx.close()
+
+    # Android: the Camera folder, grouped by year from the file names
+    cam = tmp_path / "DCIM" / "Camera"
+    cam.mkdir(parents=True)
+    for name, d in (("IMG_20230105_101010.jpg", "2023:01:05 10:10:10"), ("PXL_20240607_080808.jpg", "2024:06:07 08:08:08"),
+                    ("IMG_20240608_090909.jpg", "2024:06:08 09:09:09")):
+        _img(str(cam / name), (len(name) * 5 % 255, 30, 60), exif_date=d)
+    (cam / ".thumbnails").mkdir()
+    _img(str(cam / ".thumbnails" / "x.jpg"), (1, 2, 3))
+    ctx = page.context.browser.new_context(user_agent=ANDROID, viewport={"width": 412, "height": 900})
+    phone = ctx.new_page()
+    phone.on("pageerror", lambda e: errors.append(str(e)))
+    phone.goto(rx.url)
+    phone.wait_for_selector("#years-folder:not([hidden])")
+    phone.set_input_files("#folder", str(cam))
+    phone.wait_for_selector("#folder-body .years li")
+    txt = phone.locator("#folder-body .years").inner_text()
+    assert "2024" in txt and "2 new" in txt and "2023" in txt and "1 new" in txt
+    phone.locator("#folder-body .years input").first.check()
+    phone.locator("#folder-body .big").click()
+    phone.wait_for_selector("#summary .done", timeout=15000)
+    assert rx.added == 2
+    assert os.path.exists(os.path.join(page.drive, "From phones", "Android phone", "2024-06", "PXL_20240607_080808.jpg"))
+    assert not errors, errors
+    ctx.close()

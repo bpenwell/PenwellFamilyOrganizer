@@ -304,6 +304,7 @@ async function phWifi(body, box, info) {
   const qrImg = h('img', { class: 'ph-qr', src: `/api/phones/qr.svg?t=${Date.now()}`, alt: `QR code for ${st.url}`, width: 240, height: 240 });
   const status = h('div', { class: 'ph-wifi-status', 'aria-live': 'polite' });
   const recv = h('div', { class: 'ph-recv' });
+  const years = h('div', { class: 'ph-years-box', 'aria-live': 'polite' });
   const hint = h('div', { class: 'ph-hints' });
   const finish = h('button', { class: 'primary ph-finish', onclick: async (e) => {
     const r = await busy(e.currentTarget, 'Finishing…', () => guard(() => api('/api/phones/wifi/stop', { finish: true })));
@@ -340,7 +341,10 @@ async function phWifi(body, box, info) {
           h('li', {}, 'On the page that opens, tap ', h('b', {}, 'Choose photos and videos'), ' and pick them. Keep that page open until it says Done.')),
         h('details', { class: 'ph-tip' }, h('summary', {}, 'iPhone: send the originals'),
           h('p', { class: 'small' }, 'In the photo picker, tap Options at the top and choose Current. Otherwise the iPhone sends smaller JPG copies and squeezes videos. Live Photos arrive as the still photo; for the whole Live Photo, use the cable.')),
+        h('details', { class: 'ph-tip' }, h('summary', {}, 'Send whole years'),
+          h('p', { class: 'small' }, 'On the phone page, tick the years to send instead of picking photos one by one. iPhone does this with the free Kinshelf shortcut (the page links to it); Android picks the Camera folder.')),
         status, hint)),
+    years,
     recv,
     h('div', { class: 'row' }, finish, h('span', { class: 'small muted' }, 'Wi-Fi import turns itself off when you leave this page, or after 30 minutes without a phone.')));
   const seq = PH.seq;
@@ -361,6 +365,13 @@ async function phWifi(body, box, info) {
           h('li', {}, 'Windows Firewall may have asked whether Kinshelf can use the network. If you missed it or pressed Cancel: open Start, type "Allow an app through Windows Firewall", press Change settings, and tick Kinshelf (or Python) under Private.'),
           h('li', {}, 'In Windows Settings › Network & internet › Wi-Fi, set this network to Private network.'))) : null,
       !w.private ? h('div', { class: 'ph-warn small' }, 'This computer\'s address doesn\'t look like a home network. Wi-Fi import works on home Wi-Fi, not on public or office networks.') : null);
+    const yp = w.years && w.years.plan;
+    put(years, yp && yp.phase !== 'ready' ? h('div', { class: 'ph-years' },
+      h('div', {}, h('b', {}, yp.phase === 'done' ? `Whole years ${yp.label}: done` : yp.quiet ? `Whole years ${yp.label}: paused on the phone` : `Whole years ${yp.label}: ${yp.done.toLocaleString()} of ${yp.total.toLocaleString()}`),
+        h('span', { class: 'muted' }, [yp.sent ? ` · ${yp.sent.toLocaleString()} sent` : '', yp.have ? ` · ${yp.have.toLocaleString()} already here` : '', yp.failed ? ` · ${yp.failed.toLocaleString()} didn't make it` : ''].join(''))),
+      h('progress', { max: Math.max(1, yp.total), value: Math.min(yp.done, yp.total) }),
+      yp.quiet ? h('div', { class: 'small muted' }, 'The shortcut on the phone stopped (the phone may have locked). On the phone, tap Carry on sending.') : null)
+      : w.years && w.years.counts && w.years.counts.length && !yp ? h('div', { class: 'small muted ph-years' }, `The phone counted ${w.years.counts.reduce((a, r) => a + r.count, 0).toLocaleString()} photos and videos in ${plural(w.years.counts.length, 'year', 'years')}. Waiting for years to be picked on the phone…`) : null);
     const rows = w.received || [];
     put(recv, rows.length || w.added || w.dupes ? [
       h('div', { class: 'ph-big' }, h('b', {}, `${w.added.toLocaleString()} received`), w.dupes ? h('span', { class: 'muted' }, ` · ${w.dupes.toLocaleString()} already in your library`) : null),
