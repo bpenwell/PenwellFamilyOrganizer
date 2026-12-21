@@ -2,12 +2,21 @@
 
 Each version starts with a short summary, most important change first.
 
-## 2.14.0 — 2026-12-21
+## 2.15.0 — 2026-12-21
 
 The phone page now stops before an iPhone sends smaller copies instead of the originals. If the photos you picked came as JPG from an iPhone that normally saves HEIC (or videos as H.264 instead of HEVC), nothing is sent: the page explains how to set Options to Current and offers Choose again. The iPhone doesn't let a web page read or change that setting, so the check goes by the files themselves, and Send these anyway is there for cameras set to save JPG. The computer shows when a phone is waiting on this choice.
 
 - Picking JPG photos or screenshots on an iPhone no longer makes Safari convert them to HEIC on the way.
 - Photos sent by the whole-years shortcut are checked as they arrive, and the import page says if they look like smaller copies.
+
+## 2.14.0 — 2026-12-21
+
+New: carry Hand-Down Drive on the photo drive itself. Manage › App on this drive puts the app at the top of the drive, so the drive opens on any Windows computer with a double-click on HandDownDrive.exe and nothing to install. Started from the drive, the app opens that drive's library straight away, even on a computer it has never seen, and updates itself on the drive so every computer gets the new version. If the drive is pulled out and plugged back in under another letter, the app finds it again by itself instead of showing file errors.
+
+- The drive picker lists the drive the app runs from first, marked "The app runs from this drive".
+- App on this drive shows which version the drive carries and offers to update an older copy.
+- Your product key stays on each computer and never goes on the drive, so a copy of the drive given to family opens in the free viewer until they add their own key.
+- A copy running from a USB drive loads all of its parts at start, so it keeps working if the drive comes back under another letter.
 
 ## 2.13.3 — 2026-12-21
 

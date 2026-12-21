@@ -25,6 +25,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     on the drive), the free Viewer lock (every POST not in `FREE_POSTS` answers 402), admin override `auto` (unlocked while
     `PUBLIC_KEY_HEX` is empty) / `off` / `on` (from source only); `web/licence.js` Manage › Product key
   * `updater.py` in-app updates from GitHub releases (download, verify, swap exe, restart)
+  * `portable.py` the app carried on the photo drive (docs/run-from-drive.md): `home_drive` (the exe's own drive, opened
+    at start by `server.open_home_drive`), Manage › App on this drive (`copy_to_drive`, `_PhotoLibrary/app.json`),
+    `preload` (a copy on a USB drive imports everything at start); `server.drive_gone`/`reconnect_drive` reopen a
+    library whose drive came back under another letter
   * `posters.py` background video previews for videos scanned without ffmpeg
   * `lineage.py` original path/name/fingerprint of every photo the app changes (`lineage.record` before,
     `lineage.after` after); used by date writes, deletes, scan-found moves, crops, merges
