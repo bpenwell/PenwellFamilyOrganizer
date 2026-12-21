@@ -11,7 +11,7 @@ from familyphotos.catalog import Library
 
 from .sample_drive import _img
 from .test_app import env, scan  # noqa: F401  (fixture and helpers)
-from .test_phones import IPHONE, _card
+from .test_phones import IPHONE, _card, _req
 
 if os.environ.get("FAMILYPHOTOS_REQUIRE_UI_TESTS"):
     import playwright.sync_api as playwright
@@ -121,6 +121,38 @@ def test_header_button_and_wifi_import(page, tmp_path):
     assert "1 photo or video added" in page.locator(".ph-done-title").inner_text()
     assert not rx.on
     assert os.path.exists(os.path.join(page.drive, "From phones", "iPhone", "2025-02", "IMG_7000.JPG"))
+    assert not page.errors, page.errors
+
+
+def test_an_import_under_way_takes_over_the_page(page):
+    """Once the phone starts, the page shows only the workflow: the steps, and the step it's on, big."""
+    import json
+
+    from familyphotos import server as srv_mod
+
+    page.click(".tool-card[data-tool=phones]")
+    page.wait_for_selector(".ph-qr")
+    rx = srv_mod.STATE.wifi
+    _req(rx, "POST", f"/{rx.token}/state", json.dumps({"session": "s1", "phase": "preparing"}))
+    page.wait_for_selector(".ph-focus-view .ph-phone[data-phase=preparing]", timeout=10000)
+    text = page.locator(".ph-focus-view").inner_text()
+    assert "iPhone is getting the photos ready to send" in text and "so far" in text and "Please be patient" in text
+    assert page.locator(".ph-flow li.now").inner_text().endswith("Phone gets them ready")
+    assert page.locator(".ph-flow li.done").count() == 1
+    for gone in (".ph-qr", ".ph-head", ".ph-choices", ".ph-finish", ".ph-steplist"):
+        assert not page.locator(gone).first.is_visible(), gone
+    assert page.locator(".ph-glisten").is_visible() and page.locator(".ph-shimmer").is_visible()
+    # sending: the bar moves, no list of file names
+    _req(rx, "POST", f"/{rx.token}/state", json.dumps({"session": "s1", "phase": "sending", "total": 10, "sent": 4,
+                                                       "bytes_total": 1000, "bytes_sent": 400}))
+    page.wait_for_selector(".ph-focus-view .ph-phone[data-phase=sending]", timeout=10000)
+    assert page.locator(".ph-flow li.now").inner_text().endswith("Sending")
+    assert "Receiving 5 of 10" in page.locator(".ph-focus-view").inner_text()
+    assert page.locator(".ph-recv-list").count() == 0
+    # a phone that went quiet mid-way doesn't trap the page
+    page.click(".ph-unfocus")
+    page.wait_for_selector(".ph-qr")
+    assert page.locator(".ph-focus-view .ph-phone").count() == 0
     assert not page.errors, page.errors
 
 
