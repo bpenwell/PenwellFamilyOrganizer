@@ -18,6 +18,7 @@ from datetime import datetime
 
 from PIL import Image, ImageOps
 
+from . import metadata  # noqa: F401  (lets Pillow open HEIC photos from iPhones)
 from .catalog import Library, now
 
 try:  # where each photo came from, for matching an edited photo to its untouched master copy (lineage.py)
@@ -26,7 +27,7 @@ except ImportError:  # pragma: no cover - until lineage.py is in this build
     lineage = None
 
 FORMATS = {".jpg": "JPEG", ".jpeg": "JPEG", ".jpe": "JPEG", ".png": "PNG", ".tif": "TIFF", ".tiff": "TIFF",
-           ".webp": "WEBP", ".bmp": "BMP"}
+           ".webp": "WEBP", ".bmp": "BMP", ".heic": "HEIF", ".heif": "HEIF"}  # HEIF: iPhone photos (pillow-heif)
 MIN_SIDE = 16  # pixels; anything smaller is a slip of the mouse
 
 
@@ -62,7 +63,7 @@ def _save_cropped(src: str, dst: str, box) -> tuple[int, int]:
     ext = os.path.splitext(src)[1].lower()
     fmt = FORMATS.get(ext)
     if not fmt:
-        raise CantCrop(f"The app can't crop {ext or 'these'} files. JPEG, PNG, TIFF, WebP and BMP work.")
+        raise CantCrop(f"The app can't crop {ext or 'these'} files. JPEG, HEIC, PNG, TIFF, WebP and BMP work.")
     with Image.open(src) as im:
         icc = im.info.get("icc_profile")
         exif = im.getexif()
@@ -73,13 +74,13 @@ def _save_cropped(src: str, dst: str, box) -> tuple[int, int]:
         kw = {}
         if icc:
             kw["icc_profile"] = icc
-        if fmt in ("JPEG", "WEBP", "PNG", "TIFF"):
+        if fmt in ("JPEG", "WEBP", "PNG", "TIFF", "HEIF"):
             kw["exif"] = exif.tobytes()
         if fmt == "JPEG":
             if out.mode not in ("RGB", "L", "CMYK"):
                 out = out.convert("RGB")
             kw.update(quality=95, optimize=True)
-        elif fmt == "WEBP":
+        elif fmt in ("WEBP", "HEIF"):
             kw.update(quality=95)
         out.save(dst, fmt, **kw)
         return out.size
@@ -156,7 +157,7 @@ def _save_rotated(src: str, dst: str, turns: int) -> tuple[int, int, int]:
     ext = os.path.splitext(src)[1].lower()
     fmt = FORMATS.get(ext)
     if not fmt:
-        raise CantCrop(f"The app can't rotate {ext or 'these'} files. JPEG, PNG, TIFF, WebP and BMP work.")
+        raise CantCrop(f"The app can't rotate {ext or 'these'} files. JPEG, HEIC, PNG, TIFF, WebP and BMP work.")
     turns %= 4
     o = _orientation(src)
     if fmt == "JPEG" and o in _CW:
@@ -185,13 +186,13 @@ def _save_rotated(src: str, dst: str, turns: int) -> tuple[int, int, int]:
         kw = {}
         if icc:
             kw["icc_profile"] = icc
-        if fmt in ("JPEG", "WEBP", "PNG", "TIFF"):
+        if fmt in ("JPEG", "WEBP", "PNG", "TIFF", "HEIF"):
             kw["exif"] = exif.tobytes()
         if fmt == "JPEG":
             if out.mode not in ("RGB", "L", "CMYK"):
                 out = out.convert("RGB")
             kw.update(quality=95, optimize=True)
-        elif fmt == "WEBP":
+        elif fmt in ("WEBP", "HEIF"):
             kw.update(quality=95)
         out.save(dst, fmt, **kw)
         return out.size[0], out.size[1], 1

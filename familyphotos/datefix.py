@@ -284,10 +284,15 @@ def apply(lib: Library) -> dict:
             if it["write_date"]:
                 _write_exif(src, it["taken_at"], orig)
             new_rel = it["path"]
+            comps_moved = []
             if it["new_filename"]:
+                from . import livephotos
+
                 folder = it["path"].rsplit("/", 1)[0] if "/" in it["path"] else ""
                 new_rel = f"{folder}/{it['new_filename']}" if folder else it["new_filename"]
+                comps = livephotos.companions(lib, it["path"], c)  # a Live Photo's clip is renamed with it
                 os.replace(src, lib.abs_path(new_rel))
+                comps_moved = livephotos.move_with(lib, comps, it["path"], new_rel)
         except Exception as e:
             c.rollback()  # forget the half-done record for this file
             # put this one back as it was
@@ -316,7 +321,8 @@ def apply(lib: Library) -> dict:
         c.commit()
         undo["files"].append({"id": it["id"], "old_path": it["path"], "new_path": new_rel,
                               "prev_taken_at": it["prev_taken_at"], "prev_source": it["prev_source"],
-                              "backup": os.path.relpath(backup, lib.lib_dir).replace(os.sep, "/")})
+                              "backup": os.path.relpath(backup, lib.lib_dir).replace(os.sep, "/"),
+                              "companions": comps_moved})
         done += 1
     plans = os.path.join(lib.lib_dir, "plans")
     os.makedirs(plans, exist_ok=True)
@@ -365,6 +371,10 @@ def undo(lib: Library, run: str) -> dict:
             shutil.copy2(backup, old)
             if f["new_path"] != f["old_path"] and os.path.exists(cur):
                 os.remove(cur)
+            if f.get("companions"):
+                from . import livephotos
+
+                livephotos.move_back(lib, f["companions"])
         except Exception as e:
             errors.append({"path": f["old_path"], "error": str(e)})
             continue

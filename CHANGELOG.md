@@ -2,6 +2,17 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.9.0 — 2026-12-21
+
+iPhone Live Photos are now one photo in Kinshelf: the picture (HEIC or JPG) and the short clip the iPhone saves with it are kept together, marked LIVE in the grid, and the viewer plays the clip when you press LIVE (or L). The clips no longer show up as separate videos on the Videos tab, and archiving, putting back, deleting, hiding, organizing folders and writing fixed dates all take the clip along with its photo. HEIC photos from iPhones could already be scanned, searched and viewed; they can now also be cropped and turned. Nothing needs installing: the HEIC reader and the video converter come with Kinshelf.
+
+- The clip plays on any Windows computer: Kinshelf turns the iPhone's HEVC clip into a standard video the first time it's played and keeps that copy in the library folder.
+- iPhone edit files (.AAE) stay with their photo too.
+- When the same photo is there twice, as HEIC and as JPG, both show LIVE. Removing one leaves the clip with the other; it only goes when the last copy goes.
+- A video that happens to have the same name as a photo but is longer than a few seconds stays a video of its own.
+- Clips that an older version listed as videos are folded into their photo on the next scan; any tags or stories on them move to the photo.
+- Type "live photos" in the search box to see only Live Photos.
+
 ## 2.8.0 — 2026-12-21
 
 Duplicates and Blurry photos have a new Swipe review: one set at a time, full screen, every photo of the set side by side as big as the screen allows. Press 1, 2, 3… to keep that photo and send the rest of the set away, or Enter to keep the suggested one; the button at the top (or M) switches whether the rest are archived or deleted for good, and archiving is the default. Nothing changes on the drive while you swipe: Z undoes any call, and Done shows what will happen before anything is archived or deleted. The pictures on the Duplicates and Blurry photos pages now fill the width of the window, with a size slider to make them bigger or smaller, and look-alikes that are 98% alike or more are now listed in the middle Duplicates tab with the same-picture sets.

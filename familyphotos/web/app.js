@@ -1074,7 +1074,7 @@ function renderChips(chips, dym, people) {
       ` (${dym.total.toLocaleString()} ${dym.total === 1 ? 'item' : 'items'})?`));
   }
   for (const c of chips) {
-    const kind = c.type === 'tag' ? c.group : c.type === 'years' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' ? 'look' : c.type === 'kind' ? 'type' : c.type === 'priority' ? 'level' : 'words';
+    const kind = c.type === 'tag' ? c.group : c.type === 'years' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' ? 'look' : c.type === 'kind' || c.type === 'live' ? 'type' : c.type === 'priority' ? 'level' : 'words';
     add(box, h('span', { class: 'chip' + (c.missing_birth_date ? ' warn' : ''), title: c.missing_birth_date ? 'Add a birth date on the People tab to search by age' : null },
       h('b', {}, kind), c.label));
   }
@@ -1189,6 +1189,7 @@ function cell(it, idx) {
     it.thumb ? h('img', { src: thumbSrc(it.id, it.thumb), loading: 'lazy', decoding: 'async', alt: it.filename }) : h('div', { class: 'noimg' }, it.kind === 'video' ? '▶ ' + it.filename : it.kind === 'document' ? ['📄', h('br'), it.filename] : it.filename),
     it.kind === 'video' ? h('span', { class: 'vid' }, '▶ video') : null,
     it.priority > 0 ? h('span', { class: 'fav-badge', title: 'Favorite' }, '★') : null,
+    it.live ? h('span', { class: 'live-badge', title: 'Live Photo: open it to play the moment' }, 'LIVE') : null,
     h('span', { class: 'sel', onclick: (e) => { e.stopPropagation(); toggleSelect(it.id, idx, e.shiftKey); } }));
   c.addEventListener('click', (e) => {
     if (e.ctrlKey || e.metaKey || e.shiftKey || S.selected.size) toggleSelect(it.id, idx, e.shiftKey);
@@ -1389,6 +1390,7 @@ document.addEventListener('keydown', (e) => {
   const it = vItems()[viewerIdx];
   if (it && viewerReview === 'blurry' && (e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopPropagation(); viewerMarkFine(it); }
   if (it && viewerReview && e.key === 'Delete') { e.preventDefault(); viewerDelete(it, viewerReview === 'archive'); }
+  if ((e.key === 'l' || e.key === 'L') && !e.ctrlKey && !e.metaKey && $('.viewer').livePlay) { e.preventDefault(); $('.viewer').livePlay(); }
   if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && $('.viewer')._turn) { e.preventDefault(); $('.viewer')._turn(e.shiftKey ? -1 : 1); }
 });
 function closeViewer() {
@@ -1415,10 +1417,31 @@ function prefetchNeighbours() {
     .flatMap((n) => [thumbSrc(n.id, n.thumb, true), mediaSrc(n.id, n.thumb)].map((src) => { const im = new Image(); im.src = src; return im; }));
 }
 
+// iPhone Live Photos: the short clip saved with the photo plays over it, then the photo shows again
+function addLivePlay(v, it, still) {
+  const stage = v.querySelector('.stage');
+  if (!stage || stage.querySelector('.live-play')) return;
+  let clip = null;
+  const stop = () => { if (clip) { clip.remove(); clip = null; } btn.classList.remove('on'); still.style.visibility = ''; };
+  const play = () => {
+    if (clip) { stop(); return; }
+    clip = h('video', { class: 'live-clip', src: `/media/${it.id}/live`, autoplay: true, playsinline: true });
+    clip.addEventListener('ended', stop);
+    clip.addEventListener('error', () => { stop(); toast('This Live Photo\'s clip can\'t be played here.'); });
+    clip.addEventListener('playing', () => { still.style.visibility = 'hidden'; });
+    btn.classList.add('on');
+    still.after(clip);
+  };
+  const btn = h('button', { class: 'live-play', onclick: play, title: 'Play the Live Photo (L)', 'aria-label': 'Play the Live Photo' }, h('span', { class: 'live-ring' }), 'LIVE');
+  stage.append(btn);
+  v.livePlay = play;
+}
+
 async function renderViewer() {
   const v = $('.viewer');
   const it = vItems()[viewerIdx];
   if (!v || !it) return;
+  v.livePlay = null;
   if (/[?&]photo=/.test(location.hash)) syncRoute('replace'); // arrows change the photo without adding Back steps
   const media = it.kind === 'document'
     ? (/\.(pdf|txt|md)$/i.test(it.filename)
@@ -1450,6 +1473,7 @@ async function renderViewer() {
     info);
   const d = await guard(() => api(`/api/photo/${it.id}`));
   if (!d || vItems()[viewerIdx] !== it) return;
+  if (d.live) addLivePlay(v, it, media);
   const byGroup = {};
   for (const t of d.tags) (byGroup[t.grp] = byGroup[t.grp] || []).push(t);
   const org = organizeOn();

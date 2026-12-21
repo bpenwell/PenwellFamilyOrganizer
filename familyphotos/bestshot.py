@@ -26,7 +26,7 @@ import threading
 
 from PIL import Image
 
-from . import jobs
+from . import jobs, metadata  # noqa: F401  (metadata lets Pillow open HEIC photos)
 from .catalog import Library, now
 
 VERSION = 1
