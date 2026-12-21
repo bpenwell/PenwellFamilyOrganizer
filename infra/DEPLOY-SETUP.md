@@ -13,8 +13,8 @@ else happens in GitHub.
 
 ## 1. Pick the region (30 seconds)
 
-Top right of the console, choose **US East (N. Virginia) us-east-1**. CloudFront certificates must live
-there, so the whole website does.
+Top right of the console, choose **US East (Ohio) us-east-2**. The whole website lives there, except
+the domain's certificate: CloudFront only takes those from us-east-1, and the stack makes it there by itself.
 
 ## 2. Create the GitHub access roles (2 minutes)
 
@@ -31,10 +31,12 @@ there, so the whole website does.
 
 ## 3. Bootstrap CDK (3 minutes)
 
+**Skip this step if CloudFormation in us-east-2 already lists a `CDKToolkit` stack**: the region is bootstrapped.
+
 Click the **CloudShell** icon (`>_`, top bar) and paste:
 
 ```
-npx -y aws-cdk@2 bootstrap aws://$(aws sts get-caller-identity --query Account --output text)/us-east-1
+npx -y aws-cdk@2 bootstrap aws://$(aws sts get-caller-identity --query Account --output text)/us-east-2
 ```
 
 It creates the `CDKToolkit` stack: a bucket for the site files and Lambda code, and the roles CloudFormation
