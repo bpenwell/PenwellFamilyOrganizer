@@ -152,6 +152,9 @@ def test_year_and_type_together(page):
     assert "year=" not in page.url and "kind=photo" in page.url and total(page) >= both
     page.click("#chips >> text=Clear all")
     settle(page)
+    # the count can be redrawn a moment after the network goes quiet: wait for it rather than read it once
+    page.wait_for_function("(n) => { const t = document.querySelector('#chips .total'); return t && parseInt(t.innerText.replace(/,/g, '')) === n; }",
+                           arg=everything, timeout=5000)
     assert total(page) == everything and page.locator("#side .facet.on").count() == 0
 
 
