@@ -31,7 +31,10 @@ side, roles from [`github-deploy-access.yaml`](github-deploy-access.yaml), `cdk 
 is in **[DEPLOY-SETUP.md](DEPLOY-SETUP.md)**.
 
 Secrets live in SSM Parameter Store (SecureString, free) under `/handdowndrive/`: `licence-signing-key`,
-`session-key`, `stripe-secret-key`, `stripe-webhook-secret`. The stack writes `/handdowndrive/site-url`.
+`session-key`, `stripe-secret-key`, `stripe-webhook-secret`, and (optional, for Hand-Down Drive cloud tagging)
+`anthropic-api-key` (`python3 infra/deploy.py ai`). The stack writes `/handdowndrive/site-url`. Cloud tagging
+(`POST /api/tag`, docs/ai-tags.md) is why the function may run 70 s and CloudFront waits 60 s for it; its model,
+effort and monthly requests per key come from the cdk.json context `aiModel`, `aiEffort`, `aiMonthlyRequests`.
 
 The steps around the deploy are one command each in [`deploy.py`](deploy.py) (CloudShell or your computer):
 `secrets` makes or asks for those four, `stripe` makes the Stripe products and webhook and stores its secret
@@ -80,3 +83,8 @@ Estimated for a small launch (a few thousand visitors and a few hundred orders a
 Stripe charges per sale, not per month: 2.9% + $0.30 for US cards (about $1.43 on a $39 sale, $2.30 on $69),
 plus 0.5% with Stripe Tax on and 1.5% more for cards from outside the US.
 Traffic spikes only cost more past the free allowances; the Budget alarm is the backstop.
+
+Cloud tagging is the one piece that costs per use, and it is billed by Anthropic, not AWS: each request is one
+event (up to 12 small previews) sent to the model in `aiModel`. Set a monthly spend limit on the Anthropic key,
+and keep `aiMonthlyRequests` (per product key) in line with it. Lambda time while it waits stays inside the free
+allowance at low volume.

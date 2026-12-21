@@ -4,6 +4,7 @@ One DynamoDB table, keys pk/sk:
   USER#<email>  / ACCOUNT   an owner (bought a licence) or a member (invited by an owner)
   ORDER#<id>    / ORDER     a checkout: pending, then fulfilled once (the webhook can arrive twice)
   LICENCES      / REVOKED   ids of licence keys the family took back (a string set)
+  AIUSE#<id>    / <YYYY-MM> cloud tagging requests one licence key made that month (a number)
 An owner keeps its member emails in a list on its own item (at most a handful), so no index is needed.
 Each person's licence keys (a handful at most) are a list on their own item.
 
@@ -29,6 +30,7 @@ class Store:
     def revoked(self): raise NotImplementedError                 # sorted list of licence ids
     def join_waitlist(self, entry): raise NotImplementedError    # {platform, email, ...}: False if already on it
     def waitlist(self, platform=None): raise NotImplementedError  # entries, oldest first
+    def add_ai_usage(self, licence_id, month, n=1): raise NotImplementedError  # -> that month's new total
 
 
 class MemoryStore(Store):
@@ -36,9 +38,17 @@ class MemoryStore(Store):
         self._lock = threading.RLock()
         self.users, self.orders, self._revoked = {}, {}, set()
         self._waitlist = {}   # "platform email" -> entry
+        self.ai_usage = {}    # "licence id month" -> requests
 
     def _saved(self):
         pass
+
+    def add_ai_usage(self, licence_id, month, n=1):
+        with self._lock:
+            k = f"{licence_id} {month}"
+            self.ai_usage[k] = self.ai_usage.get(k, 0) + n
+            self._saved()
+            return self.ai_usage[k]
 
     def get_user(self, email):
         with self._lock:
@@ -115,13 +125,15 @@ class FileStore(MemoryStore):
             self.users, self.orders = data.get("users", {}), data.get("orders", {})
             self._revoked = set(data.get("revoked", []))
             self._waitlist = {f"{e['platform']} {e['email']}": e for e in data.get("waitlist", [])}
+            self.ai_usage = data.get("ai_usage", {})
 
     def _saved(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps({"users": self.users, "orders": self.orders,
                                    "revoked": sorted(self._revoked),
-                                   "waitlist": list(self._waitlist.values())}, indent=1), "utf-8")
+                                   "waitlist": list(self._waitlist.values()),
+                                   "ai_usage": self.ai_usage}, indent=1), "utf-8")
         os.replace(tmp, self.path)
 
 
@@ -189,6 +201,11 @@ class DynamoStore(Store):
     def revoked(self):
         item = self.table.get_item(Key={"pk": "LICENCES", "sk": "REVOKED"}).get("Item") or {}
         return sorted(item.get("ids", set()))
+
+    def add_ai_usage(self, licence_id, month, n=1):
+        r = self.table.update_item(Key={"pk": f"AIUSE#{licence_id}", "sk": month}, UpdateExpression="ADD n :n",
+                                   ExpressionAttributeValues={":n": n}, ReturnValues="UPDATED_NEW")
+        return int(r["Attributes"]["n"])
 
     def _waitlist_table(self):
         if self.waitlist_table is None:

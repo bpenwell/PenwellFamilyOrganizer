@@ -2184,25 +2184,6 @@ function scanPanel() {
     h('button', { class: 'primary', onclick: () => S.drive && scanDialog(S.drive, true) }, 'Rescan for new photos'));
 }
 
-function taggingPanel() {
-  const out = h('div', { class: 'small', style: { marginTop: '8px' } });
-  const s = S.lib.stats;
-  return h('div', { class: 'panel' },
-    h('p', {}, `${(s.events_untagged || 0).toLocaleString()} of ${(s.events || 0).toLocaleString()} events are waiting for Claude.`),
-    h('p', { class: 'muted' }, 'Claude tags events in scheduled runs: specific places when it\'s sure, occasions, activities and things. It works through a list of untagged events in _PhotoLibrary/claude-work and keeps that list up to date itself. Its results are picked up automatically whenever the app is open; anything unsure goes to Review.'),
-    h('div', { class: 'row' },
-      h('button', { onclick: async () => {
-        if (!confirm('Replace Claude\'s to-do list with every event that is still untagged? Claude\'s finished work is kept.')) return;
-        out.textContent = 'Writing…';
-        const r = await guard(() => api('/api/claude/worklist', {}));
-        out.textContent = r ? `New to-do list for Claude: ${r.events.toLocaleString()} untagged events (${r.photos.toLocaleString()} photos and videos).` : '';
-      } }, 'Generate full tagging list'),
-      h('button', { class: 'primary', onclick: async (e) => {
-        const r = await busy(e.currentTarget, 'Importing…', () => guard(() => api('/api/claude/import', {})));
-        if (r) { out.textContent = r.files ? `Imported ${r.files} file(s): ${r.applied} tags applied, ${r.review} to review, ${r.events} events named, ${r.dates} dates estimated.` : 'No new results from Claude yet.'; S.tagsCache = null; await refreshLib(); }
-      } }, 'Import Claude\'s new tags')), out);
-}
-
 function videoPanel() {
   const p = S.posters;
   const line = !p ? 'Video previews are made during each scan.'
@@ -2237,8 +2218,9 @@ const TOOLS = [
     () => typeof window.phonesPanel === 'function', null, true],
   ['run', 'scan', '⟳', 'Scan for new photos', 'Find photos and videos added to the drive.',
     () => S.lib.last_scan ? `Last scan ${fmtDate(S.lib.last_scan)}` : 'Never scanned', plain(scanPanel)],
-  ['run', 'tagging', '✦', 'Claude tagging', 'Tag events with places, occasions and things.',
-    () => S.lib.stats.events_untagged ? `${S.lib.stats.events_untagged.toLocaleString()} events waiting` : 'All events tagged', plain(taggingPanel)],
+  ['run', 'tagging', '✦', 'AI tags', 'Suggest places, occasions and things for each event, so photos are easy to find.',
+    () => S.lib.stats.events_untagged ? `${S.lib.stats.events_untagged.toLocaleString()} events waiting` : 'All events tagged', panelOf('aiTagsPanel'),
+    () => typeof window.aiTagsPanel === 'function'],
   ['run', 'faces', '☺', 'Find faces', 'Find faces in new photos, or re-match them using the names you gave and corrected.',
     () => 'Naming happens on the People page', panelOf('facesToolPanel', 'face-tool'), () => typeof window.facesToolPanel === 'function'],
   ['run', 'transcribe', '♪', 'Tape transcription', 'Turn speech in home videos into searchable text.',

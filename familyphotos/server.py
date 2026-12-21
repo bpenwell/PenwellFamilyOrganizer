@@ -15,7 +15,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import (__version__, bestshot, blur, changelog, claude_tags, crop, datefix, diag, drives, dupes, faces, inventory, jobs, licensing, livephotos, merge,
+from . import (__version__, ai_tags, bestshot, blur, changelog, claude_tags, crop, datefix, diag, drives, dupes, faces, inventory, jobs, licensing, livephotos, merge,
                metadata, paths, people, posters, search, sharpen, thumbcache, transcribe, updater, vault, videos)
 from .catalog import Library
 from .scanner import ScanJob
@@ -119,6 +119,7 @@ def open_library(volume_id: str) -> dict:
             STATE.transcribe = None
         _resume_transcribe(STATE.lib)
         _resume_faces(STATE.lib)
+        ai_tags.halt()  # AI tags worked on the drive that was open
     claude_tags.refresh(STATE.lib)
     s = paths.settings()
     s["last_volume_id"] = volume_id
@@ -1127,6 +1128,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/licence":
             licensing.refresh_revoked(background=True)
             return self._json(licensing.status())
+        if path == "/api/ai/settings":  # AI tags (ai_tags.py): the way, the model, the masked key, the job
+            return self._json(ai_tags.settings_view())
+        if path == "/api/ai/preview":
+            return self._json(ai_tags.preview(STATE.require_lib()))
         if path == "/api/diagnostics":
             lib = STATE.lib
             from . import phones
@@ -1331,6 +1336,9 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- POST API
     def _post(self, path: str, body: dict):
+        path = AI_ALIASES.get(path, path)
+        if path.startswith("/api/ai/"):
+            return self._ai_post(path, body)
         if path == "/api/open":
             return self._json(open_library(body.get("volume_id", "")))
         if path == "/api/other-copies/close":
@@ -1567,6 +1575,7 @@ class Handler(BaseHTTPRequestHandler):
                         job.stop.set()
                 if STATE.transcribe:
                     STATE.transcribe.halt()
+                ai_tags.halt()
                 if STATE.wifi:
                     STATE.wifi.stop("closed", wait=False)
                 # the jobs that work on the library's files stop between files too: left running, they kept saving
@@ -1750,6 +1759,22 @@ class Handler(BaseHTTPRequestHandler):
             data = paths.read_json(path_written, {}) or {}
             return self._json({"written": path_written, "events": data.get("event_count", 0),
                                "photos": data.get("photo_count", 0)})
+        raise ApiError(404, "Unknown API.")
+
+    def _ai_post(self, path: str, body: dict):
+        """AI tags (ai_tags.py): the three ways, and starting the cloud / own-key job."""
+        if path == "/api/ai/settings":
+            try:
+                return self._json(ai_tags.save_settings(body))
+            except ValueError as e:
+                raise ApiError(400, str(e))
+        if path == "/api/ai/run":
+            lib = STATE.require_lib()
+            try:
+                return self._json(ai_tags.start(lib, busy=lambda: STATE.scanning() or bool(
+                    STATE.vault_job and STATE.vault_job.running())))
+            except ai_tags.CantRun as e:
+                raise ApiError(409, str(e))
         raise ApiError(404, "Unknown API.")
 
     # -- files
@@ -2178,6 +2203,11 @@ FILE_CHANGING_POSTS = frozenset({
 })
 
 
+# AI tags: the scheduled-agent file exchange keeps its old addresses too
+AI_ALIASES = {"/api/ai/worklist": "/api/claude/worklist", "/api/ai/import": "/api/claude/import",
+              "/api/ai/cleanup": "/api/claude/cleanup"}
+
+
 def _auto_import_loop(interval: int = 300) -> None:
     """While the app is open, pick up new Claude tag files every few minutes."""
     while not AUTO_IMPORT_STOP.wait(interval):
@@ -2224,6 +2254,7 @@ def restart_into(new_exe: str) -> None:
                 job.stop.set()
         if STATE.transcribe:
             STATE.transcribe.halt()  # it carries on in the new version
+        ai_tags.halt()  # starting again in the new version carries on from the next event
         # face finding carries on in the new version too (it remembers it was running); a scan or a delete is
         # stopped between files. Left running, they kept this copy alive next to the new one, both saving to the
         # catalog: "database is locked"
@@ -2246,7 +2277,7 @@ def restart_into(new_exe: str) -> None:
     for t in [STATE.faces and STATE.faces._thread, STATE.scan and getattr(STATE.scan, "_thread", None),
               STATE.deleting and STATE.deleting.thread, STATE.reorganizing and STATE.reorganizing.thread,
               STATE.phone_import and STATE.phone_import.thread, STATE.vault_job and STATE.vault_job.thread,
-              STATE.sharpening and STATE.sharpening.thread]:
+              STATE.sharpening and STATE.sharpening.thread, ai_tags.RUNNER and ai_tags.RUNNER.thread]:
         if t is not None and t.is_alive():
             t.join(10)
     with STATE.lock:
