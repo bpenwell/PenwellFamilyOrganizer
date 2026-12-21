@@ -60,7 +60,7 @@ header.top .lucky-btn { white-space: nowrap; }
 
 /* A day from the past */
 .lk-dayhome { margin-top: 22px; }
-.lk-dayhome .lk-info { color: var(--muted); }
+.lk-dayhome .lk-info { color: var(--muted); opacity: 1; }
 
 @media (max-width: 720px) {
   .lk-lbl, .lucky-word { display: none; }

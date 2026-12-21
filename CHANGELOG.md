@@ -2,12 +2,21 @@
 
 Each version starts with a short summary, most important change first.
 
-## 2.13.3 — 2026-12-21
+## 2.13.4 — 2026-12-21
 
 The first screen, where you pick a drive, no longer has a dark bar across the top. It also fits the window now, so there is no scrollbar when you open a drive and wait for it to load. The scanning screen had the same bar and scrollbar, and both are gone there too.
 
 - While a drive opens, the strip at the bottom says "Opening your photos" instead of "Saving".
 - With more drives than fit in the window, the page still scrolls.
+
+## 2.13.3 — 2026-12-21
+
+Video titles are readable again in the dark look: the cards on the Videos tab kept their cream colour in dark mode, so the light writing on them disappeared, and they now turn dark like the rest of the page. A check of every page, dialog and suggestion list in both looks found a few more spots where writing was hard to read, and they are fixed too. A new automatic test now goes through the pages in the light and the dark look and fails if any writing is too faint for its background.
+
+- The search suggestions under the top search box showed pale writing on a pale list in the light look.
+- Files without a picture (PDFs, documents) in the gallery have a darker blank in dark mode, so their names can be read.
+- Passcode boxes for Hidden photos match the other boxes instead of showing up grey.
+- The "with approximate dates" note beside each month, finished steps on Manage and the ⓘ on A day from the past are a little darker in the light look.
 
 ## 2.13.2 — 2026-12-21
 
