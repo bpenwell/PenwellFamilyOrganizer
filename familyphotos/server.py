@@ -477,6 +477,7 @@ def reorganize_info() -> dict:
     except OSError:
         pass
     return {"layouts": [{"key": k, **v} for k, v in reorganize.LAYOUTS.items()],
+            "month_styles": [{"key": k, **v} for k, v in reorganize.MONTH_STYLES.items()],
             "options": {**reorganize.default_options(), **(saved or {})}, "first_time": not (saved or {}).get("applied"),
             "waiting": reorganize.waiting(lib), "cant": reorganize.can_apply(lib), "runs": reorganize.runs(lib)[:10],
             "folders": folders[:200], "busy": STATE.moving_files(),
