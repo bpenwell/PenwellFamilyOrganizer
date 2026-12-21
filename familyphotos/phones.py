@@ -1945,7 +1945,8 @@ li { margin: 4px 0; }
   <b>Send whole years</b>
   <div id="years-ios" hidden>
     <p class="muted">This page can only see the photos you tap. The free <b>Kinshelf</b> shortcut can look
-      through your whole library, so you can send whole years at once.</p>
+      through your whole library, so you can send whole years at once. It sends one photo at a time, so it
+      doesn't need free space on the phone the way picking hundreds of photos here does.</p>
     <div id="years-body"></div>
     <button class="second" id="years-count">Count my photos by year</button>
     <p class="muted" id="years-get">First time? <a id="years-link" href="#">Get the Kinshelf shortcut</a>, tap
