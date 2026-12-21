@@ -439,6 +439,7 @@ class Job:
         self.done = 0.0
         self.total = 0.0
         self.detail = ""
+        self.note = ""                 # where it is, in words, for the bottom bar (shown even without a total)
         self.state = "working"
         self.started = time.time()
         self.finished_at: float | None = None
@@ -587,7 +588,7 @@ class Job:
             state = "stopping" if self.stop.is_set() else "paused" if self.paused else \
                 "waiting" if self.waiting_for else "working"
         return {"key": self.key, "label": self.label, "state": state, "done": round(self.done, 1),
-                "total": round(self.total, 1), "unit": self.unit, "detail": self.detail,
+                "total": round(self.total, 1), "unit": self.unit, "detail": self.detail, "note": self.note,
                 "memory_note": self.memory_note,
                 "eta_seconds": None if eta is None else round(eta), "can_pause": self.can_pause,
                 "elapsed": round(self.active_seconds())}
