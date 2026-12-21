@@ -207,11 +207,11 @@ button.danger:hover { filter: brightness(1.08); }
 .fd-text { flex: 1; min-width: 0; }
 .dup { margin: 12px 0; }
 .dup .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.dup-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin-top: 10px; }
+.dup-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--rv-tile, 300px)), 1fr)); gap: 10px; margin-top: 10px; }
 .dup-tile { border: 2px solid var(--line); border-radius: 10px; padding: 6px; display: grid; gap: 3px; min-width: 0; }
 .dup-tile.keep { border-color: var(--accent); }
-.dup-tile img { width: 100%; height: 150px; object-fit: contain; background: var(--bg); border-radius: 6px; cursor: zoom-in; }
-.dup-tile .fd-noimg { width: 100%; height: 150px; }
+.dup-tile img { width: 100%; height: calc(var(--rv-tile, 300px) * .8); object-fit: contain; background: var(--bg); border-radius: 6px; cursor: zoom-in; }
+.dup-tile .fd-noimg { width: 100%; height: calc(var(--rv-tile, 300px) * .8); }
 .dup-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .del-list { margin-top: 10px; max-height: 300px; overflow: auto; display: grid; gap: 2px; }
 .del-list .row { display: flex; gap: 8px; align-items: center; }
@@ -236,14 +236,12 @@ button.danger.subtle { background: transparent; color: var(--bad); }
 .pick-label { display: inline-flex; gap: 4px; align-items: center; font-weight: 600; cursor: pointer; }
 .pick-label input, .blur-check input { width: 18px; height: 18px; }
 .dup-name { font-weight: 650; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-main.manage-tool:has(.blur-view) { max-width: none; }
-.blur-grid { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); gap: 12px; }
+main.manage-tool:has(.blur-view), main.manage-tool:has(.dup-list) { max-width: none; }
+.blur-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--rv-tile, 300px)), 1fr)); gap: 12px; }
 .blur-tile { border: 2px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); min-width: 0; }
 .blur-tile.picked { border-color: var(--bad); }
 .blur-img { position: relative; background: var(--bg); }
-.blur-img img, .blur-img .fd-noimg { display: block; width: 100%; height: max(180px, calc((100vh - var(--head, 54px) - 230px) / 4)); object-fit: contain; cursor: zoom-in; }
-.blur-grid[style*="--cols: 6"] .blur-img img { height: max(140px, calc((100vh - var(--head, 54px) - 230px) / 6)); }
-.blur-grid[style*="--cols: 8"] .blur-img img { height: max(110px, calc((100vh - var(--head, 54px) - 230px) / 8)); }
+.blur-img img, .blur-img .fd-noimg { display: block; width: 100%; height: calc(var(--rv-tile, 300px) * .8); object-fit: contain; cursor: zoom-in; }
 .blur-pct { position: absolute; left: 8px; top: 8px; background: rgba(0,0,0,.62); color: #fff; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; pointer-events: none; }
 .blur-check { position: absolute; right: 6px; top: 6px; background: rgba(0,0,0,.45); border-radius: 6px; padding: 4px 5px; line-height: 0; cursor: pointer; }
 .blur-foot { padding: 6px 8px; display: grid; gap: 2px; cursor: pointer; user-select: none; }

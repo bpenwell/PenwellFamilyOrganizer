@@ -27,6 +27,16 @@
       [['Space'], 'Pick the highlighted photo'],
       [['Esc'], 'Un-pick all photos'],
     ]],
+    ['Swipe review (Duplicates, Blurry photos)', [
+      [['1'], '…', '9', 'Keep that photo, archive or delete the rest of the set'],
+      [['Enter'], 'Keep the suggested photo (★), archive or delete the rest'],
+      [['m'], 'Switch between archiving and deleting the rest'],
+      [['←'], 'Delete the highlighted photo'],
+      [['↓'], 'Archive the highlighted photo'],
+      [['→'], 'Keep the highlighted photo'],
+      [['z'], 'Undo the last call'],
+      [['s'], 'Skip the set'],
+    ]],
     ['Viewer', [
       [['←'], 'Previous photo'],
       [['→'], 'Next photo'],

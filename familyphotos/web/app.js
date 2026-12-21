@@ -2375,13 +2375,30 @@ function dupesSummary(m) {
     t.similar ? `${t.similar.toLocaleString()} look-alike${t.similar === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
 }
 const mp = (x) => (x.width && x.height ? x.width * x.height / 1e6 : 0);
+// Picture size for the Duplicates and Blurry photos pages (2.8): the pictures fill the width at this size or
+// bigger, remembered on this computer
+const RV_MIN = 160, RV_MAX = 760;
+const rvTile = (px) => Math.max(RV_MIN, Math.min(RV_MAX, Math.round(Number(px) || 300)));
+document.documentElement.style.setProperty('--rv-tile', rvTile(PREF.get('rvTile', 300)) + 'px');
+function reviewSizer() {
+  const r = h('input', { type: 'range', min: RV_MIN, max: RV_MAX, step: 20, value: rvTile(PREF.get('rvTile', 300)), 'aria-label': 'Picture size', title: 'Picture size' });
+  r.addEventListener('input', () => { const px = rvTile(r.value); document.documentElement.style.setProperty('--rv-tile', px + 'px'); PREF.set('rvTile', px); });
+  return h('label', { class: 'rv-size small' }, '▪', r, '■');
+}
+// Duplicates sets and Blurry photos for Swipe review (swipe.js)
+function swipeDupes(groups, keep, after) {
+  swipeReview(groups.map((g) => ({ key: g.key, items: g.items, suggest: keep[g.key],
+    label: [g.kind === 'exact' ? 'Exact copies' : g.kind === 'same' ? 'Same photo, different files' : `Look-alikes, ${g.similarity}% alike`,
+      g.people ? 'people in it' : '', g.burst ? 'burst' : ''].filter(Boolean).join(' · ') })), { onDone: after });
+}
+
 // Pages of 60 sets (the family asked for this in 2.3): "Pick this page" never reaches photos on another
 // page, and picks are cleared when the page changes, so nothing out of sight is archived or deleted.
 const DUP_PER = 60;
 const DUP = { tier: 'exact', show: 'all', picked: new Set(), skipped: new Set(), page: 0 };
 const TIER_HELP = {
   exact: 'The very same file in more than one place. Removing the extras loses nothing.',
-  same: 'The same photo in files that aren\'t byte for byte the same, for example a copy in another folder that was re-saved, or had a date written into it. The pictures match pixel for pixel.',
+  same: 'The same photo in files that aren\'t byte for byte the same, for example a copy in another folder that was re-saved, or had a date written into it, and look-alikes that are 98% alike or more. Check the look-alikes before removing any.',
   similar: 'Resized or re-saved copies, and shots taken moments apart (bursts). Every photo in a set looks like every other one. Check these before removing any.',
 };
 const KEEP_HELP = {
@@ -2437,7 +2454,10 @@ async function viewDuplicates(v, again) {
         onclick: () => { for (const g of onPage) { if (allOn) DUP.picked.delete(g.key); else DUP.picked.add(g.key); } syncTicks(); } },
       allOn ? 'Unpick this page' : 'Pick this page') : null,
       picked.length ? h('button', { class: 'link', onclick: () => { DUP.picked.clear(); syncTicks(); } }, 'Clear') : null,
+      reviewSizer(),
       pager(),
+      groups.length ? h('button', { class: 'primary swipe-go', title: 'Go through the sets full screen, one set at a time, with the keyboard or by swiping',
+        onclick: () => swipeDupes(groups.slice(DUP.page * DUP_PER), keep, reload) }, 'Swipe review') : null,
       h('button', { class: 'danger', disabled: !files, onclick: () => deleteFlow(picked.map((g) => ({ ids: dupExtras(g, keep[g.key]), keep_id: keep[g.key] })), reload,
         { intro: 'The photo marked Keep in each one you ticked stays. Only the others go.' }) },
       files ? `Archive or delete ${plural(files, 'photo')}` : 'Archive or delete…'));
@@ -2451,11 +2471,11 @@ async function viewDuplicates(v, again) {
     `${label} (${count(k).toLocaleString()})`)));
   showSel.addEventListener('change', () => { DUP.show = showSel.value; DUP.page = 0; DUP.picked.clear(); reload(); });
   for (const g of onPage) { cards[g.key] = dupCard(g, keep, renderBar, reload); add(list, cards[g.key]); }
-  put(v, h('main', { class: 'content', style: { maxWidth: '1200px' } },
+  put(v, h('main', { class: 'content' },
     h('h2', { style: { marginTop: 0 } }, 'Duplicates'),
     h('div', { class: 'tier-tabs' }, ['exact', 'same', 'similar'].map((k) => h('button', {
       class: 'tier' + (k === DUP.tier ? ' on' : ''), onclick: () => { DUP.tier = k; DUP.picked.clear(); DUP.page = 0; reload(); },
-    }, h('b', {}, r.tiers[k].label), h('span', { class: 'small muted' }, k === 'exact' ? ' 100%' : k === 'same' ? ' 99%' : ''),
+    }, h('b', {}, r.tiers[k].label), h('span', { class: 'small muted' }, k === 'exact' ? ' 100%' : k === 'same' ? ' 98%+' : ''),
       h('div', { class: 'small muted' }, r.tiers[k].extra_files ? `${plural(r.tiers[k].extra_files, 'photo')} could go · ${fmtBytes(r.tiers[k].bytes)}` : 'None')))),
     h('div', { class: 'panel row tier-bar' },
       h('div', { style: { flex: 1 } }, h('div', {}, TIER_HELP[DUP.tier]),
@@ -2488,7 +2508,7 @@ function dupCard(g, keepMap, onPick, reload) {
     put(card,
       h('div', { class: 'row' },
         h('label', { class: 'pick-label' }, tick, ' Pick'),
-        h('span', { class: 'badge' + (g.tier === 'similar' ? '' : ' ok') }, g.tier === 'exact' ? 'Exact copies' : g.tier === 'same' ? 'Same photo, different files' : `Look-alikes, ${g.similarity}% alike`),
+        h('span', { class: 'badge' + (g.kind === 'similar' ? '' : ' ok') }, g.kind === 'exact' ? 'Exact copies' : g.kind === 'same' ? 'Same photo, different files' : `Look-alikes, ${g.similarity}% alike`),
         g.burst ? h('span', { class: 'badge grey', title: 'Taken moments apart' }, 'Burst') : null,
         g.people ? h('span', { class: 'badge warnb', title: 'Faces or People tags were found. Check these by hand.' }, 'People in it') : null,
         g.all_blurry ? h('span', { class: 'badge grey' }, 'All blurry') : null,
@@ -2564,7 +2584,7 @@ async function viewBlurry(v, again) {
   const fine = h('input', { type: 'checkbox', checked: BL.fine });
   fine.addEventListener('change', () => { BL.fine = fine.checked; BL.show = 'all'; refilter(); });
   const bar = h('div', { class: 'sticky-bar blur-bar' });
-  const tiles = h('div', { class: 'blur-grid', style: { '--cols': String(BL.per >= 120 ? 8 : BL.per >= 60 ? 6 : 4) } });
+  const tiles = h('div', { class: 'blur-grid' });
   const pages = Math.max(1, Math.ceil(r.total / BL.per));
   const go = (p) => { BL.page = Math.max(0, Math.min(pages - 1, p)); reload(true); };
   const pager = () => h('span', { class: 'pager' },
@@ -2582,12 +2602,14 @@ async function viewBlurry(v, again) {
         h('button', { onclick: () => { for (const x of r.items) { if (onPage) picked.delete(x.id); else picked.add(x.id); } syncTicks(); } }, onPage ? 'Unpick this page' : 'Pick this page'),
         ids.length ? h('button', { class: 'link', onclick: () => { picked.clear(); syncTicks(); } }, 'Clear') : null,
         h('span', { class: 'spacer' }),
+        !BL.fine && r.items.length ? h('button', { class: 'primary swipe-go', title: 'Go through this page full screen, one photo at a time, with the keyboard or by swiping',
+          onclick: () => swipeReview(r.items.map((x) => ({ key: x.id, items: [x], suggest: null, label: x.blur_pct != null ? `${x.blur_pct}% blurry` : '' })), { onDone: () => { picked.clear(); reload(); } }) }, 'Swipe review') : null,
         BL.fine
           ? h('button', { disabled: !ids.length, onclick: () => mark(ids, false) }, 'Put back on the Blurry list')
           : [h('button', { disabled: !ids.length, onclick: () => sharpenFlow(ids, () => reload()) }, 'Make sharper copies'),
             h('button', { disabled: !ids.length, onclick: () => mark(ids, true) }, 'They\'re fine'),
             h('button', { class: 'danger', disabled: !ids.length, onclick: () => deleteFlow([{ ids, keep_id: null }], () => { picked.clear(); reload(); }) }, ids.length ? `Archive or delete ${ids.length.toLocaleString()}…` : 'Archive or delete…')]),
-      h('div', { class: 'row small' }, BL.fine ? null : show, year, sort, per, h('label', {}, fine, ' Show ones marked fine'), h('span', { class: 'spacer' }), pager()));
+      h('div', { class: 'row small' }, BL.fine ? null : show, year, sort, per, h('label', {}, fine, ' Show ones marked fine'), reviewSizer(), h('span', { class: 'spacer' }), pager()));
   };
   const syncTicks = () => {
     boxes.forEach(([b, x, t]) => { b.checked = picked.has(x.id); t.classList.toggle('picked', b.checked); });
