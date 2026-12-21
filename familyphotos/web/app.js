@@ -358,6 +358,8 @@ async function scanDialog(d, rescan = false) {
   const all = h('input', { type: 'checkbox', checked: true });
   const boxes = folders.folders.map((f) => h('input', { type: 'checkbox', value: f.name, checked: true }));
   all.addEventListener('change', () => boxes.forEach((b) => { b.checked = all.checked; }));
+  // "Everything" stays ticked only while every folder is ticked, so the dialog never says two things at once
+  boxes.forEach((b) => b.addEventListener('change', () => { all.checked = boxes.every((x) => x.checked); }));
   const body = h('div', {},
     rescan ? null : h('p', {}, 'The first time the app sees a drive, it reads each photo once to make a small preview and a searchable catalog. That is what makes browsing and search fast afterwards, and it only happens once per drive; later scans just pick up new files.'),
     h('p', { class: 'muted' }, 'The scan only reads your photos and videos. It never moves, renames or changes them.'),
@@ -830,10 +832,12 @@ function showLibrary() {
   const search = h('input', { type: 'search', placeholder: SEARCH_HINT, value: S.q, 'aria-label': 'Search photos' });
   search.addEventListener('input', debounce(() => runSearch(search.value), 350));
   const reviewCount = S.lib.stats.review;
+  const goHome = () => { S.q = ''; S.mode = 'search'; resetFilterOnly(); S.view = 'photos'; search.value = ''; renderView(); };
   put(app(),
     h('header', { class: 'top' },
-      h('img', { class: 'logo', src: '/logo.svg', alt: APP_NAME, title: APP_NAME, width: 24, height: 24 }),
-      h('button', { class: 'title', title: 'Search home', onclick: () => { S.q = ''; S.mode = 'search'; resetFilterOnly(); S.view = 'photos'; search.value = ''; renderView(); } }, S.lib.name || 'Family Photos'),
+      h('button', { class: 'logo-btn', title: 'Search home', 'aria-label': 'Search home', onclick: goHome },
+        h('img', { class: 'logo', src: '/logo.svg', alt: '', width: 24, height: 24 })),
+      h('button', { class: 'title', title: 'Search home', onclick: goHome }, S.lib.name || 'Family Photos'),
       h('div', { class: 'search' }, search),
       h('nav', { class: 'tabs', id: 'tabs' }, shownTabs().map(([k, label]) =>
         h('button', { class: (tabOf(S.view) === k ? 'on' : '') + (k === 'manage' && updateReady() ? ' shine' : ''), 'data-tab': k, onclick: () => openTab(k) },
@@ -925,8 +929,7 @@ async function searchHome(v) {
     h('div', { class: 'hero-box' }, h('span', { class: 'hero-icon', 'aria-hidden': 'true' }, '⌕'), box),
     h('div', { class: 'hero-actions' },
       h('button', { class: 'primary', onclick: () => box.value.trim() && go(box.value) }, 'Search'),
-      h('button', { onclick: () => { S.mode = 'gallery'; renderView(); } }, 'Browse the gallery'),
-      typeof window.openPhones === 'function' ? h('button', { class: 'hero-phones', onclick: () => window.openPhones() }, '📱 Import from phone') : null),
+      h('button', { onclick: () => { S.mode = 'gallery'; renderView(); } }, 'Browse the gallery')),
     recent.length ? h('div', { class: 'hero-row' }, h('span', { class: 'muted small' }, 'Recent'),
       recent.map((q) => h('button', { class: 'pill', onclick: () => go(q) }, q)),
       h('button', { class: 'link small', onclick: () => { PREF.set('recent', []); renderView(); } }, 'Clear')) : null,
