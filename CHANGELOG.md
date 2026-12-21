@@ -2,6 +2,14 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.13.0 — 2026-12-21
+
+New ways to sort the Photos tab. Next to Newest first and Oldest first, the sort menu now has Shuffle, which deals your photos out in a random order (press 🔀 Shuffle again for a new one), plus Favorites first, This time of year and Most people first. This time of year shows photos taken around today's date from every year, so in December you see every Christmas at once. Most people first puts the big family group photos on top.
+
+- A shuffled list stays the same as you scroll, open photos and come back, or refresh the page, so nothing repeats or goes missing.
+- The new sorts work with any search or filter, and show one heading over the photos instead of month headings.
+- The ⓘ next to the menu explains each sort.
+
 ## 2.12.3 — 2026-12-21
 
 A photo open full screen now stays put: the page of pictures behind it no longer scrolls when you turn the mouse wheel or press Page Down. Instead, the mouse wheel zooms the photo, in towards wherever the pointer is and back out to the fitted size. Once zoomed in, drag the photo to look around, and double-click to fit it again (or to zoom in on a spot). When you close the photo, the pictures behind it are exactly where you left them.

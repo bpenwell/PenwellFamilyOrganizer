@@ -363,9 +363,7 @@ def find_photos(lib: Library, params: dict) -> dict:
     if params.get("dupes"):
         order_sql = f"p.quick_hash, p.taken_at {order}"
     else:
-        order_sql = f"p.taken_at IS NULL, p.taken_at {order}, p.path"
-        if ranked(q):  # a search: favorites first, low priority last, by date within each
-            order_sql = "p.priority DESC, " + order_sql
+        order_sql = sort_sql(params, q)
     limit = max(1, min(int((params.get("limit") or ["300"])[0]), 1000))  # -1 would mean no limit to SQLite
     offset = max(0, int((params.get("offset") or ["0"])[0]))
     c = lib.conn()
@@ -393,6 +391,52 @@ def find_photos(lib: Library, params: dict) -> dict:
     if total == 0 and q.strip() and offset == 0:
         out["did_you_mean"] = suggest(lib, params, q)
     return out
+
+
+# The Photos tab's sort menu. desc and asc are by date; the rest are for wandering through the library.
+SORTS = ("desc", "asc", "shuffle", "favorites", "season", "people")
+_P = 2147483647  # a prime; the shuffle key stays under 2**31 so squaring it fits SQLite's 64-bit integers
+
+
+def shuffle_key(seed: int) -> str:
+    """SQL giving every photo a number that looks random but is the same for the same seed, so the next page
+    of a shuffled list carries on without repeats, and "Shuffle again" (a new seed) deals a new order."""
+    seed = int(seed) % _P
+    k = f"((p.id * 2654435761 + {seed}) % {_P})"
+    k = f"(({k} * {k} + {seed}) % {_P})"
+    return f"(({k} * {k} + {seed * 7 % _P}) % {_P})"
+
+
+def season_key(today: date | None = None) -> str:
+    """SQL for how many days of the year a photo's day is from today's (Dec 30 is 2 days from Jan 1)."""
+    t = (today or date.today()).timetuple().tm_yday
+    d = f"ABS(CAST(strftime('%j', p.taken_at) AS INTEGER) - {t})"
+    return f"MIN({d}, 365 - {d})"
+
+
+def sort_sql(params: dict, q: str = "") -> str:
+    """ORDER BY for the Photos tab. Searches by date put favorites first (low priority last); the other
+    sorts are their own order and only fall back to the date to break ties."""
+    sort = (params.get("order") or ["desc"])[0]
+    if sort not in SORTS:
+        sort = "desc"
+    by_date = f"p.taken_at IS NULL, p.taken_at {'ASC' if sort == 'asc' else 'DESC'}, p.path"
+    if sort == "shuffle":
+        try:
+            seed = int((params.get("seed") or ["1"])[0])
+        except ValueError:
+            seed = 1
+        return f"{shuffle_key(seed)}, p.id"
+    if sort == "favorites":
+        return "p.priority DESC, " + by_date
+    if sort == "season":
+        return f"p.taken_at IS NULL, {season_key()}, " + by_date
+    if sort == "people":
+        return ("(SELECT COUNT(*) FROM photo_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.photo_id = p.id"
+                " AND t.grp = 'People' AND pt.status != 'rejected') DESC, " + by_date)
+    if ranked(q):  # a search: favorites first, low priority last, by date within each
+        return "p.priority DESC, " + by_date
+    return by_date
 
 
 def ranked(q: str) -> bool:
@@ -446,7 +490,7 @@ def _people_ranked(lib, params, rest, persons, some, limit, offset, order) -> di
     rows = c.execute(
         f"SELECT p.id, p.path, p.filename, p.kind, p.taken_at, p.date_source, p.width, p.height, p.thumb, p.status,"
         f" p.view_turns, p.priority, p.live, {hits} AS people_found FROM photos p WHERE {where} AND {hits} > 0"
-        f" ORDER BY people_found DESC, p.priority DESC, p.taken_at IS NULL, p.taken_at {order}, p.path LIMIT ? OFFSET ?",
+        f" ORDER BY people_found DESC, {sort_sql(params, 'ranked')} LIMIT ? OFFSET ?",
         hargs + args + hargs + [limit, offset],
     ).fetchall()
     return {"total": some["total"], "items": [dict(r) for r in rows]}
