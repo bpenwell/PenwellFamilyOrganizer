@@ -20,6 +20,12 @@
   function stillHome(el) { return el.isConnected && S.view === 'photos'; }
 
   window.heroExtras = async function (el) {
+    await strip(el);
+    // then "A day from the past" (lucky.js) under it
+    if (stillHome(el) && typeof window.luckyDay === 'function') window.luckyDay(el);
+  };
+
+  async function strip(el) {
     const now = new Date();
     const md = `${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
     try {
@@ -54,5 +60,5 @@
     } catch (e) {
       /* the home page works fine without the strip */
     }
-  };
+  }
 })();

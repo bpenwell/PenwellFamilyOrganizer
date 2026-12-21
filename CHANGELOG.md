@@ -2,6 +2,15 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.11.0 — 2026-12-21
+
+New: I'm feeling lucky. Press the 🎲 Lucky button at the top of any page (or the L key, or I'm feeling lucky under the search box) and a photo from anywhere in your library fills the screen, with when it was taken, how many years ago, who is in it and how old they were, and where. Press Space or click the photo for another one, ← to go back, or Shuffle play to let it pick a new photo every few seconds like a slideshow. The search home page also shows A day from the past: one day picked at random with its photos, and a button for another day.
+
+- Narrow the luck to one person, one decade or just your favorites; the page remembers your choice.
+- Make a photo a favorite right there with the heart (or F). Favorites turn up a little more often and come first in searches.
+- The whole day opens every photo from that day in the viewer, and Details opens the photo with its tags, date and people.
+- Archived, hidden and low-priority photos stay out of it (low-priority ones only when nothing else fits), and a photo you've just seen doesn't come straight back.
+
 ## 2.10.0 — 2026-12-21
 
 Kinshelf can now import photos and videos straight from an iPhone, an Android phone, a camera or a memory card: press Import from phone at the top of the window, plug the phone in (or pick Over Wi-Fi) and press one Import button. It copies only what isn't in your library yet, so plugging the same phone in again offers just the new photos, and a photo already on the drive under another name is never added twice. Photos land in From phones › the phone's name › one folder per month, Live Photos keep their video and editing files next to them, nothing is ever overwritten and nothing is ever deleted from the phone. When it's done, the new photos are already in the library, with See them and Organize these into folders one click away.

@@ -1203,6 +1203,17 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/onthisday":
             lib = STATE.require_lib()
             return self._json(_cached(lib, "onthisday", self.path, lambda: on_this_day(lib, params)))
+        if path in ("/api/lucky", "/api/lucky/day", "/api/lucky/options"):  # I'm feeling lucky (lucky.py)
+            from . import lucky
+
+            lib = STATE.require_lib()
+            flat = {k: (v or [""])[0] for k, v in params.items()}
+            if path == "/api/lucky/options":
+                return self._json(_cached(lib, "lucky", self.path, lambda: lucky.options(lib)))
+            try:
+                return self._json(lucky.day(lib, flat) if path == "/api/lucky/day" else lucky.pick(lib, flat))
+            except ValueError as e:
+                raise ApiError(400, str(e))
         if path == "/api/videos":
             lib = STATE.require_lib()
             return self._json(_cached(lib, "videos", self.path, lambda: videos.find_videos(lib, params)))
