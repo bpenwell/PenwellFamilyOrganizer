@@ -2,6 +2,12 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.13.1 — 2026-12-21
+
+The window for sorting faces that look alike now closes with an ✕ in the top right corner. Before, it had a Done button at the bottom right, which looked like it would save the faces you had selected, when it only closed the window. To name or move faces, use the buttons on the right, such as Name selected: each one saves straight away and says what it did. The ✕ stays in view while you scroll, and the Esc key closes the window too.
+
+- Closing with Esc now also refreshes the People page behind the window, as the button did.
+
 ## 2.13.0 — 2026-12-21
 
 New ways to sort the Photos tab. Next to Newest first and Oldest first, the sort menu now has Shuffle, which deals your photos out in a random order (press 🔀 Shuffle again for a new one), plus Favorites first, This time of year and Most people first. This time of year shows photos taken around today's date from every year, so in December you see every Christmas at once. Most people first puts the big family group photos on top.
