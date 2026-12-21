@@ -1,4 +1,4 @@
-"""Draw the Kinshelf social card and touch icon from the shapes in site/assets/logo.svg (Pillow only)."""
+"""Draw the Hand-Down Drive social card and touch icon from the shapes in site/assets/logo.svg (Pillow only)."""
 import sys
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
@@ -32,8 +32,8 @@ card = Image.new("RGB", (1200, 630), "#f3e6cf")
 d = ImageDraw.Draw(card)
 d.rectangle([0, 560, 1200, 630], fill="#3b2416")
 card.paste(i := logo(300), (90, 150), i)
-d.text((440, 190), "Kinshelf", font=font(120), fill="#2a1a10")
-d.text((446, 340), "The family photo drive\nyou can hand down.", font=font(48), fill="#7e2e10", spacing=12)
+d.text((440, 215), "Hand-Down Drive", font=font(72), fill="#2a1a10")
+d.text((446, 340), "Every face, name and story\ngoes with every copy.", font=font(44), fill="#7e2e10", spacing=12)
 d.text((90, 578), "Windows · pay once · nothing uploaded", font=font(30), fill="#f3e6cf")
 card.save(OUT / "og.png", optimize=True)
 icon = Image.new("RGB", (180, 180), "#1f4b5a"); icon.paste(i := logo(180), (0, 0), i)
