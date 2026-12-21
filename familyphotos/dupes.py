@@ -243,9 +243,11 @@ class LookHasher:
 
 
 # ------------------------------------------------------------------ finding groups
+NEARLY_SAME = 98  # look-alikes this alike (%) are listed with the same-picture sets
 TIERS = {
     "exact": "Exact copies",                 # the same file, byte for byte
-    "same": "Same picture, different file",  # same image data, different metadata (date written, tags...)
+    "same": "Same picture, different file",  # same image data, different metadata (date written, tags...),
+                                             # and look-alikes NEARLY_SAME % alike or more (2.7)
     "similar": "Look-alikes",                # resized or re-saved copies, or burst shots
 }
 BACKUPISH = re.compile(r"(^|/)(copy|copies|backup|backups|old|temp|tmp|downloads?|duplicates?|_set aside)(/|$)", re.I)
@@ -604,10 +606,13 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
         has_people = any(x["people"] for x in items)
         # Safe to tick: nothing is lost (exact copies, the same picture data) or, for look-alikes, every
         # other file is a smaller resized copy of the kept one (same shape, fewer pixels) with nobody in it.
+        # look-alikes 98% alike or more show in the middle tab with the "same picture" sets (the family asked
+        # for this in 2.7); they keep their own kind, best-shot keeper and are never ticked as safe for that
+        shown = "same" if tier == "similar" and sim >= NEARLY_SAME else tier
         resized = tier == "similar" and px(kp) > 0 and all(
             0 < px(x) < px(kp) and abs(ratio(x) - ratio(kp)) <= 0.02 for x in items[1:])
         out.append({
-            "kind": tier, "tier": tier, "similarity": sim, "keep": keep, "dates_differ": len(dates) > 1,
+            "kind": tier, "tier": shown, "similarity": sim, "keep": keep, "dates_differ": len(dates) > 1,
             "key": group_key(ids), "people": has_people, "all_blurry": all(x["blurry"] for x in items),
             "burst": group_key(ids) in bursts,
             "resized": resized, "safe": not has_people and (tier in ("exact", "same") or resized),
@@ -646,7 +651,7 @@ def delete_tier(lib: Library, tier: str) -> dict:
         raise ValueError("Unknown tier.")
     moved, errors, sets = 0, [], 0
     for g in find_groups(lib, include_similar=(tier == "similar"))["groups"]:
-        if g["tier"] != tier:
+        if g["kind"] != tier:
             continue
         sets += 1
         r = delete_files(lib, [i["id"] for i in g["items"] if i["id"] != g["keep"]], keep_id=g["keep"])

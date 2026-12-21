@@ -2,6 +2,15 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.7.0 — 2026-12-21
+
+Duplicates and Blurry photos have a new Swipe review: one set at a time, full screen, every photo of the set side by side as big as the screen allows. Press 1, 2, 3… to keep that photo and send the rest of the set away, or Enter to keep the suggested one; the button at the top (or M) switches whether the rest are archived or deleted for good, and archiving is the default. Nothing changes on the drive while you swipe: Z undoes any call, and Done shows what will happen before anything is archived or deleted. The pictures on the Duplicates and Blurry photos pages now fill the width of the window, with a size slider to make them bigger or smaller, and look-alikes that are 98% alike or more are now listed in the middle Duplicates tab with the same-picture sets.
+
+- One photo at a time: ← (or drag it left) deletes, ↓ (or drag down) archives, → (or drag right) keeps the highlighted photo; Tab moves the highlight, S skips the set and Back returns to the one before.
+- Each photo also has Delete, Archive, Keep and Keep only this buttons, with its size, file size, date and how blurry it is.
+- In each set, the photo kept gets the tags, stories and best date of the ones that go, as before.
+- The size slider is remembered on this computer.
+
 ## 2.6.0 — 2026-12-20
 
 Photos can now be hidden: a hidden photo is locked into a vault on the drive with your passcode and taken out of the library, so anyone using a copy of the drive made afterwards never sees it. The file is encrypted, and its preview, name, folder, date, tags, faces and stories are locked away with it; Manage › Hidden photos shows them while unlocked and can put any of them back exactly as they were. Setting the passcode gives you a recovery code to write down, because without one of the two nobody can open the hidden photos, Kinshelf included. Photos can also be marked Favorite, so they come first in search results, or Low priority, so they come last but are still shared.

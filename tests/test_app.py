@@ -530,7 +530,9 @@ def test_duplicates_delete_restore_empty(env):
     tiers = {}
     for x in g["groups"]:
         if any(i["path"] in ("Pictures/Maine/IMG_1001.jpg", "Copies/small.jpg") for i in x["items"]):
-            tiers[x["tier"]] = x
+            tiers[x["kind"]] = x
+    # a resized copy 98% alike or more is listed in the middle tab with the same-picture sets (2.7)
+    assert tiers["similar"]["similarity"] < dupes.NEARLY_SAME or tiers["similar"]["tier"] == "same"
     assert {i["path"] for i in tiers["exact"]["items"]} == {"Pictures/Maine/IMG_1001.jpg", "Copies/IMG_1001 copy.jpg"}
     assert tiers["exact"]["items"][0]["path"] == "Pictures/Maine/IMG_1001.jpg"  # the copy in Copies/ is the extra
     assert "Copies/small.jpg" in {i["path"] for i in tiers["similar"]["items"]}  # only a look-alike
