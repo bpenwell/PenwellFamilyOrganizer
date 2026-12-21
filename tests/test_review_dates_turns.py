@@ -255,6 +255,8 @@ def test_turned_photo_stays_turned_in_the_grid_and_after_reload(page):
     page.wait_for_function(f"(() => {{ const i = document.querySelector({cell!r}); return i && i.complete && i.naturalHeight > i.naturalWidth; }})()")
     page.locator(cell).click()
     page.wait_for_function("(() => { const i = document.querySelector('.viewer .stage img'); return i && i.src.includes('/media/') && i.naturalHeight > i.naturalWidth; })()")
+    # the turn tools come with the photo's details, which can land after the picture has loaded
+    page.wait_for_selector(".rotate-note")
     assert page.locator(".rotate-note").count() == 1
     assert not page.errors
 
