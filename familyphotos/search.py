@@ -31,6 +31,7 @@ BLURRY_RX = re.compile(r"\b(?:blurry|blurred|blurriest|blury|out[ -]of[ -]focus|
 # "videos of Alex", "home movies 1996": only videos (the Videos tab, or the Photos tab with the Videos chip)
 VIDEO_RX = re.compile(r"\b(?:home\s+movies?|home\s+videos?|video\s+clips?|videos?|tapes?|vhs|camcorder)\b", re.I)
 # "favorite photos of Alex": the photos the family starred (photos.priority = 1)
+LIVE_RX = re.compile(r"\blive (?:photos?|pictures?|pics?)\b", re.I)  # iPhone Live Photos (photos.live)
 FAVORITE_RX = re.compile(r"\b(?:my\s+)?(?:favou?rites?|starred)\b", re.I)
 PRIORITY = {"favorite": 1, "normal": 0, "low": -1}  # photos.priority; searches rank favorites first, low ones last
 YEAR_RANGE_RX = re.compile(r"\b(18[5-9]\d|19\d\d|20[0-4]\d)\s*(?:-|to|through|until)\s*(18[5-9]\d|19\d\d|20[0-4]\d)\b")
@@ -158,6 +159,10 @@ def parse_query(lib: Library, q: str, correct: bool = False) -> list[dict]:
         chips.append({"type": "blurry", "label": "Blurry"})
         text = BLURRY_RX.sub(" ", text)
 
+    if LIVE_RX.search(text):
+        chips.append({"type": "live", "label": "Live Photos"})
+        text = LIVE_RX.sub(" ", text)
+
     if FAVORITE_RX.search(text):
         chips.append({"type": "priority", "level": 1, "label": "Favorites"})
         text = FAVORITE_RX.sub(" ", text)
@@ -265,6 +270,8 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
         elif ch["type"] == "kind":
             where.append("p.kind = ?")
             args.append(ch["kind"])
+        elif ch["type"] == "live":
+            where.append("p.live = 1")
         elif ch["type"] == "priority":
             where.append("p.priority = ?")
             args.append(int(ch["level"]))
@@ -368,7 +375,7 @@ def find_photos(lib: Library, params: dict) -> dict:
     total = c.execute(f"SELECT COUNT(*) FROM photos p WHERE {where}", args).fetchone()[0]
     rows = c.execute(
         f"SELECT p.id, p.path, p.filename, p.kind, p.taken_at, p.date_source, p.width, p.height, p.thumb,"
-        f" p.status, p.view_turns, p.priority FROM photos p WHERE {where} ORDER BY {order_sql} LIMIT ? OFFSET ?",
+        f" p.status, p.view_turns, p.priority, p.live FROM photos p WHERE {where} ORDER BY {order_sql} LIMIT ? OFFSET ?",
         args + [limit, offset],
     ).fetchall()
     out = {"total": total, "offset": offset, "items": [dict(r) for r in rows], "chips": chips}
@@ -438,7 +445,7 @@ def _people_ranked(lib, params, rest, persons, some, limit, offset, order) -> di
     hits, hargs = _person_hits(persons)
     rows = c.execute(
         f"SELECT p.id, p.path, p.filename, p.kind, p.taken_at, p.date_source, p.width, p.height, p.thumb, p.status,"
-        f" p.view_turns, p.priority, {hits} AS people_found FROM photos p WHERE {where} AND {hits} > 0"
+        f" p.view_turns, p.priority, p.live, {hits} AS people_found FROM photos p WHERE {where} AND {hits} > 0"
         f" ORDER BY people_found DESC, p.priority DESC, p.taken_at IS NULL, p.taken_at {order}, p.path LIMIT ? OFFSET ?",
         hargs + args + hargs + [limit, offset],
     ).fetchall()
