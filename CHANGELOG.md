@@ -10,7 +10,6 @@ New: carry Hand-Down Drive on the photo drive itself. Manage › App on this dri
 - App on this drive shows which version the drive carries and offers to update an older copy.
 - Your product key stays on each computer and never goes on the drive, so a copy of the drive given to family opens in the free viewer until they add their own key.
 - A copy running from a USB drive loads all of its parts at start, so it keeps working if the drive comes back under another letter.
-- The first screen, where you pick a drive, no longer has a dark bar across the top or a scrollbar while a drive opens, and the strip at the bottom says "Opening your photos" instead of "Saving".
 
 ## 2.13.3 — 2026-12-21
 
