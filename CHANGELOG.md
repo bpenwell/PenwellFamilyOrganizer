@@ -2,6 +2,13 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.14.1 — 2026-12-21
+
+The Everyone list on the People page now leaves out people who are in fewer than 10 photos, so it stays short in a big library. A line above the list says how many are hidden, and Show all people brings them back with one click. Nothing is deleted: hidden people keep their name, faces and photos, and search and the name boxes still know them. You can pick another number (5, 10, 20 or 50) or Everyone, and the choice is remembered on this computer.
+
+- Always listed: anyone with a relation, birth date or nicknames, anyone with faces to check, and people you just added, renamed or merged.
+- With 20 people or fewer, everyone is listed unless you pick a number.
+
 ## 2.14.0 — 2026-12-21
 
 New: carry Hand-Down Drive on the photo drive itself. Manage › App on this drive puts the app at the top of the drive, so the drive opens on any Windows computer with a double-click on HandDownDrive.exe and nothing to install. Started from the drive, the app opens that drive's library straight away, even on a computer it has never seen, and updates itself on the drive so every computer gets the new version. If the drive is pulled out and plugged back in under another letter, the app finds it again by itself instead of showing file errors.

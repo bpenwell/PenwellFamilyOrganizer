@@ -162,3 +162,62 @@ def test_find_faces_page_updates_in_place(page, monkeypatch):
     page.wait_for_selector(".face-status :text('Re-matched with your corrections')")
     assert page.evaluate("document.querySelector('.face-status')._mark === 1")  # never redrawn from scratch
     assert not page.errors
+
+
+def _crowd(lib, sizes):
+    """People tagged on the given number of photos each (repeating the sample photos' ids is enough)."""
+    c = lib.conn()
+    ids = [r["id"] for r in c.execute("SELECT id FROM photos WHERE status NOT IN ('missing','archived') ORDER BY id")]
+    for name, n in sizes.items():
+        assert n <= len(ids)
+        tag = lib.tag_id("People", name)
+        c.executemany("INSERT OR REPLACE INTO photo_tags(photo_id, tag_id, source, confidence, status) VALUES (?,?,'user',1,'ok')",
+                      [(i, tag) for i in ids[:n]])
+    c.commit()
+
+
+def _listed(page):
+    return page.evaluate("[...document.querySelectorAll('tr[data-person]')].filter((r) => !r.hidden).map((r) => r.dataset.person)")
+
+
+def test_people_with_few_photos_are_hidden_but_never_lost(page):
+    from familyphotos import server as srv_mod
+
+    lib = srv_mod.STATE.lib
+    _crowd(lib, {"Alex": 12, "Robin": 10, **{f"Guest {i:02d}": 1 for i in range(20)}})
+    lib.set_person("Guest 03", "1931", "")  # the family wrote something about them: always listed
+    page.click("nav.tabs button:has-text('Manage')")
+    page.click(".place-card[data-place=people]")
+    page.wait_for_selector(".people-few")
+    assert _listed(page) == ["Alex", "Robin", "Guest 03"]
+    assert "19 people with fewer than 10 photos are hidden" in page.locator(".people-few").inner_text()
+    page.click(".people-few button:has-text('Show all 22 people')")
+    assert len(_listed(page)) == 22
+    page.click(".people-few button:has-text('Hide the 19')")
+    assert len(_listed(page)) == 3
+    # someone just added is listed, though they are in no photos yet
+    page.fill(".add-person input[aria-label='Name of the person to add']", "Newcomer")
+    page.click(".add-person button:has-text('Add')")
+    page.wait_for_selector("tr[data-person='Newcomer']:not([hidden])")
+    # the family's own number, remembered on this computer
+    page.select_option(".people-few select", "0")
+    page.wait_for_function("[...document.querySelectorAll('tr[data-person]')].every((r) => !r.hidden)")
+    page.reload()
+    page.wait_for_selector(".people-few")
+    assert len(_listed(page)) == 23
+    page.select_option(".people-few select", "20")
+    page.wait_for_function("document.querySelector('.people-few').innerText.includes('fewer than 20 photos')")
+    assert _listed(page) == ["Guest 03"]
+    assert not page.errors
+
+
+def test_short_people_list_shows_everyone(page):
+    from familyphotos import server as srv_mod
+
+    _crowd(srv_mod.STATE.lib, {"Alex": 6, "Guest": 1})
+    page.click("nav.tabs button:has-text('Manage')")
+    page.click(".place-card[data-place=people]")
+    page.wait_for_selector(".people-few")
+    assert _listed(page) == ["Alex", "Guest"]
+    assert page.locator(".people-few button").count() == 0
+    assert not page.errors
