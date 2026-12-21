@@ -69,3 +69,10 @@ header.top button.phones-btn { white-space: nowrap; }
 .ph-ips button { margin: 2px 4px; }
 .ph-url { font-size: 12px; }
 @media (max-width: 1100px) { header.top button.phones-btn .ph-btn-long { display: none; } }
+.ph-phone { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); margin: 6px 0; }
+.ph-phone .ph-pulse { margin-right: 6px; }
+.ph-phone .ph-warn { margin-top: 6px; }
+.ph-phone.ph-warn { border-color: var(--warn); }
+.ph-phone-done { border-color: var(--accent); }
+.ph-active-list { margin: 4px 0; }
+.ph-inlib { margin-top: 6px; }
