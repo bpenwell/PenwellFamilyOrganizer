@@ -148,7 +148,7 @@ function nextUpCard(m, prog, redraw) {
             : finalAvailable() ? 'Your library is tidy: a good moment to hand a copy to the family. New photos from a scan or a phone will bring new steps here.'
               : 'New photos from a scan or a phone will bring new steps here.'))),
       counting ? null : h('div', { class: 'next-actions' },
-        finalAvailable() ? h('button', { class: 'primary next-go', onclick: openToolStep('clone') }, `${FINAL_STEP.title} ›`) : null,
+        finalAvailable() ? h('button', { class: 'primary next-final', onclick: openToolStep('clone') }, `${FINAL_STEP.title} ›`) : null,
         h('button', { class: finalAvailable() ? '' : 'primary', onclick: () => { S.mode = 'gallery'; openTab('photos'); } }, 'Browse photos'),
         h('button', { onclick: openToolStep('scan') }, 'Scan for new photos'),
         typeof window.openPhones === 'function' ? h('button', { onclick: () => window.openPhones() }, 'Import from phone') : null),
