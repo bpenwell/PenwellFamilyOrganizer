@@ -1,4 +1,4 @@
-# Kinshelf website infrastructure (AWS CDK, Python)
+# Hand-Down Drive website infrastructure (AWS CDK, Python)
 
 One stack, `KinshelfSite`:
 
@@ -26,7 +26,7 @@ npx aws-cdk@2 synth          # writes the CloudFormation template to cdk.out/
 ## Deploy (when ready; nothing here has been deployed)
 
 1. `aws configure` with an account, then once per account/region: `npx aws-cdk@2 bootstrap`.
-2. Stripe: create the products `kinshelf_personal` and `kinshelf_family` in the Kinshelf account, in test mode
+2. Stripe: create the products `kinshelf_personal` and `kinshelf_family` in the Hand-Down Drive account, in test mode
    and live (see `website/PRODUCTION.md`). Make a **restricted
    key** (Developers › API keys › Create restricted key) with *Checkout Sessions: Write* and nothing else.
    The webhook comes after deploy (step 5).
@@ -44,7 +44,7 @@ npx aws-cdk@2 synth          # writes the CloudFormation template to cdk.out/
      `stripeAutomaticTax` (`true` once a tax registration is added in Stripe Tax). Not secret.
    * `posthogKey` + `posthogHost` the PostHog project the site's analytics go to (public values; empty
      `posthogKey` turns analytics off). See "Analytics" in `website/README.md`.
-   * `mailFrom` the sender, e.g. `Kinshelf <hello@yourdomain>`; `mailDomain` to have SES verify that domain
+   * `mailFrom` the sender, e.g. `Hand-Down Drive <hello@yourdomain>`; `mailDomain` to have SES verify that domain
      (add the DKIM records it shows). New SES accounts are in the sandbox: request production access in the SES console.
    * `domainName` + `certificateArn` (an ACM certificate in us-east-1) for a custom domain. Without them the
      site is on its `*.cloudfront.net` address.

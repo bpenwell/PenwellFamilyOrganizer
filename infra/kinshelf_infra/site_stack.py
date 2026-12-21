@@ -1,4 +1,4 @@
-"""Kinshelf website on AWS, built to cost close to nothing at low traffic.
+"""Hand-Down Drive website on AWS, built to cost close to nothing at low traffic.
 
   CloudFront ── /*      ──> S3 bucket (private, Origin Access Control)       static site
              └─ /api/*  ──> Lambda function URL (Python, arm64)              website/backend
@@ -82,7 +82,7 @@ class KinshelfSiteStack(cdk.Stack):
                 "KINSHELF_STORE": "dynamodb",
                 "KINSHELF_TABLE": table.table_name,
                 "KINSHELF_MAIL": "ses",
-                "KINSHELF_MAIL_FROM": ctx("mailFrom", "Kinshelf <hello@example.com>"),
+                "KINSHELF_MAIL_FROM": ctx("mailFrom", "Hand-Down Drive <hello@example.com>"),
                 "KINSHELF_PAYMENTS": "stripe",
                 # not secret: which Stripe products the plans sell, and Stripe Tax on or off
                 "STRIPE_PRODUCTS": stripe_products,

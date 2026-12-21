@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CDK app for the Kinshelf website. `cdk synth` needs no AWS account; `cdk deploy` does."""
+"""CDK app for the Hand-Down Drive website. `cdk synth` needs no AWS account; `cdk deploy` does."""
 import os
 
 import aws_cdk as cdk

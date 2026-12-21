@@ -1,7 +1,7 @@
 """Reorganize: move photos and videos into a new folder layout, from Manage › Organize folders.
 
 The family asked for this (2.7): when the drive is first set up, and again whenever new photos are copied
-onto it, Kinshelf can file everything into one tidy folder layout. It works like every other change to
+onto it, Hand-Down Drive can file everything into one tidy folder layout. It works like every other change to
 family files:
 
 1. `plan(lib, options)` works out where each photo goes and writes the whole plan to
@@ -70,7 +70,7 @@ VIDEOS = "Videos"
 # which year folder it belongs in: those keep their old folder name under "Date unknown"
 GUESSED_DATES = {"folder", "suspect", "file"}
 # files that belong to a photo and move with it: edit notes, iPhone edits, video thumbnails and camera RAW
-# files shot alongside a JPEG (Kinshelf doesn't list RAW files, so they would be left behind)
+# files shot alongside a JPEG (Hand-Down Drive doesn't list RAW files, so they would be left behind)
 SIDECAR_EXTS = (".xmp", ".aae", ".thm", ".cr2", ".cr3", ".nef", ".arw", ".dng", ".orf", ".rw2", ".raf")
 _BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
@@ -121,7 +121,7 @@ def clean_dest(lib: Library, dest: str) -> str:
     rel = "/".join(out)
     lib_rel = (_lib_rel(lib) or "").lower()
     if out[0].lower() in _SKIP_TOP or (lib_rel and (rel.lower() == lib_rel or rel.lower().startswith(lib_rel + "/"))):
-        raise CantReorganize("That folder is kept for Windows or for Kinshelf. Pick another name.")
+        raise CantReorganize("That folder is kept for Windows or for Hand-Down Drive. Pick another name.")
     return rel
 
 

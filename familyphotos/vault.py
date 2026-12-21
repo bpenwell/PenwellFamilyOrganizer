@@ -10,7 +10,7 @@ with every copy. So hiding a photo takes it out of the library entirely:
 * the vault key is random. ``Vault/vault.json`` keeps it twice, each wrapped with a key made from a secret
   by scrypt: once from the family member's passcode, once from a recovery code shown when the vault is set
   up. Changing the passcode re-wraps the key; nothing is encrypted again. Forget both and the photos are
-  gone for good: nobody, not even Kinshelf, can open them.
+  gone for good: nobody, not even Hand-Down Drive, can open them.
 * the original file is overwritten with zeros and deleted only after its encrypted copy has been read
   back and checked. The catalog rows (photo, tags, faces, lineage, stories...) are deleted with SQLite's
   ``secure_delete`` on, so the old text doesn't linger in free pages; previews and face crops are dropped
@@ -172,7 +172,7 @@ def set_up(lib: Library, passcode: str) -> tuple[bytes, str]:
     })
     readme = os.path.join(vault_dir(lib), "README.txt")
     with open(readme, "w", encoding="utf-8") as f:
-        f.write("Hidden photos, locked. Only Kinshelf with the passcode (or the recovery code) can open them.\n"
+        f.write("Hidden photos, locked. Only Hand-Down Drive with the passcode (or the recovery code) can open them.\n"
                 "Deleting this folder deletes the hidden photos for good.\n")
     return key, code
 
@@ -243,7 +243,7 @@ def sealed_size(path: str) -> int:
     with open(path, "rb") as f:
         magic, _chunk, _prefix, size = HEADER.unpack(f.read(HEADER.size))
     if magic != MAGIC:
-        raise VaultError("Not a Kinshelf vault file.")
+        raise VaultError("Not a Hand-Down Drive vault file.")
     return size
 
 
@@ -254,7 +254,7 @@ def open_sealed(key: bytes, path: str, label: str, start: int = 0, end: int | No
         header = f.read(HEADER.size)
         magic, chunk, prefix, size = HEADER.unpack(header)
         if magic != MAGIC:
-            raise VaultError("Not a Kinshelf vault file.")
+            raise VaultError("Not a Hand-Down Drive vault file.")
         if end is None or end >= size:
             end = size - 1
         count = max(1, -(-size // chunk))

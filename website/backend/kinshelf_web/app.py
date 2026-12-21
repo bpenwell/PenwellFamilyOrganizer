@@ -237,7 +237,7 @@ class App:
         if not order:
             # paid without starting on our page (a Stripe payment link): needs the plan and an email
             if meta.get("tier") not in {t["id"] for t in self.s.tiers["tiers"]} or not paid_email:
-                return {"received": True, "ignored": "not a Kinshelf order"}
+                return {"received": True, "ignored": "not a Hand-Down Drive order"}
             oid = "cs_" + str(cs.get("id", ""))[-60:]
             if not self.store.get_order(oid):
                 self.store.put_order({"id": oid, "status": "pending", "tier": meta["tier"],
@@ -391,7 +391,7 @@ class App:
     def _owner(self, req):
         user = self._signed_in(req)
         if user["role"] != "owner":
-            raise ApiError(403, "Only the person who bought Kinshelf can send keys")
+            raise ApiError(403, "Only the person who bought Hand-Down Drive can send keys")
         return user
 
     def invite(self, req):
@@ -402,10 +402,10 @@ class App:
         if len(owner.get("members", [])) >= owner.get("invites_allowed", 0):
             raise ApiError(409, "Every key on your plan is in use. Take one back to give it to someone else.")
         if self.store.get_user(email):
-            raise ApiError(409, "That email already has its own Kinshelf key")
+            raise ApiError(409, "That email already has its own Hand-Down Drive key")
         member = self._new_user(email, "member", owner=owner["email"])
         if not self.store.create_user(member):
-            raise ApiError(409, "That email already has its own Kinshelf key")
+            raise ApiError(409, "That email already has its own Hand-Down Drive key")
         key = self._issue(member, self._tier(owner["tier"]), "family", by=owner["email"])
         member["key_sent"] = int(time.time())
         self.store.put_user(member)

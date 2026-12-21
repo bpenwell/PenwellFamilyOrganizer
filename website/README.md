@@ -1,6 +1,6 @@
-# Kinshelf website
+# Hand-Down Drive website
 
-The marketing and pre-order site for Kinshelf, with its small backend: checkout, licence keys and
+The marketing and pre-order site for Hand-Down Drive, with its small backend: checkout, licence keys and
 family keys. It lives in this repo for now and is self-contained (`website/` + `infra/`), so it can move
 to its own repositories later. It does not touch the desktop app.
 
@@ -49,7 +49,7 @@ and the invite limits read that file, so a price change is a one-line edit.
 
 `"presale": true` shows the pre-order note and "launch price" labels; set it to `false` at launch and set
 `price_cents` to the list price. Anyone can browse a drive with the free Viewer; a key is for organizing.
-The reasoning is in the market research doc (Kinshelf market feasibility).
+The reasoning is in the market research doc (Hand-Down Drive market feasibility).
 
 ## Licence keys
 

@@ -1,6 +1,14 @@
-# What's new in Kinshelf
+# What's new in Hand-Down Drive
 
 Each version starts with a short summary, most important change first.
+
+## 2.9.0 — 2026-12-21
+
+Kinshelf is now called Hand-Down Drive, a name that says what it is for: a family drive of photos, home videos and papers that you can copy and hand down, with every name and story going along. The new name shows in the window title, the top of the app and the downloaded file, which is now HandDownDrive.exe. Nothing else changes: your drives, tags, people, hidden photos, settings and catalog are all kept, and this update installs from the usual update card. A copy you already have keeps its file name (Kinshelf.exe or Family Photos.exe) after updating, so shortcuts keep working; you can rename it while the app is closed.
+
+- The README.txt written into a new drive's _PhotoLibrary folder now says to open HandDownDrive.exe (or Kinshelf.exe, Family Photos.exe on older copies).
+- Pictures sharpened with AI are now marked "Hand-Down Drive (Edited with AI)" in their file details.
+- Older copies running at the same time are still found and closed after an update, whatever they are called.
 
 ## 2.8.0 — 2026-12-21
 

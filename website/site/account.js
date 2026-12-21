@@ -27,8 +27,8 @@ function close(why) {
 function render(a) {
   show("acct");
   const owner = a.role === "owner";
-  $("#ac-plan").textContent = a.plan ? `Kinshelf ${a.plan.name}` : "No plan";
-  $("#ac-hello").textContent = owner ? "Your Kinshelf keys" : "Your key from the family";
+  $("#ac-plan").textContent = a.plan ? `Hand-Down Drive ${a.plan.name}` : "No plan";
+  $("#ac-hello").textContent = owner ? "Your Hand-Down Drive keys" : "Your key from the family";
   $("#ac-who").textContent = owner
     ? `For ${a.email}. Each key works on ${a.plan ? a.plan.pcs : 2} of your computers.`
     : `For ${a.email}. ${a.plan ? a.plan.owner + " sent you this key." : ""}`;
@@ -55,7 +55,7 @@ $("#ask").addEventListener("submit", async (e) => {
   e.preventDefault();
   try {
     await api("link", { email: $("#ask-email").value });
-    say($("#ask-msg"), "If that email has a Kinshelf key, a link is on its way. Check spam too; it can take a few minutes.", "good");
+    say($("#ask-msg"), "If that email has a Hand-Down Drive key, a link is on its way. Check spam too; it can take a few minutes.", "good");
     if (location.port) $("#ask-msg").innerHTML += ' Local test: see the <a href="/dev-inbox.html">mock mailbox</a>.';
   } catch (err) { say($("#ask-msg"), err.message, "bad"); }
 });

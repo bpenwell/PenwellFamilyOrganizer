@@ -1,4 +1,4 @@
-/* Kinshelf website: bold, rusty, photo-frame, nostalgic. No build step, no web fonts. */
+/* Hand-Down Drive website: bold, rusty, photo-frame, nostalgic. No build step, no web fonts. */
 :root {
   --paper: #f3e6cf; --paper-2: #ead8b8; --ink: #2a1a10; --ink-soft: #5b4332;
   --rust: #b0451c; --rust-dark: #7e2e10; --ember: #e07a2c; --walnut: #3b2416; --moss: #4f5d2f;
@@ -35,7 +35,8 @@ h3 { font-size: 24px; }
 .bar { position: sticky; top: 0; z-index: 20; background: linear-gradient(#4a2c1a, var(--walnut)); color: var(--paper);
   border-bottom: 4px solid var(--rust); box-shadow: 0 4px 14px rgba(0,0,0,.25); }
 .bar .wrap { display: flex; align-items: center; gap: 22px; height: 66px; }
-.brand { display: flex; align-items: center; gap: 10px; color: var(--paper); text-decoration: none; font: 900 26px var(--display); }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--paper); text-decoration: none; font: 900 26px var(--display); white-space: nowrap; }
+@media (max-width: 420px) { .brand { font-size: 21px; gap: 8px; } }
 .brand img { width: 40px; height: 40px; padding: 3px; background: var(--frame); border-radius: 4px;
   box-shadow: 2px 2px 0 rgba(0,0,0,.45); transform: rotate(-3deg); }
 .bar nav { margin-left: auto; display: flex; gap: 22px; align-items: center; }
