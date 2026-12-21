@@ -1,0 +1,224 @@
+"""Kinshelf keys in the app (licensing.py): offline check of website keys, the admin override, the Viewer lock."""
+import json
+import sys
+import threading
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+from familyphotos import licensing, paths
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "website" / "backend"))
+from kinshelf_web import licence as site_licence  # noqa: E402
+
+PRIVATE = "22" * 32
+PUBLIC = site_licence.public_key_hex(PRIVATE)
+CLAIMS = {"id": "k7m2q9xd4b", "tier": "family", "email": "ann@example.com", "role": "owner", "by": "",
+          "issued": "2026-12-20", "pcs": 2}
+
+
+@pytest.fixture()
+def data(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAMILYPHOTOS_DATA", str(tmp_path / "appdata"))
+    for k in ("KINSHELF_LICENCE_PUBLIC_KEY", "KINSHELF_SITE_URL", "KINSHELF_LICENCE_OVERRIDE"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(licensing, "PUBLIC_KEY_HEX", "")
+    monkeypatch.setattr(licensing, "SITE_URL", "")
+    return tmp_path
+
+
+@pytest.fixture()
+def on_sale(data, monkeypatch):
+    monkeypatch.setenv("KINSHELF_LICENCE_PUBLIC_KEY", PUBLIC)
+    return data
+
+
+def key(**over):
+    return site_licence.make_key(PRIVATE, {**CLAIMS, **over})
+
+
+def test_reads_website_keys_offline(data):
+    k = key()
+    assert licensing.read_key(k, PUBLIC)["email"] == "ann@example.com"
+    # line breaks from an email don't matter
+    assert licensing.read_key(k[:30] + "\n  " + k[30:], PUBLIC)["tier"] == "family"
+    # a changed payload, another site's key, or rubbish
+    p, pl, sig = k.split(".")
+    other = site_licence.make_key(PRIVATE, {**CLAIMS, "tier": "personal"}).split(".")[1]
+    assert licensing.read_key(f"{p}.{other}.{sig}", PUBLIC) is None
+    forged = site_licence.make_key("33" * 32, CLAIMS)
+    assert licensing.read_key(forged, PUBLIC) is None
+    assert licensing.read_key("KS1.abc", PUBLIC) is None
+    assert licensing.read_key("", PUBLIC) is None
+    assert licensing.read_key(k, "") is None
+
+
+def test_admin_override_unlocks_until_keys_are_on_sale(data):
+    st = licensing.status()
+    assert st["level"] == "admin" and st["unlocked"] and not st["keys_on_sale"]
+    assert st["override"] == "auto" and st["override_source"] == "default"
+    assert licensing.allowed("/api/tags")
+    # turned off: the Viewer, as a family without a key would see it
+    licensing.set_override("off")
+    st = licensing.status()
+    assert st["level"] == "viewer" and not st["unlocked"]
+    assert not licensing.allowed("/api/tags") and not licensing.allowed("/api/something-new")
+    assert licensing.allowed("/api/open") and licensing.allowed("/api/jobs/scan/pause")
+    assert licensing.allowed("/api/licence/override")
+    licensing.set_override("auto")
+    assert licensing.status()["unlocked"]
+    with pytest.raises(ValueError):
+        licensing.set_override("on")  # the page can never unlock for good
+
+
+def test_keys_on_sale_need_a_key(on_sale):
+    st = licensing.status()
+    assert st["keys_on_sale"] and st["level"] == "viewer"  # "auto" stops unlocking once a public key is built in
+    with pytest.raises(ValueError):
+        licensing.save_key("hello")
+    with pytest.raises(ValueError):
+        licensing.save_key(site_licence.make_key("33" * 32, CLAIMS))
+    st = licensing.save_key(key())
+    assert st["level"] == "licensed" and st["key"]["tier"] == "family" and st["key"]["email"] == "ann@example.com"
+    assert licensing.allowed("/api/tags")
+    assert paths.settings()["licence_key"].startswith("KS1.")
+    assert licensing.remove_key()["level"] == "viewer"
+
+
+def test_env_override(on_sale, monkeypatch):
+    monkeypatch.setenv("KINSHELF_LICENCE_OVERRIDE", "on")
+    st = licensing.status()
+    assert st["level"] == "admin" and not st["override_changeable"]
+    # the released exe never honours "on", nor a stand-in public key
+    monkeypatch.setattr(licensing.sys, "frozen", True, raising=False)
+    assert licensing.override() == ("auto", "default")
+    assert licensing.public_key() == ""
+
+
+def test_revoked_keys(on_sale, monkeypatch):
+    licensing.save_key(key())
+    assert licensing.refresh_revoked() is False  # no website address: never goes online
+    monkeypatch.setenv("KINSHELF_SITE_URL", "https://site.invalid/")
+    asked = []
+
+    def fetch(url):
+        asked.append(url)
+        return {"revoked": ["k7m2q9xd4b"]}
+
+    assert licensing.refresh_revoked(fetch=fetch)
+    assert asked == ["https://site.invalid/api/licences/revoked"]
+    st = licensing.status()
+    assert st["level"] == "viewer" and st["key"]["revoked"] and "taken back" in st["key_problem"]
+    assert licensing.refresh_revoked(fetch=fetch) is False  # once a week is enough
+    # offline: the list stays as it was, and the key's own check still works
+    assert licensing.refresh_revoked(force=True, fetch=lambda u: (_ for _ in ()).throw(OSError("offline")))
+    assert licensing.status()["key"]["revoked"]
+
+
+def test_key_saved_before_keys_go_on_sale(data):
+    st = licensing.save_key(key())
+    assert st["level"] == "admin" and st["has_key"] and "checked once" in st["key_problem"]
+
+
+# ---- over HTTP ----
+@pytest.fixture()
+def server(data):
+    from familyphotos import server as srv_mod
+
+    srv_mod.STATE.__init__()
+    srv = srv_mod.make_server(0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+    srv.server_close()
+
+
+def call(base, path, body=None):
+    req = urllib.request.Request(base + path, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json", "X-Family-Photos": "1"})
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+def test_http_viewer_lock(server, monkeypatch):
+    assert call(server, "/api/licence")[1]["level"] == "admin"
+    # unlocked: a POST reaches its handler (no library open, so it says so)
+    assert call(server, "/api/tags", {"ids": []})[0] != 402
+    assert call(server, "/api/licence/override", {"mode": "off"})[1]["level"] == "viewer"
+    st, body = call(server, "/api/tags", {"ids": []})
+    assert st == 402 and body["licence_needed"] and "Kinshelf key" in body["error"]
+    assert call(server, "/api/licence/override", {"mode": "on"})[0] == 400
+    monkeypatch.setenv("KINSHELF_LICENCE_PUBLIC_KEY", PUBLIC)
+    assert call(server, "/api/licence/key", {"key": "nope"})[0] == 400
+    st, body = call(server, "/api/licence/key", {"key": key()})
+    assert st == 200 and body["level"] == "licensed"
+    assert call(server, "/api/tags", {"ids": []})[0] != 402
+
+
+# ---- in the browser ----
+def test_ui_key_page_and_prompt(tmp_path, monkeypatch, data):
+    import os
+
+    if os.environ.get("FAMILYPHOTOS_REQUIRE_UI_TESTS"):
+        import playwright.sync_api as playwright
+    else:
+        playwright = pytest.importorskip("playwright.sync_api")
+    from familyphotos import drives
+    from familyphotos import server as srv_mod
+    from familyphotos.catalog import Library
+
+    from .sample_drive import build
+    from .test_app import scan
+
+    root = build(str(tmp_path / "drive"))
+    monkeypatch.setenv("FAMILYPHOTOS_ROOTS", root)
+    monkeypatch.setenv("FAMILYPHOTOS_NO_UPDATE_CHECK", "1")
+    d = drives.list_drives()[0]
+    scan(Library.create(d["root"], os.path.join(d["root"], drives.LIB_DIR), "Test", d["volume_id"], "drive"))
+    srv_mod.STATE.__init__()
+    srv_mod.open_library(d["volume_id"])
+    srv = srv_mod.make_server(0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/"
+    try:
+        with playwright.sync_playwright() as p:
+            try:
+                browser = p.chromium.launch()
+            except Exception as e:
+                if os.environ.get("FAMILYPHOTOS_REQUIRE_UI_TESTS"):
+                    raise
+                pytest.skip(f"no browser: {e}")
+            pg = browser.new_page(viewport={"width": 1280, "height": 800})
+            errors = []
+            pg.on("pageerror", lambda e: errors.append(str(e)))
+            pg.goto(url + "#/manage")
+            pg.wait_for_selector(".tool-card")
+            pg.evaluate("document.querySelector('.more-tools').open = true")
+            pg.wait_for_function("(document.querySelector('[data-tool=licence] .tool-status') || {}).textContent === 'Everything unlocked'")
+            pg.click(".tool-card[data-tool=licence]")
+            pg.wait_for_selector("text=Kinshelf keys aren't on sale yet")
+            # override off: the Viewer; anything that organizes asks for a key
+            pg.click(".licence-admin summary")
+            pg.click(".licence-admin input[type=checkbox]")
+            pg.wait_for_selector(".licence-viewer")
+            pg.evaluate("apiRaw('/api/tags', {ids: []}).catch(() => 0)")
+            pg.wait_for_selector(".modal.licence-needed")
+            pg.click(".modal.licence-needed button:has-text('Not now')")
+            pg.wait_for_selector(".modal.licence-needed", state="detached")
+            # back on
+            pg.click(".licence-admin input[type=checkbox]")
+            pg.wait_for_selector(".licence-admin")
+            pg.wait_for_function("!document.querySelector('.licence-viewer')")
+            assert licensing.status()["level"] == "admin"
+            assert not errors, errors
+            browser.close()
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        for job in (srv_mod.STATE.warmer, srv_mod.STATE.posters, srv_mod.STATE.looks):
+            if job:
+                job.stop.set()

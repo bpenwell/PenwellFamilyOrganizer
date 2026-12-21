@@ -520,3 +520,10 @@ main.content.archive-view { max-width: none; }
 .viewer .stage .live-play.on .live-ring { border-style: solid; background: #fff; }
 .viewer .stage video.live-clip { position: absolute; inset: 24px; width: calc(100% - 48px); height: calc(100% - 48px);
   max-width: none; max-height: none; object-fit: contain; z-index: 2; }
+
+/* Manage › Kinshelf key (licence.js) */
+.licence-key-input { width: 100%; box-sizing: border-box; font-family: ui-monospace, Consolas, monospace; font-size: 12px; word-break: break-all; }
+.licence-key { margin: 8px 0; }
+.licence-admin { margin-top: 14px; }
+.licence-admin summary { cursor: pointer; }
+.licence-viewer b { color: var(--warn, #b26a00); }
