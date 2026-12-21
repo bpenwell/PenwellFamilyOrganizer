@@ -156,6 +156,49 @@ def test_an_import_under_way_takes_over_the_page(page):
     assert not page.errors, page.errors
 
 
+def test_wifi_import_goes_on_when_you_leave_the_page(page, tmp_path):
+    """Leaving the import page keeps the phone sending; the bottom bar shows it, and a note says what came in."""
+    import json
+
+    from familyphotos import server as srv_mod
+
+    page.click(".tool-card[data-tool=phones]")
+    page.wait_for_selector(".ph-qr")
+    rx = srv_mod.STATE.wifi
+    rx.QUIET_ADD = 0.5
+
+    def say(**kw):
+        assert _req(rx, "POST", f"/{rx.token}/state", json.dumps({"session": "s1", **kw}))[0] == 200
+
+    say(phase="sending", total=2, sent=0, bytes_total=1000, bytes_sent=300)
+    page.wait_for_selector("#workbar.on :text('Importing from iPhone')", timeout=10000)
+    assert not page.locator(".wb-import").is_visible()  # already there
+    page.click("#tabs button[data-tab=photos]")
+    page.wait_for_selector(".wb-import:visible", timeout=10000)
+    text = page.locator("#workbar .wb-text").inner_text()
+    assert "Importing from iPhone" in text and "1 of 2" in text and "30%" in text
+    page.wait_for_timeout(2500)
+    assert rx.on  # it used to turn off here
+    # photos sent now still arrive
+    for i in range(2):
+        p = str(tmp_path / f"IMG_{7300 + i}.JPG")
+        _img(p, (90, 100 * i, 200), exif_date="2025:02:03 04:05:06")
+        data = open(p, "rb").read()
+        assert _req(rx, "POST", f"/{rx.token}/upload?name=IMG_{7300 + i}.JPG&size={len(data)}&offset=0", data)[0] == 200
+    page.click(".wb-import")
+    page.wait_for_selector(".ph-focus-view .ph-phone[data-phase=sending]", timeout=10000)
+    assert srv_mod.STATE.wifi is rx  # the same import, not a new code
+    page.click("#tabs button[data-tab=photos]")
+    say(phase="done", sent=2, bytes_sent=1000)
+    page.wait_for_selector("#toast.on :text('See them')", timeout=20000)
+    assert "2 photos and videos added" in page.locator("#toast").inner_text()
+    page.click("#toast .toast-act")
+    page.wait_for_function("() => document.querySelectorAll('.cell').length === 2", timeout=10000)
+    page.wait_for_function("() => !document.querySelector('#workbar.on')", timeout=10000)
+    assert rx.in_library == 2
+    assert not page.errors, page.errors
+
+
 def test_stuck_iphone_can_be_reconnected_from_the_page(page, monkeypatch):
     from familyphotos import phones
 

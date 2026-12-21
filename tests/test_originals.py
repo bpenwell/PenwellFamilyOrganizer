@@ -1,6 +1,7 @@
 """Originals or the smaller copies the iPhone's photo picker makes (originals.py) and the phone page that asks."""
 import io
 import json
+import time
 
 import pytest
 from PIL import Image
@@ -100,6 +101,8 @@ def test_phone_page_holds_copies_until_asked(page):  # noqa: F811
     assert not phone.is_visible("#pick") and not phone.is_visible("#progress")
     page.wait_for_selector(".ph-phone[data-phase=held]", timeout=10000)
     assert "picked 2" in page.locator(".ph-phone").inner_text()
+    rx._sync_job()  # with the import page closed, a phone waiting for an answer keeps the import on
+    assert not rx._background_over(time.time()) and "waiting for an answer" in rx.ctl.note
     assert rx.added == 0
     # choose again, now with the originals: they go straight through
     with phone.expect_file_chooser() as chooser:

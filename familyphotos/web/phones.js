@@ -3,7 +3,8 @@
    by cable or over Wi-Fi. Only what isn't in the library yet is copied, nothing is deleted from the phone, and
    afterwards the new photos can be filed with Organize folders. */
 
-const PH = { mode: null, tab: null, source: null, timer: null, wifiTimer: null, seq: 0, info: null, unfocus: new Set() };
+const PH = { mode: null, tab: null, source: null, timer: null, wifiTimer: null, seq: 0, info: null, unfocus: new Set(),
+  running: new Set(), told: { url: '', added: 0 }, wifiDone: '' };
 
 window.phonesCardStatus = () => 'Over Wi-Fi, or from a memory card';
 
@@ -18,6 +19,34 @@ window.openPhones = function openPhones() {
 function phStop() {
   clearTimeout(PH.timer); PH.timer = null;
   clearTimeout(PH.wifiTimer); PH.wifiTimer = null;
+}
+
+// An import goes on while the family uses the rest of the app: the bottom bar (app.js) shows it and calls this with
+// the running jobs. When one ends away from the import page, a note says what came in.
+window.phonesWatch = function phonesWatch(live) {
+  const now = new Set(live.map((j) => j.key).filter((k) => PHONE_JOBS.includes(k)));
+  const ended = [...PH.running].filter((k) => !now.has(k));
+  PH.running = now;
+  ended.forEach((k) => phEnded(k).catch(() => {}));
+};
+async function phEnded(key) {
+  const wifi = key === 'phone_wifi';
+  const st = await api(wifi ? '/api/phones/wifi' : '/api/phones/job').catch(() => null);
+  if (!st || st.added == null) return;
+  let n = st.added;
+  if (wifi) {  // one Wi-Fi import can take several picks: count what came in since the last note
+    n -= PH.told.url === st.url ? PH.told.added : 0;
+    PH.told = { url: st.url, added: st.added };
+  }
+  if (S.lib && S.lib.stats) refreshLib().catch(() => {});
+  if (onPhonesPage()) return;  // the page itself says it
+  const cut = wifi ? (st.phones || []).some((p) => p.phase === 'sending') : st.phase !== 'done';
+  const bad = (st.errors || []).length;
+  const text = [n ? `${plural(n, 'photo or video', 'photos and videos')} added from your phone or card.` : '',
+    cut ? 'The import stopped before the end.' : '', bad ? `${plural(bad, 'file')} didn't copy.` : ''].filter(Boolean).join(' ');
+  if (n) toastAction(text, 'See them', () => phSee(st.folder));
+  else if (text) toastAction(text, 'Open import', () => window.openPhones());
+  else if (!wifi || (st.phones || []).some((p) => p.have)) toast('Nothing new on the phone: it\'s all in your library already.');
 }
 
 // ---------------------------------------------------------------- the import workflow
@@ -118,7 +147,9 @@ window.phonesPanel = async function phonesPanel(box) {
   // cable need unlocking, trusting and often replugging before Windows lets anyone read them)
   if (!PH.mode) PH.mode = 'wifi';
   const choose = async (m) => {
-    if (m !== 'wifi' && PH.mode === 'wifi') await api('/api/phones/wifi/stop', { finish: true }).catch(() => {});
+    // a phone that's already connected keeps sending in the background; otherwise nothing needs Wi-Fi any more
+    const w = m !== 'wifi' && PH.mode === 'wifi' ? await api('/api/phones/wifi').catch(() => null) : null;
+    if (w && w.on && !w.phone_seen) await api('/api/phones/wifi/stop', { finish: true }).catch(() => {});
     if (m !== PH.mode) PH.dismissed = true;  // the last import's Done card belongs to the other way in
     PH.mode = m;
     window.phonesPanel(box);
@@ -136,6 +167,12 @@ window.phonesPanel = async function phonesPanel(box) {
       h('div', { class: 'ph-choices' },
         choice('cable', '🔌', 'Memory card, camera or USB cable', 'Put a card in the card reader or plug in a camera. A phone on a cable works too, but it has to be unlocked and trusted first, and Windows can be fussy about it.'))));
   if (job && ['done', 'stopped', 'failed'].includes(job.phase) && !PH.dismissed) add(body, phDone(job, box));
+  // Wi-Fi import finished and turned itself off while the family was elsewhere: say what came in, once
+  const w = info.wifi;
+  if (w && !w.on && w.added && PH.mode === 'wifi' && PH.wifiDone !== w.url) {
+    PH.wifiDone = w.url;
+    add(body, phDone({ phase: 'done', added: w.added, dupes: w.dupes, errors: w.errors || [], folder: w.folder }, box));
+  }
   if (PH.mode === 'cable') phCable(body, box, info);
   else if (PH.mode === 'wifi') phWifi(body, box, info);
 };
@@ -280,9 +317,10 @@ function phProgress(el, box) {
   const setStep = (at) => put(steps, phStepper(['Copying from the phone', 'Adding to your library', 'Done'], at));
   setStep(0);
   phFocus(box, true);
+  jobsPill();  // the bottom bar picks it up now, not at its next look
   const card = h('div', { class: 'ph-progress' }, steps, h('h3', {}, 'Copying'), h('div', { class: 'bar big ph-glisten-bar' }, bar), line, sub,
     h('div', { class: 'row' }, pause, stop),
-    h('p', { class: 'small muted' }, 'Keep the phone plugged in and unlocked. You can use the rest of Hand-Down Drive meanwhile; Pause or Stop keeps what\'s copied so far.'));
+    h('p', { class: 'small muted' }, 'Keep the phone plugged in and unlocked. You can use the rest of Hand-Down Drive meanwhile: the bar at the bottom shows how far it is. Pause or Stop keeps what\'s copied so far.'));
   put(el, card);
   let paused = false;
   pause.onclick = async () => { await guard(() => api(`/api/jobs/phone_import/${paused ? 'resume' : 'pause'}`, {})); };
@@ -445,6 +483,7 @@ async function phWifi(body, box, info) {
     if (!r) return;
     phStop();
     PH.mode = null;
+    PH.wifiDone = r.url;
     showWifiDone(r);
   } }, 'Finish');
   const showWifiDone = (r) => {
@@ -482,7 +521,7 @@ async function phWifi(body, box, info) {
     years,
     flow,
     recv,
-    h('div', { class: 'row ph-finish-row' }, finish, h('span', { class: 'small muted' }, 'Wi-Fi import turns itself off when you leave this page, or after 30 minutes without a phone.')));
+    h('div', { class: 'row ph-finish-row' }, finish, h('span', { class: 'small muted' }, 'Once your phone has opened the page you can leave this one: photos keep coming in, and the bar at the bottom shows how far it is.')));
   const seq = PH.seq;
   const draw = (w) => {
     if (!w.on) {
@@ -503,7 +542,7 @@ async function phWifi(body, box, info) {
         busyPhones.map((p) => phWifiPhone(p, w)),
         adding ? h('div', { class: 'ph-phone ph-phone-big', 'data-phase': 'adding' }, phPatient('Adding what came in to your library…', '',
           h('p', {}, `${plural(w.added, 'photo or video', 'photos and videos')} received. They show up in your library in a moment.`))) : null,
-        h('div', { class: 'ph-focus-foot' }, h('button', { class: 'link small ph-unfocus', onclick: () => {
+        h('div', { class: 'ph-focus-foot' }, h('p', { class: 'small muted ph-roam' }, 'You can use the rest of Hand-Down Drive meanwhile. The bar at the bottom shows how far it is.'), h('button', { class: 'link small ph-unfocus', onclick: () => {
           phones.forEach((p) => PH.unfocus.add(p.session));
           draw(w);
         } }, 'Show the code and the other options again')));
@@ -537,12 +576,10 @@ async function phWifi(body, box, info) {
   draw(st);
   const poll = async () => {
     if (seq !== PH.seq) return;
-    if (!el.isConnected) {  // left the page: turn the phone server off (what came in is added to the library)
-      api('/api/phones/wifi/stop', { finish: true }).catch(() => {});
-      return;
-    }
+    // left the page: the import goes on by itself, and turns off when the phone is done (WifiReceiver._watch)
+    if (!el.isConnected) { jobsPill(); return; }
     const w = await api('/api/phones/wifi').catch(() => null);
-    if (seq !== PH.seq || !el.isConnected) { if (seq === PH.seq) api('/api/phones/wifi/stop', { finish: true }).catch(() => {}); return; }
+    if (seq !== PH.seq || !el.isConnected) return;
     if (w && !draw(w)) return;
     PH.wifiTimer = setTimeout(poll, 1500);
   };
