@@ -63,7 +63,7 @@ function loadEnd(id) {
 function renderWorkbar() {
   let bar = document.getElementById('workbar');
   if (!bar) {
-    bar = h('div', { id: 'workbar', role: 'status', 'aria-live': 'polite' }, h('div', { class: 'wb-track' }, h('i')), h('div', { class: 'wb-row' }, h('span', { class: 'wb-text' }), h('button', { class: 'link wb-more', onclick: () => openJobs() }, 'Details')));
+    bar = h('div', { id: 'workbar', role: 'status', 'aria-live': 'polite' }, h('div', { class: 'wb-track' }, h('i')), h('div', { class: 'wb-row' }, h('span', { class: 'wb-text' }), h('button', { class: 'link wb-import', hidden: true, onclick: () => window.openPhones() }, 'Open import'), h('button', { class: 'link wb-more', onclick: () => openJobs() }, 'Details')));
     document.body.appendChild(bar);
   }
   const loading = [...WORK.pending.values()];
@@ -71,7 +71,8 @@ function renderWorkbar() {
   const parts = [];
   if (j) {
     const pct = j.total ? Math.min(100, Math.round((j.done / j.total) * 100)) : null;
-    parts.push(j.state === 'paused' ? `Paused: ${j.label}` : [`Working: ${j.label}`, pct != null ? `${pct}%` : '', j.count > 1 ? `${j.count} tasks` : '', fmtEta(j.eta_seconds)].filter(Boolean).join(' · '));
+    // an import from a phone says where it is in words too; at 100% it's still adding them to the library
+    parts.push(j.state === 'paused' ? `Paused: ${j.label}` : [j.phone ? j.label : `Working: ${j.label}`, j.note, pct != null && !(j.phone && pct >= 100) ? `${pct}%` : '', j.count > 1 ? `${j.count} tasks` : '', fmtEta(j.eta_seconds)].filter(Boolean).join(' · '));
   }
   if (loading.length) parts.unshift(`${loading[loading.length - 1]}…`);
   const on = parts.length > 0;
@@ -81,7 +82,10 @@ function renderWorkbar() {
   bar.querySelector('.wb-track i').style.width = j && j.total && !loading.length ? `${Math.min(100, (j.done / j.total) * 100)}%` : '';
   bar.querySelector('.wb-text').textContent = parts.join('   ·   ');
   bar.querySelector('.wb-more').hidden = !j;
+  bar.querySelector('.wb-import').hidden = !(j && j.phone) || onPhonesPage();
 }
+const PHONE_JOBS = ['phone_import', 'phone_wifi'];
+const onPhonesPage = () => S.view === 'manage' && S.tool === 'phones';
 // a button that shows it's working until the action finishes
 async function busy(btn, label, fn) {
   const old = btn ? btn.textContent : '';
@@ -511,6 +515,7 @@ function jobRow(j, after) {
       h('span', { class: 'small muted' }, [JOB_STATE[j.state], jobCounts(j), j.state === 'working' ? fmtEta(j.eta_seconds) : ''].filter(Boolean).join(' · '))),
     j.total ? h('div', { class: 'bar' }, h('i', { style: { width: pct + '%' } })) : null,
     j.memory_note && live ? h('div', { class: 'small warn memory-note' }, j.memory_note) : null,
+    j.note && live ? h('div', { class: 'small' }, j.note) : null,
     (j.detail || j.current) && j.detail !== j.memory_note ? h('div', { class: 'small muted', style: { wordBreak: 'break-all' } }, j.detail || j.current) : null,
     j.message && !live ? h('div', { class: 'small muted' }, j.message) : null,
     j.state === 'failed' ? copyDetailsButton(j.error_id || null) : null,
@@ -684,17 +689,21 @@ async function jobsPill() {
   const el = $('#jobs-pill');
   if (!el) return;
   const st = await api('/api/jobs').catch(() => null);
-  const live = st ? st.jobs.filter((j) => ['working', 'paused', 'waiting', 'stopping'].includes(j.state) && j.total) : [];
+  if (!st) { jobsPillTimer = setTimeout(jobsPill, 5000); return; }  // no answer: keep what's shown, ask again
+  const live = st.jobs.filter((j) => ['working', 'paused', 'waiting', 'stopping'].includes(j.state) && (j.total || j.note));
   el.hidden = !live.length;
   if (live.length) {
     const paused = live.every((j) => j.state === 'paused');
-    const main = live.find((j) => j.state === 'working') || live[0];
-    const pct = main.total ? Math.round((main.done / main.total) * 100) : 0;
-    el.textContent = paused ? '⏸ Paused' : `${live.length === 1 ? main.label : `${live.length} tasks`} · ${pct}%`;
+    // an import from a phone comes first: someone is holding that phone
+    const main = live.find((j) => PHONE_JOBS.includes(j.key)) || live.find((j) => j.state === 'working') || live[0];
+    const pct = main.total ? Math.round((main.done / main.total) * 100) : null;
+    el.textContent = paused ? '⏸ Paused' : [live.length === 1 ? main.label : `${live.length} tasks`, pct != null ? `${pct}%` : ''].filter(Boolean).join(' · ');
     el.title = live.map((j) => `${j.label}: ${JOB_STATE[j.state] || jobCounts(j)} ${j.state === 'working' ? fmtEta(j.eta_seconds) : ''}`).join('\n');
     el.classList.toggle('paused', paused);
-    WORK.job = { label: main.label, done: main.done, total: main.total, eta_seconds: main.state === 'working' ? main.eta_seconds : null, state: paused ? 'paused' : main.state, count: live.length };
+    WORK.job = { label: main.label, done: main.done, total: main.total, eta_seconds: main.state === 'working' ? main.eta_seconds : null, state: paused || (PHONE_JOBS.includes(main.key) && main.state === 'paused') ? 'paused' : main.state, count: live.length,
+      phone: PHONE_JOBS.includes(main.key), note: main.note };
   } else WORK.job = null;
+  if (typeof window.phonesWatch === 'function') window.phonesWatch(live);
   renderWorkbar();
   jobsPillTimer = setTimeout(jobsPill, live.length ? 1500 : 5000);
 }
@@ -880,6 +889,7 @@ function showLibrary() {
     h('div', { id: 'view' }));
   applyTheme();
   renderView();
+  jobsPill();  // the bottom bar follows running jobs from the start, not only after a tab is pressed
 }
 
 function openTab(k) {
@@ -900,6 +910,7 @@ function renderView() {
   const v = $('#view');
   if (!v) return;
   document.body.dataset.view = S.view;
+  if (WORK.job) renderWorkbar();  // Open import in the bottom bar hides on the import page itself
   const box = $('header.top input[type=search]');
   const boxQ = S.view === 'videos' && typeof VID !== 'undefined' ? VID.q : S.q;
   if (box && (S.view === 'photos' || S.view === 'videos') && box.value.trim() !== boxQ) box.value = boxQ;
