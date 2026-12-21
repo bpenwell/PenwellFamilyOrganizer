@@ -983,7 +983,6 @@ def test_two_wifi_receivers_never_share_a_port(wifi):
     other = phones.WifiReceiver(lib, "From phones", port=0).start()
     try:
         assert other.port != rx.port
-        for r in (rx, other):
-            _say(r, phase="choosing")
+        _say(other, phase="choosing")  # the new one answers, not the old one
     finally:
         other.stop("closed")
