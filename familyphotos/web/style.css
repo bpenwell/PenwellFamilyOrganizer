@@ -587,3 +587,12 @@ main.content.archive-view { max-width: none; }
   .ql-bg.ql-editing { flex-direction: column; }
   .ql-panel { width: auto; max-height: 45vh; border-left: none; border-top: 3px solid var(--accent); }
 }
+/* full-screen views: the page behind them stays put (no scrolling the grid under a photo) */
+html:has(body > .viewer), html:has(body > .lucky), html:has(body > .sw-bg) { overflow: hidden; scrollbar-gutter: stable; }
+.viewer, .lucky, .sw-bg { overscroll-behavior: contain; }
+/* mouse-wheel zoom in the viewer (addZoom in app.js) */
+.viewer .stage { overflow: hidden; }
+.viewer .stage img { transition: transform .2s, scale .12s, translate .12s; }
+.viewer .stage.zoomed img { cursor: grab; }
+.viewer .stage.zoomed.dragging img { cursor: grabbing; transition: transform .2s; }
+.viewer .stage.zoomed .nav { opacity: .35; }

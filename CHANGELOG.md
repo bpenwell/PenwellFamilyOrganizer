@@ -12,6 +12,14 @@ Claude tagging is now AI tags, and you choose how it runs: Hand-Down Drive cloud
 - In the photo viewer, click a tag to rename it, and use Change event to rename the event or move the photo to another one. Events you set are never changed by the AI.
 - Your own AI agent still uses the same files, now described in docs/ai-tags.md and docs/claude-tags-format.md for any agent.
 
+## 2.12.3 — 2026-12-21
+
+A photo open full screen now stays put: the page of pictures behind it no longer scrolls when you turn the mouse wheel or press Page Down. Instead, the mouse wheel zooms the photo, in towards wherever the pointer is and back out to the fitted size. Once zoomed in, drag the photo to look around, and double-click to fit it again (or to zoom in on a spot). When you close the photo, the pictures behind it are exactly where you left them.
+
+- Keys in the viewer: + zooms in, - zooms out, 0 fits the photo again. They are listed under Keyboard shortcuts.
+- The next or previous photo always starts fitted, and zoom works on turned photos too.
+- I'm feeling lucky and Swipe review no longer let the page behind them scroll either.
+
 ## 2.12.2 — 2026-12-21
 
 Sending photos from a phone over Wi-Fi is now one step at a time: while photos go, the phone shows only the progress bar, and when they're done it offers two choices, Upload more or Free up space and finish. The long list of every photo is gone; only photos that failed are listed, each with Retry. On iPhone, Safari keeps its own copy of every photo picked on the page until that tab is closed, so Free up space and finish lets go of the photos, tells the computer the phone is done, and shows how to close the tab (press and hold the tabs button, then Close This Tab). Your photos stay in the Photos app either way.
