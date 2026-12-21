@@ -2,12 +2,20 @@
 
 Each version starts with a short summary, most important change first.
 
-## 2.12.3 — 2026-12-21
+## 2.12.4 — 2026-12-21
 
 Once a phone starts sending over Wi-Fi, Import from phone now shows only that import: the steps along the top (pick on the phone, phone gets them ready, sending, adding to your library, done) and the step it's on, big, in the middle. While an iPhone gets the picked photos ready, which can take a few minutes, the page says so in large letters with a running time, a glistening shine and a note to be patient. The long list of file names is gone; the progress bar and counts say how far it has got.
 
 - A memory card or cable import shows the same steps while it copies.
 - "Show the code and the other options again" under the import brings back the QR code if a phone stopped halfway.
+
+## 2.12.3 — 2026-12-21
+
+A photo open full screen now stays put: the page of pictures behind it no longer scrolls when you turn the mouse wheel or press Page Down. Instead, the mouse wheel zooms the photo, in towards wherever the pointer is and back out to the fitted size. Once zoomed in, drag the photo to look around, and double-click to fit it again (or to zoom in on a spot). When you close the photo, the pictures behind it are exactly where you left them.
+
+- Keys in the viewer: + zooms in, - zooms out, 0 fits the photo again. They are listed under Keyboard shortcuts.
+- The next or previous photo always starts fitted, and zoom works on turned photos too.
+- I'm feeling lucky and Swipe review no longer let the page behind them scroll either.
 
 ## 2.12.2 — 2026-12-21
 
