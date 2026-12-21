@@ -6,7 +6,7 @@ import threading
 
 import pytest
 
-from familyphotos import drives
+from familyphotos import drives, phones
 from familyphotos.catalog import Library
 
 from .sample_drive import _img
@@ -132,6 +132,17 @@ def test_whole_years_on_the_phone_page(page, tmp_path):
     page.click(".ph-choice[data-mode=wifi]")
     page.wait_for_selector(".ph-qr")
     rx = srv_mod.STATE.wifi
+    phones.SHORTCUT_URL = "https://www.icloud.com/shortcuts/0123456789abcdef"
+    ctx = page.context.browser.new_context(user_agent=IPHONE, viewport={"width": 390, "height": 844})
+    phone = ctx.new_page()
+    phone.goto(rx.url)
+    phone.wait_for_selector("#years-add:visible")
+    assert phone.locator("#years-add").get_attribute("href") == phones.SHORTCUT_URL
+    assert phone.locator("#years-count").inner_text() == "2. Count my photos by year"
+    rx.shortcut_job("iPhone")  # the shortcut ran once: it's installed
+    phone.wait_for_selector("#years-add", state="hidden")
+    ctx.close()
+    phones.SHORTCUT_URL = ""
     rx.add_count(2024, 3)
     rx.add_count(2023, 5)
     ctx = page.context.browser.new_context(user_agent=IPHONE, viewport={"width": 390, "height": 844})

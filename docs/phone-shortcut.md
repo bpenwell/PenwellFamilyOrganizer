@@ -8,7 +8,7 @@ The Shortcuts app can read the whole library. The Kinshelf shortcut does the lib
 page (the one the QR code opens) does the choosing and shows the progress:
 
 1. On the phone page, **Count my photos by year** runs the shortcut. It counts the photos and videos of
-   every year and reports them to the computer, then opens the phone page again.
+   every year and reports them to the computer, then Safari comes back to the phone page.
 2. The phone page lists the years with their counts. The family ticks some and taps **Send**.
 3. That runs the shortcut again. This time the computer tells it which years to send, and it sends them
    one by one, oldest first, asking first whether the computer already has each one (so a run that was
@@ -45,15 +45,14 @@ Text** (prompt: "Kinshelf address from the computer"). Then add these actions:
       1. **Get Dictionary Value** `from` in *Repeat Item* → **Date** (*Specified Date*: that value) → **Set Variable** `From`.
       2. **Get Dictionary Value** `to` in *Repeat Item* → **Date** → **Set Variable** `To`.
       3. **Get Dictionary Value** `year` in *Repeat Item* → **Set Variable** `Year`.
-      4. **Find Photos** where *Creation Date is between* `From` *and* `To` (no limit).
+      4. **Find Photos** where *Date Taken is between* `From` *and* `To` (no limit).
       5. **Count** *Items* in *Photos*.
       6. **Get Contents of URL** `Base` + `count?year=` + `Year` + `&n=` + *Count* (GET).
    2. **End Repeat**
-   3. **Open URLs** `Base`.
 6. **Otherwise**
    1. **Repeat with Each** item in `Years`
       1. `From`, `To` as in 5.1.1 and 5.1.2.
-      2. **Find Photos** where *Creation Date is between* `From` *and* `To`, *Sort by* Creation Date, *Order* Oldest First, no limit.
+      2. **Find Photos** where *Date Taken is between* `From` *and* `To`, *Sort by* Date Taken, *Order* Oldest First, no limit.
       3. **Repeat with Each** item in *Photos*
          1. **Get Name** of *Repeat Item 2* → **URL Encode** → **Set Variable** `Name`.
          2. **Get Details of Images**: *Date Taken* of *Repeat Item 2* → **Format Date** (*ISO 8601*, include time) → **URL Encode** → **Set Variable** `Taken`.
@@ -66,13 +65,25 @@ Text** (prompt: "Kinshelf address from the computer"). Then add these actions:
       4. **End Repeat**
    2. **End Repeat**
    3. **Get Contents of URL** `Base` + `finished`.
-   4. **Open URLs** `Base`.
 7. **End If**
 
-The first run asks to allow access to Photos and to the local network, and to allow sending to the
-computer's address: choose **Allow** / **Always Allow**.
+No "Open URLs" at the end: the page's run link brings Safari back when the shortcut finishes.
 
-To share it: in Shortcuts, press and hold the shortcut › Share › **Copy iCloud Link**. Put that link in
+The first run asks for Photos access (choose **Allow Full Access**: with limited access Find Photos only
+sees the photos picked there), maybe for the local network (**Allow**), and to allow sending to the
+computer's address (**Always Allow**, or it asks every run). For big batches, turn on **Settings › Apps ›
+Shortcuts › Advanced › Allow Sharing Large Amounts of Data**. The phone page lists these steps.
+
+The page runs the shortcut with `shortcuts://x-callback-url/run-shortcut?name=Kinshelf&input=text&text=<page>`
+and `x-success`/`x-cancel`/`x-error` back to the page. The shortcut's first request (`job`) tells the computer
+it's installed: if the page comes back without that request, it says the shortcut didn't start and offers
+the Add button again.
+
+Only Shortcuts on an Apple device can make a shortcut others can install (since iOS 15 an unsigned file
+can't be imported, and `shortcuts sign` needs a Mac signed into iCloud, which CI runners aren't), so the
+shortcut is built by hand once and shared as an iCloud link, which installs with one tap on **Add Shortcut**.
+To share it: in Shortcuts, press and hold the shortcut › Share › **Copy iCloud Link**. A link is a copy of
+the shortcut as it was then: after changing the shortcut, share it again and update the link. Put that link in
 `SHORTCUT_URL` in `familyphotos/phones.py` (or the `FAMILYPHOTOS_SHORTCUT_URL` setting) and the phone
 page shows "Get the Kinshelf shortcut" with it.
 

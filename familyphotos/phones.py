@@ -1360,6 +1360,7 @@ class WifiReceiver:
         self.year_counts: dict[str, int] = {}
         self.counted_at: float | None = None
         self.years_plan: dict | None = None
+        self.shortcut_seen: float | None = None  # the Kinshelf shortcut last asked for its job (so it's installed)
         handler = type("PhoneHandler", (_PhoneHandler,), {"rx": self})
         for p in ([port] if port else [8766, 8767, 8768, 0]):
             try:
@@ -1502,6 +1503,7 @@ class WifiReceiver:
     def shortcut_job(self, device: str) -> dict:
         """What the Shortcut should do now: send the years picked on the phone page, or count every year."""
         with self.lock:
+            self.shortcut_seen = time.time()
             plan = self.years_plan
             if plan and plan["phase"] in ("ready", "sending") and not self.closing:
                 plan["phase"] = "sending"
@@ -1567,8 +1569,10 @@ class WifiReceiver:
             p["label"] = ", ".join(str(y) for y in sorted(p["years"]))
             # the Shortcut doesn't say when it's cut off (phone locked, Shortcuts closed): call it paused
             p["quiet"] = p["phase"] == "sending" and time.time() - p.get("last", p.get("started", time.time())) > 90
+        seen = self.shortcut_seen
         return {"counts": [{"year": int(y), "count": n} for y, n in sorted(counts.items(), reverse=True)],
-                "counted": self.counted_at is not None, "plan": p}
+                "counted": self.counted_at is not None, "plan": p,
+                "shortcut_seen": None if seen is None else round(time.time() - seen, 1)}
 
     def has(self, name: str, modified, device: str) -> dict:
         """Is this photo (name as the Shortcut gives it, date taken) here already? Asked before each upload,
@@ -1922,6 +1926,9 @@ li { margin: 4px 0; }
 .years label { flex:1; display:flex; gap:10px; align-items:center; }
 .years input { width:22px; height:22px; accent-color: var(--accent); }
 .years .s { color: var(--muted); white-space:nowrap; font-size:15px; }
+.warn { color: var(--bad); font-weight:600; }
+[hidden] { display:none !important; }
+details summary { padding: 6px 0; }
 .hide { display:none; }
 </style></head><body>
 <div class="brand">Kinshelf</div>
@@ -1948,9 +1955,20 @@ li { margin: 4px 0; }
       through your whole library, so you can send whole years at once. It sends one photo at a time, so it
       doesn't need free space on the phone the way picking hundreds of photos here does.</p>
     <div id="years-body"></div>
+    <p class="warn" id="years-missing" hidden>The shortcut didn't start. If Shortcuts said it couldn't find
+      "Kinshelf", add it first (button below), then tap Count again.</p>
+    <a class="big" id="years-add" href="#" hidden>1. Add the Kinshelf shortcut</a>
     <button class="second" id="years-count">Count my photos by year</button>
-    <p class="muted" id="years-get">First time? <a id="years-link" href="#">Get the Kinshelf shortcut</a>, tap
-      <b>Add Shortcut</b>, then come back here.</p>
+    <details id="years-first">
+      <summary class="muted">First time: what to tap</summary>
+      <ol>
+        <li id="years-add-step">Tap <b>Add the Kinshelf shortcut</b>, then <b>Add Shortcut</b>, and come back here.</li>
+        <li>Tap <b>Count my photos by year</b>. If Safari asks to open Shortcuts, tap <b>Open</b>.</li>
+        <li>When asked about Photos, tap <b>Allow Full Access</b> (with limited access the shortcut sees only a few photos).</li>
+        <li>When asked about sending to this computer, tap <b>Always Allow</b>.</li>
+        <li>Sending a lot? In <b>Settings › Apps › Shortcuts › Advanced</b>, turn on <b>Allow Sharing Large Amounts of Data</b>.</li>
+      </ol>
+    </details>
   </div>
   <div id="years-folder" hidden>
     <p class="muted">Pick the <b>Camera</b> folder (in <b>DCIM</b>) and choose which years to send.</p>
@@ -2135,7 +2153,13 @@ window.addEventListener('beforeunload', (e) => { if (queue.some((f) => f.state =
   const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const SHORTCUT = __SHORTCUT_URL__;
   const base = location.href.split('#')[0].split('?')[0];
-  const run = () => { location.href = 'shortcuts://run-shortcut?name=Kinshelf&input=text&text=' + encodeURIComponent(base); };
+  let ranAt = 0;
+  const back = encodeURIComponent(base);
+  const run = () => {
+    ranAt = Date.now();
+    location.href = 'shortcuts://x-callback-url/run-shortcut?name=Kinshelf&input=text&text=' + back
+      + '&x-success=' + back + '&x-cancel=' + back + '&x-error=' + encodeURIComponent(base + '#shortcut-error');
+  };
   const num = (n) => Number(n).toLocaleString();
   const el = (tag, attrs, ...kids) => {
     const e = document.createElement(tag);
@@ -2155,7 +2179,8 @@ window.addEventListener('beforeunload', (e) => { if (queue.some((f) => f.state =
   // ---------------------------------------------------------------- iPhone: the shortcut
   if (ios) {
     $('years-ios').hidden = false;
-    if (SHORTCUT) $('years-link').href = SHORTCUT; else $('years-get').hidden = true;
+    if (SHORTCUT) { $('years-add').href = SHORTCUT; $('years-add').hidden = false; $('years-count').textContent = '2. Count my photos by year'; } else $('years-add-step').hidden = true;
+    if (location.hash === '#shortcut-error') $('years-missing').hidden = false;
     $('years-count').addEventListener('click', run);
     const body = $('years-body');
     const picked = new Set();
@@ -2165,7 +2190,14 @@ window.addEventListener('beforeunload', (e) => { if (queue.some((f) => f.state =
       clearTimeout(timer);
       let y = null;
       try { const r = await fetch('years', { cache: 'no-store' }); if (r.ok) y = await r.json(); } catch (e) { /* computer not reachable */ }
-      if (y) draw(y);
+      if (y) {
+        // tapped Count/Send, came back, and the shortcut never asked the computer anything: not installed?
+        const since = y.shortcut_seen == null ? Infinity : y.shortcut_seen * 1000;
+        if (ranAt && !document.hidden && Date.now() - ranAt > 4000 && since > Date.now() - ranAt) $('years-missing').hidden = false;
+        if (since < Date.now() - ranAt || y.shortcut_seen != null && y.shortcut_seen < 30) $('years-missing').hidden = true;
+        if (y.shortcut_seen != null) { $('years-add').hidden = true; $('years-count').textContent = y.counts.length ? 'Count again' : 'Count my photos by year'; $('years-first').hidden = true; }
+        draw(y);
+      }
       timer = setTimeout(poll, y && y.plan && y.plan.phase === 'sending' ? 1000 : 2500);
     }
     function draw(y) {
@@ -2188,7 +2220,6 @@ window.addEventListener('beforeunload', (e) => { if (queue.some((f) => f.state =
       $('years-count').hidden = false;
       if (!y.counts.length) {
         put(body, y.counted ? el('p', {}, 'The shortcut found no photos.') : null);
-        $('years-count').textContent = 'Count my photos by year';
         return;
       }
       const key = JSON.stringify(y.counts);
