@@ -436,15 +436,20 @@ def _phone_scan(folders: list[str]):
         return STATE.scan
 
 
-def _wifi_stopped(folders: list[str]) -> None:
-    """When the Wi-Fi import stops (Finish, page closed, idle): add what came in to the catalog."""
-    if not folders:
-        return
-    for _ in range(3600):
-        job = _phone_scan(folders)
-        if job is not None:
-            return
-        time.sleep(1.0)
+def _wifi_stopped(rx, folders: list[str]) -> None:
+    """When the Wi-Fi import stops (Finish, page closed, idle): add what came in to the catalog. `rx.adding`
+    stays on until that scan is done, so the page can hold See them / Organize these until then."""
+    try:
+        for _ in range(3600):
+            job = _phone_scan(folders) if folders else False
+            if job is not None:
+                t = getattr(job, "_thread", None) if job else None
+                while t is not None and t.is_alive():
+                    t.join(0.5)
+                return
+            time.sleep(1.0)
+    finally:
+        rx.adding = False
 
 
 def phones_info() -> dict:
@@ -463,6 +468,7 @@ def phones_info() -> dict:
         out.append(d)
     imp = STATE.phone_import
     return {"sources": out, "waiting": waiting, "usb": phones.usb_supported(), "usb_error": usb_error,
+            "usb_checking": phones.usb_supported() and not phones.USB.looked,
             "options": phones.options(lib), "cant": phones.can_import(lib), "busy": STATE.moving_files(),
             "job": imp.status() if imp else None, "wifi": STATE.wifi.status() if STATE.wifi else None,
             "platform": sys.platform}
@@ -538,12 +544,20 @@ def phones_post(path: str, body: dict) -> dict:
                 raise ApiError(409, why)
             with STATE.lock:
                 if STATE.wifi and STATE.wifi.on:
-                    STATE.wifi.pc_poll()
-                    return STATE.wifi.status()
+                    want = str(body.get("ip") or "")
+                    if not want or want == STATE.wifi.ip or STATE.wifi.active:
+                        STATE.wifi.pc_poll()
+                        return STATE.wifi.status()
+                    STATE.wifi.stop("closed", wait=False)  # "Try another address": start again on that one
                 dest = phones.clean_dest(lib, body.get("dest"))
                 phones.save_options(lib, dest)
-                rx = phones.WifiReceiver(lib, dest)
-                rx.on_stop = lambda folders: threading.Thread(target=_wifi_stopped, args=(folders,), daemon=True).start()
+                rx = phones.WifiReceiver(lib, dest, ip=str(body.get("ip") or "") or None)
+
+                def stopped(folders, rx=rx):
+                    rx.adding = bool(folders)
+                    threading.Thread(target=_wifi_stopped, args=(rx, folders), daemon=True).start()
+
+                rx.on_stop = stopped
                 STATE.wifi = rx.start()
             return STATE.wifi.status()
         if path == "/api/phones/wifi/stop":
@@ -1451,7 +1465,7 @@ class Handler(BaseHTTPRequestHandler):
                 if STATE.transcribe:
                     STATE.transcribe.halt()
                 if STATE.wifi:
-                    STATE.wifi.stop("closed")
+                    STATE.wifi.stop("closed", wait=False)
                 STATE.warmer = STATE.posters = STATE.transcribe = STATE.wifi = None
                 STATE.phone_listers = {}
                 if STATE.lib:
@@ -2073,7 +2087,7 @@ def restart_into(new_exe: str) -> None:
             STATE.phone_import.no_scan = True
             STATE.phone_import.stop.set()
         if STATE.wifi:
-            STATE.wifi.stop("closed")
+            STATE.wifi.stop("closed", wait=False)
         AUTO_IMPORT_STOP.set()
     for t in [STATE.faces and STATE.faces._thread, STATE.scan and getattr(STATE.scan, "_thread", None),
               STATE.deleting and STATE.deleting.thread, STATE.reorganizing and STATE.reorganizing.thread,

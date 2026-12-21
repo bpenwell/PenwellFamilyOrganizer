@@ -50,7 +50,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `aimark.py` the "Edited with AI" corner label and EXIF note for AI-changed pictures
   * `phones.py` Import from phone: sources (`FolderSource` DCIM on a drive letter, `UsbSource` phones on a cable via a
     PowerShell Shell.Application script run with `jobs.run`, parsers `parse_devices`/`parse_items`/`parse_copy_line`),
-    what's new (`classify`: per-phone ledger `phone_imports`, name + size, `quick_hash`), `Importer` job (staging folder
+    what's new (`classify`: per-phone ledger `phone_imports`, then `Known`: library incl. archived, photos deleted for good via
+    `lineage.origins`, hidden photos only while unlocked; name + size confirmed by `quick_hash` where the file can be read),
+    `USB` background look for cable phones (the page never waits for PowerShell; paused while a phone is read), `Importer` job (staging folder
     `<dest>/.kinshelf-incoming`, `Placer` files into `<dest>/<phone>/<YYYY-MM>/`, never overwrites, Live Photo pairs and
     .AAE together, then scans the new folders), `WifiReceiver` (second server on the LAN address only while the page is
     open, token in the URL, phone page + `check` + streamed `upload`, nothing else)

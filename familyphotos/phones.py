@@ -156,35 +156,88 @@ def remember(lib: Library, device: str, item: Item, path: str | None, outcome: s
     c.commit()  # after every file: never hold the catalog's write lock across a batch
 
 
+class Known:
+    """What the library already has, for telling new photos from old ones. Counts as "have it":
+    * photos on the drive, archived ones too (the family set those aside; they don't want them back),
+      but not files that went missing;
+    * photos the family deleted for good (`lineage` keeps their name, size and fingerprint), so a phone
+      doesn't bring back what was weeded out;
+    * hidden photos, while Hidden photos is unlocked (their details are sealed otherwise: `vault_locked`).
+    A name and size match is trusted on its own only where the phone's file can't be read before copying
+    (cable phones); every copy is checked by fingerprint again before it's kept (`Placer`)."""
+
+    def __init__(self, lib: Library):
+        self.lib = lib
+        c = lib.conn()
+        self.names: set[tuple[str, int]] = {
+            (r[0], r[1]) for r in c.execute("SELECT lower(filename), size FROM photos WHERE status != 'missing'"
+                                            " AND kind IN ('photo','video')")}
+        self.extra_hashes: set[str] = set()
+        try:
+            for r in c.execute("SELECT lower(o.orig_filename), o.size, o.quick_hash FROM origins o"
+                               " WHERE NOT EXISTS (SELECT 1 FROM photos p WHERE p.id = o.photo_id)"):
+                if r[0] and r[1]:
+                    self.names.add((r[0], r[1]))
+                if r[2]:
+                    self.extra_hashes.add(r[2])
+        except Exception:  # noqa: BLE001 - no lineage table yet
+            pass
+        self.vault_locked = False
+        try:
+            from . import vault
+
+            if vault.entry_count(lib):
+                key = vault.SESSION.get(lib)
+                if key is None:
+                    self.vault_locked = True
+                else:
+                    for e in vault._entry_dirs(lib):
+                        try:
+                            ph = vault.meta(lib, key, e).get("photo") or {}
+                        except Exception:  # noqa: BLE001 - a damaged entry
+                            continue
+                        if ph.get("filename") and ph.get("size"):
+                            self.names.add((str(ph["filename"]).lower(), int(ph["size"])))
+                        if isinstance(ph.get("quick_hash"), str):
+                            self.extra_hashes.add(ph["quick_hash"])
+        except Exception:  # noqa: BLE001 - Hidden photos never stops an import
+            pass
+
+    def has_name(self, name: str, size: int) -> bool:
+        return (name.lower(), int(size or 0)) in self.names
+
+    def has_hash(self, qh: str | None) -> bool:
+        if not qh:
+            return False
+        if qh in self.extra_hashes:
+            return True
+        return self.lib.conn().execute(
+            "SELECT 1 FROM photos WHERE quick_hash=? AND status != 'missing' LIMIT 1", (qh,)).fetchone() is not None
+
+
 def classify(lib: Library, device: str, items: list[Item], fingerprint=None) -> dict:
     """Mark each item new / ledger (this phone gave it before) / library (already on the drive).
-    `fingerprint(item)` may return scanner.quick_hash of the file on the phone (folder sources can read it)."""
-    known = ledger_keys(lib, device)
-    c = lib.conn()
-    # archived photos count as "already in the library" (on purpose: the family set them aside, they don't
-    # want them back from the phone); only files that went missing don't
-    by_name: set[tuple[str, int]] = set()
-    names = {i.name.lower() for i in items if i.kind in ("photo", "video")}
-    if names:
-        rows = c.execute("SELECT lower(filename), size FROM photos WHERE status != 'missing' AND kind IN ('photo','video')")
-        by_name = {(r[0], r[1]) for r in rows if r[0] in names}
+    `fingerprint(item)` may return scanner.quick_hash of the file on the phone (folder sources can read it):
+    then a name and size match is confirmed by it, so a different IMG_0001.JPG of the same size from another
+    camera is never skipped."""
+    known_keys = ledger_keys(lib, device)
+    known = Known(lib)
     for it in items:
         if it.kind not in ("photo", "video"):
             continue
-        if it.key in known:
+        if it.key in known_keys:
             it.status = "ledger"
-        elif (it.name.lower(), it.size) in by_name:
-            it.status = "library"
         elif fingerprint is not None:
-            qh = fingerprint(it)
-            it.qh = qh
-            if qh and c.execute("SELECT 1 FROM photos WHERE quick_hash=? AND status != 'missing' LIMIT 1", (qh,)).fetchone():
+            it.qh = fingerprint(it)
+            if known.has_hash(it.qh):
                 it.status = "library"
+        elif known.has_name(it.name, it.size):
+            it.status = "library"
     # edit files go with their photo: new if any photo or video of the same name is new
     groups_new = {i.group for i in items if i.kind in ("photo", "video") and i.status == "new"}
     for it in items:
         if it.kind == "sidecar":
-            it.status = "new" if it.group in groups_new and it.key not in known else "ledger" if it.key in known else "library"
+            it.status = "ledger" if it.key in known_keys else "new" if it.group in groups_new else "library"
     new = [i for i in items if i.status == "new"]
     media_new = [i for i in new if i.kind in ("photo", "video")]
     months: dict[str, int] = {}
@@ -195,7 +248,7 @@ def classify(lib: Library, device: str, items: list[Item], fingerprint=None) -> 
     return {"total": len(media), "new": len(media_new), "new_files": len(new),
             "already": sum(1 for i in media if i.status != "new"),
             "photos": sum(1 for i in media_new if i.kind == "photo"), "videos": sum(1 for i in media_new if i.kind == "video"),
-            "bytes": sum(i.size for i in new),
+            "bytes": sum(i.size for i in new), "vault_locked": known.vault_locked,
             "months": [{"month": k, "count": v} for k, v in sorted(months.items(), reverse=True)]}
 
 
@@ -320,13 +373,18 @@ def folder_sources(lib: Library | None) -> list[FolderSource]:
 # error output (copying, so jobs.run can read it while it runs). $jobFile is put in front by _ps_script.
 _PS_HEAD = r"""
 $ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
+try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch {}  # UTF-8 names, no BOM
 $shell = New-Object -ComObject Shell.Application
 $pc = $shell.NameSpace(17)
 function Emit($o) { [Console]::Out.WriteLine(($o | ConvertTo-Json -Compress -Depth 4)) }
 function Child($folder, $name) {
   foreach ($i in $folder.Items()) { if ($i.Name -eq $name) { return $i } }
   return $null
+}
+function DeviceOf($job) {
+  # by its Windows path first (two iPhones are both called "Apple iPhone"), then by name
+  if ($job.path) { foreach ($i in $pc.Items()) { if ([string]$i.Path -eq [string]$job.path) { return $i } } }
+  return (Child $pc $job.device)
 }
 function FileName($i) {
   $n = $null
@@ -358,7 +416,7 @@ Emit @{ t = 'end' }
 
 PS_LIST = _PS_HEAD + r"""
 $job = Get-Content -Raw -Encoding UTF8 -LiteralPath $jobFile | ConvertFrom-Json
-$dev = Child $pc $job.device
+$dev = DeviceOf $job
 if (-not $dev) { Emit @{ t = 'error'; code = 'gone' }; exit }
 $st = Child $dev.GetFolder $job.storage
 if (-not $st) { Emit @{ t = 'error'; code = 'locked' }; exit }
@@ -384,7 +442,7 @@ Emit @{ t = 'end' }
 PS_COPY = _PS_HEAD + r"""
 $job = Get-Content -Raw -Encoding UTF8 -LiteralPath $jobFile | ConvertFrom-Json
 function Say($s) { [Console]::Error.WriteLine($s); [Console]::Error.Flush() }
-$dev = Child $pc $job.device
+$dev = DeviceOf $job
 if (-not $dev) { Say "GONE`t-1`tgone"; exit 3 }
 $st = Child $dev.GetFolder $job.storage
 if (-not $st) { Say "GONE`t-1`tlocked"; exit 3 }
@@ -408,19 +466,21 @@ foreach ($x in $job.items) {
     if (-not $f) { Say "FAIL`t$($x.i)`tgone"; continue }
     $item = $names[[string]$x.folder][[string]$x.name]
     if (-not $item) { Say "FAIL`t$($x.i)`tgone"; continue }
-    New-Item -ItemType Directory -Force -Path $x.out | Out-Null
+    [void][IO.Directory]::CreateDirectory([string]$x.out)  # not New-Item: [ ] in a folder name are wildcards there
     $dest = $shell.NameSpace([string]$x.out)
     $dest.CopyHere($item, 4 + 16 + 512 + 1024)
-    $deadline = (Get-Date).AddSeconds([double]$x.timeout)
-    $done = $null; $last = -1
-    while ((Get-Date) -lt $deadline) {
+    # wait until the file stops growing and Windows lets go of it; give up after $x.stall seconds without
+    # progress (counted in loop turns, so a paused import doesn't run the clock)
+    $done = $null; $last = -1; $still = 0; $limit = [int]([double]$x.stall / 0.3)
+    while ($still -lt $limit) {
       Start-Sleep -Milliseconds 300
       $files = @(Get-ChildItem -LiteralPath $x.out -File -Force -ErrorAction SilentlyContinue)
-      if ($files.Count -eq 0) { continue }
+      if ($files.Count -eq 0) { $still++; continue }
       $fi = $files[0]; $len = $fi.Length
       if ($len -eq $last -and $len -gt 0) {
         try { $s = [IO.File]::Open($fi.FullName, 'Open', 'Read', 'None'); $s.Close(); $done = $fi; break } catch {}
-      }
+        $still++
+      } elseif ($len -eq $last) { $still++ } else { $still = 0 }
       $last = $len
     }
     if ($done) { Say "OK`t$($x.i)`t$($done.Name)`t$($done.Length)" } else { Say "FAIL`t$($x.i)`ttimeout" }
@@ -509,11 +569,15 @@ def parse_devices(lines: list[str]) -> list[dict]:
         name = str(o.get("name") or "Phone")
         storages = [s for s in _as_list(o.get("storages")) if isinstance(s, dict)]
         path = str(o.get("path") or "")
-        usb = "usb#" in path.lower() or "\\\\?\\" in path or bool(storages)
-        if not usb and not PHONEISH.search(name + " " + str(o.get("type") or "")):
-            continue  # some other shell item under This PC (network places, media servers)
-        apple = bool(APPLE.search(name))
-        dev = {"name": name, "apple": apple, "storages": [], "state": "ready", "message": ""}
+        low = path.lower()
+        wpd = "usb#" in low or "\\\\?\\" in path  # a portable device (phone, camera) Windows reads over USB
+        if not wpd and not PHONEISH.search(name + " " + str(o.get("type") or "")):
+            continue  # some other shell item under This PC (network places, media servers, Control Panel)
+        m = re.search(r"usb#vid_([0-9a-f]{4})&pid_[0-9a-f]{4}[^#]*#([^#]+)#", low)
+        apple = bool(APPLE.search(name)) or bool(m and m.group(1) == "05ac")
+        serial = m.group(2) if m and "&" not in m.group(2) else ""  # "6&2a1b..." is a port, not the phone's own number
+        dev = {"name": name, "apple": apple, "storages": [], "state": "ready", "message": "", "path": path,
+               "serial": serial}
         with_dcim = [s for s in storages if s.get("dcim")]
         if with_dcim:
             dev["storages"] = [str(s.get("name") or "") for s in with_dcim]
@@ -562,7 +626,7 @@ def parse_items(lines: list[str]) -> tuple[list[Item], str | None]:
 
 def parse_copy_line(line: str) -> tuple[str, int, str, int | None] | None:
     """One line of PS_COPY's progress: (OK | FAIL | GONE | END, item index, file name or reason, size)."""
-    parts = line.rstrip("\r\n").split("\t")
+    parts = line.lstrip("\ufeff").rstrip("\r\n").split("\t")
     if len(parts) < 3 or parts[0] not in ("OK", "FAIL", "GONE", "END"):
         return None
     try:
@@ -583,7 +647,7 @@ COPY_ERRORS = {
             "what was copied is kept.",
     "locked": "The phone locked itself. Unlock it, keep it on the Home Screen and press Import again.",
     "nodcim": "The phone stopped showing its photos. Unlock it and press Import again.",
-    "timeout": "The phone took too long to send this file. Keep the phone unlocked and try again.",
+    "timeout": "The phone stopped sending this file. Keep the phone unlocked and press Import again.",
 }
 
 
@@ -596,11 +660,14 @@ class UsbSource(Source):
 
     def __init__(self, device: dict, storage: str):
         self.device = device["name"]
+        self.path = device.get("path") or ""
         self.storage = storage
         self.apple = device.get("apple", False)
         self.name = self.device if len(device.get("storages") or []) < 2 else f"{self.device} ({storage})"
-        self.id = "usb:" + hashlib.sha1(f"{self.device}|{storage}".encode()).hexdigest()[:12]
-        self.device_key = f"usb:{self.device}|{storage}"
+        serial = device.get("serial") or ""
+        self.id = "usb:" + hashlib.sha1(f"{self.device}|{storage}|{serial}".encode()).hexdigest()[:12]
+        # per phone: two iPhones are both "Apple iPhone", so their USB serial number tells them apart
+        self.device_key = f"usb:{self.device}|{storage}" + (f"|{serial}" if serial else "")
         self.state = device.get("state", "ready")
         self.message = device.get("message", "")
 
@@ -617,7 +684,7 @@ class UsbSource(Source):
         return path
 
     def list_items(self, on_found=None) -> list[Item]:
-        jf = self._job_file({"device": self.device, "storage": self.storage})
+        jf = self._job_file({"device": self.device, "path": self.path, "storage": self.storage})
         count = [0]
 
         def seen(line):
@@ -626,9 +693,11 @@ class UsbSource(Source):
                 if on_found and count[0] % 25 == 0:
                     on_found(count[0])
 
+        USB.hold(True)
         try:
-            lines = _ps_lines(_ps_script(PS_LIST, jf), timeout=1800, on_line=seen)
+            lines = _ps_lines(_ps_script(PS_LIST, jf), timeout=3600, on_line=seen)
         finally:
+            USB.hold(False)
             _rm(jf)
         items, err = parse_items(lines)
         if err:
@@ -637,6 +706,13 @@ class UsbSource(Source):
         return items
 
     def fetch(self, items, staging, job):
+        USB.hold(True)
+        try:
+            yield from self._fetch(items, staging, job)
+        finally:
+            USB.hold(False)
+
+    def _fetch(self, items, staging, job):
         batches, cur, cur_bytes = [], [], 0
         for it in items:
             cur.append(it)
@@ -654,7 +730,7 @@ class UsbSource(Source):
             for it in batch:
                 out = os.path.join(staging, f"u{n:06d}")
                 todo.append({"i": n, "folder": it.folder, "name": it.name, "out": out,
-                             "timeout": 90 + it.size / (4 * 1024 * 1024)})
+                             "stall": 180})
                 n += 1
             by_idx = {t["i"]: (it, t["out"]) for t, it in zip(todo, batch)}
             results: dict[int, tuple] = {}
@@ -667,7 +743,7 @@ class UsbSource(Source):
                 results[r[1]] = r
                 job.progress(base + sum(by_idx[i][0].size for i in results if i in by_idx))
 
-            jf = self._job_file({"device": self.device, "storage": self.storage, "items": todo})
+            jf = self._job_file({"device": self.device, "path": self.path, "storage": self.storage, "items": todo})
             try:
                 jobs.run(_ps_cmd(_ps_script(PS_COPY, jf)), job, on_line=on_line)
             except jobs.Stopped:
@@ -680,6 +756,12 @@ class UsbSource(Source):
                 r = results.get(t["i"])
                 if r and r[0] == "OK":
                     p = os.path.join(out, r[2])
+                    if not os.path.isfile(p):  # Windows renamed it at the very end: the one file in its folder
+                        try:
+                            got = [os.path.join(out, f) for f in os.listdir(out) if os.path.isfile(os.path.join(out, f))]
+                        except OSError:
+                            got = []
+                        p = got[0] if len(got) == 1 else p
                     if os.path.isfile(p):
                         yield it, p, None
                         continue
@@ -689,23 +771,59 @@ class UsbSource(Source):
                 return
 
 
-_USB_CACHE: dict = {"at": 0.0, "devices": [], "error": None}
-_USB_LOCK = threading.Lock()
+class _UsbWatch:
+    """Looks for phones on a cable in the background while the import page is open, so the page never waits
+    for Windows: `devices()` answers at once from the last look. Checking starts on the first ask and stops
+    by itself a little after the page stops asking."""
+
+    EVERY = 3.0      # seconds between looks while the page is open
+    KEEP_ON = 20.0   # stop looking this long after the last ask
+
+    def __init__(self):
+        self.devices: list[dict] = []
+        self.error: str | None = None
+        self.looked = False      # at least one look finished
+        self.asked = 0.0
+        self.busy = 0            # a phone is being listed or copied: don't talk to Windows' phone layer meanwhile
+        self.lock = threading.Lock()
+        self.thread: threading.Thread | None = None
+
+    def hold(self, on: bool) -> None:
+        with self.lock:
+            self.busy += 1 if on else -1
+
+    def get(self) -> tuple[list[dict], str | None, bool]:
+        self.asked = time.time()
+        with self.lock:
+            if self.thread is None or not self.thread.is_alive():
+                self.thread = threading.Thread(target=self._run, name="phones-usb", daemon=True)
+                self.thread.start()
+        return self.devices, self.error, self.looked
+
+    def _run(self) -> None:
+        while time.time() - self.asked < self.KEEP_ON:
+            if self.busy > 0:  # the phone stays as it was last seen while it's being read
+                time.sleep(self.EVERY)
+                continue
+            try:
+                devices, error = parse_devices(_ps_lines(_ps_script(PS_DEVICES), timeout=40)), None
+            except CantImport as e:
+                devices, error = [], str(e)
+            except Exception as e:  # noqa: BLE001 - keep looking; tell the page once
+                devices, error = self.devices, f"Kinshelf couldn't look for phones: {e}"
+            self.devices, self.error, self.looked = devices, error, True
+            time.sleep(self.EVERY)
 
 
-def usb_devices(max_age: float = 4.0) -> tuple[list[dict], str | None]:
-    """Phones on a cable (Windows only), checked at most every few seconds."""
+USB = _UsbWatch()
+
+
+def usb_devices() -> tuple[list[dict], str | None]:
+    """Phones on a cable (Windows only), from the last background look (never waits for Windows)."""
     if not usb_supported():
         return [], None
-    with _USB_LOCK:
-        if time.time() - _USB_CACHE["at"] < max_age:
-            return _USB_CACHE["devices"], _USB_CACHE["error"]
-        try:
-            devices, error = parse_devices(_ps_lines(_ps_script(PS_DEVICES), timeout=40)), None
-        except CantImport as e:
-            devices, error = [], str(e)
-        _USB_CACHE.update(at=time.time(), devices=devices, error=error)
-        return devices, error
+    devices, error, _ = USB.get()
+    return devices, error
 
 
 def usb_sources() -> tuple[list[UsbSource], list[dict], str | None]:
@@ -784,6 +902,7 @@ class Placer:
         self.groups: dict[str, tuple[str, str]] = {}  # group -> (folder rel, final stem)
         self.hashes: set[str] = set()                 # fingerprints added by this import
         self.folders: set[str] = set()
+        self.known: Known | None = None
         self.lock = threading.Lock()
 
     def _is_dupe(self, qh: str | None) -> bool:
@@ -791,8 +910,9 @@ class Placer:
             return False
         if qh in self.hashes:
             return True
-        return self.lib.conn().execute(
-            "SELECT 1 FROM photos WHERE quick_hash=? AND status != 'missing' LIMIT 1", (qh,)).fetchone() is not None
+        if self.known is None:
+            self.known = Known(self.lib)
+        return self.known.has_hash(qh)
 
     def _date(self, staged: str, name: str, fallback: str | None) -> str | None:
         if metadata.kind_for(name) in ("photo", "video"):
@@ -1086,28 +1206,55 @@ def _gb(n: float) -> str:
 
 
 # ------------------------------------------------------------------ Wi-Fi
-def lan_ip() -> str | None:
-    """This computer's address on the home network (no traffic is sent)."""
+def lan_ips() -> list[str]:
+    """This computer's addresses on a home network, best first (no traffic is sent). A VPN, a virtual machine
+    or WSL add addresses a phone can't reach, so home-router ranges come first; the page can switch."""
+    import ipaddress
+
     forced = os.environ.get("FAMILYPHOTOS_LAN_IP")
     if forced:
-        return forced
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        s.connect(("192.168.255.255", 9))  # any private address: picks the interface the home network is on
-        ip = s.getsockname()[0]
-    except OSError:
-        ip = None
-    finally:
-        s.close()
-    if not ip or ip.startswith("127.") or ip.startswith("0."):
+        return [forced]
+    routed: list[str] = []
+    for probe in ("192.168.255.255", "10.255.255.255"):
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
-            for cand in socket.gethostbyname_ex(socket.gethostname())[2]:
-                if not cand.startswith("127."):
-                    return cand
+            s.connect((probe, 9))  # picks the interface that network is on
+            routed.append(s.getsockname()[0])
         except OSError:
             pass
-        return None
-    return ip
+        finally:
+            s.close()
+    found = list(routed)
+    try:
+        found += socket.gethostbyname_ex(socket.gethostname())[2]
+    except OSError:
+        pass
+    out: list[str] = []
+    for ip in found:
+        try:
+            a = ipaddress.ip_address(ip)
+        except ValueError:
+            continue
+        if a.version == 4 and not a.is_loopback and not a.is_link_local and not a.is_unspecified and ip not in out:
+            out.append(ip)
+
+    def rank(ip: str) -> tuple:
+        if ip.startswith("192.168.") and not ip.startswith(("192.168.56.", "192.168.99.")):  # not VirtualBox
+            r = 0
+        elif ip.startswith("10."):
+            r = 1
+        elif _private(ip):
+            r = 2   # 172.16-31: often Hyper-V, WSL or Docker
+        else:
+            r = 3
+        return (r, ip not in routed)
+
+    return sorted(out, key=rank)
+
+
+def lan_ip() -> str | None:
+    ips = lan_ips()
+    return ips[0] if ips else None
 
 
 def _private(ip: str) -> bool:
@@ -1150,11 +1297,11 @@ class WifiReceiver:
     PAGE_GONE = 75
     FIREWALL_HINT_AFTER = 45
 
-    def __init__(self, lib: Library, dest_rel: str, port: int = 0):
+    def __init__(self, lib: Library, dest_rel: str, port: int = 0, ip: str | None = None):
         why = can_import(lib)
         if why:
             raise CantImport(why)
-        ip = lan_ip()
+        ip = ip if ip and ip in lan_ips() else lan_ip()
         if not ip:
             raise CantImport("This computer doesn't seem to be on a Wi-Fi or home network. Connect it to the same "
                              "Wi-Fi as the phone and try again.")
@@ -1178,6 +1325,8 @@ class WifiReceiver:
         self.errors: list[dict] = []
         self.bad_requests = 0
         self.stopped_reason = ""
+        self.closing = False     # Finish pressed: taking no new files, finishing the ones on their way
+        self.adding = False      # what came in is being scanned into the library (set by the app)
         self.devices: set[str] = set()
         self.on_stop = None  # called with the folders that got photos, once it stops (the app scans them)
         self.lock = threading.Lock()
@@ -1206,10 +1355,16 @@ class WifiReceiver:
     def on(self) -> bool:
         return not self.stop_event.is_set()
 
-    def stop(self, reason: str = "closed") -> None:
+    def stop(self, reason: str = "closed", wait: bool = True) -> None:
+        """Turn the phone server off. With `wait`, files already on their way are received first (new ones
+        are turned away meanwhile), as long as they keep moving."""
         with self.lock:
-            if self.stopped_reason:
+            if self.stopped_reason or self.closing:
                 return
+            self.closing = True
+        while wait and self.active and time.time() - self.last_phone < 60:
+            time.sleep(0.3)
+        with self.lock:
             self.stopped_reason = reason
         self.stop_event.set()
         try:
@@ -1230,7 +1385,7 @@ class WifiReceiver:
     def _watch(self) -> None:
         while not self.stop_event.wait(2.0):
             t = time.time()
-            if self.active:
+            if self.active or self.closing:
                 continue
             if t - self.last_phone > self.IDLE_STOP:
                 self.stop("idle")
@@ -1265,7 +1420,8 @@ class WifiReceiver:
                 "active": active, "phone_seen": self.phone_seen is not None,
                 "devices": sorted(self.devices),
                 "firewall_hint": self.phone_seen is None and t - self.started > self.FIREWALL_HINT_AFTER,
-                "private": _private(self.ip), "stopped_reason": self.stopped_reason,
+                "private": _private(self.ip), "stopped_reason": self.stopped_reason, "closing": self.closing and self.on,
+                "adding": self.adding, "ips": lan_ips(),
                 "folders": self.folders(), "folder": folder,
                 "idle_minutes_left": max(0, round((self.IDLE_STOP - (t - self.last_phone)) / 60))}
 
@@ -1306,6 +1462,8 @@ class WifiReceiver:
         name = clean_name(name)
         if not wanted(name):
             raise _Reply(415, {"error": "Only photos and videos can be sent."})
+        if self.closing or self.stop_event.is_set():
+            raise _Reply(503, {"error": "The computer has stopped receiving. Scan the code again to send more."})
         if size <= 0 or size > MAX_UPLOAD or offset < 0 or offset > size or length != size - offset:
             raise _Reply(400, {"error": "That file's size doesn't add up."})
         key = self._key(name, size, modified)
@@ -1321,6 +1479,8 @@ class WifiReceiver:
             raise _Reply(507, {"error": "The computer's photo drive is full."})
         token = uuid.uuid4().hex
         with self.lock:
+            if self.closing or self.stop_event.is_set():
+                raise _Reply(503, {"error": "The computer has stopped receiving. Scan the code again to send more."})
             if any(a["key"] == key for a in self.active.values()):
                 raise _Reply(409, {"error": "This file is already being sent.", "offset": have})
             self.active[token] = {"key": key, "name": name, "size": size, "done": offset}
@@ -1342,7 +1502,9 @@ class WifiReceiver:
                 raise _Reply(400, {"error": "The connection dropped.", "offset": size - left})
             staged = part[:-5]
             os.replace(part, staged)
-            it = Item(key, name, size, _iso(modified))
+            # each file on its own: a phone's browser may call every photo "image.jpg", so a shared name
+            # says nothing about Live Photo pairs here (those come by cable)
+            it = Item(key, name, size, _iso(modified), folder=f"wifi-{token}")
             placer = self.placer_for(device)
             try:
                 r = placer.place(staged, it, expect_size=size)
@@ -1513,15 +1675,15 @@ PHONE_PAGE = r"""<!DOCTYPE html>
 <meta name="robots" content="noindex">
 <title>Send photos to Kinshelf</title>
 <style>
-:root { color-scheme: light dark; --bg:#f7f4ee; --card:#fff; --ink:#2b2722; --muted:#776f64; --accent:#2f6f5e; --line:#e4ddd1; --bad:#b3412f; }
-@media (prefers-color-scheme: dark) { :root { --bg:#1d1b18; --card:#28251f; --ink:#f1ece3; --muted:#a79e90; --accent:#5fb39b; --line:#3a352d; --bad:#e07a66; } }
+:root { color-scheme: light dark; --bg:#ece2cd; --card:#fbf5e8; --ink:#2a1c12; --muted:#7b6550; --accent:#a8431f; --accent-ink:#fff7ea; --line:#d8c6a4; --bad:#8f2a1d; --ok:#3f6b2a; }
+@media (prefers-color-scheme: dark) { :root { --bg:#17110c; --card:#231a13; --ink:#f2e5cd; --muted:#b39c80; --accent:#e47b44; --accent-ink:#1d0f06; --line:#3e3024; --bad:#ec7a68; --ok:#9cc27e; } }
 * { box-sizing: border-box; }
 body { margin:0; font: 17px/1.45 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); padding: 18px 16px calc(28px + env(safe-area-inset-bottom)); }
-h1 { font-size: 24px; margin: 4px 0 4px; }
+h1 { font-size: 26px; margin: 2px 0 4px; font-family: Rockwell, "Roboto Slab", Georgia, serif; }
 p { margin: 8px 0; }
 .muted { color: var(--muted); }
 .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; margin:14px 0; }
-.big { display:block; width:100%; font-size:20px; font-weight:600; padding:18px; border-radius:14px; border:0; background:var(--accent); color:#fff; text-align:center; }
+.big { display:block; width:100%; font-size:20px; font-weight:600; padding:18px; border-radius:14px; border:0; background:var(--accent); color:var(--accent-ink); text-align:center; -webkit-tap-highlight-color: transparent; }
 .big:active { opacity:.85; }
 .big[disabled] { opacity:.5; }
 .second { display:block; width:100%; font-size:17px; padding:14px; border-radius:12px; border:1px solid var(--line); background:var(--card); color:var(--ink); margin-top:10px; }
@@ -1534,22 +1696,37 @@ li { margin: 4px 0; }
 .files li { display:flex; gap:10px; align-items:center; padding:8px 0; border-top:1px solid var(--line); font-size:15px; }
 .files .n { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .files .s { color: var(--muted); white-space:nowrap; }
-.files .ok { color: var(--accent); }
+.files .ok { color: var(--ok); }
+.brand { display:flex; align-items:center; gap:8px; color:var(--accent); font-weight:700; letter-spacing:.02em; font-size:14px; text-transform:uppercase; }
+.tips-toggle { background:none; border:0; color:var(--accent); font-size:16px; padding:6px 0; text-decoration:underline; }
 .files .bad { color: var(--bad); }
 .files button { font-size:14px; padding:6px 10px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); }
 .done { font-size: 20px; font-weight:600; }
 .hide { display:none; }
 </style></head><body>
-<h1>Send photos to Kinshelf</h1>
-<p class="muted">Your photos go straight to the family photo drive on the computer. Nothing is deleted from this phone.</p>
+<div class="brand">Kinshelf</div>
+<h1>Send photos to the computer</h1>
+<p class="muted">They go straight to the family photo drive. Nothing is deleted from this phone.</p>
+
+<div class="card hide" id="progress">
+  <div id="summary">Getting ready…</div>
+  <div class="bar" style="margin-top:10px"><i id="overall"></i></div>
+  <p class="muted" id="detail"></p>
+  <button class="second hide" id="retry">Try the failed ones again</button>
+  <ul class="files" id="list"></ul>
+</div>
+
+<label class="big" id="pick" for="file">Choose photos and videos</label>
+<input type="file" id="file" multiple accept="image/*,video/*,image/heic,image/heif,.heic,.heif,.mov,.mp4">
+<button class="tips-toggle hide" id="tips-again">How to pick photos</button>
 
 <div class="card" id="tips-ios" hidden>
   <b>On iPhone</b>
   <ol>
     <li>Tap <b>Choose photos and videos</b>, then <b>Photo Library</b>.</li>
-    <li>Tap <b>Options</b> at the top (or the small arrow) and pick <b>Current</b> under Format. That sends your
-      originals (HEIC and full-quality video). With <b>Automatic</b> the iPhone sends smaller JPG copies.</li>
-    <li>Pick photos (tap and drag across them to pick many), then tap <b>Add</b> / <b>Done</b>.</li>
+    <li>Tap <b>Options</b> near the top and pick <b>Current</b>. That sends the originals (HEIC photos,
+      full-quality videos). <b>Automatic</b> sends smaller JPG copies.</li>
+    <li>Tap the photos you want (drag your finger across a row to pick many), then tap <b>Add</b>.</li>
     <li>Keep this page open and the screen on until it says Done.</li>
   </ol>
   <p class="muted">Live Photos arrive as the still photo. For the whole Live Photo, use the cable instead.</p>
@@ -1564,16 +1741,6 @@ li { margin: 4px 0; }
   </ol>
 </div>
 
-<label class="big" id="pick" for="file">Choose photos and videos</label>
-<input type="file" id="file" multiple accept="image/*,video/*,image/heic,image/heif,.heic,.heif,.mov,.mp4">
-
-<div class="card hide" id="progress">
-  <div id="summary">Getting ready…</div>
-  <div class="bar" style="margin-top:10px"><i id="overall"></i></div>
-  <p class="muted" id="detail"></p>
-  <button class="second hide" id="retry">Try the failed ones again</button>
-  <ul class="files" id="list"></ul>
-</div>
 
 <script>
 'use strict';
@@ -1583,6 +1750,7 @@ document.getElementById(ios ? 'tips-ios' : 'tips-android').hidden = false;
 const $ = (id) => document.getElementById(id);
 let queue = [];
 let running = false;
+let stopped = false;  // Finish was pressed on the computer
 const fmt = (n) => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
 
 function row(f) {
@@ -1605,7 +1773,8 @@ function setRow(f, text, cls) {
 function overall() {
   const total = queue.reduce((a, f) => a + (f.have ? 0 : f.file.size), 0);
   const done = queue.reduce((a, f) => a + (f.have ? 0 : f.state === 'done' ? f.file.size : (f.sent || 0)), 0);
-  $('overall').style.width = (total ? Math.min(100, (done / total) * 100) : 100) + '%';
+  const left0 = queue.some((f) => f.state === 'waiting' || f.state === 'sending');
+  $('overall').style.width = (!left0 || !total ? 100 : Math.min(100, (done / total) * 100)) + '%';
   const sent = queue.filter((f) => f.state === 'done').length;
   const have = queue.filter((f) => f.have).length;
   const failed = queue.filter((f) => f.state === 'failed').length;
@@ -1619,7 +1788,9 @@ function overall() {
     const d = document.createElement('div'); d.className = 'done';
     d.textContent = failed ? `${sent} sent, ${failed} didn't make it` : 'Done! ✓';
     $('summary').append(d);
-    $('detail').textContent = [sent ? `${sent} sent to the computer` : '', have ? `${have} were already there` : '', failed ? 'Tap Retry on the ones that failed.' : 'You can choose more, or close this page.'].filter(Boolean).join(' · ');
+    $('detail').textContent = [sent ? `${sent} sent to the computer` : '', have ? `${have} were already there` : '',
+      stopped ? 'The computer stopped receiving. To send more, scan the code on the computer again.'
+        : failed ? 'Tap Retry on the ones that failed.' : 'You can choose more, or close this page.'].filter(Boolean).join(' · ');
   }
 }
 
@@ -1660,6 +1831,9 @@ async function pump() {
         f.offset = r.data.offset; f.state = 'waiting';
       } else if (r.status === 415) {
         f.state = 'skipped'; setRow(f, 'Not a photo or video', 'bad');
+      } else if (r.status === 503) {
+        queue.forEach((q) => { if (q.state === 'waiting' || q === f) { q.state = 'failed'; setRow(q, 'Computer stopped', 'bad'); } });
+        stopped = true;
       } else {
         f.tries = (f.tries || 0) + 1;
         try { const c = await check([f.file]); f.offset = c[0].offset || 0; } catch (e) { /* computer not reachable yet */ }
@@ -1681,6 +1855,11 @@ $('file').addEventListener('change', async (e) => {
   e.target.value = '';
   if (!files.length) return;
   $('progress').classList.remove('hide');
+  // the steps have done their job: make room for the progress, keep them one tap away
+  document.querySelectorAll('[id^=tips-]').forEach((t) => { if (t.id !== 'tips-again') t.hidden = true; });
+  $('tips-again').classList.remove('hide');
+  $('pick').textContent = 'Choose more';
+  window.scrollTo({ top: 0, behavior: 'smooth' });
   $('summary').textContent = 'Checking what the computer already has…';
   let info = [];
   try { info = await check(files); } catch (err) { info = files.map(() => ({ have: false, offset: 0, ok: true })); }
@@ -1694,6 +1873,7 @@ $('file').addEventListener('change', async (e) => {
   overall();
   pump();
 });
+$('tips-again').addEventListener('click', () => { document.getElementById(ios ? 'tips-ios' : 'tips-android').hidden = false; $('tips-again').classList.add('hide'); });
 $('retry').addEventListener('click', () => { queue.forEach((f) => { if (f.state === 'failed') { f.state = 'waiting'; f.tries = 0; setRow(f, 'Waiting'); } }); pump(); });
 window.addEventListener('beforeunload', (e) => { if (queue.some((f) => f.state === 'sending' || f.state === 'waiting')) { e.preventDefault(); e.returnValue = ''; } });
 </script>

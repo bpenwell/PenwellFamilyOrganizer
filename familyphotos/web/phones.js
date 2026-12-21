@@ -47,6 +47,7 @@ const PH_STEPS = {
     ],
     tips: [
       ['Best quality', 'On the iPhone, open Settings › Apps › Photos (Settings › Photos on older iPhones) and, at the bottom under "Transfer to Mac or PC", pick Keep Originals. Kinshelf reads the original HEIC photos and keeps Live Photos whole. With Automatic, the iPhone converts them to JPG on the way.'],
+      ['A big first import?', 'Thousands of photos can take an hour. Set Auto-Lock to Never for now (Settings › Display & Brightness › Auto-Lock) and keep the iPhone charging. If it locks, unlock it and press Import again: what was already copied is skipped.'],
       ['Photos in iCloud', 'If "Optimize iPhone Storage" is on, many full-size photos live only in iCloud and the cable can\'t see them. Turn on "Download and Keep Originals" in the same Photos settings and wait for them to download, or use Wi-Fi below for a few at a time.'],
       ['Nothing shows up?', 'Try another cable (some only charge) or another USB port, unplug and plug in again, and unlock the phone. Still nothing: install Apple Devices from the Microsoft Store once; it adds the iPhone driver Windows needs.'],
     ],
@@ -93,6 +94,7 @@ window.phonesPanel = async function phonesPanel(box) {
   if (info.wifi && info.wifi.on && !PH.mode) PH.mode = 'wifi';
   const choose = async (m) => {
     if (m !== 'wifi' && PH.mode === 'wifi') await api('/api/phones/wifi/stop', { finish: true }).catch(() => {});
+    if (m !== PH.mode) PH.dismissed = true;  // the last import's Done card belongs to the other way in
     PH.mode = m;
     window.phonesPanel(box);
   };
@@ -128,7 +130,6 @@ function phCable(body, box, info) {
   const guide = phSteps();
   add(body, h('h3', {}, 'Your phone or card'), list, preview, h('h3', { class: 'ph-guide-title' }, 'How to connect'), guide);
   if (!info.usb) add(guide, h('p', { class: 'small muted' }, info.platform === 'win32' ? '' : 'Phones on a cable can be read on Windows. Memory cards and cameras with a drive letter work here too.'));
-  if (info.usb_error) add(list, h('p', { class: 'ph-warn' }, info.usb_error));
   const draw = (inf) => {
     const srcs = inf.sources || [];
     put(list,
@@ -137,9 +138,10 @@ function phCable(body, box, info) {
         h('b', {}, w.name), h('div', {}, w.message))),
       srcs.map((s) => h('button', { class: 'ph-source' + (PH.source === s.id ? ' on' : ''), 'data-source': s.id, onclick: () => { PH.source = s.id; draw(inf); phPreview(preview, s.id, box); } },
         h('span', { class: 'ph-source-icon', 'aria-hidden': 'true' }, s.kind === 'usb' ? '📱' : '💾'),
-        h('span', {}, h('b', {}, s.label || s.name), h('span', { class: 'muted small' }, s.kind === 'usb' ? ' · on the cable' : ` · ${s.name}`),
+        h('span', {}, h('b', {}, s.label || s.name), h('span', { class: 'muted small' }, s.kind === 'usb' ? ' · on the cable' : (s.label || s.name) === s.name ? ' · memory card or drive' : ` · ${s.name}`),
           s.new != null ? h('span', { class: 'small' }, s.new ? ` · ${plural(s.new, 'new photo')}` : ' · nothing new') : null))),
-      !srcs.length && !(inf.waiting || []).length ? h('div', { class: 'ph-none' }, h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), 'Looking for a phone or memory card… follow the steps below.') : null);
+      !srcs.length && !(inf.waiting || []).length ? h('div', { class: 'ph-none' }, h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }),
+        inf.usb_checking ? 'Looking for a phone on the cable…' : 'Plug in a phone or memory card and follow the steps below. It shows up here by itself.') : null);
     const ids = srcs.map((s) => s.id);
     if (PH.source && !ids.includes(PH.source)) { PH.source = null; put(preview); }
     if (!PH.source && srcs.length === 1) { PH.source = srcs[0].id; draw(inf); phPreview(preview, PH.source, box); return; }
@@ -155,8 +157,8 @@ function phCable(body, box, info) {
     const inf = await api('/api/phones').catch(() => null);
     if (seq !== PH.seq || !box.isConnected) return;
     if (inf) {
-      const was = (PH.info.sources || []).map((s) => s.id + (s.new ?? '')).join() + (PH.info.waiting || []).map((w) => w.name + w.state).join();
-      const now = (inf.sources || []).map((s) => s.id + (s.new ?? '')).join() + (inf.waiting || []).map((w) => w.name + w.state).join();
+      const was = (PH.info.sources || []).map((s) => s.id + (s.new ?? '')).join() + (PH.info.waiting || []).map((w) => w.name + w.state).join() + (PH.info.usb_checking ? '?' : '') + (PH.info.usb_error || '');
+      const now = (inf.sources || []).map((s) => s.id + (s.new ?? '')).join() + (inf.waiting || []).map((w) => w.name + w.state).join() + (inf.usb_checking ? '?' : '') + (inf.usb_error || '');
       PH.info = inf;
       if (was !== now) draw(inf);
     }
@@ -187,7 +189,7 @@ async function phPreview(el, sourceId, box, refresh) {
   const again = h('button', { class: 'link small', onclick: () => phPreview(el, sourceId, box, true) }, 'Look again');
   if (!p.new) {
     put(el, h('div', { class: 'ph-allin' }, h('b', {}, '✓ Everything on ', p.label, ' is already in your library.'),
-      h('div', { class: 'muted small' }, `${plural(p.already, 'photo and video', 'photos and videos')} checked. `, again)));
+      h('div', { class: 'muted small' }, `${plural(p.already, 'photo or video', 'photos and videos')} checked. `, again)));
     return;
   }
   const dest = h('input', { type: 'text', class: 'ph-dest', value: (PH.info.options || {}).dest || 'From phones', spellcheck: 'false', 'aria-label': 'Folder on the drive' });
@@ -205,11 +207,13 @@ async function phPreview(el, sourceId, box, refresh) {
     if (!st) return;
     PH.dismissed = false;
     phProgress(box.querySelector('.ph-body') || el, box);
-  } }, `Import ${plural(p.new, 'photo and video', 'photos and videos')}`);
+  } }, `Import ${plural(p.new, 'photo or video', 'photos and videos')}`);
   put(el,
     h('div', { class: 'ph-summary' },
       h('div', { class: 'ph-big' }, h('b', {}, `${p.new.toLocaleString()} new`), h('span', { class: 'muted' }, ` ${counts} · ${fmtBytes(p.bytes)}`)),
-      h('div', { class: 'muted' }, p.already ? `${plural(p.already, 'photo and video', 'photos and videos')} on ${p.label} ${p.already === 1 ? 'is' : 'are'} already in your library and won't be copied again. ` : '', again)),
+      h('div', { class: 'muted' }, p.already ? `${plural(p.already, 'photo or video', 'photos and videos')} on ${p.label} ${p.already === 1 ? 'is' : 'are'} already in your library and won't be copied again. ` : '', again)),
+    p.vault_locked ? h('div', { class: 'ph-warn small ph-vault' }, 'Your hidden photos are locked, so Kinshelf can\'t tell whether any of these are hidden ones. ',
+      'If you hid photos that are still on this phone, unlock Hidden photos (Manage › Hidden photos) first, then press Look again.') : null,
     p.months.length > 1 ? h('div', { class: 'ph-months small' }, p.months.slice(0, 18).map((m) => h('span', { class: 'pill' }, `${m.month === 'Date unknown' ? m.month : fmtMonth(m.month)} · ${m.count.toLocaleString()}`))) : null,
     grid,
     p.new > p.sample.length ? h('div', { class: 'small muted' }, `The newest ${p.sample.length} of ${p.new.toLocaleString()} are shown.`) : null,
@@ -250,7 +254,7 @@ function phProgress(el, box) {
       bar.style.width = '100%';
       const sc = st.scan || {};
       line.textContent = sc.found ? `Reading ${Math.min(sc.done || 0, sc.found).toLocaleString()} of ${sc.found.toLocaleString()} new files…` : 'Reading the new photos…';
-      sub.textContent = `${plural(st.added, 'photo and video', 'photos and videos')} copied`;
+      sub.textContent = `${plural(st.added, 'photo or video', 'photos and videos')} copied`;
       pause.hidden = stop.hidden = true;
       PH.timer = setTimeout(tick, 700);
       return;
@@ -261,7 +265,7 @@ function phProgress(el, box) {
       paused = st.state === 'paused';
       pause.textContent = paused ? 'Resume' : 'Pause';
       line.textContent = [`${fmtBytes(st.done)} of ${fmtBytes(st.total)}`, `${pct}%`, st.state === 'working' ? fmtEta(st.eta_seconds) : JOB_STATE[st.state]].filter(Boolean).join(' · ');
-      sub.textContent = [st.detail ? `Now: ${st.detail}` : '', st.added ? `${plural(st.added, 'photo and video', 'photos and videos')} added` : '',
+      sub.textContent = [st.detail ? `Now: ${st.detail}` : '', st.added ? `${plural(st.added, 'photo or video', 'photos and videos')} added` : '',
         st.dupes ? `${st.dupes.toLocaleString()} already there` : '', st.errors.length ? `${plural(st.errors.length, 'problem')}` : ''].filter(Boolean).join(' · ');
       PH.timer = setTimeout(tick, 500);
       return;
@@ -276,7 +280,7 @@ function phDone(st, box) {
   const ok = st.phase === 'done';
   const folder = st.folder;
   const card = h('div', { class: 'ph-done' + (ok ? '' : ' partly') },
-    h('div', { class: 'ph-done-title' }, st.added ? `${ok ? 'Done' : 'Stopped'}: ${plural(st.added, 'photo and video', 'photos and videos')} added` : (ok ? 'Done: nothing new was copied' : 'Stopped before anything was copied')),
+    h('div', { class: 'ph-done-title' }, st.added ? `${ok ? 'Done' : 'Stopped'}: ${plural(st.added, 'photo or video', 'photos and videos')} added` : (ok ? 'Done: nothing new was copied' : 'Stopped before anything was copied')),
     h('div', { class: 'muted' }, [st.dupes ? `${st.dupes.toLocaleString()} ${st.dupes === 1 ? 'was' : 'were'} already in your library` : '',
       st.added ? `They're in ${folder.replace(/\//g, '\\')}` : ''].filter(Boolean).join(' · ')),
     st.errors && st.errors.length ? h('details', { class: 'ph-errors' }, h('summary', {}, `${plural(st.errors.length, 'file')} didn't copy`),
@@ -284,9 +288,10 @@ function phDone(st, box) {
       st.error_id ? copyDetailsButton(st.error_id, 'Copy error details') : null,
       h('p', { class: 'small muted' }, 'Press Import again to try these; what was copied isn\'t copied twice.')) : null,
     h('div', { class: 'row' },
-      st.added ? h('button', { class: 'primary ph-see', onclick: () => phSee(folder) }, 'See them') : null,
-      st.added ? h('button', { class: 'ph-organize', onclick: () => phOrganize(folder) }, 'Organize these into folders') : null,
-      h('button', { class: 'link', onclick: () => { PH.dismissed = true; window.phonesPanel(box); } }, 'Import more')));
+      st.added ? h('button', { class: 'primary ph-see', disabled: !!st.adding, onclick: () => phSee(folder) }, 'See them') : null,
+      st.added ? h('button', { class: 'ph-organize', disabled: !!st.adding, onclick: () => phOrganize(folder) }, 'Organize these into folders') : null,
+      h('button', { class: 'link', onclick: () => { PH.dismissed = true; window.phonesPanel(box); } }, 'Import more')),
+    st.adding ? h('p', { class: 'small muted ph-adding' }, h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), 'Adding them to your library… See them and Organize work in a moment.') : null);
   return card;
 }
 
@@ -308,13 +313,26 @@ async function phWifi(body, box, info) {
     showWifiDone(r);
   } }, 'Finish');
   const showWifiDone = (r) => {
-    put(body, phDone({ phase: 'done', added: r.added, dupes: r.dupes, errors: r.errors || [], folder: r.folder }, box));
-    if (r.added) add(body, h('p', { class: 'small muted' }, 'They\'re being added to your library now; it takes a moment.'));
-    if (S.lib && S.lib.stats) setTimeout(() => refreshLib().catch(() => {}), 3000);
+    const draw = (w) => put(body, phDone({ phase: 'done', added: w.added, dupes: w.dupes, errors: w.errors || [], folder: w.folder, adding: w.adding }, box));
+    draw(r);
+    const seq2 = PH.seq;
+    const wait = async () => {  // See them / Organize wait for the scan of what came in
+      if (seq2 !== PH.seq || !body.isConnected) return;
+      const w = await api('/api/phones/wifi').catch(() => null);
+      if (seq2 !== PH.seq || !body.isConnected) return;
+      if (w && !w.adding) { draw(w); if (S.lib && S.lib.stats) refreshLib().catch(() => {}); return; }
+      PH.wifiTimer = setTimeout(wait, 1000);
+    };
+    if (r.adding) PH.wifiTimer = setTimeout(wait, 1000);
   };
   put(el,
     h('div', { class: 'ph-wifi-cols' },
-      h('div', { class: 'ph-qr-box' }, qrImg, h('div', { class: 'small muted' }, 'Or type this into the phone\'s browser:'), h('code', { class: 'ph-url', 'data-url': st.url }, st.url)),
+      h('div', { class: 'ph-qr-box' }, qrImg, h('div', { class: 'small muted' }, 'Or type this into the phone\'s browser:'), h('code', { class: 'ph-url', 'data-url': st.url }, st.url),
+        (st.ips || []).length > 1 ? h('div', { class: 'small muted ph-ips' }, 'Page won\'t open on the phone? This computer has other addresses (a VPN or virtual network can get in the way): ',
+          st.ips.filter((ip) => ip !== st.ip).map((ip) => h('button', { class: 'link small', 'data-ip': ip, onclick: async (e) => {
+            const r = await busy(e.currentTarget, 'Switching…', () => guard(() => api('/api/phones/wifi/start', { dest: (info.options || {}).dest, ip })));
+            if (r) window.phonesPanel(box);
+          } }, `Try ${ip}`))) : null),
       h('div', {},
         h('ol', { class: 'ph-steplist' },
           h('li', {}, 'Connect the phone to the same Wi-Fi as this computer.'),
@@ -348,7 +366,7 @@ async function phWifi(body, box, info) {
       h('div', { class: 'ph-big' }, h('b', {}, `${w.added.toLocaleString()} received`), w.dupes ? h('span', { class: 'muted' }, ` · ${w.dupes.toLocaleString()} already in your library`) : null),
       h('ul', { class: 'ph-recv-list small' }, rows.slice(0, 12).map((r) => h('li', {}, r.outcome === 'dupe' ? '= ' : '✓ ', r.name, h('span', { class: 'muted' }, r.outcome === 'dupe' ? ' already there' : ` · ${fmtBytes(r.size)}`)))),
       (w.errors || []).length ? h('div', { class: 'ph-warn small' }, (w.errors || []).slice(-3).map((e) => h('div', {}, e.name ? `${e.name}: ` : '', e.error))) : null] : null);
-    finish.textContent = w.added ? `Finish: add ${plural(w.added, 'photo and video', 'photos and videos')}` : 'Finish';
+    finish.textContent = w.added ? `Finish: add ${plural(w.added, 'photo or video', 'photos and videos')}` : 'Finish';
     return true;
   };
   draw(st);

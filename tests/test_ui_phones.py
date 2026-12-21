@@ -115,7 +115,7 @@ def test_header_button_and_wifi_import(page, tmp_path):
     assert "iPhone connected" in page.locator(".ph-wifi-status").inner_text()
     page.click(".ph-finish")
     page.wait_for_selector(".ph-done")
-    assert "1 photo and video added" in page.locator(".ph-done-title").inner_text()
+    assert "1 photo or video added" in page.locator(".ph-done-title").inner_text()
     assert not rx.on
     assert os.path.exists(os.path.join(page.drive, "From phones", "iPhone", "2025-02", "IMG_7000.JPG"))
     assert not page.errors, page.errors

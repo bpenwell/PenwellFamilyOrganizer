@@ -287,7 +287,7 @@ def test_usb_fetch_reads_copy_results(setup, monkeypatch, tmp_path):
     os.makedirs(staging)
     got = list(src.fetch(items, staging, phones.jobs.Job("t", "t")))
     assert got[0][0] is items[0] and got[0][1].endswith("IMG_1.JPG") and got[0][2] is None
-    assert got[1][1] is None and "too long" in got[1][2]
+    assert got[1][1] is None and "stopped sending" in got[1][2]
 
 
 # ------------------------------------------------------------------ QR code
@@ -529,3 +529,95 @@ def test_api_wifi_start_qr_and_finish(base):
     st, raw, _ = call(url, "/api/phones/wifi/stop", {"finish": True})
     assert st == 200 and json.loads(raw)["on"] is False
     assert _get(url, "/api/phones")["wifi"]["stopped_reason"] == "finished"
+
+
+# ------------------------------------------------------------------ review fixes
+def test_same_name_and_size_from_another_camera_is_still_new(setup):
+    """IMG_0001.JPG repeats across phones: a name and size match is confirmed by the fingerprint."""
+    lib, card = setup
+    src_file = os.path.join(lib.drive_root, "Pictures", "2005 Lake Trip", "DSC0001.jpg")
+    other = os.path.join(card, "DCIM", "100APPLE", "DSC0001.jpg")
+    data = bytearray(open(src_file, "rb").read())
+    data[len(data) // 3 if len(data) < 131072 else 40000] ^= 0xFF  # same size, a different picture
+    with open(other, "wb") as f:
+        f.write(bytes(data))
+    src = _source(lib)
+    items = src.list_items()
+    phones.classify(lib, src.device_key, items, src.fingerprint)
+    assert {i.name: i.status for i in items}["DSC0001.jpg"] == "new"
+
+
+def test_photos_deleted_for_good_are_not_brought_back(setup):
+    from familyphotos import lineage
+
+    lib, card = setup
+    c = lib.conn()
+    pid = c.execute("SELECT id FROM photos WHERE path LIKE '%Maine/IMG_1001.jpg'").fetchone()[0]
+    lineage.record(lib, pid, "delete", "")
+    c.execute("DELETE FROM photos WHERE id=?", (pid,))
+    c.commit()
+    src = _source(lib)
+    items = src.list_items()
+    phones.classify(lib, src.device_key, items, src.fingerprint)
+    assert {i.name: i.status for i in items}["IMG_0099.JPG"] == "library"  # its copy on the card
+
+
+def test_locked_hidden_photos_are_mentioned(setup, monkeypatch):
+    lib, _ = setup
+    monkeypatch.setattr("familyphotos.vault.entry_count", lambda lib: 3)
+    monkeypatch.setattr("familyphotos.vault.SESSION.get", lambda lib: None)
+    src = _source(lib)
+    assert phones.classify(lib, src.device_key, src.list_items(), src.fingerprint)["vault_locked"] is True
+
+
+def test_devices_need_a_usb_path_and_tell_two_iphones_apart():
+    base = '{"t":"device","name":"Apple iPhone","type":"Portable Media Player","path":"::{20D04FE0}\\\\\\\\?\\\\usb#vid_05ac&pid_12a8#%s#{6ac27878}","storages":[{"name":"Internal Storage","dcim":true,"items":1}]}'
+    other = '{"t":"device","name":"Network folder","type":"","path":"::{F02C1A0D}\\\\x","storages":[{"name":"Share","dcim":false,"items":4}]}'
+    devs = phones.parse_devices([base % "00008030001a2b3c", base % "00008110000c4d5e", other, base % "7&2a1b&0&0000"])
+    assert len(devs) == 3  # a non-USB shell folder with subfolders isn't a phone
+    a, b, port = (phones.UsbSource(d, "Internal Storage") for d in devs)
+    assert a.device_key != b.device_key and a.id != b.id and a.apple
+    assert port.device_key == "usb:Apple iPhone|Internal Storage"  # a port number isn't the phone's own
+    assert a.path.endswith("{6ac27878}")
+
+
+def test_copy_lines_ignore_a_leading_byte_order_mark():
+    assert phones.parse_copy_line("\ufeffOK\t0\tIMG_1.HEIC\t10") == ("OK", 0, "IMG_1.HEIC", 10)
+
+
+def test_home_network_address_comes_first(monkeypatch):
+    monkeypatch.delenv("FAMILYPHOTOS_LAN_IP", raising=False)
+    monkeypatch.setattr(phones.socket, "gethostbyname_ex",
+                        lambda h: (h, [], ["172.20.1.5", "10.8.0.2", "169.254.3.3", "192.168.56.1", "192.168.1.20"]))
+    ips = phones.lan_ips()
+    assert ips[0] == "192.168.1.20" and ips.index("10.8.0.2") < ips.index("172.20.1.5")
+    assert "169.254.3.3" not in ips and ips.index("192.168.56.1") > ips.index("10.8.0.2")
+
+
+def test_finish_waits_for_a_file_on_its_way(wifi, tmp_path):
+    lib, rx = wifi
+    data = os.urandom(3 * 1024 * 1024)
+    c = http.client.HTTPConnection(rx.ip, rx.port, timeout=20)
+    c.putrequest("POST", f"/{rx.token}/upload?name=IMG_9100.MOV&size={len(data)}&offset=0", skip_host=True)
+    c.putheader("Host", f"{rx.ip}:{rx.port}")
+    c.putheader("User-Agent", IPHONE)
+    c.putheader("Content-Length", str(len(data)))
+    c.endheaders()
+    c.send(data[:1024 * 1024])
+    for _ in range(100):
+        if rx.active:
+            break
+        time.sleep(0.05)
+    assert rx.active
+    t = threading.Thread(target=rx.stop, args=("finished",))
+    t.start()
+    time.sleep(0.5)
+    assert rx.closing and rx.on and t.is_alive()  # waiting for it
+    st, raw = _req(rx, "POST", f"/{rx.token}/upload?name=IMG_9101.JPG&size=10&offset=0", b"x" * 10)
+    assert st == 503  # nothing new once Finish is pressed
+    c.send(data[1024 * 1024:])
+    r = c.getresponse()
+    assert r.status == 200, r.read()
+    path = json.loads(r.read())["path"]
+    t.join(10)
+    assert not rx.on and os.path.getsize(lib.abs_path(path)) == len(data)

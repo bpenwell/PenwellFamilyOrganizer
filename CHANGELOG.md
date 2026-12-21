@@ -10,6 +10,8 @@ Kinshelf can now import photos and videos straight from an iPhone, an Android ph
 - Over Wi-Fi: point the phone's camera at the code on screen, tap Choose photos and videos and pick them. Each file shows its progress, a dropped connection picks up where it left off, and the page tells iPhone users how to send originals instead of smaller JPG copies.
 - The Wi-Fi import is a separate little connection that only runs while the page is open (and turns itself off after 30 minutes without a phone), needs the long secret address in the code, and can only receive photos and videos. If the phone can't reach the computer, the page explains how to allow Kinshelf in Windows Firewall.
 - Before copying it shows how many are new and how many are already in the library, by month, with previews from memory cards. It checks there's room on the drive first, and Pause, Stop and time left work like every other job.
+- Photos you deleted for good aren't brought back from the phone, archived ones count as already in the library, and a same-named photo from another camera (IMG_0001.JPG repeats) is checked by its fingerprint before it's skipped. If you have hidden photos, unlock them first so any still on the phone are skipped too; the page reminds you.
+- Finish on the Wi-Fi import waits for files still on their way, and See them and Organize wait until the new photos are in the library. If the phone can't open the page (a VPN or virtual network can get in the way), you can switch to another of the computer's addresses.
 - Organize folders can now be opened for just the photos you imported.
 
 ## 2.9.2 — 2026-12-21
