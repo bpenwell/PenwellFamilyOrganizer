@@ -61,6 +61,8 @@ button.big { font-size: 17px; padding: 12px 22px; }
 .ph-qr-box { display: grid; gap: 6px; justify-items: center; max-width: 280px; }
 .ph-qr { width: 240px; height: 240px; background: #fff; padding: 6px; border-radius: 6px; box-shadow: var(--shadow); image-rendering: pixelated; }
 .ph-url { font-size: 13px; overflow-wrap: anywhere; text-align: center; user-select: all; }
+.ph-years { margin: 10px 0; }
+.ph-years progress { width: 100%; height: 12px; margin-top: 6px; }
 .ph-recv { margin: 8px 0; }
 .ph-recv-list { list-style: none; padding: 0; margin: 6px 0; max-height: 220px; overflow: auto; }
 .ph-recv-list li { padding: 2px 0; }
@@ -71,6 +73,13 @@ header.top button.phones-btn { white-space: nowrap; }
 .ph-ips button { margin: 2px 4px; }
 .ph-url { font-size: 12px; }
 @media (max-width: 1100px) { header.top button.phones-btn .ph-btn-long { display: none; } }
+.ph-found { margin: -8px 0 14px; }
+details.ph-other { margin: 0 0 18px; }
+details.ph-other > summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+details.ph-other[open] > summary { margin-bottom: 10px; }
+details.ph-other .ph-choices { margin: 0; }
+.ph-stuck { margin-top: 6px; }
+.ph-reconnect { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; }
 .ph-phone { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); margin: 6px 0; }
 .ph-phone .ph-pulse { margin-right: 6px; }
 .ph-phone .ph-warn { margin-top: 6px; }

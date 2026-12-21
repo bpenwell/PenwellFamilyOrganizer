@@ -250,3 +250,36 @@ def test_swipe_review_blurry_one_at_a_time(page):
     page.click(".modal button:has-text('Throw away my calls')")
     page.wait_for_selector(".sw-bg", state="detached")
     assert not page.errors
+
+
+def test_manage_says_what_is_next_and_keeps_the_place(page):
+    """Manage is one guided list: Next up, a checklist with ⓘ explanations, and a guide bar in each step
+    with what's left and a Next button. Coming back offers to pick up where you left off."""
+    page.wait_for_selector(".next-up:not(.counting) .next-go")
+    assert "Clear duplicates" in page.locator(".next-up h3").inner_text()
+    assert page.locator(".next-up .next-progress").count() == 1
+    steps = page.locator(".tool-cards.steps .step").evaluate_all("cs => cs.map(c => c.dataset.tool || c.dataset.place || c.dataset.step)")
+    assert steps[:2] == ["dupes", "blurry"] and "review" in steps  # the ones with work first, done ones after
+    assert "done" in page.locator(".step[data-place=review]").get_attribute("class")
+    assert page.locator(".step[data-tool=dupes] .info-tip").get_attribute("data-tip")
+    # the explanations of tools sit behind ⓘ, and every tool shows up once
+    tools = page.locator(".tool-card").evaluate_all("cs => cs.map(c => c.dataset.tool)")
+    assert len(tools) == len(set(tools))
+    page.click(".next-go")
+    page.wait_for_selector(".manage-guide .guide-title:has-text('Clear duplicates')")
+    assert "Step 1 of" in page.locator(".manage-guide .guide-pos").inner_text()
+    assert "exact copies" in page.locator(".manage-guide .guide-left").inner_text()
+    page.click(".manage-guide .guide-go:has-text('Sort blurry photos')")
+    page.wait_for_selector(".blur-tile")
+    assert "tool=blurry" in page.url
+    page.click(".manage-guide .back")
+    page.wait_for_selector(".next-up:not(.counting) .next-go")
+    assert "pick up where you left off" in page.locator(".next-kicker").inner_text().lower()
+    assert "Sort blurry photos" in page.locator(".next-up h3").inner_text()
+    page.click(".next-up button:has-text('Skip for now')")
+    assert "Clear duplicates" in page.locator(".next-up h3").inner_text()
+    # the Review page gets the guide bar too
+    page.click(".step[data-place=review]")
+    page.wait_for_selector(".manage-guide .guide-left.done")
+    assert page.locator(".crumb .back").count() == 1
+    assert not page.errors

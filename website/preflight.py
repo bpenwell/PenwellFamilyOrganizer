@@ -5,6 +5,7 @@
 It reads only files in this repo; it never calls Stripe or AWS.
 """
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -19,7 +20,7 @@ def problems():
         text = (HERE / "site" / page).read_text("utf-8")
         fills = re.findall(r'<span class="fill">\[([^\]]+)\]</span>', text)
         if fills:
-            out.append(f"site/{page}: fill in {', '.join(sorted(set(fills)))}")
+            out.append(f"site/{page}: fill in {', '.join(sorted(set(fills)))} (python3 infra/deploy.py setup)")
     for page in ("index.html", "thanks.html", "account.html", "404.html"):
         text = (HERE / "site" / page).read_text("utf-8")
         missing = [p for p in ("terms.html", "privacy.html", "refunds.html") if p not in text]
@@ -32,10 +33,18 @@ def problems():
                    "(else *.cloudfront.net)")
     if not zone and ("example.com" in (ctx.get("mailFrom") or "example.com") or not ctx.get("mailDomain")):
         out.append("infra/cdk.json: mailFrom + mailDomain for the sender SES verifies (automatic with hostedZoneId)")
-    if not ctx.get("alertEmail"):
-        out.append("infra/cdk.json: alertEmail so the AWS budget alarm reaches someone")
+    if not ctx.get("alertEmail") and not os.environ.get("KINSHELF_ALERT_EMAIL"):
+        out.append("alert email for the AWS budget alarm: the ALERT_EMAIL GitHub repository variable "
+                   "(or alertEmail in infra/cdk.json)")
     if not ctx.get("stripeAutomaticTax"):
         out.append("infra/cdk.json: stripeAutomaticTax is off: no sales tax is added (decide, see PRODUCTION.md)")
+    app_licensing = ROOT / "familyphotos" / "licensing.py"
+    if app_licensing.exists():   # the app's licence check: empty values keep the app in its everything-unlocked mode
+        text = app_licensing.read_text("utf-8")
+        empty = [n for n in ("PUBLIC_KEY_HEX", "SITE_URL") if re.search(rf'^{n}\s*=\s*(""|\'\')', text, re.M)]
+        if empty:
+            out.append(f"familyphotos/licensing.py: {' and '.join(empty)} still empty (the public key "
+                       "`deploy.py secrets` showed, and the site address)")
     return out
 
 

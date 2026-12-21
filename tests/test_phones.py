@@ -8,6 +8,8 @@ import shutil
 import socket
 import threading
 import time
+import urllib.parse
+from datetime import datetime
 
 import pytest
 
@@ -637,6 +639,31 @@ def test_live_photo_clip_goes_with_its_photo_on_another_phone(setup):
     assert by["IMG_0001.JPG"] != "new" and by["IMG_0001.MOV"] != "new" and by["IMG_0001.AAE"] != "new", by
 
 
+def test_reconnect_restarts_the_phone_like_a_replug(monkeypatch):
+    wpd = "::{20D04FE0}\\\\?\\usb#vid_05ac&pid_12a8&mi_00#00008030001a2b3c#{6ac27878-a6fa-4155-ba85-f98f491d4f33}"
+    assert phones.instance_id({"path": wpd}) == "USB\\VID_05AC&PID_12A8\\00008030001A2B3C"
+    assert phones.instance_id({"path": "\\\\?\\usb#vid_05ac&pid_12a8&mi_00#6&2a1b&0&0000#{x}"}) == \
+        "USB\\VID_05AC&PID_12A8&MI_00\\6&2A1B&0&0000"
+    assert phones.instance_id({"path": "", "pnp_id": "USB\\VID_05AC&PID_12A8\\0001"}) == "USB\\VID_05AC&PID_12A8\\0001"
+    assert phones.instance_id({"path": "::{F02C1A0D}"}) == ""
+    dev = {"name": "Apple iPhone", "apple": True, "state": "locked", "path": wpd, "serial": "00008030001a2b3c"}
+    assert phones.UsbSource(dev, "").public()["reconnect"] is True
+
+    monkeypatch.setattr(phones, "usb_supported", lambda: True)
+    scripts, answer = [], ["EXIT 0"]
+    monkeypatch.setattr(phones, "_ps_lines", lambda s, timeout=0: (scripts.append(s), answer)[1])
+    assert "Reconnected" in phones.reconnect(dev)
+    assert "pnputil.exe" in scripts[0] and "/restart-device" in scripts[0] and "-Verb RunAs" in scripts[0]
+    assert '"USB\\VID_05AC&PID_12A8\\00008030001A2B3C"' in scripts[0]
+    for out, words in (("NO The operation was canceled by the user.", "permission"),
+                       ("EXIT 1", "2004"), ("EXIT 3010", "restart the computer"), ("", "didn't answer")):
+        answer[:] = [out] if out else []
+        with pytest.raises(phones.CantImport, match=words):
+            phones.reconnect(dev)
+    with pytest.raises(phones.CantImport, match="plug it back in"):
+        phones.reconnect({"name": "x", "path": "::{F02C1A0D}"})
+
+
 # ------------------------------------------------------------------ two-way progress, parallel uploads
 def test_wifi_phone_and_computer_tell_each_other_where_they_are(wifi):
     lib, rx = wifi
@@ -728,6 +755,66 @@ def test_api_wifi_adds_photos_to_the_library_before_finish(base, tmp_path):
     assert w["in_library"] == 1 and w["on"]
 
 
+SHORTCUTS = "Shortcuts/2607.0.2 CFNetwork/1568 Darwin/24.0.0"
+
+
+def test_wifi_whole_years_with_the_shortcut(wifi, tmp_path):
+    """The iPhone Shortcut: count by year, the page picks years, the Shortcut sends them (no size, no type)."""
+    lib, rx = wifi
+    t = rx.token
+    get = lambda path: json.loads(_req(rx, "GET", f"/{t}/{path}")[1])  # noqa: E731
+    # nothing picked yet: the Shortcut is asked to count every year
+    job = get("job")
+    assert job["do"] == "count" and job["years"][0]["year"] == datetime.now().year
+    assert job["years"][-1] == {"year": 1995, "from": "1995-01-01 00:00:00", "to": "1995-12-31 23:59:59"}
+    assert get("count?year=2025&n=2") == {"ok": True}
+    st, _ = _req(rx, "POST", f"/{t}/count", json.dumps({"year": "2024", "n": "7"}))
+    assert st == 200
+    assert _req(rx, "GET", f"/{t}/count?year=1200&n=3")[0] == 400
+    y = get("years")
+    assert y["counts"] == [{"year": 2025, "count": 2}, {"year": 2024, "count": 7}] and y["plan"] is None
+    # the phone page picks 2025 (a year the Shortcut didn't count is ignored)
+    st, raw = _req(rx, "POST", f"/{t}/years", json.dumps({"years": [2025, 2001]}))
+    assert st == 200 and json.loads(raw)["plan"]["total"] == 2
+    assert _req(rx, "POST", f"/{t}/years", json.dumps({"years": [1999]}))[0] == 400
+    job = get("job")
+    assert job == {"do": "send", "years": [{"year": 2025, "from": "2025-01-01 00:00:00", "to": "2025-12-31 23:59:59"}], "total": 2}
+    # first photo: not here yet, sent without its type or size
+    data = _photo_bytes(tmp_path, "a.jpg", date="2025:05:06 07:08:09")
+    taken = "2025-05-06T07:08:09-07:00"
+    q = f"name=IMG_7001&modified={urllib.parse.quote(taken)}"
+    assert get(f"has?{q}") == {"have": False, "send": "yes"}
+    st, raw = _req(rx, "POST", f"/{t}/upload?{q}", data, {"User-Agent": SHORTCUTS})
+    assert st == 200, raw
+    assert json.loads(raw) == {"outcome": "added", "path": "From phones/iPhone/2025-05/IMG_7001.jpg"}
+    # a second run skips it, also by the photo's own name
+    assert get(f"has?{q}") == {"have": True, "send": "no"}
+    assert get(f"has?name=IMG_7001.JPG&modified={urllib.parse.quote(taken)}") == {"have": True, "send": "no"}
+    assert get(f"has?name=IMG_7001&modified=2025-05-06T07:09:09") == {"have": False, "send": "yes"}
+    # a photo already on the drive (same name, same minute) is skipped too
+    c = lib.conn()
+    fn, taken_at = c.execute("SELECT filename, taken_at FROM photos WHERE taken_at IS NOT NULL LIMIT 1").fetchone()
+    assert get(f"has?name={urllib.parse.quote(os.path.splitext(fn)[0])}&modified={taken_at}") == {"have": True, "send": "no"}
+    # not a photo, even after a look at its first bytes
+    assert _req(rx, "POST", f"/{t}/upload?name=notes", b"hello there")[0] == 415
+    p = get("years")["plan"]
+    assert p["phase"] == "sending" and p["sent"] == 1 and p["have"] == 3 and p["failed"] == 1 and p["label"] == "2025"
+    assert rx.status()["years"]["plan"]["done"] == 5
+    assert get("finished") == {"ok": True}
+    assert get("years")["plan"]["phase"] == "done"
+    # once Finish is pressed the Shortcut skips the rest without sending
+    rx.closing = True
+    assert get(f"has?name=IMG_8000&modified={urllib.parse.quote(taken)}") == {"have": True, "send": "no", "stopped": True}
+
+
+def test_sniff_ext():
+    assert phones.sniff_ext(b"\xff\xd8\xff\xe1") == ".jpg"
+    assert phones.sniff_ext(b"\x00\x00\x00\x18ftypheic") == ".heic"
+    assert phones.sniff_ext(b"\x00\x00\x00\x14ftypqt  ") == ".mov"
+    assert phones.sniff_ext(b"\x00\x00\x00\x18ftypisom") == ".mp4"
+    assert phones.sniff_ext(b"hello") == ""
+
+
 # ------------------------------------------------------------------ why a phone on the cable isn't ready
 IPHONE = '{"t":"device","name":"Apple iPhone","type":"Portable Media Player","path":"::{20D04FE0}\\\\\\\\?\\\\usb#vid_05ac&pid_12a8&mi_00#6&2a1b&0&0000#{6ac27878}",%s}'
 
@@ -812,3 +899,12 @@ def test_device_script_does_not_skip_storages_or_errors():
     s = phones.PS_DEVICES
     assert "continue" not in s.split("function Look", 1)[1].split("foreach ($dev", 1)[0]  # every storage is tried
     assert "$r.error = " in s and "$one.error = " in s and "Win32_PnPEntity" in s and "Start-Sleep" in s
+
+
+def test_an_iphone_windows_only_lists_as_a_usb_device_can_be_reconnected():
+    look = phones.parse_look(['{"t":"pnp","name":"Apple Mobile Device USB Composite Device","id":"USB\\\\VID_05AC&PID_12A8\\\\00008030001A2B3C","cls":"USB","service":"usbccgp","code":0}',
+                              '{"t":"pnp","name":"Apple iPhone","id":"USB\\\\VID_05AC&PID_12A8&MI_00\\\\7&1","cls":"WPD","service":"","code":28}',
+                              '{"t":"end"}'])
+    d = look["devices"][0]
+    assert d["state"] == "nodriver" and d["pnp_id"] == "USB\\VID_05AC&PID_12A8\\00008030001A2B3C"
+    assert phones.UsbSource(d, "").public()["reconnect"] is True

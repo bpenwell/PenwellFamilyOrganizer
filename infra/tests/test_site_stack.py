@@ -120,3 +120,25 @@ def test_waitlist_table():
     t.has_resource_properties("AWS::Lambda::Function", {"Environment": {"Variables": Match.object_like({
         "KINSHELF_WAITLIST_TABLE": Match.any_value()})}})
     t.has_output("WaitlistTableName", {})
+
+
+def test_link_previews_get_the_full_address():
+    from handdowndrive_infra.site_stack import page_with_site_url, sitemap
+    html = '<head><meta property="og:image" content="/assets/og.png"></head>'
+    out = page_with_site_url(html, "https://k.example")
+    assert 'content="https://k.example/assets/og.png"' in out and 'rel="canonical" href="https://k.example/"' in out
+    assert "<loc>https://k.example/privacy.html</loc>" in sitemap("https://k.example")
+    # the pictures the pages point at are in the repo (they used to be git-ignored along with photos)
+    assets = Path(__file__).resolve().parents[2] / "website" / "site" / "assets"
+    assert (assets / "og.png").exists() and (assets / "apple-touch-icon.png").exists()
+    html = (assets.parent / "index.html").read_text("utf-8")
+    assert 'content="/assets/og.png"' in html   # the form page_with_site_url rewrites
+
+
+def test_alert_email_can_come_from_a_github_variable(monkeypatch):
+    monkeypatch.setenv("KINSHELF_ALERT_EMAIL", "me@example.com")
+    make().resource_count_is("AWS::Budgets::Budget", 1)
+
+
+def test_api_function_name_is_an_output():
+    make().has_output("ApiFunctionName", {})

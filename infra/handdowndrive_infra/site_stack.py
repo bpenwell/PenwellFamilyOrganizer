@@ -10,6 +10,7 @@
 No API Gateway, NAT, load balancer, VPC or always-on server: every piece is pay-per-use, and most
 of it sits inside the AWS always-free allowances. See infra/README.md for the cost estimate.
 """
+import os
 from pathlib import Path
 
 import aws_cdk as cdk
@@ -33,6 +34,24 @@ from constructs import Construct
 
 WEBSITE = Path(__file__).resolve().parents[2] / "website"
 LOCAL_ONLY_PAGES = ["mock-checkout.html", "dev-inbox.html"]
+# pages search engines should list (the rest are for buyers, or are errors)
+PUBLIC_PAGES = ["", "privacy.html", "terms.html", "refunds.html"]
+
+
+def page_with_site_url(text, site_url):
+    """index.html as deployed: link previews (Facebook, iMessage, Slack) need the full address of og:image,
+    and search engines a canonical address."""
+    text = text.replace('content="/assets/og.png"', f'content="{site_url}/assets/og.png"')
+    if 'rel="canonical"' not in text:
+        text = text.replace("</head>", f'<link rel="canonical" href="{site_url}/">\n'
+                                       f'<meta property="og:url" content="{site_url}/">\n</head>', 1)
+    return text
+
+
+def sitemap(site_url):
+    urls = "".join(f"  <url><loc>{site_url}/{p}</loc></url>\n" for p in PUBLIC_PAGES)
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls + "</urlset>\n")
 
 
 class HandDownDriveSiteStack(cdk.Stack):
@@ -185,7 +204,14 @@ class HandDownDriveSiteStack(cdk.Stack):
 
         s3deploy.BucketDeployment(
             self, "Deploy",
-            sources=[s3deploy.Source.asset(str(WEBSITE / "site"), exclude=LOCAL_ONLY_PAGES)],
+            sources=[
+                s3deploy.Source.asset(str(WEBSITE / "site"), exclude=LOCAL_ONLY_PAGES + ["index.html", "robots.txt"]),
+                s3deploy.Source.data("index.html", page_with_site_url(
+                    (WEBSITE / "site" / "index.html").read_text("utf-8"), site_url)),
+                s3deploy.Source.data("sitemap.xml", sitemap(site_url)),
+                s3deploy.Source.data("robots.txt", (WEBSITE / "site" / "robots.txt").read_text("utf-8").rstrip()
+                                     + f"\nSitemap: {site_url}/sitemap.xml\n"),
+            ],
             destination_bucket=bucket,
             distribution=dist,
             distribution_paths=["/*"],
@@ -198,7 +224,9 @@ class HandDownDriveSiteStack(cdk.Stack):
                               if zone and mail_domain == domain else ses.Identity.domain(mail_domain))
 
         # ---- cost alarm (AWS Budgets: the first two budgets are free) ----
-        if ctx("alertEmail"):
+        # personal, so it can stay out of the public repo: the ALERT_EMAIL repository variable reaches it this way
+        alert_email = ctx("alertEmail") or os.environ.get("KINSHELF_ALERT_EMAIL", "")
+        if alert_email:
             limit = float(ctx("monthlyBudgetUsd", 5))
             budgets.CfnBudget(
                 self, "Budget",
@@ -210,12 +238,13 @@ class HandDownDriveSiteStack(cdk.Stack):
                         notification=budgets.CfnBudget.NotificationProperty(
                             notification_type=kind, comparison_operator="GREATER_THAN", threshold=pct),
                         subscribers=[budgets.CfnBudget.SubscriberProperty(
-                            subscription_type="EMAIL", address=ctx("alertEmail"))])
+                            subscription_type="EMAIL", address=alert_email)])
                     for kind, pct in (("ACTUAL", 80), ("FORECASTED", 100))])
 
         cdk.Tags.of(self).add("app", "handdowndrive")
         cdk.CfnOutput(self, "SiteUrlOut", value=site_url)
         cdk.CfnOutput(self, "CloudFrontDomain", value=dist.distribution_domain_name)
         cdk.CfnOutput(self, "StripeWebhookUrl", value=f"{site_url}/api/stripe/webhook")
+        cdk.CfnOutput(self, "ApiFunctionName", value=fn.function_name)   # deploy.py restarts it after a secret changes
         cdk.CfnOutput(self, "TableName", value=table.table_name)
         cdk.CfnOutput(self, "WaitlistTableName", value=waitlist_table.table_name)

@@ -17,6 +17,7 @@ Kinshelf is now called Hand-Down Drive, a name that says what it is for: a famil
 - The README.txt written into a new drive's _PhotoLibrary folder now says to open HandDownDrive.exe (or Kinshelf.exe, Family Photos.exe on older copies).
 - Pictures sharpened with AI are now marked "Hand-Down Drive (Edited with AI)" in their file details.
 - Older copies running at the same time are still found and closed after an update, whatever they are called.
+- New Manage › More tools › Product key: paste the key from your purchase email and it's checked on this computer, with no account and no internet. Nothing is locked yet: until product keys go on sale everything stays unlocked, and the page lets you turn that off to see what a family without a key would see.
 
 ## 2.10.0 — 2026-12-21
 
