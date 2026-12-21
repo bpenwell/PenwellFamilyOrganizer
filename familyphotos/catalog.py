@@ -356,6 +356,7 @@ class Library:
         rows = c.execute(
             "SELECT t.name, COUNT(pt.photo_id) AS n, p.birth_date, p.aliases, p.relation"
             " FROM tags t LEFT JOIN photo_tags pt ON pt.tag_id=t.id AND pt.status!='rejected'"
+            " AND NOT EXISTS (SELECT 1 FROM photos lp WHERE lp.id=pt.photo_id AND lp.status IN ('missing','archived'))"
             " LEFT JOIN people p ON p.name = t.name COLLATE NOCASE"
             " WHERE t.grp='People' GROUP BY t.id ORDER BY n DESC, t.name"
         ).fetchall()
