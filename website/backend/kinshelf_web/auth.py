@@ -13,9 +13,9 @@ EMAIL_RE = re.compile(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$")
 
 
 def normalize_email(email):
-    email = (email or "").strip().lower()
+    email = email.strip().lower() if isinstance(email, str) else ""
     if len(email) > 254 or not EMAIL_RE.match(email):
-        raise ValueError("That doesn't look like an email address")
+        raise ValueError("That doesn't look like a full email address. It should look like name@example.com.")
     return email
 
 

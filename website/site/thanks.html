@@ -17,10 +17,11 @@
 <nav><a href="/#pricing">Price</a><a href="account.html">Your keys</a></nav></div></header>
 <main id="main" class="page">
   <div class="narrow panel" style="text-align:center">
-    <span class="kicker">Pre-order confirmed</span>
+    <span class="kicker" id="th-kicker">Your order</span>
     <h1 id="th-title">Thank you!</h1>
     <p id="th-text" role="status">Checking your payment…</p>
-    <p><a class="btn" href="account.html">Your keys page</a></p>
+    <p id="th-keys" class="hidden"><a class="btn" href="account.html">Your keys page</a></p>
+    <p class="fine">Something not right? Reply to the email we send you, or see <a href="refunds.html">Refunds</a>.</p>
     <p class="fine hidden" id="th-dev">Local test: the email is in the <a href="/dev-inbox.html">mock mailbox</a>.</p>
   </div>
 </main>
@@ -30,7 +31,13 @@
   const sid = new URLSearchParams(location.search).get("session");
   const text = document.getElementById("th-text");
   if (location.port) document.getElementById("th-dev").classList.remove("hidden");
-  if (!sid) { text.textContent = "Your product key is on its way by email."; return; }
+  const keysPage = () => document.getElementById("th-keys").classList.remove("hidden");
+  if (!sid) {
+    document.getElementById("th-title").textContent = "Looking for your key?";
+    text.textContent = "It's in the email we sent when you paid. Your keys page can send you a link to it too.";
+    keysPage();
+    return;
+  }
   for (let i = 0; i < 15; i++) {
     try {
       const r = await fetch("/api/checkout/status?session=" + encodeURIComponent(sid));
@@ -42,16 +49,23 @@
             sessionStorage.setItem("handdowndrive-counted", sid);
             kTrack("purchase_completed", { tier: o.tier, drive: o.drive || null, revenue: (o.amount || 0) / 100, currency: (o.currency || "usd").toUpperCase() });
           }
+          document.getElementById("th-kicker").textContent = o.presale && !o.drive ? "Pre-order confirmed" : "Order confirmed";
           const ship = "We're setting up your drive now and will email the tracking number when it ships.";
-          text.textContent = o.drive && !o.tier ? `Thank you! ${ship} The confirmation went to ${o.email}.`
-            : `We emailed your product key to ${o.email}, with a link to your keys page, where you can send keys to family.${o.drive ? " " + ship : ""}`;
+          const key = (o.emailed ? `We emailed your product key to ${o.email}, with the steps to use it.`
+            : `Your product key is on its way to ${o.email}. It can take a little while.`)
+            + (o.family_keys ? " Your keys page is where you send keys to family." : "");
+          text.textContent = !o.tier ? `${ship} The confirmation ${o.emailed ? "went" : "is on its way"} to ${o.email}.`
+            : `${key}${o.drive ? " " + ship : ""} Don't see it in a few minutes? Check your spam folder.`;
+          if (o.tier) keysPage();
           return;
         }
       }
     } catch (e) { /* keep trying */ }
     await new Promise((ok) => setTimeout(ok, 2000));
   }
-  text.textContent = "Your payment went through. The email with your key can take a few minutes; check spam too. Nothing after an hour? Ask for a new link on your keys page.";
+  text.textContent = "We're still waiting to hear from the payment company. If you paid, your email is coming and you don't need to pay again. "
+    + "Check your spam folder too. Nothing after an hour? Ask for a link on your keys page.";
+  keysPage();
 })();
 </script>
 <footer><div class="wrap"><span>© Hand-Down Drive</span><span><a href="/">Home</a> · <a href="/#faq">Help</a> · <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a> · <a href="refunds.html">Refunds</a></span></div></footer>

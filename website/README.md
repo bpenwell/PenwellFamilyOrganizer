@@ -161,6 +161,7 @@ The webhook (`/api/stripe/webhook`, checked with `Stripe-Signature`: HMAC-SHA256
 | `checkout.session.completed` (paid) / `checkout.session.async_payment_succeeded` | the order is fulfilled once: licence key + keys-page link by email; the email typed on Stripe's page wins |
 | `charge.refunded` (full refund) | that order's key is revoked, a refund email goes out; if it was the buyer's last key, the family keys they gave are revoked too |
 | `charge.dispute.closed` (lost) | same as a refund, without the email |
+| any event, when an email can't be sent | answers 500, so Stripe sends the event again later; only the emails still missing (`emails_left` on the order) are tried, the key is made once |
 | anything else, or the other mode (test vs live) | acknowledged and ignored |
 
 Settings (environment variables; secrets come from SSM in AWS):
@@ -171,7 +172,8 @@ Settings (environment variables; secrets come from SSM in AWS):
 | `STRIPE_SECRET_KEY` | `sk_test_…` / `sk_live_…`, or a restricted key with Checkout Sessions write. SSM: `<prefix>/stripe-secret-key` |
 | `STRIPE_WEBHOOK_SECRET` | `whsec_…` of the webhook endpoint. SSM: `<prefix>/stripe-webhook-secret` |
 | `STRIPE_PRODUCTS` | only the ones that differ from the defaults `personal=kinshelf_personal,family=kinshelf_family,drive-2tb=handdown_drive_2tb,drive-5tb=handdown_drive_5tb` |
-| `KINSHELF_ORDERS_EMAIL` | who sets up and ships drives: gets one email per paid drive order, with the address |
+| `KINSHELF_SUPPORT_EMAIL` | where replies to our emails go (Reply-To); every email invites a reply and the sending address has no mailbox. SSM: `<prefix>/support-email` |
+| `KINSHELF_ORDERS_EMAIL` | who sets up and ships drives: gets one email per paid drive order, with the address, and a DON'T SHIP one if it's refunded. SSM: `<prefix>/orders-email`; the support email if unset |
 | `STRIPE_AUTOMATIC_TAX` | `1` to add sales tax / VAT with Stripe Tax (needs a tax registration first) |
 | `STRIPE_PROMO_CODES` | `1` to show "Add promotion code" on Stripe's page |
 

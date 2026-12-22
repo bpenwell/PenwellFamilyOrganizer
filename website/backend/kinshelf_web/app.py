@@ -32,6 +32,7 @@ Routes (all JSON):
 import hmac
 import json
 import time
+import traceback
 import urllib.parse
 
 from . import ai_prompt, auth, emails, licence, waitlist
@@ -118,6 +119,9 @@ class App:
             return self._json(e.status, {"error": e.message})
         except ValueError as e:
             return self._json(400, {"error": str(e)})
+        except Exception:   # still JSON, so the page can say something; a 500 also makes Stripe send its event again
+            traceback.print_exc()
+            return self._json(500, {"error": "Something went wrong on our side. Please try again in a minute."})
 
     @staticmethod
     def _json(status, data):
@@ -180,6 +184,7 @@ class App:
 
     def _summary(self, user):
         out = {"email": user["email"], "role": user["role"], "presale": bool(self.s.tiers.get("presale")),
+               "download_url": (self.s.tiers.get("viewer") or {}).get("download_url", ""),
                "keys": [{k: lic.get(k) for k in ("id", "key", "tier", "issued", "revoked")}
                         for lic in user.get("licences", [])]}
         owner = user if user["role"] == "owner" else self.store.get_user(user.get("owner", ""))
@@ -233,7 +238,9 @@ class App:
             raise ApiError(404, "No such order")
         name, _, domain = o["email"].partition("@")
         return {"status": o["status"], "tier": o["tier"], "drive": o.get("drive"), "email": f"{name[:2]}…@{domain}",
-                "amount": o.get("amount"), "currency": self.s.tiers["currency"]}
+                "amount": o.get("amount"), "currency": self.s.tiers["currency"],
+                "presale": bool(self.s.tiers.get("presale")), "emailed": not o.get("emails_left"),
+                "family_keys": self._tier(o["tier"])["invites"] if o["tier"] else 0}
 
     def stripe_webhook(self, req):
         """Stripe events. Paid Checkout -> keys by email (once). A full refund or a lost dispute -> that
@@ -302,7 +309,7 @@ class App:
         order = self._order_for_payment(payment_intent)
         if not order:
             return {"received": True, "ignored": "unknown payment"}
-        if order.get("status") != "fulfilled":
+        if order.get("status") not in ("fulfilled", "pending"):   # pending: refunded before its key could be made
             return {"received": True}
         self.take_back_order(order, why)
         return {"received": True}
@@ -311,14 +318,21 @@ class App:
         """Refunded or charged back: revoke the key this order made. If that was the buyer's last key,
         the family keys they gave are revoked too and the plan ends."""
         order["status"] = why
-        self.store.put_order(order)
         tier, drive = self._order_parts(order)
+        stop_shipping = bool(drive) and order.get("ship_status", "to_set_up") == "to_set_up"
+        if stop_shipping:
+            order["ship_status"] = "cancelled"
+        self.store.put_order(order)
+        if stop_shipping:
+            self._tell_shipper(*emails.drive_dont_ship(self.s, drive, order))
         if not tier:  # a drive on its own: no key to take back
             if why == "refunded":
                 self.mail.send(order["email"], *emails.refunded(self.s, None, drive))
             return
         user = self.store.get_user(order["email"])
-        if not user:
+        if not user:   # refunded before the key was made
+            if why == "refunded":
+                self.mail.send(order["email"], *emails.refunded(self.s, tier, drive))
             return
         for lic in user.get("licences", []):
             if lic.get("order") == order["id"] and not lic.get("revoked"):
@@ -359,44 +373,84 @@ class App:
         return {"ok": True}
 
     def fulfill(self, order_id):
-        """Paid: email the buyer a licence key and their keys-page link, and for a drive, the order to set up
-        and ship (to the buyer, and to KINSHELF_ORDERS_EMAIL). Runs once per order."""
+        """Paid: make the key once, then send its emails: the key with the keys-page link, and for a drive, the
+        order to set up and ship (to the buyer, and to who ships). An email that can't be sent stays in the
+        order's `emails_left`, and the 500 makes Stripe send its event again, which tries only those."""
         order = self.store.get_order(order_id)
-        if not order or not self.store.claim_order(order_id):
+        if not order:
             return False
-        tier, drive = self._order_parts(order)
-        email = order["email"]
-        user = self.store.get_user(email)
-        self._track_sale(order, tier, drive, repeat=bool(user and user["role"] == "owner"))
-        if drive:
+        first = self.store.claim_order(order_id)
+        if first:
             order = self.store.get_order(order_id)
+            try:
+                self._grant(order)
+            except Exception:
+                order["status"] = "pending"   # paid but no key yet: the next try starts over
+                self.store.put_order(order)
+                raise
+        elif order.get("status") != "fulfilled":
+            return False   # refunded meanwhile
+        self._send_order_emails(order)
+        return first
+
+    def _grant(self, order):
+        tier, drive = self._order_parts(order)
+        user = self.store.get_user(order["email"])
+        repeat = bool(user and user["role"] == "owner")
+        left = (["drive"] if drive else []) + (["ship"] if drive else []) + (["key"] if tier else [])
+        if drive:
             order["ship_status"] = "to_set_up"
-            self.store.put_order(order)
-            self.mail.send(email, *emails.drive_ordered(self.s, drive, tier, order))
-            if self.s.orders_email:
-                self.mail.send(self.s.orders_email, *emails.drive_to_ship(self.s, drive, tier, order))
-        if not tier:
-            return True
-        if user and user["role"] == "member":
-            # a family member bought their own: leave the old family (its key goes back to that family)
-            self._detach(user)
-            self._revoke_all(user)
-            user.update(role="owner", tier=None, invites_allowed=0, members=[])
-            user.pop("owner", None)
-        if user:
-            if tier["invites"] >= user.get("invites_allowed", 0) or not user.get("tier"):
-                user.update(tier=tier["id"], invites_allowed=tier["invites"])   # keep the bigger plan
-            user.setdefault("orders", []).append(order_id)
-            key = self._issue(user, tier, "owner", order=order_id)
+        if tier and not any(lic.get("order") == order["id"] for lic in (user or {}).get("licences", [])):
+            if user and user["role"] == "member":
+                # a family member bought their own: leave the old family (its key goes back to that family)
+                self._detach(user)
+                self._revoke_all(user)
+                user.update(role="owner", tier=None, invites_allowed=0, members=[])
+                user.pop("owner", None)
+            if user:
+                if tier["invites"] >= user.get("invites_allowed", 0) or not user.get("tier"):
+                    user.update(tier=tier["id"], invites_allowed=tier["invites"])   # keep the bigger plan
+                order["added"] = True   # an earlier key is on this email: "was added" instead of a welcome
+            else:
+                user = self._new_user(order["email"], "owner", tier=tier["id"], invites_allowed=tier["invites"],
+                                      members=[])
+            user.setdefault("orders", []).append(order["id"])
+            self._issue(user, tier, "owner", order=order["id"])
             self.store.put_user(user)
-            self.mail.send(email, *emails.purchase_added(self.s, tier, key, self._link(user)))
-            return True
-        user = self._new_user(email, "owner", tier=tier["id"], invites_allowed=tier["invites"], members=[],
-                              orders=[order_id])
-        key = self._issue(user, tier, "owner", order=order_id)
-        self.store.put_user(user)
-        self.mail.send(email, *emails.welcome(self.s, tier, email, key, self._link(user)))
-        return True
+        order["emails_left"] = left
+        self.store.put_order(order)
+        self._track_sale(order, tier, drive, repeat=repeat)
+
+    def _send_order_emails(self, order):
+        tier, drive = self._order_parts(order)
+        failed = None
+        for name in list(order.get("emails_left") or []):
+            try:
+                if name == "drive":
+                    self.mail.send(order["email"], *emails.drive_ordered(self.s, drive, tier, order))
+                elif name == "ship":
+                    self._tell_shipper(*emails.drive_to_ship(self.s, drive, tier, order))
+                elif name == "key":
+                    user = self.store.get_user(order["email"]) or {}
+                    key = next((lic["key"] for lic in user.get("licences", [])
+                                if lic.get("order") == order["id"] and not lic.get("revoked")), None)
+                    if key:
+                        text = emails.purchase_added if order.get("added") else emails.welcome
+                        self.mail.send(order["email"], *text(self.s, tier, key, self._link(user)))
+            except Exception as e:
+                failed = e
+                print(f"order {order['id']}: the {name} email wasn't sent: {type(e).__name__}: {e}", flush=True)
+                continue
+            order["emails_left"].remove(name)
+            self.store.put_order(order)
+        if failed:
+            raise failed
+
+    def _tell_shipper(self, subject, text):
+        if self.s.orders_email:
+            self.mail.send(self.s.orders_email, subject, text)
+        else:
+            print(f"NOBODY WAS TOLD: {subject}. Set KINSHELF_ORDERS_EMAIL or <prefix>/orders-email", flush=True)
 
     def _track_sale(self, order, tier, drive, repeat):
         cents = order.get("amount", self._price(tier, drive))
@@ -420,9 +474,9 @@ class App:
         now = time.time()
         # same answer whether or not the email has keys; at most one email per 10 minutes
         if user and user.get("link_sent", 0) + LINK_GAP < now:
-            user["link_sent"] = int(now)
-            self.store.put_user(user)
             self.mail.send(email, *emails.sign_in_link(self.s, email, self._link(user)))
+            user["link_sent"] = int(now)   # after sending, so a failed email can be asked for again right away
+            self.store.put_user(user)
         return {"ok": True}
 
     def open_session(self, req):
@@ -456,17 +510,23 @@ class App:
             raise ApiError(409, "That person already has a key from you")
         if len(owner.get("members", [])) >= owner.get("invites_allowed", 0):
             raise ApiError(409, "Every key on your plan is in use. Take one back to give it to someone else.")
-        if self.store.get_user(email):
+        member = self.store.get_user(email)
+        if member and (member["role"] != "owner" or any(not lic.get("revoked") for lic in member.get("licences", []))):
             raise ApiError(409, "That email already has its own Hand-Down Drive key")
-        member = self._new_user(email, "member", owner=owner["email"])
-        if not self.store.create_user(member):
-            raise ApiError(409, "That email already has its own Hand-Down Drive key")
+        if member:   # they were refunded earlier, so no key works any more: they may join a family
+            member.update(role="member", owner=owner["email"])
+            for k in ("tier", "invites_allowed", "members"):
+                member.pop(k, None)
+        else:
+            member = self._new_user(email, "member", owner=owner["email"])
+            if not self.store.create_user(member):
+                raise ApiError(409, "That email already has its own Hand-Down Drive key")
         key = self._issue(member, self._tier(owner["tier"]), "family", by=owner["email"])
         member["key_sent"] = int(time.time())
         self.store.put_user(member)
         owner.setdefault("members", []).append(email)
         self.store.put_user(owner)
-        self.mail.send(email, *emails.invite(self.s, owner["email"], email, key, self._link(member)))
+        self._send_family_key(owner, member, key)
         self.analytics.capture("family_key_sent", licence.new_id(), {   # a throwaway id: no email
             "tier": owner["tier"], "keys_used": len(owner["members"]), "keys_allowed": owner.get("invites_allowed", 0)})
         return self._summary(owner)
@@ -489,9 +549,18 @@ class App:
             raise ApiError(409, "That key was taken back")
         member["key_sent"] = int(now)
         self.store.put_user(member)
-        self.mail.send(member["email"], *emails.invite(self.s, owner["email"], member["email"], key,
-                                                       self._link(member)))
+        self._send_family_key(owner, member, key)
         return self._summary(owner)
+
+    def _send_family_key(self, owner, member, key):
+        try:
+            self.mail.send(member["email"], *emails.invite(self.s, owner["email"], key, self._link(member)))
+        except Exception:
+            traceback.print_exc()
+            member["key_sent"] = 0   # "Send again" works right away
+            self.store.put_user(member)
+            raise ApiError(503, "Their key is ready, but the email didn't go out. Refresh this page, then press "
+                                "Send again next to their name.")
 
     def uninvite(self, req):
         owner = self._owner(req)

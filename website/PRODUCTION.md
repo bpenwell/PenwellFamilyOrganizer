@@ -1,5 +1,7 @@
 # Going live: what's done and what's left
 
+The day itself, in order, with checks and how to undo each step: [LAUNCH-DAY.md](LAUNCH-DAY.md).
+
 `python website/preflight.py` lists the file-level items below that are still open.
 
 ## Done
@@ -56,7 +58,8 @@ Before selling drives:
    there now are placeholders that leave room for the drive, shipping and Stripe's fee).
 2. **Run `stripe_setup.py` again**: it makes the drive products (`handdown_drive_2tb`, `handdown_drive_5tb`,
    tax code "General - Tangible Goods").
-3. **Set `KINSHELF_ORDERS_EMAIL`** to whoever sets up and ships.
+3. **Set who ships**: the SSM parameter `/handdowndrive/orders-email` (or `support-email`, used when it's missing;
+   see LAUNCH-DAY.md). Without either, a paid drive order tells nobody.
 4. **Shipping and returns**: the refunds page promises 30-day returns and a replacement for a broken drive;
    change it if that isn't the plan. Sales tax on goods shipped to a state usually applies there: tell the
    accountant drives are part of it.
