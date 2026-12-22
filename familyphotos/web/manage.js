@@ -17,7 +17,16 @@ const manageSkipped = new Set();  // "Skip for now" lasts until the app is reloa
 // A small ⓘ that explains something on hover, on focus (keyboard) and on tap.
 function infoTip(text, label = 'What is this?') {
   const tip = h('span', { class: 'info-tip', tabindex: '0', role: 'note', 'aria-label': `${label} ${text}`, 'data-tip': text }, 'i');
-  tip.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); tip.classList.toggle('show'); });
+  // the bubble stays inside the window: moved sideways near an edge, and under the ⓘ near the top
+  const place = () => {
+    const r = tip.getBoundingClientRect(), w = Math.min(304, window.innerWidth - 16);
+    const x = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+    tip.style.setProperty('--tip-x', `${Math.round(x - r.left)}px`);
+    tip.classList.toggle('below', r.top < 190);
+  };
+  tip.addEventListener('pointerenter', place);
+  tip.addEventListener('focus', place);
+  tip.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); place(); tip.classList.toggle('show'); });
   tip.addEventListener('blur', () => tip.classList.remove('show'));
   tip.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); e.preventDefault(); } });
   return tip;
@@ -240,6 +249,7 @@ function manageHub(v) {
     moreBox.addEventListener('toggle', () => PREF.set('moreTools', moreBox.open));
     const doneCount = steps.filter((st) => stepLeft(st, m) === 0).length;
     put(box,
+      typeof window.viewerNote === 'function' ? window.viewerNote() : null,
       nextUpCard(m, prog, () => draw(manageSummary)),
       h('h3', { class: 'manage-group' }, 'Your checklist',
         h('span', { class: 'muted small manage-count' }, `${doneCount} of ${steps.length} done`),
@@ -250,7 +260,7 @@ function manageHub(v) {
       moreBox);
   };
   draw(manageSummary);
-  loadManageSummary().then((m) => {
+  Promise.all([loadManageSummary(), typeof licenceStatus === 'function' ? licenceStatus() : null]).then(([m]) => {
     if (S.view !== 'manage' || S.tool || !box.isConnected) return;
     draw(m);
   }).catch(() => {});

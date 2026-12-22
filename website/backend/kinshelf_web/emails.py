@@ -10,11 +10,14 @@ def _presale(s):
         return ""
     return ("\nThis is a pre-order. Until the paid version comes out, the free Hand-Down Drive does everything,\n"
             "so there is nothing to type in yet. When it comes out, paste this key into Hand-Down Drive\n"
-            "(Help > Enter product key). Changed your mind before then? Reply and we refund in full.\n")
+            "(Manage > Enter a key). Changed your mind before then? Reply and we refund in full.\n")
 
 
-def _key_block(key):
-    return f"Your product key (copy all of it, from KS1 to the end):\n\n{key}\n"
+def _key_block(s, key):
+    how = "" if s.tiers.get("presale") else \
+        ("\nTo use it: open Hand-Down Drive, go to Manage, press \"Enter a key\" and paste it.\n"
+         f"Don't have the app on this computer yet? Get it at {s.site_url}\n")
+    return f"Your product key (copy all of it, from KS1 to the end):\n\n{key}\n{how}"
 
 
 def welcome(s, tier, email, key, link):
@@ -23,7 +26,7 @@ def welcome(s, tier, email, key, link):
         f"\nYour keys page, if you ever need the key again:\n{_keys_page(s, link)}\n"
     return (f"Your Hand-Down Drive {tier['name']} key", f"""Thank you for buying Hand-Down Drive {tier['name']}.
 
-{_key_block(key)}
+{_key_block(s, key)}
 The key works on {tier.get('pcs', 2)} of your computers. No account, no password: Hand-Down Drive checks
 the key on your computer and never sends your photos anywhere.
 {invites}{_presale(s)}
@@ -34,7 +37,7 @@ That page link works for 7 days; the page can email you a fresh one any time.
 def purchase_added(s, tier, key, link):
     return (f"Your Hand-Down Drive {tier['name']} key", f"""Thank you! Hand-Down Drive {tier['name']} was added for this email.
 
-{_key_block(key)}
+{_key_block(s, key)}
 All your keys and family invites: {_keys_page(s, link)}
 {_presale(s)}""")
 
@@ -46,7 +49,7 @@ Hand-Down Drive shows the family photos on your copy of the drive the way the ph
 by year, by person, by place, with search. Nothing is uploaded. Anyone can look for free;
 this key also lets you organize: name faces, tag, fix dates and clean up duplicates.
 
-{_key_block(key)}
+{_key_block(s, key)}
 Get Hand-Down Drive: {s.tiers.get('viewer', {}).get('download_url', s.site_url)}
 Your keys page, if you need the key again: {_keys_page(s, link)}
 {_presale(s)}""")

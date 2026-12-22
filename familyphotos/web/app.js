@@ -4,13 +4,6 @@
 // ---------------------------------------------------------------- helpers
 const $ = (sel, el = document) => el.querySelector(sel);
 
-// A small ⓘ that explains something on hover or keyboard focus, so pages can stay short and the photos stay
-// in front. The text is also the title (for screen readers and as a fallback) — keep it to a few sentences.
-function infoTip(text, opts = {}) {
-  return h('span', { class: 'info-tip' + (opts.right ? ' right' : ''), tabindex: 0, role: 'img', 'aria-label': text },
-    h('span', { 'aria-hidden': 'true' }, 'i'),
-    h('span', { class: 'tip-bubble', role: 'tooltip', 'aria-hidden': 'true' }, text));
-}
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -198,6 +191,7 @@ const mediaSrc = (id, thumb) => {
 let toastTimer;
 // toast(msg) for a note; toast(msg, error) for a problem: it stays longer and has a "Copy error details" button
 function toast(msg, err) {
+  if (err && err.status === 402) return;  // the product key dialog is already saying it (licence.js)
   const t = $('#toast');
   t.textContent = msg;
   t.classList.toggle('has-error', !!err);
@@ -225,7 +219,7 @@ window.addEventListener('unhandledrejection', (e) => {
   toast(`Something didn't work: ${err.message || err}`, err instanceof Error ? err : null);
 });
 async function guard(fn) {
-  try { return await fn(); } catch (e) { toast(e.message, e); console.error(e); }
+  try { return await fn(); } catch (e) { toast(e.message, e); if (e.status !== 402) console.error(e); }
 }
 
 // Everything needed to find a problem (stack trace, version, jobs, what held the catalog, the log), copied

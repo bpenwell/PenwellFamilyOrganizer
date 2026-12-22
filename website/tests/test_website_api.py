@@ -589,3 +589,17 @@ def test_stripe_paid_drive_order_keeps_the_address():
     assert post_event(app, refund(amount=11900, refunded=11900))[0] == 200
     assert app.store.get_order(d["session"])["status"] == "refunded"
     assert "refund" in last_mail(app, "o@example.com")["subject"]
+
+
+def test_key_email_says_where_the_key_goes():
+    """After the pre-order the welcome email had a key and not a word about what to do with it."""
+    from types import SimpleNamespace
+
+    from kinshelf_web import emails
+
+    tier = {"name": "Personal", "invites": 0, "pcs": 2}
+    for presale in (True, False):
+        s = SimpleNamespace(site_url="https://example.com", tiers={"presale": presale, "viewer": {}})
+        for _, body in (emails.welcome(s, tier, "a@example.com", "KS1.a.b", "L"), emails.purchase_added(s, tier, "KS1.a.b", "L"),
+                        emails.invite(s, "a@example.com", "b@example.com", "KS1.a.b", "L")):
+            assert "Enter a key" in body and "Help >" not in body

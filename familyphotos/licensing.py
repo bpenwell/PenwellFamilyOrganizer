@@ -23,6 +23,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -51,8 +52,17 @@ FREE_POSTS = {
     "/api/vault/unlock", "/api/vault/lock",
     "/api/clone/start",  # copies the drive for family: this library is only read, and copies run the free Viewer
     "/api/licence/key", "/api/licence/remove", "/api/licence/override", "/api/licence/refresh",
+    "/api/phones/wifi/stop",  # like the jobs: something running can always be stopped, key or no key
 }
 FREE_PREFIXES = ("/api/jobs/",)
+# POSTs that only look when asked to (a preview or a count, nothing saved), and change the library otherwise.
+# Pages make some of these by themselves (Events looks for mixed-up events), so they never ask for a key.
+LOOKS_ONLY = {
+    "/api/events/regroup": lambda b: not b.get("apply"),
+    "/api/claude/cleanup": lambda b: not b.get("apply"),
+    "/api/ai/cleanup": lambda b: not b.get("apply"),
+    "/api/merge": lambda b: bool(b.get("dry_run", True)),
+}
 
 _lock = threading.Lock()
 _refreshing = False
@@ -94,8 +104,25 @@ def _unb64(s: str) -> bytes:
     return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
 
 
+# what mail programs and word processors put into or around a key: invisible characters, "> " in front of a
+# quoted line, and dashes made longer
+_NOT_KEY = str.maketrans({**dict.fromkeys("\u200b\u200c\u200d\u2060\ufeff\u00ad\u200e\u200f>*", None),
+                          "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2212": "-", "\u2014": "--"})
+# a signature is 64 bytes, so 86 characters: whatever was copied after it isn't part of the key
+_KEY = re.compile(PREFIX + r"\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{86}")
+
+
+def clean_key(text: str) -> str:
+    """The key in what was pasted: line breaks, quote marks and the rest of the email around it don't matter."""
+    text = "".join((text or "").translate(_NOT_KEY).split())
+    m = _KEY.search(text)
+    if m:
+        return m.group(0)
+    return text[text.find(PREFIX + "."):] if PREFIX + "." in text else text
+
+
 def read_key(key: str, public_hex: str | None = None) -> dict | None:
-    """The claims of a genuine key, or None. Spaces and line breaks (from an email) are ignored."""
+    """The claims of a genuine key, or None. Spaces and line breaks (from an email) are ignored (`clean_key`)."""
     from cryptography.exceptions import InvalidSignature
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
@@ -103,8 +130,7 @@ def read_key(key: str, public_hex: str | None = None) -> dict | None:
     if not public_hex:
         return None
     try:
-        key = "".join((key or "").split())
-        prefix, payload, sig = key.split(".")
+        prefix, payload, sig = clean_key(key).split(".")
         if prefix != PREFIX:
             return None
         payload, sig = _unb64(payload), _unb64(sig)
@@ -113,6 +139,10 @@ def read_key(key: str, public_hex: str | None = None) -> dict | None:
     except (ValueError, TypeError, InvalidSignature):
         return None
     return claims if isinstance(claims, dict) and claims.get("v") == 1 else None
+
+
+REVOKED = ("This key no longer works: it was refunded, or the person who sent it took it back. "
+           "Your photos and everything you've organized are still here.")
 
 
 def _revoked() -> set:
@@ -134,9 +164,9 @@ def status() -> dict:
     if key and not ready:
         problem = "Saved. It will be checked once this version of Hand-Down Drive can read keys."
     elif key and not claims:
-        problem = "This key isn't a genuine Hand-Down Drive key. Copy it again from your email."
+        problem = "This key doesn't work. Copy it again from your email, all of it, from KS1 to the end."
     elif info and info["revoked"]:
-        problem = "This key was taken back (refunded, or the family member's seat was freed)."
+        problem = REVOKED
 
     if mode == "on":
         level, why = "admin", "Everything is unlocked (admin override, from source)."
@@ -157,8 +187,11 @@ def status() -> dict:
     }
 
 
-def allowed(path: str) -> bool:
+def allowed(path: str, body: dict | None = None) -> bool:
     if path in FREE_POSTS or path.startswith(FREE_PREFIXES):
+        return True
+    looks = LOOKS_ONLY.get(path)
+    if looks and isinstance(body, dict) and looks(body):
         return True
     return status()["unlocked"]
 
@@ -168,11 +201,18 @@ NEEDED = "Organizing needs a product key. Looking, searching and playing stay fr
 
 # ---- changes from the page ----
 def save_key(key: str) -> dict:
-    key = "".join((key or "").split())
+    key = clean_key(key)
+    if not key:
+        raise ValueError("Paste your key first. It's in the email you got when you bought it.")
     if not key.startswith(PREFIX + "."):
-        raise ValueError("A product key starts with KS1. Copy the whole key from your email.")
+        raise ValueError("That doesn't look like a product key. A key starts with KS1: copy all of it from your email.")
+    if not _KEY.fullmatch(key):
+        raise ValueError("Part of the key is missing. Copy all of it from your email, from KS1 to the end.")
     if public_key() and not read_key(key):
-        raise ValueError("This isn't a genuine Hand-Down Drive key. Copy it again from your email, all of it.")
+        raise ValueError("This key doesn't work. Copy it again from your email, all of it, from KS1 to the end.")
+    claims = read_key(key)
+    if claims and claims.get("id") in _revoked():  # never let a dead key take the place of a working one
+        raise ValueError(REVOKED)
     with _lock:
         s = paths.settings()
         s["licence_key"] = key

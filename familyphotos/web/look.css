@@ -283,16 +283,5 @@ button.tool-card.shine { border: 2px solid var(--accent); }
   .shine::after { display: none; }
 }
 
-/* ---------------------------------------------------------------- info hovers: a small ⓘ that explains a page or a control */
-.info-tip { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 18px; height: 18px;
-  margin: 0 4px; vertical-align: middle; border-radius: 50%; border: 1.5px solid var(--line-strong); color: var(--muted); background: var(--card);
-  font: italic 700 11px/1 var(--serif); cursor: help; }
-.info-tip:hover, .info-tip:focus-visible { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); outline: none; }
-.info-tip .tip-bubble { position: absolute; z-index: 40; top: calc(100% + 8px); left: -10px; width: max-content; max-width: min(360px, 80vw);
-  padding: 10px 12px; border-radius: 4px; background: var(--wood); color: var(--wood-ink); border-top: 3px solid var(--accent);
-  box-shadow: 0 12px 30px -8px rgba(20,10,4,.6); font: 400 13px/1.45 "Segoe UI", system-ui, sans-serif; letter-spacing: 0; text-align: left;
-  text-transform: none; white-space: normal; opacity: 0; visibility: hidden; transform: translateY(-3px); pointer-events: none;
-  transition: opacity .12s ease, transform .12s ease, visibility 0s linear .12s; }
-.info-tip.right .tip-bubble { left: auto; right: -10px; }
-.info-tip:hover .tip-bubble, .info-tip:focus .tip-bubble { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
-@media (prefers-reduced-motion: reduce) { .info-tip .tip-bubble { transition: none; } }
+/* the small ⓘ (manage.css has the rest) */
+.info-tip:hover, .info-tip:focus-visible, .info-tip.show { color: var(--accent-ink); background: var(--accent); }
