@@ -4,6 +4,18 @@ The marketing and pre-order site for Hand-Down Drive, with its small backend: ch
 family keys. It lives in this repo for now and is self-contained (`website/` + `infra/`), so it can move
 to its own repositories later. It does not touch the desktop app.
 
+## Waitlist only, until launch
+
+`"sales_open"` at the top of [`backend/tiers.json`](backend/tiers.json) is the launch switch.
+
+* `false` (now): every buy and download button on the site joins the waitlist, and `POST /api/checkout` answers 403, so no
+  payment page can open. Prices, plans and drives still show. Anything other than `true` counts as `false`.
+* `true`: the pre-order, drive and download buttons come back. Change that one line, merge, and the deploy does the rest.
+
+`python website/dev_server.py --on-sale` shows the launched site on your computer without changing the file.
+Refunds, the keys page and keys made with `issue_key.py` work either way. In `site/index.html`, parts marked `when-wait` show before
+launch and `when-sale` after.
+
 ## Try it on your computer
 
 ```
@@ -13,7 +25,7 @@ python website/dev_server.py --reset    # start over with no orders, keys or ema
 
 Python 3.10+ and nothing to install. Local test mode is fully offline:
 
-* **Payments are fake.** "Pre-order" goes to a pretend checkout page (`mock-checkout.html`) instead of Stripe.
+* **Payments are fake** (start with `--on-sale` to see them while the site is waitlist only). "Pre-order" goes to a pretend checkout page (`mock-checkout.html`) instead of Stripe.
 * **Emails are fake.** They're printed in the terminal and shown at http://localhost:8080/dev-inbox.html,
   with working links.
 * **Orders and keys** are kept in `website/.local/store.json`, and keys are signed with a test key made on
@@ -53,15 +65,17 @@ The reasoning is in the market research doc (Hand-Down Drive market feasibility)
 
 ## Waitlists
 
-Windows is available now; Mac, Linux, iPhone and iPad, and Android have a waitlist in the "Get it" section of the
-home page. `POST /api/waitlist {platform, email, consent: true}` saves the email in its own DynamoDB table
+Until sales open, `windows` is the launch list, and it remembers which plans or drives each person picked (`wants`). Mac, Linux,
+iPhone and iPad, and Android have their own in the "Get it" section of the home page, before and after launch.
+`POST /api/waitlist {platform, email, consent: true, wants: ["family"]}` saves the email in its own DynamoDB table
 (`platform` / `email`, output `WaitlistTableName`). Joining sends no email. A hidden honeypot field and a
 per-address limit keep scripts out. The platforms are listed in `backend/kinshelf_web/waitlist.py`.
 
 To write to everyone when a version ships, export the list (your own AWS credentials, read-only):
 
 ```
-python website/waitlist_export.py -o waitlist.csv            # every platform
+python website/waitlist_export.py -o waitlist.csv            # every list
+python website/waitlist_export.py --platform windows -o launch.csv   # everyone waiting for the launch
 python website/waitlist_export.py --platform linux -o linux.csv
 python website/waitlist_export.py --local                    # the local test site's list
 ```
@@ -133,9 +147,11 @@ send nothing. Page addresses lose their `#fragment` and every query value except
 | Event | Where | Properties |
 | --- | --- | --- |
 | `$pageview`, `$pageleave` | every page | address (cleaned), referrer, campaign tags |
-| `cta_clicked` | hero and nav Pre-order buttons | `cta` |
+| `waitlist_opened` | a waitlist button (email box opens) | `platform`, `wants` |
+| `waitlist_joined` | server, someone new joined a list | `platform`, `wants` |
+| `cta_clicked` | hero and nav Pre-order / Join the waitlist buttons | `cta` |
 | `download_clicked` | free Viewer links | `where` |
-| `pricing_viewed` | price section scrolled into view (once a page view) | `presale` |
+| `pricing_viewed` | price section scrolled into view (once a page view) | `presale`, `waitlist` |
 | `faq_opened` | a question opened | `question` |
 | `checkout_opened` | a plan's Pre-order button (email box opens) | `tier`, `value`, `currency` |
 | `checkout_started` | the order is made and payment opens | `tier`, `value`, `currency`, `payments` |

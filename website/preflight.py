@@ -16,6 +16,8 @@ ROOT = HERE.parent
 
 def problems():
     out = []
+    if json.loads((HERE / "backend" / "tiers.json").read_text("utf-8")).get("sales_open") is not True:
+        out.append('backend/tiers.json: "sales_open" is false, so the site is waitlist only (set it to true last, to launch)')
     for page in ("terms.html", "privacy.html", "refunds.html"):
         text = (HERE / "site" / page).read_text("utf-8")
         fills = re.findall(r'<span class="fill">\[([^\]]+)\]</span>', text)

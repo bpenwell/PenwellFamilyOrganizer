@@ -1,4 +1,4 @@
-"""Waitlists for the platforms that aren't ready yet. Windows is out; the others take an email.
+"""Waitlists: one for the launch itself ("windows", until sales open) and one per platform that comes later.
 
 Nothing is emailed when someone joins (that would let anyone send mail to any address from this site).
 The owner exports the list with website/waitlist_export.py and writes to each platform's list once it ships.
@@ -6,14 +6,30 @@ The owner exports the list with website/waitlist_export.py and writes to each pl
 import threading
 import time
 
-# id -> what the page and the export call it. Windows isn't here: it's available now.
+# id -> what the page and the export call it
+LAUNCH = "windows"   # the launch list: joined from every buy and download button while tiers.json says sales_open false
 PLATFORMS = {
+    LAUNCH: "Windows",
     "mac": "Mac",
     "linux": "Linux",
     "ios": "iPhone and iPad",
     "android": "Android",
 }
 CONSENT = "Email me once when it's ready. Nothing else; I can ask to be removed any time."
+
+
+
+def open_lists(settings):
+    """The lists people can join now. Once sales open, Windows is for sale instead."""
+    return {k: v for k, v in PLATFORMS.items() if k != LAUNCH or not settings.sales_open}
+
+
+def known_wants(settings, wants):
+    """What someone wanted when they joined (plan, drive or free Viewer ids from tiers.json); anything else is dropped."""
+    drives = (settings.tiers.get("drives") or {}).get("options", [])
+    ids = {"viewer"} | {t["id"] for t in settings.tiers["tiers"]} | {d["id"] for d in drives}
+    return sorted({w for w in wants if isinstance(w, str) and w in ids}) if isinstance(wants, list) else []
+
 
 IP_LIMIT = 8          # sign-ups per address...
 IP_WINDOW = 10 * 60   # ...per 10 minutes (per server instance: enough to stop a script, not a person)

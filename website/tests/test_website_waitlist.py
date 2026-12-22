@@ -29,10 +29,47 @@ def join(app, ip="1.2.3.4", **body):
     return st, json.loads(out)
 
 
-def test_lists_platforms_without_windows(app):
-    st, _, out = app.handle(Request("GET", "/api/waitlist"))
-    ids = [p["id"] for p in json.loads(out)["platforms"]]
-    assert st == 200 and ids == ["mac", "linux", "ios", "android"]
+@pytest.fixture
+def closed():
+    """The site before launch: waitlist only."""
+    a = App(Settings(licence_key="11" * 32))
+    a.s.tiers["sales_open"] = False
+    return a
+
+
+def test_windows_has_a_list_only_until_sales_open(app, closed):
+    def ids(a):
+        st, _, out = a.handle(Request("GET", "/api/waitlist"))
+        assert st == 200
+        return [p["id"] for p in json.loads(out)["platforms"]]
+    assert ids(app) == ["mac", "linux", "ios", "android"]
+    assert ids(closed) == ["windows", "mac", "linux", "ios", "android"]
+
+
+@pytest.mark.parametrize("value", [False, None, "true", 1, "missing"])
+def test_nothing_can_be_bought_before_launch(closed, value):
+    if value == "missing":
+        del closed.s.tiers["sales_open"]
+    else:
+        closed.s.tiers["sales_open"] = value
+
+    def boom(*a, **kw):
+        raise AssertionError("the payment page must not open before launch")
+    closed.pay.checkout = boom
+    for body in ({"tier": "personal", "email": "a@example.com"}, {"drive": "drive-2tb", "email": "a@example.com"}, {}):
+        st, _, out = closed.handle(Request("POST", "/api/checkout", {}, {}, json.dumps(body).encode()))
+        assert st == 403 and "waitlist" in json.loads(out)["error"]
+    assert closed.store.orders == {}
+    assert json.loads(closed.handle(Request("GET", "/api/tiers"))[2])["sales_open"] is False
+
+
+def test_launch_list_remembers_what_people_wanted(closed):
+    assert join(closed, platform="windows", wants=["family", "drive-2tb", "junk", 7])[0] == 200
+    assert join(closed, platform="windows", wants=["viewer"])[0] == 200   # again, from another button
+    assert join(closed, platform="windows", wants="family", email="b@example.com")[0] == 200
+    a, b = sorted(closed.store.waitlist("windows"), key=lambda r: r["email"])
+    assert a["wants"] == ["drive-2tb", "family", "viewer"] and "wants" not in b
+    assert closed.mail.sent == []
 
 
 def test_join_once_per_platform(app):
@@ -89,15 +126,15 @@ def test_export_csv(tmp_path, monkeypatch, capsys):
     import waitlist_export
 
     s = FileStore(tmp_path / ".local" / "store.json")
-    s.join_waitlist({"platform": "ios", "email": "b@example.com", "joined_at": 86400, "consent": "ok"})
+    s.join_waitlist({"platform": "ios", "email": "b@example.com", "joined_at": 86400, "consent": "ok", "wants": ["family", "viewer"]})
     s.join_waitlist({"platform": "linux", "email": "a@example.com", "joined_at": 0, "consent": "ok"})
     monkeypatch.setattr(waitlist_export, "HERE", tmp_path)
     out = tmp_path / "all.csv"
     waitlist_export.main(["--local", "-o", str(out)])
     rows = list(csv.reader(io.StringIO(out.read_text("utf-8"))))
-    assert rows == [["platform", "email", "joined", "consent"],
-                    ["Linux", "a@example.com", "1970-01-01 00:00", "ok"],
-                    ["iPhone and iPad", "b@example.com", "1970-01-02 00:00", "ok"]]
+    assert rows == [["platform", "email", "joined", "consent", "wants"],
+                    ["Linux", "a@example.com", "1970-01-01 00:00", "ok", ""],
+                    ["iPhone and iPad", "b@example.com", "1970-01-02 00:00", "ok", "family + viewer"]]
     assert "2 on the waitlist" in capsys.readouterr().err
     waitlist_export.main(["--local", "--platform", "ios"])
     assert "b@example.com" in capsys.readouterr().out
@@ -110,6 +147,11 @@ def test_dynamo_store_pages_through_the_table():
     class Table:
         def __init__(self):
             self.items = {}
+
+        def update_item(self, Key, UpdateExpression, ExpressionAttributeValues):
+            assert UpdateExpression == "ADD wants :w"
+            item = self.items[(Key["platform"], Key["email"])]
+            item["wants"] = item.get("wants", set()) | ExpressionAttributeValues[":w"]
 
         def put_item(self, Item, ConditionExpression):
             k = (Item["platform"], Item["email"])
@@ -131,3 +173,8 @@ def test_dynamo_store_pages_through_the_table():
     assert not s.join_waitlist({"platform": "mac", "email": "a@example.com", "joined_at": 3})
     assert s.join_waitlist({"platform": "linux", "email": "b@example.com", "joined_at": 1})
     assert [r["email"] for r in s.waitlist()] == ["b@example.com", "a@example.com"]
+    # what they wanted is a string set there (never an empty one) and a list everywhere else
+    assert "wants" not in s.waitlist()[0]
+    assert not s.join_waitlist({"platform": "mac", "email": "a@example.com", "joined_at": 4, "wants": ["personal"]})
+    assert not s.join_waitlist({"platform": "mac", "email": "a@example.com", "joined_at": 5, "wants": ["family"]})
+    assert s.waitlist()[1]["wants"] == ["family", "personal"] and s.waitlist()[1]["joined_at"] == 2

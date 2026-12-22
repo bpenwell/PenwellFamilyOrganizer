@@ -2,6 +2,7 @@
 
     python website/dev_server.py            then open http://localhost:8080
     python website/dev_server.py --port 9000 --reset
+    python website/dev_server.py --on-sale  the site as it will look once sales open (tiers.json "sales_open")
     python website/dev_server.py --stripe   real Stripe test mode (see website/README.md)
 
 Nothing leaves the computer: "payments" go to a fake card page, emails are printed here and
@@ -95,6 +96,8 @@ def main(argv=None):
     p.add_argument("--port", type=int, default=8080)
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--reset", action="store_true", help="forget local orders, keys and emails")
+    p.add_argument("--on-sale", action="store_true",
+                   help="preview the site with sales open, whatever tiers.json says")
     p.add_argument("--stripe", action="store_true",
                    help="pay on Stripe's test-mode page (needs STRIPE_SECRET_KEY=sk_test_... and "
                         "STRIPE_WEBHOOK_SECRET from `stripe listen`); emails stay in the mock mailbox")
@@ -107,6 +110,8 @@ def main(argv=None):
                  licence_key=dev_licence_key(),
                  # analytics stay off locally unless you set POSTHOG_KEY (use a test project)
                  posthog_key=os.environ.get("POSTHOG_KEY", ""), posthog_host=os.environ.get("POSTHOG_HOST", ""))
+    if a.on_sale:
+        s.tiers["sales_open"] = True
     if a.stripe:
         key = os.environ.get("STRIPE_SECRET_KEY", "")
         if not key.startswith(("sk_test_", "rk_test_")):

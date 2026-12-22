@@ -3,7 +3,7 @@
   CloudFront ── /*      ──> S3 bucket (private, Origin Access Control)       static site
              └─ /api/*  ──> Lambda function URL (Python, arm64)              website/backend
                                ├─ DynamoDB table (on-demand)                  orders, licence keys, family invites
-                               ├─ DynamoDB table (on-demand)                  waitlists for Mac, Linux, iPhone, Android
+                               ├─ DynamoDB table (on-demand)                  waitlists: launch, Mac, Linux, iPhone, Android
                                ├─ SES                                         key and invite emails
                                ├─ SSM Parameter Store (SecureString)          licence signing key, Stripe secrets,
                                │                                              Anthropic API key (cloud tagging)
@@ -12,6 +12,7 @@
 No API Gateway, NAT, load balancer, VPC or always-on server: every piece is pay-per-use, and most
 of it sits inside the AWS always-free allowances. See infra/README.md for the cost estimate.
 """
+import json
 import os
 from pathlib import Path
 
@@ -43,9 +44,16 @@ ORIGIN_READ_TIMEOUT = 60
 API_TIMEOUT = 70
 
 
-def page_with_site_url(text, site_url):
+def sales_open():
+    """The launch switch (tiers.json): false = the site only takes waitlist sign-ups."""
+    return json.loads((WEBSITE / "backend" / "tiers.json").read_text("utf-8")).get("sales_open") is True
+
+
+def page_with_site_url(text, site_url, on_sale=False):
     """index.html as deployed: link previews (Facebook, iMessage, Slack) need the full address of og:image,
-    and search engines a canonical address."""
+    and search engines a canonical address. Once sales are open it starts with its buy buttons showing."""
+    if on_sale:
+        text = text.replace('<html lang="en">', '<html lang="en" class="on-sale">', 1)
     text = text.replace('content="/assets/og.png"', f'content="{site_url}/assets/og.png"')
     if 'rel="canonical"' not in text:
         text = text.replace("</head>", f'<link rel="canonical" href="{site_url}/">\n'
@@ -221,7 +229,7 @@ class HandDownDriveSiteStack(cdk.Stack):
             sources=[
                 s3deploy.Source.asset(str(WEBSITE / "site"), exclude=LOCAL_ONLY_PAGES + ["index.html", "robots.txt"]),
                 s3deploy.Source.data("index.html", page_with_site_url(
-                    (WEBSITE / "site" / "index.html").read_text("utf-8"), site_url)),
+                    (WEBSITE / "site" / "index.html").read_text("utf-8"), site_url, sales_open())),
                 s3deploy.Source.data("sitemap.xml", sitemap(site_url)),
                 s3deploy.Source.data("robots.txt", (WEBSITE / "site" / "robots.txt").read_text("utf-8").rstrip()
                                      + f"\nSitemap: {site_url}/sitemap.xml\n"),

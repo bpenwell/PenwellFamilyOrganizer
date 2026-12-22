@@ -112,7 +112,10 @@ jobs:
           site=$(python -c "import json; print(json.load(open('cdk-outputs.json'))['HandDownDriveSite']['SiteUrlOut'])")
           for i in 1 2 3 4 5 6 7 8 9 10; do
             if curl -fsS "$site/" -o /dev/null && curl -fsS "$site/api/tiers" | grep -q '"tiers"'; then
-              echo "Live: $site" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
+              echo "Live: $site" | tee -a "$GITHUB_STEP_SUMMARY"
+              code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$site/api/checkout")
+              echo "Checkout answers $code (403: waitlist only, 400: on sale)" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
             fi
             sleep 30   # CloudFront takes a few minutes the first time
           done

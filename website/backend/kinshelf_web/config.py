@@ -61,6 +61,11 @@ class Settings:
         return self.payments == "mock" or (self.mail == "outbox" and not self.stripe_live and not self.origin_secret)
 
     @property
+    def sales_open(self):
+        """The launch switch in tiers.json. Anything but true means waitlist only: nothing can be bought."""
+        return self.tiers.get("sales_open") is True
+
+    @property
     def stripe_live(self):
         return self.stripe_secret_key.startswith(("sk_live_", "rk_live_"))
 
