@@ -5,7 +5,7 @@
   "presale": false,
   "viewer": {
     "name": "Viewer",
-    "blurb": "Anyone with a copy of the drive. No key, no account.",
+    "blurb": "Only want to look? Browse and search any copy of the drive. No key, no account.",
     "features": [
       "Browse by year, person, place and event",
       "Search in plain words",
@@ -21,12 +21,12 @@
       "list_price_cents": 3900,
       "invites": 0,
       "pcs": 2,
-      "blurb": "You organize; everyone you copy the drive for can still look.",
+      "blurb": "One person organizes. Everyone else can look for free.",
       "features": [
         "Organize: name faces, tag, fix dates, clean up duplicates",
         "Speech to text for home videos",
         "Your key works on 2 PCs",
-        "Every 2.x update"
+        "All version 2 updates included"
       ]
     },
     {
@@ -37,12 +37,12 @@
       "invites": 4,
       "pcs": 2,
       "featured": true,
-      "blurb": "You plus 4 family members who organize their own copy of the drive.",
+      "blurb": "You and 4 family members each organize your own copy.",
       "features": [
         "Everything in Personal",
         "4 more keys to send to family by email",
         "Take a key back and give it to someone else",
-        "Every 2.x update"
+        "All version 2 updates included"
       ]
     }
   ],
@@ -54,18 +54,18 @@
     "shipping_cents": 0,
     "ships_in": "Ships in 3 to 5 business days",
     "bundle_discount_cents": 1000,
-    "blurb": "A new portable drive with Hand-Down Drive already on it. Plug it in, copy your photos over (or hand down a copy of yours) and double-click.",
+    "blurb": "It arrives with Hand-Down Drive on it. Plug it in, copy your photos over and double-click.",
     "options": [
       {
         "id": "drive-2tb",
         "name": "2 TB drive",
         "capacity": "2 TB",
         "price_cents": 20900,
-        "holds": "About 400,000 photos, or 300 hours of home video",
+        "featured": true,
+        "holds": "Up to about 400,000 photos. Home video takes more room.",
         "features": [
           "Portable USB drive, no power cable",
-          "Hand-Down Drive on it, ready to double-click",
-          "Free Viewer for everyone, forever"
+          "Hand-Down Drive on it, ready to double-click"
         ]
       },
       {
@@ -73,11 +73,9 @@
         "name": "4 TB drive",
         "capacity": "4 TB",
         "price_cents": 27900,
-        "featured": true,
-        "holds": "About 800,000 photos, or 600 hours of home video",
+        "holds": "Up to about 800,000 photos. Home video takes more room.",
         "features": [
           "Portable USB drive, no power cable",
-          "Room for every phone, scan and tape in the family",
           "Hand-Down Drive on it, ready to double-click"
         ]
       }

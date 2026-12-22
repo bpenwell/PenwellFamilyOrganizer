@@ -31,3 +31,25 @@ def test_page_files_are_not_ignored_by_git():
     if r.returncode == 128:
         pytest.skip("not a git checkout")
     assert not r.stdout, f"git leaves these out, so they never reach the live site:\n{r.stdout}"
+
+
+def test_waitlist_shows_the_sentence_it_records():
+    """The server stores this sentence as what the person agreed to, so the form has to show exactly it."""
+    import sys
+    sys.path.insert(0, str(SITE.parent / "backend"))
+    from kinshelf_web.waitlist import CONSENT
+
+    html = (SITE / "index.html").read_text(encoding="utf-8")
+    assert re.search(r'id="wait-consent">([^<]*)<', html).group(1) == CONSENT
+
+
+def test_every_page_has_a_contact_link():
+    for name in ("index", "account", "privacy", "refunds", "terms", "thanks", "404", "contact"):
+        assert re.search(r'<footer>.*href="/?contact\.html"', (SITE / f"{name}.html").read_text(encoding="utf-8"), re.S), name
+
+
+def test_drives_lead_with_one_card():
+    import json
+    tiers = json.loads((SITE.parent / "backend" / "tiers.json").read_text(encoding="utf-8"))
+    assert [d["id"] for d in tiers["drives"]["options"] if d.get("featured")] == ["drive-2tb"]
+    assert [t["id"] for t in tiers["tiers"] if t.get("featured")] == ["family"]
