@@ -47,6 +47,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `archive.py` archived photos: moved to `_PhotoLibrary/Archive/<old path>`, `photos.status='archived'`,
     `archived_from`/`archived_at`; listing, put back, old Deleted folder moved in
   * `crop.py` hand crop and rotate from the viewer: confirm, backup, replace the file, undo (JPEG rotate is lossless);
+    HEIC can be read, not written (`pi-heif`, never `pillow-heif`: docs/open-source.md), so it becomes a JPG beside where it was;
     `set_view_turns` remembers a turn for viewing only (`photos.view_turns`, turned preview, `/media` served turned), file untouched
   * `similar.py` Similar photos in the viewer, ranked from the dupes look fingerprints (numpy, cached per catalog change)
   * `sharpen.py` AI-sharpened copies (Real-ESRGAN, downloaded once to the app data folder), saved next to the original
@@ -101,6 +102,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage hub `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),
     `people.js` the People page (face sorter, faces in the viewer, People details and map), `photoedit.js` editing tags, place, event and stories in the viewer and in quick look (`photoEditPanel`),
     `suggest.js` search suggestions, `organize.js` Sort into folders page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import from phone page, `vault.js` Hidden photos page and the hide/unlock dialogs, `home.js` On this day, `lucky.js` I'm feeling lucky (full-screen random photo, shuffle play) and A day from the past, `aitags.js` Manage › AI tags, `keys.js` shortcuts, `gallery.js` tile size, `videos.js` Videos tab
+* `tools/third_party_notices.py` THIRD-PARTY-NOTICES.txt at build time (docs/open-source.md), shown by Manage › Open-source parts;
+  a new bundled part that isn't a Python package needs an entry in `parts()` and its licence in `tools/licences/`.
 * `docs/claude-tags-format.md` the tag file contract for any AI agent (and the built-in AI tags); `docs/ai-tags.md` the three ways.
 * `website/` the Hand-Down Drive marketing and purchase site (static `site/`, Python `backend/`, `dev_server.py` runs it
   locally with fake payments and email); `infra/` its AWS CDK stack. Separate from the app: they don't import

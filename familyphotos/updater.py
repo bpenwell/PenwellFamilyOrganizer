@@ -28,6 +28,7 @@ import urllib.error
 import urllib.request
 
 from . import __version__, diag
+from .changelog import without_footer
 
 log = logging.getLogger("familyphotos")
 
@@ -152,13 +153,13 @@ class Updater:
             rel = _http_json(releases_url())
             latest = str(rel.get("tag_name") or "").lstrip("vV")
             asset = pick_asset(rel)
-            changes = [{"version": latest, "notes": rel.get("body") or "", "url": rel.get("html_url")}]
+            changes = [{"version": latest, "notes": without_footer(rel.get("body") or ""), "url": rel.get("html_url")}]
             list_url = releases_list_url()
             if list_url and latest and is_newer(latest):
                 try:  # every version between this one and the newest, newest first
                     rels = _http_json(list_url)
                     found = [
-                        {"version": str(r.get("tag_name") or "").lstrip("vV"), "notes": r.get("body") or "", "url": r.get("html_url")}
+                        {"version": str(r.get("tag_name") or "").lstrip("vV"), "notes": without_footer(r.get("body") or ""), "url": r.get("html_url")}
                         for r in rels if not r.get("draft") and not r.get("prerelease")
                     ]
                     found = [x for x in found if is_newer(x["version"]) and not is_newer(x["version"], latest)]
@@ -170,7 +171,7 @@ class Updater:
                 "changes": changes,
                 "latest": latest,
                 "available": bool(latest and asset and is_newer(latest)),
-                "notes": (rel.get("body") or "")[:4000],
+                "notes": without_footer(rel.get("body") or "")[:4000],
                 "url": rel.get("html_url"),
                 "size": asset and asset.get("size"),
                 "error": None,

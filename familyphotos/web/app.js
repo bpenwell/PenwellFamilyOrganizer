@@ -1751,6 +1751,7 @@ async function similarPanel(it, info) {
 // and the preview is made again turned, so the photo shows the right way up everywhere from then on. The
 // file itself only changes when "Save rotation to the file" is pressed; the original is copied to
 // _PhotoLibrary/backups and "Put the original back" undoes it, like a crop.
+const JPG_NOTE = 'This iPhone photo is a HEIC file, a kind this app can open but not save. The changed photo is saved as a high-quality JPG in the same folder, with its date, place, tags and stories, and takes the HEIC\'s place.';
 let viewerTurns = 0;   // turns shown on screen on top of the picture as it was loaded
 function addRotate(v, it, media, d) {
   const stage = v.querySelector('.stage');
@@ -1783,13 +1784,21 @@ function addRotate(v, it, media, d) {
     swapThumbs(it.id, r.thumb);  // tiles already on the page behind the viewer, too
   }); };
   const turn = (k) => { viewerTurns += k; show(); remember(); };
-  const save = async (btn, t) => {
+  const save = (btn, t) => {
+    if (!d.crop_makes_jpg) { saveNow(btn, t); return; }
+    modal('Save the turned photo as a JPG?', h('div', {}, h('p', {}, JPG_NOTE),
+      h('p', { class: 'small muted' }, 'A backup of the original HEIC is made first, so "Put the original back" in this viewer can undo it.')),
+    (close) => [h('button', { onclick: close }, 'Cancel'),
+      h('button', { class: 'primary', onclick: async (e) => { await saveNow(e.currentTarget, t); close(); } }, 'Save as a JPG')]);
+  };
+  const saveNow = async (btn, t) => {
     const r = await busy(btn, 'Saving…', () => guard(() => api('/api/rotate', { id: it.id, turns: t, confirm: true })));
     if (!r) return;
     viewerTurns = 0;
     if (r.thumb) it.thumb = r.thumb;
     it.view_turns = 0;
     if (r.width) { it.width = r.width; it.height = r.height; }
+    if (r.filename) { it.filename = r.filename; it.path = r.path; }  // a HEIC became a JPG
     BUST[it.id] = Date.now().toString(36);
     swapThumbs(it.id, it.thumb);
     toast('Rotated. A backup of the original is kept, and "Put the original back" undoes it.');
@@ -1942,6 +1951,7 @@ function confirmCrop(it, d, img, box) {
       h('figure', {}, before, h('figcaption', { class: 'small muted' }, 'Before')),
       h('figure', {}, after, h('figcaption', { class: 'small muted' }, `After (${sw} × ${sh})`))),
     h('p', {}, 'This changes the photo file itself on the drive. Every copy of the family drive made from it will have the cropped picture.'),
+    d.crop_makes_jpg ? h('p', { class: 'crop-jpg' }, JPG_NOTE) : null,
     h('p', { class: 'small muted' }, 'A backup of the original is made first, so "Put the original back" in this viewer can undo it.'),
     h('label', { class: 'crop-sure' }, sure, ' I checked the after picture and the crop is right')),
   (close) => [h('button', { onclick: () => { close(); cropDialog(it, d, box); } }, 'Back'),
@@ -1950,6 +1960,7 @@ function confirmCrop(it, d, img, box) {
       const r = await guard(() => api('/api/crop', { id: it.id, box, confirm: true }));
       if (!r) { go.disabled = false; return; }
       close();
+      if (r.filename) { it.filename = r.filename; it.path = r.path; }
       BUST[it.id] = Date.now().toString(36);
       toast('Cropped. A backup of the original is kept.');
       renderViewer();
@@ -1959,8 +1970,10 @@ function confirmCrop(it, d, img, box) {
 function undoCropDialog(it) {
   modal('Put the original back?', h('p', {}, 'The photo file goes back to exactly how it was before it was cropped or rotated in the app.'),
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async () => {
-      if (!await guard(() => api('/api/crop/undo', { id: it.id }))) return;
+      const r = await guard(() => api('/api/crop/undo', { id: it.id }));
+      if (!r) return;
       close();
+      if (r.filename) { it.filename = r.filename; it.path = r.path; }
       BUST[it.id] = Date.now().toString(36);
       toast('The original is back.');
       renderViewer();
@@ -2463,6 +2476,20 @@ function diagnosticsPanel() {
     out, pre);
 }
 
+// the free software inside the app and its licences (THIRD-PARTY-NOTICES.txt, made when the app is built)
+function openSourcePanel() {
+  const out = h('div', { class: 'muted small' }, 'Loading…');
+  api('/api/notices').then((r) => put(out, r.text
+    ? h('details', {}, h('summary', {}, 'Show every part and its full license'), h('pre', { class: 'diag-text notices' }, r.text))
+    : 'The full list comes with the finished app. This copy runs from its source.')).catch((e) => put(out, `The list couldn't be opened. ${e.message}`));
+  return h('div', { class: 'panel' },
+    h('p', {}, `${APP_NAME} is built with free software that other people made and share. We're grateful to them. Some of it opens iPhone photos, `
+      + 'some finds faces, some plays videos.'),
+    h('p', {}, 'Each part has its own license, which says how it may be used and shared. The list below names every part, its version, '
+      + 'its license and where its source code is. For the parts whose license asks for it, you can also have the source code by email; the list says how.'),
+    out);
+}
+
 // ---------------------------------------------------------------- manage: every action on the photos in one place
 // The hub shows one card per tool with a live status line; a card opens that tool on its own page.
 function libraryPanel() {
@@ -2551,6 +2578,7 @@ const TOOLS = [
     () => (typeof window.licenceCardStatus === 'function' ? window.licenceCardStatus() : ''), panelOf('licencePanel'),
     () => typeof window.licencePanel === 'function'],
   ['more', 'diagnostics', '⚕', 'Report a problem', 'Copy the details to send when something goes wrong.', () => '', plain(diagnosticsPanel)],
+  ['more', 'opensource', '§', 'Open-source parts', 'The free software inside Hand-Down Drive, and its licenses.', () => '', plain(openSourcePanel)],
   ['more', 'merge', '⇄', 'Copy tags from another drive', 'Bring tags and stories over to a new drive.', () => '', plain(mergePanel)],
   ['more', 'fingerprints', '#', 'Use an earlier file list', 'Match photos with a list of files made before (inventory.csv).', () => '', plain(inventoryPanel)],
   ['more', 'drives', '⏏', 'Switch drive', 'Close this library and pick another drive.', () => (S.drive ? `${S.drive.label || 'Drive'} (${S.drive.letter})` : ''), null],

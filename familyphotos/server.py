@@ -772,6 +772,7 @@ def photo_detail(pid: int) -> dict:
     out["blurry"] = r["kind"] == "photo" and blur.is_blurry(r["sharpness"]) and not r["blur_ok"]
     out["can_crop"] = (r["kind"] == "photo" and r["ext"] in crop.FORMATS
                        and (lib.info or {}).get("stored_on") != "computer")
+    out["crop_makes_jpg"] = r["ext"] in crop.TO_JPG  # iPhone photos (HEIC): the page says so before anything changes
     out["last_crop"] = crop.last_crop(lib, pid) if r["kind"] == "photo" else None
     out["view_turns"] = (r["view_turns"] or 0) if "view_turns" in r.keys() else 0
     out["sharpened_from"] = sharpen.source_of(lib, pid) if r["kind"] == "photo" else None
@@ -1282,6 +1283,8 @@ class Handler(BaseHTTPRequestHandler):
             lib = STATE.require_lib()
             pid = int(m.group(1))
             return self._json({"segments": transcribe.segments(lib, pid), "progress": transcribe.progress_of(lib, pid)})
+        if path == "/api/notices":  # Manage › Open-source parts; empty when run from source
+            return self._json({"text": changelog.bundled_text("THIRD-PARTY-NOTICES.txt")})
         if path == "/api/changelog":
             return self._json({"current": __version__, "versions": changelog.bundled()})
         if path == "/api/update":
