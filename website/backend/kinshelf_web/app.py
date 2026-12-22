@@ -7,7 +7,7 @@ emailed link, which the page swaps for a 30-day session.
 Routes (all JSON):
   GET  /api/tiers                       prices and seats, from tiers.json
   GET  /api/config                      browser settings: the public PostHog key, or {} when analytics is off
-  POST /api/checkout                    {tier, drive, email} -> {url}: Stripe Checkout (or the mock page). A key,
+  POST /api/checkout                    (403 until tiers.json says sales_open) {tier, drive, email} -> {url}: Stripe Checkout (or the mock page). A key,
                                         a drive we set up and ship, or both (tiers.json "drives")
   GET  /api/checkout/status?session=    is the order paid yet (the thank-you page polls this)
   POST /api/stripe/webhook              Stripe: paid -> keys by email; refunded / dispute lost -> key revoked
@@ -26,8 +26,8 @@ Routes (all JSON):
   POST /api/tag                         {context, images} -> {tags}: Hand-Down Drive cloud tagging for one event
                                         (Authorization: Bearer <product key>; see docs/ai-tags.md)
   GET  /api/dev/outbox                  local testing only: the mock mailbox
-  GET  /api/waitlist                    the platforms with a waitlist (Windows is available, so it has none)
-  POST /api/waitlist                    {platform, email, consent: true} join that platform's waitlist
+  GET  /api/waitlist                    the waitlists open now (Windows, the launch list, only until sales open)
+  POST /api/waitlist                    {platform, email, consent: true, wants: [plan / drive ids]} join a waitlist
 """
 import hmac
 import json
@@ -203,7 +203,7 @@ class App:
     # ---- buying ----
     def tiers(self, req):
         return {"currency": self.s.tiers["currency"], "payments": self.pay.name,
-                "presale": bool(self.s.tiers.get("presale")), "viewer": self.s.tiers.get("viewer"),
+                "sales_open": self.s.sales_open, "presale": bool(self.s.tiers.get("presale")), "viewer": self.s.tiers.get("viewer"),
                 "tiers": [{k: t[k] for k in ("id", "name", "price_cents", "list_price_cents", "invites", "seats",
                                               "pcs", "blurb", "features", "featured") if k in t}
                           for t in self.s.tiers["tiers"]],
@@ -213,6 +213,9 @@ class App:
         return self.analytics.browser_config()
 
     def checkout(self, req):
+        # Only starting a purchase is closed: the webhook, refunds and the keys page keep working for keys that exist
+        if not self.s.sales_open:
+            raise ApiError(403, "Hand-Down Drive isn't on sale yet. Join the waitlist and we'll email you when it is.")
         body = req.json()
         if not body.get("tier") and not body.get("drive"):
             raise ApiError(400, "Pick a plan or a drive")
@@ -560,9 +563,9 @@ class App:
             raise ApiError(404, "Not found")
         return {"emails": self.mail.recent()}
 
-    # ---- waitlists for platforms that aren't ready yet ----
+    # ---- waitlists: the launch, and platforms that come later ----
     def waitlist_platforms(self, req):
-        return {"platforms": [{"id": k, "name": v} for k, v in waitlist.PLATFORMS.items()],
+        return {"platforms": [{"id": k, "name": v} for k, v in waitlist.open_lists(self.s).items()],
                 "consent": waitlist.CONSENT}
 
     def join_waitlist(self, req):
@@ -570,16 +573,18 @@ class App:
         if body.get("website"):   # a hidden field people never see: only bots fill it in
             return {"ok": True}
         platform = str(body.get("platform") or "")
-        if platform not in waitlist.PLATFORMS:
-            raise ApiError(400, "Pick Mac, Linux, iPhone and iPad, or Android")
+        lists = waitlist.open_lists(self.s)
+        if platform not in lists:
+            raise ApiError(400, "Pick " + ", ".join(lists.values()))
         email = auth.normalize_email(body.get("email"))
         if body.get("consent") is not True:
             raise ApiError(400, "Tick the box so we may email you when it's ready")
         if not self.waitlist_limit.allow(waitlist.client_ip(req.headers)):
             raise ApiError(429, "That's a lot of sign-ups. Try again in a few minutes.")
+        wants = waitlist.known_wants(self.s, body.get("wants"))
         new = self.store.join_waitlist({"platform": platform, "email": email, "joined_at": int(time.time()),
-                                        "consent": waitlist.CONSENT})
+                                        "consent": waitlist.CONSENT, **({"wants": wants} if wants else {})})
         if new:
-            self.analytics.capture("waitlist_joined", licence.new_id(), {"platform": platform})   # no email
+            self.analytics.capture("waitlist_joined", licence.new_id(), {"platform": platform, "wants": wants})   # no email
         # the same answer either way, so the form can't be used to check who signed up
-        return {"ok": True, "platform": platform, "name": waitlist.PLATFORMS[platform]}
+        return {"ok": True, "platform": platform, "name": lists[platform]}

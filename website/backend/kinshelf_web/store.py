@@ -8,7 +8,7 @@ One DynamoDB table, keys pk/sk:
 An owner keeps its member emails in a list on its own item (at most a handful), so no index is needed.
 Each person's licence keys (a handful at most) are a list on their own item.
 
-The waitlist (people waiting for Mac, Linux, iPhone and Android) is its own table, keys platform/email, so it
+The waitlist (people waiting for the launch, or for Mac, Linux, iPhone and Android) is its own table, keys platform/email, so it
 can be exported or emptied without touching orders and keys. waitlist_export.py turns it into a CSV.
 """
 import copy
@@ -28,7 +28,7 @@ class Store:
     def claim_order(self, order_id): raise NotImplementedError   # pending -> fulfilled, True once
     def add_revoked(self, licence_id): raise NotImplementedError
     def revoked(self): raise NotImplementedError                 # sorted list of licence ids
-    def join_waitlist(self, entry): raise NotImplementedError    # {platform, email, ...}: False if already on it
+    def join_waitlist(self, entry): raise NotImplementedError    # {platform, email, wants, ...}: False if already on it (new wants are added)
     def waitlist(self, platform=None): raise NotImplementedError  # entries, oldest first
     def add_ai_usage(self, licence_id, month, n=1): raise NotImplementedError  # -> that month's new total
 
@@ -103,6 +103,10 @@ class MemoryStore(Store):
         with self._lock:
             k = f"{entry['platform']} {entry['email']}"
             if k in self._waitlist:
+                old = self._waitlist[k]
+                if set(entry.get("wants", [])) - set(old.get("wants", [])):
+                    old["wants"] = sorted({*old.get("wants", []), *entry["wants"]})
+                    self._saved()
                 return False
             self._waitlist[k] = copy.deepcopy(entry)
             self._saved()
@@ -151,8 +155,9 @@ class DynamoStore(Store):
         item = dict(item)
         item.pop("pk", None)
         item.pop("sk", None)
-        # boto3 returns numbers as Decimal
-        return json.loads(json.dumps(item, default=lambda d: int(d) if d == int(d) else float(d)))
+        # boto3 returns numbers as Decimal and string sets as set
+        return json.loads(json.dumps(item, default=lambda d: sorted(d) if isinstance(d, (set, frozenset))
+                                     else int(d) if d == int(d) else float(d)))
 
     def get_user(self, email):
         return self._plain(self.table.get_item(Key={"pk": f"USER#{email}", "sk": "ACCOUNT"}).get("Item"))
@@ -214,13 +219,20 @@ class DynamoStore(Store):
 
     def join_waitlist(self, entry):
         from botocore.exceptions import ClientError
+        entry = dict(entry)
+        wants = set(entry.pop("wants", []))   # a string set, which can't be empty
+        table = self._waitlist_table()
         try:
-            self._waitlist_table().put_item(Item=entry, ConditionExpression="attribute_not_exists(email)")
+            table.put_item(Item={**entry, **({"wants": wants} if wants else {})},
+                           ConditionExpression="attribute_not_exists(email)")
             return True
         except ClientError as e:
-            if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
-                return False
-            raise
+            if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                raise
+        if wants:
+            table.update_item(Key={"platform": entry["platform"], "email": entry["email"]},
+                              UpdateExpression="ADD wants :w", ExpressionAttributeValues={":w": wants})
+        return False
 
     def waitlist(self, platform=None):
         table, rows, kw = self._waitlist_table(), [], {}

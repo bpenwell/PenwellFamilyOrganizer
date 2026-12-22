@@ -5,7 +5,14 @@ const money = (cents, cur) => new Intl.NumberFormat("en-US", { style: "currency"
   minimumFractionDigits: cents % 100 ? 2 : 0 }).format(cents / 100);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+// Until tiers.json says "sales_open": true the page only takes waitlist sign-ups (waitlist.js). The HTML starts that way;
+// .on-sale on <html> swaps every .when-wait part for its .when-sale one (styles.css).
+let selling = false;
 let tiers = [], currency = "usd", chosen = null, viewer = null, shop = null, chosenDrive = null;
+
+function waitButton(cls, want, name) {
+  return `<button class="btn ${cls}" type="button" data-waitlist="windows" data-want="${esc(want)}" data-want-name="${esc(name)}">Join the waitlist</button>`;
+}
 
 function viewerCard(v) {
   return `
@@ -16,7 +23,8 @@ function viewerCard(v) {
       <span class="seats">No key needed</span>
       <p>${esc(v.blurb || "")}</p>
       <ul>${(v.features || []).map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
-      <a class="btn ghost" href="${esc(v.download_url)}" rel="noopener" data-track="download_clicked" data-track-where="pricing">Download for Windows</a>
+      ${selling ? `<a class="btn ghost" href="${esc(v.download_url)}" rel="noopener" data-track="download_clicked" data-track-where="pricing">Download for Windows</a>`
+    : waitButton("ghost", "viewer", v.name || "Viewer")}
     </div>`;
 }
 
@@ -31,7 +39,8 @@ function tierCard(t, presale) {
       <span class="seats">${t.seats === 1 ? "1 key" : `${t.seats} keys: you + ${t.invites} family`}</span>
       <p>${esc(t.blurb || "")}</p>
       <ul>${(t.features || []).map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
-      <button class="btn${t.featured ? "" : " ghost"}" data-tier="${esc(t.id)}">${presale ? "Pre-order" : "Buy"} ${esc(t.name)}</button>
+      ${selling ? `<button class="btn${t.featured ? "" : " ghost"}" data-tier="${esc(t.id)}">${presale ? "Pre-order" : "Buy"} ${esc(t.name)}</button>`
+    : waitButton(t.featured ? "" : "ghost", t.id, t.name)}
     </div>`;
 }
 
@@ -44,6 +53,8 @@ async function loadTiers() {
     box.innerHTML = '<p class="msg bad">Prices could not load. Refresh the page to try again.</p>';
     return;
   }
+  selling = data.sales_open === true;
+  document.documentElement.classList.toggle("on-sale", selling);
   tiers = data.tiers; currency = data.currency; viewer = data.viewer; shop = data.drives;
   showDrives(data);
   if (!data.presale && $("#presale")) $("#presale").classList.add("hidden");
@@ -64,7 +75,7 @@ function watchPricing() {
   const el = $("#pricing");
   if (!el || !window.IntersectionObserver) return;
   const io = new IntersectionObserver((seen) => {
-    if (seen.some((s) => s.isIntersecting)) { io.disconnect(); kTrack("pricing_viewed", { presale: !!$("#presale:not(.hidden)") }); }
+    if (seen.some((s) => s.isIntersecting)) { io.disconnect(); kTrack("pricing_viewed", { presale: selling && !!$("#presale:not(.hidden)"), waitlist: !selling }); }
   }, { threshold: 0.35 });
   io.observe(el);
 }
@@ -84,14 +95,15 @@ function addStructuredData(data) {
     offers.push({ "@type": "Offer", name: `Hand-Down Drive ${d.name}`, price: (d.price_cents / 100).toFixed(2),
       priceCurrency: data.currency.toUpperCase(), availability: "https://schema.org/InStock" });
   }
-  const faq = [...document.querySelectorAll("#faq details")].map((d) => ({
+  const faq = [...document.querySelectorAll(`#faq details:not(.${selling ? "when-wait" : "when-sale"})`)].map((d) => ({
     "@type": "Question", name: d.querySelector("summary").textContent.trim(),
     acceptedAnswer: { "@type": "Answer", text: d.querySelector("p").textContent.trim() },
   }));
   const blocks = [
     { "@context": "https://schema.org", "@type": "SoftwareApplication", name: "Hand-Down Drive",
       operatingSystem: "Windows 10, Windows 11", applicationCategory: "MultimediaApplication",
-      description: document.querySelector('meta[name="description"]').content, offers },
+      description: document.querySelector('meta[name="description"]').content,
+      ...(selling ? { offers } : {}) },   // nothing is for sale before launch, so no offers in search results
     { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faq },
   ];
   for (const b of blocks) {
@@ -120,7 +132,8 @@ function driveCard(d) {
       <ul>${(d.features || []).map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
       <label class="drive-sw">Software on it
         <select data-drive-tier aria-label="Software on the ${esc(d.name)}">${opts.join("")}</select></label>
-      <button class="btn${d.featured ? "" : " ghost"}" data-drive="${esc(d.id)}">Order the ${esc(d.capacity)} drive</button>
+      ${selling ? `<button class="btn${d.featured ? "" : " ghost"}" data-drive="${esc(d.id)}">Order the ${esc(d.capacity)} drive</button>`
+    : waitButton(d.featured ? "" : "ghost", d.id, d.name)}
     </div>`;
 }
 

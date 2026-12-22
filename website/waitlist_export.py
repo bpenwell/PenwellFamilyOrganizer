@@ -1,12 +1,13 @@
-"""Export the platform waitlists (Mac, Linux, iPhone and iPad, Android) to a CSV you can mail from.
+"""Export the waitlists (Windows is the launch list; Mac, Linux, iPhone and iPad, Android) to a CSV you can mail from.
 
     python website/waitlist_export.py                         every platform, from AWS (stack HandDownDriveSite)
-    python website/waitlist_export.py --platform linux -o linux.csv
+    python website/waitlist_export.py --platform windows -o launch.csv      everyone waiting for the launch
     python website/waitlist_export.py --table <name>          a table name instead of the stack's output
     python website/waitlist_export.py --local                 the local test site's list (website/.local)
 
 AWS mode uses your own AWS credentials (`aws configure`), read-only: it looks up the stack's
-WaitlistTableName output and reads the table. Columns: platform, email, joined (UTC), consent.
+WaitlistTableName output and reads the table. One row per person per list.
+Columns: platform, email, joined (UTC), consent, wants (the plans and drives they picked, if any).
 """
 import argparse
 import csv
@@ -33,10 +34,11 @@ def table_from_stack(stack, region=None):
 
 def write_csv(rows, out):
     w = csv.writer(out)
-    w.writerow(["platform", "email", "joined", "consent"])
+    w.writerow(["platform", "email", "joined", "consent", "wants"])
     for r in rows:
         joined = time.strftime("%Y-%m-%d %H:%M", time.gmtime(r.get("joined_at", 0)))
-        w.writerow([PLATFORMS.get(r["platform"], r["platform"]), r["email"], joined, r.get("consent", "")])
+        w.writerow([PLATFORMS.get(r["platform"], r["platform"]), r["email"], joined, r.get("consent", ""),
+                    " + ".join(r.get("wants", []))])
 
 
 def main(argv=None):

@@ -2,6 +2,10 @@
 
 `python website/preflight.py` lists the file-level items below that are still open.
 
+**The switch:** the site is waitlist only until `"sales_open"` in `backend/tiers.json` is `true`. Change it last: merge that one
+line and the deploy puts the buy and download buttons back. Then write to the launch list
+(`python website/waitlist_export.py --platform windows -o launch.csv`).
+
 ## Done
 
 * **Stripe Checkout** replaces the Paddle plan: hosted Stripe page, one-time payment, amount from

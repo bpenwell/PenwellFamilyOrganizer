@@ -130,6 +130,9 @@ def test_link_previews_get_the_full_address():
     html = '<head><meta property="og:image" content="/assets/og.png"></head>'
     out = page_with_site_url(html, "https://k.example")
     assert 'content="https://k.example/assets/og.png"' in out and 'rel="canonical" href="https://k.example/"' in out
+    page = '<html lang="en"><head></head>'
+    assert "on-sale" not in page_with_site_url(page, "https://k.example")   # waitlist only until sales open
+    assert '<html lang="en" class="on-sale">' in page_with_site_url(page, "https://k.example", on_sale=True)
     assert "<loc>https://k.example/privacy.html</loc>" in sitemap("https://k.example")
     # the pictures the pages point at are in the repo (they used to be git-ignored along with photos)
     assets = Path(__file__).resolve().parents[2] / "website" / "site" / "assets"
