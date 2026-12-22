@@ -7,8 +7,10 @@ Description: >-
 Parameters:
   GitHubRepo:
     Type: String
-    Default: bpenwell/PenwellFamilyOrganizer
-    Description: owner/name of the only repository allowed to use these roles
+    Default: bpenwell@18432993/PenwellFamilyOrganizer@1502826068
+    Description: >-
+      The only repository allowed to use these roles, as owner@owner-id/name@repository-id. GitHub signs in with
+      the ids for repositories made, renamed or transferred after July 15, 2026; older ones use plain owner/name.
   DeployBranch:
     Type: String
     Default: main

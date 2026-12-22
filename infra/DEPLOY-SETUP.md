@@ -74,6 +74,11 @@ GitHub › **Actions › Website and infra › Run workflow** (branch `main`). E
 `website/` or `infra/` deploys again. The run's summary shows the stack outputs: the site address
 (`https://....cloudfront.net` until the domain is set up) and the Stripe webhook URL.
 
+If it stops at *Not authorized to perform sts:AssumeRoleWithWebIdentity*, the `GitHubRepo` parameter of the
+`HandDownDrive-GitHubAccess` stack doesn't match the name GitHub signs in with. It must be
+`owner@owner-id/name@repository-id` (the template's default; ids from `https://api.github.com/repos/<owner>/<name>`),
+or plain `owner/name` for a repository made before July 15, 2026 and not renamed since.
+
 ## 7. After the first deploy: Stripe (2 minutes)
 
 Back in CloudShell (in the `PenwellFamilyOrganizer` folder from step 4; `git pull` if it's been a while):
