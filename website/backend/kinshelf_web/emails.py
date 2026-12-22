@@ -1,79 +1,116 @@
-"""The emails the site sends, as (subject, plain text)."""
+"""The emails the site sends, as (subject, plain text). Readers aren't technical: every email says what to do
+next, in steps, with the names they'll see on screen in the app (Manage, More tools, Product key, Save key)."""
 
 
 def _keys_page(s, link):
     return f"{s.site_url}/account.html#link={link}"
 
 
-def _presale(s):
-    if not s.tiers.get("presale"):
-        return ""
-    return ("\nThis is a pre-order. Until the paid version comes out, the free Hand-Down Drive does everything,\n"
-            "so there is nothing to type in yet. When it comes out, paste this key into Hand-Down Drive\n"
-            "(Manage > Enter a key). Changed your mind before then? Reply and we refund in full.\n")
+def _download(s):
+    return (s.tiers.get("viewer") or {}).get("download_url") or s.site_url
 
 
-def _key_block(s, key):
-    how = "" if s.tiers.get("presale") else \
-        ("\nTo use it: open Hand-Down Drive, go to Manage, press \"Enter a key\" and paste it.\n"
-         f"Don't have the app on this computer yet? Get it at {s.site_url}\n")
-    return f"Your product key (copy all of it, from KS1 to the end):\n\n{key}\n{how}"
+def _contact(s):
+    return f"reply to this email or write to {s.support_email}" if s.support_email else "just reply to this email"
 
 
-def welcome(s, tier, email, key, link):
-    invites = (f"\nYour family page lets you send {tier['invites']} more keys to family members, one email each:\n"
-               f"{_keys_page(s, link)}\n") if tier["invites"] else \
-        f"\nYour keys page, if you ever need the key again:\n{_keys_page(s, link)}\n"
-    return (f"Your Hand-Down Drive {tier['name']} key", f"""Thank you for buying Hand-Down Drive {tier['name']}.
+def _key_block(key):
+    return f"Your product key (copy all of it, from KS1 to the end):\n\n{key}\n"
 
-{_key_block(s, key)}
-The key works on {tier.get('pcs', 2)} of your computers. No account, no password: Hand-Down Drive checks
-the key on your computer and never sends your photos anywhere.
-{invites}{_presale(s)}
-That page link works for 7 days; the page can email you a fresh one any time.
-""")
+
+def _how_to(s):
+    """The steps to use a key. During the pre-order there is nothing to unlock yet, so they are for later."""
+    presale = s.tiers.get("presale")
+    head = ("YOU DON'T NEED THE KEY YET\n"
+            "This is a pre-order. Until the paid version comes out, everything in Hand-Down Drive is free.\n"
+            f"You can start today: {_download(s)}\n\n"
+            "WHEN THE PAID VERSION COMES OUT\n"
+            "  1. Open Hand-Down Drive. When it offers the new version, click Update and restart.\n") if presale else \
+        ("HOW TO USE IT\n"
+         "  1. Open Hand-Down Drive on your Windows computer. Don't have it yet? It's a free download:\n"
+         f"     {_download(s)}\n")
+    return head + ("  2. Click Manage, open More tools, and choose Product key.\n"
+                   "  3. Paste the key and click Save key. Naming faces, tags, dates and clean-up are unlocked.\n")
+
+
+def _refund_line(s):
+    if s.tiers.get("presale"):
+        return f"Changed your mind before then? For a full refund, {_contact(s)}.\n"
+    return f"Not right for your family? You have 30 days to get a full refund: {_contact(s)}.\n"
+
+
+def _family_page(s, tier, link):
+    if tier["invites"]:
+        return (f"SHARE IT WITH FAMILY\nYou can send {tier['invites']} more keys to family members. Open your keys page "
+                f"and type their\nemail; each person gets a key of their own:\n{_keys_page(s, link)}\n")
+    return f"LOST THE KEY LATER?\nYour keys page always has it:\n{_keys_page(s, link)}\n"
+
+
+LINK_NOTE = ("That link works for 7 days and is only for you. After that, the page emails you a fresh one.\n")
+
+
+def welcome(s, tier, key, link):
+    return (f"Your Hand-Down Drive {tier['name']} key", f"""Thank you for buying Hand-Down Drive {tier['name']}. Please keep this email.
+
+{_key_block(key)}
+{_how_to(s)}
+The key works on {tier.get('pcs', 2)} of your computers. You paid once: there is no account, no password and
+nothing more to pay. The key is checked on your own computer.
+
+{_family_page(s, tier, link)}{LINK_NOTE}
+{_refund_line(s)}""")
 
 
 def purchase_added(s, tier, key, link):
-    return (f"Your Hand-Down Drive {tier['name']} key", f"""Thank you! Hand-Down Drive {tier['name']} was added for this email.
+    return (f"Your Hand-Down Drive {tier['name']} key", f"""Thank you! Hand-Down Drive {tier['name']} was added to this email address. Please keep this email.
 
-{_key_block(s, key)}
-All your keys and family invites: {_keys_page(s, link)}
-{_presale(s)}""")
+{_key_block(key)}
+{_how_to(s)}
+All your keys are on your keys page:
+{_keys_page(s, link)}
+{LINK_NOTE}
+{_refund_line(s)}""")
 
 
-def invite(s, owner_email, email, key, link):
-    return (f"{owner_email} sent you a Hand-Down Drive key", f"""{owner_email} bought Hand-Down Drive for the family and sent you a key.
+def invite(s, owner_email, key, link):
+    return (f"{owner_email} sent you a Hand-Down Drive key", f"""{owner_email} bought Hand-Down Drive for the family and sent you a key of your own.
+It's paid for: there is nothing for you to buy or sign up for.
 
-Hand-Down Drive shows the family photos on your copy of the drive the way the photo app on a phone does:
-by year, by person, by place, with search. Nothing is uploaded. Anyone can look for free;
-this key also lets you organize: name faces, tag, fix dates and clean up duplicates.
+Hand-Down Drive shows the photos on the family drive by year, by person and by place, with search.
+It runs on your own computer. Anyone can look for free; your key also lets you organize your copy:
+name faces, add tags, fix dates and clean up duplicates.
 
-{_key_block(s, key)}
-Get Hand-Down Drive: {s.tiers.get('viewer', {}).get('download_url', s.site_url)}
-Your keys page, if you need the key again: {_keys_page(s, link)}
-{_presale(s)}""")
+{_key_block(key)}
+{_how_to(s)}
+Your keys page, if you need the key again:
+{_keys_page(s, link)}
+{LINK_NOTE}
+Don't know {owner_email}? Then ignore this email; nothing happens.
+""")
 
 
 def sign_in_link(s, email, link):
-    return ("Your Hand-Down Drive keys", f"""Here is the link to your Hand-Down Drive keys and family invites:
+    return ("Your Hand-Down Drive keys", f"""Here is the link to your Hand-Down Drive keys:
 
 {_keys_page(s, link)}
 
-It works for 7 days. If you didn't ask for it, ignore this email: nothing changes.
+It works for 7 days and is only for you. If you didn't ask for it, ignore this email: nothing changes.
 """)
 
 
 def refunded(s, tier, drive=None):
     what = " and ".join(x for x in (f"Hand-Down Drive {tier['name']}" if tier else "",
                                     f"the {drive['name']}" if drive else "") if x)
-    keys = ("\nThe key from that order no longer works for organizing (any family keys it gave out stop too).\n"
-            "The free Hand-Down Drive Viewer keeps working, and nothing on your drive changes.\n") if tier else \
-        "\nThe drive and the free Hand-Down Drive Viewer on it are yours to keep using.\n" if drive else ""
-    return (f"Your {what} refund", f"""Your payment for {what} was refunded in full.
+    keys = ("\nThe key from that order no longer unlocks organizing"
+            + (", and neither do the family keys that came with it" if tier["invites"] else "") + ".\n"
+            "You can still look, search and play videos for free, and nothing on your drive changes:\n"
+            "the names, tags and fixes you made stay.\n") if tier else ""
+    if drive:
+        keys += ("\nSending the drive back? Copy your photos off it first: we wipe every drive that comes back.\n")
+    return (f"Your {what} refund".replace("Your the ", "Your "), f"""Your payment for {what} was refunded in full.
 Banks usually show it within 5 to 10 days.
 {keys}
-If this was a mistake, just reply to this email.
+If this was a mistake, {_contact(s)}.
 """)
 
 
@@ -87,7 +124,7 @@ def _address(order):
     a = ship.get("address") or {}
     lines = [ship.get("name", ""), a.get("line1", ""), a.get("line2", ""),
              " ".join(x for x in (a.get("city", ""), a.get("state", ""), a.get("postal_code", "")) if x), a.get("country", "")]
-    return "\n".join("  " + x for x in lines if x) or "  (on the Stripe payment)"
+    return "\n".join("  " + x for x in lines if x) or "  (the address you gave when you paid)"
 
 
 def drive_ordered(s, drive, tier, order):
@@ -96,7 +133,7 @@ def drive_ordered(s, drive, tier, order):
            "without it (looking is free), and the key switches on Organize.\n") if tier else \
         ("\nThe free Viewer is on it: browse, search and play, no key needed. Want to organize too\n"
          f"(name faces, tag, fix dates)? A key is at {s.site_url}/#pricing\n")
-    return (f"Your Hand-Down Drive {drive['name']} is being set up", f"""Thank you! We're setting up your {drive['name']} ({drive['capacity']}).
+    return (f"Your Hand-Down Drive {drive['name']} is being set up", f"""Thank you! We're setting up your {drive['name']}.
 
 We put the newest Hand-Down Drive on it, check the drive, and ship it to:
 {_address(order)}
@@ -105,11 +142,12 @@ We put the newest Hand-Down Drive on it, check the drive, and ship it to:
 {key}
 When it arrives:
   1. Plug it into a Windows 10 or 11 computer.
-  2. Double-click HandDownDrive.exe at the top of the drive.
-  3. Copy your photos onto it, or in Hand-Down Drive on your own drive pick
-     Manage > Hand down a copy and choose this drive: every name, tag and story goes with it.
+  2. Open the drive and double-click HandDownDrive.exe. If Windows says "Windows protected your PC", click
+     More info, then Run anyway: it says that about new programs.
+  3. Copy your photos onto it. Already use Hand-Down Drive on another drive? Open that one, click Manage,
+     then Hand down a copy, and choose the new drive: every name, tag and story goes with it.
 
-Order {order['id']}. Questions? Just reply to this email.
+Order {order['id']}. Questions? To reach us, {_contact(s)}.
 """)
 
 
@@ -125,4 +163,15 @@ Ship to:
 {_address(order)}
 
 Set up: put the latest HandDownDrive.exe at the top of the drive (see website/PRODUCTION.md, Drives).
+""")
+
+
+def drive_dont_ship(s, drive, order):
+    return (f"DON'T SHIP: {drive['name']} order was refunded", f"""This drive order was refunded or charged back.
+
+Order:    {order['id']}
+Drive:    {drive['name']}
+Buyer:    {order['email']}
+
+If it hasn't left yet, don't send it. If it's on its way, the refund policy asks the buyer to send it back.
 """)

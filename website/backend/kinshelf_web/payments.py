@@ -105,11 +105,11 @@ class StripePayments:
                                     # card statements read "HANDDOWN* DRIVE" (account short descriptor HANDDOWN)
                                     "statement_descriptor_suffix": "DRIVE"},
             "success_url": f"{site_url}/thanks.html?session={urllib.parse.quote(order_id)}",
-            "cancel_url": f"{site_url}/#pricing",
+            "cancel_url": f"{site_url}/#{'drives' if drive else 'pricing'}",
             "submit_type": "pay",
             "allow_promotion_codes": self.s.stripe_promo_codes,
             "custom_text": {"submit": {"message": (
-                ("Your licence key arrives by email right after paying. " if tier else "")
+                ("Your product key arrives by email right after paying. " if tier else "")
                 + ("We email you when your drive ships. " if drive else "")
                 + f"By paying you agree to the terms "
                 f"({site_url}/terms.html) and the refund policy ({site_url}/refunds.html).")}},
@@ -121,8 +121,9 @@ class StripePayments:
             p["shipping_options"] = [{"shipping_rate_data": {
                 "type": "fixed_amount", "fixed_amount": {"amount": cents, "currency": currency},
                 "display_name": "Free shipping" if not cents else "Shipping",
-                "delivery_estimate": {"minimum": {"unit": "business_day", "value": 3},
-                                      "maximum": {"unit": "business_day", "value": 7}}}}]
+                # 3 to 5 business days to set it up (tiers.json "ships_in"), then the carrier
+                "delivery_estimate": {"minimum": {"unit": "business_day", "value": 5},
+                                      "maximum": {"unit": "business_day", "value": 10}}}}]
         if self.s.stripe_automatic_tax:
             for pr in prices:
                 pr["tax_behavior"] = "exclusive"

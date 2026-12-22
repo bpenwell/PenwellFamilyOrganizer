@@ -1,6 +1,6 @@
 {
   "currency": "usd",
-  "note": "sales_open is the launch switch: false = waitlist only (no checkout, no download links), true = on sale. Prices and seats live here only: the site, checkout and the backend all read this file. price_cents is what a buyer pays now (the pre-order launch price); list_price_cents is the price after launch, shown struck through.",
+  "note": "sales_open is the launch switch: false = waitlist only (no checkout, no download links), true = on sale. Prices and seats live here only: the site, checkout and the backend all read this file. price_cents is what a buyer pays now (the pre-order launch price); list_price_cents is only shown (struck through) when it is higher than price_cents: use it only for a price people were really charged.",
   "sales_open": false,
   "presale": true,
   "viewer": {
@@ -11,14 +11,14 @@
       "Search in plain words",
       "On this day, stories, home videos"
     ],
-    "download_url": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/latest"
+    "download_url": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/latest/download/HandDownDrive.exe"
   },
   "tiers": [
     {
       "id": "personal",
       "name": "Personal",
       "price_cents": 3900,
-      "list_price_cents": 4900,
+      "list_price_cents": 3900,
       "invites": 0,
       "pcs": 2,
       "blurb": "You organize; everyone you copy the drive for can still look.",
@@ -33,7 +33,7 @@
       "id": "family",
       "name": "Family",
       "price_cents": 6900,
-      "list_price_cents": 8900,
+      "list_price_cents": 6900,
       "invites": 4,
       "pcs": 2,
       "featured": true,

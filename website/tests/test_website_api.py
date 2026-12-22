@@ -64,7 +64,7 @@ def test_tiers_are_configurable_and_served(app):
     by = {t["id"]: t for t in d["tiers"]}
     assert set(by) == {"personal", "family"}
     assert by["personal"]["seats"] == 1 and by["family"]["seats"] == 5
-    assert by["personal"]["list_price_cents"] == 4900 and by["family"]["list_price_cents"] == 8900
+    assert by["personal"]["list_price_cents"] == 3900 and by["family"]["list_price_cents"] == 6900
     assert [t["price_cents"] for t in d["tiers"]] == [t["price_cents"] for t in load_tiers()["tiers"]]
     assert d["viewer"]["download_url"].startswith("https://")
 
@@ -602,15 +602,145 @@ def test_ses_mail_carries_a_reply_address(monkeypatch):
     assert sent[0]["ReplyToAddresses"] == ["help@example.com"] and "ReplyToAddresses" not in sent[1]
 
 
-def test_key_email_says_where_the_key_goes():
-    """After the pre-order the welcome email had a key and not a word about what to do with it."""
-    from types import SimpleNamespace
+# ---- emails that can't be sent, refunds before and after shipping, junk input ----
+class FlakyMail(Outbox):
+    """An email service that refuses some mail (Amazon SES before production access, or an outage)."""
 
-    from kinshelf_web import emails
+    def __init__(self, broken=lambda to: True):
+        super().__init__()
+        self.broken = broken
 
-    tier = {"name": "Personal", "invites": 0, "pcs": 2}
-    for presale in (True, False):
-        s = SimpleNamespace(site_url="https://example.com", tiers={"presale": presale, "viewer": {}})
-        for _, body in (emails.welcome(s, tier, "a@example.com", "KS1.a.b", "L"), emails.purchase_added(s, tier, "KS1.a.b", "L"),
-                        emails.invite(s, "a@example.com", "b@example.com", "KS1.a.b", "L")):
-            assert "Enter a key" in body and "Help >" not in body
+    def send(self, to, subject, text):
+        if self.broken(to):
+            raise RuntimeError("MessageRejected")
+        super().send(to, subject, text)
+
+
+def test_a_key_email_that_fails_is_sent_when_stripe_tries_again():
+    app = stripe_app()
+    app.mail = FlakyMail()
+    oid = start(app)
+    evt = event("checkout.session.completed", paid(oid))
+    assert post_event(app, evt)[0] == 500          # Stripe sends the event again later
+    assert app.mail.sent == [] and call(app, "GET", "/api/checkout/status", query={"session": oid})[1]["emailed"] is False
+    app.mail.broken = lambda to: False
+    assert post_event(app, evt)[0] == 200
+    assert post_event(app, evt)[0] == 200          # and once it's out, never twice
+    assert len(app.mail.sent) == 1 and key_from(app, "o@example.com")
+    assert len(app.store.get_user("o@example.com")["licences"]) == 1
+    assert call(app, "GET", "/api/checkout/status", query={"session": oid})[1]["emailed"] is True
+
+
+def test_a_failed_save_leaves_the_order_to_try_again():
+    app = stripe_app()
+    oid = start(app)
+    evt = event("checkout.session.completed", paid(oid))
+    put, app.store.put_user = app.store.put_user, lambda user: 1 / 0
+    assert post_event(app, evt)[0] == 500
+    app.store.put_user = put
+    assert post_event(app, evt)[0] == 200 and key_from(app, "o@example.com")
+
+
+def test_one_broken_address_doesnt_hold_back_the_other_emails():
+    app = stripe_app(orders_email="ship@example.com")
+    app.mail = FlakyMail(lambda to: to == "ship@example.com")
+    st, d = call(app, "POST", "/api/checkout", {"drive": "drive-2tb", "tier": "personal", "email": "o@example.com"})
+    evt = event("checkout.session.completed", paid(d["session"], tier="personal"))
+    assert post_event(app, evt)[0] == 500 and [m["to"] for m in app.mail.sent] == ["o@example.com"] * 2
+    app.mail.broken = lambda to: False
+    assert post_event(app, evt)[0] == 200 and [m["to"] for m in app.mail.sent][2:] == ["ship@example.com"]
+
+
+def test_an_order_refunded_before_its_key_was_made_never_gets_one():
+    app = stripe_app()
+    oid = start(app)
+    evt = event("checkout.session.completed", paid(oid))
+    put, app.store.put_user = app.store.put_user, lambda user: 1 / 0
+    post_event(app, evt)
+    app.store.put_user = put
+    post_event(app, refund())
+    assert app.store.get_order(oid)["status"] == "refunded" and "refund" in last_mail(app, "o@example.com")["subject"]
+    post_event(app, evt)
+    assert app.store.get_user("o@example.com") is None
+
+
+def test_a_refunded_drive_is_not_shipped():
+    app = App(Settings(licence_key=KEY, orders_email="ship@example.com"))
+    st, d = call(app, "POST", "/api/checkout", {"drive": "drive-2tb", "tier": "family", "email": "o@example.com"})
+    call(app, "POST", "/api/mock/complete", {"session": d["session"]})
+    call(app, "POST", "/api/mock/refund", {"session": d["session"]})
+    assert app.store.get_order(d["session"])["ship_status"] == "cancelled"
+    assert last_mail(app, "ship@example.com")["subject"].startswith("DON'T SHIP")
+    text = last_mail(app, "o@example.com")["text"]
+    assert "2 TB drive" in text and "we wipe every drive that comes back" in text
+
+
+def test_a_refunded_buyer_can_join_a_family(app):
+    oid = buy(app, "sis@example.com", "family")
+    call(app, "POST", "/api/mock/refund", {"session": oid})
+    buy(app)
+    tok, _ = session(app, "owner@example.com")
+    st, d = call(app, "POST", "/api/invites", {"email": "sis@example.com"}, tok)
+    assert st == 200, d
+    _, acct = session(app, "sis@example.com")
+    assert acct["role"] == "member" and [bool(k["revoked"]) for k in acct["keys"]] == [True, False]
+
+
+def test_failed_link_and_family_emails_can_be_sent_again_at_once(app):
+    buy(app)
+    tok, _ = session(app, "owner@example.com")
+    good, app.mail = app.mail, FlakyMail()
+    assert call(app, "POST", "/api/link", {"email": "owner@example.com"})[0] == 500
+    st, d = call(app, "POST", "/api/invites", {"email": "kid@example.com"}, tok)
+    assert st == 503 and "Send again" in d["error"]
+    app.mail = good
+    assert call(app, "POST", "/api/invites/resend", {"email": "kid@example.com"}, tok)[0] == 200
+    assert key_from(app, "kid@example.com")
+    call(app, "POST", "/api/link", {"email": "owner@example.com"})
+    assert last_mail(app, "owner@example.com")["subject"] == "Your Hand-Down Drive keys"
+
+
+def test_junk_input_gets_an_answer(app):
+    for bad in (5, ["x"], {"a": 1}, None):
+        assert call(app, "POST", "/api/checkout", {"tier": "personal", "email": bad})[0] == 400
+        assert call(app, "POST", "/api/link", {"email": bad})[0] == 200
+
+
+@pytest.mark.parametrize("presale", [True, False])
+def test_key_emails_name_the_real_screens_and_match_the_sale(presale):
+    s = Settings(licence_key=KEY, support_email="help@example.com")
+    s.tiers["presale"] = presale
+    app = App(s)
+    buy(app)
+    tok, _ = session(app, "owner@example.com")
+    call(app, "POST", "/api/invites", {"email": "kid@example.com"}, tok)
+    web = Path(__file__).resolve().parents[2] / "familyphotos" / "web"
+    screens = (web / "app.js").read_text("utf-8") + (web / "licence.js").read_text("utf-8")
+    for to in ("owner@example.com", "kid@example.com"):
+        text = last_mail(app, to)["text"]
+        for name in ("Manage", "More tools", "Product key", "Save key"):
+            assert name in text and name in screens
+        assert s.tiers["viewer"]["download_url"] in text
+        assert ("pre-order" in text) is presale
+    assert "refund" in last_mail(app, "owner@example.com")["text"] and "help@example.com" in last_mail(app, "owner@example.com")["text"]
+    assert "refund" not in last_mail(app, "kid@example.com")["text"]   # they didn't pay
+
+
+def test_replies_go_to_a_real_mailbox(monkeypatch):
+    from kinshelf_web import config, mailer
+    monkeypatch.setattr(config, "_ssm_secrets", lambda prefix: {"support-email": "help@example.com"})
+    s = from_env({"KINSHELF_SSM_PREFIX": "/x"})
+    assert s.support_email == s.orders_email == "help@example.com"   # drive orders are never sent to nobody
+    sent = []
+    ses = mailer.Ses.__new__(mailer.Ses)
+    ses.sender, ses.reply_to = "Hand-Down Drive <hello@example.com>", s.support_email
+    ses.client = type("C", (), {"send_email": lambda self, **kw: sent.append(kw)})()
+    ses.send("a@example.com", "s", "t")
+    assert sent[0]["ReplyToAddresses"] == ["help@example.com"]
+
+
+def test_404_page_works_at_any_depth_and_search_engines_can_read_prices():
+    site = Path(__file__).resolve().parents[1] / "site"
+    refs = re.findall(r'(?:href|src)="([^"]+)"', (site / "404.html").read_text("utf-8"))
+    assert refs and all(r.startswith(("/", "#")) for r in refs)
+    assert "Allow: /api/tiers" in (site / "robots.txt").read_text("utf-8")

@@ -36,24 +36,32 @@
       <span class="kicker" id="ac-plan">Your plan</span>
       <h1 id="ac-hello">Your Hand-Down Drive keys</h1>
       <p id="ac-who" class="fine"></p>
-      <p class="presale hidden" id="ac-presale">This is a pre-order. Hand-Down Drive is free until the paid version comes out; then
-        paste your key into Hand-Down Drive (Manage › Enter a key) to keep organizing.</p>
+      <p class="presale hidden" id="ac-presale">You don't need the key yet. Everything in Hand-Down Drive is free until the paid
+        version comes out; then use your key as shown below to keep organizing.</p>
       <div id="ac-keys"></div>
+      <div id="ac-how" class="hidden">
+        <h2 class="h3">How to use your key</h2>
+        <ol class="steps">
+          <li>Open Hand-Down Drive on your Windows computer.<span id="ac-get"> Don't have it yet? <a id="ac-download" href="/#pricing">Download it free</a>.</span></li>
+          <li>Click <b>Manage</b>, open <b>More tools</b>, and choose <b>Product key</b>.</li>
+          <li>Paste the key and click <b>Save key</b>.</li>
+        </ol>
+      </div>
 
       <div id="ac-owner" class="hidden">
-        <h3 style="margin-top:30px">Family keys <span class="fine" id="ac-count"></span></h3>
+        <h2 class="h3">Family keys <span class="fine" id="ac-count"></span></h2>
         <p class="fine">Each person gets their own key by email. Relatives who only want to look don't need one: the free
           Viewer opens any copy of the drive.</p>
         <ul class="members" id="ac-members"></ul>
         <form id="invite" style="display:flex; gap:10px; align-items:end; flex-wrap:wrap">
-          <div style="flex:1; min-width:220px"><label for="iv-email">Their email</label><input id="iv-email" type="email" required></div>
+          <div style="flex:1; min-width:220px"><label for="iv-email">Their email</label><input id="iv-email" type="email" autocomplete="off" required></div>
           <button class="btn" type="submit">Send a key</button>
         </form>
         <p class="msg" id="iv-msg" role="status"></p>
       </div>
       <div style="margin-top:28px; display:flex; gap:18px; flex-wrap:wrap">
-        <a href="#" id="signout">Close this page</a>
-        <a href="#" id="signout-all">Sign out everywhere</a>
+        <button type="button" class="linkish" id="signout">Sign out on this computer</button>
+        <button type="button" class="linkish" id="signout-all">Sign out everywhere</button>
       </div>
     </div>
   </div>

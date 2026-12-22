@@ -203,4 +203,9 @@ $("#buy-form").addEventListener("submit", async (e) => {
   }
 });
 
+// Back from Stripe's page: the browser may bring this page back as it was left, with the button still off.
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) { $("#buy-go").disabled = false; $("#buy-msg").textContent = ""; }
+});
+
 loadTiers();

@@ -1,2 +1,4 @@
 User-agent: *
+# the home page's prices come from here, and search engines need them to show the page
+Allow: /api/tiers$
 Disallow: /api/

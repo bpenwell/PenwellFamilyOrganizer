@@ -43,5 +43,5 @@ class Ses:
 
 def make_mailer(settings):
     if settings.mail == "ses":
-        return Ses(settings.mail_from, settings.reply_to)
+        return Ses(settings.mail_from, settings.support_email)
     return Outbox(settings.outbox_dir)
