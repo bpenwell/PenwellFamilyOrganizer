@@ -1392,8 +1392,8 @@ function priorityDialog(ids, after) {
 
 function renderActionBar() {
   const old = $('.actionbar');
-  if (old) old.remove();
-  if (!S.selected.size) return;
+  if (old) { bottomSizes.unobserve(old); old.remove(); }
+  if (!S.selected.size) { stackBottom(); return; }
   const ids = [...S.selected];
   const needOrg = (fn) => () => organizeOn() ? fn() : toast('Open your photo library first.');
   add(document.body, h('div', { class: 'actionbar' },
@@ -1412,6 +1412,8 @@ function renderActionBar() {
     }) }, 'Archive or delete…'),
     h('button', { onclick: () => { S.items.forEach((i) => S.selected.add(i.id)); refreshSelection(); } }, 'Select all loaded'),
     h('button', { class: 'link', onclick: () => { S.selected.clear(); refreshSelection(); } }, 'Clear')));
+  bottomSizes.observe($('.actionbar'));
+  stackBottom();
 }
 
 async function tagOptions() {
@@ -2750,6 +2752,15 @@ function headHeight() {
   document.documentElement.style.setProperty('--head', `${hd ? hd.offsetHeight : 0}px`);
 }
 window.addEventListener('resize', headHeight);
+// How tall the bar for picked photos and the update banner are now, so whatever floats at the bottom stacks above them.
+function stackBottom() {
+  const room = (el) => (el && el.offsetHeight ? el.offsetHeight + 10 : 0);
+  const root = document.documentElement.style;
+  root.setProperty('--actionbar-h', `${room($('.actionbar'))}px`);
+  root.setProperty('--update-h', `${room($('#update-bar'))}px`);
+}
+const bottomSizes = new ResizeObserver(stackBottom);
+bottomSizes.observe($('#update-bar'));
 
 // "3 exact copies · 12 same photo · 2,588 look-alikes": never call look-alikes copies
 function dupesSummary(m) {
