@@ -258,7 +258,7 @@ def test_phone_shows_each_step_and_a_second_batch_has_its_own_bar(page, tmp_path
         gate.clear()
         phone.evaluate("() => { window.seen = []; }")
         with phone.expect_file_chooser() as chooser:
-            phone.click("#pick")
+            phone.click("#fin-more" if go_round else "#pick")
         assert phone.locator("#wait-step").inner_text() == "Step 1 of 5 · Pick on the phone"
         chooser.value.set_files(_photos(tmp_path, n, first))
         phone.wait_for_selector(f"#summary:has-text('Checking which of {n} are new')")
@@ -293,13 +293,13 @@ def test_phone_says_when_the_connection_is_lost(page, tmp_path):  # noqa: F811
         phone.wait_for_timeout(100)
     # the flag the uploads keep (`offline`); `var` only makes one where the page has none of its own yet
     phone.evaluate("() => { try { (0, eval)('offline = true'); } catch (e) { window.offline = true; } pc.secs_left = 200; draw(); }")
-    phone.wait_for_selector("#lost:has-text('Lost the connection. Carrying on by itself when it')")
+    phone.wait_for_selector("#paused:has-text('Lost the connection. Carrying on by itself when it')")
     assert phone.locator("#summary").inner_text() == "Paused at 1 of 3"
     assert "min left" not in phone.locator("#detail").inner_text()
     assert phone.locator("#bar").get_attribute("class") == "bar still"
     phone.evaluate("() => { (0, eval)('offline = false'); pc.secs_left = 200; draw(); }")
     phone.wait_for_selector("#detail:has-text('about 3 min left')")
-    assert not phone.is_visible("#lost")
+    assert not phone.is_visible("#paused")
     for r in held:
         r.continue_()
     phone.unroute("**/upload?**")

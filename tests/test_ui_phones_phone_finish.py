@@ -152,7 +152,7 @@ def test_some_failed_try_again(opened, tmp_path):
 
     def full(route):
         if bad[0] and ("IMG_7101" in route.request.url or "IMG_7103" in route.request.url):
-            route.fulfill(status=507, content_type="application/json", body=json.dumps({"error": "full"}))
+            route.fulfill(status=507, content_type="application/json", body=json.dumps({"error": "The photo drive is full."}))
         else:
             route.continue_()
 
@@ -162,7 +162,7 @@ def test_some_failed_try_again(opened, tmp_path):
     assert text(ph, "#fin-title") == "3 sent, 2 didn't make it"
     assert ph.locator("#alldone button:visible").all_inner_texts() == ["Try again", "Done"]
     rows = ph.locator("#alldone .files li:visible")
-    assert rows.count() == 2 and "Computer drive is full" in rows.first.inner_text()
+    assert rows.count() == 2 and "photo drive is full" in rows.first.inner_text()
     assert "big" in ph.locator("#retry").get_attribute("class") and "second" in ph.locator("#finish-btn").get_attribute("class")
     shot(ph, "failed-320")
     bad[0] = False
@@ -179,7 +179,7 @@ def test_computer_stopped(opened, tmp_path):
              if "IMG_7100" not in r.request.url else r.continue_())
     ph.set_input_files("#file", photos(tmp_path, 12))
     finish_only(ph)
-    assert "didn't make it" in text(ph, "#fin-title")
+    assert text(ph, "#fin-title").startswith("Stopped: ")
     assert "stopped receiving" in text(ph, "#fin-line") and "scan the code" in text(ph, "#fin-line")
     assert ph.locator("#alldone button:visible").all_inner_texts() == ["Done"]  # trying again can't work
     shot(ph, "stopped")

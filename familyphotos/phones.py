@@ -1684,6 +1684,76 @@ def lan_ip() -> str | None:
     return ips[0] if ips else None
 
 
+# What Windows calls the network the phone should join, whether it's Wi-Fi, and whether Windows treats it as Public
+# (then the firewall usually keeps phones out). `netsh wlan show interfaces` would name the Wi-Fi too, but Windows 11
+# asks for the location permission for that; the connection profile doesn't need it. Windows adds a number to the
+# name of a network it has met before ("Home 2"), so that is taken off when a saved Wi-Fi goes by the plain name.
+PS_NETWORK = r"""
+$ErrorActionPreference = 'Stop'
+try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch {}
+$a = Get-NetIPAddress -AddressFamily IPv4 -IPAddress $jobFile | Select-Object -First 1
+$p = Get-NetConnectionProfile -InterfaceIndex $a.InterfaceIndex | Select-Object -First 1
+$wifi = $null
+try { $wifi = ([int](Get-NetAdapter -InterfaceIndex $a.InterfaceIndex).NdisPhysicalMedium -eq 9) } catch {}
+$name = [string]$p.Name
+if ($wifi -and $name -match '^(.+?) \d+$') {
+  $plain = $Matches[1]
+  try {
+    $saved = @(netsh wlan show profiles | ForEach-Object { $x = $_ -split ' : ', 2; if ($x.Count -eq 2) { $x[1].Trim() } })
+    if (($saved -ccontains $plain) -and -not ($saved -ccontains $name)) { $name = $plain }
+  } catch {}
+}
+[Console]::Out.WriteLine((@{ name = $name; category = [string]$p.NetworkCategory; wifi = $wifi } | ConvertTo-Json -Compress))
+"""
+
+
+def parse_network(lines: list[str]) -> dict:
+    for line in lines:
+        o = _loads(line)
+        if o is not None:
+            return {"name": str(o.get("name") or "").strip()[:64], "wifi": o.get("wifi"),
+                    "public": o.get("category") == "Public"}
+    return {}
+
+
+class _NetLook:
+    """The network's name for the import page, looked up in the background (the page never waits for PowerShell)."""
+
+    FRESH = 20
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.ip = ""
+        self.info: dict = {}
+        self.at = 0.0
+        self.looking = False
+
+    def get(self, ip: str) -> dict:
+        """What is known now ({} until the first look is done, and off Windows)."""
+        if not usb_supported():
+            return {}
+        with self.lock:
+            if ip != self.ip:
+                self.ip, self.info, self.at = ip, {}, 0.0
+            if not self.looking and time.time() - self.at > self.FRESH:
+                self.looking = True
+                threading.Thread(target=self._run, args=(ip,), daemon=True).start()
+            return dict(self.info)
+
+    def _run(self, ip: str) -> None:
+        try:
+            info = parse_network(_ps_lines(_ps_script(PS_NETWORK, ip), timeout=20))
+        except Exception:  # noqa: BLE001 - only a name for the page: it says "the same Wi-Fi" without it
+            info = {}
+        with self.lock:
+            self.looking = False
+            if ip == self.ip:
+                self.info, self.at = info, time.time()
+
+
+NET = _NetLook()
+
+
 def _private(ip: str) -> bool:
     import ipaddress
 
@@ -1739,7 +1809,7 @@ class WifiReceiver:
     PAGE_GONE = 75
     BACKGROUND_IDLE = 10 * 60  # page left, phone connected but not sending: how long to wait for more
     QUIET_PICK = 10 * 60       # a phone choosing or preparing that says nothing for this long closed its page
-    FIREWALL_HINT_AFTER = 45
+    FIREWALL_HINT_AFTER = 25
     QUIET_ADD = 6        # seconds without uploads before what came in is added to the library (page still open)
     GOODBYE = 2.5        # when it stops: how long to stay reachable so a phone that is sending hears it
     LAST_FILE = 20       # Finish waits for files on their way, as long as they got something in the last seconds
@@ -1752,8 +1822,8 @@ class WifiReceiver:
             raise CantImport(why)
         ip = ip if ip and ip in lan_ips() else lan_ip()
         if not ip:
-            raise CantImport("This computer doesn't seem to be on a Wi-Fi or home network. Connect it to the same "
-                             "Wi-Fi as the phone and try again.")
+            raise CantImport("This computer isn't on Wi-Fi or a home network right now. Your phone and computer need "
+                             "to be on the same Wi-Fi: connect this computer, then try again.")
         self.lib = Library(lib.drive_root, lib.lib_dir)
         self.dest_rel = dest_rel
         self.ip = ip
@@ -2165,8 +2235,14 @@ class WifiReceiver:
             out |= p.folders
         return sorted(out)
 
+    def net_state(self, ips: list[str] | None = None) -> str:
+        """`ok`, `none` (this computer has no network now) or `changed` (it moved to another one: the code is dead)."""
+        ips = lan_ips() if ips is None else ips
+        return "ok" if self.ip in ips else "changed" if ips else "none"
+
     def status(self) -> dict:
         t = time.time()
+        ips = lan_ips()
         with self.lock:
             active = [dict(v) for v in self.active.values()]
         folder = next(iter(self.placers.values())).base_rel if len(self.placers) == 1 else self.dest_rel
@@ -2176,7 +2252,7 @@ class WifiReceiver:
                 "devices": sorted(self.devices),
                 "firewall_hint": self.phone_seen is None and t - self.started > self.FIREWALL_HINT_AFTER,
                 "private": _private(self.ip), "stopped_reason": self.stopped_reason, "closing": self.closing and self.on,
-                "adding": self.adding, "ips": lan_ips(),
+                "adding": self.adding, "ips": ips, "net": self.net_state(ips), "network": NET.get(self.ip),
                 "folders": self.folders(), "folder": folder, "years": self.years_status(), "phones": self._phones_public(),
                 "in_library": self.in_library, "scanning": self.scanning_now, "trouble": self.trouble,
                 "idle_minutes_left": max(0, round((self.IDLE_STOP - (t - self.last_phone)) / 60))}
@@ -2813,7 +2889,7 @@ details summary { padding: 6px 0; }
 @keyframes spin { to { transform: rotate(360deg); } }
 /* progress and waiting */
 .step { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--accent); }
-.step:empty, #lost:empty { display: none; }
+.step:empty, #paused:empty { display: none; }
 #summary, #wait-title { display: block; font-size: 20px; font-weight: 600; line-height: 1.3; }
 #detail, #wait-time { font-variant-numeric: tabular-nums; }
 #wait-time { margin: 4px 0 0; }
@@ -2826,7 +2902,7 @@ details summary { padding: 6px 0; }
 .bar.moving i::after { background: linear-gradient(90deg, transparent, rgba(255,255,255,.5), transparent); }
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 .bar.still i { opacity: .5; }
-#lost { font-weight: 600; }
+#paused { font-weight: 600; }
 @media (prefers-reduced-motion: reduce) {
   .bar i { transition: none; }
   .bar.moving i::after { display: none; }
@@ -2892,6 +2968,19 @@ body.over > :not(.brand):not(#alldone):not(#fin-say) { display:none !important; 
 <h1>Send photos to the computer</h1>
 <p class="muted">They go straight to the family photo drive. Nothing is deleted from this phone.</p>
 
+<div class="card hide warn" id="lost" role="alert">
+  <b>Can't reach the computer</b>
+  <p>Your phone and computer need to be on the same Wi-Fi.</p>
+  <ul>
+    <li>Open <b>Settings › Wi-Fi</b> on this phone and join the network the computer is on (its name is on the
+      computer screen). Not a guest network.</li>
+    <li>Using a VPN? Turn it off for now.</li>
+    <li>Import from phone still has to be on at the computer. If it shows a new code, scan that one.</li>
+  </ul>
+  <button class="second" id="lost-retry">Try again</button>
+  <p class="muted small" id="lost-note">This page also keeps trying by itself.</p>
+</div>
+
 <div class="card hide" id="waiting">
   <p class="step" id="wait-step"></p>
   <b id="wait-title" role="status">Choose your photos…</b>
@@ -2918,7 +3007,7 @@ body.over > :not(.brand):not(#alldone):not(#fin-say) { display:none !important; 
   <div id="summary">Getting ready…</div>
   <div class="bar" id="bar" style="margin-top:10px" role="progressbar" aria-label="Sending" aria-valuemin="0" aria-valuemax="100"><i id="overall"></i></div>
   <p class="muted" id="detail"></p>
-  <p id="lost" role="status"></p>
+  <p id="paused" role="status"></p>
   <p class="muted small hide" id="keepopen">Keep this page open and the screen on.</p>
   <p class="pc" id="pc"></p>
   <button class="stop-send" id="stop-send" type="button" hidden>Stop sending</button>
@@ -3109,6 +3198,28 @@ function batch() {
 }
 
 // ---- the page and the computer tell each other where they are
+// Can't reach the computer (the phone left the Wi-Fi, or the computer did): say how to fix it after two misses in a
+// row, and keep trying. What was being sent waits by itself meanwhile (backOnline).
+let misses = 0;
+let lost = false;
+function reached(ok) {
+  misses = ok ? 0 : misses + 1;
+  const was = lost;
+  lost = !finished && (ok ? false : lost || misses >= 2);
+  if (was === lost) return;
+  $('lost').classList.toggle('hide', !lost);
+  if (lost) { $('lost-note').textContent = 'This page also keeps trying by itself.'; window.scrollTo({ top: 0 }); }
+}
+$('lost-retry').addEventListener('click', async () => {
+  const b = $('lost-retry');
+  b.disabled = true; b.textContent = 'Trying…';
+  await report(true);
+  if (!lost) wakeAll();  // sending carries on now, not at its next look
+  b.disabled = false; b.textContent = 'Try again';
+  if (lost) $('lost-note').textContent = 'Still can\'t reach it. Check the Wi-Fi name on both, then try again.';
+});
+setInterval(() => { if (lost && !document.hidden) report(); }, 4000);
+
 async function report(now) {
   const t = Date.now();
   if (!now && t - lastReport < 1000) {
@@ -3138,6 +3249,7 @@ async function ask(path, body, ms, type) {
 // say where we are; is the computer there? 'ok', 'over' (it stopped receiving for good) or 'no'
 async function tell() {
   const r = await ask('state', stateBody(), 8000);
+  reached(r.status !== 0);
   if (r.status === 404) return 'over';  // the same address, but another import: this code is no longer in use
   if (r.status !== 200) return r.status ? 'ok' : 'no';
   pc = r.data;
@@ -3176,18 +3288,17 @@ function drawChecking(text) {
 }
 function drawSending(c) {
   const b = batch();
-  const lost = offline;
+  const away = offline;
   peak = Math.max(peak, b.bytes ? Math.min(100, (b.sent / b.bytes) * 100) : 0);
   const at = `${Math.min(b.files, b.done + 1).toLocaleString()} of ${b.files.toLocaleString()}`;
   say('step', stepText(2));
-  say('summary', lost ? `Paused at ${at}` : `Sending ${at}`);
-  $('bar').className = 'bar ' + (lost ? 'still' : peak ? 'moving' : 'wait');
+  say('summary', away ? `Paused at ${at}` : `Sending ${at}`);
+  $('bar').className = 'bar ' + (away ? 'still' : peak ? 'moving' : 'wait');
   $('bar').setAttribute('aria-valuenow', Math.round(peak));
   $('overall').style.width = peak + '%';
-  say('detail', [`${Math.round(peak)}%`, `${fmt(b.sent)} of ${fmt(b.bytes)}`, lost || !pc ? '' : timeLeft(pc.secs_left),
+  say('detail', [`${Math.round(peak)}%`, `${fmt(b.sent)} of ${fmt(b.bytes)}`, away || !pc ? '' : timeLeft(pc.secs_left),
     c.have ? `${c.have.toLocaleString()} already on the computer` : ''].filter(Boolean).join(' · '));
-  say('lost', !lost ? '' : 'Lost the connection. Carrying on by itself when it\'s back.'
-    + (Date.now() - lostAt > 60000 ? ' Taking a while? Check that this phone is on the home Wi-Fi and the import is still open on the computer.' : ''));
+  say('paused', away ? 'Lost the connection. Carrying on by itself when it\'s back.' : '');
 }
 
 // ---- nothing left to send: the finish screen takes over the page (body.over hides everything else).

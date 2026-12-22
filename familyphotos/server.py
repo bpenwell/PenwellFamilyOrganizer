@@ -658,7 +658,8 @@ def phones_post(path: str, body: dict) -> dict:
             with STATE.lock:
                 if STATE.wifi and STATE.wifi.on:
                     want = str(body.get("ip") or "")
-                    if not want or want == STATE.wifi.ip or STATE.wifi.active:
+                    moved = STATE.wifi.net_state() == "changed"  # this computer is on another Wi-Fi now: new code
+                    if STATE.wifi.active or (not moved and (not want or want == STATE.wifi.ip)):
                         STATE.wifi.pc_poll()
                         return STATE.wifi.status()
                     STATE.wifi.stop("closed", wait=False)  # "Try another address": start again on that one

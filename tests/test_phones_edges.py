@@ -101,7 +101,7 @@ def test_a_page_closed_halfway_is_replaced_by_the_new_one(wifi):  # noqa: F811
     rx.phones["old"]["at"] -= rx.PHONE_STALE + 5
     assert [p["session"] for p in rx.status()["phones"]] == ["old"]  # maybe only asleep
     _say(rx, "new", phase="choosing")
-    assert [p["session"] for p in rx.status()["phones"]] == ["new"]
+    assert [p["session"] for p in rx._busy_phones(time.time())] == ["new"]
     _say(rx, "new", phase="finished")
     t = time.time() + rx.PAGE_GONE + 1
     assert rx._background_over(t)  # the old one doesn't keep the computer waiting

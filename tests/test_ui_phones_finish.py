@@ -82,9 +82,9 @@ def test_wifi_finish_takes_over_by_itself(wifi):
     assert pg.locator(".ph-see").is_enabled() and pg.locator(".ph-organize").inner_text() == "Sort into folders"
     pg.wait_for_function("() => { const i = [...document.querySelectorAll('.ph-fan img')]; return i.length === 5 && i.every((x) => x.naturalWidth); }")
     shots(pg, "finish")
+    pg.wait_for_function("() => document.querySelector('.ph-say').textContent === '6 photos and videos added'")
     # polling leaves it alone: focus stays, nothing is rebuilt or read out again
     pg.evaluate("() => { window.changes = 0; new MutationObserver((m) => { changes += m.length; }).observe(document.querySelector('.ph-focus-view'), { childList: true, subtree: true, characterData: true }); }")
-    assert pg.locator(".ph-say").text_content() == "6 photos and videos added"
     pg.focus(".ph-organize")
     ph.say("finished")
     pg.wait_for_timeout(3500)

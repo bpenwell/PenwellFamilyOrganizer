@@ -368,3 +368,74 @@ def test_whole_years_on_the_phone_page(page, tmp_path):
     assert os.path.exists(os.path.join(page.drive, "From phones", "Android phone", "2024-06", "PXL_20240607_080808.jpg"))
     assert not errors, errors
     ctx.close()
+
+
+def _open_wifi(page):
+    page.goto(page.url.split("#")[0] + "#/photos")
+    page.wait_for_selector("header.top .phones-btn")
+    page.click("header.top .phones-btn")
+
+
+def test_wifi_page_names_the_network_and_helps_when_no_phone_comes(page, monkeypatch):
+    from familyphotos import server as srv_mod
+
+    monkeypatch.setattr(phones.NET, "get", lambda ip: {"name": "Sample Wi-Fi", "wifi": True, "public": True})
+    monkeypatch.setattr(phones.WifiReceiver, "FIREWALL_HINT_AFTER", 3)
+    _open_wifi(page)
+    page.wait_for_selector(".ph-qr")
+    assert "Sample Wi-Fi" in page.locator(".ph-join").inner_text()
+    assert "Waiting for your phone" in page.locator(".ph-none").inner_text()
+    assert not page.is_visible(".ph-help-body")
+    page.wait_for_selector(".ph-help-body", timeout=10000)  # nobody came: the help opens by itself
+    text = page.locator(".ph-help-body").inner_text()
+    for part in ("same Wi-Fi", "Sample Wi-Fi", "Guest", "VPN", "hotspot", "Public"):
+        assert part in text
+    url = srv_mod.STATE.wifi.url
+    page.click(".ph-help .ph-check")
+    page.wait_for_selector(":text('The code is still good')")
+    assert srv_mod.STATE.wifi.url == url
+    page.click(".ph-help summary")  # closed by hand: it stays closed
+    page.wait_for_timeout(2500)
+    assert not page.is_visible(".ph-help-body")
+    srv_mod.STATE.wifi.ip = "192.168.7.7"  # the computer moved to another Wi-Fi: a new code by itself
+    page.wait_for_function("u => { const e = document.querySelector('.ph-url'); return e && e.textContent !== u; }", arg=url, timeout=10000)
+    _req(srv_mod.STATE.wifi, "GET", f"/{srv_mod.STATE.wifi.token}/")
+    page.wait_for_selector(".ph-connected", timeout=10000)
+    assert not page.is_visible(".ph-help")
+    assert not page.errors, page.errors
+
+
+def test_wifi_page_without_a_network_offers_try_again(page, monkeypatch):
+    real = phones.lan_ips
+    monkeypatch.setattr(phones, "lan_ips", lambda: [])
+    _open_wifi(page)
+    page.wait_for_selector(".ph-nostart")
+    assert "same Wi-Fi" in page.locator(".ph-nostart").inner_text()
+    monkeypatch.setattr(phones, "lan_ips", real)
+    page.click(".ph-retry")
+    page.wait_for_selector(".ph-qr")
+    assert not page.errors, page.errors
+
+
+def test_phone_page_says_when_it_is_off_the_wifi_and_carries_on(page, tmp_path):
+    from familyphotos import server as srv_mod
+
+    _open_wifi(page)
+    page.wait_for_selector(".ph-qr")
+    rx = srv_mod.STATE.wifi
+    p = str(tmp_path / "IMG_7300.JPG")
+    _img(p, (20, 120, 90), exif_date="2025:03:04 05:06:07")
+    ctx = page.context.browser.new_context(user_agent=IPHONE, viewport={"width": 390, "height": 844})
+    phone = ctx.new_page()
+    phone.goto(rx.url)
+    assert not phone.is_visible("#lost")
+    ctx.set_offline(True)
+    phone.set_input_files("#file", [p])
+    phone.wait_for_selector("#lost:not(.hide)", timeout=15000)
+    assert "same Wi-Fi" in phone.locator("#lost").inner_text()
+    phone.click("#lost-retry")
+    phone.wait_for_function("() => /Still can/.test(document.getElementById('lost-note').textContent)")
+    ctx.set_offline(False)
+    phone.wait_for_selector("#fin-title:text('1 photo sent')", timeout=60000)
+    assert not phone.is_visible("#lost")
+    ctx.close()
