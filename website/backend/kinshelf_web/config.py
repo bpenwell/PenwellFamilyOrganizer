@@ -4,7 +4,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-DEFAULT_PRODUCTS = {"personal": "kinshelf_personal", "family": "kinshelf_family"}  # stripe_setup.py
+DEFAULT_PRODUCTS = {"personal": "kinshelf_personal", "family": "kinshelf_family",  # stripe_setup.py
+                    "drive-2tb": "handdown_drive_2tb", "drive-5tb": "handdown_drive_5tb"}
 TIERS_FILE = Path(__file__).resolve().parent.parent / "tiers.json"
 
 
@@ -47,6 +48,7 @@ class Settings:
     posthog_key: str = ""            # public PostHog project key (phc_...); empty = no analytics
     posthog_host: str = ""           # PostHog ingest address, e.g. https://us.i.posthog.com
     origin_secret: str = ""          # CloudFront adds this header; requests without it are refused
+    orders_email: str = ""           # who sets up and ships drives: gets an email per paid drive order
     anthropic_api_key: str = ""      # Hand-Down Drive cloud tagging (POST /api/tag); empty = fake answers locally
     ai_model: str = "claude-opus-5-5"
     ai_effort: str = "low"
@@ -93,12 +95,13 @@ def from_env(env=None):
         licence_key=env.get("KINSHELF_LICENCE_KEY", ""),
         stripe_secret_key=env.get("STRIPE_SECRET_KEY", ""),
         stripe_webhook_secret=env.get("STRIPE_WEBHOOK_SECRET", ""),
-        stripe_products=parse_prices(env.get("STRIPE_PRODUCTS", "")) or dict(DEFAULT_PRODUCTS),
+        stripe_products={**DEFAULT_PRODUCTS, **parse_prices(env.get("STRIPE_PRODUCTS", ""))},  # names only what differs
         stripe_automatic_tax=_flag(env.get("STRIPE_AUTOMATIC_TAX")),
         stripe_promo_codes=_flag(env.get("STRIPE_PROMO_CODES")),
         posthog_key=env.get("POSTHOG_KEY", ""),
         posthog_host=env.get("POSTHOG_HOST", ""),
         origin_secret=env.get("KINSHELF_ORIGIN_SECRET", ""),
+        orders_email=env.get("KINSHELF_ORDERS_EMAIL", ""),
         anthropic_api_key=env.get("ANTHROPIC_API_KEY", ""),
         ai_model=env.get("KINSHELF_AI_MODEL") or "claude-opus-5-5",
         ai_effort=env.get("KINSHELF_AI_EFFORT") or "low",

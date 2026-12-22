@@ -18,6 +18,8 @@ STRIPE_API = "https://api.stripe.com/v1"
 STRIPE_VERSION = "2025-03-31.basil"   # pinned so a Stripe default change can't alter the webhook shape
 # Stripe tax code "Downloadable Software - personal use" (checked in Stripe's tax code list, Dec 2026)
 TAX_CODE = "txcd_10202000"
+# Stripe tax code "General - Tangible Goods", for the drives we ship
+DRIVE_TAX_CODE = "txcd_99999999"
 
 
 class PaymentError(Exception):
@@ -27,7 +29,7 @@ class PaymentError(Exception):
 class MockPayments:
     name = "mock"
 
-    def checkout(self, order_id, tier, email, site_url):
+    def checkout(self, order_id, tier, email, site_url, drive=None):
         return {"url": "/mock-checkout.html?session=" + urllib.parse.quote(order_id)}
 
 
@@ -71,20 +73,35 @@ class StripePayments:
         except (urllib.error.URLError, TimeoutError) as e:
             raise PaymentError(str(e)) from None
 
-    def session_params(self, order_id, tier, email, site_url):
-        product = self.s.stripe_products.get(tier["id"])
-        if not product or not self.s.stripe_secret_key:
+    def session_params(self, order_id, tier, email, site_url, drive=None):
+        """A key (tier), a drive we ship, or both: one line each, the key's line less the bundle discount."""
+        if not self.s.stripe_secret_key or not (tier or drive):
             raise ValueError("This plan isn't on sale yet")
         currency = self.s.tiers.get("currency", "usd")
-        price = {"currency": currency, "product": product, "unit_amount": int(tier["price_cents"])}
+        shop = self.s.tiers.get("drives") or {}
+        prices, lines = [], []
+        if drive:
+            product = self.s.stripe_products.get(drive["id"])
+            if not product:
+                raise ValueError("This drive isn't on sale yet")
+            prices.append({"currency": currency, "product": product, "unit_amount": int(drive["price_cents"])})
+        if tier:
+            product = self.s.stripe_products.get(tier["id"])
+            if not product:
+                raise ValueError("This plan isn't on sale yet")
+            off = int(shop.get("bundle_discount_cents", 0)) if drive else 0
+            prices.append({"currency": currency, "product": product, "unit_amount": int(tier["price_cents"]) - off})
+        lines = [{"price_data": pr, "quantity": 1} for pr in prices]
+        meta = {"order": order_id, "tier": tier["id"] if tier else "", "drive": drive["id"] if drive else ""}
+        what = " + ".join(x for x in (drive and drive["name"], tier and tier["name"]) if x)
         p = {
             "mode": "payment",
-            "line_items": [{"price_data": price, "quantity": 1}],
+            "line_items": lines,
             "customer_email": email,
             "client_reference_id": order_id,
-            "metadata": {"order": order_id, "tier": tier["id"]},
-            "payment_intent_data": {"metadata": {"order": order_id, "tier": tier["id"]},
-                                    "description": f"Hand-Down Drive {tier['name']}",
+            "metadata": meta,
+            "payment_intent_data": {"metadata": meta,
+                                    "description": f"Hand-Down Drive {what}",
                                     # card statements read "HANDDOWN* DRIVE" (account short descriptor HANDDOWN)
                                     "statement_descriptor_suffix": "DRIVE"},
             "success_url": f"{site_url}/thanks.html?session={urllib.parse.quote(order_id)}",
@@ -92,17 +109,30 @@ class StripePayments:
             "submit_type": "pay",
             "allow_promotion_codes": self.s.stripe_promo_codes,
             "custom_text": {"submit": {"message": (
-                f"Your licence key arrives by email right after paying. By paying you agree to the terms "
+                ("Your licence key arrives by email right after paying. " if tier else "")
+                + ("We email you when your drive ships. " if drive else "")
+                + f"By paying you agree to the terms "
                 f"({site_url}/terms.html) and the refund policy ({site_url}/refunds.html).")}},
         }
+        if drive:
+            p["shipping_address_collection"] = {"allowed_countries": list(shop.get("ship_to") or ["US"])}
+            p["phone_number_collection"] = {"enabled": True}   # for the carrier
+            cents = int(shop.get("shipping_cents", 0))
+            p["shipping_options"] = [{"shipping_rate_data": {
+                "type": "fixed_amount", "fixed_amount": {"amount": cents, "currency": currency},
+                "display_name": "Free shipping" if not cents else "Shipping",
+                "delivery_estimate": {"minimum": {"unit": "business_day", "value": 3},
+                                      "maximum": {"unit": "business_day", "value": 7}}}}]
         if self.s.stripe_automatic_tax:
-            price["tax_behavior"] = "exclusive"
+            for pr in prices:
+                pr["tax_behavior"] = "exclusive"
             p["automatic_tax"] = {"enabled": True}
-            p["billing_address_collection"] = "required"
+            if not drive:  # a shipping address already tells Stripe Tax where it's going
+                p["billing_address_collection"] = "required"
         return p
 
-    def checkout(self, order_id, tier, email, site_url):
-        params = self.session_params(order_id, tier, email, site_url)
+    def checkout(self, order_id, tier, email, site_url, drive=None):
+        params = self.session_params(order_id, tier, email, site_url, drive=drive)
         try:
             cs = self.http("POST", "/checkout/sessions", params, idempotency_key=order_id)
         except PaymentError as e:

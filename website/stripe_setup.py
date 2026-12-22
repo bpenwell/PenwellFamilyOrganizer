@@ -25,7 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "backend"))
 
 from kinshelf_web.config import DEFAULT_PRODUCTS, load_tiers  # noqa: E402
-from kinshelf_web.payments import STRIPE_API, STRIPE_VERSION, TAX_CODE, form_encode  # noqa: E402
+from kinshelf_web.payments import DRIVE_TAX_CODE, STRIPE_API, STRIPE_VERSION, TAX_CODE, form_encode  # noqa: E402
 
 WEBHOOK_EVENTS = ["checkout.session.completed", "checkout.session.async_payment_succeeded",
                   "charge.refunded", "charge.dispute.closed"]
@@ -61,7 +61,10 @@ def ensure_products(http, tiers=None, products=None):
     tiers = tiers or load_tiers()
     products = products or DEFAULT_PRODUCTS
     out = []
-    for t in tiers["tiers"]:
+    items = [(t, TAX_CODE, f"Hand-Down Drive {t['name']} licence key, one-time payment") for t in tiers["tiers"]]
+    items += [(d, DRIVE_TAX_CODE, f"{d['capacity']} portable drive with Hand-Down Drive on it, shipped")
+              for d in (tiers.get("drives") or {}).get("options", [])]
+    for t, tax_code, description in items:
         pid = products.get(t["id"])
         if not pid:
             continue
@@ -69,8 +72,8 @@ def ensure_products(http, tiers=None, products=None):
             out.append((pid, "already there"))
             continue
         http("POST", "/products", {
-            "id": pid, "name": f"Hand-Down Drive {t['name']}", "tax_code": TAX_CODE,
-            "description": f"Hand-Down Drive {t['name']} licence key, one-time payment",
+            "id": pid, "name": f"Hand-Down Drive {t['name']}", "tax_code": tax_code,
+            "description": description,
             "default_price_data": {"currency": tiers.get("currency", "usd"),
                                    "unit_amount": int(t.get("list_price_cents", t["price_cents"]))}})
         out.append((pid, "made"))

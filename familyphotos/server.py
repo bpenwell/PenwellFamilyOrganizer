@@ -37,6 +37,7 @@ class AppState:
         self.sharpening = None
         self.deleting = None
         self.reorganizing = None  # reorganize.Reorganizer
+        self.cloning = None       # clone.Cloner
         self.sharpen_setup = sharpen.Setup()
         self.transcribe: transcribe.TranscribeJob | None = None
         self.vault_job: vault.VaultJob | None = None
@@ -61,6 +62,8 @@ class AppState:
             return "Photos are being hidden or put back. Wait for that to finish."
         if self.phone_import and self.phone_import.running():
             return "Photos are being imported from a phone. Wait for that to finish."
+        if self.cloning and self.cloning.running():
+            return "The drive is being copied for family. Wait for that to finish."
         return None
 
     def require_lib(self) -> Library:
@@ -504,6 +507,39 @@ def reorganize_post(path: str, body: dict) -> dict:
             return STATE.reorganizing.status()
     except reorganize.CantReorganize as e:
         raise ApiError(409, str(e))
+    raise ApiError(404, "Not found.")
+
+
+def clone_info(include_archive: bool = False) -> dict:
+    """Manage › Copy the drive for family: the drives it could go to, its size, and the job."""
+    from . import clone
+
+    lib = STATE.require_lib()
+    site = licensing.site_url()
+    return {"targets": clone.targets(lib), "estimate": clone.estimate(lib, include_archive),
+            "shop_url": f"{site}/#drives" if site else None,
+            "busy": STATE.moving_files(scan=False) if not (STATE.cloning and STATE.cloning.running()) else None,
+            "job": STATE.cloning.status() if STATE.cloning else None}
+
+
+def clone_post(path: str, body: dict) -> dict:
+    from . import clone
+
+    lib = STATE.require_lib()
+    if path == "/api/clone/start":
+        if body.get("confirm") is not True:
+            raise ApiError(400, "Confirm it first.")
+        t = next((x for x in clone.targets(lib) if x["volume_id"] == body.get("volume_id")), None)
+        if t is None:
+            raise ApiError(404, "That drive isn't connected any more. Plug it in and try again.")
+        if t["cant"]:
+            raise ApiError(409, t["cant"])
+        with STATE.lock:
+            busy = STATE.moving_files(scan=False)
+            if busy:
+                raise ApiError(409, busy)
+            STATE.cloning = clone.Cloner(lib, t, include_archive=bool(body.get("include_archive"))).start()
+        return STATE.cloning.status()
     raise ApiError(404, "Not found.")
 
 
@@ -1306,6 +1342,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=600"})
         if path == "/api/reorganize":
             return self._json(reorganize_info())
+        if path == "/api/clone":
+            return self._json(clone_info((params.get("archive") or ["0"])[0] == "1"))
         if path == "/api/reorganize/job":
             return self._json(STATE.reorganizing.status() if STATE.reorganizing else {"state": "none"})
         if path.startswith("/api/vault"):
@@ -1615,6 +1653,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, str(e))
         if path.startswith("/api/reorganize/"):
             return self._json(reorganize_post(path, body))
+        if path.startswith("/api/clone/"):
+            return self._json(clone_post(path, body))
         if path.startswith("/api/phones/"):
             return self._json(phones_post(path, body))
         if path == "/api/archive/adopt-deleted":
@@ -1678,7 +1718,7 @@ class Handler(BaseHTTPRequestHandler):
                     STATE.faces.ctl.halt()
                 if STATE.scan:
                     STATE.scan.cancel()
-                for job in (STATE.deleting, STATE.vault_job, STATE.reorganizing, STATE.phone_import):
+                for job in (STATE.deleting, STATE.vault_job, STATE.reorganizing, STATE.phone_import, STATE.cloning):
                     if job:
                         job.stop.set()
                 STATE.warmer = STATE.posters = STATE.transcribe = STATE.wifi = None
@@ -2383,6 +2423,8 @@ def restart_into(new_exe: str) -> None:
             STATE.deleting.stop.set()
         if STATE.reorganizing:
             STATE.reorganizing.stop.set()
+        if STATE.cloning:  # a copy stops between pieces; starting it again picks up where it left off
+            STATE.cloning.stop.set()
         if STATE.vault_job:  # a hide stops between photos: each one is sealed and checked before its original goes
             STATE.vault_job.stop.set()
         if STATE.phone_import:
@@ -2394,7 +2436,8 @@ def restart_into(new_exe: str) -> None:
     for t in [STATE.faces and STATE.faces._thread, STATE.scan and getattr(STATE.scan, "_thread", None),
               STATE.deleting and STATE.deleting.thread, STATE.reorganizing and STATE.reorganizing.thread,
               STATE.phone_import and STATE.phone_import.thread, STATE.vault_job and STATE.vault_job.thread,
-              STATE.sharpening and STATE.sharpening.thread, ai_tags.RUNNER and ai_tags.RUNNER.thread]:
+              STATE.sharpening and STATE.sharpening.thread, ai_tags.RUNNER and ai_tags.RUNNER.thread,
+              STATE.cloning and STATE.cloning.thread]:
         if t is not None and t.is_alive():
             t.join(10)
     with STATE.lock:

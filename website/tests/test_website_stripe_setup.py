@@ -36,11 +36,12 @@ class FakeStripe:
 
 def test_products_made_once():
     s = FakeStripe()
-    assert stripe_setup.ensure_products(s) == [("kinshelf_personal", "made"), ("kinshelf_family", "made")]
+    ids = ["kinshelf_personal", "kinshelf_family", "handdown_drive_2tb", "handdown_drive_5tb"]
+    assert stripe_setup.ensure_products(s) == [(i, "made") for i in ids]
     p = s.products["kinshelf_family"]
     assert p["tax_code"] == "txcd_10202000" and p["default_price_data"]["unit_amount"] > 0
-    assert stripe_setup.ensure_products(s) == [("kinshelf_personal", "already there"),
-                                               ("kinshelf_family", "already there")]
+    assert s.products["handdown_drive_2tb"]["tax_code"] == "txcd_99999999"  # a drive is tangible goods
+    assert stripe_setup.ensure_products(s) == [(i, "already there") for i in ids]
 
 
 def test_webhook_made_then_kept_then_replaced():

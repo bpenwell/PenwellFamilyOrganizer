@@ -5,7 +5,7 @@ const money = (cents, cur) => new Intl.NumberFormat("en-US", { style: "currency"
   minimumFractionDigits: cents % 100 ? 2 : 0 }).format(cents / 100);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-let tiers = [], currency = "usd", chosen = null, viewer = null;
+let tiers = [], currency = "usd", chosen = null, viewer = null, shop = null, chosenDrive = null;
 
 function viewerCard(v) {
   return `
@@ -44,7 +44,8 @@ async function loadTiers() {
     box.innerHTML = '<p class="msg bad">Prices could not load. Refresh the page to try again.</p>';
     return;
   }
-  tiers = data.tiers; currency = data.currency; viewer = data.viewer;
+  tiers = data.tiers; currency = data.currency; viewer = data.viewer; shop = data.drives;
+  showDrives(data);
   if (!data.presale && $("#presale")) $("#presale").classList.add("hidden");
   box.innerHTML = (viewer ? viewerCard(viewer) : "") + tiers.map((t) => tierCard(t, data.presale)).join("");
   const cheapest = Math.min(...tiers.map((t) => t.price_cents));
@@ -79,6 +80,10 @@ function addStructuredData(data) {
     offers.push({ "@type": "Offer", name: t.name, price: (t.price_cents / 100).toFixed(2), priceCurrency: data.currency.toUpperCase(),
       availability: data.presale ? "https://schema.org/PreOrder" : "https://schema.org/InStock" });
   }
+  for (const d of (data.drives && data.drives.options) || []) {
+    offers.push({ "@type": "Offer", name: `Hand-Down Drive ${d.name}`, price: (d.price_cents / 100).toFixed(2),
+      priceCurrency: data.currency.toUpperCase(), availability: "https://schema.org/InStock" });
+  }
   const faq = [...document.querySelectorAll("#faq details")].map((d) => ({
     "@type": "Question", name: d.querySelector("summary").textContent.trim(),
     acceptedAnswer: { "@type": "Answer", text: d.querySelector("p").textContent.trim() },
@@ -96,21 +101,72 @@ function addStructuredData(data) {
   }
 }
 
-function openBuy(id) {
-  chosen = tiers.find((t) => t.id === id);
-  if (!chosen) return;
-  $("#buy-tier").textContent = `${chosen.name} · ${money(chosen.price_cents, currency)} once`;
+// Drives we set up and ship (tiers.json "drives"): each card picks the software that goes with it.
+function drivePrice(d, tierId) {
+  const t = tiers.find((x) => x.id === tierId);
+  return d.price_cents + (t ? t.price_cents - (shop.bundle_discount_cents || 0) : 0) + (shop.shipping_cents || 0);
+}
+
+function driveCard(d) {
+  const opts = [`<option value="">Free Viewer only (add a key any time)</option>`]
+    .concat(tiers.map((t) => `<option value="${esc(t.id)}">With a ${esc(t.name)} key: +${esc(money(t.price_cents - (shop.bundle_discount_cents || 0), currency))}</option>`));
+  return `
+    <div class="tier drive${d.featured ? " featured" : ""}" data-drive-card="${esc(d.id)}">
+      ${d.featured ? '<span class="flag">Room to grow</span>' : ""}
+      <h3>${esc(d.name)}</h3>
+      <div class="price" data-drive-price>${esc(money(drivePrice(d, ""), currency))}</div>
+      <div class="once">${shop.shipping_cents ? "plus shipping" : "free shipping"} · once</div>
+      <span class="seats">${esc(d.holds || d.capacity)}</span>
+      <ul>${(d.features || []).map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
+      <label class="drive-sw">Software on it
+        <select data-drive-tier aria-label="Software on the ${esc(d.name)}">${opts.join("")}</select></label>
+      <button class="btn${d.featured ? "" : " ghost"}" data-drive="${esc(d.id)}">Order the ${esc(d.capacity)} drive</button>
+    </div>`;
+}
+
+function showDrives(data) {
+  const box = $("#drive-cards");
+  if (!box) return;
+  if (!shop || !(shop.options || []).length) { $("#drives").classList.add("hidden"); return; }
+  if (shop.blurb && $("#drives-blurb")) $("#drives-blurb").textContent = shop.blurb;
+  box.innerHTML = shop.options.map(driveCard).join("");
+  const places = (shop.ship_to || []).join(", ");
+  if ($("#drives-fine")) {
+    $("#drives-fine").textContent = `${shop.ships_in || "Ships in a few business days"}${places ? ` · ships to ${places === "US" ? "the US" : places}` : ""}`
+      + ` · 30-day returns · a drive with a key saves ${money(shop.bundle_discount_cents || 0, currency)}`;
+  }
+  box.addEventListener("change", (e) => {
+    const card = e.target.closest("[data-drive-card]");
+    if (!card) return;
+    const d = shop.options.find((x) => x.id === card.dataset.driveCard);
+    card.querySelector("[data-drive-price]").textContent = money(drivePrice(d, e.target.value), currency);
+  });
+}
+
+function openBuy(id, driveId) {
+  chosen = id ? tiers.find((t) => t.id === id) : null;
+  chosenDrive = driveId && shop ? shop.options.find((d) => d.id === driveId) : null;
+  if (!chosen && !chosenDrive) return;
+  const cents = chosenDrive ? drivePrice(chosenDrive, chosen ? chosen.id : "") : chosen.price_cents;
+  const what = [chosenDrive && chosenDrive.name, chosen && `${chosen.name} key`].filter(Boolean).join(" + ");
+  $("#buy-tier").textContent = `${what} · ${money(cents, currency)} once`;
+  $("#buy-note").textContent = chosenDrive
+    ? (chosen ? "We'll email the key right after payment, and the tracking number when the drive ships. Stripe asks for the shipping address."
+      : "We'll email you when the drive ships. Stripe asks for the shipping address.")
+    : "We'll email your product key to this address after payment. You can change it at checkout.";
   $("#buy-msg").textContent = "";
   $("#buy-msg").className = "msg";
   $("#buy-go").disabled = false;
   $("#buy").showModal();
-  kTrack("checkout_opened", { tier: chosen.id, value: chosen.price_cents / 100, currency: currency.toUpperCase() });
+  kTrack("checkout_opened", { tier: chosen ? chosen.id : null, drive: chosenDrive ? chosenDrive.id : null, value: cents / 100, currency: currency.toUpperCase() });
   $("#buy-email").focus();
 }
 
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-tier]");
   if (b) openBuy(b.dataset.tier);
+  const dv = e.target.closest("[data-drive]");
+  if (dv) openBuy(dv.closest("[data-drive-card]").querySelector("[data-drive-tier]").value || null, dv.dataset.drive);
   if (e.target.closest("[data-close]")) $("#buy").close();
 });
 
@@ -120,15 +176,16 @@ $("#buy-form").addEventListener("submit", async (e) => {
   go.disabled = true; msg.className = "msg"; msg.textContent = "Opening payment…";
   try {
     const r = await fetch("/api/checkout", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ tier: chosen.id, email: $("#buy-email").value }) });
+      body: JSON.stringify({ tier: chosen ? chosen.id : null, drive: chosenDrive ? chosenDrive.id : null, email: $("#buy-email").value }) });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || "Something went wrong on our side. Please try again in a minute.");
-    kTrack("checkout_started", { tier: chosen.id, value: chosen.price_cents / 100, currency: currency.toUpperCase(),
+    const cents = chosenDrive ? drivePrice(chosenDrive, chosen ? chosen.id : "") : chosen.price_cents;
+    kTrack("checkout_started", { tier: chosen ? chosen.id : null, drive: chosenDrive ? chosenDrive.id : null, value: cents / 100, currency: currency.toUpperCase(),
       payments: data.url && data.url.startsWith("https://checkout.stripe.com") ? "stripe" : "mock" });
     location.href = data.url;   // Stripe's checkout page (locally: the pretend card page)
   } catch (err) {
     msg.className = "msg bad"; msg.textContent = err.message;
-    kTrack("checkout_failed", { tier: chosen && chosen.id, error: String(err.message).slice(0, 120) });
+    kTrack("checkout_failed", { tier: chosen && chosen.id, drive: chosenDrive && chosenDrive.id, error: String(err.message).slice(0, 120) });
     go.disabled = false;
   }
 });

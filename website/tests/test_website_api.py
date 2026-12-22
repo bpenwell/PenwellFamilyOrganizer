@@ -441,11 +441,13 @@ def test_real_settings_need_real_keys():
         from_env({**base, "KINSHELF_LICENCE_KEY": KEY, "STRIPE_SECRET_KEY": "sk_live_x"})
     s = from_env({**base, "KINSHELF_LICENCE_KEY": KEY, "STRIPE_SECRET_KEY": "sk_live_x",
                   "STRIPE_WEBHOOK_SECRET": "whsec_x", "STRIPE_AUTOMATIC_TAX": "1"})
-    assert s.stripe_products == {"personal": "kinshelf_personal", "family": "kinshelf_family"}
+    assert s.stripe_products == {"personal": "kinshelf_personal", "family": "kinshelf_family",
+                                 "drive-2tb": "handdown_drive_2tb", "drive-5tb": "handdown_drive_5tb"}
     assert s.stripe_live and s.stripe_automatic_tax and not s.stripe_promo_codes and not s.dev
     s = from_env({**base, "KINSHELF_LICENCE_KEY": KEY, "STRIPE_SECRET_KEY": "sk_test_x",
                   "STRIPE_WEBHOOK_SECRET": "whsec_x", "STRIPE_PRODUCTS": "personal=prod_a, family=prod_b"})
-    assert s.stripe_products == {"personal": "prod_a", "family": "prod_b"} and not s.stripe_live
+    assert s.stripe_products["personal"] == "prod_a" and s.stripe_products["family"] == "prod_b" and not s.stripe_live
+    assert s.stripe_products["drive-2tb"] == "handdown_drive_2tb"  # not named: the default
     assert from_env({}).payments == "mock"
     assert parse_prices("") == {} and parse_prices("x") == {}
 
@@ -515,3 +517,75 @@ def test_a_failed_send_never_breaks_a_sale(monkeypatch):
     a = App(Settings(licence_key=KEY), analytics=Analytics("phc_x", "http://127.0.0.1:9"))
     buy(a)
     assert a.analytics.sent and last_mail(a, "owner@example.com")
+
+
+# ---- drives we set up and ship (tiers.json "drives") ----
+def test_drives_are_served_from_tiers_json(app):
+    st, d = call(app, "GET", "/api/tiers")
+    assert st == 200 and [o["id"] for o in d["drives"]["options"]] == ["drive-2tb", "drive-5tb"]
+    assert d["drives"]["ship_to"] and d["drives"]["options"][0]["price_cents"] > 0
+
+
+def test_a_drive_on_its_own_ships_and_makes_no_key():
+    app = App(Settings(licence_key=KEY, orders_email="ship@example.com"))
+    st, d = call(app, "POST", "/api/checkout", {"drive": "drive-2tb", "email": "gift@example.com"})
+    assert st == 200, d
+    order = app.store.get_order(d["session"])
+    drive = app.s.tiers["drives"]["options"][0]
+    assert order["tier"] is None and order["drive"] == "drive-2tb" and order["amount"] == drive["price_cents"]
+    assert call(app, "POST", "/api/mock/complete", {"session": d["session"]})[0] == 200
+    assert app.store.get_order(d["session"])["ship_status"] == "to_set_up"
+    mail = last_mail(app, "gift@example.com")
+    assert "being set up" in mail["subject"] and "KS1." not in mail["text"] and "Hand down a copy" in mail["text"]
+    assert "Drive order to ship" in last_mail(app, "ship@example.com")["subject"]
+    assert app.store.get_user("gift@example.com") is None  # no key, no keys page
+    assert call(app, "GET", "/api/checkout/status", query={"session": d["session"]})[1]["drive"] == "drive-2tb"
+
+
+def test_drive_with_a_key_gets_both_and_the_bundle_price(app):
+    st, d = call(app, "POST", "/api/checkout", {"drive": "drive-5tb", "tier": "family", "email": "o@example.com"})
+    assert st == 200
+    family = next(t for t in app.s.tiers["tiers"] if t["id"] == "family")
+    drive = app.s.tiers["drives"]["options"][1]
+    off = app.s.tiers["drives"]["bundle_discount_cents"]
+    assert app.store.get_order(d["session"])["amount"] == family["price_cents"] + drive["price_cents"] - off
+    call(app, "POST", "/api/mock/complete", {"session": d["session"]})
+    subjects = [m["subject"] for m in app.mail.sent if m["to"] == "o@example.com"]
+    assert any("key" in s for s in subjects) and any("being set up" in s for s in subjects)
+    assert key_from(app, "o@example.com") if "key" in subjects[-1] else True
+
+
+def test_checkout_needs_a_plan_or_a_drive(app):
+    assert call(app, "POST", "/api/checkout", {"email": "o@example.com"})[0] == 400
+    assert call(app, "POST", "/api/checkout", {"drive": "drive-99tb", "email": "o@example.com"})[0] == 400
+
+
+def test_stripe_drive_checkout_collects_a_shipping_address():
+    app = stripe_app(stripe_automatic_tax=True)
+    st, d = call(app, "POST", "/api/checkout", {"drive": "drive-2tb", "tier": "personal", "email": "o@example.com"})
+    assert st == 200, d
+    p = app.pay.http.calls[0][2]
+    personal = next(t for t in app.s.tiers["tiers"] if t["id"] == "personal")
+    off = app.s.tiers["drives"]["bundle_discount_cents"]
+    assert [li["price_data"]["product"] for li in p["line_items"]] == ["handdown_drive_2tb", "kinshelf_personal"]
+    assert p["line_items"][1]["price_data"]["unit_amount"] == personal["price_cents"] - off
+    assert p["shipping_address_collection"] == {"allowed_countries": ["US"]}
+    assert p["shipping_options"][0]["shipping_rate_data"]["fixed_amount"]["amount"] == 0
+    assert p["metadata"]["drive"] == "drive-2tb" and "billing_address_collection" not in p
+
+
+def test_stripe_paid_drive_order_keeps_the_address():
+    app = stripe_app(orders_email="ship@example.com")
+    st, d = call(app, "POST", "/api/checkout", {"drive": "drive-2tb", "email": "o@example.com"})
+    cs = paid(d["session"], tier="")
+    cs["metadata"]["drive"] = "drive-2tb"
+    cs["collected_information"] = {"shipping_details": {"name": "Pat Example", "address": {
+        "line1": "1 Main St", "city": "Springfield", "state": "IL", "postal_code": "62701", "country": "US"}}}
+    assert post_event(app, event("checkout.session.completed", cs))[0] == 200
+    o = app.store.get_order(d["session"])
+    assert o["status"] == "fulfilled" and o["ship_to"]["address"]["city"] == "Springfield"
+    assert "1 Main St" in last_mail(app, "ship@example.com")["text"]
+    # refunded: nothing to revoke, the buyer hears about it
+    assert post_event(app, refund(amount=11900, refunded=11900))[0] == 200
+    assert app.store.get_order(d["session"])["status"] == "refunded"
+    assert "refund" in last_mail(app, "o@example.com")["subject"]
