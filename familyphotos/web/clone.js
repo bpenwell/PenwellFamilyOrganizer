@@ -9,7 +9,8 @@ const CLONE_ACTIVE = ['working', 'paused', 'waiting', 'stopping'];
 
 window.cloneCardStatus = () => {
   const j = CLONE.info && CLONE.info.job;
-  if (j && CLONE_ACTIVE.includes(j.state)) return `Copying · ${j.total ? Math.round((100 * j.done) / j.total) : 0}%`;
+  if (j && CLONE_ACTIVE.includes(j.state)) return `${j.phase === 'check' ? 'Checking' : 'Copying'} · ${j.total ? Math.round((100 * j.done) / j.total) : 0}%`;
+  if (j && j.state === 'done' && j.bad.length) return `Look at the copy on ${j.label || j.target}`;
   if (j && j.state === 'done') return `Copy ready on ${j.label || j.target}`;
   return 'For a parent, a child, a cousin';
 };
@@ -87,7 +88,7 @@ function cloneConfirm(info, reload) {
   const est = info.estimate;
   modal(t.resume ? 'Finish the copy?' : 'Make the copy?', h('div', {},
     h('p', {}, `Copy about ${fmtBytes(est.bytes)} to ${t.label || 'the drive'} (${t.letter})${CLONE.archive ? ', archived photos included' : ''}.`),
-    h('p', { class: 'small muted' }, 'Nothing on this drive changes, and nothing already on the other drive is overwritten. It can take a few hours for a big library; you can keep using Hand-Down Drive meanwhile.')),
+    h('p', { class: 'small muted' }, 'Nothing on this drive changes, and nothing already on the other drive is overwritten. At the end, every file on the copy is checked. It can take a few hours for a big library; you can keep using Hand-Down Drive meanwhile.')),
   (close) => [h('button', { onclick: close }, 'Cancel'),
     h('button', { class: 'primary', onclick: async (e) => {
       const st = await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/clone/start', { volume_id: t.volume_id, include_archive: CLONE.archive, confirm: true })));
@@ -102,14 +103,17 @@ function cloneProgress(job, reload) {
   const bar = h('i', { style: { width: '0%' } });
   const line = h('div', { class: 'small muted' });
   const file = h('div', { class: 'small muted clone-file' });
+  const head = h('b', {});
   const pause = h('button', { onclick: async () => { await api(`/api/jobs/clone/${pause.dataset.paused ? 'resume' : 'pause'}`, {}).catch(() => {}); } }, 'Pause');
   const stop = h('button', { onclick: async () => { stop.disabled = true; await api('/api/jobs/clone/stop', {}).catch(() => {}); } }, 'Stop');
   const panel = h('div', { class: 'panel clone-progress' },
-    h('b', {}, `Copying to ${job.label || job.target}`), h('div', { class: 'bar big' }, bar), line, file, h('div', { class: 'row' }, pause, stop));
+    head, h('div', { class: 'bar big' }, bar), line, file, h('div', { class: 'row' }, pause, stop));
   const show = (st) => {
     const pct = st.total ? Math.min(100, Math.round((st.done / st.total) * 100)) : 0;
+    const checking = st.phase === 'check';
+    head.textContent = checking ? `Checking the copy on ${st.label || st.target}` : `Copying to ${st.label || st.target}`;
     bar.style.width = pct + '%';
-    line.textContent = st.total ? [`${fmtBytes(st.done)} of ${fmtBytes(st.total)}`, `${pct}%`,
+    line.textContent = st.total ? [checking ? `${st.done.toLocaleString()} of ${plural(st.total, 'file')}` : `${fmtBytes(st.done)} of ${fmtBytes(st.total)}`, `${pct}%`,
       st.state === 'working' ? fmtEta(st.eta_seconds) : JOB_STATE[st.state]].filter(Boolean).join(' · ') : (st.detail || 'Starting…');
     file.textContent = st.total ? st.detail || '' : '';
     if (st.state === 'paused') { pause.textContent = 'Resume'; pause.dataset.paused = '1'; } else { pause.textContent = 'Pause'; delete pause.dataset.paused; }
@@ -121,7 +125,7 @@ function cloneProgress(job, reload) {
     const st = r && r.job;
     if (st && CLONE_ACTIVE.includes(st.state)) { show(st); setTimeout(tick, 800); return; }
     if (typeof jobsPill === 'function') jobsPill();
-    if (st) toast(st.state === 'done' ? `The copy on ${st.label || st.target} is ready to hand down.` : st.detail || 'The copy stopped.', st.error_id ? { errorId: st.error_id } : undefined);
+    if (st) toast(st.state === 'done' && !st.bad.length ? `The copy on ${st.label || st.target} is ready to hand down.` : st.detail || 'The copy stopped.', st.error_id ? { errorId: st.error_id } : undefined);
     reload();
   };
   setTimeout(tick, 600);
@@ -130,12 +134,22 @@ function cloneProgress(job, reload) {
 
 function cloneResult(j) {
   const errs = [...(j.errors || []), ...(j.skipped || [])];
+  if (j.state === 'done' && j.bad.length) {
+    return h('div', { class: 'panel clone-stopped clone-bad' },
+      h('b', {}, `${plural(j.bad_count, 'file')} didn't copy correctly to ${j.label || j.target}`),
+      h('p', { class: 'small' }, 'Every file on the copy was compared with the one here. These didn\'t match, even after a second try, so they were left out. That drive may be wearing out: make the copy on another drive. Your own drive hasn\'t changed.'),
+      h('details', { open: j.bad.length <= 10 }, h('summary', { class: 'small warn' }, 'Files that didn\'t copy'),
+        h('ul', { class: 'small' }, j.bad.slice(0, 50).map((e) => h('li', {}, e.path)),
+          j.bad_count > 50 ? h('li', {}, `and ${(j.bad_count - 50).toLocaleString()} more`) : null)),
+      errs.length ? h('p', { class: 'small warn' }, `${plural(errs.length, 'other file')} left out: ${errs[0].path}: ${errs[0].error}`) : null);
+  }
   if (j.state === 'done') {
     return h('div', { class: 'panel clone-done' },
       h('div', { class: 'clone-done-head' }, h('span', { class: 'clone-check', 'aria-hidden': 'true' }, '✓'),
         h('b', {}, `The copy on ${j.label || j.target} is ready to hand down.`)),
       h('p', { class: 'small' }, `${plural(j.copied, 'file')} copied${j.already ? `, ${plural(j.already, 'file')} already there` : ''}.`,
         j.app_copied ? ' The app is on it too.' : ''),
+      j.checked ? h('p', { class: 'small clone-checked' }, `Checked: ${plural(j.checked, 'file')} compared with this drive${j.recopied ? `, and ${plural(j.recopied, 'file')} copied again to put right` : ''}.`) : null,
       h('p', { class: 'small muted' }, 'Eject the drive before unplugging it. Tell them to double-click HandDownDrive.exe at the top of the drive.'),
       errs.length ? h('details', {}, h('summary', { class: 'small warn' }, `${plural(errs.length, 'file')} left out`),
         h('ul', { class: 'small' }, errs.slice(0, 50).map((e) => h('li', {}, `${e.path}: ${e.error}`)))) : null);

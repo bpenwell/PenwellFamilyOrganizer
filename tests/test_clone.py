@@ -140,3 +140,90 @@ def test_page_api_and_free_viewer(base, env, tmp_path, monkeypatch):  # noqa: F8
     assert j["state"] == "done", j
     assert os.path.exists(os.path.join(gift, drives.LIB_DIR, "library.json"))
     sqlite3.connect(os.path.join(gift, drives.LIB_DIR, "catalog.sqlite")).execute("PRAGMA integrity_check").fetchone()
+
+
+def _a_photo(env):  # noqa: F811
+    return sorted(p for p in _files(env) if p.lower().endswith(".jpg") and not p.startswith(drives.LIB_DIR))[0]
+
+
+def _damage(monkeypatch, rel, times):
+    """The first `times` copies of `rel` arrive with their ends wrong but the right size, as a bad drive does."""
+    real = clone.Cloner._copy
+    n = {"copies": 0}
+
+    def copy(self, src, dst, done, r, **kw):
+        out = real(self, src, dst, done, r, **kw)
+        if r.replace(os.sep, "/") == rel:
+            n["copies"] += 1
+            if n["copies"] <= times:
+                with open(dst, "r+b") as f:
+                    f.seek(-10, os.SEEK_END)
+                    f.write(b"\0" * 10)
+        return out
+    monkeypatch.setattr(clone.Cloner, "_copy", copy)
+    return n
+
+
+def test_every_file_is_checked_and_a_bad_one_copied_again(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    rel = _a_photo(env)
+    n = _damage(monkeypatch, rel, 1)
+    st = _run(lib, gift)
+    assert st.ctl.state == "done", st.result
+    assert n["copies"] == 2 and st.result["recopied"] == 1 and not st.result["bad"]
+    assert st.result["checked"] == st.result["copied"] > 0
+    assert open(os.path.join(gift, rel), "rb").read() == open(os.path.join(env, rel), "rb").read()
+    assert "ready to hand down" in st.ctl.status()["detail"]
+
+
+def test_a_file_that_never_matches_is_left_out_and_said(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    rel = _a_photo(env)
+    before = open(os.path.join(env, rel), "rb").read()
+    _damage(monkeypatch, rel, 99)
+    st = _run(lib, gift)
+    assert st.ctl.state == "done", st.result
+    assert [b["path"] for b in st.result["bad"]] == [rel]
+    assert not os.path.exists(os.path.join(gift, rel))
+    assert "ready" not in st.ctl.status()["detail"]
+    assert open(os.path.join(env, rel), "rb").read() == before
+
+
+def test_a_photo_changed_since_the_scan_still_passes(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    rel = _a_photo(env)
+    with open(os.path.join(env, rel), "ab") as f:
+        f.write(b"edited in another program")
+    st = _run(lib, gift)
+    assert st.ctl.state == "done" and not st.result["bad"] and not st.result["recopied"], st.result
+    assert os.path.exists(os.path.join(gift, rel))
+
+
+def test_a_same_size_file_of_theirs_is_found_and_left_alone(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    rel = _a_photo(env)
+    theirs = b"t" * os.path.getsize(os.path.join(env, rel))
+    os.makedirs(os.path.dirname(os.path.join(gift, rel)), exist_ok=True)
+    open(os.path.join(gift, rel), "wb").write(theirs)
+    st = _run(lib, gift)
+    assert st.ctl.state == "done", st.result
+    assert open(os.path.join(gift, rel), "rb").read() == theirs
+    assert rel in [s["path"] for s in st.result["skipped"]] and not st.result["bad"]
+
+
+def test_unplugged_while_checking_can_be_picked_up(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    away = str(tmp_path / "away")
+    real = clone.Cloner._check_copy
+
+    def unplug(self, placed):
+        os.rename(gift, away)
+        real(self, placed)
+    monkeypatch.setattr(clone.Cloner, "_check_copy", unplug)
+    st = _run(lib, gift)
+    assert st.ctl.state == "failed" and "unplugged" in st.result["errors"][-1]["error"]
+    os.rename(away, gift)
+    monkeypatch.setattr(clone.Cloner, "_check_copy", real)
+    st = _run(lib, gift)
+    assert st.ctl.state == "done", st.result
+    assert st.result["copied"] == 0 and st.result["checked"] == st.result["already"] > 0

@@ -37,6 +37,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `preload` (a copy on a USB drive imports everything at start); `server.drive_gone`/`reconnect_drive` reopen a
     library whose drive came back under another letter
   * `posters.py` background video previews for videos scanned without ffmpeg
+  * `clone.py` Manage › Hand down a copy: a full copy of the drive for family (this drive only read, nothing overwritten,
+    hidden photos never go, resumable), then `_check_copy` reads every file back and compares fingerprints; `web/clone.js`
   * `lineage.py` original path/name/fingerprint of every photo the app changes (`lineage.record` before,
     `lineage.after` after); used by date writes, deletes, scan-found moves, crops, merges
   * `datefix.py` writes fixed dates into files (EXIF + file name) with backups and undo; `parse_typed_date` reads typed dates;
