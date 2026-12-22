@@ -68,12 +68,12 @@
         ]
       },
       {
-        "id": "drive-5tb",
-        "name": "5 TB drive",
-        "capacity": "5 TB",
-        "price_cents": 41900,
+        "id": "drive-4tb",
+        "name": "4 TB drive",
+        "capacity": "4 TB",
+        "price_cents": 27900,
         "featured": true,
-        "holds": "About 1,000,000 photos, or 750 hours of home video",
+        "holds": "About 800,000 photos, or 600 hours of home video",
         "features": [
           "Portable USB drive, no power cable",
           "Room for every phone, scan and tape in the family",

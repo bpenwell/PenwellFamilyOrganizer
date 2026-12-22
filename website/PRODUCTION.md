@@ -52,20 +52,27 @@ order record keeps `ship_to` and `ship_status: to_set_up`; Stripe's dashboard ha
 
 Before selling drives:
 
-1. **Pick the drive and supplier, and check the prices** in `tiers.json` against what the drives cost that week.
-   Each drive has to keep at least 20% of its price, free shipping included, even with only the free Viewer on it:
+1. **Buy these drives, and check the prices** in `tiers.json` against what they cost that week. Both are portable
+   hard drives (not SSDs), still in the maker's box:
+
+   | Drive | Buy | Instead, if it's cheaper that week |
+   |---|---|---|
+   | 2 TB | Seagate Portable 2 TB, `STGX2000400` | Toshiba Canvio Basics 2 TB, `HDTB520XK3AA` |
+   | 4 TB | Seagate Expansion Portable 4 TB, `STNN4000400` | Seagate One Touch 4 TB, `STKZ4000400` |
+
+   Each has to keep at least 20% of its price, free shipping included, even with only the free Viewer on it:
 
    | Drive | Price | Drive cost | Other costs | Left over | Pay at most |
    |---|---|---|---|---|---|
-   | 2 TB | $209 | $135 | $28.76 | $45.24 (21.6%) | $138 |
-   | 5 TB | $419 | $290 | $41.05 | $87.95 (21.0%) | $294 |
+   | 2 TB | $209 | $135 | $31.76 | $42.24 (20.2%) | $135 |
+   | 4 TB | $279 | $185 | $35.79 | $58.21 (20.9%) | $187 |
 
-   Other costs: shipping $10, packaging $4, setting up $3, 4% of the drive's cost for returns, and Stripe's
+   Other costs: shipping $13, packaging $4, setting up $3, 4% of the drive's cost for returns, and Stripe's
    2.9% + $0.30. "Pay at most" is the drive cost where the margin drops to 20%. The lowest price that works is
-   (drive cost x 1.04 + 17.30) / 0.771, rounded up. Drive costs are December 2026 store prices; when they
+   (drive cost x 1.04 + 20.30) / 0.771, rounded up. Drive costs are December 2026 store prices; when they
    change, update them here and in `tests/test_drive_margins.py`, which fails if any drive or bundle falls under
    20%. A promotion code comes straight out of this margin.
-2. **Run `stripe_setup.py` again**: it makes the drive products (`handdown_drive_2tb`, `handdown_drive_5tb`,
+2. **Run `stripe_setup.py` again**: it makes the drive products (`handdown_drive_2tb`, `handdown_drive_4tb`,
    tax code "General - Tangible Goods").
 3. **Set `KINSHELF_ORDERS_EMAIL`** to whoever sets up and ships.
 4. **Shipping and returns**: the refunds page promises 30-day returns and a replacement for a broken drive;

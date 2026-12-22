@@ -36,7 +36,7 @@ class FakeStripe:
 
 def test_products_made_once():
     s = FakeStripe()
-    ids = ["kinshelf_personal", "kinshelf_family", "handdown_drive_2tb", "handdown_drive_5tb"]
+    ids = ["kinshelf_personal", "kinshelf_family", "handdown_drive_2tb", "handdown_drive_4tb"]
     assert stripe_setup.ensure_products(s) == [(i, "made") for i in ids]
     p = s.products["kinshelf_family"]
     assert p["tax_code"] == "txcd_10202000" and p["default_price_data"]["unit_amount"] > 0

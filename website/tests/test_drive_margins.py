@@ -9,8 +9,8 @@ TIERS = json.loads((Path(__file__).resolve().parents[1] / "backend" / "tiers.jso
 SHOP = TIERS["drives"]
 
 # What one drive costs us, in cents. Update when store prices change.
-DRIVE_COST = {"drive-2tb": 13500, "drive-5tb": 29000}
-SHIPPING, PACKAGING, SETUP = 1000, 400, 300
+DRIVE_COST = {"drive-2tb": 13500, "drive-4tb": 18500}
+SHIPPING, PACKAGING, SETUP = 1300, 400, 300
 RETURNS = 0.04                       # share of the drive's cost kept aside for dead drives and returns
 STRIPE_SHARE, STRIPE_FIXED = 0.029, 30
 MIN_MARGIN = 0.20
