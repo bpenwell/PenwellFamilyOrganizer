@@ -696,7 +696,7 @@ def phones_post(path: str, body: dict) -> dict:
                 if STATE.wifi and STATE.wifi.on:
                     want = str(body.get("ip") or "")
                     moved = STATE.wifi.net_state() == "changed"  # this computer is on another Wi-Fi now: new code
-                    if STATE.wifi.active or (not moved and (not want or want == STATE.wifi.ip)):
+                    if (STATE.wifi.active and not moved) or (not moved and (not want or want == STATE.wifi.ip)):
                         STATE.wifi.pc_poll()
                         return STATE.wifi.status()
                     STATE.wifi.stop("closed", wait=False)  # "Try another address": start again on that one
@@ -721,7 +721,9 @@ def phones_post(path: str, body: dict) -> dict:
             rx = STATE.wifi
             if rx is None:
                 return {"on": False}
-            rx.stop("finished" if body.get("finish") else "closed")
+            # Cancel stops at once; the phone still has a half-sent file. Finish waits for files on their way.
+            rx.stop("cancelled" if body.get("cancel") else "finished" if body.get("finish") else "closed",
+                    wait=not body.get("cancel"))
             return rx.status()
     except phones.CantImport as e:
         raise ApiError(409, str(e))
