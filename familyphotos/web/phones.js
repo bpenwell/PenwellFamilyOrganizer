@@ -3,7 +3,7 @@
    by cable or over Wi-Fi. Only what isn't in the library yet is copied, nothing is deleted from the phone, and
    afterwards the new photos can be filed with Sort into folders. */
 
-const PH = { mode: null, tab: null, source: null, timer: null, wifiTimer: null, seq: 0, info: null, unfocus: new Set(),
+const PH = { mode: null, tab: null, source: null, timer: null, wifiTimer: null, seq: 0, info: null,
   running: new Set(), told: { url: '', added: 0 }, away: null, sample: [] };
 
 window.phonesCardStatus = () => 'Over Wi-Fi, or from a memory card';
@@ -182,8 +182,6 @@ window.phonesPanel = async function phonesPanel(box) {
   }
   // Wi-Fi import turned itself off while the family was elsewhere: say what came in, until they've seen it
   if (w && !w.on && (!PH.mode || PH.mode === 'wifi') && phHasResult(w)) { phWifiOver(body, box, w); return; }
-  // back on the page: a phone that has finished may show its result again after "Show the code"
-  ((w && w.phones) || []).forEach((p) => { if (PH_OVER.includes(p.phase)) PH.unfocus.delete(p.session); });
   // Wi-Fi is the way in; a memory card, camera or phone on a cable is tucked under "Other ways" (phones on a
   // cable need unlocking, trusting and often replugging before Windows lets anyone read them)
   if (!PH.mode) PH.mode = 'wifi';
@@ -561,7 +559,7 @@ async function phFan(el, r) {
   }));
 }
 
-// Wi-Fi import is off (Finish pressed, or it ended by itself): the finish screen, waiting for the last scan
+// Wi-Fi import is off (Cancel or Finish pressed, or it ended by itself): the finish screen, waiting for the last scan
 function phWifiOver(body, box, w) {
   phStop();
   phFocus(box, true);
@@ -582,10 +580,11 @@ function phWifiOver(body, box, w) {
 const phSecs = (s) => s >= 3600 ? `${Math.floor(Math.round(s / 60) / 60)} h ${Math.round(s / 60) % 60} min` : s >= 90 ? `${Math.round(s / 60)} min` : plural(Math.max(1, Math.round(s)), 'second');
 
 const PH_BUSY = ['choosing', 'preparing', 'checking', 'held', 'sending'];
-const PH_STEP = { choosing: 0, preparing: 1, checking: 2, held: 2, sending: 2 };  // the step of the Wi-Fi workflow each is on
+const PH_STEP = { choosing: 0, picker_failed: 0, preparing: 1, checking: 2, held: 2, sending: 2, stopped: 2 };  // the step of the Wi-Fi workflow each is on
 
-// what one phone says it is doing (its page reports it every second or so while it works)
-function phWifiPhone(p, w) {
+// what one phone says it is doing (its page reports it every second or so while it works). A phone whose page may be
+// closed gets the code right on its card (qrSrc): the setup page is gone by then.
+function phWifiPhone(p, qrSrc) {
   const who = p.device || 'The phone';
   const card = (cls, ...kids) => h('div', { class: `ph-phone ${cls}`, 'data-phase': p.phase, 'data-session': p.session }, ...kids);
   if (p.phase === 'choosing') {
@@ -601,7 +600,8 @@ function phWifiPhone(p, w) {
       h('p', {}, 'After Add is tapped, the phone copies every picked photo before it can send any. With hundreds of photos, or videos, that takes a few minutes. Nothing arrives here until it\'s done.'),
       h('p', { class: 'ph-patient-note' }, 'Please be patient: nothing is stuck. Keep the phone unlocked with its page open, and the photos start arriving here on their own.')));
   }
-  const quiet = p.stale ? h('div', { class: 'ph-warn small' }, `${who} hasn't sent anything for ${phSecs(p.quiet_s)}. Its screen may have turned off: unlock it and keep the page open. If the page was closed, scan the code again and pick the same photos: what's already here is skipped and a half-sent file carries on.`) : null;
+  const code = () => h('img', { class: 'ph-qr-again', src: qrSrc, alt: 'QR code to open the page on the phone again', width: 150, height: 150 });
+  const quiet = p.stale ? h('div', { class: 'ph-warn small' }, `${who} hasn't sent anything for ${phSecs(p.quiet_s)}. Its screen may have turned off: unlock it and keep the page open. If the page was closed, scan the code again and pick the same photos: what's already here is skipped and a half-sent file carries on.`, code()) : null;
   if (p.phase === 'checking') {
     return card('ph-phone-big', phPatient(`${p.total ? `${who} picked ${p.total.toLocaleString()}. ` : ''}Checking which are new…`, '', quiet));
   }
@@ -620,7 +620,7 @@ function phWifiPhone(p, w) {
   const left = Math.max(0, n - p.sent);
   if (p.phase === 'stopped' && left) {
     return card('ph-warn ph-phone-stopped', h('b', {}, `${who} stopped: ${p.sent.toLocaleString()} of ${n.toLocaleString()} sent, ${left.toLocaleString()} still to go.`),
-      h('div', { class: 'small' }, `To send the rest, use the page on the phone if it's still open. Otherwise scan the code again and pick the same photos: what's already here is skipped.`));
+      h('div', { class: 'small' }, `To send the rest, use the page on the phone if it's still open. Otherwise scan the code again and pick the same photos: what's already here is skipped.`), code());
   }
   if (p.phase === 'done' || p.phase === 'stopped' || p.phase === 'finished') {
     const sent = p.sent.toLocaleString();
@@ -717,7 +717,8 @@ async function phWifi(body, box, info) {
     }
   }
   if (!st || !el.isConnected) return;
-  const qrImg = h('img', { class: 'ph-qr', src: `/api/phones/qr.svg?t=${Date.now()}`, alt: `QR code for ${st.url}`, width: 240, height: 240 });
+  const qrSrc = `/api/phones/qr.svg?t=${Date.now()}`;
+  const qrImg = h('img', { class: 'ph-qr', src: qrSrc, alt: `QR code for ${st.url}`, width: 240, height: 240 });
   const status = h('div', { class: 'ph-wifi-status', 'aria-live': 'polite' });
   const recv = h('div', { class: 'ph-recv' });
   const years = h('div', { class: 'ph-years-box', 'aria-live': 'polite' });
@@ -759,8 +760,23 @@ async function phWifi(body, box, info) {
     if (document.activeElement === document.body) finish.focus();  // working buttons lose the focus: hand it to the result
     phWifiOver(body, box, r);
   } }, 'Finish');
+  // under the workflow, outside the part that is redrawn at every look, so "Cancelling…" stays until it's done
+  let cancelling = false;  // the looks meanwhile draw nothing: the old code would flash by
+  const cancel = h('button', { class: 'ph-cancel', title: 'Stops the import. What already arrived stays in your library.', onclick: async (e) => {
+    cancelling = true;
+    const r = await busy(e.currentTarget, 'Cancelling…', () => guard(() => api('/api/phones/wifi/stop', { cancel: true })));
+    cancelling = false;
+    if (!r || seq !== PH.seq || !el.isConnected) return;
+    PH.mode = null;
+    if (phHasResult(r)) phWifiOver(body, box, r);
+    else window.phonesPanel(box);  // nothing came in: back to the start, with a new code
+  } }, 'Cancel');
+  const foot = h('div', { class: 'ph-focus-foot', hidden: true },
+    h('p', { class: 'small muted ph-roam' }, 'You can use the rest of Hand-Down Drive meanwhile. The bar at the bottom shows how far it is.'), cancel);
+  const seq = PH.seq;
   put(el,
     trouble,
+    netBox,
     h('div', { class: 'ph-wifi-cols' },
       h('div', { class: 'ph-qr-box' }, qrImg, h('div', { class: 'small muted' }, 'Or type this into the phone\'s browser:'), h('code', { class: 'ph-url', 'data-url': st.url }, st.url)),
       h('div', {},
@@ -768,7 +784,7 @@ async function phWifi(body, box, info) {
           join,
           h('li', {}, 'Open the phone\'s Camera and point it at the code. Tap the link that pops up.'),
           h('li', {}, 'On the page that opens, tap ', h('b', {}, 'Choose photos and videos'), ' and pick them. Keep that page open until it says Done.')),
-        netBox, status, hint, help,
+        status, hint, help,
         h('details', { class: 'ph-tip' }, h('summary', {}, 'iPhone: send the originals'),
           h('p', { class: 'small' }, 'In the photo picker, tap Options and choose Current. Otherwise the iPhone sends smaller JPG copies and squeezes videos. The phone page checks what was picked and stops to ask before sending copies. It can\'t see the setting itself, so a camera set to save JPG (Settings › Camera › Formats › Most Compatible) is asked too. Live Photos arrive as the still photo; for the whole Live Photo, use the cable.')),
         h('details', { class: 'ph-tip' }, h('summary', {}, 'Send whole years'),
@@ -776,14 +792,17 @@ async function phWifi(body, box, info) {
         h('details', { class: 'ph-tip ph-build' }, h('summary', {}, 'Build the iPhone shortcut'), phShortcutSteps()))),
     years,
     flow,
+    foot,
     recv,
     h('div', { class: 'row ph-finish-row' }, finish, h('span', { class: 'small muted' }, 'Once your phone has opened the page you can leave this one: photos keep coming in, and the bar at the bottom shows how far it is.')));
-  const seq = PH.seq;
-  let last = st;
   const draw = (w) => {
-    last = w;
+    if (cancelling) return true;
     if (!w.on) {
       if (phHasResult(w)) { phWifiOver(body, box, w); return false; }
+      phFocus(box, false);
+      el.classList.remove('focusing');
+      foot.hidden = true;
+      put(flow);
       put(status, h('p', { class: 'ph-warn' }, w.stopped_reason === 'idle' ? 'Wi-Fi import turned itself off after 30 minutes without a phone. ' : 'Wi-Fi import is off. ',
         h('button', { onclick: () => window.phonesPanel(box) }, 'Turn it on again')));
       return false;
@@ -799,50 +818,46 @@ async function phWifi(body, box, info) {
       put(trouble, w.trouble ? h('div', { class: 'ph-warn' }, h('b', {}, w.trouble.error), ' ',
         h('span', { class: 'small' }, 'What the phone sent before is safe. '), copyDetailsButton(w.trouble.error_id, 'Copy error details')) : null);
     }
-    // an import under way takes over the page: its steps and the step it's on, nothing else
-    const busyPhones = phones.filter((p) => PH_BUSY.includes(p.phase) && !PH.unfocus.has(p.session));
-    const over = phones.some((p) => PH_OVER.includes(p.phase) && !PH.unfocus.has(p.session));
+    // from the first pick on the phone to the finish screen the page shows the workflow: its steps and the step it's
+    // on, nothing of the setup. The way out is Cancel.
+    const going = phones.filter((p) => !PH_OVER.includes(p.phase));
+    const focus = phones.length > 0;
     // `added` is ahead of `in_library` from the last photo's arrival until the scan (a few seconds later) is done
-    const adding = !busyPhones.length && over && (w.scanning || w.active.length > 0 || w.added > w.in_library);
-    if (over && !adding && phones.every((p) => PH_OVER.includes(p.phase))) {
-      phFocus(box, true);
-      el.classList.add('focusing');
+    const adding = focus && !going.length && (w.scanning || w.active.length > 0 || w.added > w.in_library);
+    phFocus(box, focus);
+    el.classList.toggle('focusing', focus);
+    foot.hidden = !going.length;  // once everything has arrived there's nothing left to cancel
+    if (focus && !going.length && !adding) {
       phFinale(flow, box, phWifiResult(w));
       return true;
     }
-    const focus = busyPhones.length > 0 || adding;
-    phFocus(box, focus);
-    el.classList.toggle('focusing', focus);
+    const yp = w.years && w.years.plan;
+    const errors = (w.errors || []).length ? h('div', { class: 'ph-warn small' }, (w.errors || []).slice(-3).map((e) => h('div', {}, e.name ? `${e.name}: ` : '', e.error))) : null;
     if (focus) {
-      const at = adding ? 3 : Math.min(...busyPhones.map((p) => PH_STEP[p.phase]));
+      const at = adding ? 3 : Math.min(...going.map((p) => PH_STEP[p.phase]));
       phUpdate(flow, phStepper(['Pick on the phone', 'Phone gets them ready', 'Sending', 'Adding to your library', 'Done'], at),
-        busyPhones.map((p) => phWifiPhone(p, w)),
+        going.map((p) => phWifiPhone(p, qrSrc)),
         adding ? h('div', { class: 'ph-phone ph-phone-big', 'data-phase': 'adding' }, phPatient('Adding what came in to your library…', '',
           h('p', {}, `${plural(phWifiResult(w).added, 'photo or video', 'photos and videos')} received. They show up in your library in a moment.`))) : null,
-        h('div', { class: 'ph-focus-foot' }, h('p', { class: 'small muted ph-roam' }, 'You can use the rest of Hand-Down Drive meanwhile. The bar at the bottom shows how far it is.'), h('button', { class: 'link small ph-unfocus', onclick: () => {
-          (last.phones || []).forEach((p) => PH.unfocus.add(p.session));  // the button outlives this look
-          draw(last);
-        } }, 'Show the code and the other options again')));
+        yp && yp.copies ? h('div', { class: 'ph-warn small ph-copies' }, `${plural(yp.copies, 'file', 'files')} from the shortcut look like smaller JPG or H.264 copies, not the originals. If the iPhone's camera is set to Most Compatible, they are the originals. Otherwise import those years by cable.`) : null,
+        going.length && !going.some((p) => PH_BUSY.includes(p.phase)) ? errors : null);
     } else put(flow);
-    phUpdate(status, !focus && phones.length ? phones.map((p) => phWifiPhone(p, w)) : null,
+    phUpdate(status,
       w.active.length
         ? h('div', { class: 'ph-active-list small muted' }, w.active.slice(0, 4).map((a) => h('div', { class: 'ph-active' }, h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), `Receiving ${a.name} · ${Math.round((a.done / Math.max(1, a.size)) * 100)}%`)))
-        : phones.length ? null
-          : w.phone_seen ? h('div', { class: 'ph-connected' }, `✓ ${(w.devices || []).join(', ') || 'A phone'} connected. Waiting for photos…`)
-            : h('div', { class: 'ph-none' }, h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), 'Waiting for your phone… It shows here as soon as the page opens on it.'),
+        : w.phone_seen ? h('div', { class: 'ph-connected' }, `✓ ${(w.devices || []).join(', ') || 'A phone'} connected. Waiting for photos…`)
+          : h('div', { class: 'ph-none' }, h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), 'Waiting for your phone… It shows here as soon as the page opens on it.'),
       w.scanning ? h('div', { class: 'ph-adding small' }, h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), 'Adding what came in to your library…')
         : w.in_library && phNews(w) ? h('div', { class: 'small muted ph-inlib' }, `✓ ${plural(w.in_library, 'photo is', 'photos are')} in your library already.`) : null);
     put(hint,
       !w.private ? h('div', { class: 'ph-warn small' }, 'This computer\'s address doesn\'t look like a home network. Wi-Fi import works on home Wi-Fi, not on public or office networks.') : null);
-    const yp = w.years && w.years.plan;
-    if (yp && yp.copies) add(status, h('div', { class: 'ph-warn small ph-copies' }, `${plural(yp.copies, 'file', 'files')} from the shortcut look like smaller JPG or H.264 copies, not the originals. If the iPhone's camera is set to Most Compatible, they are the originals. Otherwise import those years by cable.`));
     // a Shortcut run shows as a phone card (phone_state, session "shortcut"); before that, what it counted
     put(years, w.years && w.years.counts && w.years.counts.length && !yp ? h('div', { class: 'small muted ph-years' }, `The phone counted ${w.years.counts.reduce((a, r) => a + r.count, 0).toLocaleString()} photos and videos in ${plural(w.years.counts.length, 'year', 'years')}. Waiting for years to be picked on the phone…`) : null);
     const news = phNews(w);  // after Import more the page starts fresh
     const came = phWifiResult(w);
     put(recv, news && ((w.received || []).length || w.added || w.dupes) ? [
       h('div', { class: 'ph-big' }, h('b', {}, `${came.added.toLocaleString()} received`), came.already ? h('span', { class: 'muted' }, ` · ${came.already.toLocaleString()} already in your library`) : null),
-      (w.errors || []).length ? h('div', { class: 'ph-warn small' }, (w.errors || []).slice(-3).map((e) => h('div', {}, e.name ? `${e.name}: ` : '', e.error))) : null] : null);
+      errors] : null);
     finish.textContent = news && came.added ? `Finish: add ${plural(came.added, 'photo or video', 'photos and videos')}` : 'Finish';
     return true;
   };

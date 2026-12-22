@@ -721,7 +721,8 @@ def phones_post(path: str, body: dict) -> dict:
             rx = STATE.wifi
             if rx is None:
                 return {"on": False}
-            rx.stop("finished" if body.get("finish") else "closed")
+            # Cancel stops at once; the phone still has a half-sent file. Finish waits for files on their way.
+            rx.stop("finished" if body.get("finish") else "closed", wait=not body.get("cancel"))
             return rx.status()
     except phones.CantImport as e:
         raise ApiError(409, str(e))

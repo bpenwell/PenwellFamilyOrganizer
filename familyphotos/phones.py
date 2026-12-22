@@ -1790,7 +1790,7 @@ class WifiReceiver:
 
     Safety rules (the main app server stays on 127.0.0.1 and never changes):
     * It runs only while there is something to receive. With the import page open: until 30 minutes pass without
-      a phone, or the family presses Finish or Stop. After the family leaves the page it carries on in the
+      a phone, or the family presses Cancel, Finish or Stop. After the family leaves the page it carries on in the
       background only if a phone has connected, and stops by itself once the phone says it's finished or nothing
       new has happened for `BACKGROUND_IDLE` (about a minute after leaving if no phone ever connected).
       A phone in the middle of sending is told first (`GOODBYE`, a couple of seconds, no new files taken).

@@ -160,14 +160,14 @@ def test_computer_updates_in_place(page):  # noqa: F811
     page.wait_for_selector(".ph-focus-view .ph-phone[data-phase=sending]")
     page.evaluate("""() => { const v = document.querySelector('.ph-focus-view');
       v.querySelector('.bar').mark = v.querySelector('.bar i').mark = v.querySelector('.ph-flow').mark = 1;
-      v.querySelector('.ph-unfocus').focus(); }""")
+      document.querySelector('.ph-cancel').focus(); }""")
     assert "40%" in page.locator(".ph-numbers").inner_text()
     _say(rx, phase="sending", sent=6, bytes_sent=6_000_000)
     page.wait_for_selector(".ph-numbers:has-text('60%')", timeout=8000)
     assert page.evaluate("""() => { const v = document.querySelector('.ph-focus-view');
       return [v.querySelector('.bar').mark, v.querySelector('.bar i').mark, v.querySelector('.ph-flow').mark,
         document.activeElement.className, v.querySelector('.bar').getAttribute('aria-valuenow'), v.querySelector('.bar i').style.width]; }""") \
-        == [1, 1, 1, "link small ph-unfocus", "60", "60%"]
+        == [1, 1, 1, "ph-cancel", "60", "60%"]
     assert "Receiving 7 of 10 from iPhone" in page.locator(".ph-line").inner_text()
     assert "working out" not in page.locator(".ph-focus-view").inner_text()
     # another step is another card
@@ -175,11 +175,11 @@ def test_computer_updates_in_place(page):  # noqa: F811
     page.wait_for_selector(".ph-phone[data-phase=checking]", timeout=8000)
     assert "iPhone picked 25. Checking which are new" in page.locator(".ph-phone").inner_text()
     assert page.locator(".ph-flow li.now").inner_text().endswith("Sending")
-    # the button drawn many looks ago still works on what's there now
     _say(rx, session="s2", phase="choosing")
     page.wait_for_selector(".ph-phone[data-session=s2]", timeout=8000)
-    page.click(".ph-unfocus")
-    page.wait_for_selector(".ph-qr:visible")
+    page.click(".ph-cancel")
+    page.wait_for_selector(".ph-qr:visible", timeout=10000)  # nothing had arrived: a fresh start
+    assert not rx.on
     assert not page.errors, page.errors
 
 
