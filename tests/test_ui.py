@@ -356,7 +356,7 @@ def test_background_work_pause_and_limit(page):
 def test_manage_shows_speech_to_text(page):
     page.click("#tabs button:has-text('Manage')")
     page.click(".tool-card[data-tool=transcribe]")
-    page.wait_for_selector("h2:has-text('Tape transcription')")
+    page.wait_for_selector("h2:has-text('Speech to text')")
     page.click("text=‹ Manage")
     page.click("details.more-tools > summary")  # Background jobs is folded under More tools
     page.click(".tool-card[data-tool=jobs]")

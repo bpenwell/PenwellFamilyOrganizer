@@ -404,7 +404,7 @@ class AITagger:
                     self.message = str(e)
                     if fails >= GIVE_UP_AFTER:
                         self.error_id = diag.record("AI tags", e)
-                        self.message = f"Stopped after {fails} events in a row didn't work: {e}"
+                        self.message = f"Stopped after {diag.n_of(fails, 'event')} in a row didn't work: {e}"
                         self.state = "failed"
                         break
                 except Exception as e:  # a bad preview or a locked catalog: skip this event, keep going
@@ -419,9 +419,13 @@ class AITagger:
                 self.ctl.progress(self.done, self.total)
             if self.state != "failed":
                 self.state = "stopped" if self.stop.is_set() else "done"
-                if self.state == "done":
-                    self.message = (f"Tagged {self.done - self.skipped:,} events: {self.applied:,} tags added, "
-                                    f"{self.review:,} for you to check in Review."
+                if self.state == "done" and not self.total:
+                    self.message = "Every event already has tags."
+                elif self.state == "done":
+                    # what the page over there says too (it counts every photo of an event-wide suggestion)
+                    left = claude_tags.review_count(self.lib.conn())
+                    self.message = (f"Tagged {diag.n_of(self.done - self.skipped, 'event')}: {diag.n_of(self.applied, 'tag')} added, "
+                                    f"{left:,} waiting under Check AI suggestions."
                                     + (f" {self.skipped} skipped; starting again tries them again." if self.skipped else ""))
         except Exception as e:
             self.state = "failed"

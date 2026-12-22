@@ -283,11 +283,11 @@ class ScanJob:
 
             refresh(lib)
             self.state = "done"
-            self.message = f"Scanned {self.found:,} files: {self.new:,} new, {self.updated:,} updated."
+            self.message = f"Scanned {diag.n_of(self.found, 'file')}: {self.new:,} new, {self.updated:,} updated."
             if self.moved:
                 self.message += f" {self.moved:,} moved or renamed (their tags and stories came along)."
             if inv:
-                self.message += f" Matched {inv['matched']:,} files to your earlier file list."
+                self.message += f" Matched {diag.n_of(inv['matched'], 'file')} to your earlier file list."
         except Exception as e:  # report, don't crash the app
             self.state = "error"
             self.error_id = diag.record("Scan", e)

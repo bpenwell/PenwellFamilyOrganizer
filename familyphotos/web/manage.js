@@ -243,7 +243,8 @@ function manageHub(v) {
     const updatesWaiting = shown.find((t) => t.key === 'updates' && toolWaiting(t, m));
     const tools = shown.filter((t) => !stepKeys.has(t.key) && (t.group === 'run' || t.key === 'organize' || t === updatesWaiting));
     const more = shown.filter((t) => !stepKeys.has(t.key) && !tools.includes(t) && !(t.group === 'act' && STEPS.some((st) => st.tool && st.key === t.key && !st.optional)));
-    const moreBox = h('details', { class: 'more-tools', open: PREF.get('moreTools', false) },
+    const was = box.querySelector('.more-tools');  // opened a moment ago, before the counts came in: it stays open
+    const moreBox = h('details', { class: 'more-tools', open: was ? was.open : PREF.get('moreTools', false) },
       h('summary', {}, h('span', {}, 'More tools'), h('span', { class: 'muted small' }, ` ${more.length} · settings, updates and rarely used jobs`)),
       h('div', { class: 'tool-cards' }, more.map((t) => toolTile(t, m))));
     moreBox.addEventListener('toggle', () => PREF.set('moreTools', moreBox.open));
@@ -295,6 +296,8 @@ function manageGuide(key) {
   fill(manageSummary);
   const refresh = () => loadManageSummary(4000).then((m) => { if (bar.isConnected) fill(m); }).catch(() => {});
   refresh();
+  let drawn = false;  // the page's own first load isn't news
+  window.refreshGuide = () => { if (drawn && bar.isConnected) loadManageSummary().then((m) => { if (bar.isConnected) fill(m); }).catch(() => {}); drawn = true; };
   const timer = setInterval(() => { if (!bar.isConnected) clearInterval(timer); else if (!document.hidden) refresh(); }, 15000);
   return bar;
 }

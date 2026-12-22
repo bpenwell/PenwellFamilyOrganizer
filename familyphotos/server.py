@@ -158,6 +158,10 @@ def open_library(volume_id: str) -> dict:
         raise ApiError(404, "That drive isn't connected any more. Press Refresh.")
     if not d["library"]:
         return {"needs_scan": True, "drive": d}
+    if d["read_only"] and (d.get("library_info") or {}).get("stored_on") != "computer":
+        raise ApiError(409, "This drive is locked against changes, and Hand-Down Drive has to save a little on it to open "
+                            "your library. Look for a small lock switch on the drive or its adapter, turn it off, "
+                            "plug the drive in again, then press Open.")
     with STATE.lock:
         if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
             raise ApiError(409, "A scan is running. Wait for it to finish or stop it first.")

@@ -75,7 +75,7 @@ function orgCheck(cls, checked, label, tip) {
 window.organizePanel = async function organizePanel(box) {
   put(box, h('div', { class: 'muted small' }, 'Loading…'));
   const info = await guard(() => api('/api/reorganize'));
-  if (!info) return;
+  if (!info) { couldntLoad(box, () => window.organizePanel(box)); return; }
   ORG.info = info;
   ORG.preview = null;
   const o = { months: 'name', decades: false, undated: 'folder', videos: 'together', names: 'keep', ...info.options };

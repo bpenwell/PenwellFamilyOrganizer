@@ -13,7 +13,7 @@
       [['g', 'v'], 'Go to Videos'],
       [['g', 'e'], 'Go to Events'],
       [['g', 'o'], 'Go to People'],
-      [['g', 'r'], 'Go to Review'],
+      [['g', 'r'], 'Go to Check AI suggestions'],
       [['g', 'm'], 'Go to Manage'],
       [['g', 'a'], 'Go to Archive'],
       [['1'], '…', '3', 'Go to a tab, in the order of the top bar'],

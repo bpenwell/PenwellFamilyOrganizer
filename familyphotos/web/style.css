@@ -66,6 +66,10 @@ nav.tabs button:hover { color: var(--ink); }
 header.top .title { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 header.top > * { flex-shrink: 0; } header.top .search { flex-shrink: 1; min-width: 140px; }
 @media (max-width: 1100px) { header.top { gap: 8px; padding: 8px 12px; } nav.tabs button { padding: 6px 8px; } header.top .title { max-width: 150px; } }
+/* a small window: the logo stands in for the library's name, and what's left wraps, so the page never scrolls sideways */
+@media (max-width: 920px) { header.top .title { display: none; } header.top .logo-btn { margin-right: 2px; } }
+@media (max-width: 720px) { header.top { flex-wrap: wrap; } header.top .search { order: 9; flex-basis: 100%; max-width: none; } header.top.home .search { display: none; } }
+@media (max-width: 1180px) { .panel:has(> table.list) { overflow-x: auto; } }
 .mode { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .layout { display: grid; grid-template-columns: 250px 1fr; min-height: calc(100vh - 54px); transition: grid-template-columns .18s ease; }
 .layout.side-closed { grid-template-columns: 0 1fr; }

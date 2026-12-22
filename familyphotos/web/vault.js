@@ -70,7 +70,7 @@ function vaultShowRecovery(code, first) {
     const go = h('button', { class: 'primary', disabled: true }, first ? 'Continue' : 'Done');
     ok.addEventListener('change', () => { go.disabled = !ok.checked; });
     const close = modal('Write down your recovery code', h('div', { class: 'vault-form' },
-      h('p', {}, 'If you forget the passcode, this code is the only other way in. It is shown this once.'),
+      h('p', {}, 'If you forget the passcode, this code is the only other way in. It is shown only this once.'),
       h('div', { class: 'recovery-code', tabindex: 0 }, code),
       h('div', { class: 'row' }, h('button', { onclick: async (e) => {
         try { await navigator.clipboard.writeText(code); e.currentTarget.textContent = 'Copied'; } catch (x) { toast('Select the code and press Ctrl+C.'); }
