@@ -742,7 +742,7 @@ def test_replies_go_to_a_real_mailbox(monkeypatch):
 def test_404_page_works_at_any_depth_and_search_engines_can_read_prices():
     site = Path(__file__).resolve().parents[1] / "site"
     refs = re.findall(r'(?:href|src)="([^"]+)"', (site / "404.html").read_text("utf-8"))
-    assert refs and all(r.startswith(("/", "#")) for r in refs)
+    assert refs and all(r.startswith(("/", "#", "mailto:")) for r in refs)
     assert "Allow: /api/tiers" in (site / "robots.txt").read_text("utf-8")
 
 

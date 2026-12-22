@@ -19,6 +19,15 @@
     const name = (q.get("ref") || q.get("utm_source") || "").trim().toLowerCase();
     return /^[a-z0-9-]{1,20}$/.test(name) ? name : "";
   };
+  // Links to our other pages carry the name along, so the page that takes the order still has it. Nothing is stored.
+  const carry = (e) => {
+    const a = e.target.closest("a[href]"), ref = window.kRef();
+    if (!ref || !a || a.origin !== location.origin || a.getAttribute("href").startsWith("#")) return;
+    const url = new URL(a.href);
+    if (!url.searchParams.has("ref")) { url.searchParams.set("ref", ref); a.href = url.href; }
+  };
+  document.addEventListener("click", carry);
+  document.addEventListener("auxclick", carry);
   function count(event) {
     if (asked || nav.webdriver) return;
     fetch("/api/hit", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },

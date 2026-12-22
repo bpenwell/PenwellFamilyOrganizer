@@ -2,10 +2,30 @@
 
 # Hand-Down Drive
 
-A portable photo viewer and organizer that lives on each family photo drive: the family's shelf of albums,
-one drive at a time. (It was called *Family Photos* up to version 1.9.)
-Plug in a drive, double-click **HandDownDrive.exe**, pick the drive, and browse by year,
-person, place, event, activity or thing. No install and no account.
+**The family photo drive you can hand down.** Hand-Down Drive is a Windows app that lives on the hard drive with your family
+photos and turns it into an album: every year, every face, every trip, and a search box in plain words. Copy the drive for your
+sister and every name and story goes with it. It runs from the drive. No install, no account, no monthly bill.
+
+**[handdowndrive.com](https://handdowndrive.com/?ref=github)** has prices, questions and answers, and the waitlist.
+
+![Searching for "Grandpa at the lake 1994" in the app, shown with drawn sample pictures that already have their tags](website/site/demo.jpg)
+
+| | Free Viewer | With a key |
+| --- | --- | --- |
+| Browse, search, watch, On this day | yes | yes |
+| Copy the whole drive for someone in the family | yes | yes |
+| Name faces, tag, fix dates, clean up duplicates, turn speech in videos into text | | yes |
+
+A key is a one-time purchase, $39 for you or $69 for you and 4 family members. Keys aren't on sale yet:
+[join the waitlist](https://handdowndrive.com/?ref=github) and you'll get one email, the day they are.
+
+**"Windows protected your PC"?** Windows shows that for new programs it hasn't seen much of yet. Click **More info**, then
+**Run anyway**. PCs in Windows S mode, or with Smart App Control on, don't offer that and won't open it.
+
+**Need help?** Write to [benpenwell@gmail.com](mailto:benpenwell@gmail.com), or
+[open an issue](../../issues) if it's a bug (please don't attach family photos: issues are public).
+
+## What it does
 
 * **Any drive.** On start it lists every connected drive and opens the one you pick. The last one
   you used is offered first.
@@ -17,10 +37,9 @@ person, place, event, activity or thing. No install and no account.
 * **Search in plain words.** `bonfire in Maine`, `Alex and Sam Christmas reunion`,
   `Alex when he was 10` (uses birth dates from the People tab), `1990s beach`. The chips under the
   search box show how it was understood.
-* **Browse vs Organize.** Every drive opens read-only. Tick **Organize** to tag, name people,
-  set dates, confirm events and check AI suggestions (keep, remove or rename many at a time).
-* **Claude tagging.** Claude reviews events in batches and writes richer tags (specific places when it
-  is sure, occasions, activities, things, settings). See [docs/claude-tags-format.md](docs/claude-tags-format.md).
+  Dates and folder names work after the first scan, people once you've named them, and places and things once photos are tagged.
+* **AI tags, if you want them.** They suggest places, occasions, activities and things for you to check. They're optional, send small
+  previews to Anthropic after you agree, and need your own paid account there. See [docs/ai-tags.md](docs/ai-tags.md).
 * **Stories.** Add your own words to a photo, a whole event, a person or a place ("We flew out to
   see Grandma and stayed a week"). Stories are saved on the drive (also as plain `stories.json`) and
   searching any word in them finds the photos.
@@ -37,13 +56,13 @@ person, place, event, activity or thing. No install and no account.
 ## Using it
 
 1. Download `HandDownDrive.exe` from the latest [release](../../releases) and copy it to the top of the drive.
-2. Double-click it. A small window opens (keep it open) and your browser shows the app.
+2. Double-click it. The app opens in its own window; closing it quits the app.
 3. Pick the drive. The first time, choose **Scan this drive**. Big drives take a while; later scans only
    look at new or changed files.
 
 Video previews are made with the ffmpeg that ships inside `HandDownDrive.exe`. Videos scanned by an older version get their previews in the background the next time a library is opened.
 
-**Duplicates:** Manage › Duplicates lists exact copies and look-alikes (resized or re-saved copies). Pick the one to keep and delete the others: they move to `_PhotoLibrary\Deleted` on the same drive, their tags and stories go to the kept copy, and Manage › Deleted files can put them back. Emptying that folder asks twice and can't be undone.
+**Duplicates:** Manage › Duplicates lists exact copies and look-alikes (resized or re-saved copies). Pick the one to keep; its copies' tags and stories go to it. Then choose for the others: **Archive** moves them out of the way on the same drive, and Manage › Archive can put them back. **Delete for good** removes them, and that can't be undone.
 
 **Wrong dates:** "Wrong date?" in the photo viewer offers the dates of the same photo's copies and its neighbours in the folder, or a typed date. Fixes are saved in the catalog straight away. Library › Write fixed dates puts them into the files too (the EXIF date of JPEGs and any date in the file name), after a preview, with backups and an undo.
 

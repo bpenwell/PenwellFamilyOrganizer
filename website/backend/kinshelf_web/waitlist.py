@@ -55,5 +55,6 @@ class RateLimit:
 
 
 def client_ip(headers):
-    """The visitor's address: CloudFront puts it first in X-Forwarded-For."""
-    return (headers.get("x-forwarded-for") or "").split(",")[0].strip() or "unknown"
+    """The visitor's address: x-viewer-ip, set by our CloudFront function over whatever was sent. (The first
+    X-Forwarded-For value is whatever the visitor typed; it's only used where there is no CloudFront.)"""
+    return headers.get("x-viewer-ip") or (headers.get("x-forwarded-for") or "").split(",")[0].strip() or "unknown"

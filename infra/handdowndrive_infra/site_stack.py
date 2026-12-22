@@ -76,7 +76,8 @@ def page_with_site_url(text, site_url, on_sale=False):
 
 
 def sitemap(site_url):
-    urls = "".join(f"  <url><loc>{site_url}/{p}</loc></url>\n" for p in PUBLIC_PAGES)
+    pages = PUBLIC_PAGES + (["download.html"] if sales_open() else [])   # before that it only says "not out yet"
+    urls = "".join(f"  <url><loc>{site_url}/{p}</loc></url>\n" for p in pages)
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls + "</urlset>\n")
 
