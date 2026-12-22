@@ -7,6 +7,8 @@
 Nothing leaves the computer: "payments" go to a fake card page, emails are printed here and
 shown at /dev-inbox.html, and orders and keys are kept in website/.local/store.json. Licence keys are
 signed with a test key made on first run (website/.local/licence-signing-key.txt), never the real one.
+Cloud tagging (POST /api/tag) answers with made-up tags here (no Anthropic key, nothing sent anywhere); point the
+app at it with KINSHELF_AI_CLOUD_URL=http://localhost:8080 when running the app from source (docs/ai-tags.md).
 """
 import argparse
 import mimetypes

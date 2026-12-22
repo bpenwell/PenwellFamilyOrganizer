@@ -583,3 +583,111 @@ def regroup_events(lib: Library, apply: bool = False) -> dict:
     if apply:
         c.commit()
     return report
+
+
+def _event_span(c, eid: int) -> None:
+    """Recount an event's photos and dates after photos moved in or out."""
+    dates = [r[0] for r in c.execute(
+        "SELECT taken_at FROM photos WHERE event_id=? AND status NOT IN ('missing','archived') AND taken_at IS NOT NULL"
+        " ORDER BY taken_at", (eid,))]
+    n = c.execute("SELECT COUNT(*) FROM photos WHERE event_id=? AND status NOT IN ('missing','archived')", (eid,)).fetchone()[0]
+    c.execute("UPDATE events SET start_at=?, end_at=?, photo_count=? WHERE id=?",
+              (dates[0] if dates else None, dates[-1] if dates else None, n, eid))
+
+
+def _common_folder(folders: list[str]) -> str:
+    if len(folders) == 1:
+        return folders[0]
+    parts = [f.split("/") for f in folders]
+    out = []
+    for bits in zip(*parts):
+        if len(set(bits)) != 1:
+            break
+        out.append(bits[0])
+    return "/".join(out)
+
+
+class CantMove(ValueError):
+    pass
+
+
+def move_to_event(lib: Library, photo_ids: list[int], event_id: int | None = None,
+                  name: str | None = None, place: str | None = None) -> dict:
+    """The family moves photos into another event (event_id) or a new one (name / place).
+
+    Like regroup_events, the moved photos lose the AI's tags for their *old* event as a whole (the
+    event-level tags it put on every photo of that event) and the old event's name and place tags are
+    marked rejected by the family, so the AI doesn't put them back. Tags the family added, tags from the
+    files and the AI's per-photo tags stay. The destination is marked confirmed by the family: its name
+    and place go on the moved photos as family tags, and later AI runs leave the event alone.
+    """
+    c = lib.conn()
+    ids = sorted({int(i) for i in photo_ids})
+    if not ids:
+        raise CantMove("Pick at least one photo.")
+    qs = ",".join("?" * len(ids))
+    rows = c.execute(f"SELECT id, folder, event_id FROM photos WHERE id IN ({qs}) AND status NOT IN ('missing','archived')",
+                     ids).fetchall()
+    if not rows:
+        raise CantMove("Those photos aren't in the library any more.")
+    name = (name or "").strip() or None
+    place = (place or "").strip().strip("/") or None
+    if event_id is not None:
+        dest = c.execute("SELECT * FROM events WHERE id=?", (int(event_id),)).fetchone()
+        if not dest:
+            raise CantMove("That event isn't there any more.")
+        rows = [r for r in rows if r["event_id"] != dest["id"]]
+    elif not (name or place):
+        raise CantMove("Give the new event a name or a place.")
+    old_events = sorted({r["event_id"] for r in rows if r["event_id"]})
+    removed = 0
+    for oid in old_events:
+        ev = c.execute("SELECT * FROM events WHERE id=?", (oid,)).fetchone()
+        if not ev:
+            continue
+        moving = [r["id"] for r in rows if r["event_id"] == oid]
+        members = [r[0] for r in c.execute(
+            "SELECT id FROM photos WHERE event_id=? AND status NOT IN ('missing','archived')", (oid,))]
+        mq = ",".join("?" * len(moving))
+        # the AI's tags for the old event as a whole: on every one of its photos (same rule as regroup_events)
+        shared = [r[0] for r in c.execute(
+            f"SELECT pt.tag_id FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE pt.photo_id IN ({','.join('?' * len(members))})"
+            f" AND pt.source='claude' AND t.grp IN ({','.join('?' * len(EVENT_LEVEL_GROUPS))})"
+            f" GROUP BY pt.tag_id HAVING COUNT(DISTINCT pt.photo_id) = ?",
+            members + list(EVENT_LEVEL_GROUPS) + [len(members)],
+        )] if len(members) > 1 else []
+        if shared:
+            removed += c.execute(
+                f"DELETE FROM photo_tags WHERE source='claude' AND photo_id IN ({mq}) AND tag_id IN ({','.join('?' * len(shared))})",
+                moving + shared,
+            ).rowcount
+        # the old event's own name and place no longer describe these photos
+        for grp, old in (("Events", ev["name"]), ("Places", ev["place"])):
+            tid = lib.tag_id(grp, old, create=False) if old else None
+            if tid and not (grp == "Places" and place and lib.tag_id("Places", place, create=False) == tid):
+                removed += c.execute(
+                    f"UPDATE photo_tags SET status='rejected', source='user', updated_at=? WHERE tag_id=? AND photo_id IN ({mq})"
+                    " AND status != 'rejected'", [now(), tid] + moving,
+                ).rowcount
+    if event_id is None:
+        folders = sorted({r["folder"] for r in rows})
+        eid = c.execute(
+            "INSERT INTO events(folder, name, place, photo_count, source, status) VALUES (?,?,?,?, 'user', 'confirmed')",
+            (_common_folder(folders), name, place, len(rows)),
+        ).lastrowid
+        dest_name, dest_place = name, place
+    else:
+        eid = dest["id"]
+        dest_name, dest_place = dest["name"], dest["place"]
+        c.execute("UPDATE events SET status='confirmed', source='user' WHERE id=?", (eid,))
+    moved = [r["id"] for r in rows]
+    c.executemany("UPDATE photos SET event_id=? WHERE id=?", [(eid, pid) for pid in moved])
+    for pid in moved:
+        if dest_name:
+            lib.set_tag(pid, "Events", dest_name, "user")
+        if dest_place:
+            lib.set_tag(pid, "Places", dest_place, "user")
+    for x in old_events + [eid]:
+        _event_span(c, x)
+    c.commit()
+    return {"moved": len(moved), "event_id": eid, "tags_removed": removed}

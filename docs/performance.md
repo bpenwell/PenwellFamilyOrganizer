@@ -25,7 +25,7 @@ slowness is in the disk, not in the database. On a 46,000-photo test catalog eve
 | **A tile cache on this computer** is now one SQLite file per library, `%LOCALAPPDATA%\FamilyPhotos\thumb-cache\<id>.sqlite`, filled newest-first in the background. | After the first pass the grid never touches the external drive. |
 | **Answers are kept in memory** for photo pages and sidebar counts, and dropped as soon as anything in the catalog changes. | Going back to a year or search you already used comes back right away. |
 
-The 512 px previews stay as separate files in `thumbs/`, because the viewer and Claude's tagging runs open them directly.
+The 512 px previews stay as separate files in `thumbs/`, because the viewer and AI tagging runs open them directly.
 
 ## Next steps, in order of expected payoff
 

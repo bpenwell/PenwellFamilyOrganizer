@@ -1,0 +1,15 @@
+/* Manage › AI tags (aitags.js) */
+.ait-ways { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin: 10px 0 14px; }
+.ait-way { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); cursor: pointer; }
+.ait-way:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.ait-way:has(input:disabled) { cursor: default; opacity: .8; }
+.ait-way input { margin-top: 3px; }
+.ait-way-text { display: grid; gap: 4px; min-width: 0; }
+.ait-detail { margin: 4px 0 10px; }
+.ait-own { display: grid; gap: 6px; margin-bottom: 10px; }
+.ait-key { width: 22em; max-width: 100%; }
+.ait-model { width: 16em; }
+.ait-note { padding: 8px 12px; border-radius: var(--radius); border: 1px solid var(--line); }
+.ait-job { margin: 10px 0; }
+.ait-privacy { margin-top: 12px; }
+.ait-consent ul { margin: 4px 0 10px 1.2em; padding: 0; }

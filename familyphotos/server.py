@@ -15,7 +15,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import (__version__, bestshot, blur, changelog, claude_tags, crop, datefix, diag, drives, dupes, faces, inventory, jobs, licensing, livephotos, merge,
+from . import (__version__, ai_tags, bestshot, blur, changelog, claude_tags, crop, datefix, diag, drives, dupes, faces, inventory, jobs, licensing, livephotos, merge,
                metadata, paths, people, portable, posters, search, sharpen, thumbcache, transcribe, updater, vault, videos)
 from .catalog import Library
 from .scanner import ScanJob
@@ -186,6 +186,7 @@ def open_library(volume_id: str) -> dict:
             STATE.transcribe = None
         _resume_transcribe(STATE.lib)
         _resume_faces(STATE.lib)
+        ai_tags.halt()  # AI tags worked on the drive that was open
     claude_tags.refresh(STATE.lib)
     portable.note_running(STATE.lib, d)
     s = paths.settings()
@@ -899,6 +900,7 @@ def edit_tags(body: dict) -> dict:
     c = lib.conn()
     n = 0
     split_into: list[str] = []
+    added: set[int] = set()
     for t in body.get("add", []):
         grp, name = t.get("group"), (t.get("name") or "").strip()
         if grp not in claude_tags.GROUPS or not name:
@@ -911,10 +913,12 @@ def edit_tags(body: dict) -> dict:
             names = [people.find(lib, x) or x for x in names]  # "sam" joins "Sam"
         for nm in names:
             for pid in ids:
-                lib.set_tag(pid, grp, nm, "user", 1.0, "ok")
+                added.add(lib.set_tag(pid, grp, nm, "user", 1.0, "ok"))
                 n += 1
     people_removed = []
     for tid in body.get("remove", []):
+        if int(tid) in added:  # a rename that only changed capitals: the tag just added stays
+            continue
         for pid in ids:
             c.execute(
                 "UPDATE photo_tags SET status='rejected', source='user', updated_at=datetime('now') WHERE photo_id=? AND tag_id=?",
@@ -1206,6 +1210,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/licence":
             licensing.refresh_revoked(background=True)
             return self._json(licensing.status())
+        if path == "/api/ai/settings":  # AI tags (ai_tags.py): the way, the model, the masked key, the job
+            return self._json(ai_tags.settings_view())
+        if path == "/api/ai/preview":
+            return self._json(ai_tags.preview(STATE.require_lib()))
         if path == "/api/diagnostics":
             lib = STATE.lib
             from . import phones
@@ -1416,6 +1424,9 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- POST API
     def _post(self, path: str, body: dict):
+        path = AI_ALIASES.get(path, path)
+        if path.startswith("/api/ai/"):
+            return self._ai_post(path, body)
         if path == "/api/open":
             return self._json(open_library(body.get("volume_id", "")))
         if path == "/api/portable/copy":
@@ -1658,6 +1669,7 @@ class Handler(BaseHTTPRequestHandler):
                         job.stop.set()
                 if STATE.transcribe:
                     STATE.transcribe.halt()
+                ai_tags.halt()
                 if STATE.wifi:
                     STATE.wifi.stop("closed", wait=False)
                 # the jobs that work on the library's files stop between files too: left running, they kept saving
@@ -1775,6 +1787,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(claude_tags.put_back_many(lib, int(body["tag_id"]), body["photo_ids"] or []))
             fn = claude_tags.remove_tag if path.endswith("remove") else claude_tags.put_back
             return self._json(fn(lib, int(body["photo_id"]), int(body["tag_id"])))
+        if path == "/api/review/rename":  # "it's not Beach, it's Lake Tahoe": all waiting photos or the picked ones
+            lib = STATE.require_organize()
+            try:
+                return self._json(claude_tags.rename_suggestion(
+                    lib, int(body["tag_id"]), body.get("grp", ""), body.get("name", ""),
+                    body.get("photo_ids"), bool(body.get("all"))))
+            except ValueError as e:
+                raise ApiError(400, str(e))
+        if path == "/api/review/rename/undo":
+            lib = STATE.require_organize()
+            return self._json(claude_tags.rename_undo(lib, int(body["run"])))
         if path == "/api/review":
             lib = STATE.require_organize()
             changed = claude_tags.review_decide(lib, body.get("decisions", []))
@@ -1797,6 +1820,18 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(faces_action(path, body))
         if path == "/api/events":
             return self._json(update_event(body))
+        if path == "/api/events/move":  # the family moves photos to another event, or a new one
+            from .scanner import CantMove, move_to_event
+
+            lib = STATE.require_organize()
+            try:
+                eid = body.get("event_id")
+                new = body.get("new") or {}
+                return self._json(move_to_event(lib, [int(i) for i in body.get("ids") or []],
+                                                int(eid) if eid not in (None, "") else None,
+                                                new.get("name"), new.get("place")))
+            except CantMove as e:
+                raise ApiError(400, str(e))
         if path == "/api/events/regroup":
             from .scanner import regroup_events
 
@@ -1841,6 +1876,22 @@ class Handler(BaseHTTPRequestHandler):
             data = paths.read_json(path_written, {}) or {}
             return self._json({"written": path_written, "events": data.get("event_count", 0),
                                "photos": data.get("photo_count", 0)})
+        raise ApiError(404, "Unknown API.")
+
+    def _ai_post(self, path: str, body: dict):
+        """AI tags (ai_tags.py): the three ways, and starting the cloud / own-key job."""
+        if path == "/api/ai/settings":
+            try:
+                return self._json(ai_tags.save_settings(body))
+            except ValueError as e:
+                raise ApiError(400, str(e))
+        if path == "/api/ai/run":
+            lib = STATE.require_lib()
+            try:
+                return self._json(ai_tags.start(lib, busy=lambda: STATE.scanning() or bool(
+                    STATE.vault_job and STATE.vault_job.running())))
+            except ai_tags.CantRun as e:
+                raise ApiError(409, str(e))
         raise ApiError(404, "Unknown API.")
 
     # -- files
@@ -2269,8 +2320,13 @@ FILE_CHANGING_POSTS = frozenset({
 })
 
 
+# AI tags: the scheduled-agent file exchange keeps its old addresses too
+AI_ALIASES = {"/api/ai/worklist": "/api/claude/worklist", "/api/ai/import": "/api/claude/import",
+              "/api/ai/cleanup": "/api/claude/cleanup"}
+
+
 def _auto_import_loop(interval: int = 300) -> None:
-    """While the app is open, pick up new Claude tag files every few minutes."""
+    """While the app is open, pick up new AI tag files every few minutes."""
     while not AUTO_IMPORT_STOP.wait(interval):
         lib = STATE.lib
         if lib is None or (STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping")):
@@ -2281,7 +2337,7 @@ def _auto_import_loop(interval: int = 300) -> None:
         try:
             claude_tags.refresh(bg)
         except Exception as e:  # a locked catalog or a bad file: try again next time, don't stop for good
-            diag.record("Picking up Claude's tag files", e)
+            diag.record("Picking up AI tag files", e)
         finally:
             bg.close()
 
@@ -2315,6 +2371,7 @@ def restart_into(new_exe: str) -> None:
                 job.stop.set()
         if STATE.transcribe:
             STATE.transcribe.halt()  # it carries on in the new version
+        ai_tags.halt()  # starting again in the new version carries on from the next event
         # face finding carries on in the new version too (it remembers it was running); a scan or a delete is
         # stopped between files. Left running, they kept this copy alive next to the new one, both saving to the
         # catalog: "database is locked"
@@ -2337,7 +2394,7 @@ def restart_into(new_exe: str) -> None:
     for t in [STATE.faces and STATE.faces._thread, STATE.scan and getattr(STATE.scan, "_thread", None),
               STATE.deleting and STATE.deleting.thread, STATE.reorganizing and STATE.reorganizing.thread,
               STATE.phone_import and STATE.phone_import.thread, STATE.vault_job and STATE.vault_job.thread,
-              STATE.sharpening and STATE.sharpening.thread]:
+              STATE.sharpening and STATE.sharpening.thread, ai_tags.RUNNER and ai_tags.RUNNER.thread]:
         if t is not None and t.is_alive():
             t.join(10)
     with STATE.lock:
