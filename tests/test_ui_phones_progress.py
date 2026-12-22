@@ -222,7 +222,7 @@ def test_cable_says_what_it_is_doing(page, monkeypatch):  # noqa: F811
     page.wait_for_selector(".ph-progress h3:has-text('Copying from')")
     page.route("**/api/jobs/phone_import/stop", lambda r: held.append(r))
     page.click(".ph-stop")
-    page.wait_for_function("() => document.querySelector('.ph-progress h3').textContent === 'Stopping…'", timeout=1000)
+    page.wait_for_function("() => document.querySelector('.ph-progress h3').textContent === 'Cancelling…'", timeout=1000)
     assert page.locator(".ph-stop").is_disabled()
     held[1].continue_()
     page.wait_for_selector(".ph-done", timeout=20000)

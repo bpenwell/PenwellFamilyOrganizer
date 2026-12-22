@@ -100,7 +100,10 @@ details.ph-other .ph-choices { margin: 0; }
 .ph-focus-view { max-width: 960px; margin: 8px auto 0; }
 .ph-focus-view > .ph-phone { max-width: 760px; margin-left: auto; margin-right: auto; }
 .ph-focus-foot { text-align: center; margin: 18px auto 0; }
-.ph-focus-foot[hidden] { display: none; }
+.ph-focus-foot[hidden], .ph-roam[hidden] { display: none; }
+.ph-cable-row { justify-content: center; }
+.ph-cable-note { text-align: center; }
+@media (max-width: 700px) { .ph-flow li + li::before { display: none; } }
 .ph-qr-again { display: block; margin: 12px auto 0; background: #fff; padding: 5px; border-radius: 6px; image-rendering: pixelated; }
 .ph-flow { list-style: none; display: flex; gap: 6px; padding: 0; margin: 4px 0 22px; flex-wrap: wrap; justify-content: center; }
 .ph-flow li { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
