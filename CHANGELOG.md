@@ -2,6 +2,14 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.18.4 — 2026-12-22
+
+When an update can't be installed, the app now always says why. Before, the page could show that the update failed
+a moment before the reason was ready, and leave the reason out. Your current version keeps working either way, and
+you can try the update again.
+
+- The reason and the "failed" note now appear together.
+
 ## 2.18.3 — 2026-12-22
 
 Once you pick photos on the phone, the import screen shows only the import: its five steps, the one it's on, and a Cancel button. The setup instructions, the extra options and Finish are gone from that moment until it's over. The phone's page does the same: just the step it's on. Press Cancel on the computer and the phone says so at once; every photo that already arrived is kept.
