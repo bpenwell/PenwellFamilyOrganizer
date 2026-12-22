@@ -56,3 +56,28 @@ def test_live_badge_and_play_in_viewer(page):  # noqa: F811
     page.wait_for_selector(".viewer video.live-clip", state="detached")
     page.keyboard.press("Escape")
     assert not page.errors
+
+
+def test_changing_a_heic_says_it_becomes_a_jpg(page):  # noqa: F811
+    page.wait_for_selector(".cell .live-badge")
+    page.locator('.cell img[alt="IMG_0001.HEIC"]').click()
+    page.click(".viewer button:text-is('Crop…')")
+    page.wait_for_function("document.querySelector('.crop-img') && document.querySelector('.crop-img').naturalWidth > 0")
+    page.click("button:has-text('Next: check it')")
+    assert "saved as a high-quality JPG" in page.inner_text(".crop-jpg")
+    page.check(".crop-sure input")
+    page.click("button:has-text('Crop the photo file')")
+    page.wait_for_selector(".viewer dd:text-is('IMG_0001.jpg')")
+    page.click(".viewer button:text-is('Put the original back')")
+    page.click("button:text-is('Put it back')")
+    page.wait_for_selector(".viewer dd:text-is('IMG_0001.HEIC')")
+    # turning the file asks first, too: there is no other question before it
+    page.click(".viewer .rotate-tools button[aria-label='Turn right']")
+    page.click("button:has-text('Save rotation')")
+    page.wait_for_selector("text=Save the turned photo as a JPG?")
+    page.click("button:text-is('Cancel')")
+    assert page.locator(".viewer dd:text-is('IMG_0001.HEIC')").count() == 1
+    page.click("button:has-text('Save rotation')")
+    page.click("button:text-is('Save as a JPG')")
+    page.wait_for_selector(".viewer dd:text-is('IMG_0001.jpg')")
+    assert not page.errors

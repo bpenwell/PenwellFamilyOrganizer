@@ -7,6 +7,9 @@ The release build signs with [Azure Artifact Signing](https://learn.microsoft.co
 ($9.99 a month, no USB key). It is **off until the repository variable `SIGNING_ACCOUNT` is set**; until then
 releases go out unsigned, as before.
 
+Signing is its own job, *sign*, in `.github/workflows/build.yml`, and the only one allowed to sign in to Azure. It is
+skipped while the variable is missing, so nothing in the workflow needs changing to turn signing on.
+
 These steps sign as a **person**. What Windows shows is that person's legal name, and the certificate inside every
 download also shows their city, state and country (not the street address or email). Signing as a company
 later means a new identity check and a new profile, and Windows may start building trust again.
@@ -63,8 +66,8 @@ Add `SIGNING_ACCOUNT` last, because it turns signing on.
 
 ## 5. Check it
 
-GitHub › **Actions › Build and release › Run workflow** on `main` signs a build without publishing it. The step
-*Check the signature* should say "Signed and timestamped". From then on every release is signed.
+GitHub › **Actions › Build and release › Run workflow** on `main` signs a build without publishing it. In the job
+*sign*, the step *Check the signature* should say "Signed and timestamped". From then on every release is signed.
 
 ## When something goes wrong
 

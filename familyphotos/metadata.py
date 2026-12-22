@@ -11,8 +11,9 @@ from datetime import datetime, timedelta, timezone
 
 from PIL import Image, ImageOps
 
-try:  # HEIC/HEIF support (iPhone photos) when pillow-heif is installed
-    from pillow_heif import register_heif_opener
+try:  # HEIC/HEIF support (iPhone photos) when pi-heif is installed. Not pillow-heif: its files include the GPL
+    # encoder x265, which can't be part of this app (docs/open-source.md). Reading only; crop.py saves a JPG.
+    from pi_heif import register_heif_opener
 
     register_heif_opener()
     HEIF_OK = True

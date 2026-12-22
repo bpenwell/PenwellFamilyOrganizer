@@ -1,5 +1,5 @@
 Pillow>=10.0
-pillow-heif>=0.16
+pi-heif>=1.4  # never pillow-heif: its files include the GPL encoder x265 (docs/open-source.md)
 numpy>=1.26
 opencv-python-headless>=4.8
 imageio-ffmpeg>=0.5

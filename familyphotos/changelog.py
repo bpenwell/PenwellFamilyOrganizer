@@ -25,11 +25,25 @@ def parse(text: str) -> list[dict]:
     return out
 
 
-def bundled() -> list[dict]:
+# The last lines of the release text on GitHub, for people who find the download there (tools/release_notes.py).
+# The app shows that text as What's new before an update, without them.
+DOWNLOAD_FOOTER = ("New here? Start at https://handdowndrive.com/?ref=github",
+                   "Windows may warn you because the app is new: choose More info, then Run anyway.")
+
+
+def without_footer(notes: str) -> str:
+    return notes.split(DOWNLOAD_FOOTER[0])[0].rstrip()
+
+
+def bundled_text(name: str) -> str:
+    """A text file that comes with the app (next to the code when run from source); empty when it isn't there."""
     base = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    path = os.path.join(base, "CHANGELOG.md")
     try:
-        with open(path, encoding="utf-8") as f:
-            return parse(f.read())
+        with open(os.path.join(base, name), encoding="utf-8") as f:
+            return f.read()
     except OSError:
-        return []
+        return ""
+
+
+def bundled() -> list[dict]:
+    return parse(bundled_text("CHANGELOG.md"))

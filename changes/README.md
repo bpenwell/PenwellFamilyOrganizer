@@ -19,5 +19,6 @@ least one `-` detail are required; `python -m pytest -q tests/test_next_release.
 
 When `main` is pushed, the "Build and release" workflow runs `tools/next_release.py`: it picks the next version,
 moves every waiting file into one new section of `CHANGELOG.md`, commits that to `main`, then builds and publishes
-that commit. Main builds run one at a time. If several pull requests merge during a build, they share the next
+that commit. A merge with nothing waiting here is tested and built but publishes nothing: a version is published once.
+Main builds run one at a time. If several pull requests merge during a build, they share the next
 release, and the runs in between show as cancelled.
