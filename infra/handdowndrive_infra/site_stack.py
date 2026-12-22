@@ -5,7 +5,9 @@
                                ├─ DynamoDB table (on-demand)                  orders, licence keys, family invites
                                ├─ DynamoDB table (on-demand)                  waitlists for Mac, Linux, iPhone, Android
                                ├─ SES                                         key and invite emails
-                               └─ SSM Parameter Store (SecureString)          licence signing key, Stripe secrets
+                               ├─ SSM Parameter Store (SecureString)          licence signing key, Stripe secrets,
+                               │                                              Anthropic API key (cloud tagging)
+                               └─ Anthropic Messages API                      POST /api/tag: AI tags for the app
 
 No API Gateway, NAT, load balancer, VPC or always-on server: every piece is pay-per-use, and most
 of it sits inside the AWS always-free allowances. See infra/README.md for the cost estimate.
@@ -36,6 +38,9 @@ WEBSITE = Path(__file__).resolve().parents[2] / "website"
 LOCAL_ONLY_PAGES = ["mock-checkout.html", "dev-inbox.html"]
 # pages search engines should list (the rest are for buyers, or are errors)
 PUBLIC_PAGES = ["", "privacy.html", "terms.html", "refunds.html"]
+# CloudFront waits up to 60 s for the function (its most without a quota raise); the function gets a little more
+ORIGIN_READ_TIMEOUT = 60
+API_TIMEOUT = 70
 
 
 def page_with_site_url(text, site_url):
@@ -120,7 +125,8 @@ class HandDownDriveSiteStack(cdk.Stack):
             handler="kinshelf_web.lambda_entry.handler",
             code=lambda_.Code.from_asset(str(WEBSITE / "backend"), exclude=["**/__pycache__", "*.pyc"]),
             memory_size=256,   # signing a licence key takes a few milliseconds of plain Python
-            timeout=cdk.Duration.seconds(10),
+            # cloud tagging (POST /api/tag) waits on the Anthropic API for one event's previews; the rest is quick
+            timeout=cdk.Duration.seconds(API_TIMEOUT),
             log_group=log_group,
             environment={
                 "KINSHELF_STORE": "dynamodb",
@@ -136,6 +142,10 @@ class HandDownDriveSiteStack(cdk.Stack):
                 "POSTHOG_KEY": ctx("posthogKey"),
                 "POSTHOG_HOST": ctx("posthogHost", "https://us.i.posthog.com"),
                 "KINSHELF_SSM_PREFIX": prefix,
+                # cloud tagging: which Claude model and effort (the Anthropic key is SSM <prefix>/anthropic-api-key)
+                "KINSHELF_AI_MODEL": ctx("aiModel", "claude-opus-5-5"),
+                "KINSHELF_AI_EFFORT": ctx("aiEffort", "low"),
+                "KINSHELF_AI_MONTHLY_REQUESTS": str(ctx("aiMonthlyRequests", 3000)),
                 "KINSHELF_ORIGIN_SECRET": origin_secret,
                 **({"KINSHELF_SITE_URL": f"https://{domain}"} if domain and (cert_arn or zone) else {}),
             },
@@ -166,7 +176,8 @@ class HandDownDriveSiteStack(cdk.Stack):
         else:
             certificate = None
         api = cf.BehaviorOptions(
-            origin=origins.FunctionUrlOrigin(fn_url, custom_headers={"X-Origin-Secret": origin_secret}),
+            origin=origins.FunctionUrlOrigin(fn_url, custom_headers={"X-Origin-Secret": origin_secret},
+                                             read_timeout=cdk.Duration.seconds(ORIGIN_READ_TIMEOUT)),
             allowed_methods=cf.AllowedMethods.ALLOW_ALL,
             cache_policy=cf.CachePolicy.CACHING_DISABLED,
             origin_request_policy=cf.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,

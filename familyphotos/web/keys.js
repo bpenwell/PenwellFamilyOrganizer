@@ -37,6 +37,14 @@
       [['Space'], 'Pick the highlighted photo'],
       [['Esc'], 'Un-pick all photos'],
     ]],
+    ['Check AI suggestions (a card)', [
+      [['Space'], 'Select the photo whose box has focus'],
+      [['Shift', 'click'], 'Select a whole run of photos'],
+      [['Ctrl', 'a'], 'Select every photo on the card'],
+      [['Delete'], 'Remove the suggestion from the selected photos (Undo in the note)'],
+      [['Esc'], 'Select none'],
+      [['k'], 'Bigger view: keep the suggestion (x removes it)'],
+    ]],
     ['Swipe review (Duplicates, Blurry photos)', [
       [['1'], '…', '9', 'Keep that photo, archive or delete the rest of the set'],
       [['Enter'], 'Keep the suggested photo (★), archive or delete the rest'],

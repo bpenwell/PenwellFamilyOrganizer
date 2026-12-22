@@ -12,10 +12,17 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * `familyphotos/` Python package (stdlib HTTP server + Pillow). No web framework, no JS build step.
   * `drives.py` drive listing (Windows via ctypes; `FAMILYPHOTOS_ROOTS` for tests)
   * `catalog.py` library folder, SQLite schema, tag helpers
-  * `scanner.py` read-only scan, thumbnails, event grouping
+  * `scanner.py` read-only scan, thumbnails, event grouping; `move_to_event` moves photos the family picked to another or a new event (confirmed, never renamed by the AI)
   * `metadata.py` EXIF / XMP / MP4 dates, GPS, existing keywords
   * `search.py` plain-English query → chips → SQL
-  * `claude_tags.py` work list out, tag files in, known places, review queue (live photos only; `tag_undo` lets a removal be put back)
+  * `claude_tags.py` work list out, tag files in, known places, review queue (live photos only; `tag_undo` lets a removal be put back; `rename_suggestion` renames a suggestion for many photos, undone with `rename_undo`)
+  * `ai_tags.py` Manage › AI tags (docs/ai-tags.md): the way in settings.json `ai_tags` (`cloud` Hand-Down Drive cloud via
+    the website's `POST /api/tag` with the product key, `own_key` a pasted Anthropic API key (never on the drive), `files`
+    an outside agent and the claude-tags exchange); the `AITagger` job (one event at a time, answer written to
+    `claude-tags/ai-*.json` and imported with `claude_tags.import_batch`, resumable via `answered_event_ids`, live
+    photos only), consent before the first run; `web/aitags.js` the panel
+  * `ai_prompt.py` the AI tags prompt, structured-output schema, Messages API call (stdlib) and answer → tag file;
+    an identical copy is `website/backend/kinshelf_web/ai_prompt.py` (a test keeps them the same)
   * `faces.py` face finding (OpenCV YuNet + SFace), look-alike groups, naming and matching; resumes after restart (`meta.faces_state`)
   * `people.py` one name per person: split "A and B", merge, delete, tidy-up suggestions; details (relation, known from,
     location, work/school, description), `person_links` between people, and the People map (`graph`)
@@ -88,9 +95,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `assets/` app icon (`kinshelf.ico`, made from `web/logo.svg` and, at 32 px and below, `web/favicon.svg` by `tools/make_icons.py`);
     the brand kit (icon, favicon, lockups, one-colour mark, share card) is `brand/` at the repo root, copied into the website by `website/tools/make_og.py`
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage hub `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),
-    `people.js` the People page (face sorter, faces in the viewer, People details and map),
-    `suggest.js` search suggestions, `organize.js` Sort into folders page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import from phone page, `vault.js` Hidden photos page and the hide/unlock dialogs, `home.js` On this day, `lucky.js` I'm feeling lucky (full-screen random photo, shuffle play) and A day from the past, `keys.js` shortcuts, `gallery.js` tile size, `videos.js` Videos tab
-* `docs/claude-tags-format.md` the contract for nightly tagging runs.
+    `people.js` the People page (face sorter, faces in the viewer, People details and map), `photoedit.js` editing tags, place, event and stories in the viewer and in quick look (`photoEditPanel`),
+    `suggest.js` search suggestions, `organize.js` Sort into folders page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import from phone page, `vault.js` Hidden photos page and the hide/unlock dialogs, `home.js` On this day, `lucky.js` I'm feeling lucky (full-screen random photo, shuffle play) and A day from the past, `aitags.js` Manage › AI tags, `keys.js` shortcuts, `gallery.js` tile size, `videos.js` Videos tab
+* `docs/claude-tags-format.md` the tag file contract for any AI agent (and the built-in AI tags); `docs/ai-tags.md` the three ways.
 * `website/` the Hand-Down Drive marketing and purchase site (static `site/`, Python `backend/`, `dev_server.py` runs it
   locally with fake payments and email); `infra/` its AWS CDK stack. Separate from the app: they don't import
   `familyphotos`, and prices live only in `website/backend/tiers.json`.

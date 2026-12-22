@@ -145,3 +145,15 @@ def test_alert_email_can_come_from_a_github_variable(monkeypatch):
 
 def test_api_function_name_is_an_output():
     make().has_output("ApiFunctionName", {})
+
+
+def test_cloud_tagging_settings_and_time():
+    t = make(aiModel="claude-sonnet-5-5")
+    t.has_resource_properties("AWS::Lambda::Function", {
+        "Timeout": 70, "Environment": {"Variables": Match.object_like({
+            "KINSHELF_AI_MODEL": "claude-sonnet-5-5", "KINSHELF_AI_EFFORT": "low",
+            "KINSHELF_AI_MONTHLY_REQUESTS": "3000"})}})
+    assert "ANTHROPIC_API_KEY" not in str(t.to_json())   # the key stays in SSM (<prefix>/anthropic-api-key)
+    dist = list(t.find_resources("AWS::CloudFront::Distribution").values())[0]["Properties"]["DistributionConfig"]
+    api = [o for o in dist["Origins"] if o.get("CustomOriginConfig") and o.get("OriginCustomHeaders")][0]
+    assert api["CustomOriginConfig"]["OriginReadTimeout"] == 60

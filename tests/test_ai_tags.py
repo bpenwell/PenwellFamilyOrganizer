@@ -1,0 +1,468 @@
+"""AI tags (ai_tags.py, ai_prompt.py, the website's POST /api/tag): the three ways, the key stays off the drive,
+the job imports answers like an agent's tag files, only live photos are ever sent, the Viewer lock."""
+import io
+import json
+import os
+import re
+import sys
+import threading
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+from familyphotos import ai_prompt, ai_tags, claude_tags, drives, licensing, paths
+from familyphotos.catalog import Library
+
+from .sample_drive import build
+from .test_app import scan
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "website" / "backend"))
+from kinshelf_web import ai_prompt as site_prompt  # noqa: E402
+from kinshelf_web import licence as site_licence  # noqa: E402
+from kinshelf_web.app import App, Request  # noqa: E402
+from kinshelf_web.config import Settings  # noqa: E402
+
+SIGNING = "44" * 32
+PUBLIC = site_licence.public_key_hex(SIGNING)
+CLAIMS = {"id": "aitest0001", "tier": "personal", "email": "ann@example.com", "role": "owner", "by": "",
+          "issued": "2026-12-20", "pcs": 2}
+API_KEY = "sk-ant-api03-test-0123456789abcdef"
+
+
+@pytest.fixture()
+def data(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAMILYPHOTOS_DATA", str(tmp_path / "appdata"))
+    for k in ("KINSHELF_LICENCE_PUBLIC_KEY", "KINSHELF_SITE_URL", "KINSHELF_LICENCE_OVERRIDE", "KINSHELF_AI_CLOUD_URL"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(licensing, "PUBLIC_KEY_HEX", "")
+    monkeypatch.setattr(licensing, "SITE_URL", "")
+    monkeypatch.setattr(ai_tags, "URLOPEN", None)
+    monkeypatch.setattr(ai_tags, "RUNNER", None)
+    return tmp_path
+
+
+@pytest.fixture()
+def lib(data, tmp_path, monkeypatch):
+    root = build(str(tmp_path / "drive"))
+    monkeypatch.setenv("FAMILYPHOTOS_ROOTS", root)
+    d = drives.list_drives()[0]
+    lib = Library.create(d["root"], os.path.join(d["root"], drives.LIB_DIR), "Test", d["volume_id"], "drive")
+    scan(lib)
+    return lib
+
+
+# ------------------------------------------------------------------ a pretend Anthropic API
+class FakeAnthropic:
+    """Answers Messages API requests with ai_prompt.fake_answer, and remembers what it was sent."""
+
+    def __init__(self):
+        self.requests = []
+
+    def __call__(self, req, timeout=None):
+        body = json.loads(req.data)
+        self.requests.append({"url": req.full_url, "headers": {k.lower(): v for k, v in req.header_items()}, "body": body})
+        content = body["messages"][0]["content"]
+        ctx = json.loads(content[0]["text"].split("\n", 1)[1])
+        ctx["mode"] = "photos" if "already named" in content[-1]["text"] else "event"
+        shown = [{"n": int(re.match(r"Photo (\d+)", c["text"]).group(1))} for c in content
+                 if c["type"] == "text" and c["text"].startswith("Photo ")]
+        answer = ai_prompt.fake_answer(ctx, shown)
+        return io.BytesIO(json.dumps({"stop_reason": "end_turn", "content": [{"type": "text", "text": json.dumps(answer)}]}).encode())
+
+    def sent_paths(self):
+        out = []
+        for r in self.requests:
+            for c in r["body"]["messages"][0]["content"]:
+                if c["type"] == "text" and c["text"].startswith("Photo "):
+                    out.append(c["text"].split(": ", 1)[1])
+        return out
+
+    def context_text(self):
+        return " ".join(r["body"]["messages"][0]["content"][0]["text"] for r in self.requests)
+
+
+def run_job(lib):
+    st = ai_tags.start(lib)
+    ai_tags.RUNNER.thread.join(60)
+    assert not ai_tags.RUNNER.running()
+    return ai_tags.RUNNER.status(), st
+
+
+def use_own_key():
+    ai_tags.save_settings({"provider": "own_key", "api_key": API_KEY, "agree": "own_key"})
+
+
+# ------------------------------------------------------------------ settings
+def test_settings_round_trip_and_the_key_stays_off_the_drive(lib):
+    st = ai_tags.settings_view()
+    assert st["provider"] == "cloud" and st["model"] == "claude-opus-5-5" and not st["has_key"]
+    assert not st["consent"]["cloud"] and not st["consent"]["own_key"]
+    with pytest.raises(ValueError):
+        ai_tags.save_settings({"api_key": "hello"})
+    with pytest.raises(ValueError):
+        ai_tags.save_settings({"provider": "somewhere"})
+    st = ai_tags.save_settings({"provider": "own_key", "api_key": " " + API_KEY + "\n", "model": "claude-sonnet-5-5"})
+    assert st["provider"] == "own_key" and st["has_key"] and st["model"] == "claude-sonnet-5-5"
+    assert API_KEY not in json.dumps(st) and st["key_hint"].startswith("sk-ant-") and st["key_hint"].endswith("cdef")
+    assert paths.settings()["ai_tags"]["api_key"] == API_KEY  # this computer's settings.json
+    for folder, _, files in os.walk(lib.drive_root):  # never anywhere on the drive
+        for f in files:
+            with open(os.path.join(folder, f), "rb") as fh:
+                assert API_KEY.encode() not in fh.read(), f
+    st = ai_tags.save_settings({"agree": "own_key"})
+    assert st["consent"]["own_key"] and not st["consent"]["cloud"]
+    st = ai_tags.save_settings({"remove_key": True, "model": ""})
+    assert not st["has_key"] and st["model"] == "claude-opus-5-5" and "api_key" not in paths.settings()["ai_tags"]
+
+
+def test_start_needs_a_key_and_an_agreement(lib):
+    ai_tags.save_settings({"provider": "files"})
+    with pytest.raises(ai_tags.CantRun):
+        ai_tags.start(lib)
+    ai_tags.save_settings({"provider": "own_key"})
+    with pytest.raises(ai_tags.CantRun, match="API key"):
+        ai_tags.start(lib)
+    ai_tags.save_settings({"api_key": API_KEY})
+    with pytest.raises(ai_tags.CantRun, match="agree"):
+        ai_tags.start(lib)
+    ai_tags.save_settings({"provider": "cloud", "agree": "cloud"})
+    with pytest.raises(ai_tags.CantRun, match="product key"):
+        ai_tags.start(lib)
+
+
+# ------------------------------------------------------------------ the prompt
+def test_the_app_and_the_website_share_one_prompt():
+    a = (ROOT / "familyphotos" / "ai_prompt.py").read_bytes()
+    b = (ROOT / "website" / "backend" / "kinshelf_web" / "ai_prompt.py").read_bytes()
+    assert a == b, "copy familyphotos/ai_prompt.py to website/backend/kinshelf_web/ai_prompt.py"
+
+
+def test_request_shape():
+    ctx = {"event_id": 3, "mode": "event", "folder": "Pictures/Lake", "start": "2005-07-04T10:00:00",
+           "photos": [{"n": 1, "path": "Pictures/Lake/a.jpg", "kind": "photo"}, {"n": 2, "path": "Pictures/Lake/b.jpg"}]}
+    images = [{"n": 1, "media_type": "image/jpeg", "data": "AAAA"}]
+    ai_prompt.check_context(ctx, images)
+    body = ai_prompt.build_request(ctx, images)
+    assert body["model"] == "claude-opus-5-5" and body["max_tokens"] == 16000
+    assert body["output_config"]["format"]["type"] == "json_schema" and body["output_config"]["effort"] == "low"
+    assert body["fallbacks"] == "default" and "temperature" not in body and "thinking" not in body
+    kinds = [c["type"] for c in body["messages"][0]["content"]]
+    assert kinds == ["text", "text", "image", "text"]
+    h = ai_prompt.request_headers("k", body["model"])
+    assert h["anthropic-version"] == "2026-10-21" and h["anthropic-beta"] == ai_prompt.FALLBACK_BETA
+    assert "fallbacks" not in ai_prompt.build_request(ctx, images, model="claude-haiku-5-5")
+    with pytest.raises(ValueError):
+        ai_prompt.check_context(ctx, [{"n": 9, "media_type": "image/jpeg", "data": "A"}])
+    with pytest.raises(ValueError):
+        ai_prompt.check_context(ctx, images * 13)
+
+
+def test_answers_become_tag_files():
+    ctx = {"event_id": 3, "mode": "event", "photos": [{"n": 1, "path": "P/a.jpg"}, {"n": 2, "path": "P/b.jpg"}]}
+    answer = {"event": {"name": "Lake trip", "name_confidence": 0.9, "place": "USA/Maine/", "place_confidence": 2,
+                        "general_place": "lake", "occasions": [{"name": "vacation", "confidence": 0.85}],
+                        "date_year": 0, "date_month": 0, "date_confidence": 0, "evidence": ""},
+              "photos": [{"photo": 1, "tags": [{"group": "Things", "name": "boat", "confidence": 0.9, "note": ""},
+                                               {"group": "People", "name": "Somebody", "confidence": 0.9, "note": ""}],
+                          "date_year": 1988, "date_confidence": 0.6},
+                         {"photo": 7, "tags": [{"group": "Things", "name": "ghost", "confidence": 1, "note": ""}],
+                          "date_year": 0, "date_confidence": 0}]}
+    f = ai_prompt.to_tag_file(answer, ctx)
+    ev = f["events"][0]
+    assert ev == {"event_id": 3, "name": "Lake trip", "name_confidence": 0.9, "place": "USA/Maine", "place_confidence": 1.0,
+                  "general_place": "lake", "occasions": [{"name": "vacation", "confidence": 0.85}]}
+    assert f["photos"] == [{"path": "P/a.jpg", "tags": [{"group": "Things", "name": "boat", "confidence": 0.9}],
+                            "date_estimate": {"year": 1988, "confidence": 0.6}}]  # no People guesses, no unknown photos
+    assert ai_prompt.to_tag_file(answer, {**ctx, "mode": "photos"})["events"] == []
+    with pytest.raises(ai_prompt.AIError):
+        ai_prompt.read_reply({"stop_reason": "refusal", "content": []})
+    assert ai_prompt.read_reply({"content": [{"type": "text", "text": 'Here: {"a": 1}'}]}) == {"a": 1}
+
+
+def test_big_events_are_asked_in_pieces(tmp_path):
+    thumb = tmp_path / "t.jpg"
+    from PIL import Image
+    Image.new("RGB", (64, 48), (10, 120, 200)).save(thumb, "JPEG")
+    ctx = {"event_id": 1, "mode": "event", "photos": [{"n": n, "path": f"P/{n}.jpg"} for n in range(1, 31)]}
+    thumbs = {n: str(thumb) for n in range(1, 31)}
+    reqs = ai_tags.requests_for(ctx, thumbs)
+    assert [len(im) for _, im in reqs] == [12, 12, 6]
+    assert reqs[0][0]["mode"] == "event" and len(reqs[0][0]["photos"]) == 30  # sees the whole event
+    first = [im["n"] for im in reqs[0][1]]
+    assert first[0] == 1 and first[-1] > 25  # spread over the event, not its first dozen
+    assert all(sub["mode"] == "photos" and len(sub["photos"]) == len(im) for sub, im in reqs[1:])
+    every = sorted(n for _, im in reqs for n in (i["n"] for i in im))
+    assert every == list(range(1, 31))
+
+
+# ------------------------------------------------------------------ the job
+def test_own_key_job_tags_events_and_carries_on(lib, monkeypatch):
+    fake = FakeAnthropic()
+    monkeypatch.setattr(ai_tags, "URLOPEN", fake)
+    use_own_key()
+    waiting = len(ai_tags.pending_events(lib))
+    assert waiting > 0
+    st, _ = run_job(lib)
+    assert st["state"] == "done" and st["events_done"] == waiting and st["skipped"] == 0, st
+    assert st["applied"] > 0 and st["review"] > 0
+    r = fake.requests[0]
+    assert r["url"] == ai_prompt.API_URL and r["headers"]["x-api-key"] == API_KEY
+    assert r["headers"]["anthropic-version"] == ai_prompt.API_VERSION and r["body"]["model"] == "claude-opus-5-5"
+    c = lib.conn()
+    # confident tags applied as the AI's (never the family's), unsure ones to Review, events named
+    assert c.execute("SELECT COUNT(*) FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE t.name='test tag'"
+                     " AND pt.status='ok' AND pt.source='claude'").fetchone()[0] > 0
+    assert c.execute("SELECT COUNT(*) FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE t.name='tree'"
+                     " AND pt.status='review'").fetchone()[0] > 0
+    assert c.execute("SELECT COUNT(*) FROM events WHERE status='untagged' AND source='claude'").fetchone()[0] == 0
+    files = os.listdir(os.path.join(lib.lib_dir, "claude-tags"))
+    assert len(files) == waiting and all(f.startswith("ai-own-key-") for f in files)
+    assert {r[0] for r in c.execute("SELECT filename FROM imports")} >= set(files)
+    assert claude_tags.import_pending(lib)["files"] == 0  # already brought in: never twice
+    # starting again finds nothing left: answered events are skipped
+    asked = len(fake.requests)
+    st, _ = run_job(lib)
+    assert st["state"] == "done" and st["events_total"] == 0 and len(fake.requests) == asked
+
+
+def test_hidden_and_archived_photos_are_never_sent(lib, monkeypatch):
+    c = lib.conn()
+    lake = [r["path"] for r in c.execute("SELECT path FROM photos WHERE folder='Pictures/2005 Lake Trip' ORDER BY path")]
+    archived, hidden = lake[0], lake[1]
+    c.execute("UPDATE photos SET status='archived' WHERE path=?", (archived,))
+    c.execute("DELETE FROM photos WHERE path=?", (hidden,))  # a hidden photo leaves the catalog (vault.py)
+    c.execute("UPDATE photos SET status='missing' WHERE path LIKE 'Pictures/Maine/%'")
+    c.commit()
+    fake = FakeAnthropic()
+    monkeypatch.setattr(ai_tags, "URLOPEN", fake)
+    use_own_key()
+    st, _ = run_job(lib)
+    assert st["state"] == "done", st
+    sent, text = fake.sent_paths(), fake.context_text()
+    assert sent and lake[2] in sent
+    for p in (archived, hidden, "Pictures/Maine/IMG_1001.jpg"):
+        assert p not in sent and json.dumps(p)[1:-1] not in text
+
+
+def test_a_refused_key_stops_with_a_reason(lib, monkeypatch):
+    def refuse(req, timeout=None):
+        raise urllib.error.HTTPError(req.full_url, 401, "no", {}, io.BytesIO(b'{"error": {"message": "invalid x-api-key"}}'))
+
+    monkeypatch.setattr(ai_tags, "URLOPEN", refuse)
+    use_own_key()
+    st, _ = run_job(lib)
+    assert st["state"] == "failed" and "turned the API key down" in st["message"] and st["error_id"]
+
+
+def test_unreachable_cloud_says_so(lib, monkeypatch):
+    def offline(req, timeout=None):
+        raise urllib.error.URLError("no route")
+
+    monkeypatch.setattr(ai_tags, "URLOPEN", offline)
+    monkeypatch.setattr(ai_tags, "TRIES", 1)
+    monkeypatch.setenv("KINSHELF_LICENCE_PUBLIC_KEY", PUBLIC)
+    licensing.save_key(site_licence.make_key(SIGNING, CLAIMS))
+    ai_tags.save_settings({"provider": "cloud", "agree": "cloud"})
+    st, _ = run_job(lib)
+    assert st["state"] == "failed" and "Couldn't reach Hand-Down Drive cloud tagging" in st["message"]
+
+
+# ------------------------------------------------------------------ the cloud, end to end with the website in fake mode
+def site_urlopen(site, seen):
+    def urlopen(req, timeout=None):
+        assert req.full_url == "https://cloud.test/api/tag"
+        seen.append(req)
+        status, headers, body = site.handle(Request("POST", "/api/tag", {}, dict(req.header_items()), req.data))
+        if status >= 400:
+            raise urllib.error.HTTPError(req.full_url, status, "x", headers, io.BytesIO(body))
+        return io.BytesIO(body)
+    return urlopen
+
+
+def test_cloud_job_through_the_website(lib, monkeypatch):
+    site = App(Settings(licence_key=SIGNING))  # no Anthropic key, local: made-up answers
+    seen = []
+    monkeypatch.setattr(ai_tags, "URLOPEN", site_urlopen(site, seen))
+    monkeypatch.setenv("KINSHELF_AI_CLOUD_URL", "https://cloud.test")
+    monkeypatch.setenv("KINSHELF_LICENCE_PUBLIC_KEY", PUBLIC)
+    key = site_licence.make_key(SIGNING, CLAIMS)
+    licensing.save_key(key)
+    ai_tags.save_settings({"provider": "cloud", "agree": "cloud"})
+    waiting = len(ai_tags.pending_events(lib))
+    st, _ = run_job(lib)
+    assert st["state"] == "done" and st["events_done"] == waiting and st["applied"] > 0, st
+    assert seen and seen[0].get_header("Authorization") == "Bearer " + key
+    assert all(f.startswith("ai-cloud-") for f in os.listdir(os.path.join(lib.lib_dir, "claude-tags")))
+    assert site.store.ai_usage[f"{CLAIMS['id']} " + __import__("time").strftime("%Y-%m", __import__("time").gmtime())] == len(seen)
+
+
+# ------------------------------------------------------------------ the website route
+def tag_call(site, key=None, ctx=None, images=None, headers=None):
+    ctx = ctx or {"event_id": 5, "mode": "event", "folder": "Pictures/Lake", "start": "2005-07-04T10:00:00",
+                  "photos": [{"n": 1, "path": "Pictures/Lake/a.jpg"}]}
+    images = [{"n": 1, "media_type": "image/jpeg", "data": "AAAA"}] if images is None else images
+    h = dict(headers or {})
+    if key:
+        h["Authorization"] = "Bearer " + key
+    status, _, body = site.handle(Request("POST", "/api/tag", {}, h, json.dumps({"context": ctx, "images": images}).encode()))
+    return status, json.loads(body)
+
+
+def test_website_tag_route_fake_mode():
+    site = App(Settings(licence_key=SIGNING, ai_monthly_requests=2))
+    key = site_licence.make_key(SIGNING, CLAIMS)
+    assert tag_call(site)[0] == 401
+    assert tag_call(site, site_licence.make_key("55" * 32, CLAIMS))[0] == 401  # another site's key
+    st, d = tag_call(site, key)
+    assert st == 200, d
+    ev = d["tags"]["events"][0]
+    assert ev["event_id"] == 5 and ev["name"] == "Lake 2005" and d["tags"]["photos"][0]["path"] == "Pictures/Lake/a.jpg"
+    assert tag_call(site, key, images=[{"n": 3, "media_type": "image/jpeg", "data": "A"}])[0] == 400
+    assert tag_call(site, key)[0] == 200
+    st, d = tag_call(site, key)
+    assert st == 402 and "this month" in d["error"]
+    site.store.add_revoked(CLAIMS["id"])
+    assert tag_call(site, key)[0] == 403
+
+
+def test_website_tag_route_with_anthropic(monkeypatch):
+    # deployed without an Anthropic key: not switched on
+    live = Settings(licence_key=SIGNING, payments="stripe", origin_secret="s3cret")
+    site = App(live, payments=object())
+    key = site_licence.make_key(SIGNING, CLAIMS)
+    st, d = tag_call(site, key, headers={"X-Origin-Secret": "s3cret"})
+    assert st == 503 and "switched on" in d["error"]
+    # with one: the request goes to the Messages API and the answer comes back as a tag file
+    live.anthropic_api_key = "sk-ant-server"
+    calls = []
+
+    def post(api_key, body, timeout=0, **kw):
+        calls.append((api_key, body))
+        ctx = {"event_id": 5, "mode": "event", "folder": "Pictures/Lake", "start": "2005",
+               "photos": [{"n": 1, "path": "Pictures/Lake/a.jpg"}]}
+        return {"stop_reason": "end_turn", "content": [{"type": "text", "text": json.dumps(
+            site_prompt.fake_answer(ctx, [{"n": 1}]))}]}
+
+    monkeypatch.setattr(site_prompt, "post_messages", post)
+    st, d = tag_call(site, key, headers={"X-Origin-Secret": "s3cret"})
+    assert st == 200 and d["tags"]["events"][0]["name"] == "Lake 2005"
+    assert calls[0][0] == "sk-ant-server" and calls[0][1]["model"] == "claude-opus-5-5"
+
+    def busy(*a, **kw):
+        raise site_prompt.AIError("Anthropic turned the API key down.", 401)
+
+    monkeypatch.setattr(site_prompt, "post_messages", busy)
+    st, d = tag_call(site, key, headers={"X-Origin-Secret": "s3cret"})
+    assert st == 503 and "API key" not in d["error"]  # the server's key troubles stay on the server
+
+
+# ------------------------------------------------------------------ over HTTP: the Viewer lock
+@pytest.fixture()
+def server(lib, monkeypatch):
+    from familyphotos import server as srv_mod
+
+    monkeypatch.setenv("FAMILYPHOTOS_NO_UPDATE_CHECK", "1")
+    srv_mod.STATE.__init__()
+    srv_mod.open_library(drives.list_drives()[0]["volume_id"])
+    srv = srv_mod.make_server(0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+    srv.server_close()
+    srv_mod.STATE.__init__()
+
+
+def call(base, path, body=None):
+    req = urllib.request.Request(base + path, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json", "X-Family-Photos": "1"})
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+def test_http_routes_and_viewer_lock(server):
+    st, d = call(server, "/api/ai/settings")
+    assert st == 200 and d["provider"] == "cloud"
+    st, d = call(server, "/api/ai/preview")
+    assert st == 200 and d["events"] > 0 and d["photos"] >= d["events"]
+    st, d = call(server, "/api/ai/settings", {"provider": "own_key", "api_key": API_KEY})
+    assert st == 200 and d["has_key"] and API_KEY not in json.dumps(d)
+    st, d = call(server, "/api/ai/run", {})
+    assert st == 409 and "agree" in d["error"]
+    st, d = call(server, "/api/ai/worklist", {})  # the agent's to-do list, by its new address
+    assert st == 200 and d["events"] > 0
+    assert call(server, "/api/ai/import", {})[0] == 200
+    assert call(server, "/api/ai/cleanup", {})[0] == 200
+    # the free Viewer looks but can't change or run anything
+    licensing.set_override("off")
+    assert call(server, "/api/ai/settings")[0] == 200
+    for path in ("/api/ai/settings", "/api/ai/run", "/api/ai/worklist", "/api/ai/import"):
+        st, d = call(server, path, {"provider": "cloud"})
+        assert st == 402 and d["licence_needed"], path
+    assert ai_tags.settings_view()["provider"] == "own_key"
+
+
+# ------------------------------------------------------------------ in the browser
+def test_ui_three_ways_consent_and_a_run(lib, monkeypatch):
+    if os.environ.get("FAMILYPHOTOS_REQUIRE_UI_TESTS"):
+        import playwright.sync_api as playwright
+    else:
+        playwright = pytest.importorskip("playwright.sync_api")
+    from familyphotos import server as srv_mod
+
+    fake = FakeAnthropic()
+    monkeypatch.setattr(ai_tags, "URLOPEN", fake)
+    monkeypatch.setenv("FAMILYPHOTOS_NO_UPDATE_CHECK", "1")
+    srv_mod.STATE.__init__()
+    srv_mod.open_library(drives.list_drives()[0]["volume_id"])
+    srv = srv_mod.make_server(0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/"
+    try:
+        with playwright.sync_playwright() as p:
+            try:
+                browser = p.chromium.launch()
+            except Exception as e:
+                if os.environ.get("FAMILYPHOTOS_REQUIRE_UI_TESTS"):
+                    raise
+                pytest.skip(f"no browser: {e}")
+            pg = browser.new_page(viewport={"width": 1280, "height": 900})
+            errors = []
+            pg.on("pageerror", lambda e: errors.append(str(e)))
+            pg.goto(url + "#/manage")
+            pg.wait_for_selector(".tool-card[data-tool=tagging]")
+            assert "AI tags" in pg.inner_text(".tool-card[data-tool=tagging]")
+            pg.click(".tool-card[data-tool=tagging]")
+            pg.wait_for_selector(".ait-way")
+            assert pg.locator(".ait-way").count() == 3
+            assert pg.is_checked(".ait-way[data-way=cloud] input")
+            text = pg.inner_text(".ait-ways")
+            assert "Recommended" in text and "Your own API key" in text and "Your own AI agent" in text
+            assert "Claude" not in pg.inner_text(".manage-tool")
+            # the agent way keeps the to-do list and import buttons
+            pg.click(".ait-way[data-way=files]")
+            pg.wait_for_selector("button:has-text('Make a new to-do list')")
+            # your own key: paste, save (masked), agree once, run
+            pg.click(".ait-way[data-way=own_key]")
+            pg.wait_for_selector("input.ait-key")
+            pg.fill("input.ait-key", API_KEY)
+            pg.click("button:has-text('Save key')")
+            pg.wait_for_selector("label:has-text('API key saved (sk-ant-')")
+            assert API_KEY not in pg.content()
+            pg.click("button:has-text('Start tagging')")
+            pg.wait_for_selector(".modal:has-text('Before you start')")
+            assert "hidden or archived photos" in pg.inner_text(".modal")
+            pg.click(".modal button:has-text('Agree and start')")
+            pg.wait_for_selector(".ait-job :text('Tagged')", timeout=30000)
+            assert fake.requests and not errors, errors
+            browser.close()
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        ai_tags.stop_and_wait()
+        srv_mod.STATE.__init__()
