@@ -53,6 +53,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `vault.py` hidden photos: AES-256-GCM sealed files in `_PhotoLibrary/Vault/<random id>/` (data, thumb, meta, extras),
     key wrapped by scrypt from the passcode and from a recovery code (`Vault/vault.json`), unlocked key in memory only
     (`SESSION`, auto-lock), hide/put back/delete as a `VaultJob`; `vault_wipe` finishes an interrupted hide on open
+  * `snapshots.py` spare copies of the catalog: `Keeper` makes one about daily (backup API, checked, 3 in `_PhotoLibrary/snapshots`,
+    the newest also in the app data folder); every hide changes `meta.snapshots_mark` and wipes them all; `probe` is the quick
+    damage check on open, `restore`/`start_over` set the damaged file aside (`POST /api/library/repair`, page `damagedDialog`)
   * `reorganize.py` Manage › Sort into folders (was Organize folders): layouts (year/month, year/event, year + old folder name, year, person,
     place), `plan` writes `plans/reorganize-<run>.json` (preview, nothing moves), `Reorganizer` job applies it
     (undo line in `plans/undo-reorganize-<run>.jsonl` before each move, `lineage.record`, sidecars along, never
@@ -100,7 +103,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     the brand kit (icon, favicon, lockups, one-colour mark, share card) is `brand/` at the repo root, copied into the website by `website/tools/make_og.py`
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage hub `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),
     `people.js` the People page (face sorter, faces in the viewer, People details and map), `photoedit.js` editing tags, place, event and stories in the viewer and in quick look (`photoEditPanel`),
-    `suggest.js` search suggestions, `organize.js` Sort into folders page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import from phone page, `vault.js` Hidden photos page and the hide/unlock dialogs, `home.js` On this day, `lucky.js` I'm feeling lucky (full-screen random photo, shuffle play) and A day from the past, `aitags.js` Manage › AI tags, `keys.js` shortcuts, `gallery.js` tile size, `videos.js` Videos tab
+    `suggest.js` search suggestions, `organize.js` Sort into folders page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import from phone page, `vault.js` Hidden photos page and the hide/unlock dialogs, `home.js` On this day, `lucky.js` I'm feeling lucky (full-screen random photo, shuffle play) and A day from the past, `aitags.js` Manage › AI tags, `keys.js` shortcuts, `help.js` Help and Email us (address: `diag.SUPPORT_EMAIL`), `gallery.js` tile size, `videos.js` Videos tab
 * `docs/claude-tags-format.md` the tag file contract for any AI agent (and the built-in AI tags); `docs/ai-tags.md` the three ways.
 * `website/` the Hand-Down Drive marketing and purchase site (static `site/`, Python `backend/`, `dev_server.py` runs it
   locally with fake payments and email); `infra/` its AWS CDK stack. Separate from the app: they don't import

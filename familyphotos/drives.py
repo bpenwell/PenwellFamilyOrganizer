@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import sys
 
@@ -90,6 +91,23 @@ def _posix_drives() -> list[dict]:
     return out
 
 
+_MAKERS = {"seagate", "toshiba", "sandisk", "samsung", "wd", "western", "lacie", "kingston", "lexar", "crucial", "maxtor",
+           "hitachi", "hgst", "verbatim", "adata", "pny", "transcend", "intenso", "buffalo", "silicon", "corsair"}
+_PLAIN = {"handdown", "handdowndrive", "hdd", "newvolume", "untitled", "noname", "volume", "drive", "disk", "data", "usb",
+          "usbdrive", "usbdisk", "usbstick", "removabledisk", "localdisk", "external", "externaldrive", "externalhdd",
+          "elements", "easystore", "mypassport", "mybook", "expansion", "expansiondrive", "backupplus", "onetouch",
+          "extremessd", "extremepro", "cruzer", "portablessd", "ssd", "t5", "t7", "t9", "backup", "storage"}
+
+
+def library_name(label: str | None) -> str:
+    """A name for a new library from the drive's label, unless the label only names the drive ("Seagate", "New Volume")."""
+    words = re.findall(r"[^\W_]+", (label or "").lower())
+    plain = re.sub(r"\d+$", "", "".join(words))
+    if not words or words[0] in _MAKERS or not plain or plain in _PLAIN or "".join(words) in _PLAIN:
+        return "Family Photos"
+    return label.strip()
+
+
 def list_drives() -> list[dict]:
     use_folders = sys.platform != "win32" or os.environ.get("FAMILYPHOTOS_ROOTS")
     drives = _posix_drives() if use_folders else _windows_drives()
@@ -101,6 +119,7 @@ def list_drives() -> list[dict]:
             d["total"] = d["free"] = None
         d["library"] = find_library_dir(d)
         d["has_library"] = d["library"] is not None
+        d["new_name"] = library_name(d["label"])  # what a new library on it would be called
         if d["library"]:
             d["library_info"] = paths.read_json(os.path.join(d["library"], MARKER), {})
             d["library_on"] = "drive" if d["library"].startswith(d["root"]) else "computer"

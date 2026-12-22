@@ -45,7 +45,7 @@ SKIP_TOP = {"$recycle.bin", "system volume information", "recycler", "$windows.~
 SKIP_ANY = {".kinshelf-incoming"}  # phone-import staging folders, anywhere
 SKIP_FILES = {"thumbs.db", "desktop.ini", ".ds_store"}
 # inside _PhotoLibrary: what stays behind
-LIB_SKIP = {"vault", "backups", "deleted", "plans", "archive", "claude-work"}
+LIB_SKIP = {"vault", "backups", "deleted", "plans", "archive", "claude-work", "snapshots"}
 CATALOG_FILES = {"catalog.sqlite", "catalog.sqlite-wal", "catalog.sqlite-shm", "library.json", IN_PROGRESS}
 
 
