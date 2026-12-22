@@ -2,6 +2,30 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.19.1 — 2026-12-22
+
+Entering a product key is easier and kinder. Paste it straight from the email, even the whole message, and the app finds the key and says clearly if part of it is missing. Without a key, Manage tells you once, at the top, what the free Viewer does and where to get a key, and opening a page to look around never asks for one. When the drive is full, locked or unplugged, messages now say exactly that and what to do.
+
+- A key that no longer works can't take the place of a good one, and removing a key asks first.
+- Pages fit small windows, and the explanations behind each small i stay inside the window.
+- A page that couldn't load has a Try again button instead of saying "Loading…" forever.
+- "Tape transcription" is now called "Speech to text", and AI tags waiting for you are always under "Check AI suggestions".
+- AI tags offers only the ways that work today: your own Anthropic key, or your own AI agent.
+- AI tags counts what's waiting for you the same way everywhere, and says so when every event already has tags.
+
+Search understands more of what you type: "July 2005", "July 4 2005" and "summer 2014" find photos taken then, and names and words with accents (José, Zoë, été) work. Small and half-screen windows no longer push the search box and buttons off the side. If the drive is unplugged, or a photo or video is damaged, the app says so instead of staying on "Loading…". Many messages are shorter and clearer.
+
+- Searching "grandmas" also finds Grandma's, and "tape 12" finds a video named Tape 12.
+- Fix date for several photos takes dates the way you say them ("Summer 1998"), with Undo. Birth dates do too ("July 4 1950").
+- A camera date in the future (a clock set wrong) is no longer used, so new libraries don't run "to 2099".
+- On this day and A day from the past show a photo once, even when copies are in several folders.
+- Crop: drag across the photo to draw the box around the part to keep.
+- I'm feeling lucky no longer gets stuck on "No photos fit" when an old choice matches nothing here.
+- The ⓘ notes open where there is room, and the shortcuts list opens at its top.
+- Suggestions while you search no longer repeat a word, and opening someone's photos starts at the top of the page.
+- The header keeps all its buttons in view while something is copying.
+- Times read like 3:45 PM, and an empty drive says what to do next.
+
 ## 2.19.0 — 2026-12-22
 
 iPhones can now send photos with the free LocalSend app instead of Safari. Safari copies every photo you pick and may not give that space back, while LocalSend clears its copies when it's done. Pick your photos in LocalSend, tap Hand-Down Drive, and they arrive here with the same progress and finish screens. Only what isn't in your library yet is sent.
