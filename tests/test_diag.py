@@ -1,5 +1,6 @@
 """Error details, diagnostics and naming what held the catalog when it was locked."""
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -37,7 +38,7 @@ def test_holders_and_long_saves_are_named(lib, monkeypatch):
     assert h and h[0]["thread"] == "slow-saver" and h[0]["for_s"] >= 0.5
     assert h[0]["first_statement"].startswith("UPDATE photos SET size=size")
     assert any("test_diag.py" in line for line in h[0]["doing_now"])
-    assert "was saving to the catalog" in diag.explain_lock()
+    assert "was still saving" in diag.explain_lock()
     t.join(5)
     assert not [x for x in diag.holders() if x["thread"] == "slow-saver"]
     noted = [x for x in diag._long_holds if x["thread"] == "slow-saver"]
@@ -94,7 +95,7 @@ def test_errors_carry_an_id_and_diagnostics_can_be_copied(server, env, monkeypat
     monkeypatch.setattr(srv_mod, "start_faces", broken)
     st, body, _ = call(server, "/api/faces/scan", {})
     out = json.loads(body)
-    assert st == 500 and out["error_id"] and "something broke" in out["error"]
+    assert st == 500 and out["error_id"] and "went wrong" in out["error"] and "RuntimeError" not in out["error"]
     text = json.loads(call(server, f"/api/diagnostics?error={out['error_id']}")[1])["text"]
     assert text.startswith("Hand-Down Drive ") and "RuntimeError: something broke deep inside" in text
     assert "Traceback" in text and "== Library" in text and "journal_mode: wal" in text and "== Background jobs" in text
@@ -122,3 +123,35 @@ def test_a_busy_catalog_on_save_names_the_holder(server, env, monkeypatch):
     out = json.loads(body)
     assert st == 503 and len(calls) == 2 and out["error_id"]
     assert "wasn't saved" in out["error"] and "Another copy of Hand-Down Drive" in out["error"]
+
+
+def test_plain_errors_read_like_sentences():
+    """What the page shows for an error: the app's own words as they are, everything else translated."""
+    import errno
+    import urllib.error
+
+    from familyphotos.sharpen import CantSharpen
+
+    assert diag.plain(CantSharpen("Sharpening took too long and was stopped.")) == "Sharpening took too long and was stopped."
+    assert diag.plain(RuntimeError("You already have the newest version.")) == "You already have the newest version."
+    assert "free space" in diag.plain(OSError(errno.ENOSPC, "No space left on device"))
+    assert "internet connection" in diag.plain(urllib.error.URLError("[Errno 11001] getaddrinfo failed"))
+    assert "library was busy" in diag.plain(sqlite3.OperationalError("database is locked"))
+    for e in (KeyError("photo_id"), RuntimeError("dictionary changed size during iteration"), ValueError(""),
+              PermissionError(errno.EACCES, "Access is denied", "D:/x.jpg"), OSError(errno.EIO, "Input/output error")):
+        text = diag.plain(e)
+        assert text.endswith(".") and type(e).__name__ not in text and "Errno" not in text and (not str(e) or str(e) not in text)
+
+
+def test_pages_have_no_developer_words():
+    """The family reads these pages: no code hosts, checksums, exception names or old app names in the page's text."""
+    import re
+
+    web = os.path.join(os.path.dirname(diag.__file__), "web")
+    for name in sorted(os.listdir(web)):
+        if name.endswith((".js", ".html")):
+            with open(os.path.join(web, name), encoding="utf-8") as f:
+                for n, line in enumerate(f, 1):
+                    text = line.split("//")[0] if line.lstrip().startswith("//") else re.sub(r"\s//\s.*$", "", line)
+                    m = re.search(r"GitHub|[Cc]hecksum|SHA-?\d|\bcatalog\b|ffmpeg is|Kinshelf|byte.for.byte", text)
+                    assert not m, f"{name}:{n} says {m[0]!r}: {line.strip()[:160]}"

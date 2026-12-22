@@ -57,10 +57,10 @@ window.licencePanel = async (box) => {
       st.buy_url ? h('a', { href: st.buy_url, target: '_blank', rel: 'noopener' }, 'Get a key') : null,
       st.keys_page ? h('a', { href: st.keys_page, target: '_blank', rel: 'noopener' }, 'Lost your key?') : null),
     h('details', { class: 'licence-admin', open: st.override === 'off' || null },
-      h('summary', {}, 'Admin override'),
+      h('summary', {}, 'For the owner'),
       h('p', { class: 'small muted' }, st.keys_on_sale
-        ? 'This version checks keys. The override no longer unlocks anything here.'
-        : 'Product keys aren\'t on sale yet, so the override keeps everything unlocked. Turn it off to see what a family without a key sees.'),
+        ? 'This version checks keys. This switch no longer unlocks anything here.'
+        : 'Product keys aren\'t on sale yet, so this keeps everything unlocked. Turn it off to see what a family without a key sees.'),
       st.override_changeable
         ? h('label', { class: 'row' },
           h('input', { type: 'checkbox', checked: st.override !== 'off', onchange: async (e) => {

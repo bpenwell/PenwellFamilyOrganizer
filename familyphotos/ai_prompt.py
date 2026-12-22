@@ -185,7 +185,7 @@ def post_messages(api_key, body, timeout=120, url=API_URL, urlopen=None):
             detail = ""
         raise AIError(_http_message(e.code, detail), e.code, retry=e.code in (429, 500, 502, 503, 504, 529))
     except (urllib.error.URLError, OSError) as e:
-        raise AIError("Couldn't reach Anthropic. Check the internet connection. (%s)" % getattr(e, "reason", e), 0, retry=True)
+        raise AIError("Couldn't reach Anthropic. Check the internet connection.", 0, retry=True) from e
 
 
 def _http_message(code, detail):

@@ -99,7 +99,7 @@ def test_bad_checksum_keeps_old_exe(fake):
     u.check()
     u.start_install(lambda path: None)
     _wait(u)
-    assert u.state == "failed" and "checksum" in u.error
+    assert u.state == "failed" and "damaged on the way" in u.error
     assert exe.read_bytes() == b"MZ old version"
     assert not os.path.exists(str(exe) + ".download")
 
@@ -122,7 +122,8 @@ def test_failed_restart_rolls_back(fake):
 def test_offline_check_says_so(monkeypatch):
     monkeypatch.setenv("FAMILYPHOTOS_UPDATE_URL", "http://127.0.0.1:9/nothing")
     st = updater.Updater().check()
-    assert not st["available"] and st["check_error"]
+    assert not st["available"] and "online" in st["check_error"]
+    assert "Error" not in st["check_error"], "no exception names on the page"
 
 
 def test_source_checkout_cannot_self_install(monkeypatch):

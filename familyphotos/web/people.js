@@ -198,7 +198,7 @@ function sorterBody(opts) {
   const refresh = { key: `sorter:${opts.key}`, run: () => Promise.all([opts.onChange && opts.onChange(), load()]) };
   const act = (label, plan, needPick = true, cls = '', title = '') => {
     const b = h('button', { class: cls, title, onclick: async () => {
-      if (!organizeOn()) return toast('Turn on Organize (top right) first.');
+      if (!organizeOn()) return toast('Open your photo library first.');
       if (needPick && !pickedIds().length) return toast('Select some faces first.');
       const p = plan();
       if (!p) return;
@@ -350,7 +350,7 @@ function drawFacePanel(box, v, st, compact) {
     if (running && !stillRunning && compact && v) refreshPeople(v);
   };
   const start = (body, label, cls, title) => h('button', { class: cls || '', title: title || '', onclick: async (e) => {
-    if (!organizeOn() && body.refresh_only) return toast('Turn on Organize (top right) first.');
+    if (!organizeOn() && body.refresh_only) return toast('Open your photo library first.');
     const r = await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/faces/scan', body)));
     if (r) poll();
   } }, label);
@@ -399,7 +399,7 @@ function drawFacePanel(box, v, st, compact) {
     counts ? h('p', {}, counts) : null,
     lastResult,
     step('1. Find faces in photos',
-      'Looks at each photo once and remembers the faces it finds. The first run goes through the whole library; after that it only checks photos that are new or changed, and it does that by itself after every scan. Nothing in your photos is changed. The first run gets the face models (about 39 MB) if this copy of the app doesn\'t have them.',
+      'Looks at each photo once and remembers the faces it finds. The first run goes through the whole library; after that it only checks photos that are new or changed, and it does that by itself after every scan. Nothing in your photos is changed. The first run may download a small free face finder (about 39 MB). Your photos never leave this computer.',
       h('div', { class: 'small' }, !sm.photos_checked ? 'Not started yet.' : sm.photos_to_check ? `${plural(sm.photos_to_check, 'photo')} not checked yet.` : `✓ Every photo has been checked (${sm.photos_checked.toLocaleString()}).`),
       findBtn ? h('div', { class: 'row' }, findBtn) : null),
     sm.faces ? step('2. Re-match using your corrections',
@@ -415,7 +415,7 @@ function drawFacePanel(box, v, st, compact) {
 }
 // Re-match from anywhere on the People page: start it, wait, say what changed, redraw the page in place.
 async function rematchNow(btn, v) {
-  if (!organizeOn()) return toast('Turn on Organize (top right) first.');
+  if (!organizeOn()) return toast('Open your photo library first.');
   await busy(btn, 'Re-matching…', async () => {
     if (!await guard(() => api('/api/faces/scan', { refresh_only: true }))) return;
     for (;;) {
@@ -453,7 +453,7 @@ function groupCard(g, v) {
     g.faces > g.sample.length ? h('div', { class: 'small muted' }, `+ ${(g.faces - g.sample.length).toLocaleString()} more`) : null,
     h('div', { class: 'row', style: { marginTop: '6px' } }, name,
       h('button', { class: 'primary', title: g.faces > g.sample.length ? `Names all ${g.faces} faces except the ones you clicked. Use "Sort faces" to check them all first.` : '', onclick: () => {
-        if (!organizeOn()) return toast('Turn on Organize (top right) to name people.');
+        if (!organizeOn()) return toast('Open your photo library to name people.');
         const who = name.value.trim();
         if (!who) return toast('Type a name first.');
         const ids = allIds();  // the group as it is now, before the changes ahead of this one are matched
@@ -461,7 +461,7 @@ function groupCard(g, v) {
       } }, 'Name'),
       h('button', { onclick: () => groupDialog(g, v) }, g.faces > g.sample.length ? `Sort all ${g.faces}…` : 'Sort faces…'),
       h('button', { class: 'link', title: 'Set these faces aside under "Don\'t know yet". Nothing is hidden: anyone can still name them later.', onclick: () => {
-        if (!organizeOn()) return toast('Turn on Organize (top right) first.');
+        if (!organizeOn()) return toast('Open your photo library first.');
         const wait = allIds();
         send(`Setting ${plural(g.faces, 'face')} aside`, async () => {
           const ids = await wait;
@@ -880,7 +880,7 @@ async function viewPeople(v) {
   put(v, h('main', { class: 'content' },
     sub,
     h('h2', {}, 'People'),
-    !org ? h('p', { class: 'warn' }, 'Turn on Organize (top right) to name faces and edit people.') : null,
+    !org ? h('p', { class: 'warn' }, 'Open your photo library to name faces and edit people.') : null,
     panel,
     groups.total ? [
       h('h2', {}, `Name these faces (${plural(groups.total, 'group')}, biggest first) `,

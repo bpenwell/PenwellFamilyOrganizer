@@ -17,6 +17,7 @@ import re
 import shutil
 from datetime import datetime
 
+from . import diag
 from .catalog import Library, now
 
 EXIF_TYPES = {".jpg", ".jpeg", ".jpe", ".webp"}
@@ -228,7 +229,7 @@ def plan(lib: Library) -> dict:
             "taken_at": r["taken_at"], "prev_taken_at": r["prev_taken_at"], "prev_source": r["prev_source"],
             "write_date": exif, "current_file_date": _exif_date(lib.abs_path(r["path"])) if exif else None,
             "new_filename": nm,
-            "note": None if exif else "This file type has no date field the app can write; the catalog keeps the date.",
+            "note": None if exif else "This kind of file can't hold a date. Hand-Down Drive remembers it instead.",
         })
     return {"items": items, "count": len(items),
             "writes": sum(1 for i in items if i["write_date"]), "renames": sum(1 for i in items if i["new_filename"])}
@@ -261,7 +262,7 @@ def _write_exif(path: str, taken_at: str, orig: dict | None = None) -> None:
 def apply(lib: Library) -> dict:
     """Write every pending fix. Returns the run id (for undo) and what happened."""
     if (lib.info or {}).get("stored_on") == "computer":
-        raise PermissionError("This library keeps its catalog on this computer so the drive is never written to.")
+        raise PermissionError("This drive was set up so nothing on it is ever changed.")
     p = plan(lib)
     c = lib.conn()
     run = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -301,7 +302,7 @@ def apply(lib: Library) -> dict:
                     shutil.copy2(backup, src)
             except OSError:
                 pass
-            errors.append({"path": it["path"], "error": str(e)})
+            errors.append({"path": it["path"], "error": diag.plain(e)})
             continue
         from .dupes import content_key
         from .scanner import quick_hash
@@ -376,7 +377,7 @@ def undo(lib: Library, run: str) -> dict:
 
                 livephotos.move_back(lib, f["companions"])
         except Exception as e:
-            errors.append({"path": f["old_path"], "error": str(e)})
+            errors.append({"path": f["old_path"], "error": diag.plain(e)})
             continue
         from .scanner import quick_hash
 

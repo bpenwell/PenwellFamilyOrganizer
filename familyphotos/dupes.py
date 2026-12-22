@@ -28,7 +28,7 @@ from collections import defaultdict
 
 from PIL import Image
 
-from . import jobs
+from . import diag, jobs
 from .catalog import Library, now
 from .metadata import UNCERTAIN_SOURCES
 
@@ -667,7 +667,7 @@ class CantDelete(Exception):
 
 def _check_writable(lib: Library) -> None:
     if (lib.info or {}).get("stored_on") == "computer":
-        raise CantDelete("This library keeps its catalog on this computer so the drive is never written to. "
+        raise CantDelete("This drive was set up so nothing on it is ever changed. "
                          "Files on it can't be deleted from the app.")
 
 
@@ -727,7 +727,7 @@ def delete_files(lib: Library, ids: list[int], keep_id: int | None = None, job: 
             livephotos.forget_cache(lib, pid)
         except OSError as e:
             c.rollback()
-            errors.append({"path": r["path"], "error": str(e)})
+            errors.append({"path": r["path"], "error": diag.plain(e)})
             if job is not None:
                 job.progress(job.done + 1)
             continue
@@ -812,10 +812,8 @@ class Deleter:
             if self.stop.is_set():
                 state = "stopped"
         except Exception as e:  # noqa: BLE001
-            from . import diag
-
             self.result["error_id"] = diag.record("Deleting photos", e)
-            self.result["errors"].append({"path": "", "error": str(e)})
+            self.result["errors"].append({"path": "", "error": diag.plain(e)})
             state = "failed"
         finally:
             n = self.result[{"delete": "deleted", "archive": "archived", "restore": "restored"}[self.action]]
@@ -873,7 +871,7 @@ def restore(lib: Library, del_ids: list[int]) -> dict:
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             os.replace(src, dst)
         except OSError as e:
-            errors.append({"path": r["orig_path"], "error": str(e)})
+            errors.append({"path": r["orig_path"], "error": diag.plain(e)})
             continue
         _row_back(c, json.loads(r["row_json"]), r["tags_json"])
         c.execute("DELETE FROM deleted_files WHERE id=?", (did,))

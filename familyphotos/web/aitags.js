@@ -93,7 +93,7 @@ function keyPart(st, redraw) {
 function filesPart() {
   const out = h('div', { class: 'small', style: { marginTop: '8px' } });
   return h('div', {},
-    h('p', { class: 'muted small' }, 'Your agent works through a to-do list of untagged events in _PhotoLibrary/claude-work and writes what it finds to _PhotoLibrary/claude-tags, following docs/claude-tags-format.md. Hand-Down Drive picks the results up whenever it\'s open.'),
+    h('p', { class: 'muted small' }, 'For your agent: the to-do list of untagged events is in _PhotoLibrary/claude-work and its answers go in _PhotoLibrary/claude-tags, following docs/claude-tags-format.md. Hand-Down Drive picks the results up whenever it\'s open.'),
     h('div', { class: 'row' },
       h('button', { onclick: async () => {
         if (!confirm('Replace the agent\'s to-do list with every event that still needs tags? Finished work is kept.')) return;

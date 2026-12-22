@@ -7,7 +7,8 @@ so pull requests never conflict over the version number. Name the file after the
 ```
 patch
 
-What changed, in 3–4 plain sentences, most important first. The family reads this in What's new.
+What changed, in 3–4 plain sentences, most important first. The family reads this in What's new,
+so use everyday words.
 
 - A smaller detail.
 - Another one.
