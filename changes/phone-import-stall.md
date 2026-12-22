@@ -1,0 +1,6 @@
+patch
+
+An import over Wi-Fi no longer gets stuck when the phone doesn't hand over a photo you picked. Before, the phone page could wait forever while it checked that the photos were the originals, and nothing was sent. Now it stops waiting after a few seconds, sends the photos that do work, and says which ones it couldn't read. If the phone stops handing over photos altogether, the page says so and tells you what to do.
+
+- One photo that can't be read no longer holds up the others, however many you picked.
+- The help for closing the tab now also says to restart the iPhone if Safari doesn't give the space back.

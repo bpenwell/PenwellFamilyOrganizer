@@ -2975,7 +2975,7 @@ body.over > :not(.brand):not(#alldone):not(#fin-say) { display:none !important; 
       <li>Tap <b>Close This Tab</b>.</li>
     </ol>
     <p class="muted small">Safari keeps copies of the photos you picked until this tab is closed. Reloading the page
-      or going to another site doesn't remove them.</p>
+      or going to another site doesn't remove them. If the space isn't back after that, restart the iPhone.</p>
   </details>
 </div>
 <p class="sr" id="fin-say" role="status"></p>
@@ -3582,6 +3582,7 @@ $('stop-send').addEventListener('click', () => {
 });
 function again(files) {
   problem = '';
+  silent = 0;
   files.forEach((f) => { f.state = 'waiting'; f.tries = 0; f.after = 0; setRow(f, 'Waiting'); });
   pump(); draw();
 }
@@ -3612,14 +3613,27 @@ function backOnline() {
   return lostWait;
 }
 
+// Reading a picked file can take forever: an iPhone that is out of space, or still fetching from iCloud, may never
+// answer and never say so. Nothing here waits for a file without a limit.
+let readLimit = 15 * 1000;
+function inTime(promise, ms) {
+  let timer;
+  return Promise.race([promise, new Promise((_, no) => { timer = setTimeout(() => no(new Error('too slow')), ms); })])
+    .finally(() => clearTimeout(timer));
+}
+const readPart = (part) => inTime(part.arrayBuffer(), readLimit);
+
 // can the phone still read this file? (a photo only in iCloud, or one removed since it was picked, can't be sent)
 async function readable(f) {
   const last = f.file.size - 1;
   try {
-    for (const p of new Set([0, Math.min(f.offset || 0, last), Math.min(f.sent || 0, last), last])) await f.file.slice(p, p + 1).arrayBuffer();
+    for (const p of new Set([0, Math.min(f.offset || 0, last), Math.min(f.sent || 0, last), last])) await readPart(f.file.slice(p, p + 1));
     return true;
-  } catch (e) { return false; }
+  } catch (e) { if (e.message === 'too slow') silent++; return false; }
 }
+let silent = 0;            // files in a row the phone never handed over
+const SILENT_MAX = 3;      // so many: it's the phone, not the photo, and the rest would each take as long
+const PHONE_STUCK = 'The phone has stopped handing over the photos. It may be out of space. Close this tab, scan the code on the computer again and pick fewer, about 100. What already arrived is skipped.';
 const UNREADABLE = 'The phone can\'t read it. Open it in Photos so it downloads, then pick it again';
 
 // what does the computer have of this file? False: it isn't a file to send now (or the computer can't say)
@@ -3651,11 +3665,11 @@ async function sendOne(f) {
   if (!f.file.size) { fail(f, 'The phone gave an empty file. Open it in Photos so it downloads, then pick it again'); return; }
   if (f.recheck && !(await recheck(f, mine))) return;
   const r = await send(f);
-  if (r.status === 200) { done(f, r.data.outcome === 'dupe' ? 'Already there' : 'Sent ✓'); return; }  // (also right after Stop sending)
+  if (r.status === 200) { silent = 0; done(f, r.data.outcome === 'dupe' ? 'Already there' : 'Sent ✓'); return; }  // (also right after Stop sending)
   if (!mine()) return;  // stopped meanwhile
   const why = r.data.error || 'The computer couldn\'t take it';
   if (r.status === 0) {
-    if (!(await readable(f))) { if (mine()) fail(f, UNREADABLE); return; }
+    if (!(await readable(f))) { if (mine()) fail(f, UNREADABLE); if (silent >= SILENT_MAX) batchProblem(PHONE_STUCK); return; }
     const there = await tell();
     if (!mine()) return;
     f.recheck = true;
@@ -3739,11 +3753,12 @@ window.addEventListener('pageshow', (e) => { if (e.persisted) { report(true); aw
 // at the start of a few files (originals.py) before anything is sent.
 const HEAD = 256 * 1024;
 const MOOV = 8 * 1024 * 1024;
+let looksLimit = 20 * 1000;  // for all of them together
 async function lookPart(file) {
   if (/\.jpe?g$/i.test(file.name)) return file.slice(0, HEAD);
   // a video: find the box that says how it was made (often the last one in the file)
   for (let pos = 0, n = 0; pos + 16 <= file.size && n < 50; n++) {
-    const v = new DataView(await file.slice(pos, pos + 16).arrayBuffer());
+    const v = new DataView(await readPart(file.slice(pos, pos + 16)));
     const type = String.fromCharCode(v.getUint8(4), v.getUint8(5), v.getUint8(6), v.getUint8(7));
     let size = v.getUint32(0);
     if (size === 1) size = v.getUint32(8) * 4294967296 + v.getUint32(12);
@@ -3762,14 +3777,16 @@ async function findCopies(files) {
   // one HEIC photo proves the picker sent things as they are
   if (!ios || files.some((f) => /\.(heic|heif|dng)$/i.test(f.name))) return none;
   const found = { ...none };
+  const until = Date.now() + looksLimit;  // a slow phone or computer: better to send than to keep looking
   const some = [...spread(files.filter((f) => /\.jpe?g$/i.test(f.name)), 12).map((f) => ['photos', f]),
     ...spread(files.filter((f) => /\.(mov|mp4|m4v)$/i.test(f.name)), 4).map((f) => ['videos', f])];
   for (const [kind, f] of some) {
+    if (Date.now() > until) break;
     try {
       const part = await lookPart(f);
       if (!part) continue;
       const r = await ask('looks', part, 15000, 'application/octet-stream');
-      if (r.status === 0) break;  // no connection: sending waits for it
+      if (r.status === 0) break;  // no connection, or a file the phone doesn't hand over: sending deals with both
       const look = r.data.looks;
       if (look === 'original') return none;
       if (look === 'copy') found[kind]++;
@@ -3845,6 +3862,7 @@ async function addFiles(files, why, again) {
   const picked = new Set(files.map(keyOf));
   queue = queue.filter((f) => { const old = f.state === 'stopped' || (f.state === 'failed' && picked.has(keyOf(f.file))); if (old) f.li.remove(); return !old; });
   problem = '';
+  silent = 0;
   const frag = document.createDocumentFragment();
   const list = $('list');
   files.forEach((file, i) => {
