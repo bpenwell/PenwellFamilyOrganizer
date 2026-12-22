@@ -66,7 +66,7 @@ def test_a_dead_connection_is_taken_over_and_every_byte_that_came_is_kept(wifi, 
     assert st == 200, r
     with open(lib.abs_path(r["path"]), "rb") as f:
         assert f.read() == data
-    assert rx.added == 1 and not rx.active and not rx._socks
+    assert rx.added == 1 and not rx.active
     dead.close()
     # Finish doesn't wait long for a phone that went silent halfway
     rx.LAST_FILE = 1
@@ -200,6 +200,7 @@ def test_the_drive_fills_up_or_fails_in_the_middle_of_a_file(wifi, monkeypatch):
     assert "Input/output error" in [e for e in diag.errors() if e["id"] == r["error_id"]][0]["message"]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows can't move a folder with open files; the next test covers it there")
 def test_photo_drive_pulled_out_in_the_middle_of_a_file(wifi):  # noqa: F811
     lib, rx = wifi
     data = os.urandom(400_000)
@@ -223,6 +224,52 @@ def test_photo_drive_pulled_out_in_the_middle_of_a_file(wifi):  # noqa: F811
     finally:
         shutil.rmtree(lib.drive_root, ignore_errors=True)
         os.rename(away, lib.drive_root)
+    assert _wait(lambda: rx.trouble is None)
+    assert _up(rx, "IMG_5.JPG", b"\xff" * 5000)[0] == 200
+
+
+def test_photo_drive_that_stops_answering_in_the_middle_of_a_file(wifi, monkeypatch):  # noqa: F811
+    """What Windows does when the drive goes: open files fail, and the folders are no longer there."""
+    lib, rx = wifi
+    gone = [False]
+    isdir, usage = os.path.isdir, shutil.disk_usage
+    away = lambda p: gone[0] and str(p).startswith(lib.drive_root)  # noqa: E731
+
+    class Pulled:
+        def __init__(self, f):
+            self.f = f
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            self.f.close()
+
+        def write(self, b):
+            if gone[0]:
+                raise OSError(22, "Invalid argument")
+            return self.f.write(b)
+
+    def no_usage(p):
+        if away(p):
+            raise FileNotFoundError(2, "The system cannot find the path specified")
+        return usage(p)
+
+    monkeypatch.setattr(phones, "open", lambda p, m="r", *a: Pulled(open(p, m, *a)) if m == "ab" else open(p, m, *a), raising=False)
+    monkeypatch.setattr(phones.os.path, "isdir", lambda p: not away(p) and isdir(p))
+    monkeypatch.setattr(phones.shutil, "disk_usage", no_usage)
+    data = os.urandom(400_000)
+    s = _begin(rx, "IMG_4.MOV", len(data), data[:100_000])
+    assert _wait(lambda: any(a["done"] == 100_000 for a in rx.active.values()))
+    gone[0] = True
+    s.sendall(data[100_000:])
+    got = b""
+    while b"}" not in got:
+        got += s.recv(65536)
+    s.close()
+    assert b" 507 " in got and b"isn't connected" in got
+    assert [e["error"] for e in rx.status()["errors"]] == [phones.DRIVE_TROUBLE["gone"]]
+    gone[0] = False
     assert _wait(lambda: rx.trouble is None)
     assert _up(rx, "IMG_5.JPG", b"\xff" * 5000)[0] == 200
 

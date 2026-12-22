@@ -72,10 +72,13 @@ def _wait(what, secs=10.0):
     return False
 
 
-def _cut(rx):
+def _cut(bodies):
     """The connections under way break."""
-    for s in list(rx._socks.values()):
-        s.shutdown(socket.SHUT_RDWR)
+    for b in bodies:
+        try:
+            b.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass  # over already
 
 
 def _hold(rx, gate):
@@ -124,12 +127,13 @@ def test_lost_wifi_carries_on_by_itself_from_where_it_was(pair, tmp_path):
     size = 1_500_000
     clip = _video(tmp_path, "IMG_7001.MOV", size)
     cdp = _slow(phone, 400_000)
-    offsets = []
+    offsets, bodies = [], []
     orig = rx.receive
 
     def note(rfile, length, name, size_, offset, *a, **k):
         if name.endswith(".MOV"):
             offsets.append(offset)
+        bodies.append(rfile)
         return orig(rfile, length, name, size_, offset, *a, **k)
 
     rx.receive = note
@@ -137,7 +141,7 @@ def test_lost_wifi_carries_on_by_itself_from_where_it_was(pair, tmp_path):
     assert _wait(lambda: any(a["done"] > 300_000 for a in rx.active.values()))
     phone.context.set_offline(True)
     cdp.send("Network.emulateNetworkConditions", {"offline": True, "latency": 0, "downloadThroughput": -1, "uploadThroughput": -1})
-    _cut(rx)
+    _cut(bodies)
     phone.wait_for_function("() => offline === true", timeout=8000)
     phone.wait_for_timeout(2500)  # longer than the tries of a real error would last
     assert phone.evaluate("counts().failed") == 0 and phone.evaluate("queue.every((f) => (f.tries || 0) <= 1)")
@@ -184,7 +188,7 @@ def test_the_answer_got_lost_but_the_photo_arrived(pair, tmp_path):
         r = orig(*a, **k)
         calls.append(r)
         if len(calls) < 3:  # (Chromium sends it once more by itself before telling the page)
-            k["sock"].shutdown(socket.SHUT_RDWR)
+            a[0].sock.shutdown(socket.SHUT_RDWR)
         return r
 
     rx.receive = cut

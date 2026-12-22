@@ -33,6 +33,7 @@ import math
 import os
 import re
 import secrets
+import select
 import shutil
 import socket
 import subprocess
@@ -1813,6 +1814,7 @@ class WifiReceiver:
     QUIET_ADD = 6        # seconds without uploads before what came in is added to the library (page still open)
     GOODBYE = 2.5        # when it stops: how long to stay reachable so a phone that is sending hears it
     LAST_FILE = 20       # Finish waits for files on their way, as long as they got something in the last seconds
+    SILENT = 120         # an upload that got nothing for this long lets go of its thread
     STALLED = 3          # a file sent again takes over from a connection that has been silent this long
     PHONE_STALE = 25     # a phone that was sending and hasn't said anything for this long has probably gone to sleep
 
@@ -1846,7 +1848,6 @@ class WifiReceiver:
         self.errors: list[dict] = []
         self.bad_requests = 0
         self.trouble: dict | None = None      # the photo drive can't take anything now (`_drive_stuck`)
-        self._socks: dict[str, socket.socket] = {}  # by upload token, like `active`
         self._told: set[str] = set()          # phones that heard it stopped
         self._place_lock = threading.Lock()   # two phones with the same photo: one after the other
         self._hashes: set[str] = set()
@@ -1939,11 +1940,8 @@ class WifiReceiver:
             ears = {k for k, p in self.phones.items() if k != "shortcut" and p["phase"] in self.BUSY and t - p["at"] < 5}
         while time.time() - t < self.GOODBYE:
             with self.lock:
-                quiet = [self._socks.get(k) for k, a in self.active.items() if time.time() - a["at"] > 1]
                 if not self.active and not ears - self._told:
                     return
-            for s in quiet:
-                _hang_up(s, socket.SHUT_RD)
             time.sleep(0.1)
 
     def _drive_stuck(self) -> dict | None:
@@ -2443,7 +2441,7 @@ class WifiReceiver:
         return {"have": have, "send": "no" if have else "yes"}  # "send" is easy to test in a Shortcut
 
     def receive(self, rfile, length: int, name: str, size: int, offset: int, modified, device: str,
-                from_page: bool = False, sock: socket.socket | None = None) -> dict:
+                from_page: bool = False) -> dict:
         name = clean_name(name)
         if size <= 0 and offset == 0:  # the Shortcut doesn't know the size in bytes: the request does
             size = length
@@ -2491,10 +2489,8 @@ class WifiReceiver:
                 raise _Reply(503, {"error": "The computer has stopped receiving. Scan the code again to send more."})
             if any(a["key"] == key for a in self.active.values()):
                 raise _Reply(409, busy)
-            self.active[token] = {"key": key, "name": name, "size": size, "done": offset, "device": device,
-                                  "at": time.time()}
-            if sock is not None:
-                self._socks[token] = sock
+            entry = self.active[token] = {"key": key, "name": name, "size": size, "done": offset, "device": device,
+                                          "at": time.time(), "over": False}
         try:
             left = length
             try:
@@ -2503,8 +2499,12 @@ class WifiReceiver:
                     if head:
                         out.write(head)
                         left -= len(head)
-                    while left > 0 and not self.stop_event.is_set():
+                    while left > 0 and not self.stop_event.is_set() and not entry["over"]:
                         try:
+                            if not rfile.wait(0.2):  # look up now and then: Stop, or the phone sending it again
+                                if time.time() - entry["at"] > self.SILENT:
+                                    break
+                                continue
                             buf = rfile.read1(min(CHUNK, left))  # what's there: a cut keeps all that arrived
                         except OSError:  # the phone went away (not the drive)
                             break
@@ -2513,7 +2513,7 @@ class WifiReceiver:
                         out.write(buf)
                         left -= len(buf)
                         self.last_phone = self.last_upload = time.time()
-                        self.active[token].update(done=size - left, at=self.last_upload)
+                        entry.update(done=size - left, at=self.last_upload)
             except OSError as e:  # the drive
                 if _is_full(e):
                     _rm(part)  # half a file helps nobody on a full drive; the phone still has it
@@ -2552,47 +2552,55 @@ class WifiReceiver:
         finally:
             with self.lock:
                 self.active.pop(token, None)
-                self._socks.pop(token, None)
             self.lib.close()
             self._sync_job()
 
 
     def _take_over(self, key: str) -> None:
         """The phone sends a file again after losing the connection, while this side still waits on the old one
-        (Wi-Fi gone without a goodbye): hang up the old one if it has been silent, so the new one carries on."""
+        (Wi-Fi gone without a goodbye): let go of the old one if it has been silent, so the new one carries on."""
         end = time.time() + 3
         while time.time() < end:
             with self.lock:
-                old = [self._socks.get(k) for k, a in self.active.items()
-                       if a["key"] == key and time.time() - a["at"] > self.STALLED]
+                old = [a for a in self.active.values() if a["key"] == key and time.time() - a["at"] > self.STALLED]
+                for a in old:
+                    a["over"] = True
             if not old:
                 return
-            for s in old:
-                _hang_up(s, socket.SHUT_RDWR)
             time.sleep(0.05)
-
-
-def _hang_up(sock: socket.socket | None, how: int) -> None:
-    try:
-        if sock is not None:
-            sock.shutdown(how)
-    except OSError:
-        pass
 
 
 class _Body:
     """An upload's body: never reads past its end, and knows what is still unread."""
 
-    def __init__(self, rfile, length: int):
-        self.rfile, self.left = rfile, length
+    def __init__(self, rfile, length: int, sock: socket.socket):
+        self.rfile, self.left, self.sock = rfile, length, sock
+        self.drained = False  # nothing left in rfile's own buffer, where `select` can't see it
+
+    def wait(self, secs: float) -> bool:
+        """Is there something to read (or has the phone hung up) within `secs`? Closing a socket from another thread
+        doesn't wake a read on Windows, so uploads never sit in one: they wait here and look up in between."""
+        if not self.drained:
+            before = self.sock.gettimeout()
+            self.sock.settimeout(0)
+            try:
+                if self.rfile.peek(1):
+                    return True
+            finally:
+                self.sock.settimeout(before)
+            self.drained = True
+        return bool(select.select([self.sock], [], [], secs)[0])
 
     def read(self, n: int) -> bytes:
+        self.drained = False
         buf = self.rfile.read(min(n, self.left))
         self.left -= len(buf)
         return buf
 
     def read1(self, n: int) -> bytes:
-        buf = self.rfile.read1(min(n, self.left))
+        n = min(n, self.left)
+        buf = self.rfile.read1(n)
+        self.drained = len(buf) < n
         self.left -= len(buf)
         return buf
 
@@ -2784,9 +2792,9 @@ class _PhoneHandler(BaseHTTPRequestHandler):
                     size, offset = int(g("size", "0")), int(g("offset", "0"))
                 except ValueError:
                     raise _Reply(400, {"error": "Bad request."}) from None
-                upload = _Body(self.rfile, n)
+                upload = _Body(self.rfile, n, self.connection)
                 res = self.rx.receive(upload, n, unquote(g("name")), size, offset, g("modified") or None, device,
-                                      from_page=g("page") == "1", sock=self.connection)
+                                      from_page=g("page") == "1")
                 return self._json(200, res)
             self._nope()
         except _Reply as e:
