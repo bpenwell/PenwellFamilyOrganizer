@@ -2,7 +2,7 @@
 
     KINSHELF_LICENCE_SIGNING_KEY=<64 hex> python website/issue_key.py you@example.com [--tier family]
 
-The signing key is the private key from make_licence_key.py (in AWS: SSM /kinshelf/licence-signing-key).
+The signing key is the private key from make_licence_key.py (in AWS: SSM /handdowndrive/licence-signing-key).
 The key works in the app like a bought one. It isn't on the website's records, so it has no keys page and
 can't be taken back there (to stop one, add its id to the site's revoked list in DynamoDB).
 """

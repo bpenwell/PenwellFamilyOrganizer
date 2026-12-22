@@ -63,8 +63,15 @@ class Settings:
 
     @property
     def sales_open(self):
-        """The launch switch in tiers.json. Anything but true means waitlist only: nothing can be bought."""
-        return self.tiers.get("sales_open") is True
+        """The launch switch in tiers.json. Anything but true means waitlist only: nothing can be bought. The deployed
+        site also stays shut while Stripe is in test mode: a test card would get a real product key for nothing."""
+        return self.tiers.get("sales_open") is True and not (self.deployed and self.payments == "stripe"
+                                                             and not self.stripe_live)
+
+    @property
+    def deployed(self):
+        """Behind CloudFront, not on somebody's computer."""
+        return bool(self.origin_secret)
 
     @property
     def stripe_live(self):

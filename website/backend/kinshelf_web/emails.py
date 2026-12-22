@@ -1,5 +1,6 @@
 """The emails the site sends, as (subject, plain text). Readers aren't technical: every email says what to do
 next, in steps, with the names they'll see on screen in the app (Manage, More tools, Product key, Save key)."""
+import time
 
 
 def _keys_page(s, link):
@@ -138,7 +139,8 @@ def drive_ordered(s, drive, tier, order):
 We put the newest Hand-Down Drive on it, check the drive, and ship it to:
 {_address(order)}
 
-{ships}. We'll email you the tracking number.
+{ships}. We'll email you the tracking number. If it can't leave on time,
+we'll email you a new date, and you can wait or cancel for a full refund.
 {key}
 When it arrives:
   1. Plug it into a Windows 10 or 11 computer.
@@ -147,8 +149,20 @@ When it arrives:
   3. Copy your photos onto it. Already use Hand-Down Drive on another drive? Open that one, click Manage,
      then Hand down a copy, and choose the new drive: every name, tag and story goes with it.
 
+Not right for your family? You have 30 days after it arrives to send it back:
+{s.site_url}/refunds.html#returns
+
 Order {order['id']}. Questions? To reach us, {_contact(s)}.
 """)
+
+
+def ship_by(paid_at, days=5):
+    """The last day a drive may leave: `days` weekdays after payment (tiers.json "ships_in" says 3 to 5)."""
+    t = paid_at
+    while days:
+        t += 86400
+        days -= time.gmtime(t).tm_wday < 5
+    return time.strftime("%A, %B %d", time.gmtime(t)).replace(" 0", " ")
 
 
 def drive_to_ship(s, drive, tier, order):
@@ -159,10 +173,26 @@ Drive:    {drive['name']} ({drive['capacity']})
 Key:      {tier['name'] + ' (emailed to the buyer)' if tier else 'none (free Viewer only)'}
 Paid:     {_money(s, order.get('amount_paid') or order.get('amount') or 0)}
 Buyer:    {order['email']}
+Ship by:  {ship_by(order.get('claimed_at') or time.time())}
 Ship to:
 {_address(order)}
 
+Can't make that day? Before it passes, email the buyer a new date and offer to cancel for a full refund
+(ready-made text: website/PRODUCTION.md, Drives).
+
 Set up: put the latest HandDownDrive.exe at the top of the drive (see website/PRODUCTION.md, Drives).
+""")
+
+
+def drive_hold(s, drive, order):
+    return (f"HOLD: {drive['name']} order is disputed", f"""The buyer's bank is disputing this payment. Please don't ship the drive until it's settled.
+
+Order:    {order['id']}
+Drive:    {drive['name']}
+Buyer:    {order['email']}
+
+Answer the dispute in Stripe (Payments, Disputes) before its deadline. If you win, ship the drive. If you lose, the site
+stops the key and sends you a DON'T SHIP email.
 """)
 
 
@@ -173,5 +203,5 @@ Order:    {order['id']}
 Drive:    {drive['name']}
 Buyer:    {order['email']}
 
-If it hasn't left yet, don't send it. If it's on its way, the refund policy asks the buyer to send it back.
+If it hasn't left yet, don't send it. If it's on its way or there already, email the buyer the address to send it back to.
 """)

@@ -304,7 +304,7 @@ def test_stripe_checkout_errors_are_friendly():
         raise PaymentError("boom")
     app.pay.http = down
     st, d = call(app, "POST", "/api/checkout", {"tier": "family", "email": "o@example.com"})
-    assert st == 400 and "couldn't open" in d["error"]
+    assert st == 502 and "couldn't open" in d["error"]
     app.s.stripe_products = {"family": "kinshelf_family"}     # a plan with no Stripe product isn't sold
     assert call(app, "POST", "/api/checkout", {"tier": "personal", "email": "o@example.com"})[0] == 400
 
@@ -744,3 +744,223 @@ def test_404_page_works_at_any_depth_and_search_engines_can_read_prices():
     refs = re.findall(r'(?:href|src)="([^"]+)"', (site / "404.html").read_text("utf-8"))
     assert refs and all(r.startswith(("/", "#")) for r in refs)
     assert "Allow: /api/tiers" in (site / "robots.txt").read_text("utf-8")
+
+
+# ---- may sales open ----
+def deployed(key, **kw):
+    s = Settings(payments="stripe", mail="ses", session_key="s" * 40, licence_key=KEY, stripe_secret_key=key,
+                 stripe_webhook_secret=WHSEC, origin_secret="cf", support_email="help@example.com",
+                 orders_email="help@example.com", **kw)
+    return App(s, mailer=Outbox())
+
+
+@pytest.mark.parametrize("key, mode", [("rk_test_a", "test"), ("rk_live_a", "live")])
+def test_the_live_site_never_sells_in_test_mode(key, mode):
+    app, h = deployed(key), {"X-Origin-Secret": "cf"}
+    assert app.s.tiers["sales_open"] is True
+    live = mode == "live"
+    assert call(app, "GET", "/api/tiers", headers=h)[1]["sales_open"] is live
+    st, d = call(app, "GET", "/api/ready", headers=h)
+    assert st == 200 and d["payments"] == mode and d["sales_open"] is live and d["orders_mailbox"] is True
+    assert key not in json.dumps(d) and KEY not in json.dumps(d) and "help@" not in json.dumps(d)
+    if not live:
+        assert call(app, "POST", "/api/checkout", {"tier": "personal", "email": "a@example.com"}, headers=h)[0] == 403
+
+
+def test_ses_says_whether_it_reaches_everyone():
+    from kinshelf_web import mailer
+    asked = []
+
+    class Client:
+        answer = {"ProductionAccessEnabled": False}
+
+        def get_account(self):
+            asked.append(1)
+            if self.answer is None:
+                raise RuntimeError("no permission")
+            return self.answer
+    for answer, want in (({"ProductionAccessEnabled": False}, False), ({"ProductionAccessEnabled": True}, True), (None, None)):
+        ses = mailer.Ses.__new__(mailer.Ses)
+        ses.client, ses._access = Client(), (0, None)
+        ses.client.answer = answer
+        asked.clear()
+        assert ses.reaches_everyone() is want and ses.reaches_everyone() is want
+        assert len(asked) == 1   # a public address must not make a call to AWS each time
+
+
+def test_open_sales_check(monkeypatch, capsys, tmp_path):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import open_sales_check as check
+    good = {"payments": "live", "email_everyone": True, "orders_mailbox": True, "sales_tax": False}
+    assert check.problems(good) == []
+    assert "test mode" in check.problems({**good, "payments": "test"})[0]
+    assert "verified addresses" in check.problems({**good, "email_everyone": False})[0]
+    assert check.problems({**good, "email_everyone": None}) == []
+    assert "older version" in check.problems({})[0]
+    (tmp_path / "website" / "backend").mkdir(parents=True)
+    (tmp_path / "infra").mkdir()
+    (tmp_path / "infra" / "cdk.json").write_text('{"context": {"domainName": "k.example"}}')
+    tiers = tmp_path / "website" / "backend" / "tiers.json"
+    monkeypatch.setattr(check, "HERE", tmp_path / "website")
+    answers = []
+    monkeypatch.setattr(check, "fetch", lambda site: answers.pop(0))
+    tiers.write_text('{"sales_open": false}')
+    assert check.main(["--if-open"]) == 0                      # closed: the live site isn't even asked
+    tiers.write_text('{"sales_open": true}')
+    answers[:] = [{**good, "payments": "test"}, good, None, None]
+    assert check.main(["--if-open"]) == 1
+    assert check.main(["--if-open"]) == 0
+    assert check.main(["--if-open"]) == 0 and check.main([]) == 1   # no answer: a broken site stays fixable
+
+
+def test_legal_pages_cover_drives_and_say_who_sells():
+    site = Path(__file__).resolve().parents[1] / "site"
+    pages = {n: re.sub(r"\s+", " ", (site / f"{n}.html").read_text("utf-8")) for n in ("refunds", "terms", "privacy")}
+    for text in pages.values():
+        assert "Benjamin Penwell, 7733 25th Ave NE, Seattle, WA 98115" in text and 'class="fill"' not in text
+        body = re.sub(r"<[^>]+>", " ", text[text.index("<article"):text.index("</article>")])
+        assert not re.search(r"\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}", body)            # no phone number
+    # what the page promises is what the shop and the emails say
+    shop = load_tiers()["drives"]
+    assert shop["ships_in"].replace("Ships in", "").strip() in pages["refunds"] and shop["ship_to"] == ["US"]
+    assert "Shipping is free" in pages["refunds"] and shop["shipping_cents"] == 0
+    for anchor in ("shipping", "returns"):
+        assert f'id="{anchor}"' in pages["refunds"] and f"refunds.html#{anchor}" in pages["terms"]
+
+
+# ---- orders that go wrong halfway ----
+def drive_order(app, tier="family", pi="pi_1"):
+    st, d = call(app, "POST", "/api/checkout", {"tier": tier, "drive": "drive-2tb", "email": "o@example.com"})
+    assert st == 200, d
+    done = event("checkout.session.completed", paid(d["session"], pi=pi, tier=tier or ""))
+    return d["session"], done
+
+
+def subjects(app):
+    return [m["subject"] for m in app.mail.sent]
+
+
+def test_a_missing_key_is_never_ticked_off():
+    app = stripe_app(orders_email="ship@example.com")
+    oid = start(app)
+    real = app.store.get_user
+    grants = []
+
+    def stale(email):   # what a database copy that is a moment behind answers, once the key was saved
+        grants.append(1)
+        return real(email) if len(grants) == 1 else None
+    app.store.get_user = stale
+    done = event("checkout.session.completed", paid(oid))
+    assert post_event(app, done)[0] == 500 and not app.mail.sent
+    app.store.get_user = real
+    assert post_event(app, done)[0] == 200 and subjects(app) == ["Your Hand-Down Drive Family key"]
+
+
+def test_a_refund_whose_email_fails_still_stops_the_key_and_the_drive():
+    app = stripe_app(orders_email="ship@example.com")
+    oid, done = drive_order(app)
+    post_event(app, done)
+    lid = app.store.get_user("o@example.com")["licences"][0]["id"]
+    good, app.mail = app.mail, FlakyMail()
+    assert post_event(app, refund())[0] == 500
+    assert app.store.revoked() == [lid] and app.store.get_order(oid)["ship_status"] == "cancelled"
+    app.mail = good
+    good.sent.clear()
+    for _ in range(2):   # Stripe tries again; then once more
+        assert post_event(app, refund())[0] == 200
+    assert len(good.sent) == 2 and any(x.startswith("DON'T SHIP") for x in subjects(app))
+
+
+def test_a_refund_that_arrives_before_the_payment_news():
+    app = stripe_app(orders_email="ship@example.com")
+    oid, done = drive_order(app)
+    early = json.loads(refund())
+    early["data"]["object"]["metadata"] = {"order": oid}
+    assert post_event(app, json.dumps(early).encode())[0] == 200
+    post_event(app, done)
+    assert app.store.get_order(oid)["status"] == "refunded" and app.store.get_user("o@example.com") is None
+    assert not any("key" in x or x.startswith("Drive order") for x in subjects(app))
+
+
+def test_an_order_cut_off_before_its_key_is_finished_later():
+    app = stripe_app()
+    oid = start(app)
+    app.store.claim_order(oid)   # the server stopped right here
+    done = event("checkout.session.completed", paid(oid))
+    assert post_event(app, done)[0] == 500   # maybe still being worked on
+    o = app.store.get_order(oid)
+    app.store.put_order({**o, "claimed_at": o["claimed_at"] - 600})
+    assert post_event(app, done)[0] == 200 and len(app.mail.sent) == 1
+    post_event(app, done)
+    assert len(app.store.get_user("o@example.com")["licences"]) == 1 and len(app.mail.sent) == 1
+
+
+def test_a_sold_out_drive_cant_be_bought_but_can_be_refunded():
+    app = stripe_app(orders_email="ship@example.com")
+    oid, done = drive_order(app)
+    post_event(app, done)
+    app.s.tiers["drives"]["options"][0]["sold_out"] = True
+    st, d = call(app, "POST", "/api/checkout", {"drive": "drive-2tb", "email": "b@example.com"})
+    assert st == 409 and "sold out" in d["error"]
+    assert call(app, "GET", "/api/tiers")[1]["drives"]["options"][0]["sold_out"] is True
+    assert post_event(app, refund())[0] == 200 and app.store.get_order(oid)["status"] == "refunded"
+
+
+def test_obvious_email_slips_are_asked_about(app):
+    for typed, meant in (("ann@gmial.com", "ann@gmail.com"), ("ann@gmail.con", "ann@gmail.com"), ("a@family.con", "a@family.com")):
+        st, d = call(app, "POST", "/api/checkout", {"tier": "family", "email": typed})
+        assert st == 400 and f"Did you mean {meant}?" in d["error"]
+    assert call(app, "POST", "/api/checkout", {"tier": "family", "email": "ann@family.co"})[0] == 200
+
+
+def test_family_seats_follow_the_keys_that_still_work():
+    app = stripe_app()
+    fam = start(app)
+    post_event(app, event("checkout.session.completed", paid(fam)))
+    post_event(app, event("checkout.session.completed", paid(start(app, "personal"), pi="pi_2", tier="personal", cs="cs_2")))
+    tok, _ = session(app, "o@example.com")
+    assert call(app, "POST", "/api/invites", {"email": "kid@example.com"}, tok)[0] == 200
+    kid = app.store.get_user("kid@example.com")["licences"][0]["id"]
+    post_event(app, refund())
+    o = app.store.get_user("o@example.com")
+    assert o["tier"] == "personal" and o["invites_allowed"] == 0 and o["members"] == []
+    assert kid in app.store.revoked() and app.store.get_user("kid@example.com") is None
+    for n in (3, 4):   # Family bought twice: twice the keys
+        post_event(app, event("checkout.session.completed", paid(start(app), pi=f"pi_{n}", cs=f"cs_{n}")))
+    assert app.store.get_user("o@example.com")["invites_allowed"] == 8
+
+
+def test_a_disputed_drive_is_held_once():
+    app = stripe_app(orders_email="ship@example.com")
+    _, done = drive_order(app)
+    post_event(app, done)
+    for _ in range(2):
+        post_event(app, event("charge.dispute.created", {"payment_intent": "pi_1", "status": "needs_response"}))
+    assert sum(x.startswith("HOLD") for x in subjects(app)) == 1 and app.store.revoked() == []
+
+
+def test_giving_and_taking_back_keys_cant_send_endless_mail(app):
+    buy(app)
+    tok, _ = session(app, "owner@example.com")
+    codes = []
+    for _ in range(25):
+        codes.append(call(app, "POST", "/api/invites", {"email": "kid@example.com"}, tok)[0])
+        call(app, "POST", "/api/invites/remove", {"email": "kid@example.com"}, tok)
+    assert codes == [200] * 20 + [429] * 5
+
+
+def test_checkout_page_for_a_key_asks_for_the_billing_address():
+    app = stripe_app()
+    start(app)
+    p = app.pay.http.calls[0][2]
+    assert p["billing_address_collection"] == "required" and "licence" in p["custom_text"]["submit"]["message"]
+    assert "United States only" in p["custom_text"]["submit"]["message"]
+    assert 1800 < p["expires_at"] - time.time() < 86400
+    drive_order(app, tier=None)
+    p = app.pay.http.calls[1][2]
+    assert "billing_address_collection" not in p and "licence" not in p["custom_text"]["submit"]["message"]
+
+
+def test_ship_by_skips_weekends():
+    from kinshelf_web.emails import ship_by
+    assert ship_by(1798128000) == "Thursday, December 31"   # paid Thursday December 24, 2026

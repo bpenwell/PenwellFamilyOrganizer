@@ -22,6 +22,9 @@ TAX_CODE = "txcd_10202000"
 DRIVE_TAX_CODE = "txcd_99999999"
 
 
+CHECKOUT_OPEN = 2 * 3600   # seconds a payment page stays open
+
+
 class PaymentError(Exception):
     pass
 
@@ -107,9 +110,13 @@ class StripePayments:
             "success_url": f"{site_url}/thanks.html?session={urllib.parse.quote(order_id)}",
             "cancel_url": f"{site_url}/#{'drives' if drive else 'pricing'}",
             "submit_type": "pay",
+            # an old open tab can't pay for a drive that has sold out since (Stripe's own limit is 24 hours)
+            "expires_at": int(time.time()) + CHECKOUT_OPEN,
             "allow_promotion_codes": self.s.stripe_promo_codes,
             "custom_text": {"submit": {"message": (
-                ("Your product key arrives by email right after paying. " if tier else "")
+                ("Your product key arrives by email right after paying. You're buying a licence to use Hand-Down Drive, "
+                 "not ownership of the software. " if tier else "")
+                + "For now we sell to buyers in the United States only. "
                 + ("We email you when your drive ships. " if drive else "")
                 + f"By paying you agree to the terms "
                 f"({site_url}/terms.html) and the refund policy ({site_url}/refunds.html).")}},
@@ -124,20 +131,17 @@ class StripePayments:
                 # 3 to 5 business days to set it up (tiers.json "ships_in"), then the carrier
                 "delivery_estimate": {"minimum": {"unit": "business_day", "value": 5},
                                       "maximum": {"unit": "business_day", "value": 10}}}}]
+        if not drive:   # a key ships nowhere: the billing address is what says which state's sales tax applies
+            p["billing_address_collection"] = "required"
         if self.s.stripe_automatic_tax:
             for pr in prices:
                 pr["tax_behavior"] = "exclusive"
             p["automatic_tax"] = {"enabled": True}
-            if not drive:  # a shipping address already tells Stripe Tax where it's going
-                p["billing_address_collection"] = "required"
         return p
 
     def checkout(self, order_id, tier, email, site_url, drive=None):
         params = self.session_params(order_id, tier, email, site_url, drive=drive)
-        try:
-            cs = self.http("POST", "/checkout/sessions", params, idempotency_key=order_id)
-        except PaymentError as e:
-            raise ValueError("The payment page couldn't open. Please try again in a minute.") from e
+        cs = self.http("POST", "/checkout/sessions", params, idempotency_key=order_id)
         return {"url": cs["url"], "stripe_session": cs["id"]}
 
 

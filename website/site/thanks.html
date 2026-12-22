@@ -38,11 +38,19 @@
     keysPage();
     return;
   }
+  let last = null;
   for (let i = 0; i < 15; i++) {
     try {
       const r = await fetch("/api/checkout/status?session=" + encodeURIComponent(sid));
       if (r.ok) {
         const o = await r.json();
+        last = o;
+        if (o.status === "refunded" || o.status === "dispute_lost") {
+          document.getElementById("th-kicker").textContent = "Order closed";
+          document.getElementById("th-title").textContent = "This order was refunded";
+          text.textContent = "Nothing more to do. Your bank can take 5 to 10 days to show the money.";
+          return;
+        }
         if (o.status === "fulfilled") {
           // counted once per order, even if the page is reloaded
           if (window.kTrack && sessionStorage.getItem("handdowndrive-counted") !== sid) {
@@ -64,9 +72,10 @@
     await new Promise((ok) => setTimeout(ok, 2000));
   }
   text.textContent = "We're still waiting to hear from the payment company. If you paid, your email is coming and you don't need to pay again. "
-    + "Check your spam folder too. Nothing after an hour? Ask for a link on your keys page.";
-  keysPage();
+    + "Check your spam folder too. Nothing after an hour? "
+    + (last && !last.tier ? "Write to us: the address is on the Refunds and shipping page." : "Ask for a link on your keys page.");
+  if (!last || last.tier) keysPage();
 })();
 </script>
-<footer><div class="wrap"><span>© Hand-Down Drive</span><span><a href="/">Home</a> · <a href="/#faq">Help</a> · <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a> · <a href="refunds.html">Refunds</a></span></div></footer>
+<footer><div class="wrap"><span>© Hand-Down Drive</span><span><a href="/">Home</a> · <a href="/#faq">Help</a> · <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a> · <a href="refunds.html">Refunds &amp; shipping</a></span></div></footer>
 </body></html>
