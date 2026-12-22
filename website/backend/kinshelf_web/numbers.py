@@ -1,0 +1,343 @@
+"""The owner's numbers page (site/numbers.html): visits, sign-ups, orders, and what is left after costs.
+
+  POST /api/hit             {event, ref}: one more visit, price list seen... for today. A count and nothing else
+  POST /api/numbers/link    {email} -> emails the owner a sign-in link (the same answer for anybody)
+  POST /api/numbers/session {link} -> {token}
+  GET  /api/numbers?days=30 the numbers  (owner session)
+  POST /api/numbers/note    {kind, cents} logs a question, an import that worked, ad money...  (owner session)
+  POST /api/numbers/undo    {id} takes a logged line back  (owner session)
+
+Counting keeps no cookies, addresses or ids: one database item per day holds plain totals, so the same person coming
+back is counted again (visits, not visitors). The answer holds totals only, never an email, a name, an address or a key.
+`python3 infra/deploy.py numbers` prints a sign-in link too, which works before email is set up.
+"""
+import hashlib
+import hmac
+import json
+import re
+import threading
+import time
+import traceback
+import uuid
+from pathlib import Path
+
+from . import auth
+from .waitlist import PLATFORMS, RateLimit, client_ip
+
+COSTS_FILE = Path(__file__).resolve().parent.parent / "costs.json"
+DAY_OFFSET = -8 * 3600         # days start at midnight in Seattle (winter time all year; Lambda may have no time zone data)
+FIRST_ORDER_BY = "2027-01-01"
+LINK_HOURS, SESSION_DAYS = 1, 30
+LINK_GAP = 10 * 60             # at most one emailed sign-in link per 10 minutes
+CACHE_SECONDS = 60
+RANGES = (7, 30, 90)
+FEW = 100                      # fewer visits than this say nothing about a rate
+SHIP_DAYS = 5                  # tiers.json "ships_in": 3 to 5 business days
+REFS_A_DAY = 40                # different ?ref= names counted per day; the rest count without their name
+
+HITS = ("visit", "pricing", "buy", "waitbox", "download")   # what the pages may send
+NOTES = ("question", "import_ok", "import_failed", "windows_blocked", "refund_ask", "other", "ads", "aws")
+MONEY_NOTES = ("ads", "aws")
+BOTS = re.compile(r"bot|crawl|spider|slurp|preview|headless|lighthouse|monitor|curl|wget|python|^$", re.I)
+REF = re.compile(r"[a-z0-9-]{1,20}")
+
+
+def load_costs():
+    return json.loads(COSTS_FILE.read_text("utf-8"))
+
+
+def left_after_costs(costs, paid, drive=None, tax=0):
+    """Cents left from one sale of `paid` cents (without tax). Stripe's fee is on the total, tax included."""
+    left = paid - (paid + tax) * costs["stripe_share"] - costs["stripe_fixed_cents"]
+    if drive:
+        left -= (costs["drive_cost_cents"][drive] * (1 + costs["returns_share"])
+                 + costs["shipping_cents"] + costs["packaging_cents"] + costs["setup_cents"])
+    return left
+
+
+def clean_ref(ref):
+    """The ?ref= name of the link someone came from, or '' when it isn't one of ours in form."""
+    ref = ref.strip().lower() if isinstance(ref, str) else ""
+    return ref if REF.fullmatch(ref) else ""
+
+
+def day_of(t):
+    return time.strftime("%Y-%m-%d", time.gmtime(t + DAY_OFFSET))
+
+
+def business_days(since, now):
+    """Whole business days from one moment to another (weekends don't count; holidays do)."""
+    n, t = 0, since + 86400
+    while t <= now:
+        n += time.gmtime(t + DAY_OFFSET).tm_wday < 5
+        t += 86400
+    return n
+
+
+def no_tracking(headers):
+    return headers.get("dnt") == "1" or headers.get("sec-gpc") == "1"
+
+
+# ---- the owner's sign-in: signed with a key of its own, so it can never pass for a buyer's link, or theirs for it ----
+def _owner_key(session_key):
+    return hmac.new(session_key.encode(), b"owner's numbers page", hashlib.sha256).hexdigest()
+
+
+def make_link(session_key, site_url, now=None):
+    return f"{site_url}/numbers.html#link=" + auth.make_token(_owner_key(session_key), "owner", 1, "owner-link",
+                                                              now=now, seconds=LINK_HOURS * 3600)
+
+
+def make_session(session_key, now=None):
+    return auth.make_token(_owner_key(session_key), "owner", 1, "owner", now=now, seconds=SESSION_DAYS * 86400)
+
+
+def is_owner(session_key, token, kind="owner"):
+    return auth.read_token(_owner_key(session_key), token, kind=kind) is not None
+
+
+# ---- the sums ----
+def _blank_day(day):
+    return {"day": day, **{h: 0 for h in HITS}, "app": 0, "waitlist": 0, "checkouts": 0, "orders": 0}
+
+
+def _kinds(tiers, costs):
+    """Everything we sell: each key, each drive, each drive with a key, at today's price."""
+    shop = tiers.get("drives") or {}
+    out = []
+    for d in [None] + shop.get("options", []):
+        for t in [None] + tiers["tiers"]:
+            if not d and not t:
+                continue
+            price = (t["price_cents"] if t else 0) + (d["price_cents"] + shop.get("shipping_cents", 0) if d else 0)
+            price -= shop.get("bundle_discount_cents", 0) if d and t else 0
+            known = not d or d["id"] in costs["drive_cost_cents"]
+            left = round(left_after_costs(costs, price, d["id"] if d else None)) if known else None
+            out.append({"tier": t["id"] if t else None, "drive": d["id"] if d else None,
+                        "name": " + ".join(([d["name"]] if d else []) + ([t["name"] + " key"] if t else [])),
+                        "price": price, "left": left, "sold": 0, "revenue": 0, "sold_left": 0})
+    return out
+
+
+def summarize(raw, settings, costs, days, now):
+    """The whole page's numbers from the stored rows. Only real, live orders count as sales."""
+    first = day_of(now - (days - 1) * 86400)
+    series = {d: _blank_day(d) for d in (day_of(now - i * 86400) for i in range(days - 1, -1, -1))}
+    refs, wants, lists = {}, {}, {k: 0 for k in PLATFORMS}
+
+    def ref_row(name):
+        return refs.setdefault(clean_ref(name), {"visits": 0, "waitlist": 0, "orders": 0, "revenue": 0})
+
+    for day, counts in raw["stats"].items():
+        if day not in series:
+            continue
+        for k, n in counts.items():
+            if k.startswith("ref:"):
+                ref_row(k[4:])["visits"] += n
+            elif k in series[day]:
+                series[day][k] += n
+    named = sum(r["visits"] for r in refs.values())
+    ref_row("")["visits"] = max(0, sum(d["visit"] for d in series.values()) - named)
+
+    for w in raw["waitlist"] or []:
+        lists[w["platform"]] = lists.get(w["platform"], 0) + 1
+        for want in w.get("wants", []):
+            wants[want] = wants.get(want, 0) + 1
+        day = day_of(w.get("joined_at", 0))
+        if day in series:
+            series[day]["waitlist"] += 1
+            ref_row(w.get("ref"))["waitlist"] += 1
+
+    kinds = _kinds(settings.tiers, costs)
+    names = {(k["tier"], k["drive"]): k for k in kinds}
+    sold = {"orders": 0, "revenue": 0, "left": 0, "with_key": 0, "with_drive": 0, "refunded": 0, "disputed": 0,
+            "test_orders": 0, "cost_unknown": 0}
+    live = [o for o in raw["orders"] if o.get("live") is True]
+    to_ship = []
+    for o in raw["orders"]:
+        if o.get("live") is not True and o.get("status") not in ("pending", "link"):
+            sold["test_orders"] += 1
+    for o in live:
+        made, paid_at = day_of(o.get("created_at", 0)), o.get("paid_at") or o.get("created_at", 0)
+        if made in series:
+            series[made]["checkouts"] += 1
+        status, drive = o.get("status"), o.get("drive")
+        if status == "fulfilled" and drive and o.get("ship_status", "to_set_up") == "to_set_up":
+            to_ship.append(paid_at)
+        if day_of(paid_at) < first or status not in ("fulfilled", "refunded", "dispute_lost"):
+            continue
+        tax = int(o.get("tax") or 0)
+        paid = int(o["amount_paid"]) - tax if o.get("amount_paid") is not None else int(o.get("amount") or 0)
+        if status != "fulfilled":      # the price went back; Stripe keeps its fee, and a sent parcel was paid for
+            sold["refunded" if status == "refunded" else "disputed"] += 1
+            sold["left"] -= (paid + tax) * costs["stripe_share"] + costs["stripe_fixed_cents"]
+            if drive and o.get("ship_status") == "shipped":
+                sold["left"] -= costs["shipping_cents"] + costs["packaging_cents"] + costs["setup_cents"]
+            continue
+        sold["orders"] += 1
+        sold["revenue"] += paid
+        sold["with_key"] += bool(o.get("tier"))
+        sold["with_drive"] += bool(drive)
+        day = day_of(paid_at)
+        if day in series:
+            series[day]["orders"] += 1
+        row = ref_row(o.get("ref"))
+        row["orders"] += 1
+        row["revenue"] += paid
+        if drive and drive not in costs["drive_cost_cents"]:
+            sold["cost_unknown"] += 1   # a drive with no cost in costs.json: better said than guessed
+            continue
+        left = left_after_costs(costs, paid, drive, tax)
+        sold["left"] += left
+        kind = names.get((o.get("tier"), drive))
+        if kind:
+            kind["sold"] += 1
+            kind["revenue"] += paid
+            kind["sold_left"] += left
+    sold["left"] = round(sold["left"])
+    for k in kinds:
+        k["sold_left"] = round(k["sold_left"])
+
+    recent = [n for n in raw["notes"] if day_of(n["at"]) >= first]
+    log = {k: sum(n["kind"] == k for n in recent) for k in NOTES if k not in MONEY_NOTES}
+    ads = sum(n.get("cents", 0) for n in recent if n["kind"] == "ads")
+    month = day_of(now)[:7]
+    aws = next((n["cents"] for n in raw["notes"] if n["kind"] == "aws" and day_of(n["at"])[:7] == month), None)
+    totals = {k: sum(d[k] for d in series.values()) for k in _blank_day("") if k != "day"}
+    first_order = min((o.get("paid_at") or o.get("created_at", 0) for o in live if o.get("status") == "fulfilled"), default=0)
+    today, goal = (time.mktime(time.strptime(d, "%Y-%m-%d")) for d in (day_of(now), FIRST_ORDER_BY))
+    return {
+        "days": days, "from": first, "to": day_of(now), "made_at": int(now), "currency": settings.tiers["currency"],
+        "goal": {"by": FIRST_ORDER_BY, "days_left": round((goal - today) / 86400),
+                 "first_order": day_of(first_order) if first_order else None},
+        "sales_open": settings.sales_open, "payments": "live" if settings.stripe_live else "test",
+        "series": list(series.values()), "totals": totals, "few": FEW,
+        "refs": sorted(({"ref": k, **v} for k, v in refs.items() if any(v.values())),
+                       key=lambda r: (-r["orders"], -r["waitlist"], -r["visits"], r["ref"])),
+        "waitlist": {"readable": raw["waitlist"] is not None, "total": sum(lists.values()),
+                     "lists": [{"name": PLATFORMS.get(k, k), "count": n} for k, n in lists.items()],
+                     "wants": [{"name": _want_name(settings.tiers, k), "count": n}
+                               for k, n in sorted(wants.items(), key=lambda x: (-x[1], x[0]))]},
+        "sales": sold, "kinds": kinds, "ads": ads,
+        "rules": {"drive": costs["min_drive_margin"], "after_ads": costs["min_margin_after_ads"]},
+        "to_ship": {"count": len(to_ship), "promise": SHIP_DAYS,
+                    "oldest": business_days(min(to_ship), now) if to_ship else None},
+        "family_keys": raw["family_keys"],
+        "aws": {"cents": aws, "limit": costs["aws_limit_cents"], "month": month},
+        "log": log,
+        "notes": [{"id": n["id"], "kind": n["kind"], "day": day_of(n["at"]), "cents": n.get("cents")} for n in raw["notes"][:30]],
+        "download_url": (settings.tiers.get("viewer") or {}).get("download_url", ""),
+    }
+
+
+def _want_name(tiers, want):
+    rows = tiers["tiers"] + (tiers.get("drives") or {}).get("options", [])
+    return "Free Viewer" if want == "viewer" else next((r["name"] for r in rows if r["id"] == want), want)
+
+
+class Numbers:
+    def __init__(self, app):
+        self.app = app
+        self.costs = load_costs()
+        self.per_visitor, self.everyone = RateLimit(60), RateLimit(3000)   # per running copy, per 10 minutes
+        self._cache, self._lock = None, threading.Lock()
+
+    def routes(self):
+        return {("POST", "/api/hit"): self.hit,
+                ("POST", "/api/numbers/link"): self.send_link,
+                ("POST", "/api/numbers/session"): self.open_session,
+                ("GET", "/api/numbers"): self.show,
+                ("POST", "/api/numbers/note"): self.note,
+                ("POST", "/api/numbers/undo"): self.undo}
+
+    # ---- counting ----
+    def count(self, event, ref=""):
+        """One more for today. A count that can't be saved must never stop what somebody came to do."""
+        try:
+            self.app.store.add_stats(day_of(time.time()), event, ref, REFS_A_DAY)
+        except Exception:
+            traceback.print_exc()
+
+    def hit(self, req):
+        body = req.json()
+        event = body.get("event")
+        if (event in HITS and not no_tracking(req.headers) and not BOTS.search(req.headers.get("user-agent", ""))
+                and self.per_visitor.allow(client_ip(req.headers)) and self.everyone.allow("all")):
+            self.count(event, clean_ref(body.get("ref")) if event == "visit" else "")
+        return {"ok": True}
+
+    def app_checked_in(self, req):
+        """The desktop app fetched the list of taken-back keys, which a computer with a key does once a week."""
+        if req.headers.get("user-agent", "").startswith("HandDownDrive"):
+            self.count("app")
+
+    # ---- the owner ----
+    def _refuse(self, status, message):
+        from .app import ApiError
+        raise ApiError(status, message)
+
+    def _owner(self, req):
+        h = req.headers.get("authorization", "")
+        if not (h.lower().startswith("bearer ") and is_owner(self.app.s.session_key, h[7:])):
+            self._refuse(401, "This page needs a fresh link.")
+
+    def send_link(self, req):
+        s, email = self.app.s, str(req.json().get("email") or "").strip().lower()
+        owners = {a.strip().lower() for a in (s.support_email, s.orders_email) if a.strip()}
+        try:
+            if email in owners and self.app.store.once_every("numbers-link", LINK_GAP):
+                self.app.mail.send(email, "Your Hand-Down Drive numbers",
+                                   "Open your numbers page:\n\n" + make_link(s.session_key, s.site_url)
+                                   + "\n\nThe link works for an hour. Didn't ask for it? Nothing to do: only you get it.\n")
+        except Exception:
+            traceback.print_exc()   # the same answer whatever happened, so nobody can test addresses here
+        return {"ok": True}
+
+    def open_session(self, req):
+        if not is_owner(self.app.s.session_key, str(req.json().get("link") or ""), "owner-link"):
+            self._refuse(401, "That link has run out. Ask for a new one below.")
+        return {"token": make_session(self.app.s.session_key)}
+
+    def _raw(self, now):
+        with self._lock:
+            if self._cache and now - self._cache[0] < CACHE_SECONDS:
+                return self._cache[1]
+        store = self.app.store
+        orders, family_keys = store.order_facts()
+        try:
+            waitlist = store.waitlist_facts()
+        except Exception:
+            traceback.print_exc()
+            waitlist = None   # the page says so, and shows the rest
+        raw = {"stats": store.stats(day_of(now - max(RANGES) * 86400)), "orders": orders,
+               "family_keys": family_keys, "waitlist": waitlist, "notes": store.notes()}
+        with self._lock:
+            self._cache = (now, raw)
+        return raw
+
+    def show(self, req):
+        self._owner(req)
+        days = int(req.query.get("days") or 30) if str(req.query.get("days") or 30).isdigit() else 30
+        now = time.time()
+        return summarize(self._raw(now), self.app.s, self.costs, days if days in RANGES else 30, now)
+
+    def note(self, req):
+        self._owner(req)
+        body = req.json()
+        kind, cents = body.get("kind"), body.get("cents")
+        if kind not in NOTES:
+            self._refuse(400, "Pick one of the buttons")
+        note = {"id": f"{int(time.time() * 1000):013d}-{uuid.uuid4().hex[:6]}", "at": int(time.time()), "kind": kind}
+        if kind in MONEY_NOTES:
+            if type(cents) is not int or not 0 <= cents <= 10_000_000:
+                self._refuse(400, "Type an amount in dollars, like 12.50")
+            note["cents"] = cents
+        self.app.store.add_note(note)
+        self._cache = None
+        return {"ok": True, "id": note["id"]}
+
+    def undo(self, req):
+        self._owner(req)
+        self.app.store.delete_note(str(req.json().get("id") or "")[:40])
+        self._cache = None
+        return {"ok": True}

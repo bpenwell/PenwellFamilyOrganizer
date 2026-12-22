@@ -128,6 +128,7 @@ store it). The app side (offline check, the free Viewer lock, the admin override
   * `app.py` routes: tiers, checkout, Stripe webhook, refunds, keys page, family keys, licence checks
   * `licence.py` + `ed25519.py` licence keys; `auth.py` emails and signed page links
   * `store.py` memory / JSON file / DynamoDB
+  * `numbers.py` counting visits and the owner's numbers page
   * `mailer.py` mock outbox / Amazon SES; `emails.py` the email texts
   * `payments.py` mock / Stripe (Checkout Sessions over plain HTTPS, `Stripe-Signature` webhook check)
 * `tools/make_og.py` copies the logo from `brand/` (repository root) into `site/assets/` and redraws `og.png` (link
@@ -154,7 +155,7 @@ send nothing. Page addresses lose their `#fragment` and every query value except
 | --- | --- | --- |
 | `$pageview`, `$pageleave` | every page | address (cleaned), referrer, campaign tags |
 | `waitlist_opened` | a waitlist button (email box opens) | `platform`, `wants` |
-| `waitlist_joined` | server, someone new joined a list | `platform`, `wants` |
+| `waitlist_joined` | server, someone new joined a list | `platform`, `wants`, `ref` |
 | `cta_clicked` | hero and nav Get your key / Join the waitlist buttons | `cta` |
 | `download_clicked` | free Viewer links | `where` |
 | `pricing_viewed` | price section scrolled into view (once a page view) | `presale`, `waitlist` |
@@ -164,11 +165,35 @@ send nothing. Page addresses lose their `#fragment` and every query value except
 | `checkout_failed` | checkout answered with an error | `tier`, `error` |
 | `purchase_completed` | thank-you page once the order is paid (once per order) | `tier`, `revenue`, `currency` |
 | `key_copied` | keys page, Copy key | `tier` |
-| `order_fulfilled` | server, when an order is paid and its key emailed (the count to trust: ad blockers can't hide it) | `tier`, `revenue`, `currency`, `presale`, `repeat_buyer`, `payments` |
+| `order_fulfilled` | server, when an order is paid and its key emailed (the count to trust: ad blockers can't hide it) | `tier`, `revenue`, `currency`, `presale`, `repeat_buyer`, `payments`, `live`, `ref` |
 | `family_key_sent` | server, a buyer sends a family key | `tier`, `keys_used`, `keys_allowed` |
 
 Server events use the order id (or a throwaway id) and never an email or a key. A new payment provider only
 needs to call `App.fulfill(order_id)`, which sends `order_fulfilled`; keep `checkout_started` in `site.js`.
+
+### Your numbers
+
+`/numbers.html` is a private page for the owner: visits, where they came from, the waitlist, orders, drives to ship, and what is left
+after costs against the two margin rules. Nothing links to it and search engines are asked to skip it. To open it:
+
+* `python3 infra/deploy.py numbers` in CloudShell prints a link that works for an hour (also before email is approved), or
+* type the support or orders address on the page, and the link is emailed.
+
+The device then stays signed in for 30 days. To end every sign-in at once, change the session key in AWS (that ends buyers' keys-page
+links too; they can ask for new ones). `python website/dev_server.py --sample` shows the page with made-up numbers.
+
+* **Visits** are our own totals, one database item per day: no cookies, addresses or ids. Someone who comes back is counted again.
+  `POST /api/hit` takes only `visit`, `pricing`, `buy`, `waitbox` and `download`, and skips robots and anyone with Do Not Track or
+  Global Privacy Control. PostHog carries on beside it.
+* **Links you post** can end in `?ref=name` (small letters, digits and dashes, up to 20). The name is kept with a sign-up and an order,
+  so the page can say which link sold something. The first 40 names a day are kept apart.
+* **Money** counts live, paid orders only, without sales tax. Test cards and refunds never count; a refund takes off Stripe's fee.
+  Part refunds made in Stripe aren't seen. Costs are in [`backend/costs.json`](backend/costs.json), which the margin test reads too.
+* **The log** (questions, phone imports that worked or failed, ad money, the AWS bill) is what you type in: the app reports nothing back.
+* The API answers with totals only, and its access to the waitlist table leaves emails out.
+
+Cost: each event is one small database write. 100,000 visits with three events each is 300,000 to 600,000 write units, about 20 to 40
+cents at DynamoDB's on-demand price as we know it ($0.625 a million; check the AWS price page). A normal month costs under a cent.
 
 ### Stripe
 

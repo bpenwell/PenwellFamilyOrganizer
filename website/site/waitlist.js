@@ -37,7 +37,7 @@
     try {
       const r = await fetch("/api/waitlist", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ platform, wants, email: q("#wait-email").value, consent: q("#wait-consent").checked,
-          website: q("#wait-website").value }) });
+          website: q("#wait-website").value, ref: window.kRef ? kRef() : "" }) });
       const data = await r.json();
       if (!r.ok) throw new Error(data.error || "Something went wrong on our side. Please try again in a minute.");
       msg.className = "msg good";

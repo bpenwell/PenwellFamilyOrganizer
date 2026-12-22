@@ -8,6 +8,7 @@
                                       restarts the API. Run it again to switch Stripe from test mode to live.
     python3 infra/deploy.py check     what's still left before taking real orders; changes nothing
     python3 infra/deploy.py ai        saves the Anthropic API key for Hand-Down Drive cloud tagging (optional)
+    python3 infra/deploy.py numbers   a private link to your numbers page: visits, sign-ups, orders, what's left
 
 Each step is safe to run again: it only does what isn't done yet (`stripe` asks before replacing anything).
 Secrets go straight into SSM Parameter Store; the only one shown is the licence signing key, which you must
@@ -352,6 +353,17 @@ def cmd_ai(a):
     restart_api(s, stack_outputs(s).get("ApiFunctionName"))
 
 
+def cmd_numbers(a):
+    from kinshelf_web.numbers import make_link
+    s = aws_session()
+    key = parameters(s.client("ssm"), prefix_of(load_context()), ["session-key"]).get("session-key", "")
+    site = stack_outputs(s).get("SiteUrlOut", "")
+    if not key or not site:
+        die("The site isn't set up yet: run `python3 infra/deploy.py check` to see what's left.")
+    print("Open this within an hour, on the device you want to see the numbers on. It stays signed in there for 30 days.\n"
+          f"Don't share it: anyone who opens it sees your sales.\n\n  {make_link(key, site)}")
+
+
 def cmd_check(a):
     from preflight import problems
     todo = problems()
@@ -399,10 +411,10 @@ def cmd_check(a):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("command", choices=["setup", "secrets", "stripe", "check", "ai"])
+    ap.add_argument("command", choices=["setup", "secrets", "stripe", "check", "ai", "numbers"])
     a = ap.parse_args(argv)
     return {"setup": cmd_setup, "secrets": cmd_secrets, "stripe": cmd_stripe, "check": cmd_check,
-            "ai": cmd_ai}[a.command](a)
+            "ai": cmd_ai, "numbers": cmd_numbers}[a.command](a)
 
 
 if __name__ == "__main__":
