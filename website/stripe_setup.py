@@ -97,7 +97,8 @@ def ensure_webhook(http, url, new_secret=False):
 
 
 def ask_secret_key(mode_hint=""):
-    print("Stripe secret key: Stripe Dashboard > Developers > API keys > Secret key"
+    print("Stripe full-access secret key: in a sandbox, API keys > the secret key it comes with; for real sales,\n"
+          "API keys > Create secret key > Full access (delete it in Stripe afterwards)"
           + (f" ({mode_hint})" if mode_hint else "") + ". Used for this run only, never saved.")
     key = getpass.getpass("  sk_…: ").strip()
     if not key.startswith("sk_"):
