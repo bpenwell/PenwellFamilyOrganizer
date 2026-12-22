@@ -23,6 +23,8 @@ def app_url(env, monkeypatch):  # noqa: F811
     from familyphotos import server as srv_mod
 
     monkeypatch.setenv("FAMILYPHOTOS_NO_UPDATE_CHECK", "1")
+    # A test before this one may have looked for updates and found one: the Manage tab would glow here.
+    monkeypatch.setattr(srv_mod.updater, "UPDATER", srv_mod.updater.Updater())
     d = drives.list_drives()[0]
     lib = Library.create(d["root"], os.path.join(d["root"], drives.LIB_DIR), "Test", d["volume_id"], "drive")
     scan(lib)

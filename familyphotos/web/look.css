@@ -283,8 +283,5 @@ button.tool-card.shine { border: 2px solid var(--accent); }
   .shine::after { display: none; }
 }
 
-/* ---------------------------------------------------------------- info hovers: a small ⓘ that explains a page or a control */
-.info-tip { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 18px; height: 18px;
-  margin: 0 4px; vertical-align: middle; border-radius: 50%; border: 1.5px solid var(--line-strong); color: var(--muted); background: var(--card);
-  font: italic 700 11px/1 var(--serif); cursor: help; }
-.info-tip:hover, .info-tip:focus-visible { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); outline: none; }
+/* the small ⓘ (manage.css has the rest) */
+.info-tip:hover, .info-tip:focus-visible, .info-tip.show { color: var(--accent-ink); background: var(--accent); }

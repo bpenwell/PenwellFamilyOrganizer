@@ -817,7 +817,7 @@ class Deleter:
             state = "failed"
         finally:
             n = self.result[{"delete": "deleted", "archive": "archived", "restore": "restored"}[self.action]]
-            self.ctl.finish(state, f"{ACTIONS[self.action][1]} {n:,} files")
+            self.ctl.finish(state, f"{ACTIONS[self.action][1]} {diag.n_of(n, 'file')}")
             self.lib.close()
 
 

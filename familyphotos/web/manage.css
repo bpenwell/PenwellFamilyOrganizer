@@ -5,12 +5,13 @@
   margin-left: 6px; border-radius: 50%; border: 1.5px solid var(--line-strong); color: var(--muted); background: transparent;
   font: italic 700 11px/1 Georgia, serif; cursor: help; vertical-align: middle; letter-spacing: 0; text-transform: none; }
 .info-tip:hover, .info-tip:focus-visible, .info-tip.show { border-color: var(--accent); color: var(--accent-deep); outline: none; }
-.info-tip::after { content: attr(data-tip); position: absolute; z-index: 60; left: var(--tip-left, -8px); bottom: calc(100% + 8px); box-sizing: border-box;
-  width: max-content; max-width: min(300px, 100vw - 24px); padding: 9px 12px; border-radius: 6px; background: var(--ink); color: var(--bg);
+.info-tip::after { content: attr(data-tip); display: none; position: absolute; z-index: 60; left: var(--tip-x, 0); bottom: calc(100% + 8px);
+  box-sizing: border-box; width: max-content; max-width: min(304px, calc(100vw - 16px)); padding: 9px 12px; border-radius: 6px; background: var(--ink); color: var(--bg);
   font: 400 13px/1.4 system-ui, sans-serif; font-style: normal; text-align: left; white-space: normal; box-shadow: 0 6px 18px rgba(0,0,0,.25);
-  display: none; pointer-events: none; }  /* not only invisible: near the edge it made the page scroll sideways */
-.info-tip.below::after { bottom: auto; top: calc(100% + 8px); }
+  pointer-events: none; }
+/* not in the page at all until it's asked for: hidden bubbles near the right edge made the whole page scroll sideways */
 .info-tip:hover::after, .info-tip:focus-visible::after, .info-tip.show::after { display: block; }
+.info-tip.below::after { bottom: auto; top: calc(100% + 8px); }
 
 .manage-head { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
 .manage-head .manage-sub { margin: 0; }

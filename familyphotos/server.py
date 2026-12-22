@@ -158,6 +158,10 @@ def open_library(volume_id: str) -> dict:
         raise ApiError(404, "That drive isn't connected any more. Press Refresh.")
     if not d["library"]:
         return {"needs_scan": True, "drive": d}
+    if d["read_only"] and (d.get("library_info") or {}).get("stored_on") != "computer":
+        raise ApiError(409, "This drive is locked against changes, and Hand-Down Drive has to save a little on it to open "
+                            "your library. Look for a small lock switch on the drive or its adapter, turn it off, "
+                            "plug the drive in again, then press Open.")
     with STATE.lock:
         if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
             raise ApiError(409, "A scan is running. Wait for it to finish or stop it first.")
@@ -1156,7 +1160,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self.headers.get("X-Family-Photos") != "1":
                     raise ApiError(403, "Open Hand-Down Drive to do this.")
                 body = self._body()
-                if not licensing.allowed(path):  # the free Viewer looks; organizing needs a key (licensing.py)
+                if not licensing.allowed(path, body):  # the free Viewer looks; organizing needs a key (licensing.py)
                     return self._json({"error": licensing.NEEDED, "licence_needed": True}, 402)
                 USER_CHANGES[0] += 1  # (and again once it's saved) slow answers kept during jobs are stale now
                 with jobs.user_action(), _bump_after():  # background jobs hold back while the family's change is saved

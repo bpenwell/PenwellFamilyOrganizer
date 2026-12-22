@@ -841,8 +841,8 @@ class FaceJob:
             g = cluster_all(lib, self._cancel)
             self.state = "done"
             lib.meta_set(EDITS_KEY, 0)
-            self.message = (f"Checked {self.done:,} photos and found {self.faces:,} new faces. "
-                            f"{m['auto']:,} faces matched to people you've named, {g:,} groups to name.")
+            self.message = (f"Checked {diag.n_of(self.done, 'photo')} and found {diag.n_of(self.faces, 'new face')}. "
+                            f"{diag.n_of(m['auto'], 'face')} matched to people you've named, {diag.n_of(g, 'group')} to name.")
         except Exception as e:
             self.state = "error"
             self.error_id = diag.record("Face finding", e)

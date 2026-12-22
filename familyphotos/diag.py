@@ -96,7 +96,7 @@ def _where(tid: int | None) -> list[str]:
 def _job_name(stack: list[str]) -> str:
     for line in reversed(stack):
         for mod, label in (("faces.py", "Face finding"), ("scanner.py", "Scan"), ("dupes.py", "Duplicates / delete"),
-                           ("blur.py", "Blur check"), ("posters.py", "Video previews"), ("transcribe.py", "Tape transcription"),
+                           ("blur.py", "Blur check"), ("posters.py", "Video previews"), ("transcribe.py", "Speech to text"),
                            ("claude_tags.py", "AI tags import"), ("thumbcache.py", "Previews"),
                            ("server.py", "Your change in the app")):
             if f"familyphotos/{mod}" in line:
@@ -236,6 +236,11 @@ def is_lock_error(e: BaseException) -> bool:
     return isinstance(e, sqlite3.OperationalError) and ("locked" in str(e) or "busy" in str(e))
 
 
+def n_of(n: int, one: str, many: str | None = None) -> str:
+    """"1 file", "2,300 files": a count with the right word, for messages the family reads."""
+    return f"{n:,} {one if n == 1 else many or one + 's'}"
+
+
 def plain(e: BaseException, fallback: str = "Something unexpected went wrong. Try again in a moment.") -> str:
     """An error as a sentence for the family. The app's own messages are already plain; anything from Python,
     Windows or a library is translated. The full error belongs in `record`, for Copy error details."""
@@ -249,6 +254,17 @@ def plain(e: BaseException, fallback: str = "Something unexpected went wrong. Tr
     logging.getLogger("familyphotos").info("shown in plain words: %s: %s", type(e).__name__, text)
     if is_lock_error(e):
         return "Your library was busy saving something else. " + explain_lock()
+    if isinstance(e, sqlite3.Error):  # saving to the library file on the drive
+        low = text.lower()
+        if "disk is full" in low:
+            return "There isn't enough free space on the drive."
+        if "readonly" in low or "read-only" in low:
+            return "The drive is locked against changes, so this wasn't saved."
+        if "malformed" in low or "not a database" in low:
+            return ("Your library's own file on the drive looks damaged. Your photos are fine. "
+                    "Open Manage › Report a problem before changing anything else.")
+        if "disk i/o" in low or "unable to open" in low:
+            return "The drive had trouble saving. Check that it's plugged in, then try again."
     if isinstance(e, urllib.error.HTTPError):
         return "The website it needs didn't answer the way it should. Try again later."
     if isinstance(e, (urllib.error.URLError, ConnectionError, TimeoutError, socket.gaierror)):

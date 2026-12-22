@@ -466,3 +466,13 @@ def test_ui_three_ways_consent_and_a_run(lib, monkeypatch):
         srv.server_close()
         ai_tags.stop_and_wait()
         srv_mod.STATE.__init__()
+
+
+def test_starting_with_nothing_to_tag_says_so(lib, monkeypatch):
+    monkeypatch.setattr(ai_tags, "URLOPEN", FakeAnthropic())
+    use_own_key()
+    st, _ = run_job(lib)
+    left = lib.conn().execute("SELECT COUNT(*) FROM photo_tags WHERE status='review'").fetchone()[0]
+    assert f"{left:,} waiting" in st["message"]  # the same number the page over there shows
+    st, _ = run_job(lib)
+    assert st["message"] == "Every event already has tags."

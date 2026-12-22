@@ -721,7 +721,7 @@ class Reorganizer:
                 raise CantReorganize("That preview was already used. Make a new one to move more photos.")
             self.items = self.plan["moves"]
         self.stop = threading.Event()
-        self.ctl = jobs.Job("reorganize", "Putting folders back" if undo else "Reorganizing folders",
+        self.ctl = jobs.Job("reorganize", "Putting folders back" if undo else "Sorting into folders",
                             stop=self.stop, unit="files")
         self.ctl.total = len(self.items)
         self.result = {"run": self.run_id, "undo": undo, "moved": 0, "errors": [], "changed": 0}
@@ -755,7 +755,7 @@ class Reorganizer:
             if self.stop.is_set():
                 state = "stopped"
         except Exception as e:  # noqa: BLE001
-            self.result["error_id"] = diag.record("Reorganizing folders", e)
+            self.result["error_id"] = diag.record("Sorting into folders", e)
             self._fail("", diag.plain(e))
             state = "failed"
         finally:
@@ -772,7 +772,7 @@ class Reorganizer:
             except (CantReorganize, OSError):
                 pass  # the undo lines are what count; the plan file only remembers how it went
             word = "Put back" if self.undo else "Moved"
-            self.ctl.finish(state, f"{word} {self.result['moved']:,} files")
+            self.ctl.finish(state, f"{word} {diag.n_of(self.result['moved'], 'file')}")
             self.lib.close()
 
     # -- forwards
