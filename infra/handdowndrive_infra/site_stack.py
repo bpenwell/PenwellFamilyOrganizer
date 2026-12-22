@@ -134,6 +134,7 @@ class HandDownDriveSiteStack(cdk.Stack):
                 "KINSHELF_WAITLIST_TABLE": waitlist_table.table_name,
                 "KINSHELF_MAIL": "ses",
                 "KINSHELF_MAIL_FROM": mail_from,
+                "KINSHELF_REPLY_TO": ctx("supportEmail"),
                 "KINSHELF_PAYMENTS": "stripe",
                 # not secret: which Stripe products the plans sell, and Stripe Tax on or off
                 "STRIPE_PRODUCTS": stripe_products,

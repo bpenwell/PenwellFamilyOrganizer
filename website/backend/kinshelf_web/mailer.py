@@ -26,20 +26,22 @@ class Outbox:
 
 
 class Ses:
-    def __init__(self, sender):
+    def __init__(self, sender, reply_to=""):
         import boto3
         self.client = boto3.client("sesv2")
         self.sender = sender
+        self.reply_to = reply_to   # the emails say "just reply", and the sender address has no inbox of its own
 
     def send(self, to, subject, text):
         self.client.send_email(
             FromEmailAddress=self.sender,
             Destination={"ToAddresses": [to]},
+            **({"ReplyToAddresses": [self.reply_to]} if self.reply_to else {}),
             Content={"Simple": {"Subject": {"Data": subject, "Charset": "UTF-8"},
                                 "Body": {"Text": {"Data": text, "Charset": "UTF-8"}}}})
 
 
 def make_mailer(settings):
     if settings.mail == "ses":
-        return Ses(settings.mail_from)
+        return Ses(settings.mail_from, settings.reply_to)
     return Outbox(settings.outbox_dir)

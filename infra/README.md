@@ -52,6 +52,7 @@ Settings in `cdk.json` › `context` (or `-c key=value`), none secret:
   domain with DNS elsewhere: `certificateArn` (ACM, us-east-1) instead of `hostedZoneId`, records by hand. The ARN
   contains the AWS account id and this repo is public, so prefer `hostedZoneId`.
 * `mailFrom` / `mailDomain`: only needed without `hostedZoneId` (then `hello@<domainName>`).
+* `supportEmail`: where replies to the key emails go (the address on the legal pages).
 * `stripeProducts`: the Stripe product ids per plan. They stay `kinshelf_personal` / `kinshelf_family`:
   Stripe product ids can't be renamed, and buyers only see the product names (Hand-Down Drive Personal / Family).
   `stripeAutomaticTax`: `true` once a tax registration is added in Stripe Tax.

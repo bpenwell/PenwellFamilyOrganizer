@@ -4,6 +4,7 @@
     "ssmPrefix": "/handdowndrive",
     "mailFrom": "",
     "mailDomain": "",
+    "supportEmail": "benpenwell@gmail.com",
     "domainName": "handdowndrive.com",
     "certificateArn": "",
     "hostedZoneId": "Z0492554MK86IU7IYS7U",

@@ -157,3 +157,8 @@ def test_cloud_tagging_settings_and_time():
     dist = list(t.find_resources("AWS::CloudFront::Distribution").values())[0]["Properties"]["DistributionConfig"]
     api = [o for o in dist["Origins"] if o.get("CustomOriginConfig") and o.get("OriginCustomHeaders")][0]
     assert api["CustomOriginConfig"]["OriginReadTimeout"] == 60
+
+
+def test_replies_go_to_the_support_address():
+    make(supportEmail="help@example.com").has_resource_properties("AWS::Lambda::Function", {
+        "Environment": {"Variables": Match.object_like({"KINSHELF_REPLY_TO": "help@example.com"})}})
