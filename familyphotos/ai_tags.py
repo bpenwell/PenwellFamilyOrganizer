@@ -159,6 +159,7 @@ def preview(lib: Library) -> dict:
                             % ",".join("?" * len(chunk)), chunk).fetchone()[0]
     return {"events": len(evs), "photos": photos,
             "sends": ["small previews (about 512 pixels, like the grid's)", "folder and file names", "dates",
+                      "where a photo was taken, when the photo file says so (its GPS location)",
                       "tags you already have", "stories you wrote", "names and birth dates of people already tagged",
                       "places you taught with This is…"],
             "never": ["your full-size photos or videos", "hidden or archived photos", "faces for recognition",

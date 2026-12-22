@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import (__version__, ai_tags, bestshot, blur, changelog, claude_tags, crop, datefix, diag, drives, dupes, faces, inventory, jobs, licensing, livephotos, merge,
-               metadata, paths, people, portable, posters, search, sharpen, thumbcache, transcribe, updater, vault, videos)
+               metadata, paths, people, portable, posters, search, sharpen, snapshots, thumbcache, transcribe, updater, vault, videos)
 from .catalog import Library
 from .scanner import ScanJob
 
@@ -32,6 +32,7 @@ class AppState:
         self.posters = None
         self.looks = None
         self.sharp = None
+        self.keeper = None  # snapshots.Keeper
         self.bestshot = None
         self.bestshot_at = 0.0
         self.sharpening = None
@@ -87,6 +88,8 @@ class ApiError(Exception):
 
 
 STATE = AppState()
+# shop links from a drive someone was given say so (licensing.shop_link)
+licensing.handed_down = lambda: bool(STATE.lib and STATE.lib.info.get("cloned_from"))
 
 
 def drive_gone(lib: Library) -> bool:
@@ -118,7 +121,8 @@ def reconnect_drive() -> bool:
         if not found:
             return False
         try:
-            open_library(found["volume_id"])
+            if not open_library(found["volume_id"]).get("opened"):
+                return False
         except ApiError:
             return False
         import logging
@@ -133,8 +137,7 @@ def open_home_drive() -> str | None:
         return None
     try:
         vid = portable.home_volume_id()
-        if vid:
-            open_library(vid)
+        if vid and open_library(vid).get("opened"):
             return vid
     except Exception:
         pass
@@ -152,7 +155,27 @@ def _stop_imports_for(lib_dir: str) -> None:
         STATE.phone_import.stop.set()
 
 
-def open_library(volume_id: str) -> dict:
+def damaged_library(d: dict, can_open: bool = False) -> dict:
+    """The answer to "open this drive" when the library's file is damaged: what the family can do about it."""
+    return {"damaged": True, "can_open": can_open, "drive": d, "copies": snapshots.copies(d["library"])}
+
+
+def look_for_first_photos(lib: Library) -> bool:
+    """An empty library was opened (a new drive, most likely) and there are photos on it now: scan by itself."""
+    if lib.conn().execute("SELECT 1 FROM photos WHERE kind!='document' LIMIT 1").fetchone():
+        return False
+    look = ScanJob(Library(lib.drive_root, lib.lib_dir), include_documents=False)
+    limit = threading.Timer(3, look.cancel)  # opening stays quick whatever is on the drive
+    limit.daemon = True
+    limit.start()
+    try:
+        return next(look._walk(""), None) is not None
+    finally:
+        limit.cancel()
+
+
+def open_library(volume_id: str, anyway: bool = False) -> dict:
+    """Open a drive's library. `anyway`: a part of its file is damaged, but it opens (snapshots.SUSPECT)."""
     d = drives.get_drive(volume_id)
     if not d:
         raise ApiError(404, "That drive isn't connected any more. Press Refresh.")
@@ -162,6 +185,26 @@ def open_library(volume_id: str) -> dict:
         raise ApiError(409, "This drive is locked against changes, and Hand-Down Drive has to save a little on it to open "
                             "your library. Look for a small lock switch on the drive or its adapter, turn it off, "
                             "plug the drive in again, then press Open.")
+    probe = None
+    try:
+        probe = snapshots.probe(d["library"])
+        if d["library"] in snapshots.SUSPECT and not anyway:
+            return damaged_library(d, can_open=True)
+        return _open_library(d)
+    except sqlite3.DatabaseError as e:
+        if not snapshots.is_damage(e):
+            raise
+        diag.record("Opening the library", e)
+        snapshots.SUSPECT.add(d["library"])
+        if STATE.lib and STATE.lib.lib_dir == d["library"]:
+            close_library()
+        return damaged_library(d)
+    finally:
+        if probe is not None:
+            probe.close()
+
+
+def _open_library(d: dict) -> dict:
     with STATE.lock:
         if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
             raise ApiError(409, "A scan is running. Wait for it to finish or stop it first.")
@@ -173,6 +216,7 @@ def open_library(volume_id: str) -> dict:
         STATE.drive = d
         try:  # a hide the app was closed in the middle of: wipe what it didn't get to
             vault.finish_wipes(STATE.lib)
+            snapshots.tidy(STATE.lib)
         except (OSError, sqlite3.Error):
             pass
         if STATE.warmer:
@@ -188,6 +232,7 @@ def open_library(volume_id: str) -> dict:
             STATE.sharp.stop.set()
         STATE.sharp = blur.Scorer(STATE.lib, busy=STATE.scanning).start()
         _start_bestshot(STATE.lib)
+        _start_keeper(STATE.lib)
         if STATE.transcribe:
             STATE.transcribe.halt()
             STATE.transcribe = None
@@ -197,9 +242,98 @@ def open_library(volume_id: str) -> dict:
     claude_tags.refresh(STATE.lib)
     portable.note_running(STATE.lib, d)
     s = paths.settings()
-    s["last_volume_id"] = volume_id
+    s["last_volume_id"] = d["volume_id"]
     paths.save_settings(s)
-    return {"opened": True, "library": STATE.lib.describe(), "drive": d}
+    out = {"opened": True, "library": STATE.lib.describe(), "drive": d}
+    try:
+        if look_for_first_photos(STATE.lib):
+            start_scan({})
+            out["scanning"] = True
+    except (ApiError, OSError):
+        pass
+    return out
+
+
+def _start_keeper(lib: Library) -> None:
+    """The daily spare copy of the catalog (snapshots.py) waits while photos are read, moved or hidden."""
+    if STATE.keeper:
+        STATE.keeper.stop.set()
+    STATE.keeper = snapshots.Keeper(lib, busy=lambda: bool(STATE.moving_files())).start()
+
+
+def close_library() -> None:
+    """Stop everything that works on the open library and let go of its drive."""
+    with STATE.lock:
+        for job in (STATE.warmer, STATE.posters, STATE.looks, STATE.sharp, STATE.bestshot, STATE.sharpening, STATE.keeper):
+            if job:
+                job.stop.set()
+        if STATE.transcribe:
+            STATE.transcribe.halt()
+        ai_tags.halt()
+        if STATE.wifi:
+            STATE.wifi.stop("closed", wait=False)
+        # the jobs that work on the library's files stop between files too: left running, they kept saving
+        # to a library the page shows as closed and blocked the same jobs on the next drive
+        if STATE.faces and STATE.faces.active:
+            STATE.faces.ctl.halt()
+        if STATE.scan:
+            STATE.scan.cancel()
+        for job in (STATE.deleting, STATE.vault_job, STATE.reorganizing, STATE.phone_import, STATE.cloning):
+            if job:
+                job.stop.set()
+        STATE.warmer = STATE.posters = STATE.transcribe = STATE.wifi = STATE.keeper = None
+        STATE.phone_listers = {}
+        if STATE.lib:
+            STATE.lib.release()
+        STATE.lib = STATE.drive = None
+        vault.SESSION.lock_all()
+
+
+def repair_library(body: dict) -> dict:
+    """A damaged library, from the drive list: put a spare copy in its place, or start it over with a scan.
+    Only when it really is damaged; the damaged file is set aside, never deleted."""
+    d = drives.get_drive(str(body.get("volume_id") or ""))
+    if not d or not d["library"]:
+        raise ApiError(404, "That drive isn't connected any more. Plug it in and try again.")
+    lib_dir = d["library"]
+    if lib_dir not in snapshots.SUSPECT:
+        raise ApiError(409, "This library opens fine, so there is nothing to put right.")
+    if body.get("confirm") is not True:
+        raise ApiError(400, "Confirm it first.")
+    busy = STATE.moving_files()
+    if busy:
+        raise ApiError(409, busy)
+    if STATE.lib and STATE.lib.lib_dir == lib_dir:
+        close_library()
+    try:
+        if body.get("copy"):
+            snapshots.restore(lib_dir, str(body["copy"]))
+            return open_library(d["volume_id"])
+        snapshots.start_over(lib_dir)
+        lib = Library(d["root"], lib_dir)
+        snapshots.bring_back_stories(lib)
+        lib.close()
+        start_scan({"volume_id": d["volume_id"]})
+        return {"scanning": True, "drive": d}
+    except snapshots.CantRestore as e:
+        raise ApiError(409, str(e))
+
+
+def open_drive_folder() -> dict:
+    """Show the open drive in this computer's own file window, to copy photos in."""
+    lib = STATE.require_lib()
+    try:
+        if sys.platform == "win32":
+            os.startfile(lib.drive_root)  # noqa: S606 (the drive that's open, never a path from the page)
+        else:
+            import subprocess
+
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", lib.drive_root],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        diag.record("Opening the drive's folder", e)
+        raise ApiError(409, "Couldn't open the drive for you. Open it from the Files window on this computer.")
+    return {"ok": True}
 
 
 def start_scan(body: dict) -> dict:
@@ -218,13 +352,15 @@ def start_scan(body: dict) -> dict:
             if location == "drive" and d["read_only"]:
                 raise ApiError(400, "This drive is locked against changes, so choose 'On this computer only'.")
             lib_dir = os.path.join(d["root"], drives.LIB_DIR) if location == "drive" else drives.local_library_dir(d["volume_id"])
-            lib = Library.create(d["root"], lib_dir, body.get("name") or d["label"] or "Family Photos", d["volume_id"], location)
+            lib = Library.create(d["root"], lib_dir, body.get("name") or drives.library_name(d["label"]), d["volume_id"], location)
         else:
             lib = Library(d["root"], lib_dir)
         _stop_imports_for(lib_dir)
         if STATE.lib and STATE.lib is not lib:
             STATE.lib.release()
         STATE.lib, STATE.drive = lib.hold(), d
+        if not STATE.keeper or STATE.keeper.lib.lib_dir != lib_dir:  # a new library is never "opened"
+            _start_keeper(lib)
         folders = [f for f in (body.get("folders") or []) if isinstance(f, str)]
         if STATE.faces and STATE.faces.active:  # one writer at a time; faces pick up again after the scan
             STATE.faces.ctl.halt()  # not Stop: face finding carries on after the scan
@@ -519,10 +655,9 @@ def clone_info(again: bool = False) -> dict:
     from . import clone
 
     lib = STATE.require_lib()
-    site = licensing.site_url()
     copying = bool(STATE.cloning and STATE.cloning.running())
     return {"targets": clone.targets(lib), "estimate": None if copying else clone.estimate(lib, again),
-            "shop_url": f"{site}/#drives" if site else None,
+            "shop_url": licensing.shop_link("drives"),
             "busy": None if copying else STATE.moving_files(scan=False),
             "job": STATE.cloning.status() if STATE.cloning else None}
 
@@ -1116,6 +1251,12 @@ class Handler(BaseHTTPRequestHandler):
         host = (self.headers.get("Host") or "").split(":")[0]
         return host in ("127.0.0.1", "localhost")
 
+    def end_headers(self):
+        # another website can't show the app in a frame or load the family's photos; the app's own frames (PDFs) can
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        super().end_headers()
+
     def _send(self, status: int, body: bytes, ctype: str, extra: dict | None = None):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
@@ -1224,6 +1365,8 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception as e:
+            if snapshots.is_damage(e) and STATE.lib is not None:
+                snapshots.SUSPECT.add(STATE.lib.lib_dir)  # the page offers a spare copy (snapshots.py)
             eid = diag.record(f"{method} {self.path.split('?')[0]}", e)
             msg = diag.plain(e)
             try:
@@ -1253,6 +1396,8 @@ class Handler(BaseHTTPRequestHandler):
                 "library": library_summary(STATE.lib) if STATE.lib and not gone else None,
                 "drive": STATE.drive,
                 "scan": STATE.scan.status() if STATE.scan else None,
+                "damaged": bool(STATE.lib) and STATE.lib.lib_dir in snapshots.SUSPECT,
+                "support_email": diag.SUPPORT_EMAIL,
                 "last_volume_id": paths.settings().get("last_volume_id"),
             })
         if path == "/api/licence":
@@ -1478,7 +1623,11 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/ai/"):
             return self._ai_post(path, body)
         if path == "/api/open":
-            return self._json(open_library(body.get("volume_id", "")))
+            return self._json(open_library(body.get("volume_id", ""), anyway=body.get("anyway") is True))
+        if path == "/api/library/repair":
+            return self._json(repair_library(body))
+        if path == "/api/drive-folder":
+            return self._json(open_drive_folder())
         if path == "/api/portable/copy":
             lib = STATE.require_lib()
             try:
@@ -1715,30 +1864,7 @@ class Handler(BaseHTTPRequestHandler):
             lib = STATE.require_lib()
             return self._json(claude_tags.cleanup_legacy(lib, apply=bool(body.get("apply"))))
         if path == "/api/close":
-            with STATE.lock:
-                for job in (STATE.warmer, STATE.posters, STATE.looks, STATE.sharp, STATE.bestshot, STATE.sharpening):
-                    if job:
-                        job.stop.set()
-                if STATE.transcribe:
-                    STATE.transcribe.halt()
-                ai_tags.halt()
-                if STATE.wifi:
-                    STATE.wifi.stop("closed", wait=False)
-                # the jobs that work on the library's files stop between files too: left running, they kept saving
-                # to a library the page shows as closed and blocked the same jobs on the next drive
-                if STATE.faces and STATE.faces.active:
-                    STATE.faces.ctl.halt()
-                if STATE.scan:
-                    STATE.scan.cancel()
-                for job in (STATE.deleting, STATE.vault_job, STATE.reorganizing, STATE.phone_import, STATE.cloning):
-                    if job:
-                        job.stop.set()
-                STATE.warmer = STATE.posters = STATE.transcribe = STATE.wifi = None
-                STATE.phone_listers = {}
-                if STATE.lib:
-                    STATE.lib.release()
-                STATE.lib = STATE.drive = None
-                vault.SESSION.lock_all()
+            close_library()
             return self._json({"ok": True})
         if path == "/api/scan":
             return self._json(start_scan(body))
@@ -2433,7 +2559,7 @@ def restart_into(new_exe: str) -> None:
         if STATE.warmer:
             STATE.warmer.stop.set()
             STATE.warmer = None
-        for job in (STATE.posters, STATE.looks, STATE.sharp, STATE.bestshot, STATE.sharpening):
+        for job in (STATE.posters, STATE.looks, STATE.sharp, STATE.bestshot, STATE.sharpening, STATE.keeper):
             if job:
                 job.stop.set()
         if STATE.transcribe:
@@ -2464,7 +2590,7 @@ def restart_into(new_exe: str) -> None:
               STATE.deleting and STATE.deleting.thread, STATE.reorganizing and STATE.reorganizing.thread,
               STATE.phone_import and STATE.phone_import.thread, STATE.vault_job and STATE.vault_job.thread,
               STATE.sharpening and STATE.sharpening.thread, ai_tags.RUNNER and ai_tags.RUNNER.thread,
-              STATE.cloning and STATE.cloning.thread]:
+              STATE.cloning and STATE.cloning.thread, STATE.keeper and STATE.keeper.thread]:
         if t is not None and t.is_alive():
             t.join(10)
     with STATE.lock:

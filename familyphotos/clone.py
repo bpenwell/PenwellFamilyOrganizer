@@ -69,7 +69,7 @@ SYSTEM_FILES = SKIP_FILES | {"pagefile.sys", "hiberfil.sys", "swapfile.sys", "bo
                              "ntldr", "ntdetect.com", "boot.ini", "io.sys", "msdos.sys", "autorun.inf"}
 APP_FILES = {n.lower() for n in (portable.EXE_NAME,) + portable.OLD_NAMES}
 # inside _PhotoLibrary: what stays behind
-LIB_SKIP = {"vault", "backups", "deleted", "plans", "archive", "claude-work"}
+LIB_SKIP = {"vault", "backups", "deleted", "plans", "archive", "claude-work", "snapshots"}
 CATALOG_FILES = {"catalog.sqlite", "catalog.sqlite-wal", "catalog.sqlite-shm", "library.json", IN_PROGRESS, WROTE,
                  "inventory.csv"}  # a survey's list of every file on the drive, family or not
 

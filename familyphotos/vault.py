@@ -474,7 +474,7 @@ def _forget_previews(lib: Library, thumb: str | None, face_ids: list[int]) -> No
 # --------------------------------------------------------------------------- hide
 def hide_one(lib: Library, key: bytes, pid: int) -> dict:
     """Seal one photo into the vault and take it out of the library. Returns {"entry", "path", "size"}."""
-    from . import lineage
+    from . import lineage, snapshots
 
     c = lib.conn()
     ensure_schema(c)
@@ -515,6 +515,15 @@ def hide_one(lib: Library, key: bytes, pid: int) -> dict:
             seal_file(key, p, os.path.join(folder, f"extra-{n}"), f"{entry}/extra-{n}")
             extra_meta.append({"file": f"extra-{n}", "lib_rel": os.path.relpath(p, lib.lib_dir).replace(os.sep, "/")})
 
+        # damaged library files that were set aside name the photo too: kept, but sealed (snapshots.py)
+        aside = snapshots.aside_files(lib.lib_dir)
+        for p in aside:
+            label = "kept/" + os.path.basename(p)
+            sealed = os.path.join(vault_dir(lib), *label.split("/"))
+            _, asha = seal_file(key, p, sealed, label)
+            if _sha_of_sealed(key, sealed, label) != asha:
+                raise VaultError("The locked copy didn't come out right, so the photo was left where it was. Try again.")
+
         lineage.record(lib, pid, "hide", "", commit=False)  # stays with the photo, inside the vault
         tables = {}
         for t in _photo_tables(c):
@@ -548,9 +557,11 @@ def hide_one(lib: Library, key: bytes, pid: int) -> dict:
                   " AND status NOT IN ('missing','archived')) WHERE id=?", (r["event_id"], r["event_id"]))
     drive_rel = lambda p: os.path.relpath(p, lib.drive_root).replace(os.sep, "/")  # noqa: E731
     to_wipe = [r["path"]] + ([drive_rel(thumb_abs)] if has_thumb else []) + [drive_rel(p) for p in extras]
-    to_wipe += comps + [drive_rel(p) for p in livephotos.cached_clips(lib, pid)]
+    to_wipe += [drive_rel(p) for p in aside] + comps + [drive_rel(p) for p in livephotos.cached_clips(lib, pid)]
     c.executemany("INSERT OR IGNORE INTO vault_wipe(path, at) VALUES (?,?)", [(p, now()) for p in to_wipe])
+    mark = snapshots.new_mark(c)  # the catalog's spare copies still have this photo's rows
     c.commit()
+    snapshots.drop(lib, mark)
     for rel in to_wipe:
         if wipe(lib.abs_path(rel)):
             c.execute("DELETE FROM vault_wipe WHERE path=?", (rel,))

@@ -17,3 +17,40 @@ main.hero .hero-strip { width: 100%; margin-top: 22px; text-align: left; }
   border-radius: 999px; padding: 2px 6px; }
 @media (max-width: 560px) { .home-tile { flex-basis: calc(var(--r) * 110px); } }
 @media (prefers-reduced-motion: reduce) { .home-tile { transition: none; } }
+
+/* an empty library: three steps (home.js firstPhotos), on the home page and on Manage */
+.first-photos { width: 100%; max-width: 720px; text-align: left; }
+.first-steps { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 12px; }
+.first-step { display: flex; align-items: center; gap: 16px; padding: 14px 18px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--shadow); }
+.first-num { flex: none; width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font: 700 16px/1 var(--type);
+  color: var(--accent-ink); background: var(--accent); }
+.first-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.first-text b { font-family: var(--serif); font-size: 18px; }
+.first-step button { flex: none; }
+.first-phone { margin: 14px 0 0; }
+.next-up.first-up h3 { margin: 0; font-family: var(--serif); font-size: 26px; }
+.next-up.first-up .first-photos { max-width: none; }
+
+/* one-line notes over the search box */
+.home-notes { width: 100%; max-width: 760px; display: grid; gap: 8px; }
+.home-notes:empty { display: none; }
+.home-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; text-align: left; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 6px; }
+.home-note.bad-note { border: 2px solid var(--bad); }
+.home-note button { flex: none; }
+
+/* the drive list and Help */
+.picker-help { margin-top: 26px; }
+.damaged-copies label { font-weight: 400; margin: 6px 0; }
+.modal.damaged-dialog .actions { flex-wrap: wrap; }
+.help-item { border-bottom: 1px solid var(--line); }
+.help-item summary { cursor: pointer; padding: 10px 2px; font-weight: 600; }
+.help-item p { margin: 0 0 12px; }
+.modal h3.help-ask { margin: 20px 0 4px; font-size: 18px; }
+.keys-help-row { margin: 0 0 14px; }
+@media (max-width: 560px) {
+  .first-step { flex-wrap: wrap; gap: 10px 14px; }
+  .first-text { flex-basis: calc(100% - 60px); }
+  .first-step button { width: 100%; }
+  .home-note { align-items: flex-start; }
+  .home-note.bad-note { flex-direction: column; align-items: stretch; }
+}

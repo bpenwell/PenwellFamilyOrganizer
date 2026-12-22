@@ -237,7 +237,7 @@ async function copyDiagnostics(errorId) {
   } catch (e) {  // no clipboard permission (or an old window): select it for Ctrl+C instead
     const ta = h('textarea', { class: 'diag-text', readonly: true }, r.text);
     const dlg = h('div', { class: 'modal-bg', onclick: (ev) => { if (ev.target === dlg) dlg.remove(); } },
-      h('div', { class: 'modal' }, h('p', {}, 'Press Ctrl+C to copy these details, then paste them into your message.'), ta,
+      h('div', { class: 'modal' }, h('p', {}, 'Press Ctrl+C to copy these details, then paste them into your email.'), ta,
         h('div', { class: 'row' }, h('button', { onclick: () => dlg.remove() }, 'Close'))));
     document.body.append(dlg);
     ta.focus();
@@ -251,7 +251,7 @@ function copyDetailsButton(errorId, label) {
     ev.stopPropagation();
     const b = ev.currentTarget;
     try {
-      if (await copyDiagnostics(errorId)) { b.textContent = 'Copied. Paste it into your message.'; }
+      if (await copyDiagnostics(errorId)) { b.textContent = 'Copied. Paste it into your email.'; }
     } catch (e) { b.textContent = `Couldn't copy: ${e.message}`; }
   } }, label || 'Copy error details');
 }
@@ -310,9 +310,10 @@ const photoQuery = (extra = {}) => queryString(withVideos() ? extra : { novideo:
 // ---------------------------------------------------------------- boot
 async function boot() {
   const st = await api('/api/status');
+  S.support = st.support_email;
   if (st.scan && ['starting', 'finding', 'reading', 'grouping'].includes(st.scan.state)) return showScan(st.drive, st.library && st.library.name);
   if (st.library) {
-    S.lib = st.library; S.drive = st.drive;
+    S.lib = st.library; S.drive = st.drive; S.damaged = st.damaged;
     if (splitRoute(location.hash).view) return applyRoute();
     return showLibrary();
   }
@@ -330,7 +331,8 @@ async function showPicker(fromRoute) {
   if (fromRoute !== true && location.hash && location.hash !== '#/') history.pushState(null, '', '#/');
   const root = h('div', { class: 'picker' },
     brand(),
-    h('div', { id: 'drives' }, h('div', { class: 'muted' }, 'Looking for drives…')));
+    h('div', { id: 'drives' }, h('div', { class: 'muted' }, 'Looking for drives…')),
+    typeof window.helpDialog === 'function' ? h('p', { class: 'picker-help' }, h('button', { class: 'link', onclick: () => window.helpDialog() }, 'Need help?')) : null);
   put(app(), root);
   const data = await guard(() => api('/api/drives'));
   if (!data) return;
@@ -338,19 +340,32 @@ async function showPicker(fromRoute) {
   // the drive the app runs from comes first, then the one opened last time on this computer
   const rank = (d) => (d.volume_id === data.home_volume_id ? 2 : 0) + (d.volume_id === data.last_volume_id ? 1 : 0);
   const libs = data.drives.filter((d) => d.has_library).sort((a, b) => rank(b) - rank(a));
-  const others = data.drives.filter((d) => !d.has_library);
+  // a new drive with the app on it has no library yet: it's the one they mean, so it stands with the libraries
+  const fresh = data.drives.filter((d) => !d.has_library && d.volume_id === data.home_volume_id);
+  const others = data.drives.filter((d) => !d.has_library && !fresh.includes(d));
   const refresh = h('button', { class: 'link', onclick: showPicker }, 'Refresh');
   const libCard = (d) => {
     const last = d.volume_id === data.last_volume_id;
     const home = d.volume_id === data.home_volume_id;
     const libName = (d.library_info && d.library_info.name) || 'Family Photos';
     return h('div', { class: 'drive lib' + (last || home ? ' last' : '') },
-      home ? h('div', {}, h('span', { class: 'badge ok', title: 'Hand-Down Drive was started from this drive.' }, '✓ The app runs from this drive'))
+      home ? homeBadge()
         : last ? h('div', {}, h('span', { class: 'badge ok' }, '✓ Opened last time')) : null,
       h('div', { class: 'libname' }, libName),
       h('div', { class: 'small muted' }, `On ${d.label || 'drive'} (${d.letter})${d.library_on === 'computer' ? ' · tags kept on this computer' : ''}`),
       h('div', { class: 'row' }, h('button', { class: 'primary', onclick: (e) => openDrive(d, e.currentTarget) }, 'Open')));
   };
+  const homeBadge = () => h('div', {}, h('span', { class: 'badge ok', title: 'Hand-Down Drive was started from this drive.' }, '✓ The app runs from this drive'));
+  const freshCard = (d) => h('div', { class: 'drive lib last fresh' }, homeBadge(),
+    h('div', { class: 'libname' }, d.new_name || 'Family Photos'),
+    h('div', { class: 'small muted' }, `On ${d.label || 'drive'} (${d.letter}). Set it up once, then add your photos.`),
+    h('div', { class: 'row' },
+      h('button', { class: 'primary', onclick: async (e) => {
+        if (d.read_only) return scanDialog(d);
+        const r = await busy(e.currentTarget, 'Setting up…', () => guard(() => api('/api/scan', { volume_id: d.volume_id, store: 'drive' })));
+        if (r) showScan(d, d.new_name);
+      } }, 'Set up this drive'),
+      h('button', { class: 'link', onclick: () => scanDialog(d) }, 'More choices')));
   const driveCard = (d) => {
     const used = d.total ? (d.total - d.free) / d.total : 0;
     return h('div', { class: 'drive' },
@@ -362,13 +377,13 @@ async function showPicker(fromRoute) {
   const otherBox = h('div', { class: 'drives' }, others.map(driveCard));
   const toggle = h('button', { onclick: () => { showOtherDrives = !showOtherDrives; draw(); } });
   const draw = () => {
-    otherBox.hidden = !showOtherDrives && libs.length > 0;
+    otherBox.hidden = !showOtherDrives && libs.length + fresh.length > 0;
     toggle.textContent = showOtherDrives ? 'Hide other drives' : `Show other drives (${others.length})`;
   };
   put(box,
-    libs.length
-      ? [h('div', { class: 'muted' }, libs.length === 1 ? 'Your photo library. ' : 'Your photo libraries. ', 'Plug in another drive any time and press ', refresh, '.'),
-        h('div', { class: 'drives' }, libs.map(libCard))]
+    libs.length + fresh.length
+      ? [h('div', { class: 'muted' }, !libs.length ? 'Your new drive. ' : libs.length === 1 ? 'Your photo library. ' : 'Your photo libraries. ', 'Plug in another drive any time and press ', refresh, '.'),
+        h('div', { class: 'drives' }, fresh.map(freshCard), libs.map(libCard))]
       // a library was open here before: its drive is unplugged, and scanning another drive isn't what they want
       : data.last_volume_id && !data.drives.some((d) => d.volume_id === data.last_volume_id)
         ? h('div', {}, h('p', {}, h('b', {}, 'The drive with your photos isn\'t plugged in.'), ' Plug it in, wait a few seconds, then press ', refresh, '.'),
@@ -376,19 +391,62 @@ async function showPicker(fromRoute) {
         : h('div', { class: 'muted' }, others.length ? 'Pick the drive with your photos. The app looks through it once, then you can browse and search. '
           : 'No drives found. Plug in the drive with your photos, then press ', refresh, others.length ? null : '.'),
     others.length ? [
-      libs.length ? h('div', { class: 'row', style: { marginTop: '22px' } }, toggle,
+      libs.length + fresh.length ? h('div', { class: 'row', style: { marginTop: '22px' } }, toggle,
         h('span', { class: 'small muted' }, 'Drives that haven\'t been scanned. Scan one to make it a photo library.')) : null,
       otherBox] : null);
   draw();
 }
 
-async function openDrive(d, btn) {
-  const r = await busy(btn, 'Opening…', () => guard(() => api('/api/open', { volume_id: d.volume_id })));
-  if (!r) return;
+async function openDrive(d, btn, anyway) {
+  const r = await busy(btn, 'Opening…', () => guard(() => api('/api/open', { volume_id: d.volume_id, ...(anyway ? { anyway } : {}) })));
+  if (r) opened(d, r);
+}
+// what opening a drive (or putting its library right) led to: the library, a scan, or a damaged file
+function opened(d, r) {
   if (r.needs_scan) return scanDialog(d);
+  if (r.damaged) return damagedDialog(d, r);
+  S.damaged = false;
+  if (r.scanning) return showScan(r.drive || d, r.library && r.library.name);
   S.lib = r.library; S.drive = r.drive;
   resetFilters();
   showLibrary();
+}
+
+// The file with the names, tags and stories is damaged (snapshots.py): use a spare copy of it, or scan again
+function damagedDialog(d, r) {
+  const copies = r.copies || [];
+  let pick = copies.length ? copies[0].id : null;
+  const when = (c) => fmtDate(c.at, true);
+  const repair = (close, body, wait) => async (e) => {
+    const x = await busy(e.currentTarget, wait, () => guard(() => api('/api/library/repair', { volume_id: d.volume_id, confirm: true, ...body() })));
+    if (!x) return;
+    close();
+    if (body().copy && x.opened && !x.scanning) {  // photos added since that copy was made: look for them now
+      toast('Your library is back. Looking for photos added since that copy…');
+      if (await guard(() => api('/api/scan', {}))) return showScan(x.drive, x.library.name);
+    }
+    opened(d, x);
+  };
+  modal('Your library needs putting right', h('div', { class: 'damaged' },
+    h('p', {}, h('b', {}, 'Your photos are fine.'), ' The file on the drive that remembers names, tags, stories and dates is damaged. '
+      + 'That can happen when a drive is unplugged while the app is saving.'),
+    copies.length ? [
+      h('p', {}, 'Hand-Down Drive keeps spare copies of that file. Using one brings back everything up to that day. Anything you changed after it needs doing again.'),
+      copies.length > 1 ? h('div', { class: 'damaged-copies' }, copies.map((c, i) => h('label', {},
+        h('input', { type: 'radio', name: 'copy', value: c.id, checked: i === 0, onchange: () => { pick = c.id; useBtn().textContent = `Use the copy from ${when(c)}`; } }),
+        ` ${when(c)}`, i === 0 ? h('span', { class: 'muted small' }, ' · the newest') : null))) : null,
+      h('p', { class: 'small muted' }, 'Scanning again starts from an empty library: it finds every photo, but not the names and tags you gave them.'),
+    ] : h('p', {}, 'There is no spare copy of it yet, so the way forward is to scan the drive again. That finds every photo and brings back your '
+      + 'written stories, but not the names and tags you gave them.'),
+    h('p', { class: 'small muted' }, 'Either way, the damaged file is set aside, not deleted. If those names matter to you, email us before you scan again.'),
+    h('div', { class: 'row' }, typeof window.emailUs === 'function' ? window.emailUs('Email us', 'link') : null, copyDetailsButton(null, 'Copy the details'))),
+  (close) => [
+    r.can_open ? h('button', { onclick: (e) => { const b = e.currentTarget; openDrive(d, b, true).then(close); } }, 'Open it anyway')
+      : h('button', { onclick: close }, 'Not now'),
+    h('button', { class: copies.length ? '' : 'primary', onclick: repair(close, () => ({}), 'Starting…') }, 'Scan again'),
+    copies.length ? h('button', { class: 'primary use-copy', onclick: repair(close, () => ({ copy: pick }), 'Putting it back…') }, `Use the copy from ${when(copies[0])}`) : null,
+  ].filter(Boolean), 'damaged-dialog');
+  const useBtn = () => $('.damaged-dialog .use-copy');
 }
 
 function resetFilters() {
@@ -448,7 +506,7 @@ function dragByTitle(box) {
 async function scanDialog(d, rescan = false) {
   const folders = await guard(() => api('/api/folders?volume_id=' + encodeURIComponent(d.volume_id)));
   if (!folders) return;
-  const nameIn = h('input', { type: 'text', value: (d.library_info && d.library_info.name) || d.label || 'Family Photos' });
+  const nameIn = h('input', { type: 'text', value: (d.library_info && d.library_info.name) || d.new_name || 'Family Photos' });
   const onDrive = h('input', { type: 'radio', name: 'store', value: 'drive', checked: !d.read_only, disabled: d.read_only });
   const onPc = h('input', { type: 'radio', name: 'store', value: 'computer', checked: d.read_only });
   const docs = h('input', { type: 'checkbox', checked: true });
@@ -916,6 +974,7 @@ applyTheme();
 async function refreshLib() {
   const st = await api('/api/status');
   if (st.library) S.lib = st.library;
+  S.damaged = st.damaged;
   S.posters = st.video_previews;
 }
 
@@ -951,7 +1010,7 @@ function showLibrary() {
       h('button', { class: 'phones-btn', 'data-phones': '1', title: 'Copy new photos from a phone, camera or memory card', 'aria-label': 'Import from phone', onclick: () => typeof window.openPhones === 'function' && window.openPhones() }, '📱 Import', h('span', { class: 'ph-btn-long' }, ' from phone')),
       h('button', { id: 'jobs-pill', class: 'jobs-pill', hidden: true, onclick: openJobs, 'aria-label': 'Activity: what Hand-Down Drive is working on' }),
       themeSwitch(),
-      h('button', { class: 'icon', title: 'Keyboard shortcuts (?)', 'aria-label': 'Keyboard shortcuts', onclick: () => typeof shortcutsHelp === 'function' && shortcutsHelp() }, '?')),
+      h('button', { class: 'icon', title: 'Help and keyboard shortcuts (?)', 'aria-label': 'Help and keyboard shortcuts', onclick: () => typeof shortcutsHelp === 'function' && shortcutsHelp() }, '?')),
     h('div', { id: 'view' }));
   applyTheme();
   renderView();
@@ -1021,8 +1080,19 @@ function rememberSearch(q) {
   PREF.set('recent', [q, ...list].slice(0, 8));
 }
 
+// nothing in the library yet (photos set aside or missing still count as having had some)
+const emptyLibrary = () => { const s = (S.lib && S.lib.stats) || {}; return !(s.photos || s.videos || s.archived || s.missing); };
+
 async function searchHome(v) {
   syncRoute(); shownKey = routeKey(location.hash);
+  if (emptyLibrary() && typeof window.firstPhotos === 'function') {
+    return put(v, h('main', { class: 'hero first' },
+      h('h1', { class: 'hero-title' }, S.lib.name || 'Family Photos'),
+      h('div', { class: 'hero-sub muted' }, ['No photos on this drive yet. Three steps and they\'re in, or ',
+        h('button', { class: 'link', onclick: async () => { await api('/api/close', {}); showPicker(); } }, 'choose another drive'), '.']),
+      typeof window.homeNotes === 'function' ? window.homeNotes() : null,
+      window.firstPhotos()));
+  }
   const s = S.lib.stats || {};
   const box = h('input', { type: 'search', class: 'hero-input', placeholder: 'Search your family photos', 'aria-label': 'Search photos', autocomplete: 'off' });
   box.addEventListener('input', debounce(() => { if (box.value.trim()) runSearch(box.value); }, 350));
@@ -1035,8 +1105,9 @@ async function searchHome(v) {
     h('h1', { class: 'hero-title' }, S.lib.name || 'Family Photos'),
     h('div', { class: 'hero-sub muted' }, (s.photos || 0) + (s.videos || 0)
       ? `${s.photos === 1 && !s.videos ? '1 photo' : s.videos === 1 && !s.photos ? '1 video' : `${((s.photos || 0) + (s.videos || 0)).toLocaleString()} ${!s.videos ? 'photos' : !s.photos ? 'videos' : 'photos and videos'}`}${!s.first_year ? '' : s.first_year === s.last_year ? `, ${s.first_year}` : `, ${s.first_year} to ${s.last_year}`}`
-      : ['No photos on this drive yet. Import some from a phone, or ',
+      : ['Every photo here is archived or can\'t be found right now. Look in Manage, or ',
         h('button', { class: 'link', onclick: async () => { await api('/api/close', {}); showPicker(); } }, 'choose another drive'), '.']),
+    typeof window.homeNotes === 'function' ? window.homeNotes() : null,
     h('div', { class: 'hero-box' }, h('span', { class: 'hero-icon', 'aria-hidden': 'true' }, '⌕'), box),
     h('div', { class: 'hero-actions' },
       h('button', { class: 'primary', onclick: () => box.value.trim() && go(box.value) }, 'Search'),
@@ -2450,17 +2521,18 @@ function diagnosticsPanel() {
   const out = h('div', { class: 'small muted' });
   const pre = h('pre', { class: 'diag-text', hidden: true });
   return h('div', { class: 'panel' },
-    h('p', {}, 'If something goes wrong, copy these details and paste them into your message. They list the app version, '
+    h('p', {}, h('b', {}, 'Copy the details, then paste them into the email.'), ' They list the app version, '
       + 'recent problems, what Hand-Down Drive was working on, and its recent '
-      + 'activity. They include file and folder names, but none of your photos.'),
+      + 'activity. They include file and folder names, but none of your photos and not your product key.'),
     h('div', { class: 'row' },
       h('button', { class: 'primary', onclick: async (e) => {
         await busy(e.currentTarget, 'Copying…', async () => {
-          try { out.textContent = (await copyDiagnostics()) ? 'Copied. Paste it into your message.' : ''; } catch (err) { out.textContent = `Couldn't copy: ${err.message}`; }
+          try { out.textContent = (await copyDiagnostics()) ? 'Copied. Now press Email us and paste it in.' : ''; } catch (err) { out.textContent = `Couldn't copy: ${err.message}`; }
         });
       } }, 'Copy the details'),
+      typeof window.emailUs === 'function' ? window.emailUs() : null,
       h('button', { onclick: async () => { const r = await guard(() => api('/api/diagnostics')); if (r) { pre.textContent = r.text; pre.hidden = false; } } }, 'Show them')),
-    out, pre);
+    out, typeof window.supportLine === 'function' ? window.supportLine() : null, pre);
 }
 
 // ---------------------------------------------------------------- manage: every action on the photos in one place
@@ -2550,7 +2622,7 @@ const TOOLS = [
   ['more', 'licence', '⚿', 'Product key', 'Your key and what it unlocks.',
     () => (typeof window.licenceCardStatus === 'function' ? window.licenceCardStatus() : ''), panelOf('licencePanel'),
     () => typeof window.licencePanel === 'function'],
-  ['more', 'diagnostics', '⚕', 'Report a problem', 'Copy the details to send when something goes wrong.', () => '', plain(diagnosticsPanel)],
+  ['more', 'diagnostics', '⚕', 'Report a problem', 'Tell us when something goes wrong, with the details that help us find it.', () => '', plain(diagnosticsPanel)],
   ['more', 'merge', '⇄', 'Copy tags from another drive', 'Bring tags and stories over to a new drive.', () => '', plain(mergePanel)],
   ['more', 'fingerprints', '#', 'Use an earlier file list', 'Match photos with a list of files made before (inventory.csv).', () => '', plain(inventoryPanel)],
   ['more', 'drives', '⏏', 'Switch drive', 'Close this library and pick another drive.', () => (S.drive ? `${S.drive.label || 'Drive'} (${S.drive.letter})` : ''), null],

@@ -311,7 +311,7 @@ def test_ui_viewer_buys_and_unlocks(page, monkeypatch):
     monkeypatch.setenv("KINSHELF_LICENCE_PUBLIC_KEY", PUBLIC)
     monkeypatch.setenv("KINSHELF_SITE_URL", "http://127.0.0.1:9")  # nothing there: offline
     page.reload()
-    page.wait_for_selector(".viewer-note a[href$='/#pricing']")
+    page.wait_for_selector(".viewer-note a[href$='/?ref=app#pricing']")
     page.click(".place-card[data-place=events]")  # looks for mixed-up events by itself: that's not organizing
     page.wait_for_selector("button:has-text('Name it')")
     page.wait_for_timeout(500)
@@ -319,7 +319,7 @@ def test_ui_viewer_buys_and_unlocks(page, monkeypatch):
     page.evaluate("guard(() => api('/api/tags', {ids: []}))")
     dlg = page.locator(".modal.licence-needed")
     dlg.wait_for()
-    assert dlg.locator("a:has-text('Get a key')").get_attribute("href").endswith("/#pricing")  # the first time too
+    assert dlg.locator("a:has-text('Get a key')").get_attribute("href").endswith("/?ref=app#pricing")  # the first time too
     assert "on" not in (page.locator("#toast").get_attribute("class") or "").split()
     dlg.locator("textarea").fill(key()[:-12])
     dlg.locator("button:has-text('Unlock')").click()
