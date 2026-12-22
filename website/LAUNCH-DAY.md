@@ -35,6 +35,7 @@ Tests run on every change: buying each plan and drive, the emails, a bought key 
 | Domain and certificate | `hostedZoneId` in `infra/cdk.json` (`python3 infra/deploy.py setup`), merge | `https://handdowndrive.com` and `https://www.handdowndrive.com` open with a padlock |
 | Legal pages | filled in: name, Washington and email only | `python website/preflight.py` has no `site/…` lines; no yellow text on the pages |
 | Stripe account | rename it from KinShelf, statement name, support email, receipts on (`PRODUCTION.md`) | the test checkout page says Hand-Down Drive |
+| Business license | [Washington asks for one](https://dor.wa.gov/open-business/apply-business-license) if you sell something that sales tax is collected on, or do business under a name other than your full legal name. Applying online takes about 10 business days | the licence number (UBI) arrives |
 | Sales tax | decide with an accountant, register in Stripe Tax, then `stripeAutomaticTax: true` in `infra/cdk.json` | a test checkout with a home-state address adds tax |
 
 ### 2. Where replies and drive orders go
@@ -135,7 +136,7 @@ and merge: that release unlocks everything for everyone again, and saved keys ar
 
 ### 9. Tell people
 
-* The waitlist: `python website/waitlist_export.py -o waitlist.csv` (keep the file out of the repo). They agreed to **one** email, so make it count, once steps 7 and 8 are checked.
+* The waitlist: `python website/waitlist_export.py --platform windows -o launch.csv` (keep the file out of the repo). They agreed to **one** email, so make it count, once steps 7 and 8 are checked.
 
 ## The first two weeks, daily
 

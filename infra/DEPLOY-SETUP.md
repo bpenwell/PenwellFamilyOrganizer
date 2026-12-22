@@ -90,7 +90,7 @@ python3 infra/deploy.py stripe
 ```
 
 It asks once for a full-access Stripe **secret key** (`sk_test_…`: the same sandbox key as in step 4; used for that
-minute only, never saved), checks it's the same mode, test or live, as the website's own key, makes the two products, adds the webhook at the site's address with the four events the site
+minute only, never saved), checks it's the same mode, test or live, as the website's own key, makes the two products, adds the webhook at the site's address with the five events the site
 handles, opens and closes an unpaid payment page for each plan and drive to prove the website's key works, stores the webhook's signing secret and restarts the API. Nothing to copy by hand.
 
 To switch from test mode to live later, run it again with the live keys: the limited one for the website, and a

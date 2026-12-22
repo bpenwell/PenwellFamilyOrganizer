@@ -19,6 +19,26 @@ def normalize_email(email):
     return email
 
 
+# Mistyped addresses that can only be a slip: the key would go nowhere, after the person has paid.
+_SLIPS = {**dict.fromkeys(("gmial.com", "gmai.com", "gmal.com", "gamil.com", "gnail.com", "gmaill.com", "gmail.co", "gmail.cm",
+                           "gmail.om"), "gmail.com"),
+          **dict.fromkeys(("yaho.com", "yahooo.com", "yahoo.co", "yahoo.cm", "yhaoo.com"), "yahoo.com"),
+          **dict.fromkeys(("hotmial.com", "hotmal.com", "hotmai.com", "hotmail.co", "hotmail.cm"), "hotmail.com"),
+          **dict.fromkeys(("outlok.com", "outloook.com", "outlook.co", "outlook.cm"), "outlook.com"),
+          **dict.fromkeys(("iclod.com", "icoud.com", "icloud.co", "icloud.cm"), "icloud.com")}
+
+
+def buyer_email(email):
+    """normalize_email for someone about to pay: an obvious slip is asked about first."""
+    email = normalize_email(email)
+    name, _, domain = email.partition("@")
+    fixed = domain[:-4] + ".com" if domain.endswith((".con", ".cmo", ".ocm")) else domain
+    fixed = _SLIPS.get(fixed, fixed)
+    if fixed != domain:
+        raise ValueError(f"Did you mean {name}@{fixed}? Your key and order emails go to this address.")
+    return email
+
+
 def _b64(b):
     return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
 

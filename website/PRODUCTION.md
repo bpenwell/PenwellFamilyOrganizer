@@ -94,6 +94,13 @@ buyer the tracking number (write to the address in the order email).
 
 * **Can't ship within 5 business days?** Email the buyer *before* that day with the new date and "wait, or cancel for a full
   refund". That is the FTC's rule for online orders, not only a courtesy; refund a cancelled order within 7 working days.
+  > Your Hand-Down Drive order is running late: it will now ship by **DATE** instead of **DATE**. If that works for you, there is
+  > nothing to do. If you'd rather not wait, just reply "cancel" and we'll refund you in full.
+  >
+  > (If it slips a second time, or by more than 30 days, the order is cancelled and refunded unless they write back to say they'll wait.)
+
+* **Out of drives?** Add `"sold_out": true` to that drive in `tiers.json`. Never delete it: its older orders still need it.
+* **A HOLD email:** the buyer's bank disputes the payment. Don't ship until it's settled in Stripe.
 * **A return:** reply with the address to send it to (it is never on the site). When it's back, refund in Stripe and wipe it.
   Returning only the drive of a drive with a key: refund the drive's price (a partial refund, so the key keeps working).
   Returning only the key: refund the key's price. That key keeps working, because only a full refund takes it back.
