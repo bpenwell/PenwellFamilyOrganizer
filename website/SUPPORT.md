@@ -1,0 +1,133 @@
+# Answering people
+
+Ready answers to copy, the routine, and what is known to be wrong. Change the words to fit, keep them this plain.
+Commands run in the repository folder, signed in to AWS (CloudShell works). This repo is public: never write a buyer's name, address or
+question in it.
+
+**First, find them:** `python website/orders.py find <email, order id or Stripe payment id>`.
+
+**Before you send a key or change an address,** be sure who is asking. Writing from the address they bought with is enough. From another
+address, ask for the order id, or the date, the amount and the last 4 digits of the card, and compare with Stripe. Never ask for a full card number.
+
+## Ready answers
+
+### "Windows protected your PC"
+
+> That's Windows being careful about a program it hasn't seen often yet; it says it about most new programs from small makers. Click
+> **More info** on that window, then **Run anyway**. You only do it once. Only do this with a copy from handdowndrive.com or from the drive we sent you.
+
+### "Smart App Control blocked an app" (Windows 11)
+
+There is no "Run anyway" here: Windows allows no exception for one app. Don't push anyone to switch it off.
+
+> Your computer has Smart App Control on, and it only opens programs that are signed or that it already knows. It doesn't let you make an exception for one
+> program. You can use Hand-Down Drive on another Windows computer, or switch Smart App Control off for the whole computer
+> (Windows Security › App & browser control › Smart App Control settings), which makes it less strict about every program. That's your
+> choice, and if you'd rather not, I'll refund you in full.
+
+Signing the app is what ends this: `docs/signing.md`.
+
+### Lost the key, or the email never came
+
+Run `python website/orders.py resend <email>`. If `find` shows a bounce-looking typo in the address, see *Wrong email*.
+
+> I've just sent your key again. It can take a few minutes; look in spam too, for "Hand-Down Drive". You can also get it any time at
+> handdowndrive.com/account.html: type the email you bought with. Then in the app: **Manage › More tools › Product key**, paste it, **Save key**.
+
+### Wrong email, or a new address
+
+`python website/orders.py change-email <old> <new>`. The old key stops working, a new one is emailed, family keys carry on.
+
+> Done: your purchase is now under your new address, and a new key is on its way there. The old key stops working, so paste the new one on each
+> of your computers. Your photos, names and tags don't change, and your family's keys keep working.
+
+### "The app says my key doesn't work"
+
+Is it whole (from `KS1` to the end, one long line)? Does `find` say TAKEN BACK (refunded, moved to another address, taken back by whoever gave it)?
+
+> Please copy the whole key, from KS1 to the very end; it's long, and it's easy to miss the last part. The copy button on
+> handdowndrive.com/account.html gets all of it.
+
+### Refund
+
+Refund in Stripe › Payments › the payment › Refund. A full refund stops the key and emails them by itself. Part of an order: see
+`PRODUCTION.md` › Late, lost and returned. For a key, within 2 working days; no need to ask why more than once.
+
+> I've refunded you in full. Your bank usually shows it within 5 to 10 days. Looking, searching and playing videos stay free, and every name and tag
+> you made stays on your drive. If something about it didn't work for you, I'd be glad to know, but you don't have to say.
+
+### The computer or the app doesn't see the drive
+
+> Let's go one step at a time:
+> 1. Unplug the drive, wait 5 seconds and plug it straight into the computer (not through a hub), then try another USB port.
+> 2. Does it show in File Explorer under **This PC**? If it does, open it and double-click HandDownDrive.
+> 3. If it doesn't, try it on another computer.
+>
+> If Windows offers to **format** the drive, click **Cancel**: formatting erases everything on it. Tell me what you see and I'll help from there.
+
+### A drive arrived dead, or broken
+
+Send another or refund, their choice, and pay the return postage. Claim the insurance.
+
+> I'm sorry, that's not how it should arrive. Would you like a new drive or your money back? Either way it costs you nothing. Could you send me a photo of the box
+> and the drive? If you've already put photos on it and it stops working, don't format it, and keep your originals.
+
+### The parcel is late
+
+Look at the tracking first. No movement for 7 days, or 10 business days since it left: treat it as lost.
+
+> Your parcel is with the carrier; the last scan was on [day] in [place]: [tracking link]. If it isn't there by [date], I'll send a new one or refund you, whichever you
+> prefer. You don't have to chase the carrier.
+
+Not sent yet and can't leave in time? `python website/orders.py delay <order> <new date>` before the promised day.
+
+### Mac, phone or tablet
+
+> Hand-Down Drive works on Windows 10 and 11 today. There's no Mac version yet; if you leave your email at handdowndrive.com, I'll write once when there is. A Mac
+> can open the drive in Finder and show the photos as ordinary files. Bought it for a Mac? I'll refund you, no problem.
+
+### Something in the app doesn't work
+
+> I'm sorry about that. In the app, open **Manage › More tools › Report a problem**, click the copy button, and paste it into a reply to me, with a line about what you were
+> doing. It has technical details, no photos. Your photos are safe: please don't delete or move anything while we look at it.
+
+If photos seem to be missing: say to **stop using the drive**, and answer the same day. First questions: were they deleted or archived in the app
+(Manage › Archive)? Hidden (Manage › Hidden photos)? Is it the same drive?
+
+### A family member was sent a key and doesn't know why
+
+> Someone in your family bought Hand-Down Drive and sent you a key with your email address. There's nothing to pay and nothing to sign up for. If you don't want it,
+> just ignore it.
+
+### "Delete my details"
+
+Waitlist: delete their row in DynamoDB (Explore items › the waitlist table). A buyer: their name, address and email can go when they ask, but keep what the tax
+records need (Stripe keeps its own). Answer within 30 days.
+
+## Every day (10 minutes)
+
+1. The support mailbox: answer everyone within one working day.
+2. AWS and GitHub alert emails: `PRODUCTION.md` › When something breaks.
+3. `python website/orders.py list`: any EMAIL NOT SENT? `resend` it.
+4. `python website/orders.py to-ship`: pack what's due, then `shipped`; `delay` what can't make it.
+
+## Every week (20 minutes)
+
+1. Stripe: open disputes (answer within the date shown, with the tracking number), failed webhooks, payouts.
+2. Parcels sent more than 10 business days ago: did they arrive?
+3. New questions that came up twice: write the answer here, or fix the app or page that caused them.
+4. GitHub › Actions: *Is the website up* still runs (GitHub switches it off after 60 days without a commit).
+
+Once a month: `python website/orders.py backup <file>`, and what drives cost now (`PRODUCTION.md` › Drives).
+
+## Known issues
+
+What people may run into that we know about. Add a line when it's found, remove it when the fix is released.
+
+| What they see | What to say | Until |
+| --- | --- | --- |
+| "Windows protected your PC" on first open | the answer above | the app is signed, and then some time |
+| Smart App Control blocks the app | the answer above | the app is signed |
+| No Mac, Linux, phone or tablet version | the answer above | |
+| Refunding only the key of a drive with a key doesn't stop that key | nothing: it's in their favour (`orders.py revoke-key` if it matters) | |
+| A refunded or replaced key can go on working for about a week, or longer on a computer that is never online | nothing | |
