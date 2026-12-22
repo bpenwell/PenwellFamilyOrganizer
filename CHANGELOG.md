@@ -2,6 +2,15 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.18.1 — 2026-12-22
+
+The App updates page and the update notice now say what matters in everyday words: whether you're up to date, that a new version is ready, and that your photos, names and tags stay just as they are. The same clean-up went through the whole app, so pages, buttons and messages no longer mention file folders, checksums or other technical details. When something goes wrong, the message says what happened and what to try next, instead of showing an error code.
+
+- If an update doesn't finish, the notice says your photos are fine and you can keep using the version you have.
+- "Copy error details" still copies the full technical details for whoever helps you.
+- "Copy diagnostics" in Manage is now called "Report a problem".
+- When the app is busy saving, or a drive is full or unplugged, it says so plainly.
+
 ## 2.18.0 — 2026-12-22
 
 When a phone import is over, the screen now shows the result and nothing else: how many photos and videos came in, a few of them, and See them or Sort into folders. The phone does the same, with just Done and Send more. While photos are on their way, both screens show the same step, the same percentage and one steady time left. An import also gets through real life better: if the phone loses the Wi-Fi or falls asleep, it waits and carries on where it was.

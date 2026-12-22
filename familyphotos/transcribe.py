@@ -20,6 +20,7 @@ import csv
 import glob
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -32,8 +33,10 @@ import time
 import urllib.request
 import zipfile
 
-from . import jobs, paths
+from . import diag, jobs, paths
 from .catalog import Library
+
+log = logging.getLogger("familyphotos")
 
 CHUNK_SECONDS = 300
 MODEL = "small.en"
@@ -167,11 +170,12 @@ class Setup:
                 self.step = "the speech program"
                 install_whisper(lambda p: setattr(self, "progress", p * 0.05 if not mod else p))
             if not mod:
-                self.step = "the speech model"
+                self.step = "what it needs to understand speech"
                 install_model(MODEL, lambda p: setattr(self, "progress", 0.05 + p * 0.95))
             self.state, self.step, self.progress = "done", "", 1.0
         except Exception as e:
-            self.state, self.error = "failed", str(e)
+            diag.record("Setting up speech to text", e)
+            self.state, self.error = "failed", diag.plain(e)
 
 
 def _download(url: str, dest: str, progress, expect_size: int = 0, accept: str = "*/*"):
@@ -199,7 +203,7 @@ def install_whisper(progress=lambda p: None) -> None:
         rel = json.load(r)
     asset = next((a for a in rel.get("assets", []) if a.get("name") == WHISPER_ASSET), None)
     if not asset:
-        raise CantTranscribe(f"The speech program wasn't found in whisper.cpp {rel.get('tag_name', '')}.")
+        raise CantTranscribe("The speech program isn't available to download right now. Try again later.")
     os.makedirs(paths.app_data_dir(), exist_ok=True)
     tmp = tempfile.mkdtemp(prefix="whisper-", dir=paths.app_data_dir())
     try:
@@ -208,14 +212,14 @@ def install_whisper(progress=lambda p: None) -> None:
                                   "application/octet-stream")
         digest = (asset.get("digest") or "").lower()
         if digest.startswith("sha256:") and digest[7:] != sha256:
-            raise CantTranscribe("The speech program download doesn't match its checksum, so it wasn't used.")
+            raise CantTranscribe("The speech program got damaged on the way, so it wasn't used. Try again.")
         staging = os.path.join(tmp, "out")
         os.makedirs(staging)
         with zipfile.ZipFile(z) as zf:
             names = zf.namelist()
             exe = next((n for n in names if n.rsplit("/", 1)[-1] == "whisper-cli.exe"), None)
             if not exe:
-                raise CantTranscribe("The speech program download is missing whisper-cli.exe.")
+                raise CantTranscribe("The speech program came without everything it needs, so it wasn't used. Try again later.")
             folder = exe.rsplit("/", 1)[0] + "/" if "/" in exe else ""
             for n in names:  # only the program and its libraries, flattened, so nothing lands anywhere else
                 base = n.rsplit("/", 1)[-1]
@@ -237,7 +241,7 @@ def install_model(model: str = MODEL, progress=lambda p: None) -> None:
     sha1, _ = _download(MODEL_URL.format(model=model), part, progress, MODEL_MB[model] * 1_048_576)
     if sha1 != MODEL_SHA1[model]:
         os.remove(part)
-        raise CantTranscribe("The speech model download doesn't match its checksum, so it wasn't used. Try again.")
+        raise CantTranscribe("The speech download got damaged on the way, so it wasn't used. Try again.")
     os.replace(part, dest)
     progress(1.0)
 
@@ -402,7 +406,8 @@ def whisper_engine(wav: str, out_base: str, prompt: str, job: jobs.Job | None, o
     code = jobs.run([exe, "-m", mod, "-f", wav, "-t", str(threads), "-l", "en", "--prompt", prompt,
                      "-ocsv", "-of", out_base, "-pp", "-np"], job, threads=threads, on_line=line)
     if code != 0 or not os.path.isfile(out_base + ".csv"):
-        raise CantTranscribe(f"whisper stopped with code {code}")
+        log.warning("whisper stopped with code %s", code)
+        raise CantTranscribe("Speech to text stopped unexpectedly. Press Start to carry on from where it stopped.")
     return read_csv(out_base + ".csv")
 
 
@@ -486,7 +491,7 @@ class TranscribeJob(jobs.Job):
             ensure_schema(c)
             ffmpeg = find_ffmpeg()
             if not ffmpeg:
-                raise CantTranscribe("This copy of the app has no ffmpeg, which is needed to read the sound.")
+                raise CantTranscribe("This copy of the app can't read the sound in videos.")
             rows = c.execute(
                 "SELECT p.id, p.path, p.filename, tp.done_ms, tp.duration_ms, tp.state FROM photos p"
                 " LEFT JOIN transcript_progress tp ON tp.photo_id=p.id"
@@ -588,7 +593,8 @@ class TranscribeJob(jobs.Job):
             self.message = "Stopped. Press Start to carry on from where it stopped."
             self.finish("stopped", "")
         except Exception as e:
-            self.message = str(e) if isinstance(e, CantTranscribe) else f"{type(e).__name__}: {e}"
+            diag.record("Speech to text", e)
+            self.message = diag.plain(e)
             self.finish("failed", "")
         finally:
             self.current = ""

@@ -14,7 +14,7 @@ import threading
 import time
 from datetime import datetime
 
-from . import jobs, livephotos, metadata
+from . import diag, jobs, livephotos, metadata
 from .catalog import Library, now
 
 SKIP_DIRS = {
@@ -287,13 +287,11 @@ class ScanJob:
             if self.moved:
                 self.message += f" {self.moved:,} moved or renamed (their tags and stories came along)."
             if inv:
-                self.message += f" Matched {inv['matched']:,} files to the drive survey."
+                self.message += f" Matched {inv['matched']:,} files to your earlier file list."
         except Exception as e:  # report, don't crash the app
-            from . import diag
-
             self.state = "error"
             self.error_id = diag.record("Scan", e)
-            self.message = f"{type(e).__name__}: {e}"
+            self.message = f"The scan stopped. {diag.plain(e)}"
         finally:
             self.current = ""
             self.finished = time.time()

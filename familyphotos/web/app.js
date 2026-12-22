@@ -166,7 +166,7 @@ async function apiRaw(path, body) {
   const r = await fetch(path, opts);
   const data = await r.json().catch(() => ({}));
   if (!r.ok) {
-    const e = new Error(data.error || `Request failed (${r.status})`);
+    const e = new Error(data.error || 'Hand-Down Drive didn\'t answer the way it should. Try again.');
     e.errorId = data.error_id || null;
     e.status = r.status;
     throw e;
@@ -273,8 +273,8 @@ function fmtDate(iso, withTime) {
   return s;
 }
 const SOURCE_LABEL = {
-  exif: 'camera', xmp: 'photo metadata', video: 'video metadata', filename: 'file name',
-  claude: 'estimated by AI', user: 'set by family', folder: 'folder name (approximate)', suspect: 'camera, but it looks wrong (clock reset or scan date)',
+  exif: 'camera', xmp: 'details saved in the photo', video: 'details saved in the video', filename: 'file name',
+  claude: 'estimated by AI', user: 'set by family', folder: 'folder name (approximate)', suspect: 'camera, but it looks wrong (its clock was off, or it\'s the day a print was scanned)',
   file: 'file date (approximate, often the download date)',
 };
 const GROUPS = ['People', 'Places', 'Events', 'Occasions', 'Activities', 'Things', 'Setting', 'Keywords'];
@@ -348,14 +348,14 @@ async function showPicker(fromRoute) {
       home ? h('div', {}, h('span', { class: 'badge ok', title: 'Hand-Down Drive was started from this drive.' }, '✓ The app runs from this drive'))
         : last ? h('div', {}, h('span', { class: 'badge ok' }, '✓ Opened last time')) : null,
       h('div', { class: 'libname' }, libName),
-      h('div', { class: 'small muted' }, `On ${d.label || 'drive'} (${d.letter})${d.library_on === 'computer' ? ' · catalog kept on this computer' : ''}`),
+      h('div', { class: 'small muted' }, `On ${d.label || 'drive'} (${d.letter})${d.library_on === 'computer' ? ' · tags kept on this computer' : ''}`),
       h('div', { class: 'row' }, h('button', { class: 'primary', onclick: (e) => openDrive(d, e.currentTarget) }, 'Open')));
   };
   const driveCard = (d) => {
     const used = d.total ? (d.total - d.free) / d.total : 0;
     return h('div', { class: 'drive' },
       h('div', { class: 'name' }, `${d.label || 'Drive'} `, h('span', { class: 'muted' }, `(${d.letter})`)),
-      h('div', { class: 'small muted' }, `${d.type}${d.read_only ? ' · read-only' : ''} · ${fmtBytes(d.total - d.free)} of ${fmtBytes(d.total)} used`),
+      h('div', { class: 'small muted' }, `${d.type}${d.read_only ? ' · can\'t be changed' : ''} · ${fmtBytes(d.total - d.free)} of ${fmtBytes(d.total)} used`),
       h('div', { class: 'bar' }, h('i', { style: { width: `${Math.round(used * 100)}%` } })),
       h('div', { class: 'row' }, h('button', { onclick: () => scanDialog(d) }, 'Scan this drive')));
   };
@@ -453,13 +453,13 @@ async function scanDialog(d, rescan = false) {
   // "Everything" stays ticked only while every folder is ticked, so the dialog never says two things at once
   boxes.forEach((b) => b.addEventListener('change', () => { all.checked = boxes.every((x) => x.checked); }));
   const body = h('div', {},
-    rescan ? null : h('p', {}, 'The first time the app sees a drive, it reads each photo once to make a small preview and a searchable catalog. That is what makes browsing and search fast afterwards, and it only happens once per drive; later scans just pick up new files.'),
+    rescan ? null : h('p', {}, 'The first time the app sees a drive, it reads each photo once to make a small preview and remember its date and place. That makes browsing and searching fast afterwards. It only happens once per drive; later scans just pick up new photos.'),
     h('p', { class: 'muted' }, 'The scan only reads your photos and videos. It never moves, renames or changes them.'),
     rescan ? null : [
       h('label', {}, 'Library name'), nameIn,
-      h('label', {}, 'Where should the catalog (tags and previews) live?'),
-      h('label', { style: { fontWeight: 400 } }, onDrive, ' On this drive, in a _PhotoLibrary folder (recommended: it travels with the drive)'),
-      h('label', { style: { fontWeight: 400 } }, onPc, ' On this computer only (the drive is not written to at all; best for an original you never want touched)'),
+      h('label', {}, 'Where should tags and previews be kept?'),
+      h('label', { style: { fontWeight: 400 } }, onDrive, ' On this drive, in its own folder (recommended: they travel with the drive)'),
+      h('label', { style: { fontWeight: 400 } }, onPc, ' On this computer only (nothing on the drive is ever changed; best for an original you never want touched)'),
     ],
     h('label', {}, 'Folders to scan'),
     h('div', { class: 'folders' },
@@ -513,11 +513,11 @@ function inventoryPanel() {
   const p = h('input', { type: 'text', style: { flex: 1, minWidth: '300px' }, placeholder: 'e.g. C:\\Users\\you\\Documents\\PhotoCatalog\\survey-output\\inventory.csv' });
   const out = h('div', { class: 'small', style: { marginTop: '8px' } });
   return h('div', { class: 'panel' },
-    h('p', { class: 'muted' }, 'If a drive survey produced an inventory.csv with SHA1 hashes, import them so copies on other drives are matched exactly.'),
+    h('p', { class: 'muted' }, 'Did you list this drive\'s files with a survey tool before? Give its inventory.csv file here, and photos copied to other drives can be matched exactly. Most families never need this.'),
     h('div', { class: 'row' }, p, h('button', { onclick: async () => {
-      if (!organizeOn()) return toast('Turn on Organize (top right) first.');
+      if (!organizeOn()) return toast('Open your photo library first.');
       const r = await guard(() => api('/api/inventory', { path: p.value }));
-      if (r) out.textContent = `${r.rows.toLocaleString()} rows, ${r.with_sha1.toLocaleString()} with a hash: ${r.matched.toLocaleString()} matched, ${r.not_in_catalog.toLocaleString()} not in this catalog, ${r.size_mismatch} changed since the survey.`;
+      if (r) out.textContent = `Read ${plural(r.rows, 'file')} from the list: ${r.matched.toLocaleString()} matched photos here, ${r.not_in_catalog.toLocaleString()} aren't in this library, ${r.size_mismatch} changed since the list was made.`;
     } }, 'Import')), out);
 }
 
@@ -533,7 +533,7 @@ function mergePanel() {
     + `${r.dry_run ? 'Would copy' : 'Copied'} ${r.tags.toLocaleString()} tags, ${r.stories} stories, ${r.dates} fixed dates, ${r.event_names} event names, ${r.people} people, ${r.places} known places.`;
   const run = async (dry) => {
     if (!sel.value) return toast('Plug in the other drive first.');
-    if (!dry && !organizeOn()) return toast('Turn on Organize (top right) to copy.');
+    if (!dry && !organizeOn()) return toast('Open your photo library first.');
     out.textContent = dry ? 'Checking…' : 'Copying…';
     const r = await guard(() => api('/api/merge', { from_volume_id: sel.value, dry_run: dry }));
     out.textContent = r ? describe(r) : '';
@@ -647,7 +647,7 @@ function buildActivity(box) {
     presetNote: h('div', { class: 'small muted' }), tasks: h('div', { class: 'tasks' }), st: null };
   const apply = async (cpu, mem, name) => {
     await Promise.all([api('/api/jobs/limit', { limit: cpu }), api('/api/jobs/mem-limit', { limit: mem })]);
-    toast(`${name}: Hand-Down Drive may use ${cpu >= 100 ? 'the whole processor' : `${cpu}% of the processor`} and ${mem >= 100 ? 'all the memory it needs' : `${mem}% of the memory`}.`);
+    toast(`${name}: Hand-Down Drive may use ${cpu >= 100 ? 'the computer\'s full speed' : `${cpu}% of the processor`} and ${mem >= 100 ? 'all the memory it needs' : `${mem}% of the memory`}.`);
     jobsPanel(box);
   };
   ui.presetButtons = SPEED_PRESETS.map(([key, name, cpu, mem, note]) => {
@@ -669,8 +669,8 @@ function buildActivity(box) {
     h('h3', {}, 'Tasks'), ui.allBtn, ui.tasks,
     h('details', { class: 'small muted why-slow' }, h('summary', {}, 'When does Hand-Down Drive slow down?'),
       h('ul', {},
-        h('li', {}, 'When it reaches the processor limit, long tasks rest between pieces of work so the fans stay quiet. Programs it starts (speech to text, video previews) are capped too.'),
-        h('li', {}, 'When it reaches the memory limit, or the whole computer’s memory is nearly full (88%), tasks let go of what they were holding, stop reading ahead and go slower instead of freezing the computer.'),
+        h('li', {}, 'When it reaches the processor limit, long tasks rest between pieces of work so the fans stay quiet. Its helpers (speech to text, video previews) keep to the limit too.'),
+        h('li', {}, 'When it reaches the memory limit, or the whole computer’s memory is nearly full (88%), tasks slow down instead of freezing the computer.'),
         h('li', {}, 'While a scan runs, some tasks wait for it to finish, because they need what it finds.'),
         h('li', {}, 'Pausing keeps a task where it is. Stopping keeps what is finished, and starting again carries on from there.'))));
   box._ui = ui;
@@ -698,7 +698,7 @@ async function jobsPanel(box) {
   if (!box._copies) { box._copies = h('div'); box.prepend(box._copies); }
   put(box._copies, copies.length ? h('div', { class: 'other-copies warn-box' },
     h('b', {}, copies.length === 1 ? 'Another copy of Hand-Down Drive is running' : `${copies.length} other copies of Hand-Down Drive are running`),
-    h('div', { class: 'small' }, 'Usually one left behind by an update. Both copies save to the same catalog, which makes saving slow or fail with "database is locked".'),
+    h('div', { class: 'small' }, 'Usually one left open after an update. Two copies saving to the same library get in each other\'s way, so saving can be slow or not work.'),
     h('button', { class: 'primary', onclick: async (e) => {
       const r = await busy(e.currentTarget, 'Closing…', () => guard(() => api('/api/other-copies/close', {})));
       if (r) { toast(r.other_copies.length ? 'Some copies could not be closed. Restart the computer to be sure.' : 'Closed the other copy.'); refresh(); }
@@ -707,7 +707,7 @@ async function jobsPanel(box) {
   const hist = st.history || { cpu: [], memory: [] };
   ui.cpu.update(hist.cpu.concat(st.cpu_pct), st.cpu_pct, st.limit, [st.cpu_pct == null ? '…' : `${Math.round(st.cpu_pct)}%`,
     st.limit >= 100 ? 'of the processor (no limit)' : `of ${st.limit}% allowed`,
-    `${st.cpus} processor threads.${st.whole_app ? '' : ' The limit applies to long tasks and the programs they start.'}`]);
+    st.whole_app ? '' : 'The limit applies to long tasks.']);
   if (mem.total) {
     const allowed = mem.total * mem.limit / 100;
     ui.mem.update(hist.memory.concat(mem.app_pct), mem.app_pct, mem.limit, [gbText(mem.app_bytes),
@@ -798,7 +798,7 @@ async function transcribePanel(box) {
     const label = s.done || s.partial || s.script_done ? 'Continue' : 'Start';
     action = h('div', {},
       s.script_found && s.script_done && !s.done ? h('p', { class: 'small muted' }, `Found ${s.script_done} tapes the earlier transcription window already finished. They are brought in when you press ${label}, not done again. Close that window first if it is still open.`) : null,
-      setup.uses_script_copy ? h('p', { class: 'small muted' }, 'Using the speech model the earlier transcription window already downloaded.') : null,
+      setup.uses_script_copy ? h('p', { class: 'small muted' }, 'Nothing to download: the earlier transcription window already did.') : null,
       job && job.message ? h('div', { class: job.state === 'failed' ? 'bad small' : 'small muted' }, job.message) : null,
       s.done >= s.videos && s.videos ? h('div', { class: 'small' }, 'Every video has been transcribed. New videos are picked up when you press Check new videos.') : null,
       h('button', { class: 'primary', onclick: async (e) => {
@@ -1125,8 +1125,8 @@ async function loadFacets(attempt = 0) {
   section('Check', [
     flag('uncertain', 'Approximate dates', 'Dates that came from a folder name or the file\'s download date'),
     flag('untagged', 'No tags yet'),
-    flag('gps', 'Has GPS location'),
-    flag('dupes', 'Possible duplicates', 'Files that look byte-for-byte the same'),
+    flag('gps', 'Has a map location'),
+    flag('dupes', 'Possible duplicates', 'Files that look exactly the same'),
     flag('blurry', 'Blurry', 'Photos that look out of focus or shaken. See Manage › Blurry photos to sort them out.')], 'check');
 }
 
@@ -1162,7 +1162,7 @@ function peopleNote(pp) {
   const parts = Object.entries(pp.by_count).filter(([k]) => Number(k) < n)
     .map(([k, c]) => `${c.toLocaleString()} with ${k}`);
   const ignored = pp.ignored && pp.ignored.length
-    ? h('div', { class: 'small' }, `"${pp.ignored.join(' ')}" didn't match anyone, so it was left out. Check the spelling on the People tab.`) : null;
+    ? h('div', { class: 'small' }, `"${pp.ignored.join(' ')}" didn't match anyone, so it was left out. Check the spelling on the People page.`) : null;
   if (pp.mode === 'some') {
     return h('div', { class: 'people-note' },
       h('div', {}, pp.all ? `Showing photos with any of these ${n} people, the most of them first (${parts.join(', ')}).`
@@ -1191,7 +1191,7 @@ function renderChips(chips, dym, people) {
   }
   for (const c of chips) {
     const kind = c.type === 'tag' ? c.group : c.type === 'years' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' ? 'look' : c.type === 'kind' || c.type === 'live' ? 'type' : c.type === 'priority' ? 'level' : 'words';
-    add(box, h('span', { class: 'chip' + (c.missing_birth_date ? ' warn' : ''), title: c.missing_birth_date ? 'Add a birth date on the People tab to search by age' : null },
+    add(box, h('span', { class: 'chip' + (c.missing_birth_date ? ' warn' : ''), title: c.missing_birth_date ? 'Add a birth date on the People page to search by age' : null },
       h('b', {}, kind), c.label));
   }
   const filterChip = (label, clear) => add(box, h('span', { class: 'chip' }, h('b', {}, 'filter'), label, h('button', { onclick: clear, 'aria-label': 'Remove filter' }, '×')));
@@ -1200,7 +1200,7 @@ function renderChips(chips, dym, people) {
   if (S.f.camera != null) filterChip(`Camera: ${S.f.camera}`, () => { S.f.camera = null; refreshPhotos(); });
   if (S.f.priority != null) filterChip(PRIORITY_LABEL[S.f.priority] || S.f.priority, () => { S.f.priority = null; refreshPhotos(); });
   for (const id of S.f.tag) filterChip(S.tagNames[id] || 'Tag', () => { S.f.tag = S.f.tag.filter((x) => x !== id); refreshPhotos(); });
-  for (const [k, label] of [['uncertain', 'Approximate dates'], ['untagged', 'No tags yet'], ['gps', 'Has GPS'], ['dupes', 'Possible duplicates'], ['blurry', 'Blurry']]) {
+  for (const [k, label] of [['uncertain', 'Approximate dates'], ['untagged', 'No tags yet'], ['gps', 'Has a map location'], ['dupes', 'Possible duplicates'], ['blurry', 'Blurry']]) {
     if (S.f[k]) filterChip(label, () => { S.f[k] = false; refreshPhotos(); });
   }
   if (S.f.event != null) filterChip('One event', () => { S.f.event = null; refreshPhotos(); });
@@ -1395,7 +1395,7 @@ function renderActionBar() {
   if (old) old.remove();
   if (!S.selected.size) return;
   const ids = [...S.selected];
-  const needOrg = (fn) => () => organizeOn() ? fn() : toast('Turn on Organize (top right) to tag photos.');
+  const needOrg = (fn) => () => organizeOn() ? fn() : toast('Open your photo library first.');
   add(document.body, h('div', { class: 'actionbar' },
     h('b', {}, `${ids.length} selected`),
     h('button', { onclick: needOrg(() => thisIsDialog(ids)) }, 'This is…'),
@@ -1455,7 +1455,7 @@ function thisIsDialog(ids, after) {
   modal(`These ${ids.length} ${ids.length === 1 ? 'photo is' : 'photos are'}…`,
     h('div', {}, h('label', {}, 'This is'), kind, h('label', {}, 'Name'), name, h('label', {}, 'Where is it (country/state/town)?'), loc,
       h('label', {}, 'How to recognize it'), cues,
-      h('p', { class: 'small muted' }, 'Places are saved to known-places.json on this drive. The AI uses them on its next tagging run to find other photos of the same place.')),
+      h('p', { class: 'small muted' }, 'Places are saved on this drive with your photos. The next time AI tags run, they help find other photos of the same place.')),
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async () => {
       const r = await guard(() => api('/api/this-is', { ids, name: name.value, location: loc.value, cues: cues.value, kind: kind.value }));
       if (r) { close(); S.tagsCache = null; toast(`Tagged ${r.tagged} as ${r.tag}.`); if (after) after(); else refreshPhotos(); }
@@ -1778,7 +1778,7 @@ function addRotate(v, it, media, d) {
     if (r.width) { it.width = r.width; it.height = r.height; }
     BUST[it.id] = Date.now().toString(36);
     swapThumbs(it.id, it.thumb);
-    toast('Rotated. The original is in _PhotoLibrary\\backups, and "Put the original back" undoes it.');
+    toast('Rotated. A backup of the original is kept, and "Put the original back" undoes it.');
     renderViewer();
   };
   v._turn = turn;
@@ -1921,7 +1921,7 @@ function confirmCrop(it, d, img, box) {
       h('figure', {}, before, h('figcaption', { class: 'small muted' }, 'Before')),
       h('figure', {}, after, h('figcaption', { class: 'small muted' }, `After (${sw} × ${sh})`))),
     h('p', {}, 'This changes the photo file itself on the drive. Every copy of the family drive made from it will have the cropped picture.'),
-    h('p', { class: 'small muted' }, 'The original is copied to _PhotoLibrary\\backups first, so "Put the original back" in this viewer can undo it.'),
+    h('p', { class: 'small muted' }, 'A backup of the original is made first, so "Put the original back" in this viewer can undo it.'),
     h('label', { class: 'crop-sure' }, sure, ' I checked the after picture and the crop is right')),
   (close) => [h('button', { onclick: () => { close(); cropDialog(it, d, box); } }, 'Back'),
     go = h('button', { class: 'primary', disabled: true, onclick: async () => {
@@ -1930,7 +1930,7 @@ function confirmCrop(it, d, img, box) {
       if (!r) { go.disabled = false; return; }
       close();
       BUST[it.id] = Date.now().toString(36);
-      toast('Cropped. The original is in _PhotoLibrary\\backups.');
+      toast('Cropped. A backup of the original is kept.');
       renderViewer();
     } }, 'Crop the photo file')]);
 }
@@ -2430,14 +2430,14 @@ function diagnosticsPanel() {
   const pre = h('pre', { class: 'diag-text', hidden: true });
   return h('div', { class: 'panel' },
     h('p', {}, 'If something goes wrong, copy these details and paste them into your message. They list the app version, '
-      + 'recent errors with their full details, what is running, anything that kept the catalog busy, and the end of the '
-      + 'app\'s log. They include file and folder names, but no photos or file contents.'),
+      + 'recent problems, what Hand-Down Drive was working on, and its recent '
+      + 'activity. They include file and folder names, but none of your photos.'),
     h('div', { class: 'row' },
       h('button', { class: 'primary', onclick: async (e) => {
         await busy(e.currentTarget, 'Copying…', async () => {
           try { out.textContent = (await copyDiagnostics()) ? 'Copied. Paste it into your message.' : ''; } catch (err) { out.textContent = `Couldn't copy: ${err.message}`; }
         });
-      } }, 'Copy diagnostics'),
+      } }, 'Copy the details'),
       h('button', { onclick: async () => { const r = await guard(() => api('/api/diagnostics')); if (r) { pre.textContent = r.text; pre.hidden = false; } } }, 'Show them')),
     out, pre);
 }
@@ -2449,16 +2449,16 @@ function libraryPanel() {
   const stat = (label, val) => h('tr', {}, h('td', { class: 'muted' }, label), h('td', {}, val));
   const plansBox = h('div', { class: 'panel' }, h('div', { class: 'muted small' }, 'Loading…'));
   api('/api/plans').catch(() => ({ plans: [] })).then((plans) => put(plansBox,
-    h('p', { class: 'muted' }, 'Proposed changes to files (moves, renames, duplicates set aside). Nothing here runs by itself; each plan is applied by a script that asks first and writes an undo file.'),
+    h('p', { class: 'muted' }, 'Lists of files to move or rename, kept so changes can be checked and undone. Nothing here happens by itself.'),
     !plans.plans.length ? h('div', { class: 'muted' }, 'No plans yet.') : plans.plans.map((p) => h('details', {}, h('summary', {}, `${p.name} (${fmtBytes(p.size)})`), h('pre', { class: 'plan' }, p.preview)))));
   return h('div', {},
     h('div', { class: 'panel' }, h('table', { class: 'list' },
       stat('Drive', `${S.drive ? S.drive.label || '' : ''} ${S.drive ? '(' + S.drive.letter + ')' : ''}`),
-      stat('Catalog kept', S.lib.stored_on === 'computer' ? 'On this computer (the drive itself is not written to)' : 'On the drive, in _PhotoLibrary'),
+      stat('Tags and previews kept', S.lib.stored_on === 'computer' ? 'On this computer (nothing on the drive is changed)' : 'On the drive, with your photos'),
       stat('Photos', (s.photos || 0).toLocaleString()), stat('Videos', (s.videos || 0).toLocaleString()),
       s.documents ? stat('Documents', s.documents.toLocaleString()) : null, stat('Stories', (s.stories || 0).toLocaleString()),
       stat('Total size', fmtBytes(s.bytes)), stat('Years', s.first_year ? `${s.first_year} – ${s.last_year}` : '—'),
-      stat('Approximate dates', (s.uncertain || 0).toLocaleString()), stat('With GPS', (s.gps || 0).toLocaleString()),
+      stat('Approximate dates', (s.uncertain || 0).toLocaleString()), stat('With a map location', (s.gps || 0).toLocaleString()),
       stat('Tagged', (s.tagged || 0).toLocaleString()), stat('Events', `${s.events} (${s.events_untagged} not tagged yet)`),
       s.damaged ? stat('Damaged files', s.damaged) : null, s.missing ? stat('Missing since last scan', s.missing) : null,
       stat('Last scan', S.lib.last_scan ? fmtDate(S.lib.last_scan, true) : 'never'))),
@@ -2475,7 +2475,7 @@ function scanPanel() {
 function videoPanel() {
   const p = S.posters;
   const line = !p ? 'Video previews are made during each scan.'
-    : p.state === 'no-ffmpeg' ? 'Not available in this copy of the app (ffmpeg is missing).'
+    : p.state === 'no-ffmpeg' ? 'This copy of the app can\'t make video previews.'
       : p.state === 'working' ? `Making previews for older videos: ${p.done.toLocaleString()} of ${p.total.toLocaleString()} done.`
         : `${(p.done || 0).toLocaleString()} previews made${p.failed ? `, ${p.failed} videos couldn't be read` : ''}. New videos get one at each scan.`;
   return h('div', { class: 'panel' }, h('p', {}, line),
@@ -2521,17 +2521,17 @@ const TOOLS = [
   ['more', 'videos', '▶', 'Video previews', 'Still pictures for videos in the grid.',
     () => !S.posters ? '' : S.posters.state === 'working' ? `${S.posters.done.toLocaleString()} of ${S.posters.total.toLocaleString()} made` : S.posters.state === 'no-ffmpeg' ? 'Not available' : 'Up to date', plain(videoPanel)],
   ['more', 'tidy', '✎', 'Tidy older AI tags', 'Clean up tags left by early AI tagging runs.', () => '', plain(cleanupPanel)],
-  ['more', 'library', 'ℹ', 'Library details', 'Counts, sizes, last scan and file plans.', () => fmtBytes(S.lib.stats.bytes), plain(libraryPanel)],
+  ['more', 'library', 'ℹ', 'Library details', 'How many photos you have, their size and the last scan.', () => fmtBytes(S.lib.stats.bytes), plain(libraryPanel)],
   ['more', 'carry', '⛁', 'App on this drive', 'Put Hand-Down Drive on the drive, so it opens on any Windows computer.',
     () => '', plain(carryPanel)],
-  ['more', 'updates', '↑', 'App updates', 'Check for a new version, see what\'s new.',
-    () => (UPD.status && UPD.status.available ? `Version ${UPD.status.latest} is ready` : UPD.status ? `Version ${UPD.status.current}` : ''), plain(updatesPanel)],
-  ['more', 'licence', '⚿', 'Product key', 'Your key, what it unlocks, and the admin override.',
+  ['more', 'updates', '↑', 'App updates', 'Get the newest version and see what\'s new.',
+    () => (UPD.status && UPD.status.available ? 'A new version is ready' : UPD.status ? `Version ${UPD.status.current}` : ''), plain(updatesPanel)],
+  ['more', 'licence', '⚿', 'Product key', 'Your key and what it unlocks.',
     () => (typeof window.licenceCardStatus === 'function' ? window.licenceCardStatus() : ''), panelOf('licencePanel'),
     () => typeof window.licencePanel === 'function'],
-  ['more', 'diagnostics', '⚕', 'Copy diagnostics', 'Details to send when something goes wrong.', () => '', plain(diagnosticsPanel)],
+  ['more', 'diagnostics', '⚕', 'Report a problem', 'Copy the details to send when something goes wrong.', () => '', plain(diagnosticsPanel)],
   ['more', 'merge', '⇄', 'Copy tags from another drive', 'Bring tags and stories over to a new drive.', () => '', plain(mergePanel)],
-  ['more', 'fingerprints', '#', 'Import file fingerprints', 'Match copies on other drives exactly.', () => '', plain(inventoryPanel)],
+  ['more', 'fingerprints', '#', 'Use an earlier file list', 'Match photos with a list of files made before (inventory.csv).', () => '', plain(inventoryPanel)],
   ['more', 'drives', '⏏', 'Switch drive', 'Close this library and pick another drive.', () => (S.drive ? `${S.drive.label || 'Drive'} (${S.drive.letter})` : ''), null],
 ].map(([group, key, icon, title, blurb, status, render, available, tone, ownHead]) => ({ group, key, icon, title, blurb, status, render, available, tone, ownHead }));
 
@@ -2644,7 +2644,7 @@ async function fixDateDialog(ids, after) {
       h('div', { class: 'small muted' }, `${x.why} · ${x.filename}`)),
     h('button', { onclick: () => save({ date_from: x.id }) }, 'Use this date')));
   closeIt = modal(`Fix the date${many}`, h('div', { class: 'fd' },
-    h('p', { class: 'small muted' }, `Now: ${fmtDate(sug.photo.taken_at, true)} (from ${SOURCE_LABEL[sug.photo.date_source] || 'unknown'}). The fix is saved in the catalog right away and can be undone. To also write it into the file, use Manage › Write fixed dates into files.`),
+    h('p', { class: 'small muted' }, `Now: ${fmtDate(sug.photo.taken_at, true)} (from ${SOURCE_LABEL[sug.photo.date_source] || 'unknown'}). The fix is saved right away and can be undone. To also write it into the file, use Manage › Write fixed dates into files.`),
     h('label', { style: { marginTop: '4px', display: 'block' } }, 'Type the date'), typed, saysAs,
     rows.length ? [h('div', { class: 'small muted', style: { marginTop: '12px' } }, 'Or copy the date from a matching photo'), h('div', { class: 'fd-list' }, rows)] : null),
   (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: saveTyped }, 'Save typed date')]);
@@ -2665,7 +2665,7 @@ function deleteFlow(sets, after, opts = {}) {
   const files = plural(n, 'file');
   modal(`Archive or delete ${files}?`, h('div', { class: 'archive-choice' },
     opts.intro ? h('p', {}, opts.intro) : null,
-    h('p', {}, h('b', {}, 'Archive'), ' moves them to _PhotoLibrary\\Archive on this drive. They leave searches and the Photos views, still show up in Similar photos, and Manage › Archive can put them back or delete them later.'),
+    h('p', {}, h('b', {}, 'Archive'), ' sets them aside on this drive. They leave searches and the Photos views, still show up in Similar photos, and Manage › Archive can put them back or delete them later.'),
     h('p', {}, h('b', {}, 'Delete for good'), ' removes them from the drive. That can\'t be undone.'),
     kept ? h('p', { class: 'small muted' }, 'Tags, stories and the best date of each one go to the photo kept either way.') : null),
   (close) => [h('button', { onclick: close }, 'Cancel'),
@@ -2783,7 +2783,7 @@ const DUP_PER = 60;
 const DUP = { tier: 'exact', show: 'all', picked: new Set(), skipped: new Set(), page: 0 };
 const TIER_HELP = {
   exact: 'The very same file in more than one place. Removing the extras loses nothing.',
-  same: 'The same photo in files that aren\'t byte for byte the same, for example a copy in another folder that was re-saved, or had a date written into it, and look-alikes that are 98% alike or more. Check the look-alikes before removing any.',
+  same: 'The same photo in files that aren\'t exactly the same, for example a copy in another folder that was re-saved, or had a date written into it, and look-alikes that are 98% alike or more. Check the look-alikes before removing any.',
   similar: 'Resized or re-saved copies, and shots taken moments apart (bursts). Every photo in a set looks like every other one. Check these before removing any.',
 };
 const KEEP_HELP = {
@@ -3130,9 +3130,9 @@ async function viewArchive(v, again) {
   put(v, h('main', { class: 'content blur-view archive-view' },
     h('h2', { style: { margin: 0 } }, 'Archive'),
     h('p', { class: 'muted' }, r.total
-      ? `${plural(r.total, 'photo')} set aside in ${(r.folder || '_PhotoLibrary/Archive').split('/').join('\\')}. They don't show in searches, the Photos views or any counts, only here and in a photo's Similar photos and in Duplicates. Put them back where they were, or delete them for good.`
+      ? `${plural(r.total, 'photo')} set aside on this drive. They don't show in searches, the Photos views or any counts, only here and in a photo's Similar photos and in Duplicates. Put them back where they were, or delete them for good.`
       : 'Nothing archived. When you review Duplicates or Blurry photos in Manage, or open a photo, you can archive photos instead of deleting them. They come here.'),
-    r.can_change ? null : h('p', { class: 'small warn' }, 'This library keeps its catalog on this computer so the drive is never written to. Archived photos can be looked at but not put back or deleted.'),
+    r.can_change ? null : h('p', { class: 'small warn' }, 'This drive was set up so nothing on it is ever changed. Archived photos can be looked at but not put back or deleted.'),
     disk,
     r.old_deleted ? h('div', { style: { margin: '10px 0' } }, h('h3', { style: { margin: '0 0 6px' } }, 'From older versions'), deletedPanel()) : null,
     r.total ? [bar, tiles, pages > 1 ? h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '14px' } }, pager()) : null] : null));
@@ -3157,7 +3157,7 @@ function dateFixPanel() {
       h('div', { class: 'fd-run' },
         h('div', { class: 'row small' }, h('b', {}, fmtDate(x.made, true)), h('span', { class: 'muted' }, plural(x.files, 'file')), h('span', { class: 'spacer' }),
           h('button', { onclick: async (e) => {
-            if (!confirm(`Put the ${x.files} files from ${fmtDate(x.made, true)} back exactly as they were? The fixed dates stay in the catalog.`)) return;
+            if (!confirm(`Put the ${x.files} files from ${fmtDate(x.made, true)} back exactly as they were? Hand-Down Drive still remembers the fixed dates.`)) return;
             const u = await busy(e.currentTarget, 'Putting back…', () => guard(() => api('/api/datefix/undo', { run: x.run })));
             if (u) { toast(`Put back ${u.restored} files${u.errors.length ? `, ${u.errors.length} couldn't be` : ''}.`); load(); }
           } }, 'Undo this write')),
@@ -3179,15 +3179,15 @@ function dateFixPanel() {
       h('button', { title: 'Give this photo its old date back', onclick: (e) => forget([x.id], e.currentTarget) }, 'Undo'))));
     const head = h('p', {}, `${r.count.toLocaleString()} ${r.count === 1 ? 'photo has' : 'photos have'} a date you fixed. Check each one below: Undo puts the old date back. Writing them into the files means other apps (Windows Photos, Google Photos) see the right date too.`);
     if (!r.can_write) {
-      put(box, head, h('p', { class: 'small muted' }, 'This library keeps its catalog on this computer so the drive is never written to; the fixed dates stay in the catalog.'), rows,
+      put(box, head, h('p', { class: 'small muted' }, 'This drive was set up so nothing on it is ever changed, so the dates aren\'t written into its files. Hand-Down Drive still uses the dates you fixed.'), rows,
         h('div', { class: 'row', style: { marginTop: '10px' } }, h('button', { onclick: (e) => forget('all', e.currentTarget) }, 'Undo all')));
       return;
     }
     put(box, head,
       h('ul', { class: 'small' },
-        h('li', {}, `${r.writes.toLocaleString()} get the date written into the photo's date field. The picture itself isn't re-saved.`),
+        h('li', {}, `${r.writes.toLocaleString()} get the date written into the file. The picture itself doesn't change.`),
         h('li', {}, `${r.renames.toLocaleString()} get a new file name because the old name holds the wrong date. Names without a date stay as they are.`),
-        h('li', {}, 'Each original is copied to _PhotoLibrary\\backups first, and you can undo the whole batch here afterwards. Tags, stories and duplicates stay linked.')),
+        h('li', {}, 'A backup of each original is made first, and you can undo the whole batch here afterwards. Tags, stories and duplicates stay linked.')),
       rows,
       h('div', { class: 'row', style: { marginTop: '10px' } },
         h('button', { class: 'primary', onclick: () => {
@@ -3228,14 +3228,14 @@ async function sharpenFlow(ids, after) {
     modal(ids.length === 1 ? 'Make a sharper copy?' : `Make ${ids.length} sharper copies?`, h('div', {},
       h('p', {}, 'The AI sharpens each photo and saves it as a new file next to the original, named "… (sharpened).jpg". The original isn\'t changed.'),
       h('label', { class: 'check-line' }, keepOnly, ' Then archive the originals, so searches show only the sharpened copies'),
-      h('p', { class: 'small muted' }, 'Archived originals move to _PhotoLibrary\\Archive and Manage › Archive can put them back. Every sharpened copy says "Edited with AI" in the bottom-right corner. It takes from a few seconds to a minute per photo, depending on this computer.')),
+      h('p', { class: 'small muted' }, 'Archived originals stay on this drive, and Manage › Archive can put them back. Every sharpened copy says "Edited with AI" in the bottom-right corner. It takes from a few seconds to a minute per photo, depending on this computer.')),
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: () => { close(); go(); } }, ids.length === 1 ? 'Make the copy' : 'Make the copies')]);
     return;
   }
   const bar = h('div', { class: 'small muted' });
   let started = false, setupBtn;
   const closeIt = modal('Set up AI sharpening', h('div', {},
-    h('p', {}, `This downloads Real-ESRGAN, a free AI tool for sharpening photos (${st.setup.download_mb} MB, from its official GitHub page), onto this computer. It runs on this computer's graphics card. Your photos are never uploaded.`),
+    h('p', {}, `This downloads a free AI tool for sharpening photos, called Real-ESRGAN (${st.setup.download_mb} MB), onto this computer. All the work happens here: your photos are never uploaded.`),
     h('p', { class: 'small muted' }, 'It is set up once and kept in the app\'s folder on this computer.'), bar),
   (close) => [h('button', { onclick: () => close() }, 'Cancel'), setupBtn = h('button', { class: 'primary', onclick: async () => {
     if (started) return;
@@ -3298,7 +3298,7 @@ function aiCopyBox(it, d) {
 function archiveOriginals(pairs, after, btn) {
   const n = pairs.length;
   modal(n === 1 ? 'Keep only the sharpened copy?' : `Keep only the ${n.toLocaleString()} sharpened copies?`, h('div', {},
-    h('p', {}, `The ${n === 1 ? 'original moves' : 'originals move'} to _PhotoLibrary\\Archive on this drive, so searches and the Photos views show only the sharpened ${n === 1 ? 'copy' : 'copies'}.`),
+    h('p', {}, `The ${n === 1 ? 'original moves' : 'originals move'} to the Archive on this drive, so searches and the Photos views show only the sharpened ${n === 1 ? 'copy' : 'copies'}.`),
     h('p', { class: 'small muted' }, 'Nothing is deleted. Manage › Archive can put an original back at any time.')),
   (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
     if (await archiveJob('archive', pairs.map((x) => ({ ids: [x.id], keep_id: x.copy_id })), n, after, e.currentTarget || btn)) close();
@@ -3336,9 +3336,9 @@ function cleanupPanel() {
     put(box,
       h('p', {}, 'Early AI tagging runs used older rules. This fixes what they left behind. Tags you or the family added are never touched.'),
       h('ul', {},
-        r.note_keywords ? h('li', {}, `Remove ${r.note_keywords.toLocaleString()} remark-style keywords such as "low value", "blurry" or "near-duplicate of…". They describe the picture rather than what's in it.`) : null,
-        r.settings_split ? h('li', {}, `Split ${r.settings_split.toLocaleString()} joined settings such as "home; school" into separate tags, and send them to Review.`) : null,
-        r.event_names ? h('li', {}, `Take ${r.event_names.toLocaleString()} unsure event names (${r.events} ${r.events === 1 ? "event" : "events"}) off the individual photos, so they stop filling Review. Each event keeps the suggested name, marked "Needs a check" on the Events tab.`) : null),
+        r.note_keywords ? h('li', {}, `Remove ${r.note_keywords.toLocaleString()} remarks used as tags, such as "low value", "blurry" or "near-duplicate of…". They describe the picture rather than what's in it.`) : null,
+        r.settings_split ? h('li', {}, `Split ${r.settings_split.toLocaleString()} joined tags such as "home; school" into separate tags, and send them to Review.`) : null,
+        r.event_names ? h('li', {}, `Take ${r.event_names.toLocaleString()} unsure event names (${r.events} ${r.events === 1 ? "event" : "events"}) off the individual photos, so they stop filling Review. Each event keeps the suggested name, marked "Needs a check" on the Events page.`) : null),
       r.examples.length ? h('details', {}, h('summary', { class: 'small' }, 'Examples'), h('ul', { class: 'small' }, r.examples.map((x) => h('li', {}, x)))) : null,
       h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async (e) => {
         if (!confirm('Apply these fixes to the AI\'s tags?')) return;
@@ -3445,7 +3445,7 @@ function deletedPanel() {
       onClose: load,
     });
     put(box,
-      h('p', { class: 'muted' }, `${r.files.length.toLocaleString()} files (${fmtBytes(total)}) in _PhotoLibrary\\Deleted, from older versions. Click one to see it bigger. Move them into the Archive to see and manage them with the rest, or put them back.`),
+      h('p', { class: 'muted' }, `${r.files.length.toLocaleString()} files (${fmtBytes(total)}) in the Deleted folder older versions used. Click one to see it bigger. Move them into the Archive to see and manage them with the rest, or put them back.`),
       h('div', { class: 'row' },
         h('button', { class: 'primary', onclick: async (e) => { const x = await busy(e.currentTarget, 'Moving…', () => guard(() => api('/api/archive/adopt-deleted', {}))); if (x) { toast(`Moved ${plural(x.moved, 'file')} into the Archive.` + (x.errors.length ? ` ${x.errors.length} couldn't be moved: ${x.errors[0].error}` : '')); load(); if (box.closest('.archive-view')) keepScroll(renderView); } } }, 'Move them into the Archive'),
         h('button', { onclick: async (e) => { const x = await busy(e.currentTarget, 'Restoring…', () => guard(() => api('/api/deleted/restore', { ids: r.files.map((f) => f.id) }))); if (x) { toast(`Put back ${x.restored} files.`); load(); } } }, 'Restore all'),
@@ -3583,12 +3583,14 @@ window.addEventListener('popstate', () => { applyRoute(); });
 
 // ---------------------------------------------------------------- updates
 const UPD = { dismissed: null, status: null, listeners: new Set() };
+const UPD_STEP = { downloading: 'Getting the new version…', installing: 'Almost there: putting the new version in place…', restarting: 'Almost there: opening the new version…' };
+const updateTitle = (u) => [h('b', {}, 'A new version is ready'), h('span', { class: 'muted' }, ` · version ${u.latest}`)];
 // a new version is waiting to be installed: the Manage tab, the App updates card and the update buttons shine
 const updateReady = () => !!(UPD.status && UPD.status.available && UPD.status.state !== 'restarting');
 function markUpdateShine() {
   const on = updateReady();
   const tab = document.querySelector('#tabs [data-tab="manage"]');
-  if (tab) { tab.classList.toggle('shine', on); tab.title = on ? `Version ${UPD.status.latest} is ready: Manage › App updates` : ''; }
+  if (tab) { tab.classList.toggle('shine', on); tab.title = on ? 'A new version is ready: Manage › App updates' : ''; }
   document.querySelectorAll('[data-tool="updates"]').forEach((c) => c.classList.toggle('shine', on));
   for (const fn of UPD.listeners) fn(UPD.status);
 }
@@ -3609,26 +3611,26 @@ function renderUpdateBar() {
     if (u.state !== 'downloading') UPD.dl = null;
     const dlEta = UPD.dl && u.progress > UPD.dl.p0 + 0.02 && Date.now() - UPD.dl.t0 > 2000
       ? ' · ' + fmtEta(((Date.now() - UPD.dl.t0) / 1000) * (1 - u.progress) / (u.progress - UPD.dl.p0)) : '';
-    const label = u.state === 'downloading' ? `Downloading version ${u.latest}… ${Math.round(u.progress * 100)}%${dlEta}`
-      : u.state === 'installing' ? 'Installing…' : 'Restarting with the new version…';
+    const label = u.state === 'downloading' ? `Getting the new version… ${Math.round(u.progress * 100)}%${dlEta}`
+      : UPD_STEP[u.state];
     put(bar, h('div', {}, label), h('div', { class: 'bar' }, h('i', { style: { width: `${Math.round((u.state === 'downloading' ? u.progress : 1) * 100)}%` } })));
     return;
   }
   if (u.state === 'failed') {
-    put(bar, h('div', {}, h('b', {}, 'The update didn\'t finish. '), u.error || ''),
+    put(bar, h('div', {}, h('b', {}, 'The update didn\'t finish. '), u.error || '', ' Your photos are fine, and you can keep using this version.'),
       h('div', { class: 'row' }, h('button', { class: 'primary', onclick: installUpdate }, 'Try again'),
-        u.url ? h('a', { href: u.url, target: '_blank', rel: 'noopener' }, 'Download from GitHub') : null,
+        u.url ? h('a', { href: u.url, target: '_blank', rel: 'noopener' }, 'Get the new version') : null,
         h('button', { onclick: () => { UPD.dismissed = u.latest; UPD.status = { ...u, state: 'idle' }; renderUpdateBar(); } }, 'Close')));
     return;
   }
-  put(bar, h('div', {}, h('b', {}, `Version ${u.latest} is ready`), h('span', { class: 'muted' }, ` (you have ${u.current})`)),
+  put(bar, h('div', {}, updateTitle(u)),
     h('div', { class: 'row' },
       u.can_install ? h('button', { class: 'primary shine', onclick: installUpdate }, 'Update and restart')
-        : h('a', { href: u.url, target: '_blank', rel: 'noopener' }, 'Download from GitHub'),
+        : h('a', { href: u.url, target: '_blank', rel: 'noopener' }, 'Get the new version'),
       h('button', { onclick: () => whatsNew(u) }, 'What\'s new'),
       h('button', { onclick: () => { UPD.dismissed = u.latest; renderUpdateBar(); } }, 'Later')),
     !u.can_install && u.blocker ? h('div', { class: 'small muted' }, u.blocker) : null,
-    u.can_install && u.busy_jobs && u.busy_jobs.length ? h('div', { class: 'small muted' }, `${u.busy_jobs.join(', ')} ${u.busy_jobs.length > 1 ? 'are' : 'is'} running. The app never restarts by itself; if you update now, it stops and you can start it again afterwards to carry on where it left off.`) : null);
+    u.can_install && u.busy_jobs && u.busy_jobs.length ? h('div', { class: 'small muted' }, `Still working on: ${u.busy_jobs.join(', ')}. You can wait until that's done. If you update now, it stops and keeps what's finished; start it again afterwards to carry on.`) : null);
 }
 // a small, safe Markdown subset for release notes: paragraphs, "- " bullets, ### headings, **bold**, [links](https://…)
 function mdInline(text) {
@@ -3666,9 +3668,9 @@ function versionNotes(v) {
 }
 function whatsNew(u) {
   const list = (u.changes && u.changes.length) ? u.changes : [{ version: u.latest, notes: u.notes }];
-  modal(list.length > 1 ? `What's new in the ${list.length} newer versions` : `What's new in ${u.latest}`,
+  modal(list.length > 1 ? `What's new since your version` : `What's new in ${u.latest}`,
     h('div', { class: 'notes' }, list.map(versionNotes),
-      u.url ? h('p', { class: 'small' }, h('a', { href: u.url, target: '_blank', rel: 'noopener' }, 'See this release on GitHub')) : null),
+      u.url ? h('p', { class: 'small' }, h('a', { href: u.url, target: '_blank', rel: 'noopener' }, 'Read this on the web')) : null),
     (close) => [h('button', { onclick: close }, 'Close'),
       u.available && u.can_install ? h('button', { class: 'primary', onclick: () => { close(); installUpdate(); } }, 'Update and restart') : null]);
 }
@@ -3677,7 +3679,7 @@ async function showChangelog(onlyCurrent) {
   if (!c || !c.versions.length) return;
   const vs = onlyCurrent ? c.versions.filter((v) => v.version === c.current) : c.versions;
   if (!vs.length) return;
-  modal(onlyCurrent ? `Updated to version ${c.current}` : `What's new in ${APP_NAME}`, h('div', { class: 'notes' }, vs.map(versionNotes)),
+  modal(onlyCurrent ? `You're up to date! Here's what's new in ${c.current}` : `What's new in ${APP_NAME}`, h('div', { class: 'notes' }, vs.map(versionNotes)),
     (close) => [h('button', { class: 'primary', onclick: close }, onlyCurrent ? 'Got it' : 'Close')]);
 }
 async function noticeUpdated() {
@@ -3692,7 +3694,7 @@ async function installUpdate() {
   const shown = UPD.status && UPD.status.latest;
   const u = await guard(() => api('/api/update/install', {}));
   if (!u) return;
-  if (shown && u.latest && u.latest !== shown) toast(`Version ${shown} is no longer the newest, so this installs ${u.latest} instead.`);
+  if (shown && u.latest && u.latest !== shown) toast(`An even newer version (${u.latest}) has come out, so you're getting that one.`);
   const from = u.current;
   UPD.status = u; renderUpdateBar();
   // follow the download, then wait for the new copy to answer and reload the page
@@ -3707,7 +3709,7 @@ async function installUpdate() {
       UPD.status = st; renderUpdateBar();
       if (st.state === 'failed') return;
     } else if (gone > 90) {
-      put($('#update-bar'), h('div', {}, `The new version didn't start. Open ${APP_NAME} again.`));
+      put($('#update-bar'), h('div', {}, `The new version hasn't opened yet. Close this window and open ${APP_NAME} again.`));
       return;
     }
   }
@@ -3752,23 +3754,23 @@ function updatesPanel() {
   let checking = true;
   const show = (u) => {
     if (!out.isConnected && !checking) { UPD.listeners.delete(show); return; }
-    intro.textContent = `This is version ${u ? u.current : (UPD.status ? UPD.status.current : '…')}. The app checks GitHub for a new version when it starts, when you open this page and every 5 minutes. Updating downloads the new version, swaps it in for this one (same file name, so shortcuts keep working), and restarts. Your photos, tags and catalog are not touched.`;
-    if (checking) { put(out, 'Checking for a new version…'); return; }
-    if (!u) { put(out, 'Couldn\'t reach the app.'); return; }
+    intro.textContent = `You have version ${u ? u.current : (UPD.status ? UPD.status.current : '…')}. When a new one comes out, it shows up here by itself, and nothing changes until you say so. Updating closes the app and opens it again with the new version. Your photos, names, tags and stories stay just as they are.`;
+    if (checking) { put(out, 'Looking for a new version…'); return; }
+    if (!u) { put(out, 'Couldn\'t look for a new version just now. Press Check again in a moment.'); return; }
     const busy = ['downloading', 'installing', 'restarting'].includes(u.state);
-    if (busy) { put(out, u.state === 'downloading' ? `Downloading version ${u.latest}…` : u.state === 'installing' ? 'Installing…' : 'Restarting with the new version…'); return; }
+    if (busy) { put(out, UPD_STEP[u.state]); return; }
     if (u.available) {
-      put(out, h('div', { class: 'update-ready' }, h('b', {}, `Version ${u.latest} is ready`), h('span', { class: 'muted' }, ` (you have ${u.current})`)),
+      put(out, h('div', { class: 'update-ready' }, updateTitle(u)),
         h('div', { class: 'row' },
           u.can_install ? h('button', { class: 'primary shine', onclick: installUpdate }, 'Update and restart')
-            : u.url ? h('a', { href: u.url, target: '_blank', rel: 'noopener' }, 'Download from GitHub') : null,
+            : u.url ? h('a', { href: u.url, target: '_blank', rel: 'noopener' }, 'Get the new version') : null,
           h('button', { onclick: () => whatsNew(u) }, `What's new in ${u.latest}`)),
         !u.can_install && u.blocker ? h('div', { class: 'small muted' }, u.blocker) : null,
         u.check_error ? h('div', { class: 'small muted' }, u.check_error) : null);
       return;
     }
-    const when = u.checked_at ? ` Checked ${new Date(u.checked_at * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : '';
-    put(out, u.check_error || `You have the newest version (${u.current}).${when}`);
+    const when = u.checked_at ? ` Last checked at ${new Date(u.checked_at * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : '';
+    put(out, u.check_error || `You're up to date.${when}`);
   };
   const check = async () => { checking = true; show(UPD.status); const u = await checkUpdate(true); checking = false; show(u || UPD.status); };
   UPD.listeners.add(show);

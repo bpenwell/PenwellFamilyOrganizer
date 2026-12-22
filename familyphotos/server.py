@@ -55,7 +55,7 @@ class AppState:
         if scan and self.scanning():
             return "A scan is running. Wait for it to finish first."
         if self.reorganizing and self.reorganizing.running():
-            return "Folders are being reorganized. Wait for that to finish."
+            return "Photos are being sorted into folders. Wait for that to finish."
         if self.deleting and self.deleting.ctl.state in ("working", "paused", "waiting", "stopping"):
             return "Photos are being deleted, archived or put back. Wait for that to finish."
         if self.vault_job and self.vault_job.running():
@@ -208,11 +208,11 @@ def start_scan(body: dict) -> dict:
         if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
             raise ApiError(409, "A scan is already running.")
         if STATE.reorganizing and STATE.reorganizing.running():
-            raise ApiError(409, "Folders are being reorganized. Scan again when that's done.")
+            raise ApiError(409, "Photos are being sorted into folders. Scan again when that's done.")
         lib_dir = d["library"]
         if not lib_dir:
             if location == "drive" and d["read_only"]:
-                raise ApiError(400, "This drive is read-only, so choose 'Keep the catalog on this computer'.")
+                raise ApiError(400, "This drive is locked against changes, so choose 'On this computer only'.")
             lib_dir = os.path.join(d["root"], drives.LIB_DIR) if location == "drive" else drives.local_library_dir(d["volume_id"])
             lib = Library.create(d["root"], lib_dir, body.get("name") or d["label"] or "Family Photos", d["volume_id"], location)
         else:
@@ -304,7 +304,7 @@ def top_folders(volume_id: str) -> list[dict]:
             if e.is_dir() and e.name.lower() not in drives_skip() and not e.name.startswith((".", "$")):
                 out.append({"name": e.name})
     except OSError as ex:
-        raise ApiError(500, f"Couldn't read the drive: {ex}")
+        raise ApiError(500, "Couldn't read the drive. " + diag.plain(ex))
     return out
 
 
@@ -454,7 +454,7 @@ def manage_summary(lib: Library) -> dict:
             " SUM(person_source='suggested') s FROM faces f WHERE status='ok'").fetchone()
         out["faces_groups"], out["faces_guesses"] = r[0] or 0, r[1] or 0
         if lib.meta_get("faces_enabled", "0") != "1" and not (r[0] or r[1]):
-            raise LookupError("faces aren't turned on")
+            raise LookupError("Face finding isn't included in this copy of the app.")
     except Exception:  # faces never turned on: the step stays off the checklist
         out["faces_groups"] = out["faces_guesses"] = None
     try:
@@ -940,7 +940,7 @@ def edit_tags(body: dict) -> dict:
     for t in body.get("add", []):
         grp, name = t.get("group"), (t.get("name") or "").strip()
         if grp not in claude_tags.GROUPS or not name:
-            raise ApiError(400, "Each tag needs a group and a name.")
+            raise ApiError(400, "Pick a kind of tag and type a name.")
         names = [name]
         if grp == "People":  # "Sam and Alex" or "Sam, Alex": one tag per person
             names = people.several_people(name) or [name]
@@ -1120,7 +1120,7 @@ class Handler(BaseHTTPRequestHandler):
     def _body(self) -> dict:
         n = int(self.headers.get("Content-Length") or 0)
         if n > 5_000_000:
-            raise ApiError(413, "Request too large.")
+            raise ApiError(413, "That's too much at once. Try fewer photos.")
         raw = self.rfile.read(n) if n else b"{}"
         try:
             return json.loads(raw or b"{}")
@@ -1146,7 +1146,7 @@ class Handler(BaseHTTPRequestHandler):
             if method == "POST":
                 # custom header forces a CORS preflight, which we never approve, so other sites can't post here
                 if self.headers.get("X-Family-Photos") != "1":
-                    raise ApiError(403, "Missing app header.")
+                    raise ApiError(403, "Open Hand-Down Drive to do this.")
                 body = self._body()
                 if not licensing.allowed(path):  # the free Viewer looks; organizing needs a key (licensing.py)
                     return self._json({"error": licensing.NEEDED, "licence_needed": True}, 402)
@@ -1165,7 +1165,7 @@ class Handler(BaseHTTPRequestHandler):
                                 except Exception:
                                     pass
                             eid = diag.record(f"Saving ({path})", e)
-                            return self._json({"error": "This may not have been saved because the catalog was busy. "
+                            return self._json({"error": "This may not have been saved, because your library was busy. "
                                                         "Look at the photo before trying again. " + diag.explain_lock(),
                                                "error_id": eid}, 503)
                         # something else was writing: undo the half-done change and try once more
@@ -1181,7 +1181,7 @@ class Handler(BaseHTTPRequestHandler):
                             if "locked" not in str(e2) and "busy" not in str(e2):
                                 raise
                             eid = diag.record(f"Saving ({path})", e2)
-                            return self._json({"error": "This wasn't saved because the catalog was busy. "
+                            return self._json({"error": "This wasn't saved, because your library was busy. "
                                                         + diag.explain_lock(), "error_id": eid}, 503)
             if path.startswith("/api/"):
                 return self._get_api(path, params)
@@ -1211,9 +1211,7 @@ class Handler(BaseHTTPRequestHandler):
             pass
         except Exception as e:
             eid = diag.record(f"{method} {self.path.split('?')[0]}", e)
-            msg = f"{type(e).__name__}: {e}"
-            if diag.is_lock_error(e):
-                msg = "The catalog was busy. " + diag.explain_lock()
+            msg = diag.plain(e)
             try:
                 self._json({"error": msg, "error_id": eid}, 500)
             except Exception:
@@ -1544,7 +1542,7 @@ class Handler(BaseHTTPRequestHandler):
             if not ids:
                 raise ApiError(400, "Pick at least one photo.")
             if (lib.info or {}).get("stored_on") == "computer":
-                raise ApiError(409, "This library keeps its catalog on this computer so the drive is never written to.")
+                raise ApiError(409, "This drive was set up so nothing on it is ever changed.")
             if not STATE.sharpen_setup.status()["installed"]:
                 raise ApiError(409, "Set up AI sharpening first.")
             with STATE.lock:
@@ -1757,7 +1755,7 @@ class Handler(BaseHTTPRequestHandler):
             lib = STATE.require_organize()
             name = re.sub(r"\s+", " ", (body.get("name") or "").strip())
             if not name:
-                raise ApiError(400, "Name is required.")
+                raise ApiError(400, "Type a name.")
             bd = (body.get("birth_date") or "").strip()
             if bd and not re.match(r"^\d{4}(-\d{2}-\d{2})?$", bd):
                 raise ApiError(400, "Birth dates look like 1985-03-21 (or just 1985).")
@@ -1884,7 +1882,7 @@ class Handler(BaseHTTPRequestHandler):
             lib = STATE.require_organize()
             p = (body.get("path") or "").strip().strip('"')
             if not p.lower().endswith(".csv") or not os.path.isfile(p):
-                raise ApiError(400, "Give the full path to inventory.csv.")
+                raise ApiError(400, "Type where the inventory.csv file is, starting with the drive letter.")
             try:
                 return self._json(inventory.import_inventory(lib, p))
             except ValueError as e:

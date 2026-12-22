@@ -10,14 +10,18 @@
 from __future__ import annotations
 
 import collections
+import errno
 import itertools
+import logging
 import os
 import platform
+import socket
 import sqlite3
 import sys
 import threading
 import time
 import traceback
+import urllib.error
 import weakref
 
 LONG_HOLD = 2.0  # seconds a save may hold the catalog before it's noted
@@ -232,6 +236,39 @@ def is_lock_error(e: BaseException) -> bool:
     return isinstance(e, sqlite3.OperationalError) and ("locked" in str(e) or "busy" in str(e))
 
 
+def plain(e: BaseException, fallback: str = "Something unexpected went wrong. Try again in a moment.") -> str:
+    """An error as a sentence for the family. The app's own messages are already plain; anything from Python,
+    Windows or a library is translated. The full error belongs in `record`, for Copy error details."""
+    text = str(e).strip()
+    if type(e).__module__.startswith("familyphotos"):
+        return text or fallback
+    # raise RuntimeError("A whole sentence.") in our own code is meant to be read; "dictionary changed size" isn't
+    if (type(e) in (RuntimeError, ValueError, PermissionError, FileNotFoundError) and getattr(e, "errno", None) is None
+            and text[:1].isupper() and text.endswith((".", "!", "?"))):
+        return text
+    logging.getLogger("familyphotos").info("shown in plain words: %s: %s", type(e).__name__, text)
+    if is_lock_error(e):
+        return "Your library was busy saving something else. " + explain_lock()
+    if isinstance(e, urllib.error.HTTPError):
+        return "The website it needs didn't answer the way it should. Try again later."
+    if isinstance(e, (urllib.error.URLError, ConnectionError, TimeoutError, socket.gaierror)):
+        return "Couldn't connect. Check the internet connection and try again."
+    if isinstance(e, MemoryError):
+        return "The computer ran out of memory. Close some other programs and try again."
+    if isinstance(e, OSError):
+        code, win = e.errno, getattr(e, "winerror", None)
+        if code == errno.ENOSPC or win in (39, 112):
+            return "There isn't enough free space on the drive."
+        if win in (32, 33):
+            return "The file is open in another program. Close it there and try again."
+        if isinstance(e, FileNotFoundError):
+            return "The file or folder isn't there any more. Is the drive still plugged in?"
+        if isinstance(e, PermissionError) or code == errno.EROFS:
+            return "Windows wouldn't allow it. The file may be open in another program, or the drive may be locked."
+        return "The drive had trouble with this file. Check that it's plugged in, then try again."
+    return fallback
+
+
 def explain_lock() -> str:
     """What was holding the catalog, in a sentence the family can act on."""
     copies = other_copies()
@@ -239,14 +276,14 @@ def explain_lock() -> str:
     if copies:
         n = len(copies)
         return (f"{'Another copy' if n == 1 else f'{n} other copies'} of Hand-Down Drive {'is' if n == 1 else 'are'} still running "
-                "on this computer (often one left behind by an update) and using the catalog. "
+                "on this computer (often one left open after an update). "
                 "Close it from Manage › Activity or restart the computer.")
     if h:
         top = h[0]
         what = top["what"] or "A background task"
-        return f"{what} was saving to the catalog ({top['for_s']:.0f} s so far)."
-    return ("Nothing in this window was saving, so another program had the catalog open: a backup or sync "
-            "program (OneDrive, Dropbox, antivirus) or another copy of the app.")
+        return f"{what} was still saving. Try again in a moment."
+    return ("Another program may be using your library's files, such as a backup or sync program (OneDrive, Dropbox), "
+            "an antivirus, or another copy of the app. Try again in a moment.")
 
 
 # --------------------------------------------------------------------------- recent errors
@@ -260,8 +297,6 @@ def record(where: str, exc: BaseException | None = None, message: str = "") -> s
         entry["lock"] = {"explained": explain_lock(), "holders": holders(), "other_copies": other_copies()}
     _errors.append(entry)
     try:
-        import logging
-
         logging.getLogger("familyphotos").error("%s %s: %s\n%s", eid, where, entry["message"], tb)
     except Exception:
         pass

@@ -411,7 +411,7 @@ def test_errors_can_be_copied_and_diagnostics_shown(page):
     try:
         page.evaluate("guard(() => api('/api/people', { name: 'X', add: true }))")
         page.wait_for_selector("#toast.on button.copy-details")
-        assert "deliberate test failure" in page.locator("#toast").inner_text()
+        assert "went wrong" in page.locator("#toast").inner_text()  # plain words; the copied details have the rest
         page.click("#toast button.copy-details")
         # copied to the clipboard, or (no clipboard permission) shown ready for Ctrl+C
         page.wait_for_function("""() => /Copied/.test(document.querySelector('#toast').innerText)

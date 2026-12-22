@@ -143,7 +143,7 @@ def status() -> dict:
     elif info and not info["revoked"]:
         level, why = "licensed", f"Hand-Down Drive {str(info['tier']).title()} key for {info['email']}."
     elif mode == "auto" and not ready:
-        level, why = "admin", "Everything is unlocked: Product keys aren't on sale yet (admin override)."
+        level, why = "admin", "Everything is unlocked: product keys aren't on sale yet."
     else:
         level, why = "viewer", "Viewer: browse, search and play for free. Organizing needs a product key."
     site = site_url()
@@ -191,7 +191,7 @@ def remove_key() -> dict:
 
 def set_override(mode: str) -> dict:
     if mode not in ("auto", "off"):
-        raise ValueError("Pick auto or off.")
+        raise ValueError("Pick on or off.")
     with _lock:
         s = paths.settings()
         s["licence_override"] = mode

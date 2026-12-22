@@ -11,8 +11,8 @@ window.organizeCardStatus = (m) => {
 };
 
 const ORG_SAFETY = 'Files are only moved on this drive, never copied or deleted. You see every move before anything changes, '
-  + 'and Undo on this page puts each file back. Archived and hidden photos, documents and the _PhotoLibrary folder are never moved. '
-  + 'Editing files next to a photo (.xmp, .aae, RAW) move with it. Tags, people, events and stories stay linked.';
+  + 'and Undo on this page puts each file back. Archived and hidden photos, documents and Hand-Down Drive\'s own folder are never moved. '
+  + 'Editing files that belong to a photo move with it. Tags, people, events and stories stay linked.';
 
 // one plain line per layout; the longer rules (person, place) sit in a hover
 const ORG_LINES = {
@@ -247,7 +247,7 @@ function showPreview(out, p, reload) {
   const notes = [
     p.left_undated ? h('li', {}, `${plural(p.left_undated, 'photo')} without a sure date stay${one(p.left_undated, 's', '')} where ${one(p.left_undated, 'it is', 'they are')}.`) : null,
     p.renamed ? h('li', {}, `${plural(p.renamed, 'file')} would land on a name that's taken, so ${one(p.renamed, 'it gets', 'they get')} " (2)" added. Nothing is ever overwritten.`) : null,
-    p.sidecars ? h('li', {}, `${plural(p.sidecars, 'editing file')} (.xmp, .aae, RAW) move${one(p.sidecars, 's', '')} along with ${one(p.sidecars, 'its photo', 'their photos')}.`) : null,
+    p.sidecars ? h('li', {}, `${plural(p.sidecars, 'editing file')} move${one(p.sidecars, 's', '')} along with ${one(p.sidecars, 'its photo', 'their photos')}.`) : null,
     p.skipped_count ? h('li', {}, `${plural(p.skipped_count, 'file')} stay${one(p.skipped_count, 's', '')} where ${one(p.skipped_count, 'it is', 'they are')}: ${p.skipped[0].why}`) : null,
   ].filter(Boolean);
   const action = p.cant ? h('p', { class: 'org-cant' }, p.cant) : h('div', { class: 'row org-actions' },
@@ -269,7 +269,7 @@ function showPreview(out, p, reload) {
 function confirmMoves(p, reload) {
   modal(`Move ${plural(p.count, 'file')}?`, h('div', {},
     h('p', {}, `The files move into ${p.options.dest} on this drive, as shown in the preview. Nothing is copied or deleted.`),
-    h('p', { class: 'small muted' }, 'A list of every move is kept in _PhotoLibrary\\plans, and Undo on this page puts each file back where it was. You can pause or stop it while it runs.')),
+    h('p', { class: 'small muted' }, 'A list of every move is kept, and Undo on this page puts each file back where it was. You can pause or stop it while it runs.')),
   (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
     const st = await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/reorganize/apply', { run: p.run, confirm: true })));
     if (!st) return;

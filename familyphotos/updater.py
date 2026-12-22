@@ -18,14 +18,18 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 
-from . import __version__
+from . import __version__, diag
+
+log = logging.getLogger("familyphotos")
 
 REPO = "bpenwell/PenwellFamilyOrganizer"
 RELEASES_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
@@ -81,12 +85,12 @@ def install_blocker() -> str | None:
     """Why this copy can't update itself, or None if it can."""
     exe = exe_path()
     if not exe:
-        return "This copy runs from the source code. Update it with git pull instead."
+        return "This is a developer copy of the app, so it doesn't update itself."
     if sys.platform != "win32" and not os.environ.get("FAMILYPHOTOS_EXE"):
-        return "Updating from inside the app works on Windows only."
+        return "The app can only update itself on Windows."
     folder = os.path.dirname(os.path.abspath(exe))
     if not os.access(folder, os.W_OK):
-        return f"Can't write to {folder}. Download the new version from GitHub instead."
+        return f"Windows doesn't let the app change its own folder ({folder}). Download the new version and open that instead."
     return None
 
 
@@ -109,6 +113,22 @@ def pick_asset(release: dict) -> dict | None:
             if a["name"].lower().replace(".", " ").startswith(want):
                 return a
     return exes[0]
+
+
+class DownloadProblem(Exception):
+    """str() is what the family reads; the technical reason goes to the error details."""
+
+    def __init__(self, message: str, reason: str = ""):
+        super().__init__(message)
+        if reason:
+            self.add_note(reason)
+
+
+def check_problem(e: Exception) -> str:
+    """Why looking for a new version didn't work, in plain words."""
+    if isinstance(e, OSError) and not isinstance(e, urllib.error.HTTPError):  # URLError, timeouts, dropped connections
+        return "Couldn't look for a new version. Is this computer online? The app tries again by itself."
+    return "Couldn't look for a new version just now. The app tries again by itself in a few minutes."
 
 
 class Updater:
@@ -161,7 +181,8 @@ class Updater:
             prev = self.info if self.info and self.info.get("latest") else None
             info = dict(prev) if prev else {"changes": [], "latest": None, "available": False, "notes": "",
                                             "url": None, "size": None}
-            info["error"] = f"Couldn't check for updates ({e.__class__.__name__})."
+            log.info("update check failed: %s: %s", type(e).__name__, e)
+            info["error"] = check_problem(e)
         with self.lock:
             self.info = info
             self.checked_at = time.time()
@@ -220,7 +241,7 @@ class Updater:
             if blocker:
                 raise RuntimeError(blocker)
             if not (self.info and self.info.get("available") and self._asset):
-                raise RuntimeError("There's no newer version to install.")
+                raise RuntimeError("You already have the newest version.")
             self.state, self.progress, self.error = "downloading", 0.0, None
             asset = dict(self._asset)
         threading.Thread(target=self._install, args=(asset, on_ready), daemon=True).start()
@@ -241,7 +262,8 @@ class Updater:
             self.state = "restarting"
         except Exception as e:
             self.state = "failed"
-            self.error = str(e) or e.__class__.__name__
+            diag.record("Updating the app", e)
+            self.error = diag.plain(e, "Something went wrong while updating. Try again in a moment.")
             try:
                 if os.path.exists(dl):
                     os.remove(dl)
@@ -273,11 +295,12 @@ def download(asset: dict, dest: str, progress=lambda p: None) -> None:
     with open(dest, "rb") as f:
         head = f.read(2)
     if size and got != size:
-        raise RuntimeError(f"The download was cut short ({got} of {size} bytes). Try again.")
+        raise DownloadProblem("The download stopped partway. Check the internet connection and try again.",
+                              f"{got} of {size} bytes")
     if want_sha and sha.hexdigest() != want_sha:
-        raise RuntimeError("The download doesn't match GitHub's checksum. Try again.")
+        raise DownloadProblem("The download got damaged on the way, so it wasn't used. Try again.", "SHA-256 mismatch")
     if head != b"MZ":
-        raise RuntimeError("The download isn't a Windows program.")
+        raise DownloadProblem("The download didn't come through right, so it wasn't used. Try again.", "no MZ header")
     progress(1.0)
 
 

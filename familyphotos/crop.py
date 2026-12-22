@@ -18,7 +18,7 @@ from datetime import datetime
 
 from PIL import Image, ImageOps
 
-from . import metadata  # noqa: F401  (lets Pillow open HEIC photos from iPhones)
+from . import diag, metadata  # noqa: F401  (lets Pillow open HEIC photos from iPhones)
 from .catalog import Library, now
 
 try:  # where each photo came from, for matching an edited photo to its untouched master copy (lineage.py)
@@ -89,7 +89,7 @@ def _save_cropped(src: str, dst: str, box) -> tuple[int, int]:
 def apply(lib: Library, pid: int, box) -> dict:
     """Replace the photo file with its cropped picture (after a backup). Returns what changed."""
     if (lib.info or {}).get("stored_on") == "computer":
-        raise CantCrop("This library keeps its catalog on this computer so the drive is never written to. "
+        raise CantCrop("This drive was set up so nothing on it is ever changed. "
                        "Photos on it can't be cropped from the app.")
     c = lib.conn()
     ensure_schema(c)
@@ -117,7 +117,7 @@ def apply(lib: Library, pid: int, box) -> dict:
         raise
     except Exception as e:
         _discard(tmp, backup)
-        raise CantCrop(f"The photo couldn't be cropped: {e}")
+        raise CantCrop("The photo couldn't be cropped. " + diag.plain(e, "Try again. If it keeps happening, the file may be damaged."))
     backup_rel = os.path.relpath(backup, lib.lib_dir).replace(os.sep, "/")
     refresh_row(lib, r, width, height)
     if lineage:
@@ -202,7 +202,7 @@ def rotate(lib: Library, pid: int, turns: int) -> dict:
     """Turn the photo file by 90° steps (1 = clockwise, -1 = counter-clockwise), after a backup, with an
     undo file; "Put the original back" in the viewer undoes it like a crop."""
     if (lib.info or {}).get("stored_on") == "computer":
-        raise CantCrop("This library keeps its catalog on this computer so the drive is never written to. "
+        raise CantCrop("This drive was set up so nothing on it is ever changed. "
                        "Photos on it can't be rotated from the app.")
     if int(turns) % 4 == 0:
         raise CantCrop("Turn the photo first.")
@@ -232,7 +232,7 @@ def rotate(lib: Library, pid: int, turns: int) -> dict:
         raise
     except Exception as e:
         _discard(tmp, backup)
-        raise CantCrop(f"The photo couldn't be rotated: {e}")
+        raise CantCrop("The photo couldn't be rotated. " + diag.plain(e, "Try again. If it keeps happening, the file may be damaged."))
     backup_rel = os.path.relpath(backup, lib.lib_dir).replace(os.sep, "/")
     refresh_row(lib, r, width, height, orientation)
     if lineage:
@@ -388,7 +388,7 @@ def undo(lib: Library, pid: int) -> dict:
         raise CantCrop("This photo hasn't been cropped in the app.")
     backup = os.path.join(lib.lib_dir, *cr["backup"].split("/"))
     if not os.path.isfile(backup):
-        raise CantCrop("The copy of the original isn't in _PhotoLibrary\\backups any more.")
+        raise CantCrop("The backup of the original isn't there any more.")
     if lineage:
         lineage.record(lib, pid, "restore")
     shutil.copy2(backup, lib.abs_path(r["path"]))
