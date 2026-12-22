@@ -206,7 +206,7 @@ window.viewVault = async function viewVault(v) {
   const again = () => { if (S.view === 'vault' && v.isConnected) keepScroll(() => window.viewVault(v)); };
   const about = h('details', { class: 'vault-about' }, h('summary', {}, 'How hiding keeps photos out of copies of the drive'),
     h('ul', { class: 'small' },
-      h('li', {}, 'A hidden photo is encrypted (AES-256) into _PhotoLibrary\\Vault on this drive. The original file, its preview and everything the catalog knew about it (name, folder, date, place, tags, faces, stories) are removed from the library and the drive.'),
+      h('li', {}, 'A hidden photo is locked with strong encryption (AES-256) in a vault on this drive. The original file, its preview and everything Hand-Down Drive knew about it (name, folder, date, place, tags, faces, stories) are removed from the library and the drive.'),
       h('li', {}, 'Whoever copies the drive gets the locked vault only. Without the passcode or the recovery code it can\'t be opened, by Hand-Down Drive or anything else.'),
       h('li', {}, 'Copies made before a photo was hidden still have it. Hiding can\'t take it back from those.'),
       h('li', {}, 'Someone with a copy can see that a vault exists and roughly how big it is, and could delete it from their copy. Your own drive is not affected.'),

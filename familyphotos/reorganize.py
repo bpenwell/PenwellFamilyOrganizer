@@ -39,7 +39,7 @@ import re
 import threading
 from datetime import datetime
 
-from . import jobs, livephotos
+from . import diag, jobs, livephotos
 from .catalog import Library, now
 
 PLAN_PREFIX = "reorganize-"
@@ -130,10 +130,10 @@ def _lib_rel(lib: Library) -> str | None:
 def can_apply(lib: Library) -> str | None:
     """None when this library may move files, else why not."""
     if (lib.info or {}).get("stored_on") == "computer":
-        return ("This library keeps its catalog on this computer so the drive is never written to. "
-                "Its folders can't be reorganized from the app.")
+        return ("This drive was set up so nothing on it is ever changed. "
+                "Its photos can't be sorted into folders.")
     if _lib_rel(lib) is None:
-        return "The library folder isn't on the photos' drive, so its photos can't be reorganized."
+        return "The library folder isn't on the photos' drive, so its photos can't be sorted into folders."
     return None
 
 
@@ -205,7 +205,7 @@ def default_options() -> dict:
 def check_options(lib: Library, opts: dict | None) -> dict:
     o = {**default_options(), **{k: v for k, v in (opts or {}).items() if v is not None}}
     if o["layout"] not in LAYOUTS:
-        raise CantReorganize("Pick one of the layouts.")
+        raise CantReorganize("Pick how the folders should look.")
     if o["scope"] not in ("all", "outside", "folder"):
         raise CantReorganize("Pick which photos to move.")
     if o["videos"] not in ("together", "separate"):
@@ -490,7 +490,7 @@ def plan(lib: Library, options: dict | None = None, write: bool = True) -> dict:
             taken.add(dst.lower())
             continue
         if root_len + len(dst) > MAX_PATH:
-            skipped.append({"id": r["id"], "path": r["path"], "why": "The new path would be too long for Windows."})
+            skipped.append({"id": r["id"], "path": r["path"], "why": "The folder and file names together would be too long for Windows."})
             continue
         renamed += n > 1
         taken.add(dst.lower())
@@ -712,10 +712,10 @@ class Reorganizer:
         self.plan = load_plan(lib, run)
         if undo:
             if self.plan.get("undone"):
-                raise CantReorganize("That reorganize was already undone.")
+                raise CantReorganize("That was already undone.")
             self.items = list(reversed(_undo_lines(lib, run)))
             if not self.items:
-                raise CantReorganize("Nothing was moved in that reorganize, so there's nothing to put back.")
+                raise CantReorganize("Nothing was moved that time, so there's nothing to put back.")
         else:
             if self.plan.get("applied") or os.path.exists(self._undo_path()):
                 raise CantReorganize("That preview was already used. Make a new one to move more photos.")
@@ -755,10 +755,8 @@ class Reorganizer:
             if self.stop.is_set():
                 state = "stopped"
         except Exception as e:  # noqa: BLE001
-            from . import diag
-
             self.result["error_id"] = diag.record("Reorganizing folders", e)
-            self._fail("", str(e))
+            self._fail("", diag.plain(e))
             state = "failed"
         finally:
             res = {"moved": self.result["moved"], "errors": len(self.result["errors"]), "state": state, "at": now()}
@@ -815,13 +813,13 @@ class Reorganizer:
                     _move(lib, m["from"], dst)
                 except OSError as e:
                     c.rollback()
-                    self._fail(m["from"], str(e))
+                    self._fail(m["from"], diag.plain(e))
                     continue
                 for s, d in cars:
                     try:
                         _move(lib, s, d)
                     except OSError as e:
-                        self._fail(s, f"Its sidecar file stayed behind: {e}")
+                        self._fail(s, f"Its editing file stayed behind. {diag.plain(e)}")
                 folder, filename = _split(dst)
                 c.execute("UPDATE photos SET path=?, folder=?, filename=? WHERE id=?", (dst, folder, filename, m["id"]))
                 c.execute("UPDATE stories SET target_key=? WHERE target='photo' AND target_key=?", (dst, m["from"]))
@@ -848,7 +846,7 @@ class Reorganizer:
             if not os.path.isfile(lib.abs_path(m["to"])):
                 if os.path.isfile(lib.abs_path(m["from"])) and r and r["path"] == m["from"]:
                     continue  # never moved (the app stopped between the undo line and the move)
-                self._fail(m["to"], "The file isn't where the reorganize put it any more.")
+                self._fail(m["to"], "The file isn't where Sort into folders put it any more.")
                 continue
             if not r or r["path"] != m["to"]:
                 self._fail(m["to"], "It was moved again since, so it was left where it is.")
@@ -861,14 +859,14 @@ class Reorganizer:
                 _move(lib, m["to"], m["from"])
             except OSError as e:
                 c.rollback()
-                self._fail(m["to"], str(e))
+                self._fail(m["to"], diag.plain(e))
                 continue
             for s, d in m.get("sidecars") or []:
                 try:
                     if os.path.isfile(lib.abs_path(d)):
                         _move(lib, d, s)
                 except OSError as e:
-                    self._fail(d, f"Its sidecar file stayed behind: {e}")
+                    self._fail(d, f"Its editing file stayed behind. {diag.plain(e)}")
             folder, filename = _split(m["from"])
             c.execute("UPDATE photos SET path=?, folder=?, filename=? WHERE id=?", (m["from"], folder, filename, m["id"]))
             c.execute("UPDATE stories SET target_key=? WHERE target='photo' AND target_key=?", (m["from"], m["to"]))

@@ -30,7 +30,7 @@ import sys
 import threading
 import uuid
 
-from . import drives, jobs, paths
+from . import diag, drives, jobs, paths
 from .catalog import Library, now
 
 ACTIVE = ("working", "paused", "waiting", "stopping")
@@ -180,10 +180,8 @@ class Cloner:
         except jobs.Stopped:
             state = "stopped"
         except Exception as e:  # noqa: BLE001
-            from . import diag
-
             self.result["error_id"] = diag.record("Copying the drive for family", e)
-            self._note("errors", "", str(e))
+            self._note("errors", "", diag.plain(e))
             state = "failed"
         finally:
             detail = self._summary(state)
@@ -206,7 +204,7 @@ class Cloner:
             try:
                 size = os.path.getsize(src)
             except OSError as e:
-                self._note("errors", rel, str(e))
+                self._note("errors", rel, diag.plain(e))
                 continue
             items.append((src, rel, size))
             total += size
@@ -244,7 +242,7 @@ class Cloner:
             except jobs.Stopped:
                 raise
             except OSError as e:
-                self._note("errors", rel, str(e))
+                self._note("errors", rel, diag.plain(e))
                 done += size
                 job.progress(done)
                 continue
@@ -252,7 +250,7 @@ class Cloner:
             if rel == exe_rel:
                 self.result["app_copied"] = True
         job.check()
-        job.progress(done, total, "Copying the catalog…")
+        job.progress(done, total, "Copying names, tags and stories…")
         self._catalog()
         self.result["finished"] = True
 

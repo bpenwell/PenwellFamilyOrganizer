@@ -34,7 +34,7 @@ import urllib.request
 
 from PIL import Image, ImageOps
 
-from . import jobs, metadata, paths
+from . import diag, jobs, metadata, paths
 from .catalog import Library, now
 
 try:  # optional: the app still runs without face support
@@ -125,7 +125,7 @@ def support() -> dict:
     if np is None or cv2 is None:
         return {"ok": False, "reason": "Face finding isn't included in this copy of the app."}
     if not (hasattr(cv2, "FaceDetectorYN") and hasattr(cv2, "FaceRecognizerSF")):
-        return {"ok": False, "reason": "This copy of OpenCV is too old to find faces."}
+        return {"ok": False, "reason": "This copy of the app can't find faces."}
     missing = [k for k in MODELS if not find_model(k)]
     return {"ok": True, "models_ready": not missing}
 
@@ -187,7 +187,7 @@ def download_models(dest: str | None = None, progress=None) -> None:
                     progress(name, got, total)
         if _sha256(tmp) != sha:
             os.unlink(tmp)
-            raise RuntimeError(f"The download of {name} didn't match its fingerprint. Try again later.")
+            raise RuntimeError("The face finder didn't download properly. Try again later.")
         os.replace(tmp, out)
 
 
@@ -222,7 +222,7 @@ class Engine:
     def __init__(self):
         det, rec = find_model("detector"), find_model("recognizer")
         if not det or not rec:
-            raise RuntimeError("Face models aren't downloaded yet.")
+            raise RuntimeError("The face finder isn't downloaded yet.")
         self.det = cv2.FaceDetectorYN.create(det, "", (320, 320), MIN_SCORE, 0.3, 5000)
         self.rec = cv2.FaceRecognizerSF.create(rec, "")
 
@@ -764,10 +764,10 @@ class FaceJob:
                 return
             if self.engine_factory is Engine and not all(find_model(k) for k in MODELS):
                 self.state = "downloading"
-                self.message = "Getting the face models (about 39 MB, once)…"
+                self.message = "Downloading the face finder (about 39 MB, once)…"
 
                 def prog(name, got, total):
-                    self.current = f"{name}: {got // 1_000_000} of {max(total, 1) // 1_000_000} MB"
+                    self.current = f"{got // 1_000_000} of {max(total, 1) // 1_000_000} MB"
 
                 download_models(progress=prog)
             self.state = "finding"
@@ -844,12 +844,9 @@ class FaceJob:
             self.message = (f"Checked {self.done:,} photos and found {self.faces:,} new faces. "
                             f"{m['auto']:,} faces matched to people you've named, {g:,} groups to name.")
         except Exception as e:
-            from . import diag
-
             self.state = "error"
             self.error_id = diag.record("Face finding", e)
-            self.message = (f"Stopped: the catalog was busy. {diag.explain_lock()}" if diag.is_lock_error(e)
-                            else f"{type(e).__name__}: {e}")
+            self.message = f"Stopped. {diag.plain(e)}"
         finally:
             if self.state == "done" and not self.refresh_only:
                 _set_wanted(self.lib.db_path, "done")

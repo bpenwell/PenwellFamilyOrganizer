@@ -46,7 +46,7 @@ import uuid
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from . import jobs, livephotos, paths
+from . import diag, jobs, livephotos, paths
 from .catalog import Library, now
 
 FOLDER = "Vault"
@@ -89,7 +89,7 @@ def _key_file(lib: Library) -> str:
 def can_change(lib: Library) -> str | None:
     """None when photos can be hidden here, else why not."""
     if (lib.info or {}).get("stored_on") == "computer":
-        return ("This library keeps its catalog on this computer so the drive is never written to. "
+        return ("This drive was set up so nothing on it is ever changed. "
                 "Photos on it can't be hidden from the app.")
     rel = os.path.relpath(lib.lib_dir, lib.drive_root)
     if rel.startswith("..") or os.path.isabs(rel):
@@ -243,7 +243,7 @@ def sealed_size(path: str) -> int:
     with open(path, "rb") as f:
         magic, _chunk, _prefix, size = HEADER.unpack(f.read(HEADER.size))
     if magic != MAGIC:
-        raise VaultError("Not a Hand-Down Drive vault file.")
+        raise VaultError("This isn't one of Hand-Down Drive's hidden photos.")
     return size
 
 
@@ -254,7 +254,7 @@ def open_sealed(key: bytes, path: str, label: str, start: int = 0, end: int | No
         header = f.read(HEADER.size)
         magic, chunk, prefix, size = HEADER.unpack(header)
         if magic != MAGIC:
-            raise VaultError("Not a Hand-Down Drive vault file.")
+            raise VaultError("This isn't one of Hand-Down Drive's hidden photos.")
         if end is None or end >= size:
             end = size - 1
         count = max(1, -(-size // chunk))
@@ -480,7 +480,7 @@ def hide_one(lib: Library, key: bytes, pid: int) -> dict:
     ensure_schema(c)
     r = c.execute("SELECT * FROM photos WHERE id=?", (pid,)).fetchone()
     if not r:
-        raise VaultError("That photo isn't in the catalog any more.")
+        raise VaultError("That photo isn't in your library any more.")
     src = lib.abs_path(r["path"])
     if not os.path.isfile(src):
         raise VaultError("The file isn't on the drive any more.")
@@ -489,7 +489,7 @@ def hide_one(lib: Library, key: bytes, pid: int) -> dict:
     try:
         size, sha = seal_file(key, src, os.path.join(folder, "data"), f"{entry}/data")
         if _sha_of_sealed(key, os.path.join(folder, "data"), f"{entry}/data") != sha:
-            raise VaultError("The hidden copy didn't read back the same, so the photo was left where it was.")
+            raise VaultError("The locked copy didn't come out right, so the photo was left where it was. Try again.")
         thumb_abs = os.path.join(lib.lib_dir, *r["thumb"].split("/")) if r["thumb"] else None
         has_thumb = bool(thumb_abs and os.path.isfile(thumb_abs))
         if has_thumb:
@@ -508,7 +508,7 @@ def hide_one(lib: Library, key: bytes, pid: int) -> dict:
             part = os.path.join(folder, f"comp-{n}")
             _, csha = seal_file(key, lib.abs_path(p), part, f"{entry}/comp-{n}")
             if _sha_of_sealed(key, part, f"{entry}/comp-{n}") != csha:
-                raise VaultError("The hidden copy didn't read back the same, so the photo was left where it was.")
+                raise VaultError("The locked copy didn't come out right, so the photo was left where it was. Try again.")
             comp_meta.append({"file": f"comp-{n}", "path": p})
         extra_meta = []
         for n, p in enumerate(extras):
@@ -806,7 +806,7 @@ class VaultJob:
                         name = ""
                     self.result["done"] += 1
                 except (VaultError, OSError) as e:
-                    self.result["errors"].append({"item": item, "error": str(e)})
+                    self.result["errors"].append({"item": item, "error": diag.plain(e)})
                     name = ""
                 self.ctl.progress(self.ctl.done + 1, detail=None if self.action == "hide" else name)
             if self.stop.is_set():
@@ -817,10 +817,8 @@ class VaultJob:
                 except sqlite3.Error:
                     pass
         except Exception as e:  # noqa: BLE001
-            from . import diag
-
             self.result["error_id"] = diag.record(ACTIONS[self.action][0], e)
-            self.result["errors"].append({"item": None, "error": str(e)})
+            self.result["errors"].append({"item": None, "error": diag.plain(e)})
             state = "failed"
         finally:
             self.key = b""

@@ -23,7 +23,7 @@ import json
 import os
 import shutil
 
-from . import livephotos
+from . import diag, livephotos
 from .catalog import Library, now
 
 FOLDER = "Archive"
@@ -46,7 +46,7 @@ def ensure_schema(c) -> None:
 def _lib_rel(lib: Library) -> str:
     """The library folder, relative to the drive root (photo paths are relative to the drive root)."""
     if (lib.info or {}).get("stored_on") == "computer":
-        raise CantArchive("This library keeps its catalog on this computer so the drive is never written to. "
+        raise CantArchive("This drive was set up so nothing on it is ever changed. "
                           "Photos on it can't be archived from the app.")
     rel = os.path.relpath(lib.lib_dir, lib.drive_root).replace(os.sep, "/")
     if rel.startswith("..") or os.path.isabs(rel):
@@ -113,7 +113,7 @@ def archive_files(lib: Library, ids: list[int], keep_id: int | None = None, job=
             os.replace(src_abs, dst_abs)
         except OSError as e:
             c.rollback()
-            errors.append({"path": r["path"], "error": str(e)})
+            errors.append({"path": r["path"], "error": diag.plain(e)})
             if job is not None:
                 job.progress(job.done + 1)
             continue
@@ -242,7 +242,7 @@ def adopt_deleted(lib: Library) -> dict:
             os.makedirs(os.path.dirname(lib.abs_path(dst)), exist_ok=True)
             os.replace(src, lib.abs_path(dst))
         except OSError as e:
-            errors.append({"path": r["orig_path"], "error": str(e)})
+            errors.append({"path": r["orig_path"], "error": diag.plain(e)})
             continue
         folder, filename = _split(dst)
         pid = _row_back(c, json.loads(r["row_json"]), r["tags_json"], path=dst, folder=folder, filename=filename,

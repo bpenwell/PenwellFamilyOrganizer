@@ -260,7 +260,7 @@
       if (!na && !nd) { close(); if (opts.onDone) opts.onDone(); return; }
       bg.style.display = 'none';
       modal('Apply your calls?', h('div', {},
-        na ? h('p', {}, h('b', {}, `Archive ${plural(na, 'photo')}.`), ' They move to _PhotoLibrary\\Archive and Manage › Archive can put them back.') : null,
+        na ? h('p', {}, h('b', {}, `Archive ${plural(na, 'photo')}.`), ' They stay on this drive, and Manage › Archive can put them back.') : null,
         nd ? h('p', {}, h('b', {}, `Delete ${plural(nd, 'photo')} for good.`), ' They are removed from the drive. That can\'t be undone, and they won\'t be in the Recycle Bin.') : null,
         h('p', { class: 'small muted' }, 'Photos marked Keep, and every photo you didn\'t make a call on, stay as they are. Tags, stories and the best date of each photo that goes move to the one kept in its set.'),
         h('p', { class: 'small muted' }, 'Go back to change or undo any call first.')),

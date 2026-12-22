@@ -333,7 +333,7 @@ def test_scan_picks_up_inventory(env, tmp_path):
     with open(os.path.join(lib.lib_dir, "inventory.csv"), "w", encoding="utf-8") as f:
         f.write(f'"Path","Size","Sha1"\n"F:\\Pictures\\Maine\\IMG_1001.jpg","{size}","{"c" * 40}"\n')
     job = scan(lib)
-    assert "drive survey" in job.message
+    assert "earlier file list" in job.message
     assert lib.conn().execute("SELECT COUNT(*) FROM photos WHERE sha1 IS NOT NULL").fetchone()[0] == 1
 
 

@@ -36,7 +36,7 @@ const STEPS = [
     line: (n) => `${plural(n, 'tag')} the AI wasn't sure about`,
     open: () => openTab('review') },
   { key: 'naming', page: 'people', icon: '☺', title: 'Name faces',
-    tip: 'Faces that look alike are grouped together. Type a name once and Kinshelf finds that person in the rest of your photos. Guesses are faces it thinks it knows, waiting for a yes or no.',
+    tip: 'Faces that look alike are grouped together. Type a name once and Hand-Down Drive finds that person in the rest of your photos. Guesses are faces it thinks it knows, waiting for a yes or no.',
     left: (m) => (m.faces_groups == null ? undefined : m.faces_groups + (m.faces_guesses || 0)),
     line: (n, m) => [m.faces_groups ? plural(m.faces_groups, 'group') + ' to name' : '', m.faces_guesses ? plural(m.faces_guesses, 'guess', 'guesses') + ' to check' : ''].filter(Boolean).join(' · '),
     open: () => { S.sub = null; openTab('people'); } },
@@ -52,7 +52,7 @@ const STEPS = [
     tip: 'Photos that look out of focus. Keep the ones that matter (or make a sharpened copy), and archive the rest. Marking one "it\'s fine" takes it off the list.',
     left: (m) => m.blurry },
   { key: 'dates', tool: true, icon: '◷', title: 'Write fixed dates into files',
-    tip: 'Dates you fixed already sort the photos in Kinshelf. Writing them into the files lets other apps see them too. A backup of every file is kept, and it can be undone.',
+    tip: 'Dates you fixed already sort the photos in Hand-Down Drive. Writing them into the files lets other apps see them too. A backup of every file is kept, and it can be undone.',
     left: (m) => m.dates },
   // these two only show up when they have something waiting
   { key: 'organize', tool: true, optional: true, icon: '▦', title: 'Sort new photos into folders',

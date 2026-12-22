@@ -16,6 +16,7 @@ the `enhanced` table, so the viewer can show the two side by side.
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import shutil
 import subprocess
@@ -27,8 +28,10 @@ import zipfile
 
 from PIL import Image, ImageOps
 
-from . import aimark, metadata, paths  # noqa: F401  (metadata lets Pillow open HEIC photos)
+from . import aimark, diag, metadata, paths  # noqa: F401  (metadata lets Pillow open HEIC photos)
 from .catalog import Library, now
+
+log = logging.getLogger("familyphotos")
 
 TOOL_URL = ("https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/"
             "realesrgan-ncnn-vulkan-20220424-windows.zip")
@@ -89,7 +92,8 @@ class Setup:
             install(lambda p: setattr(self, "progress", p))
             self.state = "done"
         except Exception as e:
-            self.state, self.error = "failed", str(e)
+            diag.record("Setting up AI sharpening", e)
+            self.state, self.error = "failed", diag.plain(e)
 
 
 def install(progress=lambda p: None, url: str = TOOL_URL, sha256: str = TOOL_SHA256) -> None:
@@ -110,13 +114,13 @@ def install(progress=lambda p: None, url: str = TOOL_URL, sha256: str = TOOL_SHA
                 got += len(chunk)
                 progress(min(got / total, 0.99))
         if h.hexdigest() != sha256:
-            raise CantSharpen("The download doesn't match the expected checksum, so it wasn't used. Try again.")
+            raise CantSharpen("The download got damaged on the way, so it wasn't used. Try again.")
         staging = os.path.join(tmp, "tool")
         with zipfile.ZipFile(zpath) as z:
             for want in TOOL_FILES:  # only these names are copied, so nothing in the zip can land anywhere else
                 src = next((n for n in z.namelist() if n == want or n.endswith("/" + want)), None)
                 if not src:
-                    raise CantSharpen(f"The download is missing {want}.")
+                    raise CantSharpen("The download came without everything it needs, so it wasn't used. Try again later.")
                 dst = os.path.join(staging, *want.split("/"))
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
                 with z.open(src) as a, open(dst, "wb") as b:
@@ -143,8 +147,9 @@ def run_model(src_png: str, out_png: str) -> None:
         raise CantSharpen("Sharpening took too long and was stopped.")
     if p.returncode != 0 or not os.path.isfile(out_png):
         msg = (p.stderr or p.stdout or b"").decode("utf-8", "replace").strip().splitlines()
-        hint = " This computer's graphics card may not support Vulkan." if any("vulkan" in m.lower() for m in msg) else ""
-        raise CantSharpen("The sharpening tool failed." + hint + (f" ({msg[-1][:200]})" if msg else ""))
+        hint = " This computer's graphics card may be too old for it." if any("vulkan" in m.lower() for m in msg) else ""
+        log.warning("sharpening tool: code %s: %s", p.returncode, " | ".join(msg[-3:])[:600])
+        raise CantSharpen("The sharpening tool couldn't do this photo." + hint)
 
 
 ENGINE = run_model  # tests swap in a stand-in
@@ -191,7 +196,7 @@ def sharpen_photo(lib: Library, pid: int) -> dict:
     from .crop import refresh_row
 
     if (lib.info or {}).get("stored_on") == "computer":
-        raise CantSharpen("This library keeps its catalog on this computer so the drive is never written to. "
+        raise CantSharpen("This drive was set up so nothing on it is ever changed. "
                           "Sharper copies can't be saved on it.")
     c = lib.conn()
     ensure_schema(c)
@@ -295,14 +300,13 @@ class Job:
                 except CantSharpen as e:
                     self.errors.append({"id": pid, "filename": self.current, "error": str(e)})
                 except Exception as e:  # one bad file doesn't stop the rest
-                    self.errors.append({"id": pid, "filename": self.current, "error": f"{type(e).__name__}: {e}"})
+                    diag.record("Making a sharper copy", e)
+                    self.errors.append({"id": pid, "filename": self.current, "error": diag.plain(e)})
                 self.done += 1
             self.state = "stopped" if self.stop.is_set() else "done"
         except Exception as e:  # never left "working", which would refuse every later run until a restart
-            from . import diag
-
             eid = diag.record("Making sharper copies", e)
-            self.errors.append({"id": None, "filename": self.current, "error": f"{type(e).__name__}: {e}", "error_id": eid})
+            self.errors.append({"id": None, "filename": self.current, "error": diag.plain(e), "error_id": eid})
             self.state = "failed"
         finally:
             self.current = None
