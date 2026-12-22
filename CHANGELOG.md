@@ -2,6 +2,12 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.18.2 — 2026-12-22
+
+The "new version is ready" banner no longer hides behind the progress bar at the bottom of the window. It now always sits above that bar, so its buttons stay in one place while photos load or import. The bar for picked photos and short messages with Undo stack neatly around it too, so nothing at the bottom covers anything else.
+
+- The buttons on the I'm feeling lucky page also move up out of the way of the progress bar.
+
 ## 2.18.1 — 2026-12-22
 
 The App updates page and the update notice now say what matters in everyday words: whether you're up to date, that a new version is ready, and that your photos, names and tags stay just as they are. The same clean-up went through the whole app, so pages, buttons and messages no longer mention file folders, checksums or other technical details. When something goes wrong, the message says what happened and what to try next, instead of showing an error code.
