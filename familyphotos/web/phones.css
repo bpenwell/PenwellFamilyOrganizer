@@ -138,3 +138,51 @@ details.ph-other .ph-choices { margin: 0; }
 .ph-steps-build { max-width: 75ch; margin: 6px 0 0 18px; }
 .ph-steps-build ol { margin: 4px 0 10px; padding-left: 22px; }
 .ph-steps-build li { margin: 3px 0; }
+
+/* progress and waiting */
+.ph-progress .ph-line, .ph-numbers { font-variant-numeric: tabular-nums; }
+.ph-phone-big .ph-numbers { text-align: left; }
+.ph-glisten-bar.ph-unknown { background: color-mix(in srgb, var(--accent) 16%, var(--panel)); }
+.ph-glisten-bar.ph-unknown::after { background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 70%, #fff), transparent); }
+.ph-glisten-bar:not(.ph-unknown)::after { display: none; }  /* the shine stays on what's done, not on what's left */
+.ph-glisten-bar > i { position: relative; overflow: hidden; }
+.ph-glisten-bar > i::after { content: ""; position: absolute; inset: 0; width: 40%;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); animation: ph-sweep 1.8s ease-in-out infinite; }
+.ph-glisten-bar.ph-still > i::after { display: none; }
+.ph-glisten-bar.ph-still > i { opacity: .45; }
+@media (prefers-reduced-motion: reduce) {
+  .bar.big.ph-glisten-bar > i { transition: none; }
+  .ph-glisten-bar > i::after { display: none; }
+  /* no sweep: a still, half-filled look says "busy" without claiming how far */
+  .ph-shimmer i, .ph-glisten-bar.ph-unknown::after { display: block; animation: none; width: 100%; opacity: .5; background: var(--accent); }
+}
+
+/* ---- finish screen (phDone): the result and the next step, nothing else ---- */
+main.manage-tool:has(.ph-finale) > .tool-head { display: none; }
+.ph-focusing .ph-finale { display: grid; }
+.ph-finale { justify-items: center; gap: 14px; text-align: center; max-width: 720px; margin: 0 auto; padding: 48px 20px 40px; border: none; background: none; box-shadow: none; }
+.ph-finale > * { margin: 0; }
+.ph-check { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; font-size: 44px; font-weight: 700; line-height: 1;
+  background: var(--accent); color: var(--accent-ink); box-shadow: 0 0 0 9px color-mix(in srgb, var(--accent) 16%, transparent); animation: ph-pop .45s cubic-bezier(.2, 1.4, .4, 1) both; }
+.ph-finale.partly .ph-check { background: none; color: var(--warn); border: 3px solid var(--warn); box-shadow: none; }
+.ph-finale .ph-done-title { font-size: clamp(26px, 4vw, 40px); line-height: 1.2; margin-top: 10px; text-wrap: balance; }
+.ph-finale .ph-done-title:focus { outline: none; }
+.ph-finale-row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+.ph-finale-row button { padding: 12px 24px; font-size: 17px; }
+.ph-finale > .ph-finale-row { margin-top: 12px; }
+.ph-finale .ph-adding[hidden] { display: none; }
+.ph-finale .ph-errors { max-width: 60ch; }
+.ph-finale .ph-errors summary { cursor: pointer; color: var(--muted); }
+.ph-finale .ph-errors ul { text-align: left; max-height: 220px; overflow: auto; overflow-wrap: anywhere; }
+.ph-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ph-fan { display: flex; justify-content: center; height: 136px; }
+.ph-fan img { width: 104px; height: 104px; object-fit: cover; margin: 0 -14px; padding: 6px; background: #fffdf7; border-radius: 3px; box-shadow: 0 4px 14px rgba(20, 10, 4, .3);
+  transform: translateY(var(--drop)) rotate(var(--turn)); animation: ph-deal .45s ease-out both; animation-delay: calc(var(--i) * 60ms); }
+@keyframes ph-pop { from { transform: scale(.4); opacity: 0; } }
+@keyframes ph-deal { from { transform: translateY(26px); opacity: 0; } }
+@media (max-width: 480px) { .ph-finale { padding: 28px 4px 24px; } .ph-fan img { width: 84px; height: 84px; margin: 0 -13px; } .ph-finale-row { width: 100%; } .ph-finale-row button { flex: 1 1 100%; } }
+@media (prefers-reduced-motion: reduce) { .ph-check, .ph-fan img { animation: none; } }
+
+/* errors and edge cases: stopped halfway, a photo drive that can't take more */
+.ph-wifi.focusing > .ph-trouble { display: block; max-width: 760px; margin: 0 auto 12px; }
+.ph-trouble .ph-warn { margin: 0 0 14px; }

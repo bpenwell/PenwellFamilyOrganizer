@@ -683,6 +683,7 @@ def test_wifi_phone_and_computer_tell_each_other_where_they_are(wifi):
     assert 9_000_000 < p["rate"] < 11_000_000 and 350 < p["secs_left"] < 420 and not p["stale"]
     rx.phones["abc"]["at"] -= rx.PHONE_STALE + 1  # the phone went quiet mid-send (screen locked)
     assert rx.status()["phones"][0]["stale"]
+    rx.phones["abc"]["at"] = time.time()  # unlocked again
     # junk is turned away or ignored
     assert _req(rx, "POST", f"/{t}/state", b"[1]")[0] == 400
     assert _req(rx, "POST", f"/{t}/state", b"x" * 30_000)[0] == 413
