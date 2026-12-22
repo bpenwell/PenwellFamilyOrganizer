@@ -39,7 +39,8 @@ effort and monthly requests per key come from the cdk.json context `aiModel`, `a
 The steps around the deploy are one command each in [`deploy.py`](deploy.py) (CloudShell or your computer):
 `secrets` makes or asks for those four, `stripe` makes the Stripe products and webhook and stores its secret
 (again with live keys to go live), `setup` fills in the domain and the legal pages' business details, and
-`check` lists what's left. After each deploy the workflow checks the live site and its API answer. The deployed
+`check` lists what's left. After each deploy the workflow checks the live site and its API answer, and fails if they don't
+(`website/health_check.py`; `.github/workflows/site-health.yml` runs it every 4 hours too). The deployed
 `index.html` carries the site's full address (link previews, canonical), with `sitemap.xml` and its line in
 `robots.txt` made at deploy time.
 
@@ -48,7 +49,7 @@ Settings in `cdk.json` › `context` (or `-c key=value`), none secret:
 * `domainName` (`handdowndrive.com`) + `hostedZoneId` (its Route 53 zone): the stack makes the certificate (in
   us-east-1, the only region CloudFront takes them from),
   serves `handdowndrive.com` and `www.handdowndrive.com`, adds the DNS records and verifies the domain in SES
-  (DKIM records included). Until `hostedZoneId` is set the site is on its `*.cloudfront.net` address. A
+  (DKIM records, `bounce.handdowndrive.com` as MAIL FROM, and a `_dmarc` record with `p=none` if the domain has none). Until `hostedZoneId` is set the site is on its `*.cloudfront.net` address. A
   domain with DNS elsewhere: `certificateArn` (ACM, us-east-1) instead of `hostedZoneId`, records by hand. The ARN
   contains the AWS account id and this repo is public, so prefer `hostedZoneId`.
 * `mailFrom` / `mailDomain`: only needed without `hostedZoneId` (then `hello@<domainName>`).
@@ -57,7 +58,10 @@ Settings in `cdk.json` › `context` (or `-c key=value`), none secret:
   Stripe product ids can't be renamed, and buyers only see the product names (Hand-Down Drive Personal / Family).
   `stripeAutomaticTax`: `true` once a tax registration is added in Stripe Tax.
 * `posthogKey` + `posthogHost`: analytics (empty `posthogKey` turns them off). See `website/README.md`.
-* `alertEmail`: an AWS Budget that emails at 80% of `monthlyBudgetUsd` ($1; it watches the whole AWS account).
+* `alertEmail` (better: the `ALERT_EMAIL` repository variable, this repo is public): an AWS Budget that emails at 80% of
+  `monthlyBudgetUsd` ($1; it watches the whole AWS account), an SNS topic with two alarms (trouble in the API's log, 5xx answers) and SES bounces and complaints
+  to the same address. AWS emails a link to confirm once; nothing arrives before that. The `cdk diff` on pull requests runs without the
+  address, so it lists these as removed: they aren't, the deploy has it.
 
 By hand, with admin credentials: `cd infra && npx aws-cdk@2 deploy HandDownDriveSite`.
 
@@ -80,6 +84,9 @@ Estimated for a small launch (a few thousand visitors and a few hundred orders a
 | SSM Parameter Store | standard parameters | $0 |
 | CloudWatch Logs | 1-month retention, small | $0 |
 | AWS Budgets | first budgets free | $0 |
+| CloudWatch alarms | 2 alarms and 1 custom metric (10 of each always free) | $0 |
+| SNS | a few alert emails (1,000 a month always free) | $0 |
+| CloudFront Function | 1 per `/api` call (2 M a month always free) | $0 |
 | **AWS total** | | **about $0–1** |
 | Route 53 (optional) | hosted zone for a custom domain | $0.50 + domain (~$12–15/year) |
 

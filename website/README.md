@@ -80,9 +80,9 @@ per-address limit keep scripts out. The platforms are listed in `backend/kinshel
 To write to everyone when a version ships, export the list (your own AWS credentials, read-only):
 
 ```
-python website/waitlist_export.py -o waitlist.csv            # every list
-python website/waitlist_export.py --platform windows -o launch.csv   # everyone waiting for the launch
-python website/waitlist_export.py --platform linux -o linux.csv
+python website/waitlist_export.py -o ../waitlist.csv         # every list (outside the repo: it's public)
+python website/waitlist_export.py --platform windows -o ../launch.csv   # everyone waiting for the launch
+python website/waitlist_export.py --platform linux -o ../linux.csv
 python website/waitlist_export.py --local                    # the local test site's list
 ```
 
