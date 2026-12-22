@@ -241,7 +241,7 @@ class HandDownDriveSiteStack(cdk.Stack):
         # personal, so it can stay out of the public repo: the ALERT_EMAIL repository variable reaches it this way
         alert_email = ctx("alertEmail") or os.environ.get("KINSHELF_ALERT_EMAIL", "")
         if alert_email:
-            limit = float(ctx("monthlyBudgetUsd", 5))
+            limit = float(ctx("monthlyBudgetUsd", 1))
             budgets.CfnBudget(
                 self, "Budget",
                 budget=budgets.CfnBudget.BudgetDataProperty(

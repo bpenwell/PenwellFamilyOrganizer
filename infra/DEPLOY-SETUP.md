@@ -117,7 +117,7 @@ lists what's still missing before taking real orders, and checks the live site a
   "Licence keys and sign-in links for buyers of Hand-Down Drive, a desktop photo app; only people who bought
   or asked for a sign-in link are emailed; about 100 a month." Approval takes about a day.
 * **Budget alarm**: add the repository variable `ALERT_EMAIL` (your email; kept out of the public repo) and
-  the next deploy emails you at 80% of $5 a month.
+  the next deploy emails you at 80% of $1 a month.
 * **Test, then go live**: buy with card `4242 4242 4242 4242` in test mode, check the key email, refund it in
   Stripe and check the key is taken back. Then `deploy.py stripe` with live keys, one real purchase with your
   own card, and refund it.

@@ -56,7 +56,7 @@ Settings in `cdk.json` › `context` (or `-c key=value`), none secret:
   Stripe product ids can't be renamed, and buyers only see the product names (Hand-Down Drive Personal / Family).
   `stripeAutomaticTax`: `true` once a tax registration is added in Stripe Tax.
 * `posthogKey` + `posthogHost`: analytics (empty `posthogKey` turns them off). See `website/README.md`.
-* `alertEmail`: an AWS Budget that emails at 80% of `monthlyBudgetUsd` (default $5).
+* `alertEmail`: an AWS Budget that emails at 80% of `monthlyBudgetUsd` ($1; it watches the whole AWS account).
 
 By hand, with admin credentials: `cd infra && npx aws-cdk@2 deploy HandDownDriveSite`.
 

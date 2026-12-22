@@ -188,7 +188,7 @@ def cmd_setup(a):
             print("  No Route 53 hosted zone for it yet (or not signed in). Register the domain in Route 53, or\n"
                   "  make a hosted zone for it, then run setup again (DEPLOY-SETUP.md, After the first deploy).")
     save_context(updates)
-    print("\n  Cost alerts: the address the $5/month budget alarm emails. It's personal, so it isn't saved in the\n"
+    print("\n  Cost alerts: the address the $1/month budget alarm emails. It's personal, so it isn't saved in the\n"
           "  repo: add it on GitHub as the repository variable ALERT_EMAIL (Settings › Secrets and variables ›\n"
           "  Actions › Variables) and the next deploy turns the alarm on.")
     blanks = legal_blanks()
