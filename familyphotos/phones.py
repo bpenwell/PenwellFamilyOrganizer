@@ -1483,7 +1483,8 @@ class Importer:
         self.ctl.total = total
         self.ctl.note = "getting the first files"
         self.result = {"added": 0, "dupes": 0, "errors": [], "phase": "copying", "folder": self.placer.base_rel,
-                       "folders": [], "files": len(self.items), "bytes": total, "source": source.name,
+                       "folders": [], "files": len(self.items),
+                       "media": sum(i.kind in ("photo", "video") for i in self.items), "bytes": total, "source": source.name,
                        "scan": None, "error_id": None}
         self.staging = os.path.join(self.lib.abs_path(dest_rel), STAGING, "cable")
         self.thread = threading.Thread(target=self._run, daemon=True)
@@ -1781,7 +1782,7 @@ class WifiReceiver:
 
     Safety rules (the main app server stays on 127.0.0.1 and never changes):
     * It runs only while there is something to receive. With the import page open: until 30 minutes pass without
-      a phone, or the family presses Finish or Stop. After the family leaves the page it carries on in the
+      a phone, or the family presses Cancel, Finish or Stop. After the family leaves the page it carries on in the
       background only if a phone has connected, and stops by itself once the phone says it's finished or nothing
       new has happened for `BACKGROUND_IDLE` (about a minute after leaving if no phone ever connected).
       A phone in the middle of sending is told first (`GOODBYE`, a couple of seconds, no new files taken).
@@ -1857,6 +1858,7 @@ class WifiReceiver:
         self.year_counts: dict[str, int] = {}
         self.counted_at: float | None = None
         self.years_plan: dict | None = None
+        self.years_asked = 0.0  # a phone page last asked how the whole years are going
         self.shortcut_seen: float | None = None  # the Hand-Down Drive shortcut last asked for its job (so it's installed)
         handler = type("PhoneHandler", (_PhoneHandler,), {"rx": self})
         for p in ([port] if port else [8766, 8767, 8768, 0]):
@@ -1928,7 +1930,10 @@ class WifiReceiver:
         hear it: otherwise their page only sees a lost connection and waits for the computer to come back."""
         t = time.time()
         with self.lock:
-            ears = {k for k, p in self.phones.items() if k != "shortcut" and p["phase"] in self.BUSY and t - p["at"] < 5}
+            ears = {k for k, p in self.phones.items() if k != "shortcut" and p["phase"] in self.BUSY + self.STUCK
+                    and t - p["at"] < 5}
+            if t - self.years_asked < 5 and (self.years_plan or {}).get("phase") == "sending":
+                ears.add("years")  # a phone page showing the shortcut's run
         while time.time() - t < self.GOODBYE:
             with self.lock:
                 if not self.active and not ears - self._told:
@@ -1968,9 +1973,11 @@ class WifiReceiver:
                 self._drive_stuck()  # plugged back in, or room made?
             if self.active or self.closing:
                 continue
-            if self.unscanned and t - self.last_upload > self.QUIET_ADD and self.on_quiet is not None and \
-                    os.path.isdir(self.lib.lib_dir):  # (drive pulled out: once it's back)
-                self._add_now()
+            if self.unscanned and t - self.last_upload > self.QUIET_ADD and self.on_quiet is not None:
+                if os.path.isdir(self.lib.lib_dir):
+                    self._add_now()
+                else:
+                    self._drive_stuck()  # pulled out: say so, and add them once it's back
             if t - self.last_phone > self.IDLE_STOP:
                 self.stop("idle")
             elif t - self.last_pc > self.PAGE_GONE and self._background_over(t):
@@ -1981,6 +1988,7 @@ class WifiReceiver:
             self.stop("stopped")
 
     BUSY = ("choosing", "preparing", "checking", "held", "sending")
+    STUCK = ("picker_failed", "stopped")  # over for now, but not finished: someone has to do something
 
     def _background_over(self, t: float) -> bool:
         """The import page isn't open any more: is there nothing left to wait for?"""
@@ -2078,7 +2086,8 @@ class WifiReceiver:
             active = len(self.active)
             silent = {p["session"]: self._silent(p, t) for p in busy}
             left = [self._secs_left(p, t) for p in busy if p["phase"] == "sending"]
-        names = sorted({p["device"] for p in busy} or self.devices)
+            stuck = [p for p in self.phones.values() if p["phase"] in self.STUCK and not self._replaced(p, t)]
+        names = sorted({p["device"] for p in busy or stuck} or self.devices)
         who = names[0] if len(names) == 1 else f"{len(names)} phones" if names else "the phone"
         sending = [p for p in busy if p["phase"] == "sending"]
         done = total = 0
@@ -2101,6 +2110,9 @@ class WifiReceiver:
             note = "receiving"
         elif self.scanning_now or (self.unscanned and self.on_quiet is not None):
             note = "adding them to your library"
+        elif stuck:
+            note = ("the phone couldn't hand over the photos" if all(p["phase"] == "picker_failed" for p in stuck) else
+                    "stopped before the end")
         else:
             note = ""
         if self.trouble and not sending:
@@ -2153,7 +2165,8 @@ class WifiReceiver:
             if cur is None:
                 if len(self.phones) >= 20:  # forget the oldest
                     self.phones.pop(min(self.phones, key=lambda k: self.phones[k]["at"]), None)
-                cur = self.phones[sid] = {"session": sid, "device": device, "phase": "choosing", "since": t,
+                # (a page that is only open says no phase: nothing was picked on it)
+                cur = self.phones[sid] = {"session": sid, "device": device, "phase": "cancelled", "since": t,
                                           "rate": 0.0, "_b": 0, "_t": t}
             phase = str(data.get("phase") or cur["phase"])
             if phase in self.PHASES and phase != cur["phase"]:
@@ -2173,7 +2186,8 @@ class WifiReceiver:
             if cur["phase"] == "sending":
                 self._measure(cur, t)  # from the phone's own count: it knows what it has sent
             left = self._secs_left(cur, t)
-            self.last_phone = t
+            if cur["phase"] not in self.STUCK or cur["since"] == t:  # a page left open like that isn't a reason to stay on
+                self.last_phone = t
             if self.stop_event.is_set():
                 self._told.add(sid)
         self._sync_job()
@@ -2327,7 +2341,7 @@ class WifiReceiver:
             self.counted_at = time.time()
         return {"ok": True}
 
-    def pick_years(self, years: list) -> dict:
+    def pick_years(self, years: list, device: str = "iPhone") -> dict:
         """The phone page's choice: these years go next time the Shortcut runs."""
         try:
             ys = sorted({int(y) for y in years}, reverse=True)
@@ -2341,7 +2355,9 @@ class WifiReceiver:
                 raise _Reply(503, {"error": "The computer has stopped receiving. Scan the code again to send more."})
             self.years_plan = {"years": ys, "total": sum(self.year_counts[str(y)] for y in ys), "sent": 0,
                                "heic": 0, "copies": 0,
-                               "have": 0, "failed": 0, "phase": "ready", "picked": time.time(), "current": ""}
+                               "have": 0, "failed": 0, "phase": "ready", "picked": time.time(), "current": "",
+                               "device": device}
+        self._shortcut_card()
         return self.years_status()
 
     def shortcut_finished(self) -> dict:
@@ -2366,9 +2382,10 @@ class WifiReceiver:
         """Show the Shortcut's run on the computer like any phone page's (`phone_state`, session "shortcut")."""
         with self.lock:
             p = dict(self.years_plan) if self.years_plan else None
-        if not p or p["phase"] not in ("sending", "done"):
+        if not p:
             return
-        self.phone_state({"session": "shortcut", "phase": p["phase"], "total": p["total"], "sent": p["sent"],
+        phase = "preparing" if p["phase"] == "ready" else p["phase"]  # picked, and the shortcut is about to start
+        self.phone_state({"session": "shortcut", "phase": phase, "total": p["total"], "sent": p["sent"],
                           "have": p["have"], "failed": p["failed"],
                           "label": "Years " + ", ".join(str(y) for y in sorted(p["years"]))},
                          p.get("device") or "iPhone")
@@ -2389,6 +2406,14 @@ class WifiReceiver:
         return {"counts": [{"year": int(y), "count": n} for y, n in sorted(counts.items(), reverse=True)],
                 "counted": self.counted_at is not None, "plan": p,
                 "shortcut_seen": None if seen is None else round(time.time() - seen, 1)}
+
+    def years_page(self) -> dict:
+        """`years` for the phone page, which also hears here that the computer stopped."""
+        with self.lock:
+            self.years_asked = time.time()
+            if self.stop_event.is_set():
+                self._told.add("years")
+        return {**self.years_status(), "on": self.on, "closing": self.closing, "stopped_reason": self.stopped_reason}
 
     def _plan_looks(self, path: str) -> None:
         """The phone page checks for smaller copies before sending; the Shortcut can't, so look at what came."""
@@ -2690,7 +2715,7 @@ class _PhoneHandler(BaseHTTPRequestHandler):
             if r == "job":
                 return self._json(200, rx.shortcut_job(device))
             if r == "years":
-                return self._json(200, {**rx.years_status(), "on": rx.on, "closing": rx.closing})
+                return self._json(200, rx.years_page())
             if r == "has":
                 return self._json(200, rx.has(q.get("name", ""), q.get("modified"), device))
             if r == "count":
@@ -2761,7 +2786,7 @@ class _PhoneHandler(BaseHTTPRequestHandler):
                 years = body.get("years") if isinstance(body, dict) else None
                 if not isinstance(years, list):
                     raise _Reply(400, {"error": "Bad request."})
-                return self._json(200, self.rx.pick_years(years))
+                return self._json(200, self.rx.pick_years(years, device))
             if r in ("count", "has", "job", "finished"):
                 if n > 100_000:
                     raise _Reply(413, {"error": "Too big."})
@@ -2910,6 +2935,12 @@ details summary { padding: 6px 0; }
 /* ---- phone finish: nothing left to send, so nothing else on the page */
 body.over { padding: calc(18px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(28px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left)); }
 body.over > :not(.brand):not(#alldone):not(#fin-say) { display:none !important; }
+/* from the first pick to the finish screen: the step it is on, no title, tips or other ways to send */
+body.busy > :not(.brand):not(#lost):not(#waiting):not(#progress):not(#copies):not(#file):not(.sr) { display:none; }
+/* the iPhone shortcut's run is shown in the years card: only its progress */
+body.busy.yrun > #years { display:block !important; }
+body.yrun #years > b, body.yrun #years-ios > :not(#years-body) { display:none; }
+#wait-again { cursor:pointer; text-align:center; }
 #alldone { max-width:440px; margin:0 auto; padding-top:9vh; text-align:center; }
 #alldone h2 { font: 700 28px/1.2 Rockwell, "Roboto Slab", Georgia, serif; margin:20px 0 6px; text-wrap:balance; outline:none; }
 #alldone .big, #alldone .second { min-height:52px; margin-top:12px; }
@@ -2974,7 +3005,8 @@ body.over > :not(.brand):not(#alldone):not(#fin-say) { display:none !important; 
     <li>Open <b>Settings › Wi-Fi</b> on this phone and join the network the computer is on (its name is on the
       computer screen). Not a guest network.</li>
     <li>Using a VPN? Turn it off for now.</li>
-    <li>Import from phone still has to be on at the computer. If it shows a new code, scan that one.</li>
+    <li>Was the import cancelled or finished on the computer? Open <b>Import from phone</b> there and scan the new
+      code.</li>
   </ul>
   <button class="second" id="lost-retry">Try again</button>
   <p class="muted small" id="lost-note">This page also keeps trying by itself.</p>
@@ -2985,9 +3017,8 @@ body.over > :not(.brand):not(#alldone):not(#fin-say) { display:none !important; 
   <b id="wait-title" role="status">Choose your photos…</b>
   <p class="muted" id="wait-time"></p>
   <div class="bar wait" style="margin-top:12px" aria-hidden="true"><i></i></div>
-  <p class="muted" id="wait-detail">After you tap <b>Add</b>, the phone makes a copy of every photo you picked before
-    it hands them to this page. With a few hundred photos, or with videos, that can take a few minutes. Keep this
-    page open and the screen on.</p>
+  <p class="muted" id="wait-detail"></p>
+  <label class="stop-send" id="wait-again" for="file">Choose again</label>
 </div>
 
 <div class="card hide warn" id="pickfail">
@@ -3014,6 +3045,7 @@ body.over > :not(.brand):not(#alldone):not(#fin-say) { display:none !important; 
 </div>
 
 <div class="card hide warn" id="copies">
+  <p class="step" id="copies-step"></p>
   <b id="copies-title"></b>
   <p id="copies-why"></p>
   <div id="copies-steps">
@@ -3108,7 +3140,7 @@ const PARALLEL = 3;        // files on their way at once: hides the wait between
 const session = Math.random().toString(36).slice(2) + Date.now().toString(36);
 let queue = [];
 let workers = 0;
-let stopped = false;       // the computer has stopped receiving (Finish or Stop there, the app closed)
+let stopped = false;       // the computer has stopped receiving (Cancel, Finish or Stop there, the app closed)
 let offline = false;       // the computer can't be reached: sending waits and carries on by itself
 let problem = '';          // why the whole batch stopped (drive full, connection lost for long), in words
 let phase = '';            // what this page tells the computer it is doing
@@ -3204,7 +3236,7 @@ let lost = false;
 function reached(ok) {
   misses = ok ? 0 : misses + 1;
   const was = lost;
-  lost = !finished && (ok ? false : lost || misses >= 2);
+  lost = !finished && !stopped && (ok ? false : lost || misses >= 2);
   if (was === lost) return;
   $('lost').classList.toggle('hide', !lost);
   if (lost) { $('lost-note').textContent = 'This page also keeps trying by itself.'; window.scrollTo({ top: 0 }); }
@@ -3217,7 +3249,7 @@ $('lost-retry').addEventListener('click', async () => {
   b.disabled = false; b.textContent = 'Try again';
   if (lost) $('lost-note').textContent = 'Still can\'t reach it. Check the Wi-Fi name on both, then try again.';
 });
-setInterval(() => { if (lost && !document.hidden) report(); }, 4000);
+setInterval(() => { if (lost && !stopped && !document.hidden) report(); }, 4000);
 
 async function report(now) {
   const t = Date.now();
@@ -3254,12 +3286,21 @@ async function tell() {
   pc = r.data;
   return pc.on === false ? 'over' : 'ok';
 }
-function setPhase(p) { if (phase !== p) { phase = p; report(true); } }
+function setPhase(p) { if (phase !== p) { phase = p; drawBusy(); report(true); } }
+// something was picked, or is being picked: the page shows that and nothing else
+let yearsRun = false;      // the iPhone shortcut is sending whole years (second script)
+function drawBusy() {
+  const over = document.body.classList.contains('over');
+  document.body.classList.toggle('busy', !over && !stopped && (yearsRun || !!pickOpened || ['choosing', 'preparing', 'checking', 'held', 'sending'].includes(phase)));
+  document.body.classList.toggle('yrun', !over && yearsRun);
+}
 // keep saying where we are while something is going on, and hear back what the computer did with it
 setInterval(() => {
   const busy = phase === 'sending' || phase === 'checking' || phase === 'choosing' || phase === 'preparing' || phase === 'held';
+  // stopped or failed with the page open: keep listening, so a Cancel on the computer is heard here too
+  const waits = !stopped && !finished && !document.hidden && (phase === 'stopped' || phase === 'picker_failed');
   const settling = pc && (pc.adding || (pc.added > pc.library_added && pc.on));
-  if (!offline && (busy || (phase === 'done' && settling))) report();  // (offline: `backOnline` keeps asking)
+  if (!offline && (busy || waits || (phase === 'done' && settling))) report();  // (offline: `backOnline` keeps asking)
   if (pickOpened) waitingText();
 }, 1500);
 
@@ -3269,6 +3310,8 @@ function waitingText() {
   const ready = phase === 'preparing';
   say('wait-step', stepText(ready ? 1 : 0));
   say('wait-title', ready ? 'Getting the photos ready to send…' : 'Choose your photos…');
+  say('wait-detail', (ready ? 'The phone makes a copy of every photo you picked before it can send any.' : 'After you tap Add, the phone makes a copy of every photo you picked before it can send any.')
+    + ' With a few hundred photos, or with videos, that can take a few minutes. Keep this page open and the screen on.');
   say('wait-time', ready ? `${mmss(Math.max(1, (Date.now() - readySince) / 1000))} so far` : '');
 }
 
@@ -3314,11 +3357,12 @@ const many = (n) => n.toLocaleString();
 function showFinish(c) {
   if (finished) return;
   const between = phase === 'checking' || phase === 'held';
-  const idle = !c.left && !pickOpened && !between
-    && (yearsEnd || (queue.length && !aside && (phase === 'done' || phase === 'stopped')));
+  const idle = !c.left && (stopped || (!pickOpened && !between
+    && (yearsEnd || (queue.length && !aside && (phase === 'done' || phase === 'stopped')))));
   const was = document.body.classList.contains('over');
   document.body.classList.toggle('over', !!idle);
   $('alldone').classList.toggle('hide', !idle);
+  drawBusy();
   if (!idle) {
     if (was) { $('fin-say').textContent = ''; $('progress').append($('list')); }
     return;
@@ -3328,16 +3372,18 @@ function showFinish(c) {
   const gone = stopped || !!(pc && (!pc.on || pc.closing));  // this page's address has stopped working for good
   const one = queue.find((f) => f.state === 'done');
   // stopped before the end, by the person, the computer or a problem that hit the whole batch
-  const cut = !yearsEnd && (c.unsent > 0 || !!problem);
-  const bad = cut || e.failed > 0;
+  const cut = yearsEnd ? !!yearsEnd.cut : c.unsent > 0 || !!problem;
+  const why = pc && pc.stopped_reason === 'cancelled' ? 'The import was cancelled on the computer.' : 'The computer stopped receiving.';
+  const rescan = ' To send the rest, scan the new code on the computer (press Import more there if you don\'t see one)';
+  const bad = cut || e.failed > 0 || (stopped && !yearsEnd && !queue.length);
   let title, line = '';
   if (cut) {
-    title = `Stopped: ${many(c.sent)} of ${many(queue.length - c.have - c.skipped)} sent`;
-    line = gone ? 'The computer stopped receiving. To send the rest, scan the code on the computer again and pick the same photos. What already arrived is skipped.'
+    title = `Stopped: ${many(e.sent)} of ${many(yearsEnd ? Math.max(e.sent, e.total - e.have) : queue.length - c.have - c.skipped)} sent`;
+    line = gone ? `${why}${rescan} and pick the same ${yearsEnd ? 'years' : 'photos'}. What already arrived is skipped.`
       : problem || (c.sent ? 'What was sent is safe on the computer.' : 'Nothing was sent.');
   } else if (e.failed) {
     title = (e.sent ? `${many(e.sent)} sent, ` : '') + `${many(e.failed)} didn't make it`;
-    if (gone) line = 'The computer stopped receiving. To send the rest, scan the code on the computer again.';
+    if (gone) line = `${why}${rescan}.`;
     else if (e.have) line = `${many(e.have)} ${e.have === 1 ? 'was' : 'were'} already there`;
   } else if (e.sent) {
     title = e.sent > 1 ? `${many(e.sent)} photos and videos sent`
@@ -3356,6 +3402,9 @@ function showFinish(c) {
   } else if (e.have) {
     title = 'Nothing new to send';
     line = 'The computer already has ' + (e.have === 1 ? 'this one.' : 'these.');
+  } else if (stopped && !yearsEnd && !queue.length) {
+    title = why.slice(0, -1);
+    line = 'Nothing was sent.';
   } else {
     title = 'Nothing to send';
     line = yearsEnd ? 'No photos came from the years you picked.' : c.skipped === 1 ? 'That file isn\'t a photo or video.' : 'Those files aren\'t photos or videos.';
@@ -3385,6 +3434,7 @@ function reopen() {
   $('progress').classList.add('hide');
   $('overall').style.width = '0';
   $('pick').classList.remove('hide');
+  drawBusy();
 }
 function endYears(e) { yearsEnd = e; draw(); }
 $('fin-more').addEventListener('click', () => {
@@ -3449,21 +3499,26 @@ function drawNow() {
 }
 
 // ---- picking
-$('pick').addEventListener('click', () => {
+function openPick() {
   pickOpened = Date.now();
   $('pickfail').classList.add('hide');
   $('waiting').classList.remove('hide');
   setPhase('choosing');
+  drawBusy();
   waitingText();
-});
+}
+$('pick').addEventListener('click', openPick);
+$('wait-again').addEventListener('click', openPick);  // older iPhones don't say when the picker is closed without a pick
 function pickClosed() {
   pickOpened = 0;
   $('waiting').classList.add('hide');
+  drawBusy();
   draw();
 }
 $('file').addEventListener('cancel', () => {
   const long = pickOpened && Date.now() - pickOpened > 20000;
   pickClosed();
+  if (stopped) return;
   // a picker that was open a long time and closed without photos: the phone gave up while copying them
   if (long) { $('pickfail').classList.remove('hide'); setPhase('picker_failed'); }
   else setPhase(queue.some((f) => f.state === 'waiting' || f.state === 'sending') ? 'sending' : queue.length ? settled() : 'cancelled');
@@ -3549,7 +3604,11 @@ function batchProblem(why) {
 // the computer takes no more files. `now`: it's off, so what is on its way won't arrive either
 function computerStopped(now) {
   stopped = true;
+  if (pickOpened) pickClosed();
+  if (dropCopies) dropCopies();  // asked about smaller copies: there's nothing left to answer
   leaveRest(now);
+  if (['choosing', 'preparing', 'picker_failed'].includes(phase)) phase = queue.length ? settled() : 'cancelled';  // (nobody to tell)
+  $('pickfail').classList.add('hide');
 }
 function leaveRest(now) {
   queue.forEach((f) => {
@@ -3763,6 +3822,7 @@ async function findCopies(files) {
   return found;
 }
 let timesHeld = 0;
+let dropCopies = null;     // lets go of the pick that is held back
 let heldTotal = 0;         // picked, but not in the queue yet: being checked, or held back until the family chooses
 let copiesOk = false;      // "Send these anyway" was tapped: don't ask again on this page
 function askCopies(found) {
@@ -3779,15 +3839,18 @@ function askCopies(found) {
   $('copies-note').textContent = 'Is Settings › Camera › Formats on this iPhone set to Most Compatible? Then these are the originals and fine to send.';
   $('progress').classList.add('hide');
   ['pick', 'opt-tip', 'batch-tip', 'tips-again'].forEach((id) => $(id).classList.add('hide'));
+  $('copies-step').textContent = stepText(2);
   $('copies').classList.remove('hide');
   window.scrollTo({ top: 0 });
   return new Promise((resolve) => {
     const close = (send) => {
+      dropCopies = null;
       $('copies').classList.add('hide');
       ['pick', 'opt-tip', 'tips-again'].forEach((id) => $(id).classList.remove('hide'));
       if (queue.length || send) $('progress').classList.remove('hide');
       resolve(send);
     };
+    dropCopies = () => close(false);
     $('copies-again').onclick = () => { close(false); $('pick').click(); };
     $('copies-send').onclick = () => { copiesOk = true; close(true); };
   });
@@ -3804,8 +3867,6 @@ async function addFiles(files, why, again) {
   // the steps have done their job: make room for the progress, keep them one tap away
   document.querySelectorAll('[id^=tips-]').forEach((t) => { if (t.id !== 'tips-again') t.hidden = true; });
   $('tips-again').classList.remove('hide');
-  $('pick').textContent = 'Send more';
-  $('years').classList.add('hide');
   window.scrollTo({ top: 0, behavior: 'smooth' });
   heldTotal = files.length;  // the computer hears how many were picked
   drawChecking(`Checking which of ${files.length.toLocaleString()} are new…`);
@@ -3825,6 +3886,9 @@ async function addFiles(files, why, again) {
     }
   }
   heldTotal = 0;
+  if (stopped) { draw(); return; }  // cancelled on the computer meanwhile
+  $('pick').textContent = 'Send more';
+  $('years').classList.add('hide');
   $('opt-tip').classList.add('hide');
   // a new pick takes the place of what was stopped, and of failed ones picked again
   const picked = new Set(files.map(keyOf));
@@ -3850,6 +3914,7 @@ $('file').addEventListener('change', async (e) => {
   e.target.value = '';
   pickClosed();
   $('pickfail').classList.add('hide');
+  if (stopped) return;
   if (!files.length) { setPhase(queue.length ? 'done' : 'cancelled'); return; }
   await addFiles(files, '');
 });
@@ -3897,7 +3962,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !f
     if (came === 'cancel') return '';
     if (came === 'error' && !heard) return 'Shortcuts couldn\'t run Hand-Down Drive. If it said there is no shortcut called "Hand-Down Drive", make one with exactly that name. ' + STEPS;
     if (came === 'ran' && !heard) return 'Your Hand-Down Drive shortcut ran but never reached the computer, so it is probably empty or its first steps are missing. ' + STEPS;
-    if (came === 'error' && heard) return 'The shortcut started but stopped with an error. Open it in Shortcuts and check the step it stopped on against the steps on the computer screen.';
+    if (came === 'error' && heard) return 'The shortcut started but stopped with an error. Open it in Shortcuts and check the step it stopped on against the steps on the computer screen (press Cancel there first to see them).';
     if (came === 'ran' && heard && !y.counted && !(y.plan && y.plan.phase !== 'ready')) return 'The shortcut reached the computer but sent no counts. Check the "count" steps (5.1 to 5.6) on the computer screen.';
     if (!came && !document.hidden && Date.now() - ranAt > 6000 && !heard) return 'The shortcut didn\'t start. Is there a shortcut called exactly "Hand-Down Drive" in the Shortcuts app? ' + STEPS;
     return '';
@@ -3927,10 +3992,25 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !f
     const picked = new Set();
     let shown = '';
     let timer = null;
+    let last = null;  // the run as last heard
+    const setRun = (on) => { if (yearsRun !== on) { yearsRun = on; drawBusy(); if (on) window.scrollTo({ top: 0 }); } };
     async function poll() {
       clearTimeout(timer);
       let y = null;
-      try { const r = await fetch('years', { cache: 'no-store' }); if (r.ok) y = await r.json(); } catch (e) { /* computer not reachable */ }
+      let status = 0;
+      try { const r = await fetch('years', { cache: 'no-store' }); status = r.status; if (r.ok) y = await r.json(); } catch (e) { /* computer not reachable */ }
+      if (stopped || finished) return;
+      if (yearsRun) {
+        reached(status !== 0);
+        if (status === 404 || (y && y.on === false)) {  // cancelled on the computer, or another import there now
+          const p = (y && y.plan) || last;
+          if (y) pc = { ...(pc || {}), on: false, stopped_reason: y.stopped_reason };
+          setRun(false);
+          yearsEnd = { sent: p.sent, have: p.have, failed: p.failed, total: p.total, cut: true, close: () => setMine(0) };
+          computerStopped(true);
+          return;
+        }
+      }
       if (y) {
         // tapped Count/Send and came back: did the shortcut reach the computer? (missing, empty, half built)
         const why = problem(y);
@@ -3963,6 +4043,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !f
     }
     function draw(y) {
       const p = y.plan && y.plan.picked === through ? null : y.plan;
+      if (p) last = p;
+      setRun(!!p && p.phase === 'sending');
       if (p && p.phase === 'done' && p.picked === mine) { ended(y, p); return; }
       if (p && p.phase !== 'ready' && (p.phase === 'sending' || p.phase === 'done')) {
         const pct = p.total ? Math.min(100, (p.done / p.total) * 100) : 0;
@@ -3970,7 +4052,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !f
           : p.quiet ? 'Paused' : `Sending ${num(Math.min(p.done + 1, p.total))} of ${num(p.total)}…`;
         const bits = [`${p.label}`, p.sent ? `${num(p.sent)} sent` : '', p.have ? `${num(p.have)} already on the computer` : '',
           p.copies ? `${num(p.copies)} came as smaller JPG or H.264 copies (the cable gets the originals)` : ''].filter(Boolean).join(' · ');
-        put(body, el('div', { class: p.phase === 'done' ? 'done' : '' }, head),
+        put(body, p.phase === 'sending' ? el('p', { class: 'step' }, stepText(2)) : null, el('div', { class: p.phase === 'done' ? 'done' : '' }, head),
           el('div', { class: 'bar', style: 'margin-top:10px' }, el('i', { style: `width:${pct}%` })),
           el('p', { class: 'muted' }, bits),
           p.quiet ? el('p', {}, 'The shortcut stopped (the phone may have locked). Tap below to carry on; what already arrived is skipped.') : null,

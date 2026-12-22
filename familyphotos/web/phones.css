@@ -95,11 +95,16 @@ details.ph-other .ph-choices { margin: 0; }
 
 /* an import under way takes over the page: the workflow steps and the step it's on, nothing else */
 .ph-focusing .ph-head, .ph-focusing .ph-choices, .ph-focusing .ph-found, .ph-focusing .ph-other, .ph-focusing .ph-done { display: none; }
-.ph-wifi.focusing > :not(.ph-focus-view) { display: none; }
+.ph-wifi.focusing > :not(.ph-focus-view, .ph-focus-foot) { display: none; }
 .ph-focus-view:empty { display: none; }
 .ph-focus-view { max-width: 960px; margin: 8px auto 0; }
 .ph-focus-view > .ph-phone { max-width: 760px; margin-left: auto; margin-right: auto; }
-.ph-focus-foot { text-align: center; margin-top: 18px; }
+.ph-focus-foot { text-align: center; margin: 18px auto 0; }
+.ph-focus-foot[hidden], .ph-roam[hidden] { display: none; }
+.ph-cable-row { justify-content: center; }
+.ph-cable-note { text-align: center; }
+@media (max-width: 700px) { .ph-flow li + li::before { display: none; } }
+.ph-qr-again { display: block; margin: 12px auto 0; background: #fff; padding: 5px; border-radius: 6px; image-rendering: pixelated; }
 .ph-flow { list-style: none; display: flex; gap: 6px; padding: 0; margin: 4px 0 22px; flex-wrap: wrap; justify-content: center; }
 .ph-flow li { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
 .ph-flow li + li::before { content: ""; width: 22px; height: 2px; background: var(--line); margin-right: 2px; }
@@ -184,5 +189,5 @@ main.manage-tool:has(.ph-finale) > .tool-head { display: none; }
 @media (prefers-reduced-motion: reduce) { .ph-check, .ph-fan img { animation: none; } }
 
 /* errors and edge cases: stopped halfway, a photo drive that can't take more */
-.ph-wifi.focusing > .ph-trouble { display: block; max-width: 760px; margin: 0 auto 12px; }
+.ph-wifi.focusing > .ph-trouble, .ph-wifi.focusing > .ph-net { display: block; max-width: 760px; margin: 0 auto 12px; }
 .ph-trouble .ph-warn { margin: 0 0 14px; }
