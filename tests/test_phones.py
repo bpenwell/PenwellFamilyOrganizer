@@ -689,7 +689,7 @@ def test_wifi_phone_and_computer_tell_each_other_where_they_are(wifi):
     assert _req(rx, "POST", f"/{t}/state", b"x" * 30_000)[0] == 413
     _req(rx, "POST", f"/{t}/state", json.dumps({"session": "<b>", "phase": "rm -rf", "total": "lots"}))
     assert {q["session"] for q in rx.status()["phones"]} == {"abc", "b"}
-    assert next(q for q in rx.status()["phones"] if q["session"] == "b")["phase"] == "choosing"
+    assert next(q for q in rx.status()["phones"] if q["session"] == "b")["phase"] == "cancelled"  # nothing picked, as far as anyone knows
 
 
 def test_wifi_takes_several_files_at_once_and_adds_them_while_still_open(wifi, tmp_path):

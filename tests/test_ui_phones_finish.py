@@ -166,9 +166,8 @@ def test_not_done_while_a_phone_still_has_photos(wifi, tmp_path):
         pg.wait_for_timeout(250)
     pg.wait_for_timeout(2000)
     assert pg.locator(".ph-finale").count() == 0
-    # Finish anyway: says what is missing
-    pg.click(".ph-unfocus")
-    pg.click(".ph-finish")
+    # Cancel: what came in stays, and it says what is missing
+    pg.click(".ph-cancel")
     pg.wait_for_selector(".ph-finale.partly")
     assert title(pg) == "Stopped: 2 photos and videos added"
     assert "6 were not sent yet" in pg.locator(".ph-done-line").inner_text()
