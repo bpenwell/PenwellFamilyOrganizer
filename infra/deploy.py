@@ -200,6 +200,28 @@ def cmd_setup(a):
     print("\nSaved. Commit infra/cdk.json and website/site/*.html; merging to main deploys them.")
 
 
+def key_mode(key):
+    """'test' or 'live' for a Stripe key, '' when it's neither."""
+    m = re.match(r"(?:rk|sk)_(test|live)_", key)
+    return m.group(1) if m else ""
+
+
+def ask_site_key(mode=""):
+    """The Stripe key the website keeps. `mode`: only take a key of that mode ('test' or 'live')."""
+    print("  The Stripe key the website keeps. Start in a sandbox: Stripe › account name (top left) › Sandboxes ›\n"
+          "  open one › API keys › the secret key it comes with (sk_test_…) is fine. For real sales, outside the\n"
+          "  sandbox: Create secret key, name it 'Hand-Down Drive website', custom permissions, Checkout Sessions:\n"
+          "  Write and everything else None (rk_live_…).")
+    key = getpass.getpass(f"  {mode or 'test or live'} key (nothing shows as you paste): ").strip()
+    if not key_mode(key):
+        die("That isn't a Stripe secret key (they start with rk_test_, sk_test_, rk_live_ or sk_live_).")
+    if mode and key_mode(key) != mode:
+        die(f"That is a {key_mode(key)} key; this needs a {mode} one. Nothing was changed.")
+    print(f"  That's a {key_mode(key)} key"
+          + (": the site will take real money once `stripe` has run." if key_mode(key) == "live" else "."))
+    return key
+
+
 def ensure_secrets(s, prefix):
     """Makes or asks for each missing secret. Returns the names it saved."""
     ssm = s.client("ssm")
@@ -219,12 +241,7 @@ def ensure_secrets(s, prefix):
               "  working). The public key goes into familyphotos/licensing.py so the app can check keys.\n\n"
               f"    private (secret): {private}\n    public (for the app): {public_key_hex(private)}\n")
     if "stripe-secret-key" not in have:
-        print("  Stripe restricted key: Stripe › Developers › API keys › Create restricted key, name it\n"
-              "  'Hand-Down Drive website', Checkout Sessions: Write, everything else None.")
-        key = getpass.getpass("  rk_…: ").strip()
-        if not key.startswith(("rk_", "sk_")):
-            die("That isn't a Stripe key (they start with rk_).")
-        put_secret(ssm, prefix, "stripe-secret-key", key)
+        put_secret(ssm, prefix, "stripe-secret-key", ask_site_key())
         saved.append("stripe-secret-key")
     if "stripe-webhook-secret" not in have:
         put_secret(ssm, prefix, "stripe-webhook-secret", PLACEHOLDER_WEBHOOK)
@@ -266,19 +283,23 @@ def cmd_stripe(a):
         die("The site isn't deployed yet: run the Website and infra action on GitHub first.")
     ssm = s.client("ssm")
     have = parameters(ssm, prefix, ["stripe-secret-key", "stripe-webhook-secret"])
+    site_key = have.get("stripe-secret-key", "")
     if have.get("stripe-webhook-secret", PLACEHOLDER_WEBHOOK) != PLACEHOLDER_WEBHOOK:
         print("Stripe is already wired up. Running this again replaces the Stripe key and webhook, for example to\n"
               "switch from test mode to live.")
         if not yes("Replace them?", default=False):
             return 1
-        print("  Stripe restricted key for the new mode (Checkout Sessions: Write only):")
-        key = getpass.getpass("  rk_…: ").strip()
-        if not key.startswith(("rk_", "sk_")):
-            die("That isn't a Stripe key.")
-        put_secret(ssm, prefix, "stripe-secret-key", key)
-    print("\nMaking the Stripe products and webhook. This needs the account's secret key once (same mode, test or\n"
-          "live, as the restricted key). It's used for this minute only and never saved.")
-    secret = wire_stripe(stripe_setup.client(stripe_setup.ask_secret_key()), out["StripeWebhookUrl"])
+        site_key = ask_site_key()
+    print("\nMaking the Stripe products and webhook. This needs a full-access key once (sk_test_… or sk_live_…).\n"
+          "It's used for this minute only and never saved.")
+    setup_key = stripe_setup.ask_secret_key()
+    mode = key_mode(setup_key)
+    if key_mode(site_key) != mode:   # products and webhooks of one mode don't exist in the other
+        print(f"\n  The website's own key is a {key_mode(site_key) or 'missing'} one and this is a {mode} one: they must match.")
+        site_key = ask_site_key(mode)
+    secret = wire_stripe(stripe_setup.client(setup_key), out["StripeWebhookUrl"])
+    if site_key != have.get("stripe-secret-key"):
+        put_secret(ssm, prefix, "stripe-secret-key", site_key)
     put_secret(ssm, prefix, "stripe-webhook-secret", secret)
     restart_api(s, out.get("ApiFunctionName"))
     print("  Saved the webhook signing secret and restarted the API.")

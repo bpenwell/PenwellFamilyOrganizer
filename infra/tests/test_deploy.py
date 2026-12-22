@@ -79,3 +79,40 @@ def test_cloud_tagging_key_goes_to_ssm():
     assert ssm.put == {"/handdowndrive/anthropic-api-key": "sk-ant-abc123"}
     with pytest.raises(SystemExit):
         deploy.save_ai_key(FakeSession(ssm), "/handdowndrive", "nope")
+
+
+def test_key_mode():
+    assert [deploy.key_mode(k) for k in ("rk_test_a", "sk_test_a", "rk_live_a", "sk_live_a", "pk_live_a", "")] == [
+        "test", "test", "live", "live", "", ""]
+
+
+def _run_stripe(monkeypatch, stored, setup_key, typed):
+    import stripe_setup
+    ssm, wired = FakeSSM({"/handdowndrive/stripe-secret-key": stored}), []
+    monkeypatch.setattr(deploy, "aws_session", lambda: FakeSession(ssm))
+    monkeypatch.setattr(deploy, "stack_outputs", lambda s: {"StripeWebhookUrl": "https://k.example/api/stripe/webhook"})
+    monkeypatch.setattr(deploy, "load_context", lambda: {})
+    monkeypatch.setattr(deploy, "wire_stripe", lambda http, url: wired.append(url) or "whsec_new")
+    monkeypatch.setattr(stripe_setup, "ask_secret_key", lambda: setup_key)
+    monkeypatch.setattr(deploy.getpass, "getpass", lambda prompt: typed.pop(0))
+    try:
+        deploy.cmd_stripe(None)
+    except SystemExit:
+        pass
+    return ssm.have, wired
+
+
+def test_a_live_key_is_swapped_when_stripe_is_set_up_in_test_mode(monkeypatch):
+    have, wired = _run_stripe(monkeypatch, "rk_live_old", "sk_test_a", ["sk_test_a"])
+    assert have["/handdowndrive/stripe-secret-key"] == "sk_test_a" and wired
+    assert have["/handdowndrive/stripe-webhook-secret"] == "whsec_new"
+
+
+def test_mixed_modes_change_nothing(monkeypatch):
+    have, wired = _run_stripe(monkeypatch, "rk_live_old", "sk_test_a", ["rk_live_again"])
+    assert have == {"/handdowndrive/stripe-secret-key": "rk_live_old"} and not wired
+
+
+def test_matching_modes_ask_for_no_second_key(monkeypatch):
+    have, wired = _run_stripe(monkeypatch, "rk_test_site", "sk_test_a", [])
+    assert have["/handdowndrive/stripe-secret-key"] == "rk_test_site" and wired

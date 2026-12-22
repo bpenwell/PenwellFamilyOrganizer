@@ -55,8 +55,10 @@ It makes the session key and the **licence signing key** and stores them in SSM 
 the licence signing key once: **copy both lines into a password manager right away.** Without the private
 key no new licence keys can be made (keys already sold keep working); the public key goes into the app.
 
-It then asks for a Stripe **restricted key** (Stripe › Developers › API keys › Create restricted key: *Checkout
-Sessions: Write*, everything else *None*; never the full secret key). Test mode (`rk_test_…`) is fine to start.
+It then asks for the Stripe key the website keeps. **Start with a test key**: in Stripe, click the account name
+(top left) › **Sandboxes**, open one, then **API keys** and copy the secret key it comes with (`sk_test_…`). Keys
+made outside a sandbox are live ones (`rk_live_…`, `sk_live_…`) and take real money. For real sales the website
+gets a live key that can do one thing: *Create secret key*, custom permissions, *Checkout Sessions: Write*.
 It also stores a placeholder webhook secret so the first deploy starts; step 7 replaces it.
 
 ## 5. Tell GitHub the role names (1 minute)
@@ -87,11 +89,12 @@ Back in CloudShell (in the `PenwellFamilyOrganizer` folder from step 4; `git pul
 python3 infra/deploy.py stripe
 ```
 
-It asks once for the Stripe **secret key** (`sk_…`, same page as step 4; used for that minute only, never
-saved), makes the two products, adds the webhook at the site's address with the four events the site
+It asks once for a full-access Stripe **secret key** (`sk_test_…`: the same sandbox key as in step 4; used for that
+minute only, never saved), checks it's the same mode, test or live, as the website's own key, makes the two products, adds the webhook at the site's address with the four events the site
 handles, stores the webhook's signing secret and restarts the API. Nothing to copy by hand.
 
-To switch from test mode to live later, run it again with the live keys.
+To switch from test mode to live later, run it again with the live keys: the limited one for the website, and a
+full-access `sk_live_…` for the setup, which you can delete in Stripe right after.
 
 ## 8. Everything else, and what's left
 

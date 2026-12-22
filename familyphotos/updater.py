@@ -261,7 +261,6 @@ class Updater:
                 raise
             self.state = "restarting"
         except Exception as e:
-            self.state = "failed"
             diag.record("Updating the app", e)
             self.error = diag.plain(e, "Something went wrong while updating. Try again in a moment.")
             try:
@@ -269,6 +268,7 @@ class Updater:
                     os.remove(dl)
             except OSError:
                 pass
+            self.state = "failed"  # last: whoever sees it can read the error too
 
     def _set_progress(self, p: float) -> None:
         self.progress = p
