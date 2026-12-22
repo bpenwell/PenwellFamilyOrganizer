@@ -108,7 +108,7 @@ def test_all_sent_then_more_then_done(page, opened, tmp_path):  # noqa: F811
     ph.click("#finish-btn")
     finish_only(ph)
     assert text(ph, "#fin-title") == "All done"
-    assert "Close this tab to free about" in text(ph, "#fin-line") and "Photos app" in text(ph, "#fin-line")
+    assert "can remove its copies (about" in text(ph, "#fin-line") and "Photos app" in text(ph, "#fin-line")
     assert ph.evaluate("document.activeElement.id") == "fin-title"
     assert not ph.locator("#alldone button:visible").count()
     assert "Close This Tab" not in text(ph, "#alldone")  # the how-to is folded away

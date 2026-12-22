@@ -2959,8 +2959,8 @@ body.over > :not(.brand):not(#alldone):not(#fin-say) { display:none !important; 
       <li>Press and hold the <b>tabs</b> button (two squares, bottom right or top right).</li>
       <li>Tap <b>Close This Tab</b>.</li>
     </ol>
-    <p class="muted small">Safari keeps copies of the photos you picked until this tab is closed. Reloading the page
-      or going to another site doesn't remove them. If the space isn't back after that, restart the iPhone.</p>
+    <p class="muted small">Safari keeps copies of the photos you picked at least until this tab is closed. Sometimes it
+      holds on to them longer, and a web page can't remove them. For a big import, use the cable: it makes no copies.</p>
   </details>
 </div>
 <p class="sr" id="fin-say" role="status"></p>
@@ -2996,7 +2996,7 @@ body.over > :not(.brand):not(#alldone):not(#fin-say) { display:none !important; 
     stored in iCloud can't be downloaded. Nothing was sent and nothing was changed.</p>
   <ul>
     <li>Pick fewer at a time: about 100 photos, or a few videos.</li>
-    <li>Close this tab and scan the code on the computer again. That gives back the space the phone used for
+    <li>Close this tab and scan the code on the computer again. That lets the phone remove
       its copies.</li>
   </ul>
 </div>
@@ -3035,6 +3035,8 @@ body.over > :not(.brand):not(#alldone):not(#fin-say) { display:none !important; 
 <input type="file" id="file" multiple accept="image/*,video/*,image/heic,image/heif,.heic,.heif,.mov,.mp4">
 <p class="muted small" id="batch-tip">Tip: about 100 at a time works best. The phone copies what you pick
   before sending it, and needs free space for that.</p>
+<div class="card hide" id="cable-tip"><b>More than about 100, or long videos?</b> Use the cable instead. Safari copies everything
+  you pick here and can be slow to give that space back. The cable makes no copies on the iPhone.</div>
 <button class="tips-toggle hide" id="tips-again">How to pick photos</button>
 
 
@@ -3103,6 +3105,8 @@ if (ios) {
   // naming image/heic here makes Safari 17+ turn JPG and PNG pictures into HEIC, so iPhones get the plain list
   $('file').accept = 'image/*,video/*';
   $('opt-tip').classList.remove('hide');
+  $('cable-tip').classList.remove('hide');  // Safari's copies can outlive the tab, and a page can't delete them
+  $('batch-tip').classList.add('hide');
 }
 const PARALLEL = 3;        // files on their way at once: hides the wait between one file and the next
 const session = Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -3272,7 +3276,7 @@ function waitingText() {
   say('wait-time', ready ? `${mmss(Math.max(1, (Date.now() - readySince) / 1000))} so far` : '');
 }
 
-const hideChoices = () => ['pick', 'finish', 'opt-tip', 'batch-tip', 'retry', 'keepopen'].forEach((id) => { if ($(id)) $(id).classList.add('hide'); });
+const hideChoices = () => ['pick', 'finish', 'opt-tip', 'batch-tip', 'cable-tip', 'retry', 'keepopen'].forEach((id) => { if ($(id)) $(id).classList.add('hide'); });
 // picked, not sending yet: which of them are new, and are they the originals? Both take a moment with many photos
 function drawChecking(text) {
   $('progress').classList.remove('hide');
@@ -3409,7 +3413,7 @@ $('finish-btn').addEventListener('click', () => {
   $('alldone').classList.remove('fail');
   const copies = ios && pickedBytes;
   $('fin-title').textContent = 'All done';
-  $('fin-line').textContent = copies ? `Close this tab to free about ${fmt(pickedBytes)} on this ${/iPhone/.test(ua) ? 'iPhone' : 'iPad'}. Your photos stay in the Photos app.`
+  $('fin-line').textContent = copies ? `Close this tab so this ${/iPhone/.test(ua) ? 'iPhone' : 'iPad'} can remove its copies (about ${fmt(pickedBytes)}). Your photos stay in the Photos app.`
     : 'You can close this page.';
   $('fin-how').classList.toggle('hide', !copies);
   $('fin-say').textContent = '';
@@ -3433,6 +3437,7 @@ function drawNow() {
   $('keepopen').classList.remove('hide');
   $('pick').classList.add('hide');
   $('batch-tip').classList.add('hide');
+  $('cable-tip').classList.add('hide');
   $('list').hidden = !queue.some((f) => !f.li.hidden);
   drawSending(c);
   // the computer's side
@@ -3795,7 +3800,7 @@ function askCopies(found) {
   $('copies-send').textContent = again ? 'Send these' : 'Send these anyway';
   $('copies-note').textContent = 'Is Settings › Camera › Formats on this iPhone set to Most Compatible? Then these are the originals and fine to send.';
   $('progress').classList.add('hide');
-  ['pick', 'opt-tip', 'batch-tip', 'tips-again'].forEach((id) => $(id).classList.add('hide'));
+  ['pick', 'opt-tip', 'batch-tip', 'cable-tip', 'tips-again'].forEach((id) => $(id).classList.add('hide'));
   $('copies').classList.remove('hide');
   window.scrollTo({ top: 0 });
   return new Promise((resolve) => {
