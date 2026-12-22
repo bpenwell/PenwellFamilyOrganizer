@@ -514,15 +514,16 @@ def reorganize_post(path: str, body: dict) -> dict:
     raise ApiError(404, "Not found.")
 
 
-def clone_info(include_archive: bool = False) -> dict:
+def clone_info(again: bool = False) -> dict:
     """Manage › Copy the drive for family: the drives it could go to, its size, and the job."""
     from . import clone
 
     lib = STATE.require_lib()
     site = licensing.site_url()
-    return {"targets": clone.targets(lib), "estimate": clone.estimate(lib, include_archive),
+    copying = bool(STATE.cloning and STATE.cloning.running())
+    return {"targets": clone.targets(lib), "estimate": None if copying else clone.estimate(lib, again),
             "shop_url": f"{site}/#drives" if site else None,
-            "busy": STATE.moving_files(scan=False) if not (STATE.cloning and STATE.cloning.running()) else None,
+            "busy": None if copying else STATE.moving_files(scan=False),
             "job": STATE.cloning.status() if STATE.cloning else None}
 
 
@@ -542,7 +543,8 @@ def clone_post(path: str, body: dict) -> dict:
             busy = STATE.moving_files(scan=False)
             if busy:
                 raise ApiError(409, busy)
-            STATE.cloning = clone.Cloner(lib, t, include_archive=bool(body.get("include_archive"))).start()
+            STATE.cloning = clone.Cloner(lib, t, include_archive=bool(body.get("include_archive")),
+                                         extras=[str(x) for x in body.get("extras") or []]).start()
         return STATE.cloning.status()
     raise ApiError(404, "Not found.")
 
@@ -1353,7 +1355,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/reorganize":
             return self._json(reorganize_info())
         if path == "/api/clone":
-            return self._json(clone_info((params.get("archive") or ["0"])[0] == "1"))
+            return self._json(clone_info((params.get("again") or ["0"])[0] == "1"))
         if path == "/api/reorganize/job":
             return self._json(STATE.reorganizing.status() if STATE.reorganizing else {"state": "none"})
         if path.startswith("/api/vault"):

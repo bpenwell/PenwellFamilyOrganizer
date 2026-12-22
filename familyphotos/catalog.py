@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import sys
 import threading
 import uuid
 from datetime import datetime
@@ -123,6 +124,27 @@ DROP INDEX IF EXISTS ix_photos_event;
 DROP INDEX IF EXISTS ix_pt_tag;
 """
 
+MAPPED_READS = 268435456  # 256 MB, only where the drive can't be pulled out
+
+
+def mapped_reads(path: str) -> int:
+    """How much of a database file may be read through memory mapping.
+
+    A mapped file on a drive that is pulled out ends the whole app the next time a page is touched, where a
+    normal read is an error the app can explain. Windows calls most USB disks "fixed", so only the computer's
+    own system drive counts as one that stays."""
+    from . import portable
+
+    if sys.platform == "win32":
+        root = os.path.splitdrive(os.path.abspath(path))[0] + "\\"
+        return MAPPED_READS if portable.is_system_drive(root) else 0
+    try:
+        return MAPPED_READS if os.stat(os.path.dirname(os.path.abspath(path))).st_dev == os.stat(
+            portable.system_drive_root()).st_dev else 0
+    except OSError:
+        return 0
+
+
 _schema_lock = threading.Lock()
 _indexed: set[str] = set()  # catalogs whose indexes were checked by this process
 
@@ -182,9 +204,9 @@ class Library:
             diag.watch(c)  # notes who is saving, so a "database is locked" can say what held the catalog
             c.row_factory = sqlite3.Row
             c.execute("PRAGMA foreign_keys = ON")
-            # fewer trips to a slow external drive: big page cache, memory-mapped reads
+            # fewer trips to a slow external drive: big page cache; memory-mapped reads only on this computer's own drive
             c.execute("PRAGMA cache_size = -16384")
-            c.execute("PRAGMA mmap_size = 268435456")
+            c.execute(f"PRAGMA mmap_size = {mapped_reads(self.db_path)}")
             c.execute("PRAGMA temp_store = MEMORY")
             try:
                 # in WAL mode, NORMAL skips a disk flush on every commit and still can't corrupt the catalog
