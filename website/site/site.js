@@ -208,4 +208,7 @@ window.addEventListener("pageshow", (e) => {
   if (e.persisted) { $("#buy-go").disabled = false; $("#buy-msg").textContent = ""; }
 });
 
+// Someone who asked for less motion starts the demo themselves.
+if (matchMedia("(prefers-reduced-motion: reduce)").matches) document.querySelectorAll("video.demo").forEach((v) => { v.autoplay = false; v.pause(); });
+
 loadTiers();

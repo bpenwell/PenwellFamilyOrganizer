@@ -120,6 +120,7 @@ section { padding: 90px 0; position: relative; }
 /* the "cloud bill" comparison: a receipt */
 .vs { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; align-items: center; }
 @media (max-width: 900px) { .vs { grid-template-columns: 1fr; } }
+.demo { display: block; width: 100%; max-width: 960px; height: auto; margin: 36px auto 0; border: 2px solid var(--ink); box-shadow: var(--shadow); background: #2b1a12; }
 .receipt { background: #fffdf6; color: var(--ink); font: 16px/1.6 var(--mono); padding: 28px 30px; box-shadow: var(--shadow); transform: rotate(1.5deg); }
 .receipt h3 { font: 900 20px var(--mono); text-align: center; letter-spacing: .15em; border-bottom: 2px dashed #998; padding-bottom: 10px; }
 .receipt .row { display: flex; justify-content: space-between; gap: 16px; }
