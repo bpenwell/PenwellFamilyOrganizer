@@ -543,14 +543,28 @@ async function scanDialog(d, rescan = false) {
 function showScan(d, libName) {
   const label = h('div', { class: 'muted' }, 'Starting…');
   const bar = h('i', { style: { width: '0%' } });
-  const cur = h('div', { class: 'small muted', style: { wordBreak: 'break-all' } });
+  const prints = h('div', { class: 'scan-prints', 'aria-hidden': 'true', hidden: true });
   const stop = h('button', { onclick: () => api('/api/scan/cancel', {}) }, 'Stop');
   const pause = h('button', { onclick: async () => { const s = await api('/api/scan').catch(() => null); if (s) await api(`/api/jobs/scan/${s.paused ? 'resume' : 'pause'}`, {}).catch(() => null); } }, 'Pause');
   put(app(), h('div', { class: 'picker' },
     h('h1', {}, `Scanning ${libName || (d && d.library_info && d.library_info.name) || (d ? (d.label || d.letter) : 'drive')}`),
     d ? h('div', { class: 'muted' }, `Drive ${d.letter}${d.label ? ' (' + d.label + ')' : ''}`) : null,
     h('p', { class: 'muted' }, 'Leave this window open while it works. You can stop any time and carry on later.'),
-    h('div', { class: 'panel' }, label, h('div', { class: 'bar progress' }, bar), cur, h('div', { class: 'row', style: { marginTop: '10px' } }, pause, stop))));
+    h('div', { class: 'panel' }, label, h('div', { class: 'bar progress' }, bar), h('div', { class: 'row', style: { marginTop: '10px' } }, pause, stop)),
+    prints));
+  // the photos themselves, as they're found: at most two new prints a second, so each one can be seen
+  const laid = new Set();
+  const lay = (recent) => (recent || []).filter((p) => !laid.has(p.id)).slice(-2).forEach((p) => {
+    laid.add(p.id);
+    const img = new Image();
+    img.alt = '';
+    img.onload = () => {
+      prints.hidden = false;
+      prints.prepend(h('figure', { class: 'scan-print' }, img, h('figcaption', {}, p.year || '\u00a0')));
+      while (prints.children.length > 8) prints.lastChild.remove();
+    };
+    img.src = thumbSrc(p.id, p.thumb);
+  });
   const tick = async () => {
     const s = await api('/api/scan').catch(() => null);
     if (!s) return setTimeout(tick, 1500);
@@ -560,7 +574,7 @@ function showScan(d, libName) {
     pause.textContent = s.paused ? 'Resume' : 'Pause';
     pause.hidden = s.state !== 'reading' && s.state !== 'finding';
     bar.style.width = s.found ? `${Math.round((s.done / s.found) * 100)}%` : '3%';
-    cur.textContent = s.current || '';
+    lay(s.recent);
     if (['done', 'cancelled', 'error'].includes(s.state)) {
       toast(s.message || 'Scan finished.');
       const st = await api('/api/status');
@@ -2171,6 +2185,7 @@ function setReviewCount(n) {
   if (S.lib) S.lib.stats.review = n;
   const el = $('#review-count');
   if (el) { el.textContent = n ? n.toLocaleString() : ''; el.hidden = !n; }
+  if (window.redrawGuide) window.redrawGuide();  // the bar above the page counts down with every answer
 }
 
 async function viewReview(v) {
@@ -2187,6 +2202,16 @@ async function viewReview(v) {
     const res = await guard(() => api('/api/review', { decisions }));
     if (res) { setReviewCount(res.remaining); counter.textContent = res.remaining.toLocaleString(); }
     return res;
+  };
+
+  // a card with nothing left goes away; after the last one the page is drawn again: the next cards, or what to do next
+  const cards = h('div', {});
+  const cardDone = (card) => {
+    card.classList.add('rv-gone');
+    setTimeout(() => {
+      card.remove();
+      if (cards.isConnected && S.view === 'review' && !cards.children.length) viewReview(v);
+    }, 250);
   };
 
   const groupCard = (g) => {
@@ -2296,7 +2321,7 @@ async function viewReview(v) {
     const shrink = (n = 1) => {
       left -= n;
       sync();
-      if (left <= 0) { card.classList.add('rv-gone'); setTimeout(() => card.remove(), 250); return; }
+      if (left <= 0) { cardDone(card); return; }
       if (!shownItems().length) loadMore();
     };
     let loading = false;
@@ -2307,7 +2332,7 @@ async function viewReview(v) {
       const r2 = await guard(() => api(`/api/review?tag=${g.tag_id}`));
       loading = false;
       const fresh = r2 && r2.groups.find((x) => x.tag_id === g.tag_id);
-      if (!fresh) { left = 0; card.classList.add('rv-gone'); setTimeout(() => card.remove(), 250); return; }
+      if (!fresh) { left = 0; cardDone(card); return; }
       left = fresh.count;
       g.items = fresh.items;
       tileOf.clear();
@@ -2452,7 +2477,7 @@ async function viewReview(v) {
             renderView();
           });
         } else toast('Nothing changed: those photos were already decided.');
-        if (all) { left = 0; selected.clear(); sync(); card.classList.add('rv-gone'); setTimeout(() => card.remove(), 250); return; }
+        if (all) { left = 0; selected.clear(); sync(); cardDone(card); return; }
         followUp = null;
         pickedNow.forEach((x) => { selected.delete(x); const el = tileOf.get(x); if (el) { el.classList.add('rv-gone'); setTimeout(() => el.remove(), 200); } });
         setTimeout(() => shrink(res.renamed || pickedNow.length), 220);
@@ -2477,7 +2502,7 @@ async function viewReview(v) {
         close();
         toast(isEvent ? (accept ? `All ${plural(res.changed, 'photo')} kept in ${what}.` : `All ${plural(res.changed, 'photo')} taken out of ${what}.`)
           : (accept ? `Kept ${what} on all ${plural(res.changed, 'photo')}.` : `Removed ${what} from all ${plural(res.changed, 'photo')}.`));
-        left = 0; sync(); card.classList.add('rv-gone'); setTimeout(() => card.remove(), 250);
+        left = 0; sync(); cardDone(card);
       };
       modal(`Decide for all ${plural(n, 'photo')}?`,
         h('p', {}, `This card shows ${plural(shownItems().length, 'photo')}, but ${what} is waiting on ${plural(n, 'photo')} in all. `,
@@ -2511,7 +2536,26 @@ async function viewReview(v) {
       infoTip('Keep and Remove are about the tag in each card\'s title, and the buttons at the top of a card act only on the photos it shows. Some right, some wrong? Tick the wrong ones (Shift-click picks a range, Ctrl+A picks the whole card), choose Remove selected, then Keep on the other ones with one more click. Every choice can be undone. Rename… changes a wrong suggestion ("Beach" is really "Lake Tahoe") on the selected photos or on all of them, and can move it to another kind of tag. Click a photo to see it bigger (K keeps, X removes, arrows move on). Your photos are never changed.'),
       h('span', { class: 'spacer' }), h('span', { class: 'muted small' }, 'Show'), filter),
     r.total ? h('p', { class: 'muted' }, 'The AI tags most photos by itself. It wasn\'t sure about ', counter, r.total === 1 ? ' tag: is it right?' : ' tags: are they right?') : null,
-    !r.groups.length ? h('div', { class: 'empty' }, 'All caught up. Nothing to check right now.') : r.groups.map(groupCard)));
+    r.groups.length ? add(cards, r.groups.map(groupCard)) : reviewDone(r, () => { reviewFilter = ''; syncRoute(); viewReview(v); })));
+}
+
+// Nothing left to check here: the other kinds of tags if only one was shown, else the next step with work left
+function reviewDone(r, showAll) {
+  const box = h('div', { class: 'empty rv-done' });
+  if (r.total) {
+    return add(box, h('h3', {}, `✓ ${reviewFilter} is done`),
+      h('button', { class: 'primary', onclick: showAll }, `Check the other ${plural(r.total, 'tag')} ›`));
+  }
+  const next = h('span', {});
+  add(box, h('h3', {}, '✓ All caught up'), h('p', {}, 'Nothing to check right now.'),
+    h('div', { class: 'rv-done-go' }, next,
+      typeof window.openLucky === 'function' ? h('button', { title: 'A random photo from anywhere in your library (L)', onclick: () => window.openLucky() }, '🎲 I\'m feeling lucky') : null));
+  loadManageSummary(4000).then((m) => {
+    const st = stepAfter(stepOf('review'), m);
+    put(next, st ? h('button', { class: 'primary', title: stepLine(st, m), onclick: () => goStep(st) }, `Next: ${st.title} ›`)
+      : h('button', { class: 'primary', onclick: () => { S.q = ''; resetFilterOnly(); S.mode = 'gallery'; openTab('photos'); } }, 'See your photos ›'));
+  }).catch(() => {});
+  return box;
 }
 
 // ---------------------------------------------------------------- places

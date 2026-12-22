@@ -270,6 +270,13 @@ function manageHub(v) {
   }).catch(() => {});
 }
 
+// the next step with something left, going round from this one
+function stepAfter(st, m) {
+  const steps = shownSteps(m);
+  const i = steps.indexOf(st);
+  return [...steps.slice(i + 1), ...steps.slice(0, Math.max(0, i))].find((s) => s !== st && stepLeft(s, m) > 0);
+}
+
 // The bar above a step's page: where you are in the checklist, what's left, and the next step.
 // Returns null when the page isn't one of the steps (then the caller shows its plain "‹ Manage").
 function manageGuide(key) {
@@ -291,7 +298,7 @@ function manageGuide(key) {
     const n = stepLeft(st, m);
     put(left, n == null ? '' : n ? `· ${stepLine(st, m)}` : '· ✓ All done here');
     left.classList.toggle('done', n === 0);
-    const after = [...steps.slice(i + 1), ...steps.slice(0, Math.max(0, i))].find((s) => s !== st && stepLeft(s, m) > 0);
+    const after = stepAfter(st, m);
     put(next, after
       ? h('button', { class: n === 0 ? 'primary guide-go' : 'guide-go', onclick: () => goStep(after), title: stepLine(after, m) }, `Next: ${after.title} ›`)
       : n === 0 ? h('button', { class: 'primary guide-go', onclick: () => openTab('manage') }, 'All caught up ›') : null);
@@ -299,6 +306,7 @@ function manageGuide(key) {
   fill(manageSummary);
   const refresh = () => loadManageSummary(4000).then((m) => { if (bar.isConnected) fill(m); }).catch(() => {});
   refresh();
+  window.redrawGuide = () => { if (bar.isConnected) fill(manageSummary); };  // the count changed here: nothing to ask the app
   let drawn = false;  // the page's own first load isn't news
   window.refreshGuide = () => { if (drawn && bar.isConnected) loadManageSummary().then((m) => { if (bar.isConnected) fill(m); }).catch(() => {}); drawn = true; };
   const timer = setInterval(() => { if (!bar.isConnected) clearInterval(timer); else if (!document.hidden) refresh(); }, 15000);
