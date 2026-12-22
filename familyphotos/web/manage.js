@@ -26,14 +26,14 @@ function infoTip(text, label = 'What is this?') {
 const toolByKey = (k) => TOOLS.find((t) => t.key === k);
 const openToolStep = (k) => () => { S.view = 'manage'; S.tool = k; renderView(); jobsPill(); };
 
-// The review steps, in the order a family usually goes through them: answer Claude's questions and name
+// The review steps, in the order a family usually goes through them: answer the AI's questions and name
 // people first (they make search better), then clear what's not worth keeping, then the file chores.
 // left(m): what's still to do (null while counting, undefined when the step doesn't apply to this library).
 const STEPS = [
-  { key: 'review', place: 'review', page: 'review', icon: '✓', title: 'Check Claude\'s tags',
-    tip: 'Claude tags photos with places, occasions and things. When it isn\'t sure, the tag waits here for a yes or no. Nothing changes until you answer.',
+  { key: 'review', place: 'review', page: 'review', icon: '✓', title: 'Check AI suggestions',
+    tip: 'AI tagging adds places, occasions and things to your photos. When it isn\'t sure, the tag waits here: keep it, remove it or rename it, one photo or many at a time. Nothing changes until you answer.',
     left: () => S.lib.stats.review || 0,
-    line: (n) => `${plural(n, 'tag')} Claude wasn't sure about`,
+    line: (n) => `${plural(n, 'tag')} the AI wasn't sure about`,
     open: () => openTab('review') },
   { key: 'naming', page: 'people', icon: '☺', title: 'Name faces',
     tip: 'Faces that look alike are grouped together. Type a name once and Kinshelf finds that person in the rest of your photos. Guesses are faces it thinks it knows, waiting for a yes or no.',
@@ -41,7 +41,7 @@ const STEPS = [
     line: (n, m) => [m.faces_groups ? plural(m.faces_groups, 'group') + ' to name' : '', m.faces_guesses ? plural(m.faces_guesses, 'guess', 'guesses') + ' to check' : ''].filter(Boolean).join(' · '),
     open: () => { S.sub = null; openTab('people'); } },
   { key: 'events', page: 'events', icon: '❖', title: 'Check event names',
-    tip: 'Claude names groups of photos taken on the same day in the same place. When it isn\'t sure of a name or a place, the event waits for you to confirm or fix it.',
+    tip: 'AI tagging names groups of photos taken on the same day in the same place. When it isn\'t sure of a name or a place, the event waits for you to confirm or fix it.',
     left: (m) => (m.events_review == null ? undefined : m.events_review),
     line: (n) => `${plural(n, 'event')} to confirm`,
     open: () => { S.eventsStatus = 'review'; openTab('events'); } },
@@ -55,8 +55,8 @@ const STEPS = [
     tip: 'Dates you fixed already sort the photos in Kinshelf. Writing them into the files lets other apps see them too. A backup of every file is kept, and it can be undone.',
     left: (m) => m.dates },
   // these two only show up when they have something waiting
-  { key: 'organize', tool: true, optional: true, icon: '▦', title: 'Organize new photos',
-    tip: 'New photos arrived outside the folders you organized. Moving them in is previewed first, and can be undone.',
+  { key: 'organize', tool: true, optional: true, icon: '▦', title: 'Sort new photos into folders',
+    tip: 'New photos arrived outside the folders you sorted into. Moving them in is previewed first, and can be undone.',
     left: (m) => m.organize, available: () => typeof window.organizePanel === 'function' },
   { key: 'deleted', tool: true, optional: true, icon: '⌫', title: 'Old Deleted folder',
     tip: 'Older versions of the app set files aside in a Deleted folder. Move them to the Archive, where they can be put back or deleted for good.',

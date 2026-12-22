@@ -49,6 +49,10 @@ class Settings:
     posthog_host: str = ""           # PostHog ingest address, e.g. https://us.i.posthog.com
     origin_secret: str = ""          # CloudFront adds this header; requests without it are refused
     orders_email: str = ""           # who sets up and ships drives: gets an email per paid drive order
+    anthropic_api_key: str = ""      # Hand-Down Drive cloud tagging (POST /api/tag); empty = fake answers locally
+    ai_model: str = "claude-opus-5-5"
+    ai_effort: str = "low"
+    ai_monthly_requests: int = 3000  # per product key per month (a request is one event or 12 more photos of one)
     tiers: dict = field(default_factory=load_tiers)
 
     @property
@@ -63,10 +67,10 @@ class Settings:
 
 def _ssm_secrets(prefix):
     """SecureString parameters <prefix>/session-key, licence-signing-key, stripe-secret-key,
-    stripe-webhook-secret, and the plain <prefix>/site-url the CDK stack writes once CloudFront has an address."""
+    stripe-webhook-secret, anthropic-api-key (cloud tagging, optional), and the plain <prefix>/site-url the CDK stack writes once CloudFront has an address."""
     import boto3
     names = [f"{prefix}/{n}" for n in ("session-key", "licence-signing-key", "stripe-secret-key",
-                                       "stripe-webhook-secret", "site-url")]
+                                       "stripe-webhook-secret", "anthropic-api-key", "site-url")]
     resp = boto3.client("ssm").get_parameters(Names=names, WithDecryption=True)
     return {p["Name"].rsplit("/", 1)[1]: p["Value"] for p in resp.get("Parameters", [])}
 
@@ -98,6 +102,10 @@ def from_env(env=None):
         posthog_host=env.get("POSTHOG_HOST", ""),
         origin_secret=env.get("KINSHELF_ORIGIN_SECRET", ""),
         orders_email=env.get("KINSHELF_ORDERS_EMAIL", ""),
+        anthropic_api_key=env.get("ANTHROPIC_API_KEY", ""),
+        ai_model=env.get("KINSHELF_AI_MODEL") or "claude-opus-5-5",
+        ai_effort=env.get("KINSHELF_AI_EFFORT") or "low",
+        ai_monthly_requests=int(env.get("KINSHELF_AI_MONTHLY_REQUESTS") or 3000),
     )
     prefix = env.get("KINSHELF_SSM_PREFIX")
     if prefix:
@@ -106,6 +114,7 @@ def from_env(env=None):
         s.licence_key = sec.get("licence-signing-key", s.licence_key)
         s.stripe_secret_key = sec.get("stripe-secret-key", s.stripe_secret_key)
         s.stripe_webhook_secret = sec.get("stripe-webhook-secret", s.stripe_webhook_secret)
+        s.anthropic_api_key = sec.get("anthropic-api-key", s.anthropic_api_key)
         if not env.get("KINSHELF_SITE_URL") and sec.get("site-url"):
             s.site_url = sec["site-url"].rstrip("/")
     if s.payments != "mock":

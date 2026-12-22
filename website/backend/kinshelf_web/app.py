@@ -23,6 +23,8 @@ Routes (all JSON):
   GET  /api/licences/public-key         the public key the app checks licence keys with
   GET  /api/licences/revoked            ids of keys that were taken back
   POST /api/licences/check              {key} -> {valid, revoked, claims}
+  POST /api/tag                         {context, images} -> {tags}: Hand-Down Drive cloud tagging for one event
+                                        (Authorization: Bearer <product key>; see docs/ai-tags.md)
   GET  /api/dev/outbox                  local testing only: the mock mailbox
   GET  /api/waitlist                    the platforms with a waitlist (Windows is available, so it has none)
   POST /api/waitlist                    {platform, email, consent: true} join that platform's waitlist
@@ -32,7 +34,7 @@ import json
 import time
 import urllib.parse
 
-from . import auth, emails, licence, waitlist
+from . import ai_prompt, auth, emails, licence, waitlist
 from .analytics import make_analytics
 from .mailer import make_mailer
 from .payments import make_payments, new_order_id, verify_stripe_signature
@@ -94,6 +96,7 @@ class App:
             ("GET", "/api/licences/public-key"): self.licence_public_key,
             ("GET", "/api/licences/revoked"): self.licences_revoked,
             ("POST", "/api/licences/check"): self.licence_check,
+            ("POST", "/api/tag"): self.ai_tag,
             ("GET", "/api/dev/outbox"): self.dev_outbox,
             ("GET", "/api/waitlist"): self.waitlist_platforms,
             ("POST", "/api/waitlist"): self.join_waitlist,
@@ -511,6 +514,46 @@ class App:
         if not claims:
             return {"valid": False}
         return {"valid": True, "revoked": claims.get("id") in set(self.store.revoked()), "claims": claims}
+
+    def ai_tag(self, req):
+        """Cloud tagging: the app sends one event's small previews and context, authorized by its product key; the
+        answer is a tag file the app imports like any other (ai_prompt.py is shared word for word with the app).
+        Without an Anthropic key the answers are made up (local testing only)."""
+        h = req.headers.get("authorization", "")
+        key = h[7:].strip() if h.lower().startswith("bearer ") else ""
+        claims = licence.read_key(self.public_key, key) if key and self.public_key else None
+        if not claims:
+            raise ApiError(401, "Cloud tagging needs a genuine Hand-Down Drive product key.")
+        if claims.get("id") in set(self.store.revoked()):
+            raise ApiError(403, "This product key was taken back, so cloud tagging is off for it.")
+        tier = next((t for t in self.s.tiers["tiers"] if t["id"] == claims.get("tier")), None)
+        if not tier or tier.get("cloud_tags") is False:
+            raise ApiError(403, "Cloud tagging isn't part of this plan.")
+        fake = not self.s.anthropic_api_key
+        if fake and not self.s.dev:
+            raise ApiError(503, "Cloud tagging isn't switched on yet. Pick another way in the app for now.")
+        body = req.json()
+        ctx, images = body.get("context"), body.get("images")
+        ai_prompt.check_context(ctx, images)
+        used = self.store.add_ai_usage(claims["id"], time.strftime("%Y-%m", time.gmtime()))
+        if used > self.s.ai_monthly_requests:
+            raise ApiError(402, "This key has used this month's cloud tagging. It carries on next month, "
+                                "or pick another way in the app.")
+        if fake:
+            answer = ai_prompt.fake_answer(ctx, images)
+        else:
+            try:
+                resp = ai_prompt.post_messages(self.s.anthropic_api_key, ai_prompt.build_request(
+                    ctx, images, model=self.s.ai_model, effort=self.s.ai_effort), timeout=55)
+            except ai_prompt.AIError as e:
+                print(f"cloud tagging: Anthropic {e.status}: {e}", flush=True)   # CloudWatch; never the family's data
+                raise ApiError(503, "Cloud tagging is busy right now. It tries again in a little while.")
+            try:
+                answer = ai_prompt.read_reply(resp)
+            except ai_prompt.AIError as e:
+                raise ApiError(422, str(e))
+        return {"tags": ai_prompt.to_tag_file(answer, ctx, written_by="ai-cloud"),
+                "used": used, "limit": self.s.ai_monthly_requests}
 
     def dev_outbox(self, req):
         if not self.s.dev or not hasattr(self.mail, "recent"):

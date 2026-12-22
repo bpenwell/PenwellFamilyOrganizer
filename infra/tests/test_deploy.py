@@ -71,3 +71,11 @@ def test_stripe_wiring_replaces_an_endpoint_whose_secret_is_unknown():
     again = deploy.wire_stripe(s, url)          # Stripe won't show the first secret again: a new endpoint
     assert first.startswith("whsec_") and again.startswith("whsec_") and first != again
     assert len(s.hooks) == 1 and set(s.products) == {"kinshelf_personal", "kinshelf_family", "handdown_drive_2tb", "handdown_drive_5tb"}
+
+
+def test_cloud_tagging_key_goes_to_ssm():
+    ssm = FakeSSM({})
+    deploy.save_ai_key(FakeSession(ssm), "/handdowndrive", " sk-ant-abc123 ")
+    assert ssm.put == {"/handdowndrive/anthropic-api-key": "sk-ant-abc123"}
+    with pytest.raises(SystemExit):
+        deploy.save_ai_key(FakeSession(ssm), "/handdowndrive", "nope")

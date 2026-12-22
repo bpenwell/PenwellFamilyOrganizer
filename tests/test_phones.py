@@ -986,3 +986,43 @@ def test_two_wifi_receivers_never_share_a_port(wifi):
         _say(other, phase="choosing")  # the new one answers, not the old one
     finally:
         other.stop("closed")
+
+
+# ------------------------------------------------------------------ the phone and the computer on the same Wi-Fi
+def test_network_name_from_what_windows_answered(monkeypatch):
+    n = phones.parse_network(['noise', '\ufeff{"name":"Sample Wi-Fi","category":"Public","wifi":true}'])
+    assert n == {"name": "Sample Wi-Fi", "wifi": True, "public": True}
+    assert phones.parse_network(['{"name":"Cable","category":"Private","wifi":false}'])["public"] is False
+    assert phones.parse_network(["Get-NetIPAddress : not found"]) == {}
+
+
+@pytest.mark.skipif(os.name != "nt", reason="asks Windows")
+def test_windows_says_which_network_this_is(monkeypatch):
+    monkeypatch.delenv("FAMILYPHOTOS_LAN_IP", raising=False)
+    lines = phones._ps_lines(phones._ps_script(phones.PS_NETWORK, phones.lan_ip()), timeout=60)
+    assert "public" in phones.parse_network(lines), lines
+
+
+def test_wifi_notices_the_computer_changed_networks(wifi, monkeypatch):
+    _, rx = wifi
+    assert rx.status()["net"] == "ok"
+    monkeypatch.setattr(phones, "lan_ips", lambda: ["192.168.7.7"])
+    assert rx.status()["net"] == "changed"
+    monkeypatch.setattr(phones, "lan_ips", lambda: [])
+    assert rx.status()["net"] == "none"
+
+
+def test_api_wifi_start_makes_a_new_code_on_another_network(base, monkeypatch):
+    url, _ = base
+    start = lambda: json.loads(call(url, "/api/phones/wifi/start", {"dest": "From phones"})[1])  # noqa: E731
+    first = start()
+    assert start()["url"] == first["url"]  # nothing changed: the code on the phone stays good
+    from familyphotos import server as srv_mod
+
+    srv_mod.STATE.wifi.ip = "192.168.7.7"  # as if it was started on a network this computer has left
+    again = start()
+    assert again["on"] and again["ip"] == "127.0.0.1" and again["url"] != first["url"]
+    monkeypatch.setattr(phones, "lan_ips", lambda: [])
+    srv_mod.STATE.wifi.stop("closed")
+    st, raw, _ = call(url, "/api/phones/wifi/start", {"dest": "From phones"})
+    assert st == 409 and "same Wi-Fi" in json.loads(raw)["error"]

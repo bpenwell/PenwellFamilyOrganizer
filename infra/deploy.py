@@ -7,6 +7,7 @@
     python3 infra/deploy.py stripe    after the first deploy: Stripe products + webhook, saves its signing secret,
                                       restarts the API. Run it again to switch Stripe from test mode to live.
     python3 infra/deploy.py check     what's still left before taking real orders; changes nothing
+    python3 infra/deploy.py ai        saves the Anthropic API key for Hand-Down Drive cloud tagging (optional)
 
 Each step is safe to run again: it only does what isn't done yet (`stripe` asks before replacing anything).
 Secrets go straight into SSM Parameter Store; the only one shown is the licence signing key, which you must
@@ -284,6 +285,24 @@ def cmd_stripe(a):
     print(f"\n✓ Stripe is wired up. Try a purchase at {out.get('SiteUrlOut', '')}")
 
 
+def save_ai_key(s, prefix, key):
+    """Cloud tagging's Anthropic API key, kept as SSM <prefix>/anthropic-api-key (docs/ai-tags.md)."""
+    key = "".join((key or "").split())
+    if not key.startswith("sk-ant-"):
+        die("That isn't an Anthropic API key (they start with sk-ant-).")
+    put_secret(s.client("ssm"), prefix, "anthropic-api-key", key)
+
+
+def cmd_ai(a):
+    s = aws_session()
+    prefix = prefix_of(load_context())
+    print("Hand-Down Drive cloud tagging calls the Anthropic API with a key of yours (console.anthropic.com ›\n"
+          "API keys; set a monthly spend limit there). It is kept in SSM, never in the repo or the template.")
+    save_ai_key(s, prefix, getpass.getpass("  sk-ant-…: "))
+    print(f"  Saved {prefix}/anthropic-api-key.")
+    restart_api(s, stack_outputs(s).get("ApiFunctionName"))
+
+
 def cmd_check(a):
     from preflight import problems
     todo = problems()
@@ -302,6 +321,8 @@ def cmd_check(a):
                     todo.append(f"secret {prefix}/{n}: python3 infra/deploy.py secrets")
             if have.get("stripe-webhook-secret", PLACEHOLDER_WEBHOOK) == PLACEHOLDER_WEBHOOK:
                 todo.append("Stripe webhook: python3 infra/deploy.py stripe (after the first deploy)")
+            if "anthropic-api-key" not in parameters(s.client("ssm"), prefix, ["anthropic-api-key"]):
+                print(f"Note: cloud tagging is off until {prefix}/anthropic-api-key is set: python3 infra/deploy.py ai")
             if have.get("stripe-secret-key", "").startswith(("rk_test_", "sk_test_")):
                 todo.append("Stripe is in test mode: python3 infra/deploy.py stripe with live keys to take real money")
         except Exception as e:
@@ -329,9 +350,10 @@ def cmd_check(a):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("command", choices=["setup", "secrets", "stripe", "check"])
+    ap.add_argument("command", choices=["setup", "secrets", "stripe", "check", "ai"])
     a = ap.parse_args(argv)
-    return {"setup": cmd_setup, "secrets": cmd_secrets, "stripe": cmd_stripe, "check": cmd_check}[a.command](a)
+    return {"setup": cmd_setup, "secrets": cmd_secrets, "stripe": cmd_stripe, "check": cmd_check,
+            "ai": cmd_ai}[a.command](a)
 
 
 if __name__ == "__main__":

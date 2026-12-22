@@ -42,7 +42,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import jobs, metadata
+from . import jobs, metadata, originals
 from .catalog import Library, now
 
 DEFAULT_DEST = "From phones"
@@ -1545,6 +1545,76 @@ def lan_ip() -> str | None:
     return ips[0] if ips else None
 
 
+# What Windows calls the network the phone should join, whether it's Wi-Fi, and whether Windows treats it as Public
+# (then the firewall usually keeps phones out). `netsh wlan show interfaces` would name the Wi-Fi too, but Windows 11
+# asks for the location permission for that; the connection profile doesn't need it. Windows adds a number to the
+# name of a network it has met before ("Home 2"), so that is taken off when a saved Wi-Fi goes by the plain name.
+PS_NETWORK = r"""
+$ErrorActionPreference = 'Stop'
+try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch {}
+$a = Get-NetIPAddress -AddressFamily IPv4 -IPAddress $jobFile | Select-Object -First 1
+$p = Get-NetConnectionProfile -InterfaceIndex $a.InterfaceIndex | Select-Object -First 1
+$wifi = $null
+try { $wifi = ([int](Get-NetAdapter -InterfaceIndex $a.InterfaceIndex).NdisPhysicalMedium -eq 9) } catch {}
+$name = [string]$p.Name
+if ($wifi -and $name -match '^(.+?) \d+$') {
+  $plain = $Matches[1]
+  try {
+    $saved = @(netsh wlan show profiles | ForEach-Object { $x = $_ -split ' : ', 2; if ($x.Count -eq 2) { $x[1].Trim() } })
+    if (($saved -ccontains $plain) -and -not ($saved -ccontains $name)) { $name = $plain }
+  } catch {}
+}
+[Console]::Out.WriteLine((@{ name = $name; category = [string]$p.NetworkCategory; wifi = $wifi } | ConvertTo-Json -Compress))
+"""
+
+
+def parse_network(lines: list[str]) -> dict:
+    for line in lines:
+        o = _loads(line)
+        if o is not None:
+            return {"name": str(o.get("name") or "").strip()[:64], "wifi": o.get("wifi"),
+                    "public": o.get("category") == "Public"}
+    return {}
+
+
+class _NetLook:
+    """The network's name for the import page, looked up in the background (the page never waits for PowerShell)."""
+
+    FRESH = 20
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.ip = ""
+        self.info: dict = {}
+        self.at = 0.0
+        self.looking = False
+
+    def get(self, ip: str) -> dict:
+        """What is known now ({} until the first look is done, and off Windows)."""
+        if not usb_supported():
+            return {}
+        with self.lock:
+            if ip != self.ip:
+                self.ip, self.info, self.at = ip, {}, 0.0
+            if not self.looking and time.time() - self.at > self.FRESH:
+                self.looking = True
+                threading.Thread(target=self._run, args=(ip,), daemon=True).start()
+            return dict(self.info)
+
+    def _run(self, ip: str) -> None:
+        try:
+            info = parse_network(_ps_lines(_ps_script(PS_NETWORK, ip), timeout=20))
+        except Exception:  # noqa: BLE001 - only a name for the page: it says "the same Wi-Fi" without it
+            info = {}
+        with self.lock:
+            self.looking = False
+            if ip == self.ip:
+                self.info, self.at = info, time.time()
+
+
+NET = _NetLook()
+
+
 def _private(ip: str) -> bool:
     import ipaddress
 
@@ -1586,7 +1656,8 @@ class WifiReceiver:
     * It listens on the home-network address only, and answers only on `/<token>/...`, where the token is
       a long random string that is only in the QR code. Every other address gets a plain 404.
     * It answers to its own address only (Host header), so a web page can't reach it by a trick name.
-    * It serves the phone page, `check` (which of these files are already here), `state` (the phone says
+    * It serves the phone page, `check` (which of these files are already here), `looks` (is this the original or a
+      smaller copy the iPhone made, see originals.py; nothing is kept), `state` (the phone says
       where it is, the computer answers with its side, so both show the same progress) and `upload` (one file,
       streamed straight to a staging file on the drive in small pieces, never held in memory; the phone
       sends a few at once). A file name
@@ -1598,7 +1669,7 @@ class WifiReceiver:
     PAGE_GONE = 75
     BACKGROUND_IDLE = 10 * 60  # page left, phone connected but not sending: how long to wait for more
     QUIET_PICK = 10 * 60       # a phone choosing or preparing that says nothing for this long closed its page
-    FIREWALL_HINT_AFTER = 45
+    FIREWALL_HINT_AFTER = 25
     QUIET_ADD = 6        # seconds without uploads before what came in is added to the library (page still open)
     PHONE_STALE = 25     # a phone that was sending and hasn't said anything for this long has probably gone to sleep
 
@@ -1608,8 +1679,8 @@ class WifiReceiver:
             raise CantImport(why)
         ip = ip if ip and ip in lan_ips() else lan_ip()
         if not ip:
-            raise CantImport("This computer doesn't seem to be on a Wi-Fi or home network. Connect it to the same "
-                             "Wi-Fi as the phone and try again.")
+            raise CantImport("This computer isn't on Wi-Fi or a home network right now. Your phone and computer need "
+                             "to be on the same Wi-Fi: connect this computer, then try again.")
         self.lib = Library(lib.drive_root, lib.lib_dir)
         self.dest_rel = dest_rel
         self.ip = ip
@@ -1716,7 +1787,7 @@ class WifiReceiver:
         if not self.stopped_reason:
             self.stop("stopped")
 
-    BUSY = ("choosing", "preparing", "checking", "sending")
+    BUSY = ("choosing", "preparing", "checking", "held", "sending")
 
     def _background_over(self, t: float) -> bool:
         """The import page isn't open any more: is there nothing left to wait for?"""
@@ -1775,7 +1846,8 @@ class WifiReceiver:
             note = f"{who} went quiet, unlock it to carry on" if quiet else f"{min(files, sent + 1):,} of {files:,}"
         elif busy:
             phases = {p["phase"] for p in busy}
-            note = ("checking which are new" if "checking" in phases else
+            note = ("waiting for an answer on the phone (originals or copies)" if "held" in phases else
+                    "checking which are new" if "checking" in phases else
                     "the phone is getting the photos ready" if "preparing" in phases else "choosing photos on the phone")
         elif active:
             note = "receiving"
@@ -1815,7 +1887,7 @@ class WifiReceiver:
         self.last_pc = time.time()
 
     # -- what the phone says it is doing
-    PHASES = ("choosing", "preparing", "checking", "sending", "done", "picker_failed", "cancelled", "stopped",
+    PHASES = ("choosing", "preparing", "checking", "held", "sending", "done", "picker_failed", "cancelled", "stopped",
               "finished")
     NUMS = ("total", "bytes_total", "sent", "bytes_sent", "have", "failed", "skipped")
 
@@ -1892,8 +1964,14 @@ class WifiReceiver:
             out |= p.folders
         return sorted(out)
 
+    def net_state(self, ips: list[str] | None = None) -> str:
+        """`ok`, `none` (this computer has no network now) or `changed` (it moved to another one: the code is dead)."""
+        ips = lan_ips() if ips is None else ips
+        return "ok" if self.ip in ips else "changed" if ips else "none"
+
     def status(self) -> dict:
         t = time.time()
+        ips = lan_ips()
         with self.lock:
             active = [dict(v) for v in self.active.values()]
         folder = next(iter(self.placers.values())).base_rel if len(self.placers) == 1 else self.dest_rel
@@ -1903,7 +1981,7 @@ class WifiReceiver:
                 "devices": sorted(self.devices),
                 "firewall_hint": self.phone_seen is None and t - self.started > self.FIREWALL_HINT_AFTER,
                 "private": _private(self.ip), "stopped_reason": self.stopped_reason, "closing": self.closing and self.on,
-                "adding": self.adding, "ips": lan_ips(),
+                "adding": self.adding, "ips": ips, "net": self.net_state(ips), "network": NET.get(self.ip),
                 "folders": self.folders(), "folder": folder, "years": self.years_status(), "phones": self._phones_public(),
                 "in_library": self.in_library, "scanning": self.scanning_now,
                 "idle_minutes_left": max(0, round((self.IDLE_STOP - (t - self.last_phone)) / 60))}
@@ -1999,6 +2077,7 @@ class WifiReceiver:
             if self.closing or self.stop_event.is_set():
                 raise _Reply(503, {"error": "The computer has stopped receiving. Scan the code again to send more."})
             self.years_plan = {"years": ys, "total": sum(self.year_counts[str(y)] for y in ys), "sent": 0,
+                               "heic": 0, "copies": 0,
                                "have": 0, "failed": 0, "phase": "ready", "picked": time.time(), "current": ""}
         return self.years_status()
 
@@ -2038,12 +2117,21 @@ class WifiReceiver:
         if p:
             p["done"] = p["sent"] + p["have"] + p["failed"]
             p["label"] = ", ".join(str(y) for y in sorted(p["years"]))
+            if p["heic"]:  # HEIC came through as it is, so the JPGs were JPGs on the phone too
+                p["copies"] = 0
             # the Shortcut doesn't say when it's cut off (phone locked, Shortcuts closed): call it paused
             p["quiet"] = p["phase"] == "sending" and time.time() - p.get("last", p.get("started", time.time())) > 90
         seen = self.shortcut_seen
         return {"counts": [{"year": int(y), "count": n} for y, n in sorted(counts.items(), reverse=True)],
                 "counted": self.counted_at is not None, "plan": p,
                 "shortcut_seen": None if seen is None else round(time.time() - seen, 1)}
+
+    def _plan_looks(self, path: str) -> None:
+        """The phone page checks for smaller copies before sending; the Shortcut can't, so look at what came."""
+        look = originals.looks_file(path)
+        with self.lock:
+            if self.years_plan and look in ("original", "copy"):
+                self.years_plan["heic" if look == "original" else "copies"] += 1
 
     def has(self, name: str, modified, device: str) -> dict:
         """Is this photo (name as the Shortcut gives it, date taken) here already? Asked before each upload,
@@ -2072,7 +2160,8 @@ class WifiReceiver:
             self._plan_step("have", name)
         return {"have": have, "send": "no" if have else "yes"}  # "send" is easy to test in a Shortcut
 
-    def receive(self, rfile, length: int, name: str, size: int, offset: int, modified, device: str) -> dict:
+    def receive(self, rfile, length: int, name: str, size: int, offset: int, modified, device: str,
+                from_page: bool = False) -> dict:
         name = clean_name(name)
         if size <= 0 and offset == 0:  # the Shortcut doesn't know the size in bytes: the request does
             size = length
@@ -2152,6 +2241,8 @@ class WifiReceiver:
                     self.unscanned += 1
                 self.received.append({"name": name, "outcome": r["outcome"], "path": r.get("path"), "size": size})
                 self.ctl.detail = name
+            if r["outcome"] == "added" and not from_page and self.years_plan:
+                self._plan_looks(self.lib.abs_path(r["path"]))
             self._plan_step("have" if r["outcome"] == "dupe" else "sent", name)
             self.last_upload = time.time()
             return r
@@ -2225,7 +2316,7 @@ class _PhoneHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return None
-        if rest not in ("", "check", "upload", "state") + self.YEAR_ROUTES:
+        if rest not in ("", "check", "upload", "state", "looks") + self.YEAR_ROUTES:
             self._nope()
             return None
         rx.last_phone = time.time()
@@ -2297,6 +2388,10 @@ class _PhoneHandler(BaseHTTPRequestHandler):
                 if not isinstance(data, dict):
                     raise _Reply(400, {"error": "Bad request."})
                 return self._json(200, self.rx.phone_state(data, device))
+            if r == "looks":  # the start of a picked photo (or a video's description): original or smaller copy?
+                if n > originals.MOOV_MAX:
+                    raise _Reply(413, {"error": "Too big."})
+                return self._json(200, {"looks": originals.looks(self.rfile.read(n))})
             if r == "check":
                 if n > 4_000_000:
                     raise _Reply(413, {"error": "Too many files at once."})
@@ -2341,7 +2436,8 @@ class _PhoneHandler(BaseHTTPRequestHandler):
                     size, offset = int(g("size", "0")), int(g("offset", "0"))
                 except ValueError:
                     raise _Reply(400, {"error": "Bad request."}) from None
-                res = self.rx.receive(self.rfile, n, unquote(g("name")), size, offset, g("modified") or None, device)
+                res = self.rx.receive(self.rfile, n, unquote(g("name")), size, offset, g("modified") or None, device,
+                                      from_page=g("page") == "1")
                 return self._json(200, res)
             self._nope()
         except _Reply as e:
@@ -2410,7 +2506,7 @@ li { margin: 4px 0; }
 .years label { flex:1; display:flex; gap:10px; align-items:center; }
 .years input { width:22px; height:22px; accent-color: var(--accent); }
 .years .s { color: var(--muted); white-space:nowrap; font-size:15px; }
-.warn { color: var(--bad); font-weight:600; }
+p.warn { color: var(--bad); font-weight:600; }
 [hidden] { display:none !important; }
 details summary { padding: 6px 0; }
 .hide { display:none; }
@@ -2426,6 +2522,19 @@ details summary { padding: 6px 0; }
 <div class="brand">Hand-Down Drive</div>
 <h1>Send photos to the computer</h1>
 <p class="muted">They go straight to the family photo drive. Nothing is deleted from this phone.</p>
+
+<div class="card hide warn" id="lost" role="alert">
+  <b>Can't reach the computer</b>
+  <p>Your phone and computer need to be on the same Wi-Fi.</p>
+  <ul>
+    <li>Open <b>Settings › Wi-Fi</b> on this phone and join the network the computer is on (its name is on the
+      computer screen). Not a guest network.</li>
+    <li>Using a VPN? Turn it off for now.</li>
+    <li>Import from phone still has to be on at the computer. If it shows a new code, scan that one.</li>
+  </ul>
+  <button class="second" id="lost-retry">Try again</button>
+  <p class="muted small" id="lost-note">This page also keeps trying by itself.</p>
+</div>
 
 <div class="card hide" id="waiting">
   <div class="row"><span class="spin" aria-hidden="true"></span><b id="wait-title">Choose your photos…</b></div>
@@ -2472,6 +2581,24 @@ details summary { padding: 6px 0; }
   <p class="muted small">Your photos stay in the Photos app. Only the browser's copies for sending go away.</p>
 </div>
 
+<div class="card hide warn" id="copies">
+  <b id="copies-title"></b>
+  <p id="copies-why"></p>
+  <div id="copies-steps">
+    <p>To send the originals:</p>
+    <ol>
+      <li>Tap <b>Choose again</b>, then <b>Photo Library</b>.</li>
+      <li>Tap <b>Options</b>, pick <b>Current</b>, then go back to the photos.</li>
+      <li>Pick the same photos and tap <b>Add</b>.</li>
+    </ol>
+  </div>
+  <button class="big" id="copies-again">Choose again</button>
+  <button class="second" id="copies-send">Send these anyway</button>
+  <p class="muted small" id="copies-note"></p>
+</div>
+
+<p class="hide" id="opt-tip">In the photo picker, tap <b>Options</b> and pick <b>Current</b> before you tap Add.
+  That sends the originals.</p>
 <label class="big" id="pick" for="file">Choose photos and videos</label>
 <input type="file" id="file" multiple accept="image/*,video/*,image/heic,image/heif,.heic,.heif,.mov,.mp4">
 <div class="hide" id="finish">
@@ -2544,6 +2671,11 @@ const ua = navigator.userAgent;
 const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 document.getElementById(ios ? 'tips-ios' : 'tips-android').hidden = false;
 const $ = (id) => document.getElementById(id);
+if (ios) {
+  // naming image/heic here makes Safari 17+ turn JPG and PNG pictures into HEIC, so iPhones get the plain list
+  $('file').accept = 'image/*,video/*';
+  $('opt-tip').classList.remove('hide');
+}
 const PARALLEL = 3;        // files on their way at once: hides the wait between one file and the next
 const session = Math.random().toString(36).slice(2) + Date.now().toString(36);
 let queue = [];
@@ -2596,6 +2728,38 @@ function counts() {
 }
 
 // ---- the page and the computer tell each other where they are
+// Can't reach the computer (the phone left the Wi-Fi, or the computer did): say so after two misses in a row, keep
+// trying, and carry on with what failed once it answers again.
+let misses = 0;
+let lost = false;
+function reached(ok) {
+  misses = ok ? 0 : misses + 1;
+  const was = lost;
+  lost = !finished && (ok ? false : lost || misses >= 2);
+  if (was === lost) return;
+  $('lost').classList.toggle('hide', !lost);
+  if (lost) { $('lost-note').textContent = 'This page also keeps trying by itself.'; window.scrollTo({ top: 0 }); return; }
+  queue.forEach((f) => { if (f.state === 'failed' && f.unreached) { f.state = 'waiting'; f.tries = 0; f.unreached = false; setRow(f, 'Waiting'); } });
+  pump();
+}
+async function postState(body) {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 10000);  // off the Wi-Fi, a phone can wait a minute for an answer
+  try {
+    const r = await fetch('state', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: stop.signal });
+    reached(true);
+    if (r.ok) { pc = await r.json(); draw(); }
+  } catch (e) { reached(false); } finally { clearTimeout(timer); }
+}
+$('lost-retry').addEventListener('click', async () => {
+  const b = $('lost-retry');
+  b.disabled = true; b.textContent = 'Trying…';
+  await report(true);
+  b.disabled = false; b.textContent = 'Try again';
+  if (lost) $('lost-note').textContent = 'Still can\'t reach it. Check the Wi-Fi name on both, then try again.';
+});
+setInterval(() => { if (lost && !document.hidden) report(); }, 4000);
+
 async function report(now) {
   const t = Date.now();
   if (!now && t - lastReport < 1000) {
@@ -2604,17 +2768,14 @@ async function report(now) {
   }
   lastReport = t;
   const c = counts();
-  const body = { session, phase, label, total: queue.length, bytes_total: c.total, sent: c.sent, bytes_sent: c.done,
+  const body = { session, phase, label, total: heldTotal || queue.length, bytes_total: c.total, sent: c.sent, bytes_sent: c.done,
     have: c.have, failed: c.failed, skipped: c.skipped };
-  try {
-    const r = await fetch('state', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (r.ok) { pc = await r.json(); draw(); }
-  } catch (e) { /* the computer isn't reachable right now: the uploads say so */ }
+  await postState(body);
 }
 function setPhase(p) { if (phase !== p) { phase = p; report(true); } }
 // keep saying where we are while something is going on, and hear back what the computer did with it
 setInterval(() => {
-  const busy = phase === 'sending' || phase === 'checking' || phase === 'choosing' || phase === 'preparing';
+  const busy = phase === 'sending' || phase === 'checking' || phase === 'choosing' || phase === 'preparing' || phase === 'held';
   const settling = pc && (pc.adding || (pc.added > pc.library_added && pc.on));
   if (busy || (phase === 'done' && settling)) report();
   if (pickOpened) waitingText();
@@ -2648,7 +2809,7 @@ $('finish-btn').addEventListener('click', () => {
   queue = [];
   $('list').replaceChildren();
   $('file').value = '';
-  ['finish', 'progress', 'pick', 'batch-tip', 'tips-again', 'years', 'pickfail', 'waiting'].forEach((id) => $(id).classList.add('hide'));
+  ['finish', 'progress', 'opt-tip', 'pick', 'batch-tip', 'tips-again', 'years', 'pickfail', 'waiting'].forEach((id) => $(id).classList.add('hide'));
   document.querySelectorAll('[id^=tips-]').forEach((t) => { t.hidden = true; });
   $('closetab-ios').classList.toggle('hide', !ios);
   $('closetab-android').classList.toggle('hide', ios);
@@ -2732,7 +2893,7 @@ async function check(files) {
 function send(f) {
   return new Promise((resolve) => {
     const x = new XMLHttpRequest();
-    const q = new URLSearchParams({ name: f.file.name, size: String(f.file.size), offset: String(f.offset || 0), modified: String(f.file.lastModified || '') });
+    const q = new URLSearchParams({ name: f.file.name, size: String(f.file.size), offset: String(f.offset || 0), modified: String(f.file.lastModified || ''), page: '1' });
     x.open('POST', 'upload?' + q.toString());
     x.setRequestHeader('Content-Type', 'application/octet-stream');
     x.upload.onprogress = (e) => { f.sent = (f.offset || 0) + e.loaded; setRow(f, Math.round((f.sent / f.file.size) * 100) + '%'); draw(); report(); };
@@ -2769,7 +2930,7 @@ async function worker() {
           f.state = 'waiting'; setRow(f, 'Trying again…', 'bad');
           await new Promise((res) => setTimeout(res, 1500 * f.tries));
         } else {
-          f.state = 'failed';
+          f.state = 'failed'; f.unreached = r.status === 0;
           setRow(f, r.status === 507 ? 'Computer drive is full' : r.status === 0 ? 'Lost the connection' : (r.data.error || 'Failed'), 'bad');
         }
       }
@@ -2787,6 +2948,81 @@ function pump() {
   while (workers < want) worker();  // worker() counts itself before its first wait
 }
 
+// ---- originals or smaller copies? The iPhone's picker converts photos to JPG and squeezes videos unless
+// Options > Current is chosen. A page can't see that setting, only what the phone handed over: the computer looks
+// at the start of a few files (originals.py) before anything is sent.
+const HEAD = 256 * 1024;
+const MOOV = 8 * 1024 * 1024;
+async function lookPart(file) {
+  if (/\.jpe?g$/i.test(file.name)) return file.slice(0, HEAD);
+  // a video: find the box that says how it was made (often the last one in the file)
+  for (let pos = 0, n = 0; pos + 16 <= file.size && n < 50; n++) {
+    const v = new DataView(await file.slice(pos, pos + 16).arrayBuffer());
+    const type = String.fromCharCode(v.getUint8(4), v.getUint8(5), v.getUint8(6), v.getUint8(7));
+    let size = v.getUint32(0);
+    if (size === 1) size = v.getUint32(8) * 4294967296 + v.getUint32(12);
+    if (type === 'moov') return file.slice(pos, pos + Math.min(size || MOOV, MOOV));
+    if (size < 8) return null;
+    pos += size;
+  }
+  return null;
+}
+function spread(list, n) {
+  if (list.length <= n) return list;
+  return Array.from({ length: n }, (_, i) => list[Math.floor((i * list.length) / n)]);
+}
+async function findCopies(files) {
+  const none = { photos: 0, videos: 0 };
+  // one HEIC photo proves the picker sent things as they are
+  if (!ios || files.some((f) => /\.(heic|heif|dng)$/i.test(f.name))) return none;
+  const found = { ...none };
+  const some = [...spread(files.filter((f) => /\.jpe?g$/i.test(f.name)), 12).map((f) => ['photos', f]),
+    ...spread(files.filter((f) => /\.(mov|mp4|m4v)$/i.test(f.name)), 4).map((f) => ['videos', f])];
+  for (const [kind, f] of some) {
+    try {
+      const part = await lookPart(f);
+      if (!part) continue;
+      const r = await fetch('looks', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: part });
+      if (!r.ok) continue;
+      const look = (await r.json()).looks;
+      if (look === 'original') return none;
+      if (look === 'copy') found[kind]++;
+    } catch (e) { /* can't tell: never hold photos back for that */ }
+  }
+  return found;
+}
+let timesHeld = 0;
+let heldTotal = 0;         // picked, but held back until the family chooses
+let copiesOk = false;      // "Send these anyway" was tapped: don't ask again on this page
+function askCopies(found) {
+  timesHeld++;
+  const again = timesHeld > 1;
+  const what = found.photos && found.videos ? 'photos and videos' : found.photos ? 'photos' : 'videos';
+  $('copies-title').textContent = again ? 'Still the smaller format' : `These ${what} look like smaller copies, not the originals`;
+  const fmtName = found.photos && found.videos ? 'JPG photos and H.264 videos' : found.photos ? 'JPG photos' : 'H.264 videos';
+  $('copies-why').textContent = again
+    ? `They came as ${fmtName} again. If Options was set to Current this time, ${found.photos ? 'your camera is probably set to save JPG, so these are the originals: send them.' : 'the camera may be set to save this format, or Safari converted them. The cable always gets the untouched videos.'}`
+    : `They came as ${fmtName}, but the iPhone that took them normally saves a better format. The photo picker's Options are probably not set to Current. Nothing has been sent yet.`;
+  $('copies-steps').classList.toggle('hide', again);
+  $('copies-send').textContent = again ? 'Send these' : 'Send these anyway';
+  $('copies-note').textContent = 'Is Settings › Camera › Formats on this iPhone set to Most Compatible? Then these are the originals and fine to send.';
+  $('progress').classList.add('hide');
+  $('finish').classList.add('hide');
+  ['pick', 'opt-tip', 'batch-tip', 'tips-again'].forEach((id) => $(id).classList.add('hide'));
+  $('copies').classList.remove('hide');
+  window.scrollTo({ top: 0 });
+  return new Promise((resolve) => {
+    const close = (send) => {
+      $('copies').classList.add('hide');
+      ['pick', 'opt-tip', 'tips-again'].forEach((id) => $(id).classList.remove('hide'));
+      if (queue.length || send) $('progress').classList.remove('hide');
+      resolve(send);
+    };
+    $('copies-again').onclick = () => { close(false); $('pick').click(); };
+    $('copies-send').onclick = () => { copiesOk = true; close(true); };
+  });
+}
+
 // hand files to the queue (the picker below, or another way of choosing them on this page)
 async function addFiles(files, why) {
   if (!files.length) return;
@@ -2802,6 +3038,18 @@ async function addFiles(files, why) {
   setPhase('checking');
   let info = [];
   try { info = await check(files); } catch (err) { info = files.map(() => ({ have: false, offset: 0, ok: true })); }
+  if (!copiesOk) {
+    const fresh = files.filter((f, i) => !(info[i] || {}).have && (info[i] || {}).ok !== false);
+    const found = await findCopies(fresh);
+    if (found.photos || found.videos) {
+      heldTotal = files.length;
+      setPhase('held');
+      const send = await askCopies(found);
+      heldTotal = 0;
+      if (!send) return;  // choosing again: these are let go, nothing was sent
+    }
+  }
+  $('opt-tip').classList.add('hide');
   const frag = document.createDocumentFragment();
   const list = $('list');
   files.forEach((file, i) => {
@@ -2916,7 +3164,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) repo
         const pct = p.total ? Math.min(100, (p.done / p.total) * 100) : 0;
         const head = p.phase === 'done' ? (p.failed ? `Done: ${num(p.sent)} sent, ${num(p.failed)} didn't make it` : 'Done! ✓')
           : p.quiet ? 'Paused' : `Sending ${num(Math.min(p.done + 1, p.total))} of ${num(p.total)}…`;
-        const bits = [`${p.label}`, p.sent ? `${num(p.sent)} sent` : '', p.have ? `${num(p.have)} already on the computer` : ''].filter(Boolean).join(' · ');
+        const bits = [`${p.label}`, p.sent ? `${num(p.sent)} sent` : '', p.have ? `${num(p.have)} already on the computer` : '',
+          p.copies ? `${num(p.copies)} came as smaller JPG or H.264 copies (the cable gets the originals)` : ''].filter(Boolean).join(' · ');
         put(body, el('div', { class: p.phase === 'done' ? 'done' : '' }, head),
           el('div', { class: 'bar', style: 'margin-top:10px' }, el('i', { style: `width:${pct}%` })),
           el('p', { class: 'muted' }, bits),

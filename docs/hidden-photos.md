@@ -18,7 +18,7 @@ box finds only starred photos.
 
 The family shares photos by copying a whole drive (photos plus `_PhotoLibrary`). A "hidden" flag in the
 catalog would travel with the copy, the file would still be on it, and the preview, tile cache, face crops,
-`stories.json` and Claude's work files would all show it. So hiding takes the photo out of the library
+`stories.json` and the AI tagging work files would all show it. So hiding takes the photo out of the library
 altogether and keeps it only in encrypted form.
 
 ## How it works

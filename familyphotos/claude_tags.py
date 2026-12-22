@@ -1,6 +1,7 @@
-"""Exchange files between the app and Claude's tagging runs.
+"""Exchange files between the app and AI tagging runs (the module keeps its old name, from when Claude
+ran every tagging run, so old drives and their claude-work/claude-tags folders keep working).
 
-Claude never edits the catalog directly. It reads a work list the app writes
+The AI never edits the catalog directly. It reads a work list the app writes
 (claude-work/next-events.json plus thumbnails), and writes its answers as JSON
 files into claude-tags/. The app imports those files: confident tags are applied,
 uncertain ones go to the Review screen. See docs/claude-tags-format.md.
@@ -266,7 +267,7 @@ def load_known_places(lib: Library) -> dict:
 
 def this_is(lib: Library, photo_ids: list[int], name: str, location: str = "", cues: str = "",
             kind: str = "place", by: str = "") -> dict:
-    """The family says 'these photos are <name>'. Tag them and remember the place for Claude."""
+    """The family says 'these photos are <name>'. Tag them and remember the place for AI tagging."""
     name = name.strip()
     location = location.strip().strip("/")
     if not name or not photo_ids:
@@ -475,8 +476,110 @@ def put_back_many(lib: Library, tag_id: int, photo_ids: list[int]) -> dict:
     return {"remaining": review_count(lib.conn())}
 
 
+# ------------------------------------------------------------------ rename a suggestion
+
+def ensure_rename_schema(c) -> None:
+    """tag_rename_undo: one row per photo a rename moved, with how both tags were before, so the rename can be
+    undone exactly (run = one rename from the page)."""
+    c.execute("CREATE TABLE IF NOT EXISTS tag_rename_undo (run INTEGER NOT NULL, photo_id INTEGER NOT NULL,"
+              " old_tag_id INTEGER NOT NULL, old_source TEXT, old_status TEXT, old_confidence REAL, old_note TEXT,"
+              " new_tag_id INTEGER NOT NULL, had_new INTEGER NOT NULL, new_source TEXT, new_status TEXT,"
+              " new_confidence REAL, new_note TEXT, new_tag_created INTEGER NOT NULL DEFAULT 0, at TEXT,"
+              " PRIMARY KEY (run, photo_id))")
+
+
+def rename_suggestion(lib: Library, tag_id: int, new_group: str, new_name: str,
+                      photo_ids: list[int] | None = None, all: bool = False) -> dict:
+    """The family says a suggestion is really something else ("Beach" is "Lake Tahoe"). On the photos it is
+    still waiting on (every one with all=True, or only photo_ids), the suggested tag comes off and the typed
+    tag goes on, as the family's own tag (a person typed it). Tags on other photos, and anything already
+    decided, are left alone. Returns the run number that rename_undo takes."""
+    grp = _clean_group(new_group)
+    name = (new_name or "").strip().strip("/").strip()
+    if not grp:
+        raise ValueError("Pick a kind of tag.")
+    if not name:
+        raise ValueError("Type the new name.")
+    if not all and not photo_ids:
+        raise ValueError("Pick some photos first.")
+    c = lib.conn()
+    old = c.execute("SELECT id, grp, name FROM tags WHERE id=?", (int(tag_id),)).fetchone()
+    if not old:
+        raise ValueError("That suggestion isn't there any more.")
+    # same words in other capitals: reuse the spelling the library already has
+    same = c.execute("SELECT name FROM tags WHERE grp=? AND lower(name)=lower(?) ORDER BY id LIMIT 1",
+                     (grp, name)).fetchone()
+    if same:
+        name = same["name"]
+    if (grp, name) == (old["grp"], old["name"]):
+        raise ValueError("That's the same name. Type a different one.")
+    if all:
+        ids = [r[0] for r in c.execute(
+            "SELECT pt.photo_id FROM photo_tags pt JOIN photos p ON p.id=pt.photo_id"
+            f" WHERE pt.tag_id=? AND pt.status='review' AND {LIVE_PHOTO}", (old["id"],))]
+    else:
+        want = sorted({int(i) for i in photo_ids or []})
+        ids = []
+        for k in range(0, len(want), 500):
+            chunk = want[k:k + 500]
+            ids += [r[0] for r in c.execute(
+                "SELECT pt.photo_id FROM photo_tags pt JOIN photos p ON p.id=pt.photo_id WHERE pt.tag_id=?"
+                f" AND pt.status='review' AND {LIVE_PHOTO} AND pt.photo_id IN (%s)" % ",".join("?" * len(chunk)),
+                [old["id"], *chunk])]
+    ensure_rename_schema(c)
+    existed = c.execute("SELECT id FROM tags WHERE grp=? AND name=?", (grp, name)).fetchone()
+    new_id = lib.tag_id(grp, name)
+    run = c.execute("SELECT COALESCE(MAX(run), 0) + 1 FROM tag_rename_undo").fetchone()[0]
+    at = now()
+    for pid in ids:
+        o = c.execute("SELECT source, status, confidence, note FROM photo_tags WHERE photo_id=? AND tag_id=?",
+                      (pid, old["id"])).fetchone()
+        n = c.execute("SELECT source, status, confidence, note FROM photo_tags WHERE photo_id=? AND tag_id=?",
+                      (pid, new_id)).fetchone()
+        c.execute("INSERT INTO tag_rename_undo VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                  (run, pid, old["id"], o["source"], o["status"], o["confidence"], o["note"], new_id,
+                   1 if n else 0, n["source"] if n else None, n["status"] if n else None,
+                   n["confidence"] if n else None, n["note"] if n else None, 0 if existed else 1, at))
+        # the old suggestion stays as "not this" so a later tagging run doesn't suggest it again
+        c.execute("UPDATE photo_tags SET status='rejected', source='user', updated_at=? WHERE photo_id=? AND tag_id=?",
+                  (at, pid, old["id"]))
+        lib.set_tag(pid, grp, name, "user", 1.0, "ok",
+                    note=f"Renamed from {old['grp']}/{old['name']}")
+    c.commit()
+    return {"renamed": len(ids), "run": run if ids else None, "tag_id": new_id, "grp": grp, "name": name,
+            "remaining": review_count(c)}
+
+
+def rename_undo(lib: Library, run: int) -> dict:
+    """Undo one rename: the suggestion is back to check on those photos, and the typed tag comes off again
+    (or goes back to how it was, on photos that already had it)."""
+    c = lib.conn()
+    ensure_rename_schema(c)
+    rows = c.execute("SELECT * FROM tag_rename_undo WHERE run=?", (int(run),)).fetchall()
+    created = set()
+    for r in rows:
+        c.execute("INSERT OR REPLACE INTO photo_tags(photo_id, tag_id, source, confidence, status, note, updated_at)"
+                  " VALUES (?,?,?,?,?,?,?)",
+                  (r["photo_id"], r["old_tag_id"], r["old_source"], r["old_confidence"], r["old_status"],
+                   r["old_note"], now()))
+        if r["had_new"]:
+            c.execute("INSERT OR REPLACE INTO photo_tags(photo_id, tag_id, source, confidence, status, note, updated_at)"
+                      " VALUES (?,?,?,?,?,?,?)",
+                      (r["photo_id"], r["new_tag_id"], r["new_source"], r["new_confidence"], r["new_status"],
+                       r["new_note"], now()))
+        else:
+            c.execute("DELETE FROM photo_tags WHERE photo_id=? AND tag_id=?", (r["photo_id"], r["new_tag_id"]))
+        if r["new_tag_created"]:
+            created.add(r["new_tag_id"])
+    for tid in created:  # a name made only by this rename goes again once nothing uses it
+        c.execute("DELETE FROM tags WHERE id=? AND NOT EXISTS (SELECT 1 FROM photo_tags WHERE tag_id=?)", (tid, tid))
+    c.execute("DELETE FROM tag_rename_undo WHERE run=?", (int(run),))
+    c.commit()
+    return {"restored": len(rows), "remaining": review_count(c)}
+
+
 def refresh(lib: Library, import_first: bool = True) -> dict:
-    """Bring in any finished Claude results; write the work list only if there isn't one yet.
+    """Bring in any finished AI tagging results; write the work list only if there isn't one yet.
 
     Runs at app start, when a library opens, after a scan, after an import and every few
     minutes while the app is open. The tagging job owns the work list once it exists, so this
@@ -510,7 +613,7 @@ def refresh_all_connected() -> None:
 # ------------------------------------------------------------------ tidy up tags from older runs
 
 def cleanup_legacy(lib: Library, apply: bool = False) -> dict:
-    """Fix Claude tags imported under older rules. Never touches anything a family member set.
+    """Fix AI tags (source 'claude', whichever AI made them) imported under older rules. Never touches anything a family member set.
 
     * note-style Keywords ('low value', 'blurry', 'near-duplicate of ...') are removed
     * Settings written as one tag ('home; school') become separate Setting tags

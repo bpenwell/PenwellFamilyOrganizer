@@ -1,21 +1,26 @@
-# Claude tagging: work list in, tag files out
+# AI tag files: work list in, tag files out
 
-Claude never edits `catalog.sqlite`. The exchange happens through plain files in the
+The format for **any AI agent** that tags a Hand-Down Drive library on a schedule (Claude Code, Cowork or any
+other agent): Manage › AI tags › "Your own AI agent". The app's built-in ways (Hand-Down Drive cloud and your own
+API key, [ai-tags.md](ai-tags.md)) write the same tag files, so everything below applies to them too. The folder
+names (`claude-work`, `claude-tags`) are kept from the first version so older drives keep working.
+
+The agent never edits `catalog.sqlite`. The exchange happens through plain files in the
 drive's `_PhotoLibrary` folder, so it is easy to inspect and undo.
 
 ```
 _PhotoLibrary/
-  claude-work/next-events.json   written by the app ("Prepare next batch for Claude")
-  thumbs/ab/<key>.jpg            512px previews Claude looks at
-  known-places.json              places the family has taught Claude ("This is…")
-  claude-tags/<date>-<batch>.json  written by Claude, imported by the app
+  claude-work/next-events.json   written by the app ("Make a new to-do list")
+  thumbs/ab/<key>.jpg            512px previews the agent looks at
+  known-places.json              places the family has taught ("This is…")
+  claude-tags/<date>-<batch>.json  written by the agent, imported by the app
 ```
 
 ## 1. The work list (`claude-work/next-events.json`)
 
 Who writes it:
 
-* **The app**, only when someone clicks **Generate full tagging list** (Manage › Claude tagging), or when the
+* **The app**, only when someone clicks **Make a new to-do list** (Manage › AI tags › Your own AI agent), or when the
   file doesn't exist yet. It lists *every* untagged event, skipping any event already named in a
   `claude-tags/*.json` file (imported or not), with `"mode": "full"` and `"written_by": "app"`.
   This overwrites the file.
@@ -57,9 +62,9 @@ Events and photos also carry `stories`: the family's own words ("we flew there a
 Use them as strong evidence for places, occasions and dates.
 
 `date_source` of `folder`, `suspect` (a camera clock-reset date or a scan date) or `file` means the date is a guess (often the day the photos were
-downloaded), so Claude may propose a better one.
+downloaded), so the agent may propose a better one.
 
-## 2. Claude's answer (`claude-tags/2026-12-19-batch01.json`)
+## 2. The agent's answer (`claude-tags/2026-12-19-batch01.json`)
 
 ```json
 {
@@ -102,7 +107,7 @@ Rules the importer applies:
 * **How the app treats an event name**: at `name_confidence` 0.8 or more it goes on every photo in the event.
   Below that it stays on the event only (Events tab, "Needs a check") and doesn't add one Review item per photo.
 * **Remark-style Keywords are dropped on import** ("low value", "blurry", "dark", "rotated", "near-duplicate of…").
-  "private document" and "private medical record" are kept. Library › "Tidy up older Claude tags" applies the
+  "private document" and "private medical record" are kept. The tidy-up tool for older tags (Manage › More tools) applies the
   same rules to files imported before v0.8.0.
 * **Groups**: `People`, `Places`, `Events`, `Occasions`, `Activities`, `Things`, `Setting`, `Keywords`.
 * **Places** are a path from general to specific: `Country/State/Town/Spot`. Searching any part
@@ -120,7 +125,7 @@ Rules the importer applies:
 
 ## 3. Known places (`known-places.json`)
 
-Written by the app when someone selects photos and picks **This is…**. Claude reads it on every run
+Written by the app when someone selects photos and picks **This is…**. The agent reads it on every run
 and may add `visual_cues` it noticed. Format:
 
 ```json
