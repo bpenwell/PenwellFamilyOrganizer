@@ -1928,8 +1928,8 @@ class WifiReceiver:
             items = [{**v, "_quiet": self._silent(v, t), "_secs": self._secs_left(v, t)} for v in self.phones.values()]
         # newest first, by when each began its step: by last report, two phones would keep swapping places
         for p in sorted(items, key=lambda v: v["since"], reverse=True):
-            if p["phase"] in ("done", "cancelled", "finished") and t - p["at"] > 120:
-                continue  # an old finished pick: the received list says what came of it
+            if p["phase"] == "cancelled" and t - p["at"] > 120:
+                continue  # finished picks stay: the finish screen counts them, however late the family looks
             files, done, size, sent = self._batch(p)
             out.append({k: p.get(k, 0) for k in self.NUMS} | {
                 "session": p["session"], "device": p["device"], "phase": p["phase"], "label": p.get("label", ""),

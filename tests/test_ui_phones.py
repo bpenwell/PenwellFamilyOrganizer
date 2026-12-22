@@ -263,9 +263,9 @@ def test_phone_page_sends_many_with_progress_on_both_sides(page, tmp_path):
     assert max(seen_parallel) >= 2  # more than one file on its way at once
     # the computer's side reaches the phone, and the photos reach the library while the import is still open
     phone.wait_for_function("() => /40 in the photo library/.test(document.getElementById('pc').textContent)", timeout=30000)
-    page.wait_for_selector(".ph-phone[data-phase=done]", timeout=10000)
-    assert "finished: 40 sent" in page.locator(".ph-phone").inner_text()
-    page.wait_for_selector(".ph-inlib", timeout=10000)
+    # the computer's page turns into the finish screen by itself
+    page.wait_for_selector(".ph-finale", timeout=10000)
+    assert page.locator(".ph-done-title").inner_text() == "40 photos and videos added"
     assert rx.on and rx.in_library == 40
     # no list of 40 "Sent" rows: just the two next steps
     assert not phone.is_visible("#list")
@@ -276,8 +276,8 @@ def test_phone_page_sends_many_with_progress_on_both_sides(page, tmp_path):
     phone.wait_for_selector("#closetab:not(.hide)")
     assert "Close This Tab" in phone.locator("#closetab").inner_text()
     assert not phone.is_visible("#pick") and not phone.is_visible("#progress")
-    page.wait_for_selector(".ph-phone[data-phase=finished]", timeout=10000)
-    assert "finished: 40 sent" in page.locator(".ph-phone").inner_text()
+    page.wait_for_timeout(2000)
+    assert page.locator(".ph-done-title").inner_text() == "40 photos and videos added"
     assert not errors, errors
     assert not page.errors, page.errors
     ctx.close()
