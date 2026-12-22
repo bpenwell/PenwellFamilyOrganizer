@@ -73,7 +73,7 @@ def test_downloads_go_through_the_download_page_only_when_on_sale():
     exe = json.loads((HERE / "backend" / "tiers.json").read_text("utf-8"))["viewer"]["download_url"].rsplit("/", 1)[1]
     for f in [*SITE.glob("*.html"), *SITE.glob("*.js")]:
         assert not re.search(rf'href="[^"]*{re.escape(exe)}', f.read_text("utf-8")), f.name
-        if f.name != "download.html":
+        if f.name not in ("download.html", "numbers.js"):   # the owner's page counts downloads
             assert "download_url" not in f.read_text("utf-8"), f.name
     page = text("download.html")
     assert '<a class="btn" id="dl" data-track="download_clicked"' in page   # no address until /api/tiers says sales are open
@@ -88,7 +88,7 @@ def test_help_is_on_the_page(page):
     assert f"mailto:{support}" in text(page)
 
 
-@pytest.mark.parametrize("page", [p for p in PAGES if p not in ("dev-inbox.html", "mock-checkout.html")])
+@pytest.mark.parametrize("page", [p for p in PAGES if p not in ("dev-inbox.html", "mock-checkout.html", "numbers.html")])
 def test_footers_link_the_policies(page):
     assert all(p in text(page) for p in ("terms.html", "privacy.html", "refunds.html"))
 

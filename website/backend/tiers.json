@@ -62,9 +62,9 @@
         "capacity": "2 TB",
         "price_cents": 20900,
         "featured": true,
-        "holds": "Up to about 400,000 photos. Home video takes more room.",
+        "holds": "Up to about 400,000 photos at 5 MB a photo. Home video takes more room.",
         "features": [
-          "Portable USB drive, no power cable",
+          "New portable hard drive (not an SSD), Seagate or Toshiba, no power cable",
           "Hand-Down Drive on it, ready to double-click"
         ]
       },
@@ -73,9 +73,9 @@
         "name": "4 TB drive",
         "capacity": "4 TB",
         "price_cents": 27900,
-        "holds": "Up to about 800,000 photos. Home video takes more room.",
+        "holds": "Up to about 800,000 photos at 5 MB a photo. Home video takes more room.",
         "features": [
-          "Portable USB drive, no power cable",
+          "New portable hard drive (not an SSD), Seagate or Toshiba, no power cable",
           "Hand-Down Drive on it, ready to double-click"
         ]
       }
