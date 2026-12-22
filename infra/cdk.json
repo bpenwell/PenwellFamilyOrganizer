@@ -6,7 +6,7 @@
     "mailDomain": "",
     "domainName": "handdowndrive.com",
     "certificateArn": "",
-    "hostedZoneId": "",
+    "hostedZoneId": "Z0492554MK86IU7IYS7U",
     "alertEmail": "",
     "stripeProducts": {
       "personal": "kinshelf_personal",
