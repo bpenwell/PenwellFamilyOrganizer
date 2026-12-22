@@ -2,6 +2,21 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.19.0 — 2026-12-22
+
+iPhones can now send photos with the free LocalSend app instead of Safari. Safari copies every photo you pick and may not give that space back, while LocalSend clears its copies when it's done. Pick your photos in LocalSend, tap Hand-Down Drive, and they arrive here with the same progress and finish screens. Only what isn't in your library yet is sent.
+
+- The first time, scan the code on the import page: it takes you to the app in the App Store and lets that iPhone in.
+- If a phone that hasn't scanned the code wants to send, the computer asks you first.
+- The iPhone needs room for the photos you picked while they are being sent, so send a few hundred at a time if it's nearly full.
+- Live Photos arrive as the still photo. For the whole Live Photo, use the cable.
+- Android phones, and iPhones without the app, still send from the browser as before.
+
+An import over Wi-Fi no longer gets stuck when the phone doesn't hand over a photo you picked. Before, the phone page could wait forever while it checked that the photos were the originals, and nothing was sent. Now it stops waiting after a few seconds, sends the photos that do work, and says which ones it couldn't read. If the phone stops handing over photos altogether, the page says so and tells you what to do.
+
+- One photo that can't be read no longer holds up the others, however many you picked.
+- The app no longer promises that closing the tab frees that space at once, because Safari sometimes holds on to it.
+
 ## 2.18.4 — 2026-12-22
 
 When an update can't be installed, the app now always says why. Before, the page could show that the update failed
