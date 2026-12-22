@@ -27,12 +27,13 @@ def _unb64(s):
     return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
 
 
-def make_token(key, email, version, kind="session", now=None):
+def make_token(key, email, version, kind="session", now=None, seconds=None):
     """kind 'link' (emailed, 7 days) or 'session' (kept by the page, 30 days). `version` is the
-    account's link version: "Sign out everywhere" bumps it, which ends every older link and session."""
-    days = LINK_DAYS if kind == "link" else SESSION_DAYS
+    account's link version: "Sign out everywhere" bumps it, which ends every older link and session.
+    `seconds` sets another lifetime (the owner's numbers page)."""
+    seconds = seconds or (LINK_DAYS if kind == "link" else SESSION_DAYS) * 86400
     body = _b64(json.dumps({"e": email, "v": version, "k": kind,
-                            "x": int((now or time.time()) + days * 86400)}).encode())
+                            "x": int((now or time.time()) + seconds)}).encode())
     sig = _b64(hmac.new(key.encode(), body.encode(), hashlib.sha256).digest())
     return f"{body}.{sig}"
 

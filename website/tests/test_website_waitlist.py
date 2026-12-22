@@ -132,9 +132,9 @@ def test_export_csv(tmp_path, monkeypatch, capsys):
     out = tmp_path / "all.csv"
     waitlist_export.main(["--local", "-o", str(out)])
     rows = list(csv.reader(io.StringIO(out.read_text("utf-8"))))
-    assert rows == [["platform", "email", "joined", "consent", "wants"],
-                    ["Linux", "a@example.com", "1970-01-01 00:00", "ok", ""],
-                    ["iPhone and iPad", "b@example.com", "1970-01-02 00:00", "ok", "family + viewer"]]
+    assert rows == [["platform", "email", "joined", "consent", "wants", "ref"],
+                    ["Linux", "a@example.com", "1970-01-01 00:00", "ok", "", ""],
+                    ["iPhone and iPad", "b@example.com", "1970-01-02 00:00", "ok", "family + viewer", ""]]
     assert "2 on the waitlist" in capsys.readouterr().err
     waitlist_export.main(["--local", "--platform", "ios"])
     assert "b@example.com" in capsys.readouterr().out

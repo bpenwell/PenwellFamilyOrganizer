@@ -29,6 +29,7 @@ Routes (all JSON):
   GET  /api/dev/outbox                  local testing only: the mock mailbox
   GET  /api/waitlist                    the waitlists open now (Windows, the launch list, only until sales open)
   POST /api/waitlist                    {platform, email, consent: true, wants: [plan / drive ids]} join a waitlist
+  POST /api/hit, /api/numbers/...       counting visits, and the owner's numbers page: see numbers.py
 """
 import hmac
 import json
@@ -36,7 +37,7 @@ import time
 import traceback
 import urllib.parse
 
-from . import ai_prompt, auth, emails, licence, waitlist
+from . import ai_prompt, auth, emails, licence, numbers, waitlist
 from .analytics import make_analytics
 from .mailer import make_mailer
 from .payments import make_payments, new_order_id, verify_stripe_signature
@@ -105,6 +106,8 @@ class App:
             ("POST", "/api/waitlist"): self.join_waitlist,
         }
         self.waitlist_limit = waitlist.RateLimit()
+        self.numbers = numbers.Numbers(self)
+        self.routes.update(self.numbers.routes())
 
     # ---- plumbing ----
     def handle(self, req):
@@ -242,8 +245,13 @@ class App:
         self.store.put_order({"id": oid, "status": "pending", "tier": tier["id"] if tier else None,
                               "drive": drive["id"] if drive else None, "email": email,
                               "amount": self._price(tier, drive), "created_at": int(time.time()),
+                              "live": self._live_money(), "ref": numbers.clean_ref(body.get("ref")),
                               **({"stripe_session": out["stripe_session"]} if "stripe_session" in out else {})})
         return {"url": out["url"], "session": oid}
+
+    def _live_money(self):
+        """Real sales only: orders paid with test cards never count on the numbers page."""
+        return self.pay.name == "stripe" and self.s.stripe_live
 
     def checkout_status(self, req):
         o = self.store.get_order(req.query.get("session", ""))
@@ -296,13 +304,15 @@ class App:
             if not self.store.get_order(oid):
                 self.store.put_order({"id": oid, "status": "pending", "tier": meta["tier"] if tier_ok else None,
                                       "drive": meta["drive"] if drive_ok else None,
-                                      "email": auth.normalize_email(paid_email), "created_at": int(time.time())})
+                                      "email": auth.normalize_email(paid_email), "created_at": int(time.time()),
+                                      "live": self._live_money()})
             order = self.store.get_order(oid)
         if order["status"] == "pending":
             if paid_email and paid_email.strip().lower() != order["email"]:
                 order["email"] = auth.normalize_email(paid_email)   # the email typed on Stripe's page wins
             order.update(stripe_session=cs.get("id"), payment_intent=cs.get("payment_intent"),
-                         amount_paid=cs.get("amount_total"), currency=cs.get("currency"))
+                         amount_paid=cs.get("amount_total"), currency=cs.get("currency"),
+                         tax=(cs.get("total_details") or {}).get("amount_tax") or 0)
             ship = ((cs.get("collected_information") or {}).get("shipping_details")
                     or cs.get("shipping_details") or {})
             if order.get("drive") and ship:
@@ -431,6 +441,7 @@ class App:
             self._issue(user, tier, "owner", order=order["id"])
             self.store.put_user(user)
         order["emails_left"] = left
+        order.setdefault("paid_at", int(time.time()))
         self.store.put_order(order)
         self._track_sale(order, tier, drive, repeat=repeat)
 
@@ -469,7 +480,8 @@ class App:
         cents = order.get("amount", self._price(tier, drive))
         self.analytics.capture("order_fulfilled", order["id"], {
             "tier": tier["id"] if tier else None, "drive": drive["id"] if drive else None, "revenue": cents / 100, "currency": self.s.tiers["currency"].upper(),
-            "presale": bool(self.s.tiers.get("presale")), "repeat_buyer": repeat, "payments": self.pay.name})
+            "presale": bool(self.s.tiers.get("presale")), "repeat_buyer": repeat, "payments": self.pay.name,
+            "live": order.get("live") is True, "ref": order.get("ref") or None})
 
     def _detach(self, member):
         owner = self.store.get_user(member.get("owner", ""))
@@ -589,6 +601,7 @@ class App:
         return {"algorithm": "ed25519", "public_key": self.public_key, "format": licence.PREFIX}
 
     def licences_revoked(self, req):
+        self.numbers.app_checked_in(req)
         return {"revoked": self.store.revoked()}
 
     def licence_check(self, req):
@@ -660,10 +673,12 @@ class App:
             raise ApiError(400, "Tick the box so we may email you when it's ready")
         if not self.waitlist_limit.allow(waitlist.client_ip(req.headers)):
             raise ApiError(429, "That's a lot of sign-ups. Try again in a few minutes.")
-        wants = waitlist.known_wants(self.s, body.get("wants"))
+        wants, ref = waitlist.known_wants(self.s, body.get("wants")), numbers.clean_ref(body.get("ref"))
         new = self.store.join_waitlist({"platform": platform, "email": email, "joined_at": int(time.time()),
-                                        "consent": waitlist.CONSENT, **({"wants": wants} if wants else {})})
+                                        "consent": waitlist.CONSENT, **({"wants": wants} if wants else {}),
+                                        **({"ref": ref} if ref else {})})
         if new:
-            self.analytics.capture("waitlist_joined", licence.new_id(), {"platform": platform, "wants": wants})   # no email
+            self.analytics.capture("waitlist_joined", licence.new_id(), {"platform": platform, "wants": wants,
+                                                                              "ref": ref or None})   # no email
         # the same answer either way, so the form can't be used to check who signed up
         return {"ok": True, "platform": platform, "name": lists[platform]}

@@ -125,6 +125,16 @@ def test_waitlist_table():
     t.has_output("WaitlistTableName", {})
 
 
+def test_the_numbers_page_can_count_the_waitlist_but_not_read_emails():
+    t = make()
+    said = [s for p in t.find_resources("AWS::IAM::Policy").values() for s in p["Properties"]["PolicyDocument"]["Statement"]
+            if s["Action"] == "dynamodb:Scan"]
+    assert len(said) == 1 and said[0]["Condition"] == {
+        "ForAllValues:StringEquals": {"dynamodb:Attributes": ["platform", "joined_at", "wants", "ref"]},
+        "StringEquals": {"dynamodb:Select": "SPECIFIC_ATTRIBUTES"}}
+    assert "numbers" not in __import__("handdowndrive_infra.site_stack", fromlist=["x"]).sitemap("https://k.example")
+
+
 def test_link_previews_get_the_full_address():
     from handdowndrive_infra.site_stack import page_with_site_url, sitemap
     html = '<head><meta property="og:image" content="/assets/og.png"></head>'

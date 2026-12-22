@@ -189,7 +189,7 @@ $("#buy-form").addEventListener("submit", async (e) => {
   go.disabled = true; msg.className = "msg"; msg.textContent = "Opening payment…";
   try {
     const r = await fetch("/api/checkout", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ tier: chosen ? chosen.id : null, drive: chosenDrive ? chosenDrive.id : null, email: $("#buy-email").value }) });
+      body: JSON.stringify({ tier: chosen ? chosen.id : null, drive: chosenDrive ? chosenDrive.id : null, email: $("#buy-email").value, ref: window.kRef ? kRef() : "" }) });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || "Something went wrong on our side. Please try again in a minute.");
     const cents = chosenDrive ? drivePrice(chosenDrive, chosen ? chosen.id : "") : chosen.price_cents;
