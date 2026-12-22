@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 DEFAULT_PRODUCTS = {"personal": "kinshelf_personal", "family": "kinshelf_family",  # stripe_setup.py
-                    "drive-2tb": "handdown_drive_2tb", "drive-5tb": "handdown_drive_5tb"}
+                    "drive-2tb": "handdown_drive_2tb", "drive-4tb": "handdown_drive_4tb"}
 TIERS_FILE = Path(__file__).resolve().parent.parent / "tiers.json"
 
 

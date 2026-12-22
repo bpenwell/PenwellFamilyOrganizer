@@ -442,7 +442,7 @@ def test_real_settings_need_real_keys():
     s = from_env({**base, "KINSHELF_LICENCE_KEY": KEY, "STRIPE_SECRET_KEY": "sk_live_x",
                   "STRIPE_WEBHOOK_SECRET": "whsec_x", "STRIPE_AUTOMATIC_TAX": "1"})
     assert s.stripe_products == {"personal": "kinshelf_personal", "family": "kinshelf_family",
-                                 "drive-2tb": "handdown_drive_2tb", "drive-5tb": "handdown_drive_5tb"}
+                                 "drive-2tb": "handdown_drive_2tb", "drive-4tb": "handdown_drive_4tb"}
     assert s.stripe_live and s.stripe_automatic_tax and not s.stripe_promo_codes and not s.dev
     s = from_env({**base, "KINSHELF_LICENCE_KEY": KEY, "STRIPE_SECRET_KEY": "sk_test_x",
                   "STRIPE_WEBHOOK_SECRET": "whsec_x", "STRIPE_PRODUCTS": "personal=prod_a, family=prod_b"})
@@ -522,7 +522,7 @@ def test_a_failed_send_never_breaks_a_sale(monkeypatch):
 # ---- drives we set up and ship (tiers.json "drives") ----
 def test_drives_are_served_from_tiers_json(app):
     st, d = call(app, "GET", "/api/tiers")
-    assert st == 200 and [o["id"] for o in d["drives"]["options"]] == ["drive-2tb", "drive-5tb"]
+    assert st == 200 and [o["id"] for o in d["drives"]["options"]] == ["drive-2tb", "drive-4tb"]
     assert d["drives"]["ship_to"] and d["drives"]["options"][0]["price_cents"] > 0
 
 
@@ -543,7 +543,7 @@ def test_a_drive_on_its_own_ships_and_makes_no_key():
 
 
 def test_drive_with_a_key_gets_both_and_the_bundle_price(app):
-    st, d = call(app, "POST", "/api/checkout", {"drive": "drive-5tb", "tier": "family", "email": "o@example.com"})
+    st, d = call(app, "POST", "/api/checkout", {"drive": "drive-4tb", "tier": "family", "email": "o@example.com"})
     assert st == 200
     family = next(t for t in app.s.tiers["tiers"] if t["id"] == "family")
     drive = app.s.tiers["drives"]["options"][1]
@@ -586,7 +586,7 @@ def test_stripe_paid_drive_order_keeps_the_address():
     assert o["status"] == "fulfilled" and o["ship_to"]["address"]["city"] == "Springfield"
     assert "1 Main St" in last_mail(app, "ship@example.com")["text"]
     # refunded: nothing to revoke, the buyer hears about it
-    assert post_event(app, refund(amount=11900, refunded=11900))[0] == 200
+    assert post_event(app, refund(amount=20900, refunded=20900))[0] == 200
     assert app.store.get_order(d["session"])["status"] == "refunded"
     assert "refund" in last_mail(app, "o@example.com")["subject"]
 
