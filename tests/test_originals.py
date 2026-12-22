@@ -109,18 +109,18 @@ def test_phone_page_holds_copies_until_asked(page):  # noqa: F811
         phone.click("#copies-again")
     chooser.value.set_files([f("IMG_1.HEIC", b"\x00\x00\x00\x18ftypheic" + b"\x03" * 4000, "image/heic"),
                              f("IMG_9.JPG", jpg(color=(1, 2, 3)))])
-    phone.wait_for_selector("#summary .done", timeout=15000)
+    phone.wait_for_selector("#alldone:not(.hide)", timeout=15000)
     assert not phone.is_visible("#copies") and rx.added == 2
     # copies again: the text now says they may well be the originals, and sending them works
     phone.set_input_files("#file", [f("IMG_4.JPG", jpg(color=(70, 7, 7)))])
     phone.wait_for_selector("#copies:not(.hide)")
     assert "Still" in phone.locator("#copies-title").inner_text()
     phone.click("#copies-send")
-    phone.wait_for_function("() => /3 sent/.test(document.getElementById('detail').textContent)", timeout=15000)
+    phone.wait_for_function("() => /^3 photos and videos sent/.test(document.getElementById('fin-title').textContent)", timeout=15000)
     assert rx.added == 3
     # answered once: not asked again on this page
     phone.set_input_files("#file", [f("IMG_5.JPG", jpg(color=(7, 70, 7)))])
-    phone.wait_for_function("() => /4 sent/.test(document.getElementById('detail').textContent)", timeout=15000)
+    phone.wait_for_function("() => /^4 photos and videos sent/.test(document.getElementById('fin-title').textContent)", timeout=15000)
     assert not errors and not page.errors, (errors, page.errors)
     ctx.close()
 
@@ -136,6 +136,6 @@ def test_nothing_is_held_when_the_files_dont_say(page):  # noqa: F811
     phone.goto(rx.url)
     phone.set_input_files("#file", [{"name": "saved.jpg", "mimeType": "image/jpeg", "buffer": jpg(make="", model="", software="")},
                                     {"name": "old.jpg", "mimeType": "image/jpeg", "buffer": jpg(model="iPhone 5", software="9.1", color=(3, 3, 90))}])
-    phone.wait_for_selector("#summary .done", timeout=15000)
+    phone.wait_for_selector("#alldone:not(.hide)", timeout=15000)
     assert rx.added == 2 and not phone.is_visible("#copies")
     ctx.close()
