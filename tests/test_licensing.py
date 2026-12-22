@@ -54,6 +54,32 @@ def test_reads_website_keys_offline(data):
     assert licensing.read_key(k, "") is None
 
 
+def test_a_key_pasted_the_way_people_paste_it(on_sale):
+    k = key()
+    lines = [k[i:i + 60] for i in range(0, len(k), 60)]
+    for text in (f"  {k} \n", "\r\n".join(lines), "\n".join("> " + x for x in lines), k[:50] + "\u200b" + k[50:], k + ".",
+                 f"Your product key (copy all of it, from KS1 to the end):\n\n{k}\n\nThe key works on 2 of your computers."):
+        assert licensing.save_key(text)["level"] == "licensed", text
+        assert paths.settings()["licence_key"] == k  # only the key is kept
+    for text, says in (("", "Paste your key"), ("hello", "starts with KS1"), (k[:-9], "missing"), (k[:40], "missing"),
+                       (k[:60] + ("A" if k[60] != "A" else "B") + k[61:], "doesn't work")):
+        with pytest.raises(ValueError, match=says):
+            licensing.save_key(text)
+    assert paths.settings()["licence_key"] == k  # a bad paste leaves the good key alone
+
+
+def test_looking_never_needs_a_key(on_sale):
+    """Pages ask these by themselves (opening Events used to open the key dialog); changing something does need one."""
+    assert licensing.allowed("/api/events/regroup", {"apply": False})
+    assert licensing.allowed("/api/claude/cleanup", {}) and licensing.allowed("/api/ai/cleanup", {})
+    assert licensing.allowed("/api/merge", {"dry_run": True})
+    assert licensing.allowed("/api/phones/wifi/stop", {})
+    assert not licensing.allowed("/api/events/regroup", {"apply": True})
+    assert not licensing.allowed("/api/claude/cleanup", {"apply": True})
+    assert not licensing.allowed("/api/merge", {"dry_run": False})
+    assert not licensing.allowed("/api/events/regroup", ["apply"]) and not licensing.allowed("/api/events/regroup")
+
+
 def test_admin_override_unlocks_until_keys_are_on_sale(data):
     st = licensing.status()
     assert st["level"] == "admin" and st["unlocked"] and not st["keys_on_sale"]
@@ -109,7 +135,9 @@ def test_revoked_keys(on_sale, monkeypatch):
     assert licensing.refresh_revoked(fetch=fetch)
     assert asked == ["https://site.invalid/api/licences/revoked"]
     st = licensing.status()
-    assert st["level"] == "viewer" and st["key"]["revoked"] and "taken back" in st["key_problem"]
+    assert st["level"] == "viewer" and st["key"]["revoked"] and "no longer works" in st["key_problem"]
+    with pytest.raises(ValueError, match="no longer works"):  # a dead key can't be saved again, over a good one
+        licensing.save_key(key())
     assert licensing.refresh_revoked(fetch=fetch) is False  # once a week is enough
     # offline: the list stays as it was, and the key's own check still works
     assert licensing.refresh_revoked(force=True, fetch=lambda u: (_ for _ in ()).throw(OSError("offline")))
@@ -160,7 +188,9 @@ def test_http_viewer_lock(server, monkeypatch):
 
 
 # ---- in the browser ----
-def test_ui_key_page_and_prompt(tmp_path, monkeypatch, data):
+@pytest.fixture()
+def page(tmp_path, monkeypatch, data):
+    """The Manage page of a scanned drive, in a browser."""
     import os
 
     if os.environ.get("FAMILYPHOTOS_REQUIRE_UI_TESTS"):
@@ -197,24 +227,8 @@ def test_ui_key_page_and_prompt(tmp_path, monkeypatch, data):
             pg.on("pageerror", lambda e: errors.append(str(e)))
             pg.goto(url + "#/manage")
             pg.wait_for_selector(".tool-card")
-            pg.evaluate("document.querySelector('.more-tools').open = true")
-            pg.wait_for_function("(document.querySelector('[data-tool=licence] .tool-status') || {}).textContent === 'Everything unlocked'")
-            pg.click(".tool-card[data-tool=licence]")
-            pg.wait_for_selector("text=Product keys aren't on sale yet")
-            # override off: the Viewer; anything that organizes asks for a key
-            pg.click(".licence-admin summary")
-            pg.click(".licence-admin input[type=checkbox]")
-            pg.wait_for_selector(".licence-viewer")
-            pg.evaluate("apiRaw('/api/tags', {ids: []}).catch(() => 0)")
-            pg.wait_for_selector(".modal.licence-needed")
-            pg.click(".modal.licence-needed button:has-text('Not now')")
-            pg.wait_for_selector(".modal.licence-needed", state="detached")
-            # back on
-            pg.click(".licence-admin input[type=checkbox]")
-            pg.wait_for_selector(".licence-admin")
-            pg.wait_for_function("!document.querySelector('.licence-viewer')")
-            assert licensing.status()["level"] == "admin"
-            assert not errors, errors
+            pg.errors = errors
+            yield pg
             browser.close()
     finally:
         srv.shutdown()
@@ -222,3 +236,72 @@ def test_ui_key_page_and_prompt(tmp_path, monkeypatch, data):
         for job in (srv_mod.STATE.warmer, srv_mod.STATE.posters, srv_mod.STATE.looks):
             if job:
                 job.stop.set()
+
+
+def test_ui_key_page_and_prompt(page):
+    page.evaluate("document.querySelector('.more-tools').open = true")
+    page.wait_for_function("(document.querySelector('[data-tool=licence] .tool-status') || {}).textContent === 'Everything unlocked'")
+    page.click(".tool-card[data-tool=licence]")
+    page.wait_for_selector("text=Product keys aren't on sale yet")
+    # override off: the Viewer; anything that organizes asks for a key
+    page.click(".licence-admin summary")
+    page.click(".licence-admin input[type=checkbox]")
+    page.wait_for_selector(".licence-viewer")
+    page.evaluate("apiRaw('/api/tags', {ids: []}).catch(() => 0)")
+    page.wait_for_selector(".modal.licence-needed")
+    page.click(".modal.licence-needed button:has-text('Not now')")
+    page.wait_for_selector(".modal.licence-needed", state="detached")
+    # back on
+    page.click(".licence-admin input[type=checkbox]")
+    page.wait_for_selector(".licence-admin")
+    page.wait_for_function("!document.querySelector('.licence-viewer')")
+    assert licensing.status()["level"] == "admin"
+    assert not page.errors
+
+
+def test_ui_viewer_buys_and_unlocks(page, monkeypatch):
+    """What someone without a key sees once keys are on sale: told once on Manage, no dialog for just looking, one
+    dialog (no error note beside it) for a locked action, and a pasted key unlocks it."""
+    monkeypatch.setenv("KINSHELF_LICENCE_PUBLIC_KEY", PUBLIC)
+    monkeypatch.setenv("KINSHELF_SITE_URL", "http://127.0.0.1:9")  # nothing there: offline
+    page.reload()
+    page.wait_for_selector(".viewer-note a[href$='/#pricing']")
+    page.click(".place-card[data-place=events]")  # looks for mixed-up events by itself: that's not organizing
+    page.wait_for_selector("button:has-text('Name it')")
+    page.wait_for_timeout(500)
+    assert not page.locator(".modal").count()
+    page.evaluate("guard(() => api('/api/tags', {ids: []}))")
+    dlg = page.locator(".modal.licence-needed")
+    dlg.wait_for()
+    assert dlg.locator("a:has-text('Get a key')").get_attribute("href").endswith("/#pricing")  # the first time too
+    assert "on" not in (page.locator("#toast").get_attribute("class") or "").split()
+    dlg.locator("textarea").fill(key()[:-12])
+    dlg.locator("button:has-text('Unlock')").click()
+    dlg.locator(".licence-says:has-text('Part of the key is missing')").wait_for()
+    dlg.locator("textarea").fill(key())
+    dlg.locator("button:has-text('Unlock')").click()
+    dlg.wait_for(state="detached")
+    assert licensing.status()["level"] == "licensed"
+    page.click("nav.tabs button:has-text('Manage')")
+    page.wait_for_function("!document.querySelector('.viewer-note')")
+    # the key page: no switch meant for the maker of the app, and removing asks first
+    page.evaluate("document.querySelector('.more-tools').open = true")
+    page.click(".tool-card[data-tool=licence]")
+    page.wait_for_selector(".licence-licensed")
+    assert not page.locator(".licence-admin").count()
+    page.click("button:has-text('Remove key from this computer')")
+    page.click(".modal button:has-text('Keep it')")
+    assert licensing.status()["level"] == "licensed"
+    page.click("button:has-text('Remove key from this computer')")
+    page.click(".modal button:has-text('Remove key')")
+    page.wait_for_selector(".licence-viewer")
+    assert not page.errors
+
+
+def test_ui_manage_never_scrolls_sideways(page):
+    """Hidden ⓘ bubbles near the right edge made the Manage page wider than the window."""
+    for w in (1280, 820):
+        page.set_viewport_size({"width": w, "height": 700})
+        tip = page.locator(".next-progress .info-tip")
+        tip.hover()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

@@ -5,13 +5,13 @@
   margin-left: 6px; border-radius: 50%; border: 1.5px solid var(--line-strong); color: var(--muted); background: transparent;
   font: italic 700 11px/1 Georgia, serif; cursor: help; vertical-align: middle; letter-spacing: 0; text-transform: none; }
 .info-tip:hover, .info-tip:focus-visible, .info-tip.show { border-color: var(--accent); color: var(--accent-deep); outline: none; }
-.info-tip::after { content: attr(data-tip); position: absolute; z-index: 60; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%);
-  width: max-content; max-width: 280px; padding: 9px 12px; border-radius: 6px; background: var(--ink); color: var(--bg);
+.info-tip::after { content: attr(data-tip); display: none; position: absolute; z-index: 60; left: var(--tip-x, 0); bottom: calc(100% + 8px);
+  box-sizing: border-box; width: max-content; max-width: min(304px, calc(100vw - 16px)); padding: 9px 12px; border-radius: 6px; background: var(--ink); color: var(--bg);
   font: 400 13px/1.4 system-ui, sans-serif; font-style: normal; text-align: left; white-space: normal; box-shadow: 0 6px 18px rgba(0,0,0,.25);
-  opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .12s; }
-.info-tip:hover::after, .info-tip:focus-visible::after, .info-tip.show::after { opacity: 1; visibility: visible; }
-/* near the right edge the bubble opens to the left */
-.step .info-tip::after, .tile .info-tip::after, .manage-guide .info-tip::after { left: auto; right: -8px; transform: none; }
+  pointer-events: none; }
+/* not in the page at all until it's asked for: hidden bubbles near the right edge made the whole page scroll sideways */
+.info-tip:hover::after, .info-tip:focus-visible::after, .info-tip.show::after { display: block; }
+.info-tip.below::after { bottom: auto; top: calc(100% + 8px); }
 
 .manage-head { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
 .manage-head .manage-sub { margin: 0; }

@@ -39,8 +39,12 @@ If key sharing turns out to matter, the optional activation call below can be ad
 
 The app enforces this on the server: every `POST` not in `licensing.FREE_POSTS` (or under `/api/jobs/`)
 answers **402** `{"error", "licence_needed": true}` when the computer isn't unlocked, and the page opens the
-"Organizing needs a product key" dialog. `GET`s are never locked. A new endpoint is locked until it is
-added to `FREE_POSTS` on purpose, so a forgotten one fails closed.
+"This needs a product key" dialog (and no error note beside it). `GET`s are never locked. A new endpoint is locked
+until it is added to `FREE_POSTS` on purpose, so a forgotten one fails closed. A `POST` that only looks unless asked
+to apply (`/api/events/regroup`, `/api/claude/cleanup`, a dry-run `/api/merge`) is in `LOOKS_ONLY`: free to look, locked
+to change. Pages call some of those by themselves, and just opening a page must never ask for a key. Manage says once,
+at the top, that this is the free Viewer, with "Get a key" and "Enter a key". Jobs already running carry on without a
+key, and can always be paused or stopped.
 
 Seats: Personal is 1 key, Family is 5 (buyer + 4 sent by email). Each key says `pcs: 2`; the app shows it
 but doesn't count computers (honour system, see "Possible later").
@@ -82,13 +86,14 @@ in SSM: `/kinshelf/licence-signing-key`, `/kinshelf/session-key`, the Stripe pai
   on the drive. Copying the drive for family hands down the photos, not the buyer's key; each family member
   enters their own (Family plan) or uses the free Viewer.
 * **Check:** `read_key` verifies the signature with `PUBLIC_KEY_HEX` (the `cryptography` package, already a
-  dependency for hidden photos). Spaces and line breaks pasted from an email are ignored.
+  dependency for hidden photos). `clean_key` finds the key in whatever was pasted: line breaks, `> ` quote marks,
+  invisible characters and the rest of the email don't matter. A bad or taken-back key never replaces a saved one.
 * **Revoked keys:** when `SITE_URL` is set and a key is saved, the app fetches `/api/licences/revoked` in the
   background at most once a week and keeps the list in `settings.json`. Offline or site down: the last list
   stays and nothing else changes. With `SITE_URL` empty the app never goes online for keys.
 * **Levels** (`GET /api/licence`): `admin` (override), `licensed` (genuine, not revoked key), `viewer`.
 * **Page:** Manage › More tools › Product key (`web/licence.js`): the level, the key's plan and email,
-  paste/replace/remove, links to buy and to the keys page once `SITE_URL` is set, and the admin override.
+  paste/replace/remove, links to buy and to the keys page once `SITE_URL` is set, and, until keys are on sale, the admin override.
 * **App endpoints:** `GET /api/licence`; `POST /api/licence/key {key}`, `/api/licence/remove`,
   `/api/licence/override {mode: auto|off}`, `/api/licence/refresh`.
 

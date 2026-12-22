@@ -7,7 +7,7 @@ const AIT = { timer: null };
 
 const AI_WAYS = [
   ['cloud', 'Hand-Down Drive cloud', 'Recommended · included with a product key',
-    'Hand-Down Drive looks at small previews of each event and suggests places, occasions and things. Nothing to set up. Hand-Down Drive doesn\'t keep your previews after the tags are made.'],
+    'It looks at small previews of each event and suggests places, occasions and things. Nothing to set up. Hand-Down Drive doesn\'t keep your previews after the tags are made.'],
   ['own_key', 'Your own API key', 'Use your own Anthropic account',
     'Paste an API key from your own Anthropic account. This computer sends the previews straight to Anthropic, and your account pays for what it uses. The key stays on this computer, never on the drive.'],
   ['files', 'Your own AI agent', 'Scheduled runs, for the technically minded',
@@ -26,10 +26,11 @@ window.aiTagsPanel = async (box) => {
   const live = aiLive(job);
   const pick = async (way) => {
     if (way === st.provider) return;
-    if (await guard(() => apiRaw('/api/ai/settings', { provider: way }))) redraw();
+    await guard(() => apiRaw('/api/ai/settings', { provider: way }));
+    redraw();  // also when it wasn't saved: the page shows the way that's really on
   };
   const choices = h('div', { class: 'ait-ways', role: 'radiogroup', 'aria-label': 'How to make AI tags' },
-    AI_WAYS.map(([key, title, sub, tip]) => h('label', { class: 'ait-way', 'data-way': key },
+    AI_WAYS.filter(([key]) => st.providers.includes(key)).map(([key, title, sub, tip]) => h('label', { class: 'ait-way', 'data-way': key },
       h('input', { type: 'radio', name: 'ait-way', value: key, checked: st.provider === key, disabled: live, onchange: () => pick(key) }),
       h('span', { class: 'ait-way-text' },
         h('b', {}, title, ' ', infoTip(tip)),
@@ -39,7 +40,7 @@ window.aiTagsPanel = async (box) => {
     h('p', {}, s.events_untagged
       ? `${n0(s.events_untagged)} of ${n0(s.events)} events still need tags.`
       : 'Every event has tags.'),
-    h('p', { class: 'muted small' }, 'AI tags suggest a name and a place for each event, and occasions, activities and things for each photo, so you can find them by searching. Anything it isn\'t sure about waits for you in Review. Tags you set yourself are never changed.'),
+    h('p', { class: 'muted small' }, 'AI tags suggest a name and a place for each event, and occasions, activities and things for each photo, so you can find them by searching. Anything it isn\'t sure about waits for you under Check AI suggestions. Tags you set yourself are never changed.'),
     choices,
     h('div', { class: 'ait-detail' }, st.provider === 'files' ? filesPart() : runPart(st, redraw)),
     job ? h('div', { class: 'ait-job' }, jobRow(job, redraw)) : null,
@@ -60,14 +61,14 @@ function runPart(st, redraw) {
   const job = st.job;
   const live = aiLive(job);
   const parts = [];
-  if (st.provider === 'cloud' && !st.has_product_key) {
-    parts.push(h('p', { class: 'small ait-note' }, 'Hand-Down Drive cloud comes with a product key. ',
+  if (!st.unlocked || (st.provider === 'cloud' && !st.has_product_key)) {
+    parts.push(h('p', { class: 'small ait-note' }, st.unlocked ? 'Hand-Down Drive cloud comes with a product key. ' : 'AI tags need a product key. ',
       h('button', { class: 'link', onclick: () => { S.tool = 'licence'; renderView(); } }, 'Add your key'),
       st.buy_url ? [' · ', h('a', { href: st.buy_url, target: '_blank', rel: 'noopener' }, 'Get a key')] : null,
-      ' — or pick another way above.'));
+      st.unlocked ? '. Or pick another way above.' : null));
   }
   if (st.provider === 'own_key') parts.push(keyPart(st, redraw));
-  const ready = st.provider === 'own_key' ? st.has_key : st.has_product_key;
+  const ready = st.unlocked && (st.provider === 'own_key' ? st.has_key : st.has_product_key);
   parts.push(h('div', { class: 'row' },
     live ? null : h('button', { class: 'primary', disabled: !ready, onclick: (e) => startAiTags(e.currentTarget, st, redraw) },
       job && job.state === 'stopped' ? 'Carry on tagging' : 'Start tagging')));
@@ -103,7 +104,7 @@ function filesPart() {
       } }, 'Make a new to-do list'),
       h('button', { class: 'primary', onclick: async (e) => {
         const r = await busy(e.currentTarget, 'Looking…', () => guard(() => api('/api/ai/import', {})));
-        if (r) { out.textContent = r.files ? `Brought in ${r.files} file(s): ${n0(r.applied)} tags added, ${n0(r.review)} to check, ${n0(r.events)} events named, ${n0(r.dates)} dates estimated.` : 'Nothing new from your agent yet.'; S.tagsCache = null; await refreshLib(); }
+        if (r) { out.textContent = r.files ? `Brought in ${plural(r.files, 'file')}: ${n0(r.applied)} tags added, ${n0(r.review)} to check, ${n0(r.events)} events named, ${n0(r.dates)} dates estimated.` : 'Nothing new from your agent yet.'; S.tagsCache = null; await refreshLib(); }
       } }, 'Bring in new tags now')), out);
 }
 

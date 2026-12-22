@@ -31,9 +31,11 @@ from .ai_prompt import AIError
 from .catalog import Library, now
 
 PROVIDERS = ("cloud", "own_key", "files")
-DEFAULT_PROVIDER = "cloud"
 # Hand-Down Drive cloud tagging. The product key's website (licensing.SITE_URL) when one is built in, else this.
 CLOUD_URL = "https://handdowndrive.com"
+# Turn on in a release once the website can answer (it needs its own Anthropic key, `deploy.py ai`). While it is off the
+# page doesn't offer it, so nobody picks something that can only say "not yet".
+CLOUD_OPEN = False
 CLOUD_TIMEOUT = 120
 OWN_KEY_TIMEOUT = 180
 TRIES = 3              # a busy or unreachable service is asked again this many times, then the event waits
@@ -59,9 +61,15 @@ def _save(update: dict) -> None:
         paths.save_settings(s)
 
 
+def providers() -> list[str]:
+    """The ways on offer, the first one being the default."""
+    return [p for p in PROVIDERS if p != "cloud" or CLOUD_OPEN]
+
+
 def provider() -> str:
     p = _raw().get("provider")
-    return p if p in PROVIDERS else DEFAULT_PROVIDER
+    ways = providers()
+    return p if p in ways else ways[0]
 
 
 def model() -> str:
@@ -93,7 +101,7 @@ def settings_view() -> dict:
     key = api_key()
     lic = licensing.status()
     return {
-        "provider": provider(), "providers": list(PROVIDERS), "model": model(),
+        "provider": provider(), "providers": providers(), "model": model(),
         "default_model": ai_prompt.DEFAULT_MODEL, "has_key": bool(key), "key_hint": mask(key),
         "consent": {p: consented(p) for p in ("cloud", "own_key")},
         "has_product_key": bool(lic.get("key")) and not (lic.get("key") or {}).get("revoked"),
@@ -106,8 +114,8 @@ def save_settings(body: dict) -> dict:
     """Change the way, the model or the key; ``agree`` records that the family saw what leaves the computer."""
     upd: dict = {}
     if "provider" in body:
-        if body["provider"] not in PROVIDERS:
-            raise ValueError("Pick one of the three ways.")
+        if body["provider"] not in providers():
+            raise ValueError("Pick one of the ways on the page.")
         upd["provider"] = body["provider"]
     if "model" in body:
         m = str(body.get("model") or "").strip()
@@ -404,7 +412,7 @@ class AITagger:
                     self.message = str(e)
                     if fails >= GIVE_UP_AFTER:
                         self.error_id = diag.record("AI tags", e)
-                        self.message = f"Stopped after {fails} events in a row didn't work: {e}"
+                        self.message = f"Stopped after {diag.n_of(fails, 'event')} in a row didn't work: {e}"
                         self.state = "failed"
                         break
                 except Exception as e:  # a bad preview or a locked catalog: skip this event, keep going
@@ -419,9 +427,13 @@ class AITagger:
                 self.ctl.progress(self.done, self.total)
             if self.state != "failed":
                 self.state = "stopped" if self.stop.is_set() else "done"
-                if self.state == "done":
-                    self.message = (f"Tagged {self.done - self.skipped:,} events: {self.applied:,} tags added, "
-                                    f"{self.review:,} for you to check in Review."
+                if self.state == "done" and not self.total:
+                    self.message = "Every event already has tags."
+                elif self.state == "done":
+                    # what the page over there says too (it counts every photo of an event-wide suggestion)
+                    left = claude_tags.review_count(self.lib.conn())
+                    self.message = (f"Tagged {diag.n_of(self.done - self.skipped, 'event')}: {diag.n_of(self.applied, 'tag')} added, "
+                                    f"{left:,} waiting under Check AI suggestions."
                                     + (f" {self.skipped} skipped; starting again tries them again." if self.skipped else ""))
         except Exception as e:
             self.state = "failed"

@@ -36,7 +36,6 @@ class Settings:
     waitlist_table: str = ""         # dynamodb table for the platform waitlists (keys platform, email)
     mail: str = "outbox"             # outbox | ses
     mail_from: str = "Hand-Down Drive <hello@example.com>"
-    reply_to: str = ""               # where replies to our emails go (the support address)
     outbox_dir: str = ""
     payments: str = "mock"           # mock | stripe
     session_key: str = "dev-only-session-key-change-me"
@@ -49,6 +48,7 @@ class Settings:
     posthog_key: str = ""            # public PostHog project key (phc_...); empty = no analytics
     posthog_host: str = ""           # PostHog ingest address, e.g. https://us.i.posthog.com
     origin_secret: str = ""          # CloudFront adds this header; requests without it are refused
+    support_email: str = ""          # where a reply to any of our emails goes (the sending address has no mailbox)
     orders_email: str = ""           # who sets up and ships drives: gets an email per paid drive order
     anthropic_api_key: str = ""      # Hand-Down Drive cloud tagging (POST /api/tag); empty = fake answers locally
     ai_model: str = "claude-opus-5-5"
@@ -73,10 +73,13 @@ class Settings:
 
 def _ssm_secrets(prefix):
     """SecureString parameters <prefix>/session-key, licence-signing-key, stripe-secret-key,
-    stripe-webhook-secret, anthropic-api-key (cloud tagging, optional), and the plain <prefix>/site-url the CDK stack writes once CloudFront has an address."""
+    stripe-webhook-secret, anthropic-api-key (cloud tagging, optional), the plain support-email and orders-email
+    (kept here because this repo is public), and <prefix>/site-url, which the CDK stack writes once CloudFront
+    has an address. SSM answers at most 10 names a call."""
     import boto3
     names = [f"{prefix}/{n}" for n in ("session-key", "licence-signing-key", "stripe-secret-key",
-                                       "stripe-webhook-secret", "anthropic-api-key", "site-url")]
+                                       "stripe-webhook-secret", "anthropic-api-key", "site-url", "support-email",
+                                       "orders-email")]
     resp = boto3.client("ssm").get_parameters(Names=names, WithDecryption=True)
     return {p["Name"].rsplit("/", 1)[1]: p["Value"] for p in resp.get("Parameters", [])}
 
@@ -95,7 +98,6 @@ def from_env(env=None):
         waitlist_table=env.get("KINSHELF_WAITLIST_TABLE", ""),
         mail=env.get("KINSHELF_MAIL", "outbox"),
         mail_from=env.get("KINSHELF_MAIL_FROM", "Hand-Down Drive <hello@example.com>"),
-        reply_to=env.get("KINSHELF_REPLY_TO", ""),
         outbox_dir=env.get("KINSHELF_OUTBOX_DIR", ""),
         payments=env.get("KINSHELF_PAYMENTS", "mock"),
         session_key=env.get("KINSHELF_SESSION_KEY", "dev-only-session-key-change-me"),
@@ -108,6 +110,7 @@ def from_env(env=None):
         posthog_key=env.get("POSTHOG_KEY", ""),
         posthog_host=env.get("POSTHOG_HOST", ""),
         origin_secret=env.get("KINSHELF_ORIGIN_SECRET", ""),
+        support_email=env.get("KINSHELF_SUPPORT_EMAIL") or env.get("KINSHELF_REPLY_TO", ""),
         orders_email=env.get("KINSHELF_ORDERS_EMAIL", ""),
         anthropic_api_key=env.get("ANTHROPIC_API_KEY", ""),
         ai_model=env.get("KINSHELF_AI_MODEL") or "claude-opus-5-5",
@@ -122,8 +125,11 @@ def from_env(env=None):
         s.stripe_secret_key = sec.get("stripe-secret-key", s.stripe_secret_key)
         s.stripe_webhook_secret = sec.get("stripe-webhook-secret", s.stripe_webhook_secret)
         s.anthropic_api_key = sec.get("anthropic-api-key", s.anthropic_api_key)
+        s.support_email = s.support_email or sec.get("support-email", "").strip()
+        s.orders_email = s.orders_email or sec.get("orders-email", "").strip()
         if not env.get("KINSHELF_SITE_URL") and sec.get("site-url"):
             s.site_url = sec["site-url"].rstrip("/")
+    s.orders_email = s.orders_email or s.support_email   # a paid drive must never wait unseen
     if s.payments != "mock":
         if len(s.session_key) < 32 or s.session_key.startswith("dev-only"):
             raise RuntimeError("A real session key (32+ characters) is needed outside local testing")

@@ -41,7 +41,17 @@ def data(tmp_path, monkeypatch):
     monkeypatch.setattr(licensing, "SITE_URL", "")
     monkeypatch.setattr(ai_tags, "URLOPEN", None)
     monkeypatch.setattr(ai_tags, "RUNNER", None)
+    monkeypatch.setattr(ai_tags, "CLOUD_OPEN", True)
     return tmp_path
+
+
+def test_cloud_is_not_offered_until_it_is_open(data, monkeypatch):
+    ai_tags.save_settings({"provider": "cloud"})
+    monkeypatch.setattr(ai_tags, "CLOUD_OPEN", False)
+    st = ai_tags.settings_view()
+    assert st["provider"] == "own_key" and st["providers"] == ["own_key", "files"]
+    with pytest.raises(ValueError):
+        ai_tags.save_settings({"provider": "cloud"})
 
 
 @pytest.fixture()
@@ -466,3 +476,13 @@ def test_ui_three_ways_consent_and_a_run(lib, monkeypatch):
         srv.server_close()
         ai_tags.stop_and_wait()
         srv_mod.STATE.__init__()
+
+
+def test_starting_with_nothing_to_tag_says_so(lib, monkeypatch):
+    monkeypatch.setattr(ai_tags, "URLOPEN", FakeAnthropic())
+    use_own_key()
+    st, _ = run_job(lib)
+    left = lib.conn().execute("SELECT COUNT(*) FROM photo_tags WHERE status='review'").fetchone()[0]
+    assert f"{left:,} waiting" in st["message"]  # the same number the page over there shows
+    st, _ = run_job(lib)
+    assert st["message"] == "Every event already has tags."

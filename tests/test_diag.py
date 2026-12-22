@@ -155,3 +155,25 @@ def test_pages_have_no_developer_words():
                     text = line.split("//")[0] if line.lstrip().startswith("//") else re.sub(r"\s//\s.*$", "", line)
                     m = re.search(r"GitHub|[Cc]hecksum|SHA-?\d|\bcatalog\b|ffmpeg is|Kinshelf|byte.for.byte", text)
                     assert not m, f"{name}:{n} says {m[0]!r}: {line.strip()[:160]}"
+
+
+def test_a_full_or_locked_drive_says_so_when_saving():
+    """The library file's own "disk is full" used to read "Something unexpected went wrong. Try again in a moment."""
+    for raw, says in (("database or disk is full", "enough free space"), ("attempt to write a readonly database", "locked against changes"),
+                      ("disk I/O error", "plugged in"), ("unable to open database file", "plugged in")):
+        assert says in diag.plain(sqlite3.OperationalError(raw)), raw
+    assert "photos are fine" in diag.plain(sqlite3.DatabaseError("database disk image is malformed"))
+
+
+def test_counts_use_the_right_word():
+    assert [diag.n_of(n, "file") for n in (0, 1, 2300)] == ["0 files", "1 file", "2,300 files"]
+    assert diag.n_of(1, "person", "people") == "1 person" and diag.n_of(2, "person", "people") == "2 people"
+
+
+def test_opening_a_drive_locked_against_changes_explains_it(lib, server, monkeypatch):
+    from familyphotos import drives
+
+    d = {**drives.list_drives()[0], "read_only": True}
+    monkeypatch.setattr(drives, "get_drive", lambda vid: d)
+    st, body, _ = call(server, "/api/open", {"volume_id": d["volume_id"]})
+    assert st == 409 and "locked against changes" in json.loads(body)["error"] and "switch" in json.loads(body)["error"]

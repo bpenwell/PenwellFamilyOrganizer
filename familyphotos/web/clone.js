@@ -23,7 +23,7 @@ function cloneFits(t, est) {
 window.clonePanel = async function clonePanel(box) {
   put(box, h('div', { class: 'muted small' }, 'Looking for drives…'));
   const info = await guard(() => api(`/api/clone?archive=${CLONE.archive ? 1 : 0}`));
-  if (!info) return;
+  if (!info) { couldntLoad(box, () => window.clonePanel(box)); return; }
   CLONE.info = info;
   const reload = () => window.clonePanel(box);
   const est = info.estimate;

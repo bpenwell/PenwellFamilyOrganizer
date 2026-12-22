@@ -4,13 +4,7 @@
 // ---------------------------------------------------------------- helpers
 const $ = (sel, el = document) => el.querySelector(sel);
 
-// A small ⓘ that explains something on hover or keyboard focus, so pages can stay short and the photos stay
-// in front. The text is also the title (for screen readers and as a fallback) — keep it to a few sentences.
-function infoTip(text, opts = {}) {
-  return h('span', { class: 'info-tip' + (opts.right ? ' right' : ''), tabindex: 0, role: 'img', 'aria-label': text },
-    h('span', { 'aria-hidden': 'true' }, 'i'),
-    h('span', { class: 'tip-bubble', role: 'tooltip', 'aria-hidden': 'true' }, text));
-}
+// (the small ⓘ that explains something, infoTip, is in manage.js)
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -198,11 +192,13 @@ const mediaSrc = (id, thumb) => {
 let toastTimer;
 // toast(msg) for a note; toast(msg, error) for a problem: it stays longer and has a "Copy error details" button
 function toast(msg, err) {
+  if (err && err.status === 402) return;  // the product key dialog is already saying it (licence.js)
   const t = $('#toast');
   t.textContent = msg;
   t.classList.toggle('has-error', !!err);
   t.classList.remove('has-action');
-  if (err) t.append(' ', copyDetailsButton(err.errorId || null, 'Copy error details'));
+  // the app's own answers ("Type a name.") are not something to report
+  if (err && (err.errorId || !(err.status >= 400 && err.status < 500))) t.append(' ', copyDetailsButton(err.errorId || null, 'Copy error details'));
   t.classList.add('on');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('on'), err ? 12000 : 3500);
@@ -224,8 +220,12 @@ window.addEventListener('unhandledrejection', (e) => {
   console.error(err);
   toast(`Something didn't work: ${err.message || err}`, err instanceof Error ? err : null);
 });
+// a page whose first load failed (the message says why) offers to try again instead of saying "Loading…" for good
+function couldntLoad(el, again) {
+  put(el, h('div', { class: 'panel couldnt-load' }, h('p', {}, 'This page couldn\'t load.'), h('div', { class: 'row' }, h('button', { onclick: again }, 'Try again'))));
+}
 async function guard(fn) {
-  try { return await fn(); } catch (e) { toast(e.message, e); console.error(e); }
+  try { return await fn(); } catch (e) { toast(e.message, e); if (e.status !== 402) console.error(e); }
 }
 
 // Everything needed to find a problem (stack trace, version, jobs, what held the catalog, the log), copied
@@ -269,7 +269,7 @@ function fmtDate(iso, withTime) {
   const [d, t] = iso.split('T');
   const [y, m, day] = d.split('-').map(Number);
   let s = `${MONTHS[m - 1]} ${day}, ${y}`;
-  if (withTime && t && t !== '12:00:00' && t !== '00:00:00') s += ` ${t.slice(0, 5)}`;
+  if (withTime && t && t !== '12:00:00' && t !== '00:00:00') s += `, ${new Date(2000, 0, 1, Number(t.slice(0, 2)), Number(t.slice(3, 5))).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
   return s;
 }
 const SOURCE_LABEL = {
@@ -369,7 +369,12 @@ async function showPicker(fromRoute) {
     libs.length
       ? [h('div', { class: 'muted' }, libs.length === 1 ? 'Your photo library. ' : 'Your photo libraries. ', 'Plug in another drive any time and press ', refresh, '.'),
         h('div', { class: 'drives' }, libs.map(libCard))]
-      : h('div', { class: 'muted' }, 'No photo library on the connected drives yet. Pick the drive with your photos and scan it once. ', refresh),
+      // a library was open here before: its drive is unplugged, and scanning another drive isn't what they want
+      : data.last_volume_id && !data.drives.some((d) => d.volume_id === data.last_volume_id)
+        ? h('div', {}, h('p', {}, h('b', {}, 'The drive with your photos isn\'t plugged in.'), ' Plug it in, wait a few seconds, then press ', refresh, '.'),
+          others.length ? h('p', { class: 'muted small' }, 'Starting with a new drive? Pick it below and scan it once.') : null)
+        : h('div', { class: 'muted' }, others.length ? 'Pick the drive with your photos. The app looks through it once, then you can browse and search. '
+          : 'No drives found. Plug in the drive with your photos, then press ', refresh, others.length ? null : '.'),
     others.length ? [
       libs.length ? h('div', { class: 'row', style: { marginTop: '22px' } }, toggle,
         h('span', { class: 'small muted' }, 'Drives that haven\'t been scanned. Scan one to make it a photo library.')) : null,
@@ -453,13 +458,13 @@ async function scanDialog(d, rescan = false) {
   // "Everything" stays ticked only while every folder is ticked, so the dialog never says two things at once
   boxes.forEach((b) => b.addEventListener('change', () => { all.checked = boxes.every((x) => x.checked); }));
   const body = h('div', {},
-    rescan ? null : h('p', {}, 'The first time the app sees a drive, it reads each photo once to make a small preview and remember its date and place. That makes browsing and searching fast afterwards. It only happens once per drive; later scans just pick up new photos.'),
+    rescan ? null : h('p', {}, 'The app reads each photo once, to make a small preview and note its date and place. Browsing and searching are fast after that.'),
     h('p', { class: 'muted' }, 'The scan only reads your photos and videos. It never moves, renames or changes them.'),
     rescan ? null : [
       h('label', {}, 'Library name'), nameIn,
       h('label', {}, 'Where should tags and previews be kept?'),
-      h('label', { style: { fontWeight: 400 } }, onDrive, ' On this drive, in its own folder (recommended: they travel with the drive)'),
-      h('label', { style: { fontWeight: 400 } }, onPc, ' On this computer only (nothing on the drive is ever changed; best for an original you never want touched)'),
+      h('label', { style: { fontWeight: 400 } }, onDrive, ' On this drive (recommended: they go wherever the drive goes)'),
+      h('label', { style: { fontWeight: 400 } }, onPc, ' On this computer only (nothing is added to the drive)'),
     ],
     h('label', {}, 'Folders to scan'),
     h('div', { class: 'folders' },
@@ -486,7 +491,7 @@ function showScan(d, libName) {
   put(app(), h('div', { class: 'picker' },
     h('h1', {}, `Scanning ${libName || (d && d.library_info && d.library_info.name) || (d ? (d.label || d.letter) : 'drive')}`),
     d ? h('div', { class: 'muted' }, `Drive ${d.letter}${d.label ? ' (' + d.label + ')' : ''}`) : null,
-    h('p', { class: 'muted' }, 'You can leave this open. It is safe to stop and continue later.'),
+    h('p', { class: 'muted' }, 'Leave this window open while it works. You can stop any time and carry on later.'),
     h('div', { class: 'panel' }, label, h('div', { class: 'bar progress' }, bar), cur, h('div', { class: 'row', style: { marginTop: '10px' } }, pause, stop))));
   const tick = async () => {
     const s = await api('/api/scan').catch(() => null);
@@ -529,8 +534,8 @@ function mergePanel() {
     put(sel, others.length ? others.map((d) => h('option', { value: d.volume_id }, `${d.label || d.letter} (${d.letter}) · ${(d.library_info && d.library_info.name) || 'library'}`))
       : h('option', { value: '' }, 'No other drive with a photo library is plugged in'));
   });
-  const describe = (r) => `${r.matched.toLocaleString()} photos found on both drives (${r.unmatched.toLocaleString()} only on the other drive). `
-    + `${r.dry_run ? 'Would copy' : 'Copied'} ${r.tags.toLocaleString()} tags, ${r.stories} stories, ${r.dates} fixed dates, ${r.event_names} event names, ${r.people} people, ${r.places} known places.`;
+  const describe = (r) => `${plural(r.matched, 'photo')} found on both drives (${r.unmatched.toLocaleString()} only on the other drive). `
+    + `${r.dry_run ? 'Would copy' : 'Copied'} ${plural(r.tags, 'tag')}, ${plural(r.stories, 'story', 'stories')}, ${plural(r.dates, 'fixed date')}, ${plural(r.event_names, 'event name')}, ${plural(r.people, 'person', 'people')} and ${plural(r.places, 'known place')}.`;
   const run = async (dry) => {
     if (!sel.value) return toast('Plug in the other drive first.');
     if (!dry && !organizeOn()) return toast('Open your photo library first.');
@@ -576,7 +581,7 @@ function jobRow(j, after) {
     j.memory_note && live ? h('div', { class: 'small warn memory-note' }, j.memory_note) : null,
     j.note && live ? h('div', { class: 'small' }, j.note) : null,
     (j.detail || j.current) && j.detail !== j.memory_note ? h('div', { class: 'small muted', style: { wordBreak: 'break-all' } }, j.detail || j.current) : null,
-    j.message && !live ? h('div', { class: 'small muted' }, j.message) : null,
+    j.message && !live && j.message !== j.detail ? h('div', { class: 'small muted' }, j.message) : null,
     j.state === 'failed' ? copyDetailsButton(j.error_id || null) : null,
     live ? h('div', { class: 'row' },
       j.can_pause ? (j.state === 'paused' ? h('button', { onclick: act('resume') }, 'Resume') : h('button', { onclick: act('pause') }, 'Pause')) : null,
@@ -756,7 +761,9 @@ async function jobsPill() {
     // an import from a phone comes first: someone is holding that phone
     const main = live.find((j) => PHONE_JOBS.includes(j.key)) || live.find((j) => j.state === 'working') || live[0];
     const pct = main.total ? Math.round((main.done / main.total) * 100) : null;
-    el.textContent = paused ? '⏸ Paused' : [live.length === 1 ? main.label : `${live.length} tasks`, pct != null ? `${pct}%` : ''].filter(Boolean).join(' · ');
+    // the label shortens when the header is narrow; the percent always shows
+    if (paused) el.textContent = '⏸ Paused';
+    else put(el, h('span', { class: 'jp-label' }, live.length === 1 ? main.label : `${live.length} tasks`), pct != null ? h('span', {}, `\u00a0· ${pct}%`) : null);
     el.title = live.map((j) => `${j.label}: ${JOB_STATE[j.state] || jobCounts(j)} ${j.state === 'working' ? fmtEta(j.eta_seconds) : ''}`).join('\n');
     el.classList.toggle('paused', paused);
     WORK.job = { label: main.label, done: main.done, total: main.total, eta_seconds: main.state === 'working' ? main.eta_seconds : null, state: paused || (PHONE_JOBS.includes(main.key) && main.state === 'paused') ? 'paused' : main.state, count: live.length,
@@ -782,7 +789,7 @@ async function transcribePanel(box) {
   const live = job && ['working', 'paused', 'waiting', 'stopping'].includes(job.state);
   const intro = h('p', { class: 'muted' }, 'Turns what is said in your videos into text, on this computer (nothing is uploaded), so you can search for "happy birthday" and jump to that moment. The videos themselves are never changed. It can take many hours for old tapes, so pause or stop it any time: what is finished is kept, and it carries on from there next time, even after the app is closed.');
   const facts = h('div', { class: 'small', style: { margin: '6px 0' } },
-    `${s.done.toLocaleString()} of ${s.videos.toLocaleString()} videos done`,
+    `${s.done.toLocaleString()} of ${plural(s.videos, 'video')} done`,
     s.partial ? `, ${s.partial} part way` : '', s.hours_done ? ` · ${s.hours_done} hours of video so far` : '',
     s.lines ? ` · ${s.lines.toLocaleString()} lines of speech` : '',
     s.failed ? ` · ${s.failed} without sound` : '');
@@ -866,7 +873,7 @@ async function transcriptBox(it, video) {
 const TABS = [['photos', 'Photos'], ['videos', 'Videos'], ['manage', 'Manage']];
 const shownTabs = () => TABS.filter(([k]) => k !== 'videos' || typeof window.viewVideos === 'function');
 // Events, People and Review were tabs before 2.1: they still have their own address, but open from Manage
-const UNDER_MANAGE = { events: 'Events', people: 'People', review: 'Review', archive: 'Archive', vault: 'Hidden photos' };
+const UNDER_MANAGE = { events: 'Events', people: 'People', review: 'Check AI suggestions', archive: 'Archive', vault: 'Hidden photos' };
 const tabOf = (view) => (UNDER_MANAGE[view] ? 'manage' : view);
 // Older addresses (bookmarks, Back) for tabs that now live elsewhere
 const OLD_TABS = { dupes: ['manage', 'dupes'], blurry: ['manage', 'blurry'], library: ['manage', 'library'], places: ['people', 'places'] };
@@ -938,7 +945,7 @@ function showLibrary() {
       h('div', { class: 'search' }, search),
       h('nav', { class: 'tabs', id: 'tabs' }, shownTabs().map(([k, label]) =>
         h('button', { class: (tabOf(S.view) === k ? 'on' : '') + (k === 'manage' && updateReady() ? ' shine' : ''), 'data-tab': k, onclick: () => openTab(k) },
-          label, k === 'manage' ? h('span', { id: 'review-count', class: 'tab-badge', title: 'Tags to check in Review', hidden: !reviewCount }, reviewCount ? reviewCount.toLocaleString() : '') : null))),
+          label, k === 'manage' ? h('span', { id: 'review-count', class: 'tab-badge', title: 'AI suggestions to check', hidden: !reviewCount }, reviewCount ? reviewCount.toLocaleString() : '') : null))),
       h('span', { class: 'spacer' }),
       typeof window.luckyButton === 'function' ? window.luckyButton() : null,
       h('button', { class: 'phones-btn', 'data-phones': '1', title: 'Copy new photos from a phone, camera or memory card', 'aria-label': 'Import from phone', onclick: () => typeof window.openPhones === 'function' && window.openPhones() }, '📱 Import', h('span', { class: 'ph-btn-long' }, ' from phone')),
@@ -1026,7 +1033,10 @@ async function searchHome(v) {
   const recent = PREF.get('recent', []);
   put(v, h('main', { class: 'hero' },
     h('h1', { class: 'hero-title' }, S.lib.name || 'Family Photos'),
-    h('div', { class: 'hero-sub muted' }, `${((s.photos || 0) + (s.videos || 0)).toLocaleString()} photos and videos${s.first_year ? `, ${s.first_year} to ${s.last_year}` : ''}`),
+    h('div', { class: 'hero-sub muted' }, (s.photos || 0) + (s.videos || 0)
+      ? `${s.photos === 1 && !s.videos ? '1 photo' : s.videos === 1 && !s.photos ? '1 video' : `${((s.photos || 0) + (s.videos || 0)).toLocaleString()} ${!s.videos ? 'photos' : !s.photos ? 'videos' : 'photos and videos'}`}${!s.first_year ? '' : s.first_year === s.last_year ? `, ${s.first_year}` : `, ${s.first_year} to ${s.last_year}`}`
+      : ['No photos on this drive yet. Import some from a phone, or ',
+        h('button', { class: 'link', onclick: async () => { await api('/api/close', {}); showPicker(); } }, 'choose another drive'), '.']),
     h('div', { class: 'hero-box' }, h('span', { class: 'hero-icon', 'aria-hidden': 'true' }, '⌕'), box),
     h('div', { class: 'hero-actions' },
       h('button', { class: 'primary', onclick: () => box.value.trim() && go(box.value) }, 'Search'),
@@ -1185,7 +1195,7 @@ function renderChips(chips, dym, people) {
   if (pn) add(box, pn);
   if (dym && !pn) {
     // nothing matched as typed: offer a correction, never apply it on our own
-    add(box, h('div', { class: 'dym' }, 'Nothing found. Did you mean ',
+    add(box, h('div', { class: 'dym' }, 'Did you mean ',
       h('button', { class: 'link', onclick: () => { const q = $('header.top input[type=search]'); if (q) q.value = dym.query; S.q = dym.query; refreshPhotos(); } }, dym.query),
       ` (${dym.total.toLocaleString()} ${dym.total === 1 ? 'item' : 'items'})?`));
   }
@@ -1217,7 +1227,7 @@ function renderChips(chips, dym, people) {
     onclick: () => { S.seed = newSeed(); loadPhotos(true); } }, '🔀 Shuffle again') : null;
   const any = S.q || anyFilter();
   add(box, h('span', { class: 'spacer' }), total, order, again,
-    infoTip('Newest and Oldest go by the date each photo was taken. Shuffle deals them out in a random order (Shuffle again for a new one). Favorites first puts your hearted photos on top. This time of year shows photos taken around today\'s date, from every year. Most people first puts the big group photos on top.', { right: true }),
+    infoTip('Newest and Oldest go by the date a photo was taken. This time of year shows photos taken around today\'s date, from every year. Most people first puts the big group photos on top. Shuffle is a random order.'),
     any ? h('button', { class: 'link', onclick: () => { const q = $('header.top input[type=search]'); if (q) q.value = ''; S.q = ''; resetFilterOnly(); refreshPhotos(); } }, 'Clear all') : null);
 }
 // The Photos tab's sort menu: [value, label, what it does]. The server knows the same values (search.PHOTO_SORTS).
@@ -1287,7 +1297,7 @@ function renderGrid(from = 0) {
   }
   box.classList.toggle('selecting', S.selected.size > 0);
   if (!S.items.length) {
-    add(box, h('div', { class: 'empty' }, S.q ? 'Nothing matches that search yet. Try fewer words, or check the chips above to see how it was understood.' : 'No photos here.'));
+    add(box, h('div', { class: 'empty' }, S.q ? 'No photos match that search. Try fewer words, or a name, a place or a year.' : 'No photos here.'));
     renderActionBar();
     return;
   }
@@ -1400,7 +1410,7 @@ function renderActionBar() {
     h('b', {}, `${ids.length} selected`),
     h('button', { onclick: needOrg(() => thisIsDialog(ids)) }, 'This is…'),
     h('button', { onclick: needOrg(() => addTagDialog(ids)) }, 'Add tag'),
-    h('button', { onclick: needOrg(() => setDateDialog(ids)) }, 'Set date'),
+    h('button', { onclick: needOrg(() => fixDateDialog(ids, () => refreshPhotos())) }, 'Fix date'),
     h('button', { title: 'Favorite, normal or low priority: where they come in search results', onclick: () => priorityDialog(ids, () => {
       S.selected.clear(); refreshSelection(); refreshPhotos();
     }) }, '★ Priority…'),
@@ -1454,23 +1464,14 @@ function thisIsDialog(ids, after) {
   const loc = h('input', { type: 'text', placeholder: 'e.g. USA/California/Lake Tahoe (optional)' });
   const cues = h('textarea', { rows: 2, placeholder: 'What makes it recognizable? e.g. blue siding, stone fireplace, dock with a red canoe (optional)' });
   const kind = h('select', {}, h('option', { value: 'place' }, 'A place'), h('option', { value: 'event' }, 'An event'));
-  modal(`These ${ids.length} ${ids.length === 1 ? 'photo is' : 'photos are'}…`,
+  modal(ids.length === 1 ? 'This photo is…' : `These ${ids.length.toLocaleString()} photos are…`,
     h('div', {}, h('label', {}, 'This is'), kind, h('label', {}, 'Name'), name, h('label', {}, 'Where is it (country/state/town)?'), loc,
       h('label', {}, 'How to recognize it'), cues,
       h('p', { class: 'small muted' }, 'Places are saved on this drive with your photos. The next time AI tags run, they help find other photos of the same place.')),
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async () => {
+      if (!name.value.trim()) { toast('Type a name first.'); name.focus(); return; }
       const r = await guard(() => api('/api/this-is', { ids, name: name.value, location: loc.value, cues: cues.value, kind: kind.value }));
-      if (r) { close(); S.tagsCache = null; toast(`Tagged ${r.tagged} as ${r.tag}.`); if (after) after(); else refreshPhotos(); }
-    } }, 'Save')]);
-}
-
-function setDateDialog(ids, after) {
-  const d = h('input', { type: 'text', placeholder: '1987, 1987-07 or 1987-07-04' });
-  modal(`Set the date for ${ids.length} ${ids.length === 1 ? 'photo' : 'photos'}`,
-    h('div', {}, h('label', {}, 'When was it taken?'), d, h('p', { class: 'small muted' }, 'Use just a year if that is all you know.')),
-    (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async () => {
-      const r = await guard(() => api('/api/tags', { ids, date: d.value.trim() }));
-      if (r) { close(); toast('Date saved.'); if (after) after(); else refreshPhotos(); }
+      if (r) { close(); S.tagsCache = null; toast(`Tagged ${plural(r.tagged, 'photo')} as ${r.tag}.`); if (after) after(); else refreshPhotos(); }
     } }, 'Save')]);
 }
 
@@ -1616,6 +1617,11 @@ async function renderViewer() {
     : it.kind === 'video'
     ? h('video', { src: `/media/${it.id}`, controls: true, autoplay: true, poster: it.thumb ? thumbSrc(it.id, it.thumb, true) : null })
     : h('img', { src: it.thumb ? thumbSrc(it.id, it.thumb, true) : '', alt: it.filename });
+  // a file that can't be opened says so, instead of a broken picture or a player that never starts
+  const cantShow = (msg) => { if (media.isConnected) media.replaceWith(h('p', { class: 'vcant' }, msg)); };
+  if (it.kind === 'video') {
+    media.addEventListener('error', () => cantShow('This video can\'t play here. Try opening it from its folder on the drive.'));
+  }
   if (it.kind === 'photo') {
     // The 512 px preview shows at once, already at the size the full photo will have (the catalog knows its
     // width and height), so swapping in the full photo only sharpens it instead of making it jump bigger.
@@ -1625,6 +1631,7 @@ async function renderViewer() {
     const full = new Image();
     full.src = mediaSrc(it.id, it.thumb);
     const swap = () => { media.src = full.src; };
+    full.onerror = () => { if (!it.thumb || !media.naturalWidth) cantShow('This photo can\'t be shown. The file may be damaged, or the drive isn\'t connected.'); };
     (full.decode ? full.decode() : Promise.reject()).then(swap, () => { full.onload = swap; if (full.complete && full.naturalWidth) swap(); });
   }
   prefetchNeighbours();
@@ -1640,7 +1647,12 @@ async function renderViewer() {
   v.classList.toggle('info-off', !PREF.get('vinfo', true));
   if (it.kind === 'photo') addZoom(v.querySelector('.stage'), media);
   const d = await guard(() => api(`/api/photo/${it.id}`));
-  if (!d || vItems()[viewerIdx] !== it) return;
+  if (vItems()[viewerIdx] !== it) return;
+  if (!d) {  // the drive is unplugged, or the photo is gone: don't stay on "Loading…"
+    put(info, h('div', { class: 'vhead' }, h('div', {}, 'The details couldn\'t be loaded.'), closeX()),
+      h('button', { onclick: () => renderViewer() }, 'Try again'));
+    return;
+  }
   if (d.live) addLivePlay(v, it, media);
   const byGroup = {};
   for (const t of d.tags) (byGroup[t.grp] = byGroup[t.grp] || []).push(t);
@@ -1662,24 +1674,24 @@ async function renderViewer() {
     h('dl', {},
       h('dt', {}, 'File'), h('dd', {}, d.filename),
       d.origin && d.origin.orig_path !== d.path ? [h('dt', {}, 'Original'), h('dd', { title: `First recorded ${d.origin.recorded_at}` }, d.origin.orig_path)] : null,
-      h('dt', {}, 'Folder'), h('dd', {}, h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0, textAlign: 'left' }, onclick: () => { closeViewer(); resetFilterOnly(); S.f.folder = d.folder; S.q = ''; showLibrary(); } }, d.folder || '(top of drive)')),
+      d.archived ? null : h('dt', {}, 'Folder'), d.archived ? null : h('dd', {}, h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0, textAlign: 'left' }, onclick: () => { closeViewer(); resetFilterOnly(); S.f.folder = d.folder; S.q = ''; showLibrary(); } }, d.folder || '(top of drive)')),
       d.event || (org && !d.archived) ? [h('dt', {}, 'Event'), h('dd', {}, d.event ? [d.event.name, d.event.place].filter(Boolean).join(' · ') || eventLabel(d.event) : h('span', { class: 'muted' }, 'None'),
         org && !d.archived ? [' ', h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => changeEventDialog([it.id], d, renderViewer) }, d.event ? 'Change…' : 'Add to an event…')] : null)] : null,
       d.camera_model ? [h('dt', {}, 'Camera'), h('dd', {}, [d.camera_make, d.camera_model].filter(Boolean).join(' '))] : null,
       d.width ? [h('dt', {}, 'Size'), h('dd', {}, `${d.width} × ${d.height} · ${fmtBytes(d.size)}`)] : [h('dt', {}, 'Size'), h('dd', {}, fmtBytes(d.size))],
-      d.lat != null ? [h('dt', {}, 'GPS'), h('dd', {}, `${d.lat.toFixed(5)}, ${d.lon.toFixed(5)}`)] : null,
-      d.status !== 'ok' && d.status !== 'archived' ? [h('dt', {}, 'Problem'), h('dd', { class: 'bad' }, d.error || d.status)] : null),
+      d.lat != null ? [h('dt', {}, 'Map location'), h('dd', {}, `${d.lat.toFixed(5)}, ${d.lon.toFixed(5)}`)] : null,
+      d.status !== 'ok' && d.status !== 'archived' ? [h('dt', {}, 'Problem'), h('dd', { class: 'bad' }, d.status === 'damaged' ? 'The file is damaged, so it can\'t be shown.' : 'The file isn\'t where it was on the drive.')] : null),
     GROUPS.filter((g) => byGroup[g]).map((g) => h('div', { style: { margin: '8px 0' } }, h('div', { class: 'small muted' }, g), byGroup[g].map(tagEl))),
     !d.tags.length ? h('div', { class: 'muted small' }, 'No tags yet.') : null,
     org ? h('div', { class: 'row', style: { marginTop: '12px' } },
       h('button', { onclick: () => addTagDialog([it.id], renderViewer) }, 'Add tag'),
       h('button', { onclick: () => thisIsDialog([it.id], renderViewer) }, 'This is…'),
       h('button', { onclick: () => fixDateDialog([it.id], renderViewer) }, 'Fix date'),
-      d.can_crop ? h('button', { onclick: () => {
+      d.can_crop && d.status !== 'damaged' ? h('button', { onclick: () => {
         if (d.view_turns) { toast('This photo is turned for viewing only. Save the rotation to the file first (the button on the photo), then crop.'); return; }
         cropDialog(it, d);
       } }, 'Crop…') : null,
-      d.can_sharpen && !d.sharper_copies.length ? h('button', { onclick: () => sharpenFlow([it.id], renderViewer) }, 'Make a sharper copy') : null,
+      d.can_sharpen && d.status !== 'damaged' && !d.sharper_copies.length ? h('button', { onclick: () => sharpenFlow([it.id], renderViewer) }, 'Make a sharper copy') : null,
       typeof window.hideFlow === 'function' ? h('button', { title: 'Lock it away in the hidden vault, out of every copy of this drive', onclick: () => window.hideFlow([it.id], () => {
         if (viewerList && viewerOnClose) { viewerDrop(it.id); return; }
         closeViewer();
@@ -1708,8 +1720,8 @@ async function renderViewer() {
         : h('div', { class: 'small muted' }, 'No stories yet.'),
       org ? h('button', { style: { marginTop: '6px' }, onclick: () => storyDialog(d, renderViewer) }, 'Add a story') : null),
     d.dupes.length ? h('div', { style: { marginTop: '14px' } }, h('div', { class: 'small muted' }, 'Same file also at'), d.dupes.map((x) => h('div', { class: 'small' }, x.path))) : null,
-    !d.browser_can_show && d.kind === 'video' ? h('p', { class: 'small warn' }, 'This video format may not play in the browser. Open it from the folder instead.') : null);
-  if (it.kind === 'photo' && org && !d.archived) addRotate(v, it, media, d);
+    !d.browser_can_show && d.kind === 'video' ? h('p', { class: 'small warn' }, 'This kind of video may not play here. If it doesn\'t, open it from its folder on the drive.') : null);
+  if (it.kind === 'photo' && org && !d.archived && d.status !== 'damaged') addRotate(v, it, media, d);
   if (typeof viewerFaces === 'function' && it.kind === 'photo') viewerFaces(it, d, info, media);
   if (it.kind === 'photo') similarPanel(it, info);
   if (it.kind === 'video') {
@@ -1863,14 +1875,16 @@ function cropDialog(it, d, start) {
   img.addEventListener('load', place);
   img.src = mediaSrc(it.id, it.thumb);
   let drag = null;
+  let fresh = !start;  // nothing cut yet: a drag anywhere draws the box; afterwards a drag inside it moves it
   const at = (e) => { const r = stage.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))]; };
   stage.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     const p = at(e);
     const hnd = e.target.dataset && e.target.dataset.h;
+    const box0 = box.slice();
     if (hnd) drag = { mode: hnd };
-    else if (e.target === rect) drag = { mode: 'move', from: p, start: box.slice() };
-    else { box = [p[0], p[1], p[0], p[1]]; drag = { mode: 'se' }; }
+    else if (e.target === rect && !fresh) drag = { mode: 'move', from: p, start: box.slice() };
+    else { box = [p[0], p[1], p[0], p[1]]; drag = { mode: 'se', undo: box0 }; }
     stage.setPointerCapture(e.pointerId);
   });
   stage.addEventListener('pointermove', (e) => {
@@ -1891,14 +1905,19 @@ function cropDialog(it, d, start) {
     box = [l, t, r, b];
     place();
   });
-  const end = () => { drag = null; };
+  const end = () => {
+    if (!drag) return;
+    // a click without a drag isn't a new box
+    if (drag.undo && (box[2] - box[0] < 0.02 || box[3] - box[1] < 0.02)) { box = drag.undo; place(); } else fresh = false;
+    drag = null;
+  };
   stage.addEventListener('pointerup', end);
   stage.addEventListener('pointercancel', end);
   const close = modal('Crop this photo', h('div', { class: 'crop' },
-    h('p', { class: 'small muted', style: { marginTop: 0 } }, 'Drag the corners or edges to the edge of the picture itself, or drag across the photo to draw a new box. Everything in the dark area is cut off.'),
+    h('p', { class: 'small muted', style: { marginTop: 0 } }, 'Drag across the photo to draw a box around the part to keep, or pull the corners and edges. Everything in the dark area is cut off.'),
     stage, sizeNote),
   (closeIt) => [h('button', { onclick: closeIt }, 'Cancel'),
-    h('button', { onclick: () => { box = [0, 0, 1, 1]; place(); } }, 'Reset'),
+    h('button', { onclick: () => { box = [0, 0, 1, 1]; fresh = true; place(); } }, 'Reset'),
     h('button', { class: 'primary', onclick: () => {
       if (box[2] - box[0] > 0.995 && box[3] - box[1] > 0.995) { toast('Move a corner or edge in first.'); return; }
       closeIt(); confirmCrop(it, d, img, box);
@@ -1959,7 +1978,7 @@ function storyDialog(d, after, existing) {
   // d: photo detail, or {event: {...}} for an event card
   const opts = [];
   if (d.id) opts.push(['photo', d.path, 'Just this photo']);
-  if (d.event) opts.push(['event', String(d.event.id), `The whole event${d.event.name ? ': ' + d.event.name : ''} (${d.event.photo_count} items)`]);
+  if (d.event) opts.push(['event', String(d.event.id), `The whole event${d.event.name ? ': ' + d.event.name : ''} (${plural(d.event.photo_count, 'item')})`]);
   for (const t of (d.tags || [])) {
     if (t.status === 'rejected') continue;
     if (t.grp === 'People') opts.push(['person', t.name, `${t.name} (shows on every photo of them)`]);
@@ -1984,12 +2003,12 @@ function storyDialog(d, after, existing) {
 
 // ---------------------------------------------------------------- events
 async function viewEvents(v) {
-  const status = h('select', {}, [['', 'All events'], ['untagged', 'Not tagged yet'], ['review', 'Needs a check'], ['tagged', 'Named by AI'], ['confirmed', 'Confirmed']].map(([k, l]) => h('option', { value: k }, l)));
+  const status = h('select', {}, [['', 'All events'], ['untagged', 'No name yet'], ['review', 'Needs a check'], ['tagged', 'Named by AI'], ['confirmed', 'Confirmed']].map(([k, l]) => h('option', { value: k }, l)));
   if (S.eventsStatus) { status.value = S.eventsStatus; S.eventsStatus = null; }  // Manage's "Check event names" step
   const box = h('div', { class: 'events' }, h('div', { class: 'muted' }, 'Loading…'));
   put(v, h('main', { class: 'content' },
     regroupPanel(),
-    h('div', { class: 'row' }, h('h2', { style: { margin: 0 } }, 'Events'), infoTip('Groups of photos from the same folder taken close together. AI tagging names them with the specific place and occasion; you can confirm or fix them.'), status),
+    h('div', { class: 'row' }, h('h2', { style: { margin: 0 } }, 'Events'), infoTip('Groups of photos from the same folder, taken close together. Name them yourself, or let AI tags suggest a name for you to check.'), status),
     h('div', { style: { height: '12px' } }), box));
   const load = async () => {
     const r = await guard(() => api('/api/events' + (status.value ? `?status=${status.value}` : '')));
@@ -2005,17 +2024,17 @@ async function viewEvents(v) {
 function regroupPanel() {
   const box = h('div', { class: 'panel', style: { display: 'none' } });
   const describe = (r) => [
-    h('b', {}, r.applied ? 'Done. ' : `${r.events_split.toLocaleString()} events mix photos from different years, or mix dated photos with ones whose date is only a guess.`),
-    r.applied ? `Split ${r.events_split} events: ${r.photos_moved.toLocaleString()} photos moved into ${r.new_events} new events, which are now on the AI's list to be named.` : '',
+    h('b', {}, r.applied ? 'Done. ' : r.events_split === 1 ? '1 event mixes photos from different years, or photos with known and guessed dates.' : `${r.events_split.toLocaleString()} events mix photos from different years, or photos with known and guessed dates.`),
+    r.applied ? `${plural(r.photos_moved, 'photo')} moved into ${plural(r.new_events, 'new event')}, which the AI can name next.` : '',
     !r.applied ? h('p', { class: 'small' },
-      `Fixing them moves ${r.photos_moved.toLocaleString()} photos into ${r.new_events} new events. The biggest part of each event keeps its name. `
-      + `The moved photos lose the ${r.claude_tags_removed.toLocaleString()} event-wide tags the AI gave the old event (its name, place, occasion or setting), and the AI names the new events next. `
-      + 'Tags you added, tags from the files, and the AI\'s tags for what is in each photo all stay. Events you confirmed are not touched.') : null,
+      `This moves ${plural(r.photos_moved, 'photo')} into ${plural(r.new_events, 'new event')}. The biggest part of each event keeps its name. `
+      + (r.claude_tags_removed ? 'The moved photos lose the name, place and occasion the AI gave the old event. ' : '')
+      + 'Tags you added stay, and events you confirmed aren\'t touched.') : null,
     !r.applied && r.examples.length ? h('ul', { class: 'small' }, r.examples.map((e) => h('li', {}, `${e.event}: keeps ${e.keeps}; splits off ${e.split_off.join(' and ')}`))) : null,
     !r.applied ? h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async () => {
       const done = await guard(() => api('/api/events/regroup', { apply: true }));
       if (done) { put(box, describe(done)); S.tagsCache = null; await refreshLib(); setReviewCount(S.lib.stats.review); }
-    } }, `Fix ${r.events_split} events`)) : null,
+    } }, `Fix ${plural(r.events_split, 'event')}`)) : null,
   ];
   api('/api/events/regroup', { apply: false }).then((r) => {
     if (r.events_split) { put(box, describe(r)); box.style.display = ''; }
@@ -2023,7 +2042,7 @@ function regroupPanel() {
   return box;
 }
 
-const EVENT_STATUS = { untagged: ['Waiting for AI tagging', ' grey'], review: ['Needs a check', ' warnb'], tagged: ['Named by AI', ''], confirmed: ['Confirmed', ' ok'] };
+const EVENT_STATUS = { untagged: ['No name yet', ' grey'], review: ['Needs a check', ' warnb'], tagged: ['Named by AI', ''], confirmed: ['Confirmed', ' ok'] };
 
 function eventCard(e, reload) {
   const open = () => { resetFilterOnly(); S.f.event = e.id; S.q = ''; S.view = 'photos'; showLibrary(); };
@@ -2049,7 +2068,7 @@ function eventCard(e, reload) {
         h('button', { class: 'primary', onclick: async () => {
           if (await guard(() => api('/api/events', { id: e.id, name: name.value, place: place.value }))) {
             Object.assign(e, { name: name.value.trim() || null, place: place.value.trim() || null, status: 'confirmed' });
-            toast('Saved. AI tagging won\'t change this event now.'); S.tagsCache = null; showView();
+            toast('Saved. The AI won\'t change this event\'s name.'); S.tagsCache = null; showView();
           }
         } }, 'Save')));
     name.focus();
@@ -2407,7 +2426,7 @@ async function viewReview(v) {
     h('div', { class: 'row' }, h('h2', { style: { margin: 0 } }, 'Check AI suggestions'),
       infoTip('Keep and Remove are about the tag in each card\'s title, and the buttons at the top of a card act only on the photos it shows. Some right, some wrong? Tick the wrong ones (Shift-click picks a range, Ctrl+A picks the whole card), choose Remove selected, then Keep on the other ones with one more click. Every choice can be undone. Rename… changes a wrong suggestion ("Beach" is really "Lake Tahoe") on the selected photos or on all of them, and can move it to another kind of tag. Click a photo to see it bigger (K keeps, X removes, arrows move on). Your photos are never changed.'),
       h('span', { class: 'spacer' }), h('span', { class: 'muted small' }, 'Show'), filter),
-    h('p', { class: 'muted' }, 'The AI tags most photos by itself. These are the ', counter, ' tags it wasn\'t sure about (under 80% confident).'),
+    r.total ? h('p', { class: 'muted' }, 'The AI tags most photos by itself. It wasn\'t sure about ', counter, r.total === 1 ? ' tag: is it right?' : ' tags: are they right?') : null,
     !r.groups.length ? h('div', { class: 'empty' }, 'All caught up. Nothing to check right now.') : r.groups.map(groupCard)));
 }
 
@@ -2418,7 +2437,7 @@ async function viewPlaces(v, sub) {
   put(v, h('main', { class: 'content', style: { maxWidth: '900px' } },
     sub,
     h('h2', {}, 'Known places'),
-    h('p', { class: 'muted' }, 'Places your family has taught the AI. Select photos and choose "This is…" to add one. AI tagging uses these on every run to recognize the same place in other photos, and the list travels with the drive.'),
+    h('p', { class: 'muted' }, 'Places your family has named. To add one, select photos and choose "This is…". AI tags use the list to recognize the same place in other photos, and it stays on the drive.'),
     !r.places.length ? h('div', { class: 'empty' }, 'No places yet.') : null,
     r.places.map((p) => h('div', { class: 'panel' },
       h('div', { class: 'row' }, h('b', {}, p.name), p.location ? h('span', { class: 'muted' }, p.location.split('/').join(' › ')) : null, h('span', { class: 'spacer' }),
@@ -2479,7 +2498,7 @@ function videoPanel() {
   const line = !p ? 'Video previews are made during each scan.'
     : p.state === 'no-ffmpeg' ? 'This copy of the app can\'t make video previews.'
       : p.state === 'working' ? `Making previews for older videos: ${p.done.toLocaleString()} of ${p.total.toLocaleString()} done.`
-        : `${(p.done || 0).toLocaleString()} previews made${p.failed ? `, ${p.failed} videos couldn't be read` : ''}. New videos get one at each scan.`;
+        : `${plural(p.done || 0, 'preview')} made${p.failed ? `, ${plural(p.failed, 'video')} couldn't be read` : ''}. New videos get one at each scan.`;
   return h('div', { class: 'panel' }, h('p', {}, line),
     p && p.state === 'working' && p.total ? h('div', { class: 'bar' }, h('i', { style: { width: `${Math.round(100 * p.done / p.total)}%` } })) : null,
     h('p', { class: 'muted small' }, 'Previews are the still pictures shown for videos in the grid. They are made in the background on this computer and never change the videos.'));
@@ -2495,14 +2514,14 @@ const TOOLS = [
   ['act', 'dupes', '⧉', 'Duplicates', 'Copies of the same photo, and look-alikes to check.',
     (m) => m.dupes == null ? 'Loading…' : m.dupes ? dupesSummary(m) : 'None found', (el) => viewDuplicates(el), null, 'warn', true],
   ['act', 'blurry', '◌', 'Blurry photos', 'Out-of-focus photos, with AI-sharpened copies.',
-    (m) => m.blurry == null ? 'Loading…' : m.blurry ? `${m.blurry.toLocaleString()} look blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
+    (m) => m.blurry == null ? 'Loading…' : m.blurry ? `${plural(m.blurry, 'looks', 'look')} blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
   ['act', 'dates', '◷', 'Write fixed dates into files', 'So other apps see the dates you fixed.',
     (m) => m.dates == null ? '' : m.dates ? `${m.dates.toLocaleString()} ready to write` : 'Nothing waiting', plain(dateFixPanel), null, 'warn'],
   ['act', 'organize', '▦', 'Sort into folders', 'Put photos and videos into one tidy set of folders, by year, event, person or place. New photos join the same folders.',
     (m) => (typeof window.organizeCardStatus === 'function' ? window.organizeCardStatus(m) : ''), panelOf('organizePanel'),
     () => typeof window.organizePanel === 'function', 'warn'],
   ['act', 'deleted', '⌫', 'Old Deleted folder', 'Files older versions set aside: move them to the Archive.',
-    (m) => m.deleted == null ? '' : m.deleted ? `${m.deleted.toLocaleString()} files waiting` : 'Empty', plain(deletedPanel), null, 'warn'],
+    (m) => m.deleted == null ? '' : m.deleted ? `${plural(m.deleted, 'file')} waiting` : 'Empty', plain(deletedPanel), null, 'warn'],
   ['run', 'phones', '📱', 'Import from phone', 'Copy new photos and videos from an iPhone, Android phone, camera or memory card, by cable or Wi-Fi.',
     () => (typeof window.phonesCardStatus === 'function' ? window.phonesCardStatus() : ''), panelOf('phonesPanel'),
     () => typeof window.phonesPanel === 'function', null, true],
@@ -2512,11 +2531,11 @@ const TOOLS = [
   ['run', 'scan', '⟳', 'Scan for new photos', 'Find photos and videos added to the drive.',
     () => S.lib.last_scan ? `Last scan ${fmtDate(S.lib.last_scan)}` : 'Never scanned', plain(scanPanel)],
   ['run', 'tagging', '✦', 'AI tags', 'Suggest places, occasions and things for each event, so photos are easy to find.',
-    () => S.lib.stats.events_untagged ? `${S.lib.stats.events_untagged.toLocaleString()} events waiting` : 'All events tagged', panelOf('aiTagsPanel'),
+    () => S.lib.stats.events_untagged ? `${plural(S.lib.stats.events_untagged, 'event')} waiting` : 'All events tagged', panelOf('aiTagsPanel'),
     () => typeof window.aiTagsPanel === 'function'],
   ['run', 'faces', '☺', 'Find faces', 'Find faces in new photos, or re-match them using the names you gave and corrected.',
     () => 'Naming happens on the People page', panelOf('facesToolPanel', 'face-tool'), () => typeof window.facesToolPanel === 'function'],
-  ['run', 'transcribe', '♪', 'Tape transcription', 'Turn speech in home videos into searchable text.',
+  ['run', 'transcribe', '♪', 'Speech to text', 'Turn speech in home videos into searchable text.',
     (m) => m.transcribe || '', panelOf('transcribePanel'), () => typeof window.transcribePanel === 'function'],
   ['more', 'jobs', '≡', 'Activity', 'What Hand-Down Drive is working on, and how hard it may work.',
     (m) => m.jobs || '', panelOf('jobsPanel', 'panel jobs'), () => typeof window.jobsPanel === 'function'],
@@ -2620,14 +2639,13 @@ async function fixDateDialog(ids, after) {
   const check = debounce(parse, 200);
   typed.addEventListener('input', check);
   typed.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveTyped(); } });
-  const many = ids.length > 1 ? ` (and ${ids.length - 1} more)` : '';
   let closeIt;
   const save = async (payload) => {
     const r = await guard(() => api('/api/tags', { ids, ...payload }));
     if (!r) return;
     closeIt();
     if (after) after();
-    toastAction('Date fixed. The photo now sorts with the right ones.', 'Undo', async () => {
+    toastAction(ids.length > 1 ? `Date fixed for ${plural(ids.length, 'photo')}.` : 'Date fixed. The photo now sorts with the right ones.', 'Undo', async () => {
       const u = await guard(() => api('/api/datefix/forget', { ids }));
       if (u) { toast('Put the old date back.'); if (after) after(); }
     });
@@ -2645,8 +2663,8 @@ async function fixDateDialog(ids, after) {
       h('div', {}, h('b', {}, fmtDate(x.taken_at, true)), x.reliable ? null : h('span', { class: 'warn small' }, ' (approximate)')),
       h('div', { class: 'small muted' }, `${x.why} · ${x.filename}`)),
     h('button', { onclick: () => save({ date_from: x.id }) }, 'Use this date')));
-  closeIt = modal(`Fix the date${many}`, h('div', { class: 'fd' },
-    h('p', { class: 'small muted' }, `Now: ${fmtDate(sug.photo.taken_at, true)} (from ${SOURCE_LABEL[sug.photo.date_source] || 'unknown'}). The fix is saved right away and can be undone. To also write it into the file, use Manage › Write fixed dates into files.`),
+  closeIt = modal(ids.length > 1 ? `Fix the date of ${plural(ids.length, 'photo')}` : 'Fix the date', h('div', { class: 'fd' },
+    h('p', { class: 'small muted' }, `${ids.length > 1 ? 'All of them get the same date.' : `Now: ${fmtDate(sug.photo.taken_at, true)} (${SOURCE_LABEL[sug.photo.date_source] || 'unknown'}).`} The fix is saved right away and can be undone. To also write it into the file, use Manage › Write fixed dates into files.`),
     h('label', { style: { marginTop: '4px', display: 'block' } }, 'Type the date'), typed, saysAs,
     rows.length ? [h('div', { class: 'small muted', style: { marginTop: '12px' } }, 'Or copy the date from a matching photo'), h('div', { class: 'fd-list' }, rows)] : null),
   (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: saveTyped }, 'Save typed date')]);
@@ -2667,8 +2685,9 @@ function deleteFlow(sets, after, opts = {}) {
   const files = plural(n, 'file');
   modal(`Archive or delete ${files}?`, h('div', { class: 'archive-choice' },
     opts.intro ? h('p', {}, opts.intro) : null,
-    h('p', {}, h('b', {}, 'Archive'), ' sets them aside on this drive. They leave searches and the Photos views, still show up in Similar photos, and Manage › Archive can put them back or delete them later.'),
-    h('p', {}, h('b', {}, 'Delete for good'), ' removes them from the drive. That can\'t be undone.'),
+    h('p', {}, h('b', {}, 'Archive'), n === 1 ? ' sets it aside on this drive, out of searches and the Photos tab. You can put it back any time from Manage › Archive.'
+      : ' sets them aside on this drive, out of searches and the Photos tab. You can put them back any time from Manage › Archive.'),
+    h('p', {}, h('b', {}, 'Delete for good'), ` removes ${n === 1 ? 'it' : 'them'} from the drive. That can't be undone.`),
     kept ? h('p', { class: 'small muted' }, 'Tags, stories and the best date of each one go to the photo kept either way.') : null),
   (close) => [h('button', { onclick: close }, 'Cancel'),
     h('button', { class: 'danger', onclick: () => { close(); deleteForGood(sets, n, after, opts); } }, 'Delete for good…'),
@@ -2680,8 +2699,8 @@ function deleteForGood(sets, n, after, opts = {}) {
   const kept = sets.some((s) => s.keep_id);
   modal(`Delete ${plural(n, 'file')} for good?`, h('div', {},
     opts.intro ? h('p', {}, opts.intro) : null,
-    h('p', {}, 'The files are removed from the drive. This can\'t be undone, and they won\'t be in the Recycle Bin.'),
-    opts.archived ? null : h('p', { class: 'small muted' }, 'To keep a way back, archive them instead.'),
+    h('p', {}, n === 1 ? 'The file is removed from the drive. This can\'t be undone, and it won\'t be in the Recycle Bin.' : 'The files are removed from the drive. This can\'t be undone, and they won\'t be in the Recycle Bin.'),
+    opts.archived ? null : h('p', { class: 'small muted' }, `To keep a way back, archive ${n === 1 ? 'it' : 'them'} instead.`),
     kept ? h('p', { class: 'small muted' }, 'Tags, stories and the best date of each deleted copy move to the photo kept.') : null),
   (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'danger', onclick: async (e) => {
     if (await archiveJob('delete', sets, n, after, e.currentTarget)) close();
@@ -2729,7 +2748,7 @@ function deleteProgress(n, after, action = 'delete') {
     const count = { delete: st.deleted, archive: st.archived, restore: st.restored }[action] || 0;
     toast(`${did} ${plural(count, 'file')}`
       + (action === 'delete' && st.freed ? `, freed ${fmtBytes(st.freed)}` : '')
-      + (action === 'archive' ? '. They\'re in Manage › Archive' : '') + '.'
+      + (action === 'archive' && count ? `. ${count === 1 ? 'It\'s' : 'They\'re'} in Manage › Archive` : '') + '.'
       + (st.errors.length ? ` ${st.errors.length} couldn't be ${done}: ${st.errors[0].error}` : '')
       + (st.state === 'stopped' ? ' Stopped before the end.' : ''));
     if (S.lib && S.lib.stats) refreshLib().catch(() => {});
@@ -2808,7 +2827,7 @@ const dupExtras = (g, keep) => g.items.filter((x) => x.id !== keep && !x.archive
 async function viewDuplicates(v, again) {
   if (!again) { DUP.skipped.clear(); DUP.picked.clear(); DUP.page = 0; put(v, h('main', { class: 'content' }, h('div', { class: 'muted' }, 'Looking for duplicates…'))); }
   const r = await guard(() => api('/api/duplicates?similar=1'));
-  if (!r) return;
+  if (!r) { if (!again) couldntLoad(v, () => viewDuplicates(v)); return; }
   const st = await api('/api/status').catch(() => ({}));
   const looks = st.look_hashes;
   if (!r.tiers[DUP.tier].sets) DUP.tier = ['exact', 'same', 'similar'].find((t) => r.tiers[t].sets) || 'exact';
@@ -2957,7 +2976,7 @@ async function viewBlurry(v, again) {
   if (BL.year) qs.set('year', BL.year);
   if (BL.fine) qs.set('fine', '1');
   const r = await guard(() => api('/api/blurry?' + qs));
-  if (!r) return;
+  if (!r) { if (!again) couldntLoad(v, () => viewBlurry(v)); return; }
   if (!r.items.length && BL.page > 0 && r.total) { BL.page = Math.floor((r.total - 1) / BL.per); return viewBlurry(v, true); }
   const st = await api('/api/status').catch(() => ({}));
   const job = st.sharpness;
@@ -3045,9 +3064,9 @@ async function viewBlurry(v, again) {
   put(v, h('main', { class: 'content blur-view' },
     h('h2', { style: { margin: 0 } }, 'Blurry photos'),
     h('p', { class: 'muted' }, BL.fine
-      ? `${r.total.toLocaleString()} photos the family marked as fine. Put any back if you change your mind.`
+      ? `${plural(r.total, 'photo')} the family marked as fine. Put any back if you change your mind.`
       : r.total
-        ? `${r.total.toLocaleString()} photos look out of focus or shaken. The % says how blurry the sharpest part of each photo is, so a few may be soft on purpose, like a background or fog: mark those as fine. "Show" narrows the list to the easy calls, like photos with a sharper copy elsewhere or with no people in them. Nothing is deleted until you pick photos and confirm.`
+        ? `${plural(r.total, 'photo looks', 'photos look')} out of focus or shaken. The % says how blurry the sharpest part of each photo is, so a few may be soft on purpose, like a background or fog: mark those as fine. "Show" narrows the list to the easy calls, like photos with a sharper copy elsewhere or with no people in them. Nothing is deleted until you pick photos and confirm.`
         : 'No blurry photos found.'),
     job && job.state === 'working' ? h('p', { class: 'small warn' }, `Still checking photos: ${job.done.toLocaleString()} of ${job.total.toLocaleString()}. Come back later for the full list.`) : null,
     r.sharpened_originals && r.sharpened_originals.length ? h('div', { class: 'panel row ai-box' },
@@ -3141,7 +3160,7 @@ async function viewArchive(v, again) {
   put(v, h('main', { class: 'content blur-view archive-view' },
     h('h2', { style: { margin: 0 } }, 'Archive'),
     h('p', { class: 'muted' }, r.total
-      ? `${plural(r.total, 'photo')} set aside on this drive. They don't show in searches, the Photos views or any counts, only here and in a photo's Similar photos and in Duplicates. Put them back where they were, or delete them for good.`
+      ? `${plural(r.total, 'photo')} set aside on this drive. Archived photos stay out of searches and the Photos page. Put them back where they were, or delete them for good.`
       : 'Nothing archived. When you review Duplicates or Blurry photos in Manage, or open a photo, you can archive photos instead of deleting them. They come here.'),
     r.can_change ? null : h('p', { class: 'small warn' }, 'This drive was set up so nothing on it is ever changed. Archived photos can be looked at but not put back or deleted.'),
     disk,
@@ -3162,15 +3181,16 @@ function dateFixPanel() {
     if (r) { toast(r.undone === 1 ? 'Put the old date back.' : `Put the old dates back on ${r.undone.toLocaleString()} photos.`); load(); }
   };
   const load = async () => {
-    const r = await api('/api/datefix').catch(() => null);
+    const r = await api('/api/datefix').catch((e) => { put(box, h('p', { class: 'bad' }, e.message)); return null; });
     if (!r) return;
+    if (window.refreshGuide) window.refreshGuide();  // the bar above says how many are left
     const undoRow = r.runs.length ? h('div', { class: 'fd-runs' }, h('h3', {}, 'Dates already written into files'), r.runs.slice(0, 5).map((x) =>
       h('div', { class: 'fd-run' },
         h('div', { class: 'row small' }, h('b', {}, fmtDate(x.made, true)), h('span', { class: 'muted' }, plural(x.files, 'file')), h('span', { class: 'spacer' }),
           h('button', { onclick: async (e) => {
-            if (!confirm(`Put the ${x.files} files from ${fmtDate(x.made, true)} back exactly as they were? Hand-Down Drive still remembers the fixed dates.`)) return;
+            if (!confirm(`Put the ${plural(x.files, 'file')} from ${fmtDate(x.made, true)} back exactly as before? Hand-Down Drive still remembers the fixed dates.`)) return;
             const u = await busy(e.currentTarget, 'Putting back…', () => guard(() => api('/api/datefix/undo', { run: x.run })));
-            if (u) { toast(`Put back ${u.restored} files${u.errors.length ? `, ${u.errors.length} couldn't be` : ''}.`); load(); }
+            if (u) { toast(`Put back ${plural(u.restored, 'file')}${u.errors.length ? `, ${u.errors.length} couldn't be` : ''}.`); load(); }
           } }, 'Undo this write')),
         x.photos && x.photos.length ? h('div', { class: 'fd-strip' }, x.photos.map((p, i) => pic(p, x.photos, i))) : null))) : null;
     if (!r.count) { put(box, h('p', { class: 'muted' }, 'No fixed dates waiting. When you fix a date in the app, it shows up here so you can check it and write it into the file too.'), undoRow); return; }
@@ -3196,8 +3216,8 @@ function dateFixPanel() {
     }
     put(box, head,
       h('ul', { class: 'small' },
-        h('li', {}, `${r.writes.toLocaleString()} get the date written into the file. The picture itself doesn't change.`),
-        h('li', {}, `${r.renames.toLocaleString()} get a new file name because the old name holds the wrong date. Names without a date stay as they are.`),
+        h('li', {}, `${plural(r.writes, 'file gets', 'files get')} the right date written in. The picture itself doesn't change.`),
+        r.renames ? h('li', {}, `${plural(r.renames, 'file gets', 'files get')} a new name, because the old name holds the wrong date.`) : null,
         h('li', {}, 'A backup of each original is made first, and you can undo the whole batch here afterwards. Tags, stories and duplicates stay linked.')),
       rows,
       h('div', { class: 'row', style: { marginTop: '10px' } },
@@ -3212,7 +3232,7 @@ function dateFixPanel() {
             const x = await busy(e.currentTarget, 'Changing files…', () => guard(() => api('/api/datefix/apply', {})));
             if (!x) return;
             close();
-            toast(`Updated ${x.done} files${x.errors.length ? `; ${x.errors.length} couldn't be changed (${x.errors[0].error})` : ''}.`);
+            toast(`Updated ${plural(x.done, 'file')}${x.errors.length ? `; ${x.errors.length} couldn't be changed (${x.errors[0].error})` : ''}.`);
             load();
           } }, 'Change the files')], 'wide');
         } }, 'Write dates into the files…'),
@@ -3340,7 +3360,7 @@ function compareDialog(orig, copy) {
 function cleanupPanel() {
   const box = h('div', { class: 'panel' }, h('div', { class: 'muted small' }, 'Checking…'));
   const load = async () => {
-    const r = await api('/api/claude/cleanup', {}).catch(() => null);
+    const r = await api('/api/claude/cleanup', {}).catch((e) => { put(box, h('p', { class: 'bad' }, e.message)); return null; });
     if (!r) return;
     const total = r.note_keywords + r.settings_split + r.event_names;
     if (!total) { put(box, h('p', { class: 'muted' }, 'Nothing to tidy. The AI\'s tags all follow the current rules.')); return; }
@@ -3348,8 +3368,8 @@ function cleanupPanel() {
       h('p', {}, 'Early AI tagging runs used older rules. This fixes what they left behind. Tags you or the family added are never touched.'),
       h('ul', {},
         r.note_keywords ? h('li', {}, `Remove ${r.note_keywords.toLocaleString()} remarks used as tags, such as "low value", "blurry" or "near-duplicate of…". They describe the picture rather than what's in it.`) : null,
-        r.settings_split ? h('li', {}, `Split ${r.settings_split.toLocaleString()} joined tags such as "home; school" into separate tags, and send them to Review.`) : null,
-        r.event_names ? h('li', {}, `Take ${r.event_names.toLocaleString()} unsure event names (${r.events} ${r.events === 1 ? "event" : "events"}) off the individual photos, so they stop filling Review. Each event keeps the suggested name, marked "Needs a check" on the Events page.`) : null),
+        r.settings_split ? h('li', {}, `Split ${r.settings_split.toLocaleString()} joined tags such as "home; school" into separate tags, for you to check.`) : null,
+        r.event_names ? h('li', {}, `Take ${r.event_names.toLocaleString()} unsure event names (${r.events} ${r.events === 1 ? "event" : "events"}) off the individual photos, so they stop filling Check AI suggestions. Each event keeps the suggested name, marked "Needs a check" on the Events page.`) : null),
       r.examples.length ? h('details', {}, h('summary', { class: 'small' }, 'Examples'), h('ul', { class: 'small' }, r.examples.map((x) => h('li', {}, x)))) : null,
       h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async (e) => {
         if (!confirm('Apply these fixes to the AI\'s tags?')) return;
@@ -3456,10 +3476,10 @@ function deletedPanel() {
       onClose: load,
     });
     put(box,
-      h('p', { class: 'muted' }, `${r.files.length.toLocaleString()} files (${fmtBytes(total)}) in the Deleted folder older versions used. Click one to see it bigger. Move them into the Archive to see and manage them with the rest, or put them back.`),
+      h('p', { class: 'muted' }, `${plural(r.files.length, 'file')} (${fmtBytes(total)}) in the Deleted folder older versions used. Click one to see it bigger. Move them into the Archive to see and manage them with the rest, or put them back.`),
       h('div', { class: 'row' },
         h('button', { class: 'primary', onclick: async (e) => { const x = await busy(e.currentTarget, 'Moving…', () => guard(() => api('/api/archive/adopt-deleted', {}))); if (x) { toast(`Moved ${plural(x.moved, 'file')} into the Archive.` + (x.errors.length ? ` ${x.errors.length} couldn't be moved: ${x.errors[0].error}` : '')); load(); if (box.closest('.archive-view')) keepScroll(renderView); } } }, 'Move them into the Archive'),
-        h('button', { onclick: async (e) => { const x = await busy(e.currentTarget, 'Restoring…', () => guard(() => api('/api/deleted/restore', { ids: r.files.map((f) => f.id) }))); if (x) { toast(`Put back ${x.restored} files.`); load(); } } }, 'Restore all'),
+        h('button', { onclick: async (e) => { const x = await busy(e.currentTarget, 'Restoring…', () => guard(() => api('/api/deleted/restore', { ids: r.files.map((f) => f.id) }))); if (x) { toast(`Put back ${plural(x.restored, 'file')}.`); load(); } } }, 'Restore all'),
         h('button', { class: 'danger', onclick: () => emptyDeleted(r.files, load) }, 'Empty Deleted for good…'),
         h('span', { class: 'spacer' }), pager()),
       h('div', { class: 'del-grid' }, shown.map((f, k) => h('div', { class: 'del-tile' + (f.present ? '' : ' gone') },
@@ -3477,7 +3497,7 @@ function deletedPanel() {
 
 function emptyDeleted(files, after) {
   // first question
-  modal('Empty the Deleted folder?', h('p', {}, `This removes ${files.length.toLocaleString()} files for good. They will not be in the Windows Recycle Bin and the app can't bring them back.`),
+  modal('Empty the Deleted folder?', h('p', {}, `This removes ${plural(files.length, 'file')} for good. They will not be in the Windows Recycle Bin and the app can't bring them back.`),
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'danger', onclick: () => {
       close();
       // second question: type DELETE
@@ -3486,7 +3506,7 @@ function emptyDeleted(files, after) {
         (close2) => [h('button', { onclick: close2 }, 'Cancel'), h('button', { class: 'danger', onclick: async (e) => {
           if (word.value.trim() !== 'DELETE') { toast('Type DELETE in capitals to confirm.'); return; }
           const r = await busy(e.currentTarget, 'Deleting…', () => guard(() => api('/api/deleted/empty', { confirm: 'DELETE' })));
-          if (r) { close2(); toast(`Removed ${r.removed} files, freed ${fmtBytes(r.freed)}.`); after(); }
+          if (r) { close2(); toast(`Removed ${plural(r.removed, 'file')}, freed ${fmtBytes(r.freed)}.`); after(); }
         } }, 'Delete for good')]);
     } }, 'Continue')]);
 }

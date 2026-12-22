@@ -18,10 +18,27 @@ async function api(path, body) {
   return data;
 }
 
-function close(why) {
+function close(why, kind) {
   token = null; sessionStorage.removeItem("handdowndrive-token");
-  say($("#ask-expired"), why || "", why ? "bad" : "");
+  say($("#ask-expired"), why || "", why ? kind || "bad" : "");
+  say($("#ask-msg"), "");
   show("ask");
+}
+
+// "2026-12-22" -> "December 22, 2026"
+function niceDate(d) {
+  const [y, m, day] = String(d).split("-").map(Number);
+  return y && m && day ? new Date(y, m - 1, day).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }) : d;
+}
+
+// Copy a key. Browsers that refuse the clipboard still get it selected, ready for Ctrl+C.
+async function copyKey(box) {
+  const range = document.createRange();
+  range.selectNodeContents(box);
+  const sel = getSelection();
+  sel.removeAllRanges(); sel.addRange(range);
+  try { await navigator.clipboard.writeText(box.textContent); return true; }
+  catch (err) { try { return document.execCommand("copy"); } catch (e) { return false; } }
 }
 
 function render(a) {
@@ -32,20 +49,22 @@ function render(a) {
   $("#ac-who").textContent = owner
     ? `For ${a.email}. Each key works on ${a.plan ? a.plan.pcs : 2} of your computers.`
     : `For ${a.email}. ${a.plan ? a.plan.owner + " sent you this key." : ""}`;
-  $("#ac-presale").classList.toggle("hidden", !a.presale);
   const keys = a.keys.filter((k) => !k.revoked);
+  $("#ac-presale").classList.toggle("hidden", !a.presale || !keys.length);
+  $("#ac-how").classList.toggle("hidden", !keys.length);
+  if (a.download_url) $("#ac-download").href = a.download_url;
   $("#ac-keys").innerHTML = keys.length ? keys.map((k, i) => `
-      <label>${esc(k.tier)} key · ${esc(k.issued)}</label>
-      <div class="keybox" id="key-${i}">${esc(k.key)}</div>
+      <p class="label">${esc(k.tier)} key · ${esc(niceDate(k.issued))}</p>
+      <div class="keybox" id="key-${i}" tabindex="0" role="textbox" aria-readonly="true" aria-label="Your ${esc(k.tier)} key">${esc(k.key)}</div>
       <div class="keyrow"><button class="btn small" data-copy="key-${i}" data-track="key_copied" data-track-tier="${esc(k.tier)}">Copy key</button><span class="fine" id="copied-${i}" role="status"></span></div>`).join("")
-    : '<p class="fine">No keys on this email yet.</p>';
+    : '<p class="fine">There is no working key on this email. A refunded key stops working.</p>';
   $("#ac-owner").classList.toggle("hidden", !owner || !a.invites_allowed);
   if (owner && a.invites_allowed) {
     $("#ac-count").textContent = `(${a.members.length} of ${a.invites_allowed} sent)`;
     $("#ac-members").innerHTML = a.members.length ? a.members.map((m) => `
       <li><span>${esc(m.email)}</span>
-      <span style="display:flex; gap:8px"><button class="btn small ghost" data-resend="${esc(m.email)}">Send again</button>
-      <button class="btn small ghost" data-remove="${esc(m.email)}">Take back</button></span></li>`).join("")
+      <span style="display:flex; gap:8px"><button class="btn small ghost" data-resend="${esc(m.email)}" aria-label="Send ${esc(m.email)} their key again">Send again</button>
+      <button class="btn small ghost" data-remove="${esc(m.email)}" aria-label="Take back the key from ${esc(m.email)}">Take back</button></span></li>`).join("")
       : '<li class="fine">No family keys sent yet.</li>';
     $("#invite").classList.toggle("hidden", a.members.length >= a.invites_allowed);
   }
@@ -64,8 +83,8 @@ document.addEventListener("click", async (e) => {
   const copy = e.target.closest("[data-copy]");
   if (copy) {
     const n = copy.dataset.copy.split("-")[1];
-    try { await navigator.clipboard.writeText($("#" + copy.dataset.copy).textContent); $("#copied-" + n).textContent = "Copied."; }
-    catch (err) { $("#copied-" + n).textContent = "Select the key and copy it with Ctrl+C."; }
+    $("#copied-" + n).textContent = await copyKey($("#" + copy.dataset.copy)) ? "Copied. Now paste it into Hand-Down Drive."
+      : "The key is selected. Press Ctrl and C to copy it.";
   }
   const resend = e.target.closest("[data-resend]");
   if (resend) {
@@ -82,22 +101,26 @@ document.addEventListener("click", async (e) => {
 
 $("#invite").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const email = $("#iv-email").value;
+  const email = $("#iv-email").value.trim(), go = e.target.querySelector("button");
+  go.disabled = true; say($("#iv-msg"), "Sending…");
   try {
     const a = await api("invites", { email });
     $("#iv-email").value = ""; render(a); say($("#iv-msg"), `Key sent to ${email}.`, "good");
   } catch (err) { say($("#iv-msg"), err.message, "bad"); }
+  go.disabled = false;
 });
 
-$("#signout").addEventListener("click", (e) => { e.preventDefault(); close(); });
-$("#signout-all").addEventListener("click", async (e) => {
-  e.preventDefault();
+$("#signout").addEventListener("click", () => close("Signed out on this computer. Ask for a new link any time.", "good"));
+$("#signout-all").addEventListener("click", async () => {
   if (!confirm("Every link we've emailed you, and this page on any other device, will stop working. Continue?")) return;
-  try { await api("signout", {}); } catch (err) { /* closing anyway */ }
-  close("Signed out everywhere. Ask for a new link any time.");
+  try { await api("signout", {}); } catch (err) {   // don't say it's done when it isn't
+    if (token) say($("#iv-msg"), err.message, "bad");
+    return;
+  }
+  close("Signed out everywhere. Ask for a new link any time.", "good");
 });
 
-(async () => {
+async function open() {
   const link = new URLSearchParams(location.hash.slice(1)).get("link");
   if (link) {
     history.replaceState(null, "", location.pathname);   // keep the link out of history and bookmarks
@@ -109,5 +132,9 @@ $("#signout-all").addEventListener("click", async (e) => {
     return;
   }
   if (!token) { show("ask"); return; }
-  try { render(await api("account")); } catch (e) { close(); }
-})();
+  try { render(await api("account")); }
+  catch (e) { if (token) { show("ask"); say($("#ask-expired"), e.message, "bad"); } }   // no session left: api() already said why
+}
+open();
+// a second emailed link pasted into this same tab only changes the #part, which doesn't reload the page
+window.addEventListener("hashchange", () => { if (location.hash.includes("link=")) open(); });

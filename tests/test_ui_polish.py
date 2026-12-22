@@ -23,6 +23,8 @@ def app_url(env, monkeypatch):  # noqa: F811
     from familyphotos import server as srv_mod
 
     monkeypatch.setenv("FAMILYPHOTOS_NO_UPDATE_CHECK", "1")
+    # A test before this one may have looked for updates and found one: the Manage tab would glow here.
+    monkeypatch.setattr(srv_mod.updater, "UPDATER", srv_mod.updater.Updater())
     d = drives.list_drives()[0]
     lib = Library.create(d["root"], os.path.join(d["root"], drives.LIB_DIR), "Test", d["volume_id"], "drive")
     scan(lib)
@@ -256,7 +258,7 @@ def test_manage_tool_survives_reload_and_back(page):
 def test_old_routes_redirect(page, old, tab, sel):
     page.goto(page.base + f"#/{old}")
     page.wait_for_selector(sel)
-    assert page.locator(f"#tabs button[data-tab={tab}]").get_attribute("class") == "on"
+    assert "on" in page.locator(f"#tabs button[data-tab={tab}]").get_attribute("class").split()  # "shine on" while an update waits
     assert page.locator("#tabs button[data-tab=dupes], #tabs button[data-tab=places]").count() == 0
     assert f"#/{'people' if old == 'places' else tab}" in page.url  # the address shows where the page lives now
     assert not page.errors
@@ -314,12 +316,12 @@ def test_add_a_person_confirms_and_shows_them(page):
     page.wait_for_selector("tr[data-person='Robin Testperson'].just-added")
     page.wait_for_selector("text=Added Robin Testperson.")
     row = page.locator("tr[data-person='Robin Testperson']")
-    assert row.locator("input[placeholder='YYYY-MM-DD']").input_value() == "1990-05-04"
+    assert row.locator("input[aria-label^='Birth date']").input_value() == "1990-05-04"
     # the same name again: told it's there, and the birth date is kept
     page.get_by_label("Name of the person to add").fill("robin testperson")
     page.get_by_label("Name of the person to add").press("Enter")
     page.wait_for_selector("text=Robin Testperson is already in the list below.")
-    assert page.locator("tr[data-person='Robin Testperson'] input[placeholder='YYYY-MM-DD']").input_value() == "1990-05-04"
+    assert page.locator("tr[data-person='Robin Testperson'] input[aria-label^='Birth date']").input_value() == "1990-05-04"
     # nothing typed: says what to do
     page.get_by_label("Name of the person to add").fill("")
     page.locator(".add-person button", has_text="Add").click()
@@ -381,8 +383,8 @@ def test_people_changes_save_by_themselves(page):
     row = page.locator("tr[data-person='Casey Sample']")
     row.wait_for()
     assert not row.locator("button", has_text="Save").count()
-    row.locator("input[placeholder='YYYY-MM-DD']").fill("1984-02-03")
-    row.locator("input[placeholder='YYYY-MM-DD']").press("Tab")  # on to the nicknames box, which keeps focus
+    row.locator("input[aria-label^='Birth date']").fill("1984-02-03")
+    row.locator("input[aria-label^='Birth date']").press("Tab")  # on to the nicknames box, which keeps focus
     row.locator(".save-state", has_text="Saved").wait_for()
     assert page.evaluate("document.activeElement.placeholder") == "nicknames, comma separated"
     page.keyboard.type("Cas")

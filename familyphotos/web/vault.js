@@ -6,11 +6,13 @@ const VAULT = { status: null, picked: new Set(), last: null, sort: 'taken' };
 
 async function vaultStatus() {
   VAULT.status = await apiRaw('/api/vault').catch(() => null);
+  VAULT.asked = Date.now();
   return VAULT.status;
 }
 window.vaultCardStatus = () => {
   const st = VAULT.status;
-  if (!st) { vaultStatus().then(() => { const el = document.querySelector('[data-place="vault"] .tool-status'); if (el) el.textContent = window.vaultCardStatus(); }); return ''; }
+  // no answer (the drive was unplugged): the card stays empty; asking again at once would never end
+  if (!st) { if (Date.now() - (VAULT.asked || 0) > 5000) vaultStatus().then(() => { const el = document.querySelector('[data-place="vault"] .tool-status'); if (el) el.textContent = window.vaultCardStatus(); }); return ''; }
   if (!st.set_up) return 'Not set up';
   return st.unlocked ? `${plural(st.count || 0, 'photo')} hidden · unlocked` : 'Locked';
 };
@@ -70,7 +72,7 @@ function vaultShowRecovery(code, first) {
     const go = h('button', { class: 'primary', disabled: true }, first ? 'Continue' : 'Done');
     ok.addEventListener('change', () => { go.disabled = !ok.checked; });
     const close = modal('Write down your recovery code', h('div', { class: 'vault-form' },
-      h('p', {}, 'If you forget the passcode, this code is the only other way in. It is shown this once.'),
+      h('p', {}, 'If you forget the passcode, this code is the only other way in. It is shown only this once.'),
       h('div', { class: 'recovery-code', tabindex: 0 }, code),
       h('div', { class: 'row' }, h('button', { onclick: async (e) => {
         try { await navigator.clipboard.writeText(code); e.currentTarget.textContent = 'Copied'; } catch (x) { toast('Select the code and press Ctrl+C.'); }

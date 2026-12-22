@@ -71,6 +71,16 @@ def video_thumbnail(ffmpeg: str, src: str, out: str, size: int = 512) -> bool:
     return False
 
 
+def _done_words(found: int, new: int, updated: int) -> str:
+    """What the scan found, in one sentence for the page."""
+    if not found:
+        return "No photos or videos were found here."
+    if not new and not updated:
+        return "All done. Nothing new since the last scan."
+    parts = [f"{n:,} {'file' if n == 1 else 'files'} {what}" for n, what in ((new, "added"), (updated, "updated")) if n]
+    return f"All done: {' and '.join(parts)}."
+
+
 class ScanJob:
     """Runs one scan in a background thread and reports progress."""
 
@@ -264,7 +274,7 @@ class ScanJob:
             c.commit()
             tiles.put_many(tile_batch)
             if self._cancel.is_set():
-                self.state, self.message = "cancelled", "Scan stopped. Run it again to continue where it left off."
+                self.state, self.message = "cancelled", "Scan stopped. What it read so far is ready to browse. To carry on, use Manage › Scan for new photos."
                 return
             self._live_photos(known, seen)
             # files that disappeared since the last scan are marked, never deleted from the catalog
@@ -283,11 +293,11 @@ class ScanJob:
 
             refresh(lib)
             self.state = "done"
-            self.message = f"Scanned {self.found:,} files: {self.new:,} new, {self.updated:,} updated."
+            self.message = _done_words(self.found, self.new, self.updated)
             if self.moved:
                 self.message += f" {self.moved:,} moved or renamed (their tags and stories came along)."
             if inv:
-                self.message += f" Matched {inv['matched']:,} files to your earlier file list."
+                self.message += f" Matched {diag.n_of(inv['matched'], 'file')} to your earlier file list."
         except Exception as e:  # report, don't crash the app
             self.state = "error"
             self.error_id = diag.record("Scan", e)

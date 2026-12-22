@@ -115,6 +115,8 @@ jobs:
               echo "Live: $site" | tee -a "$GITHUB_STEP_SUMMARY"
               code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$site/api/checkout")
               echo "Checkout answers $code (403: waitlist only, 400: on sale)" | tee -a "$GITHUB_STEP_SUMMARY"
+              # the public half of the key pair: what PUBLIC_KEY_HEX in familyphotos/licensing.py has to be
+              curl -s "$site/api/licences/public-key" | tee -a "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
             sleep 30   # CloudFront takes a few minutes the first time

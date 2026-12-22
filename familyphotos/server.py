@@ -158,6 +158,10 @@ def open_library(volume_id: str) -> dict:
         raise ApiError(404, "That drive isn't connected any more. Press Refresh.")
     if not d["library"]:
         return {"needs_scan": True, "drive": d}
+    if d["read_only"] and (d.get("library_info") or {}).get("stored_on") != "computer":
+        raise ApiError(409, "This drive is locked against changes, and Hand-Down Drive has to save a little on it to open "
+                            "your library. Look for a small lock switch on the drive or its adapter, turn it off, "
+                            "plug the drive in again, then press Open.")
     with STATE.lock:
         if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
             raise ApiError(409, "A scan is running. Wait for it to finish or stop it first.")
@@ -1156,7 +1160,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self.headers.get("X-Family-Photos") != "1":
                     raise ApiError(403, "Open Hand-Down Drive to do this.")
                 body = self._body()
-                if not licensing.allowed(path):  # the free Viewer looks; organizing needs a key (licensing.py)
+                if not licensing.allowed(path, body):  # the free Viewer looks; organizing needs a key (licensing.py)
                     return self._json({"error": licensing.NEEDED, "licence_needed": True}, 402)
                 USER_CHANGES[0] += 1  # (and again once it's saved) slow answers kept during jobs are stale now
                 with jobs.user_action(), _bump_after():  # background jobs hold back while the family's change is saved
@@ -1765,8 +1769,11 @@ class Handler(BaseHTTPRequestHandler):
             if not name:
                 raise ApiError(400, "Type a name.")
             bd = (body.get("birth_date") or "").strip()
-            if bd and not re.match(r"^\d{4}(-\d{2}-\d{2})?$", bd):
-                raise ApiError(400, "Birth dates look like 1985-03-21 (or just 1985).")
+            if bd:  # typed the way people write dates: "March 21 1985", 3/21/1985, or just 1985
+                try:
+                    bd = datefix.parse_typed_date(bd)
+                except ValueError:
+                    raise ApiError(400, "Type the birth date like March 21 1985, 3/21/1985 or just 1985.")
             if body.get("add"):
                 parts = people.several_people(name)
                 if parts:  # "Sam and Alex": two people, each added on their own
@@ -2221,8 +2228,9 @@ def _suggest_vocab(lib: Library) -> list[dict]:
         t["count"] += n
         for key in keys:
             nk = search._norm(key)
-            if nk and nk not in t["keys"]:
-                t["keys"].append(nk)
+            for k2 in (nk, search._fold(nk)):  # "jose" completes José too
+                if k2 and k2 not in t["keys"]:
+                    t["keys"].append(k2)
 
     rows = c.execute(
         "SELECT t.grp, t.name, COUNT(pt.photo_id) n, p.aliases FROM tags t"
@@ -2257,6 +2265,16 @@ def _suggest_vocab(lib: Library) -> list[dict]:
     return list(terms.values())
 
 
+def _without_overlap(head: str, label: str) -> str:
+    """The words typed before a suggestion, less the ones the suggestion starts with ("Grandpa" + "Grandpa Walt")."""
+    words = head.split()
+    starts = search._norm(label).split()
+    for k in range(min(len(words), len(starts)), 0, -1):
+        if [search._norm(w) for w in words[-k:]] == starts[:k]:
+            return " ".join(words[:-k])
+    return head
+
+
 def suggest_terms(lib: Library, q: str, limit: int = 8) -> list[dict]:
     """Complete the word (or words) being typed: "Alex bas" -> "Alex baseball". Ranked by photo count."""
     if not q.strip() or q[-1].isspace():
@@ -2286,7 +2304,7 @@ def suggest_terms(lib: Library, q: str, limit: int = 8) -> list[dict]:
             found.append((best, -t["count"], t["label"].lower(), t))
         found.sort(key=lambda x: x[:3])
         for _, _, _, t in found:
-            query = (head + " " + t["label"]).strip()
+            query = (_without_overlap(head, t["label"]) + " " + t["label"]).strip()
             if query.lower() in seen or search._norm(query) == search._norm(q):
                 continue
             seen.add(query.lower())
@@ -2327,7 +2345,7 @@ def on_this_day(lib: Library, params: dict) -> dict:
 
     def find(window: int) -> list:
         groups = []
-        for y in range(last, first - 1, -1):
+        for y in range(last, first - 1, -1):  # (a photo kept in several folders shows once: GROUP BY)
             try:
                 mid = _dt.date(y, month, day)
             except ValueError:  # 29 February in a non-leap year
@@ -2335,10 +2353,11 @@ def on_this_day(lib: Library, params: dict) -> dict:
             start = (mid - _dt.timedelta(days=window)).isoformat()
             end = (mid + _dt.timedelta(days=window + 1)).isoformat()
             rows = c.execute(
-                "SELECT p.id, p.thumb, p.filename, p.taken_at, p.kind, p.date_source, p.width, p.height, p.view_turns FROM photos p"
+                "SELECT p.id, p.thumb, p.filename, p.taken_at, p.kind, p.date_source, p.width, p.height, p.view_turns"
+                " FROM photos p"
                 " WHERE p.taken_at >= ? AND p.taken_at < ? AND p.status NOT IN ('missing','archived')"
-                " AND COALESCE(p.date_source, '') NOT IN ('folder', 'suspect', 'file')"
-                " ORDER BY p.taken_at LIMIT ?",
+                " AND COALESCE(p.date_source, '') NOT IN ('folder', 'suspect', 'file') AND p.thumb IS NOT NULL"
+                " GROUP BY COALESCE(p.quick_hash, p.id) ORDER BY p.taken_at LIMIT ?",
                 (start, end, per_year),
             ).fetchall()
             if rows:

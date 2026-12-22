@@ -447,6 +447,9 @@ def read_metadata(abs_path: str, rel_path: str) -> dict:
     except OSError:
         pass
 
+    # a camera whose clock ran ahead: nobody took a photo in 2099 (two days' leeway for time zones)
+    latest = (datetime.now() + timedelta(days=2)).isoformat(timespec="seconds")
+    candidates = {k: v for k, v in candidates.items() if v <= latest}
     for src in DATE_SOURCES:
         if src in candidates:
             info["taken_at"], info["date_source"] = candidates[src], src

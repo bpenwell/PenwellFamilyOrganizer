@@ -1,6 +1,6 @@
 # Hand-Down Drive website
 
-The marketing and pre-order site for Hand-Down Drive, with its small backend: checkout, licence keys and
+The marketing and purchase site for Hand-Down Drive, with its small backend: checkout, licence keys and
 family keys. It lives in this repo for now and is self-contained (`website/` + `infra/`), so it can move
 to its own repositories later. It does not touch the desktop app.
 
@@ -10,7 +10,7 @@ to its own repositories later. It does not touch the desktop app.
 
 * `false` (now): every buy and download button on the site joins the waitlist, and `POST /api/checkout` answers 403, so no
   payment page can open. Prices, plans and drives still show. Anything other than `true` counts as `false`.
-* `true`: the pre-order, drive and download buttons come back. Change that one line, merge, and the deploy does the rest.
+* `true`: the buy, drive and download buttons come back. Change that one line, merge, and the deploy does the rest.
 
 `python website/dev_server.py --on-sale` shows the launched site on your computer without changing the file.
 Refunds, the keys page and keys made with `issue_key.py` work either way. In `site/index.html`, parts marked `when-wait` show before
@@ -25,7 +25,7 @@ python website/dev_server.py --reset    # start over with no orders, keys or ema
 
 Python 3.10+ and nothing to install. Local test mode is fully offline:
 
-* **Payments are fake** (start with `--on-sale` to see them while the site is waitlist only). "Pre-order" goes to a pretend checkout page (`mock-checkout.html`) instead of Stripe.
+* **Payments are fake** (start with `--on-sale` to see them while the site is waitlist only). "Buy" goes to a pretend checkout page (`mock-checkout.html`) instead of Stripe.
 * **Emails are fake.** They're printed in the terminal and shown at http://localhost:8080/dev-inbox.html,
   with working links.
 * **Orders and keys** are kept in `website/.local/store.json`, and keys are signed with a test key made on
@@ -53,14 +53,14 @@ two products too (`kinshelf_personal`, `kinshelf_family`; see [PRODUCTION.md](PR
 All prices and seat counts are in [`backend/tiers.json`](backend/tiers.json). The page, the checkout
 and the invite limits read that file, so a price change is a one-line edit.
 
-| id | name | pre-order price | price after launch | keys |
-| --- | --- | --- | --- | --- |
-| (none) | Viewer | free | free | none needed |
-| personal | Personal | $39 | $49 | 1 (2 PCs) |
-| family | Family | $69 | $89 | 5: the buyer + 4 family (2 PCs each) |
+| id | name | price | keys |
+| --- | --- | --- | --- |
+| (none) | Viewer | free | none needed |
+| personal | Personal | $39 | 1 (2 PCs) |
+| family | Family | $69 | 5: the buyer + 4 family (2 PCs each) |
 
-`"presale": true` shows the pre-order note and "launch price" labels; set it to `false` at launch and set
-`price_cents` to the list price. Anyone can browse a drive with the free Viewer; a key is for organizing.
+`"presale"` stays `false`: selling starts with a working paid app, not with pre-orders (`true` turns the pre-order
+wording in the emails and on the keys page back on). Anyone can browse a drive with the free Viewer; a key is for organizing.
 The reasoning is in the market research doc (Hand-Down Drive market feasibility).
 
 ## Waitlists
@@ -149,11 +149,11 @@ send nothing. Page addresses lose their `#fragment` and every query value except
 | `$pageview`, `$pageleave` | every page | address (cleaned), referrer, campaign tags |
 | `waitlist_opened` | a waitlist button (email box opens) | `platform`, `wants` |
 | `waitlist_joined` | server, someone new joined a list | `platform`, `wants` |
-| `cta_clicked` | hero and nav Pre-order / Join the waitlist buttons | `cta` |
+| `cta_clicked` | hero and nav Get your key / Join the waitlist buttons | `cta` |
 | `download_clicked` | free Viewer links | `where` |
 | `pricing_viewed` | price section scrolled into view (once a page view) | `presale`, `waitlist` |
 | `faq_opened` | a question opened | `question` |
-| `checkout_opened` | a plan's Pre-order button (email box opens) | `tier`, `value`, `currency` |
+| `checkout_opened` | a plan's Buy button (email box opens) | `tier`, `value`, `currency` |
 | `checkout_started` | the order is made and payment opens | `tier`, `value`, `currency`, `payments` |
 | `checkout_failed` | checkout answered with an error | `tier`, `error` |
 | `purchase_completed` | thank-you page once the order is paid (once per order) | `tier`, `revenue`, `currency` |
@@ -177,6 +177,7 @@ The webhook (`/api/stripe/webhook`, checked with `Stripe-Signature`: HMAC-SHA256
 | `checkout.session.completed` (paid) / `checkout.session.async_payment_succeeded` | the order is fulfilled once: licence key + keys-page link by email; the email typed on Stripe's page wins |
 | `charge.refunded` (full refund) | that order's key is revoked, a refund email goes out; if it was the buyer's last key, the family keys they gave are revoked too |
 | `charge.dispute.closed` (lost) | same as a refund, without the email |
+| any event, when an email can't be sent | answers 500, so Stripe sends the event again later; only the emails still missing (`emails_left` on the order) are tried, the key is made once |
 | anything else, or the other mode (test vs live) | acknowledged and ignored |
 
 Settings (environment variables; secrets come from SSM in AWS):
@@ -187,7 +188,8 @@ Settings (environment variables; secrets come from SSM in AWS):
 | `STRIPE_SECRET_KEY` | `sk_test_…` / `sk_live_…`, or a restricted key with Checkout Sessions write. SSM: `<prefix>/stripe-secret-key` |
 | `STRIPE_WEBHOOK_SECRET` | `whsec_…` of the webhook endpoint. SSM: `<prefix>/stripe-webhook-secret` |
 | `STRIPE_PRODUCTS` | only the ones that differ from the defaults `personal=kinshelf_personal,family=kinshelf_family,drive-2tb=handdown_drive_2tb,drive-4tb=handdown_drive_4tb` |
-| `KINSHELF_ORDERS_EMAIL` | who sets up and ships drives: gets one email per paid drive order, with the address |
+| `KINSHELF_SUPPORT_EMAIL` | where replies to our emails go (Reply-To); every email invites a reply and the sending address has no mailbox. The stack sets it from `supportEmail` in `infra/cdk.json`; SSM: `<prefix>/support-email` |
+| `KINSHELF_ORDERS_EMAIL` | who sets up and ships drives: gets one email per paid drive order, with the address, and a DON'T SHIP one if it's refunded. SSM: `<prefix>/orders-email`; the support email if unset |
 | `STRIPE_AUTOMATIC_TAX` | `1` to add sales tax / VAT with Stripe Tax (needs a tax registration first) |
 | `STRIPE_PROMO_CODES` | `1` to show "Add promotion code" on Stripe's page |
 
