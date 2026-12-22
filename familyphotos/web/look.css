@@ -228,8 +228,8 @@ details.more-tools .tool-icon { width: 36px; height: 36px; font-size: 16px; }
 .viewer.info-off .stage .close.m-only:hover { background: var(--accent); border-color: var(--accent); }
 .viewer.info-off .vinfo-toggle { right: 58px; }
 @media (max-width: 800px) { .viewer .vinfo-toggle { display: none; } }
-.viewer .nav { width: 46px; height: 46px; border-radius: 50%; font-size: 26px; line-height: 1; background: rgba(246,233,210,.1); border: 1px solid rgba(246,233,210,.2);
-  backdrop-filter: blur(6px); color: #f6e9d2; opacity: .75; }
+.viewer .nav { width: 46px; height: 46px; border-radius: 50%; font-size: 26px; line-height: 1; background: rgba(28,18,10,.55); border: 1px solid rgba(246,233,210,.35);
+  backdrop-filter: blur(6px); color: #f6e9d2; opacity: .85; }  /* dark, so the arrows show on a white page or a bright photo too */
 .viewer .nav:hover { opacity: 1; background: var(--accent); border-color: var(--accent); color: #fff7ea; }
 .viewer .info { background: linear-gradient(180deg, #24180f, #1a110b); border-left: 3px solid var(--accent); color: #f2e5cd; }
 .viewer .info h2 { font-family: var(--serif); font-size: 21px; }
@@ -288,11 +288,3 @@ button.tool-card.shine { border: 2px solid var(--accent); }
   margin: 0 4px; vertical-align: middle; border-radius: 50%; border: 1.5px solid var(--line-strong); color: var(--muted); background: var(--card);
   font: italic 700 11px/1 var(--serif); cursor: help; }
 .info-tip:hover, .info-tip:focus-visible { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); outline: none; }
-.info-tip .tip-bubble { position: absolute; z-index: 40; top: calc(100% + 8px); left: -10px; width: max-content; max-width: min(360px, 80vw);
-  padding: 10px 12px; border-radius: 4px; background: var(--wood); color: var(--wood-ink); border-top: 3px solid var(--accent);
-  box-shadow: 0 12px 30px -8px rgba(20,10,4,.6); font: 400 13px/1.45 "Segoe UI", system-ui, sans-serif; letter-spacing: 0; text-align: left;
-  text-transform: none; white-space: normal; opacity: 0; visibility: hidden; transform: translateY(-3px); pointer-events: none;
-  transition: opacity .12s ease, transform .12s ease, visibility 0s linear .12s; }
-.info-tip.right .tip-bubble { left: auto; right: -10px; }
-.info-tip:hover .tip-bubble, .info-tip:focus .tip-bubble { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
-@media (prefers-reduced-motion: reduce) { .info-tip .tip-bubble { transition: none; } }

@@ -45,7 +45,7 @@
             return h('div', { class: 'home-year' },
               h('div', { class: 'home-yh' },
                 h('span', {}, `${ago} year${ago === 1 ? '' : 's'} ago · ${g.year}`),
-                h('button', { class: 'link small', onclick: () => seeYear(g.year) }, 'See all')),
+                h('button', { class: 'link small', onclick: () => seeYear(g.year) }, `All of ${g.year}`)),
               row);
           })));
         return;

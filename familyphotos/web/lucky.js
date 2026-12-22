@@ -3,7 +3,7 @@
    shuffle on its own, F to make it a favorite, D to see the whole day. Can be narrowed to one person, one
    decade or the favorites. Also "A day from the past" on the search home page.
    Loaded after app.js and uses its helpers ($, h, put, add, api, apiRaw, toast, thumbSrc, mediaSrc,
-   openViewerList, MONTHS, PREF). Read-only apart from the favorite heart (/api/priority). */
+   openViewerList, MONTHS, PREF). Read-only apart from the favorite star (/api/priority). */
 (function () {
   const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const SHUFFLE_MS = 7000;
@@ -96,7 +96,7 @@
     stage.querySelectorAll('.lk-img').forEach((x) => x.remove());
     put($('.lk-cap', L.el), h('div', { class: 'lk-empty' },
       h('div', { class: 'lk-date' }, 'No photos fit'),
-      h('div', { class: 'lk-ago' }, L.filt.who || L.filt.decade || L.filt.fav ? 'Try "Anyone" and "Any time" above.' : 'Scan a folder of photos first.')));
+      h('div', { class: 'lk-ago' }, L.filt.who || L.filt.decade || L.filt.fav ? 'Try "Anyone" and "Any time" above.' : 'Scan a drive with photos first.')));
     setPlaying(false);
   }
 
@@ -138,7 +138,7 @@
     heart.classList.toggle('on', fav);
     heart.setAttribute('aria-pressed', fav ? 'true' : 'false');
     heart.title = fav ? 'A favorite. Click to make it a normal photo again (F)' : 'Make it a favorite: favorites come first in searches and turn up more often here (F)';
-    put(heart, fav ? '♥' : '♡', h('span', { class: 'lk-lbl' }, fav ? ' Favorite' : ' Favorite'));
+    put(heart, fav ? '★' : '☆', h('span', { class: 'lk-lbl' }, fav ? ' Favorite' : ' Favorite'));
     const dayBtn = $('.lk-day', L.el);
     dayBtn.hidden = !(r.same_day > 1);
     put(dayBtn, '▦', h('span', { class: 'lk-lbl' }, ` The whole day (${r.same_day})`));
@@ -155,7 +155,7 @@
     r.photo.priority = want === 'favorite' ? 1 : 0;
     caption(r);
     if (want === 'favorite') {
-      const burst = h('div', { class: 'lk-burst', 'aria-hidden': 'true' }, '♥');
+      const burst = h('div', { class: 'lk-burst', 'aria-hidden': 'true' }, '★');
       $('.lk-stage', L.el).append(burst);
       setTimeout(() => burst.remove(), 900);
       toast('Saved as a favorite. It comes first in searches.');
@@ -223,7 +223,7 @@
     fav.addEventListener('change', change);
     return h('div', { class: 'lk-filters' },
       o.people.length ? who : null, o.decades.length > 1 ? dec : null,
-      o.favorites ? h('label', { class: 'lk-check', title: `Only the ${o.favorites.toLocaleString()} photos marked as favorites` }, fav, ' ♥ Favorites only') : null);
+      o.favorites ? h('label', { class: 'lk-check', title: `Only the ${o.favorites.toLocaleString()} photos marked as favorites` }, fav, ' ★ Favorites only') : null);
   }
 
   function onKey(e) {
@@ -275,7 +275,7 @@
           btn('lk-back', 'Back', 'The one before (←)', back, '‹'),
           h('button', { class: 'lk-btn lk-go primary', title: 'Another random photo (Space)', onclick: (e) => { e.currentTarget.blur(); another(); } }, '🎲 Another one'),
           btn('lk-play', 'Shuffle play', '', () => setPlaying(!L.playing), '▶'),
-          btn('lk-fav', 'Favorite', '', toggleFav, '♡'),
+          btn('lk-fav', 'Favorite', '', toggleFav, '☆'),
           btn('lk-day', 'The whole day', 'Every photo from that day, in the viewer (D)', wholeDay, '▦'),
           btn('lk-open', 'Details', 'Open it in the viewer: tags, date, people, map (I)', openHere, 'ⓘ'))));
     document.body.append(L.el);
@@ -285,7 +285,16 @@
     another();
     try {
       L.opts = await apiRaw('/api/lucky/options');
-      if (L.el) put(filtBox, filters());
+      if (!L.el) return;
+      // a choice kept from another day or another drive that nothing here fits any more (the last favorite was
+      // un-starred, the person isn't on this drive) has no box to turn it off: drop it and pick again
+      const o = L.opts, f = L.filt;
+      const keep = { who: o.people.some((p) => p.name === f.who) ? f.who : '',
+        decade: o.decades.length > 1 && o.decades.some((d) => String(d) === String(f.decade)) ? f.decade : '', fav: !!(f.fav && o.favorites) };
+      const gone = (f.who && !keep.who) || (f.decade && !keep.decade) || (f.fav && !keep.fav);
+      if (gone && !filt) { L.filt = keep; PREF.set('lucky', keep); L.next = null; }
+      put(filtBox, filters());
+      if (gone && !filt) { while (L.busy) await new Promise((r) => setTimeout(r, 30)); if (L.el) { L.shown = []; L.at = -1; another(); } }
     } catch (e) { /* the page works without the choices */ }
   };
 
