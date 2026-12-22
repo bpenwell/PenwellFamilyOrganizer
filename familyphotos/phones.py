@@ -1914,12 +1914,12 @@ class WifiReceiver:
             self.server.server_close()
         except Exception:  # noqa: BLE001
             pass
+        clean_staging(self.staging)  # half-sent files: the phone still has them
         with self.lock:  # the finished line in Activity: how many came in all together
             self.ctl.unit, self.ctl.note = "files", ""
             self.ctl.total = self.ctl.done = self.added + self.dupes
         self.ctl.finish("done" if reason in ("finished", "closed", "idle") else "stopped",
                         f"Received {self.added:,} photos and videos")
-        clean_staging(self.staging)  # half-sent files: the phone still has them
         self.lib.release()
         if self.on_stop is not None:
             try:
