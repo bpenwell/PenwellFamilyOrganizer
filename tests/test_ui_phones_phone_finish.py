@@ -94,7 +94,7 @@ def test_all_sent_then_more_then_done(page, opened, tmp_path):  # noqa: F811
     # Send more opens the same picker, on the sending view; giving up comes back here
     with ph.expect_file_chooser() as chooser:
         ph.click("#fin-more")
-    assert ph.is_visible("#waiting") and ph.is_visible("h1") and not ph.is_visible("#alldone")
+    assert ph.is_visible("#waiting") and ph.is_visible("#wait-step") and not ph.is_visible("#alldone")
     assert not ph.is_visible("#progress")  # not the last batch's full bar
     page.wait_for_selector(".ph-phone[data-phase=choosing]", timeout=10000)
     ph.evaluate("document.getElementById('file').dispatchEvent(new Event('cancel'))")
@@ -180,7 +180,7 @@ def test_computer_stopped(opened, tmp_path):
     ph.set_input_files("#file", photos(tmp_path, 12))
     finish_only(ph)
     assert text(ph, "#fin-title").startswith("Stopped: ")
-    assert "stopped receiving" in text(ph, "#fin-line") and "scan the code" in text(ph, "#fin-line")
+    assert "stopped receiving" in text(ph, "#fin-line") and "scan the new code" in text(ph, "#fin-line")
     assert ph.locator("#alldone button:visible").all_inner_texts() == ["Done"]  # trying again can't work
     shot(ph, "stopped")
 

@@ -1,0 +1,109 @@
+"""The LocalSend app in a browser: the iPhone's way in on both screens, the question at the computer, and its progress."""
+import os
+
+from .test_app import env  # noqa: F401
+from .test_localsend import App, _photos, _until
+from .test_ui_phones import page  # noqa: F401
+from .test_ui_phones_edges import pair  # noqa: F401
+
+SHOTS = os.environ.get("KINSHELF_SHOTS", "")
+
+
+def _shot(page, name):  # noqa: F811
+    if SHOTS:
+        page.screenshot(path=os.path.join(SHOTS, name + ".png"), full_page=True)
+
+
+def _open(page):  # noqa: F811
+    from familyphotos import server as srv_mod
+
+    page.click(".tool-card[data-tool=phones]")
+    page.wait_for_selector(".ph-qr")
+    return srv_mod.STATE.wifi
+
+
+def _send(app, paths):
+    """What LocalSend does once photos are picked and the computer is tapped, in the background."""
+    import threading
+
+    out = {}
+
+    def go():
+        out["status"], got = app.prepare(paths)
+        if out["status"] == 200:
+            out["sent"] = [app.upload(got, fid)[0] for fid in got["files"]]
+
+    t = threading.Thread(target=go, daemon=True)
+    t.start()
+    return t, out
+
+
+def test_iphone_steps_come_first_and_a_scanned_phone_just_sends(pair, tmp_path):  # noqa: F811
+    page, phone, rx = pair  # noqa: F811
+    assert "LocalSend" in page.inner_text(".ph-app h3") and page.is_visible(".ph-qr")
+    assert phone.get_attribute("#ls-get", "href").startswith("https://apps.apple.com/")
+    assert phone.locator("#ls-card").bounding_box()["y"] < phone.locator("#pick").bounding_box()["y"]
+    app = App(rx)
+    app.post("register", app.info)
+    page.wait_for_selector(".ph-near:visible")
+    _shot(page, "pc-localsend")
+    _shot(phone, "phone-localsend")
+    t, out = _send(app, _photos(tmp_path, 3))
+    t.join(20)
+    assert out == {"status": 200, "sent": [200, 200, 200]}  # it opened the page from the code, so nobody was asked
+    page.wait_for_selector(".ph-finale", timeout=20000)
+    assert "3" in page.inner_text(".ph-finale")
+    _shot(page, "pc-localsend-done")
+
+
+def test_picking_in_safari_puts_the_app_card_away(pair, tmp_path):  # noqa: F811
+    _, phone, rx = pair
+    phone.set_input_files("#file", _photos(tmp_path, 2))
+    phone.wait_for_selector("body.over #fin-title", timeout=15000)
+    assert not phone.is_visible("#ls-card") and not phone.is_visible("#ls-or") and rx.added == 2
+
+
+def test_an_unknown_phone_is_let_in_at_the_computer(page, tmp_path):  # noqa: F811
+    rx = _open(page)
+    t, out = _send(App(rx), _photos(tmp_path, 2))
+    page.wait_for_selector(".ph-ask")
+    assert "wants to send 2 photos and videos" in page.inner_text(".ph-ask")
+    _shot(page, "pc-localsend-ask")
+    page.click(".ph-let-in")
+    t.join(20)
+    assert out["sent"] == [200, 200]
+    page.wait_for_selector(".ph-finale", timeout=20000)
+    assert not page.errors, page.errors
+
+
+def test_no_means_no_and_the_question_goes_away(page, tmp_path):  # noqa: F811
+    rx = _open(page)
+    t, out = _send(App(rx), _photos(tmp_path, 1))
+    page.click(".ph-keep-out")
+    t.join(20)
+    assert out == {"status": 403} and rx.added == 0
+    page.wait_for_selector(".ph-ask", state="detached")
+    assert page.is_visible(".ph-qr")
+
+
+def test_away_from_the_import_page_the_bottom_bar_says_a_phone_is_waiting(page, tmp_path):  # noqa: F811
+    rx = _open(page)
+    page.evaluate("history.back()")
+    page.wait_for_selector(".ph-qr", state="detached")
+    t, out = _send(App(rx), _photos(tmp_path, 1))
+    page.wait_for_selector("#workbar.on .wb-text:has-text('let it in')", timeout=12000)
+    page.click(".wb-import")
+    page.click(".ph-let-in")
+    t.join(20)
+    assert out["sent"] == [200]
+
+
+def test_a_stopped_transfer_says_how_to_go_on_in_the_app(pair, tmp_path):  # noqa: F811
+    page, _, rx = pair  # noqa: F811
+    app = App(rx)
+    _, got = app.prepare(_photos(tmp_path, 3))
+    assert app.upload(got, "id0")[0] == 200
+    app.post(f"cancel?sessionId={got['sessionId']}")
+    page.wait_for_selector(".ph-phone-stopped:has-text('in LocalSend again')", timeout=8000)
+    assert "1 of 3 sent" in page.inner_text(".ph-phone-stopped")
+    _until(lambda: rx.added == 1)

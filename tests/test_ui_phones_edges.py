@@ -410,14 +410,3 @@ def test_a_big_batch_gets_through(pair, tmp_path):
     phone.set_input_files("#file", paths)
     phone.wait_for_selector("body.over #fin-title", timeout=120000)
     assert phone.inner_text("#fin-title") == "1,200 photos and videos sent" and rx.added == 1200
-
-
-def test_an_iphone_is_told_about_the_cable_before_picking(pair, tmp_path):
-    """Safari's copies of picked photos can outlive the tab and no page can delete them, so say it up front."""
-    page, phone, rx = pair  # noqa: F811
-    assert "Use the cable instead" in phone.inner_text("#cable-tip")
-    _shot(phone, "phone-cable-tip")
-    _shot(page, "pc-cable-tip")
-    phone.set_input_files("#file", _photos(tmp_path, 2))
-    phone.wait_for_selector("body.over #fin-title", timeout=15000)
-    assert not phone.is_visible("#cable-tip")

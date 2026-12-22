@@ -696,7 +696,7 @@ def phones_post(path: str, body: dict) -> dict:
                 if STATE.wifi and STATE.wifi.on:
                     want = str(body.get("ip") or "")
                     moved = STATE.wifi.net_state() == "changed"  # this computer is on another Wi-Fi now: new code
-                    if STATE.wifi.active or (not moved and (not want or want == STATE.wifi.ip)):
+                    if (STATE.wifi.active and not moved) or (not moved and (not want or want == STATE.wifi.ip)):
                         STATE.wifi.pc_poll()
                         return STATE.wifi.status()
                     STATE.wifi.stop("closed", wait=False)  # "Try another address": start again on that one
@@ -717,11 +717,19 @@ def phones_post(path: str, body: dict) -> dict:
             if dev is None:
                 raise phones.CantImport("That phone isn't on the cable any more.")
             return {"message": phones.reconnect(dev)}
+        if path == "/api/phones/wifi/answer":  # a phone with LocalSend asks to send: let it in or not
+            rx = STATE.wifi
+            if rx is None or not rx.on or rx.localsend is None:
+                raise ApiError(409, "Import from phone isn't on any more. Open it again.")
+            rx.localsend.answer(str(body.get("id") or ""), body.get("yes") is True)
+            return rx.status()
         if path == "/api/phones/wifi/stop":
             rx = STATE.wifi
             if rx is None:
                 return {"on": False}
-            rx.stop("finished" if body.get("finish") else "closed")
+            # Cancel stops at once; the phone still has a half-sent file. Finish waits for files on their way.
+            rx.stop("cancelled" if body.get("cancel") else "finished" if body.get("finish") else "closed",
+                    wait=not body.get("cancel"))
             return rx.status()
     except phones.CantImport as e:
         raise ApiError(409, str(e))

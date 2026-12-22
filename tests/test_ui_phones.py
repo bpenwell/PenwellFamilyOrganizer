@@ -149,10 +149,72 @@ def test_an_import_under_way_takes_over_the_page(page):
     assert page.locator(".ph-flow li.now").inner_text().endswith("Sending")
     assert "Receiving 5 of 10" in page.locator(".ph-focus-view").inner_text()
     assert page.locator(".ph-recv-list").count() == 0
-    # a phone that went quiet mid-way doesn't trap the page
-    page.click(".ph-unfocus")
+    assert not page.errors, page.errors
+
+
+SETUP = (".ph-qr", ".ph-head", ".ph-choices", ".ph-other", ".ph-steplist", ".ph-tip", ".ph-finish")
+
+
+def test_every_stage_shows_the_steps_and_only_cancel(page):
+    """From the first pick to the end: the five steps and Cancel, never the setup, the options or Finish."""
+    import json
+
+    from familyphotos import server as srv_mod
+
+    page.click(".tool-card[data-tool=phones]")
     page.wait_for_selector(".ph-qr")
-    assert page.locator(".ph-focus-view .ph-phone").count() == 0
+    rx = srv_mod.STATE.wifi
+
+    def say(phase, **kw):
+        assert _req(rx, "POST", f"/{rx.token}/state", json.dumps({"session": "s1", "phase": phase, **kw}))[0] == 200
+
+    def workflow(phase, step):
+        page.wait_for_selector(f".ph-focus-view .ph-phone[data-phase={phase}]", timeout=10000)
+        assert page.locator(".ph-flow li").count() == 5
+        assert page.locator(".ph-flow li.now").inner_text().endswith(step)
+        for gone in SETUP:
+            assert not any(x.is_visible() for x in page.locator(gone).all()), (phase, gone)
+        assert [b.inner_text() for b in page.locator(".ph-body button").all() if b.is_visible()] == ["Cancel"], phase
+        if os.environ.get("PHONE_SHOTS"):
+            page.screenshot(path=os.path.join(os.environ["PHONE_SHOTS"], f"flow-{phase}.png"))
+
+    say("choosing")
+    workflow("choosing", "Pick on the phone")
+    say("cancelled")  # the picker was closed without picking: back to the code
+    page.wait_for_selector(".ph-qr:visible")
+    assert not page.locator(".ph-cancel").is_visible()
+    say("picker_failed")
+    workflow("picker_failed", "Pick on the phone")
+    say("preparing")
+    workflow("preparing", "Phone gets them ready")
+    say("checking", total=10)
+    workflow("checking", "Sending")
+    say("held", total=10)
+    workflow("held", "Sending")
+    say("sending", total=10, sent=4, bytes_total=1000, bytes_sent=400)
+    workflow("sending", "Sending")
+    assert page.locator(".ph-qr-again").count() == 0
+    rx.phones["s1"]["at"] -= 60  # gone quiet: the code to open the page again is right there
+    page.wait_for_selector(".ph-phone.stale .ph-qr-again:visible", timeout=8000)
+    say("stopped", unsent=6)
+    workflow("stopped", "Sending")
+    page.wait_for_function("() => document.querySelector('.ph-phone-stopped .ph-qr-again').naturalWidth > 0")
+    assert not page.errors, page.errors
+
+
+def test_cancel_before_anything_came_in_starts_over(page):
+    import json
+
+    from familyphotos import server as srv_mod
+
+    page.click(".tool-card[data-tool=phones]")
+    page.wait_for_selector(".ph-qr")
+    rx = srv_mod.STATE.wifi
+    _req(rx, "POST", f"/{rx.token}/state", json.dumps({"session": "s1", "phase": "preparing"}))
+    page.click(".ph-cancel")
+    page.wait_for_selector(".ph-qr:visible", timeout=10000)
+    assert not rx.on and srv_mod.STATE.wifi is not rx and srv_mod.STATE.wifi.on
+    assert page.locator(".ph-finale").count() == 0 and not page.locator(".ph-flow").is_visible()
     assert not page.errors, page.errors
 
 
