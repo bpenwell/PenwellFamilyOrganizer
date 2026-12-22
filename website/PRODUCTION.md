@@ -28,10 +28,11 @@ line and the deploy puts the buy and download buttons back. Then write to the la
 
 ## Before taking real money
 
-1. **Read the three legal drafts** (`site/terms.html`, `privacy.html`, `refunds.html`) and fill in the
-   highlighted bits: business legal name, support email, governing state. Have someone qualified look
-   them over if you can. The refund promise (full refund before launch, 30 days after) also appears on the
-   home page and in the key email.
+1. **Legal pages** (`site/terms.html`, `privacy.html`, `refunds.html`) are filled in with the seller's name, state and
+   support email only. The street address and phone number stay off the site on purpose (this repo is public too).
+   Have someone qualified look them over if you can. California's rule for online sellers (Business and Professions
+   Code 17538) asks for a street address, or that of a private mailbox service, before payment: ask about it.
+   The 30-day promise is also on the home page, in the key and drive emails and on Stripe's page.
 2. **Sales tax.** Until Stripe Tax has a registration, it adds $0 tax.
    Stripe is not a merchant of record: registering and filing are the seller's job. Decide with an
    accountant: add your home state registration (and others as Stripe's threshold monitoring flags them),
@@ -44,8 +45,8 @@ line and the deploy puts the buy and download buttons back. Then write to the la
    details: support email and the terms/privacy URLs once the domain is known.
 5. **Receipts.** Turn on Settings › Customer emails › Successful payments, so Stripe emails a receipt
    (our email carries the key, Stripe's carries the tax receipt).
-6. **Restricted key**: create one with *Checkout Sessions: Write* only and store it as
-   `/handdowndrive/stripe-secret-key`. Never the full secret key.
+6. **Restricted key**: create one with *Checkout Sessions: Write* only; `python3 infra/deploy.py stripe` asks for it, tries it
+   on an unpaid payment page for every plan and drive, and stores it. Never the full secret key.
 7. **Test end to end in test mode first** (`README.md` › With Stripe's test mode): buy, refund, check the
    key is revoked. Then one real $39 purchase with your own card and refund it.
 
@@ -82,29 +83,33 @@ Before selling drives:
    tax code "General - Tangible Goods").
 3. **Set who ships**: the SSM parameter `/handdowndrive/orders-email` (or `support-email`, used when it's missing;
    see LAUNCH-DAY.md). Without either, a paid drive order tells nobody.
-4. **Shipping and returns**: the refunds page promises 30-day returns and a replacement for a broken drive;
-   change it if that isn't the plan. Sales tax on goods shipped to a state usually applies there: tell the
+4. **Shipping and returns**, as `site/refunds.html` promises them: US only, free, out within 3 to 5 business days,
+   30-day returns (the buyer pays the postage if they just changed their mind, the seller if the drive is broken or wrong),
+   a new drive or a refund if it's lost or damaged. Sales tax on goods shipped to a state usually applies there: tell the
    accountant drives are part of it.
 
 Setting up one drive: format it exFAT and name it "Hand-Down Drive", copy the newest `HandDownDrive.exe`
 from the GitHub release to the top of it, double-click it once to check it opens, eject, ship. Email the
-buyer the tracking number (reply to the "being set up" email).
+buyer the tracking number (write to the address in the order email).
+
+* **Can't ship within 5 business days?** Email the buyer *before* that day with the new date and "wait, or cancel for a full
+  refund". That is the FTC's rule for online orders, not only a courtesy; refund a cancelled order within 7 working days.
+* **A return:** reply with the address to send it to (it is never on the site). When it's back, refund in Stripe and wipe it.
+  Returning only the drive of a drive with a key: refund the drive's price (a partial refund, so the key keeps working).
+  Returning only the key: refund the key's price. That key keeps working, because only a full refund takes it back.
 
 ## Infra and hosting
 
 Deploys go through GitHub Actions into the `HandDownDriveSite` CloudFormation stack; the one-time AWS setup
 is `infra/DEPLOY-SETUP.md`. Left to do:
 
-1. **AWS access**: launch `infra/github-deploy-access.yaml`, `cdk bootstrap`, store the secrets in
-   `/handdowndrive/` and set the `AWS_DEPLOY_ROLE_ARN` / `AWS_PLAN_ROLE_ARN` repository variables.
-2. **Domain**: register `handdowndrive.com` (Route 53) and put its hosted zone id in `infra/cdk.json`
-   (`hostedZoneId`); the certificate, DNS and SES records follow on the next deploy.
+1. ~~AWS access~~: done, `main` deploys by itself.
+2. ~~Domain~~: done, `handdowndrive.com` with its certificate and email records.
 3. **SES production access** (SES › Account dashboard), else key emails only reach verified addresses.
-4. **Stripe webhook** at the `StripeWebhookUrl` output with the four events in `infra/DEPLOY-SETUP.md`,
-   and its `whsec_…` secret in `/handdowndrive/stripe-webhook-secret`.
+4. **Live Stripe keys**: `python3 infra/deploy.py stripe` (it makes the live products and webhook too).
 5. **Stripe account name**: the account is still called "KinShelf" (Settings › Business details and
    Public details), which shows on the checkout page and receipts.
-6. `alertEmail` in `infra/cdk.json` for the budget alarm.
+6. ~~Budget alarm~~: done, from the `ALERT_EMAIL` repository variable.
 7. **Code-signing the Windows app**: the build is ready; follow `docs/signing.md` to turn it on.
 
 `python website/preflight.py` lists the file-level items still open (legal blanks, domain, tax, alert email).

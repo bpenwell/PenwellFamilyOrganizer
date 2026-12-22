@@ -42,6 +42,8 @@ jobs:
         run: npx -y aws-cdk@${{ env.CDK_VERSION }} synth --quiet
       - name: Go-live checklist (informational)
         run: python website/preflight.py || true
+      - name: If this puts the site on sale, is everything ready?
+        run: python website/open_sales_check.py --if-open
 
   diff:
     name: What a merge would change (cdk diff)
@@ -117,6 +119,7 @@ jobs:
               echo "Checkout answers $code (403: waitlist only, 400: on sale)" | tee -a "$GITHUB_STEP_SUMMARY"
               # the public half of the key pair: what PUBLIC_KEY_HEX in familyphotos/licensing.py has to be
               curl -s "$site/api/licences/public-key" | tee -a "$GITHUB_STEP_SUMMARY"
+              python ../website/open_sales_check.py | tee -a "$GITHUB_STEP_SUMMARY" || true
               exit 0
             fi
             sleep 30   # CloudFront takes a few minutes the first time

@@ -144,6 +144,52 @@ def test_revoked_keys(on_sale, monkeypatch):
     assert licensing.status()["key"]["revoked"]
 
 
+def test_buy_unlock_and_refund_from_the_shop_to_the_app(on_sale, monkeypatch, tmp_path):
+    """The whole sale: Stripe says paid, the email arrives, the app takes the key; a refund locks the app again."""
+    from kinshelf_web.app import App, Request
+    from kinshelf_web.config import TIERS_FILE, Settings, load_tiers
+    from kinshelf_web.mailer import Outbox
+    from kinshelf_web.payments import StripePayments, sign_stripe
+    opened = tmp_path / "tiers.json"
+    opened.write_text(json.dumps({**json.loads(TIERS_FILE.read_text("utf-8")), "sales_open": True}), "utf-8")
+    s = Settings(site_url="https://site.invalid", payments="stripe", session_key="s" * 40, licence_key=PRIVATE,
+                 stripe_secret_key="rk_live_x", stripe_webhook_secret="whsec_x", origin_secret="cf",
+                 support_email="help@example.com", orders_email="help@example.com", tiers=load_tiers(opened))
+    pay = StripePayments(s, http=lambda *a, **k: {"id": "cs_1", "url": "https://checkout.stripe.com/c/pay/cs_1"})
+    site = App(s, mailer=Outbox(), payments=pay)
+
+    def call(method, path, body=b"", **headers):
+        status, _, out = site.handle(Request(method, path, {}, {"x-origin-secret": "cf", **headers}, body))
+        assert status == 200, out
+        return json.loads(out)
+
+    def stripe_says(kind, obj):
+        body = json.dumps({"id": "evt", "type": kind, "livemode": True, "data": {"object": obj}}).encode()
+        call("POST", "/api/stripe/webhook", body, **{"stripe-signature": sign_stripe(body, "whsec_x")})
+
+    order = call("POST", "/api/checkout", json.dumps(
+        {"tier": "family", "drive": "drive-2tb", "email": "ann@example.com"}).encode())["session"]
+    assert not site.mail.sent  # nothing before the money
+    stripe_says("checkout.session.completed", {
+        "id": "cs_1", "mode": "payment", "payment_status": "paid", "client_reference_id": order, "payment_intent": "pi_1",
+        "customer_details": {"email": "ann@example.com"},
+        "shipping_details": {"name": "Ann", "address": {"line1": "1 Main St", "city": "Town", "country": "US"}}})
+    sent = {m["subject"]: m for m in site.mail.sent}
+    assert any("being set up" in x for x in sent) and any(x.startswith("Drive order to ship") for x in sent)
+
+    assert licensing.status()["level"] == "viewer" and not licensing.allowed("/api/tags")
+    st = licensing.save_key(sent["Your Hand-Down Drive Family key"]["text"])  # the whole email, pasted
+    assert st["level"] == "licensed" and st["key"]["email"] == "ann@example.com" and licensing.allowed("/api/tags")
+
+    monkeypatch.setenv("KINSHELF_SITE_URL", "https://site.invalid")
+    fetch = lambda url: call("GET", url.removeprefix("https://site.invalid"))  # noqa: E731
+    assert licensing.refresh_revoked(force=True, fetch=fetch) and licensing.status()["level"] == "licensed"
+    stripe_says("charge.refunded", {"payment_intent": "pi_1", "amount": 26800, "amount_refunded": 26800, "refunded": True})
+    assert any(m["subject"].startswith("DON'T SHIP") for m in site.mail.sent)
+    assert licensing.refresh_revoked(force=True, fetch=fetch)
+    assert licensing.status()["level"] == "viewer" and not licensing.allowed("/api/tags")
+
+
 def test_key_saved_before_keys_go_on_sale(data):
     st = licensing.save_key(key())
     assert st["level"] == "admin" and st["has_key"] and "checked once" in st["key_problem"]

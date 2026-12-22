@@ -138,7 +138,8 @@ def drive_ordered(s, drive, tier, order):
 We put the newest Hand-Down Drive on it, check the drive, and ship it to:
 {_address(order)}
 
-{ships}. We'll email you the tracking number.
+{ships}. We'll email you the tracking number. If it can't leave on time,
+we'll email you a new date, and you can wait or cancel for a full refund.
 {key}
 When it arrives:
   1. Plug it into a Windows 10 or 11 computer.
@@ -146,6 +147,9 @@ When it arrives:
      More info, then Run anyway: it says that about new programs.
   3. Copy your photos onto it. Already use Hand-Down Drive on another drive? Open that one, click Manage,
      then Hand down a copy, and choose the new drive: every name, tag and story goes with it.
+
+Not right for your family? You have 30 days after it arrives to send it back:
+{s.site_url}/refunds.html#returns
 
 Order {order['id']}. Questions? To reach us, {_contact(s)}.
 """)
@@ -173,5 +177,5 @@ Order:    {order['id']}
 Drive:    {drive['name']}
 Buyer:    {order['email']}
 
-If it hasn't left yet, don't send it. If it's on its way, the refund policy asks the buyer to send it back.
+If it hasn't left yet, don't send it. If it's on its way or there already, email the buyer the address to send it back to.
 """)

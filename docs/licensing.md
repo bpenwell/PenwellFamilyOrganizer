@@ -74,11 +74,12 @@ infra are needed for the app.
 | `POST /api/invites`, `/api/invites/resend`, `/api/invites/remove` | keys page (Family owner) | send, resend, take back a family key |
 | `GET /api/licences/public-key` | support, build check | `{algorithm, public_key, format}` |
 | `GET /api/licences/revoked` | **the app**, weekly | `{"revoked": [key ids]}`: refunds, lost disputes, taken-back family keys |
+| `GET /api/ready` | launch check | may sales open: Stripe live, email to everyone (`website/open_sales_check.py`) |
 | `POST /api/licences/check {key}` | support | `{valid, revoked, claims}` |
 
 Data (DynamoDB, `store.py`): a user item per email (`role`, `licences[]` with id, key, tier, order, revoked;
 owners also `members[]`, `invites_allowed`, `tier`); an order item per checkout; a revoked-ids item. Secrets
-in SSM: `/kinshelf/licence-signing-key`, `/kinshelf/session-key`, the Stripe pair.
+in SSM: `/handdowndrive/licence-signing-key`, `/handdowndrive/session-key`, the Stripe pair.
 
 ## The app side (`familyphotos/licensing.py`)
 

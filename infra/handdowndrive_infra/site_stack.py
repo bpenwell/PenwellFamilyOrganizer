@@ -171,6 +171,8 @@ class HandDownDriveSiteStack(cdk.Stack):
         fn.add_to_role_policy(iam.PolicyStatement(
             actions=["ses:SendEmail"],
             resources=[self.format_arn(service="ses", resource="identity", resource_name="*")]))
+        fn.add_to_role_policy(iam.PolicyStatement(   # GET /api/ready: may SES email everyone yet
+            actions=["ses:GetAccount"], resources=["*"]))
         fn_url = fn.add_function_url(auth_type=lambda_.FunctionUrlAuthType.NONE)
 
         # ---- CDN ----

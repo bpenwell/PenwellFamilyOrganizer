@@ -744,3 +744,86 @@ def test_404_page_works_at_any_depth_and_search_engines_can_read_prices():
     refs = re.findall(r'(?:href|src)="([^"]+)"', (site / "404.html").read_text("utf-8"))
     assert refs and all(r.startswith(("/", "#")) for r in refs)
     assert "Allow: /api/tiers" in (site / "robots.txt").read_text("utf-8")
+
+
+# ---- may sales open ----
+def deployed(key, **kw):
+    s = Settings(payments="stripe", mail="ses", session_key="s" * 40, licence_key=KEY, stripe_secret_key=key,
+                 stripe_webhook_secret=WHSEC, origin_secret="cf", support_email="help@example.com",
+                 orders_email="help@example.com", **kw)
+    return App(s, mailer=Outbox())
+
+
+@pytest.mark.parametrize("key, mode", [("rk_test_a", "test"), ("rk_live_a", "live")])
+def test_the_live_site_never_sells_in_test_mode(key, mode):
+    app, h = deployed(key), {"X-Origin-Secret": "cf"}
+    assert app.s.tiers["sales_open"] is True
+    live = mode == "live"
+    assert call(app, "GET", "/api/tiers", headers=h)[1]["sales_open"] is live
+    st, d = call(app, "GET", "/api/ready", headers=h)
+    assert st == 200 and d["payments"] == mode and d["sales_open"] is live and d["orders_mailbox"] is True
+    assert key not in json.dumps(d) and KEY not in json.dumps(d) and "help@" not in json.dumps(d)
+    if not live:
+        assert call(app, "POST", "/api/checkout", {"tier": "personal", "email": "a@example.com"}, headers=h)[0] == 403
+
+
+def test_ses_says_whether_it_reaches_everyone():
+    from kinshelf_web import mailer
+    asked = []
+
+    class Client:
+        answer = {"ProductionAccessEnabled": False}
+
+        def get_account(self):
+            asked.append(1)
+            if self.answer is None:
+                raise RuntimeError("no permission")
+            return self.answer
+    for answer, want in (({"ProductionAccessEnabled": False}, False), ({"ProductionAccessEnabled": True}, True), (None, None)):
+        ses = mailer.Ses.__new__(mailer.Ses)
+        ses.client, ses._access = Client(), (0, None)
+        ses.client.answer = answer
+        asked.clear()
+        assert ses.reaches_everyone() is want and ses.reaches_everyone() is want
+        assert len(asked) == 1   # a public address must not make a call to AWS each time
+
+
+def test_open_sales_check(monkeypatch, capsys, tmp_path):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import open_sales_check as check
+    good = {"payments": "live", "email_everyone": True, "orders_mailbox": True, "sales_tax": False}
+    assert check.problems(good) == []
+    assert "test mode" in check.problems({**good, "payments": "test"})[0]
+    assert "verified addresses" in check.problems({**good, "email_everyone": False})[0]
+    assert check.problems({**good, "email_everyone": None}) == []
+    assert "older version" in check.problems({})[0]
+    (tmp_path / "website" / "backend").mkdir(parents=True)
+    (tmp_path / "infra").mkdir()
+    (tmp_path / "infra" / "cdk.json").write_text('{"context": {"domainName": "k.example"}}')
+    tiers = tmp_path / "website" / "backend" / "tiers.json"
+    monkeypatch.setattr(check, "HERE", tmp_path / "website")
+    answers = []
+    monkeypatch.setattr(check, "fetch", lambda site: answers.pop(0))
+    tiers.write_text('{"sales_open": false}')
+    assert check.main(["--if-open"]) == 0                      # closed: the live site isn't even asked
+    tiers.write_text('{"sales_open": true}')
+    answers[:] = [{**good, "payments": "test"}, good, None, None]
+    assert check.main(["--if-open"]) == 1
+    assert check.main(["--if-open"]) == 0
+    assert check.main(["--if-open"]) == 0 and check.main([]) == 1   # no answer: a broken site stays fixable
+
+
+def test_legal_pages_cover_drives_and_keep_the_address_private():
+    site = Path(__file__).resolve().parents[1] / "site"
+    pages = {n: re.sub(r"\s+", " ", (site / f"{n}.html").read_text("utf-8")) for n in ("refunds", "terms", "privacy")}
+    for text in pages.values():
+        assert "Benjamin Penwell, Washington, USA" in text and 'class="fill"' not in text
+        body = re.sub(r"<[^>]+>", " ", text[text.index("<article"):text.index("</article>")])
+        assert not re.search(r"\b\d{5}(-\d{4})?\b", body)                         # no postcode
+        assert not re.search(r"\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}", body)            # no phone number
+    # what the page promises is what the shop and the emails say
+    shop = load_tiers()["drives"]
+    assert shop["ships_in"].replace("Ships in", "").strip() in pages["refunds"] and shop["ship_to"] == ["US"]
+    assert "Shipping is free" in pages["refunds"] and shop["shipping_cents"] == 0
+    for anchor in ("shipping", "returns"):
+        assert f'id="{anchor}"' in pages["refunds"] and f"refunds.html#{anchor}" in pages["terms"]

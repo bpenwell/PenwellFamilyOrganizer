@@ -91,7 +91,7 @@ python3 infra/deploy.py stripe
 
 It asks once for a full-access Stripe **secret key** (`sk_test_…`: the same sandbox key as in step 4; used for that
 minute only, never saved), checks it's the same mode, test or live, as the website's own key, makes the two products, adds the webhook at the site's address with the four events the site
-handles, stores the webhook's signing secret and restarts the API. Nothing to copy by hand.
+handles, opens and closes an unpaid payment page for each plan and drive to prove the website's key works, stores the webhook's signing secret and restarts the API. Nothing to copy by hand.
 
 To switch from test mode to live later, run it again with the live keys: the limited one for the website, and a
 full-access `sk_live_…` for the setup, which you can delete in Stripe right after.
@@ -118,9 +118,9 @@ lists what's still missing before taking real orders, and checks the live site a
   or asked for a sign-in link are emailed; about 100 a month." Approval takes about a day.
 * **Budget alarm**: add the repository variable `ALERT_EMAIL` (your email; kept out of the public repo) and
   the next deploy emails you at 80% of $1 a month.
-* **Test, then go live**: buy with card `4242 4242 4242 4242` in test mode, check the key email, refund it in
-  Stripe and check the key is taken back. Then `deploy.py stripe` with live keys, one real purchase with your
-  own card, and refund it.
+* **Test, then go live**: `deploy.py stripe` opens (and closes, unpaid) a payment page for every plan and drive with the
+  website's own key, so a missing permission shows there. The live site never sells while Stripe is in test mode. Then follow
+  [LAUNCH-DAY.md](../website/LAUNCH-DAY.md).
 
 ## Taking access away
 

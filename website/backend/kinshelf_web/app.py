@@ -7,6 +7,7 @@ emailed link, which the page swaps for a 30-day session.
 Routes (all JSON):
   GET  /api/tiers                       prices and seats, from tiers.json
   GET  /api/config                      browser settings: the public PostHog key, or {} when analytics is off
+  GET  /api/ready                       may sales open: Stripe live, email to everyone (website/open_sales_check.py)
   POST /api/checkout                    (403 until tiers.json says sales_open) {tier, drive, email} -> {url}: Stripe Checkout (or the mock page). A key,
                                         a drive we set up and ship, or both (tiers.json "drives")
   GET  /api/checkout/status?session=    is the order paid yet (the thank-you page polls this)
@@ -82,6 +83,7 @@ class App:
         self.routes = {
             ("GET", "/api/tiers"): self.tiers,
             ("GET", "/api/config"): self.site_config,
+            ("GET", "/api/ready"): self.ready,
             ("POST", "/api/checkout"): self.checkout,
             ("GET", "/api/checkout/status"): self.checkout_status,
             ("POST", "/api/stripe/webhook"): self.stripe_webhook,
@@ -216,6 +218,14 @@ class App:
 
     def site_config(self, req):
         return self.analytics.browser_config()
+
+    def ready(self, req):
+        """What has to be true before sales open. Says yes or no only, so it can be public."""
+        return {"sales_open": self.s.sales_open,
+                "payments": "mock" if self.pay.name == "mock" else "live" if self.s.stripe_live else "test",
+                "email_everyone": self.mail.reaches_everyone(),
+                "orders_mailbox": bool(self.s.orders_email), "sales_tax": self.s.stripe_automatic_tax,
+                "public_key": self.public_key}
 
     def checkout(self, req):
         # Only starting a purchase is closed: the webhook, refunds and the keys page keep working for keys that exist

@@ -16,6 +16,9 @@ to its own repositories later. It does not touch the desktop app.
 Refunds, the keys page and keys made with `issue_key.py` work either way. In `site/index.html`, parts marked `when-wait` show before
 launch and `when-sale` after.
 
+The deployed site also stays shut while Stripe is in test mode, whatever the switch says, because a test card would get a real key
+for nothing. `GET /api/ready` says what is still missing, and `python website/open_sales_check.py` puts it in words.
+
 ## Try it on your computer
 
 ```
