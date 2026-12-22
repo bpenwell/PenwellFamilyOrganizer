@@ -60,13 +60,64 @@ function loadEnd(id) {
   WORK.pending.delete(id);
   renderWorkbar();
 }
+// Changes made one after another (naming faces, mostly) are saved in the order they were made, and the strip
+// counts them: "Reminiscing… 1/2 · Naming 12 faces Alex". Pages redraw once, after the last one, so a card isn't
+// pulled away while the next is being picked. `refresh` ({ key, run }) is that redraw, run once per key.
+const SAVE_VERBS = ['Reminiscing', 'Squinting', 'Leafing through albums', 'Dusting off frames', 'Matching smiles', 'Comparing dimples',
+  'Asking Grandma', 'Connecting the dots', 'Saying cheese', 'Untangling cousins', 'Pondering', 'Jogging memories', 'Peering closely',
+  'Flipping Polaroids', 'Checking the back of the photo', 'Rummaging in the attic', 'Daydreaming', 'Counting freckles'];
+const SAVES = { total: 0, done: 0, now: '', verb: '', timer: null, last: Promise.resolve(), after: new Map(), redrawing: false };
+const savesWaiting = () => SAVES.done < SAVES.total;
+function nextVerb() {
+  const rest = SAVE_VERBS.filter((x) => x !== SAVES.verb);
+  SAVES.verb = rest[Math.floor(Math.random() * rest.length)];
+}
+function saveInTurn(label, fn, refresh) {
+  if (!SAVES.total) {
+    nextVerb();
+    SAVES.now = label;
+    SAVES.timer = setInterval(() => { nextVerb(); renderWorkbar(); }, 2800);
+    setTimeout(renderWorkbar, 300);
+  }
+  SAVES.total++;
+  if (SAVES.total > 1) renderWorkbar();
+  const run = SAVES.last.then(async () => {
+    SAVES.now = label;
+    if (SAVES.total > 1) renderWorkbar();
+    try { return await fn(); } finally {
+      SAVES.done++;
+      if (refresh) SAVES.after.set(refresh.key, refresh.run);
+      savesRedraw();
+    }
+  });
+  SAVES.last = run.catch(() => null);
+  return run;
+}
+async function savesRedraw() {
+  if (SAVES.redrawing || savesWaiting()) return;
+  SAVES.redrawing = true;
+  while (SAVES.after.size && !savesWaiting()) {
+    SAVES.now = 'Updating the page';
+    const runs = [...SAVES.after.values()];
+    SAVES.after.clear();
+    for (const r of runs) await guard(r);
+  }
+  SAVES.redrawing = false;
+  if (savesWaiting()) return;  // something new was picked meanwhile: its end comes back here
+  clearInterval(SAVES.timer);
+  SAVES.total = SAVES.done = 0;
+  renderWorkbar();
+}
+// changes still waiting their turn would be lost if the window closed now: the browser asks first
+window.addEventListener('beforeunload', (e) => { if (savesWaiting()) e.preventDefault(); });
 function renderWorkbar() {
   let bar = document.getElementById('workbar');
   if (!bar) {
-    bar = h('div', { id: 'workbar', role: 'status', 'aria-live': 'polite' }, h('div', { class: 'wb-track' }, h('i')), h('div', { class: 'wb-row' }, h('span', { class: 'wb-text' }), h('button', { class: 'link wb-import', hidden: true, onclick: () => window.openPhones() }, 'Open import'), h('button', { class: 'link wb-more', onclick: () => openJobs() }, 'Details')));
+    bar = h('div', { id: 'workbar', role: 'status', 'aria-live': 'polite' }, h('div', { class: 'wb-track' }, h('i')), h('div', { class: 'wb-row' }, h('span', { class: 'wb-verb', 'aria-hidden': 'true', hidden: true }), h('span', { class: 'wb-text' }), h('button', { class: 'link wb-import', hidden: true, onclick: () => window.openPhones() }, 'Open import'), h('button', { class: 'link wb-more', onclick: () => openJobs() }, 'Details')));
     document.body.appendChild(bar);
   }
-  const loading = [...WORK.pending.values()];
+  const saves = SAVES.total;
+  const loading = saves ? [] : [...WORK.pending.values()];  // the count already covers what they load and save
   const j = WORK.job;
   const parts = [];
   if (j) {
@@ -75,11 +126,16 @@ function renderWorkbar() {
     parts.push(j.state === 'paused' ? `Paused: ${j.label}` : [j.phone ? j.label : `Working: ${j.label}`, j.note, pct != null && !(j.phone && pct >= 100) ? `${pct}%` : '', j.count > 1 ? `${j.count} tasks` : '', fmtEta(j.eta_seconds)].filter(Boolean).join(' · '));
   }
   if (loading.length) parts.unshift(`${loading[loading.length - 1]}…`);
+  if (saves) parts.unshift(saves > 1 ? `${Math.min(SAVES.done + 1, saves)}/${saves} · ${SAVES.now}` : SAVES.now);
   const on = parts.length > 0;
   bar.classList.toggle('on', on);
   document.body.classList.toggle('working', on);
-  bar.classList.toggle('indeterminate', !!loading.length || !(j && j.total));
-  bar.querySelector('.wb-track i').style.width = j && j.total && !loading.length ? `${Math.min(100, (j.done / j.total) * 100)}%` : '';
+  bar.classList.toggle('indeterminate', saves ? saves === 1 : !!loading.length || !(j && j.total));
+  bar.querySelector('.wb-track i').style.width = saves ? `${Math.max(6, (SAVES.done / saves) * 100)}%`
+    : j && j.total && !loading.length ? `${Math.min(100, (j.done / j.total) * 100)}%` : '';
+  const verb = bar.querySelector('.wb-verb');
+  verb.hidden = !saves;
+  verb.textContent = saves ? `${SAVES.verb}…` : '';
   bar.querySelector('.wb-text').textContent = parts.join('   ·   ');
   bar.querySelector('.wb-more').hidden = !j;
   bar.querySelector('.wb-import').hidden = !(j && j.phone) || onPhonesPage();

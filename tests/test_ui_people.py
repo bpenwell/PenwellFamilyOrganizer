@@ -169,6 +169,70 @@ def test_find_faces_page_updates_in_place(page, monkeypatch):
     assert not page.errors
 
 
+def test_quick_changes_are_counted_in_the_bottom_bar(page):
+    from familyphotos import server as srv_mod
+
+    lib = srv_mod.STATE.lib
+    run_faces(lib)
+    _people_page(page)
+    page.locator(".facegroup").first.locator("button:has-text('Sort')").click()
+    dlg = page.locator(".modal.sorter-modal")
+    dlg.locator(".sorter-face").first.wait_for()
+    # hold each save until the test lets it go
+    held = []
+    page.route("**/api/faces/name", lambda r: held.append(r))
+    page.route("**/api/faces/unknown", lambda r: held.append(r))
+
+    def wait_held():
+        for _ in range(100):
+            if held:
+                return held.pop(0)
+            page.wait_for_timeout(50)
+        raise AssertionError("nothing was sent")
+
+    dlg.locator(".sorter-face").nth(0).click()
+    dlg.locator(".sorter-side input[type=text]").fill("Alex")
+    dlg.locator("button:has-text('Name selected')").click()
+    # one change: what it is, with a working word, no count
+    page.wait_for_selector("#workbar.on .wb-text:text-is('Naming 1 face Alex')")
+    assert page.locator("#workbar .wb-verb").inner_text().endswith("…")
+    # the face is out of the selection, so the next change doesn't take it along
+    assert dlg.locator(".sorter-face.saving").count() == 1
+    assert dlg.locator(".sorter-face.picked").count() == 0
+    dlg.locator(".sorter-face").nth(1).click()
+    dlg.locator("button:has-text(\"Don't know them\")").click()
+    page.wait_for_selector("#workbar .wb-text:has-text('1/2 · Naming 1 face Alex')")
+    first = wait_held()
+    assert not held  # saved in turn, not at once
+    first.continue_()
+    page.wait_for_selector("#workbar .wb-text:has-text('2/2 · Setting 1 face aside')")
+    wait_held().continue_()
+    page.wait_for_function("() => !document.querySelector('#workbar.on')")
+    page.wait_for_function("document.querySelectorAll('.sorter-modal .sorter-face').length < 4")
+    assert dlg.locator(".sorter-face.saving").count() == 0
+    # only the first face was named by hand (the look-alike beside it may be recognized from it)
+    c = Library(lib.drive_root, lib.lib_dir).conn()
+    assert c.execute("SELECT COUNT(*) FROM faces WHERE person='Alex' AND person_source='user'").fetchone()[0] == 1
+    assert not page.errors
+
+
+def test_a_change_that_did_not_save_stays_selected(page):
+    from familyphotos import server as srv_mod
+
+    run_faces(srv_mod.STATE.lib)
+    _people_page(page)
+    page.locator(".facegroup").first.locator("button:has-text('Sort')").click()
+    dlg = page.locator(".modal.sorter-modal")
+    dlg.locator(".sorter-face").first.wait_for()
+    page.route("**/api/faces/unknown", lambda r: r.fulfill(status=500, json={"error": "The drive is busy."}))
+    dlg.locator(".sorter-face").nth(0).click()
+    dlg.locator("button:has-text(\"Don't know them\")").click()
+    _toast(page, "The drive is busy.")
+    page.wait_for_function("document.querySelectorAll('.sorter-face.saving').length === 0")
+    assert dlg.locator(".sorter-face.picked").count() == 1
+    assert not page.errors
+
+
 def _crowd(lib, sizes):
     """People tagged on the given number of photos each (repeating the sample photos' ids is enough)."""
     c = lib.conn()

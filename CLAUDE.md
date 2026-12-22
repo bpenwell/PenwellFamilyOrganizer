@@ -140,6 +140,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   first, so each photo can be linked back to its untouched original on the master drive.
 * Any new long-running job uses a `jobs.Job` (call `checkpoint()` between pieces, `progress()` for time left) so the
   family can pause or stop it and the processor limit applies.
+* Changes the family makes quickly one after another (naming faces) go through `saveInTurn(label, fn, refresh)` in
+  app.js: saved in order, counted in the bottom bar ("1/2 · …"), and the page redraws once after the last.
 * Work that reads files ahead of a slower step uses `jobs.prefetch`, not `ThreadPoolExecutor.map`.
 * Background jobs commit after every item (never hold the catalog's write lock across a batch, a pause or a
   memory slowdown); the family's own changes run inside `jobs.user_action()` and come first.
