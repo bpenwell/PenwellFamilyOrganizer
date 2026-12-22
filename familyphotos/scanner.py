@@ -12,6 +12,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from datetime import datetime
 
 from . import diag, jobs, livephotos, metadata
@@ -96,6 +97,7 @@ class ScanJob:
         self.errors = 0
         self.moved = 0
         self.current = ""
+        self.recent: deque = deque(maxlen=8)  # the last photos read, for the scan page to show (newest last)
         self.started = time.time()
         self.finished: float | None = None
         self.message = ""
@@ -121,7 +123,7 @@ class ScanJob:
             "state": self.state, "found": self.found, "done": self.done, "new": self.new,
             "updated": self.updated, "errors": self.errors, "current": self.current,
             "elapsed": round((self.finished or time.time()) - self.started, 1), "message": self.message,
-            "error_id": getattr(self, "error_id", None),
+            "error_id": getattr(self, "error_id", None), "recent": list(self.recent),
         }
 
     # ---- walking
@@ -260,7 +262,7 @@ class ScanJob:
                     break
                 rel, abs_path, size, mtime = item
                 self.current = rel
-                self._save(rel, size, mtime, info, rel in known)
+                pid = self._save(rel, size, mtime, info, rel in known)
                 if info.get("tile"):
                     tile_batch.append((info["thumb"], info["tile"]))
                     if len(tile_batch) >= 200:
@@ -271,6 +273,9 @@ class ScanJob:
                 # commit after every file: until it does, the scan holds the catalog's write lock and family edits
                 # wait, also while the scan is paused or waits for the drive
                 c.commit()
+                if info["kind"] == "photo" and info["thumb"]:
+                    sure = info["taken_at"] and info["date_source"] not in metadata.UNCERTAIN_SOURCES
+                    self.recent.append({"id": pid, "thumb": info["thumb"], "year": int(info["taken_at"][:4]) if sure else None})
             c.commit()
             tiles.put_many(tile_batch)
             if self._cancel.is_set():
@@ -408,7 +413,7 @@ class ScanJob:
         c.commit()
         return remaining
 
-    def _save(self, rel: str, size: int, mtime: float, info: dict, existed: bool) -> None:
+    def _save(self, rel: str, size: int, mtime: float, info: dict, existed: bool) -> int:
         c = self.lib.conn()
         folder, filename = (rel.rsplit("/", 1) if "/" in rel else ("", rel))
         ext = os.path.splitext(filename)[1].lower()
@@ -457,6 +462,7 @@ class ScanJob:
             self.new += 1
         for grp, name in info["tags"]:
             self.lib.set_tag(pid, grp, name, source="file")
+        return pid
 
 
 def split_into_events(rows) -> list[list]:
