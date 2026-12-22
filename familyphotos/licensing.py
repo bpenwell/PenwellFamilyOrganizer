@@ -35,10 +35,10 @@ PREFIX = "KS1"
 DOMAIN = b"kinshelf-licence-v1\n"
 
 # The website's licence public key (64 hex characters), printed by `python website/make_licence_key.py`.
-# Empty until keys go on sale; while it is empty the "auto" admin override unlocks everything.
-PUBLIC_KEY_HEX = ""
-# The website's address, e.g. "https://kinshelf.app" (no trailing slash). Empty: never goes online.
-SITE_URL = ""
+# It has to match the site (GET /api/licences/public-key). Empty, the "auto" admin override unlocks everything.
+PUBLIC_KEY_HEX = "270fb26c42e2e92ddf139a2c34cd717d9a28d8b67f594d7f0a8e0449641edd0d"
+# The website's address (no trailing slash). Empty: never goes online.
+SITE_URL = "https://handdowndrive.com"
 
 REVOKED_EVERY = 7 * 24 * 3600
 OVERRIDES = ("auto", "off", "on")
