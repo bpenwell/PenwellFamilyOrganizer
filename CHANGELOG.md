@@ -2,6 +2,14 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.16.1 — 2026-12-22
+
+The bar at the bottom now keeps count when you sort faces quickly. Name one group, set another aside and move on: it says which change it's on and what that change is, such as "Reminiscing… 1/2 · Naming 12 faces Alex", then "2/2 · Setting 3 faces aside". Faces and groups you've dealt with dim at once, so you can pick the next ones without waiting. The page redraws once, after the last change.
+
+- Changes are saved one after the other, in the order you made them. If you close the window while some are still waiting, it asks first.
+- Faces already being saved are no longer part of the next selection. Before, pressing a second button quickly could change the first faces again.
+- If a change doesn't save, its faces go back to being selected.
+
 ## 2.16.0 — 2026-12-22
 
 Claude tagging is now AI tags, and you choose how it runs: Hand-Down Drive cloud (included with a product key), your own API key, or your own AI agent on a schedule, the way it worked before. Checking suggestions is much faster: tick the photos that are wrong on a card (Shift-click picks a run), remove them, and keep the rest with one more click, or rename a suggestion like "Beach" to "Lake Tahoe" for every photo at once. Clicking a photo while you check now opens an edit panel beside it, so you can add or rename tags, set the place, move it to another event and write a story without leaving the page. Every screen now says "AI" instead of "Claude", including Tidy older AI tags.
