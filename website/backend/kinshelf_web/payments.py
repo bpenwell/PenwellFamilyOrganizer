@@ -116,6 +116,7 @@ class StripePayments:
             "custom_text": {"submit": {"message": (
                 ("Your product key arrives by email right after paying. You're buying a licence to use Hand-Down Drive, "
                  "not ownership of the software. " if tier else "")
+                + "For now we sell to buyers in the United States only. "
                 + ("We email you when your drive ships. " if drive else "")
                 + f"By paying you agree to the terms "
                 f"({site_url}/terms.html) and the refund policy ({site_url}/refunds.html).")}},

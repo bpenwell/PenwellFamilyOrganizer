@@ -955,6 +955,7 @@ def test_checkout_page_for_a_key_asks_for_the_billing_address():
     start(app)
     p = app.pay.http.calls[0][2]
     assert p["billing_address_collection"] == "required" and "licence" in p["custom_text"]["submit"]["message"]
+    assert "United States only" in p["custom_text"]["submit"]["message"]
     assert 1800 < p["expires_at"] - time.time() < 86400
     drive_order(app, tier=None)
     p = app.pay.http.calls[1][2]

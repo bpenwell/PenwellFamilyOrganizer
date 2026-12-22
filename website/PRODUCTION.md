@@ -33,7 +33,10 @@ line and the deploy puts the buy and download buttons back. Then write to the la
    Have someone qualified look them over if you can. California's rule for online sellers (Business and Professions
    Code 17538) asks for a street address, or that of a private mailbox service, before payment: ask about it.
    The 30-day promise is also on the home page, in the key and drive emails and on Stripe's page.
-2. **Sales tax.** Until Stripe Tax has a registration, it adds $0 tax.
+2. **US buyers only, for now.** The terms and Stripe's page say so; drives can only ship to the US. Stripe can't refuse a card
+   by country on its page, so if a key order with a foreign billing address comes in, refund it. Selling abroad can mean
+   registering for VAT there; to widen it, change `payments.py` and `site/terms.html`.
+   **Sales tax.** Until Stripe Tax has a registration, it adds $0 tax.
    Stripe is not a merchant of record: registering and filing are the seller's job. Decide with an
    accountant: add your home state registration (and others as Stripe's threshold monitoring flags them),
    then set `stripeAutomaticTax: true`. Prices show tax on top ("exclusive").
