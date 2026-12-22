@@ -174,13 +174,18 @@ def test_hide_also_empties_what_older_versions_left_in_the_catalog(base, env):  
     c.execute("DELETE FROM scratch")
     c.commit()
     c.close()
+    lib.close()
+    srv_mod.STATE.lib.release()  # Windows won't let a file in use be read
     assert b"Quokkaride" in _drive_bytes(lib.lib_dir)
+    srv_mod.STATE.lib.hold()
     assert _post(base, "/api/vault/setup", {"passcode": PASS})[0] == 200
     assert _post(base, "/api/vault/hide", {"ids": [pid], "confirm": True})[0] == 200
     assert _wait(base)["done"] == 1
     if lib.conn().execute("SELECT value FROM meta WHERE key=?", (vault.CLEAN,)).fetchone()[0] != "1":
         vault.finish_wipes(lib)  # something was reading just then: opening the library tries again
     assert lib.conn().execute("SELECT value FROM meta WHERE key=?", (vault.CLEAN,)).fetchone()[0] == "1"
+    lib.close()
+    srv_mod.STATE.lib.release()
     assert b"Quokkaride" not in _drive_bytes(lib.lib_dir)
     # from now on nothing is left behind in the first place
     assert lib.conn().execute("PRAGMA secure_delete").fetchone()[0] == 1

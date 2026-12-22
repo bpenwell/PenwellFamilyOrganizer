@@ -36,6 +36,11 @@ _watchdog: list = []
 
 
 # --------------------------------------------------------------------------- who is saving
+class Conn(sqlite3.Connection):
+    """A connection `watch` can note without keeping it open: a plain one can't be weakly referenced, so the note
+    itself held the library's file open for good (Windows then won't let it be repaired, or the drive be ejected)."""
+
+
 def watch(conn: sqlite3.Connection, what: str = "") -> sqlite3.Connection:
     """Note when this connection starts and finishes saving (cheap: a few attribute writes a statement)."""
     t = threading.current_thread()

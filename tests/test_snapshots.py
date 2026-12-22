@@ -1,5 +1,6 @@
 """Spare copies of the catalog (snapshots.py): made daily, checked, never holding up a save, wiped on both sides when a
 photo is hidden, left behind by a handed-down copy, and used when the library's file is damaged."""
+import glob
 import json
 import os
 import re
@@ -207,6 +208,23 @@ def test_a_handed_down_copy_leaves_them_behind(lib, env, tmp_path, monkeypatch):
 
 
 # ---- a damaged library
+def test_nothing_keeps_the_librarys_file_open(lib):  # noqa: F811
+    """On Windows an open file can't be set aside, and keeps the drive from being ejected."""
+    import gc
+    import threading
+
+    lib.close()
+    if os.path.isdir("/proc/self/fd"):  # the scan has let go too
+        assert not [p for p in map(os.path.realpath, glob.glob("/proc/self/fd/*")) if p.startswith(lib.db_path)]
+    # and a thread that ends without closing doesn't hold it for good
+    t = threading.Thread(target=lambda: lib.conn().execute("SELECT 1"))
+    t.start()
+    ident = t.ident
+    t.join()
+    gc.collect()
+    assert not [r for r in diag._conns.values() if r["tid"] == ident and r["ref"]() is not None]
+
+
 def _hurt(lib, how="all"):  # noqa: F811
     lib.conn().execute("PRAGMA wal_checkpoint(TRUNCATE)")
     lib.close()

@@ -104,7 +104,13 @@ function Get-ReleaseFiles($Release) {
     return $files
 }
 
-function Get-Sha256([string]$Path) { return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
+function Get-Sha256([string]$Path) {
+    # not Get-FileHash: Windows PowerShell can't find it when it's started from PowerShell 7
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $file = [IO.File]::OpenRead($Path)
+    try { return ([BitConverter]::ToString($sha.ComputeHash($file)) -replace '-', '').ToLowerInvariant() }
+    finally { $file.Dispose(); $sha.Dispose() }
+}
 
 function Get-Extra([string]$Root, [string[]]$Expected) {
     # anything at the top of the drive that we didn't put there

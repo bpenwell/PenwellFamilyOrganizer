@@ -238,7 +238,11 @@ def _put(root, rel, data=b"x" * 3000):
 
 
 def _copied(gift):
-    return {r[0] for r in sqlite3.connect(os.path.join(gift, drives.LIB_DIR, "catalog.sqlite")).execute("SELECT path FROM photos")}
+    c = sqlite3.connect(os.path.join(gift, drives.LIB_DIR, "catalog.sqlite"))
+    try:
+        return {r[0] for r in c.execute("SELECT path FROM photos")}
+    finally:
+        c.close()  # Windows won't replace a file that's open
 
 
 def _measured(lib):  # noqa: F811

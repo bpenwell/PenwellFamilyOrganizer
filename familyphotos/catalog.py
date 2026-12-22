@@ -200,7 +200,7 @@ class Library:
     def conn(self) -> sqlite3.Connection:
         c = getattr(self._local, "conn", None)
         if c is None:
-            c = sqlite3.connect(self.db_path, timeout=30)
+            c = sqlite3.connect(self.db_path, timeout=30, factory=diag.Conn)
             diag.watch(c)  # notes who is saving, so a "database is locked" can say what held the catalog
             c.row_factory = sqlite3.Row
             c.execute("PRAGMA foreign_keys = ON")
