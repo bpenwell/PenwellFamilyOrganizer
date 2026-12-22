@@ -7,6 +7,12 @@ file is written to _PhotoLibrary/plans/, so "Put the original back" can restore 
 The crop box comes in as fractions (0..1) of the picture as it is shown, i.e. after the camera's rotation
 flag is applied. The saved file is upright with its rotation flag reset, and keeps its other EXIF data
 (dates, camera, GPS) and colour profile.
+
+iPhone photos (HEIC) can be read but not written: every free HEIC writer is under a licence that doesn't fit
+this app. A cropped or turned one is saved as a high-quality JPG beside where it was (IMG_1.HEIC becomes
+IMG_1.jpg, or "IMG_1 (1).jpg" when that name is taken), and only then does the HEIC leave its folder; its
+backup has been read back and checked first. It stays the same photo in the catalog, and "Put the original back"
+brings the HEIC back.
 """
 from __future__ import annotations
 
@@ -27,7 +33,8 @@ except ImportError:  # pragma: no cover - until lineage.py is in this build
     lineage = None
 
 FORMATS = {".jpg": "JPEG", ".jpeg": "JPEG", ".jpe": "JPEG", ".png": "PNG", ".tif": "TIFF", ".tiff": "TIFF",
-           ".webp": "WEBP", ".bmp": "BMP", ".heic": "HEIF", ".heif": "HEIF"}  # HEIF: iPhone photos (pillow-heif)
+           ".webp": "WEBP", ".bmp": "BMP", ".heic": "JPEG", ".heif": "JPEG"}  # the format the change is saved in
+TO_JPG = {".heic", ".heif"}  # can be read, not written: these become a JPG
 MIN_SIDE = 16  # pixels; anything smaller is a slip of the mouse
 
 
@@ -39,8 +46,103 @@ def ensure_schema(c) -> None:
     # orig_* describe the file as it was before the crop, so the untouched copy on a master drive can be found later
     c.execute("CREATE TABLE IF NOT EXISTS crops (id INTEGER PRIMARY KEY, photo_id INTEGER, run TEXT, path TEXT,"
               " backup TEXT, box TEXT, made TEXT, undone INTEGER NOT NULL DEFAULT 0, orig_filename TEXT,"
-              " orig_size INTEGER, orig_sha1 TEXT, orig_content_key TEXT)")
+              " orig_size INTEGER, orig_sha1 TEXT, orig_content_key TEXT, new_path TEXT)")
+    if "new_path" not in {r[1] for r in c.execute("PRAGMA table_info(crops)")}:  # where the changed photo was saved
+        c.execute("ALTER TABLE crops ADD COLUMN new_path TEXT")
     c.commit()
+
+
+def _split(rel: str) -> tuple[str, str]:
+    folder, _, name = rel.rpartition("/")
+    return folder, name
+
+
+def _free_path(lib: Library, c, folder: str, stem: str, ext: str) -> str:
+    """folder/stem.ext, or "stem (1).ext" and so on when a file or a photo in the catalog has that name."""
+    try:
+        names = {n.lower() for n in os.listdir(lib.abs_path(folder) if folder else lib.drive_root)}
+    except OSError:
+        names = set()
+    n = 0
+    while True:
+        name = f"{stem} ({n}){ext}" if n else stem + ext
+        rel = f"{folder}/{name}" if folder else name
+        if name.lower() not in names and not c.execute("SELECT 1 FROM photos WHERE path=? COLLATE NOCASE", (rel,)).fetchone():
+            return rel
+        n += 1
+
+
+def _new_path(lib: Library, c, r) -> str:
+    """Where the changed photo is saved: over itself, or as a JPG when its own format can't be written."""
+    folder, name = _split(r["path"])
+    stem, ext = os.path.splitext(name)
+    if ext.lower() not in TO_JPG:
+        return r["path"]
+    if r["status"] == "archived":
+        raise CantCrop("Put this photo back from the Archive first.")
+    return _free_path(lib, c, folder, stem, ".jpg")
+
+
+def _sha1(path: str) -> str:
+    h = hashlib.sha1()
+    with open(path, "rb") as f:
+        for buf in iter(lambda: f.read(1 << 20), b""):
+            h.update(buf)
+    return h.hexdigest()
+
+
+def _swap_in(lib: Library, c, r, tmp: str, new_rel: str):
+    """The finished file `tmp` becomes this photo, under a new name of its own, and the old file goes away.
+    Its stories and Live Photo clip follow. The caller has checked the backup. Returns the photo's new row."""
+    from . import livephotos
+
+    old_rel = r["path"]
+    old_abs, new_abs = lib.abs_path(old_rel), lib.abs_path(new_rel)
+    folder, filename = _split(new_rel)
+    comps = livephotos.companions(lib, old_rel, c)
+    try:
+        # the catalog goes first: when it is busy, that shows before any file has changed
+        c.execute("UPDATE photos SET path=?, folder=?, filename=?, ext=? WHERE id=?",
+                  (new_rel, folder, filename, os.path.splitext(filename)[1].lower(), r["id"]))
+        c.execute("UPDATE stories SET target_key=? WHERE target='photo' AND target_key=?", (new_rel, old_rel))
+        if os.path.exists(new_abs):
+            raise CantCrop("Another file with that name just appeared. Try again.")
+        os.rename(tmp, new_abs)
+        try:
+            os.remove(old_abs)
+        except OSError:
+            os.remove(new_abs)
+            raise
+        livephotos.move_with(lib, comps, old_rel, new_rel)
+        c.execute("UPDATE photos SET live=? WHERE id=?", (1 if livephotos.clip_of(lib, new_rel, c) else 0, r["id"]))
+        c.commit()
+    except BaseException:
+        c.rollback()
+        raise
+    return c.execute("SELECT * FROM photos WHERE id=?", (r["id"],)).fetchone()
+
+
+def _put_in_place(lib: Library, c, r, tmp: str, reason: str, orig_sha1: str):
+    """Replace the photo with its changed picture. Returns the photo's row afterwards."""
+    src = lib.abs_path(r["path"])
+    new_rel = _new_path(lib, c, r)
+    if new_rel != r["path"] and _sha1(src) != orig_sha1:  # the backup is about to be the only original
+        raise CantCrop("The backup of the original didn't come out right, so nothing was changed. Try again.")
+    if lineage:  # while the catalog row still describes the original
+        lineage.record(lib, r["id"], reason, new_rel)
+    if new_rel != r["path"]:
+        return _swap_in(lib, c, r, tmp, new_rel)
+    os.replace(tmp, src)  # the original is only replaced once the changed copy is fully written
+    return r
+
+
+def _exif_for(exif, fmt: str) -> bytes:
+    """The EXIF data to save. A JPEG holds at most 64 KB of it, so an oversized camera maker's note is left out."""
+    data = exif.tobytes()
+    if fmt == "JPEG" and len(data) > 65000:
+        exif.get_ifd(0x8769).pop(0x927C, None)
+        data = exif.tobytes()
+    return data
 
 
 def _pixel_box(size: tuple[int, int], box) -> tuple[int, int, int, int]:
@@ -74,13 +176,13 @@ def _save_cropped(src: str, dst: str, box) -> tuple[int, int]:
         kw = {}
         if icc:
             kw["icc_profile"] = icc
-        if fmt in ("JPEG", "WEBP", "PNG", "TIFF", "HEIF"):
-            kw["exif"] = exif.tobytes()
+        if fmt in ("JPEG", "WEBP", "PNG", "TIFF"):
+            kw["exif"] = _exif_for(exif, fmt)
         if fmt == "JPEG":
             if out.mode not in ("RGB", "L", "CMYK"):
                 out = out.convert("RGB")
             kw.update(quality=95, optimize=True)
-        elif fmt in ("WEBP", "HEIF"):
+        elif fmt == "WEBP":
             kw.update(quality=95)
         out.save(dst, fmt, **kw)
         return out.size
@@ -104,36 +206,34 @@ def apply(lib: Library, pid: int, box) -> dict:
     tmp = src + ".cropping" + os.path.splitext(src)[1]
     os.makedirs(os.path.dirname(backup), exist_ok=True)
     shutil.copy2(src, backup)
-    with open(backup, "rb") as f:
-        orig_sha1 = hashlib.sha1(f.read()).hexdigest()
+    orig_sha1 = _sha1(backup)
     orig_size = os.path.getsize(backup)
     try:
         width, height = _save_cropped(src, tmp, box)
-        if lineage:  # while the catalog row still describes the original
-            lineage.record(lib, pid, "crop")
-        os.replace(tmp, src)  # the original is only replaced once the cropped copy is fully written
+        after = _put_in_place(lib, c, r, tmp, "crop", orig_sha1)
     except CantCrop:
-        _discard(tmp, backup)
+        _discard(tmp, backup, src)
         raise
     except Exception as e:
-        _discard(tmp, backup)
+        _discard(tmp, backup, src)
         raise CantCrop("The photo couldn't be cropped. " + diag.plain(e, "Try again. If it keeps happening, the file may be damaged."))
     backup_rel = os.path.relpath(backup, lib.lib_dir).replace(os.sep, "/")
-    refresh_row(lib, r, width, height)
+    refresh_row(lib, after, width, height)
     if lineage:
         lineage.after(lib, pid)
     c.execute("INSERT INTO crops (photo_id, run, path, backup, box, made, orig_filename, orig_size, orig_sha1,"
-              " orig_content_key) VALUES (?,?,?,?,?,?,?,?,?,?)",
+              " orig_content_key, new_path) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
               (pid, run, r["path"], backup_rel, json.dumps([float(v) for v in box]), now(), r["filename"],
-               orig_size, orig_sha1, r["content_key"]))
+               orig_size, orig_sha1, r["content_key"], after["path"]))
     c.commit()
     plans = os.path.join(lib.lib_dir, "plans")
     os.makedirs(plans, exist_ok=True)
     with open(os.path.join(plans, f"undo-crop-{run}.json"), "w", encoding="utf-8") as f:
         json.dump({"run": run, "kind": "crop", "made": now(), "files": [
-            {"id": pid, "path": r["path"], "backup": backup_rel, "orig_sha1": orig_sha1,
+            {"id": pid, "path": r["path"], "new_path": after["path"], "backup": backup_rel, "orig_sha1": orig_sha1,
              "orig_content_key": r["content_key"]}]}, f, indent=1)
-    return {"cropped": True, "width": width, "height": height, "backup": backup_rel}
+    return {"cropped": True, "width": width, "height": height, "backup": backup_rel,
+            "path": after["path"], "filename": after["filename"]}
 
 
 # ------------------------------------------------------------------ rotating
@@ -160,7 +260,7 @@ def _save_rotated(src: str, dst: str, turns: int) -> tuple[int, int, int]:
         raise CantCrop(f"The app can't rotate {ext or 'these'} files. JPEG, HEIC, PNG, TIFF, WebP and BMP work.")
     turns %= 4
     o = _orientation(src)
-    if fmt == "JPEG" and o in _CW:
+    if fmt == "JPEG" and ext not in TO_JPG and o in _CW:
         import piexif
 
         new = o
@@ -186,13 +286,13 @@ def _save_rotated(src: str, dst: str, turns: int) -> tuple[int, int, int]:
         kw = {}
         if icc:
             kw["icc_profile"] = icc
-        if fmt in ("JPEG", "WEBP", "PNG", "TIFF", "HEIF"):
-            kw["exif"] = exif.tobytes()
+        if fmt in ("JPEG", "WEBP", "PNG", "TIFF"):
+            kw["exif"] = _exif_for(exif, fmt)
         if fmt == "JPEG":
             if out.mode not in ("RGB", "L", "CMYK"):
                 out = out.convert("RGB")
             kw.update(quality=95, optimize=True)
-        elif fmt in ("WEBP", "HEIF"):
+        elif fmt == "WEBP":
             kw.update(quality=95)
         out.save(dst, fmt, **kw)
         return out.size[0], out.size[1], 1
@@ -219,41 +319,40 @@ def rotate(lib: Library, pid: int, turns: int) -> dict:
     tmp = src + ".rotating" + os.path.splitext(src)[1]
     os.makedirs(os.path.dirname(backup), exist_ok=True)
     shutil.copy2(src, backup)
-    with open(backup, "rb") as f:
-        orig_sha1 = hashlib.sha1(f.read()).hexdigest()
+    orig_sha1 = _sha1(backup)
     orig_size = os.path.getsize(backup)
     try:
         width, height, orientation = _save_rotated(src, tmp, int(turns))
-        if lineage:
-            lineage.record(lib, pid, "rotate")
-        os.replace(tmp, src)
+        after = _put_in_place(lib, c, r, tmp, "rotate", orig_sha1)
     except CantCrop:
-        _discard(tmp, backup)
+        _discard(tmp, backup, src)
         raise
     except Exception as e:
-        _discard(tmp, backup)
+        _discard(tmp, backup, src)
         raise CantCrop("The photo couldn't be rotated. " + diag.plain(e, "Try again. If it keeps happening, the file may be damaged."))
     backup_rel = os.path.relpath(backup, lib.lib_dir).replace(os.sep, "/")
-    refresh_row(lib, r, width, height, orientation)
+    refresh_row(lib, after, width, height, orientation)
     if lineage:
         lineage.after(lib, pid)
     c.execute("INSERT INTO crops (photo_id, run, path, backup, box, made, orig_filename, orig_size, orig_sha1,"
-              " orig_content_key) VALUES (?,?,?,?,?,?,?,?,?,?)",
+              " orig_content_key, new_path) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
               (pid, run, r["path"], backup_rel, json.dumps({"rotate": int(turns) % 4}), now(), r["filename"],
-               orig_size, orig_sha1, r["content_key"]))
+               orig_size, orig_sha1, r["content_key"], after["path"]))
     c.commit()
     plans = os.path.join(lib.lib_dir, "plans")
     os.makedirs(plans, exist_ok=True)
     with open(os.path.join(plans, f"undo-rotate-{run}.json"), "w", encoding="utf-8") as f:
         json.dump({"run": run, "kind": "rotate", "made": now(), "files": [
-            {"id": pid, "path": r["path"], "backup": backup_rel, "orig_sha1": orig_sha1,
+            {"id": pid, "path": r["path"], "new_path": after["path"], "backup": backup_rel, "orig_sha1": orig_sha1,
              "orig_content_key": r["content_key"]}]}, f, indent=1)
     thumb = c.execute("SELECT thumb FROM photos WHERE id=?", (pid,)).fetchone()
-    return {"rotated": True, "width": width, "height": height, "backup": backup_rel, "thumb": thumb and thumb["thumb"]}
+    return {"rotated": True, "width": width, "height": height, "backup": backup_rel, "thumb": thumb and thumb["thumb"],
+            "path": after["path"], "filename": after["filename"]}
 
 
-def _discard(tmp: str, backup: str) -> None:
-    for p in (tmp, backup):
+def _discard(tmp: str, backup: str, src: str) -> None:
+    # the backup only goes while the photo itself is still in its place
+    for p in (tmp, backup) if os.path.isfile(src) else (tmp,):
         try:
             os.remove(p)
         except OSError:
@@ -389,12 +488,40 @@ def undo(lib: Library, pid: int) -> dict:
     backup = os.path.join(lib.lib_dir, *cr["backup"].split("/"))
     if not os.path.isfile(backup):
         raise CantCrop("The backup of the original isn't there any more.")
-    if lineage:
-        lineage.record(lib, pid, "restore")
-    shutil.copy2(backup, lib.abs_path(r["path"]))
+    folder, name = _split(r["path"])
+    stem, ext = os.path.splitext(name)
+    orig_ext = os.path.splitext(backup)[1]
+    if orig_ext.lower() in TO_JPG and ext.lower() not in TO_JPG:  # a JPG made from an iPhone photo: the HEIC comes back
+        r = _restore_heic(lib, c, r, cr, backup, folder, stem, orig_ext)
+    else:
+        if lineage:
+            lineage.record(lib, pid, "restore")
+        shutil.copy2(backup, lib.abs_path(r["path"]))
     c.execute("UPDATE crops SET undone=1 WHERE id=?", (cr["id"],))
     c.commit()
     refresh_row(lib, r, orientation=_orientation(lib.abs_path(r["path"])))
     if lineage:
         lineage.after(lib, pid)
-    return {"restored": True}
+    return {"restored": True, "path": r["path"], "filename": r["filename"]}
+
+
+def _restore_heic(lib: Library, c, r, cr, backup: str, folder: str, stem: str, orig_ext: str):
+    """Undo for a photo that became a JPG: the HEIC goes back next to it and the JPG goes away."""
+    if r["status"] == "archived":
+        raise CantCrop("Put this photo back from the Archive first.")
+    if cr["new_path"] and _split(cr["new_path"])[1] == r["filename"]:  # not renamed since: the name it had
+        stem = os.path.splitext(cr["orig_filename"])[0]
+    target = _free_path(lib, c, folder, stem, orig_ext)
+    tmp = lib.abs_path(r["path"]) + ".restoring" + orig_ext
+    try:
+        shutil.copy2(backup, tmp)
+        if _sha1(tmp) != cr["orig_sha1"]:
+            raise CantCrop("The backup of the original can't be read any more, so nothing was changed.")
+        if lineage:
+            lineage.record(lib, r["id"], "restore", target)
+        return _swap_in(lib, c, r, tmp, target)
+    except OSError as e:
+        raise CantCrop("The original couldn't be put back. " + diag.plain(e, "Try again."))
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)

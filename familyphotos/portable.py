@@ -105,7 +105,7 @@ def preload() -> int:
             n += 1
         except Exception as e:  # a missing optional part must not stop the app
             log.info("preload: %s not loaded (%s)", m.name, e)
-    for name in ("numpy", "cv2", "piexif", "pillow_heif", "imageio_ffmpeg", "sqlite3", "json", "email",
+    for name in ("numpy", "cv2", "piexif", "pi_heif", "imageio_ffmpeg", "sqlite3", "json", "email",
                  "http.client", "urllib.request", "concurrent.futures", "logging.handlers", "zipfile", "uuid"):
         try:
             importlib.import_module(name)

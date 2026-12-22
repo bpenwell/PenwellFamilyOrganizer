@@ -46,7 +46,7 @@ import uuid
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from . import diag, jobs, livephotos, paths
+from . import crop, diag, jobs, livephotos, paths
 from .catalog import Library, now
 
 FOLDER = "Vault"
@@ -500,6 +500,14 @@ def hide_one(lib: Library, key: bytes, pid: int) -> dict:
             cand = os.path.join(run, *r["path"].split("/"))
             if os.path.isfile(cand):
                 extras.append(cand)
+        # ... also those under an earlier name or folder: a cropped HEIC became a JPG, or the photo was moved since
+        crop.ensure_schema(c)
+        had = {r["path"]}
+        for rel, old, new in c.execute("SELECT backup, path, new_path FROM crops WHERE photo_id=?", (pid,)).fetchall():
+            had |= {p for p in (old, new) if p}
+            cand = os.path.join(lib.lib_dir, *(rel or "").split("/"))
+            if os.path.isfile(cand) and cand not in extras:
+                extras.append(cand)
         extras += glob.glob(os.path.join(lib.lib_dir, "transcripts", f"*[[]{pid}].srt"))
         # an iPhone Live Photo's clip and edit files are sealed with it (and checked like the photo)
         comps = livephotos.companions(lib, r["path"], c)
@@ -556,7 +564,7 @@ def hide_one(lib: Library, key: bytes, pid: int) -> dict:
             c.execute("DELETE FROM vault_wipe WHERE path=?", (rel,))
     c.commit()
     _forget_previews(lib, r["thumb"], face_ids)
-    _scrub_json_files(lib, {r["path"]})
+    _scrub_json_files(lib, had)
     if stories:
         lib.export_stories()  # the plain copy of every story next to the catalog
     return {"entry": entry, "path": r["path"], "size": size}
