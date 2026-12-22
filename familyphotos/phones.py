@@ -33,7 +33,7 @@ import math
 import os
 import re
 import secrets
-import select
+import selectors
 import shutil
 import socket
 import subprocess
@@ -2570,6 +2570,10 @@ class WifiReceiver:
             time.sleep(0.05)
 
 
+# plain select can't take a socket numbered over 1023 where poll exists; Windows has only select, without that limit
+_Selector = getattr(selectors, "PollSelector", selectors.SelectSelector)
+
+
 class _Body:
     """An upload's body: never reads past its end, and knows what is still unread."""
 
@@ -2589,7 +2593,9 @@ class _Body:
             finally:
                 self.sock.settimeout(before)
             self.drained = True
-        return bool(select.select([self.sock], [], [], secs)[0])
+        with _Selector() as sel:
+            sel.register(self.sock, selectors.EVENT_READ)
+            return bool(sel.select(secs))
 
     def read(self, n: int) -> bytes:
         self.drained = False

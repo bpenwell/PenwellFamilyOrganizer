@@ -139,6 +139,20 @@ def test_stop_on_the_computer_is_heard_by_the_phone_and_leaves_nothing_behind(wi
         _say(rx)
 
 
+def test_uploads_work_with_many_files_open(wifi):  # noqa: F811
+    lib, rx = wifi
+    held = []
+    try:
+        while not held or (os.name != "nt" and held[-1].fileno() < 1100):
+            held.append(open(os.devnull, "rb"))
+        assert _up(rx, "IMG_3.JPG", b"\xff" * 500_000)[0] == 200
+    except OSError as e:
+        pytest.skip(f"this computer allows too few open files: {e}")
+    finally:
+        for f in held:
+            f.close()
+
+
 def test_an_error_answer_arrives_although_the_file_was_not_read(wifi):  # noqa: F811
     lib, rx = wifi
     data = b"\xff" * 3_000_000
