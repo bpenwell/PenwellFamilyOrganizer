@@ -19,3 +19,7 @@ familyphotos/models/
 *.onnx
 # the website's own logo pictures (made by website/tools/make_og.py) are not photos
 !website/site/assets/*.png
+# the home page's demo of the app: drawn sample pictures, no family photos
+!website/site/demo.jpg
+!website/site/demo.mp4
+!website/site/assets/*.jpg
