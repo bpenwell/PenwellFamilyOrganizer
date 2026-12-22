@@ -47,7 +47,9 @@ OVERRIDES = ("auto", "off", "on")
 # unlocking hidden photos to look at them, and this key page. Everything else changes the library and
 # needs a key (a new endpoint is locked until it is added here on purpose).
 FREE_POSTS = {
-    "/api/open", "/api/close", "/api/other-copies/close", "/api/focus", "/api/update/install",
+    "/api/open", "/api/close", "/api/drive-folder",
+    "/api/library/repair",  # a damaged library is put right with or without a key (only while it's damaged)
+    "/api/other-copies/close", "/api/focus", "/api/update/install",
     "/api/scan", "/api/scan/cancel", "/api/faces/cancel", "/api/view-turn",
     "/api/vault/unlock", "/api/vault/lock",
     "/api/clone/start",  # copies the drive for family: this library is only read, and copies run the free Viewer
@@ -87,6 +89,17 @@ def site_url() -> str:
         if env:
             return env.rstrip("/")
     return SITE_URL.rstrip("/")
+
+
+handed_down = lambda: False  # noqa: E731  set by server.py: is the open library a copy someone was given?
+
+
+def shop_link(anchor: str = "") -> str | None:
+    """The website's page for a key or a drive, with where the visit came from; None while there is no website."""
+    site = site_url()
+    if not site:
+        return None
+    return f"{site}/?ref={'handed' if handed_down() else 'app'}" + (f"#{anchor}" if anchor else "")
 
 
 def override() -> tuple[str, str]:
@@ -182,7 +195,8 @@ def status() -> dict:
         "level": level, "unlocked": level != "viewer", "why": why,
         "override": mode, "override_source": source, "override_changeable": source != "env",
         "keys_on_sale": ready, "key": info, "has_key": bool(key), "key_problem": problem,
-        "buy_url": f"{site}/#pricing" if site else None, "keys_page": f"{site}/account.html" if site else None,
+        "buy_url": shop_link("pricing"), "how_url": shop_link("how"),
+        "keys_page": f"{site}/account.html" if site else None,
         "revoked_checked": checked,
     }
 

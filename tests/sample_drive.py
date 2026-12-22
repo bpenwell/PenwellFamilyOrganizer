@@ -90,3 +90,17 @@ def build(root: str) -> str:
 
 if __name__ == "__main__":
     print(build(sys.argv[1] if len(sys.argv) > 1 else "/tmp/fp-sample-drive"))
+
+
+HEIC = {(200, 60, 40): "red", (40, 160, 60): "green", (90, 90, 90): "grey"}
+
+
+def heic(path: str, picture, date: str = "2022:05:01 10:00:00") -> None:
+    """An iPhone photo as HEIC (a drawn picture from tests/heic): `picture` is one of HEIC's colours, or "upright"."""
+    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "heic", f"{HEIC.get(picture, picture)}.heic")
+    with open(src, "rb") as f:
+        data = f.read()
+    assert data.count(b"2022:05:01 10:00:00") == 1 and len(date) == 19
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(data.replace(b"2022:05:01 10:00:00", date.encode("ascii")))

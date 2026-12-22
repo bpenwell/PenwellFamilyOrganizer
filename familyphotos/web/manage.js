@@ -232,9 +232,11 @@ function manageHub(v) {
   put(v, h('main', { class: 'content manage' },
     h('div', { class: 'manage-head' },
       h('h2', { class: 'manage-title' }, 'Manage'),
-      h('p', { class: 'muted manage-sub' }, 'One step at a time. Your place is kept, so you can stop whenever you like.')),
+      h('p', { class: 'muted manage-sub' }, emptyLibrary() ? 'Put some photos on the drive first. The steps to tidy them show up here.'
+        : 'One step at a time. Your place is kept, so you can stop whenever you like.')),
     box));
   const draw = (m) => {
+    const empty = emptyLibrary() && typeof window.firstPhotos === 'function';  // no photos: nothing is "tidy" or "done" yet
     const prog = manageProgress(m);
     const steps = shownSteps(m);
     const shown = TOOLS.filter((t) => !t.available || t.available());
@@ -251,11 +253,12 @@ function manageHub(v) {
     const doneCount = steps.filter((st) => stepLeft(st, m) === 0).length;
     put(box,
       typeof window.viewerNote === 'function' ? window.viewerNote() : null,
-      nextUpCard(m, prog, () => draw(manageSummary)),
-      h('h3', { class: 'manage-group' }, 'Your checklist',
+      empty ? h('section', { class: 'next-up first-up' }, h('div', { class: 'next-kicker' }, 'Start here'),
+        h('h3', {}, 'No photos on this drive yet'), window.firstPhotos()) : nextUpCard(m, prog, () => draw(manageSummary)),
+      empty ? null : h('h3', { class: 'manage-group' }, 'Your checklist',
         h('span', { class: 'muted small manage-count' }, `${doneCount} of ${steps.length} done`),
         infoTip('The steps that keep a library tidy, in a good order. Do them in any order you like; each one says what\'s left, and a ✓ means it\'s done.')),
-      h('div', { class: 'tool-cards steps' }, steps.map((st, i) => stepRow(st, m, i)), finalAvailable() ? finalRow(steps.length + 1) : null),
+      empty ? null : h('div', { class: 'tool-cards steps' }, steps.map((st, i) => stepRow(st, m, i)), finalAvailable() ? finalRow(steps.length + 1) : null),
       h('h3', { class: 'manage-group' }, 'Library and tools'),
       h('div', { class: 'tool-cards tiles' }, LIBRARY_PLACES.map(placeTile), tools.map((t) => toolTile(t, m))),
       moreBox);

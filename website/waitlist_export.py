@@ -7,7 +7,8 @@
 
 AWS mode uses your own AWS credentials (`aws configure`), read-only: it looks up the stack's
 WaitlistTableName output and reads the table. One row per person per list.
-Columns: platform, email, joined (UTC), consent, wants (the plans and drives they picked, if any).
+Columns: platform, email, joined (UTC), consent, wants (the plans and drives they picked, if any),
+ref (the ?ref= name of the link they came from, if any).
 """
 import argparse
 import csv
@@ -32,13 +33,19 @@ def table_from_stack(stack, region=None):
     sys.exit(f"Stack {stack} has no WaitlistTableName output yet. Deploy it first, or pass --table.")
 
 
+def plain_cell(v):
+    """Spreadsheets run a cell that starts like a formula, and strangers typed these: a ' in front keeps it text."""
+    return "'" + v if isinstance(v, str) and v.startswith(("=", "+", "-", "@", "\t", "\r")) else v
+
+
 def write_csv(rows, out):
+    rows = [{**r, "email": plain_cell(r["email"]), "ref": plain_cell(r.get("ref") or "")} for r in rows]
     w = csv.writer(out)
-    w.writerow(["platform", "email", "joined", "consent", "wants"])
+    w.writerow(["platform", "email", "joined", "consent", "wants", "ref"])
     for r in rows:
         joined = time.strftime("%Y-%m-%d %H:%M", time.gmtime(r.get("joined_at", 0)))
         w.writerow([PLATFORMS.get(r["platform"], r["platform"]), r["email"], joined, r.get("consent", ""),
-                    " + ".join(r.get("wants", []))])
+                    " + ".join(r.get("wants", [])), r.get("ref", "")])
 
 
 def main(argv=None):

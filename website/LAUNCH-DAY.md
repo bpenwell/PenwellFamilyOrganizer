@@ -37,6 +37,7 @@ Tests run on every change: buying each plan and drive, the emails, a bought key 
 | Stripe account | rename it from KinShelf, statement name, support email, receipts on (`PRODUCTION.md`) | the test checkout page says Hand-Down Drive |
 | Business license | [Washington asks for one](https://dor.wa.gov/open-business/apply-business-license) if you sell something that sales tax is collected on, or do business under a name other than your full legal name. Applying online takes about 10 business days | the licence number (UBI) arrives |
 | Sales tax | decide with an accountant, register in Stripe Tax, then `stripeAutomaticTax: true` in `infra/cdk.json` | a test checkout with a home-state address adds tax |
+| Alerts | set the `ALERT_EMAIL` repository variable (GitHub › Settings › Secrets and variables › Actions › Variables), deploy, then click **Confirm subscription** in the email from AWS Notifications. Nothing is sent before that click | AWS › SNS › Subscriptions (us-east-2) says Confirmed; then the test in `PRODUCTION.md` › When something breaks |
 
 ### 2. Where replies and drive orders go
 
@@ -136,13 +137,17 @@ and merge: that release unlocks everything for everyone again, and saved keys ar
 
 ### 9. Tell people
 
-* The waitlist: `python website/waitlist_export.py --platform windows -o launch.csv` (keep the file out of the repo). They agreed to **one** email, so make it count, once steps 7 and 8 are checked.
+* The launch list: `python website/waitlist_export.py --platform windows -o ../launch.csv` (outside the repo, which is public). Only this
+  list: the Mac, Linux, iPhone and Android ones were promised an email when *their* version is ready. They agreed to **one** email, so make it count, once steps 7 and 8 are checked.
 
 ## The first two weeks, daily
 
 * Stripe › Webhooks: any event that isn't 200? A failed one is an email that didn't go out. Stripe sends it again for up to 3 days and
   the site then sends only what's missing. The reason is in CloudWatch › Log groups › the ApiLogs group (search `wasn't sent`).
-* The orders mailbox: drives to set up. Email the tracking number to the buyer's address in the order email (replying
-  to that email writes to yourself). Late, lost or returned drives: `PRODUCTION.md` › Drives.
+* `python website/orders.py list`: a line with EMAIL NOT SENT is a buyer without a key (`orders.py resend <order>`).
+* `python website/orders.py to-ship`: drives to set up, the most urgent first. After the post office:
+  `orders.py shipped <order> usps <tracking>` emails the buyer. Can't make the date? `orders.py delay <order> <new date>` *before* it. Late, lost or returned drives: `PRODUCTION.md` › Drives.
 * Refunds: refund in Stripe, nothing else to do. A **full** refund takes the key back. For a drive with a key where the person keeps
   the key, refund only the drive's part: a partial refund changes nothing on the site and sends no email, so write to them.
+* Questions: ready answers, and the daily and weekly routine, are in [SUPPORT.md](SUPPORT.md). The site is down: `PRODUCTION.md` ›
+  When something breaks.

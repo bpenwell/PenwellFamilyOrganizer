@@ -1,7 +1,7 @@
-"""Print one version's section of CHANGELOG.md (used as the GitHub release text)."""
+"""Print one version's GitHub release text: its section of CHANGELOG.md and two lines for people new to the app."""
 import sys
 
-from familyphotos.changelog import parse
+from familyphotos.changelog import DOWNLOAD_FOOTER, parse
 
 # GitHub reads the notes as UTF-8; Windows would otherwise print in its own code page and fail on symbols
 sys.stdout.reconfigure(encoding="utf-8")
@@ -12,3 +12,4 @@ for sec in parse(open("CHANGELOG.md", encoding="utf-8").read()):
         break
 else:
     print(f"Hand-Down Drive {version}")
+print("\n" + "\n\n".join(DOWNLOAD_FOOTER))

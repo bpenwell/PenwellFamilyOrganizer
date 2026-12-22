@@ -50,7 +50,7 @@ def test_copy_has_everything_but_hidden_backups_and_archived(lib, env, tmp_path,
     assert _files(env) == before  # this drive is only read
     got = _files(gift)
     for p in before:
-        if p.startswith("System Volume Information/") or os.path.basename(p).lower() in clone.SKIP_FILES:
+        if p.startswith("System Volume Information/") or os.path.basename(p).lower() in clone.SKIP_FILES or p == archived["path"]:
             assert p not in got, p
             continue
         if p.startswith(drives.LIB_DIR + "/"):
@@ -67,7 +67,7 @@ def test_copy_has_everything_but_hidden_backups_and_archived(lib, env, tmp_path,
     assert copy.conn().execute("SELECT COUNT(*) FROM photos WHERE id=?", (archived["id"],)).fetchone()[0] == 0
     # the copy shows up as a library of its own, and can't be picked again
     t = next(x for x in clone.targets(lib) if x["root"] == os.path.abspath(gift))
-    assert t["cant"] and "already a copy of this drive" in t["cant"]
+    assert t["cant"] and "finished copy of this drive" in t["cant"] and "empty drive" in t["cant"]
 
 
 def test_archived_photos_go_when_asked(lib, env, tmp_path, monkeypatch):  # noqa: F811
@@ -97,7 +97,7 @@ def test_never_overwrites_and_picks_up_after_a_stop(lib, env, tmp_path, monkeypa
     real = c.ctl.checkpoint
 
     def stop_soon():
-        calls["n"] += 1
+        calls["n"] += os.path.exists(os.path.join(gift, drives.LIB_DIR, clone.IN_PROGRESS))  # copying, not measuring
         if calls["n"] == 3:
             c.stop.set()
         return real()
@@ -112,6 +112,7 @@ def test_never_overwrites_and_picks_up_after_a_stop(lib, env, tmp_path, monkeypa
     assert st.ctl.state == "done", st.result
     assert open(os.path.join(gift, rel), "rb").read() == b"theirs"
     assert any(s["path"] == rel for s in st.result["skipped"])
+    assert st.result["missing"] == 1 and not st.result["finished"]
 
 
 def test_not_enough_room_is_said_up_front(lib, env, tmp_path, monkeypatch):  # noqa: F811
@@ -227,3 +228,215 @@ def test_unplugged_while_checking_can_be_picked_up(lib, env, tmp_path, monkeypat
     st = _run(lib, gift)
     assert st.ctl.state == "done", st.result
     assert st.result["copied"] == 0 and st.result["checked"] == st.result["already"] > 0
+
+
+def _put(root, rel, data=b"x" * 3000):
+    p = os.path.join(root, rel)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "wb") as f:
+        f.write(data)
+
+
+def _copied(gift):
+    c = sqlite3.connect(os.path.join(gift, drives.LIB_DIR, "catalog.sqlite"))
+    try:
+        return {r[0] for r in c.execute("SELECT path FROM photos")}
+    finally:
+        c.close()  # Windows won't replace a file that's open
+
+
+def _measured(lib):  # noqa: F811
+    for _ in range(400):
+        est = clone.estimate(lib)
+        if not est["measuring"]:
+            return est
+        time.sleep(0.02)
+    raise AssertionError("still measuring")
+
+
+def test_only_the_family_library_goes_unless_more_is_picked(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    _put(env, "Taxes/2024 return.pdf")
+    _put(env, "Windows/System32/config.dat")
+    _put(env, "Old PC/AppData/Local/Browser/Login Data")
+    _put(env, "Old PC/Documents/budget.xlsx", b"y" * 500)
+    _put(env, "Old PC/holiday.jpg", b"z" * 4000)
+    _put(env, "passwords.txt", b"p" * 10)
+    _put(env, "Pictures/Maine/project.psd")
+    _put(env, "Pictures/Maine/IMG_1001.xmp", b"<edits/>")
+    _put(env, "Pictures/Maine/IMG_1001.AAE", b"recipe")
+    _put(lib.lib_dir, "inventory.csv", b"Path,Size,Sha1")
+    est = _measured(lib)
+    assert not est["failed"]
+    others = {o["name"]: o for o in est["others"]}
+    assert set(others) == {"Taxes", "Old PC", "Pictures", clone.LOOSE}
+    assert (others["Old PC"]["files"], others["Old PC"]["bytes"], others["Old PC"]["media"]) == (2, 4500, 1)
+    assert others["Pictures"]["in_library"] and not others["Taxes"]["in_library"]
+    plan = clone.make_plan(lib)
+    assert est["bytes"] == sum(i[2] for i in plan.items) + os.path.getsize(lib.db_path)
+    st = _run(lib, gift)
+    assert st.result["finished"], st.result
+    got = _files(gift)
+    assert "Pictures/Maine/IMG_1001.xmp" in got and "Pictures/Maine/IMG_1001.AAE" in got
+    for p in ("Taxes/2024 return.pdf", "passwords.txt", "Old PC/Documents/budget.xlsx", "Pictures/Maine/project.psd",
+              "Windows/System32/config.dat", drives.LIB_DIR + "/inventory.csv"):
+        assert p not in got, p
+    assert not [p for p in got if "AppData" in p]
+    assert _copied(gift) <= got
+
+    more = tmp_path / "more"
+    more.mkdir()
+    monkeypatch.setenv("FAMILYPHOTOS_ROOTS", os.pathsep.join([env, str(more)]))
+    st = _run(lib, str(more), extras=["Old PC"])
+    got = _files(str(more))
+    assert st.result["finished"], st.result
+    assert "Old PC/Documents/budget.xlsx" in got and "Old PC/holiday.jpg" in got
+    assert not [p for p in got if "AppData" in p or p.startswith(("Taxes", "Windows"))]
+
+
+def test_system_folders_cant_be_asked_for(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    _put(env, "Windows/notepad.exe")
+    for name in ("Windows", drives.LIB_DIR, "../elsewhere"):
+        st = _run(lib, gift, extras=[name])
+        assert st.ctl.state == "failed" and "can't be copied" in st.result["errors"][0]["error"]
+    assert not _files(gift)
+
+
+def test_users_folder_of_the_computers_own_drive_is_never_offered(lib, env, monkeypatch):  # noqa: F811
+    _put(env, "Users/me/notes.dat")
+    assert "Users" in clone.make_plan(lib, look=True).others
+    monkeypatch.setattr(clone.sys, "platform", "win32")
+    monkeypatch.setattr(clone.portable, "is_system_drive", lambda r: True)
+    assert "Users" not in clone.make_plan(lib, look=True).others
+
+
+def test_photos_gone_from_this_drive_are_not_listed_on_the_copy(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    rel = _a_photo(env)
+    os.remove(os.path.join(env, rel))
+    st = _run(lib, gift)
+    assert st.result["finished"] and st.result["gone"] == 1, st.result
+    assert rel not in _copied(gift) and _copied(gift) <= _files(gift)
+
+
+def test_missing_files_are_said_and_try_again_finishes_the_same_drive(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    rel = _a_photo(env)
+    with monkeypatch.context() as m:
+        _damage(m, rel, 99)
+        st = _run(lib, gift)
+    assert st.ctl.state == "done" and st.result["missing"] == 1 and not st.result["finished"]
+    detail = st.ctl.status()["detail"]
+    assert "1 file is missing" in detail and "ready" not in detail
+    assert rel not in _copied(gift)
+    assert os.path.exists(os.path.join(gift, drives.LIB_DIR, clone.IN_PROGRESS))
+    assert not os.path.exists(os.path.join(gift, clone.START_HERE))
+    t = next(x for x in clone.targets(lib) if x["root"] == os.path.abspath(gift))
+    assert t["resume"] and not t["cant"] and t["resume_with"] == {"archive": False, "extras": []}
+    st = _run(lib, gift)
+    assert st.result["finished"] and st.result["copied"] == 1, st.result
+    assert rel in _copied(gift) and "ready to hand down" in st.ctl.status()["detail"]
+    assert not os.path.exists(os.path.join(gift, drives.LIB_DIR, clone.IN_PROGRESS))
+    assert not os.path.exists(os.path.join(gift, drives.LIB_DIR, clone.WROTE))
+
+
+def test_a_library_made_on_an_unfinished_copy_is_never_replaced(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    _put(gift, f"{drives.LIB_DIR}/{clone.IN_PROGRESS}", json.dumps({"source": lib.info["id"], "extras": []}).encode())
+    _put(gift, f"{drives.LIB_DIR}/library.json", b'{"id": "theirs"}')
+    t = next(x for x in clone.targets(lib) if x["root"] == os.path.abspath(gift))
+    assert not t["resume"] and "already has" in t["cant"]
+
+
+def test_a_copy_an_older_version_started_has_to_be_erased_first(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    _put(gift, f"{drives.LIB_DIR}/{clone.IN_PROGRESS}", json.dumps({"source": lib.info["id"]}).encode())
+    t = next(x for x in clone.targets(lib) if x["root"] == os.path.abspath(gift))
+    assert "more than your photos" in t["cant"]
+
+
+def test_picking_up_again_takes_off_what_no_longer_belongs(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    rel = _a_photo(env)
+    _put(env, "Taxes/a.pdf")
+    _put(gift, "Taxes/theirs.pdf", b"theirs")
+    with monkeypatch.context() as m:
+        m.setattr(clone.Cloner, "_catalog", lambda self, *a: (_ for _ in ()).throw(jobs.Stopped()))
+        st = _run(lib, gift, extras=["Taxes"])
+    assert st.ctl.state == "stopped" and {"Taxes/a.pdf", rel} <= _files(gift)
+    lib.conn().execute("DELETE FROM photos WHERE path=?", (rel,))  # hidden since: its row and file are gone
+    lib.conn().commit()
+    os.remove(os.path.join(env, rel))
+    edited = next(p for p in sorted(_copied_photos(gift)) if p != rel)
+    with open(os.path.join(env, edited), "ab") as f:  # and another one changed
+        f.write(b"new notes")
+    st = _run(lib, gift)
+    got = _files(gift)
+    assert st.result["finished"], st.result
+    assert "Taxes/a.pdf" not in got and rel not in got and "Taxes/theirs.pdf" in got
+    assert os.path.getsize(os.path.join(gift, edited)) == os.path.getsize(os.path.join(env, edited))
+
+
+def _copied_photos(root):
+    return [p for p in _files(root) if p.lower().endswith(".jpg") and not p.startswith(drives.LIB_DIR)]
+
+
+def test_fat32_cant_take_big_files(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    big = max((os.path.getsize(os.path.join(env, p)), p) for p in _files(env) if p.startswith("Pictures/"))
+    monkeypatch.setattr(clone, "FAT_MAX", big[0] - 1)
+    est = _measured(lib)
+    assert est["big"] >= 1
+    real = drives.list_drives
+    monkeypatch.setattr(drives, "list_drives", lambda: [{**d, "fs": "FAT32"} for d in real()])
+    t = next(x for x in clone.targets(lib) if x["root"] == os.path.abspath(gift))
+    assert t["small_files"]
+    st = _run(lib, gift)
+    assert st.result["missing"] == est["big"]
+    assert {"path": big[1], "error": "This drive can't hold files over 4 GB."} in st.result["errors"]
+    assert big[1] not in _copied(gift)
+
+
+def test_start_here_note(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    _put(env, "HandDownDrive.exe", b"MZ" * 40)
+    st = _run(lib, gift)
+    assert st.result["finished"] and st.result["app"] == "HandDownDrive.exe", st.result
+    text = open(os.path.join(gift, clone.START_HERE), encoding="utf-8", newline="").read()
+    assert "Double-click HandDownDrive.exe" in text and "Mac" in text and "handdowndrive.com" in text
+    assert text.count("\n") == text.count("\r\n")  # Notepad on an old Windows shows it right
+    # the copy's own scan and a copy of the copy don't take it for a letter
+    copy = Library(gift, os.path.join(gift, drives.LIB_DIR))
+    scan(copy)
+    assert clone.START_HERE not in {r[0] for r in copy.conn().execute("SELECT path FROM photos")}
+    assert clone.LOOSE not in clone.make_plan(copy, look=True).others
+    # one the family wrote is theirs: cataloged here, and never written over there
+    _put(env, clone.START_HERE, b"Dear kids, start with the blue album")
+    scan(lib)
+    assert lib.conn().execute("SELECT 1 FROM photos WHERE path=?", (clone.START_HERE,)).fetchone()
+    third = tmp_path / "third"
+    third.mkdir()
+    _put(str(third), clone.START_HERE, b"mine")
+    monkeypatch.setenv("FAMILYPHOTOS_ROOTS", os.pathsep.join([env, str(third)]))
+    st = _run(lib, str(third))
+    assert open(third / clone.START_HERE, "rb").read() == b"mine" and st.result["missing"] == 1
+
+
+def test_a_preview_taken_out_since_does_not_stay_on_an_unfinished_copy(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    from familyphotos.thumbcache import drive_store
+
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    store = drive_store(lib)
+    c = store.conn()
+    key = c.execute("SELECT key FROM tiles LIMIT 1").fetchone()[0]
+    with monkeypatch.context() as m:
+        m.setattr(clone.Cloner, "_catalog", lambda self, *a: (_ for _ in ()).throw(jobs.Stopped()))
+        _run(lib, gift)
+    c.execute("DELETE FROM tiles WHERE key=?", (key,))  # as hiding a photo does; still in the write-ahead file
+    c.commit()
+    st = _run(lib, gift)
+    assert st.result["finished"], st.result
+    copy = sqlite3.connect(os.path.join(gift, drives.LIB_DIR, "tiles.sqlite"))
+    assert not copy.execute("SELECT 1 FROM tiles WHERE key=?", (key,)).fetchone()
+    assert copy.execute("SELECT COUNT(*) FROM tiles").fetchone()[0] > 0

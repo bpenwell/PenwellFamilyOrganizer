@@ -34,7 +34,7 @@ function viewerStrip(v) {
   return `
     <div><h3>${esc(v.name || "Viewer")}: free</h3><p>${esc(v.blurb || "")}</p>
     ${selling ? '<p class="fine">Windows will warn you, because the app is new and not signed yet. Click "More info", then "Run anyway".</p>' : ""}</div>
-    ${selling ? `<a class="btn ghost" href="${esc(v.download_url)}" rel="noopener" data-track="download_clicked" data-track-where="pricing">Download free for Windows</a>`
+    ${selling ? `<a class="btn ghost" href="download.html" data-track="cta_clicked" data-track-cta="viewer">Get it free for Windows</a>`
     : `<button class="btn ghost" type="button" data-waitlist="windows" data-where="viewer" data-want="viewer" data-want-name="free ${esc(v.name || "Viewer")}">Email me when it opens</button>`}`;
 }
 
@@ -245,7 +245,7 @@ $("#buy-form").addEventListener("submit", async (e) => {
   const go = $("#buy-go"), msg = $("#buy-msg");
   go.disabled = true; msg.className = "msg"; msg.textContent = "Opening payment…";
   try {
-    const data = await post("/api/checkout", { tier: chosen ? chosen.id : null, drive: chosenDrive ? chosenDrive.id : null, email: $("#buy-email").value });
+    const data = await post("/api/checkout", { tier: chosen ? chosen.id : null, drive: chosenDrive ? chosenDrive.id : null, email: $("#buy-email").value, ref: window.kRef ? kRef() : "" });
     const cents = orderCents(chosenDrive, chosen);
     try { sessionStorage.setItem(CHOICE, JSON.stringify({ drive: chosenDrive && chosenDrive.id, tier: chosen && chosen.id })); } catch (e) { /* no storage: nothing to come back to */ }
     kTrack("checkout_started", { tier: chosen ? chosen.id : null, drive: chosenDrive ? chosenDrive.id : null, value: cents / 100, currency: currency.toUpperCase(),

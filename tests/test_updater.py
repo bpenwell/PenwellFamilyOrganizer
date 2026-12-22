@@ -3,6 +3,7 @@ import hashlib
 import http.server
 import json
 import os
+import re
 import threading
 import time
 
@@ -204,9 +205,38 @@ def test_release_workflow_signs_before_testing_and_only_on_main():
     order = [wf.index("- name: " + n) for n in ("Build HandDownDrive.exe", "Sign HandDownDrive.exe", "Check the signature",
                                                 "Smoke test the exe", "Publish release")]
     assert order == sorted(order)
-    sign = next(ln for ln in wf.splitlines() if ln.strip().startswith("SIGN:"))
-    assert "github.ref == 'refs/heads/main'" in sign and "github.event_name != 'pull_request'" in sign
-    assert wf.count("if: env.SIGN == 'true'") == 3
+    jobs = _jobs(wf)
+    gate = next(ln for ln in jobs["sign"].splitlines() if ln.strip().startswith("if:"))
+    assert "github.ref == 'refs/heads/main'" in gate and "github.event_name != 'pull_request'" in gate
+    assert "vars.SIGNING_ACCOUNT != ''" in gate
+    # every signing step is in that job, and a failed signature stops the smoke tests and the release
+    assert all(jobs["sign"].count(x) == 1 == wf.count(x) for x in ("azure/login@", "azure/artifact-signing-action@"))
+    assert "needs.sign.result == 'success' || needs.sign.result == 'skipped'" in jobs["smoke"]
+    assert "needs.smoke.result == 'success'" in jobs["publish"]
+
+
+def _jobs(wf):
+    parts = re.split(r"^  (\w+):\n", wf[wf.index("\njobs:\n"):], flags=re.M)
+    return dict(zip(parts[1::2], parts[2::2]))
+
+
+def test_release_workflow_gives_each_job_only_what_it_needs():
+    wf = open(os.path.join(os.path.dirname(__file__), "..", ".github", "workflows", "build.yml"), encoding="utf-8").read()
+    jobs = _jobs(wf)
+    assert "permissions:\n  contents: read\n" in wf[:wf.index("\njobs:\n")]
+    assert {j for j, t in jobs.items() if "contents: write" in t} == {"version", "publish"}
+    assert {j for j, t in jobs.items() if "id-token: write" in t} == {"sign"}
+    for j, t in jobs.items():  # only the job that pushes keeps the token in its checkout
+        assert t.count("actions/checkout@") == t.count("persist-credentials: false") + (j == "version"), j
+
+
+def test_release_workflow_publishes_a_version_once():
+    wf = open(os.path.join(os.path.dirname(__file__), "..", ".github", "workflows", "build.yml"), encoding="utf-8").read()
+    job = _jobs(wf)["publish"]
+    assert "releases/tags/v$version" in job
+    for step in ("actions/download-artifact@", "tools/release_notes.py", "softprops/action-gh-release@"):
+        text = next(t for t in job.split("\n      - ") if step in t)
+        assert "if: steps.ver.outputs.publish == 'true'" in text, step
 
 
 def test_settings_folder_and_handover_names_survive_the_rename(monkeypatch):

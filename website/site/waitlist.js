@@ -45,7 +45,7 @@
     go.disabled = true; msg.className = "msg"; msg.textContent = "Adding you…";
     try {
       // pressing the button under the sentence in #wait-consent is the yes
-      await post("/api/waitlist", { platform, wants, email, consent: true, website: q("#wait-website").value });
+      await post("/api/waitlist", { platform, wants, email, consent: true, website: q("#wait-website").value, ref: window.kRef ? kRef() : "" });
       q("#wait-title").textContent = "You're on the list";
       q("#wait-done-text").textContent = `We'll email ${email} once, when Hand-Down Drive ${launch() ? "" : `for ${names[platform]} `}is ready.`
         + (picked ? ` You picked: ${picked}.` : "") + (launch() ? " Nothing to pay now." : "");

@@ -1,0 +1,343 @@
+"""The owner's numbers page: who may open it, what is counted, and that only real sales become money."""
+import json
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE / "backend"))
+sys.path.insert(0, str(HERE))
+
+from kinshelf_web import auth, numbers  # noqa: E402
+from kinshelf_web.analytics import Recorder  # noqa: E402
+from kinshelf_web.app import App, Request  # noqa: E402
+from kinshelf_web.config import Settings  # noqa: E402
+from kinshelf_web.payments import sign_stripe  # noqa: E402
+from kinshelf_web.store import ORDER_FACTS, WAITLIST_FACTS, FileStore, MemoryStore  # noqa: E402
+
+BROWSER = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0)", "X-Forwarded-For": "1.2.3.4"}
+OWNER = "owner@example.com"
+
+
+@pytest.fixture
+def app():
+    return App(Settings(licence_key="11" * 32, support_email=OWNER), analytics=Recorder())
+
+
+def call(app, method, path, body=None, headers=None, query=None):
+    st, _, out = app.handle(Request(method, path, query, headers or {}, json.dumps(body or {}).encode()))
+    return st, json.loads(out)
+
+
+def signed_in(app):
+    link = numbers.make_link(app.s.session_key, app.s.site_url).split("#link=")[1]
+    st, out = call(app, "POST", "/api/numbers/session", {"link": link})
+    assert st == 200
+    return {"Authorization": "Bearer " + out["token"]}
+
+
+def page(app, days=30):
+    app.numbers._cache = None
+    st, out = call(app, "GET", "/api/numbers", headers=signed_in(app), query={"days": str(days)})
+    assert st == 200, out
+    return out
+
+
+def order(app, oid, **kw):
+    now = int(time.time())
+    app.store.put_order({"id": oid, "status": "fulfilled", "tier": "personal", "drive": None, "email": "buyer@example.com",
+                         "amount": 3900, "live": True, "created_at": now, "paid_at": now, **kw})
+
+
+# ---- who may open it ----
+def test_nobody_else_gets_in(app):
+    key = app.s.session_key
+    customer = auth.make_token(key, OWNER, 1)
+    for token in ("", "junk", customer, auth.make_token(key, "owner", 1, "owner"),   # signed with the buyers' key
+                  numbers.make_link(key, "").split("=")[1], numbers.make_session("another key" * 4),
+                  numbers.make_session(key, now=time.time() - 31 * 86400)):
+        h = {"Authorization": "Bearer " + token}
+        for method, path in (("GET", "/api/numbers"), ("POST", "/api/numbers/note"), ("POST", "/api/numbers/undo")):
+            assert call(app, method, path, {"kind": "question"}, h)[0] == 401
+    assert app.store.notes() == []
+
+
+def test_the_owners_tokens_open_no_buyers_page(app):
+    app.store.put_user(app._new_user("owner", "owner"))
+    assert call(app, "GET", "/api/account", headers=signed_in(app))[0] == 401
+    link = numbers.make_link(app.s.session_key, "").split("=")[1]
+    assert call(app, "POST", "/api/session", {"link": link})[0] == 401
+    buyer = auth.make_token(app.s.session_key, "owner", 1, "link")
+    assert call(app, "POST", "/api/numbers/session", {"link": buyer})[0] == 401
+
+
+def test_an_old_link_has_run_out(app):
+    old = numbers.make_link(app.s.session_key, "", now=time.time() - 3700).split("=")[1]
+    assert call(app, "POST", "/api/numbers/session", {"link": old})[0] == 401
+
+
+def test_the_link_is_emailed_to_the_owner_only_and_not_too_often(app):
+    answers = [call(app, "POST", "/api/numbers/link", {"email": e}) for e in ("x@example.com", OWNER.upper(), OWNER, 7)]
+    assert answers == [(200, {"ok": True})] * 4
+    assert [m["to"] for m in app.mail.sent] == [OWNER]
+    assert "/numbers.html#link=" in app.mail.sent[0]["text"]
+
+
+def test_a_failed_email_gives_the_same_answer(app):
+    app.mail.send = lambda *a: 1 / 0
+    assert call(app, "POST", "/api/numbers/link", {"email": OWNER}) == (200, {"ok": True})
+
+
+# ---- counting ----
+def test_hits_count_only_what_is_on_the_list(app):
+    for event in ("visit", "visit", "pricing", "app", "ref:x", "orders", None, 5, ["visit"]):
+        if isinstance(event, list):
+            continue
+        assert call(app, "POST", "/api/hit", {"event": event, "ref": " Ask-Leo "}, BROWSER) == (200, {"ok": True})
+    (counts,) = app.store.stats("2000").values()
+    assert counts == {"visit": 2, "ref:ask-leo": 2, "pricing": 1}
+
+
+def test_a_list_instead_of_an_event_is_ignored(app):
+    assert call(app, "POST", "/api/hit", {"event": ["visit"]}, BROWSER)[0] == 200
+    assert app.store.stats("2000") == {}
+
+
+@pytest.mark.parametrize("extra", [{"DNT": "1"}, {"Sec-GPC": "1"}, {"User-Agent": "Googlebot/2.1"}, {"User-Agent": ""},
+                                   {"User-Agent": "HeadlessChrome"}])
+def test_people_who_asked_and_robots_are_not_counted(app, extra):
+    assert call(app, "POST", "/api/hit", {"event": "visit"}, {**BROWSER, **extra})[0] == 200
+    assert app.store.stats("2000") == {}
+
+
+def test_one_visitor_cannot_run_the_count_up(app):
+    for _ in range(100):
+        call(app, "POST", "/api/hit", {"event": "visit"}, BROWSER)
+    (counts,) = app.store.stats("2000").values()
+    assert counts["visit"] == 60
+
+
+def test_made_up_ref_names_stop_at_the_days_limit():
+    st = MemoryStore()
+    for i in range(numbers.REFS_A_DAY + 5):
+        st.add_stats("2026-12-24", "visit", f"n{i}", numbers.REFS_A_DAY)
+    st.add_stats("2026-12-24", "visit", "n0", numbers.REFS_A_DAY)
+    counts = st.stats("2026")["2026-12-24"]
+    assert counts["visit"] == 46 and counts["ref:n0"] == 2 and len(counts) == 1 + numbers.REFS_A_DAY
+
+
+@pytest.mark.parametrize("given,kept", [("ask-leo", "ask-leo"), (" FB ", "fb"), ("a" * 21, ""), ("<b>", ""), ("a b", ""),
+                                        ("x\n", "x"), (None, ""), (3, ""), (["x"], "")])
+def test_ref_names(given, kept):
+    assert numbers.clean_ref(given) == kept
+
+
+def test_a_broken_count_never_breaks_the_apps_check(app):
+    app.store.add_stats = lambda *a: 1 / 0
+    assert call(app, "GET", "/api/licences/revoked", headers={"User-Agent": "HandDownDrive"}) == (200, {"revoked": []})
+
+
+def test_the_apps_check_is_counted(app):
+    call(app, "GET", "/api/licences/revoked", headers={"User-Agent": "HandDownDrive"})
+    call(app, "GET", "/api/licences/revoked", headers=BROWSER)
+    assert page(app)["totals"]["app"] == 1
+
+
+# ---- the ref name follows a sign-up and an order ----
+def test_ref_is_kept_with_the_order_and_the_sign_up(app):
+    call(app, "POST", "/api/checkout", {"tier": "family", "email": "a@example.com", "ref": "ask-leo"})
+    call(app, "POST", "/api/waitlist", {"platform": "mac", "email": "b@example.com", "consent": True, "ref": "FB"})
+    call(app, "POST", "/api/waitlist", {"platform": "mac", "email": "c@example.com", "consent": True, "ref": "<x>"})
+    (o,) = app.store.orders.values()
+    assert o["ref"] == "ask-leo" and o["live"] is False
+    assert [w.get("ref") for w in app.store.waitlist()] == ["fb", None]
+    app.fulfill(o["id"])
+    sent = {e["event"]: e["properties"] for e in app.analytics.sent}
+    assert sent["order_fulfilled"]["ref"] == "ask-leo" and sent["order_fulfilled"]["live"] is False
+
+
+# ---- the sums ----
+def test_only_real_paid_orders_are_money(app):
+    order(app, "o1", ref="ask-leo")
+    order(app, "o2", live=False)
+    order(app, "o3", live=None)
+    order(app, "o4", status="pending")
+    order(app, "o5", status="refunded")
+    app.store.put_order({"id": "pi_1", "status": "link", "order": "o1"})
+    d = page(app)
+    s = d["sales"]
+    assert (s["orders"], s["revenue"], s["refunded"], s["test_orders"]) == (1, 3900, 1, 2)
+    assert s["left"] == round(3757 - .1 - 143.1) == 3614      # one kept sale, less Stripe's fee on the refunded one
+    assert d["goal"]["first_order"] == numbers.day_of(time.time())
+    assert d["totals"]["checkouts"] == 3   # o1, o4, o5
+    assert d["refs"][0] == {"ref": "ask-leo", "visits": 0, "waitlist": 0, "orders": 1, "revenue": 3900}
+
+
+def test_sales_tax_and_a_discount_are_not_income(app):
+    order(app, "o1", amount=3900, amount_paid=3300, tax=300)
+    s = page(app)["sales"]
+    assert s["revenue"] == 3000 and s["left"] == round(3000 - 3300 * .029 - 30)
+
+
+def test_drives_waiting_and_ads(app):
+    now = int(time.time())
+    order(app, "o1", tier="family", drive="drive-4tb", amount=33800, ship_status="to_set_up", paid_at=now - 14 * 86400)
+    order(app, "o2", tier=None, drive="drive-2tb", amount=20900, ship_status="shipped")
+    order(app, "o3", tier=None, drive="drive-2tb", amount=20900, ship_status="cancelled", status="refunded")
+    order(app, "o4", tier=None, drive="drive-gone", amount=20900, ship_status="shipped")
+    h = signed_in(app)
+    assert call(app, "POST", "/api/numbers/note", {"kind": "ads", "cents": 1250}, h)[0] == 200
+    d = page(app)
+    assert d["to_ship"] == {"count": 1, "promise": 5, "oldest": 10}
+    assert d["ads"] == 1250 and d["sales"]["with_drive"] == 3 and d["sales"]["cost_unknown"] == 1
+    kinds = {k["name"]: k for k in d["kinds"]}
+    assert len(kinds) == 8 and kinds["4 TB drive + Family key"]["price"] == 33800
+    assert kinds["2 TB drive"]["sold"] == 1 and kinds["2 TB drive"]["left"] == 4224
+
+
+def test_the_range_leaves_older_days_out(app):
+    old = int(time.time()) - 20 * 86400
+    order(app, "o1", created_at=old, paid_at=old)
+    assert page(app, 30)["sales"]["orders"] == 1
+    d = page(app, 7)
+    assert d["sales"]["orders"] == 0 and len(d["series"]) == 7 and d["goal"]["first_order"]
+    assert page(app, 12345)["days"] == 30
+
+
+def test_business_days_skip_the_weekend():
+    thursday = time.mktime(time.strptime("2026-12-24 20:00", "%Y-%m-%d %H:%M")) - time.timezone
+    assert [numbers.business_days(thursday, thursday + n * 86400) for n in (0, 1, 2, 3, 4)] == [0, 1, 1, 1, 2]
+
+
+def test_the_log_can_be_undone(app):
+    h = signed_in(app)
+    st, out = call(app, "POST", "/api/numbers/note", {"kind": "import_failed", "text": "Ann rang"}, h)
+    assert st == 200 and page(app)["log"]["import_failed"] == 1
+    assert "Ann" not in json.dumps(app.store.notes())
+    call(app, "POST", "/api/numbers/undo", {"id": out["id"]}, h)
+    assert page(app)["log"]["import_failed"] == 0 and page(app)["notes"] == []
+    for bad in ({"kind": "nope"}, {"kind": "ads"}, {"kind": "aws", "cents": -1}, {"kind": "aws", "cents": True}, {"kind": "aws", "cents": 1.5}):
+        assert call(app, "POST", "/api/numbers/note", bad, h)[0] == 400
+
+
+def test_the_answer_names_nobody(app):
+    order(app, "o1", drive="drive-2tb", amount=23800, ship_to={"name": "Ann Buyer", "address": {"line1": "1 Elm St"}})
+    app.store.put_user({**app._new_user("cousin@example.com", "member"), "licences": [{"id": "k1", "key": "KS1.secret"}]})
+    call(app, "POST", "/api/waitlist", {"platform": "mac", "email": "waiting@example.com", "consent": True})
+    d = page(app)
+    text = json.dumps(d)
+    for private in ("@", "Ann", "Elm", "KS1", "o1"):
+        assert private not in text
+    assert d["family_keys"] == 1 and d["waitlist"]["total"] == 1
+    assert not {"email", "ship_to", "id", "payment_intent"} & set(ORDER_FACTS + WAITLIST_FACTS)
+
+
+def test_an_unreadable_waitlist_leaves_the_rest(app):
+    app.store.waitlist_facts = lambda: 1 / 0
+    order(app, "o1")
+    d = page(app)
+    assert d["waitlist"]["readable"] is False and d["sales"]["orders"] == 1
+
+
+def test_live_payments_are_marked_by_stripes_mode():
+    class Pay:
+        name = "stripe"
+
+        def checkout(self, *a, **kw):
+            return {"url": "https://checkout.stripe.com/x"}
+    app = App(Settings(licence_key="11" * 32, payments="stripe", stripe_secret_key="sk_live_x", stripe_webhook_secret="whsec_x"),
+              payments=Pay())
+    call(app, "POST", "/api/checkout", {"tier": "personal", "email": "a@example.com"})
+    (o,) = app.store.orders.values()
+    assert o["live"] is True
+    event = json.dumps({"type": "checkout.session.completed", "livemode": True, "data": {"object": {
+        "id": "cs_1", "mode": "payment", "payment_status": "paid", "client_reference_id": o["id"], "amount_total": 4300,
+        "total_details": {"amount_tax": 400}, "payment_intent": "pi_1"}}}).encode()
+    st, _, _ = app.handle(Request("POST", "/api/stripe/webhook", {}, {"Stripe-Signature": sign_stripe(event, "whsec_x")}, event))
+    o = app.store.get_order(o["id"])
+    assert st == 200 and o["tax"] == 400 and o["paid_at"]
+    assert page(app)["sales"]["revenue"] == 3900
+
+
+def test_everything_survives_a_restart_of_the_local_site(tmp_path):
+    st = FileStore(tmp_path / "s.json")
+    st.add_stats("2026-12-24", "visit", "fb", 40)
+    st.add_note({"id": "1", "at": 1, "kind": "question"})
+    assert st.once_every("x", 60) and not st.once_every("x", 60)
+    again = FileStore(tmp_path / "s.json")
+    assert again.stats("2026")["2026-12-24"]["ref:fb"] == 1 and len(again.notes()) == 1 and not again.once_every("x", 60)
+
+
+def test_sample_data_fills_the_page(tmp_path):
+    import dev_server
+    dev_server.sample_data(tmp_path / "sample.json")
+    app = App(Settings(licence_key="11" * 32, support_email=OWNER), store=FileStore(tmp_path / "sample.json"))
+    d = page(app)
+    assert d["sales"]["orders"] == 5 and d["totals"]["visit"] > 100 and d["to_ship"]["count"] == 2
+
+
+# ---- the same on AWS ----
+class Table:
+    """Just enough DynamoDB for these calls: it checks what is asked for and pages one item at a time."""
+
+    def __init__(self, rows=()):
+        self.calls, self.rows, self.fail = [], list(rows), False
+
+    def update_item(self, **kw):
+        self.calls.append(kw)
+        if self.fail and "ConditionExpression" in kw:
+            import botocore.exceptions
+            raise botocore.exceptions.ClientError({"Error": {"Code": "ConditionalCheckFailedException"}}, "UpdateItem")
+
+    def query(self, **kw):
+        self.calls.append(kw)
+        i = kw.get("ExclusiveStartKey", 0)
+        return {"Items": self.rows[i:i + 1], **({"LastEvaluatedKey": i + 1} if i + 1 < len(self.rows) else {})}
+
+    scan = query
+
+
+def dynamo(table):
+    pytest.importorskip("botocore.exceptions")
+    from kinshelf_web.store import DynamoStore
+    s = DynamoStore.__new__(DynamoStore)
+    s.table = s.waitlist_table = table
+    return s
+
+
+def test_dynamo_counts_with_one_write():
+    t = Table()
+    s = dynamo(t)
+    s.add_stats("2026-12-24", "visit", "fb", 40)
+    s.add_stats("2026-12-24", "pricing", "", 40)
+    assert len(t.calls) == 2 and t.calls[0]["ExpressionAttributeNames"] == {"#e": "visit", "#r": "ref:fb"}
+    t.fail = True
+    s.add_stats("2026-12-24", "visit", "one-too-many", 40)    # over the day's limit: still a visit, without its name
+    assert t.calls[-1]["ExpressionAttributeNames"] == {"#e": "visit"}
+    assert s.once_every("numbers-link", 600) is False
+
+
+def test_dynamo_reads_page_through_and_ask_for_no_emails():
+    from decimal import Decimal
+    t = Table([{"pk": "STATS", "sk": "2026-12-24", "visit": Decimal(3), "ref:fb": Decimal(2), "ref_names": {"fb"}},
+               {"pk": "STATS", "sk": "2026-12-25", "visit": Decimal(1)}])
+    assert dynamo(t).stats("2026-12-01") == {"2026-12-24": {"visit": 3, "ref:fb": 2}, "2026-12-25": {"visit": 1}}
+    t = Table([{"status": "fulfilled", "live": True, "amount": Decimal(3900)}, {"status": "link"}, {"role": "member"}, {"role": "owner"}])
+    s = dynamo(t)
+    assert s.order_facts() == ([{"status": "fulfilled", "amount": 3900, "live": True}], 1)
+    s.waitlist_facts()
+    for c in t.calls:
+        names = set(c["ExpressionAttributeNames"].values())
+        assert names <= set(ORDER_FACTS + WAITLIST_FACTS + ("role",)) and "email" not in names
+    assert t.calls[-1]["Select"] == "SPECIFIC_ATTRIBUTES"
+
+
+def test_the_page_is_private_by_design():
+    site = HERE / "site"
+    html = (site / "numbers.html").read_text("utf-8")
+    assert "noindex" in html and "analytics.js" not in html
+    for f in [*site.glob("*.html"), site / "robots.txt", site / "site.js"]:
+        if f.name != "numbers.html":
+            assert "numbers.html" not in f.read_text("utf-8"), f.name

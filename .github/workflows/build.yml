@@ -6,8 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Only the jobs that push the version (version) or publish (publish) may write; only sign may sign in to Azure.
 permissions:
-  contents: write
+  contents: read
 
 # Main builds publish releases, so they run one at a time. A build still waiting is replaced by a newer one,
 # which releases both changes. Pull requests and manual runs never wait.
@@ -20,6 +21,8 @@ jobs:
   # version themselves (changes/README.md). A push made with the workflow's own token starts no new run.
   version:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # pushes the "Release x.y.z" commit, so its checkout keeps the token
     outputs:
       sha: ${{ steps.release.outputs.sha }}   # empty outside main: the other jobs then use their default commit
     steps:
@@ -56,6 +59,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.version.outputs.sha }}
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -71,21 +75,21 @@ jobs:
   windows:
     needs: [version, test]
     runs-on: windows-latest
-    permissions:
-      contents: write
-      id-token: write   # signs in to Azure for the signature; Azure only accepts builds of main (docs/signing.md)
-    env:
-      SIGN: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.SIGNING_ACCOUNT != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.version.outputs.sha }}
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt pytest pyinstaller
       - run: python tools/get_face_models.py
       - run: python -m pytest -q
+      # Every open-source part in the exe with its licence (docs/open-source.md). Fails when a licence is missing.
+      - name: Open-source notices
+        run: python tools/third_party_notices.py THIRD-PARTY-NOTICES.txt
+      # PyInstaller's own modules are GPL and only pywebview's build helper asks for them, so they stay out
       - name: Build HandDownDrive.exe
         run: >
           pyinstaller --noconfirm --onefile --windowed
@@ -94,23 +98,42 @@ jobs:
           --add-data "assets/kinshelf.ico;assets"
           --add-data "familyphotos/web;familyphotos/web"
           --add-data "CHANGELOG.md;."
+          --add-data "THIRD-PARTY-NOTICES.txt;."
           --add-data "familyphotos/models;familyphotos/models"
           --collect-submodules cv2
-          --collect-submodules pillow_heif
+          --collect-submodules pi_heif
           --collect-all imageio_ffmpeg
           --collect-all webview
+          --exclude-module PyInstaller
+          --exclude-module setuptools
           run_app.py
-      # Before the smoke tests, so they run on the very file families download. Off until the repository variable
-      # SIGNING_ACCOUNT is set; from then on a release that can't be signed isn't published.
+      - name: Check that the notices cover everything in the exe
+        run: python tools/third_party_notices.py --check build/HandDownDrive THIRD-PARTY-NOTICES.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-build
+          path: dist/HandDownDrive.exe
+
+  # Before the smoke tests, so they run on the very file families download. Skipped until the repository variable
+  # SIGNING_ACCOUNT is set (docs/signing.md); from then on a release that can't be signed isn't published.
+  sign:
+    needs: windows
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.SIGNING_ACCOUNT != ''
+    runs-on: windows-latest
+    permissions:
+      id-token: write   # signs in to Azure for the signature; Azure only accepts builds of main
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-build
+          path: dist
       - name: Sign in to Azure
-        if: env.SIGN == 'true'
         uses: azure/login@v3
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Sign HandDownDrive.exe
-        if: env.SIGN == 'true'
         uses: azure/artifact-signing-action@v2
         with:
           endpoint: ${{ vars.SIGNING_ENDPOINT }}
@@ -123,13 +146,36 @@ jobs:
           timestamp-digest: SHA256
           exclude-environment-credential: true   # only the sign-in above
       - name: Check the signature
-        if: env.SIGN == 'true'
         shell: pwsh
         run: |
           $s = Get-AuthenticodeSignature "dist/HandDownDrive.exe"
           if ($s.Status -ne "Valid") { throw "The signature isn't valid: $($s.Status) $($s.StatusMessage)" }
           if (-not $s.TimeStamperCertificate) { throw "The signature has no timestamp, so it would stop working in days" }
           Write-Output "Signed and timestamped"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-build
+          path: dist/HandDownDrive.exe
+
+  # On the signed exe when signing is on, otherwise on the unsigned one
+  smoke:
+    needs: [version, windows, sign]
+    if: >-
+      !cancelled() && needs.windows.result == 'success'
+      && (needs.sign.result == 'success' || needs.sign.result == 'skipped')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.sign.result == 'success' && 'signed-build' || 'unsigned-build' }}
+          path: dist
       - name: Smoke test the exe
         shell: pwsh
         run: |
@@ -144,6 +190,9 @@ jobs:
           $f = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8799/api/faces/support
           Write-Output $f.Content
           if (-not ($f.Content | ConvertFrom-Json).models_ready) { throw "Face models are not bundled in the exe" }
+          # the licence texts come with the exe (Manage > Open-source parts)
+          $n = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8799/api/notices
+          if (($n.Content | ConvertFrom-Json).text -notmatch "libheif") { throw "The open-source notices are not in the exe" }
           Stop-Process -Id $p.Id
       - name: Smoke test the desktop window (no console, WebView2)
         shell: pwsh
@@ -180,21 +229,57 @@ jobs:
           gh release download --repo "${{ github.repository }}" --pattern "*.exe" --dir old
           ls -la old
           python tests/smoke_update.py "$(ls old/*.exe | head -1)" "dist/HandDownDrive.exe"
+      # the tested file, which is the one that gets published
       - uses: actions/upload-artifact@v4
         with:
           name: HandDownDrive-windows
           path: dist/HandDownDrive.exe
-      - name: Read app version
+
+  # A push to main publishes the version in familyphotos/__init__.py once. The version job raises it when notes are
+  # waiting in changes/; a merge without notes (the website, say) leaves the released exe alone. When a release
+  # failed halfway, its version has no published exe yet, so running it again finishes it.
+  publish:
+    needs: [version, smoke]
+    # !cancelled(): without it a skipped sign job would skip this one too
+    if: >-
+      !cancelled() && needs.smoke.result == 'success'
+      && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # makes the release and its tag
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+          persist-credentials: false
+      - name: Is this version out already?
         id: ver
-        shell: bash
-        run: echo "version=$(python -c 'import familyphotos; print(familyphotos.__version__)')" >> "$GITHUB_OUTPUT"
-      # Every push to main publishes (or refreshes) the release for the version in familyphotos/__init__.py.
-      # The version job bumps it when notes are waiting in changes/.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python3 -c 'import familyphotos; print(familyphotos.__version__)')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # this address only answers for published releases, never for drafts
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version" > "$RUNNER_TEMP/release.json" 2> "$RUNNER_TEMP/error.txt"; then
+            exes=$(jq '[.assets[] | select(.state == "uploaded" and (.name | endswith(".exe")))] | length' "$RUNNER_TEMP/release.json")
+          elif grep -q "HTTP 404" "$RUNNER_TEMP/error.txt"; then
+            exes=0
+          else
+            cat "$RUNNER_TEMP/error.txt"
+            exit 1
+          fi
+          echo "Version $version has $exes published exe file(s)"
+          if [ "$exes" = 0 ]; then echo "publish=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/download-artifact@v4
+        if: steps.ver.outputs.publish == 'true'
+        with:
+          name: HandDownDrive-windows
+          path: dist
       - name: Release notes from CHANGELOG.md
-        shell: bash
-        run: PYTHONPATH=. python tools/release_notes.py "${{ steps.ver.outputs.version }}" > release-notes.md
+        if: steps.ver.outputs.publish == 'true'
+        run: PYTHONPATH=. python3 tools/release_notes.py "${{ steps.ver.outputs.version }}" > release-notes.md
       - name: Publish release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: steps.ver.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.version }}

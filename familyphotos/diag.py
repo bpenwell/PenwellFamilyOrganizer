@@ -24,6 +24,7 @@ import traceback
 import urllib.error
 import weakref
 
+SUPPORT_EMAIL = "benpenwell@gmail.com"  # the one place in the app; the same as supportEmail in infra/cdk.json
 LONG_HOLD = 2.0  # seconds a save may hold the catalog before it's noted
 
 _conns: dict[int, dict] = {}
@@ -35,6 +36,11 @@ _watchdog: list = []
 
 
 # --------------------------------------------------------------------------- who is saving
+class Conn(sqlite3.Connection):
+    """A connection `watch` can note without keeping it open: a plain one can't be weakly referenced, so the note
+    itself held the library's file open for good (Windows then won't let it be repaired, or the drive be ejected)."""
+
+
 def watch(conn: sqlite3.Connection, what: str = "") -> sqlite3.Connection:
     """Note when this connection starts and finishes saving (cheap: a few attribute writes a statement)."""
     t = threading.current_thread()
@@ -262,7 +268,7 @@ def plain(e: BaseException, fallback: str = "Something unexpected went wrong. Tr
             return "The drive is locked against changes, so this wasn't saved."
         if "malformed" in low or "not a database" in low:
             return ("Your library's own file on the drive looks damaged. Your photos are fine. "
-                    "Open Manage › Report a problem before changing anything else.")
+                    "Go to Manage › Switch drive and open this drive again: Hand-Down Drive offers to put it right.")
         if "disk i/o" in low or "unable to open" in low:
             return "The drive had trouble saving. Check that it's plugged in, then try again."
     if isinstance(e, urllib.error.HTTPError):
@@ -354,6 +360,19 @@ def _catalog_info(lib) -> dict:
     return out
 
 
+def _licence_lines() -> list[str]:
+    """What this computer may do and which key it has: the key's id, never the key or whose it is."""
+    try:
+        from . import licensing
+
+        st = licensing.status()
+        k = st["key"] or {}
+        return [f"level: {st['level']}", f"key id: {k.get('id') or ('unreadable' if st['has_key'] else 'none')}"
+                + (" (no longer works)" if k.get("revoked") else "")]
+    except Exception as e:  # noqa: BLE001  the report is still worth sending
+        return [f"not known ({type(e).__name__})"]
+
+
 def report(lib=None, drive: dict | None = None, error_id: str | None = None, extra: dict | None = None) -> str:
     """Everything useful for finding a problem, as text to paste into a message."""
     from . import __version__, jobs
@@ -386,6 +405,7 @@ def report(lib=None, drive: dict | None = None, error_id: str | None = None, ext
             if e["traceback"]:
                 body.extend("  " + ln for ln in e["traceback"].rstrip().splitlines())
         section("Errors (newest first)" if not error_id else f"Error {error_id} first, then others", body)
+    section("Product key", _licence_lines())
     if lib is not None:
         info = _catalog_info(lib)
         section("Library", [f"{k}: {v}" for k, v in info.items()])

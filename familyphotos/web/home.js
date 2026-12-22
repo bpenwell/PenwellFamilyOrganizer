@@ -18,6 +18,50 @@
     S.mode = 'gallery'; resetFilterOnly(); S.f.year = y; renderView();
   }
 
+  // ---- an empty library (a new drive): three steps to get photos onto it. Also on Manage (manage.js).
+  window.firstPhotos = function () {
+    const step = (n, title, text, action) => h('li', { class: 'first-step' }, h('span', { class: 'first-num', 'aria-hidden': 'true' }, String(n)),
+      h('div', { class: 'first-text' }, h('b', {}, title), h('span', { class: 'muted' }, text)), action);
+    const phone = h('p', { class: 'first-phone', hidden: true });
+    const box = h('section', { class: 'first-photos' },
+      h('ol', { class: 'first-steps' },
+        step(1, 'Open the drive\'s folder', 'It opens in a window of its own. Leave what\'s already there: that\'s the app.',
+          h('button', { onclick: (e) => busy(e.currentTarget, 'Opening…', () => guard(() => api('/api/drive-folder', {}))) }, 'Open the folder')),
+        step(2, 'Copy your photos in', 'Drag your photo folders into that window and wait until they\'re all copied. Any folders will do.'),
+        step(3, 'Look for new photos', 'The app reads them where they are and makes small previews. Then you can browse.',
+          h('button', { class: 'primary', onclick: async () => { if (await guard(() => api('/api/scan', {}))) showScan(S.drive, S.lib.name); } }, 'Look for new photos'))),
+      phone);
+    // bringing them from a phone changes the library, so it's only offered where a key (or no lock) allows it
+    if (typeof licenceStatus === 'function' && typeof window.openPhones === 'function') {
+      licenceStatus().then((st) => {
+        if (!st || !st.unlocked) return;
+        put(phone, 'Are they on a phone? ', h('button', { class: 'link', onclick: () => window.openPhones() }, 'Import from phone'));
+        phone.hidden = false;
+      });
+    }
+    return box;
+  };
+
+  // ---- one-line notes over the search box: a damaged library, and a drive that was handed down
+  window.homeNotes = function () {
+    const box = h('div', { class: 'home-notes' });
+    if (S.damaged) {
+      add(box, h('div', { class: 'home-note bad-note', role: 'alert' }, h('span', {}, 'Part of the file with your names and tags is damaged. Your photos are fine.'),
+        h('button', { class: 'primary', onclick: (e) => openDrive(S.drive, e.currentTarget) }, 'Put it right')));
+    }
+    const off = `handedNote.${S.lib.id}`;
+    if (S.lib.handed_down && !PREF.get(off, false) && typeof licenceStatus === 'function') {
+      licenceStatus().then((st) => {
+        if (!st || st.has_key || !st.how_url || !box.isConnected) return;
+        const note = h('div', { class: 'home-note handed-note' },
+          h('span', {}, 'This drive was handed down to you. Have photos of your own? ', h('a', { href: st.how_url, target: '_blank', rel: 'noopener' }, 'See how')),
+          h('button', { class: 'link', 'aria-label': 'Don\'t show this again', title: 'Don\'t show this again', onclick: () => { PREF.set(off, true); note.remove(); } }, '✕'));
+        add(box, note);
+      });
+    }
+    return box;
+  };
+
   function stillHome(el) { return el.isConnected && S.view === 'photos'; }
 
   window.heroExtras = async function (el) {

@@ -1,0 +1,13 @@
+{
+  "note": "What one sale costs us, in cents. tests/test_drive_margins.py and the owner's numbers page read this file. Update drive costs when store prices change (PRODUCTION.md, Drives).",
+  "drive_cost_cents": {"drive-2tb": 13500, "drive-4tb": 18500},
+  "shipping_cents": 1300,
+  "packaging_cents": 400,
+  "setup_cents": 300,
+  "returns_share": 0.04,
+  "stripe_share": 0.029,
+  "stripe_fixed_cents": 30,
+  "min_drive_margin": 0.20,
+  "min_margin_after_ads": 0.30,
+  "aws_limit_cents": 100
+}

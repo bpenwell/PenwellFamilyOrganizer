@@ -29,7 +29,9 @@ def _how_to(s):
             "  1. Open Hand-Down Drive. When it offers the new version, click Update and restart.\n") if presale else \
         ("HOW TO USE IT\n"
          "  1. Open Hand-Down Drive on your Windows computer. Don't have it yet? It's a free download:\n"
-         f"     {_download(s)}\n")
+         f"     {_download(s)}\n"
+         "     Put the file on your photo drive and double-click it. If Windows says \"Windows protected your PC\", click\n"
+         "     More info, then Run anyway: it does that for new programs.\n")
     return head + ("  2. Click Manage, open More tools, and choose Product key.\n"
                    "  3. Paste the key and click Save key. Naming faces, tags, dates and clean-up are unlocked.\n")
 

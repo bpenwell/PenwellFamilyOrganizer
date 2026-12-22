@@ -3,6 +3,7 @@
     python website/dev_server.py            then open http://localhost:8080
     python website/dev_server.py --port 9000 --reset
     python website/dev_server.py --on-sale  the site as it will look once sales open (tiers.json "sales_open")
+    python website/dev_server.py --sample   the owner's numbers page with made-up visits and orders
     python website/dev_server.py --stripe   real Stripe test mode (see website/README.md)
 
 Nothing leaves the computer: "payments" go to a fake card page, emails are printed here and
@@ -26,6 +27,7 @@ sys.path.insert(0, str(HERE / "backend"))
 from kinshelf_web.app import App, Request  # noqa: E402
 from kinshelf_web.config import Settings  # noqa: E402
 from kinshelf_web.licence import new_private_key  # noqa: E402
+from kinshelf_web.numbers import make_link  # noqa: E402
 
 SITE = HERE / "site"
 LOCAL = HERE / ".local"
@@ -91,6 +93,45 @@ def dev_licence_key():
     return f.read_text("utf-8").strip()
 
 
+def sample_data(path, now=None):
+    """Two weeks of made-up visits, sign-ups and orders, to look at the numbers page with. Nothing here is real."""
+    import random
+    import time
+    from kinshelf_web.numbers import day_of
+    from kinshelf_web.store import FileStore
+    path.unlink(missing_ok=True)
+    now, rnd, day = now or time.time(), random.Random(4), 86400
+    st = FileStore(path)
+    names = ["ask-leo", "fb", "organizer", "producthunt", "genea"]
+    for i in range(14):
+        d = day_of(now - i * day)
+        visits = rnd.randint(6, 34)
+        st._stats[d] = {"visit": visits, "pricing": int(visits * .45), "buy": visits // 9, "waitbox": visits // 6,
+                        "download": visits // 7, "app": rnd.randint(0, 2)}
+        for name in rnd.sample(names, 3):
+            st._stats[d][f"ref:{name}"] = rnd.randint(1, visits // 4)
+    for i in range(19):
+        st._waitlist[f"windows sample{i}@example.com"] = {
+            "platform": rnd.choice(["windows"] * 3 + ["mac", "ios"]), "email": f"sample{i}@example.com",
+            "joined_at": int(now - rnd.random() * 13 * day), "ref": rnd.choice(names + [""]),
+            "wants": rnd.choice([["family"], ["personal"], ["drive-4tb", "family"], ["viewer"]])}
+    orders = [("personal", None, 3900, "fulfilled", 6), ("family", None, 6900, "fulfilled", 5), ("family", "drive-4tb", 33800, "fulfilled", 4),
+              (None, "drive-2tb", 20900, "fulfilled", 2), ("personal", None, 3900, "refunded", 3), ("family", None, 6900, "fulfilled", 1),
+              ("personal", None, 3900, "pending", 1), ("personal", None, 3900, "pending", 2)]
+    for i, (tier, drive, cents, status, ago) in enumerate(orders):
+        at = int(now - ago * day)
+        st.orders[f"ord_sample{i}"] = {"id": f"ord_sample{i}", "tier": tier, "drive": drive, "amount": cents, "status": status,
+                                       "email": f"buyer{i}@example.com", "live": True, "created_at": at, "ref": rnd.choice(names),
+                                       **({"paid_at": at + 120} if status != "pending" else {}),
+                                       **({"ship_status": "to_set_up"} if drive else {})}
+    for i, (kind, cents) in enumerate([("question", None), ("import_ok", None), ("import_ok", None), ("import_failed", None),
+                                       ("windows_blocked", None), ("ads", 2500), ("aws", 58)]):
+        at = int(now - i * day / 2)
+        st._notes[f"{at * 1000:013d}-sample"] = {"id": f"{at * 1000:013d}-sample", "at": at, "kind": kind,
+                                                **({"cents": cents} if cents is not None else {})}
+    st._saved()
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--port", type=int, default=8080)
@@ -98,6 +139,7 @@ def main(argv=None):
     p.add_argument("--reset", action="store_true", help="forget local orders, keys and emails")
     p.add_argument("--on-sale", action="store_true",
                    help="preview the site with sales open, whatever tiers.json says")
+    p.add_argument("--sample", action="store_true", help="made-up visits and orders, for looking at the numbers page")
     p.add_argument("--stripe", action="store_true",
                    help="pay on Stripe's test-mode page (needs STRIPE_SECRET_KEY=sk_test_... and "
                         "STRIPE_WEBHOOK_SECRET from `stripe listen`); emails stay in the mock mailbox")
@@ -105,7 +147,10 @@ def main(argv=None):
     if a.reset and LOCAL.exists():
         shutil.rmtree(LOCAL)
     site_url = f"http://localhost:{a.port}"
-    s = Settings(site_url=site_url, store="file", store_path=str(LOCAL / "store.json"),
+    store_path = LOCAL / ("sample-store.json" if a.sample else "store.json")
+    if a.sample:
+        sample_data(store_path)
+    s = Settings(site_url=site_url, store="file", store_path=str(store_path), support_email="owner@example.com",
                  mail="outbox", outbox_dir=str(LOCAL / "outbox"), payments="mock",
                  licence_key=dev_licence_key(),
                  # analytics stay off locally unless you set POSTHOG_KEY (use a test project)
@@ -126,7 +171,8 @@ def main(argv=None):
     if a.stripe:
         print(f"Stripe test mode. In another window: stripe listen --forward-to {site_url}/api/stripe/webhook", flush=True)
     print(f"Hand-Down Drive website (local test mode): {site_url}\n"
-          f"Mock mailbox: {site_url}/dev-inbox.html   Stop with Ctrl+C", flush=True)
+          f"Mock mailbox: {site_url}/dev-inbox.html   Stop with Ctrl+C\n"
+          f"Your numbers: {make_link(s.session_key, site_url)}", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

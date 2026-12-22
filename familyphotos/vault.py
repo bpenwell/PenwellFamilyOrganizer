@@ -46,7 +46,7 @@ import uuid
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from . import diag, jobs, livephotos, paths
+from . import crop, diag, jobs, livephotos, paths
 from .catalog import Library, now
 
 FOLDER = "Vault"
@@ -436,7 +436,34 @@ def finish_wipes(lib: Library) -> int:
             c.execute("DELETE FROM vault_wipe WHERE path=?", (rel,))
             c.commit()
             done += 1
+    if c.execute("SELECT 1 FROM meta WHERE key=? AND value='0'", (CLEAN,)).fetchone():
+        clean_catalog(lib)
     return done
+
+
+CLEAN = "vault_clean"  # in meta: the catalog's unused space was emptied once, and secure_delete keeps it that way
+
+
+def clean_catalog(lib: Library) -> bool:
+    """After a hide: nothing of the photo stays in the unused space of the catalog's file. Catalogs changed by versions
+    that didn't zero old text (before 2.21) can still hold an earlier path or date there, so the first hide rebuilds the file once.
+    If that can't be done now (no room, or something else is saving), the next hide or opening tries again."""
+    c = lib.conn()
+    try:
+        if not c.execute("SELECT 1 FROM meta WHERE key=? AND value='1'", (CLEAN,)).fetchone():
+            c.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?, '0')", (CLEAN,))  # asked for, not done yet
+            c.commit()
+            c.execute("VACUUM")
+            # the old pages are gone only once the write-ahead log is folded in
+            if c.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
+                return False
+            c.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?, '1')", (CLEAN,))
+            c.commit()
+        return not c.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+    except sqlite3.Error as e:
+        c.rollback()
+        diag.record("Emptying the catalog's unused space after a hide", e)
+        return False
 
 
 def _forget_previews(lib: Library, thumb: str | None, face_ids: list[int]) -> None:
@@ -474,7 +501,7 @@ def _forget_previews(lib: Library, thumb: str | None, face_ids: list[int]) -> No
 # --------------------------------------------------------------------------- hide
 def hide_one(lib: Library, key: bytes, pid: int) -> dict:
     """Seal one photo into the vault and take it out of the library. Returns {"entry", "path", "size"}."""
-    from . import lineage
+    from . import lineage, snapshots
 
     c = lib.conn()
     ensure_schema(c)
@@ -500,6 +527,14 @@ def hide_one(lib: Library, key: bytes, pid: int) -> dict:
             cand = os.path.join(run, *r["path"].split("/"))
             if os.path.isfile(cand):
                 extras.append(cand)
+        # ... also those under an earlier name or folder: a cropped HEIC became a JPG, or the photo was moved since
+        crop.ensure_schema(c)
+        had = {r["path"]}
+        for rel, old, new in c.execute("SELECT backup, path, new_path FROM crops WHERE photo_id=?", (pid,)).fetchall():
+            had |= {p for p in (old, new) if p}
+            cand = os.path.join(lib.lib_dir, *(rel or "").split("/"))
+            if os.path.isfile(cand) and cand not in extras:
+                extras.append(cand)
         extras += glob.glob(os.path.join(lib.lib_dir, "transcripts", f"*[[]{pid}].srt"))
         # an iPhone Live Photo's clip and edit files are sealed with it (and checked like the photo)
         comps = livephotos.companions(lib, r["path"], c)
@@ -514,6 +549,15 @@ def hide_one(lib: Library, key: bytes, pid: int) -> dict:
         for n, p in enumerate(extras):
             seal_file(key, p, os.path.join(folder, f"extra-{n}"), f"{entry}/extra-{n}")
             extra_meta.append({"file": f"extra-{n}", "lib_rel": os.path.relpath(p, lib.lib_dir).replace(os.sep, "/")})
+
+        # damaged library files that were set aside name the photo too: kept, but sealed (snapshots.py)
+        aside = snapshots.aside_files(lib.lib_dir)
+        for p in aside:
+            label = "kept/" + os.path.basename(p)
+            sealed = os.path.join(vault_dir(lib), *label.split("/"))
+            _, asha = seal_file(key, p, sealed, label)
+            if _sha_of_sealed(key, sealed, label) != asha:
+                raise VaultError("The locked copy didn't come out right, so the photo was left where it was. Try again.")
 
         lineage.record(lib, pid, "hide", "", commit=False)  # stays with the photo, inside the vault
         tables = {}
@@ -548,15 +592,17 @@ def hide_one(lib: Library, key: bytes, pid: int) -> dict:
                   " AND status NOT IN ('missing','archived')) WHERE id=?", (r["event_id"], r["event_id"]))
     drive_rel = lambda p: os.path.relpath(p, lib.drive_root).replace(os.sep, "/")  # noqa: E731
     to_wipe = [r["path"]] + ([drive_rel(thumb_abs)] if has_thumb else []) + [drive_rel(p) for p in extras]
-    to_wipe += comps + [drive_rel(p) for p in livephotos.cached_clips(lib, pid)]
+    to_wipe += [drive_rel(p) for p in aside] + comps + [drive_rel(p) for p in livephotos.cached_clips(lib, pid)]
     c.executemany("INSERT OR IGNORE INTO vault_wipe(path, at) VALUES (?,?)", [(p, now()) for p in to_wipe])
+    mark = snapshots.new_mark(c)  # the catalog's spare copies still have this photo's rows
     c.commit()
+    snapshots.drop(lib, mark)
     for rel in to_wipe:
         if wipe(lib.abs_path(rel)):
             c.execute("DELETE FROM vault_wipe WHERE path=?", (rel,))
     c.commit()
     _forget_previews(lib, r["thumb"], face_ids)
-    _scrub_json_files(lib, {r["path"]})
+    _scrub_json_files(lib, had)
     if stories:
         lib.export_stories()  # the plain copy of every story next to the catalog
     return {"entry": entry, "path": r["path"], "size": size}
@@ -812,10 +858,7 @@ class VaultJob:
             if self.stop.is_set():
                 state = "stopped"
             if self.action == "hide" and self.result["done"]:
-                try:  # the old pages are zeroed; fold the write-ahead log in so they don't linger there
-                    self.lib.conn().execute("PRAGMA wal_checkpoint(TRUNCATE)")
-                except sqlite3.Error:
-                    pass
+                clean_catalog(self.lib)
         except Exception as e:  # noqa: BLE001
             self.result["error_id"] = diag.record(ACTIONS[self.action][0], e)
             self.result["errors"].append({"item": None, "error": diag.plain(e)})

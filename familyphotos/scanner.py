@@ -104,7 +104,7 @@ class ScanJob:
         self._cancel = threading.Event()
         self.workers = max(2, min(8, (os.cpu_count() or 4)))
         self.ctl = jobs.Job("scan", "Scanning the drive", stop=self._cancel, threads=self.workers, unit="files")
-        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread = threading.Thread(target=self._work, daemon=True)
         self.live_paths: set[str] = set()  # photos with an iPhone Live clip beside them (livephotos.py)
         self.clip_paths: set[str] = set()  # those clips: part of their photo, not videos of their own
         self.after = None  # called with the library when a scan finishes well (the app checks new photos for faces)
@@ -160,6 +160,11 @@ class ScanJob:
                     elif e.is_file(follow_symlinks=False):
                         if name_l in SKIP_FILES or name_l.startswith("._"):
                             continue
+                        if not rel_dir and name_l == "start here.txt":  # the note on a handed-down copy
+                            from .clone import is_start_here
+
+                            if is_start_here(e.path):
+                                continue
                         if e.name in clips:  # a Live Photo's clip goes with its photo
                             self.clip_paths.add(rel)
                             continue
@@ -172,6 +177,12 @@ class ScanJob:
                         yield rel, e.path, st.st_size, st.st_mtime
                 except OSError:
                     continue
+
+    def _work(self) -> None:
+        try:
+            self._run()
+        finally:
+            self.lib.close()  # this thread's connection: an open file keeps the drive busy
 
     def _run(self) -> None:
         lib = self.lib
