@@ -160,6 +160,32 @@ def test_hiding_takes_exact_copies_too_and_a_copy_of_the_drive_stays_locked(base
     other.close()
 
 
+def test_hide_also_empties_what_older_versions_left_in_the_catalog(base, env):  # noqa: F811
+    """The photo's earlier text can sit in the catalog file's unused space, written before old text was zeroed."""
+    from familyphotos import server as srv_mod
+
+    lib = srv_mod.STATE.lib
+    pid = _ids(base)["Pictures/Focus/sharp.jpg"]
+    c = sqlite3.connect(lib.db_path, timeout=30)  # the way an older version saved
+    c.execute("PRAGMA secure_delete = OFF")
+    c.execute("CREATE TABLE scratch(id INTEGER PRIMARY KEY, t TEXT)")
+    c.executemany("INSERT INTO scratch(t) VALUES (?)", [("Quokkaride/old place " + "x" * 300,)] * 200)
+    c.commit()
+    c.execute("DELETE FROM scratch")
+    c.commit()
+    c.close()
+    assert b"Quokkaride" in _drive_bytes(lib.lib_dir)
+    assert _post(base, "/api/vault/setup", {"passcode": PASS})[0] == 200
+    assert _post(base, "/api/vault/hide", {"ids": [pid], "confirm": True})[0] == 200
+    assert _wait(base)["done"] == 1
+    if lib.conn().execute("SELECT value FROM meta WHERE key=?", (vault.CLEAN,)).fetchone()[0] != "1":
+        vault.finish_wipes(lib)  # something was reading just then: opening the library tries again
+    assert lib.conn().execute("SELECT value FROM meta WHERE key=?", (vault.CLEAN,)).fetchone()[0] == "1"
+    assert b"Quokkaride" not in _drive_bytes(lib.lib_dir)
+    # from now on nothing is left behind in the first place
+    assert lib.conn().execute("PRAGMA secure_delete").fetchone()[0] == 1
+
+
 def test_hide_left_half_done_is_finished_on_open(base, env):  # noqa: F811
     from familyphotos import server as srv_mod
 

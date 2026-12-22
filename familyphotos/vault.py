@@ -436,7 +436,34 @@ def finish_wipes(lib: Library) -> int:
             c.execute("DELETE FROM vault_wipe WHERE path=?", (rel,))
             c.commit()
             done += 1
+    if c.execute("SELECT 1 FROM meta WHERE key=? AND value='0'", (CLEAN,)).fetchone():
+        clean_catalog(lib)
     return done
+
+
+CLEAN = "vault_clean"  # in meta: the catalog's unused space was emptied once, and secure_delete keeps it that way
+
+
+def clean_catalog(lib: Library) -> bool:
+    """After a hide: nothing of the photo stays in the unused space of the catalog's file. Catalogs changed by versions
+    that didn't zero old text (before 2.21) can still hold an earlier path or date there, so the first hide rebuilds the file once.
+    If that can't be done now (no room, or something else is saving), the next hide or opening tries again."""
+    c = lib.conn()
+    try:
+        if not c.execute("SELECT 1 FROM meta WHERE key=? AND value='1'", (CLEAN,)).fetchone():
+            c.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?, '0')", (CLEAN,))  # asked for, not done yet
+            c.commit()
+            c.execute("VACUUM")
+            # the old pages are gone only once the write-ahead log is folded in
+            if c.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
+                return False
+            c.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?, '1')", (CLEAN,))
+            c.commit()
+        return not c.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+    except sqlite3.Error as e:
+        c.rollback()
+        diag.record("Emptying the catalog's unused space after a hide", e)
+        return False
 
 
 def _forget_previews(lib: Library, thumb: str | None, face_ids: list[int]) -> None:
@@ -831,10 +858,7 @@ class VaultJob:
             if self.stop.is_set():
                 state = "stopped"
             if self.action == "hide" and self.result["done"]:
-                try:  # the old pages are zeroed; fold the write-ahead log in so they don't linger there
-                    self.lib.conn().execute("PRAGMA wal_checkpoint(TRUNCATE)")
-                except sqlite3.Error:
-                    pass
+                clean_catalog(self.lib)
         except Exception as e:  # noqa: BLE001
             self.result["error_id"] = diag.record(ACTIONS[self.action][0], e)
             self.result["errors"].append({"item": None, "error": diag.plain(e)})

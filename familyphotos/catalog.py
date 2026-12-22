@@ -208,6 +208,7 @@ class Library:
             c.execute("PRAGMA cache_size = -16384")
             c.execute(f"PRAGMA mmap_size = {mapped_reads(self.db_path)}")
             c.execute("PRAGMA temp_store = MEMORY")
+            c.execute("PRAGMA secure_delete = ON")  # text that is replaced or deleted is zeroed: a hidden photo leaves no old path
             try:
                 # in WAL mode, NORMAL skips a disk flush on every commit and still can't corrupt the catalog
                 # (a power cut can lose only the last moments). It lets background jobs commit after every
