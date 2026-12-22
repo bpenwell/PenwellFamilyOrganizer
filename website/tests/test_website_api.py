@@ -586,6 +586,6 @@ def test_stripe_paid_drive_order_keeps_the_address():
     assert o["status"] == "fulfilled" and o["ship_to"]["address"]["city"] == "Springfield"
     assert "1 Main St" in last_mail(app, "ship@example.com")["text"]
     # refunded: nothing to revoke, the buyer hears about it
-    assert post_event(app, refund(amount=11900, refunded=11900))[0] == 200
+    assert post_event(app, refund(amount=20900, refunded=20900))[0] == 200
     assert app.store.get_order(d["session"])["status"] == "refunded"
     assert "refund" in last_mail(app, "o@example.com")["subject"]

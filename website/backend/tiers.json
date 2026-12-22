@@ -46,7 +46,7 @@
     }
   ],
   "drives": {
-    "note": "Drives we set up and ship. price_cents is the drive alone; with a key the plan's price is added and bundle_discount_cents taken off. shipping_cents 0 means free shipping. Margins: see the business analysis before changing these.",
+    "note": "Drives we set up and ship. price_cents is the drive alone; with a key the plan's price is added and bundle_discount_cents taken off. shipping_cents 0 means free shipping. Every drive, with or without a key, keeps at least 20% after the drive, shipping and Stripe's fee: see PRODUCTION.md (Drives) before changing these.",
     "ship_to": [
       "US"
     ],
@@ -59,7 +59,7 @@
         "id": "drive-2tb",
         "name": "2 TB drive",
         "capacity": "2 TB",
-        "price_cents": 11900,
+        "price_cents": 20900,
         "holds": "About 400,000 photos, or 300 hours of home video",
         "features": [
           "Portable USB drive, no power cable",
@@ -71,7 +71,7 @@
         "id": "drive-5tb",
         "name": "5 TB drive",
         "capacity": "5 TB",
-        "price_cents": 17900,
+        "price_cents": 41900,
         "featured": true,
         "holds": "About 1,000,000 photos, or 750 hours of home video",
         "features": [
