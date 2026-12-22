@@ -133,3 +133,21 @@ details.ph-other .ph-choices { margin: 0; }
 .ph-steps-build { max-width: 75ch; margin: 6px 0 0 18px; }
 .ph-steps-build ol { margin: 4px 0 10px; padding-left: 22px; }
 .ph-steps-build li { margin: 3px 0; }
+
+/* progress and waiting */
+.ph-progress .ph-line, .ph-numbers { font-variant-numeric: tabular-nums; }
+.ph-phone-big .ph-numbers { text-align: left; }
+.ph-glisten-bar.ph-unknown { background: color-mix(in srgb, var(--accent) 16%, var(--panel)); }
+.ph-glisten-bar.ph-unknown::after { background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 70%, #fff), transparent); }
+.ph-glisten-bar:not(.ph-unknown)::after { display: none; }  /* the shine stays on what's done, not on what's left */
+.ph-glisten-bar > i { position: relative; overflow: hidden; }
+.ph-glisten-bar > i::after { content: ""; position: absolute; inset: 0; width: 40%;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); animation: ph-sweep 1.8s ease-in-out infinite; }
+.ph-glisten-bar.ph-still > i::after { display: none; }
+.ph-glisten-bar.ph-still > i { opacity: .45; }
+@media (prefers-reduced-motion: reduce) {
+  .bar.big.ph-glisten-bar > i { transition: none; }
+  .ph-glisten-bar > i::after { display: none; }
+  /* no sweep: a still, half-filled look says "busy" without claiming how far */
+  .ph-shimmer i, .ph-glisten-bar.ph-unknown::after { display: block; animation: none; width: 100%; opacity: .5; background: var(--accent); }
+}

@@ -61,10 +61,37 @@ function phStepper(steps, at) {
       h('span', { class: 'ph-flow-dot', 'aria-hidden': 'true' }, i < at ? '✓' : String(i + 1)), h('span', {}, s))));
 }
 
+// Bring part of the page up to date in place. Rebuilding it at every look would start the shine over, make the bar
+// jump instead of glide, and take the keyboard focus away. Buttons keep their first onclick.
+function phUpdate(host, ...kids) {
+  const old = [...host.childNodes];
+  const now = norm(kids);
+  const card = (n) => (n.dataset ? `${n.dataset.phase || ''} ${n.dataset.session || ''}` : '');
+  now.forEach((n, i) => {
+    const o = old[i];
+    if (!o) host.append(n);
+    else if (o.nodeName !== n.nodeName || card(o) !== card(n)) o.replaceWith(n);  // another step or phone: a new card
+    else if (o.nodeType === Node.TEXT_NODE) { if (o.data !== n.data) o.data = n.data; }
+    else {
+      for (const a of [...o.attributes]) if (!n.hasAttribute(a.name) && a.name !== 'open') o.removeAttribute(a.name);
+      for (const a of n.attributes) if (o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value);
+      phUpdate(o, ...n.childNodes);
+    }
+  });
+  old.slice(now.length).forEach((o) => o.remove());
+}
+
+// the bar of an import, by cable or over Wi-Fi. pct null: something is going on, but nobody knows how far it is
+function phBar(pct, still) {
+  return h('div', { class: 'bar big ph-glisten-bar' + (pct == null ? ' ph-unknown' : '') + (still ? ' ph-still' : ''), role: 'progressbar', 'aria-label': 'Import progress',
+    'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct == null ? null : Math.round(pct) }, h('i', { style: { width: `${(pct || 0).toFixed(1)}%` } }));
+}
+const phNumbers = (pct, done, total, eta) => [`${Math.round(pct)}%`, total ? `${fmtBytes(done)} of ${fmtBytes(total)}` : '', eta].filter(Boolean).join(' · ');
+
 // the glistening wait: big words with a shine across them, a shimmering bar, and a word to be patient
 function phPatient(title, sofar, ...more) {
-  return h('div', { class: 'ph-patient', role: 'status', 'aria-live': 'polite' },
-    h('div', { class: 'ph-patient-title ph-glisten' }, title),
+  return h('div', { class: 'ph-patient' },
+    h('div', { class: 'ph-patient-title ph-glisten', role: 'status' }, title),  // only this is read out, not the ticking time
     sofar ? h('div', { class: 'ph-patient-time' }, sofar) : null,
     h('div', { class: 'ph-shimmer', 'aria-hidden': 'true' }, h('i')),
     ...more);
@@ -308,33 +335,48 @@ const fmtMonth = (ym) => {
 
 function phProgress(el, box) {
   phStop();
-  const bar = h('i', { style: { width: '0%' } });
-  const line = h('div', { class: 'ph-line' }, 'Starting…');
+  const title = h('h3', { role: 'status' }, 'Getting the first files…');
+  const bar = h('div', {});
+  const line = h('div', { class: 'ph-line' });
   const sub = h('div', { class: 'small muted' });
   const pause = h('button', { class: 'ph-pause' }, 'Pause');
   const stop = h('button', { class: 'ph-stop' }, 'Stop');
   const steps = h('div', {});
-  const setStep = (at) => put(steps, phStepper(['Copying from the phone', 'Adding to your library', 'Done'], at));
+  const setStep = (at) => phUpdate(steps, phStepper(['Copying', 'Adding to your library', 'Done'], at));
   setStep(0);
+  phUpdate(bar, phBar(null));
   phFocus(box, true);
   jobsPill();  // the bottom bar picks it up now, not at its next look
-  const card = h('div', { class: 'ph-progress' }, steps, h('h3', {}, 'Copying'), h('div', { class: 'bar big ph-glisten-bar' }, bar), line, sub,
+  const card = h('div', { class: 'ph-progress' }, steps, title, bar, line, sub,
     h('div', { class: 'row' }, pause, stop),
-    h('p', { class: 'small muted' }, 'Keep the phone plugged in and unlocked. You can use the rest of Hand-Down Drive meanwhile: the bar at the bottom shows how far it is. Pause or Stop keeps what\'s copied so far.'));
+    h('p', { class: 'small muted ph-cable-note' }, 'Keep it plugged in, and a phone unlocked. You can use the rest of Hand-Down Drive meanwhile: the bar at the bottom shows how far it is. Pause or Stop keeps what\'s copied so far.'));
   put(el, card);
+  const say = (e, text) => { if (e.textContent !== text) e.textContent = text; };
   let paused = false;
-  pause.onclick = async () => { await guard(() => api(`/api/jobs/phone_import/${paused ? 'resume' : 'pause'}`, {})); };
-  stop.onclick = async () => { stop.disabled = true; await api('/api/jobs/phone_import/stop', {}).catch(() => {}); };
+  let asked = '';  // Pause, Resume or Stop was just pressed: say so at once, before the copying gets there
+  const ask = async (what, now) => {
+    asked = what;
+    pause.disabled = stop.disabled = true;
+    title.textContent = now;
+    const ok = await guard(() => api(`/api/jobs/phone_import/${what}`, {}));
+    if (!ok) asked = '';  // it didn't get through (guard said so): the next look shows how it really is
+    clearTimeout(PH.timer);
+    tick();
+  };
+  pause.onclick = () => (paused ? ask('resume', 'Carrying on…') : ask('pause', 'Pausing…'));
+  stop.onclick = () => ask('stop', 'Stopping…');
   const seq = PH.seq;
+  let looks = 0;
   const tick = async () => {
     if (seq !== PH.seq || !card.isConnected) return;
+    const look = ++looks;
     const st = await api('/api/phones/job').catch(() => null);
-    if (seq !== PH.seq || !card.isConnected) return;
+    if (seq !== PH.seq || !card.isConnected || look !== looks) return;
     if (!st || st.state === 'none') { PH.timer = setTimeout(tick, 800); return; }
     if (st.phase === 'adding') {
-      card.querySelector('h3').textContent = 'Adding them to your library';
+      say(title, 'Adding them to your library…');
       setStep(1);
-      bar.style.width = '100%';
+      phUpdate(bar, phBar(null));
       const sc = st.scan || {};
       line.textContent = sc.found ? `Reading ${Math.min(sc.done || 0, sc.found).toLocaleString()} of ${sc.found.toLocaleString()} new files…` : 'Reading the new photos…';
       sub.textContent = `${plural(st.added, 'photo or video', 'photos and videos')} copied`;
@@ -343,13 +385,20 @@ function phProgress(el, box) {
       return;
     }
     if (['working', 'paused', 'waiting', 'stopping'].includes(st.state)) {
-      const pct = st.total ? Math.min(100, Math.round((st.done / st.total) * 100)) : 0;
-      bar.style.width = pct + '%';
+      const pct = st.total ? Math.min(100, (st.done / st.total) * 100) : 0;
+      const going = st.state === 'working';
+      const stopping = st.state === 'stopping' || asked === 'stop';
       paused = st.state === 'paused';
-      pause.textContent = paused ? 'Resume' : 'Pause';
-      line.textContent = [`${fmtBytes(st.done)} of ${fmtBytes(st.total)}`, `${pct}%`, st.state === 'working' ? fmtEta(st.eta_seconds) : JOB_STATE[st.state]].filter(Boolean).join(' · ');
-      sub.textContent = [st.detail ? `Now: ${st.detail}` : '', st.added ? `${plural(st.added, 'photo or video', 'photos and videos')} added` : '',
-        st.dupes ? `${st.dupes.toLocaleString()} already there` : '', st.errors.length ? `${plural(st.errors.length, 'problem')}` : ''].filter(Boolean).join(' · ');
+      if ((asked === 'pause' && paused) || (asked === 'resume' && !paused)) asked = '';
+      pause.disabled = stop.disabled = !!asked || stopping;
+      say(pause, paused ? 'Resume' : 'Pause');
+      say(title, stopping ? 'Stopping…' : asked ? title.textContent : paused ? 'Paused' : !going ? JOB_STATE[st.state]
+        : st.done ? `Copying from ${st.source}` : 'Getting the first files…');
+      phUpdate(bar, phBar(st.done || !going ? pct : null, !going));
+      say(line, st.done ? phNumbers(pct, st.done, st.total, going && !asked ? fmtEta(st.eta_seconds) : '') : `${plural(st.files, 'file')}, ${fmtBytes(st.total)}`);
+      say(sub, [stopping ? 'What\'s copied so far is kept.' : paused ? 'Press Resume to carry on where it was.' : st.detail ? `Now: ${st.detail}` : '',
+        st.added ? `${plural(st.added, 'photo or video', 'photos and videos')} copied` : '',
+        st.dupes ? `${st.dupes.toLocaleString()} already there` : '', st.errors.length ? `${plural(st.errors.length, 'problem')}` : ''].filter(Boolean).join(' · '));
       PH.timer = setTimeout(tick, 500);
       return;
     }
@@ -379,16 +428,15 @@ function phDone(st, box) {
 }
 
 // ---------------------------------------------------------------- over Wi-Fi
-const phSecs = (s) => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : s >= 90 ? `${Math.round(s / 60)} min` : `${Math.max(1, Math.round(s))} seconds`;
+const phSecs = (s) => s >= 3600 ? `${Math.floor(Math.round(s / 60) / 60)} h ${Math.round(s / 60) % 60} min` : s >= 90 ? `${Math.round(s / 60)} min` : plural(Math.max(1, Math.round(s)), 'second');
 
 const PH_BUSY = ['choosing', 'preparing', 'checking', 'held', 'sending'];
-const PH_STEP = { choosing: 0, preparing: 1, checking: 2, held: 0, sending: 2 };  // the step of the Wi-Fi workflow each is on
+const PH_STEP = { choosing: 0, preparing: 1, checking: 2, held: 2, sending: 2 };  // the step of the Wi-Fi workflow each is on
 
 // what one phone says it is doing (its page reports it every second or so while it works)
 function phWifiPhone(p, w) {
   const who = p.device || 'The phone';
-  const n = Math.max(0, p.total - p.have - (p.skipped || 0));
-  const card = (cls, ...kids) => h('div', { class: `ph-phone ${cls}`, 'data-phase': p.phase }, ...kids);
+  const card = (cls, ...kids) => h('div', { class: `ph-phone ${cls}`, 'data-phase': p.phase, 'data-session': p.session }, ...kids);
   if (p.phase === 'choosing') {
     return card('ph-phone-big', phPatient(`${who} is choosing photos…`, '',
       h('p', {}, 'Pick the photos and videos on the phone, then tap Add. This page follows along.')));
@@ -402,21 +450,20 @@ function phWifiPhone(p, w) {
       h('p', {}, 'After Add is tapped, the phone copies every picked photo before it can send any. With hundreds of photos, or videos, that takes a few minutes. Nothing arrives here until it\'s done.'),
       h('p', { class: 'ph-patient-note' }, 'Please be patient: nothing is stuck. Keep the phone unlocked with its page open, and the photos start arriving here on their own.')));
   }
-  if (p.phase === 'checking') return card('ph-phone-big', phPatient(`${who} picked ${p.total.toLocaleString()}. Checking which are new…`, ''));
+  const quiet = p.stale ? h('div', { class: 'ph-warn small' }, `${who} hasn't sent anything for ${phSecs(p.quiet_s)}. Its screen may have turned off: unlock it and keep the page open. If the page was closed, scan the code again and pick the same photos: what's already here is skipped and a half-sent file carries on.`) : null;
+  if (p.phase === 'checking') {
+    return card('ph-phone-big', phPatient(`${p.total ? `${who} picked ${p.total.toLocaleString()}. ` : ''}Checking which are new…`, '', quiet));
+  }
   if (p.phase === 'picker_failed') {
     return card('ph-warn', h('b', {}, `${who}'s photo picker closed without handing over the photos.`),
       h('div', { class: 'small' }, 'Usually the phone ran out of space while copying them, or photos kept in iCloud couldn\'t be downloaded. Pick fewer at a time (about 100). Closing the tab on the phone gives back the space it used.'));
   }
   if (p.phase === 'sending') {
-    // the Hand-Down Drive shortcut (whole years) counts files, not bytes
-    const pct = p.bytes_total ? Math.min(100, (p.bytes_sent / p.bytes_total) * 100) : n ? Math.min(100, (p.sent / n) * 100) : 0;
-    const bar = h('div', { class: 'bar big ph-glisten-bar' }, h('i', { style: { width: `${pct.toFixed(1)}%` } }));
-    const line = `Receiving ${Math.min(n, p.sent + 1).toLocaleString()} of ${n.toLocaleString()} from ${who}` + (p.label ? ` (${p.label})` : '');
-    const sub = [p.bytes_total ? `${fmtBytes(p.bytes_sent)} of ${fmtBytes(p.bytes_total)}` : '',
-      p.bytes_total ? (p.secs_left != null ? `about ${phSecs(p.secs_left)} left` : 'working out the time left…') : '',
+    const line = `Receiving ${Math.min(p.batch_total, p.batch_done + 1).toLocaleString()} of ${p.batch_total.toLocaleString()} from ${who}` + (p.label ? ` (${p.label})` : '');
+    // the Hand-Down Drive shortcut (whole years) counts files, not bytes: no sizes and no time left
+    const sub = [phNumbers(p.pct, p.batch_bytes_sent, p.batch_bytes, p.stale ? '' : fmtEta(p.secs_left)),
       p.have ? `${p.have.toLocaleString()} already here` : '', p.failed ? `${p.failed} failed` : ''].filter(Boolean).join(' · ');
-    return card(p.stale ? 'ph-phone-big stale' : 'ph-phone-big', h('div', { class: 'ph-line' }, line), bar, h('div', { class: 'small muted' }, sub),
-      p.stale ? h('div', { class: 'ph-warn small' }, `${who} hasn't sent anything for ${phSecs(p.quiet_s)}. Its screen may have turned off: unlock it and keep the page open. If the page was closed, scan the code again and pick the same photos: what's already here is skipped and a half-sent file carries on.`) : null);
+    return card('ph-phone-big' + (p.stale ? ' stale' : ''), h('div', { class: 'ph-line' }, line), phBar(p.pct || (p.stale ? 0 : null), p.stale), h('div', { class: 'small muted ph-numbers' }, sub), quiet);
   }
   if (p.phase === 'done' || p.phase === 'stopped' || p.phase === 'finished') {
     const sent = p.sent.toLocaleString();
@@ -523,7 +570,9 @@ async function phWifi(body, box, info) {
     recv,
     h('div', { class: 'row ph-finish-row' }, finish, h('span', { class: 'small muted' }, 'Once your phone has opened the page you can leave this one: photos keep coming in, and the bar at the bottom shows how far it is.')));
   const seq = PH.seq;
+  let last = st;
   const draw = (w) => {
+    last = w;
     if (!w.on) {
       put(status, h('p', { class: 'ph-warn' }, w.stopped_reason === 'idle' ? 'Wi-Fi import turned itself off after 30 minutes without a phone. ' : 'Wi-Fi import is off. ',
         h('button', { onclick: () => window.phonesPanel(box) }, 'Turn it on again')));
@@ -538,16 +587,16 @@ async function phWifi(body, box, info) {
     el.classList.toggle('focusing', focus);
     if (focus) {
       const at = adding ? 3 : Math.min(...busyPhones.map((p) => PH_STEP[p.phase]));
-      put(flow, phStepper(['Pick on the phone', 'Phone gets them ready', 'Sending', 'Adding to your library', 'Done'], at),
+      phUpdate(flow, phStepper(['Pick on the phone', 'Phone gets them ready', 'Sending', 'Adding to your library', 'Done'], at),
         busyPhones.map((p) => phWifiPhone(p, w)),
         adding ? h('div', { class: 'ph-phone ph-phone-big', 'data-phase': 'adding' }, phPatient('Adding what came in to your library…', '',
           h('p', {}, `${plural(w.added, 'photo or video', 'photos and videos')} received. They show up in your library in a moment.`))) : null,
         h('div', { class: 'ph-focus-foot' }, h('p', { class: 'small muted ph-roam' }, 'You can use the rest of Hand-Down Drive meanwhile. The bar at the bottom shows how far it is.'), h('button', { class: 'link small ph-unfocus', onclick: () => {
-          phones.forEach((p) => PH.unfocus.add(p.session));
-          draw(w);
+          (last.phones || []).forEach((p) => PH.unfocus.add(p.session));  // the button outlives this look
+          draw(last);
         } }, 'Show the code and the other options again')));
     } else put(flow);
-    put(status, !focus && phones.length ? phones.map((p) => phWifiPhone(p, w)) : null,
+    phUpdate(status, !focus && phones.length ? phones.map((p) => phWifiPhone(p, w)) : null,
       w.active.length
         ? h('div', { class: 'ph-active-list small muted' }, w.active.slice(0, 4).map((a) => h('div', { class: 'ph-active' }, h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), `Receiving ${a.name} · ${Math.round((a.done / Math.max(1, a.size)) * 100)}%`)))
         : phones.length ? null
