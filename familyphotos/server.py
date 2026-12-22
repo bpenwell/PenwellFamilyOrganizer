@@ -717,6 +717,12 @@ def phones_post(path: str, body: dict) -> dict:
             if dev is None:
                 raise phones.CantImport("That phone isn't on the cable any more.")
             return {"message": phones.reconnect(dev)}
+        if path == "/api/phones/wifi/answer":  # a phone with LocalSend asks to send: let it in or not
+            rx = STATE.wifi
+            if rx is None or not rx.on or rx.localsend is None:
+                raise ApiError(409, "Import from phone isn't on any more. Open it again.")
+            rx.localsend.answer(str(body.get("id") or ""), body.get("yes") is True)
+            return rx.status()
         if path == "/api/phones/wifi/stop":
             rx = STATE.wifi
             if rx is None:

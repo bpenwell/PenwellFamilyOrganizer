@@ -1,0 +1,177 @@
+"""Import with the LocalSend app (localsend.py). `App` sends the way LocalSend 1.19's code does: register, prepare-upload
+(waits for the answer), then every accepted file as a chunked body on a connection that is kept open."""
+import http.client
+import json
+import os
+import socket
+import threading
+import time
+
+import pytest
+
+from familyphotos import localsend
+
+from .sample_drive import _img
+from .test_app import env  # noqa: F401
+from .test_phones import setup, wifi  # noqa: F401
+
+API = "/api/localsend/v2/"
+INFO = {"alias": "Nice Orange", "version": "2.2", "deviceModel": "iPhone", "deviceType": "mobile", "fingerprint": "ab" * 32,
+        "port": 53317, "protocol": "https", "download": False}
+
+
+class App:
+    def __init__(self, rx, **info):
+        self.rx, self.info = rx, {**INFO, **info}
+        self.conn = http.client.HTTPConnection(rx.ip, rx.localsend.port, timeout=20)
+
+    def post(self, path, body=b"", chunked=False):
+        if isinstance(body, dict):
+            body = json.dumps(body).encode()
+        if chunked:
+            self.conn.request("POST", API + path, body=iter([body[i:i + 50_000] for i in range(0, len(body), 50_000)]), encode_chunked=True,
+                              headers={"Transfer-Encoding": "chunked"})
+        else:
+            self.conn.request("POST", API + path, body=body, headers={"Content-Type": "application/json"})
+        r = self.conn.getresponse()
+        raw = r.read()
+        return r.status, json.loads(raw) if raw else None
+
+    def prepare(self, files):
+        self.files = {f"id{i}": f for i, f in enumerate(files)}
+        return self.post("prepare-upload", {"info": self.info, "files": {
+            k: {"id": k, "fileName": os.path.basename(p), "size": os.path.getsize(p), "fileType": "image/jpeg",
+                "metadata": {"modified": "2025-03-04T05:06:07.123Z"}} for k, p in self.files.items()}})
+
+    def upload(self, got, fid, chunked=True):
+        with open(self.files[fid], "rb") as f:
+            return self.post(f"upload?sessionId={got['sessionId']}&fileId={fid}&token={got['files'][fid]}", f.read(), chunked)
+
+
+def _photos(tmp_path, n, first=8100):
+    out = []
+    for i in range(n):
+        out.append(str(tmp_path / f"IMG_{first + i}.JPG"))
+        _img(out[-1], ((first + i * 37) % 255, (i * 53) % 255, 90), exif_date="2025:03:04 05:06:07")
+    return out
+
+
+def _until(what, secs=10):
+    end = time.time() + secs
+    while time.time() < end:
+        got = what()
+        if got:
+            return got
+        time.sleep(0.05)
+    raise AssertionError("waited too long")
+
+
+def _say(rx, yes=True):
+    """Someone at the computer answers as soon as the question is there."""
+    def go():
+        rx.localsend.answer(_until(lambda: rx.localsend.status()["ask"] and rx.localsend.status()["ask"]["new"] is not None and rx.localsend.status()["ask"])["id"], yes)
+
+    threading.Thread(target=go, daemon=True).start()
+
+
+def test_photos_come_in_and_the_progress_card_follows(wifi, tmp_path):  # noqa: F811
+    _, rx = wifi
+    app = App(rx)
+    st, me = app.post("register", app.info)
+    assert st == 200 and me["alias"] == "Hand-Down Drive" and rx.status()["localsend"]["nearby"]
+    files = _photos(tmp_path, 4)
+    _say(rx)
+    st, got = app.prepare(files)
+    assert st == 200 and len(got["files"]) == 4
+    p = rx.status()["phones"][0]
+    assert (p["device"], p["phase"], p["batch_total"]) == ("iPhone", "sending", 4)
+    for i, fid in enumerate(got["files"]):
+        assert app.upload(got, fid, chunked=i != 1) == (200, None)  # one connection, with and without chunks
+    p = rx.status()["phones"][0]
+    assert (p["phase"], p["sent"]) == ("finished", 4) and rx.added == 4
+    assert rx.folders() == ["From phones/iPhone/2025-03"]
+    got_ = os.path.join(rx.lib.abs_path("From phones/iPhone/2025-03"), "IMG_8100.JPG")
+    assert open(got_, "rb").read() == open(files[0], "rb").read()
+
+    # the same photos and one more: only the new one is asked for, and nobody has to answer again
+    st, got = app.prepare(files + _photos(tmp_path, 1, 8200))
+    assert st == 200 and list(got["files"]) == ["id4"]
+    assert app.upload(got, "id4")[0] == 200 and rx.added == 5
+    assert app.prepare(files) == (204, None)  # nothing new: LocalSend says Finished
+
+
+def test_nobody_gets_in_without_a_yes(wifi, tmp_path):  # noqa: F811
+    _, rx = wifi
+    files = _photos(tmp_path, 1)
+    _say(rx, yes=False)
+    assert App(rx).prepare(files)[0] == 403
+    rx.localsend.ASK_FOR = 0.5
+    assert App(rx).prepare(files)[0] == 403  # nobody answered
+    rx.localsend.ASK_FOR = 60
+    app = App(rx)
+    threading.Thread(target=lambda: pytest.raises(Exception, app.prepare, files), daemon=True).start()
+    _until(lambda: rx.localsend.status()["ask"])
+    assert App(rx).prepare(files)[0] == 409  # one phone at a time
+    app.conn.sock.shutdown(socket.SHUT_RDWR)  # the phone stopped waiting: the question goes away
+    _until(lambda: rx.localsend.status()["ask"] is None)
+    assert rx.added == 0 and not rx.localsend.allowed
+
+
+def test_only_the_files_and_the_phone_that_were_let_in(wifi, tmp_path):  # noqa: F811
+    _, rx = wifi
+    note = tmp_path / "notes.txt"
+    note.write_text("x")
+    _say(rx)
+    app = App(rx)
+    st, got = app.prepare(_photos(tmp_path, 2) + [str(note)])
+    assert st == 200 and sorted(got["files"]) == ["id0", "id1"]  # not the text file
+    ls = rx.localsend
+    for bad in (f"sessionId=x&fileId=id0&token={got['files']['id0']}", f"sessionId={got['sessionId']}&fileId=id0&token=x",
+                f"sessionId={got['sessionId']}&fileId=id2&token=x"):
+        assert App(rx).post("upload?" + bad, b"abc")[0] in (400, 403)
+    assert ls.find(got["sessionId"], "192.168.1.99") is None
+    for path in ("prepare-download", "../../x", "download"):
+        assert App(rx).post(path, b"{}")[0] == 404
+    assert App(rx).post("prepare-upload", b"[1]")[0] == 400 and rx.added == 0
+
+
+def test_a_cut_file_can_be_sent_again_and_cancel_says_what_is_left(wifi, tmp_path):  # noqa: F811
+    _, rx = wifi
+    _say(rx)
+    app = App(rx)
+    st, got = app.prepare(_photos(tmp_path, 3))
+    data = open(app.files["id0"], "rb").read()
+    s = socket.create_connection((rx.ip, rx.localsend.port))
+    s.sendall((f"POST {API}upload?sessionId={got['sessionId']}&fileId=id0&token={got['files']['id0']} HTTP/1.1\r\nHost: x\r\n"
+               f"Transfer-Encoding: chunked\r\n\r\n{len(data):x}\r\n").encode() + data[:len(data) // 2])
+    _until(lambda: rx.active)
+    s.close()
+    _until(lambda: not rx.active and not rx.localsend.session["busy"])
+    assert rx.added == 0
+    assert app.upload(got, "id0") == (200, None) and rx.added == 1
+    assert app.post(f"cancel?sessionId={got['sessionId']}")[0] == 200
+    p = rx.status()["phones"][0]
+    assert (p["phase"], p["sent"], p["unsent"]) == ("stopped", 1, 2) and rx.localsend.session is None
+
+
+def test_it_shows_itself_on_the_home_network_and_stops_with_the_import(wifi, monkeypatch):  # noqa: F811
+    _, rx = wifi
+    ls = rx.localsend
+    sent = []
+
+    class Sock:
+        def __init__(self, *a): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def setsockopt(self, *a): pass
+        def sendto(self, msg, to): sent.append((json.loads(msg), to))
+
+    monkeypatch.setattr(localsend.socket, "socket", Sock)
+    ls.ANNOUNCE_EVERY = 0.05
+    msg, to = _until(lambda: sent and sent[0])
+    monkeypatch.undo()
+    assert to == ("224.0.0.167", 53317) and msg["announce"] is True and msg["protocol"] == "http"
+    assert msg["port"] == ls.port and msg["alias"] == "Hand-Down Drive"
+    rx.stop("closed")
+    with pytest.raises(OSError):
+        App(rx).post("register", INFO)

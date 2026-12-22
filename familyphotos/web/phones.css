@@ -95,7 +95,7 @@ details.ph-other .ph-choices { margin: 0; }
 
 /* an import under way takes over the page: the workflow steps and the step it's on, nothing else */
 .ph-focusing .ph-head, .ph-focusing .ph-choices, .ph-focusing .ph-found, .ph-focusing .ph-other, .ph-focusing .ph-done { display: none; }
-.ph-wifi.focusing > :not(.ph-focus-view, .ph-focus-foot) { display: none; }
+.ph-wifi.focusing > :not(.ph-focus-view, .ph-focus-foot, .ph-ask-box) { display: none; }
 .ph-focus-view:empty { display: none; }
 .ph-focus-view { max-width: 960px; margin: 8px auto 0; }
 .ph-focus-view > .ph-phone { max-width: 760px; margin-left: auto; margin-right: auto; }
@@ -191,3 +191,8 @@ main.manage-tool:has(.ph-finale) > .tool-head { display: none; }
 /* errors and edge cases: stopped halfway, a photo drive that can't take more */
 .ph-wifi.focusing > .ph-trouble, .ph-wifi.focusing > .ph-net { display: block; max-width: 760px; margin: 0 auto 12px; }
 .ph-trouble .ph-warn { margin: 0 0 14px; }
+
+/* LocalSend: the iPhone's way in, and a phone waiting to be let in */
+.ph-wifi-cols h3 { margin: 0 0 4px; font-size: 17px; }
+.ph-app { margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.ph-ask { display: grid; gap: 8px; max-width: 760px; margin: 0 auto 14px; padding: 16px 18px; border: 2px solid var(--accent); border-radius: 10px; font-size: 17px; }

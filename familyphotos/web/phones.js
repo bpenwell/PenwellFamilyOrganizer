@@ -609,8 +609,9 @@ function phWifiPhone(p, w, qrSrc) {
       h('p', { class: 'ph-patient-note' }, 'Please be patient: nothing is stuck. Keep the phone unlocked with its page open, and the photos start arriving here on their own.')));
   }
   const ok = w.net === 'ok';
+  const app = p.session.startsWith('localsend-');  // sent with the LocalSend app: there is no page to open again
   const code = () => !ok ? null : h('img', { class: 'ph-qr-again', src: qrSrc, alt: 'QR code to open the page on the phone again', width: 150, height: 150 });
-  const quiet = p.stale ? h('div', { class: 'ph-warn small' }, `${who} hasn't sent anything for ${phSecs(p.quiet_s)}. Its screen may have turned off: unlock it and keep the page open.`,
+  const quiet = p.stale && app ? h('div', { class: 'ph-warn small' }, `${who} hasn't sent anything for ${phSecs(p.quiet_s)}. Unlock it and keep LocalSend open on the screen.`) : p.stale ? h('div', { class: 'ph-warn small' }, `${who} hasn't sent anything for ${phSecs(p.quiet_s)}. Its screen may have turned off: unlock it and keep the page open.`,
     phNetName(w) ? ` Check that it's on the Wi-Fi ${phNetName(w)}.` : '',
     ok ? ' If the page was closed, scan the code again and pick the same photos: what\'s already here is skipped and a half-sent file carries on.' : '', code()) : null;
   if (p.phase === 'checking') {
@@ -629,6 +630,10 @@ function phWifiPhone(p, w, qrSrc) {
   }
   const n = Math.max(0, p.total - p.have - p.skipped);
   const left = Math.max(0, n - p.sent);
+  if (p.phase === 'stopped' && left && app) {
+    return card('ph-warn ph-phone-stopped', h('b', {}, `${who} stopped: ${p.sent.toLocaleString()} of ${n.toLocaleString()} sent, ${left.toLocaleString()} still to go.`),
+      h('div', { class: 'small' }, 'To send the rest, pick the same photos in LocalSend again and tap Hand-Down Drive. What\'s already here is skipped.'));
+  }
   if (p.phase === 'stopped' && left) {
     return card('ph-warn ph-phone-stopped', h('b', {}, `${who} stopped: ${p.sent.toLocaleString()} of ${n.toLocaleString()} sent, ${left.toLocaleString()} still to go.`),
       h('div', { class: 'small' }, `To send the rest, use the page on the phone if it's still open.${ok ? ' Otherwise scan the code again and pick the same photos: what\'s already here is skipped.' : ''}`), code());
@@ -636,7 +641,8 @@ function phWifiPhone(p, w, qrSrc) {
   if (p.phase === 'done' || p.phase === 'stopped' || p.phase === 'finished') {
     const sent = p.sent.toLocaleString();
     return card('ph-phone-done', `✓ ${who} finished: ${sent} sent` + (p.have ? `, ${p.have.toLocaleString()} were already here` : '') + (p.failed ? `, ${p.failed} didn't make it` : '') + '.',
-      h('div', { class: 'small muted' }, p.phase === 'finished' ? 'The phone is finished. Closing its browser tab gives back the space it used for copies.'
+      h('div', { class: 'small muted' }, app ? (p.failed ? 'In LocalSend, tap the ones that didn\'t make it to try again.' : 'You can close LocalSend on the phone.')
+        : p.phase === 'finished' ? 'The phone is finished. Close its browser tab so it can remove its copies.'
         : 'Tap Done on the phone when there\'s nothing more to send.'));
   }
   return null;
@@ -789,14 +795,47 @@ async function phWifi(body, box, info) {
   const aloud = h('div', { class: 'ph-say', role: 'status' });  // the steps without a big title of their own, for screen readers
   const foot = h('div', { class: 'ph-focus-foot', hidden: true }, roam, cancel, aloud);
   const seq = PH.seq;
+  const askBox = h('div', { class: 'ph-ask-box', role: 'alert' });
+  const drawAsk = (w) => {  // a phone waits in LocalSend for a yes; redrawn only when the question changes
+    const a = w.localsend && w.localsend.ask && w.localsend.ask.new != null ? w.localsend.ask : null;
+    if (askBox.dataset.id === (a ? a.id : '')) return;
+    askBox.dataset.id = a ? a.id : '';
+    const say = (yes) => async (e) => {
+      const r = await busy(e.currentTarget, yes ? 'Letting it in…' : 'Saying no…', () => guard(() => api('/api/phones/wifi/answer', { id: a.id, yes })));
+      if (r && seq === PH.seq && el.isConnected) draw(r);
+    };
+    put(askBox, a ? h('div', { class: 'ph-ask' },
+      h('b', {}, `${a.device} "${a.who}" wants to send ${plural(a.total, 'photo or video', 'photos and videos')}`),
+      h('div', { class: 'small muted' }, !a.new ? 'All of them are in your library already.' : a.new < a.total ? `${a.new.toLocaleString()} are new. The rest are in your library already and are skipped.` : 'All of them are new.'),
+      h('div', { class: 'row' }, h('button', { class: 'primary ph-let-in', onclick: say(true) }, 'Let it in'), h('button', { class: 'ph-keep-out', onclick: say(false) }, 'No'))) : null);
+  };
+  const near = h('p', { class: 'small ph-near', hidden: true }, '✓ A phone with LocalSend open can see this computer.');
+  const app = !st.localsend ? null : h('div', { class: 'ph-app' },
+    h('h3', {}, 'iPhone or iPad: use the free LocalSend app ',
+      infoTip('Safari copies every photo you pick on an iPhone and may not give that space back. LocalSend makes copies while it sends, so the iPhone needs room for the photos you picked, but it clears them when it\'s done. Send a few hundred at a time if the iPhone is nearly full.')),
+    h('ol', { class: 'ph-steplist' },
+      join,
+      h('li', {}, h('b', {}, 'First time: '), 'point the Camera at the code and tap ', h('b', {}, 'Get LocalSend'), ' on the page that opens.'),
+      h('li', {}, 'In LocalSend, tap ', h('b', {}, 'Send'), ' › ', h('b', {}, 'Media'), ' and pick your photos.'),
+      h('li', {}, 'Tap ', h('b', {}, 'Hand-Down Drive'), ' under Nearby devices. The photos arrive here.')),
+    near,
+    h('details', { class: 'ph-tip ph-app-help' }, h('summary', {}, 'Hand-Down Drive isn\'t in the list?'),
+      h('ul', { class: 'small' },
+        h('li', {}, 'Keep this page open, and put the iPhone on the same Wi-Fi as this computer.'),
+        h('li', {}, 'On the iPhone, open Settings › Privacy & Security › Local Network and turn on LocalSend.'),
+        h('li', {}, 'Close LocalSend and open it again.'),
+        h('li', {}, 'Guest Wi-Fi and VPNs keep devices apart. Use the main Wi-Fi and turn the VPN off.'))));
   put(el,
     trouble,
     netBox,
+    askBox,
     h('div', { class: 'ph-wifi-cols' },
       h('div', { class: 'ph-qr-box' }, qrImg, h('div', { class: 'small muted' }, 'Or type this into the phone\'s browser:'), h('code', { class: 'ph-url', 'data-url': st.url }, st.url)),
       h('div', {},
+        app,
+        app ? h('h3', {}, 'Android: use the phone\'s browser') : null,
         h('ol', { class: 'ph-steplist' },
-          join,
+          app ? null : join,
           h('li', {}, 'Open the phone\'s Camera and point it at the code. Tap the link that pops up.'),
           h('li', {}, 'On the page that opens, tap ', h('b', {}, 'Choose photos and videos'), ' and pick them. Keep that page open until it says Done.')),
         status, hint, help,
@@ -823,6 +862,8 @@ async function phWifi(body, box, info) {
     // nobody has the code yet and the computer moved to another network: the page makes a new one by itself
     if (w.net === 'changed' && !w.phone_seen) { window.phonesPanel(box); return false; }
     drawNet(w);
+    drawAsk(w);
+    near.hidden = !(w.localsend && w.localsend.nearby);
     help.hidden = !!w.phone_seen;
     if (w.firewall_hint && !helpShown) { helpShown = true; help.open = true; }
     const phones = phLive(w);

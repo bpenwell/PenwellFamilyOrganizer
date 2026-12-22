@@ -1860,6 +1860,7 @@ class WifiReceiver:
         self.years_plan: dict | None = None
         self.years_asked = 0.0  # a phone page last asked how the whole years are going
         self.shortcut_seen: float | None = None  # the Hand-Down Drive shortcut last asked for its job (so it's installed)
+        self.localsend = None  # the same import for the free LocalSend app (localsend.py), once started
         handler = type("PhoneHandler", (_PhoneHandler,), {"rx": self})
         for p in ([port] if port else [8766, 8767, 8768, 0]):
             try:
@@ -1883,7 +1884,20 @@ class WifiReceiver:
         jobs.register(self.ctl)
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.5}, daemon=True).start()
         threading.Thread(target=self._watch, daemon=True).start()
+        try:
+            from .localsend import LocalSend
+
+            self.localsend = LocalSend(self).start()
+        except OSError:
+            pass  # the phone page still works
         return self
+
+    def hello(self, device: str) -> None:
+        """A phone reached this computer (its page, or LocalSend)."""
+        self.last_phone = time.time()
+        if self.phone_seen is None:
+            self.phone_seen = time.time()
+        self.devices.add(device)
 
     @property
     def on(self) -> bool:
@@ -1907,6 +1921,8 @@ class WifiReceiver:
             self.server.server_close()
         except Exception:  # noqa: BLE001
             pass
+        if self.localsend is not None:
+            self.localsend.stop()
         clean_staging(self.staging)  # half-sent files: the phone still has them
         with self.lock:  # the finished line in Activity: how many came in all together
             self.ctl.unit, self.ctl.note = "files", ""
@@ -2115,6 +2131,9 @@ class WifiReceiver:
                     "stopped before the end")
         else:
             note = ""
+        ask = self.localsend.status()["ask"] if self.localsend else None
+        if ask and not sending:
+            who, note = ask["device"], "wants to send photos, open the import to let it in"
         if self.trouble and not sending:
             note = {"gone": "the photo drive isn't connected", "full": "the photo drive is full"}.get(
                 self.trouble["code"], "the photo drive can't be written to")
@@ -2254,6 +2273,7 @@ class WifiReceiver:
                 "adding": self.adding, "ips": ips, "net": self.net_state(ips), "network": NET.get(self.ip),
                 "folders": self.folders(), "folder": folder, "years": self.years_status(), "phones": self._phones_public(),
                 "in_library": self.in_library, "scanning": self.scanning_now, "trouble": self.trouble,
+                "localsend": self.localsend.status() if self.localsend else None,
                 "idle_minutes_left": max(0, round((self.IDLE_STOP - (t - self.last_phone)) / 60))}
 
     # -- uploads
@@ -2689,10 +2709,9 @@ class _PhoneHandler(BaseHTTPRequestHandler):
         if rest not in ("", "check", "upload", "state", "looks") + self.YEAR_ROUTES:
             self._nope()
             return None
-        rx.last_phone = time.time()
-        if rx.phone_seen is None:
-            rx.phone_seen = time.time()
-        rx.devices.add(device_from_agent(self.headers.get("User-Agent", "")))
+        rx.hello(device_from_agent(self.headers.get("User-Agent", "")))
+        if rx.localsend is not None:
+            rx.localsend.let_in(self.client_address[0])  # it scanned the code: no need to ask again at the computer
         return rest
 
     # the whole-years routes (WifiReceiver.shortcut_job and below); the Shortcut asks with GET where it can
@@ -2875,7 +2894,8 @@ h1 { font-size: 26px; margin: 2px 0 4px; font-family: Rockwell, "Roboto Slab", G
 p { margin: 8px 0; }
 .muted { color: var(--muted); }
 .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; margin:14px 0; }
-.big { display:block; width:100%; font-size:20px; font-weight:600; padding:18px; border-radius:14px; border:0; background:var(--accent); color:var(--accent-ink); text-align:center; -webkit-tap-highlight-color: transparent; }
+.big { display:block; width:100%; font-size:20px; font-weight:600; padding:18px; border-radius:14px; border:0; background:var(--accent); color:var(--accent-ink); text-align:center; text-decoration:none; -webkit-tap-highlight-color: transparent; }
+label.second { text-align:center; }
 .big:active { opacity:.85; }
 .big[disabled] { opacity:.5; }
 .second { display:block; width:100%; font-size:17px; padding:14px; border-radius:12px; border:1px solid var(--line); background:var(--card); color:var(--ink); margin-top:10px; }
@@ -2990,8 +3010,8 @@ body.yrun #years > b, body.yrun #years-ios > :not(#years-body) { display:none; }
       <li>Press and hold the <b>tabs</b> button (two squares, bottom right or top right).</li>
       <li>Tap <b>Close This Tab</b>.</li>
     </ol>
-    <p class="muted small">Safari keeps copies of the photos you picked until this tab is closed. Reloading the page
-      or going to another site doesn't remove them.</p>
+    <p class="muted small">Safari keeps copies of the photos you picked at least until this tab is closed. Sometimes it
+      holds on to them longer, and a web page can't remove them. For a big import, use the cable: it makes no copies.</p>
   </details>
 </div>
 <p class="sr" id="fin-say" role="status"></p>
@@ -3027,7 +3047,7 @@ body.yrun #years > b, body.yrun #years-ios > :not(#years-body) { display:none; }
     stored in iCloud can't be downloaded. Nothing was sent and nothing was changed.</p>
   <ul>
     <li>Pick fewer at a time: about 100 photos, or a few videos.</li>
-    <li>Close this tab and scan the code on the computer again. That gives back the space the phone used for
+    <li>Close this tab and scan the code on the computer again. That lets the phone remove
       its copies.</li>
   </ul>
 </div>
@@ -3060,6 +3080,19 @@ body.yrun #years > b, body.yrun #years-ios > :not(#years-body) { display:none; }
   <button class="second" id="copies-send">Send these anyway</button>
   <p class="muted small" id="copies-note"></p>
 </div>
+
+<div class="card hide" id="ls-card">
+  <b>Best on iPhone: the free LocalSend app</b>
+  <p>Safari copies every photo you pick and may not give that space back. LocalSend clears its copies when it's done.</p>
+  <a class="big" id="ls-get" href="https://apps.apple.com/app/id1661733229" target="_blank" rel="noopener">Get LocalSend</a>
+  <ol>
+    <li>Open <b>LocalSend</b>. The first time, allow it to use your local network and your photos.</li>
+    <li>Tap <b>Send</b>, then <b>Media</b>, and pick your photos.</li>
+    <li>Tap <b>Hand-Down Drive</b> under Nearby devices.</li>
+  </ol>
+  <p class="muted small">This iPhone is let in already. You can close this page now.</p>
+</div>
+<p class="muted hide" id="ls-or">Or send a few from here, with Safari:</p>
 
 <p class="hide" id="opt-tip">In the photo picker, tap <b>Options</b> and pick <b>Current</b> before you tap Add.
   That sends the originals.</p>
@@ -3135,6 +3168,10 @@ if (ios) {
   // naming image/heic here makes Safari 17+ turn JPG and PNG pictures into HEIC, so iPhones get the plain list
   $('file').accept = 'image/*,video/*';
   $('opt-tip').classList.remove('hide');
+  $('ls-card').classList.remove('hide');  // Safari's copies can outlive the tab, and a page can't delete them
+  $('ls-or').classList.remove('hide');
+  $('pick').className = 'second';  // the app is the main way
+  $('batch-tip').classList.add('hide');
 }
 const PARALLEL = 3;        // files on their way at once: hides the wait between one file and the next
 const session = Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -3315,7 +3352,7 @@ function waitingText() {
   say('wait-time', ready ? `${mmss(Math.max(1, (Date.now() - readySince) / 1000))} so far` : '');
 }
 
-const hideChoices = () => ['pick', 'finish', 'opt-tip', 'batch-tip', 'retry', 'keepopen'].forEach((id) => { if ($(id)) $(id).classList.add('hide'); });
+const hideChoices = () => ['pick', 'finish', 'opt-tip', 'batch-tip', 'ls-card', 'ls-or', 'retry', 'keepopen'].forEach((id) => { if ($(id)) $(id).classList.add('hide'); });
 // picked, not sending yet: which of them are new, and are they the originals? Both take a moment with many photos
 function drawChecking(text) {
   $('progress').classList.remove('hide');
@@ -3459,7 +3496,7 @@ $('finish-btn').addEventListener('click', () => {
   $('alldone').classList.remove('fail');
   const copies = ios && pickedBytes;
   $('fin-title').textContent = 'All done';
-  $('fin-line').textContent = copies ? `Close this tab to free about ${fmt(pickedBytes)} on this ${/iPhone/.test(ua) ? 'iPhone' : 'iPad'}. Your photos stay in the Photos app.`
+  $('fin-line').textContent = copies ? `Close this tab so this ${/iPhone/.test(ua) ? 'iPhone' : 'iPad'} can remove its copies (about ${fmt(pickedBytes)}). Your photos stay in the Photos app.`
     : 'You can close this page.';
   $('fin-how').classList.toggle('hide', !copies);
   $('fin-say').textContent = '';
@@ -3483,6 +3520,7 @@ function drawNow() {
   $('keepopen').classList.remove('hide');
   $('pick').classList.add('hide');
   $('batch-tip').classList.add('hide');
+  ['ls-card', 'ls-or'].forEach((id) => $(id).classList.add('hide'));
   $('list').hidden = !queue.some((f) => !f.li.hidden);
   drawSending(c);
   // the computer's side
@@ -3626,6 +3664,7 @@ $('stop-send').addEventListener('click', () => {
 });
 function again(files) {
   problem = '';
+  silent = 0;
   files.forEach((f) => { f.state = 'waiting'; f.tries = 0; f.after = 0; setRow(f, 'Waiting'); });
   pump(); draw();
 }
@@ -3656,14 +3695,27 @@ function backOnline() {
   return lostWait;
 }
 
+// Reading a picked file can take forever: an iPhone that is out of space, or still fetching from iCloud, may never
+// answer and never say so. Nothing here waits for a file without a limit.
+let readLimit = 15 * 1000;
+function inTime(promise, ms) {
+  let timer;
+  return Promise.race([promise, new Promise((_, no) => { timer = setTimeout(() => no(new Error('too slow')), ms); })])
+    .finally(() => clearTimeout(timer));
+}
+const readPart = (part) => inTime(part.arrayBuffer(), readLimit);
+
 // can the phone still read this file? (a photo only in iCloud, or one removed since it was picked, can't be sent)
 async function readable(f) {
   const last = f.file.size - 1;
   try {
-    for (const p of new Set([0, Math.min(f.offset || 0, last), Math.min(f.sent || 0, last), last])) await f.file.slice(p, p + 1).arrayBuffer();
+    for (const p of new Set([0, Math.min(f.offset || 0, last), Math.min(f.sent || 0, last), last])) await readPart(f.file.slice(p, p + 1));
     return true;
-  } catch (e) { return false; }
+  } catch (e) { if (e.message === 'too slow') silent++; return false; }
 }
+let silent = 0;            // files in a row the phone never handed over
+const SILENT_MAX = 3;      // so many: it's the phone, not the photo, and the rest would each take as long
+const PHONE_STUCK = 'The phone has stopped handing over the photos. It may be out of space. Close this tab, scan the code on the computer again and pick fewer, about 100. What already arrived is skipped.';
 const UNREADABLE = 'The phone can\'t read it. Open it in Photos so it downloads, then pick it again';
 
 // what does the computer have of this file? False: it isn't a file to send now (or the computer can't say)
@@ -3695,11 +3747,11 @@ async function sendOne(f) {
   if (!f.file.size) { fail(f, 'The phone gave an empty file. Open it in Photos so it downloads, then pick it again'); return; }
   if (f.recheck && !(await recheck(f, mine))) return;
   const r = await send(f);
-  if (r.status === 200) { done(f, r.data.outcome === 'dupe' ? 'Already there' : 'Sent ✓'); return; }  // (also right after Stop sending)
+  if (r.status === 200) { silent = 0; done(f, r.data.outcome === 'dupe' ? 'Already there' : 'Sent ✓'); return; }  // (also right after Stop sending)
   if (!mine()) return;  // stopped meanwhile
   const why = r.data.error || 'The computer couldn\'t take it';
   if (r.status === 0) {
-    if (!(await readable(f))) { if (mine()) fail(f, UNREADABLE); return; }
+    if (!(await readable(f))) { if (mine()) fail(f, UNREADABLE); if (silent >= SILENT_MAX) batchProblem(PHONE_STUCK); return; }
     const there = await tell();
     if (!mine()) return;
     f.recheck = true;
@@ -3783,11 +3835,12 @@ window.addEventListener('pageshow', (e) => { if (e.persisted) { report(true); aw
 // at the start of a few files (originals.py) before anything is sent.
 const HEAD = 256 * 1024;
 const MOOV = 8 * 1024 * 1024;
+let looksLimit = 20 * 1000;  // for all of them together
 async function lookPart(file) {
   if (/\.jpe?g$/i.test(file.name)) return file.slice(0, HEAD);
   // a video: find the box that says how it was made (often the last one in the file)
   for (let pos = 0, n = 0; pos + 16 <= file.size && n < 50; n++) {
-    const v = new DataView(await file.slice(pos, pos + 16).arrayBuffer());
+    const v = new DataView(await readPart(file.slice(pos, pos + 16)));
     const type = String.fromCharCode(v.getUint8(4), v.getUint8(5), v.getUint8(6), v.getUint8(7));
     let size = v.getUint32(0);
     if (size === 1) size = v.getUint32(8) * 4294967296 + v.getUint32(12);
@@ -3806,14 +3859,16 @@ async function findCopies(files) {
   // one HEIC photo proves the picker sent things as they are
   if (!ios || files.some((f) => /\.(heic|heif|dng)$/i.test(f.name))) return none;
   const found = { ...none };
+  const until = Date.now() + looksLimit;  // a slow phone or computer: better to send than to keep looking
   const some = [...spread(files.filter((f) => /\.jpe?g$/i.test(f.name)), 12).map((f) => ['photos', f]),
     ...spread(files.filter((f) => /\.(mov|mp4|m4v)$/i.test(f.name)), 4).map((f) => ['videos', f])];
   for (const [kind, f] of some) {
+    if (Date.now() > until) break;
     try {
       const part = await lookPart(f);
       if (!part) continue;
       const r = await ask('looks', part, 15000, 'application/octet-stream');
-      if (r.status === 0) break;  // no connection: sending waits for it
+      if (r.status === 0) break;  // no connection, or a file the phone doesn't hand over: sending deals with both
       const look = r.data.looks;
       if (look === 'original') return none;
       if (look === 'copy') found[kind]++;
@@ -3838,7 +3893,7 @@ function askCopies(found) {
   $('copies-send').textContent = again ? 'Send these' : 'Send these anyway';
   $('copies-note').textContent = 'Is Settings › Camera › Formats on this iPhone set to Most Compatible? Then these are the originals and fine to send.';
   $('progress').classList.add('hide');
-  ['pick', 'opt-tip', 'batch-tip', 'tips-again'].forEach((id) => $(id).classList.add('hide'));
+  ['pick', 'opt-tip', 'batch-tip', 'ls-card', 'ls-or', 'tips-again'].forEach((id) => $(id).classList.add('hide'));
   $('copies-step').textContent = stepText(2);
   $('copies').classList.remove('hide');
   window.scrollTo({ top: 0 });
@@ -3894,6 +3949,7 @@ async function addFiles(files, why, again) {
   const picked = new Set(files.map(keyOf));
   queue = queue.filter((f) => { const old = f.state === 'stopped' || (f.state === 'failed' && picked.has(keyOf(f.file))); if (old) f.li.remove(); return !old; });
   problem = '';
+  silent = 0;
   const frag = document.createDocumentFragment();
   const list = $('list');
   files.forEach((file, i) => {

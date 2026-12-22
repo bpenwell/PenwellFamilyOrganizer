@@ -366,3 +366,47 @@ def test_no_promise_to_keep_the_screen_on(pair, tmp_path):
     phone.evaluate("() => { Object.defineProperty(navigator, 'wakeLock', { value: undefined }); }")
     phone.set_input_files("#file", _photos(tmp_path, 2, 7300))
     phone.wait_for_function("() => counts().sent === 4", timeout=10000)
+
+
+# a file the phone never hands over (out of space, iCloud): reading it neither works nor fails
+SILENT_FILES = """(bad) => {
+  readLimit = 400; looksLimit = 600; stallLimit = 1000;
+  const names = new Map();
+  const slice = File.prototype.slice, read = Blob.prototype.arrayBuffer, post = XMLHttpRequest.prototype.send;
+  const stuck = (f) => bad === 'all' || bad.includes(f.name);
+  File.prototype.slice = function (...a) { const b = slice.apply(this, a); if (stuck(this)) names.set(b, 1); return b; };
+  Blob.prototype.arrayBuffer = function () { return names.has(this) || (this.name && stuck(this)) ? new Promise(() => {}) : read.call(this); };
+  XMLHttpRequest.prototype.send = function (b) { if (b && (names.has(b) || (b.name && stuck(b)))) { this.abort = () => this.onabort(); return; } post.call(this, b); };
+}"""
+
+
+def test_a_photo_the_phone_never_hands_over_does_not_hold_up_the_rest(pair, tmp_path):
+    _, phone, rx = pair
+    clip = _video(tmp_path, "IMG_7300.MOV", 40_000)  # looked at before anything is sent: is it the original?
+    phone.evaluate(SILENT_FILES, ["IMG_7300.MOV"])
+    phone.set_input_files("#file", [clip, *_photos(tmp_path, 5)])
+    phone.wait_for_selector("body.over #fin-title", timeout=20000)
+    assert phone.inner_text("#fin-title") == "5 sent, 1 didn't make it"
+    assert "can't read it" in phone.inner_text("#alldone") and rx.added == 5
+
+
+def test_a_phone_that_hands_over_nothing_stops_the_import_and_says_why(pair, tmp_path):
+    _, phone, rx = pair
+    phone.evaluate(SILENT_FILES, "all")
+    phone.set_input_files("#file", [_video(tmp_path, f"IMG_{7400 + i}.MOV", 9000 + i) for i in range(40)])
+    phone.wait_for_selector("body.over #fin-title", timeout=20000)  # not a wait for each of the 40
+    assert "Stopped: 0 of 40 sent" in phone.inner_text("#fin-title")
+    assert "stopped handing over" in phone.inner_text("#fin-line") and rx.added == 0
+
+
+def test_a_big_batch_gets_through(pair, tmp_path):
+    _, phone, rx = pair
+    base = open(_photos(tmp_path, 1)[0], "rb").read()
+    paths = []
+    for i in range(1200):
+        paths.append(str(tmp_path / f"BIG_{i:04d}.JPG"))
+        with open(paths[-1], "wb") as f:
+            f.write(base + b"%06d" % i)
+    phone.set_input_files("#file", paths)
+    phone.wait_for_selector("body.over #fin-title", timeout=120000)
+    assert phone.inner_text("#fin-title") == "1,200 photos and videos sent" and rx.added == 1200

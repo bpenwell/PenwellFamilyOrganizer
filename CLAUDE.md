@@ -78,6 +78,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `job`/`count`/`years`/`has`/`finished` for the Hand-Down Drive iPhone shortcut, see `docs/phone-shortcut.md`, and
     Android's whole-folder pick on the phone page; `NET` looks up the network's name for the page in the background,
     `net_state` says when this computer left the network its code was made for)
+  * `localsend.py` the iPhone's first choice: receives from the free LocalSend app (its protocol v2: announce, register,
+    prepare-upload, upload, cancel) inside a `WifiReceiver`, because Safari's copies of picked photos can't be avoided or
+    deleted by a page. A phone that opened the phone page is let in; any other waits for `POST /api/phones/wifi/answer`.
+    `_report` feeds `phone_state`, so the progress card, bottom bar and finish screen are the same ones
   * `originals.py` did the iPhone send originals or the picker's smaller copies? Judged from the file (JPG/H.264 signed by an
     iPhone that saves HEIC/HEVC); the phone page asks (`looks` route) before sending and holds the batch (phase `held`), always with
     "Send these anyway" (Most Compatible cameras save JPG). Never put `image/heic` in the iPhone `accept` list (Safari converts JPGs)

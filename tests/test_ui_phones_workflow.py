@@ -11,7 +11,7 @@ from .test_ui_phones import page  # noqa: F401  (fixture)
 from .test_ui_phones_edges import _photos
 
 SHOTS = os.environ.get("PHONE_SHOTS")
-PHONE_SETUP = ("h1", "#pick", "#opt-tip", "#batch-tip", "#tips-again", "#years-count", "#tips-ios", "#pickfail")
+PHONE_SETUP = ("h1", "#pick", "#ls-card", "#ls-or", "#opt-tip", "#batch-tip", "#tips-again", "#years-count", "#tips-ios", "#pickfail")
 
 
 def shot(pg, name):

@@ -334,7 +334,7 @@ def test_phone_page_sends_many_with_progress_on_both_sides(page, tmp_path):
     assert phone.locator("#finish-btn").inner_text() == "Done" and phone.locator("#fin-more").inner_text() == "Send more"
     phone.click("#finish-btn")
     assert phone.locator("#fin-title").inner_text() == "All done"
-    assert "Close this tab to free about" in phone.locator("#fin-line").inner_text()
+    assert "can remove its copies (about" in phone.locator("#fin-line").inner_text()
     assert not phone.is_visible("#pick") and not phone.is_visible("#progress") and not phone.is_visible("#fin-more")
     page.wait_for_timeout(2000)
     assert page.locator(".ph-done-title").inner_text() == "40 photos and videos added"
