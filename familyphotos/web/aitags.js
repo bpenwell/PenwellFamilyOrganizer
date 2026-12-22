@@ -30,7 +30,7 @@ window.aiTagsPanel = async (box) => {
     redraw();  // also when it wasn't saved: the page shows the way that's really on
   };
   const choices = h('div', { class: 'ait-ways', role: 'radiogroup', 'aria-label': 'How to make AI tags' },
-    AI_WAYS.map(([key, title, sub, tip]) => h('label', { class: 'ait-way', 'data-way': key },
+    AI_WAYS.filter(([key]) => st.providers.includes(key)).map(([key, title, sub, tip]) => h('label', { class: 'ait-way', 'data-way': key },
       h('input', { type: 'radio', name: 'ait-way', value: key, checked: st.provider === key, disabled: live, onchange: () => pick(key) }),
       h('span', { class: 'ait-way-text' },
         h('b', {}, title, ' ', infoTip(tip)),

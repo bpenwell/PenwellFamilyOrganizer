@@ -80,18 +80,9 @@ unset KINSHELF_LICENCE_SIGNING_KEY
 
 ### 6. Prepare the website change, don't merge it yet (day)
 
-One pull request:
-
-* `website/backend/tiers.json`: `"sales_open": true` (the buy buttons are back) and `"presale": false`. This alone changes the buy buttons (Pre-order → Buy), the note above the
-  prices, the key emails, the keys page, the thank-you page and what search engines read.
-* `website/site/index.html`:
-  * nav and hero buttons: "Pre-order" → "Get your key", "Pre-order – pay once" → "Get your key – pay once"
-  * delete the question "What does pre-order mean?"
-  * "Try it free on Windows" → "Get the free Viewer": after step 8 the free download no longer organizes
-* `website/site/terms.html` section 2 and `refunds.html` "Pre-orders": keep them only if someone pre-ordered.
-
-*Check:* `python -m pytest -q website infra/tests`, and `grep -rniE "pre-?order|waitlist" website/site` finds only what
-you mean to keep (the Mac, Linux and phone waitlists stay).
+One pull request, one line: `"sales_open": true` in `website/backend/tiers.json`. The buy, drive and download buttons replace the
+waitlist (the Mac, Linux and phone waitlists stay). The sale wording is already on the pages, waiting for that switch:
+`python website/dev_server.py --on-sale` shows it.
 
 ### 7. Real money on, then the website (day)
 
@@ -101,7 +92,7 @@ you mean to keep (the Mac, Linux and phone waitlists stay).
 
 *Check, in a private browser window:*
 
-* `curl -s SITE/api/tiers` shows `"presale": false` and `"payments": "stripe"`.
+* `curl -s SITE/api/tiers` shows `"sales_open": true` and `"payments": "stripe"`.
 * `python3 infra/deploy.py check` has no "test mode" line.
 * Buy Personal with your own card. Within a minute: the thank-you page says "Order confirmed", one email arrives,
   and its key works in the build from step 5.
@@ -126,7 +117,6 @@ and merge: that release unlocks everything for everyone again, and saved keys ar
 ### 9. Tell people
 
 * The waitlist: `python website/waitlist_export.py -o waitlist.csv` (keep the file out of the repo). They agreed to **one** email, so make it count, once steps 7 and 8 are checked.
-* Anyone who pre-ordered: tell them to update and paste their key. Nothing sends this by itself. Their 30-day refund runs from today.
 
 ## The first two weeks, daily
 

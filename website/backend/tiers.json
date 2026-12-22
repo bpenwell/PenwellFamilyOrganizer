@@ -2,7 +2,7 @@
   "currency": "usd",
   "note": "sales_open is the launch switch: false = waitlist only (no checkout, no download links), true = on sale. Prices and seats live here only: the site, checkout and the backend all read this file. price_cents is what a buyer pays now (the pre-order launch price); list_price_cents is only shown (struck through) when it is higher than price_cents: use it only for a price people were really charged.",
   "sales_open": false,
-  "presale": true,
+  "presale": false,
   "viewer": {
     "name": "Viewer",
     "blurb": "Anyone with a copy of the drive. No key, no account.",

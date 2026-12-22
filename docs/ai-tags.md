@@ -4,7 +4,8 @@ Manage › **AI tags** suggests a name and a place for each event, and occasions
 photo, so the family can find pictures by searching in plain words. Confident suggestions (0.8 or more) are applied;
 the rest wait in Review. Anything a family member set or confirmed is never changed.
 
-There are three ways to get them. The choice is kept in this computer's `settings.json` (`ai_tags`), never on the
+There are three ways to get them; the first is hidden until `ai_tags.CLOUD_OPEN` is turned on (the website needs its
+own Anthropic key first, `python3 infra/deploy.py ai`). The choice is kept in this computer's `settings.json` (`ai_tags`), never on the
 drive, together with the model and a pasted API key.
 
 | Way | Who runs the AI | Who pays | Setting |

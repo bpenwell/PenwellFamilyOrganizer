@@ -60,7 +60,7 @@ def session(app, email):
 
 def test_tiers_are_configurable_and_served(app):
     st, d = call(app, "GET", "/api/tiers")
-    assert st == 200 and d["payments"] == "mock" and d["presale"] is True
+    assert st == 200 and d["payments"] == "mock" and d["presale"] is False
     by = {t["id"]: t for t in d["tiers"]}
     assert set(by) == {"personal", "family"}
     assert by["personal"]["seats"] == 1 and by["family"]["seats"] == 5

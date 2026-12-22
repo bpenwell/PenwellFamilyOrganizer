@@ -41,7 +41,17 @@ def data(tmp_path, monkeypatch):
     monkeypatch.setattr(licensing, "SITE_URL", "")
     monkeypatch.setattr(ai_tags, "URLOPEN", None)
     monkeypatch.setattr(ai_tags, "RUNNER", None)
+    monkeypatch.setattr(ai_tags, "CLOUD_OPEN", True)
     return tmp_path
+
+
+def test_cloud_is_not_offered_until_it_is_open(data, monkeypatch):
+    ai_tags.save_settings({"provider": "cloud"})
+    monkeypatch.setattr(ai_tags, "CLOUD_OPEN", False)
+    st = ai_tags.settings_view()
+    assert st["provider"] == "own_key" and st["providers"] == ["own_key", "files"]
+    with pytest.raises(ValueError):
+        ai_tags.save_settings({"provider": "cloud"})
 
 
 @pytest.fixture()

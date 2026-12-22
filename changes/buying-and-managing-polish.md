@@ -6,4 +6,5 @@ Entering a product key is easier and kinder. Paste it straight from the email, e
 - Pages fit small windows, and the explanations behind each small i stay inside the window.
 - A page that couldn't load has a Try again button instead of saying "Loading…" forever.
 - "Tape transcription" is now called "Speech to text", and AI tags waiting for you are always under "Check AI suggestions".
+- AI tags offers only the ways that work today: your own Anthropic key, or your own AI agent.
 - AI tags counts what's waiting for you the same way everywhere, and says so when every event already has tags.
