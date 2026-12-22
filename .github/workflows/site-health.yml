@@ -1,0 +1,26 @@
+name: Is the website up
+
+# Every 4 hours: does the live site answer? Red means it doesn't, and GitHub emails whoever last changed the schedule
+# below (GitHub > Settings > Notifications > Actions). No secrets: it only opens public pages. GitHub switches
+# schedules off after 60 days without a commit in the repository, and emails before it does; press Enable to go on.
+
+on:
+  schedule:
+    - cron: "17 */4 * * *"   # not on the hour, when GitHub is busiest and late
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Check the live site answers
+        run: python website/health_check.py --tries 4 --wait 60 | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash   # with pipefail, so a failed check isn't hidden by tee
