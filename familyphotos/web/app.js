@@ -2525,7 +2525,7 @@ const TOOLS = [
   ['run', 'phones', '📱', 'Import from phone', 'Copy new photos and videos from an iPhone, Android phone, camera or memory card, by cable or Wi-Fi.',
     () => (typeof window.phonesCardStatus === 'function' ? window.phonesCardStatus() : ''), panelOf('phonesPanel'),
     () => typeof window.phonesPanel === 'function', null, true],
-  ['run', 'clone', '⎘', 'Hand down a copy', 'Copy the whole drive for someone in the family: photos, videos, every tag and name, and the app.',
+  ['run', 'clone', '⎘', 'Hand down a copy', 'Copy your library to another drive for someone in the family: photos, videos, every tag and name, and the app.',
     () => (typeof window.cloneCardStatus === 'function' ? window.cloneCardStatus() : ''), panelOf('clonePanel'),
     () => typeof window.clonePanel === 'function', null, true],
   ['run', 'scan', '⟳', 'Scan for new photos', 'Find photos and videos added to the drive.',

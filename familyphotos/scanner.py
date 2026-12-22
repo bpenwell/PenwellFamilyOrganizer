@@ -158,6 +158,11 @@ class ScanJob:
                     elif e.is_file(follow_symlinks=False):
                         if name_l in SKIP_FILES or name_l.startswith("._"):
                             continue
+                        if not rel_dir and name_l == "start here.txt":  # the note on a handed-down copy
+                            from .clone import is_start_here
+
+                            if is_start_here(e.path):
+                                continue
                         if e.name in clips:  # a Live Photo's clip goes with its photo
                             self.clip_paths.add(rel)
                             continue
