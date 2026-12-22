@@ -154,15 +154,18 @@ send nothing. Page addresses lose their `#fragment` and every query value except
 | Event | Where | Properties |
 | --- | --- | --- |
 | `$pageview`, `$pageleave` | every page | address (cleaned), referrer, campaign tags |
-| `waitlist_opened` | a waitlist button (email box opens) | `platform`, `wants` |
+| `waitlist_opened` | a waitlist button (email box opens) | `platform`, `wants`, `where` (part of the page) |
+| `waitlist_submitted` | the visitor sees "You're on the list" (the browser's side of `waitlist_joined`) | `platform`, `wants`, `where` |
+| `waitlist_failed` | joining answered with an error | `platform`, `where`, `error` |
 | `waitlist_joined` | server, someone new joined a list | `platform`, `wants`, `ref` |
-| `cta_clicked` | hero and nav Get your key / Join the waitlist buttons | `cta` |
+| `cta_clicked` | hero, nav and end buttons, and "Do you have a drive?" (`choose_drive`, `choose_key`) | `cta` |
+| `prices_failed` | the prices could not load, twice | |
 | `download_clicked` | free Viewer links | `where` |
 | `pricing_viewed` | price section scrolled into view (once a page view) | `presale`, `waitlist` |
 | `faq_opened` | a question opened | `question` |
-| `checkout_opened` | a plan's Buy button (email box opens) | `tier`, `value`, `currency` |
+| `checkout_opened` | an order button (email box opens) | `tier`, `drive`, `value`, `currency` |
 | `checkout_started` | the order is made and payment opens | `tier`, `value`, `currency`, `payments` |
-| `checkout_failed` | checkout answered with an error | `tier`, `error` |
+| `checkout_failed` | checkout answered with an error | `tier`, `drive`, `error` |
 | `purchase_completed` | thank-you page once the order is paid (once per order) | `tier`, `revenue`, `currency` |
 | `key_copied` | keys page, Copy key | `tier` |
 | `order_fulfilled` | server, when an order is paid and its key emailed (the count to trust: ad blockers can't hide it) | `tier`, `revenue`, `currency`, `presale`, `repeat_buyer`, `payments`, `live`, `ref` |
