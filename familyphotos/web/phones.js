@@ -40,7 +40,7 @@ async function phEnded(key) {
   }
   if (S.lib && S.lib.stats) refreshLib().catch(() => {});
   if (onPhonesPage()) return;  // the page itself says it
-  const cut = wifi ? (st.phones || []).some((p) => p.phase === 'sending') : st.phase !== 'done';
+  const cut = wifi ? (st.phones || []).some((p) => p.phase === 'sending' || (p.phase === 'stopped' && p.total - p.have - p.skipped > p.sent)) : st.phase !== 'done';
   const bad = (st.errors || []).length;
   const text = [n ? `${plural(n, 'photo or video', 'photos and videos')} added from your phone or card.` : '',
     cut ? 'The import stopped before the end.' : '', bad ? `${plural(bad, 'file')} didn't copy.` : ''].filter(Boolean).join(' ');
@@ -432,7 +432,7 @@ function phCableResult(st) {
 // the new pick is at least as big (two phones can both be called "iPhone")
 function phReplaced(p, phones) {
   if (['choosing', 'preparing'].includes(p.phase) && p.quiet_s > 600) return true;  // its page was closed (QUIET_PICK)
-  return !PH_OVER.includes(p.phase) && p.quiet_s > 25 && phones.some((q) => q !== p && q.device === p.device && q.for_s < p.quiet_s
+  return !PH_OVER.includes(p.phase) && (p.quiet_s > 25 || p.phase === 'stopped') && phones.some((q) => q !== p && q.device === p.device && q.for_s < p.quiet_s
     && (!['sending', 'checking', 'held'].includes(p.phase) || (PH_OVER.includes(q.phase) && q.total >= p.total)));
 }
 // what was already on the finish screen when "Import more" (or See them) was pressed: never shown twice
@@ -468,10 +468,10 @@ function phWifiResult(w) {
   const failed = phones.length ? since(now, 'failed') : bad.size;
   const cut = now.filter((p) => ['sending', 'checking', 'held', 'stopped'].includes(p.phase));
   const left = (p) => Math.max(0, p.total - p.have - p.skipped - p.sent - p.failed);
-  const unsent = cut.filter((p) => p.phase === 'sending').reduce((n, p) => n + left(p), 0);
+  const unsent = now.reduce((n, p) => n + (p.phase === 'sending' ? left(p) : p.unsent || 0), 0);
   return { added, already, failed, skipped: since(now, 'skipped'), errors: failed ? [...bad.values()].slice(-failed) : [], error_id: null, unsent,
-    ok: !cut.some((p) => p.phase !== 'sending' || left(p)), folder: w.folder, adding: w.adding,
-    again: 'Tap Retry on the phone, or pick them again. What came in isn\'t copied twice.', all: 'Everything you picked is already in your library',
+    ok: !unsent && !cut.some((p) => p.phase !== 'sending' || left(p)), folder: w.folder, adding: w.adding,
+    again: 'Tap Try again on the phone, or pick them again. What came in isn\'t copied twice.', all: 'Everything you picked is already in your library',
     paths: (w.received || []).filter((r) => r.outcome === 'added' && r.path).map((r) => r.path).slice(0, added), away: () => phAway(w) };
 }
 function phHasResult(w) {
@@ -616,11 +616,17 @@ function phWifiPhone(p, w) {
       p.have ? `${p.have.toLocaleString()} already here` : '', p.failed ? `${p.failed} failed` : ''].filter(Boolean).join(' · ');
     return card('ph-phone-big' + (p.stale ? ' stale' : ''), h('div', { class: 'ph-line' }, line), phBar(p.pct || (p.stale ? 0 : null), p.stale), h('div', { class: 'small muted ph-numbers' }, sub), quiet);
   }
+  const n = Math.max(0, p.total - p.have - p.skipped);
+  const left = Math.max(0, n - p.sent);
+  if (p.phase === 'stopped' && left) {
+    return card('ph-warn ph-phone-stopped', h('b', {}, `${who} stopped: ${p.sent.toLocaleString()} of ${n.toLocaleString()} sent, ${left.toLocaleString()} still to go.`),
+      h('div', { class: 'small' }, `To send the rest, use the page on the phone if it's still open. Otherwise scan the code again and pick the same photos: what's already here is skipped.`));
+  }
   if (p.phase === 'done' || p.phase === 'stopped' || p.phase === 'finished') {
     const sent = p.sent.toLocaleString();
     return card('ph-phone-done', `✓ ${who} finished: ${sent} sent` + (p.have ? `, ${p.have.toLocaleString()} were already here` : '') + (p.failed ? `, ${p.failed} didn't make it` : '') + '.',
       h('div', { class: 'small muted' }, p.phase === 'finished' ? 'The phone is finished. Closing its browser tab gives back the space it used for copies.'
-        : 'When it\'s done, Free up space and finish on the phone gives back the space its browser used for copies.'));
+        : 'Tap Done on the phone when there\'s nothing more to send.'));
   }
   return null;
 }
@@ -676,6 +682,7 @@ async function phWifi(body, box, info) {
   const years = h('div', { class: 'ph-years-box', 'aria-live': 'polite' });
   const hint = h('div', { class: 'ph-hints' });
   const flow = h('div', { class: 'ph-focus-view' });
+  const trouble = h('div', { class: 'ph-trouble', role: 'alert' });  // the photo drive can't take anything: shown whatever else is
   const finish = h('button', { class: 'primary ph-finish', onclick: async (e) => {
     const r = await busy(e.currentTarget, 'Finishing…', () => guard(() => api('/api/phones/wifi/stop', { finish: true })));
     if (!r) return;
@@ -684,6 +691,7 @@ async function phWifi(body, box, info) {
     phWifiOver(body, box, r);
   } }, 'Finish');
   put(el,
+    trouble,
     h('div', { class: 'ph-wifi-cols' },
       h('div', { class: 'ph-qr-box' }, qrImg, h('div', { class: 'small muted' }, 'Or type this into the phone\'s browser:'), h('code', { class: 'ph-url', 'data-url': st.url }, st.url),
         (st.ips || []).length > 1 ? h('div', { class: 'small muted ph-ips' }, 'Page won\'t open on the phone? This computer has other addresses (a VPN or virtual network can get in the way): ',
@@ -717,6 +725,11 @@ async function phWifi(body, box, info) {
       return false;
     }
     const phones = phLive(w);
+    if (trouble.dataset.code !== ((w.trouble || {}).code || '')) {
+      trouble.dataset.code = (w.trouble || {}).code || '';
+      put(trouble, w.trouble ? h('div', { class: 'ph-warn' }, h('b', {}, w.trouble.error), ' ',
+        h('span', { class: 'small' }, 'What the phone sent before is safe. '), copyDetailsButton(w.trouble.error_id, 'Copy error details')) : null);
+    }
     // an import under way takes over the page: its steps and the step it's on, nothing else
     const busyPhones = phones.filter((p) => PH_BUSY.includes(p.phase) && !PH.unfocus.has(p.session));
     const over = phones.some((p) => PH_OVER.includes(p.phase) && !PH.unfocus.has(p.session));

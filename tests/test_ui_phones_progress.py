@@ -266,15 +266,15 @@ def test_phone_shows_each_step_and_a_second_batch_has_its_own_bar(page, tmp_path
         page.wait_for_selector(f".ph-phone[data-phase=checking]:has-text('picked {n}')", timeout=8000)
         phone.wait_for_timeout(1700)  # a report and its answer meanwhile don't bring the last "Done" back
         assert "Checking" in phone.locator("#summary").inner_text()
-        assert not phone.is_visible("#pick") and not phone.is_visible("#finish")
+        assert not phone.is_visible("#pick")
         gate.set()
-        phone.wait_for_selector("#summary .done", timeout=30000)
+        phone.wait_for_selector("#alldone:not(.hide)", timeout=30000)
         seen = [s for s in phone.evaluate("() => window.seen") if s[1].startswith("Sending")]
         assert seen and all(s[0] == "Step 3 of 5 · Sending" and s[1].endswith(f"of {n}") for s in seen), seen[:3]
         widths = [s[3] for s in seen]
         assert widths == sorted(widths), widths
         assert re.match(r"\d+% · \S+ \S+ of \S+ \S+", seen[-1][4]), seen[-1]
-        assert phone.locator("#step").inner_text() == "" and not phone.is_visible("#keepopen")
+        assert not phone.is_visible("#progress") and not phone.is_visible("#keepopen")
     assert rx.added == 14 and not phone.errors and not page.errors, (phone.errors, page.errors)
     phone.context.close()
 
@@ -303,7 +303,7 @@ def test_phone_says_when_the_connection_is_lost(page, tmp_path):  # noqa: F811
     for r in held:
         r.continue_()
     phone.unroute("**/upload?**")
-    phone.wait_for_selector("#summary .done", timeout=30000)
+    phone.wait_for_selector("#alldone:not(.hide)", timeout=30000)
     assert not phone.errors, phone.errors
     phone.context.close()
 

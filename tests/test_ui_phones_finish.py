@@ -75,6 +75,7 @@ def test_wifi_finish_takes_over_by_itself(wifi):
     pg.wait_for_selector("[data-phase=adding]", timeout=5000)  # also through the quiet seconds before the scan
     pg.wait_for_selector(".ph-finale", timeout=30000)
     assert title(pg) == "6 photos and videos added"
+    pg.wait_for_function("() => seen[seen.length - 1] === 'finish'")
     assert pg.evaluate("seen") == ["qr", "phone", "adding", "finish"]
     assert rx.on and rx.in_library == 6
     only_the_finish(pg)

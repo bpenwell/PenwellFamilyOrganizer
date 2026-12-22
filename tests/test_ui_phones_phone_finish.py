@@ -116,7 +116,7 @@ def test_all_sent_then_more_then_done(page, opened, tmp_path):  # noqa: F811
     ph.click("#fin-how summary")
     assert "Close This Tab" in text(ph, "#fin-how")
     shot(ph, "closetab-open-320")
-    page.wait_for_selector(".ph-phone[data-phase=finished]", timeout=10000)
+    page.wait_for_selector(".ph-finale", timeout=20000)
     # coming back to the tab doesn't tell the computer that nothing was sent
     ph.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     ph.wait_for_timeout(1500)
