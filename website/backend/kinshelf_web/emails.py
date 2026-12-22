@@ -61,12 +61,65 @@ It works for 7 days. If you didn't ask for it, ignore this email: nothing change
 """)
 
 
-def refunded(s, tier):
-    return (f"Your Hand-Down Drive {tier['name']} refund", f"""Your payment for Hand-Down Drive {tier['name']} was refunded in full.
+def refunded(s, tier, drive=None):
+    what = " and ".join(x for x in (f"Hand-Down Drive {tier['name']}" if tier else "",
+                                    f"the {drive['name']}" if drive else "") if x)
+    keys = ("\nThe key from that order no longer works for organizing (any family keys it gave out stop too).\n"
+            "The free Hand-Down Drive Viewer keeps working, and nothing on your drive changes.\n") if tier else \
+        "\nThe drive and the free Hand-Down Drive Viewer on it are yours to keep using.\n" if drive else ""
+    return (f"Your {what} refund", f"""Your payment for {what} was refunded in full.
 Banks usually show it within 5 to 10 days.
-
-The key from that order no longer works for organizing (any family keys it gave out stop too).
-The free Hand-Down Drive Viewer keeps working, and nothing on your drive changes.
-
+{keys}
 If this was a mistake, just reply to this email.
+""")
+
+
+def _money(s, cents):
+    return f"${cents / 100:,.2f}".replace(".00", "") if s.tiers.get("currency", "usd") == "usd" else \
+        f"{cents / 100:,.2f} {s.tiers.get('currency', '').upper()}"
+
+
+def _address(order):
+    ship = order.get("ship_to") or {}
+    a = ship.get("address") or {}
+    lines = [ship.get("name", ""), a.get("line1", ""), a.get("line2", ""),
+             " ".join(x for x in (a.get("city", ""), a.get("state", ""), a.get("postal_code", "")) if x), a.get("country", "")]
+    return "\n".join("  " + x for x in lines if x) or "  (on the Stripe payment)"
+
+
+def drive_ordered(s, drive, tier, order):
+    ships = (s.tiers.get("drives") or {}).get("ships_in", "It ships in a few business days")
+    key = (f"\nYour Hand-Down Drive {tier['name']} key comes in its own email. Keep it: the drive works\n"
+           "without it (looking is free), and the key switches on Organize.\n") if tier else \
+        ("\nThe free Viewer is on it: browse, search and play, no key needed. Want to organize too\n"
+         f"(name faces, tag, fix dates)? A key is at {s.site_url}/#pricing\n")
+    return (f"Your Hand-Down Drive {drive['name']} is being set up", f"""Thank you! We're setting up your {drive['name']} ({drive['capacity']}).
+
+We put the newest Hand-Down Drive on it, check the drive, and ship it to:
+{_address(order)}
+
+{ships}. We'll email you the tracking number.
+{key}
+When it arrives:
+  1. Plug it into a Windows 10 or 11 computer.
+  2. Double-click HandDownDrive.exe at the top of the drive.
+  3. Copy your photos onto it, or in Hand-Down Drive on your own drive pick
+     Manage > Hand down a copy and choose this drive: every name, tag and story goes with it.
+
+Order {order['id']}. Questions? Just reply to this email.
+""")
+
+
+def drive_to_ship(s, drive, tier, order):
+    return (f"Drive order to ship: {drive['name']}{' + ' + tier['name'] if tier else ''}", f"""A paid drive order is waiting to be set up and shipped.
+
+Order:    {order['id']}
+Drive:    {drive['name']} ({drive['capacity']})
+Key:      {tier['name'] + ' (emailed to the buyer)' if tier else 'none (free Viewer only)'}
+Paid:     {_money(s, order.get('amount_paid') or order.get('amount') or 0)}
+Buyer:    {order['email']}
+Ship to:
+{_address(order)}
+
+Set up: put the latest HandDownDrive.exe at the top of the drive (see website/PRODUCTION.md, Drives).
 """)

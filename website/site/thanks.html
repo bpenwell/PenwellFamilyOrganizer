@@ -40,9 +40,11 @@
           // counted once per order, even if the page is reloaded
           if (window.kTrack && sessionStorage.getItem("handdowndrive-counted") !== sid) {
             sessionStorage.setItem("handdowndrive-counted", sid);
-            kTrack("purchase_completed", { tier: o.tier, revenue: (o.amount || 0) / 100, currency: (o.currency || "usd").toUpperCase() });
+            kTrack("purchase_completed", { tier: o.tier, drive: o.drive || null, revenue: (o.amount || 0) / 100, currency: (o.currency || "usd").toUpperCase() });
           }
-          text.textContent = `We emailed your product key to ${o.email}, with a link to your keys page, where you can send keys to family.`;
+          const ship = "We're setting up your drive now and will email the tracking number when it ships.";
+          text.textContent = o.drive && !o.tier ? `Thank you! ${ship} The confirmation went to ${o.email}.`
+            : `We emailed your product key to ${o.email}, with a link to your keys page, where you can send keys to family.${o.drive ? " " + ship : ""}`;
           return;
         }
       }

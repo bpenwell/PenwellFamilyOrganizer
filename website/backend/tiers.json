@@ -5,7 +5,11 @@
   "viewer": {
     "name": "Viewer",
     "blurb": "Anyone with a copy of the drive. No key, no account.",
-    "features": ["Browse by year, person, place and event", "Search in plain words", "On this day, stories, home videos"],
+    "features": [
+      "Browse by year, person, place and event",
+      "Search in plain words",
+      "On this day, stories, home videos"
+    ],
     "download_url": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/latest"
   },
   "tiers": [
@@ -17,7 +21,12 @@
       "invites": 0,
       "pcs": 2,
       "blurb": "You organize; everyone you copy the drive for can still look.",
-      "features": ["Organize: name faces, tag, fix dates, clean up duplicates", "Speech to text for home videos", "Your key works on 2 PCs", "Every 2.x update"]
+      "features": [
+        "Organize: name faces, tag, fix dates, clean up duplicates",
+        "Speech to text for home videos",
+        "Your key works on 2 PCs",
+        "Every 2.x update"
+      ]
     },
     {
       "id": "family",
@@ -28,7 +37,49 @@
       "pcs": 2,
       "featured": true,
       "blurb": "You plus 4 family members who organize their own copy of the drive.",
-      "features": ["Everything in Personal", "4 more keys to send to family by email", "Take a key back and give it to someone else", "Every 2.x update"]
+      "features": [
+        "Everything in Personal",
+        "4 more keys to send to family by email",
+        "Take a key back and give it to someone else",
+        "Every 2.x update"
+      ]
     }
-  ]
+  ],
+  "drives": {
+    "note": "Drives we set up and ship. price_cents is the drive alone; with a key the plan's price is added and bundle_discount_cents taken off. shipping_cents 0 means free shipping. Margins: see the business analysis before changing these.",
+    "ship_to": [
+      "US"
+    ],
+    "shipping_cents": 0,
+    "ships_in": "Ships in 3 to 5 business days",
+    "bundle_discount_cents": 1000,
+    "blurb": "A new portable drive with Hand-Down Drive already on it. Plug it in, copy your photos over (or hand down a copy of yours) and double-click.",
+    "options": [
+      {
+        "id": "drive-2tb",
+        "name": "2 TB drive",
+        "capacity": "2 TB",
+        "price_cents": 11900,
+        "holds": "About 400,000 photos, or 300 hours of home video",
+        "features": [
+          "Portable USB drive, no power cable",
+          "Hand-Down Drive on it, ready to double-click",
+          "Free Viewer for everyone, forever"
+        ]
+      },
+      {
+        "id": "drive-5tb",
+        "name": "5 TB drive",
+        "capacity": "5 TB",
+        "price_cents": 17900,
+        "featured": true,
+        "holds": "About 1,000,000 photos, or 750 hours of home video",
+        "features": [
+          "Portable USB drive, no power cable",
+          "Room for every phone, scan and tape in the family",
+          "Hand-Down Drive on it, ready to double-click"
+        ]
+      }
+    ]
+  }
 }

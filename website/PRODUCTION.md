@@ -43,6 +43,28 @@
 7. **Test end to end in test mode first** (`README.md` › With Stripe's test mode): buy, refund, check the
    key is revoked. Then one real $39 purchase with your own card and refund it.
 
+## Drives (selling the hardware)
+
+The site sells a drive on its own, a key on its own, or both (`backend/tiers.json` › `drives`: sizes, prices,
+the bundle discount, shipping, countries). Stripe's page asks for the shipping address; a paid drive order
+emails the buyer ("being set up") and `KINSHELF_ORDERS_EMAIL` (who ships: drive, key or not, address). The
+order record keeps `ship_to` and `ship_status: to_set_up`; Stripe's dashboard has the same address.
+
+Before selling drives:
+
+1. **Pick the drive and supplier, and set the prices** in `tiers.json` from the business analysis (prices
+   there now are placeholders that leave room for the drive, shipping and Stripe's fee).
+2. **Run `stripe_setup.py` again**: it makes the drive products (`handdown_drive_2tb`, `handdown_drive_5tb`,
+   tax code "General - Tangible Goods").
+3. **Set `KINSHELF_ORDERS_EMAIL`** to whoever sets up and ships.
+4. **Shipping and returns**: the refunds page promises 30-day returns and a replacement for a broken drive;
+   change it if that isn't the plan. Sales tax on goods shipped to a state usually applies there: tell the
+   accountant drives are part of it.
+
+Setting up one drive: format it exFAT and name it "Hand-Down Drive", copy the newest `HandDownDrive.exe`
+from the GitHub release to the top of it, double-click it once to check it opens, eject, ship. Email the
+buyer the tracking number (reply to the "being set up" email).
+
 ## Infra and hosting
 
 Deploys go through GitHub Actions into the `HandDownDriveSite` CloudFormation stack; the one-time AWS setup

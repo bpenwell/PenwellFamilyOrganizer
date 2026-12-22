@@ -7,7 +7,8 @@ emailed link, which the page swaps for a 30-day session.
 Routes (all JSON):
   GET  /api/tiers                       prices and seats, from tiers.json
   GET  /api/config                      browser settings: the public PostHog key, or {} when analytics is off
-  POST /api/checkout                    {tier, email} -> {url}: Stripe Checkout (or the mock page)
+  POST /api/checkout                    {tier, drive, email} -> {url}: Stripe Checkout (or the mock page). A key,
+                                        a drive we set up and ship, or both (tiers.json "drives")
   GET  /api/checkout/status?session=    is the order paid yet (the thank-you page polls this)
   POST /api/stripe/webhook              Stripe: paid -> keys by email; refunded / dispute lost -> key revoked
   POST /api/mock/complete               {session} local testing only: "pay" a mock checkout
@@ -129,6 +130,23 @@ class App:
                 return t
         raise ApiError(400, "Unknown plan")
 
+    def _drive(self, drive_id):
+        for d in (self.s.tiers.get("drives") or {}).get("options", []):
+            if d["id"] == drive_id:
+                return d
+        raise ApiError(400, "Unknown drive")
+
+    def _order_parts(self, order):
+        """(plan or None, drive or None) of an order."""
+        return (self._tier(order["tier"]) if order.get("tier") else None,
+                self._drive(order["drive"]) if order.get("drive") else None)
+
+    def _price(self, tier, drive):
+        cents = (tier["price_cents"] if tier else 0) + (drive["price_cents"] if drive else 0)
+        if tier and drive:
+            cents -= int((self.s.tiers.get("drives") or {}).get("bundle_discount_cents", 0))
+        return cents + (int((self.s.tiers.get("drives") or {}).get("shipping_cents", 0)) if drive else 0)
+
     def _signed_in(self, req):
         h = req.headers.get("authorization", "")
         got = auth.read_token(self.s.session_key, h[7:]) if h.lower().startswith("bearer ") else None
@@ -188,19 +206,24 @@ class App:
                 "presale": bool(self.s.tiers.get("presale")), "viewer": self.s.tiers.get("viewer"),
                 "tiers": [{k: t[k] for k in ("id", "name", "price_cents", "list_price_cents", "invites", "seats",
                                               "pcs", "blurb", "features", "featured") if k in t}
-                          for t in self.s.tiers["tiers"]]}
+                          for t in self.s.tiers["tiers"]],
+                "drives": self.s.tiers.get("drives")}
 
     def site_config(self, req):
         return self.analytics.browser_config()
 
     def checkout(self, req):
         body = req.json()
-        tier = self._tier(body.get("tier"))
+        if not body.get("tier") and not body.get("drive"):
+            raise ApiError(400, "Pick a plan or a drive")
+        tier = self._tier(body["tier"]) if body.get("tier") else None
+        drive = self._drive(body["drive"]) if body.get("drive") else None
         email = auth.normalize_email(body.get("email"))
         oid = new_order_id()
-        out = self.pay.checkout(oid, tier, email, self.s.site_url)
-        self.store.put_order({"id": oid, "status": "pending", "tier": tier["id"], "email": email,
-                              "amount": tier["price_cents"], "created_at": int(time.time()),
+        out = self.pay.checkout(oid, tier, email, self.s.site_url, drive=drive)
+        self.store.put_order({"id": oid, "status": "pending", "tier": tier["id"] if tier else None,
+                              "drive": drive["id"] if drive else None, "email": email,
+                              "amount": self._price(tier, drive), "created_at": int(time.time()),
                               **({"stripe_session": out["stripe_session"]} if "stripe_session" in out else {})})
         return {"url": out["url"], "session": oid}
 
@@ -209,7 +232,7 @@ class App:
         if not o:
             raise ApiError(404, "No such order")
         name, _, domain = o["email"].partition("@")
-        return {"status": o["status"], "tier": o["tier"], "email": f"{name[:2]}…@{domain}",
+        return {"status": o["status"], "tier": o["tier"], "drive": o.get("drive"), "email": f"{name[:2]}…@{domain}",
                 "amount": o.get("amount"), "currency": self.s.tiers["currency"]}
 
     def stripe_webhook(self, req):
@@ -244,11 +267,15 @@ class App:
         paid_email = (cs.get("customer_details") or {}).get("email") or cs.get("customer_email")
         if not order:
             # paid without starting on our page (a Stripe payment link): needs the plan and an email
-            if meta.get("tier") not in {t["id"] for t in self.s.tiers["tiers"]} or not paid_email:
+            drives = {d["id"] for d in (self.s.tiers.get("drives") or {}).get("options", [])}
+            tier_ok = meta.get("tier") in {t["id"] for t in self.s.tiers["tiers"]}
+            drive_ok = meta.get("drive") in drives
+            if not (tier_ok or drive_ok) or not paid_email:
                 return {"received": True, "ignored": "not a Hand-Down Drive order"}
             oid = "cs_" + str(cs.get("id", ""))[-60:]
             if not self.store.get_order(oid):
-                self.store.put_order({"id": oid, "status": "pending", "tier": meta["tier"],
+                self.store.put_order({"id": oid, "status": "pending", "tier": meta["tier"] if tier_ok else None,
+                                      "drive": meta["drive"] if drive_ok else None,
                                       "email": auth.normalize_email(paid_email), "created_at": int(time.time())})
             order = self.store.get_order(oid)
         if order["status"] == "pending":
@@ -256,6 +283,11 @@ class App:
                 order["email"] = auth.normalize_email(paid_email)   # the email typed on Stripe's page wins
             order.update(stripe_session=cs.get("id"), payment_intent=cs.get("payment_intent"),
                          amount_paid=cs.get("amount_total"), currency=cs.get("currency"))
+            ship = ((cs.get("collected_information") or {}).get("shipping_details")
+                    or cs.get("shipping_details") or {})
+            if order.get("drive") and ship:
+                order["ship_to"] = {"name": ship.get("name") or "", "address": ship.get("address") or {},
+                                    "phone": (cs.get("customer_details") or {}).get("phone") or ""}
             self.store.put_order(order)
             if cs.get("payment_intent"):
                 self.store.put_order({"id": "pi_" + str(cs["payment_intent"]), "status": "link", "order": oid})
@@ -280,6 +312,11 @@ class App:
         the family keys they gave are revoked too and the plan ends."""
         order["status"] = why
         self.store.put_order(order)
+        tier, drive = self._order_parts(order)
+        if not tier:  # a drive on its own: no key to take back
+            if why == "refunded":
+                self.mail.send(order["email"], *emails.refunded(self.s, None, drive))
+            return
         user = self.store.get_user(order["email"])
         if not user:
             return
@@ -301,7 +338,7 @@ class App:
                 user.update(tier=best["id"], invites_allowed=best["invites"])
         self.store.put_user(user)
         if why == "refunded":
-            self.mail.send(user["email"], *emails.refunded(self.s, self._tier(order["tier"])))
+            self.mail.send(user["email"], *emails.refunded(self.s, tier, drive))
 
     def mock_complete(self, req):
         if self.pay.name != "mock":
@@ -322,14 +359,24 @@ class App:
         return {"ok": True}
 
     def fulfill(self, order_id):
-        """Paid: email the buyer a licence key and their keys-page link. Runs once per order."""
+        """Paid: email the buyer a licence key and their keys-page link, and for a drive, the order to set up
+        and ship (to the buyer, and to KINSHELF_ORDERS_EMAIL). Runs once per order."""
         order = self.store.get_order(order_id)
         if not order or not self.store.claim_order(order_id):
             return False
-        tier = self._tier(order["tier"])
+        tier, drive = self._order_parts(order)
         email = order["email"]
         user = self.store.get_user(email)
-        self._track_sale(order, tier, repeat=bool(user and user["role"] == "owner"))
+        self._track_sale(order, tier, drive, repeat=bool(user and user["role"] == "owner"))
+        if drive:
+            order = self.store.get_order(order_id)
+            order["ship_status"] = "to_set_up"
+            self.store.put_order(order)
+            self.mail.send(email, *emails.drive_ordered(self.s, drive, tier, order))
+            if self.s.orders_email:
+                self.mail.send(self.s.orders_email, *emails.drive_to_ship(self.s, drive, tier, order))
+        if not tier:
+            return True
         if user and user["role"] == "member":
             # a family member bought their own: leave the old family (its key goes back to that family)
             self._detach(user)
@@ -351,10 +398,10 @@ class App:
         self.mail.send(email, *emails.welcome(self.s, tier, email, key, self._link(user)))
         return True
 
-    def _track_sale(self, order, tier, repeat):
-        cents = order.get("amount", tier["price_cents"])
+    def _track_sale(self, order, tier, drive, repeat):
+        cents = order.get("amount", self._price(tier, drive))
         self.analytics.capture("order_fulfilled", order["id"], {
-            "tier": tier["id"], "revenue": cents / 100, "currency": self.s.tiers["currency"].upper(),
+            "tier": tier["id"] if tier else None, "drive": drive["id"] if drive else None, "revenue": cents / 100, "currency": self.s.tiers["currency"].upper(),
             "presale": bool(self.s.tiers.get("presale")), "repeat_buyer": repeat, "payments": self.pay.name})
 
     def _detach(self, member):

@@ -62,6 +62,11 @@ const STEPS = [
     tip: 'Older versions of the app set files aside in a Deleted folder. Move them to the Archive, where they can be put back or deleted for good.',
     left: (m) => m.deleted },
 ];
+// the last step, after the checklist: hand a copy of the drive to the family. It's never "done" (there's
+// always someone else to give one to), so it isn't counted and only becomes Next up once everything is clear.
+const FINAL_STEP = { key: 'clone', icon: '⎘', title: 'Hand down a copy',
+  tip: 'Copy the whole drive for someone in the family: every photo and video, the names, tags and stories, and the app. They plug it in and look, with no key or account. Your drive is only read.' };
+const finalAvailable = () => typeof window.clonePanel === 'function';
 const stepLeft = (st, m = manageSummary) => st.left(m || {});
 // the steps shown in the checklist: optional ones only while they have something waiting, and the ones
 // with work left first (in their usual order), so the done ones sink to the bottom with their ✓
@@ -139,9 +144,12 @@ function nextUpCard(m, prog, redraw) {
         h('span', { class: 'next-icon', 'aria-hidden': 'true' }, counting ? '…' : '✓'),
         h('div', { class: 'next-text' },
           h('h3', {}, counting ? 'One moment' : 'Nothing waiting. Time to enjoy the photos!'),
-          h('p', { class: 'muted' }, counting ? 'Looking for duplicates and blurry photos.' : 'New photos from a scan or a phone will bring new steps here.'))),
+          h('p', { class: 'muted' }, counting ? 'Looking for duplicates and blurry photos.'
+            : finalAvailable() ? 'Your library is tidy: a good moment to hand a copy to the family. New photos from a scan or a phone will bring new steps here.'
+              : 'New photos from a scan or a phone will bring new steps here.'))),
       counting ? null : h('div', { class: 'next-actions' },
-        h('button', { class: 'primary', onclick: () => { S.mode = 'gallery'; openTab('photos'); } }, 'Browse photos'),
+        finalAvailable() ? h('button', { class: 'primary next-final', onclick: openToolStep('clone') }, `${FINAL_STEP.title} ›`) : null,
+        h('button', { class: finalAvailable() ? '' : 'primary', onclick: () => { S.mode = 'gallery'; openTab('photos'); } }, 'Browse photos'),
         h('button', { onclick: openToolStep('scan') }, 'Scan for new photos'),
         typeof window.openPhones === 'function' ? h('button', { onclick: () => window.openPhones() }, 'Import from phone') : null),
       bar);
@@ -178,6 +186,17 @@ function stepRow(st, m, i) {
     h('span', { class: 'step-go', 'aria-hidden': 'true' }, done ? '' : '›'));
 }
 
+function finalRow(n) {
+  const t = toolByKey(FINAL_STEP.key);
+  return h('button', { class: 'tool-card step final', 'data-tool': FINAL_STEP.key, onclick: openToolStep(FINAL_STEP.key) },
+    h('span', { class: 'step-num', 'aria-hidden': 'true' }, String(n)),
+    h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, FINAL_STEP.icon),
+    h('span', { class: 'tool-text' }, h('b', {}, FINAL_STEP.title, h('span', { class: 'final-tag small' }, 'Last step')),
+      h('span', { class: 'tool-status small' }, (t && t.status({})) || '')),
+    infoTip(FINAL_STEP.tip),
+    h('span', { class: 'step-go', 'aria-hidden': 'true' }, '›'));
+}
+
 // Events, People, Archive and Hidden photos, then the jobs you run when you need to, all in one grid
 const LIBRARY_PLACES = ['events', 'people', 'archive', 'vault'];
 function placeTile(k) {
@@ -211,6 +230,7 @@ function manageHub(v) {
     const steps = shownSteps(m);
     const shown = TOOLS.filter((t) => !t.available || t.available());
     const stepKeys = new Set(steps.filter((st) => st.tool).map((st) => st.key));  // tools shown as steps
+    if (finalAvailable()) stepKeys.add(FINAL_STEP.key);
     const updatesWaiting = shown.find((t) => t.key === 'updates' && toolWaiting(t, m));
     const tools = shown.filter((t) => !stepKeys.has(t.key) && (t.group === 'run' || t.key === 'organize' || t === updatesWaiting));
     const more = shown.filter((t) => !stepKeys.has(t.key) && !tools.includes(t) && !(t.group === 'act' && STEPS.some((st) => st.tool && st.key === t.key && !st.optional)));
@@ -224,7 +244,7 @@ function manageHub(v) {
       h('h3', { class: 'manage-group' }, 'Your checklist',
         h('span', { class: 'muted small manage-count' }, `${doneCount} of ${steps.length} done`),
         infoTip('The steps that keep a library tidy, in a good order. Do them in any order you like; each one says what\'s left, and a ✓ means it\'s done.')),
-      h('div', { class: 'tool-cards steps' }, steps.map((st, i) => stepRow(st, m, i))),
+      h('div', { class: 'tool-cards steps' }, steps.map((st, i) => stepRow(st, m, i)), finalAvailable() ? finalRow(steps.length + 1) : null),
       h('h3', { class: 'manage-group' }, 'Library and tools'),
       h('div', { class: 'tool-cards tiles' }, LIBRARY_PLACES.map(placeTile), tools.map((t) => toolTile(t, m))),
       moreBox);
