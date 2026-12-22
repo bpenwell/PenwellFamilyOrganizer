@@ -589,3 +589,14 @@ def test_stripe_paid_drive_order_keeps_the_address():
     assert post_event(app, refund(amount=11900, refunded=11900))[0] == 200
     assert app.store.get_order(d["session"])["status"] == "refunded"
     assert "refund" in last_mail(app, "o@example.com")["subject"]
+
+
+def test_ses_mail_carries_a_reply_address(monkeypatch):
+    import types
+    from kinshelf_web import mailer
+    sent = []
+    fake = types.SimpleNamespace(client=lambda name: types.SimpleNamespace(send_email=lambda **kw: sent.append(kw)))
+    monkeypatch.setitem(sys.modules, "boto3", fake)
+    mailer.Ses("Shop <hello@example.com>", "help@example.com").send("a@example.com", "Hi", "text")
+    mailer.Ses("Shop <hello@example.com>").send("a@example.com", "Hi", "text")
+    assert sent[0]["ReplyToAddresses"] == ["help@example.com"] and "ReplyToAddresses" not in sent[1]

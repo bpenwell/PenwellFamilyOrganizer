@@ -142,6 +142,7 @@ class HandDownDriveSiteStack(cdk.Stack):
                 "KINSHELF_WAITLIST_TABLE": waitlist_table.table_name,
                 "KINSHELF_MAIL": "ses",
                 "KINSHELF_MAIL_FROM": mail_from,
+                "KINSHELF_REPLY_TO": ctx("supportEmail"),
                 "KINSHELF_PAYMENTS": "stripe",
                 # not secret: which Stripe products the plans sell, and Stripe Tax on or off
                 "STRIPE_PRODUCTS": stripe_products,
@@ -249,7 +250,7 @@ class HandDownDriveSiteStack(cdk.Stack):
         # personal, so it can stay out of the public repo: the ALERT_EMAIL repository variable reaches it this way
         alert_email = ctx("alertEmail") or os.environ.get("KINSHELF_ALERT_EMAIL", "")
         if alert_email:
-            limit = float(ctx("monthlyBudgetUsd", 5))
+            limit = float(ctx("monthlyBudgetUsd", 1))
             budgets.CfnBudget(
                 self, "Budget",
                 budget=budgets.CfnBudget.BudgetDataProperty(
