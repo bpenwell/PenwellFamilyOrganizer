@@ -28,10 +28,9 @@ line and the deploy puts the buy and download buttons back. Then write to the la
 
 ## Before taking real money
 
-1. **Legal pages** (`site/terms.html`, `privacy.html`, `refunds.html`) are filled in with the seller's name, state and
-   support email only. The street address and phone number stay off the site on purpose (this repo is public too).
-   Have someone qualified look them over if you can. California's rule for online sellers (Business and Professions
-   Code 17538) asks for a street address, or that of a private mailbox service, before payment: ask about it.
+1. **Legal pages** (`site/terms.html`, `privacy.html`, `refunds.html`) are filled in with the seller's name,
+   street address and support email. California's rule for online sellers (Business and Professions Code 17538) asks for the
+   address before payment. The phone number stays off the site. Have someone qualified look them over if you can.
    The 30-day promise is also on the home page, in the key and drive emails and on Stripe's page.
 2. **US buyers only, for now.** The terms and Stripe's page say so; drives can only ship to the US. Stripe can't refuse a card
    by country on its page, so if a key order with a foreign billing address comes in, refund it. Selling abroad can mean
@@ -104,7 +103,7 @@ buyer the tracking number (write to the address in the order email).
 
 * **Out of drives?** Add `"sold_out": true` to that drive in `tiers.json`. Never delete it: its older orders still need it.
 * **A HOLD email:** the buyer's bank disputes the payment. Don't ship until it's settled in Stripe.
-* **A return:** reply with the address to send it to (it is never on the site). When it's back, refund in Stripe and wipe it.
+* **A return:** reply with the address to send it to. When it's back, refund in Stripe and wipe it.
   Returning only the drive of a drive with a key: refund the drive's price (a partial refund, so the key keeps working).
   Returning only the key: refund the key's price. That key keeps working, because only a full refund takes it back.
 

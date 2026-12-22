@@ -33,7 +33,7 @@ Tests run on every change: buying each plan and drive, the emails, a bought key 
 | --- | --- | --- |
 | Email to strangers | AWS › SES › Account dashboard › Request production access (about a day) | `python3 infra/deploy.py check` has no SES line |
 | Domain and certificate | `hostedZoneId` in `infra/cdk.json` (`python3 infra/deploy.py setup`), merge | `https://handdowndrive.com` and `https://www.handdowndrive.com` open with a padlock |
-| Legal pages | filled in: name, Washington and email only | `python website/preflight.py` has no `site/…` lines; no yellow text on the pages |
+| Legal pages | filled in: name, address and email | `python website/preflight.py` has no `site/…` lines; no yellow text on the pages |
 | Stripe account | rename it from KinShelf, statement name, support email, receipts on (`PRODUCTION.md`) | the test checkout page says Hand-Down Drive |
 | Business license | [Washington asks for one](https://dor.wa.gov/open-business/apply-business-license) if you sell something that sales tax is collected on, or do business under a name other than your full legal name. Applying online takes about 10 business days | the licence number (UBI) arrives |
 | Sales tax | decide with an accountant, register in Stripe Tax, then `stripeAutomaticTax: true` in `infra/cdk.json` | a test checkout with a home-state address adds tax |

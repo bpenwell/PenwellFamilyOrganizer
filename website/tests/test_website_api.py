@@ -813,13 +813,12 @@ def test_open_sales_check(monkeypatch, capsys, tmp_path):
     assert check.main(["--if-open"]) == 0 and check.main([]) == 1   # no answer: a broken site stays fixable
 
 
-def test_legal_pages_cover_drives_and_keep_the_address_private():
+def test_legal_pages_cover_drives_and_say_who_sells():
     site = Path(__file__).resolve().parents[1] / "site"
     pages = {n: re.sub(r"\s+", " ", (site / f"{n}.html").read_text("utf-8")) for n in ("refunds", "terms", "privacy")}
     for text in pages.values():
-        assert "Benjamin Penwell, Washington, USA" in text and 'class="fill"' not in text
+        assert "Benjamin Penwell, 7733 25th Ave NE, Seattle, WA 98115" in text and 'class="fill"' not in text
         body = re.sub(r"<[^>]+>", " ", text[text.index("<article"):text.index("</article>")])
-        assert not re.search(r"\b\d{5}(-\d{4})?\b", body)                         # no postcode
         assert not re.search(r"\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}", body)            # no phone number
     # what the page promises is what the shop and the emails say
     shop = load_tiers()["drives"]
