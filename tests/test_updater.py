@@ -199,6 +199,16 @@ def test_release_workflow_publishes_one_exe():
     assert '--icon "assets/kinshelf.ico"' in wf
 
 
+def test_release_workflow_signs_before_testing_and_only_on_main():
+    wf = open(os.path.join(os.path.dirname(__file__), "..", ".github", "workflows", "build.yml"), encoding="utf-8").read()
+    order = [wf.index("- name: " + n) for n in ("Build HandDownDrive.exe", "Sign HandDownDrive.exe", "Check the signature",
+                                                "Smoke test the exe", "Publish release")]
+    assert order == sorted(order)
+    sign = next(ln for ln in wf.splitlines() if ln.strip().startswith("SIGN:"))
+    assert "github.ref == 'refs/heads/main'" in sign and "github.event_name != 'pull_request'" in sign
+    assert wf.count("if: env.SIGN == 'true'") == 3
+
+
 def test_settings_folder_and_handover_names_survive_the_rename(monkeypatch):
     from familyphotos import paths, server
 

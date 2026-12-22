@@ -80,6 +80,6 @@ is `infra/DEPLOY-SETUP.md`. Left to do:
 5. **Stripe account name**: the account is still called "KinShelf" (Settings › Business details and
    Public details), which shows on the checkout page and receipts.
 6. `alertEmail` in `infra/cdk.json` for the budget alarm.
-7. Code-signing the Windows app, so the download isn't flagged by SmartScreen.
+7. **Code-signing the Windows app**: the build is ready; follow `docs/signing.md` to turn it on.
 
 `python website/preflight.py` lists the file-level items still open (legal blanks, domain, tax, alert email).

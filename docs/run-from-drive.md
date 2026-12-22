@@ -42,7 +42,7 @@ on each computer they use.
   small files).
 * **No autorun.** Windows hasn't started programs from USB drives by itself since Windows 7, so people open the
   drive and double-click. A printed quick-start card in the box and a clear drive name help.
-* **SmartScreen and antivirus.** The exe is unsigned. Before selling preloaded drives, sign it with a code
-  signing certificate so Windows shows the publisher instead of "unknown publisher".
+* **SmartScreen and antivirus.** The exe is unsigned until signing is turned on (`signing.md`). Do that before
+  selling preloaded drives, so Windows shows the publisher instead of "unknown publisher".
 * **Two copies.** Only one copy runs at a time. Starting the drive's copy while a computer copy is open brings
   the open one forward; pick the drive there.
