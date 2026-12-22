@@ -20,6 +20,28 @@ def test_last_step_makes_a_copy(page, env, tmp_path, monkeypatch):  # noqa: F811
     page.click("text=Make the copy…")
     page.click(".modal button.primary")
     page.wait_for_selector(".clone-done", timeout=30000)
+    assert "compared with this drive" in page.inner_text(".clone-checked")
     page.screenshot(path=os.environ.get("CLONE_SHOT_DIR", str(tmp_path)) + "/done.png", full_page=True)
     assert os.path.exists(gift / "_PhotoLibrary" / "library.json")
+    assert not page.errors
+
+
+def test_a_file_that_did_not_copy_is_said_plainly(page, env, tmp_path, monkeypatch):  # noqa: F811
+    from familyphotos import clone
+
+    gift = tmp_path / "gift"
+    gift.mkdir()
+    monkeypatch.setenv("FAMILYPHOTOS_ROOTS", os.pathsep.join([env, str(gift)]))
+    real = clone.Cloner._matches
+    monkeypatch.setattr(clone.Cloner, "_matches",
+                        lambda self, src, rel, known: not rel.lower().endswith(".jpg") and real(self, src, rel, known))
+    page.evaluate("openClone()")
+    page.wait_for_selector(".clone-drive")
+    page.click("text=Make the copy…")
+    page.click(".modal button.primary")
+    page.wait_for_selector(".clone-bad", timeout=30000)
+    page.screenshot(path=os.environ.get("CLONE_SHOT_DIR", str(tmp_path)) + "/bad.png", full_page=True)
+    text = page.inner_text(".clone-bad")
+    assert "didn't copy correctly" in text and "another drive" in text
+    assert not page.query_selector(".clone-done")
     assert not page.errors

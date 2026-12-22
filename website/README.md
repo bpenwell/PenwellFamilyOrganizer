@@ -16,6 +16,9 @@ to its own repositories later. It does not touch the desktop app.
 Refunds, the keys page and keys made with `issue_key.py` work either way. In `site/index.html`, parts marked `when-wait` show before
 launch and `when-sale` after.
 
+The deployed site also stays shut while Stripe is in test mode, whatever the switch says, because a test card would get a real key
+for nothing. `GET /api/ready` says what is still missing, and `python website/open_sales_check.py` puts it in words.
+
 ## Try it on your computer
 
 ```
@@ -49,6 +52,9 @@ Emails still land in the mock mailbox. Live keys are refused in this mode. The t
 two products too (`kinshelf_personal`, `kinshelf_family`; see [PRODUCTION.md](PRODUCTION.md)).
 
 ## Prices
+
+A drive you can't get right now: add `"sold_out": true` to it in `tiers.json`. Never delete a drive or plan that was ever sold, or its
+orders can't be refunded or shipped.
 
 All prices and seat counts are in [`backend/tiers.json`](backend/tiers.json). The page, the checkout
 and the invite limits read that file, so a price change is a one-line edit.
@@ -176,6 +182,7 @@ The webhook (`/api/stripe/webhook`, checked with `Stripe-Signature`: HMAC-SHA256
 | --- | --- |
 | `checkout.session.completed` (paid) / `checkout.session.async_payment_succeeded` | the order is fulfilled once: licence key + keys-page link by email; the email typed on Stripe's page wins |
 | `charge.refunded` (full refund) | that order's key is revoked, a refund email goes out; if it was the buyer's last key, the family keys they gave are revoked too |
+| `charge.dispute.created` | a drive that hasn't left: whoever ships gets a HOLD email; the key keeps working |
 | `charge.dispute.closed` (lost) | same as a refund, without the email |
 | any event, when an email can't be sent | answers 500, so Stripe sends the event again later; only the emails still missing (`emails_left` on the order) are tried, the key is made once |
 | anything else, or the other mode (test vs live) | acknowledged and ignored |

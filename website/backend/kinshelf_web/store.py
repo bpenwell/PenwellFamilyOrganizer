@@ -15,6 +15,7 @@ import copy
 import json
 import os
 import threading
+import time
 from pathlib import Path
 
 
@@ -22,6 +23,7 @@ class Store:
     def get_user(self, email): raise NotImplementedError
     def create_user(self, user): raise NotImplementedError      # False if it exists
     def put_user(self, user): raise NotImplementedError
+    def set_link_sent(self, email, at): raise NotImplementedError
     def delete_user(self, email): raise NotImplementedError
     def get_order(self, order_id): raise NotImplementedError
     def put_order(self, order): raise NotImplementedError
@@ -67,6 +69,12 @@ class MemoryStore(Store):
             self.users[user["email"]] = copy.deepcopy(user)
             self._saved()
 
+    def set_link_sent(self, email, at):
+        with self._lock:
+            if email in self.users:
+                self.users[email]["link_sent"] = at
+                self._saved()
+
     def delete_user(self, email):
         with self._lock:
             self.users.pop(email, None)
@@ -86,7 +94,7 @@ class MemoryStore(Store):
             o = self.orders.get(order_id)
             if not o or o.get("status") != "pending":
                 return False
-            o["status"] = "fulfilled"
+            o.update(status="fulfilled", claimed_at=int(time.time()))
             self._saved()
             return True
 
@@ -160,7 +168,7 @@ class DynamoStore(Store):
                                      else int(d) if d == int(d) else float(d)))
 
     def get_user(self, email):
-        return self._plain(self.table.get_item(Key={"pk": f"USER#{email}", "sk": "ACCOUNT"}).get("Item"))
+        return self._plain(self.table.get_item(Key={"pk": f"USER#{email}", "sk": "ACCOUNT"}, ConsistentRead=True).get("Item"))
 
     def create_user(self, user):
         from botocore.exceptions import ClientError
@@ -176,11 +184,20 @@ class DynamoStore(Store):
     def put_user(self, user):
         self.table.put_item(Item={"pk": f"USER#{user['email']}", "sk": "ACCOUNT", **user})
 
+    def set_link_sent(self, email, at):
+        from botocore.exceptions import ClientError
+        try:   # only this one value: a purchase saved a moment ago must not be written over
+            self.table.update_item(Key={"pk": f"USER#{email}", "sk": "ACCOUNT"}, UpdateExpression="SET link_sent = :t",
+                                   ConditionExpression="attribute_exists(pk)", ExpressionAttributeValues={":t": at})
+        except ClientError as e:
+            if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                raise
+
     def delete_user(self, email):
         self.table.delete_item(Key={"pk": f"USER#{email}", "sk": "ACCOUNT"})
 
     def get_order(self, order_id):
-        return self._plain(self.table.get_item(Key={"pk": f"ORDER#{order_id}", "sk": "ORDER"}).get("Item"))
+        return self._plain(self.table.get_item(Key={"pk": f"ORDER#{order_id}", "sk": "ORDER"}, ConsistentRead=True).get("Item"))
 
     def put_order(self, order):
         self.table.put_item(Item={"pk": f"ORDER#{order['id']}", "sk": "ORDER", **order})
@@ -189,10 +206,10 @@ class DynamoStore(Store):
         from botocore.exceptions import ClientError
         try:
             self.table.update_item(Key={"pk": f"ORDER#{order_id}", "sk": "ORDER"},
-                                   UpdateExpression="SET #s = :f",
+                                   UpdateExpression="SET #s = :f, claimed_at = :t",
                                    ConditionExpression="#s = :p",
                                    ExpressionAttributeNames={"#s": "status"},
-                                   ExpressionAttributeValues={":f": "fulfilled", ":p": "pending"})
+                                   ExpressionAttributeValues={":f": "fulfilled", ":p": "pending", ":t": int(time.time())})
             return True
         except ClientError as e:
             if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
@@ -204,7 +221,7 @@ class DynamoStore(Store):
                                ExpressionAttributeValues={":i": {licence_id}})
 
     def revoked(self):
-        item = self.table.get_item(Key={"pk": "LICENCES", "sk": "REVOKED"}).get("Item") or {}
+        item = self.table.get_item(Key={"pk": "LICENCES", "sk": "REVOKED"}, ConsistentRead=True).get("Item") or {}
         return sorted(item.get("ids", set()))
 
     def add_ai_usage(self, licence_id, month, n=1):

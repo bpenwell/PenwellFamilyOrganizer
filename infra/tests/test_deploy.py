@@ -86,7 +86,7 @@ def test_key_mode():
         "test", "test", "live", "live", "", ""]
 
 
-def _run_stripe(monkeypatch, stored, setup_key, typed):
+def _run_stripe(monkeypatch, stored, setup_key, typed, tried=None):
     import stripe_setup
     ssm, wired = FakeSSM({"/handdowndrive/stripe-secret-key": stored}), []
     monkeypatch.setattr(deploy, "aws_session", lambda: FakeSession(ssm))
@@ -94,6 +94,8 @@ def _run_stripe(monkeypatch, stored, setup_key, typed):
     monkeypatch.setattr(deploy, "load_context", lambda: {})
     monkeypatch.setattr(deploy, "wire_stripe", lambda http, url: wired.append(url) or "whsec_new")
     monkeypatch.setattr(stripe_setup, "ask_secret_key", lambda: setup_key)
+    monkeypatch.setattr(stripe_setup, "ensure_products", lambda http: [])
+    monkeypatch.setattr(deploy, "try_checkouts", tried or (lambda key, site, ctx: None))
     monkeypatch.setattr(deploy.getpass, "getpass", lambda prompt: typed.pop(0))
     try:
         deploy.cmd_stripe(None)
@@ -116,3 +118,34 @@ def test_mixed_modes_change_nothing(monkeypatch):
 def test_matching_modes_ask_for_no_second_key(monkeypatch):
     have, wired = _run_stripe(monkeypatch, "rk_test_site", "sk_test_a", [])
     assert have["/handdowndrive/stripe-secret-key"] == "rk_test_site" and wired
+
+
+def test_the_sites_key_is_tried_before_it_is_saved(monkeypatch):
+    tried = []
+
+    def refuse(key, site, ctx):
+        tried.append((key, site))
+        deploy.die("Stripe said no")
+    have, wired = _run_stripe(monkeypatch, "rk_test_old", "sk_live_a", ["rk_live_new"], tried=refuse)
+    assert tried == [("rk_live_new", "https://k.example")]
+    assert have == {"/handdowndrive/stripe-secret-key": "rk_test_old"} and not wired
+
+
+def test_every_payment_page_is_opened_and_closed_unpaid(capsys):
+    from kinshelf_web.payments import PaymentError
+    calls = []
+
+    def stripe(method, path, params=None, idempotency_key=None):
+        calls.append((path, params))
+        return {"id": f"cs_{len(calls)}", "url": "https://checkout.stripe.com/x"}
+    deploy.try_checkouts("rk_live_x", "https://k.example", {"stripeAutomaticTax": True}, http=stripe)
+    opened = [(p["metadata"]["tier"], p["metadata"]["drive"]) for path, p in calls if path == "/checkout/sessions"]
+    assert opened == [("personal", ""), ("family", ""), ("", "drive-2tb"), ("", "drive-4tb"), ("personal", "drive-2tb")]
+    assert sum(path.endswith("/expire") for path, _ in calls) == len(opened)
+    assert calls[0][1]["automatic_tax"] == {"enabled": True}
+
+    def refuse(*a, **k):
+        raise PaymentError("The provided key does not have the required permissions")
+    with pytest.raises(SystemExit):
+        deploy.try_checkouts("rk_live_x", "https://k.example", {}, http=refuse)
+    assert "required permissions" in capsys.readouterr().out

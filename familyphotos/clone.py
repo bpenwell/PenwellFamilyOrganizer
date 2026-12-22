@@ -20,6 +20,9 @@ Safety:
   (``_PhotoLibrary/clone-in-progress.json`` says whose copy it is).
 * the catalog is copied with SQLite's backup API (a consistent snapshot, even while the app is open), and
   ``library.json`` is written last, with a new library id, so the copy is a library of its own.
+* once everything is copied, every file on the copy is read back and compared by fingerprint (its size and its
+  first and last 64 KB) with the catalog, or with the file here when the catalog doesn't know it. One that
+  doesn't match is copied again once; if it still doesn't, it's taken off the copy and the family is told.
 """
 from __future__ import annotations
 
@@ -32,6 +35,7 @@ import uuid
 
 from . import diag, drives, jobs, paths
 from .catalog import Library, now
+from .scanner import quick_hash
 
 ACTIVE = ("working", "paused", "waiting", "stopping")
 PART = ".hdd-part"
@@ -152,7 +156,8 @@ class Cloner:
         self.ctl = jobs.Job("clone", f"Copying the drive to {target.get('label') or target.get('letter') or 'the new drive'}",
                             stop=self.stop, unit="bytes")
         self.result = {"target": target.get("letter") or self.root, "label": target.get("label") or "",
-                       "copied": 0, "already": 0, "skipped": [], "errors": [], "app_copied": False, "finished": False}
+                       "copied": 0, "already": 0, "skipped": [], "errors": [], "app_copied": False, "finished": False,
+                       "phase": "copy", "checked": 0, "recopied": 0, "bad": [], "bad_count": 0}
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> "Cloner":
@@ -189,6 +194,8 @@ class Cloner:
 
     def _summary(self, state: str) -> str:
         r = self.result
+        if state == "done" and r["bad"]:
+            return f"Some files didn't copy correctly to {r['label'] or r['target']}. That drive may be wearing out."
         if state == "done":
             return f"The copy on {r['label'] or r['target']} is ready to hand down."
         if state == "stopped":
@@ -226,12 +233,14 @@ class Cloner:
                          {"source": self.lib.info.get("id"), "started": now(), "include_archive": self.include_archive})
         job.progress(0, total, "Copying photos and videos…")
         done = 0
+        placed = []  # (source, path on the copy, copied just now) for every file the check reads back
         for src, rel, size in items:
             job.check()
             dst = os.path.join(self.root, rel)
             if os.path.exists(dst):
                 if self._already(rel, size):
                     self.result["already"] += 1
+                    placed.append((src, rel, False))
                 else:
                     self._note("skipped", rel, "A different file with this name is already on the drive. It was left as it was.")
                 done += size
@@ -247,12 +256,74 @@ class Cloner:
                 job.progress(done)
                 continue
             self.result["copied"] += 1
+            placed.append((src, rel, True))
             if rel == exe_rel:
                 self.result["app_copied"] = True
+        self._check_copy(placed)
         job.check()
-        job.progress(done, total, "Copying names, tags and stories…")
+        job.progress(job.done, detail="Copying names, tags and stories…")
         self._catalog()
         self.result["finished"] = True
+
+    # ---- reading the copy back
+    def _check_copy(self, placed: list[tuple[str, str, bool]]) -> None:
+        """Compare every file on the copy with what it should be, and copy again the ones that don't match."""
+        known = {r["path"]: (r["size"], r["quick_hash"]) for r in self.lib.conn().execute(
+            "SELECT path, size, quick_hash FROM photos WHERE quick_hash IS NOT NULL")}
+        self.result["phase"] = "check"
+        self.ctl.unit = "files"
+        self.ctl.progress(0, len(placed), "Checking the copy…")
+        for n, (src, rel, mine) in enumerate(placed, 1):
+            self.ctl.check()
+            if not self._matches(src, rel, known):
+                if not os.path.isdir(self.dest_lib):
+                    raise CantClone("The drive was unplugged while the copy was being checked. Plug it back in and "
+                                    "start again with the same drive.")
+                self._fix(src, rel, mine, known)
+            self.result["checked"] = n
+            self.ctl.progress(n, detail=rel.replace(os.sep, "/"))
+
+    def _matches(self, src: str, rel: str, known: dict) -> bool:
+        dst = os.path.join(self.root, rel)
+        try:
+            size = os.path.getsize(dst)
+        except OSError:
+            return False
+        if rel.lower().endswith(".sqlite"):  # a snapshot of a cache: never the same bytes as the file it came from
+            return size > 0
+        got = (size, quick_hash(dst, size))
+        if got[1] is None:
+            return False
+        if known.get(rel.replace(os.sep, "/")) == got:
+            return True
+        try:  # not in the catalog, or changed since the last scan: the file here decides
+            size = os.path.getsize(src)
+        except FileNotFoundError:  # moved or deleted here since it was copied: nothing to compare with
+            return True
+        except OSError:
+            return False
+        return got == (size, quick_hash(src, size))
+
+    def _fix(self, src: str, rel: str, mine: bool, known: dict) -> None:
+        """A file on the copy that doesn't match. Only one this run wrote may be replaced; any other could be theirs."""
+        if not mine:
+            self._note("skipped", rel, "A different file with this name is already on the drive. It was left as it was.")
+            return
+        dst = os.path.join(self.root, rel)
+        why = "It didn't match the original, even after copying it again."
+        try:
+            self._copy(src, dst, 0, rel, report=False)  # replaces our own file only once the new one is complete
+            if self._matches(src, rel, known):
+                self.result["recopied"] += 1
+                return
+        except OSError as e:
+            why = diag.plain(e)
+        try:  # never hand down a damaged photo as if it were fine
+            os.remove(dst)
+        except OSError:
+            pass
+        self.result["bad_count"] += 1
+        self._note("bad", rel, why)
 
     def _already(self, rel: str, size: int) -> bool:
         dst = os.path.join(self.root, rel)
@@ -263,7 +334,7 @@ class Cloner:
         except OSError:
             return False
 
-    def _copy(self, src: str, dst: str, done: int, rel: str) -> int:
+    def _copy(self, src: str, dst: str, done: int, rel: str, report: bool = True) -> int:
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         part = dst + PART
         try:
@@ -271,7 +342,8 @@ class Cloner:
                 _snapshot(src, part)
                 os.replace(part, dst)
                 done += os.path.getsize(src)
-                self.ctl.progress(done, detail=rel.replace(os.sep, "/"))
+                if report:
+                    self.ctl.progress(done, detail=rel.replace(os.sep, "/"))
                 return done
             with open(src, "rb") as fi, open(part, "wb") as fo:
                 while True:
@@ -280,7 +352,8 @@ class Cloner:
                         break
                     fo.write(buf)
                     done += len(buf)
-                    self.ctl.progress(done, detail=rel.replace(os.sep, "/"))
+                    if report:
+                        self.ctl.progress(done, detail=rel.replace(os.sep, "/"))
                     if not self.ctl.checkpoint():
                         raise jobs.Stopped()
             shutil.copystat(src, part)

@@ -274,10 +274,34 @@ def wire_stripe(http, webhook_url):
     return secret
 
 
+def try_checkouts(site_key, site_url, ctx, http=None):
+    """Opens a payment page for every plan and drive with the website's own key, exactly as the site will, and closes
+    each again: nobody pays, nothing is charged. Finds a missing permission, product or tax setting before a buyer does."""
+    from kinshelf_web.config import Settings
+    from kinshelf_web.payments import PaymentError, StripePayments
+    s = Settings(payments="stripe", stripe_secret_key=site_key,
+                 stripe_automatic_tax=bool(ctx.get("stripeAutomaticTax")))
+    s.stripe_products.update(ctx.get("stripeProducts") or {})
+    pay = StripePayments(s, http=http)
+    tiers, drives = s.tiers["tiers"], (s.tiers.get("drives") or {}).get("options", [])
+    for tier, drive in [(t, None) for t in tiers] + [(None, d) for d in drives] + [(tiers[0], d) for d in drives[:1]]:
+        what = " + ".join(x["name"] for x in (drive, tier) if x)
+        try:
+            cs = pay.http("POST", "/checkout/sessions",
+                          pay.session_params("setup-check", tier, "setup-check@example.com", site_url, drive=drive))
+            pay.http("POST", f"/checkout/sessions/{cs['id']}/expire")
+        except PaymentError as e:
+            die(f"Stripe wouldn't open the payment page for {what}: {e}\n"
+                "  The website still uses its old key. If Stripe names a missing permission, add it to the website's key\n"
+                "  (Stripe › API keys › the key › Edit) and run this again.")
+        print(f"  Payment page for {what}: opens")
+
+
 def cmd_stripe(a):
     import stripe_setup
     s = aws_session()
-    prefix = prefix_of(load_context())
+    ctx = load_context()
+    prefix = prefix_of(ctx)
     out = stack_outputs(s)
     if not out.get("StripeWebhookUrl"):
         die("The site isn't deployed yet: run the Website and infra action on GitHub first.")
@@ -297,13 +321,17 @@ def cmd_stripe(a):
     if key_mode(site_key) != mode:   # products and webhooks of one mode don't exist in the other
         print(f"\n  The website's own key is a {key_mode(site_key) or 'missing'} one and this is a {mode} one: they must match.")
         site_key = ask_site_key(mode)
-    secret = wire_stripe(stripe_setup.client(setup_key), out["StripeWebhookUrl"])
+    http = stripe_setup.client(setup_key)
+    stripe_setup.ensure_products(http)
+    try_checkouts(site_key, out["StripeWebhookUrl"].split("/api/")[0], ctx)   # before anything the site uses changes
+    secret = wire_stripe(http, out["StripeWebhookUrl"])
     if site_key != have.get("stripe-secret-key"):
         put_secret(ssm, prefix, "stripe-secret-key", site_key)
     put_secret(ssm, prefix, "stripe-webhook-secret", secret)
     restart_api(s, out.get("ApiFunctionName"))
     print("  Saved the webhook signing secret and restarted the API.")
-    print(f"\n✓ Stripe is wired up. Try a purchase at {out.get('SiteUrlOut', '')}")
+    print("\n✓ Stripe is wired up, in " + ("LIVE mode: once sales open, the site takes real money." if mode == "live" else
+          "test mode. The live site won't sell in test mode; run this again with live keys to open sales."))
 
 
 def save_ai_key(s, prefix, key):
