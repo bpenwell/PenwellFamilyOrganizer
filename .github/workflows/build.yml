@@ -71,6 +71,11 @@ jobs:
   windows:
     needs: [version, test]
     runs-on: windows-latest
+    permissions:
+      contents: write
+      id-token: write   # signs in to Azure for the signature; Azure only accepts builds of main (docs/signing.md)
+    env:
+      SIGN: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.SIGNING_ACCOUNT != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -95,6 +100,36 @@ jobs:
           --collect-all imageio_ffmpeg
           --collect-all webview
           run_app.py
+      # Before the smoke tests, so they run on the very file families download. Off until the repository variable
+      # SIGNING_ACCOUNT is set; from then on a release that can't be signed isn't published.
+      - name: Sign in to Azure
+        if: env.SIGN == 'true'
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign HandDownDrive.exe
+        if: env.SIGN == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\dist
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com   # keeps the signature good after the 3-day certificate ends
+          timestamp-digest: SHA256
+          exclude-environment-credential: true   # only the sign-in above
+      - name: Check the signature
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          $s = Get-AuthenticodeSignature "dist/HandDownDrive.exe"
+          if ($s.Status -ne "Valid") { throw "The signature isn't valid: $($s.Status) $($s.StatusMessage)" }
+          if (-not $s.TimeStamperCertificate) { throw "The signature has no timestamp, so it would stop working in days" }
+          Write-Output "Signed and timestamped"
       - name: Smoke test the exe
         shell: pwsh
         run: |
