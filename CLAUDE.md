@@ -67,7 +67,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     open and, once a phone has connected, in the background until that phone is done: `_background_over`; `_sync_job`
     puts its progress in the job for the bottom bar; token in the URL, phone page + `check` + streamed `upload`, nothing else; plus the whole-years routes
     `job`/`count`/`years`/`has`/`finished` for the Hand-Down Drive iPhone shortcut, see `docs/phone-shortcut.md`, and
-    Android's whole-folder pick on the phone page)
+    Android's whole-folder pick on the phone page; `NET` looks up the network's name for the page in the background,
+    `net_state` says when this computer left the network its code was made for)
   * `originals.py` did the iPhone send originals or the picker's smaller copies? Judged from the file (JPG/H.264 signed by an
     iPhone that saves HEIC/HEVC); the phone page asks (`looks` route) before sending and holds the batch (phase `held`), always with
     "Send these anyway" (Most Compatible cameras save JPG). Never put `image/heic` in the iPhone `accept` list (Safari converts JPGs)

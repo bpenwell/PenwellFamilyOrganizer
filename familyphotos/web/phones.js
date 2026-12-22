@@ -467,16 +467,85 @@ function phShortcutSteps() {
     PH_SHORTCUT.map(([title, steps]) => [h('b', {}, title), h('ol', {}, steps.map((t) => h('li', {}, t)))]));
 }
 
+// The help for a phone that can't open the page: nearly always it's on another network than the computer.
+function phNetName(w) { return (w.network && w.network.wifi !== false && w.network.name) || ''; }
+function phWifiHelp(w, onCheck, onAddress, onCable) {
+  const name = phNetName(w);
+  const pub = w.network && w.network.public;
+  const wired = w.network && w.network.wifi === false;
+  const others = (w.ips || []).filter((ip) => ip !== w.ip);
+  return [
+    h('p', { class: 'ph-help-lead' }, h('b', {}, 'Your phone and computer need to be on the same Wi-Fi.')),
+    h('ol', { class: 'ph-steplist' },
+      h('li', {}, 'On the phone, open Settings › Wi-Fi and join ', name ? h('b', {}, name) : wired ? 'the Wi-Fi from the same router this computer is plugged into' : 'the Wi-Fi this computer is on', '.'),
+      h('li', {}, 'Scan the code again, or reload the page on the phone.')),
+    h('div', { class: 'row' }, h('button', { class: 'ph-check', onclick: onCheck }, 'Check again'), h('button', { class: 'link small', onclick: onCable }, 'Use a cable instead')),
+    h('p', { class: 'ph-help-still' }, h('b', {}, 'Still won\'t open?')),
+    h('ul', { class: 'small' },
+      pub ? h('li', { class: 'ph-public' }, h('b', {}, 'Windows has this network set to Public, which usually keeps phones out. '), 'At home, change it: Settings › Network & internet › ', wired ? 'Ethernet' : 'Wi-Fi › this network\'s properties', ' › Private network.') : null,
+      h('li', {}, h('b', {}, 'Guest Wi-Fi: '), 'guest networks keep devices apart. Put both on the main one.'),
+      h('li', {}, h('b', {}, 'VPN: '), 'turn it off on the phone and on this computer while you import.'),
+      h('li', {}, h('b', {}, 'No Wi-Fi around? '), 'Turn on the phone\'s hotspot, connect this computer to it, then press Check again.'),
+      h('li', {}, h('b', {}, 'Windows Firewall: '), 'if you pressed Cancel when it asked about Hand-Down Drive, open Start, type "Allow an app through Windows Firewall", press Change settings and tick Hand-Down Drive under Private.'),
+      others.length ? h('li', { class: 'ph-ips' }, h('b', {}, 'Another address: '), 'this computer has more than one. ', others.map((ip) => h('button', { class: 'link small', 'data-ip': ip, onclick: (e) => onAddress(e, ip) }, `Try ${ip}`))) : null),
+  ];
+}
+
 async function phWifi(body, box, info) {
   const el = h('div', { class: 'ph-wifi' }, h('div', { class: 'muted small' }, 'Turning on Wi-Fi import…'));
   add(body, el);
-  const st = info.wifi && info.wifi.on ? info.wifi : await guard(() => api('/api/phones/wifi/start', { dest: (info.options || {}).dest }));
+  const start = (more) => api('/api/phones/wifi/start', { dest: (info.options || {}).dest, ...more });
+  const useCable = async () => {
+    const w = await api('/api/phones/wifi').catch(() => null);
+    if (w && w.on && !w.phone_seen) await api('/api/phones/wifi/stop', { finish: true }).catch(() => {});
+    PH.mode = 'cable';
+    window.phonesPanel(box);
+  };
+  let st = info.wifi;
+  if (!st || !st.on || (st.net === 'changed' && !st.phone_seen)) {
+    try { st = await start(); } catch (e) {
+      if (el.isConnected) {
+        put(el, h('div', { class: 'ph-warn ph-nostart', role: 'alert' }, h('b', {}, 'Wi-Fi import couldn\'t start'), h('p', {}, e.message),
+          h('div', { class: 'row' }, h('button', { class: 'primary ph-retry', onclick: () => window.phonesPanel(box) }, 'Try again'),
+            h('button', { class: 'link small', onclick: useCable }, 'Use a cable instead'))));
+      }
+      return;
+    }
+  }
   if (!st || !el.isConnected) return;
   const qrImg = h('img', { class: 'ph-qr', src: `/api/phones/qr.svg?t=${Date.now()}`, alt: `QR code for ${st.url}`, width: 240, height: 240 });
   const status = h('div', { class: 'ph-wifi-status', 'aria-live': 'polite' });
   const recv = h('div', { class: 'ph-recv' });
   const years = h('div', { class: 'ph-years-box', 'aria-live': 'polite' });
   const hint = h('div', { class: 'ph-hints' });
+  const join = h('li', { class: 'ph-join' });
+  const netBox = h('div', { class: 'ph-net', 'aria-live': 'polite' });
+  const helpBody = h('div', { class: 'ph-help-body' });
+  const help = h('details', { class: 'ph-tip ph-help' }, h('summary', {}, 'Page won\'t open on the phone?'), helpBody);
+  let helpShown = false;  // it opens by itself once; closed by hand, it stays closed
+  let netKey = null;
+  const checkAgain = async (e) => {
+    const r = await busy(e.currentTarget, 'Checking…', () => guard(() => start()));
+    if (!r) return;
+    if (r.url !== st.url) { window.phonesPanel(box); return; }
+    if (el.isConnected) toast('The code is still good. Scan it again with the phone on the same Wi-Fi.');
+  };
+  const otherAddress = async (e, ip) => {
+    if (await busy(e.currentTarget, 'Switching…', () => guard(() => start({ ip })))) window.phonesPanel(box);
+  };
+  const drawNet = (w) => {  // only when something changed, so nothing moves under the pointer
+    const key = JSON.stringify([w.net, w.network, w.ips, w.phone_seen]);
+    if (key === netKey) return;
+    netKey = key;
+    const name = phNetName(w);
+    const wired = w.network && w.network.wifi === false;
+    put(join, 'Put the phone on the same Wi-Fi as this computer', name ? [': ', h('b', { class: 'ph-ssid' }, `📶 ${name}`)] : '.',
+      wired ? h('span', { class: 'small muted' }, ' This computer is on a network cable, so use the Wi-Fi from the same router.') : null);
+    put(helpBody, phWifiHelp(w, checkAgain, otherAddress, useCable));
+    put(netBox, w.net === 'none' ? h('div', { class: 'ph-warn' }, h('b', {}, 'This computer lost its network'), h('div', { class: 'small' }, 'Connect it to the same Wi-Fi as the phone. The import carries on by itself.'))
+      : w.net === 'changed' ? h('div', { class: 'ph-warn' }, h('b', {}, 'This computer is on another network now'), h('div', { class: 'small' }, 'The phone needs a new code. Connect both to the same Wi-Fi first.'),
+        h('button', { class: 'ph-check', onclick: checkAgain }, 'Make a new code')) : null);
+  };
   const flow = h('div', { class: 'ph-focus-view' });
   const finish = h('button', { class: 'primary ph-finish', onclick: async (e) => {
     const r = await busy(e.currentTarget, 'Finishing…', () => guard(() => api('/api/phones/wifi/stop', { finish: true })));
@@ -501,23 +570,18 @@ async function phWifi(body, box, info) {
   };
   put(el,
     h('div', { class: 'ph-wifi-cols' },
-      h('div', { class: 'ph-qr-box' }, qrImg, h('div', { class: 'small muted' }, 'Or type this into the phone\'s browser:'), h('code', { class: 'ph-url', 'data-url': st.url }, st.url),
-        (st.ips || []).length > 1 ? h('div', { class: 'small muted ph-ips' }, 'Page won\'t open on the phone? This computer has other addresses (a VPN or virtual network can get in the way): ',
-          st.ips.filter((ip) => ip !== st.ip).map((ip) => h('button', { class: 'link small', 'data-ip': ip, onclick: async (e) => {
-            const r = await busy(e.currentTarget, 'Switching…', () => guard(() => api('/api/phones/wifi/start', { dest: (info.options || {}).dest, ip })));
-            if (r) window.phonesPanel(box);
-          } }, `Try ${ip}`))) : null),
+      h('div', { class: 'ph-qr-box' }, qrImg, h('div', { class: 'small muted' }, 'Or type this into the phone\'s browser:'), h('code', { class: 'ph-url', 'data-url': st.url }, st.url)),
       h('div', {},
         h('ol', { class: 'ph-steplist' },
-          h('li', {}, 'Connect the phone to the same Wi-Fi as this computer.'),
+          join,
           h('li', {}, 'Open the phone\'s Camera and point it at the code. Tap the link that pops up.'),
           h('li', {}, 'On the page that opens, tap ', h('b', {}, 'Choose photos and videos'), ' and pick them. Keep that page open until it says Done.')),
+        netBox, status, hint, help,
         h('details', { class: 'ph-tip' }, h('summary', {}, 'iPhone: send the originals'),
           h('p', { class: 'small' }, 'In the photo picker, tap Options and choose Current. Otherwise the iPhone sends smaller JPG copies and squeezes videos. The phone page checks what was picked and stops to ask before sending copies. It can\'t see the setting itself, so a camera set to save JPG (Settings › Camera › Formats › Most Compatible) is asked too. Live Photos arrive as the still photo; for the whole Live Photo, use the cable.')),
         h('details', { class: 'ph-tip' }, h('summary', {}, 'Send whole years'),
           h('p', { class: 'small' }, 'On the phone page, tick the years to send instead of picking photos one by one. iPhone does this with the free Hand-Down Drive shortcut; Android picks the Camera folder.')),
-        h('details', { class: 'ph-tip ph-build' }, h('summary', {}, 'Build the iPhone shortcut'), phShortcutSteps()),
-        status, hint)),
+        h('details', { class: 'ph-tip ph-build' }, h('summary', {}, 'Build the iPhone shortcut'), phShortcutSteps()))),
     years,
     flow,
     recv,
@@ -529,6 +593,11 @@ async function phWifi(body, box, info) {
         h('button', { onclick: () => window.phonesPanel(box) }, 'Turn it on again')));
       return false;
     }
+    // nobody has the code yet and the computer moved to another network: the page makes a new one by itself
+    if (w.net === 'changed' && !w.phone_seen) { window.phonesPanel(box); return false; }
+    drawNet(w);
+    help.hidden = !!w.phone_seen;
+    if (w.firewall_hint && !helpShown) { helpShown = true; help.open = true; }
     const phones = (w.phones || []).filter((p) => p.phase !== 'cancelled');
     // an import under way takes over the page: its steps and the step it's on, nothing else
     const busyPhones = phones.filter((p) => PH_BUSY.includes(p.phase) && !PH.unfocus.has(p.session));
@@ -552,15 +621,10 @@ async function phWifi(body, box, info) {
         ? h('div', { class: 'ph-active-list small muted' }, w.active.slice(0, 4).map((a) => h('div', { class: 'ph-active' }, h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), `Receiving ${a.name} · ${Math.round((a.done / Math.max(1, a.size)) * 100)}%`)))
         : phones.length ? null
           : w.phone_seen ? h('div', { class: 'ph-connected' }, `✓ ${(w.devices || []).join(', ') || 'A phone'} connected. Waiting for photos…`)
-            : h('div', { class: 'ph-none' }, h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), 'Waiting for the phone…'),
+            : h('div', { class: 'ph-none' }, h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), 'Waiting for your phone… It shows here as soon as the page opens on it.'),
       w.scanning ? h('div', { class: 'ph-adding small' }, h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), 'Adding what came in to your library…')
         : w.in_library ? h('div', { class: 'small muted ph-inlib' }, `✓ ${plural(w.in_library, 'photo is', 'photos are')} in your library already.`) : null);
     put(hint,
-      w.firewall_hint ? h('div', { class: 'ph-warn' }, h('b', {}, 'Phone can\'t reach the computer?'),
-        h('ul', { class: 'small' },
-          h('li', {}, 'Check the phone is on the same Wi-Fi as this computer (not mobile data, and not a "guest" network).'),
-          h('li', {}, 'Windows Firewall may have asked whether Hand-Down Drive can use the network. If you missed it or pressed Cancel: open Start, type "Allow an app through Windows Firewall", press Change settings, and tick Hand-Down Drive (or Python) under Private.'),
-          h('li', {}, 'In Windows Settings › Network & internet › Wi-Fi, set this network to Private network.'))) : null,
       !w.private ? h('div', { class: 'ph-warn small' }, 'This computer\'s address doesn\'t look like a home network. Wi-Fi import works on home Wi-Fi, not on public or office networks.') : null);
     const yp = w.years && w.years.plan;
     if (yp && yp.copies) add(status, h('div', { class: 'ph-warn small ph-copies' }, `${plural(yp.copies, 'file', 'files')} from the shortcut look like smaller JPG or H.264 copies, not the originals. If the iPhone's camera is set to Most Compatible, they are the originals. Otherwise import those years by cable.`));
