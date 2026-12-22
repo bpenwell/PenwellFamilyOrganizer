@@ -266,7 +266,7 @@
       h('div', { class: 'lk-progress', 'aria-hidden': 'true' }),
       h('div', { class: 'lk-top' },
         h('div', { class: 'lk-title' }, '🎲 ', h('span', {}, "I'm feeling lucky"),
-          h('span', { class: 'lk-info', tabindex: 0, title: 'A photo from anywhere in your library, picked at random. Space or click the photo for another one, ← goes back. Favorites turn up a little more often.' }, 'ⓘ')),
+          infoTip('A photo from anywhere in your library, picked at random. Press Space or click the photo for another one, ← goes back. Favorites turn up a little more often.')),
         filtBox,
         h('button', { class: 'lk-close', onclick: close, 'aria-label': 'Close', title: 'Close (Esc)' }, '✕')),
       h('div', { class: 'lk-bottom' },
@@ -329,7 +329,7 @@
       const items = d.items;
       put(box,
         h('h2', { class: 'home-h' }, 'A day from the past',
-          h('span', { class: 'lk-info', tabindex: 0, title: 'One day picked at random from your library. Shuffle for another day.' }, ' ⓘ')),
+          infoTip('One day picked at random from your library. Click a photo to see it bigger, or press Another day for a different one.')),
         h('div', { class: 'home-yh' },
           h('span', {}, `${longDate(d.date)}${d.ago != null && d.ago > 0 ? ` · ${agoText(d.ago).toLowerCase()}` : ''}${d.event ? ` · ${d.event}` : ''}`),
           d.count > items.length ? h('span', { class: 'muted' }, `${items.length} of ${d.count}`) : null,
