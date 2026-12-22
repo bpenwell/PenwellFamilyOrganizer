@@ -27,7 +27,7 @@ def import_inventory(lib: Library, csv_path: str) -> dict:
         cols = {k.lower(): k for k in (reader.fieldnames or [])}
         pcol, scol, hcol = cols.get("path"), cols.get("size"), cols.get("sha1")
         if not pcol or not hcol:
-            raise ValueError("inventory.csv needs Path and Sha1 columns.")
+            raise ValueError("That file isn't a list Hand-Down Drive can read (it needs Path and Sha1 columns).")
         for row in reader:
             report["rows"] += 1
             sha = (row.get(hcol) or "").strip().lower()

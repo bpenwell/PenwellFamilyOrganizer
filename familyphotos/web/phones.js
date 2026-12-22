@@ -108,7 +108,7 @@ const PH_STEPS = {
       ['A big first import?', 'Thousands of photos can take an hour. Set Auto-Lock to Never for now (Settings › Display & Brightness › Auto-Lock) and keep the iPhone charging. If it locks, unlock it and press Import again: what was already copied is skipped.'],
       ['Photos in iCloud', 'If "Optimize iPhone Storage" is on, many full-size photos live only in iCloud and the cable can\'t see them. Turn on "Download and Keep Originals" in the same Photos settings and wait for them to download, or use Wi-Fi below for a few at a time.'],
       ['Says it\'s locked, but it isn\'t?', 'Windows only asks an iPhone for its photos at the moment it\'s plugged in, so a phone that was locked then stays "locked". Unlock it, stay on the Home Screen, then press Reconnect it for me (or unplug the cable and plug it back in) and tap Trust. If it never asks, reset that question on the iPhone (Settings › General › Transfer or Reset iPhone › Reset › Reset Location & Privacy).'],
-      ['Nothing shows up?', 'Try another cable (some only charge) or another USB port, unplug and plug in again, and unlock the phone. Still nothing: install Apple Devices from the Microsoft Store once; it adds the iPhone driver Windows needs.'],
+      ['Nothing shows up?', 'Try another cable (some only charge) or another USB port, unplug and plug in again, and unlock the phone. Still nothing: install Apple Devices from the Microsoft Store once; it adds what Windows needs to see an iPhone.'],
     ],
   },
   android: {
@@ -627,7 +627,7 @@ async function phWifi(body, box, info) {
     put(hint,
       !w.private ? h('div', { class: 'ph-warn small' }, 'This computer\'s address doesn\'t look like a home network. Wi-Fi import works on home Wi-Fi, not on public or office networks.') : null);
     const yp = w.years && w.years.plan;
-    if (yp && yp.copies) add(status, h('div', { class: 'ph-warn small ph-copies' }, `${plural(yp.copies, 'file', 'files')} from the shortcut look like smaller JPG or H.264 copies, not the originals. If the iPhone's camera is set to Most Compatible, they are the originals. Otherwise import those years by cable.`));
+    if (yp && yp.copies) add(status, h('div', { class: 'ph-warn small ph-copies' }, `${plural(yp.copies, 'file', 'files')} from the shortcut look like smaller copies, not the originals. If the iPhone's camera is set to Most Compatible, they are the originals. Otherwise import those years by cable.`));
     // a Shortcut run shows as a phone card (phone_state, session "shortcut"); before that, what it counted
     put(years, w.years && w.years.counts && w.years.counts.length && !yp ? h('div', { class: 'small muted ph-years' }, `The phone counted ${w.years.counts.reduce((a, r) => a + r.count, 0).toLocaleString()} photos and videos in ${plural(w.years.counts.length, 'year', 'years')}. Waiting for years to be picked on the phone…`) : null);
     const rows = w.received || [];

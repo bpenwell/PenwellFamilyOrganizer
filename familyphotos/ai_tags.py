@@ -112,7 +112,7 @@ def save_settings(body: dict) -> dict:
     if "model" in body:
         m = str(body.get("model") or "").strip()
         if m and (len(m) > 80 or not all(ch.isalnum() or ch in "-._:@" for ch in m)):
-            raise ValueError("That doesn't look like a model name.")
+            raise ValueError("That doesn't look like the name of an AI model.")
         upd["model"] = m
     if "api_key" in body:
         k = "".join(str(body.get("api_key") or "").split())
@@ -264,15 +264,14 @@ def ask_cloud(ctx: dict, images: list, product_key: str) -> dict:
         except (ValueError, AttributeError, OSError):
             msg = ""
         if e.code == 404 and msg.strip(" .").lower() in ("", "not found"):
-            msg = "Hand-Down Drive cloud tagging isn't available at this address yet."
-        raise AIError(msg or f"Hand-Down Drive cloud tagging answered {e.code}.", e.code,
+            msg = "Hand-Down Drive cloud tagging isn't available yet."
+        raise AIError(msg or "Hand-Down Drive cloud tagging can't answer right now. Try again later.", e.code,
                       retry=e.code in (429, 500, 502, 503, 504))
     except (urllib.error.URLError, OSError, ValueError) as e:
-        raise AIError(f"Couldn't reach Hand-Down Drive cloud tagging ({cloud_url()}). Check the internet connection "
-                      f"and try again later. ({getattr(e, 'reason', e)})", 0, retry=True)
+        raise AIError("Couldn't reach Hand-Down Drive cloud tagging. Check the internet connection and try again later.", 0, retry=True) from e
     tags = data.get("tags") if isinstance(data, dict) else None
     if not isinstance(tags, dict):
-        raise AIError("Hand-Down Drive cloud tagging sent an answer this version can't read.", 200)
+        raise AIError("Hand-Down Drive cloud tagging sent an answer this version can't read. Check for a newer version in Manage › App updates.", 200)
     return tags
 
 
@@ -292,7 +291,7 @@ class CantRun(Exception):
 def check_ready(p: str) -> str:
     """The key the way needs, or CantRun with what to do."""
     if p == "files":
-        raise CantRun("Your own AI agent works through the work list on its own schedule. Nothing to start here.")
+        raise CantRun("Your own AI agent works through its to-do list on its own schedule. Nothing to start here.")
     if p == "own_key":
         if not api_key():
             raise CantRun("Paste an Anthropic API key first.")
@@ -412,7 +411,7 @@ class AITagger:
                     fails += 1
                     self.skipped += 1
                     self.error_id = diag.record(f"AI tags (event {ev['id']})", e)
-                    self.message = f"An event was skipped: {type(e).__name__}: {e}"
+                    self.message = f"An event was skipped. {diag.plain(e)}"
                     if fails >= GIVE_UP_AFTER:
                         self.state = "failed"
                         break
@@ -427,7 +426,7 @@ class AITagger:
         except Exception as e:
             self.state = "failed"
             self.error_id = diag.record("AI tags", e)
-            self.message = f"{type(e).__name__}: {e}"
+            self.message = diag.plain(e)
         finally:
             self.ctl.finish(self.state, self.message or None)
             self.lib.close()

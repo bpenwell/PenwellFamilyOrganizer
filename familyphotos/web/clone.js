@@ -60,7 +60,7 @@ window.clonePanel = async function clonePanel(box) {
         h('b', {}, `About ${fmtBytes(est.bytes)}`), h('span', { class: 'muted' }, ` · ${plural(est.files, 'photo and video', 'photos and videos')}, with every tag, name and story`)),
       est.archived ? h('label', { class: 'clone-opt' }, archive,
         h('span', {}, `Include archived photos (${plural(est.archived, 'photo')}, ${fmtBytes(est.archived_bytes)})`)) : null,
-      h('p', { class: 'small muted' }, 'Hidden photos never go into a copy. Backups and file plans stay on this drive too.')),
+      h('p', { class: 'small muted' }, 'Hidden photos never go into a copy. Backups stay on this drive too.')),
     h('h3', {}, 'Copy to', infoTip('Plug in the drive you\'re giving away. An empty drive is best: files already on it stay, and nothing on it is ever overwritten. A drive with its own Hand-Down Drive library can\'t be picked.')),
     info.targets.length ? h('div', { class: 'clone-drives' }, driveCards)
       : h('div', { class: 'empty clone-none' },
@@ -77,7 +77,7 @@ window.clonePanel = async function clonePanel(box) {
 
 function cloneIntro() {
   return h('div', { class: 'clone-intro' },
-    h('h2', {}, 'Hand down a copy', infoTip('The copy holds this drive\'s photos, videos and folders, the catalog with every tag, person, event and story, the previews, and the app. Your drive is only read. Pause or stop any time; starting again with the same drive picks up where it left off.')),
+    h('h2', {}, 'Hand down a copy', infoTip('The copy holds this drive\'s photos, videos and folders, every tag, person, event and story, the previews, and the app. Your drive is only read. Pause or stop any time; starting again with the same drive picks up where it left off.')),
     h('p', { class: 'muted' }, 'Make a full copy of this drive for someone in the family. They plug it in, double-click Hand-Down Drive, and see everything you\'ve named and tagged. Looking, searching and playing need no key or account.'));
 }
 

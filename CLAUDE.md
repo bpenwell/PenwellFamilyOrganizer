@@ -26,7 +26,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `faces.py` face finding (OpenCV YuNet + SFace), look-alike groups, naming and matching; resumes after restart (`meta.faces_state`)
   * `people.py` one name per person: split "A and B", merge, delete, tidy-up suggestions; details (relation, known from,
     location, work/school, description), `person_links` between people, and the People map (`graph`)
-  * `diag.py` error ids with stack traces, "Copy diagnostics" report, watches every catalog save (who holds the
+  * `diag.py` error ids with stack traces, "Report a problem" details (was Copy diagnostics), watches every catalog save (who holds the
     write lock, saves over 2 s logged), finds other copies of the app still running
   * `licensing.py` product keys (docs/licensing.md): offline Ed25519 check of website keys, key in settings.json (never
     on the drive), the free Viewer lock (every POST not in `FREE_POSTS` answers 402), admin override `auto` (unlocked while
@@ -68,7 +68,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `lineage.origins`, hidden photos only while unlocked; name + size confirmed by `quick_hash` where the file can be read),
     `USB` background look for cable phones (the page never waits for PowerShell; paused while a phone is read;
     `parse_look` tells ready / trust / locked / nodriver (Windows device list) / error apart, `settle` adds the next thing
-    to try after `STUCK` seconds, `USB.report()` goes into Copy diagnostics), `Importer` job (staging folder
+    to try after `STUCK` seconds, `USB.report()` goes into the Report a problem details), `Importer` job (staging folder
     `<dest>/.kinshelf-incoming`, `Placer` files into `<dest>/<phone>/<YYYY-MM>/`, never overwrites, Live Photo pairs and
     .AAE together, then scans the new folders), `WifiReceiver` (second server on the LAN address, on while the page is
     open and, once a phone has connected, in the background until that phone is done: `_background_over`; `_sync_job`
@@ -145,6 +145,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * Work that reads files ahead of a slower step uses `jobs.prefetch`, not `ThreadPoolExecutor.map`.
 * Background jobs commit after every item (never hold the catalog's write lock across a batch, a pause or a
   memory slowdown); the family's own changes run inside `jobs.user_action()` and come first.
+* Everything the family reads (pages, buttons, messages, release notes) is in everyday words: no GitHub, checksum,
+  catalog, folder paths, exception names or raw error text. Turn an exception into words with `diag.plain(e)`; the
+  technical details go to `diag.record`, for Copy error details.
 * Errors shown to the family carry an `error_id` from `diag.record` (the page shows "Copy error details"); catalog
   connections are opened through `Library.conn()` (or passed to `diag.watch`) so a lock can be traced.
 * An update must leave only one copy running: `restart_into` stops every job and the old copy exits for sure.

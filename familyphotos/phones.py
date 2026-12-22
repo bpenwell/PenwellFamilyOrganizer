@@ -42,7 +42,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import jobs, metadata, originals
+from . import diag, jobs, metadata, originals
 from .catalog import Library, now
 
 DEFAULT_DEST = "From phones"
@@ -375,7 +375,7 @@ def _os_error(e: OSError) -> str:
         return "The file isn't on the phone any more (or the phone was unplugged)."
     if isinstance(e, PermissionError):
         return "Windows wouldn't let Hand-Down Drive read or write it."
-    return str(e.strerror or e)
+    return diag.plain(e)
 
 
 def folder_sources(lib: Library | None) -> list[FolderSource]:
@@ -581,7 +581,8 @@ def _ps_lines(script: str, timeout: float = 60, on_line=None, stop: threading.Ev
     try:
         p = subprocess.Popen(_ps_cmd(script), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, **kw)
     except OSError as e:
-        raise CantImport(f"Windows PowerShell didn't start ({e}). Hand-Down Drive needs it to read phones on a cable.") from e
+        raise CantImport("A part of Windows that Hand-Down Drive needs to read phones on a cable (PowerShell) didn't start. "
+                         "Restart the computer and try again, or send the photos over Wi-Fi.") from e
     lines: list[str] = []
     killer = threading.Timer(timeout, p.kill)
     killer.daemon = True
@@ -626,8 +627,8 @@ IPHONE_TRUST = ("Unlock your iPhone. When it asks \"Trust This Computer?\" (or \
                 "and videos?\"), tap Trust or Allow and type your passcode. Then keep it unlocked.")
 IPHONE_LOCKED = ("Your iPhone is connected but locked, so Windows can't see the photos yet. Unlock it and keep it on "
                  "the Home Screen.")
-IPHONE_NODRIVER = ("Windows sees an iPhone on the cable but has no working driver for it, so it can't show its photos. "
-                   "Install Apple Devices from the Microsoft Store (it's free and adds the iPhone driver), then unplug "
+IPHONE_NODRIVER = ("Windows sees an iPhone on the cable but is missing the software to show its photos. "
+                   "Install Apple Devices from the Microsoft Store (it's free and made by Apple), then unplug "
                    "the iPhone and plug it in again.")
 ANDROID_MTP = ("Unlock the phone, swipe down from the top, tap the USB notice (\"Charging this device via USB\") "
                "and choose File transfer (sometimes called Transfer files / Android Auto, or MTP).")
@@ -644,7 +645,7 @@ STUCK_HINT = {
     "nodriver": "Already installed? Restart the computer once, then plug the iPhone in again.",
     "error": "Unplug the phone, plug it back in and unlock it. If it keeps saying this, restart the computer once.",
 }
-STATE_TITLES = {"trust": "Waiting for Trust", "locked": "Locked", "nodriver": "iPhone driver missing",
+STATE_TITLES = {"trust": "Waiting for Trust", "locked": "Locked", "nodriver": "Needs Apple's app",
                 "error": "Windows can't open it", "nodcim": "No camera folder", "android": "Needs File transfer"}
 _IPHONE_PNP = re.compile(r"iphone|ipad|ipod|apple mobile device", re.I)
 
@@ -718,7 +719,7 @@ def _device(o: dict) -> dict | None:
     if errors and not any((s.get("items") or 0) > 0 for s in storages):
         # Windows answered with an error, not an empty phone: say so instead of guessing "locked"
         dev["state"] = "error"
-        dev["message"] = (f"Windows couldn't open the {'iPhone' if apple else 'phone'}: {errors[0]} "
+        dev["message"] = (f"Windows couldn't open the {'iPhone' if apple else 'phone'}. "
                           + ("Unlock it, and if it asks, tap Trust." if apple else "Unlock it and choose File transfer."))
     elif not storages:
         # an iPhone shows no storage at all until it's unlocked and has trusted this computer
@@ -952,7 +953,7 @@ def reconnect(device: dict) -> str:
         if re.search(r"cancel", out, re.I):
             raise CantImport("Windows didn't get permission, so nothing changed. You can unplug the cable and plug "
                              "it back in instead.")
-        raise CantImport(f"Windows couldn't reconnect the phone ({out[3:].strip().rstrip('.')}). "
+        raise CantImport("Windows couldn't reconnect the phone. "
                          "Unplug the cable and plug it back in instead.")
     if out == "EXIT 3010":
         raise CantImport("Windows says it needs to restart the computer to reconnect the phone. Unplug the cable "
@@ -1045,8 +1046,6 @@ class _UsbWatch:
                 if hint:
                     d["message"] = f"{d['message']} {hint}"
                 if key not in self.recorded:
-                    from . import diag
-
                     self.recorded[key] = diag.record(
                         "phones.usb", message=f"{d['name']} still '{d['state']}' after {round(waited)} s"
                                               + (f": {d['detail']}" if d.get("detail") else ""))
@@ -1068,9 +1067,7 @@ class _UsbWatch:
             except CantImport as e:
                 devices, error = [], str(e)
             except Exception as e:  # noqa: BLE001 - keep looking; tell the page once
-                from . import diag
-
-                devices, error = self.devices, f"Hand-Down Drive couldn't look for phones: {e}"
+                devices, error = self.devices, "Hand-Down Drive couldn't look for phones just now. It keeps trying by itself."
                 self.last = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "failed": diag.record("phones.usb", e)}
             self.devices, self.error, self.looked = devices, error, True
             time.sleep(self.EVERY)
@@ -1131,10 +1128,10 @@ def all_sources(lib: Library | None) -> tuple[list[Source], list[dict], str | No
 # ------------------------------------------------------------------ where things go
 def can_import(lib: Library) -> str | None:
     if (lib.info or {}).get("stored_on") == "computer":
-        return ("This library keeps its catalog on this computer so its drive is never written to, "
+        return ("This drive was set up so nothing on it is ever changed, "
                 "so Hand-Down Drive can't copy photos onto it.")
     if not os.access(lib.drive_root, os.W_OK):
-        return "The photos' drive is read-only, so nothing can be copied onto it."
+        return "The photos' drive is locked against changes, so nothing can be copied onto it."
     return None
 
 
@@ -1219,9 +1216,9 @@ class Placer:
         ext = os.path.splitext(name)[1]
         same_type = os.path.splitext(os.path.basename(staged))[1].lower() == ext.lower()
         if expect_size is not None and same_type and size != expect_size:
-            raise CantImport(f"The copy of {item.name} came out a different size ({size:,} of {expect_size:,} bytes).")
+            raise CantImport(f"{item.name} didn't copy completely. Import it again.")
         if size == 0:
-            raise CantImport(f"The copy of {item.name} is empty.")
+            raise CantImport(f"{item.name} came across empty. Import it again.")
         if not same_type:  # iPhone's "Automatic" transfer sent a JPG for a HEIC: keep the name it really has
             name = os.path.splitext(name)[0] + os.path.splitext(staged)[1]
             ext = os.path.splitext(name)[1]
@@ -1325,9 +1322,8 @@ class Lister:
         except CantImport as e:
             self.state, self.error = "error", str(e)
         except Exception as e:  # noqa: BLE001
-            from . import diag
-
-            self.state, self.error = "error", f"Hand-Down Drive couldn't read the photos on {self.source.name}: {e}"
+            self.state, self.error = "error", f"Hand-Down Drive couldn't read the photos on {self.source.name}. " + diag.plain(
+                e, "Unlock the phone, check the cable, then try again.")
             self.error_id = diag.record("Import from phone (listing)", e)
         finally:
             self.lib.close()
@@ -1452,10 +1448,8 @@ class Importer:
             if self.stop.is_set():
                 state = "stopped"
         except Exception as e:  # noqa: BLE001
-            from . import diag
-
             self.result["error_id"] = diag.record("Import from phone", e)
-            self._fail(None, f"{type(e).__name__}: {e}")
+            self._fail(None, diag.plain(e))
             state = "failed"
         finally:
             clean_staging(self.staging)
@@ -2179,7 +2173,7 @@ class WifiReceiver:
         if self.closing or self.stop_event.is_set():
             raise _Reply(503, {"error": "The computer has stopped receiving. Scan the code again to send more."})
         if size <= 0 or size > MAX_UPLOAD or offset < 0 or offset > size or length != size - offset:
-            raise _Reply(400, {"error": "That file's size doesn't add up."})
+            raise _Reply(400, {"error": "That file didn't arrive whole. Send it again."})
         key = self._key(sent_name, size, modified)
         part = self._part(key, name)
         have = os.path.getsize(part) if os.path.isfile(part) else 0
@@ -2447,10 +2441,8 @@ class _PhoneHandler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, socket.timeout):
             self.close_connection = True
         except Exception as e:  # noqa: BLE001
-            from . import diag
-
             eid = diag.record("Import over Wi-Fi", e)
-            self.rx.errors.append({"name": "", "error": f"{type(e).__name__}: {e}", "error_id": eid})
+            self.rx.errors.append({"name": "", "error": diag.plain(e), "error_id": eid})
             self.close_connection = True
             try:
                 self._json(500, {"error": "Something went wrong on the computer."})

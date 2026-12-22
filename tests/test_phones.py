@@ -193,7 +193,7 @@ def test_placer_checks_the_size_and_keeps_a_converted_jpg_name(setup, tmp_path):
     p = phones.Placer(lib, "From phones", "iPhone")
     staged = os.path.join(lib.drive_root, "staged-IMG_7.JPG")
     _img(staged, (1, 2, 3), exif_date="2023:01:02 03:04:05")
-    with pytest.raises(phones.CantImport, match="different size"):
+    with pytest.raises(phones.CantImport, match="didn't copy completely"):
         p.place(staged, phones.Item("k", "IMG_7.JPG", 5), expect_size=5)
     # iPhone "Automatic" transfer: listed as HEIC, a JPG arrived
     r = p.place(staged, phones.Item("k", "IMG_7.HEIC", 999, "2023-01-02T03:04:05"))
@@ -826,11 +826,11 @@ def test_iphone_states_from_what_windows_answered():
         '{"t":"apple_service","status":"Running"}', '{"t":"end"}'])
     (d,) = look["devices"]
     assert d["state"] == "locked" and d["title"] == "Locked" and look["ended"] and look["apple_service"] == "Running"
-    # an error from Windows is shown as it is, not guessed to be "locked"
+    # an error from Windows isn't guessed to be "locked"; its own words are kept for the problem report
     (d,) = phones.parse_devices([IPHONE % '"storages":[],"error":"The device is not ready."', '{"t":"end"}'])
-    assert d["state"] == "error" and "The device is not ready." in d["message"] and d["detail"] == "The device is not ready."
+    assert d["state"] == "error" and "couldn't open the iPhone" in d["message"] and d["detail"] == "The device is not ready."
     (d,) = phones.parse_devices([IPHONE % '"storages":[{"name":"Internal Storage","dcim":false,"items":-1,"error":"Access is denied."}]'])
-    assert d["state"] == "error" and "Access is denied." in d["message"]
+    assert d["state"] == "error" and "Access is denied." in d["detail"]
     # a phone that shows photos is ready even if another storage failed
     (d,) = phones.parse_devices([IPHONE % '"storages":[{"name":"Internal Storage","dcim":true,"items":1},{"name":"X","error":"no"}]'])
     assert d["state"] == "ready" and d["storages"] == ["Internal Storage"]

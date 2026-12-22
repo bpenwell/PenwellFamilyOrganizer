@@ -146,9 +146,9 @@ def status(lib, drive: dict | None) -> dict:
         out["drive_version"] = (info or {}).get("version")
     out["up_to_date"] = bool(out["drive_version"]) and out["drive_version"] == __version__
     if not exe:
-        out["blocker"] = "This copy runs from the source code, so there is no app file to put on the drive."
+        out["blocker"] = "This is a developer copy of the app, so there is no app file to put on the drive."
     elif drive.get("read_only"):
-        out["blocker"] = "This drive is read-only."
+        out["blocker"] = "This drive is locked against changes."
     elif out["here"]:
         out["blocker"] = None  # already running from the drive: it updates itself there
     else:
@@ -209,7 +209,7 @@ def copy_to_drive(lib, drive: dict, chunk: int = 4 << 20) -> dict:
             fo.flush()
             os.fsync(fo.fileno())
         if os.path.getsize(tmp) != size:
-            raise CantCopy("The copy on the drive came out the wrong size. Try again.")
+            raise CantCopy("The app didn't copy completely. Try again.")
         try:
             os.replace(tmp, dest)
         except PermissionError:
