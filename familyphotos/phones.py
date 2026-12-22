@@ -25,6 +25,7 @@ what was already copied, and ended up with piles of duplicates. Here:
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import hmac
 import json
@@ -49,6 +50,7 @@ DEFAULT_DEST = "From phones"
 STAGING = ".kinshelf-incoming"   # hidden folder inside the destination, on the same drive (renames, not copies)
 SIDECARS = {".aae", ".xmp"}      # iPhone edit notes and edit sidecars: copied with their photo
 SPARE_BYTES = 300 * 1024 * 1024  # leave this much free on the drive
+NO_ROOM = 20 * 1024 * 1024       # less than this and nothing at all fits any more
 GOOD_DATES = {"exif", "xmp", "video", "filename"}
 CHUNK = 4 * 1024 * 1024
 MAX_UPLOAD = 64 * 1024 ** 3      # one file over Wi-Fi (long 4K videos are a few GB)
@@ -126,12 +128,13 @@ def _month(iso: str | None) -> str | None:
 class Item:
     """One file on a phone or card."""
 
-    __slots__ = ("key", "name", "size", "date", "folder", "ref", "status", "qh")
+    __slots__ = ("key", "name", "size", "date", "folder", "ref", "status", "qh", "beside")
 
     def __init__(self, key: str, name: str, size: int, date: str | None = None, folder: str = "", ref=None):
         self.key, self.name, self.size, self.date, self.folder, self.ref = key, name, int(size or 0), date, folder, ref
         self.status = "new"  # new | ledger | library
         self.qh: str | None = None
+        self.beside: str | None = None  # the photo it belongs to, where an earlier import put it
 
     @property
     def group(self) -> str:
@@ -164,6 +167,16 @@ def ledger_keys(lib: Library, device: str) -> set[str]:
     c = lib.conn()
     ensure_schema(c, lib.db_path)
     return {r[0] for r in c.execute("SELECT item_key FROM phone_imports WHERE device=?", (device,))}
+
+
+def _photos_placed(lib: Library, device: str, items: list[Item]) -> dict[str, str]:
+    """group -> path of the photos an earlier import copied from this phone and that are still where it put them."""
+    keys = {i.key: i.group for i in items if i.kind == "photo" and i.status == "ledger"}
+    out = {}
+    for r in lib.conn().execute("SELECT item_key, path FROM phone_imports WHERE device=? AND outcome='added'", (device,)):
+        if r[0] in keys and r[1] and os.path.isfile(lib.abs_path(r[1])):
+            out[keys[r[0]]] = r[1]
+    return out
 
 
 def remember(lib: Library, device: str, item: Item, path: str | None, outcome: str) -> None:
@@ -254,14 +267,19 @@ def classify(lib: Library, device: str, items: list[Item], fingerprint=None) -> 
     # a Live Photo's clip (IMG_1.MOV next to IMG_1.HEIC) isn't in the catalog on its own (livephotos.py):
     # it goes with its photo, so it's only new when the photo is
     photo_seen = {i.group: i.status for i in items if i.kind == "photo"}
+    # ... unless an import was cut off (Stop, card pulled out) between the photo and its clip or edit file
+    cut = [i for i in items if i.kind in ("video", "sidecar") and i.key not in known_keys and photo_seen.get(i.group) == "ledger"]
+    placed = _photos_placed(lib, device, items) if cut else {}
+    for it in cut:
+        it.beside = placed.get(it.group)
     for it in items:
-        if it.kind == "video" and it.status == "new" and photo_seen.get(it.group, "new") != "new":
+        if it.kind == "video" and it.status == "new" and photo_seen.get(it.group, "new") != "new" and not it.beside:
             it.status = photo_seen[it.group]
     # edit files go with their photo: new if any photo or video of the same name is new
     groups_new = {i.group for i in items if i.kind in ("photo", "video") and i.status == "new"}
     for it in items:
         if it.kind == "sidecar":
-            it.status = "ledger" if it.key in known_keys else "new" if it.group in groups_new else "library"
+            it.status = "ledger" if it.key in known_keys else "new" if it.group in groups_new or it.beside else "library"
     new = [i for i in items if i.status == "new"]
     media_new = [i for i in new if i.kind in ("photo", "video")]
     months: dict[str, int] = {}
@@ -292,6 +310,10 @@ class Source:
 
     def fingerprint(self, item: Item) -> str | None:
         return None
+
+    def gone(self) -> bool:
+        """Pulled out? (Only where that can be told apart from one unreadable file.)"""
+        return False
 
     def public(self) -> dict:
         return {"id": self.id, "kind": self.kind, "name": self.name, "state": "ready", "message": ""}
@@ -329,6 +351,9 @@ class FolderSource(Source):
                 if on_found and len(out) % 50 == 0:
                     on_found(len(out))
         return out
+
+    def gone(self) -> bool:
+        return not os.path.isdir(self.dcim)
 
     def fingerprint(self, item: Item) -> str | None:
         from .scanner import quick_hash
@@ -375,7 +400,62 @@ def _os_error(e: OSError) -> str:
         return "The file isn't on the phone any more (or the phone was unplugged)."
     if isinstance(e, PermissionError):
         return "Windows wouldn't let Hand-Down Drive read or write it."
-    return str(e.strerror or e)
+    return "It couldn't be read or copied."
+
+
+# what the family reads when the photo drive itself can't take anything more (the whole import waits for it)
+DRIVE_TROUBLE = {
+    "gone": "The photo drive isn't connected to the computer any more. Plug it back in, then try again.",
+    "full": "The computer's photo drive is full. Make some room on it (or archive some photos), then try again.",
+    "locked": "The computer isn't allowed to save on the photo drive. Check that the drive isn't write-protected, then try again.",
+}
+
+
+def drive_trouble(lib: Library, folder: str) -> str | None:
+    """Why nothing at all can be saved in `folder` (the staging folder) now: a key of DRIVE_TROUBLE, or None."""
+    if not os.path.isdir(lib.drive_root) or not os.path.isdir(lib.lib_dir):
+        return "gone"
+    try:
+        if shutil.disk_usage(lib.drive_root).free < NO_ROOM:
+            return "full"
+    except OSError:
+        return "gone"
+    probe = os.path.join(folder, f"try-{uuid.uuid4().hex[:8]}.part")
+    try:
+        os.makedirs(folder, exist_ok=True)
+        with open(probe, "wb") as f:
+            f.write(b"ok")
+    except OSError as e:
+        return "full" if _is_full(e) else "locked"
+    finally:
+        _rm(probe)
+    return None
+
+
+def _is_full(e: OSError) -> bool:
+    return getattr(e, "errno", None) in (errno.ENOSPC, errno.EDQUOT) or getattr(e, "winerror", None) in (39, 112)
+
+
+def _save_error(e: Exception) -> str:
+    """One file couldn't be saved on the photo drive (the drive itself is fine)."""
+    if isinstance(e, CantImport):
+        return str(e)
+    if isinstance(e, OSError) and _is_full(e):
+        return "There isn't enough room on the photo drive for this file."
+    if isinstance(e, PermissionError):
+        return "Windows wouldn't let Hand-Down Drive save this file."
+    return "The computer couldn't save this file. It's still on the phone."
+
+
+def _remember(lib: Library, device: str, item: Item, path: str | None, outcome: str) -> None:
+    """The file is safely on the drive already: a catalog that can't be written now must not fail it (it would
+    be sent again)."""
+    try:
+        remember(lib, device, item, path, outcome)
+    except Exception as e:  # noqa: BLE001
+        from . import diag
+
+        diag.record("Import from phone (remembering a file)", e)
 
 
 def folder_sources(lib: Library | None) -> list[FolderSource]:
@@ -845,7 +925,13 @@ class UsbSource(Source):
                                                   "Unlock it and try again."))
         return items
 
+    unplugged = False
+
+    def gone(self) -> bool:
+        return self.unplugged
+
     def fetch(self, items, staging, job):
+        self.unplugged = False
         USB.hold(True)
         try:
             yield from self._fetch(items, staging, job)
@@ -891,6 +977,9 @@ class UsbSource(Source):
             finally:
                 _rm(jf)
             gone = next((r for r in results.values() if r[0] == "GONE"), None)
+            self.unplugged = gone is not None
+            if gone:  # what did arrive first: the import ends at the first one that's missing
+                todo.sort(key=lambda t: (results.get(t["i"]) or ("",))[0] != "OK")
             for t in todo:
                 it, out = by_idx[t["i"]]
                 r = results.get(t["i"])
@@ -1191,14 +1280,25 @@ class Placer:
         self.known: Known | None = None
         self.lock = threading.Lock()
 
-    def _is_dupe(self, qh: str | None) -> bool:
+    def _is_dupe(self, qh: str | None, size: int) -> bool:
         if not qh:
             return False
         if qh in self.hashes:
             return True
         if self.known is None:
             self.known = Known(self.lib)
-        return self.known.has_hash(qh)
+        return self.known.has_hash(qh) or self._placed_before(qh, size)
+
+    def _placed_before(self, qh: str, size: int) -> bool:
+        """An earlier import put this very file on the drive, but it isn't in the catalog yet (its scan is waiting
+        or was cut off): the phone page was closed and opened again, or another phone has the same photo."""
+        from .scanner import quick_hash
+
+        c = self.lib.conn()
+        ensure_schema(c, self.lib.db_path)
+        rows = c.execute("SELECT DISTINCT path FROM phone_imports WHERE size=? AND outcome='added' AND path IS NOT NULL",
+                         (size,)).fetchall()
+        return any(quick_hash(self.lib.abs_path(r[0]), size) == qh for r in rows)
 
     def _date(self, staged: str, name: str, fallback: str | None) -> str | None:
         if metadata.kind_for(name) in ("photo", "video"):
@@ -1228,10 +1328,12 @@ class Placer:
         media = metadata.kind_for(name) in ("photo", "video")
         qh = quick_hash(staged, size) if media else None
         with self.lock:
-            if media and self._is_dupe(qh):
+            if media and self._is_dupe(qh, size):
                 _rm(staged)
                 return {"outcome": "dupe"}
             g = self.groups.get(item.group)
+            if not g and item.beside:  # its photo came with an earlier import
+                g = self.groups[item.group] = (item.beside.rpartition("/")[0], os.path.splitext(item.beside.rpartition("/")[2])[0])
             if g:
                 folder, stem = g
             else:
@@ -1327,7 +1429,8 @@ class Lister:
         except Exception as e:  # noqa: BLE001
             from . import diag
 
-            self.state, self.error = "error", f"Hand-Down Drive couldn't read the photos on {self.source.name}: {e}"
+            self.state, self.error = "error", (
+                f"Hand-Down Drive couldn't read the photos on {self.source.name}. Check that it's still connected, then try again.")
             self.error_id = diag.record("Import from phone (listing)", e)
         finally:
             self.lib.close()
@@ -1423,39 +1526,72 @@ class Importer:
         if len(self.result["errors"]) < 200:
             self.result["errors"].append({"name": item.name if item else "", "error": msg})
 
+    def _record(self, e: Exception) -> None:
+        from . import diag
+
+        self.result["error_id"] = diag.record("Import from phone", e)
+
+    def _cut_off(self, seen: int | None) -> bool:
+        """Is the card or the photo drive gone (or full)? Then the rest can't copy either: one plain message
+        instead of an error for each of them. `seen`: how many photos and videos were dealt with before."""
+        why = drive_trouble(self.lib, self.staging)
+        if why:
+            msg = DRIVE_TROUBLE[why]
+            self.no_scan = self.no_scan or why == "gone"  # nothing to read there now
+        elif self.source.gone():
+            msg = f"{self.source.name} was " + ("unplugged or locked before everything was copied. Plug it in and unlock it"
+                                                if self.source.kind == "usb" else
+                                                "taken out before everything was copied. Put it back in") + ", then try again."
+        else:
+            return False
+        left = 0 if seen is None else sum(1 for i in self.items if i.kind in ("photo", "video")) - seen
+        self._fail(None, msg + (f" {left:,} {'is' if left == 1 else 'are'} left to copy." if left else ""))
+        return True
+
     def _run(self) -> None:
         state = "done"
         dev = self.source.device_key
         try:
             clean_staging(self.staging)  # left from an import the app was closed in the middle of
             os.makedirs(self.staging, exist_ok=True)
-            done_bytes = 0
+            done_bytes = seen = 0
             for n, (it, staged, err) in enumerate(self.source.fetch(self.items, self.staging, self.ctl), 1):
                 done_bytes += it.size
                 self.ctl.note = f"{n:,} of {len(self.items):,} files"
                 self.ctl.progress(done_bytes, detail=it.name)
                 if err or not staged:
+                    if self._cut_off(seen):
+                        state = "failed"
+                        break
+                    seen += it.kind in ("photo", "video")
                     self._fail(it, err or "It didn't copy.")
                     continue
                 try:
                     r = self.placer.place(staged, it, expect_size=it.size if self.source.kind == "folder" else None)
-                except (OSError, CantImport) as e:
+                except Exception as e:  # noqa: BLE001 - this one file; the rest still copy
                     _rm(staged)
-                    self._fail(it, str(e) if isinstance(e, CantImport) else _os_error(e))
+                    if self._cut_off(seen):
+                        state = "failed"
+                        break
+                    seen += it.kind in ("photo", "video")
+                    if not isinstance(e, CantImport):
+                        self._record(e)
+                    self._fail(it, _save_error(e))
                     continue
+                seen += it.kind in ("photo", "video")
                 if r["outcome"] == "dupe":
                     self.result["dupes"] += it.kind in ("photo", "video")
-                    remember(self.lib, dev, it, None, "dupe")
+                    _remember(self.lib, dev, it, None, "dupe")
                 else:
                     self.result["added"] += it.kind in ("photo", "video")
-                    remember(self.lib, dev, it, r["path"], "added")
+                    _remember(self.lib, dev, it, r["path"], "added")
             if self.stop.is_set():
                 state = "stopped"
         except Exception as e:  # noqa: BLE001
-            from . import diag
-
-            self.result["error_id"] = diag.record("Import from phone", e)
-            self._fail(None, f"{type(e).__name__}: {e}")
+            self._record(e)
+            if not self._cut_off(None):
+                self._fail(None, "The import stopped because of a problem on the computer. Press Import again: what was "
+                                 "copied is skipped.")
             state = "failed"
         finally:
             clean_staging(self.staging)
@@ -1583,6 +1719,7 @@ class WifiReceiver:
       a phone, or the family presses Finish or Stop. After the family leaves the page it carries on in the
       background only if a phone has connected, and stops by itself once the phone says it's finished or nothing
       new has happened for `BACKGROUND_IDLE` (about a minute after leaving if no phone ever connected).
+      A phone in the middle of sending is told first (`GOODBYE`, a couple of seconds, no new files taken).
     * It listens on the home-network address only, and answers only on `/<token>/...`, where the token is
       a long random string that is only in the QR code. Every other address gets a plain 404.
     * It answers to its own address only (Host header), so a web page can't reach it by a trick name.
@@ -1601,6 +1738,9 @@ class WifiReceiver:
     QUIET_PICK = 10 * 60       # a phone choosing or preparing that says nothing for this long closed its page
     FIREWALL_HINT_AFTER = 45
     QUIET_ADD = 6        # seconds without uploads before what came in is added to the library (page still open)
+    GOODBYE = 2.5        # when it stops: how long to stay reachable so a phone that is sending hears it
+    LAST_FILE = 20       # Finish waits for files on their way, as long as they got something in the last seconds
+    STALLED = 3          # a file sent again takes over from a connection that has been silent this long
     PHONE_STALE = 25     # a phone that was sending and hasn't said anything for this long has probably gone to sleep
 
     def __init__(self, lib: Library, dest_rel: str, port: int = 0, ip: str | None = None):
@@ -1630,6 +1770,11 @@ class WifiReceiver:
         self.dupes = 0
         self.errors: list[dict] = []
         self.bad_requests = 0
+        self.trouble: dict | None = None      # the photo drive can't take anything now (`_drive_stuck`)
+        self._socks: dict[str, socket.socket] = {}  # by upload token, like `active`
+        self._told: set[str] = set()          # phones that heard it stopped
+        self._place_lock = threading.Lock()   # two phones with the same photo: one after the other
+        self._hashes: set[str] = set()
         self.stopped_reason = ""
         self.closing = False     # Finish pressed: taking no new files, finishing the ones on their way
         self.adding = False      # what came in is being scanned into the library (set by the app)
@@ -1660,7 +1805,11 @@ class WifiReceiver:
 
     # -- life
     def start(self) -> "WifiReceiver":
-        os.makedirs(self.staging, exist_ok=True)
+        try:
+            os.makedirs(self.staging, exist_ok=True)
+        except OSError:
+            self.server.server_close()
+            raise CantImport(DRIVE_TROUBLE[drive_trouble(self.lib, self.staging) or "locked"]) from None
         self.lib.hold()  # every upload opens and closes its own connection: keep the -wal file in place meanwhile
         jobs.register(self.ctl)
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.5}, daemon=True).start()
@@ -1678,11 +1827,12 @@ class WifiReceiver:
             if self.stopped_reason or self.closing:
                 return
             self.closing = True
-        while wait and self.active and time.time() - self.last_phone < 60:
+        while wait and not self.stop_event.is_set() and self._moving(self.LAST_FILE):
             time.sleep(0.3)
         with self.lock:
             self.stopped_reason = reason
         self.stop_event.set()
+        self._say_goodbye()
         try:
             self.server.shutdown()
             self.server.server_close()
@@ -1701,12 +1851,65 @@ class WifiReceiver:
             except Exception:  # noqa: BLE001
                 pass
 
+    def _moving(self, secs: float) -> bool:
+        """Is a file on its way that got bytes in the last `secs` seconds?"""
+        with self.lock:
+            return any(time.time() - a["at"] < secs for a in self.active.values())
+
+    def _say_goodbye(self) -> None:
+        """Files on their way end now (`receive` answers 503), and phones in the middle of something get a moment to
+        hear it: otherwise their page only sees a lost connection and waits for the computer to come back."""
+        t = time.time()
+        with self.lock:
+            ears = {k for k, p in self.phones.items() if k != "shortcut" and p["phase"] in self.BUSY and t - p["at"] < 5}
+        while time.time() - t < self.GOODBYE:
+            with self.lock:
+                quiet = [self._socks.get(k) for k, a in self.active.items() if time.time() - a["at"] > 1]
+                if not self.active and not ears - self._told:
+                    return
+            for s in quiet:
+                _hang_up(s, socket.SHUT_RD)
+            time.sleep(0.1)
+
+    def _drive_stuck(self) -> dict | None:
+        """The photo drive is gone, full or read-only: kept in `trouble` for both screens until it's fine again."""
+        why = drive_trouble(self.lib, self.staging)
+        with self.lock:
+            if why is None:
+                self.trouble = None
+            elif not self.trouble or self.trouble["code"] != why:
+                from . import diag
+
+                eid = diag.record("Import over Wi-Fi", message=f"the photo drive can't take files: {why}")
+                self.trouble = {"code": why, "error": DRIVE_TROUBLE[why], "error_id": eid}
+                self.errors.append({"name": "", "error": DRIVE_TROUBLE[why], "error_id": eid})
+            return dict(self.trouble) if self.trouble else None
+
+    def _cant_save(self, e: Exception, name: str) -> "_Reply":
+        """The answer for a file that couldn't be saved: 507 with `all` when no other file can be either."""
+        self._plan_step("failed", name)
+        stuck = self._drive_stuck()
+        if stuck:
+            return _Reply(507, {**stuck, "all": True})
+        entry = {"name": name, "error": _save_error(e)}
+        if not isinstance(e, CantImport):
+            from . import diag
+
+            entry["error_id"] = diag.record("Import over Wi-Fi", e)
+        with self.lock:
+            self.errors.append(entry)
+        return _Reply(507 if isinstance(e, OSError) and _is_full(e) else 500,
+                      {"error": entry["error"], "error_id": entry.get("error_id")})
+
     def _watch(self) -> None:
         while not self.stop_event.wait(2.0):
             t = time.time()
+            if self.trouble:
+                self._drive_stuck()  # plugged back in, or room made?
             if self.active or self.closing:
                 continue
-            if self.unscanned and t - self.last_upload > self.QUIET_ADD and self.on_quiet is not None:
+            if self.unscanned and t - self.last_upload > self.QUIET_ADD and self.on_quiet is not None and \
+                    os.path.isdir(self.lib.lib_dir):  # (drive pulled out: once it's back)
                 self._add_now()
             if t - self.last_phone > self.IDLE_STOP:
                 self.stop("idle")
@@ -1726,7 +1929,7 @@ class WifiReceiver:
         if self.scanning_now or (self.unscanned and self.on_quiet is not None):
             return False
         with self.lock:
-            phones = [dict(p) for p in self.phones.values()]
+            phones = [dict(p) for p in self.phones.values() if not self._replaced(p, time.time())]
             busy = self._busy_phones(t)
             plan = dict(self.years_plan) if self.years_plan else {}
         if busy:
@@ -1738,18 +1941,23 @@ class WifiReceiver:
         return t - last > self.BACKGROUND_IDLE
 
     def _busy_phones(self, t: float) -> list[dict]:
-        """Phones in the middle of something (call with the lock held). A page that was closed halfway and opened
-        again (a new session from the same phone) doesn't count twice."""
+        """Phones in the middle of something (call with the lock held)."""
         out = []
         for p in self.phones.values():
             quiet = t - p["at"]
             if p["phase"] not in self.BUSY or (p["phase"] != "sending" and quiet > self.QUIET_PICK):
                 continue
-            if quiet > self.PHONE_STALE and any(q["device"] == p["device"] and q["since"] > p["at"]
-                                                for q in self.phones.values() if q is not p):
+            if self._replaced(p, t):
                 continue
             out.append(dict(p))
         return out
+
+    def _replaced(self, p: dict, t: float) -> bool:
+        """A page that was closed halfway and opened again (a new session from the same phone) doesn't count twice
+        (call with the lock held)."""
+        return p["session"] != "shortcut" and t - p["at"] > self.PHONE_STALE and any(
+            q["device"] == p["device"] and q["since"] > p["at"] for q in self.phones.values()
+            if q["session"] not in (p["session"], "shortcut"))
 
     def _sync_job(self) -> None:
         """Put what the phones are doing into the job, so the bottom bar shows it on every page."""
@@ -1785,6 +1993,9 @@ class WifiReceiver:
             note = "adding them to your library"
         else:
             note = ""
+        if self.trouble and not sending:
+            note = {"gone": "the photo drive isn't connected", "full": "the photo drive is full"}.get(
+                self.trouble["code"], "the photo drive can't be written to")
         with self.lock:
             if self.stop_event.is_set():
                 return
@@ -1819,7 +2030,7 @@ class WifiReceiver:
     # -- what the phone says it is doing
     PHASES = ("choosing", "preparing", "checking", "held", "sending", "done", "picker_failed", "cancelled", "stopped",
               "finished")
-    NUMS = ("total", "bytes_total", "sent", "bytes_sent", "have", "failed", "skipped")
+    NUMS = ("total", "bytes_total", "sent", "bytes_sent", "have", "failed", "skipped", "unsent")
 
     def phone_state(self, data: dict, device: str) -> dict:
         """The phone page reports where it is (`state`); the answer is the computer's side of it."""
@@ -1852,6 +2063,8 @@ class WifiReceiver:
                 cur["_b"], cur["_t"] = b, t
             cur["at"] = t
             self.last_phone = t
+            if self.stop_event.is_set():
+                self._told.add(sid)
         self._sync_job()
         return self.phone_side()
 
@@ -1861,7 +2074,7 @@ class WifiReceiver:
             return {"on": self.on, "closing": self.closing and self.on, "added": self.added, "dupes": self.dupes,
                     "errors": len(self.errors), "active": len(self.active),
                     "adding": self.adding or self.scanning_now, "library_added": self.in_library,
-                    "stopped_reason": self.stopped_reason}
+                    "stopped_reason": self.stopped_reason, "trouble": self.trouble}
 
     scanning_now = False  # set by the app while an add to the library (from `on_quiet`) runs
 
@@ -1869,7 +2082,8 @@ class WifiReceiver:
         t = time.time()
         out = []
         with self.lock:
-            items = [dict(v) for v in self.phones.values()]
+            items = [dict(v) for v in self.phones.values()
+                     if v["phase"] in ("done", "finished") or not self._replaced(v, t)]
         for p in sorted(items, key=lambda v: v["at"], reverse=True):
             if p["phase"] in ("done", "cancelled", "finished") and t - p["at"] > 120:
                 continue  # an old finished pick: the received list says what came of it
@@ -1886,6 +2100,7 @@ class WifiReceiver:
         p = self.placers.get(device)
         if p is None:
             p = self.placers[device] = Placer(self.lib, self.dest_rel, device)
+            p.lock, p.hashes = self._place_lock, self._hashes  # the same photo from two phones is added once
         return p
 
     def folders(self) -> list[str]:
@@ -1907,7 +2122,7 @@ class WifiReceiver:
                 "private": _private(self.ip), "stopped_reason": self.stopped_reason, "closing": self.closing and self.on,
                 "adding": self.adding, "ips": lan_ips(),
                 "folders": self.folders(), "folder": folder, "years": self.years_status(), "phones": self._phones_public(),
-                "in_library": self.in_library, "scanning": self.scanning_now,
+                "in_library": self.in_library, "scanning": self.scanning_now, "trouble": self.trouble,
                 "idle_minutes_left": max(0, round((self.IDLE_STOP - (t - self.last_phone)) / 60))}
 
     # -- uploads
@@ -1934,6 +2149,13 @@ class WifiReceiver:
                         "offset": offset, "ok": wanted(it.name)})
         self.lib.close()
         return out
+
+    def room(self) -> int | None:
+        """Bytes the drive still takes (the phone asks when a file broke off, `check`)."""
+        try:
+            return max(0, shutil.disk_usage(self.lib.drive_root).free - SPARE_BYTES)
+        except OSError:
+            return None
 
     @staticmethod
     def _key(name: str, size: int, modified) -> str:
@@ -2063,6 +2285,9 @@ class WifiReceiver:
         if self.closing or self.stop_event.is_set():
             return {"have": True, "send": "no", "stopped": True}  # the Shortcut skips the rest quickly
         name = clean_name(name)
+        if self.trouble:  # drive full or unplugged: nothing can be saved, so don't send hundreds in vain
+            self._plan_step("failed", name)
+            return {"have": False, "send": "no", "stopped": True}
         iso = _iso(modified)
         stem = os.path.splitext(name)[0].lower()
         if not stem or not iso:
@@ -2085,7 +2310,7 @@ class WifiReceiver:
         return {"have": have, "send": "no" if have else "yes"}  # "send" is easy to test in a Shortcut
 
     def receive(self, rfile, length: int, name: str, size: int, offset: int, modified, device: str,
-                from_page: bool = False) -> dict:
+                from_page: bool = False, sock: socket.socket | None = None) -> dict:
         name = clean_name(name)
         if size <= 0 and offset == 0:  # the Shortcut doesn't know the size in bytes: the request does
             size = length
@@ -2102,10 +2327,20 @@ class WifiReceiver:
             raise _Reply(415, {"error": "Only photos and videos can be sent."})
         if self.closing or self.stop_event.is_set():
             raise _Reply(503, {"error": "The computer has stopped receiving. Scan the code again to send more."})
-        if size <= 0 or size > MAX_UPLOAD or offset < 0 or offset > size or length != size - offset:
+        if size > MAX_UPLOAD:
+            raise _Reply(413, {"error": f"This file is bigger than {_gb(MAX_UPLOAD)}. Copy it by cable."})
+        if size == 0:
+            self._plan_step("failed", name)
+            raise _Reply(400, {"error": "The phone sent an empty file."})
+        if size < 0 or offset < 0 or offset > size or length != size - offset:
             raise _Reply(400, {"error": "That file's size doesn't add up."})
         key = self._key(sent_name, size, modified)
         part = self._part(key, name)
+        self._take_over(key)
+        busy = {"error": "This file is already being sent.", "busy": True}
+        with self.lock:
+            if any(a["key"] == key for a in self.active.values()):
+                raise _Reply(409, busy)
         have = os.path.getsize(part) if os.path.isfile(part) else 0
         if have != offset:
             raise _Reply(409, {"error": "Start again from here.", "offset": have})
@@ -2113,50 +2348,61 @@ class WifiReceiver:
             free = shutil.disk_usage(self.lib.drive_root).free
         except OSError:
             free = None
-        if free is not None and free < length + SPARE_BYTES:
-            raise _Reply(507, {"error": "The computer's photo drive is full."})
+        if free is None or not os.path.isdir(self.lib.lib_dir):
+            raise self._cant_save(OSError("the photo drive is gone"), name)
+        if free < length + SPARE_BYTES:
+            raise self._cant_save(OSError(errno.ENOSPC, "no room"), name)
         token = uuid.uuid4().hex
         with self.lock:
             if self.closing or self.stop_event.is_set():
                 raise _Reply(503, {"error": "The computer has stopped receiving. Scan the code again to send more."})
             if any(a["key"] == key for a in self.active.values()):
-                raise _Reply(409, {"error": "This file is already being sent.", "offset": have})
-            self.active[token] = {"key": key, "name": name, "size": size, "done": offset, "device": device}
+                raise _Reply(409, busy)
+            self.active[token] = {"key": key, "name": name, "size": size, "done": offset, "device": device,
+                                  "at": time.time()}
+            if sock is not None:
+                self._socks[token] = sock
         try:
-            os.makedirs(self.staging, exist_ok=True)
             left = length
-            with open(part, "ab") as out:
-                if head:
-                    out.write(head)
-                    left -= len(head)
-                while left > 0:
-                    if self.stop_event.is_set():
-                        raise _Reply(503, {"error": "The computer stopped receiving."})
-                    buf = rfile.read(min(1024 * 1024, left))
-                    if not buf:
-                        break
-                    out.write(buf)
-                    left -= len(buf)
-                    self.last_phone = self.last_upload = time.time()
-                    self.active[token]["done"] = size - left
+            try:
+                os.makedirs(self.staging, exist_ok=True)
+                with open(part, "ab") as out:
+                    if head:
+                        out.write(head)
+                        left -= len(head)
+                    while left > 0 and not self.stop_event.is_set():
+                        try:
+                            buf = rfile.read1(min(CHUNK, left))  # what's there: a cut keeps all that arrived
+                        except OSError:  # the phone went away (not the drive)
+                            break
+                        if not buf:
+                            break
+                        out.write(buf)
+                        left -= len(buf)
+                        self.last_phone = self.last_upload = time.time()
+                        self.active[token].update(done=size - left, at=self.last_upload)
+            except OSError as e:  # the drive
+                if _is_full(e):
+                    _rm(part)  # half a file helps nobody on a full drive; the phone still has it
+                raise self._cant_save(e, name) from None
+            if left > 0 and self.stop_event.is_set():
+                raise _Reply(503, {"error": "The computer has stopped receiving. Scan the code again to send more."})
             if left > 0:
                 raise _Reply(400, {"error": "The connection dropped.", "offset": size - left})
             staged = part[:-5]
-            os.replace(part, staged)
             # each file on its own: a phone's browser may call every photo "image.jpg", so a shared name
             # says nothing about Live Photo pairs here (those come by cable)
             it = Item(key, name, size, _iso(modified), folder=f"wifi-{token}")
             placer = self.placer_for(device)
             try:
+                os.replace(part, staged)
                 r = placer.place(staged, it, expect_size=size)
-            except (OSError, CantImport) as e:
+            except Exception as e:  # noqa: BLE001 - said in plain words, details kept (`_cant_save`)
                 _rm(staged)
-                msg = str(e) if isinstance(e, CantImport) else _os_error(e)
-                self.errors.append({"name": name, "error": msg})
-                self._plan_step("failed", name)
-                raise _Reply(500, {"error": msg}) from None
+                raise self._cant_save(e, name) from None
+            self.trouble = None
             media = it.kind in ("photo", "video")
-            remember(self.lib, f"wifi:{device}", it, r.get("path"), r["outcome"])
+            _remember(self.lib, f"wifi:{device}", it, r.get("path"), r["outcome"])
             with self.lock:
                 if r["outcome"] == "dupe":
                     self.dupes += media
@@ -2173,8 +2419,49 @@ class WifiReceiver:
         finally:
             with self.lock:
                 self.active.pop(token, None)
+                self._socks.pop(token, None)
             self.lib.close()
             self._sync_job()
+
+
+    def _take_over(self, key: str) -> None:
+        """The phone sends a file again after losing the connection, while this side still waits on the old one
+        (Wi-Fi gone without a goodbye): hang up the old one if it has been silent, so the new one carries on."""
+        end = time.time() + 3
+        while time.time() < end:
+            with self.lock:
+                old = [self._socks.get(k) for k, a in self.active.items()
+                       if a["key"] == key and time.time() - a["at"] > self.STALLED]
+            if not old:
+                return
+            for s in old:
+                _hang_up(s, socket.SHUT_RDWR)
+            time.sleep(0.05)
+
+
+def _hang_up(sock: socket.socket | None, how: int) -> None:
+    try:
+        if sock is not None:
+            sock.shutdown(how)
+    except OSError:
+        pass
+
+
+class _Body:
+    """An upload's body: never reads past its end, and knows what is still unread."""
+
+    def __init__(self, rfile, length: int):
+        self.rfile, self.left = rfile, length
+
+    def read(self, n: int) -> bytes:
+        buf = self.rfile.read(min(n, self.left))
+        self.left -= len(buf)
+        return buf
+
+    def read1(self, n: int) -> bytes:
+        buf = self.rfile.read1(min(n, self.left))
+        self.left -= len(buf)
+        return buf
 
 
 class _Reply(Exception):
@@ -2298,6 +2585,7 @@ class _PhoneHandler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or -1)
         except ValueError:
             n = -1
+        upload = None
         if n < 0 or self.headers.get("Transfer-Encoding"):
             self.close_connection = True
             return self._json(411, {"error": "Send the file size."})
@@ -2317,6 +2605,8 @@ class _PhoneHandler(BaseHTTPRequestHandler):
                     raise _Reply(413, {"error": "Too big."})
                 return self._json(200, {"looks": originals.looks(self.rfile.read(n))})
             if r == "check":
+                if self.rx.closing or self.rx.stop_event.is_set():
+                    raise _Reply(503, {"error": "The computer has stopped receiving. Scan the code again to send more."})
                 if n > 4_000_000:
                     raise _Reply(413, {"error": "Too many files at once."})
                 try:
@@ -2325,7 +2615,8 @@ class _PhoneHandler(BaseHTTPRequestHandler):
                     raise _Reply(400, {"error": "Bad request."}) from None
                 if not isinstance(files, list):
                     raise _Reply(400, {"error": "Bad request."})
-                return self._json(200, {"files": self.rx.check(files, device), "device": device})
+                return self._json(200, {"files": self.rx.check(files, device), "device": device,
+                                        "room": self.rx.room()})
             if r == "years":
                 if n > 100_000:
                     raise _Reply(413, {"error": "Too big."})
@@ -2360,26 +2651,47 @@ class _PhoneHandler(BaseHTTPRequestHandler):
                     size, offset = int(g("size", "0")), int(g("offset", "0"))
                 except ValueError:
                     raise _Reply(400, {"error": "Bad request."}) from None
-                res = self.rx.receive(self.rfile, n, unquote(g("name")), size, offset, g("modified") or None, device,
-                                      from_page=g("page") == "1")
+                upload = _Body(self.rfile, n)
+                res = self.rx.receive(upload, n, unquote(g("name")), size, offset, g("modified") or None, device,
+                                      from_page=g("page") == "1", sock=self.connection)
                 return self._json(200, res)
             self._nope()
         except _Reply as e:
-            if e.status in (400, 409, 411, 413, 415, 507):
-                self.close_connection = True  # the rest of the body wasn't read
-            self._json(e.status, e.body)
+            self.close_connection = True  # the rest of the body may not have been read
+            try:
+                self._json(e.status, e.body)
+                self._drain(upload)
+            except OSError:
+                pass  # the phone is gone
         except (BrokenPipeError, ConnectionResetError, socket.timeout):
             self.close_connection = True
         except Exception as e:  # noqa: BLE001
             from . import diag
 
-            eid = diag.record("Import over Wi-Fi", e)
-            self.rx.errors.append({"name": "", "error": f"{type(e).__name__}: {e}", "error_id": eid})
             self.close_connection = True
+            stuck = self.rx._drive_stuck()  # a catalog on a drive that was pulled out fails in many ways
+            if not stuck:
+                eid = diag.record("Import over Wi-Fi", e)
+                self.rx.errors.append({"name": "", "error": "Something went wrong on the computer while the phone was "
+                                                            "sending. Try again.", "error_id": eid})
             try:
-                self._json(500, {"error": "Something went wrong on the computer."})
+                self._json(507, {**stuck, "all": True}) if stuck else \
+                    self._json(500, {"error": "Something went wrong on the computer.", "error_id": eid})
+                self._drain(upload)
             except OSError:
                 pass
+
+    def _drain(self, body: _Body | None) -> None:
+        """Answered before the whole file came: read on for a moment, or closing the connection would throw the
+        answer away before the phone has read it."""
+        if body is None or body.left <= 0:
+            return
+        end = time.time() + 2
+        self.wfile.flush()
+        self.connection.settimeout(0.5)
+        while body.left > 0 and time.time() < end:
+            if not body.read1(CHUNK):
+                return
 
 
 # The Hand-Down Drive shortcut for iPhone (docs/phone-shortcut.md): its iCloud link, shown on the phone page as
@@ -2442,6 +2754,11 @@ details summary { padding: 6px 0; }
 .pc:empty { display:none; }
 .spin { width:18px; height:18px; border-radius:50%; border:3px solid var(--line); border-top-color: var(--accent); animation: spin 0.9s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
+/* errors and stopping */
+.problem { font-weight:600; }
+.files li { flex-wrap:wrap; gap:2px 10px; }
+.files .s.bad { order:1; flex:1 0 100%; white-space:normal; }  /* the reason under the name, all of it */
+.stop-send { display:block; margin:10px auto 0; padding:10px 16px; background:none; border:0; color:var(--muted); font-size:15px; text-decoration:underline; }
 </style></head><body>
 <div class="brand">Hand-Down Drive</div>
 <h1>Send photos to the computer</h1>
@@ -2470,7 +2787,10 @@ details summary { padding: 6px 0; }
   <div class="bar" style="margin-top:10px"><i id="overall"></i></div>
   <p class="muted" id="detail"></p>
   <p class="pc" id="pc"></p>
+  <p class="problem" id="problem" role="alert" hidden></p>
   <button class="second hide" id="retry">Try the failed ones again</button>
+  <button class="second" id="send-rest" hidden>Send the rest</button>
+  <button class="stop-send" id="stop-send" type="button" hidden>Stop sending</button>
   <ul class="files" id="list" hidden></ul>
 </div>
 
@@ -2591,7 +2911,9 @@ const PARALLEL = 3;        // files on their way at once: hides the wait between
 const session = Math.random().toString(36).slice(2) + Date.now().toString(36);
 let queue = [];
 let workers = 0;
-let stopped = false;       // Finish was pressed on the computer
+let stopped = false;       // the computer has stopped receiving (Finish or Stop there, the app closed)
+let offline = false;       // the computer can't be reached: sending waits and carries on by itself
+let problem = '';          // why the whole batch stopped (drive full, connection lost for long), in words
 let phase = '';            // what this page tells the computer it is doing
 let label = '';
 let pickOpened = 0;        // when the photo picker was opened (0: not open)
@@ -2620,22 +2942,23 @@ function setRow(f, text, cls) {
   const old = f.li.querySelector('button'); if (old) old.remove();
   if (f.state === 'failed') {
     const b = document.createElement('button'); b.textContent = 'Retry';
-    b.onclick = () => { f.state = 'waiting'; f.tries = 0; setRow(f, 'Waiting'); pump(); };
+    b.onclick = () => again([f]);
     f.li.append(b);
   }
 }
 
 function counts() {
-  let total = 0, done = 0, sent = 0, have = 0, failed = 0, left = 0, skipped = 0;
+  let total = 0, done = 0, sent = 0, have = 0, failed = 0, left = 0, skipped = 0, unsent = 0;
   for (const f of queue) {
     if (f.state === 'have') { have++; continue; }
     if (f.state === 'skipped') { skipped++; continue; }
     total += f.file.size;
     if (f.state === 'done') { sent++; done += f.file.size; } else done += f.sent || 0;
     if (f.state === 'failed') failed++;
+    if (f.state === 'stopped') unsent++;
     if (f.state === 'waiting' || f.state === 'sending') left++;
   }
-  return { total, done, sent, have, failed, left, skipped };
+  return { total, done, sent, have, failed, left, skipped, unsent };
 }
 
 // ---- the page and the computer tell each other where they are
@@ -2646,20 +2969,38 @@ async function report(now) {
     return;
   }
   lastReport = t;
+  if (await tell() === 'over') computerStopped(true);
+  draw();
+}
+function stateBody() {
   const c = counts();
-  const body = { session, phase, label, total: heldTotal || queue.length, bytes_total: c.total, sent: c.sent, bytes_sent: c.done,
-    have: c.have, failed: c.failed, skipped: c.skipped };
+  return JSON.stringify({ session, phase, label, total: heldTotal || queue.length, bytes_total: c.total, sent: c.sent, bytes_sent: c.done,
+    have: c.have, failed: c.failed, skipped: c.skipped, unsent: c.unsent });
+}
+// one request with a time limit: on a dead Wi-Fi a phone can wait minutes before it says so
+async function ask(path, body, ms, type) {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), ms);
   try {
-    const r = await fetch('state', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (r.ok) { pc = await r.json(); draw(); }
-  } catch (e) { /* the computer isn't reachable right now: the uploads say so */ }
+    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': type || 'application/json' }, body, signal: stop.signal });
+    const d = await r.json().catch(() => ({}));
+    return { status: r.status, data: d };
+  } catch (e) { return { status: 0, data: {} }; } finally { clearTimeout(timer); }
+}
+// say where we are; is the computer there? 'ok', 'over' (it stopped receiving for good) or 'no'
+async function tell() {
+  const r = await ask('state', stateBody(), 8000);
+  if (r.status === 404) return 'over';  // the same address, but another import: this code is no longer in use
+  if (r.status !== 200) return r.status ? 'ok' : 'no';
+  pc = r.data;
+  return pc.on === false ? 'over' : 'ok';
 }
 function setPhase(p) { if (phase !== p) { phase = p; report(true); } }
 // keep saying where we are while something is going on, and hear back what the computer did with it
 setInterval(() => {
   const busy = phase === 'sending' || phase === 'checking' || phase === 'choosing' || phase === 'preparing' || phase === 'held';
   const settling = pc && (pc.adding || (pc.added > pc.library_added && pc.on));
-  if (busy || (phase === 'done' && settling)) report();
+  if (!offline && (busy || (phase === 'done' && settling))) report();  // (offline: `backOnline` keeps asking)
   if (pickOpened) waitingText();
 }, 1500);
 
@@ -2706,12 +3047,30 @@ function draw() {
   drawQueued = true;
   requestAnimationFrame(() => { drawQueued = false; drawNow(); });
 }
+// ---- stopped before the end, by the person, the computer or a problem: what happened and what to do
+function drawStopped(c) {
+  $('stop-send').hidden = !c.left;
+  $('send-rest').hidden = !c.unsent || c.left > 0 || stopped;
+  const slow = c.left && offline && Date.now() - lostAt > 60000;
+  const say = c.left ? (slow ? 'Taking a while? Check that this phone is on the home Wi-Fi and the import is still open on the computer.' : '')
+    : problem || (c.unsent && stopped ? 'The computer stopped receiving. To send the rest, scan the code on the computer again and pick the same photos. What already arrived is skipped.' : '');
+  if ($('problem').textContent !== say) $('problem').textContent = say;
+  $('problem').hidden = !say;
+  if (c.left || !(c.unsent || problem)) return;
+  const n = queue.length - c.have - c.skipped;
+  $('summary').innerHTML = '';
+  const d = document.createElement('div'); d.className = 'done';
+  d.textContent = `Stopped: ${c.sent.toLocaleString()} of ${n.toLocaleString()} sent`;
+  $('summary').append(d);
+  $('detail').textContent = say ? '' : 'What was sent is safe on the computer.';
+}
 function drawNow() {
   if (!queue.length) return;
   const c = counts();
+  drawStopped(c);
   showFinish(c);
   // one step at a time: while sending there is only the progress; afterwards, Upload more or Free up space
-  $('pick').classList.toggle('hide', c.left > 0 || finished);
+  $('pick').classList.toggle('hide', c.left > 0 || finished || stopped);
   $('batch-tip').classList.add('hide');
   $('list').hidden = !queue.some((f) => !f.li.hidden);
   const n = queue.length - c.have - c.skipped;
@@ -2720,6 +3079,8 @@ function drawNow() {
   if (c.left) {
     $('summary').textContent = `Sending ${Math.min(n, c.sent + 1).toLocaleString()} of ${n.toLocaleString()}…`;
     $('detail').textContent = `${fmt(c.done)} of ${fmt(c.total)}` + (c.have ? ` · ${c.have.toLocaleString()} already on the computer` : '');
+  } else if (c.unsent || problem) {  // cut short: the words are in drawStopped
+    $('overall').style.width = (c.total ? Math.min(100, (c.done / c.total) * 100) : 0) + '%';
   } else {
     $('summary').innerHTML = '';
     const d = document.createElement('div'); d.className = 'done';
@@ -2762,73 +3123,257 @@ $('file').addEventListener('cancel', () => {
   pickClosed();
   // a picker that was open a long time and closed without photos: the phone gave up while copying them
   if (long) { $('pickfail').classList.remove('hide'); setPhase('picker_failed'); }
-  else setPhase(queue.some((f) => f.state === 'waiting' || f.state === 'sending') ? 'sending' : queue.length ? 'done' : 'cancelled');
+  else setPhase(queue.some((f) => f.state === 'waiting' || f.state === 'sending') ? 'sending' : queue.length ? settled() : 'cancelled');
 });
 
-async function check(files) {
+async function check(files, ms) {
   const body = JSON.stringify(files.map((f) => ({ name: f.name, size: f.size, modified: f.lastModified })));
-  const r = await fetch('check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
-  if (!r.ok) throw new Error('check failed');
-  return (await r.json()).files;
+  const r = await ask('check', body, ms || 60000);
+  if (r.status !== 200) throw new Error(String(r.status));
+  room = r.data.room == null ? Infinity : r.data.room;
+  return r.data.files;
 }
+
+// ---- sending. A lost connection (phone asleep, Wi-Fi gone, computer asleep) is waited out and costs nothing; only
+// errors with the computer in reach count against a file.
+let lostLimit = 10 * 60 * 1000;  // this long without the computer (while the page is awake), then give up
+let stallLimit = 30 * 1000;      // an upload that stands still this long is dead: start again from where it was
+let napMax = 5000;               // longest wait between two tries
+let room = Infinity;             // bytes the computer's drive still takes, from the last `check`
+let lostAt = 0;
+let lostWait = null;
+const TRIES = 4;
+const naps = new Set();
+const nap = (ms) => new Promise((res) => {
+  const wake = () => { clearTimeout(t); naps.delete(wake); res(); };
+  const t = setTimeout(wake, ms);
+  naps.add(wake);
+});
+const wakeAll = () => [...naps].forEach((w) => w());
+const keyOf = (file) => `${file.name}|${file.size}|${file.lastModified}`;
+const settled = () => (problem || queue.some((f) => f.state === 'stopped') ? 'stopped' : 'done');
 
 function send(f) {
   return new Promise((resolve) => {
     const x = new XMLHttpRequest();
+    f.x = x; f.moved = Date.now(); f.allOut = false;
     const q = new URLSearchParams({ name: f.file.name, size: String(f.file.size), offset: String(f.offset || 0), modified: String(f.file.lastModified || ''), page: '1' });
     x.open('POST', 'upload?' + q.toString());
     x.setRequestHeader('Content-Type', 'application/octet-stream');
-    x.upload.onprogress = (e) => { f.sent = (f.offset || 0) + e.loaded; setRow(f, Math.round((f.sent / f.file.size) * 100) + '%'); draw(); report(); };
-    x.onload = () => { let d = {}; try { d = JSON.parse(x.responseText); } catch (e) { /* not JSON */ } resolve({ status: x.status, data: d }); };
-    x.onerror = () => resolve({ status: 0, data: {} });
-    x.ontimeout = () => resolve({ status: 0, data: {} });
+    x.upload.onprogress = (e) => {
+      f.moved = Date.now(); f.allOut = e.loaded >= e.total;
+      if (f.state !== 'sending' || f.x !== x) return;
+      f.sent = (f.offset || 0) + e.loaded; setRow(f, Math.round((f.sent / f.file.size) * 100) + '%'); draw(); report();
+    };
+    const end = (status, data) => { if (f.x === x) f.x = null; resolve({ status, data }); };
+    x.onload = () => { let d = {}; try { d = JSON.parse(x.responseText); } catch (e) { /* not JSON */ } end(x.status, d); };
+    x.onerror = x.ontimeout = x.onabort = () => end(0, {});
     x.send(f.offset ? f.file.slice(f.offset) : f.file);
   });
 }
+// an upload that stands still: the phone's side of a dead connection may never say so
+let ticked = Date.now();
+setInterval(() => {
+  const t = Date.now();
+  const slept = t - ticked > 10000;  // the phone was asleep: give what was under way a moment first
+  ticked = t;
+  queue.forEach((f) => {
+    if (!f.x) return;
+    const limit = f.allOut ? stallLimit * 6 : stallLimit;  // all sent: the computer is filing it
+    if (slept) f.moved = Math.max(f.moved, t - limit + 5000);
+    else if (t - f.moved > limit) f.x.abort();
+  });
+}, 1000);
 
+function fail(f, why) { f.state = 'failed'; setRow(f, why, 'bad'); }
+function done(f, text) { f.state = 'done'; f.sent = f.file.size; setRow(f, text, 'ok'); }
+function later(f, ms) { f.state = 'waiting'; f.after = ms ? Date.now() + ms : 0; }
+// the computer had a problem with this one: again in a moment, a few times
+function tryAgain(f, why) {
+  f.tries = (f.tries || 0) + 1;
+  f.recheck = true;
+  if (f.tries >= TRIES) { fail(f, why); return; }
+  later(f, Math.min(napMax, 1000 * f.tries));
+  setRow(f, 'Trying again…', 'bad');
+}
+const begun = (f) => !!(f.recheck || f.sent || f.state === 'sending');  // ask the computer what it has before sending again
+// nothing more can be sent now (drive full, connection lost for good): one message, not one for every photo
+function batchProblem(why) {
+  problem = why;
+  queue.forEach((f) => { if (f.state === 'waiting' || f.state === 'sending') { f.recheck = begun(f); f.state = 'failed'; f.li.hidden = true; if (f.x) f.x.abort(); } });
+  wakeAll(); draw();
+}
+// the computer takes no more files. `now`: it's off, so what is on its way won't arrive either
+function computerStopped(now) {
+  stopped = true;
+  leaveRest(now);
+}
+function leaveRest(now) {
+  queue.forEach((f) => {
+    if (f.state !== 'waiting' && !(now && f.state === 'sending')) return;
+    f.recheck = begun(f); f.state = 'stopped'; f.after = 0; setRow(f, 'Not sent');
+    if (f.x) f.x.abort();
+  });
+  wakeAll(); draw();
+}
+$('stop-send').addEventListener('click', () => {
+  leaveRest(true);
+  setPhase(settled());
+  if (!$('send-rest').hidden) $('send-rest').focus();
+});
+function again(files) {
+  problem = '';
+  files.forEach((f) => { f.state = 'waiting'; f.tries = 0; f.after = 0; setRow(f, 'Waiting'); });
+  pump(); draw();
+}
+$('send-rest').addEventListener('click', () => again(queue.filter((f) => f.state === 'stopped')));
+
+// wait until the computer answers again (shared by all uploads: they lose it together)
+function backOnline() {
+  if (!lostWait) {
+    lostWait = (async () => {
+      let gone = 0;
+      let wait = 1000;
+      offline = true; lostAt = Date.now(); draw();
+      try {
+        while (counts().left && !stopped) {
+          const t = Date.now();
+          await nap(Math.min(wait, napMax));
+          wait = Date.now() - t < Math.min(wait, napMax) - 50 ? 1000 : wait * 2;  // woken early: quick again
+          if (!counts().left) break;
+          const r = await tell();
+          if (r === 'ok') return;
+          if (r === 'over') { computerStopped(true); return; }
+          gone += Math.min(Date.now() - t, 15000);  // time asleep doesn't count
+          if (gone > lostLimit) { batchProblem('Lost the connection to the computer. Check that it\'s on and this phone is on the home Wi-Fi, then try again. If the import was closed on the computer, scan its code again.'); return; }
+          draw();
+        }
+      } finally { offline = false; lostWait = null; draw(); }
+    })();
+  }
+  return lostWait;
+}
+
+// can the phone still read this file? (a photo only in iCloud, or one removed since it was picked, can't be sent)
+async function readable(f) {
+  const last = f.file.size - 1;
+  try {
+    for (const p of new Set([0, Math.min(f.offset || 0, last), Math.min(f.sent || 0, last), last])) await f.file.slice(p, p + 1).arrayBuffer();
+    return true;
+  } catch (e) { return false; }
+}
+const UNREADABLE = 'The phone can\'t read it. Open it in Photos so it downloads, then pick it again';
+
+// what does the computer have of this file? False: it isn't a file to send now (or the computer can't say)
+async function recheck(f, mine) {
+  let c;
+  try { c = (await check([f.file], 15000))[0] || {}; } catch (e) {
+    if (!mine()) return false;
+    if (e.message === '503' || e.message === '404') { later(f); computerStopped(e.message === '404'); return false; }
+    if (e.message !== '0') { tryAgain(f, 'The computer couldn\'t take it'); return false; }
+    later(f);
+    await backOnline();
+    return false;
+  }
+  if (!mine()) return false;
+  if (c.have) { done(f, 'Sent ✓'); return false; }  // it did arrive: only the answer got lost
+  if ((c.offset || 0) > (f.offset || 0)) f.tries = 0;  // it moves on, however often the connection breaks
+  f.offset = f.sent = c.offset || 0;
+  if (room < f.file.size - f.offset && room !== Infinity) {
+    if (pc && pc.trouble) batchProblem(pc.trouble.error); else fail(f, 'Not enough room on the photo drive');
+    return false;
+  }
+  f.recheck = false;
+  return true;
+}
+
+async function sendOne(f) {
+  const turn = f.turn = (f.turn || 0) + 1;
+  const mine = () => f.state === 'sending' && f.turn === turn;  // not stopped (and started again) meanwhile
+  if (!f.file.size) { fail(f, 'The phone gave an empty file. Open it in Photos so it downloads, then pick it again'); return; }
+  if (f.recheck && !(await recheck(f, mine))) return;
+  const r = await send(f);
+  if (r.status === 200) { done(f, r.data.outcome === 'dupe' ? 'Already there' : 'Sent ✓'); return; }  // (also right after Stop sending)
+  if (!mine()) return;  // stopped meanwhile
+  const why = r.data.error || 'The computer couldn\'t take it';
+  if (r.status === 0) {
+    if (!(await readable(f))) { if (mine()) fail(f, UNREADABLE); return; }
+    const there = await tell();
+    if (!mine()) return;
+    f.recheck = true;
+    if (there === 'over') computerStopped(true);
+    else if (there === 'no') { later(f); await backOnline(); } else if (pc && pc.trouble) batchProblem(pc.trouble.error);
+    else tryAgain(f, 'The connection keeps breaking off');
+  } else if (r.status === 409 && r.data.busy) {  // the computer still holds the broken connection of the last try
+    f.recheck = true;
+    f.busy = (f.busy || 0) + 1;
+    if (f.busy > 20) fail(f, why); else later(f, 1500);
+  } else if (r.status === 409 && typeof r.data.offset === 'number') {
+    if (r.data.offset > (f.offset || 0)) f.tries = 0;
+    tryAgain(f, why);
+    f.offset = f.sent = r.data.offset; f.recheck = false;
+  } else if (r.status === 415) {
+    f.state = 'skipped'; setRow(f, 'Not a photo or video', 'bad');
+  } else if (r.status === 503 || r.status === 404) {
+    later(f); computerStopped(r.status === 404);
+  } else if (r.status === 507 && r.data.all) {
+    batchProblem(why);
+  } else if ([400, 411, 413, 507].includes(r.status) && typeof r.data.offset !== 'number') {
+    fail(f, why);  // sending it again won't help
+  } else tryAgain(f, why);
+}
+function next() {
+  const going = queue.filter((q) => q.state === 'sending').map((q) => keyOf(q.file));  // the same photo twice: one after the other
+  const t = Date.now();
+  return queue.find((q) => q.state === 'waiting' && !(q.after > t) && !going.includes(keyOf(q.file)));
+}
 async function worker() {
   workers++;
   try {
     for (;;) {
-      const f = queue.find((q) => q.state === 'waiting');
-      if (!f) break;
-      f.state = 'sending'; setRow(f, '0%');
-      const r = await send(f);
-      if (r.status === 200) {
-        f.state = 'done'; f.sent = f.file.size;
-        setRow(f, r.data.outcome === 'dupe' ? 'Already there' : 'Sent ✓', 'ok');
-      } else if (r.status === 409 && typeof r.data.offset === 'number') {
-        f.offset = r.data.offset; f.sent = f.offset; f.state = 'waiting';
-        await new Promise((res) => setTimeout(res, 300));
-      } else if (r.status === 415) {
-        f.state = 'skipped'; setRow(f, 'Not a photo or video', 'bad');
-      } else if (r.status === 503) {
-        queue.forEach((q) => { if (q.state === 'waiting' || q === f) { q.state = 'failed'; setRow(q, 'Computer stopped', 'bad'); } });
-        stopped = true;
-      } else {
-        f.tries = (f.tries || 0) + 1;
-        try { const c = await check([f.file]); f.offset = c[0].offset || 0; f.sent = f.offset; } catch (e) { /* computer not reachable yet */ }
-        if (f.tries < 6 && r.status !== 507) {
-          f.state = 'waiting'; setRow(f, 'Trying again…', 'bad');
-          await new Promise((res) => setTimeout(res, 1500 * f.tries));
-        } else {
-          f.state = 'failed';
-          setRow(f, r.status === 507 ? 'Computer drive is full' : r.status === 0 ? 'Lost the connection' : (r.data.error || 'Failed'), 'bad');
-        }
+      const f = next();
+      if (!f) {
+        const soon = queue.filter((q) => q.state === 'waiting' && q.after > Date.now()).map((q) => q.after);
+        if (!soon.length) break;
+        await nap(Math.min(...soon) - Date.now() + 5);
+        continue;
       }
+      f.state = 'sending'; setRow(f, '0%');
+      await sendOne(f);
       draw();
     }
   } finally {
     workers--;
-    if (!workers) { setPhase(stopped ? 'stopped' : 'done'); report(true); }
+    if (!workers) { keepAwake(false); if (queue.some((q) => q.state === 'waiting')) pump(); else { setPhase(settled()); report(true); } }
     draw();
   }
 }
 function pump() {
-  if (queue.some((f) => f.state === 'waiting')) setPhase('sending');
-  const want = Math.min(PARALLEL, queue.filter((f) => f.state === 'waiting').length);
-  while (workers < want) worker();  // worker() counts itself before its first wait
+  if (stopped) leaveRest(true);
+  const waiting = queue.filter((f) => f.state === 'waiting').length;
+  if (waiting) setPhase('sending'); else if (!workers) setPhase(settled());
+  const want = Math.min(PARALLEL, waiting);
+  for (let i = workers; i < want; i++) worker();  // (one with nothing to do ends at once)
+  if (workers) keepAwake(true);
 }
+// keep the screen on where the browser allows it (not over plain http on most phones, so nothing here promises it)
+let wake = null;
+async function keepAwake(on) {
+  if (!navigator.wakeLock) return;
+  try {
+    if (on && !document.hidden && (!wake || wake.released)) wake = await navigator.wakeLock.request('screen');
+    if (wake && !workers) { const w = wake; wake = null; await w.release(); }
+  } catch (e) { /* not allowed now */ }
+}
+function awakeAgain() { wakeAll(); if (workers) keepAwake(true); }
+window.addEventListener('online', awakeAgain);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) awakeAgain(); });
+// the tab is closed or reloaded halfway: tell the computer, so it doesn't wait for this page
+window.addEventListener('pagehide', () => {
+  if (!counts().left && !['checking', 'held', 'choosing', 'preparing'].includes(phase)) return;
+  try { navigator.sendBeacon('state', JSON.stringify({ ...JSON.parse(stateBody()), phase: queue.length ? 'stopped' : 'cancelled', unsent: counts().left + counts().unsent })); } catch (e) { /* it notices by itself */ }
+});
+window.addEventListener('pageshow', (e) => { if (e.persisted) { report(true); awakeAgain(); } });
 
 // ---- originals or smaller copies? The iPhone's picker converts photos to JPG and squeezes videos unless
 // Options > Current is chosen. A page can't see that setting, only what the phone handed over: the computer looks
@@ -2864,9 +3409,9 @@ async function findCopies(files) {
     try {
       const part = await lookPart(f);
       if (!part) continue;
-      const r = await fetch('looks', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: part });
-      if (!r.ok) continue;
-      const look = (await r.json()).looks;
+      const r = await ask('looks', part, 15000, 'application/octet-stream');
+      if (r.status === 0) break;  // no connection: sending waits for it
+      const look = r.data.looks;
       if (look === 'original') return none;
       if (look === 'copy') found[kind]++;
     } catch (e) { /* can't tell: never hold photos back for that */ }
@@ -2932,6 +3477,10 @@ async function addFiles(files, why) {
     }
   }
   $('opt-tip').classList.add('hide');
+  // picked again after a stop or an error: this pick replaces the old one
+  const picked = new Set(files.map(keyOf));
+  queue = queue.filter((f) => { const old = (f.state === 'stopped' || f.state === 'failed') && picked.has(keyOf(f.file)); if (old) f.li.remove(); return !old; });
+  problem = '';
   const frag = document.createDocumentFragment();
   const list = $('list');
   files.forEach((file, i) => {
@@ -2943,8 +3492,7 @@ async function addFiles(files, why) {
   });
   list.append(frag);
   draw();
-  if (queue.some((f) => f.state === 'waiting')) pump();
-  else setPhase('done');
+  pump();
 }
 window.ksQueue = addFiles;
 
@@ -2957,7 +3505,7 @@ $('file').addEventListener('change', async (e) => {
   await addFiles(files, '');
 });
 $('tips-again').addEventListener('click', () => { document.getElementById(ios ? 'tips-ios' : 'tips-android').hidden = false; $('tips-again').classList.add('hide'); });
-$('retry').addEventListener('click', () => { queue.forEach((f) => { if (f.state === 'failed') { f.state = 'waiting'; f.tries = 0; setRow(f, 'Waiting'); } }); pump(); });
+$('retry').addEventListener('click', () => again(queue.filter((f) => f.state === 'failed' || f.state === 'stopped')));
 window.addEventListener('beforeunload', (e) => { if (queue.some((f) => f.state === 'sending' || f.state === 'waiting')) { e.preventDefault(); e.returnValue = ''; } });
 // the screen went off or the tab was put away: say so when it comes back (sending pauses meanwhile on iPhone)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) report(true); });

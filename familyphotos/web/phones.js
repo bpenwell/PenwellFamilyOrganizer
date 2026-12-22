@@ -40,7 +40,7 @@ async function phEnded(key) {
   }
   if (S.lib && S.lib.stats) refreshLib().catch(() => {});
   if (onPhonesPage()) return;  // the page itself says it
-  const cut = wifi ? (st.phones || []).some((p) => p.phase === 'sending') : st.phase !== 'done';
+  const cut = wifi ? (st.phones || []).some((p) => p.phase === 'sending' || (p.phase === 'stopped' && p.total - p.have - p.skipped > p.sent)) : st.phase !== 'done';
   const bad = (st.errors || []).length;
   const text = [n ? `${plural(n, 'photo or video', 'photos and videos')} added from your phone or card.` : '',
     cut ? 'The import stopped before the end.' : '', bad ? `${plural(bad, 'file')} didn't copy.` : ''].filter(Boolean).join(' ');
@@ -418,6 +418,11 @@ function phWifiPhone(p, w) {
     return card(p.stale ? 'ph-phone-big stale' : 'ph-phone-big', h('div', { class: 'ph-line' }, line), bar, h('div', { class: 'small muted' }, sub),
       p.stale ? h('div', { class: 'ph-warn small' }, `${who} hasn't sent anything for ${phSecs(p.quiet_s)}. Its screen may have turned off: unlock it and keep the page open. If the page was closed, scan the code again and pick the same photos: what's already here is skipped and a half-sent file carries on.`) : null);
   }
+  const left = Math.max(0, n - p.sent);
+  if (p.phase === 'stopped' && left) {
+    return card('ph-warn ph-phone-stopped', h('b', {}, `${who} stopped: ${p.sent.toLocaleString()} of ${n.toLocaleString()} sent, ${left.toLocaleString()} still to go.`),
+      h('div', { class: 'small' }, `To send the rest, use the page on the phone if it's still open. Otherwise scan the code again and pick the same photos: what's already here is skipped.`));
+  }
   if (p.phase === 'done' || p.phase === 'stopped' || p.phase === 'finished') {
     const sent = p.sent.toLocaleString();
     return card('ph-phone-done', `✓ ${who} finished: ${sent} sent` + (p.have ? `, ${p.have.toLocaleString()} were already here` : '') + (p.failed ? `, ${p.failed} didn't make it` : '') + '.',
@@ -478,6 +483,7 @@ async function phWifi(body, box, info) {
   const years = h('div', { class: 'ph-years-box', 'aria-live': 'polite' });
   const hint = h('div', { class: 'ph-hints' });
   const flow = h('div', { class: 'ph-focus-view' });
+  const trouble = h('div', { class: 'ph-trouble', role: 'alert' });  // the photo drive can't take anything: shown whatever else is
   const finish = h('button', { class: 'primary ph-finish', onclick: async (e) => {
     const r = await busy(e.currentTarget, 'Finishing…', () => guard(() => api('/api/phones/wifi/stop', { finish: true })));
     if (!r) return;
@@ -500,6 +506,7 @@ async function phWifi(body, box, info) {
     if (r.adding) PH.wifiTimer = setTimeout(wait, 1000);
   };
   put(el,
+    trouble,
     h('div', { class: 'ph-wifi-cols' },
       h('div', { class: 'ph-qr-box' }, qrImg, h('div', { class: 'small muted' }, 'Or type this into the phone\'s browser:'), h('code', { class: 'ph-url', 'data-url': st.url }, st.url),
         (st.ips || []).length > 1 ? h('div', { class: 'small muted ph-ips' }, 'Page won\'t open on the phone? This computer has other addresses (a VPN or virtual network can get in the way): ',
@@ -530,6 +537,11 @@ async function phWifi(body, box, info) {
       return false;
     }
     const phones = (w.phones || []).filter((p) => p.phase !== 'cancelled');
+    if (trouble.dataset.code !== ((w.trouble || {}).code || '')) {
+      trouble.dataset.code = (w.trouble || {}).code || '';
+      put(trouble, w.trouble ? h('div', { class: 'ph-warn' }, h('b', {}, w.trouble.error), ' ',
+        h('span', { class: 'small' }, 'What the phone sent before is safe. '), copyDetailsButton(w.trouble.error_id, 'Copy error details')) : null);
+    }
     // an import under way takes over the page: its steps and the step it's on, nothing else
     const busyPhones = phones.filter((p) => PH_BUSY.includes(p.phase) && !PH.unfocus.has(p.session));
     const adding = !busyPhones.length && w.scanning && phones.some((p) => p.phase === 'done' && !PH.unfocus.has(p.session));
