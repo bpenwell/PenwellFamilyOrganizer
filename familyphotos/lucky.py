@@ -174,10 +174,15 @@ def day(lib: Library, params: dict, today: _dt.date | None = None) -> dict:
     if not best:
         return {"date": None, "items": []}
     d, n, nxt = best
-    rows = c.execute(f"SELECT {FIELDS} FROM photos p WHERE {LIVE} AND p.taken_at >= ? AND p.taken_at < ?"
-                     " ORDER BY COALESCE(p.priority, 0) DESC, p.taken_at LIMIT 12", (d, nxt)).fetchall()
-    items = sorted((dict(r) for r in rows), key=lambda r: r["taken_at"] or "")
+    rows = c.execute(f"SELECT {FIELDS}, p.quick_hash FROM photos p WHERE {LIVE} AND p.taken_at >= ? AND p.taken_at < ?"
+                     " ORDER BY COALESCE(p.priority, 0) DESC, p.taken_at, p.id", (d, nxt)).fetchall()
+    once: dict = {}  # a photo kept in several folders shows once, not side by side with its copies
+    for r in rows:
+        once.setdefault(r["quick_hash"] or r["id"], r)
+    n = len(once)
+    items = sorted((dict(r) for r in list(once.values())[:12]), key=lambda r: r["taken_at"] or "")
     for it in items:
+        it.pop("quick_hash", None)
         it.pop("event_id", None)
     ev = c.execute("SELECT e.name FROM photos p JOIN events e ON e.id=p.event_id WHERE p.id=? AND e.name IS NOT NULL",
                    (rows[0]["id"],)).fetchone() if rows else None

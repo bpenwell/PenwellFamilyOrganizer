@@ -53,6 +53,7 @@ WHISPER_ASSET = "whisper-bin-x64.zip"
 WHISPER_MB = 10
 EXE_NAMES = ("whisper-cli.exe", "main.exe", "whisper-cli")
 TAPE_RX = re.compile(r"(\d+)\s+of\s+\d+", re.I)
+TAPE_NAME_RX = re.compile(r"(?<![a-z])(?:tape|vhs|cassette)[\s_#.-]*(?:no\.?\s*)?(\d{1,3})(?!\d)", re.I)  # "Tape 12.mp4", "VHS_03.avi"
 NOISE = {"[blank_audio]", "[ silence ]", "[silence]", "(silence)", "[no speech]"}
 
 SCHEMA = """
@@ -280,7 +281,7 @@ def script_running() -> bool:
 
 
 def tape_number(filename: str) -> int | None:
-    m = TAPE_RX.search(filename)
+    m = TAPE_RX.search(filename) or TAPE_NAME_RX.search(filename)
     return int(m.group(1)) if m else None
 
 

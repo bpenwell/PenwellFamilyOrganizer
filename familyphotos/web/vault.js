@@ -6,11 +6,13 @@ const VAULT = { status: null, picked: new Set(), last: null, sort: 'taken' };
 
 async function vaultStatus() {
   VAULT.status = await apiRaw('/api/vault').catch(() => null);
+  VAULT.asked = Date.now();
   return VAULT.status;
 }
 window.vaultCardStatus = () => {
   const st = VAULT.status;
-  if (!st) { vaultStatus().then(() => { const el = document.querySelector('[data-place="vault"] .tool-status'); if (el) el.textContent = window.vaultCardStatus(); }); return ''; }
+  // no answer (the drive was unplugged): the card stays empty; asking again at once would never end
+  if (!st) { if (Date.now() - (VAULT.asked || 0) > 5000) vaultStatus().then(() => { const el = document.querySelector('[data-place="vault"] .tool-status'); if (el) el.textContent = window.vaultCardStatus(); }); return ''; }
   if (!st.set_up) return 'Not set up';
   return st.unlocked ? `${plural(st.count || 0, 'photo')} hidden · unlocked` : 'Locked';
 };

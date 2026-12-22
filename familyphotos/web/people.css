@@ -72,3 +72,6 @@
 .face-status .ok { color: var(--accent); }
 .face-tip { border-left: 3px solid var(--accent); padding: 6px 10px; margin: 6px 0 10px; background: var(--chip); font-size: 13px; }
 .sorter-face .fit-open { cursor: pointer; text-decoration: underline; }
+
+/* on a narrow window the table of people scrolls inside its box, not the whole page */
+@media (max-width: 1200px) { .people-list { overflow-x: auto; } }

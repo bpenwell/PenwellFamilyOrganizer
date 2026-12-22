@@ -52,7 +52,7 @@
       [['←'], 'Delete the highlighted photo'],
       [['↓'], 'Archive the highlighted photo'],
       [['→'], 'Keep the highlighted photo'],
-      [['z'], 'Undo the last call'],
+      [['z'], 'Undo the last choice'],
       [['s'], 'Skip the set'],
     ]],
     ['Viewer', [
@@ -99,7 +99,7 @@
       // the backdrop removes itself on click/Escape; notice that so "?" can open it again
       new MutationObserver((_, obs) => { if (!bg.isConnected) { closeHelp = null; obs.disconnect(); } }).observe(document.body, { childList: true });
       const btn = bg.querySelector('.actions button');
-      if (btn) btn.focus();
+      if (btn) btn.focus({ preventScroll: true });  // the list opens at its top
     }
   };
 

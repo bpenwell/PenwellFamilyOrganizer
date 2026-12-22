@@ -18,6 +18,16 @@ const manageSkipped = new Set();  // "Skip for now" lasts until the app is reloa
 function infoTip(text, label = 'What is this?') {
   const tip = h('span', { class: 'info-tip', tabindex: '0', role: 'note', 'aria-label': `${label} ${text}`, 'data-tip': text }, 'i');
   tip.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); tip.classList.toggle('show'); });
+  // the bubble opens where there is room: under the ⓘ near the top of the window, and never off its left or right side
+  const place = () => {
+    const r = tip.getBoundingClientRect();
+    const w = Math.min(300, window.innerWidth - 24);
+    const left = Math.max(12, Math.min(r.left + r.width / 2 - w / 2, document.documentElement.clientWidth - w - 12));
+    tip.style.setProperty('--tip-left', `${Math.round(left - r.left)}px`);
+    tip.classList.toggle('below', r.top < 230);
+  };
+  tip.addEventListener('pointerenter', place);
+  tip.addEventListener('focus', place);
   tip.addEventListener('blur', () => tip.classList.remove('show'));
   tip.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); e.preventDefault(); } });
   return tip;

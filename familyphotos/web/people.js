@@ -633,7 +633,7 @@ async function personDetailsDialog(name, after) {
   };
   d.links.forEach((ln) => linkRow(ln));
   const body = h('div', { class: 'person-details' },
-    field('relation', 'How they fit in', 'e.g. Ben\'s sister, family friend, Grandma on Dad\'s side'),
+    field('relation', 'How they fit in', 'e.g. Sam\'s sister, family friend, Grandma on Dad\'s side'),
     field('known_from', 'Known from', 'e.g. church, college roommate, the lake cabin'),
     field('location', 'Lives in', 'e.g. Seattle, Washington'),
     field('work_school', 'Work or school', 'e.g. Boeing; Lakeside High 2010'),
@@ -677,7 +677,7 @@ async function viewPeopleMap(v, sub) {
     const byPhotos = r.nodes.slice().sort((a, b) => b.photos - a.photos);
     const nodes = byPhotos.filter((n) => linked.has(key(n.name))).slice(0, 150);
     if (!nodes.length) {
-      put(holder, h('div', { class: 'empty' }, 'Nobody is linked yet. Open someone\'s Details on the People list and add their family and friends, or turn on "photographed together".'));
+      put(holder, h('div', { class: 'empty' }, 'Nobody is linked yet. Open someone\'s Details on the People page and add their family and friends' + (withT ? '.' : ', or tick "Show who is photographed together".')));
       return;
     }
     const idx = new Map(nodes.map((n, i) => [key(n.name), i]));
@@ -792,7 +792,7 @@ async function viewPeople(v) {
   if (S.view !== 'people' || S.sub || !v.isConnected) return;
   const sm = st ? st.summary : {};
   const rows = r.people.map((p) => {
-    const bd = h('input', { type: 'text', value: p.birth_date || '', placeholder: 'YYYY-MM-DD', disabled: !org, style: { width: '120px' } });
+    const bd = h('input', { type: 'text', value: p.birth_date || '', placeholder: 'July 4 1950', 'aria-label': `Birth date of ${p.name}`, disabled: !org, style: { width: '120px' } });
     const al = h('input', { type: 'text', value: p.aliases || '', placeholder: 'nicknames, comma separated', disabled: !org });
     const rn = h('input', { type: 'text', value: p.name, disabled: !org, 'aria-label': `Name of ${p.name}` });
     const f = p.faces;
@@ -840,7 +840,7 @@ async function viewPeople(v) {
     refreshPeople(v);
   });
   const newName = h('input', { type: 'text', placeholder: 'Name', 'aria-label': 'Name of the person to add' });
-  const newBd = h('input', { type: 'text', placeholder: 'Birth date YYYY-MM-DD', 'aria-label': 'Birth date of the person to add' });
+  const newBd = h('input', { type: 'text', placeholder: 'Birth date, like July 4 1950', 'aria-label': 'Birth date of the person to add' });
   const addPerson = async () => {
     const name = newName.value.trim();
     if (!name) { toast('Type a name first.'); newName.focus(); return; }
@@ -893,7 +893,7 @@ async function viewPeople(v) {
       h('label', {}, 'List people with ', fewPick),
       infoTip('Leaves out people who are in only a few photos, so the list stays short. Nothing is deleted: they keep their name, their faces and their photos, search still finds them, and Show all people brings them back. Anyone with a relation, a birth date or nicknames, or with faces to check, is always listed.'),
       few.length ? [fewNote, fewBtn] : null) : null,
-    h('div', { class: 'panel' }, r.people.length ? h('table', { class: 'list' },
+    h('div', { class: 'panel people-list' }, r.people.length ? h('table', { class: 'list' },
       h('tr', {}, ['', 'Name', 'Photos', 'Faces', 'Birth date', 'Nicknames', ''].map((x) => h('th', {}, x))), rows)
       : h('div', { class: 'muted' }, 'No people yet. Find faces above and name a group, or select photos and use Add tag › People.')),
     org ? h('div', { class: 'panel row add-person' }, h('b', {}, 'Add a person'), newName, newBd, addBtn) : null,
