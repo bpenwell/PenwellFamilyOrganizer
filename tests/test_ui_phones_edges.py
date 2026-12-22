@@ -187,14 +187,15 @@ def test_the_answer_got_lost_but_the_photo_arrived(pair, tmp_path):
     def cut(*a, **k):  # it's saved, but the phone only sees a broken connection
         r = orig(*a, **k)
         calls.append(r)
-        if len(calls) < 3:  # (Chromium sends it once more by itself before telling the page)
-            a[0].sock.shutdown(socket.SHUT_RDWR)
+        a[0].sock.shutdown(socket.SHUT_RDWR)
         return r
 
     rx.receive = cut
+    # count what the page sends: Chromium repeats a request by itself on every connection it had kept open
+    phone.evaluate("() => { window.sends = 0; const orig = send; send = (f) => { window.sends++; return orig(f); }; }")
     phone.set_input_files("#file", _photos(tmp_path, 1))
     phone.wait_for_selector("#alldone:not(.hide):not(.fail)", timeout=10000)
-    assert len(calls) <= 2  # the page asks what arrived instead of sending it again
+    assert calls and phone.evaluate("window.sends") == 1  # the page asks what arrived instead of sending it again
     assert phone.evaluate("counts().sent") == 1 and rx.added == 1 and len(_on_drive(page)) == 1
 
 
