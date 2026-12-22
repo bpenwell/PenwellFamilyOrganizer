@@ -36,7 +36,7 @@ from collections import OrderedDict
 from PIL import Image
 
 from . import jobs, paths
-from .catalog import Library
+from .catalog import Library, mapped_reads
 
 TILE_SIZE = 256
 MIN_FREE_BYTES = 5 * 1024**3  # leave the computer at least 5 GB free
@@ -136,7 +136,7 @@ class TileStore:
             except sqlite3.DatabaseError:
                 pass
             c.execute("PRAGMA synchronous = NORMAL")
-            c.execute("PRAGMA mmap_size = 268435456")
+            c.execute(f"PRAGMA mmap_size = {mapped_reads(self.path)}")
             c.execute("CREATE TABLE IF NOT EXISTS tiles (key TEXT PRIMARY KEY, data BLOB NOT NULL)")
             self._local.c = c
         return c
