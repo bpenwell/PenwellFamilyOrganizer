@@ -2,6 +2,23 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.16.0 — 2026-12-22
+
+Claude tagging is now AI tags, and you choose how it runs: Hand-Down Drive cloud (included with a product key), your own API key, or your own AI agent on a schedule, the way it worked before. Checking suggestions is much faster: tick the photos that are wrong on a card (Shift-click picks a run), remove them, and keep the rest with one more click, or rename a suggestion like "Beach" to "Lake Tahoe" for every photo at once. Clicking a photo while you check now opens an edit panel beside it, so you can add or rename tags, set the place, move it to another event and write a story without leaving the page. Every screen now says "AI" instead of "Claude", including Tidy older AI tags.
+
+- Before the first AI run the app shows exactly what leaves the computer (small previews and folder and date details), and asks first. Hidden and archived photos are never sent.
+- A pasted API key is kept on this computer only, never on the drive, and shown masked.
+- AI tagging runs as a job you can pause, stop and limit, and picks up where it left off.
+- In the photo viewer, click a tag to rename it, and use Change event to rename the event or move the photo to another one. Events you set are never changed by the AI.
+- Your own AI agent still uses the same files, now described in docs/ai-tags.md and docs/claude-tags-format.md for any agent.
+
+Import from phone now makes it plain that your phone and computer need to be on the same Wi-Fi. The first step shows the name of the Wi-Fi this computer is on, so you know which one to pick on the phone. If no phone has connected after about 25 seconds, the page opens a short guide: join the same Wi-Fi, scan again, and what to do about guest networks, a VPN, the Windows Firewall, or no Wi-Fi at all. If the phone drops off the Wi-Fi while sending, its page says so, keeps trying, and carries on by itself once it's back.
+
+- "Page won't open on the phone?" under the code opens the same guide at any time, with a Check again button.
+- If this computer moves to another Wi-Fi before a phone has connected, a new code appears by itself.
+- With no network at all, the page now says so with a Try again button, instead of staying on "Turning on Wi-Fi import…".
+- If Windows has the network set to Public, which usually keeps phones out, the guide says how to change it.
+
 ## 2.15.0 — 2026-12-21
 
 The phone page now stops before an iPhone sends smaller copies instead of the originals. If the photos you picked came as JPG from an iPhone that normally saves HEIC (or videos as H.264 instead of HEVC), nothing is sent: the page explains how to set Options to Current and offers Choose again. The iPhone doesn't let a web page read or change that setting, so the check goes by the files themselves, and Send these anyway is there for cameras set to save JPG. The computer shows when a phone is waiting on this choice.
