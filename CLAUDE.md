@@ -46,10 +46,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `vault.py` hidden photos: AES-256-GCM sealed files in `_PhotoLibrary/Vault/<random id>/` (data, thumb, meta, extras),
     key wrapped by scrypt from the passcode and from a recovery code (`Vault/vault.json`), unlocked key in memory only
     (`SESSION`, auto-lock), hide/put back/delete as a `VaultJob`; `vault_wipe` finishes an interrupted hide on open
-  * `reorganize.py` Manage › Organize folders: layouts (year/month, year/event, year + old folder name, year, person,
+  * `reorganize.py` Manage › Sort into folders (was Organize folders): layouts (year/month, year/event, year + old folder name, year, person,
     place), `plan` writes `plans/reorganize-<run>.json` (preview, nothing moves), `Reorganizer` job applies it
     (undo line in `plans/undo-reorganize-<run>.jsonl` before each move, `lineage.record`, sidecars along, never
-    over another file) or undoes it; `meta.reorganize` keeps the options so new photos are counted on the Manage card
+    over another file) or undoes it; `meta.reorganize` keeps the options so new photos are counted on the Manage card; options `months` (name/number/legacy), `decades`, `undated`, `videos` (together merges split photo/video folders)
   * `livephotos.py` iPhone Live Photos: IMG_1.HEIC/JPG + a short IMG_1.MOV (and IMG_1.AAE) are one photo. The scan
     leaves the clip out of the catalog and sets `photos.live`; `companions()` finds the clip and edit files, and every
     move, archive, put back, delete, hide and date rename takes them along (only with the last copy when HEIC and JPG
@@ -68,6 +68,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     puts its progress in the job for the bottom bar; token in the URL, phone page + `check` + streamed `upload`, nothing else; plus the whole-years routes
     `job`/`count`/`years`/`has`/`finished` for the Hand-Down Drive iPhone shortcut, see `docs/phone-shortcut.md`, and
     Android's whole-folder pick on the phone page)
+  * `originals.py` did the iPhone send originals or the picker's smaller copies? Judged from the file (JPG/H.264 signed by an
+    iPhone that saves HEIC/HEVC); the phone page asks (`looks` route) before sending and holds the batch (phase `held`), always with
+    "Send these anyway" (Most Compatible cameras save JPG). Never put `image/heic` in the iPhone `accept` list (Safari converts JPGs)
   * `qr.py` QR code encoder (byte mode, versions 1–40) drawn as SVG, for the Wi-Fi import
   * `lucky.py` I'm feeling lucky: random live photo (by person, decade, favorites; skips recent, low priority last) with
     when/ages/place, the Lucky page's options, and A day from the past; read-only apart from the page's favorite heart
@@ -83,7 +86,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     the brand kit (icon, favicon, lockups, one-colour mark, share card) is `brand/` at the repo root, copied into the website by `website/tools/make_og.py`
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage hub `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),
     `people.js` the People page (face sorter, faces in the viewer, People details and map),
-    `suggest.js` search suggestions, `organize.js` Organize folders page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import from phone page, `vault.js` Hidden photos page and the hide/unlock dialogs, `home.js` On this day, `lucky.js` I'm feeling lucky (full-screen random photo, shuffle play) and A day from the past, `keys.js` shortcuts, `gallery.js` tile size, `videos.js` Videos tab
+    `suggest.js` search suggestions, `organize.js` Sort into folders page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import from phone page, `vault.js` Hidden photos page and the hide/unlock dialogs, `home.js` On this day, `lucky.js` I'm feeling lucky (full-screen random photo, shuffle play) and A day from the past, `keys.js` shortcuts, `gallery.js` tile size, `videos.js` Videos tab
 * `docs/claude-tags-format.md` the contract for nightly tagging runs.
 * `website/` the Hand-Down Drive marketing and purchase site (static `site/`, Python `backend/`, `dev_server.py` runs it
   locally with fake payments and email); `infra/` its AWS CDK stack. Separate from the app: they don't import
@@ -97,7 +100,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * File moves/renames are never done by the app directly: write a plan to `_PhotoLibrary/plans/`
   and apply it with a script that asks first and writes an undo file.
   The exceptions (asked for by the family): Import from phone (`phones.py`: only adds new files under the chosen
-  folder, never overwrites or deletes anything, never touches the phone), Manage › Organize folders (`reorganize.py`: the plan file is the
+  folder, never overwrites or deletes anything, never touches the phone), Manage › Sort into folders (`reorganize.py`: the plan file is the
   preview, the family confirms, an undo file is written as it goes and each run can be undone), archiving from the app (moves into `_PhotoLibrary/Archive` and
   back, after a confirmation, with `lineage.record` first) and deleting from the app. Only photos the family picked are
   deleted, after a confirmation, and they are removed for good (the family asked for this; they never used

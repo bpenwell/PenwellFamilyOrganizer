@@ -104,4 +104,6 @@ page shows "Get the Hand-Down Drive shortcut" with it.
 * Live Photos arrive as the still photo (the short clip needs the cable).
 * Shortcuts holds each file in memory while sending it, so very long 4K videos can make it stop. Run it
   again; that video can come by cable.
+* The shortcut can't promise originals: its steps have no format setting. The computer looks at each file
+  that arrives and says on both screens if they look like smaller JPG or H.264 copies (`originals.py`).
 * Photos only in iCloud ("Optimize iPhone Storage") are downloaded by the phone first, which is slower.

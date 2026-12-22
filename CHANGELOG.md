@@ -2,11 +2,35 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.15.0 — 2026-12-21
+
+The phone page now stops before an iPhone sends smaller copies instead of the originals. If the photos you picked came as JPG from an iPhone that normally saves HEIC (or videos as H.264 instead of HEVC), nothing is sent: the page explains how to set Options to Current and offers Choose again. The iPhone doesn't let a web page read or change that setting, so the check goes by the files themselves, and Send these anyway is there for cameras set to save JPG. The computer shows when a phone is waiting on this choice.
+
+- Picking JPG photos or screenshots on an iPhone no longer makes Safari convert them to HEIC on the way.
+- Photos sent by the whole-years shortcut are checked as they arrive, and the import page says if they look like smaller copies.
+
+Organize folders is now Sort into folders, with a simpler page and tidier folder names. Month folders are just "July" now instead of "2009-07 July" (or "07" if you like them in calendar order), and event folders read "July 4 Lake trip" inside their year. Photos and videos go into the same folders by default, and folders that were split apart, like "Lake trip" and "Lake trip videos", or a "Videos" folder inside a trip, are merged into one. Before anything moves you now see each new folder as a card with its photos.
+
+- Each layout shows a small folder tree that changes as you pick options, and the ⓘ hovers explain the rest.
+- New: group years into decades (1990s › 1994), and leave photos without a sure date where they are instead of putting them in "Date unknown".
+- If you already sorted with the old "2009-07 July" names, new photos keep going into those folders until you pick another month style. Pick "Every photo" under More options to rename the existing folders too, and Undo still puts everything back.
+- The less-used choices (main folder, which photos, dates in file names) are tucked under More options.
+
+The Everyone list on the People page now leaves out people who are in fewer than 10 photos, so it stays short in a big library. A line above the list says how many are hidden, and Show all people brings them back with one click. Nothing is deleted: hidden people keep their name, faces and photos, and search and the name boxes still know them. You can pick another number (5, 10, 20 or 50) or Everyone, and the choice is remembered on this computer.
+
+- Always listed: anyone with a relation, birth date or nicknames, anyone with faces to check, and people you just added, renamed or merged.
+- With 20 people or fewer, everyone is listed unless you pick a number.
+
 ## 2.14.1 — 2026-12-21
 
 The window for sorting faces that look alike now closes with an ✕ in the top right corner. Before, it had a Done button at the bottom right, which looked like it would save the faces you had selected, when it only closed the window. To name or move faces, use the buttons on the right, such as Name selected: each one saves straight away and says what it did. The ✕ stays in view while you scroll, and the Esc key closes the window too.
 
 - Closing with Esc now also refreshes the People page behind the window, as the button did.
+
+The first screen, where you pick a drive, no longer has a dark bar across the top. It also fits the window now, so there is no scrollbar when you open a drive and wait for it to load. The scanning screen had the same bar and scrollbar, and both are gone there too.
+
+- While a drive opens, the strip at the bottom says "Opening your photos" instead of "Saving".
+- With more drives than fit in the window, the page still scrolls.
 
 ## 2.14.0 — 2026-12-21
 

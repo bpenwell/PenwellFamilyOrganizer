@@ -87,8 +87,8 @@ def test_import_from_a_card_then_organize_these(page):
     assert page.locator(".org-folder").input_value() == "From phones/Sam's camera"
     page.click(".org-go")
     page.wait_for_selector(".org-apply")
-    assert "From phones/Sam's camera/2024-07/IMG_0001.JPG" in page.locator(".org-moves").inner_text()
-    assert "Pictures/" not in page.locator(".org-moves").inner_text()
+    assert "From phones/Sam's camera/2024-07/IMG_0001.JPG" in page.locator(".org-moves").text_content()
+    assert "Pictures/" not in page.locator(".org-moves").text_content()
     assert not page.errors, page.errors
 
 

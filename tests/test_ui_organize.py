@@ -1,4 +1,4 @@
-"""Browser test for Manage › Organize folders: pick a layout, preview, move, undo."""
+"""Browser test for Manage › Sort into folders: pick how folders look, preview, move, undo."""
 import os
 import threading
 
@@ -53,16 +53,20 @@ def page(env, monkeypatch):  # noqa: F811
 def test_organize_preview_move_and_undo(page, env):  # noqa: F811
     card = page.locator(".tool-card[data-tool=organize]")
     card.wait_for()
-    assert "Pick a folder layout" in card.inner_text()
+    assert "Sort into folders" in card.inner_text()
+    assert "Pick how folders look" in card.inner_text()
     card.click()
     page.wait_for_selector(".org-layout")
     assert page.locator(".org-layout").count() == 6
     page.click(".org-layout[data-layout=year]")
+    page.click(".org-more > summary")
     page.fill(".org-dest", "Family Photos")
     page.check("input[name=org-scope][value=all]")
     page.click(".org-go")
     page.wait_for_selector(".org-apply")
-    assert "Family Photos/2005/DSC0001.jpg" in page.locator(".org-moves").inner_text()
+    assert "Family Photos/2005/DSC0001.jpg" in page.locator(".org-moves").text_content()
+    assert page.locator(".org-fcard").count() >= 1  # a card per new folder, photos first
+    assert "2005" in page.locator(".org-folders").inner_text()
     assert os.path.exists(os.path.join(env, "Pictures", "2005 Lake Trip", "DSC0001.jpg"))  # preview moved nothing
     # changing an option drops the old preview
     page.click(".org-layout[data-layout=year_month]")
@@ -78,4 +82,41 @@ def test_organize_preview_move_and_undo(page, env):  # noqa: F811
     page.click(".modal .actions button.primary")
     page.wait_for_selector(".org-run :text('Undone')")
     assert os.path.exists(os.path.join(env, "Pictures", "2005 Lake Trip", "DSC0001.jpg"))
+    assert not page.errors, page.errors
+
+
+def test_organize_examples_follow_month_style_and_decades(page):
+    page.click(".tool-card[data-tool=organize]")
+    page.wait_for_selector(".org-layout")
+    ex = page.locator(".org-layout[data-layout=year_month] .org-example")
+    ev = page.locator(".org-layout[data-layout=year_event] .org-example")
+    yr = page.locator(".org-layout[data-layout=year] .org-example")
+    assert ex.get_attribute("data-path") == "2009/July/IMG_1234.jpg"
+    assert ev.get_attribute("data-path") == "2009/July 4 Lake trip/IMG_1234.jpg"
+    # the month style only shows for layouts with months
+    page.click(".org-layout[data-layout=year_month]")
+    assert page.locator(".org-months-row").is_visible()
+    page.click(".org-seg-opt:has(input[value=number])")
+    assert ex.get_attribute("data-path") == "2009/07/IMG_1234.jpg"
+    assert ev.get_attribute("data-path") == "2009/07-04 Lake trip/IMG_1234.jpg"
+    page.click(".org-seg-opt:has(input[value=legacy])")
+    assert ex.get_attribute("data-path") == "2009/2009-07 July/IMG_1234.jpg"
+    # decades add a level above the year
+    page.check(".org-decades")
+    assert ex.get_attribute("data-path") == "2000s/2009/2009-07 July/IMG_1234.jpg"
+    assert yr.get_attribute("data-path") == "2000s/2009/IMG_1234.jpg"
+    assert "2000s" in ex.inner_text()
+    person = page.locator(".org-layout[data-layout=person] .org-example").get_attribute("data-path")
+    assert person.index("2000s/2009") > 0
+    page.click(".org-layout[data-layout=year]")
+    assert not page.locator(".org-months-row").is_visible()
+    # photos and videos together by default, undated into "Date unknown"
+    assert page.locator(".org-together").is_checked()
+    assert page.locator("input[name=org-undated][value=folder]").is_checked()
+    sent = {}
+    page.on("request", lambda r: sent.update(r.post_data_json or {}) if r.url.endswith("/api/reorganize/preview") else None)
+    page.click(".org-go")
+    page.wait_for_selector(".org-apply, .org-none")
+    o = sent["options"]
+    assert o["months"] == "legacy" and o["decades"] is True and o["videos"] == "together" and o["undated"] == "folder"
     assert not page.errors, page.errors

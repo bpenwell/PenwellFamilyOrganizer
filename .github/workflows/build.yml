@@ -100,7 +100,9 @@ jobs:
         run: |
           $env:FAMILYPHOTOS_NO_BROWSER = "1"
           $p = Start-Process -FilePath "dist/HandDownDrive.exe" -ArgumentList "--port","8799" -PassThru
-          Start-Sleep -Seconds 8
+          # a busy runner can take longer than usual to unpack the exe, so wait until it answers (up to 90 seconds)
+          curl.exe -fsS -o NUL --retry 45 --retry-delay 2 --retry-connrefused http://127.0.0.1:8799/api/status
+          if ($LASTEXITCODE) { throw "the app never answered" }
           $r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8799/api/drives
           Write-Output $r.Content
           # face finding must work offline from the exe: OpenCV loads and the bundled models are found
@@ -114,7 +116,10 @@ jobs:
           $env:FAMILYPHOTOS_DATA = "$env:RUNNER_TEMP\fp-window"
           $env:FAMILYPHOTOS_NO_UPDATE_CHECK = "1"
           $p = Start-Process -FilePath "dist/HandDownDrive.exe" -ArgumentList "--port","8797" -PassThru
-          Start-Sleep -Seconds 20
+          # a busy runner can take longer than usual to unpack the exe, so wait until it answers (up to 90 seconds)
+          curl.exe -fsS -o NUL --retry 45 --retry-delay 2 --retry-connrefused http://127.0.0.1:8797/api/status
+          if ($LASTEXITCODE) { throw "the app never answered" }
+          Start-Sleep -Seconds 15   # time for the window to open, or to fail and say so in the log
           $r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8797/api/status
           Write-Output $r.Content.Substring(0, [Math]::Min(200, $r.Content.Length))
           $log = Get-Content "$env:FAMILYPHOTOS_DATA\family-photos.log" -Raw

@@ -70,6 +70,10 @@ def test_hero_suggestions_keyboard(home):
     # an empty box shows recent searches
     home.wait_for_selector(".hero-box .sg-box .sg-item.recent")
     assert "beach in 2005" in home.inner_text(".hero-box .sg-box")
+    # The page searches by itself 350 ms after the last key and replaces this box, list and all. On a slow computer
+    # that came before the list was up, so hold that search back: this test is about picking from the list.
+    home.evaluate("""() => { const real = window.setTimeout;
+      window.setTimeout = (fn, ms, ...rest) => real(fn, ms === 350 ? 60000 : ms, ...rest); }""")
     box.press_sequentially("Alex ba")
     item = home.locator(".hero-box .sg-item", has_text="Bar Harbor")
     item.wait_for()

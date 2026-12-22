@@ -1,14 +1,65 @@
 'use strict';
-/* Manage › Organize folders (reorganize.py): pick a folder layout, preview every move, then move the files
-   as a job with a progress bar. Nothing is copied or deleted, names never overwrite each other, and each
-   run can be undone from this page. */
+/* Manage › Sort into folders (reorganize.py; the internal key stays `organize`): pick how the folders should look,
+   fine-tune, preview every move with the photos in front, then move the files as a job with a progress bar.
+   Nothing is copied or deleted, names never overwrite each other, and each run can be undone from this page. */
 
 const ORG = { info: null, preview: null };
 
 window.organizeCardStatus = (m) => {
-  if (m.organize == null) return 'Pick a folder layout';
-  return m.organize ? `${plural(m.organize, 'new photo')} to file` : 'All filed';
+  if (m.organize == null) return 'Pick how folders look';
+  return m.organize ? `${plural(m.organize, 'new photo')} to sort` : 'All sorted';
 };
+
+const ORG_SAFETY = 'Files are only moved on this drive, never copied or deleted. You see every move before anything changes, '
+  + 'and Undo on this page puts each file back. Archived and hidden photos, documents and the _PhotoLibrary folder are never moved. '
+  + 'Editing files next to a photo (.xmp, .aae, RAW) move with it. Tags, people, events and stories stay linked.';
+
+// one plain line per layout; the longer rules (person, place) sit in a hover
+const ORG_LINES = {
+  year_month: 'A folder for each year, with the months inside.',
+  year_event: 'A folder for each day out or trip, named like in Events.',
+  year_folder: 'Into years, keeping the folder names you have.',
+  year: 'Just one folder for each year.',
+  person: 'A folder for each named person.',
+  place: 'A folder for each place tagged.',
+};
+const ORG_TIPS = { person: true, place: true, year_event: true };
+const ORG_MONTHS = [['name', 'July'], ['number', '07'], ['legacy', '2009-07 July']];
+const ORG_MONTH_LAYOUTS = ['year_month', 'year_event'];
+
+// The example folders of a layout, as a list of folder names (the file name is added when drawn). Worked out
+// here so the cards follow the month style and decades options as they change.
+function orgExample(layout, months, decades) {
+  const year = '2009';
+  const month = { name: 'July', number: '07', legacy: '2009-07 July' }[months] || 'July';
+  const day = { name: 'July 4 Lake trip', number: '07-04 Lake trip', legacy: '2009-07-04 Lake trip' }[months] || 'July 4 Lake trip';
+  const fromServer = () => {
+    const l = ((ORG.info && ORG.info.layouts) || []).find((x) => x.key === layout);
+    const parts = l && l.example ? l.example.split('/') : [];
+    return parts.length > 1 ? parts.slice(0, -1) : null;
+  };
+  let parts = {
+    year_month: [year, month],
+    year_event: [year, day],
+    year_folder: [year, 'Lake trip'],
+    year: [year],
+    person: fromServer() || ['Alex', year],
+    place: fromServer() || ['USA', 'Maine', year],
+  }[layout] || [year];
+  if (decades) {
+    const i = parts.indexOf(year);
+    if (i >= 0) parts = [...parts.slice(0, i), `${year.slice(0, 3)}0s`, ...parts.slice(i)];
+  }
+  return parts;
+}
+
+// a little folder tree: one line per level, indented, the photo at the bottom
+function orgMiniTree(parts) {
+  const path = [...parts, 'IMG_1234.jpg'].join('/');
+  return h('div', { class: 'org-example', 'data-path': path, title: path, 'aria-label': `For example ${path.replace(/\//g, ' › ')}` },
+    parts.map((p, i) => h('div', { class: 'org-tl', style: { '--lvl': i } }, h('span', { class: 'org-fic', 'aria-hidden': 'true' }), h('span', { class: 'org-tn' }, p))),
+    h('div', { class: 'org-tl org-tl-file', style: { '--lvl': parts.length } }, h('span', { class: 'org-pic', 'aria-hidden': 'true' }), h('span', { class: 'org-tn' }, 'IMG_1234.jpg')));
+}
 
 function orgRadio(name, value, checked, label, extra) {
   const id = `org-${name}-${value}`;
@@ -17,13 +68,19 @@ function orgRadio(name, value, checked, label, extra) {
     h('span', {}, label, extra || null));
 }
 
+function orgCheck(cls, checked, label, tip) {
+  return h('label', { class: 'org-opt check-line' }, h('input', { type: 'checkbox', class: cls, checked }), h('span', {}, label), tip ? infoTip(tip) : null);
+}
+
 window.organizePanel = async function organizePanel(box) {
   put(box, h('div', { class: 'muted small' }, 'Loading…'));
   const info = await guard(() => api('/api/reorganize'));
   if (!info) return;
   ORG.info = info;
-  const o = { ...info.options };
-  // "Organize these into folders" after an import from a phone: just the photos in that folder
+  ORG.preview = null;
+  const o = { months: 'name', decades: false, undated: 'folder', videos: 'together', names: 'keep', ...info.options };
+  if (!ORG_MONTHS.some(([k]) => k === o.months)) o.months = 'name';
+  // "Sort these into folders" after an import from a phone: just the photos in that folder
   const preset = window.ORG_PRESET;
   window.ORG_PRESET = null;
   if (preset && preset.folder) {
@@ -31,33 +88,75 @@ window.organizePanel = async function organizePanel(box) {
     o.folder = preset.folder;
     if (!info.folders.includes(preset.folder)) info.folders = [preset.folder, ...info.folders];
   }
-  const layoutCards = h('div', { class: 'org-layouts' }, info.layouts.map((l) => h('label', { class: 'org-layout', 'data-layout': l.key },
-    h('input', { type: 'radio', name: 'org-layout', value: l.key, checked: o.layout === l.key }),
-    h('span', { class: 'org-layout-text' },
-      h('b', {}, l.title), h('span', { class: 'small muted' }, l.blurb), h('code', { class: 'org-example small' }, l.example)))));
+
+  // -- step 1: the layouts, each as a small folder tree
+  const trees = {};
+  const layoutCards = h('div', { class: 'org-layouts', role: 'radiogroup', 'aria-label': 'How the folders look' }, info.layouts.map((l) => {
+    trees[l.key] = h('div', { class: 'org-tree-box' });
+    return h('label', { class: 'org-layout', 'data-layout': l.key },
+      h('span', { class: 'org-layout-head' },
+        h('input', { type: 'radio', name: 'org-layout', value: l.key, checked: o.layout === l.key }),
+        h('b', {}, l.title),
+        ORG_TIPS[l.key] && l.blurb ? infoTip(l.blurb) : null),
+      h('span', { class: 'small muted org-line' }, ORG_LINES[l.key] || l.blurb),
+      trees[l.key]);
+  }));
+
+  // -- step 2: fine-tune
+  const monthSeg = h('div', { class: 'org-seg', role: 'radiogroup', 'aria-label': 'Month folder names' },
+    ORG_MONTHS.map(([k, label]) => h('label', { class: 'org-seg-opt' },
+      h('input', { type: 'radio', name: 'org-months', value: k, checked: o.months === k }), h('span', {}, label))));
+  const monthRow = h('div', { class: 'org-opt org-months-row' },
+    h('span', { class: 'org-opt-label' }, 'Month folders'), monthSeg,
+    infoTip('How month folders are named. Windows sorts month names alphabetically (April before January); numbers keep them in calendar order. "2009-07 July" is the old style, with the year repeated.'));
+  const decades = orgCheck('org-decades', !!o.decades, 'Group years into decades (1990s › 1994)',
+    'Adds a folder for each decade above the years, so the top level stays short when you have many years.');
+  const together = orgCheck('org-together', o.videos !== 'separate', 'Keep photos and videos together',
+    'Videos go in the same folders as the photos from that day. Folders named like "Lake trip videos" are merged with "Lake trip". Untick to give videos their own Videos folder.');
+  const undated = h('div', { class: 'org-opt org-undated' },
+    h('span', { class: 'org-opt-label' }, 'Photos without a sure date', infoTip('Photos whose date the app can\'t be sure of. "Date unknown" keeps a folder named like the one they came from inside it, so you can find them again.')),
+    h('div', { class: 'org-inline' },
+      orgRadio('org-undated', 'folder', o.undated !== 'stay', 'Put them in "Date unknown"'),
+      orgRadio('org-undated', 'stay', o.undated === 'stay', 'Leave them where they are')));
+  const names = orgCheck('org-names', o.names === 'date', 'Start file names with the date',
+    'Adds the day the photo was taken in front of its name: 2009-07-04 IMG_1234.jpg. Handy when photos from several cameras end up in one folder.');
   const dest = h('input', { type: 'text', class: 'org-dest', value: o.dest, spellcheck: 'false', 'aria-label': 'Folder to put them in' });
   const folderPick = h('select', { class: 'org-folder', 'aria-label': 'Folder' },
     info.folders.map((f) => h('option', { value: f, selected: f === o.folder }, f)));
-  const scope = h('div', { class: 'org-scope' },
-    orgRadio('org-scope', 'outside', o.scope === 'outside', 'Only photos that aren\'t in that folder yet',
-      h('span', { class: 'small muted' }, ' (new photos; what\'s already filed stays put)')),
-    orgRadio('org-scope', 'all', o.scope === 'all', 'Every photo and video, including ones already filed'),
+  const scope = h('div', { class: 'org-scope', role: 'radiogroup', 'aria-label': 'Which photos' },
+    orgRadio('org-scope', 'outside', o.scope === 'outside', 'New ones that aren\'t in that folder yet'),
+    orgRadio('org-scope', 'all', o.scope === 'all', 'Every photo, re-sorting ones already filed'),
     info.folders.length ? orgRadio('org-scope', 'folder', o.scope === 'folder', 'Only the photos in ', folderPick) : null);
-  const videos = h('input', { type: 'checkbox', checked: o.videos === 'separate' });
-  const names = h('input', { type: 'checkbox', checked: o.names === 'date' });
-  const out = h('div', { class: 'org-preview' });
+  const more = h('details', { class: 'org-more', open: !!(preset && preset.folder) },
+    h('summary', {}, 'More options'),
+    h('label', { class: 'org-opt org-dest-row' }, h('span', { class: 'org-opt-label' }, 'Main folder'), dest,
+      infoTip('The folder at the top of this drive that everything goes into. It is made if it isn\'t there yet.')),
+    h('div', { class: 'org-opt org-scope-row' }, h('span', { class: 'org-opt-label' }, 'Which photos'), scope),
+    names);
+
+  const out = h('div', { class: 'org-preview', 'aria-live': 'polite' });
   const runsBox = h('div', { class: 'org-runs' });
 
+  const val = (name, dflt) => (box.querySelector(`input[name=${name}]:checked`) || {}).value || dflt;
   const options = () => ({
-    layout: (box.querySelector('input[name=org-layout]:checked') || {}).value || 'year_month',
+    layout: val('org-layout', 'year_month'),
     dest: dest.value,
-    scope: (box.querySelector('input[name=org-scope]:checked') || {}).value || 'outside',
+    scope: val('org-scope', 'outside'),
     folder: folderPick.value || '',
-    videos: videos.checked ? 'separate' : 'together',
-    names: names.checked ? 'date' : 'keep',
+    videos: box.querySelector('.org-together').checked ? 'together' : 'separate',
+    names: box.querySelector('.org-names').checked ? 'date' : 'keep',
+    months: val('org-months', 'name'),
+    decades: box.querySelector('.org-decades').checked,
+    undated: val('org-undated', 'folder'),
   });
+  const drawExamples = () => {
+    const op = options();
+    for (const [k, el] of Object.entries(trees)) put(el, orgMiniTree(orgExample(k, op.months, op.decades)));
+    monthRow.hidden = !ORG_MONTH_LAYOUTS.includes(op.layout);
+  };
   // a changed option makes the preview out of date
-  box.addEventListener('change', () => { if (ORG.preview) { ORG.preview = null; put(out, h('p', { class: 'small muted' }, 'Options changed. Preview again to see the moves.')); } });
+  const stale = () => { if (ORG.preview) { ORG.preview = null; put(out, h('p', { class: 'small muted org-stale' }, 'Options changed. Preview again to see the moves.')); } };
+  box.addEventListener('change', (e) => { if (e.target.closest('.org-runs')) return; drawExamples(); stale(); });
   dest.addEventListener('input', () => { if (ORG.preview) { ORG.preview = null; put(out); } });
 
   const previewBtn = h('button', { class: 'primary org-go', onclick: async (e) => {
@@ -65,43 +164,76 @@ window.organizePanel = async function organizePanel(box) {
     if (!p) return;
     ORG.preview = p;
     showPreview(out, p, () => window.organizePanel(box));
+    out.scrollIntoView({ block: 'start', behavior: 'smooth' });
   } }, 'Preview the moves');
 
+  const step = (n, title, ...kids) => h('section', { class: 'org-step' }, h('h3', { class: 'org-step-h' }, h('span', { class: 'org-num', 'aria-hidden': 'true' }, n), title), ...kids);
   put(box,
-    h('p', {}, 'Move your photos and videos into one tidy folder layout, now and whenever you add new ones. ',
-      'You see every move before anything changes. Files are only moved on this drive, never copied or deleted, and you can undo it here.'),
-    info.cant ? h('p', { class: 'org-cant' }, info.cant, ' You can still preview a layout.') : null,
+    h('p', { class: 'org-lead' }, 'Put all your photos and videos into one tidy set of folders. You see every move first.', infoTip(ORG_SAFETY)),
+    info.cant ? h('p', { class: 'org-cant' }, info.cant, ' You can still preview.') : null,
     info.busy ? h('p', { class: 'org-cant' }, info.busy) : null,
-    preset && preset.folder ? h('p', { class: 'org-waiting org-preset' }, `Only the photos you just imported (in ${preset.folder}) are picked. Pick a layout and press Preview the moves.`) : null,
-    !info.first_time && info.waiting ? h('p', { class: 'org-waiting' },
-      `${plural(info.waiting, 'photo or video', 'photos and videos')} ${info.waiting === 1 ? 'is' : 'are'} outside ${info.options.dest} since you last organized. Preview to file ${info.waiting === 1 ? 'it' : 'them'} the same way.`) : null,
-    h('h3', {}, '1. Pick a layout'),
-    layoutCards,
-    h('h3', {}, '2. Where and which'),
-    h('label', { class: 'org-dest-row' }, h('span', {}, 'Put them in the folder '), dest, h('span', { class: 'small muted' }, ' at the top of this drive')),
-    scope,
-    h('label', { class: 'check-line' }, videos, ' Put videos in their own Videos folder'),
-    h('label', { class: 'check-line' }, names, ' Start file names with the date they were taken (2009-07-04 IMG_1234.jpg)'),
-    h('p', { class: 'small muted' }, 'Photos without a sure date go to "Date unknown", inside a folder named like the one they came from. ',
-      'Archived and hidden photos, documents and the _PhotoLibrary folder are never moved. Editing files next to a photo (.xmp, .aae, RAW) move with it.'),
-    h('div', { class: 'row' }, previewBtn),
-    out,
+    preset && preset.folder ? h('p', { class: 'org-waiting org-preset' }, h('b', {}, 'Just imported: '), `only the photos in ${preset.folder} are picked. Choose how folders look and press Preview the moves.`) : null,
+    !info.first_time && info.waiting ? h('p', { class: 'org-waiting' }, h('b', {}, `${plural(info.waiting, 'new photo or video', 'new photos and videos')}`),
+      ` since you last sorted. Preview to put ${info.waiting === 1 ? 'it' : 'them'} in the same folders.`) : null,
+    step(1, 'How should your folders look?', layoutCards),
+    step(2, 'Fine-tune', h('div', { class: 'org-opts' }, monthRow, decades, together, undated, more)),
+    step(3, 'Check the moves', h('div', { class: 'row' }, previewBtn, h('span', { class: 'small muted' }, 'Nothing moves until you say so.')), out),
     runsBox);
+  drawExamples();
   drawRuns(runsBox, info.runs, () => window.organizePanel(box));
   if (info.job && ['working', 'paused', 'waiting', 'stopping'].includes(info.job.state)) orgProgress(info.job.undo, () => window.organizePanel(box));
 };
 
-function orgTree(tree) {
-  return h('ul', { class: 'org-tree' }, tree.slice(0, 200).map((t) => t.children.length
-    ? h('li', {}, h('details', {}, h('summary', {}, h('b', {}, t.name), h('span', { class: 'muted small' }, ` ${t.count.toLocaleString()}`)),
-      h('ul', {}, t.children.slice(0, 200).map((c) => h('li', {}, c.name, h('span', { class: 'muted small' }, ` ${c.count.toLocaleString()}`))))))
-    : h('li', {}, h('b', {}, t.name), h('span', { class: 'muted small' }, ` ${t.count.toLocaleString()}`))));
+// thumbnails for each new folder: from the server when it sends them, otherwise from the first moves
+function orgThumbs(p) {
+  const dest = p.options.dest.toLowerCase() + '/';
+  const top = new Map();
+  for (const m of p.moves) {
+    if (!m.thumb) continue;
+    const rel = m.to.toLowerCase().startsWith(dest) ? m.to.slice(dest.length) : m.to;
+    const parts = rel.split('/').slice(0, -1);
+    const k1 = parts[0] || '(top)';
+    const t = top.get(k1) || { thumbs: [], kids: new Map() };
+    top.set(k1, t);
+    if (m.thumb && t.thumbs.length < 4) t.thumbs.push({ id: m.id, thumb: m.thumb });
+    if (parts[1]) {
+      const c = t.kids.get(parts[1]) || [];
+      t.kids.set(parts[1], c);
+      if (c.length < 3) c.push({ id: m.id, thumb: m.thumb });
+    }
+  }
+  return top;
+}
+
+const orgImg = (t) => h('img', { src: thumbSrc(t.id, t.thumb), alt: '', loading: 'lazy', onerror: (e) => e.currentTarget.remove() });
+
+function orgFolders(p) {
+  const known = orgThumbs(p);
+  const MAX = 120;
+  const cards = p.tree.slice(0, MAX).map((t) => {
+    const k = known.get(t.name) || { thumbs: [], kids: new Map() };
+    const thumbs = (t.thumbs && t.thumbs.length ? t.thumbs : k.thumbs).filter((x) => x.thumb).slice(0, 4);
+    const kids = t.children || [];
+    const kidRow = (c) => {
+      const ct = (c.thumbs && c.thumbs.length ? c.thumbs : k.kids.get(c.name) || []).filter((x) => x.thumb).slice(0, 3);
+      return h('li', { class: 'org-sub' }, h('span', { class: 'org-fic', 'aria-hidden': 'true' }), h('span', { class: 'org-sub-name', title: c.name }, c.name),
+        h('span', { class: 'muted small org-n' }, c.count.toLocaleString()), h('span', { class: 'org-sub-thumbs' }, ct.map(orgImg)));
+    };
+    return h('div', { class: 'org-fcard' },
+      h('div', { class: `org-fthumbs n${thumbs.length}` }, thumbs.length ? thumbs.map(orgImg) : h('span', { class: 'org-fic big', 'aria-hidden': 'true' })),
+      h('div', { class: 'org-fhead' }, h('span', { class: 'org-fic', 'aria-hidden': 'true' }), h('b', { class: 'org-fname', title: t.name }, t.name),
+        h('span', { class: 'muted small org-n' }, plural(t.count, 'file'))),
+      kids.length ? h('ul', { class: 'org-subs' }, kids.slice(0, 6).map(kidRow),
+        kids.length > 6 ? h('li', {}, h('details', {}, h('summary', { class: 'small' }, `${kids.length - 6} more folders`), h('ul', { class: 'org-subs' }, kids.slice(6, 300).map(kidRow)))) : null) : null);
+  });
+  return h('div', { class: 'org-folders' }, cards,
+    p.tree.length > MAX ? h('p', { class: 'small muted' }, `…and ${(p.tree.length - MAX).toLocaleString()} more folders.`) : null);
 }
 
 function showPreview(out, p, reload) {
   if (!p.count) {
     put(out, h('p', { class: 'org-none' }, p.considered
-      ? `All ${plural(p.considered, 'photo')} are where this layout puts them already. Nothing to move.`
+      ? `All ${plural(p.considered, 'photo')} are where these folders put them already. Nothing to move.`
       : 'No photos to move with these options.'));
     return;
   }
@@ -111,20 +243,27 @@ function showPreview(out, p, reload) {
     h('div', { class: 'org-move-text' },
       h('div', { class: 'small muted org-from', title: m.from }, m.from),
       h('div', { class: 'org-to', title: m.to }, '→ ', m.to)))));
+  const one = (n, a, b) => (n === 1 ? a : b);
+  const notes = [
+    p.left_undated ? h('li', {}, `${plural(p.left_undated, 'photo')} without a sure date stay${one(p.left_undated, 's', '')} where ${one(p.left_undated, 'it is', 'they are')}.`) : null,
+    p.renamed ? h('li', {}, `${plural(p.renamed, 'file')} would land on a name that's taken, so ${one(p.renamed, 'it gets', 'they get')} " (2)" added. Nothing is ever overwritten.`) : null,
+    p.sidecars ? h('li', {}, `${plural(p.sidecars, 'editing file')} (.xmp, .aae, RAW) move${one(p.sidecars, 's', '')} along with ${one(p.sidecars, 'its photo', 'their photos')}.`) : null,
+    p.skipped_count ? h('li', {}, `${plural(p.skipped_count, 'file')} stay${one(p.skipped_count, 's', '')} where ${one(p.skipped_count, 'it is', 'they are')}: ${p.skipped[0].why}`) : null,
+  ].filter(Boolean);
+  const action = p.cant ? h('p', { class: 'org-cant' }, p.cant) : h('div', { class: 'row org-actions' },
+    h('button', { class: 'primary org-apply', onclick: () => confirmMoves(p, reload) }, `Move ${plural(p.count, 'file')}…`),
+    h('span', { class: 'small muted' }, 'You can undo it here afterwards.'));
   put(out,
-    h('h3', {}, '3. Check the moves'),
-    h('p', { class: 'org-sum' }, `${plural(p.count, 'file')} move into ${plural(p.folders, 'folder')} inside ${dest}`,
-      p.unchanged ? `; ${p.unchanged.toLocaleString()} ${p.unchanged === 1 ? 'is' : 'are'} in the right place already` : '', '.'),
-    h('ul', { class: 'small' },
-      p.renamed ? h('li', {}, `${plural(p.renamed, 'file')} would land on a name that's taken, so ${p.renamed === 1 ? 'it gets' : 'they get'} " (2)" added. Nothing is ever overwritten.`) : null,
-      p.sidecars ? h('li', {}, `${plural(p.sidecars, 'editing file')} (.xmp, .aae, RAW) move${p.sidecars === 1 ? 's' : ''} along with ${p.sidecars === 1 ? 'its photo' : 'their photos'}.`) : null,
-      p.skipped_count ? h('li', {}, `${plural(p.skipped_count, 'file')} stay${p.skipped_count === 1 ? 's' : ''} where ${p.skipped_count === 1 ? 'it is' : 'they are'}: ${p.skipped[0].why}`) : null,
-      h('li', {}, 'Tags, people, events, stories and duplicates stay linked. Folders left empty are removed.')),
-    h('div', { class: 'org-cols' },
-      h('div', {}, h('h4', {}, `New folders in ${dest}`), orgTree(p.tree)),
-      h('div', {}, h('h4', {}, p.count > p.moves.length ? `The first ${p.moves.length.toLocaleString()} moves` : 'Every move'), list)),
-    p.cant ? h('p', { class: 'org-cant' }, p.cant) : h('div', { class: 'row' },
-      h('button', { class: 'primary org-apply', onclick: () => confirmMoves(p, reload) }, `Move ${plural(p.count, 'file')}…`)));
+    h('p', { class: 'org-sum' }, h('b', {}, `${plural(p.count, 'file')} move into ${plural(p.folders, 'folder')}`), ` inside ${dest}`,
+      p.unchanged ? `; ${p.unchanged.toLocaleString()} ${one(p.unchanged, 'is', 'are')} in the right place already` : '', '.',
+      infoTip('Tags, people, events, stories and duplicates stay linked. Folders left empty are removed.')),
+    notes.length ? h('ul', { class: 'small org-notes' }, notes) : null,
+    action,
+    orgFolders(p),
+    h('details', { class: 'org-all' },
+      h('summary', {}, p.count > p.moves.length ? `See the first ${p.moves.length.toLocaleString()} moves` : 'See every move'), list),
+    p.count > 12 && !p.cant ? h('div', { class: 'row org-actions' },
+      h('button', { class: 'primary', onclick: () => confirmMoves(p, reload) }, `Move ${plural(p.count, 'file')}…`)) : null);
 }
 
 function confirmMoves(p, reload) {
@@ -143,7 +282,7 @@ function confirmMoves(p, reload) {
 function drawRuns(el, runs, reload) {
   const live = runs.filter((r) => r.moved);
   if (!live.length) { put(el); return; }
-  put(el, h('h3', {}, 'Earlier reorganizing'), live.map((r) => h('div', { class: 'org-run' },
+  put(el, h('h3', {}, 'Earlier sorting', infoTip('Each time you moved files here. Undo puts that run\'s files back in the folders they came from.')), live.map((r) => h('div', { class: 'org-run' },
     h('b', {}, fmtDate(r.made, true)),
     h('span', { class: 'muted small' }, ` ${r.layout} into ${r.dest} · ${plural(r.moved, 'file')} moved`),
     h('span', { class: 'spacer' }),

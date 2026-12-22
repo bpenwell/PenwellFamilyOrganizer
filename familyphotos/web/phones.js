@@ -1,7 +1,7 @@
 'use strict';
 /* Import from phone (phones.py): copy new photos and videos off an iPhone, Android phone, camera or memory card,
    by cable or over Wi-Fi. Only what isn't in the library yet is copied, nothing is deleted from the phone, and
-   afterwards the new photos can be filed with Organize folders. */
+   afterwards the new photos can be filed with Sort into folders. */
 
 const PH = { mode: null, tab: null, source: null, timer: null, wifiTimer: null, seq: 0, info: null, unfocus: new Set(),
   running: new Set(), told: { url: '', added: 0 }, wifiDone: '' };
@@ -79,7 +79,7 @@ function phSee(folder) {
   if (q) q.value = '';
   renderView();
 }
-// Organize folders with only these photos picked
+// Sort into folders with only these photos picked
 function phOrganize(folder) {
   phStop();
   window.ORG_PRESET = { scope: 'folder', folder };
@@ -297,7 +297,7 @@ async function phPreview(el, sourceId, box, refresh) {
     h('details', { class: 'ph-where-box' }, h('summary', {}, 'Where they go: ', where),
       h('label', { class: 'ph-row' }, h('span', {}, 'Folder at the top of the drive'), dest),
       h('label', { class: 'ph-row' }, h('span', {}, 'Folder for this phone'), name),
-      h('p', { class: 'small muted' }, 'Inside, one folder per month the photos were taken. Live Photos keep their video and editing files next to them. Nothing is ever overwritten. After copying you can file them into your own folders with Organize folders.')),
+      h('p', { class: 'small muted' }, 'Inside, one folder per month the photos were taken. Live Photos keep their video and editing files next to them. Nothing is ever overwritten. After copying you can file them into your own folders with Sort into folders.')),
     h('div', { class: 'row' }, go));
 }
 
@@ -372,17 +372,17 @@ function phDone(st, box) {
       h('p', { class: 'small muted' }, 'Press Import again to try these; what was copied isn\'t copied twice.')) : null,
     h('div', { class: 'row' },
       st.added ? h('button', { class: 'primary ph-see', disabled: !!st.adding, onclick: () => phSee(folder) }, 'See them') : null,
-      st.added ? h('button', { class: 'ph-organize', disabled: !!st.adding, onclick: () => phOrganize(folder) }, 'Organize these into folders') : null,
+      st.added ? h('button', { class: 'ph-organize', disabled: !!st.adding, onclick: () => phOrganize(folder) }, 'Sort these into folders') : null,
       h('button', { class: 'link', onclick: () => { PH.dismissed = true; window.phonesPanel(box); } }, 'Import more')),
-    st.adding ? h('p', { class: 'small muted ph-adding' }, h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), 'Adding them to your library… See them and Organize work in a moment.') : null);
+    st.adding ? h('p', { class: 'small muted ph-adding' }, h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), 'Adding them to your library… See them and Sort these into folders work in a moment.') : null);
   return card;
 }
 
 // ---------------------------------------------------------------- over Wi-Fi
 const phSecs = (s) => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : s >= 90 ? `${Math.round(s / 60)} min` : `${Math.max(1, Math.round(s))} seconds`;
 
-const PH_BUSY = ['choosing', 'preparing', 'checking', 'sending'];
-const PH_STEP = { choosing: 0, preparing: 1, checking: 2, sending: 2 };  // the step of the Wi-Fi workflow each is on
+const PH_BUSY = ['choosing', 'preparing', 'checking', 'held', 'sending'];
+const PH_STEP = { choosing: 0, preparing: 1, checking: 2, held: 0, sending: 2 };  // the step of the Wi-Fi workflow each is on
 
 // what one phone says it is doing (its page reports it every second or so while it works)
 function phWifiPhone(p, w) {
@@ -392,6 +392,10 @@ function phWifiPhone(p, w) {
   if (p.phase === 'choosing') {
     return card('ph-phone-big', phPatient(`${who} is choosing photos…`, '',
       h('p', {}, 'Pick the photos and videos on the phone, then tap Add. This page follows along.')));
+  }
+  if (p.phase === 'held') {
+    return card('ph-warn', h('b', {}, `${who} picked ${p.total.toLocaleString()}, but they look like smaller copies, not the originals.`),
+      h('div', { class: 'small' }, 'Nothing was sent yet. On the phone, tap Choose again and set Options to Current in the photo picker, or send them as they are.'));
   }
   if (p.phase === 'preparing') {
     return card('ph-phone-big', phPatient(`${who} is getting the photos ready to send`, `${phSecs(p.for_s)} so far`,
@@ -486,7 +490,7 @@ async function phWifi(body, box, info) {
     const draw = (w) => put(body, phDone({ phase: 'done', added: w.added, dupes: w.dupes, errors: w.errors || [], folder: w.folder, adding: w.adding }, box));
     draw(r);
     const seq2 = PH.seq;
-    const wait = async () => {  // See them / Organize wait for the scan of what came in
+    const wait = async () => {  // See them / Sort into folders wait for the scan of what came in
       if (seq2 !== PH.seq || !body.isConnected) return;
       const w = await api('/api/phones/wifi').catch(() => null);
       if (seq2 !== PH.seq || !body.isConnected) return;
@@ -509,7 +513,7 @@ async function phWifi(body, box, info) {
           h('li', {}, 'Open the phone\'s Camera and point it at the code. Tap the link that pops up.'),
           h('li', {}, 'On the page that opens, tap ', h('b', {}, 'Choose photos and videos'), ' and pick them. Keep that page open until it says Done.')),
         h('details', { class: 'ph-tip' }, h('summary', {}, 'iPhone: send the originals'),
-          h('p', { class: 'small' }, 'In the photo picker, tap Options at the top and choose Current. Otherwise the iPhone sends smaller JPG copies and squeezes videos. Live Photos arrive as the still photo; for the whole Live Photo, use the cable.')),
+          h('p', { class: 'small' }, 'In the photo picker, tap Options and choose Current. Otherwise the iPhone sends smaller JPG copies and squeezes videos. The phone page checks what was picked and stops to ask before sending copies. It can\'t see the setting itself, so a camera set to save JPG (Settings › Camera › Formats › Most Compatible) is asked too. Live Photos arrive as the still photo; for the whole Live Photo, use the cable.')),
         h('details', { class: 'ph-tip' }, h('summary', {}, 'Send whole years'),
           h('p', { class: 'small' }, 'On the phone page, tick the years to send instead of picking photos one by one. iPhone does this with the free Hand-Down Drive shortcut; Android picks the Camera folder.')),
         h('details', { class: 'ph-tip ph-build' }, h('summary', {}, 'Build the iPhone shortcut'), phShortcutSteps()),
@@ -559,6 +563,7 @@ async function phWifi(body, box, info) {
           h('li', {}, 'In Windows Settings › Network & internet › Wi-Fi, set this network to Private network.'))) : null,
       !w.private ? h('div', { class: 'ph-warn small' }, 'This computer\'s address doesn\'t look like a home network. Wi-Fi import works on home Wi-Fi, not on public or office networks.') : null);
     const yp = w.years && w.years.plan;
+    if (yp && yp.copies) add(status, h('div', { class: 'ph-warn small ph-copies' }, `${plural(yp.copies, 'file', 'files')} from the shortcut look like smaller JPG or H.264 copies, not the originals. If the iPhone's camera is set to Most Compatible, they are the originals. Otherwise import those years by cable.`));
     // a Shortcut run shows as a phone card (phone_state, session "shortcut"); before that, what it counted
     put(years, w.years && w.years.counts && w.years.counts.length && !yp ? h('div', { class: 'small muted ph-years' }, `The phone counted ${w.years.counts.reduce((a, r) => a + r.count, 0).toLocaleString()} photos and videos in ${plural(w.years.counts.length, 'year', 'years')}. Waiting for years to be picked on the phone…`) : null);
     const rows = w.received || [];
