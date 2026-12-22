@@ -9,4 +9,6 @@ Search understands more of what you type: "July 2005", "July 4 2005" and "summer
 - Crop: drag across the photo to draw the box around the part to keep.
 - I'm feeling lucky no longer gets stuck on "No photos fit" when an old choice matches nothing here.
 - The ⓘ notes open where there is room, and the shortcuts list opens at its top.
+- Suggestions while you search no longer repeat a word, and opening someone's photos starts at the top of the page.
+- The header keeps all its buttons in view while something is copying.
 - Times read like 3:45 PM, and an empty drive says what to do next.

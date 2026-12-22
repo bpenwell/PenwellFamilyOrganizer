@@ -5,7 +5,7 @@
 A portable photo viewer and organizer that lives on each family photo drive: the family's shelf of albums,
 one drive at a time. (It was called *Family Photos* up to version 1.9.)
 Plug in a drive, double-click **HandDownDrive.exe**, pick the drive, and browse by year,
-person, place, event, activity or thing. No install, no account, nothing uploaded.
+person, place, event, activity or thing. No install and no account.
 
 * **Any drive.** On start it lists every connected drive and opens the one you pick. The last one
   you used is offered first.
@@ -27,7 +27,7 @@ person, place, event, activity or thing. No install, no account, nothing uploade
 * **Documents too.** PDFs, letters, Word and text files are cataloged alongside photos, dated and
   taggable; PDFs and text open right in the viewer.
 * **Name faces once.** On the People tab, **Find faces** looks for faces in every photo (on this
-  computer, nothing uploaded) and groups the ones that look alike. Click away any face that doesn't
+  computer) and groups the ones that look alike. Click away any face that doesn't
   belong, type a name, and that person is found in the rest of your photos and tagged, so searching
   their name finds them. Close calls wait under *Check faces* for a yes or no; anything you correct
   stays corrected. New photos are checked after each scan.

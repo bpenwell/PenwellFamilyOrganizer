@@ -2265,6 +2265,16 @@ def _suggest_vocab(lib: Library) -> list[dict]:
     return list(terms.values())
 
 
+def _without_overlap(head: str, label: str) -> str:
+    """The words typed before a suggestion, less the ones the suggestion starts with ("Grandpa" + "Grandpa Walt")."""
+    words = head.split()
+    starts = search._norm(label).split()
+    for k in range(min(len(words), len(starts)), 0, -1):
+        if [search._norm(w) for w in words[-k:]] == starts[:k]:
+            return " ".join(words[:-k])
+    return head
+
+
 def suggest_terms(lib: Library, q: str, limit: int = 8) -> list[dict]:
     """Complete the word (or words) being typed: "Alex bas" -> "Alex baseball". Ranked by photo count."""
     if not q.strip() or q[-1].isspace():
@@ -2294,7 +2304,7 @@ def suggest_terms(lib: Library, q: str, limit: int = 8) -> list[dict]:
             found.append((best, -t["count"], t["label"].lower(), t))
         found.sort(key=lambda x: x[:3])
         for _, _, _, t in found:
-            query = (head + " " + t["label"]).strip()
+            query = (_without_overlap(head, t["label"]) + " " + t["label"]).strip()
             if query.lower() in seen or search._norm(query) == search._norm(q):
                 continue
             seen.add(query.lower())

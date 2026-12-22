@@ -35,6 +35,10 @@ def test_suggest_terms(lib):  # noqa: F811
     assert ("2005", "Year", 5) in [(x["label"], x["kind"], x["count"]) for x in y]
     assert s(lib, "") == [] and s(lib, "Alex ") == [] and s(lib, "Alex") == []
     assert len(s(lib, "2")) <= 8
+    # a suggestion that starts with the words before it doesn't repeat them
+    assert srv_mod._without_overlap("Grandpa", "Grandpa Walt") == ""
+    assert srv_mod._without_overlap("Alex at", "At the lake 1994") == "Alex"
+    assert srv_mod._without_overlap("Alex", "beach") == "Alex"
 
 
 @pytest.fixture()

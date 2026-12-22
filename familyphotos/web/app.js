@@ -761,7 +761,9 @@ async function jobsPill() {
     // an import from a phone comes first: someone is holding that phone
     const main = live.find((j) => PHONE_JOBS.includes(j.key)) || live.find((j) => j.state === 'working') || live[0];
     const pct = main.total ? Math.round((main.done / main.total) * 100) : null;
-    el.textContent = paused ? '⏸ Paused' : [live.length === 1 ? main.label : `${live.length} tasks`, pct != null ? `${pct}%` : ''].filter(Boolean).join(' · ');
+    // the label shortens when the header is narrow; the percent always shows
+    if (paused) el.textContent = '⏸ Paused';
+    else put(el, h('span', { class: 'jp-label' }, live.length === 1 ? main.label : `${live.length} tasks`), pct != null ? h('span', {}, `\u00a0· ${pct}%`) : null);
     el.title = live.map((j) => `${j.label}: ${JOB_STATE[j.state] || jobCounts(j)} ${j.state === 'working' ? fmtEta(j.eta_seconds) : ''}`).join('\n');
     el.classList.toggle('paused', paused);
     WORK.job = { label: main.label, done: main.done, total: main.total, eta_seconds: main.state === 'working' ? main.eta_seconds : null, state: paused || (PHONE_JOBS.includes(main.key) && main.state === 'paused') ? 'paused' : main.state, count: live.length,

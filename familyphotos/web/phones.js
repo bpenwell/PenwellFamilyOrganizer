@@ -725,7 +725,10 @@ async function phWifi(body, box, info) {
   let st = info.wifi;
   if (!st || !st.on || (st.net === 'changed' && !st.phone_seen)) {
     try { st = await start(); } catch (e) {
-      if (el.isConnected) {
+      if (el.isConnected && e.status === 402) {  // the key dialog is already open; nothing went wrong here
+        put(el, h('div', { class: 'ph-needs-key' }, h('p', {}, 'Importing from a phone needs a product key.'),
+          h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => window.phonesPanel(box) }, 'Enter a key'))));
+      } else if (el.isConnected) {
         put(el, h('div', { class: 'ph-warn ph-nostart', role: 'alert' }, h('b', {}, 'Wi-Fi import couldn\'t start'), h('p', {}, e.message),
           h('div', { class: 'row' }, h('button', { class: 'primary ph-retry', onclick: () => window.phonesPanel(box) }, 'Try again'),
             h('button', { class: 'link small', onclick: useCable }, 'Use a cable instead'))));

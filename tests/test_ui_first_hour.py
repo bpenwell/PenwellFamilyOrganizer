@@ -56,7 +56,7 @@ def test_drive_pulled_out(page, env):  # noqa: F811
         assert len(calls) <= 3, len(calls)  # asked again and again as fast as it could
         page.goto(page.url.split("#")[0])
         page.reload()
-        page.wait_for_selector("#drives:has-text('No drives found')")
+        page.wait_for_selector('#drives:has-text("isn\'t plugged in")')
     finally:
         os.rename(env + "-gone", env)
 

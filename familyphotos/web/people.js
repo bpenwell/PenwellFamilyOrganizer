@@ -39,7 +39,7 @@ const namedMessage = (r) => `Named ${plural(r.named, 'face')} ${r.name}. ${r.nam
 // The People page keeps its place when it redraws after a change: how many groups were shown, which lists were open.
 // `saving`: groups already named or set aside, waiting for their turn to be saved.
 const PEOPLE_UI = { shown: 0, piles: new Map(), saving: new Set(), everyone: false };
-const refreshPeople = (v) => keepScroll(() => viewPeople(v));
+const refreshPeople = (v) => keepScroll(() => viewPeople(v)).then((r) => { if (window.refreshGuide) window.refreshGuide(); return r; });  // and the "to name" count above
 
 // Open the photo a face is in. From a dialog, the photo opens on top of it (Esc or ✕ comes back to the dialog,
 // with everything you picked still picked), and the face is outlined.
@@ -800,7 +800,7 @@ async function viewPeople(v) {
     const tr = h('tr', { 'data-person': p.name },
       h('td', { class: 'avatar' }, f && f.face_id ? h('img', { src: `/face/${f.face_id}`, alt: '' }) : h('span', { class: 'noface' }, p.name.slice(0, 1).toUpperCase())),
       h('td', {}, rn, p.relation ? h('div', { class: 'small muted' }, p.relation) : null),
-      h('td', {}, h('button', { class: 'link', onclick: () => { resetFilterOnly(); S.q = p.name; S.view = 'photos'; showLibrary(); } }, plural(p.n, 'photo'))),
+      h('td', {}, h('button', { class: 'link', onclick: () => { resetFilterOnly(); S.q = p.name; S.view = 'photos'; window.scrollTo(0, 0); showLibrary(); } }, plural(p.n, 'photo'))),
       h('td', {}, f ? h('button', { class: f.suggested ? '' : 'link', title: `See, check and move ${p.name}'s faces`, onclick: () => personDialog(p, v) },
         f.suggested ? `Check ${plural(f.suggested, 'face')}` : plural(f.confirmed + f.auto, 'face')) : h('span', { class: 'muted small' }, '—')),
       h('td', {}, bd), h('td', {}, al),

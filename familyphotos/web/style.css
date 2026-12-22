@@ -380,6 +380,9 @@ main.manage-tool { max-width: none; }
 
 /* background work */
 .jobs-pill { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--chip); color: var(--accent); border: 1px solid var(--line); white-space: nowrap; }
+.jobs-pill:not([hidden]) { display: inline-flex; align-items: center; }
+.jobs-pill .jp-label { max-width: 16em; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1400px) { .jobs-pill .jp-label { max-width: 7em; } }
 .jobs-pill.paused { color: var(--muted); background: transparent; }
 .job { padding: 10px 0; border-top: 1px solid var(--line); }
 .job:first-of-type { border-top: none; }
