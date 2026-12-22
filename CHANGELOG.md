@@ -2,6 +2,14 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.20.0 — 2026-12-22
+
+Hand down a copy now checks its own work. When everything is copied, the app goes over every file on the new drive and compares it with yours. If one doesn't match, it's copied again. If it still doesn't match, the app leaves that file out, names it, and suggests using another drive.
+
+- While it checks, the page says so and counts the files, and you can pause or stop as before.
+- When it's done, the page says how many files were compared.
+- A file that was already on the other drive is still never changed, even when it only looks the same as yours.
+
 ## 2.19.1 — 2026-12-22
 
 Entering a product key is easier and kinder. Paste it straight from the email, even the whole message, and the app finds the key and says clearly if part of it is missing. Without a key, Manage tells you once, at the top, what the free Viewer does and where to get a key, and opening a page to look around never asks for one. When the drive is full, locked or unplugged, messages now say exactly that and what to do.
