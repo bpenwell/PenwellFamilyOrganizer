@@ -13,7 +13,7 @@ from .test_app import env, lib, scan  # noqa: F401  (fixtures and helper)
 
 def _set_dates(lib, dates):
     c = lib.conn()
-    ids = [r[0] for r in c.execute("SELECT id FROM photos WHERE status!='missing' ORDER BY id LIMIT ?", (len(dates),))]
+    ids = [r[0] for r in c.execute("SELECT id FROM photos WHERE status!='missing' AND thumb IS NOT NULL ORDER BY id LIMIT ?", (len(dates),))]
     for pid, (d, src) in zip(ids, dates):
         c.execute("UPDATE photos SET taken_at=?, date_source=? WHERE id=?", (d, src, pid))
     c.commit()

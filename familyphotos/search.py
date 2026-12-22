@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from datetime import date
 
 from .catalog import Library
@@ -69,8 +70,14 @@ def closest(word: str, names) -> str | None:
 
 
 def _norm(s: str) -> str:
-    s = s.lower().replace("-", "").replace("\u2019", "'")
-    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9' ]+", " ", s)).strip()
+    s = unicodedata.normalize("NFC", s).lower().replace("-", "").replace("\u2019", "'")
+    # letters of any language stay ("Zoë", "été"); an apostrophe on its own is no word
+    return " ".join(w for w in re.sub(r"[^\w' ]+|_", " ", s).split() if w.strip("'"))
+
+
+def _fold(s: str) -> str:
+    """Without accents, so "Jose" finds José and "Zoë" finds Zoe."""
+    return "".join(ch for ch in unicodedata.normalize("NFD", s) if not unicodedata.combining(ch))
 
 
 def _singular(w: str) -> str:
@@ -91,7 +98,7 @@ def _vocabulary(lib: Library) -> dict[str, list[dict]]:
         p = _norm(phrase)
         if not p:
             return
-        for key in {p, " ".join(_singular(w) for w in p.split())}:
+        for key in {p, _fold(p), " ".join(_singular(w) for w in p.split())}:
             lst = vocab.setdefault(key, [])
             if tag not in lst:
                 lst.append(tag)
@@ -180,7 +187,8 @@ def parse_query(lib: Library, q: str, correct: bool = False) -> list[dict]:
             phrase = " ".join(words[i : i + n])
             if n == 1 and phrase in STOPWORDS:
                 break
-            cands = vocab.get(phrase) or vocab.get(" ".join(_singular(w) for w in words[i : i + n]))
+            cands = (vocab.get(phrase) or vocab.get(" ".join(_singular(w) for w in words[i : i + n]))
+                     or vocab.get(_fold(phrase)))
             if cands:
                 grps = sorted({t["grp"] for t in cands})
                 label_grp = GROUP_LABEL.get(grps[0], "tag") if len(grps) == 1 else "tag"
@@ -226,6 +234,47 @@ def parse_query(lib: Library, q: str, correct: bool = False) -> list[dict]:
     if leftovers:
         chips.append({"type": "text", "text": " ".join(leftovers), "label": " ".join(leftovers)})
     return chips
+
+
+# "July 2005", "July 4 2005", "summer 2014": a month or season is also when the photo was taken, not only a word
+# in its folder's name. Dates that are only a guess (a folder's year is stored as January 1) don't count.
+MONTH_WORDS = {name: (i + 1,) for i, name in enumerate(
+    ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november",
+     "december"])}
+MONTH_WORDS.update({"spring": (3, 4, 5), "summer": (6, 7, 8), "fall": (9, 10, 11), "autumn": (9, 10, 11),
+                    "winter": (12, 1, 2)})
+DAY_RX = re.compile(r"(\d{1,2})(?:st|nd|rd|th)?$")
+SURE_DATE = "p.taken_at IS NOT NULL AND COALESCE(p.date_source, '') NOT IN ('folder','suspect','file')"
+
+
+def _text_parts(text: str) -> list[tuple[str, str | None, list]]:
+    """The words of a text chip, each with the SQL for when it was taken if it names a month or season.
+    A day next to its month ("july 4", "4th july") goes with it."""
+    words = text.split()
+    out, i = [], 0
+
+    def day(k):
+        m = DAY_RX.match(words[k]) if 0 <= k < len(words) else None
+        return int(m.group(1)) if m and 1 <= int(m.group(1)) <= 31 else None
+
+    while i < len(words):
+        w = words[i]
+        months = MONTH_WORDS.get(w)
+        if months and len(months) == 1 and day(i + 1):
+            out.append((f"{w} {words[i + 1]}", f"({SURE_DATE} AND substr(p.taken_at,6,5)=?)", [f"{months[0]:02d}-{day(i + 1):02d}"]))
+            i += 2
+        elif day(i) and len(MONTH_WORDS.get(words[i + 1] if i + 1 < len(words) else "", ())) == 1:
+            m = MONTH_WORDS[words[i + 1]][0]
+            out.append((f"{w} {words[i + 1]}", f"({SURE_DATE} AND substr(p.taken_at,6,5)=?)", [f"{m:02d}-{day(i):02d}"]))
+            i += 2
+        elif months:
+            qs = ",".join("?" * len(months))
+            out.append((w, f"({SURE_DATE} AND substr(p.taken_at,6,2) IN ({qs}))", [f"{m:02d}" for m in months]))
+            i += 1
+        else:
+            out.append((w, None, []))
+            i += 1
+    return out
 
 
 def _age_range(birth: str, age: int) -> dict:
@@ -276,8 +325,14 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
             where.append("p.priority = ?")
             args.append(int(ch["level"]))
         elif ch["type"] == "text":
-            for w in ch["text"].split():
-                like = f"%{w}%"
+            for w, taken, targs in _text_parts(ch["text"]):
+                like = f"%{w}%".replace("'", "_")  # either kind of apostrophe
+                extra, eargs = "", []
+                if taken:
+                    extra, eargs = f" OR {taken}", list(targs)
+                if len(w) > 3 and w.endswith("s") and "'" not in w and not w.endswith("ss"):  # "grandmas" is Grandma's
+                    extra += " OR p.path LIKE ?"
+                    eargs.append(f"%{w[:-1]}_s%")
                 where.append(
                     "(p.path LIKE ? OR p.id IN (SELECT pt.photo_id FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
                     " WHERE pt.status!='rejected' AND t.name LIKE ?) OR p.event_id IN"
@@ -285,9 +340,9 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
                     " OR p.path IN (SELECT target_key FROM stories WHERE target='photo' AND (body LIKE ? OR title LIKE ?))"
                     " OR CAST(p.event_id AS TEXT) IN (SELECT target_key FROM stories WHERE target='event'"
                     " AND (body LIKE ? OR title LIKE ?))"
-                    " OR p.id IN (SELECT photo_id FROM transcript_segments WHERE text LIKE ?))"
+                    " OR p.id IN (SELECT photo_id FROM transcript_segments WHERE text LIKE ?)" + extra + ")"
                 )
-                args.extend([like] * 9)
+                args.extend([like] * 9 + eargs)
 
     # sidebar filters
     for tid in params.get("tag", []):

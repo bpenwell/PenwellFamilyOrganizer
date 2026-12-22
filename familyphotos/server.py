@@ -1759,8 +1759,11 @@ class Handler(BaseHTTPRequestHandler):
             if not name:
                 raise ApiError(400, "Type a name.")
             bd = (body.get("birth_date") or "").strip()
-            if bd and not re.match(r"^\d{4}(-\d{2}-\d{2})?$", bd):
-                raise ApiError(400, "Birth dates look like 1985-03-21 (or just 1985).")
+            if bd:  # typed the way people write dates: "March 21 1985", 3/21/1985, or just 1985
+                try:
+                    bd = datefix.parse_typed_date(bd)
+                except ValueError:
+                    raise ApiError(400, "Type the birth date like March 21 1985, 3/21/1985 or just 1985.")
             if body.get("add"):
                 parts = people.several_people(name)
                 if parts:  # "Sam and Alex": two people, each added on their own
@@ -2215,8 +2218,9 @@ def _suggest_vocab(lib: Library) -> list[dict]:
         t["count"] += n
         for key in keys:
             nk = search._norm(key)
-            if nk and nk not in t["keys"]:
-                t["keys"].append(nk)
+            for k2 in (nk, search._fold(nk)):  # "jose" completes José too
+                if k2 and k2 not in t["keys"]:
+                    t["keys"].append(k2)
 
     rows = c.execute(
         "SELECT t.grp, t.name, COUNT(pt.photo_id) n, p.aliases FROM tags t"
@@ -2321,7 +2325,7 @@ def on_this_day(lib: Library, params: dict) -> dict:
 
     def find(window: int) -> list:
         groups = []
-        for y in range(last, first - 1, -1):
+        for y in range(last, first - 1, -1):  # (a photo kept in several folders shows once: GROUP BY)
             try:
                 mid = _dt.date(y, month, day)
             except ValueError:  # 29 February in a non-leap year
@@ -2329,10 +2333,11 @@ def on_this_day(lib: Library, params: dict) -> dict:
             start = (mid - _dt.timedelta(days=window)).isoformat()
             end = (mid + _dt.timedelta(days=window + 1)).isoformat()
             rows = c.execute(
-                "SELECT p.id, p.thumb, p.filename, p.taken_at, p.kind, p.date_source, p.width, p.height, p.view_turns FROM photos p"
+                "SELECT p.id, p.thumb, p.filename, p.taken_at, p.kind, p.date_source, p.width, p.height, p.view_turns"
+                " FROM photos p"
                 " WHERE p.taken_at >= ? AND p.taken_at < ? AND p.status NOT IN ('missing','archived')"
-                " AND COALESCE(p.date_source, '') NOT IN ('folder', 'suspect', 'file')"
-                " ORDER BY p.taken_at LIMIT ?",
+                " AND COALESCE(p.date_source, '') NOT IN ('folder', 'suspect', 'file') AND p.thumb IS NOT NULL"
+                " GROUP BY COALESCE(p.quick_hash, p.id) ORDER BY p.taken_at LIMIT ?",
                 (start, end, per_year),
             ).fetchall()
             if rows:
