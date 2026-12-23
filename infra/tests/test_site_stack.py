@@ -61,6 +61,12 @@ def test_local_test_pages_are_not_deployed():
     t.resource_count_is("Custom::CDKBucketDeployment", 1)
 
 
+def test_only_the_numbers_address_opens_the_numbers_page():
+    t = make(supportEmail="help@example.com", numbersEmail="me@example.com")
+    t.has_resource_properties("AWS::Lambda::Function", {"Environment": {"Variables": Match.object_like({
+        "KINSHELF_NUMBERS_EMAIL": "me@example.com"})}})
+
+
 def test_stripe_settings_reach_the_function():
     t = make(stripeProducts={"personal": "prod_1", "family": "prod_2"}, stripeAutomaticTax=True, posthogKey="phc_abc")
     t.has_resource_properties("AWS::Lambda::Function", {"Environment": {"Variables": Match.object_like({
@@ -130,12 +136,13 @@ def test_waitlist_table():
     t.has_output("WaitlistTableName", {})
 
 
-def test_the_numbers_page_can_count_the_waitlist_but_not_read_emails():
+def test_the_numbers_page_may_only_scan_the_waitlist_for_named_columns():
     t = make()
     said = [s for p in t.find_resources("AWS::IAM::Policy").values() for s in p["Properties"]["PolicyDocument"]["Statement"]
             if s["Action"] == "dynamodb:Scan"]
+    # every key of the table has to be here, or AWS refuses the read; test_website_numbers checks no email is asked for
     assert len(said) == 1 and said[0]["Condition"] == {
-        "ForAllValues:StringEquals": {"dynamodb:Attributes": ["platform", "joined_at", "wants", "ref"]},
+        "ForAllValues:StringEquals": {"dynamodb:Attributes": ["platform", "email", "joined_at", "wants", "ref"]},
         "StringEquals": {"dynamodb:Select": "SPECIFIC_ATTRIBUTES"}}
     assert "numbers" not in __import__("handdowndrive_infra.site_stack", fromlist=["x"]).sitemap("https://k.example")
 

@@ -150,7 +150,7 @@ def main(argv=None):
     store_path = LOCAL / ("sample-store.json" if a.sample else "store.json")
     if a.sample:
         sample_data(store_path)
-    s = Settings(site_url=site_url, store="file", store_path=str(store_path), support_email="owner@example.com",
+    s = Settings(site_url=site_url, store="file", store_path=str(store_path), support_email="owner@example.com", numbers_email="owner@example.com",
                  mail="outbox", outbox_dir=str(LOCAL / "outbox"), payments="mock",
                  licence_key=dev_licence_key(),
                  # analytics stay off locally unless you set POSTHOG_KEY (use a test project)
