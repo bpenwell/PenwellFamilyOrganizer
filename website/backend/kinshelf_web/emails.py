@@ -19,6 +19,9 @@ def _key_block(key):
     return f"Your product key (copy all of it, from KS1 to the end):\n\n{key}\n"
 
 
+TWO_DRIVES = "Don't delete from your phone until the photos open on two drives."
+
+
 def _how_to(s):
     """The steps to use a key. During the pre-order there is nothing to unlock yet, so they are for later."""
     presale = s.tiers.get("presale")
@@ -33,8 +36,9 @@ def _how_to(s):
          "     Put the file on your photo drive and double-click it. If Windows says \"Windows protected your PC\", click\n"
          "     More info, then Run anyway: it does that for new programs.\n")
     return head + ("  2. Click Manage, open More tools, and choose Product key.\n"
-                   "  3. Paste the key and click Save key. You can now name faces, add stories and\n"
-                   "     tags, fix dates and clean up.\n")
+                   "  3. Paste the key and click Save key. You can now bring in photos from your phone,\n"
+                   "     name faces, add stories and tags, fix dates and clean up.\n"
+                   f"\n{TWO_DRIVES}\n")
 
 
 def _refund_line(s):
@@ -147,7 +151,7 @@ def _model(drive):
 def drive_ordered(s, drive, tier, order):
     ships = (s.tiers.get("drives") or {}).get("ships_in", "It ships in a few business days")
     key = (f"\nYour Hand-Down Drive {tier['name']} key comes in its own email. Keep that email. You can look\n"
-           "through your photos without the key, and you need it to name faces, add stories and clean up.\n") if tier else \
+           "through your photos without the key, and you need it to bring in phone photos, name faces and add stories.\n") if tier else \
         ("\nHand-Down Drive is on it. Without a key you can look through your photos, search and play\n"
          f"videos. To name faces, add stories or fix dates, buy a key: {s.site_url}/#pricing\n")
     return (f"Your Hand-Down Drive {drive['name']} is being set up", f"""Thank you! We're setting up your {drive['name']}{_model(drive)}.
@@ -164,6 +168,8 @@ When it arrives:
      More info, then Run anyway: it says that about new programs.
   3. Copy your photos onto it. Already use Hand-Down Drive on another drive? Open that one, click Manage,
      then Hand down a copy, and choose the new drive: every name, tag and story goes with it.
+
+{TWO_DRIVES}
 
 Not right for your family? You have 30 days after it arrives to send it back:
 {s.site_url}/refunds.html#returns

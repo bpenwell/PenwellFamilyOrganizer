@@ -26,7 +26,7 @@ function orderButton(cls, label, drive, tier) {
   const ids = `data-drive="${esc(drive ? drive.id : "")}" data-tier="${esc(tier ? tier.id : "")}"`;
   if (selling && drive && drive.sold_out) return `<button class="${cls}" type="button" disabled>Sold out right now</button>`;
   if (selling) return `<button class="${cls}" type="button" data-order ${ids}>${label}</button>`;
-  return `<button class="${cls}" type="button" data-waitlist="windows" data-where="${drive ? "drives" : "pricing"}" data-want="${esc([drive && drive.id, tier && tier.id].filter(Boolean).join(","))}"`
+  return `<button class="${cls}" type="button" data-waitlist="" data-where="${drive ? "drives" : "pricing"}" data-want="${esc([drive && drive.id, tier && tier.id].filter(Boolean).join(","))}"`
     + ` data-want-name="${esc(orderName(drive, tier))}">${label}</button>`;
 }
 
@@ -67,6 +67,7 @@ async function loadTiers() {
   tiers = data.tiers; currency = data.currency; shop = data.drives;
   showDrives();
   $("#tiers").innerHTML = tiers.map((t) => tierCard(t, data.presale)).join("");
+  $("#hero-key").textContent = `${selling ? "" : "planned at "}${price(leadTier().price_cents)} once`;
   $("#key-cost").textContent = `From ${price(Math.min(...tiers.map((t) => t.price_cents)))}, paid once`;
   $("#choose-key").textContent = `From ${price(Math.min(...tiers.map((t) => t.price_cents)))}, once`;
   showReceipt();
@@ -90,12 +91,14 @@ const leadTier = () => tiers.reduce((a, b) => (b.price_cents < a.price_cents ? b
 function showReceipt() {
   const d = driveOf("drive-2tb"), t = leadTier();
   if (!d || !t) { $("#receipt").classList.add("hidden"); $("#cloud-line").parentElement.classList.add("hidden"); return; }
-  const all = orderCents(d, t);
+  const all = orderCents(d, t), second = Number($("#receipt-second").dataset.cents), both = `about ${price(Math.round((all + second) / 100) * 100)}`;
   $("#receipt-what").textContent = `Our 2 TB drive, the app and a ${t.name} key`;
-  $("#receipt-total").textContent = price(all);
-  $("#receipt-own").textContent = `Already have a drive? Then you only need a key: ${tiers.map((x) => price(x.price_cents)).join(" or ")}.`;
-  $("#receipt").setAttribute("aria-label", `Five years of a 2 terabyte cloud plan costs about 600 dollars. Our 2 terabyte drive with a ${t.name} key costs ${price(all)}, once.`);
-  $("#cloud-line").textContent = `Our 2 TB drive with a ${t.name} key is ${price(all)}, paid once. That's about what ${Math.round(all / 999)} months of a 2 TB cloud plan cost.`;
+  $("#receipt-ours").textContent = price(all);
+  $("#receipt-second").textContent = `about ${price(second)}`;   // one drive is not a backup, so the fair total has two
+  $("#receipt-total").textContent = both;
+  $("#receipt-own").textContent = `Already have two drives? Then you only need a key: ${tiers.map((x) => price(x.price_cents)).join(" or ")}.`;
+  $("#receipt").setAttribute("aria-label", `Five years of a 2 terabyte cloud plan costs about 600 dollars. Our 2 terabyte drive with a ${t.name} key costs ${price(all)}, and a second drive for the spare copy about ${price(second)}: ${both} in all, once.`);
+  $("#cloud-line").textContent = `Our 2 TB drive with a ${t.name} key is ${price(all)}, paid once. With a second drive for the spare copy it's ${both}. A 2 TB cloud plan costs that much in about ${Math.round((all + second) / 999)} months.`;
 }
 
 // Analytics (analytics.js): pricing seen once per page view, and which questions people open
@@ -154,7 +157,7 @@ function driveFacts(d) {
 function driveCard(d, t) {
   const lead = t === leadTier(), total = price(orderCents(d, t));
   const covers = [`The ${d.model || d.name}, new`, "The app already on it, set up and checked",
-    t.seats === 1 ? `A ${t.name} key, so one person can add names and stories`
+    t.seats === 1 ? `A ${t.name} key, so one person can bring in phone photos and add names and stories`
       : `${t.seats} keys: one for you and ${t.invites} for relatives who want to add names and stories too`,
     shop.shipping_cents ? "Shipping in the United States" : "Free shipping in the United States"];
   return `
