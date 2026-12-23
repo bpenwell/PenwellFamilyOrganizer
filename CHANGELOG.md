@@ -2,6 +2,12 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.21.1 — 2026-12-23
+
+The Details link in the bar along the bottom is easier to read. In the light look it was dark orange on dark brown, and now it's a lighter orange. Nothing else about the bar has changed.
+
+- The Details link has the same color in the light and dark looks.
+
 ## 2.21.0 — 2026-12-22
 
 A new, empty drive now shows you what to do: open the drive's folder, copy your photos in, and look for new photos. The drive the app runs from comes first in the drive list and is set up with one button. If you copy photos onto an empty drive and open it again, the app looks for them by itself. Manage no longer says everything is tidy when there are no photos yet.
