@@ -243,6 +243,8 @@ class App:
         drive = self._drive(body["drive"]) if body.get("drive") else None
         if drive and drive.get("sold_out"):   # only here: older orders of this drive still ship and refund
             raise ApiError(409, f"The {drive['name']} is sold out right now. Nothing was charged.")
+        if drive and not tier and self.s.tiers["drives"].get("needs_key"):
+            raise ApiError(400, "Every drive comes with a key. Pick Personal or Family.")
         email = auth.buyer_email(body.get("email"))
         oid = new_order_id()
         try:

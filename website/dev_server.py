@@ -114,9 +114,9 @@ def sample_data(path, now=None):
         st._waitlist[f"windows sample{i}@example.com"] = {
             "platform": rnd.choice(["windows"] * 3 + ["mac", "ios"]), "email": f"sample{i}@example.com",
             "joined_at": int(now - rnd.random() * 13 * day), "ref": rnd.choice(names + [""]),
-            "wants": rnd.choice([["family"], ["personal"], ["drive-4tb", "family"], ["viewer"]])}
-    orders = [("personal", None, 3900, "fulfilled", 6), ("family", None, 6900, "fulfilled", 5), ("family", "drive-4tb", 33800, "fulfilled", 4),
-              (None, "drive-2tb", 20900, "fulfilled", 2), ("personal", None, 3900, "refunded", 3), ("family", None, 6900, "fulfilled", 1),
+            "wants": rnd.choice([["family"], ["personal"], ["drive-2tb", "family"], ["viewer"]])}
+    orders = [("personal", None, 3900, "fulfilled", 6), ("family", None, 6900, "fulfilled", 5), ("family", "drive-2tb", 23900, "fulfilled", 4),
+              ("personal", "drive-2tb", 20900, "fulfilled", 2), ("personal", None, 3900, "refunded", 3), ("family", None, 6900, "fulfilled", 1),
               ("personal", None, 3900, "pending", 1), ("personal", None, 3900, "pending", 2)]
     for i, (tier, drive, cents, status, ago) in enumerate(orders):
         at = int(now - ago * day)

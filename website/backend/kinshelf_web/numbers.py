@@ -102,12 +102,12 @@ def _blank_day(day):
 
 
 def _kinds(tiers, costs):
-    """Everything we sell: each key, each drive, each drive with a key, at today's price."""
+    """Everything we sell: each key, and each drive with a key (or alone, if tiers.json allows it), at today's price."""
     shop = tiers.get("drives") or {}
     out = []
     for d in [None] + shop.get("options", []):
         for t in [None] + tiers["tiers"]:
-            if not d and not t:
+            if not t and (not d or shop.get("needs_key")):
                 continue
             price = (t["price_cents"] if t else 0) + (d["price_cents"] + shop.get("shipping_cents", 0) if d else 0)
             price -= shop.get("bundle_discount_cents", 0) if d and t else 0

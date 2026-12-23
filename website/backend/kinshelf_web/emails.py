@@ -133,13 +133,17 @@ def _address(order):
     return "\n".join("  " + x for x in lines if x) or "  (the address you gave when you paid)"
 
 
+def _model(drive):
+    return f" ({drive['model']}, model {drive['model_number']})" if drive.get("model") else ""
+
+
 def drive_ordered(s, drive, tier, order):
     ships = (s.tiers.get("drives") or {}).get("ships_in", "It ships in a few business days")
     key = (f"\nYour Hand-Down Drive {tier['name']} key comes in its own email. Keep that email. You can look\n"
            "through your photos without the key, and you need it to name faces, add stories and clean up.\n") if tier else \
         ("\nHand-Down Drive is on it. Without a key you can look through your photos, search and play\n"
          f"videos. To name faces, add stories or fix dates, buy a key: {s.site_url}/#pricing\n")
-    return (f"Your Hand-Down Drive {drive['name']} is being set up", f"""Thank you! We're setting up your {drive['name']}.
+    return (f"Your Hand-Down Drive {drive['name']} is being set up", f"""Thank you! We're setting up your {drive['name']}{_model(drive)}.
 
 We put the newest Hand-Down Drive on it, check the drive, and ship it to:
 {_address(order)}
@@ -174,7 +178,7 @@ def drive_to_ship(s, drive, tier, order):
     return (f"Drive order to ship: {drive['name']}{' + ' + tier['name'] if tier else ''}", f"""A paid drive order is waiting to be set up and shipped.
 
 Order:    {order['id']}
-Drive:    {drive['name']} ({drive['capacity']})
+Drive:    {drive['name']}{_model(drive)}
 Key:      {tier['name'] + ' (emailed to the buyer)' if tier else 'none (free Viewer only)'}
 Paid:     {_money(s, order.get('amount_paid') or order.get('amount') or 0)}
 Buyer:    {order['email']}

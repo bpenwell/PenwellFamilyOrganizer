@@ -70,7 +70,7 @@ The tests play the same steps against a pretend Stripe, and `deploy.py stripe` t
 also see it with your own eyes: with selling switched on for the rehearsal (step 6 on a branch, `python website/dev_server.py --stripe`, see `README.md`),
 card `4242 4242 4242 4242`:
 
-1. Buy Personal, Family, a drive, and a drive with a key. Each email arrives, once.
+1. Buy Personal, Family, a drive with a Personal key, and a drive with a Family key. Each email arrives, once.
 2. Paste a key into a build with the public key (step 5, built from the branch): it says the plan's name.
 3. Send a family key, take it back.
 4. Refund the drive with a key: the key is listed at `/api/licences/revoked`, and whoever ships gets a DON'T SHIP email.

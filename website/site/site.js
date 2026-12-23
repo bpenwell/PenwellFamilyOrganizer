@@ -14,7 +14,7 @@ const price = (cents) => money(cents, currency);
 const tierOf = (id) => tiers.find((t) => t.id === id) || null;
 const driveOf = (id) => (shop && (shop.options || []).find((d) => d.id === id)) || null;
 
-// What someone can order is a drive, a key, or both. The price is always worked out here from /api/tiers.
+// What someone can order is a key, or our drive with a key. The price is always worked out here from /api/tiers.
 function orderCents(drive, tier) {
   if (!drive) return tier.price_cents;
   return drive.price_cents + (tier ? tier.price_cents - (shop.bundle_discount_cents || 0) : 0) + (shop.shipping_cents || 0);
@@ -82,17 +82,16 @@ async function loadTiers() {
 let moved = false;
 for (const ev of ["wheel", "touchmove", "keydown", "pointerdown"]) addEventListener(ev, () => { moved = true; }, { once: true, passive: true });
 
-// The drive and key that lead the page: the featured ones in tiers.json
+// The drive that leads the page, and the key it is priced with first: the cheapest way to get everything
 const leadDrive = () => (shop && (shop.options || []).find((d) => d.featured)) || (shop && (shop.options || [])[0]) || null;
-const leadTier = () => tiers.find((t) => t.featured) || tiers[0];
+const leadTier = () => tiers.reduce((a, b) => (b.price_cents < a.price_cents ? b : a));
 
 // Five years of cloud against our own drive with a key. The cloud row is a 2 TB plan, so only a 2 TB drive is compared.
 function showReceipt() {
   const d = driveOf("drive-2tb"), t = leadTier();
   if (!d || !t) { $("#receipt").classList.add("hidden"); $("#cloud-line").parentElement.classList.add("hidden"); return; }
   const all = orderCents(d, t);
-  $("#receipt-drive").textContent = price(d.price_cents + (shop.shipping_cents || 0));
-  $("#receipt-key").textContent = price(all - d.price_cents - (shop.shipping_cents || 0));
+  $("#receipt-what").textContent = `Our 2 TB drive, the app and a ${t.name} key`;
   $("#receipt-total").textContent = price(all);
   $("#receipt-own").textContent = `Already have a drive? Then you only need a key: ${tiers.map((x) => price(x.price_cents)).join(" or ")}.`;
   $("#receipt").setAttribute("aria-label", `Five years of a 2 terabyte cloud plan costs about 600 dollars. Our 2 terabyte drive with a ${t.name} key costs ${price(all)}, once.`);
@@ -120,8 +119,8 @@ function addStructuredData(data) {
     offers.push({ "@type": "Offer", name: t.name, price: (t.price_cents / 100).toFixed(2), priceCurrency: data.currency.toUpperCase(),
       availability: data.presale ? "https://schema.org/PreOrder" : "https://schema.org/InStock" });
   }
-  for (const d of (data.drives && data.drives.options) || []) {
-    offers.push({ "@type": "Offer", name: `Hand-Down Drive ${d.name}`, price: (d.price_cents / 100).toFixed(2),
+  for (const d of (data.drives && data.drives.options) || []) for (const t of data.tiers) {
+    offers.push({ "@type": "Offer", name: `Hand-Down Drive ${orderName(d, t)}`, price: (orderCents(d, t) / 100).toFixed(2),
       priceCurrency: data.currency.toUpperCase(), availability: `https://schema.org/${d.sold_out ? "OutOfStock" : "InStock"}` });
   }
   const faq = [...document.querySelectorAll(`#faq details:not(.${selling ? "when-wait" : "when-sale"})`)].map((d) => ({
@@ -143,25 +142,31 @@ function addStructuredData(data) {
   }
 }
 
-// Drives we set up and ship (tiers.json "drives"). Each card leads with the drive plus the Family key; the same drive with a
-// smaller key or none is a plain button on the same card, with its own price.
-function driveCard(d) {
-  const lead = leadTier(), save = shop.bundle_discount_cents || 0;
-  const others = tiers.filter((t) => t !== lead).map((t) => [`With a ${t.name} key`, t]).concat([["Drive only, no key", null]]);
+// The drive we set up and ship (tiers.json "drives"): named exactly, then one card per key it can come with. Each card has one
+// price and says everything it covers.
+function driveFacts(d) {
+  if (!d.model) return "";
+  return `<h4>The drive we send: ${esc(d.model)}</h4>
+    <p class="model">Model ${esc(d.model_number)}</p>
+    <ul>${(d.features || []).concat(d.holds || []).map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
+    <p>If we ever have to use a different drive, we'll name it here before you order.</p>`;
+}
+function driveCard(d, t) {
+  const lead = t === leadTier(), total = price(orderCents(d, t));
+  const covers = [`The ${d.model || d.name}, new`, "The app already on it, set up and checked",
+    t.seats === 1 ? `A ${t.name} key, so one person can add names and stories`
+      : `${t.seats} keys: one for you and ${t.invites} for relatives who want to add names and stories too`,
+    shop.shipping_cents ? "Shipping in the United States" : "Free shipping in the United States"];
   return `
-    <div class="tier drive${d.featured ? " featured" : ""}">
-      <span class="flag">${d.featured ? `Drive + ${lead.seats} keys` : "Twice the room"}</span>
-      <h3>${esc(orderName(d, lead))}</h3>
-      <div class="price">${esc(price(orderCents(d, lead)))}</div>
+    <div class="tier drive${lead ? " featured" : ""}">
+      <span class="flag">Drive + ${t.seats === 1 ? "1 key" : `${t.seats} keys`}</span>
+      <h3>${esc(orderName(d, t))}</h3>
+      <div class="price">${esc(total)}</div>
       <div class="once">Paid once, ${shop.shipping_cents ? "shipping included" : "free shipping"}</div>
-      ${save ? `<p class="saving"><b>${esc(price(save))} less</b> than buying them separately: drive ${esc(price(d.price_cents))}, key ${esc(price(lead.price_cents))}</p>` : ""}
-      <ul><li>${lead.seats === 1 ? "1 key, to add names and stories" : `${lead.seats} keys: one for you and ${lead.invites} for relatives who want to add names and stories too`}</li>
-        <li>${esc(d.holds || d.capacity)}</li>${(d.features || []).map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
-      ${orderButton(`btn${d.featured ? "" : " ghost"}`, selling ? `Order drive + ${esc(lead.name)} key` : "Tell me when I can order it", d, lead)}
+      <p><b>What ${esc(total)} covers:</b></p>
+      <ul>${covers.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
+      ${orderButton(`btn${lead ? "" : " ghost"}`, selling ? `Order drive + ${esc(t.name)} key` : "Tell me when I can order it", d, t)}
       <p class="under">30-day returns</p>
-      <div class="less"><b>Same drive, fewer keys</b>${others.map(([label, t]) =>
-    orderButton("option", `<span>${esc(label)}</span><span>${esc(price(orderCents(d, t)))}</span>`, d, t)).join("")}
-        <p>With no key you can look through photos, but not add names or stories. You can buy a key later.</p></div>
     </div>`;
 }
 
@@ -173,11 +178,13 @@ function showDrives() {
   }
   if (shop.blurb) $("#drives-blurb").textContent = shop.blurb;
   const lead = leadDrive();
-  $("#drive-cards").innerHTML = [lead, ...shop.options.filter((d) => d !== lead)].map(driveCard).join("");
-  $("#choose-drive").textContent = `${price(orderCents(lead, leadTier()))} with a ${leadTier().name} key, or ${price(orderCents(lead, null))} for the drive alone`;
+  const first = leadTier();
+  $("#drive-facts").innerHTML = driveFacts(lead);
+  $("#drive-facts").classList.toggle("hidden", !lead.model);
+  $("#drive-cards").innerHTML = [first, ...tiers.filter((t) => t !== first)].map((t) => driveCard(lead, t)).join("");
+  $("#choose-drive").textContent = `${price(orderCents(lead, first))} for the drive, the app and a ${first.name} key${shop.shipping_cents ? "" : ", shipped free"}`;
   const places = (shop.ship_to || []).join(", ");
-  $("#drives-fine").textContent = `${shop.ships_in || "Ships in a few business days"}${places ? `, to ${places === "US" ? "addresses in the United States" : places}` : ""}.`
-    + " Already have a key? Choose \"Drive only, no key\".";
+  $("#drives-fine").textContent = `${shop.ships_in || "Ships in a few business days"}${places ? `, to ${places === "US" ? "addresses in the United States" : places}` : ""}.`;
 }
 
 // Back from the payment page without paying: offer the same order again instead of making them pick it twice.
@@ -185,7 +192,7 @@ function savedChoice() {
   try {
     const c = JSON.parse(sessionStorage.getItem(CHOICE)) || {};
     const d = driveOf(c.drive), t = tierOf(c.tier);
-    return (d && !d.sold_out) || (t && !c.drive) ? [d, t] : null;
+    return t && (c.drive ? d && !d.sold_out : true) ? [d, t] : null;
   } catch (e) { return null; }
 }
 function showUnfinished() {
@@ -198,18 +205,16 @@ function showUnfinished() {
 
 function openBuy(id, driveId) {
   chosen = tierOf(id); chosenDrive = driveOf(driveId);
-  if (!chosen && !chosenDrive) return;
+  if (!chosen) return;
   const cents = orderCents(chosenDrive, chosen);
   $("#buy-tier").textContent = `${orderName(chosenDrive, chosen)} · ${price(cents)} once`;
-  $("#buy-title").textContent = chosen ? "Where should we send your key?" : "Where should we send updates?";
-  $("#buy-note").textContent = (chosen ? "Check it's right: your key goes to this address after you pay." : "Check it's right: we'll write when the drive ships.")
-    + (chosenDrive ? `${chosen ? " The tracking number follows when the drive ships." : ""} The next page asks where to ship it.` : "");
-  $("#buy-licence").classList.toggle("hidden", !chosen);
+  $("#buy-note").textContent = "Check it's right: your key goes to this address after you pay."
+    + (chosenDrive ? " The tracking number follows when the drive ships. The next page asks where to ship it." : "");
   $("#buy-msg").textContent = "";
   $("#buy-msg").className = "msg";
   $("#buy-go").disabled = false;
   $("#buy").showModal();
-  kTrack("checkout_opened", { tier: chosen ? chosen.id : null, drive: chosenDrive ? chosenDrive.id : null, value: cents / 100, currency: currency.toUpperCase() });
+  kTrack("checkout_opened", { tier: chosen.id, drive: chosenDrive ? chosenDrive.id : null, value: cents / 100, currency: currency.toUpperCase() });
   $("#buy-email").focus();
 }
 
@@ -238,10 +243,10 @@ $("#buy-form").addEventListener("submit", async (e) => {
   const go = $("#buy-go"), msg = $("#buy-msg");
   go.disabled = true; msg.className = "msg"; msg.textContent = "Opening payment…";
   try {
-    const data = await post("/api/checkout", { tier: chosen ? chosen.id : null, drive: chosenDrive ? chosenDrive.id : null, email: $("#buy-email").value, ref: window.kRef ? kRef() : "" });
+    const data = await post("/api/checkout", { tier: chosen.id, drive: chosenDrive ? chosenDrive.id : null, email: $("#buy-email").value, ref: window.kRef ? kRef() : "" });
     const cents = orderCents(chosenDrive, chosen);
     try { sessionStorage.setItem(CHOICE, JSON.stringify({ drive: chosenDrive && chosenDrive.id, tier: chosen && chosen.id })); } catch (e) { /* no storage: nothing to come back to */ }
-    kTrack("checkout_started", { tier: chosen ? chosen.id : null, drive: chosenDrive ? chosenDrive.id : null, value: cents / 100, currency: currency.toUpperCase(),
+    kTrack("checkout_started", { tier: chosen.id, drive: chosenDrive ? chosenDrive.id : null, value: cents / 100, currency: currency.toUpperCase(),
       payments: data.url && data.url.startsWith("https://checkout.stripe.com") ? "stripe" : "mock" });
     location.href = data.url;   // Stripe's checkout page (locally: the pretend card page)
   } catch (err) {

@@ -44,36 +44,28 @@
     }
   ],
   "drives": {
-    "note": "Drives we set up and ship. price_cents is the drive alone; with a key the plan's price is added and bundle_discount_cents taken off. shipping_cents 0 means free shipping. Every drive, with or without a key, keeps at least 20% after the drive, shipping and Stripe's fee: see PRODUCTION.md (Drives) before changing these.",
+    "note": "The one drive we set up and ship. It is always sold with a key (needs_key): the buyer pays price_cents plus the plan's price less bundle_discount_cents, so $179 + $39 - $9 = $209 with Personal and $239 with Family. The site shows only that total. shipping_cents 0 means free shipping. Every order keeps at least 20% after the drive, shipping and Stripe's fee: see PRODUCTION.md (Drives) before changing these.",
+    "needs_key": true,
     "ship_to": [
       "US"
     ],
     "shipping_cents": 0,
     "ships_in": "Ships in 3 to 5 business days",
-    "bundle_discount_cents": 1000,
+    "bundle_discount_cents": 900,
     "blurb": "Plug it into your Windows computer, copy your photos onto it and double-click Hand-Down Drive. Your key comes by email.",
     "options": [
       {
         "id": "drive-2tb",
         "name": "2 TB drive",
         "capacity": "2 TB",
-        "price_cents": 20900,
+        "model": "Seagate Portable 2 TB",
+        "model_number": "STGX2000400",
+        "price_cents": 17900,
         "featured": true,
-        "holds": "Up to about 400,000 photos at 5 MB a photo. Home video takes more room.",
+        "holds": "Room for about 400,000 photos at 5 MB a photo. Home video takes more room.",
         "features": [
-          "New portable hard drive (not an SSD), Seagate or Toshiba, no power cable",
-          "Hand-Down Drive on it, ready to double-click"
-        ]
-      },
-      {
-        "id": "drive-4tb",
-        "name": "4 TB drive",
-        "capacity": "4 TB",
-        "price_cents": 27900,
-        "holds": "Up to about 800,000 photos at 5 MB a photo. Home video takes more room.",
-        "features": [
-          "New portable hard drive (not an SSD), Seagate or Toshiba, no power cable",
-          "Hand-Down Drive on it, ready to double-click"
+          "New portable hard drive (not an SSD)",
+          "Plugs into a USB port and needs no power cable"
         ]
       }
     ]

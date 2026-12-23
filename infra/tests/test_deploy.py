@@ -70,7 +70,7 @@ def test_stripe_wiring_replaces_an_endpoint_whose_secret_is_unknown():
     first = deploy.wire_stripe(s, url)
     again = deploy.wire_stripe(s, url)          # Stripe won't show the first secret again: a new endpoint
     assert first.startswith("whsec_") and again.startswith("whsec_") and first != again
-    assert len(s.hooks) == 1 and set(s.products) == {"kinshelf_personal", "kinshelf_family", "handdown_drive_2tb", "handdown_drive_4tb"}
+    assert len(s.hooks) == 1 and set(s.products) == {"kinshelf_personal", "kinshelf_family", "handdown_drive_2tb"}
 
 
 def test_cloud_tagging_key_goes_to_ssm():
@@ -140,7 +140,7 @@ def test_every_payment_page_is_opened_and_closed_unpaid(capsys):
         return {"id": f"cs_{len(calls)}", "url": "https://checkout.stripe.com/x"}
     deploy.try_checkouts("rk_live_x", "https://k.example", {"stripeAutomaticTax": True}, http=stripe)
     opened = [(p["metadata"]["tier"], p["metadata"]["drive"]) for path, p in calls if path == "/checkout/sessions"]
-    assert opened == [("personal", ""), ("family", ""), ("", "drive-2tb"), ("", "drive-4tb"), ("personal", "drive-2tb")]
+    assert opened == [("personal", ""), ("family", ""), ("personal", "drive-2tb"), ("family", "drive-2tb")]
     assert sum(path.endswith("/expire") for path, _ in calls) == len(opened)
     assert calls[0][1]["automatic_tax"] == {"enabled": True}
 

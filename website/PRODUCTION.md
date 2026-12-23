@@ -54,34 +54,32 @@ line and the deploy puts the buy and download buttons back. Then write to the la
 
 ## Drives (selling the hardware)
 
-The site sells a drive on its own, a key on its own, or both (`backend/tiers.json` › `drives`: sizes, prices,
+The site sells a key on its own, or our one drive with a key (`backend/tiers.json` › `drives`: the exact model, price,
 the bundle discount, shipping, countries). Stripe's page asks for the shipping address; a paid drive order
 emails the buyer ("being set up") and `KINSHELF_ORDERS_EMAIL` (who ships: drive, key or not, address). The
 order record keeps `ship_to` and `ship_status: to_set_up`; Stripe's dashboard has the same address.
 
 Before selling drives:
 
-1. **Buy these drives, and check the prices** in `tiers.json` against what they cost that week. Both are portable
-   hard drives (not SSDs), still in the maker's box:
+1. **Buy this exact drive**, new and in the maker's box: **Seagate Portable 2 TB, model `STGX2000400`** (a portable hard drive,
+   not an SSD). The site names this model, so never ship another one in its place. If it can't be bought, set `"sold_out": true`,
+   or change `model` and `model_number` in `tiers.json` and the "Which drive do you send" answer in `site/index.html` first.
 
-   | Drive | Buy | Instead, if it's cheaper that week |
-   |---|---|---|
-   | 2 TB | Seagate Portable 2 TB, `STGX2000400` | Toshiba Canvio Basics 2 TB, `HDTB520XK3AA` |
-   | 4 TB | Seagate Expansion Portable 4 TB, `STNN4000400` | Seagate One Touch 4 TB, `STKZ4000400` |
+   It is only sold with a key (`needs_key`). Every order has to keep at least 20%, free shipping included:
 
-   Each has to keep at least 20% of its price, free shipping included, even with only the free Viewer on it:
-
-   | Drive | Price | Drive cost | Other costs | Left over | Pay at most |
+   | Order | Price | Drive cost | Other costs | Left over | Pay at most |
    |---|---|---|---|---|---|
-   | 2 TB | $209 | $135 | $31.76 | $42.24 (20.2%) | $135 |
-   | 4 TB | $279 | $185 | $35.79 | $58.21 (20.9%) | $187 |
+   | 2 TB + Personal | $209 | $130 | $31.56 | $47.44 (22.7%) | $135 |
+   | 2 TB + Family | $239 | $130 | $32.43 | $76.57 (32.0%) | $157 |
 
    Other costs: shipping $13, packaging $4, setting up $3, 4% of the drive's cost for returns, and Stripe's
-   2.9% + $0.30. "Pay at most" is the drive cost where the margin drops to 20%. The lowest price that works is
-   (drive cost x 1.04 + 20.30) / 0.771, rounded up. Drive costs are December 2026 store prices; when they
-   change, update them here and in `tests/test_drive_margins.py`, which fails if any drive or bundle falls under
-   20%. A promotion code comes straight out of this margin.
-2. **Run `stripe_setup.py` again**: it makes the drive products (`handdown_drive_2tb`, `handdown_drive_4tb`,
+   2.9% + $0.30. "Pay at most" is the drive cost, any sales tax you pay on it included, where the margin drops to 20%. The
+   lowest price that works is (drive cost x 1.04 + 20.30) / 0.771, rounded up. The drive's cost is its December 2026 store
+   price without tax; when it changes, update it here and in `backend/costs.json`. `tests/test_drive_margins.py` fails if an
+   order falls under 20%. A promotion code comes straight out of this margin. $209 leaves less than 30%, so it has no room
+   for paid ads.
+   On Stripe's page and the receipt the price shows as two lines: the drive ($179) and the key ($30, or $60 for Family).
+2. **Run `stripe_setup.py` again**: it makes the drive's product (`handdown_drive_2tb`,
    tax code "General - Tangible Goods").
 3. **Set who ships**: the SSM parameter `/handdowndrive/orders-email` (or `support-email`, used when it's missing;
    see LAUNCH-DAY.md). Without either, a paid drive order tells nobody.
@@ -111,12 +109,12 @@ Once per new version, open the app on your own computer (not from a drive you'll
 
 ### Packing
 
-- [ ] `python website/orders.py to-ship`: the order is still there (not refunded), the address, 2 TB or 4 TB
+- [ ] `python website/orders.py to-ship`: the order is still there (not refunded), the address, and the drive's label says `STGX2000400`
 - [ ] The log says `Result: OK`, and its serial number is the one on the drive's sticker
 - [ ] In the box: the drive in the maker's box, its cable, the quick-start card
 - [ ] At least 2 inches of padding on every side; nothing moves when you shake it
 - [ ] Label: the buyer's address as in the order. **Never write "photos" or the value on the outside**
-- [ ] **Insured for the full price** ($209 or $279, more with a key). USPS Ground Advantage includes only $100; the rest is about $4.50
+- [ ] **Insured for the full price** ($209, or $239 with a Family key). USPS Ground Advantage includes only $100; the rest is about $4.50
 - [ ] Get an acceptance scan or a receipt: a claim needs it, and so does a card dispute
 - [ ] `python website/orders.py shipped <order> usps <tracking> --serial <serial>` emails the buyer
 
