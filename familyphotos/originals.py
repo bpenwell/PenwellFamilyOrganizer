@@ -10,12 +10,10 @@ other cameras) are never called copies.
 from __future__ import annotations
 
 import io
-import os
 import re
 
 from PIL import Image
 
-PHOTO_HEAD = 256 * 1024          # EXIF sits at the start of a JPG
 MOOV_MAX = 8 * 1024 * 1024       # the part of a video that says how it was made (codec, camera)
 
 HEIC_BRANDS = (b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1")
@@ -65,29 +63,4 @@ def looks(data: bytes) -> str:
         except Exception:  # noqa: BLE001 - damaged or cut short: it doesn't say
             return "unknown"
         return "copy" if make == "Apple" and saves_heic(model, soft) else "unknown"
-    return "unknown"
-
-
-def looks_file(path: str) -> str:
-    """The same for a file on the drive (read only)."""
-    try:
-        with open(path, "rb") as f:
-            head = f.read(PHOTO_HEAD)
-            if head[4:8] != b"ftyp" or head[8:12] in HEIC_BRANDS:
-                return looks(head)
-            pos, end = 0, os.fstat(f.fileno()).st_size
-            while pos + 8 <= end:  # walk the top-level boxes to the one that describes the video
-                f.seek(pos)
-                h = f.read(16)
-                size = int.from_bytes(h[:4], "big")
-                if size == 1:
-                    size = int.from_bytes(h[8:16], "big")
-                if h[4:8] == b"moov":
-                    f.seek(pos)
-                    return looks(f.read(min(size or MOOV_MAX, MOOV_MAX)))
-                if size < 8:
-                    break
-                pos += size
-    except OSError:
-        pass
     return "unknown"

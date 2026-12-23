@@ -1,4 +1,4 @@
-"""The LocalSend app in a browser: the iPhone's way in on both screens, the question at the computer, and its progress."""
+"""The LocalSend app in a browser: the way in on both screens, the question at the computer, and its progress."""
 import os
 
 from .test_app import env  # noqa: F401
@@ -40,12 +40,12 @@ def _send(app, paths):
 
 def test_iphone_steps_come_first_and_a_scanned_phone_just_sends(pair, tmp_path):  # noqa: F811
     page, phone, rx = pair  # noqa: F811
-    assert "LocalSend" in page.inner_text(".ph-app h3") and page.is_visible(".ph-qr")
+    assert "LocalSend" in page.inner_text(".ph-how") and page.is_visible(".ph-qr")
     assert phone.get_attribute("#ls-get", "href").startswith("https://apps.apple.com/")
-    assert phone.locator("#ls-card").bounding_box()["y"] < phone.locator("#pick").bounding_box()["y"]
     app = App(rx)
     app.post("register", app.info)
-    page.wait_for_selector(".ph-near:visible")
+    page.wait_for_selector(".ph-connected:has-text('Pick your photos in LocalSend')")
+    assert page.locator(".ph-how li.done").count() == 2 and page.locator(".ph-flow li.now").inner_text().endswith("Pick photos")
     _shot(page, "pc-localsend")
     _shot(phone, "phone-localsend")
     t, out = _send(app, _photos(tmp_path, 3))
@@ -69,7 +69,10 @@ def test_an_unknown_phone_is_let_in_at_the_computer(page, tmp_path):  # noqa: F8
     page.wait_for_selector(".ph-ask")
     assert "wants to send 2 photos and videos" in page.inner_text(".ph-ask")
     _shot(page, "pc-localsend-ask")
+    page.wait_for_selector("#workbar.on .wb-text:has-text('let it in')", timeout=12000)
     page.click(".ph-let-in")
+    page.wait_for_selector(".ph-phone[data-phase], .ph-finale")
+    page.wait_for_function("!document.querySelector('#workbar .wb-text').textContent.includes('let it in')", timeout=1000)
     t.join(20)
     assert out["sent"] == [200, 200]
     page.wait_for_selector(".ph-finale", timeout=20000)

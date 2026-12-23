@@ -69,27 +69,27 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     move, archive, put back, delete, hide and date rename takes them along (only with the last copy when HEIC and JPG
     twins share a clip); `/media/<id>/live` plays it as H.264 cached in `_PhotoLibrary/live/`
   * `aimark.py` the "Edited with AI" corner label and EXIF note for AI-changed pictures
-  * `phones.py` Import from phone: sources (`FolderSource` DCIM on a drive letter, `UsbSource` phones on a cable via a
-    PowerShell Shell.Application script run with `jobs.run`, parsers `parse_devices`/`parse_items`/`parse_copy_line`),
-    what's new (`classify`: per-phone ledger `phone_imports`, then `Known`: library incl. archived, photos deleted for good via
-    `lineage.origins`, hidden photos only while unlocked; name + size confirmed by `quick_hash` where the file can be read),
-    `USB` background look for cable phones (the page never waits for PowerShell; paused while a phone is read;
-    `parse_look` tells ready / trust / locked / nodriver (Windows device list) / error apart, `settle` adds the next thing
-    to try after `STUCK` seconds, `USB.report()` goes into the Report a problem details), `Importer` job (staging folder
+  * `phones.py` Import from phone: one way in for every phone, the LocalSend app (`localsend.py`) over the home Wi-Fi; no cable
+    and no shortcut (the family asked for both to go). A camera or memory card with a drive letter (`FolderSource`, DCIM) is
+    offered in one line only while it is plugged in.
+    What's new (`classify`: per-phone ledger `phone_imports`, then `Known`: library incl. archived, photos deleted for good via
+    `lineage.origins`, hidden photos only while unlocked; name + size confirmed by `quick_hash`), `Importer` job for cards (staging folder
     `<dest>/.kinshelf-incoming`, `Placer` files into `<dest>/<phone>/<YYYY-MM>/`, never overwrites, Live Photo pairs and
     .AAE together, then scans the new folders), `WifiReceiver` (second server on the LAN address, on while the page is
     open and, once a phone has connected, in the background until that phone is done: `_background_over`; `_sync_job`
-    puts its progress in the job for the bottom bar;
-    the phone page waits out a lost connection (`backOnline`) and only counts real errors, `trouble` is a full/unplugged drive on both screens,
-    `_measure` makes the one time left both show; from the first pick on both show only the workflow step (`.focusing` in phones.js with Cancel as the only way out, `body.busy` on the phone), no setup text or options; when nothing is left to do both show only the finish screen (`phFinale` in phones.js, `#alldone` on the phone); token in the URL, phone page + `check` + streamed `upload`, nothing else; plus the whole-years routes
-    `job`/`count`/`years`/`has`/`finished` for the Hand-Down Drive iPhone shortcut, see `docs/phone-shortcut.md`, and
-    Android's whole-folder pick on the phone page; `NET` looks up the network's name for the page in the background,
-    `net_state` says when this computer left the network its code was made for)
-  * `localsend.py` the iPhone's first choice: receives from the free LocalSend app (its protocol v2: announce, register,
-    prepare-upload, upload, cancel) inside a `WifiReceiver`, because Safari's copies of picked photos can't be avoided or
-    deleted by a page. A phone that opened the phone page is let in; any other waits for `POST /api/phones/wifi/answer`.
+    puts its progress in the job for the bottom bar; `arrived` gives the page previews of the photos that just came in).
+    Both screens show the same five steps (Connect the phone, Pick photos, Sending, Adding to your library, Done) from the
+    first moment (`phStepper` in phones.js) to the finish screen (`phFinale`, `#alldone` on the phone); `body.busy` on the phone hides all but its step.
+    The phone page (`PHONE_PAGE`, opened by the code) leads to LocalSend in the right store and asks `app` whether LocalSend has
+    answered from this phone (a web page can't see which apps are installed, and LocalSend has no link that opens it);
+    sending from the browser is a folded fallback: `check` + streamed `upload`, waits out a lost connection (`backOnline`) and only
+    counts real errors. `trouble` is a full/unplugged drive on both screens, `_measure` makes the one time left both show; token in the URL.
+    `NET` looks up the network's name for the page in the background, `net_state` says when this computer left the network its code was made for
+  * `localsend.py` receives from the free LocalSend app (its protocol v2: announce, register, prepare-upload, upload, cancel)
+    inside a `WifiReceiver`, for iPhone and Android. It sends the original files, so there is no setting to check. A phone that
+    opened the phone page is let in; any other waits for `POST /api/phones/wifi/answer`. `apps` holds the phones whose LocalSend answered.
     `_report` feeds `phone_state`, so the progress card, bottom bar and finish screen are the same ones
-  * `originals.py` did the iPhone send originals or the picker's smaller copies? Judged from the file (JPG/H.264 signed by an
+  * `originals.py` for the browser fallback: did the iPhone send originals or the picker's smaller copies? Judged from the file (JPG/H.264 signed by an
     iPhone that saves HEIC/HEVC); the phone page asks (`looks` route) before sending and holds the batch (phase `held`), always with
     "Send these anyway" (Most Compatible cameras save JPG). Never put `image/heic` in the iPhone `accept` list (Safari converts JPGs)
   * `qr.py` QR code encoder (byte mode, versions 1–40) drawn as SVG, for the Wi-Fi import
