@@ -100,6 +100,23 @@ def test_photos_come_in_and_the_progress_card_follows(wifi, tmp_path):  # noqa: 
     assert app.prepare(files) == (204, None)  # nothing new: LocalSend says Finished
 
 
+def test_every_kind_of_phone_gets_the_name_its_browser_would_give():
+    for model, kind, name in (("iPhone", "mobile", "iPhone"), ("iPad", "mobile", "iPad"), ("Samsung", "mobile", "Android phone"),
+                              (None, "MOBILE", "Android phone"), ("Google", "mobile", "Android phone"), ("iPod touch", "mobile", "iPhone"),
+                              ("Windows", "desktop", "Phone"), (None, None, "Phone")):
+        assert localsend._device({"deviceModel": model, "deviceType": kind}) == name
+
+
+def test_an_android_phone_sends_the_same_way(wifi, tmp_path):  # noqa: F811
+    _, rx = wifi
+    rx.localsend.let_in(rx.ip)  # it scanned the code: nobody has to answer at the computer
+    app = App(rx, alias="Kind Pear", deviceModel="Samsung")
+    st, got = app.prepare(_photos(tmp_path, 1))
+    assert st == 200 and app.upload(got, "id0") == (200, None)
+    p = rx.status()["phones"][0]
+    assert (p["device"], p["phase"], rx.folders()) == ("Android phone", "finished", ["From phones/Android phone/2025-03"])
+
+
 def test_nobody_gets_in_without_a_yes(wifi, tmp_path):  # noqa: F811
     _, rx = wifi
     files = _photos(tmp_path, 1)

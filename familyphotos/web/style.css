@@ -65,6 +65,7 @@ nav.tabs button.on { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2
 nav.tabs button:hover { color: var(--ink); }
 header.top .title { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 header.top > * { flex-shrink: 0; } header.top .search { flex-shrink: 1; min-width: 140px; }
+@media (max-width: 1400px) { header.top .title { max-width: 170px; } }
 @media (max-width: 1100px) { header.top { gap: 8px; padding: 8px 12px; } nav.tabs button { padding: 6px 8px; } header.top .title { max-width: 150px; } }
 /* a small window: the logo stands in for the library's name; at half a laptop screen the search box gets a row of its own */
 @media (max-width: 920px) { header.top .title { display: none; } header.top .logo-btn { margin-right: 2px; } }
@@ -383,6 +384,7 @@ main.manage-tool { max-width: none; }
 .jobs-pill:not([hidden]) { display: inline-flex; align-items: center; }
 .jobs-pill .jp-label { max-width: 16em; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 1400px) { .jobs-pill .jp-label { max-width: 7em; } }
+@media (max-width: 1279px) { header.top .jobs-pill:not([hidden]) { display: none; } }  /* no room: the bottom bar shows the same, with Details */
 .jobs-pill.paused { color: var(--muted); background: transparent; }
 .job { padding: 10px 0; border-top: 1px solid var(--line); }
 .job:first-of-type { border-top: none; }

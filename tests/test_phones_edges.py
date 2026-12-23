@@ -174,7 +174,6 @@ def test_a_full_drive_is_said_once_in_plain_words_and_clears_by_itself(wifi, mon
     w = rx.status()
     assert w["trouble"]["code"] == "full" and len(w["errors"]) == 1  # not one for every photo
     assert _say(rx)["trouble"]["code"] == "full"
-    assert rx.has("IMG_7", "2025-01-01T10:00:00", "iPhone")["send"] == "no"  # the shortcut doesn't go on in vain
     # room for small ones only: just the big file is refused
     monkeypatch.setattr(phones.shutil, "disk_usage", lambda p: Usage(10 ** 12, 10 ** 12, phones.SPARE_BYTES + 6000))
     st, r = _up(rx, "IMG_8.MOV", b"\xff" * 9000)
@@ -316,10 +315,10 @@ def test_empty_and_huge_files_are_refused_with_a_reason(wifi):  # noqa: F811
     st, r = _up(rx, "IMG_0.JPG", b"")
     assert st == 400 and "empty" in r["error"]
     st, raw = _req(rx, "POST", f"/{rx.token}/upload?name=IMG_0.MOV&size={phones.MAX_UPLOAD + 1}&offset=0", b"")
-    assert st == 413 and b"cable" in raw
+    assert st == 413 and b"too big" in raw
 
 
-# ------------------------------------------------------------------ cable and memory card
+# ------------------------------------------------------------------ memory card
 class _Break:
     """A card reader that runs `at` before the n-th file."""
 
@@ -422,27 +421,3 @@ def test_an_unexpected_problem_is_said_in_plain_words(setup):  # noqa: F811
     st = _go(lib, _Break(_source(lib), 1, boom))
     assert st["phase"] == "failed" and st["error_id"]
     assert "Press Import again" in st["errors"][0]["error"] and "secret" not in json.dumps(st["errors"])
-
-
-def test_phone_unplugged_from_the_cable_halfway(setup, monkeypatch):  # noqa: F811
-    """GONE from the copy script: what arrived is kept, and it isn't called done."""
-    lib, _ = setup
-    monkeypatch.setattr(phones, "usb_supported", lambda: True)
-    src = phones.UsbSource({"name": "Apple iPhone", "path": "x", "serial": "1", "apple": True, "storages": []}, "Internal Storage")
-    items = [phones.Item(f"{i}", f"IMG_{i}.MOV", 1000, None, "100APPLE") for i in range(1, 4)]
-
-    def run(cmd, job, on_line=None, **k):
-        out = os.path.join(lib.abs_path("From phones"), phones.STAGING, "cable", "u000001")
-        os.makedirs(out)
-        with open(os.path.join(out, "IMG_2.MOV"), "wb") as f:
-            f.write(b"\x01" * 1000)
-        for line in ("FAIL\t0\ttimeout", "OK\t1\tIMG_2.MOV\t1000", "GONE\t-1\tgone"):
-            on_line(line)
-        return 3
-
-    monkeypatch.setattr(phones.jobs, "run", run)
-    imp = phones.Importer(lib, src, items, "From phones", "iPhone").start()
-    imp.thread.join(30)
-    st = imp.status()
-    assert st["phase"] == "failed" and st["added"] == 1
-    assert len(st["errors"]) == 1 and "unplugged or locked" in st["errors"][0]["error"] and "2 are left" in st["errors"][0]["error"]

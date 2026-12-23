@@ -8,11 +8,13 @@ from familyphotos import server as srv_mod
 
 from .sample_drive import _img
 from .test_app import env  # noqa: F401  (fixture)
+from .test_localsend import App
 from .test_phones import IPHONE
-from .test_ui_phones import ANDROID, page  # noqa: F401  (fixture)
+from .test_ui_phones import page  # noqa: F401  (fixture)
 
+ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
 SHOTS = os.environ.get("PHONE_FINISH_SHOTS")  # a folder: save pictures of each screen there
-VISIBLE = """() => [...document.body.children].filter((e) => e.getClientRects().length && e.id !== 'fin-say')
+VISIBLE = """() => [...document.body.children].filter((e) => e.getClientRects().length && !['fin-say', 'file'].includes(e.id))
     .map((e) => e.id || e.className)"""
 
 
@@ -185,77 +187,97 @@ def test_computer_stopped(opened, tmp_path):
     shot(ph, "stopped")
 
 
-def test_years_from_the_iphone_shortcut(rx, opened):
-    rx.add_count(2024, 3)
-    rx.add_count(2023, 5)
-    ph = opened()
-    ph.route("shortcuts://**", lambda r: r.abort())
-    other = opened()  # another phone with the page open: its owner sent nothing
-    ph.wait_for_selector("#years-ios .years li")
-
-    def send(what):
-        ph.locator(".years input").first.check()
-        ph.locator("#years-body .big").click()
-        ph.wait_for_function("() => Number(localStorage.getItem('ks-plan')) > 0")
-        assert rx.shortcut_job("iPhone")["do"] == "send"
-        for w in what:
-            rx._plan_step(w, "IMG_1.HEIC")
-        rx.shortcut_finished()
-
-    send(["sent", "sent", "have"])
-    finish_only(ph)
-    assert text(ph, "#fin-title") == "2 photos and videos sent" and text(ph, "#fin-line") == "1 was already there"
-    assert ph.locator("#alldone button:visible").all_inner_texts() == ["Done", "Send other years"]
-    shot(ph, "years-iphone")
-    other.wait_for_selector("#years-body :text('Done!')", timeout=10000)
-    assert not other.is_visible("#alldone")
-    ph.click("#fin-more")
-    assert ph.locator("#years-body .years li").count() == 2 and not ph.is_visible("#alldone")
-    assert not ph.locator("#years-body input:checked").count()
-    ph.wait_for_timeout(3000)  # the next looks at the computer don't bring the finished run back
-    assert ph.locator("#years-body .years li").count() == 2 and not ph.is_visible("#alldone")
-    shot(ph, "years-again-iphone")
-
-    send(["sent", "failed"])
-    finish_only(ph)
-    assert text(ph, "#fin-title") == "1 sent, 1 didn't make it"
-    assert ph.locator("#alldone button:visible").all_inner_texts() == ["Try again", "Done"]
-    ph.click("#retry")
-    ph.wait_for_selector("#alldone", state="hidden")
-    assert rx.years_plan["phase"] == "ready" and rx.years_plan["years"] == [2024]
-    rx.shortcut_job("iPhone")
-    rx._plan_step("have", "IMG_1.HEIC")
-    rx.shortcut_finished()
-    finish_only(ph)
-    assert text(ph, "#fin-title") == "Nothing new to send"
-    ph.click("#finish-btn")
-    assert text(ph, "#fin-line") == "You can close this page."  # the shortcut leaves no copies in the tab
-    ph.wait_for_timeout(3000)
-    finish_only(ph)
-    ph.reload()
-    ph.wait_for_timeout(500)
-    assert ph.is_visible("#pick") and not ph.is_visible("#alldone")
+IPAD_AS_MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15"
+WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+APPLE, GOOGLE = "https://apps.apple.com/app/id1661733229", "https://play.google.com/store/apps/details?id=org.localsend.localsend_app"
 
 
-def test_years_from_an_android_folder(rx, opened, tmp_path):
-    cam = tmp_path / "Camera"
-    cam.mkdir()
-    for i, name in enumerate(("IMG_20230105_101010.jpg", "IMG_20240607_080808.jpg")):
-        _img(str(cam / name), (i * 90, 30, 60), exif_date=f"{name[4:8]}:01:05 10:10:10")
-    ph = opened(ANDROID)
-    ph.set_input_files("#folder", str(cam))
-    ph.wait_for_selector("#folder-body .years li")
-    ph.locator("#folder-body .years input").first.check()
-    ph.locator("#folder-body .big").click()
-    finish_only(ph)
-    assert ph.locator("#alldone button:visible").all_inner_texts() == ["Done", "Send other years"]
-    ph.click("#fin-more")
-    rows = ph.locator("#folder-body .years li")
-    assert "All on the computer" in rows.nth(0).inner_text() and "1 new" in rows.nth(1).inner_text()
-    ph.wait_for_timeout(3500)  # the computer's answers don't bring the finish screen back over the years
-    assert ph.is_visible("#folder-body .years") and not ph.is_visible("#progress")
-    shot(ph, "years-again-android")
-    rows.nth(1).locator("input").check()
-    ph.locator("#folder-body .big").click()
+@pytest.mark.parametrize("agent,stores", [(IPHONE, [APPLE]), (IPAD_AS_MAC, [APPLE]), (ANDROID, [GOOGLE]), (WINDOWS, [APPLE, GOOGLE])],
+                         ids=["iphone", "ipad", "android", "other"])
+def test_the_app_comes_first_with_the_right_store(page, opened, agent, stores):  # noqa: F811
+    if agent == IPAD_AS_MAC:  # an iPad says it is a Mac, but a Mac has no touch screen
+        ph = opened(agent, 820, 1180)
+        ph.add_init_script("Object.defineProperty(navigator, 'platform', { value: 'MacIntel' }); Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 });")
+        ph.reload()
+    else:
+        ph = opened(agent, 320, 568)
+    links = ph.locator("#ls-card a:visible")
+    assert [a.get_attribute("href") for a in links.all()] == stores
+    assert ph.locator("#ls-get").get_attribute("href") == stores[0]
+    if len(stores) == 1:
+        assert links.first.inner_text() == "Get LocalSend"
+    assert ph.locator("#ls-card h1").count() == 1 and ph.locator("#ls-card .how li").count() == 3
+    card = text(ph, "#ls-card")
+    for words in ("local network", "Media", "Hand-Down Drive", "Connected to the computer", "Full-size originals"):
+        assert words in card, words
+    assert ph.evaluate(VISIBLE) == ["brand", "ls-card", "fallback"]
+    assert ph.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    # nothing comes from outside: the page is one file
+    assert "src=" not in ph.content() and "url(" not in ph.content()
+
+
+@pytest.mark.parametrize("agent", [IPHONE, ANDROID], ids=["iphone", "android"])
+def test_sending_from_the_page_is_folded_away(page, opened, tmp_path, agent):  # noqa: F811
+    ph = opened(agent)
+    shot(ph, "start-" + ("iphone" if agent == IPHONE else "android"))
+    assert not ph.evaluate("document.getElementById('fallback').open") and not ph.is_visible("#pick")
+    summary = ph.locator("#fallback summary")
+    assert summary.inner_text() == "Can't use the app? Send from this page instead"
+    assert summary.bounding_box()["height"] >= 44
+    summary.click()
+    assert ph.locator("#pick").bounding_box()["height"] >= 44 and ph.is_visible("#batch-tip")
+    assert ph.is_visible("#opt-tip") == (agent == IPHONE)  # Options > Current is an iPhone thing
+    shot(ph, "fallback-" + ("iphone" if agent == IPHONE else "android"))
+    with ph.expect_file_chooser() as chooser:
+        ph.click("#pick")
+    assert ph.evaluate(VISIBLE) == ["brand", "waiting"]
+    ph.evaluate("document.getElementById('file').dispatchEvent(new Event('cancel'))")
+    assert ph.is_visible("#pick") and ph.is_visible("#ls-card")  # back, still open
+    with ph.expect_file_chooser() as chooser:
+        ph.focus("#pick")
+        ph.keyboard.press("Enter")
+    chooser.value.set_files(photos(tmp_path, 2))
     finish_only(ph)
     assert text(ph, "#fin-title") == "2 photos and videos sent"
+
+
+def test_coming_back_after_the_app_sent_the_photos(rx, opened):
+    """The tab stayed open while LocalSend did the work: it never says that nothing was sent."""
+    ph = opened()
+    look = "document.dispatchEvent(new Event('visibilitychange'))"
+    ph.evaluate(look)
+    ph.wait_for_function("() => pc !== null")
+    assert text(ph, "#ls-side") == ""
+    rx.added = 12
+    ph.evaluate(look)
+    ph.wait_for_selector("#ls-side:text('received 12 photos and videos so far')")
+    shot(ph, "back-from-app")
+    rx.stop("finished")
+    ph.route("**/state", lambda r: r.fulfill(json={"on": False, "added": 12, "library_added": 12, "stopped_reason": "finished"}))
+    ph.evaluate(look)
+    finish_only(ph)
+    assert text(ph, "#fin-title") == "12 photos and videos arrived" and "scan the new code" in text(ph, "#fin-line")
+    assert "fail" not in ph.get_attribute("#alldone", "class").split()
+    shot(ph, "app-finished")
+
+
+def test_the_page_notices_the_app(rx, opened):
+    """No web page can see which apps a phone has, but LocalSend answers the computer once it's open."""
+    ph = opened()
+    assert ph.is_visible("#ls-get") and ph.locator(".checks li.ok").count() == 2
+    ph.evaluate("document.getElementById('ls-get').addEventListener('click', (e) => e.preventDefault())")
+    ph.click("#ls-get")  # to the store and back
+    ph.wait_for_selector("#ls-title:text('Now open LocalSend')")
+    assert "Local Network" in text(ph, "#ls-note")
+    shot(ph, "app-not-yet")
+    app = App(rx)
+    app.post("register", app.info)
+    ph.wait_for_selector("#ls-title:text('LocalSend is ready')")
+    assert not ph.is_visible("#ls-get") and ph.locator(".checks li.ok").count() == 3 and ph.locator(".how li.did").count() == 1
+    shot(ph, "app-ready")
+    rx.localsend.apps.clear()  # another day: remembered on the phone, with a way back to the store
+    ph.reload()
+    assert text(ph, "#ls-title") == "Open LocalSend" and not ph.is_visible("#ls-get")
+    shot(ph, "app-known")
+    ph.click("#ls-again")
+    assert ph.is_visible("#ls-get") and ph.locator(".checks li.ok").count() == 2

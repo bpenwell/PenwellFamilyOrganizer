@@ -32,6 +32,7 @@ def _phone(page, rx, **kw):  # noqa: F811
     phone.errors = []
     phone.on("pageerror", lambda e: phone.errors.append(str(e)))
     phone.goto(rx.url)
+    phone.click("#fallback summary")  # sending from the browser is folded away under the LocalSend steps
     return phone
 
 
@@ -115,18 +116,6 @@ def test_a_long_file_is_not_a_quiet_phone(wifi):  # noqa: F811
     rx.active.clear()
 
 
-def test_whole_years_count_what_is_already_here(wifi):  # noqa: F811
-    _, rx = wifi
-    rx.add_count(2024, 100)
-    rx.pick_years([2024])
-    rx.shortcut_job("iPhone")
-    for _ in range(40):
-        rx._plan_step("have", "IMG_1.HEIC")
-    p = rx.status()["phones"][0]
-    assert p["pct"] == 40 and p["batch_done"] == 40 and p["batch_total"] == 100  # it used to stay at 0
-    assert p["secs_left"] is None and rx.ctl.note == "41 of 100"
-
-
 def test_cable_progress_never_steps_back_after_a_batch(tmp_path):
     """A phone on a cable copies a batch, then hands it over file by file: the bar stays where the batch got to."""
     from familyphotos.catalog import Library
@@ -159,13 +148,13 @@ def test_computer_updates_in_place(page):  # noqa: F811
     _say(rx, phase="sending", total=10, sent=4, bytes_total=10_000_000, bytes_sent=4_000_000)
     page.wait_for_selector(".ph-focus-view .ph-phone[data-phase=sending]")
     page.evaluate("""() => { const v = document.querySelector('.ph-focus-view');
-      v.querySelector('.bar').mark = v.querySelector('.bar i').mark = v.querySelector('.ph-flow').mark = 1;
+      v.querySelector('.bar').mark = v.querySelector('.bar i').mark = document.querySelector('.ph-flow').mark = 1;
       document.querySelector('.ph-cancel').focus(); }""")
     assert "40%" in page.locator(".ph-numbers").inner_text()
     _say(rx, phase="sending", sent=6, bytes_sent=6_000_000)
     page.wait_for_selector(".ph-numbers:has-text('60%')", timeout=8000)
     assert page.evaluate("""() => { const v = document.querySelector('.ph-focus-view');
-      return [v.querySelector('.bar').mark, v.querySelector('.bar i').mark, v.querySelector('.ph-flow').mark,
+      return [v.querySelector('.bar').mark, v.querySelector('.bar i').mark, document.querySelector('.ph-flow').mark,
         document.activeElement.className, v.querySelector('.bar').getAttribute('aria-valuenow'), v.querySelector('.bar i').style.width]; }""") \
         == [1, 1, 1, "ph-cancel", "60", "60%"]
     assert "Receiving 7 of 10 from iPhone" in page.locator(".ph-line").inner_text()
@@ -183,7 +172,46 @@ def test_computer_updates_in_place(page):  # noqa: F811
     assert not page.errors, page.errors
 
 
-def test_cable_says_what_it_is_doing(page, monkeypatch):  # noqa: F811
+def test_the_photos_land_as_prints_while_they_come_in(page, tmp_path):  # noqa: F811
+    rx = _open(page)
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if "/arrived" in r.url else None)
+
+    def send(name, data):
+        assert _req(rx, "POST", f"/{rx.token}/upload?name={name}&size={len(data)}&offset=0", data)[0] == 200
+
+    files = [open(f, "rb").read() for f in _photos(tmp_path, 9)]
+    _say(rx, phase="sending", total=10, sent=0, bytes_total=10_000_000, bytes_sent=0)
+    page.wait_for_selector(".ph-prints:visible")
+    assert page.locator(".ph-print-place").count() == 6 and page.locator(".ph-print").count() == 0
+    assert page.get_attribute(".ph-prints", "aria-hidden") == "true"
+    for i in range(2):
+        send(f"IMG_{i}.JPG", files[i])
+    send("IMG_2.MOV", b"\0" * 5000)
+    send("IMG_3.JPG", b"not a picture")  # its place just stays empty
+    page.wait_for_function("document.querySelectorAll('.ph-print').length === 3", timeout=8000)
+    page.evaluate("document.querySelectorAll('.ph-print').forEach((p) => { p.mark = 1; })")
+    n = len(asked)
+    page.wait_for_timeout(3500)  # two more looks: nothing is asked for again
+    assert len(asked) == n == 3
+    assert page.evaluate("[...document.querySelectorAll('.ph-print')].every((p) => p.mark)")
+    # more than there are places: a new one covers the oldest
+    for i in range(4, 7):
+        send(f"IMG_{i}.JPG", files[i])
+    page.wait_for_function("document.querySelectorAll('.ph-print').length === 5", timeout=8000)
+    send("IMG_7.JPG", files[7])
+    page.wait_for_function("!document.querySelector('.ph-print-place .ph-print').mark", timeout=8000)
+    page.wait_for_function("document.querySelectorAll('.ph-print').length === 5", timeout=8000)
+    page.emulate_media(reduced_motion="reduce")
+    assert page.evaluate("getComputedStyle(document.querySelector('.ph-print')).animationName") == "none"
+    # a small window has room for the whole header: the bottom bar shows the progress there
+    page.set_viewport_size({"width": 900, "height": 800})
+    assert not page.is_visible("#jobs-pill") and page.is_visible("#workbar.on")
+    assert page.evaluate("(() => { const e = document.querySelector('header.top'); return e.scrollWidth <= e.clientWidth; })()")
+    assert not page.errors, page.errors
+
+
+def test_a_card_says_what_it_is_doing(page, monkeypatch):  # noqa: F811
     go, first = threading.Event(), threading.Event()
     orig = phones.FolderSource.fetch
 
@@ -197,8 +225,7 @@ def test_cable_says_what_it_is_doing(page, monkeypatch):  # noqa: F811
 
     monkeypatch.setattr(phones.FolderSource, "fetch", slow)
     _open(page)
-    page.click(".ph-other summary")
-    page.click(".ph-choice[data-mode=cable]")
+    page.click(".ph-found button")
     page.click(".ph-go", timeout=15000)
     page.wait_for_selector(".ph-progress h3:has-text('Getting the first files')")
     page.wait_for_selector(".ph-progress .ph-line:has-text('files')")
@@ -259,7 +286,7 @@ def test_phone_shows_each_step_and_a_second_batch_has_its_own_bar(page, tmp_path
         phone.evaluate("() => { window.seen = []; }")
         with phone.expect_file_chooser() as chooser:
             phone.click("#fin-more" if go_round else "#pick")
-        assert phone.locator("#wait-step").inner_text() == "Step 1 of 5 · Pick on the phone"
+        assert phone.locator("#wait-step").inner_text() == "Step 2 of 5 · Pick photos"
         chooser.value.set_files(_photos(tmp_path, n, first))
         phone.wait_for_selector(f"#summary:has-text('Checking which of {n} are new')")
         assert phone.locator("#bar").get_attribute("class") == "bar wait"
@@ -315,10 +342,10 @@ def test_phone_waits_calmly_with_reduced_motion(page):  # noqa: F811
         phone.click("#pick")
     phone.evaluate("() => { pickOpened = Date.now() - 25000; waitingText(); }")
     assert phone.locator("#wait-title").inner_text() == "Getting the photos ready to send…"
-    assert phone.locator("#wait-step").inner_text() == "Step 2 of 5 · Phone gets them ready"
+    assert phone.locator("#wait-step").inner_text() == "Step 2 of 5 · Pick photos"
     assert phone.locator("#wait-time").inner_text() == "1 second so far"
     assert phone.evaluate("() => getComputedStyle(document.querySelector('#waiting .bar'), '::after').animationName") == "none"
     page.wait_for_selector(".ph-phone[data-phase=preparing]", timeout=8000)
-    assert page.locator(".ph-flow li.now").inner_text().endswith("Phone gets them ready")
+    assert page.locator(".ph-flow li.now").inner_text().endswith("Pick photos")
     assert not phone.errors, phone.errors
     phone.context.close()

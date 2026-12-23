@@ -1,15 +1,14 @@
 """Import from phone: what's new, copying into the phone's folder, Live Photo pairs, never overwriting, the
-ledger, the Wi-Fi upload server and the QR code. The USB (Windows Shell) part is tested through its parsers
-with canned PowerShell output; the PowerShell itself only runs on Windows."""
+ledger, the Wi-Fi upload server and the QR code."""
 import http.client
+import io
 import json
 import os
 import shutil
 import socket
 import threading
 import time
-import urllib.parse
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pytest
 
@@ -157,7 +156,7 @@ def test_stop_and_errors_leave_no_partial_files(setup):
     imp = phones.Importer(lib, src, [gone] + new, "From phones", "Card").start()
     imp.thread.join(60)
     st = imp.status()
-    assert st["added"] == 4 and len(st["errors"]) == 1 and "isn't on the phone" in st["errors"][0]["error"]
+    assert st["added"] == 4 and len(st["errors"]) == 1 and "isn't on the card" in st["errors"][0]["error"]
     assert not os.path.exists(os.path.join(lib.drive_root, "From phones", phones.STAGING))
     # stopped before it began: nothing copied, nothing left behind
     lib2 = lib
@@ -188,108 +187,31 @@ def test_not_enough_room_is_said_before_starting(setup, monkeypatch):
         phones.Importer(lib, src, items, "From phones", "Card").start()
 
 
-def test_placer_checks_the_size_and_keeps_a_converted_jpg_name(setup, tmp_path):
+def test_placer_checks_the_size(setup, tmp_path):
     lib, _ = setup
     p = phones.Placer(lib, "From phones", "iPhone")
     staged = os.path.join(lib.drive_root, "staged-IMG_7.JPG")
     _img(staged, (1, 2, 3), exif_date="2023:01:02 03:04:05")
     with pytest.raises(phones.CantImport, match="didn't copy completely"):
         p.place(staged, phones.Item("k", "IMG_7.JPG", 5), expect_size=5)
-    # iPhone "Automatic" transfer: listed as HEIC, a JPG arrived
-    r = p.place(staged, phones.Item("k", "IMG_7.HEIC", 999, "2023-01-02T03:04:05"))
+    r = p.place(staged, phones.Item("k", "IMG_7.JPG", os.path.getsize(staged)), expect_size=os.path.getsize(staged))
     assert r == {"outcome": "added", "path": "From phones/iPhone/2023-01/IMG_7.JPG"}
 
 
-# ------------------------------------------------------------------ USB phones (Windows Shell), from canned output
-DEVICES_OUT = [
-    '{"t":"device","name":"Apple iPhone","type":"Portable Media Player","path":"::{20D04FE0}\\\\\\\\?\\\\usb#vid_05ac&pid_12a8",'
-    '"storages":{"name":"Internal Storage","dcim":true,"items":1}}',
-    '{"t":"device","name":"Apple iPhone","type":"Portable Media Player","path":"::{20D04FE0}\\\\\\\\?\\\\usb#vid_05ac","storages":[]}',
-    '{"t":"device","name":"Pixel 8","type":"Mobile Phone","path":"\\\\\\\\?\\\\usb#vid_18d1",'
-    '"storages":[{"name":"Internal shared storage","dcim":false,"items":0}]}',
-    '{"t":"device","name":"Galaxy S24","type":"Mobile Phone","path":"\\\\\\\\?\\\\usb#vid_04e8",'
-    '"storages":[{"name":"Phone","dcim":true,"items":12},{"name":"Card","dcim":true,"items":3}]}',
-    '{"t":"device","name":"Media server","type":"Network","path":"::{F02C1A0D}","storages":[]}',
-    'some PowerShell warning text',
-    '{"t":"end"}',
-]
-
-
-def test_parse_devices_explains_each_state():
-    devs = phones.parse_devices(DEVICES_OUT)
-    assert [d["name"] for d in devs] == ["Apple iPhone", "Apple iPhone", "Pixel 8", "Galaxy S24"]
-    ready, locked, android, two = devs
-    assert ready["state"] == "ready" and ready["storages"] == ["Internal Storage"] and ready["apple"]
-    assert locked["state"] == "trust" and "Trust" in locked["message"] and locked["title"] == "Waiting for Trust"
-    assert android["state"] == "locked" and "File transfer" in android["message"]
-    assert two["storages"] == ["Phone", "Card"]
-    srcs = [phones.UsbSource(two, s) for s in two["storages"]]
-    assert [s.name for s in srcs] == ["Galaxy S24 (Phone)", "Galaxy S24 (Card)"]
-    assert len({s.id for s in srcs}) == 2
-
-
-def test_parse_items_and_copy_lines():
-    out = [
-        '\ufeff{"t":"item","folder":"100APPLE","name":"IMG_0001.HEIC","size":2345678,"date":"2024-07-04T10:00:00"}',
-        '{"t":"item","folder":"100APPLE","name":"IMG_0001.MOV","size":3456789,"date":"2024-07-04T10:00:01"}',
-        '{"t":"item","folder":"100APPLE","name":"IMG_0001.AAE","size":800,"date":null}',
-        '{"t":"item","folder":"","name":".thumbnails","size":1,"date":null}',
-        '{"t":"item","folder":"202407__","name":"notes.txt","size":10,"date":null}',
-        '{"t":"end"}',
-    ]
-    items, err = phones.parse_items(out)
-    assert err is None
-    assert [(i.name, i.size, i.folder) for i in items] == [("IMG_0001.HEIC", 2345678, "100APPLE"),
-                                                          ("IMG_0001.MOV", 3456789, "100APPLE"),
-                                                          ("IMG_0001.AAE", 800, "100APPLE")]
-    assert items[0].date == "2024-07-04T10:00:00" and items[0].key == "100APPLE/IMG_0001.HEIC|2345678"
-    assert len({i.group for i in items}) == 1
-    assert phones.parse_items(out[:2])[1] == "cut"  # PowerShell stopped early
-    assert phones.parse_items(['{"t":"error","code":"locked"}'])[1] == "locked"
-    assert phones.parse_copy_line("OK\t3\tIMG_0001.JPG\t123456\r\n") == ("OK", 3, "IMG_0001.JPG", 123456)
-    assert phones.parse_copy_line("FAIL\t4\ttimeout") == ("FAIL", 4, "timeout", None)
-    assert phones.parse_copy_line("WARNING: something") is None
-    assert phones.stem_of("IMG_O1234.AAE") == phones.stem_of("IMG_1234.HEIC") == "img_1234"
-
-
-def test_powershell_script_quotes_the_job_path():
-    s = phones._ps_script(phones.PS_LIST, r"C:\Users\O'Brien\AppData\Local\Temp\job.json")
-    assert s.startswith(r"$jobFile = 'C:\Users\O''Brien\AppData\Local\Temp\job.json'")
-    cmd = phones._ps_cmd(s)
-    assert cmd[0] == "powershell.exe" and "-EncodedCommand" in cmd
-    import base64
-
-    assert base64.b64decode(cmd[-1]).decode("utf-16-le") == s
-
-
-def test_usb_fetch_reads_copy_results(setup, monkeypatch, tmp_path):
-    """The copy batch runs PowerShell through jobs.run; here a stand-in writes the files and prints what the
-    real script prints."""
+def test_a_ledger_from_an_older_version_still_counts(setup):
+    """Rows of imports over a cable (which older versions had) stay: their photos aren't added a second time, even
+    when the import's scan never got them into the catalog."""
     lib, _ = setup
-    dev = {"name": "Apple iPhone", "apple": True, "storages": ["Internal Storage"], "state": "ready"}
-    src = phones.UsbSource(dev, "Internal Storage")
-    items = [phones.Item("100APPLE/IMG_1.HEIC|10", "IMG_1.HEIC", 10, "2024-01-01T00:00:00", "100APPLE"),
-             phones.Item("100APPLE/IMG_2.HEIC|10", "IMG_2.HEIC", 10, None, "100APPLE")]
-
-    def fake_run(cmd, job, on_line=None, **kw):
-        import base64
-
-        script = base64.b64decode(cmd[-1]).decode("utf-16-le")
-        path = script.split("'", 2)[1].replace("''", "'")
-        todo = json.load(open(path, encoding="utf-8"))["items"]
-        os.makedirs(todo[0]["out"])
-        with open(os.path.join(todo[0]["out"], "IMG_1.JPG"), "wb") as f:  # "Automatic": a JPG arrives
-            f.write(b"x" * 12)
-        on_line(f"OK\t{todo[0]['i']}\tIMG_1.JPG\t12")
-        on_line(f"FAIL\t{todo[1]['i']}\ttimeout")
-        return 0
-
-    monkeypatch.setattr(phones.jobs, "run", fake_run)
-    staging = str(tmp_path / "stage")
-    os.makedirs(staging)
-    got = list(src.fetch(items, staging, phones.jobs.Job("t", "t")))
-    assert got[0][0] is items[0] and got[0][1].endswith("IMG_1.JPG") and got[0][2] is None
-    assert got[1][1] is None and "stopped sending" in got[1][2]
+    rel = "From phones/iPhone/2023-01/IMG_7.JPG"
+    p = lib.abs_path(rel)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    _img(p, (1, 2, 3), exif_date="2023:01:02 03:04:05")
+    size = os.path.getsize(p)
+    phones.remember(lib, "usb:Apple iPhone|0000", phones.Item("100APPLE/IMG_7.JPG", "IMG_7.JPG", size), rel, "added")
+    staged = os.path.join(lib.drive_root, "staged.JPG")
+    shutil.copyfile(p, staged)
+    r = phones.Placer(lib, "From phones", "iPhone").place(staged, phones.Item("k", "IMG_7.JPG", size), expect_size=size)
+    assert r == {"outcome": "dupe"} and os.path.isfile(p)
 
 
 # ------------------------------------------------------------------ QR code
@@ -339,14 +261,40 @@ def _req(rx, method, path, body=None, headers=None):
     return r.status, data
 
 
+def test_devices_by_what_the_browser_says():
+    for ua, name in ((IPHONE, "iPhone"), ("Mozilla/5.0 (Linux; Android 15; Pixel 8) Chrome/130 Mobile", "Android phone"),
+                     ("Mozilla/5.0 (iPad; CPU OS 12_5 like Mac OS X) Safari/604.1", "iPad"),
+                     ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/18.1 Safari/605.1.15", "iPad"), ("", "Phone")):
+        assert phones.device_from_agent(ua) == name, ua
+
+
+def test_dates_from_a_phone(monkeypatch):
+    if hasattr(time, "tzset"):
+        monkeypatch.setenv("TZ", "EST5")
+        time.tzset()
+    try:
+        # LocalSend says it in UTC: a picture without a date of its own from New Year's Eve stays in that year
+        there = datetime(2025, 1, 1, 2, 30, 5, tzinfo=timezone.utc).astimezone().replace(tzinfo=None).isoformat()
+        assert phones._iso("2025-01-01T02:30:05.123456Z") == phones._iso("2025-01-01T02:30:05Z") == there
+        assert phones._iso("2024-12-31T21:30:05-05:00") == phones._iso(1735698605000) == there
+        assert phones._iso("2025-01-01T02:30:05") == "2025-01-01T02:30:05" and phones._iso("soon") is None
+        if hasattr(time, "tzset"):
+            assert there == "2024-12-31T21:30:05"
+    finally:
+        monkeypatch.undo()
+        if hasattr(time, "tzset"):
+            time.tzset()
+
+
 def test_wifi_needs_the_token_and_answers_only_its_own_pages(wifi):
     lib, rx = wifi
     t = rx.token
     assert rx.url == f"http://127.0.0.1:{rx.port}/{t}/"
     st, page = _req(rx, "GET", f"/{t}/")
-    assert st == 200 and b"Choose photos and videos" in page and b"Options" in page
+    assert st == 200 and b"Hand-Down Drive" in page and b"<script>" in page
     for path in ("/", "/index.html", f"/{t}x/", f"/{t[:-1]}/", f"/{t}/../catalog.sqlite", f"/{t}/%2e%2e/x",
-                 f"/{t}/..%2fcatalog.sqlite", f"/{t}/check/../upload", f"/{t}/app.js", "/api/status", "/favicon.ico"):
+                 f"/{t}/..%2fcatalog.sqlite", f"/{t}/check/../upload", f"/{t}/app.js", "/api/status", "/favicon.ico",
+                 f"/{t}/job", f"/{t}/count", f"/{t}/years", f"/{t}/has", f"/{t}/finished"):
         assert _req(rx, "GET", path)[0] == 404, path
     assert _req(rx, "GET", f"/{t}/", headers={"Host": "evil.example"})[0] == 404  # DNS rebinding
     assert _req(rx, "HEAD", f"/{t}/")[0] == 404
@@ -573,21 +521,6 @@ def test_locked_hidden_photos_are_mentioned(setup, monkeypatch):
     assert phones.classify(lib, src.device_key, src.list_items(), src.fingerprint)["vault_locked"] is True
 
 
-def test_devices_need_a_usb_path_and_tell_two_iphones_apart():
-    base = '{"t":"device","name":"Apple iPhone","type":"Portable Media Player","path":"::{20D04FE0}\\\\\\\\?\\\\usb#vid_05ac&pid_12a8#%s#{6ac27878}","storages":[{"name":"Internal Storage","dcim":true,"items":1}]}'
-    other = '{"t":"device","name":"Network folder","type":"","path":"::{F02C1A0D}\\\\x","storages":[{"name":"Share","dcim":false,"items":4}]}'
-    devs = phones.parse_devices([base % "00008030001a2b3c", base % "00008110000c4d5e", other, base % "7&2a1b&0&0000"])
-    assert len(devs) == 3  # a non-USB shell folder with subfolders isn't a phone
-    a, b, port = (phones.UsbSource(d, "Internal Storage") for d in devs)
-    assert a.device_key != b.device_key and a.id != b.id and a.apple
-    assert port.device_key == "usb:Apple iPhone|Internal Storage"  # a port number isn't the phone's own
-    assert a.path.endswith("{6ac27878}")
-
-
-def test_copy_lines_ignore_a_leading_byte_order_mark():
-    assert phones.parse_copy_line("\ufeffOK\t0\tIMG_1.HEIC\t10") == ("OK", 0, "IMG_1.HEIC", 10)
-
-
 def test_home_network_address_comes_first(monkeypatch):
     monkeypatch.delenv("FAMILYPHOTOS_LAN_IP", raising=False)
     monkeypatch.setattr(phones.socket, "gethostbyname_ex",
@@ -637,31 +570,6 @@ def test_live_photo_clip_goes_with_its_photo_on_another_phone(setup):
     phones.classify(lib, "another phone", items, src.fingerprint)
     by = {i.name: i.status for i in items}
     assert by["IMG_0001.JPG"] != "new" and by["IMG_0001.MOV"] != "new" and by["IMG_0001.AAE"] != "new", by
-
-
-def test_reconnect_restarts_the_phone_like_a_replug(monkeypatch):
-    wpd = "::{20D04FE0}\\\\?\\usb#vid_05ac&pid_12a8&mi_00#00008030001a2b3c#{6ac27878-a6fa-4155-ba85-f98f491d4f33}"
-    assert phones.instance_id({"path": wpd}) == "USB\\VID_05AC&PID_12A8\\00008030001A2B3C"
-    assert phones.instance_id({"path": "\\\\?\\usb#vid_05ac&pid_12a8&mi_00#6&2a1b&0&0000#{x}"}) == \
-        "USB\\VID_05AC&PID_12A8&MI_00\\6&2A1B&0&0000"
-    assert phones.instance_id({"path": "", "pnp_id": "USB\\VID_05AC&PID_12A8\\0001"}) == "USB\\VID_05AC&PID_12A8\\0001"
-    assert phones.instance_id({"path": "::{F02C1A0D}"}) == ""
-    dev = {"name": "Apple iPhone", "apple": True, "state": "locked", "path": wpd, "serial": "00008030001a2b3c"}
-    assert phones.UsbSource(dev, "").public()["reconnect"] is True
-
-    monkeypatch.setattr(phones, "usb_supported", lambda: True)
-    scripts, answer = [], ["EXIT 0"]
-    monkeypatch.setattr(phones, "_ps_lines", lambda s, timeout=0: (scripts.append(s), answer)[1])
-    assert "Reconnected" in phones.reconnect(dev)
-    assert "pnputil.exe" in scripts[0] and "/restart-device" in scripts[0] and "-Verb RunAs" in scripts[0]
-    assert '"USB\\VID_05AC&PID_12A8\\00008030001A2B3C"' in scripts[0]
-    for out, words in (("NO The operation was canceled by the user.", "permission"),
-                       ("EXIT 1", "2004"), ("EXIT 3010", "restart the computer"), ("", "didn't answer")):
-        answer[:] = [out] if out else []
-        with pytest.raises(phones.CantImport, match=words):
-            phones.reconnect(dev)
-    with pytest.raises(phones.CantImport, match="plug it back in"):
-        phones.reconnect({"name": "x", "path": "::{F02C1A0D}"})
 
 
 # ------------------------------------------------------------------ two-way progress, parallel uploads
@@ -756,160 +664,44 @@ def test_api_wifi_adds_photos_to_the_library_before_finish(base, tmp_path):
     assert w["in_library"] == 1 and w["on"]
 
 
-SHORTCUTS = "Shortcuts/2607.0.2 CFNetwork/1568 Darwin/24.0.0"
+def test_api_shows_the_photos_that_just_came_in(base, tmp_path):
+    from .sample_drive import heic as sample_heic
 
+    url, lib = base
+    from familyphotos import server as srv_mod
 
-def test_wifi_whole_years_with_the_shortcut(wifi, tmp_path):
-    """The iPhone Shortcut: count by year, the page picks years, the Shortcut sends them (no size, no type)."""
-    lib, rx = wifi
-    t = rx.token
-    get = lambda path: json.loads(_req(rx, "GET", f"/{t}/{path}")[1])  # noqa: E731
-    # nothing picked yet: the Shortcut is asked to count every year
-    job = get("job")
-    assert job["do"] == "count" and job["years"][0]["year"] == datetime.now().year
-    assert job["years"][-1] == {"year": 1995, "from": "1995-01-01 00:00:00", "to": "1995-12-31 23:59:59"}
-    assert get("count?year=2025&n=2") == {"ok": True}
-    st, _ = _req(rx, "POST", f"/{t}/count", json.dumps({"year": "2024", "n": "7"}))
-    assert st == 200
-    assert _req(rx, "GET", f"/{t}/count?year=1200&n=3")[0] == 400
-    y = get("years")
-    assert y["counts"] == [{"year": 2025, "count": 2}, {"year": 2024, "count": 7}] and y["plan"] is None
-    # the phone page picks 2025 (a year the Shortcut didn't count is ignored)
-    st, raw = _req(rx, "POST", f"/{t}/years", json.dumps({"years": [2025, 2001]}))
-    assert st == 200 and json.loads(raw)["plan"]["total"] == 2
-    assert _req(rx, "POST", f"/{t}/years", json.dumps({"years": [1999]}))[0] == 400
-    job = get("job")
-    assert job == {"do": "send", "years": [{"year": 2025, "from": "2025-01-01 00:00:00", "to": "2025-12-31 23:59:59"}], "total": 2}
-    # first photo: not here yet, sent without its type or size
-    data = _photo_bytes(tmp_path, "a.jpg", date="2025:05:06 07:08:09")
-    taken = "2025-05-06T07:08:09-07:00"
-    q = f"name=IMG_7001&modified={urllib.parse.quote(taken)}"
-    assert get(f"has?{q}") == {"have": False, "send": "yes"}
-    st, raw = _req(rx, "POST", f"/{t}/upload?{q}", data, {"User-Agent": SHORTCUTS})
-    assert st == 200, raw
-    assert json.loads(raw) == {"outcome": "added", "path": "From phones/iPhone/2025-05/IMG_7001.jpg"}
-    # a second run skips it, also by the photo's own name
-    assert get(f"has?{q}") == {"have": True, "send": "no"}
-    assert get(f"has?name=IMG_7001.JPG&modified={urllib.parse.quote(taken)}") == {"have": True, "send": "no"}
-    assert get(f"has?name=IMG_7001&modified=2025-05-06T07:09:09") == {"have": False, "send": "yes"}
-    # a photo already on the drive (same name, same minute) is skipped too
-    c = lib.conn()
-    fn, taken_at = c.execute("SELECT filename, taken_at FROM photos WHERE taken_at IS NOT NULL LIMIT 1").fetchone()
-    assert get(f"has?name={urllib.parse.quote(os.path.splitext(fn)[0])}&modified={taken_at}") == {"have": True, "send": "no"}
-    # not a photo, even after a look at its first bytes
-    assert _req(rx, "POST", f"/{t}/upload?name=notes", b"hello there")[0] == 415
-    p = get("years")["plan"]
-    assert p["phase"] == "sending" and p["sent"] == 1 and p["have"] == 3 and p["failed"] == 1 and p["label"] == "2025"
-    assert rx.status()["years"]["plan"]["done"] == 5
-    assert get("finished") == {"ok": True}
-    assert get("years")["plan"]["phase"] == "done"
-    # once Finish is pressed the Shortcut skips the rest without sending
-    rx.closing = True
-    assert get(f"has?name=IMG_8000&modified={urllib.parse.quote(taken)}") == {"have": True, "send": "no", "stopped": True}
-    rx.closing = False  # so the fixture really stops it
+    def look(i):
+        st, raw, hdr = call(url, f"/api/phones/arrived?i={i}")
+        return raw if st == 200 else st
 
+    assert look(0) == 404  # no import yet
+    assert call(url, "/api/phones/wifi/start", {"dest": "From phones"})[0] == 200
+    rx = srv_mod.STATE.wifi
 
-def test_sniff_ext():
-    assert phones.sniff_ext(b"\xff\xd8\xff\xe1") == ".jpg"
-    assert phones.sniff_ext(b"\x00\x00\x00\x18ftypheic") == ".heic"
-    assert phones.sniff_ext(b"\x00\x00\x00\x14ftypqt  ") == ".mov"
-    assert phones.sniff_ext(b"\x00\x00\x00\x18ftypisom") == ".mp4"
-    assert phones.sniff_ext(b"hello") == ""
+    def send(name, data):
+        assert _req(rx, "POST", f"/{rx.token}/upload?name={name}&size={len(data)}&offset=0", data)[0] == 200
 
+    photo = _photo_bytes(tmp_path, "IMG_8200.JPG")
+    send("IMG_8200.JPG", photo)
+    send("IMG_8201.MOV", b"\0" * 5000)
+    send("IMG_8202.JPG", photo)  # here already
+    send("IMG_8203.JPG", b"not a picture")
+    from PIL import Image
 
-# ------------------------------------------------------------------ why a phone on the cable isn't ready
-IPHONE = '{"t":"device","name":"Apple iPhone","type":"Portable Media Player","path":"::{20D04FE0}\\\\\\\\?\\\\usb#vid_05ac&pid_12a8&mi_00#6&2a1b&0&0000#{6ac27878}",%s}'
-
-
-def test_iphone_states_from_what_windows_answered():
-    look = phones.parse_look([
-        IPHONE % '"storages":[{"name":"Internal Storage","dcim":false,"items":0}],"tries":3',
-        '{"t":"apple_service","status":"Running"}', '{"t":"end"}'])
-    (d,) = look["devices"]
-    assert d["state"] == "locked" and d["title"] == "Locked" and look["ended"] and look["apple_service"] == "Running"
-    # an error from Windows isn't guessed to be "locked"; its own words are kept for the problem report
-    (d,) = phones.parse_devices([IPHONE % '"storages":[],"error":"The device is not ready."', '{"t":"end"}'])
-    assert d["state"] == "error" and "couldn't open the iPhone" in d["message"] and d["detail"] == "The device is not ready."
-    (d,) = phones.parse_devices([IPHONE % '"storages":[{"name":"Internal Storage","dcim":false,"items":-1,"error":"Access is denied."}]'])
-    assert d["state"] == "error" and "Access is denied." in d["detail"]
-    # a phone that shows photos is ready even if another storage failed
-    (d,) = phones.parse_devices([IPHONE % '"storages":[{"name":"Internal Storage","dcim":true,"items":1},{"name":"X","error":"no"}]'])
-    assert d["state"] == "ready" and d["storages"] == ["Internal Storage"]
-    assert not phones.parse_look([IPHONE % '"storages":[]'])["ended"]  # PowerShell was cut off
-
-
-def test_missing_iphone_driver_is_told_apart_from_a_locked_iphone():
-    pnp = '{"t":"pnp","name":"Apple iPhone","id":"USB\\\\VID_05AC&PID_12A8&MI_00\\\\6&2A1B","cls":"WPD","service":"","code":28}'
-    keyboard = '{"t":"pnp","name":"Magic Keyboard","id":"USB\\\\VID_05AC&PID_026C\\\\1","cls":"HIDClass","service":"HidUsb","code":0}'
-    look = phones.parse_look([pnp, keyboard, '{"t":"apple_service","status":"missing"}', '{"t":"end"}'])
-    (d,) = look["devices"]
-    assert d["state"] == "nodriver" and "Apple Devices" in d["message"] and "code 28" in d["detail"]
-    # only an Apple keyboard on USB: no phone
-    assert phones.parse_devices([keyboard, '{"t":"end"}']) == []
-    # the iPhone is under This PC and its driver works: the Shell answer decides
-    ok = '{"t":"pnp","name":"Apple iPhone","id":"USB\\\\VID_05AC&PID_12A8&MI_00\\\\6&2A1B","cls":"WPD","service":"WUDFWpdMtp","code":0}'
-    (d,) = phones.parse_devices([IPHONE % '"storages":[]', ok, '{"t":"end"}'])
-    assert d["state"] == "trust" and d["detail"] == ""
-
-
-def test_watch_waits_before_blaming_the_driver_and_says_what_to_try_when_stuck(monkeypatch):
-    from familyphotos import diag
-
-    w = phones._UsbWatch()
-    nodriver = phones.parse_devices(['{"t":"pnp","name":"iPhone","id":"USB\\\\VID_05AC&PID_12A8\\\\X","code":28}'])
-    (d,) = w.settle(nodriver, now=100)
-    assert d["state"] == "connecting"  # Windows may still be loading the driver
-    (d,) = w.settle(nodriver, now=100 + w.SETTLE)
-    assert d["state"] == "nodriver" and not d.get("stuck")
-
-    trust = phones.parse_devices([IPHONE % '"storages":[]'])
-    (d,) = w.settle(trust, now=200)
-    assert not d.get("stuck") and "Unplug" not in d["message"]
-    (d,) = w.settle(trust, now=200 + w.STUCK)
-    assert d["stuck"] and "Unplug the cable" in d["message"] and d["error_id"]
-    eid = d["error_id"]
-    assert any(e["id"] == eid and "still 'trust'" in e["message"] for e in diag.errors())
-    (d,) = w.settle(trust, now=200 + w.STUCK + 3)
-    assert d["error_id"] == eid  # recorded once, not every look
-    src = phones.UsbSource(d, "")
-    assert src.public()["stuck"] and src.public()["error_id"] == eid and src.public()["title"] == "Waiting for Trust"
-    # Trust tapped: ready, and the clock starts afresh if it ever goes back
-    ready = phones.parse_devices([IPHONE % '"storages":[{"name":"Internal Storage","dcim":true,"items":1}]'])
-    (d,) = w.settle(ready, now=300)
-    assert d["state"] == "ready" and not d.get("stuck")
-    (d,) = w.settle(trust, now=301)
-    assert not d.get("stuck")
-
-
-def test_watch_report_for_copy_error_details(monkeypatch):
-    monkeypatch.setattr(phones, "usb_supported", lambda: True)
-    w = phones._UsbWatch()
-    assert "no look yet" in w.report()[0]
-    lines = [IPHONE % '"storages":[],"tries":3',
-             '{"t":"pnp","name":"Apple iPhone","id":"USB\\\\VID_05AC&PID_12A8&MI_00\\\\6&2A1B","cls":"WPD","service":"WUDFWpdMtp","code":0}',
-             '{"t":"apple_service","status":"missing"}', 'Get-CimInstance : some warning', '{"t":"end"}']
-    monkeypatch.setattr(phones, "_ps_lines", lambda *a, **k: lines)
-    w.devices, w.error = w._look()
-    text = "\n".join(w.report())
-    assert "state trust" in text and "service: missing" in text and "driver WUDFWpdMtp | code 0" in text
-    assert "Get-CimInstance : some warning" in text and w.error is None
-    monkeypatch.setattr(phones, "_ps_lines", lambda *a, **k: lines[:1])
-    assert w._look()[1] and "didn't answer" in w._look()[1]
-
-
-def test_device_script_does_not_skip_storages_or_errors():
-    s = phones.PS_DEVICES
-    assert "continue" not in s.split("function Look", 1)[1].split("foreach ($dev", 1)[0]  # every storage is tried
-    assert "$r.error = " in s and "$one.error = " in s and "Win32_PnPEntity" in s and "Start-Sleep" in s
-
-
-def test_an_iphone_windows_only_lists_as_a_usb_device_can_be_reconnected():
-    look = phones.parse_look(['{"t":"pnp","name":"Apple Mobile Device USB Composite Device","id":"USB\\\\VID_05AC&PID_12A8\\\\00008030001A2B3C","cls":"USB","service":"usbccgp","code":0}',
-                              '{"t":"pnp","name":"Apple iPhone","id":"USB\\\\VID_05AC&PID_12A8&MI_00\\\\7&1","cls":"WPD","service":"","code":28}',
-                              '{"t":"end"}'])
-    d = look["devices"][0]
-    assert d["state"] == "nodriver" and d["pnp_id"] == "USB\\VID_05AC&PID_12A8\\00008030001A2B3C"
-    assert phones.UsbSource(d, "").public()["reconnect"] is True
+    heic = tmp_path / "IMG_8204.HEIC"
+    sample_heic(str(heic), "green")
+    send("IMG_8204.HEIC", heic.read_bytes())
+    got = _get(url, "/api/phones/wifi")["received"][::-1]
+    assert [(r["i"], r["kind"], r["outcome"]) for r in got] == [
+        (0, "photo", "added"), (1, "video", "added"), (2, "photo", "dupe"), (3, "photo", "added"), (4, "photo", "added")]
+    for i in (0, 4):
+        raw = look(i)
+        assert raw[:2] == b"\xff\xd8" and max(Image.open(io.BytesIO(raw)).size) <= 240
+    for i in (1, 2, 3, 5, -1, "", "x", "..%2F..%2Fa.jpg", "9" * 30, "%C2%B2"):
+        assert look(i) == 404, i
+    # moved, hidden or deleted meanwhile: nothing is kept to show
+    os.remove(lib.abs_path(got[0]["path"]))
+    assert look(0) == 404
 
 
 # ------------------------------------------------------------------ in the background, with the page closed
@@ -1000,7 +792,7 @@ def test_network_name_from_what_windows_answered(monkeypatch):
 @pytest.mark.skipif(os.name != "nt", reason="asks Windows")
 def test_windows_says_which_network_this_is(monkeypatch):
     monkeypatch.delenv("FAMILYPHOTOS_LAN_IP", raising=False)
-    lines = phones._ps_lines(phones._ps_script(phones.PS_NETWORK, phones.lan_ip()), timeout=60)
+    lines = phones._ask_windows(phones.lan_ip())
     assert "public" in phones.parse_network(lines), lines
 
 
