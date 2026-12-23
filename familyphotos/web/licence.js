@@ -21,8 +21,8 @@ window.licenceCardStatus = () => {
 };
 
 // what anyone can do, and what a key adds: the same two sentences wherever it comes up
-const CAN_LOOK = 'Without a key, you can look, search, play videos and copy the drive.';
-const NEEDS_KEY = 'You need a key to add or change things, such as bringing in photos from your phone, naming faces, writing stories, fixing dates and clearing duplicates.';
+const CAN_LOOK = 'Without a key you can look through your photos, search them, play home videos, name three people and copy the whole drive for family.';
+const NEEDS_KEY = 'You need a key to add or change anything else, such as bringing in photos from your phone, naming more people, writing stories, fixing dates and clearing duplicates.';
 
 // The box to paste a key in, with room under it to say what's wrong with it.
 function keyField() {
@@ -151,7 +151,7 @@ window.askForKey = async () => {
   modal('Enter your product key', h('div', {},
     st.key_problem ? h('p', { class: 'warn' }, st.key_problem) : null,
     h('p', {}, 'Paste it once. It\'s kept on this drive, so any computer you plug the drive into knows it.'),
-    h('p', { class: 'muted small' }, st.keys_on_sale ? 'No key? Press Not now. You can still look through your photos, search them, play home videos and copy the drive.'
+    h('p', { class: 'muted small' }, st.keys_on_sale ? 'No key? Press Not now. You can still look through your photos, search them, play home videos, name three people and copy the drive.'
       : 'No key? Press Not now. This version works without one.'),
     field,
     st.buy_url ? h('p', { class: 'row' }, buyLink(st), lostLink(st)) : null),
@@ -161,7 +161,7 @@ window.askForKey = async () => {
 
 // Something the Viewer can't do: ask for a key, then the family member tries again.
 let needingKey = false;
-async function needKey() {
+async function needKey(why) {
   if (needingKey || document.querySelector('.modal.licence-needed')) return;
   needingKey = true;  // fresh every time: it says whether there's a key here that stopped working, and where to get one
   const st = (await licenceStatus()) || {};
@@ -169,7 +169,7 @@ async function needKey() {
   const field = keyField();
   modal('This needs a product key', h('div', {},
     st.key_problem ? h('p', { class: 'warn' }, st.key_problem) : null,
-    h('p', {}, `${NEEDS_KEY} ${CAN_LOOK}`),
+    /^You've named/.test(why || '') ? h('p', {}, why) : h('p', {}, `${NEEDS_KEY} ${CAN_LOOK}`),
     h('p', { class: 'muted small' }, 'Nothing has changed or been lost. If you typed something, it\'s still there when you close this.'),
     st.buy_url ? h('p', { class: 'row' }, buyLink(st, 'as-button'), lostLink(st)) : null,
     h('p', { class: 'small licence-have' }, st.buy_url ? 'Already have one? Paste it from your email:' : 'Paste it from your email:'),
@@ -192,7 +192,7 @@ window.needKey = needKey;
   if (typeof raw !== 'function') return;
   window.apiRaw = async (path, body) => {
     try { return await raw(path, body); } catch (e) {
-      if (e && e.status === 402) needKey();
+      if (e && e.status === 402) needKey(e.message);
       throw e;
     }
   };

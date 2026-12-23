@@ -2,6 +2,15 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.24.0 — 2026-12-23
+
+You can now find faces and name three people without a product key. That way you can see how well it recognizes your own family before you decide on a key. The People page shows how many names you have left.
+
+- Fixing a typo in a name, or taking a name off again, doesn't use up another one.
+- You can say yes or no to the faces the app finds for those three people, and set aside strangers and things that aren't faces.
+- A key lets you name everyone, bring in photos from your phone, and add stories, tags and dates.
+- Manage, App on this drive now says correctly what happens to your key when you hand down a copy.
+
 ## 2.23.2 — 2026-12-23
 
 Photos you once copied from your iPhone by cable no longer come in a second time. The cable often turns iPhone photos into JPGs, so the same photo looked like a new one when you sent it again with Import from phone. The app now sees that it's the same picture and counts it as already in your library.

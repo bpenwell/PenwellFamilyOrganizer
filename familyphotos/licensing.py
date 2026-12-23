@@ -1,6 +1,6 @@
 """Product keys: what this computer may do (docs/licensing.md).
 
-The free Viewer browses, searches and plays; organizing (tagging, naming faces, fixing dates, cleaning up,
+The free Viewer browses, searches, plays, finds faces and names ``FREE_NAMES`` people; organizing (tagging, naming faces, fixing dates, cleaning up,
 importing, moving, hiding) needs a product key. A key is the website's Ed25519-signed text
 
     KS1.<payload>.<signature>    signature over b"kinshelf-licence-v1\\n" + payload
@@ -55,7 +55,7 @@ FREE_POSTS = {
     "/api/open", "/api/close", "/api/drive-folder",
     "/api/library/repair",  # a damaged library is put right with or without a key (only while it's damaged)
     "/api/other-copies/close", "/api/focus", "/api/update/install",
-    "/api/scan", "/api/scan/cancel", "/api/faces/cancel", "/api/view-turn",
+    "/api/scan", "/api/scan/cancel", "/api/faces/scan", "/api/faces/cancel", "/api/view-turn",
     "/api/vault/unlock", "/api/vault/lock",
     "/api/clone/start",  # copies the drive for family: this library is only read, and copies run the free Viewer
     "/api/licence/key", "/api/licence/drive", "/api/licence/remove", "/api/licence/override", "/api/licence/refresh",
@@ -70,6 +70,12 @@ LOOKS_ONLY = {
     "/api/ai/cleanup": lambda b: not b.get("apply"),
     "/api/merge": lambda b: bool(b.get("dry_run", True)),
 }
+
+# The free Viewer may name this many people, so a family sees it find someone in their own photos before paying.
+FREE_NAMES = 3
+FREE_NAMES_KEY = "free_names"  # the library's meta: who was named without a key
+FREE_NAMES_USED = ("You've named three people. A key lets you name everyone else, add their stories and bring in "
+                   "your phone photos.")
 
 _lock = threading.Lock()
 _refreshing = False
@@ -272,7 +278,7 @@ def status() -> dict:
     elif mode == "auto" and not required:
         level, why = "admin", "Everything is unlocked: this version works without a product key."
     else:
-        level, why = "viewer", "Without a key, you can look, search, play videos and copy the drive."
+        level, why = "viewer", "Without a key you can look, search, play videos, name three people and copy the drive."
     lib = _drive_library()
     on_drive = bool(key) and drive_key() == key
     # what to ask when the app opens: for a key, or whether to keep this computer's key on the drive too.
@@ -292,17 +298,115 @@ def status() -> dict:
     }
 
 
+def _free_listed(lib) -> list[str]:
+    """Every name given without a key so far, also ones since corrected or taken off again."""
+    try:
+        return [str(n) for n in json.loads(lib.meta_get(FREE_NAMES_KEY, "[]") or "[]")]
+    except (ValueError, TypeError):
+        return []
+
+
+def _free_list(lib, name: str) -> None:
+    """Remember a name given without a key. None is ever dropped here: if the change is then turned down, the old
+    name still counts, and a name nobody has any more doesn't (`_free_people`)."""
+    names = _free_listed(lib)
+    if name.lower() not in {n.lower() for n in names}:
+        lib.meta_set(FREE_NAMES_KEY, json.dumps(names + [name]))
+
+
+def _free_people(c, lib, leaving=()) -> list[str]:
+    """People named without a key who still have a face the family named. A name that was corrected, or taken
+    off again, gives its place back; ``leaving``: faces about to be named as someone else."""
+    gone = set(leaving)
+    return [n for n in _free_listed(lib) if any(r[0] not in gone for r in c.execute(
+        "SELECT id FROM faces WHERE person=? COLLATE NOCASE AND person_source='user' AND status='ok'", (n,)))]
+
+
+def free_names() -> dict | None:
+    """How many people can still be named without a key; None when nothing is locked."""
+    lib = open_library()
+    if lib is None or status()["unlocked"]:
+        return None
+    return {"limit": FREE_NAMES, "left": max(0, FREE_NAMES - len(_free_people(lib.conn(), lib)))}
+
+
+def _free_naming(path: str, body: dict) -> bool:
+    """Naming faces in the free Viewer: up to FREE_NAMES people, and saying yes or no to the faces found for them."""
+    lib = open_library()
+    if lib is None:
+        return False
+    try:
+        ids = [int(i) for i in body.get("face_ids") or []]
+    except (TypeError, ValueError):
+        return False
+    c = lib.conn()
+    if path == "/api/faces/name":
+        name = str(body.get("name") or "").strip()
+        if not ids or not name:
+            return True  # changes nothing: the page is told what's missing
+        named = _free_people(c, lib, ids)
+        if name.lower() in {n.lower() for n in named}:
+            return True
+        if len(named) >= FREE_NAMES:
+            return False
+        _free_list(lib, name)
+        return True
+    mine = {n.lower() for n in _free_people(c, lib)}
+    who = {str(r[0] or "").lower() for i in ids for r in c.execute("SELECT person FROM faces WHERE id=?", (i,))}
+    if path != "/api/faces/confirm":  # a face nobody has named can always be taken out of a group or set aside
+        return who <= mine | {""}
+    return bool(who) and who <= mine
+
+
+_FREE_NAMING = ("/api/faces/name", "/api/faces/confirm", "/api/faces/not", "/api/faces/ignore", "/api/faces/unknown")
+
+
+def _free_rename(body: dict) -> bool:
+    """Correcting the name of someone named without a key, on the People list. Only the name: birth dates,
+    nicknames and joining two people need a key."""
+    from . import people
+
+    lib = open_library()
+    if lib is None or body.get("add") or body.get("merge"):
+        return False
+    tidy = lambda k: re.sub(r"\s+", " ", str(body.get(k) or "").strip())  # noqa: E731
+    name, new = tidy("name"), tidy("rename_to")
+    c = lib.conn()
+    if not new or name.lower() not in {n.lower() for n in _free_people(c, lib)}:
+        return False
+    had = c.execute("SELECT birth_date, aliases FROM people WHERE name=? COLLATE NOCASE", (name,)).fetchone()
+    if any(k in body and tidy(k) != ((had[k] if had else "") or "") for k in ("birth_date", "aliases")):
+        return False
+    taken = people.find(lib, new)
+    if taken and taken.lower() != name.lower():
+        return False
+    _free_list(lib, new)
+    return True
+
+
+def needed(path: str) -> str:
+    """What to say when a change needs a key."""
+    left = free_names() if path == "/api/faces/name" else None
+    if left and left["limit"] and not left["left"]:
+        return FREE_NAMES_USED
+    return NEEDED
+
+
 def allowed(path: str, body: dict | None = None) -> bool:
     if path in FREE_POSTS or path.startswith(FREE_PREFIXES):
         return True
     looks = LOOKS_ONLY.get(path)
     if looks and isinstance(body, dict) and looks(body):
         return True
-    return status()["unlocked"]
+    if status()["unlocked"]:
+        return True
+    if not isinstance(body, dict):
+        return False
+    return _free_rename(body) if path == "/api/people" else path in _FREE_NAMING and _free_naming(path, body)
 
 
 NEEDED = ("You need a product key to add or change things. Without one you can still look through your photos, "
-          "search them, play home videos and copy the drive.")
+          "search them, play home videos, name three people and copy the drive.")
 
 
 # ---- changes from the page ----

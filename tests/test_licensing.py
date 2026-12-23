@@ -490,6 +490,7 @@ def test_ui_the_locked_app_keeps_what_was_typed(page, monkeypatch):
 
     lib = srv_mod.STATE.lib
     run_faces(lib)
+    monkeypatch.setattr(licensing, "FREE_NAMES", 0)  # every free name is used
     monkeypatch.setenv("KINSHELF_LICENCE_PUBLIC_KEY", PUBLIC)
     monkeypatch.setenv("KINSHELF_SITE_URL", "http://127.0.0.1:9")
     page.reload()
@@ -542,6 +543,97 @@ def test_ui_the_locked_app_keeps_what_was_typed(page, monkeypatch):
     birth.press("Enter")
     page.wait_for_selector(".save-state:has-text('✓ Saved')")
     assert lib.conn().execute("SELECT birth_date FROM people WHERE name='Alex'").fetchone()[0] == "1950-07-04"
+    assert not page.errors
+
+
+def test_three_people_can_be_named_without_a_key(on_sale, tmp_path, monkeypatch):
+    from familyphotos import faces
+    from familyphotos.catalog import Library
+
+    lib = Library.create(str(tmp_path), str(tmp_path / "lib"), "Test", "vol", "drive")
+    c = lib.conn()
+    faces.ensure_schema(c)
+    for i in range(1, 8):
+        c.execute("INSERT INTO photos(id, path, folder, filename, ext, status, kind) VALUES (?,?,'',?,'.jpg','ok','photo')", (i, f"{i}.jpg", f"{i}.jpg"))
+        c.execute("INSERT INTO faces(id, photo_id) VALUES (?,?)", (i, i))
+    c.commit()
+    monkeypatch.setattr(licensing, "open_library", lambda: lib)
+
+    def ask(what, ids, name=None):
+        return licensing.allowed(f"/api/faces/{what}", {"face_ids": ids, **({"name": name} if name else {})})
+
+    def is_now(fid, name, source="user"):
+        c.execute("UPDATE faces SET person=?, person_source=? WHERE id=?", (name, source, fid))
+        c.commit()
+
+    assert licensing.allowed("/api/faces/scan", {}) and licensing.free_names() == {"limit": 3, "left": 3}
+    assert ask("name", [1], "Mom and Dad")  # turned down later, as two people: it costs nothing
+    for i, who in enumerate(["Mom", "Dad", "Jon"], 1):
+        assert ask("name", [i], who)
+        is_now(i, who)
+    assert licensing.free_names()["left"] == 0
+    assert not ask("name", [4], "Rose") and "named three people" in licensing.needed("/api/faces/name")
+    assert ask("name", [4], "mom")  # more faces of the same three people
+    assert ask("name", [3], "John")  # a typo put right doesn't use another place
+    is_now(3, "John")
+    assert not ask("name", [4], "Rose")
+    # yes and no to the faces found for them, and nobody else's
+    is_now(5, "Mom", "suggested")
+    is_now(6, "Rose", "suggested")
+    assert ask("confirm", [5]) and ask("not", [5]) and ask("not", [7])
+    assert not ask("confirm", [5, 6]) and not ask("not", [6]) and not ask("confirm", [7])
+    # setting aside a stranger or something that isn't a face
+    for what in ("ignore", "unknown"):
+        assert ask(what, [7]) and not ask(what, [6])
+    # a typo put right on the People list, and only that
+    def rename(old, new, **more):
+        return licensing.allowed("/api/people", {"name": old, "rename_to": new, "birth_date": "", "aliases": "", **more})
+
+    assert not rename("Rose", "Rosa") and not rename("Mom", "Mum", birth_date="1960") and not rename("Mom", "Mum", aliases="Ma")
+    assert not rename("Mom", "Mum", merge=True) and not rename("Mom", "Mum", add=True)
+    lib.set_person("Rose", None, "")
+    assert not rename("Mom", "Rose")
+    assert rename("Mom", "Mum")
+    assert not ask("name", [4], "Rose")  # turned down after all, or saved: three are still taken
+    is_now(1, "Mum")
+    assert licensing.free_names()["left"] == 0 and not ask("name", [4], "Rose")
+    # moving someone's only face to a name that's then turned down doesn't free a place either
+    assert ask("name", [2], "Al and Bo") and not ask("name", [4], "Rose")
+    for path in ("/api/people/merge", "/api/people/details", "/api/tags"):
+        assert not licensing.allowed(path, {"face_ids": [1], "name": "Mom"})
+    licensing.save_key(key())
+    assert ask("name", [4], "Rose") and licensing.free_names() is None
+
+
+def test_ui_the_free_viewer_names_three_people(page, monkeypatch):
+    from familyphotos import server as srv_mod
+
+    from .test_faces import run_faces
+
+    lib = srv_mod.STATE.lib
+    run_faces(lib)
+    monkeypatch.setenv("KINSHELF_LICENCE_PUBLIC_KEY", PUBLIC)
+    page.reload()
+    page.click(".modal.licence-ask button:has-text('Not now')")
+    page.evaluate("openTab('people')")
+    page.wait_for_selector(".free-names:has-text('name 3 people without a key')")
+    group = page.locator(".facegroup").first
+    group.locator("input").fill("Grandma Jo")
+    group.locator("input").press("Enter")
+    page.wait_for_selector("tr[data-person='Grandma Jo']")
+    page.wait_for_selector(".free-names:has-text('name 2 more people')")
+    # a typo put right in the list, and a stranger set aside: no key asked for, no name used up
+    box = page.locator("tr[data-person='Grandma Jo'] input").first
+    box.fill("Grandma Joan")
+    box.press("Enter")
+    page.wait_for_selector("tr[data-person='Grandma Joan']")
+    page.wait_for_selector(".free-names:has-text('name 2 more people')")
+    fid = lib.conn().execute("SELECT id FROM faces WHERE person IS NULL LIMIT 1").fetchone()[0]
+    page.evaluate("id => apiRaw('/api/faces/unknown', {face_ids: [id]})", fid)
+    assert not page.locator(".modal.licence-needed").count()
+    monkeypatch.setattr(licensing, "FREE_NAMES", 1)
+    page.evaluate("apiRaw('/api/faces/name', {face_ids: [99999], name: 'Rose'}).catch(() => 0)")
+    page.wait_for_selector(".modal.licence-needed:has-text('A key lets you name everyone')")
     assert not page.errors
 
 

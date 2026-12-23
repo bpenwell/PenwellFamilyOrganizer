@@ -83,12 +83,12 @@ One pull request:
 
 * `familyphotos/licensing.py`: `KEYS_REQUIRED = True`. The public key and the site address are already in it: the app takes and
   checks keys today, and locks nothing without one.
-* `changes/keys-on-sale.md`: `minor` on the first line, then in everyday words: looking, searching and playing stay
+* `changes/keys-on-sale.md`: `minor` on the first line, then in everyday words: looking, searching, playing and naming three people stay
   free; organizing now needs a product key; nothing on the drive changes; where to paste it (Manage › More tools ›
   Product key). People who organized for free until now read this first, so say it plainly.
 
 *Check:* the pull request's tests are green. Install its build on a computer and see: without a key, browsing works and
-naming a face asks for a key; with a key from this site, naming works.
+three people can be named, and the fourth asks for a key; with a key from this site, everyone can be named.
 
 Sign keys for yourself and your testers now. `KINSHELF_LICENCE_SIGNING_KEY` is the private key; don't leave it in the shell history:
 

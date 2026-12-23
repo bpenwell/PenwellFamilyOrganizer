@@ -32,8 +32,9 @@ If key sharing turns out to matter, the optional activation call below can be ad
 | Open and scan a drive, browse by year, person, place, event | ✓ | ✓ |
 | Search, On this day, stories, play home videos, Similar photos | ✓ | ✓ |
 | Turn a photo for viewing, look at hidden photos with the passcode | ✓ | ✓ |
+| Find faces, name three people (`licensing.FREE_NAMES`), say yes or no to the faces found for them | ✓ | ✓ |
 | App updates, activity, pause and stop jobs | ✓ | ✓ |
-| Tag, name faces, people details, fix dates, AI tagging | | ✓ |
+| Tag, name everyone, people details, fix dates, AI tagging | | ✓ |
 | Duplicates, blurry, archive, delete, crop, sharpen | | ✓ |
 | Import from phone, Organize folders, hide photos, speech to text | | ✓ |
 
@@ -48,6 +49,11 @@ key, and can always be paused or stopped.
 
 Seats: Personal is 1 key, Family is 5 (buyer + 4 sent by email). Each key says `pcs: 2`; the app shows it
 but doesn't count computers (honour system, see "Possible later").
+
+**Three free names.** Without a key anyone can find faces and name three people, so they see it recognize their own
+family before paying. The names are remembered per library (`meta.free_names`); a corrected or removed name gives its
+place back. Correcting a name on the People list and setting aside strangers are free too; birth dates, nicknames and
+joining people need a key. The fourth name answers 402 with its own words (`licensing.needed`).
 
 ## The key
 

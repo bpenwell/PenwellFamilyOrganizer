@@ -1046,7 +1046,7 @@ def _faces_after_scan(lib: Library) -> None:
 def faces_status() -> dict:
     lib = STATE.require_lib()
     job = STATE.faces.status() if STATE.faces and STATE.faces.lib.lib_dir == lib.lib_dir else None
-    return {"support": faces.support(), "job": job, "summary": faces.summary(lib)}
+    return {"support": faces.support(), "job": job, "summary": faces.summary(lib), "free_names": licensing.free_names()}
 
 
 def faces_action(path: str, body: dict) -> dict:
@@ -1304,7 +1304,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ApiError(403, "Open Hand-Down Drive to do this.")
                 body = self._body()
                 if not licensing.allowed(path, body):  # the free Viewer looks; organizing needs a key (licensing.py)
-                    return self._json({"error": licensing.NEEDED, "licence_needed": True}, 402)
+                    return self._json({"error": licensing.needed(path), "licence_needed": True}, 402)
                 USER_CHANGES[0] += 1  # (and again once it's saved) slow answers kept during jobs are stale now
                 with jobs.user_action(), _bump_after():  # background jobs hold back while the family's change is saved
                     try:

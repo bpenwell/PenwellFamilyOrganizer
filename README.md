@@ -15,7 +15,8 @@ install, no account, no monthly bill.
 | --- | --- | --- |
 | Browse, search, watch, On this day | yes | yes |
 | Copy the whole drive for someone in the family | yes | yes |
-| Bring in photos from your phone, name faces, tag, fix dates, clean up duplicates, turn speech in videos into text | | yes |
+| Find faces and name three people | yes | yes |
+| Bring in photos from your phone, name everyone, tag, fix dates, clean up duplicates, turn speech in videos into text | | yes |
 
 A key is a one-time purchase, $39 for you or $69 for you and 4 family members. Keys aren't on sale yet:
 [join the waitlist](https://handdowndrive.com/?ref=github) and you'll get one email, the day they are.

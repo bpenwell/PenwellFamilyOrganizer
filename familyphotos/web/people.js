@@ -337,6 +337,11 @@ async function personDialog(p, v) {
 // Three separate things, said plainly: finding faces (once for the whole library, then only new photos, also
 // by itself after each scan), re-matching (uses everything you've named and corrected; no photo is opened
 // again) and starting over. The panel updates itself in place while a job runs, so nothing around it redraws.
+// Without a key (licensing.py, FREE_NAMES): how many people can still be named
+const freeNamesLine = (free) => (!free ? null : h('div', { class: 'small free-names' }, free.left
+  ? `You can name ${free.left < free.limit ? `${free.left} more ${free.left === 1 ? 'person' : 'people'}` : plural(free.limit, 'person', 'people')} without a key. A key lets you name everyone.`
+  : 'You\'ve named three people. A key lets you name everyone else, add their stories and bring in your phone photos.'));
+
 const FACE_RUNNING = ['starting', 'downloading', 'finding', 'matching', 'grouping'];
 function facePanel(v, st, compact) {
   const box = h('div', { class: 'panel face-status' });
@@ -397,7 +402,7 @@ function drawFacePanel(box, v, st, compact) {
     return put(box, h('div', {},
       counts ? h('div', {}, counts) : h('div', {}, 'Find the faces in every photo, then name each group of look-alikes once. Everyone you name is found in the rest of your photos too, and becomes searchable.'),
       sm.photos_to_check && sm.photos_checked ? h('div', { class: 'small muted' }, `${plural(sm.photos_to_check, 'photo')} added since faces were last checked.`) : null,
-      editsLine, lastResult,
+      editsLine, lastResult, freeNamesLine(st.free_names),
       h('div', { class: 'row', style: { marginTop: '8px' } }, findBtn, rematchBtn)));
   }
 

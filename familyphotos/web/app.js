@@ -3929,7 +3929,7 @@ function carryPanel() {
       h('p', {}, what),
       h('p', { class: 'muted' }, 'With the app on the drive, plug it into any Windows computer, open the drive and double-click ',
         h('b', {}, 'HandDownDrive.exe'), '. Nothing is installed on that computer and this library opens by itself. ',
-        'Your product key stays on this computer (it never goes on the drive), so a copy of the drive given to family opens in the free viewer until they add their own key. ',
+        'Your product key isn\'t copied when you hand down a copy, so the copy opens in the free Viewer until someone enters a key there. ',
         'Close the app before you unplug the drive.'),
       !st.here && st.can_copy ? h('div', { class: 'row' }, copy, st.size ? h('span', { class: 'muted small' }, `${fmtBytes(st.size)} on the drive`) : null) : null,
       !st.here && !st.can_copy && st.blocker ? h('p', { class: 'muted small' }, st.blocker) : null,
