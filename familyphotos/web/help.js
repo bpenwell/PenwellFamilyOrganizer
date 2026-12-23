@@ -4,7 +4,7 @@
   const HOWTOS = [
     ['Put photos on the drive', 'Open the drive on your computer and copy your photo folders onto it, any way you like. Then come back here and press '
       + 'Manage › Scan for new photos. The app reads your photos where they are; it doesn\'t move them.'],
-    ['Find a photo', 'Type what you remember in the search box: a name, a place, a year, or all of them, like "Alex Maine 1996". '
+    ['Find a photo', 'Type what you remember in the search box: a name, a place, a year, or all of them, like Alex Maine 1996. Put "double quotes" around words to find exactly those words. '
       + 'Photos › Gallery shows everything month by month.'],
     ['Tell the app who is who', 'Go to Manage › Name faces, type a name under a group of faces, and that person is found in your other photos too.'],
     ['See the drive on another computer', 'Close the app, unplug the drive, and plug it into any Windows computer. Open the drive and double-click HandDownDrive.'],

@@ -2408,6 +2408,12 @@ def suggest_terms(lib: Library, q: str, limit: int = 8) -> list[dict]:
     """Complete the word (or words) being typed: "Alex bas" -> "Alex baseball". Ranked by photo count."""
     if not q.strip() or q[-1].isspace():
         return []
+    ends = [i + 1 for i, ch in enumerate(q) if ch in search.QUOTES]
+    if ends:  # an exact phrase stays as typed: complete only the words after its closing quote
+        done, rest = q[:ends[-1]], q[ends[-1]:]
+        if len(ends) % 2:
+            return []
+        return [{**s, "query": f"{done} {s['query']}"} for s in suggest_terms(lib, rest, limit)]
     vocab = _cached(lib, "suggest", "vocab", lambda: _suggest_vocab(lib))
     words = q.split()
     out: list[dict] = []

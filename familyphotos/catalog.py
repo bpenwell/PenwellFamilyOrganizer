@@ -15,16 +15,37 @@ so the same drive works whatever letter Windows gives it.
 """
 from __future__ import annotations
 
+import functools
 import os
+import re
 import sqlite3
 import sys
 import threading
+import unicodedata
 import uuid
 from datetime import datetime
 
 from . import diag, paths
 
 SCHEMA_VERSION = 1
+
+
+def _plain_text(s: str) -> str:
+    return re.sub("[\u2018\u2019\u02bc]", "'", unicodedata.normalize("NFC", s).lower())
+
+
+@functools.lru_cache(maxsize=64)
+def _phrase_rx(phrase: str) -> re.Pattern:
+    p = _plain_text(phrase).strip()
+    rx = r"\s+".join(re.escape(w) for w in p.split())
+    # "_" separates words in file names (IMG_1001), so only letters and digits next to the phrase make it part of a longer word
+    return re.compile((r"(?<![^\W_])" if p[:1].isalnum() else "") + rx + (r"(?![^\W_])" if p[-1:].isalnum() else ""))
+
+
+def has_phrase(text, phrase: str) -> bool:
+    """Does the text say exactly this, as whole words? Capitals, the kind of apostrophe and extra spaces don't matter.
+    Also a SQL function on every catalog connection, for searches in "quotes"."""
+    return bool(text) and _phrase_rx(phrase).search(_plain_text(str(text))) is not None
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -203,6 +224,7 @@ class Library:
             c = sqlite3.connect(self.db_path, timeout=30, factory=diag.Conn)
             diag.watch(c)  # notes who is saving, so a "database is locked" can say what held the catalog
             c.row_factory = sqlite3.Row
+            c.create_function("has_phrase", 2, has_phrase, deterministic=True)
             c.execute("PRAGMA foreign_keys = ON")
             # fewer trips to a slow external drive: big page cache; memory-mapped reads only on this computer's own drive
             c.execute("PRAGMA cache_size = -16384")
