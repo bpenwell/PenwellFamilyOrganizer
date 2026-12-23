@@ -24,6 +24,7 @@ from __future__ import annotations
 import errno
 import hashlib
 import hmac
+import io
 import json
 import math
 import os
@@ -41,6 +42,8 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
+from PIL import Image
+
 from . import diag, jobs, metadata, originals
 from .catalog import Library, now
 
@@ -49,6 +52,7 @@ STAGING = ".kinshelf-incoming"   # hidden folder inside the destination, on the 
 SIDECARS = {".aae", ".xmp"}      # iPhone edit notes and edit sidecars: copied with their photo
 SPARE_BYTES = 300 * 1024 * 1024  # leave this much free on the drive
 NO_ROOM = 20 * 1024 * 1024       # less than this and nothing at all fits any more
+SAME_LOOK = 8                    # mean colour difference (0-255) up to which a JPG is the same picture as the HEIC
 GOOD_DATES = {"exif", "xmp", "video", "filename"}
 CHUNK = 4 * 1024 * 1024
 MAX_UPLOAD = 64 * 1024 ** 3      # one file over Wi-Fi (long 4K videos are a few GB)
@@ -176,6 +180,7 @@ class Known:
     * photos the family deleted for good (`lineage` keeps their name, size and fingerprint), so a phone
       doesn't bring back what was weeded out;
     * hidden photos, while Hidden photos is unlocked (their details are sealed otherwise: `vault_locked`).
+    An iPhone photo a cable import turned into a JPG is only recognised once it's here (`Placer._is_cable_copy`).
     A name and size match is trusted on its own only where the phone's file can't be read before copying
     (Wi-Fi); every copy is checked by fingerprint again before it's kept (`Placer`)."""
 
@@ -535,6 +540,34 @@ class Placer:
                          (size,)).fetchall()
         return any(quick_hash(self.lib.abs_path(r[0]), size) == qh for r in rows)
 
+    def _is_cable_copy(self, staged: str, name: str) -> bool:
+        """The library already has this iPhone photo as a JPG: a cable import with the iPhone on Automatic (or Windows
+        asking for JPGs) converts every HEIC, so the bytes never match. The same photo means the same number in its name,
+        the same second, camera and size in pixels, and the same picture; an edited copy counts as a different photo."""
+        stem, ext = os.path.splitext(name)
+        if ext.lower() not in (".heic", ".heif"):
+            return False
+        like = stem.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        rows = [r for r in self.lib.conn().execute(
+            "SELECT path, filename FROM photos WHERE lower(filename) LIKE ? ESCAPE '\\' AND lower(ext) IN ('.jpg','.jpeg')"
+            " AND status != 'missing'", (like + "%",))
+            if re.fullmatch(re.escape(stem) + r"(?: \(\d+\))?", os.path.splitext(r[1])[0], re.I)]
+        if not rows:
+            return False
+        try:
+            mine = metadata.read_metadata(staged, name)
+            if mine.get("date_source") != "exif" or not mine.get("camera_model"):
+                return False
+            for path, _ in rows:
+                other = metadata.read_metadata(self.lib.abs_path(path), path)
+                if other.get("date_source") == "exif" and all(
+                        mine[k] == other[k] for k in ("taken_at", "camera_model", "width", "height")) \
+                        and _same_look(staged, self.lib.abs_path(path)):
+                    return True
+        except Exception:  # noqa: BLE001 - can't tell, so it comes in as a new photo
+            pass
+        return False
+
     def _date(self, staged: str, name: str, fallback: str | None) -> str | None:
         if metadata.kind_for(name) in ("photo", "video"):
             try:
@@ -560,6 +593,9 @@ class Placer:
         qh = quick_hash(staged, size) if media else None
         with self.lock:
             if media and self._is_dupe(qh, size):
+                _rm(staged)
+                return {"outcome": "dupe"}
+            if media and self._is_cable_copy(staged, name):
                 _rm(staged)
                 return {"outcome": "dupe"}
             g = self.groups.get(item.group)
@@ -595,6 +631,18 @@ class Placer:
             if not os.path.lexists(self.lib.abs_path(cand)):
                 return cand
             n += 1
+
+
+def _same_look(a: str, b: str) -> bool:
+    """The same picture saved twice: turned upright and made small, every spot has nearly the same colour."""
+    small = []
+    for p in (a, b):
+        jpeg = metadata.render_jpeg(p, 256)
+        if not jpeg:
+            return False
+        with Image.open(io.BytesIO(jpeg)) as im:
+            small.append(im.convert("RGB").resize((32, 32), Image.Resampling.BOX).tobytes())
+    return sum(abs(x - y) for x, y in zip(*small)) / len(small[0]) <= SAME_LOOK
 
 
 def _move_new(src: str, dst: str) -> None:

@@ -72,7 +72,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `phones.py` Import from phone: one way in for every phone, the LocalSend app (`localsend.py`) over the home Wi-Fi; no cable
     and no shortcut (the family asked for both to go). A camera or memory card with a drive letter (`FolderSource`, DCIM) is
     offered in one line only while it is plugged in.
-    What's new (`classify`: per-phone ledger `phone_imports`, then `Known`: library incl. archived, photos deleted for good via
+    What's new (`classify`: per-phone ledger `phone_imports`, then `Known`: library incl. archived, HEICs a cable turned into JPGs (`_is_cable_copy`), photos deleted for good via
     `lineage.origins`, hidden photos only while unlocked; name + size confirmed by `quick_hash`), `Importer` job for cards (staging folder
     `<dest>/.kinshelf-incoming`, `Placer` files into `<dest>/<phone>/<YYYY-MM>/`, never overwrites, Live Photo pairs and
     .AAE together, then scans the new folders), `WifiReceiver` (second server on the LAN address, on while the page is

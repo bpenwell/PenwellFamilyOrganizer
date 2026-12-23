@@ -237,6 +237,60 @@ def test_qr_code_reads_back():
         qr.encode("x" * 5000)
 
 
+def test_an_iphone_photo_the_cable_turned_into_a_jpg_isnt_added_twice(setup, tmp_path):
+    """A cable import converts each HEIC to a JPG of the same name, second, camera and size: it's the same photo."""
+    from PIL import Image
+
+    from .sample_drive import heic
+
+    lib, _ = setup
+    drive = lib.drive_root
+
+    def phone(name, picture="upright", date="2024:07:01 15:20:00"):
+        path = str(tmp_path / "phone" / name)
+        heic(path, picture, date)
+        return path
+
+    def cable(src, rel, look=lambda im: im):
+        out = os.path.join(drive, "Cable import", rel)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        with Image.open(src) as im:
+            look(im.convert("RGB")).save(out, quality=80, exif=im.getexif().tobytes())
+
+    cable(phone("IMG_4100.HEIC"), "IMG_4100 (2).JPG")
+    cable(phone("IMG_4101.HEIC"), "IMG_4101.JPG", lambda im: im.point(lambda v: v // 2))  # edited darker
+    scan(lib)
+    placer = phones.Placer(lib, "From phones", "iPhone")
+
+    def send(name, **kw):
+        path = phone(name, **kw)
+        return placer.place(path, phones.Item(name, name, os.path.getsize(path)))["outcome"]
+
+    assert send("IMG_4100.HEIC", date="2024:07:01 15:20:01") == "added"  # the number came round again, a second later
+    assert send("IMG_4100.HEIC") == "dupe"
+    assert send("IMG_4101.HEIC") == "added"
+    lib.close()
+
+
+@pytest.mark.parametrize("name", ["IMG_4102.HEIC", "IMG_4103.HEIC"])
+def test_a_smaller_or_other_jpg_never_stands_in_for_the_original(setup, tmp_path, name):
+    from PIL import Image
+
+    from .sample_drive import heic
+
+    lib, _ = setup
+    src = str(tmp_path / name)
+    heic(src, "upright", "2024:07:01 15:20:00")
+    os.makedirs(os.path.join(lib.drive_root, "Cable import"))
+    with Image.open(src) as im:
+        small = im.convert("RGB").resize((im.width // 2, im.height // 2)) if "4102" in name else im.convert("RGB")
+        small.save(os.path.join(lib.drive_root, "Cable import", "IMG_4102.JPG"), exif=im.getexif().tobytes())
+    scan(lib)
+    r = phones.Placer(lib, "From phones", "iPhone").place(src, phones.Item("k", name, os.path.getsize(src)))
+    assert r["outcome"] == "added"
+    lib.close()
+
+
 # ------------------------------------------------------------------ Wi-Fi
 @pytest.fixture()
 def wifi(setup, monkeypatch):
