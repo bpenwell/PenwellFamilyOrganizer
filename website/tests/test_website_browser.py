@@ -74,3 +74,57 @@ def test_a_refunded_buyers_keys_page_has_no_null(shop):
     page.wait_for_selector("#acct:not(.hidden)")
     text = page.inner_text("#acct").lower()
     assert "null" not in text and "no working key" in text and "each key works" not in text
+
+
+def test_the_waitlist_box_asks_which_device(shop):
+    app, page, url = shop
+    app.s.tiers["sales_open"] = False
+    page.goto(url)
+    page.wait_for_selector("#tiers [data-waitlist]")
+    page.evaluate("Object.defineProperty(navigator, 'userAgent', {configurable: true, get: () => 'Mozilla/5.0 (iPhone)'})")
+
+    def join(button, email, pick=None):
+        page.click(button)
+        chosen = page.evaluate("(document.querySelector('[name=device]:checked') || {}).value || null")
+        page.fill("#wait-email", email)
+        if pick:
+            page.check(f"[name=device][value={pick}]")
+        page.click("#wait-go")
+        if chosen or pick:
+            page.wait_for_selector("#wait-done:not(.hidden)")
+            page.click("#wait-done [data-close-wait]")
+        return chosen
+    hero = ".hero [data-waitlist]"
+    assert join(hero, "a@example.com") is None and page.is_visible("#wait-ask")   # nothing picked: the browser asks for it
+    assert app.store.waitlist() == []
+    page.click("#wait [data-close-wait]")
+    assert join(hero, "a@example.com", "android") is None
+    assert join("#tiers [data-want=family]", "b@example.com", "unsure") is None
+    assert join("[data-waitlist=linux]", "c@example.com") == "linux"
+    assert sorted((r["email"], r["platform"]) for r in app.store.waitlist()) == [
+        ("a@example.com", "android"), ("b@example.com", "windows"), ("c@example.com", "linux")]
+    page.evaluate("Object.defineProperty(navigator, 'userAgent', {configurable: true, get: () => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'})")
+    assert join(hero, "d@example.com") == "windows"
+
+
+def test_once_on_sale_the_box_offers_no_windows_list(shop):
+    app, page, url = shop
+    page.goto(url)
+    page.wait_for_selector("#tiers [data-order]")
+    page.click("[data-waitlist=ios]")
+    assert page.is_checked("[value=ios]") and not page.is_visible("[value=windows]") and not page.is_visible("[value=unsure]")
+    page.fill("#wait-email", "a@example.com")
+    page.click("#wait-go")
+    page.wait_for_selector("#wait-done:not(.hidden)")
+    assert [r["platform"] for r in app.store.waitlist()] == ["ios"]
+
+
+def test_the_thank_you_page_says_two_drives_before_deleting(shop):
+    app, page, url = shop
+    page.goto(url + "/thanks.html")
+    assert not page.is_visible("#th-safe")
+    page.goto(url)
+    pay_page(page, '#tiers [data-tier="personal"]')
+    page.click("#mc-pay")
+    page.wait_for_selector("#th-safe:not(.hidden)")
+    assert "Don't delete from your phone until the photos open on two drives." in page.inner_text("#th-safe")

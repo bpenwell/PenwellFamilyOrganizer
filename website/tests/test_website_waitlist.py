@@ -2,6 +2,7 @@
 import csv
 import io
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -70,6 +71,13 @@ def test_launch_list_remembers_what_people_wanted(closed):
     a, b = sorted(closed.store.waitlist("windows"), key=lambda r: r["email"])
     assert a["wants"] == ["drive-2tb", "family", "viewer"] and "wants" not in b
     assert closed.mail.sent == []
+
+
+def test_the_box_asks_only_for_lists_that_exist_and_shows_the_stored_consent():
+    page = (HERE / "site" / "index.html").read_text("utf-8")
+    devices = re.findall(r'name="device" value="(\w+)"', page)
+    assert sorted(devices) == sorted([*waitlist.PLATFORMS, "unsure"])   # waitlist.js puts "unsure" on the launch list
+    assert f'id="wait-consent">{waitlist.CONSENT}</p>' in page
 
 
 def test_join_once_per_platform(app):

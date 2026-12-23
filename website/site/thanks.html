@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-<meta name="theme-color" content="#3b2416">
+<meta name="theme-color" content="#fffaf0">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -20,6 +20,7 @@
     <span class="kicker" id="th-kicker">Your order</span>
     <h1 id="th-title">Thank you!</h1>
     <p id="th-text" role="status">Checking your payment…</p>
+    <p id="th-safe" class="hidden">Bringing in phone photos? Don't delete from your phone until the photos open on two drives.</p>
     <p id="th-keys" class="hidden" style="display:flex; flex-wrap:wrap; justify-content:center; gap:14px"><a class="btn" href="download.html" data-track="cta_clicked" data-track-cta="thanks_viewer">Get Hand-Down Drive</a>
       <a class="btn ghost" href="account.html">Your keys page</a></p>
     <p class="fine">Something not right? Reply to the email we send you, or write to <a href="mailto:benpenwell@gmail.com">benpenwell@gmail.com</a>. See also <a href="refunds.html">Refunds</a>.</p>
@@ -67,6 +68,7 @@
             + (o.family_keys ? " Your keys page is where you send keys to family." : "");
           text.textContent = !o.tier ? `${ship} The confirmation ${o.emailed ? "went" : "is on its way"} to ${o.email}.`
             : `${key}${o.drive ? " " + ship : ""} Don't see it in a few minutes? Check your spam folder.`;
+          document.getElementById("th-safe").classList.remove("hidden");
           if (o.tier) keysPage();
           return;
         }

@@ -255,13 +255,25 @@ def test_script_check_does_not_find_itself(tmp_path, monkeypatch):
     assert transcribe.script_running() is False
 
 
+def _stop_usage_reader():
+    """A page an earlier test opened may have left the reader asleep for its usual 2 seconds: let it stop first."""
+    jobs._usage_seen[0] = float("-inf")
+    end = time.monotonic() + 10
+    while jobs._usage_thread and time.monotonic() < end:
+        time.sleep(0.05)
+    assert not jobs._usage_thread
+
+
 def test_live_processor_use(monkeypatch):
     """The Activity panel's processor reading: the app's share of the whole computer since the last look."""
+    _stop_usage_reader()
     monkeypatch.setattr(jobs, "CPUS", 2)
     jobs._cpu_cache.clear()
     clock = iter([10.0, 12.0, 12.5])
     used = iter([1.0, 3.0])
-    monkeypatch.setattr(jobs.time, "monotonic", lambda: next(clock))
+    # every thread shares this clock: one an earlier test left running must not use up its readings
+    me, real = threading.get_ident(), time.monotonic
+    monkeypatch.setattr(jobs.time, "monotonic", lambda: next(clock) if threading.get_ident() == me else real())
     monkeypatch.setattr(jobs, "app_cpu_seconds", lambda: next(used))
     assert jobs.cpu_status()["app_pct"] is None, "nothing to compare with yet"
     assert jobs.cpu_status()["app_pct"] == 50.0, "2 s of processor time in 2 s on 2 threads is half"
@@ -284,12 +296,7 @@ def test_real_processor_time_counts_up():
 
 
 def test_usage_history_is_kept_while_looked_at(monkeypatch):
-    # a page an earlier test opened may have left the reader asleep for its usual 2 seconds: let that one stop first
-    jobs._usage_seen[0] = float("-inf")
-    end = time.monotonic() + 10
-    while jobs._usage_thread and time.monotonic() < end:
-        time.sleep(0.05)
-    assert not jobs._usage_thread
+    _stop_usage_reader()
     monkeypatch.setattr(jobs, "USAGE_EVERY", 0.01)
     jobs._usage.clear()
     first = jobs.usage_history()

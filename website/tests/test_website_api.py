@@ -89,6 +89,7 @@ def test_purchase_emails_a_key_once(app):
     assert len(app.mail.sent) == 1
     mail = app.mail.sent[0]
     assert mail["subject"] == "Your Hand-Down Drive Family key" and "temporary password" not in mail["text"].lower()
+    assert "Don't delete from your phone until the photos open on two drives." in mail["text"]
     claims = licence.read_key(licence.public_key_hex(KEY), key_from(app, "owner@example.com"))
     assert claims["tier"] == "family" and claims["email"] == "owner@example.com" and claims["role"] == "owner"
     # paying the same order again (a repeated webhook) does nothing
@@ -546,6 +547,7 @@ def test_a_drive_on_its_own_ships_and_makes_no_key():   # not sold today (needs_
     assert app.store.get_order(d["session"])["ship_status"] == "to_set_up"
     mail = last_mail(app, "gift@example.com")
     assert "being set up" in mail["subject"] and "KS1." not in mail["text"] and "Hand down a copy" in mail["text"]
+    assert "Don't delete from your phone until the photos open on two drives." in mail["text"]
     assert "Drive order to ship" in last_mail(app, "ship@example.com")["subject"]
     assert app.store.get_user("gift@example.com") is None  # no key, no keys page
     assert call(app, "GET", "/api/checkout/status", query={"session": d["session"]})[1]["drive"] == "drive-2tb"

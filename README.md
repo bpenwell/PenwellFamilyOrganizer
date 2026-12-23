@@ -2,9 +2,10 @@
 
 # Hand-Down Drive
 
-**The family photo drive you can hand down.** Hand-Down Drive is a Windows app that lives on the hard drive with your family
-photos and turns it into an album: every year, every face, every trip, and a search box in plain words. Copy the drive for your
-sister and every name and story goes with it. It runs from the drive. No install, no account, no monthly bill.
+**Your phone is full. Keep your photos on a drive you own.** Hand-Down Drive is a Windows app that brings the photos and
+videos on your phone onto a hard drive you own and turns it into an album: every year, every face, every trip, and a search
+box in plain words. Copy the drive for your sister and every name and story goes with it. It runs from the drive. No
+install, no account, no monthly bill.
 
 **[handdowndrive.com](https://handdowndrive.com/?ref=github)** has prices, questions and answers, and the waitlist.
 
@@ -14,7 +15,7 @@ sister and every name and story goes with it. It runs from the drive. No install
 | --- | --- | --- |
 | Browse, search, watch, On this day | yes | yes |
 | Copy the whole drive for someone in the family | yes | yes |
-| Name faces, tag, fix dates, clean up duplicates, turn speech in videos into text | | yes |
+| Bring in photos from your phone, name faces, tag, fix dates, clean up duplicates, turn speech in videos into text | | yes |
 
 A key is a one-time purchase, $39 for you or $69 for you and 4 family members. Keys aren't on sale yet:
 [join the waitlist](https://handdowndrive.com/?ref=github) and you'll get one email, the day they are.
