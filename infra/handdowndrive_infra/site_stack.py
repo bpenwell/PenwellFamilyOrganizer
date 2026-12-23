@@ -160,6 +160,7 @@ class HandDownDriveSiteStack(cdk.Stack):
                 "KINSHELF_MAIL": "ses",
                 "KINSHELF_MAIL_FROM": mail_from,
                 "KINSHELF_REPLY_TO": ctx("supportEmail"),
+                "KINSHELF_NUMBERS_EMAIL": ctx("numbersEmail"),
                 "KINSHELF_PAYMENTS": "stripe",
                 # not secret: which Stripe products the plans sell, and Stripe Tax on or off
                 "STRIPE_PRODUCTS": stripe_products,

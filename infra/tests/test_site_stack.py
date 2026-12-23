@@ -61,6 +61,12 @@ def test_local_test_pages_are_not_deployed():
     t.resource_count_is("Custom::CDKBucketDeployment", 1)
 
 
+def test_only_the_numbers_address_opens_the_numbers_page():
+    t = make(supportEmail="help@example.com", numbersEmail="me@example.com")
+    t.has_resource_properties("AWS::Lambda::Function", {"Environment": {"Variables": Match.object_like({
+        "KINSHELF_NUMBERS_EMAIL": "me@example.com"})}})
+
+
 def test_stripe_settings_reach_the_function():
     t = make(stripeProducts={"personal": "prod_1", "family": "prod_2"}, stripeAutomaticTax=True, posthogKey="phc_abc")
     t.has_resource_properties("AWS::Lambda::Function", {"Environment": {"Variables": Match.object_like({

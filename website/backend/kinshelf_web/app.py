@@ -222,7 +222,7 @@ class App:
                 "drives": self.s.tiers.get("drives")}
 
     def site_config(self, req):
-        return self.analytics.browser_config()
+        return {} if self.numbers.own_network(req) else self.analytics.browser_config()   # the owner's visits aren't counted
 
     def ready(self, req):
         """What has to be true before sales open. Says yes or no only, so it can be public."""
@@ -253,7 +253,7 @@ class App:
         self.store.put_order({"id": oid, "status": "pending", "tier": tier["id"] if tier else None,
                               "drive": drive["id"] if drive else None, "email": email,
                               "amount": self._price(tier, drive), "created_at": int(time.time()),
-                              "live": self._live_money(), "ref": numbers.clean_ref(body.get("ref")),
+                              "live": self._live_money(), "ref": self.numbers.ref_of(req, body.get("ref")),
                               **({"stripe_session": out["stripe_session"]} if "stripe_session" in out else {})})
         return {"url": out["url"], "session": oid}
 
@@ -506,6 +506,8 @@ class App:
             print(f"NOBODY WAS TOLD: {subject}. Set KINSHELF_ORDERS_EMAIL or <prefix>/orders-email", flush=True)
 
     def _track_sale(self, order, tier, drive, repeat):
+        if order.get("ref") == numbers.OWN:   # the owner's own order
+            return
         cents = order.get("amount", self._price(tier, drive))
         self.analytics.capture("order_fulfilled", order["id"], {
             "tier": tier["id"] if tier else None, "drive": drive["id"] if drive else None, "revenue": cents / 100, "currency": self.s.tiers["currency"].upper(),
@@ -586,8 +588,9 @@ class App:
         owner["invites_sent"] = sent
         self.store.put_user(owner)
         self._send_family_key(owner, member, key)
-        self.analytics.capture("family_key_sent", licence.new_id(), {   # a throwaway id: no email
-            "tier": owner["tier"], "keys_used": len(owner["members"]), "keys_allowed": owner.get("invites_allowed", 0)})
+        if not self.numbers.own_network(req):
+            self.analytics.capture("family_key_sent", licence.new_id(), {   # a throwaway id: no email
+                "tier": owner["tier"], "keys_used": len(owner["members"]), "keys_allowed": owner.get("invites_allowed", 0)})
         return self._summary(owner)
 
     def _member_of(self, owner, req):
@@ -707,11 +710,11 @@ class App:
             raise ApiError(400, "Tick the box so we may email you when it's ready")
         if not self.waitlist_limit.allow(waitlist.client_ip(req.headers)):
             raise ApiError(429, "That's a lot of sign-ups. Try again in a few minutes.")
-        wants, ref = waitlist.known_wants(self.s, body.get("wants")), numbers.clean_ref(body.get("ref"))
+        wants, ref = waitlist.known_wants(self.s, body.get("wants")), self.numbers.ref_of(req, body.get("ref"))
         new = self.store.join_waitlist({"platform": platform, "email": email, "joined_at": int(time.time()),
                                         "consent": waitlist.CONSENT, **({"wants": wants} if wants else {}),
                                         **({"ref": ref} if ref else {})})
-        if new:
+        if new and ref != numbers.OWN:
             self.analytics.capture("waitlist_joined", licence.new_id(), {"platform": platform, "wants": wants,
                                                                               "ref": ref or None})   # no email
         # the same answer either way, so the form can't be used to check who signed up

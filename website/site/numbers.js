@@ -2,6 +2,8 @@
 // 30-day session kept on this device. All sums are made by the API (backend numbers.py), which sends totals only.
 const $ = (s) => document.querySelector(s);
 const KEY = "handdowndrive-numbers";
+const MINE = "handdowndrive-mine";   // "1": analytics.js counts nothing on this device. "0": counted again, by choice
+const ownDevice = (v) => { try { if (v) localStorage.setItem(MINE, v); return localStorage.getItem(MINE); } catch (e) { return null; } };
 let token = null, days = 30, data = null, asked = 0;
 try { token = localStorage.getItem(KEY); } catch (e) { /* a private window: signed in until it closes */ }
 
@@ -134,7 +136,7 @@ function drawSlice(d) {
     tile("Visits that ordered", `${num(s.orders)} of ${num(t.visit)}`, hint(rate(s.orders, t.visit, d.few))),
     tile("Money in", usd(s.revenue), hint(`${plural(s.orders, "order")}, without sales tax`))));
   out.push(el("section", { class: "box wide" }, el("h2", {}, "From visit to order"),
-    el("p", { class: "sub" }, `People whose browser asks not to be tracked aren't counted as visits, so the shares can look a little high. Shares show from ${d.few} visits.`),
+    el("p", { class: "sub" }, `People whose browser asks not to be tracked aren't counted as visits, so the shares can look a little high. Your own visits are left out, see the end of this page. Shares show from ${d.few} visits.`),
     bars(steps.map(([name, value]) => ({ name, value, label: num(value), tip: name === "Visits" ? num(value) : `${num(value)} · ${share(value)}` })), { max: Math.max(...steps.map((x) => x[1])), what: "Steps from visit to order" }),
     asTable(table(["Step", "#Count", "#Of visits"], steps.map(([n, v], i) => [n, num(v), i ? share(v) : ""])))));
   out.push(el("div", { class: "row two" }, box("Visits per day", null, columns(d.series, "visit", "visit")), box("Waitlist sign-ups per day", null, columns(d.series, "waitlist", "sign-up"))),
@@ -173,8 +175,23 @@ function drawSlice(d) {
     box("The app out there", "Two rough counts. Neither says who.", table(["What", "#Count"], [["Download pressed on the site", num(t.download)], ["Weekly check-ins from computers with a key", num(t.app)], ["Downloads from GitHub, all time", el("span", { id: "gh" }, "…")]]),
       hint("GitHub's count also includes updates and our own tests.")),
     box("Orders", "Real ones only, in these days.", table(["What", "#Count"], [["With a key", num(s.with_key)], ["With a drive", num(s.with_drive)], ["Refunded in full", num(s.refunded)], ["Disputes lost", num(s.disputed)]]), hint("Part refunds made in Stripe don't show here."))));
+  out.push(yours(d));
   $("#slice").replaceChildren(...out);
   github(d.download_url);
+}
+
+function yours(d) {
+  const here = ownDevice() === "1", n = d.network, own = [];
+  const row = (name, text, label, onclick) => el("li", {}, el("span", {}, el("b", {}, name + ": "), text), el("button", { type: "button", onclick }, label));
+  if (d.own.waitlist) own.push(plural(d.own.waitlist, "sign-up"));
+  if (d.own.orders) own.push(plural(d.own.orders, "order"));
+  return box("Your own visits", "Left out here and in PostHog. Sign in to this page once on every phone and computer you use, in each browser, and it is left out from then on.",
+    el("ul", { class: "notes" },
+      row("This device", here ? "left out" : "counted", here ? "Count it" : "Leave it out", () => { ownDevice(here ? "0" : "1"); draw(); }),
+      n.known ? row("This network", n.out ? "left out, with everyone on it" : "counted", n.out ? "Count it" : "Leave it out", () => act(() => api("numbers/network", { out: !n.out }))) : null,
+      n.others ? row("Other networks", `${num(n.others)} left out`, "Count them", () => act(() => api("numbers/network", { others: true }))) : null),
+    hint("Leave a network out only at home. Its address can change, so look here now and then; changes take a minute."),
+    own.length ? hint(`Of yours, not counted: ${own.join(" and ")}.`) : null);
 }
 
 function importLine(log) {
@@ -215,6 +232,7 @@ async function load() {
     const got = await api("numbers?days=" + days);
     if (mine !== asked) return;
     data = got;
+    if (ownDevice() === null) ownDevice("1");   // whoever may read this page is the owner
     say("#msg", "");
     draw();
   } catch (e) { if (token) say("#msg", e.message, true); }

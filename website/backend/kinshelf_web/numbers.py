@@ -6,6 +6,11 @@
   GET  /api/numbers?days=30 the numbers  (owner session)
   POST /api/numbers/note    {kind, cents} logs a question, an import that worked, ad money...  (owner session)
   POST /api/numbers/undo    {id} takes a logged line back  (owner session)
+  POST /api/numbers/network {out} leaves the network the owner is on out of every count, or counts it again;
+                            {others: true} counts all the other ones again  (owner session)
+
+The owner's own visits, sign-ups and orders are left out: from a device that signed in here (analytics.js then sends
+nothing, and the ref name "mine" with a sign-up or an order), and from a network the owner left out.
 
 Counting keeps no cookies, addresses or ids: one database item per day holds plain totals, so the same person coming
 back is counted again (visits, not visitors). The answer holds totals only, never an email, a name, an address or a key.
@@ -13,6 +18,7 @@ back is counted again (visits, not visitors). The answer holds totals only, neve
 """
 import hashlib
 import hmac
+import ipaddress
 import json
 import re
 import threading
@@ -40,6 +46,8 @@ NOTES = ("question", "import_ok", "import_failed", "windows_blocked", "refund_as
 MONEY_NOTES = ("ads", "aws")
 BOTS = re.compile(r"bot|crawl|spider|slurp|preview|headless|lighthouse|monitor|curl|wget|python|^$", re.I)
 REF = re.compile(r"[a-z0-9-]{1,20}")
+OWN = "mine"                   # the ref name of the owner's own sign-ups and orders: kept, never counted
+NETWORK = "network"            # the kind of note that holds a network left out: a keyed hash, never the address
 
 
 def load_costs():
@@ -81,6 +89,18 @@ def no_tracking(headers):
 # ---- the owner's sign-in: signed with a key of its own, so it can never pass for a buyer's link, or theirs for it ----
 def _owner_key(session_key):
     return hmac.new(session_key.encode(), b"owner's numbers page", hashlib.sha256).hexdigest()
+
+
+def network_id(session_key, ip):
+    """A network as a keyed hash, so the address itself is never stored; '' when it isn't known. A home has one IPv4
+    address, but each device on it has IPv6 addresses of its own that keep changing: only their first half is the home's."""
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return ""
+    a = getattr(a, "ipv4_mapped", None) or a
+    net = ipaddress.ip_network((a, 32 if a.version == 4 else 64), strict=False)
+    return "net-" + hmac.new(_owner_key(session_key).encode(), str(net).encode(), hashlib.sha256).hexdigest()[:32]
 
 
 def make_link(session_key, site_url, now=None):
@@ -139,7 +159,11 @@ def summarize(raw, settings, costs, days, now):
     named = sum(r["visits"] for r in refs.values())
     ref_row("")["visits"] = max(0, sum(d["visit"] for d in series.values()) - named)
 
+    own = {"waitlist": 0, "orders": 0}
     for w in raw["waitlist"] or []:
+        if w.get("ref") == OWN:
+            own["waitlist"] += 1
+            continue
         lists[w["platform"]] = lists.get(w["platform"], 0) + 1
         for want in w.get("wants", []):
             wants[want] = wants.get(want, 0) + 1
@@ -152,8 +176,13 @@ def summarize(raw, settings, costs, days, now):
     names = {(k["tier"], k["drive"]): k for k in kinds}
     sold = {"orders": 0, "revenue": 0, "left": 0, "with_key": 0, "with_drive": 0, "refunded": 0, "disputed": 0,
             "test_orders": 0, "cost_unknown": 0}
-    live = [o for o in raw["orders"] if o.get("live") is True]
+    live = [o for o in raw["orders"] if o.get("live") is True and o.get("ref") != OWN]
     to_ship = []
+    for o in raw["orders"]:
+        if o.get("live") is True and o.get("ref") == OWN and o.get("status") == "fulfilled":
+            own["orders"] += 1
+            if o.get("drive") and o.get("ship_status", "to_set_up") == "to_set_up":   # paid for, so it still has to go out
+                to_ship.append(o.get("paid_at") or o.get("created_at", 0))
     for o in raw["orders"]:
         if o.get("live") is not True and o.get("status") not in ("pending", "link"):
             sold["test_orders"] += 1
@@ -218,7 +247,7 @@ def summarize(raw, settings, costs, days, now):
                      "lists": [{"name": PLATFORMS.get(k, k), "count": n} for k, n in lists.items()],
                      "wants": [{"name": _want_name(settings.tiers, k), "count": n}
                                for k, n in sorted(wants.items(), key=lambda x: (-x[1], x[0]))]},
-        "sales": sold, "kinds": kinds, "ads": ads,
+        "own": own, "sales": sold, "kinds": kinds, "ads": ads,
         "rules": {"drive": costs["min_drive_margin"], "after_ads": costs["min_margin_after_ads"]},
         "to_ship": {"count": len(to_ship), "promise": SHIP_DAYS,
                     "oldest": business_days(min(to_ship), now) if to_ship else None},
@@ -241,6 +270,7 @@ class Numbers:
         self.costs = load_costs()
         self.per_visitor, self.everyone = RateLimit(60), RateLimit(3000)   # per running copy, per 10 minutes
         self._cache, self._lock = None, threading.Lock()
+        self._left_out = (0, frozenset())   # when they were read, and the networks left out
 
     def routes(self):
         return {("POST", "/api/hit"): self.hit,
@@ -248,7 +278,43 @@ class Numbers:
                 ("POST", "/api/numbers/session"): self.open_session,
                 ("GET", "/api/numbers"): self.show,
                 ("POST", "/api/numbers/note"): self.note,
-                ("POST", "/api/numbers/undo"): self.undo}
+                ("POST", "/api/numbers/undo"): self.undo,
+                ("POST", "/api/numbers/network"): self.network}
+
+    # ---- the owner's own visits ----
+    def _networks(self):
+        at, nets = self._left_out
+        if time.time() - at > CACHE_SECONDS:
+            nets = frozenset(n["id"] for n in self.app.store.notes() if n["kind"] == NETWORK)
+            self._left_out = (time.time(), nets)
+        return nets
+
+    def own_network(self, req):
+        """Is this from a network the owner left out? If that can't be read, no: it must never stop anybody."""
+        try:
+            return network_id(self.app.s.session_key, client_ip(req.headers)) in self._networks()
+        except Exception:
+            traceback.print_exc()
+            return False
+
+    def ref_of(self, req, ref):
+        """The ref name to keep with a sign-up or an order."""
+        return OWN if self.own_network(req) else clean_ref(ref)
+
+    def network(self, req):
+        self._owner(req)
+        here, body = network_id(self.app.s.session_key, client_ip(req.headers)), req.json()
+        if body.get("others") is True:
+            for n in self._networks() - {here}:
+                self.app.store.delete_note(n)
+        elif not here:
+            self._refuse(400, "We can't tell which network you're on.")
+        elif body.get("out") is True:
+            self.app.store.add_note({"id": here, "at": int(time.time()), "kind": NETWORK})
+        else:
+            self.app.store.delete_note(here)
+        self._left_out = (0, frozenset())
+        return {"ok": True}
 
     # ---- counting ----
     def count(self, event, ref=""):
@@ -261,14 +327,14 @@ class Numbers:
     def hit(self, req):
         body = req.json()
         event = body.get("event")
-        if (event in HITS and not no_tracking(req.headers) and not BOTS.search(req.headers.get("user-agent", ""))
+        if (event in HITS and clean_ref(body.get("ref")) != OWN and not self.own_network(req) and not no_tracking(req.headers) and not BOTS.search(req.headers.get("user-agent", ""))
                 and self.per_visitor.allow(client_ip(req.headers)) and self.everyone.allow("all")):
             self.count(event, clean_ref(body.get("ref")) if event == "visit" else "")
         return {"ok": True}
 
     def app_checked_in(self, req):
         """The desktop app fetched the list of taken-back keys, which a computer with a key does once a week."""
-        if req.headers.get("user-agent", "").startswith("HandDownDrive"):
+        if req.headers.get("user-agent", "").startswith("HandDownDrive") and not self.own_network(req):
             self.count("app")
 
     # ---- the owner ----
@@ -283,9 +349,8 @@ class Numbers:
 
     def send_link(self, req):
         s, email = self.app.s, str(req.json().get("email") or "").strip().lower()
-        owners = {a.strip().lower() for a in (s.support_email, s.orders_email) if a.strip()}
         try:
-            if email in owners and self.app.store.once_every("numbers-link", LINK_GAP):
+            if email and email == s.numbers_email.strip().lower() and self.app.store.once_every("numbers-link", LINK_GAP):
                 self.app.mail.send(email, "Your Hand-Down Drive numbers",
                                    "Open your numbers page:\n\n" + make_link(s.session_key, s.site_url)
                                    + "\n\nThe link works for an hour. Didn't ask for it? Nothing to do: only you get it.\n")
@@ -310,7 +375,8 @@ class Numbers:
             traceback.print_exc()
             waitlist = None   # the page says so, and shows the rest
         raw = {"stats": store.stats(day_of(now - max(RANGES) * 86400)), "orders": orders,
-               "family_keys": family_keys, "waitlist": waitlist, "notes": store.notes()}
+               "family_keys": family_keys, "waitlist": waitlist,
+               "notes": [n for n in store.notes() if n["kind"] != NETWORK]}
         with self._lock:
             self._cache = (now, raw)
         return raw
@@ -319,7 +385,10 @@ class Numbers:
         self._owner(req)
         days = int(req.query.get("days") or 30) if str(req.query.get("days") or 30).isdigit() else 30
         now = time.time()
-        return summarize(self._raw(now), self.app.s, self.costs, days if days in RANGES else 30, now)
+        here = network_id(self.app.s.session_key, client_ip(req.headers))
+        nets = self._networks()
+        return {**summarize(self._raw(now), self.app.s, self.costs, days if days in RANGES else 30, now),
+                "network": {"known": bool(here), "out": here in nets, "others": len(nets - {here})}}
 
     def note(self, req):
         self._owner(req)

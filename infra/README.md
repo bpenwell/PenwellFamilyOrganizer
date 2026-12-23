@@ -54,6 +54,7 @@ Settings in `cdk.json` › `context` (or `-c key=value`), none secret:
   contains the AWS account id and this repo is public, so prefer `hostedZoneId`.
 * `mailFrom` / `mailDomain`: only needed without `hostedZoneId` (then `hello@<domainName>`).
 * `supportEmail`: where replies to the key emails go (the address on the legal pages).
+* `numbersEmail`: the only address that can ask for a sign-in link to the numbers page, whoever gets support or order mail.
 * `stripeProducts`: the Stripe product ids per plan. They stay `kinshelf_personal` / `kinshelf_family`:
   Stripe product ids can't be renamed, and buyers only see the product names (Hand-Down Drive Personal / Family).
   `stripeAutomaticTax`: `true` once a tax registration is added in Stripe Tax.

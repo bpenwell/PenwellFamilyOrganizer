@@ -180,7 +180,8 @@ needs to call `App.fulfill(order_id)`, which sends `order_fulfilled`; keep `chec
 after costs against the two margin rules. Nothing links to it and search engines are asked to skip it. To open it:
 
 * `python3 infra/deploy.py numbers` in CloudShell prints a link that works for an hour (also before email is approved), or
-* type the support or orders address on the page, and the link is emailed.
+* type the owner's address on the page, and the link is emailed. Only `numbersEmail` in `infra/cdk.json` gets one; any other
+  address sees the same answer and gets nothing.
 
 The device then stays signed in for 30 days. To end every sign-in at once, change the session key in AWS (that ends buyers' keys-page
 links too; they can ask for new ones). `python website/dev_server.py --sample` shows the page with made-up numbers.
@@ -188,6 +189,10 @@ links too; they can ask for new ones). `python website/dev_server.py --sample` s
 * **Visits** are our own totals, one database item per day: no cookies, addresses or ids. Someone who comes back is counted again.
   `POST /api/hit` takes only `visit`, `pricing`, `buy`, `waitbox` and `download`, and skips robots and anyone with Do Not Track or
   Global Privacy Control. PostHog carries on beside it.
+* **The owner's own visits** are left out of this page and of PostHog. Signing in on the page marks that browser (`handdowndrive-mine` in
+  local storage), and `analytics.js` then sends nothing from it; a sign-up or an order from there is kept with the ref name `mine` and not
+  counted. "Your own visits" at the end of the page can also leave out the network you're on: only a keyed hash of its address is
+  stored, and every visit, sign-up, order and app check-in from it is skipped. Visits counted before that can't be taken out.
 * **Links you post** can end in `?ref=name` (small letters, digits and dashes, up to 20). The name is kept with a sign-up and an order,
   so the page can say which link sold something. The first 40 names a day are kept apart.
 * **Money** counts live, paid orders only, without sales tax. Test cards and refunds never count; a refund takes off Stripe's fee.
@@ -225,6 +230,7 @@ Settings (environment variables; secrets come from SSM in AWS):
 | `STRIPE_PRODUCTS` | only the ones that differ from the defaults `personal=kinshelf_personal,family=kinshelf_family,drive-2tb=handdown_drive_2tb,drive-4tb=handdown_drive_4tb` |
 | `KINSHELF_SUPPORT_EMAIL` | where replies to our emails go (Reply-To); every email invites a reply and the sending address has no mailbox. The stack sets it from `supportEmail` in `infra/cdk.json`; SSM: `<prefix>/support-email` |
 | `KINSHELF_ORDERS_EMAIL` | who sets up and ships drives: gets one email per paid drive order, with the address, and a DON'T SHIP one if it's refunded. SSM: `<prefix>/orders-email`; the support email if unset |
+| `KINSHELF_NUMBERS_EMAIL` | the only address that can ask for a link to the numbers page (empty: nobody). The stack sets it from `numbersEmail` in `infra/cdk.json` |
 | `STRIPE_AUTOMATIC_TAX` | `1` to add sales tax / VAT with Stripe Tax (needs a tax registration first) |
 | `STRIPE_PROMO_CODES` | `1` to show "Add promotion code" on Stripe's page |
 

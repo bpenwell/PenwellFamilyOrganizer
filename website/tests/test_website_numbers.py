@@ -23,7 +23,8 @@ OWNER = "owner@example.com"
 
 @pytest.fixture
 def app():
-    return App(Settings(licence_key="11" * 32, support_email=OWNER), analytics=Recorder())
+    return App(Settings(licence_key="11" * 32, support_email="help@example.com", orders_email="ship@example.com",
+                        numbers_email=OWNER), analytics=Recorder())
 
 
 def call(app, method, path, body=None, headers=None, query=None):
@@ -79,10 +80,18 @@ def test_an_old_link_has_run_out(app):
 
 
 def test_the_link_is_emailed_to_the_owner_only_and_not_too_often(app):
-    answers = [call(app, "POST", "/api/numbers/link", {"email": e}) for e in ("x@example.com", OWNER.upper(), OWNER, 7)]
-    assert answers == [(200, {"ok": True})] * 4
+    # not even the addresses that get support and order mail
+    tried = ("x@example.com", "help@example.com", "ship@example.com", "", 7, OWNER.upper(), OWNER)
+    assert [call(app, "POST", "/api/numbers/link", {"email": e}) for e in tried] == [(200, {"ok": True})] * len(tried)
     assert [m["to"] for m in app.mail.sent] == [OWNER]
     assert "/numbers.html#link=" in app.mail.sent[0]["text"]
+
+
+def test_without_an_owners_address_nobody_is_emailed(app):
+    app.s.numbers_email = ""
+    for e in ("", "help@example.com", OWNER):
+        assert call(app, "POST", "/api/numbers/link", {"email": e}) == (200, {"ok": True})
+    assert app.mail.sent == []
 
 
 def test_a_failed_email_gives_the_same_answer(app):
@@ -156,6 +165,76 @@ def test_ref_is_kept_with_the_order_and_the_sign_up(app):
     app.fulfill(o["id"])
     sent = {e["event"]: e["properties"] for e in app.analytics.sent}
     assert sent["order_fulfilled"]["ref"] == "ask-leo" and sent["order_fulfilled"]["live"] is False
+
+
+# ---- the owner's own visits ----
+def from_ip(ip):
+    return {**BROWSER, "X-Viewer-Ip": ip}
+
+
+def everything(app, headers, ref="fb", who="a"):
+    """A visit, a sign-up, an order and an app check-in."""
+    call(app, "POST", "/api/hit", {"event": "visit", "ref": ref}, headers)
+    call(app, "POST", "/api/waitlist", {"platform": "mac", "email": f"{who}@example.com", "consent": True, "ref": ref}, headers)
+    st, out = call(app, "POST", "/api/checkout", {"tier": "personal", "email": f"{who}@example.com", "ref": ref}, headers)
+    assert st == 200
+    app.store.orders[out["session"]]["live"] = True
+    app.fulfill(out["session"])
+    call(app, "GET", "/api/licences/revoked", headers={**headers, "User-Agent": "HandDownDrive"})
+
+
+def counted(app):
+    d = page(app)
+    t = d["totals"]
+    return t["visit"], t["waitlist"], d["waitlist"]["total"], t["checkouts"], t["orders"], d["sales"]["orders"], t["app"]
+
+
+def test_a_network_left_out_counts_nowhere(app):
+    home, phone = "203.0.113.7", "2001:db8:1:2:aaaa::1"
+    h = signed_in(app)
+    assert call(app, "GET", "/api/config", headers=from_ip(home))[1]["posthog"]
+    for ip in (home, phone):
+        assert call(app, "POST", "/api/numbers/network", {"out": True}, {**h, "X-Viewer-Ip": ip}) == (200, {"ok": True})
+    everything(app, from_ip(home), who="a")
+    everything(app, from_ip("2001:db8:1:2:bbbb::9"), who="b")   # another device on the same home network
+    assert counted(app) == (0,) * 7 and app.analytics.sent == []
+    assert call(app, "GET", "/api/config", headers=from_ip(home)) == (200, {})   # so the pages never start PostHog
+    assert page(app)["own"] == {"waitlist": 2, "orders": 2} and page(app)["goal"]["first_order"] is None
+    everything(app, from_ip("203.0.113.8"), who="c")            # a neighbour
+    assert counted(app) == (1,) * 7 and {e["event"] for e in app.analytics.sent} == {"waitlist_joined", "order_fulfilled"}
+    d = call(app, "GET", "/api/numbers", headers={**h, "X-Viewer-Ip": home})[1]
+    assert d["network"] == {"known": True, "out": True, "others": 1} and d["notes"] == []
+    assert home not in json.dumps(app.store.notes()) and "2001" not in json.dumps(app.store.notes())
+    call(app, "POST", "/api/numbers/network", {"others": True}, {**h, "X-Viewer-Ip": home})
+    call(app, "POST", "/api/numbers/network", {"out": False}, {**h, "X-Viewer-Ip": home})
+    assert app.store.notes() == []
+    call(app, "POST", "/api/hit", {"event": "visit"}, from_ip(home))
+    assert counted(app)[0] == 2
+
+
+def test_the_owners_device_is_not_counted_either(app):
+    everything(app, from_ip("203.0.113.9"), ref="mine")
+    assert counted(app)[:6] == (0,) * 6 and app.analytics.sent == []
+    assert page(app)["refs"] == []
+
+
+def test_an_own_drive_order_still_has_to_be_sent(app):
+    order(app, "o1", drive="drive-2tb", amount=20900, ship_status="to_set_up", ref="mine")
+    d = page(app)
+    assert d["to_ship"]["count"] == 1 and d["sales"]["orders"] == 0 and d["sales"]["left"] == 0
+
+
+def test_only_the_owner_leaves_a_network_out_and_only_a_known_one(app):
+    assert call(app, "POST", "/api/numbers/network", {"out": True}, from_ip("203.0.113.7"))[0] == 401
+    assert call(app, "POST", "/api/numbers/network", {"out": True}, signed_in(app))[0] == 400
+    assert app.store.notes() == []
+
+
+def test_an_unreadable_list_of_networks_stops_nobody(app):
+    app.store.notes = lambda: 1 / 0
+    call(app, "POST", "/api/hit", {"event": "visit"}, from_ip("203.0.113.7"))
+    assert sum(c["visit"] for c in app.store.stats("2000").values()) == 1
+    assert call(app, "GET", "/api/config", headers=from_ip("203.0.113.7"))[1]["posthog"]
 
 
 # ---- the sums ----

@@ -47,7 +47,7 @@ body.numbers {
 .numbers summary::after { content: none; }
 .numbers ul.notes { list-style: none; padding: 0; margin: 14px 0 0; }
 .numbers ul.notes li { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); font-size: 15px; }
-.numbers ul.notes button { font: 600 14px var(--sans); background: none; border: 0; color: var(--data); padding: 10px; min-height: 44px; cursor: pointer; }
+.numbers ul.notes button { white-space: nowrap; font: 600 14px var(--sans); background: none; border: 0; color: var(--data); padding: 10px; min-height: 44px; cursor: pointer; }
 .numbers svg { display: block; width: 100%; height: auto; overflow: visible; }
 .numbers svg text { font: 12px var(--sans); fill: var(--soft); }
 .numbers svg .hot text, .numbers svg text { paint-order: stroke; stroke: var(--card); stroke-width: 4px; stroke-linejoin: round; }
