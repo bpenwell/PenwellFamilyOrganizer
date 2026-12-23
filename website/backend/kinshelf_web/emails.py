@@ -37,7 +37,7 @@ def _how_to(s):
          "     More info, then Run anyway: it does that for new programs.\n")
     return head + ("  2. Click Manage, open More tools, and choose Product key.\n"
                    "  3. Paste the key and click Save key. You can now bring in photos from your phone,\n"
-                   "     name faces, add stories and tags, fix dates and clean up.\n"
+                   "     name everyone, add stories and tags, fix dates and clean up.\n"
                    f"\n{TWO_DRIVES}\n")
 
 
@@ -86,7 +86,7 @@ It's already paid for. You don't need to buy anything or sign up.
 
 Hand-Down Drive shows the photos on the family drive by year, by person and by place, with search.
 It runs on your own Windows computer. Anyone can look through the photos free, without a key. With your key
-you can also name faces, add stories and tags, fix dates and clean up duplicates, on your own copy.
+you can also name everyone, add stories and tags, fix dates and clean up duplicates, on your own copy.
 
 The key doesn't include any photos. For those, ask {owner_email} for a copy of the family drive.
 
@@ -151,9 +151,9 @@ def _model(drive):
 def drive_ordered(s, drive, tier, order):
     ships = (s.tiers.get("drives") or {}).get("ships_in", "It ships in a few business days")
     key = (f"\nYour Hand-Down Drive {tier['name']} key comes in its own email. Keep that email. You can look\n"
-           "through your photos without the key, and you need it to bring in phone photos, name faces and add stories.\n") if tier else \
-        ("\nHand-Down Drive is on it. Without a key you can look through your photos, search and play\n"
-         f"videos. To name faces, add stories or fix dates, buy a key: {s.site_url}/#pricing\n")
+           "through your photos without the key, and you need it to bring in phone photos, name everyone and add stories.\n") if tier else \
+        ("\nHand-Down Drive is on it. Without a key you can look through your photos, search, play\n"
+         f"videos and name three people. To name everyone, add stories or fix dates, buy a key: {s.site_url}/#pricing\n")
     return (f"Your Hand-Down Drive {drive['name']} is being set up", f"""Thank you! We're setting up your {drive['name']}{_model(drive)}.
 
 We put the newest Hand-Down Drive on it, check the drive, and ship it to:
