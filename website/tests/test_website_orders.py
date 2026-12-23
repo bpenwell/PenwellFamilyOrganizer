@@ -241,6 +241,18 @@ def test_shipped_emails_the_buyer_once_it_is_saved(shop, capsys):
     assert not any("DON'T SHIP" in m["subject"] for m in shop.mail()[n:])
 
 
+def test_a_disputed_drive_says_not_to_send_it(shop, capsys):
+    oid = shop.buy(drive="drive-2tb")
+    order = shop.store.get_order(oid)
+    order["held"] = True
+    shop.store.put_order(order)
+    shop.run("to-ship")
+    out = capsys.readouterr().out
+    assert "On hold" in out and "DON'T SEND IT YET" in out and "eave by" not in out
+    shop.run("shipped", oid, "ups", "1Z999AA10123456784")
+    assert "the buyer disputes this payment" in capsys.readouterr().out
+
+
 def test_a_refunded_order_or_a_key_is_never_shipped(shop, capsys):
     oid, key = shop.buy(drive="drive-2tb"), shop.buy("b@example.com", tier="personal")
     shop.app.take_back_order(shop.store.get_order(oid), "refunded")
