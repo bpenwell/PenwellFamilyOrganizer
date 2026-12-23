@@ -2,6 +2,24 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.23.0 — 2026-12-23
+
+Search now understands double quotes. Put quotes around words, like "lake house", to find only the photos and videos that say exactly that, in that order. Without quotes, search works as it always has, and you can mix the two: "lake house" Alex 1994. A small ⓘ in the search box explains it.
+
+- Quoted words are looked for in names, nicknames, places, tags, events, stories, file and folder names, and what was said in videos.
+- Capital letters don't matter, but only whole words count: "art" doesn't find party.
+- In a video's transcript, only the lines that say the quoted words are marked.
+
+Import from phone is now one simple way for every phone, iPhone and Android alike: scan the code, open the free LocalSend app, pick your photos. The steps are on the screen from the moment you open it and tick themselves off as you go. Your photos appear on the screen one by one as they arrive. Importing over a USB cable, the iPhone shortcut and "Send whole years" are gone.
+
+- The phone's page shows check marks for the connection, full-size originals and the LocalSend app. It notices by itself when LocalSend is ready, and remembers it for next time.
+- LocalSend sends the originals, so there is no setting to look for. A Live Photo arrives as its still photo.
+- One short help, "Hand-Down Drive isn't in the list?", replaces three.
+- A camera's memory card still works: put it in, and the page offers to import from it.
+- Can't use the app? A phone can still send a few photos from the page itself.
+- Photos sent from LocalSend without a date of their own now land in the right month.
+- The Help button no longer slides off the edge of a narrow window during an import.
+
 ## 2.22.0 — 2026-12-23
 
 Hand-Down Drive now asks for your product key when it opens. Paste it once and it's kept on your photo drive, so it's remembered after you unplug it and on any computer you plug it into. Nothing is locked: without a key, press Not now and everything works as before. Copies you hand down to family don't carry your key.

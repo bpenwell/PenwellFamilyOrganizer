@@ -32,13 +32,25 @@ def _like(phrase: str) -> str:
     return "%" + phrase.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
+def _tape_asked(q: str) -> re.Match | None:
+    return TAPE_Q.search(search.QUOTED_RX.sub(" ", q))  # "tape 12" in quotes is words to find, not a tape to pick
+
+
+def _without_tape(q: str) -> str:
+    out, at = [], 0
+    for m in search.QUOTED_RX.finditer(q):
+        out += [TAPE_Q.sub(" ", q[at:m.start()]), m.group(0)]
+        at = m.end()
+    return "".join(out) + TAPE_Q.sub(" ", q[at:])
+
+
 SAID = "p.id IN (SELECT photo_id FROM transcript_segments WHERE text LIKE ? ESCAPE '\\')"
 
 
 def _where(lib: Library, params: dict) -> tuple[str, list, list[dict], list[str]]:
     """Videos only. A tag the search understood ("birthday" as an occasion) also matches a video where the
     word was said, so tapes nobody has tagged still turn up. Returns the phrases to show from transcripts."""
-    q = TAPE_Q.sub(" ", (params.get("q") or [""])[0])
+    q = _without_tape((params.get("q") or [""])[0])
     chips = [ch for ch in search.parse_query(lib, q) if ch["type"] != "kind"]
     plain = [ch for ch in chips if ch["type"] != "tag"]
     base = {k: v for k, v in params.items() if k in ("year", "status")}
@@ -76,17 +88,17 @@ def _fill_lengths(lib: Library, rows: list[dict]) -> None:
     c.commit()
 
 
-def _hits(c, ids: list[int], phrases: list[str]) -> dict[int, dict]:
+def _hits(c, ids: list[int], phrases: list[str], exact: list[str]) -> dict[int, dict]:
     """The first few lines of each video's transcript that say any of the words, and how many there are."""
-    if not ids or not phrases:
+    if not ids or not (phrases or exact):
         return {}
     out: dict[int, dict] = {}
-    said = " OR ".join("text LIKE ? ESCAPE '\\'" for _ in phrases)
+    said = " OR ".join(["text LIKE ? ESCAPE '\\'"] * len(phrases) + ["has_phrase(text, ?)"] * len(exact))
     for k in range(0, len(ids), 500):
         part = ids[k:k + 500]
         rows = c.execute(
             f"SELECT photo_id, start_ms, text FROM transcript_segments WHERE photo_id IN ({','.join('?' * len(part))})"
-            f" AND ({said}) ORDER BY photo_id, start_ms", part + [_like(p) for p in phrases]).fetchall()
+            f" AND ({said}) ORDER BY photo_id, start_ms", part + [_like(p) for p in phrases] + exact).fetchall()
         for r in rows:
             h = out.setdefault(r["photo_id"], {"n": 0, "lines": []})
             h["n"] += 1
@@ -112,7 +124,7 @@ def find_videos(lib: Library, params: dict) -> dict:
     for r in rows:
         if r["tape"] is not None:
             tapes[r["tape"]] = tapes.get(r["tape"], 0) + 1
-    m = TAPE_Q.search((params.get("q") or [""])[0])
+    m = _tape_asked((params.get("q") or [""])[0])
     if params.get("tape") or m:
         want = int(params["tape"][0]) if params.get("tape") else int(m.group(1))
         rows = [r for r in rows if r["tape"] == want]
@@ -138,8 +150,9 @@ def find_videos(lib: Library, params: dict) -> dict:
     else:  # by date, undated last either way
         dated = sorted((r for r in rows if r["taken_at"]), key=lambda r: (r["taken_at"], r["path"]), reverse=order != "asc")
         rows = dated + sorted((r for r in rows if not r["taken_at"]), key=lambda r: r["path"])
-    hits = _hits(c, ids, phrases)
-    if phrases:  # videos where the words were said come first
+    exact = [ch["text"] for ch in chips if ch["type"] == "exact"]
+    hits = _hits(c, ids, phrases, exact)
+    if phrases or exact:  # videos where the words were said come first
         rows.sort(key=lambda r: -bool(hits.get(r["id"])))
     limit = max(1, min(int((params.get("limit") or ["200"])[0]), 1000))  # -1 would mean no limit to SQLite
     offset = max(0, int((params.get("offset") or ["0"])[0]))

@@ -14,3 +14,9 @@
 .sg-item.recent .sg-label { color: var(--muted); }
 .hero-box .sg-box { top: calc(100% + 6px); border-radius: 18px; font-size: 16px; }
 .hero-box .sg-item { padding: 9px 20px 9px 22px; }
+
+/* the ⓘ inside the search boxes */
+.sg-host > .info-tip { position: absolute; right: 12px; top: 50%; margin: -8.5px 0 0; }
+.sg-host > input[type=search] { padding-right: 38px; }
+header.top .search > .info-tip:not(:hover, :focus-visible, .show) { color: var(--wood-muted); border-color: var(--wood-muted); }
+header.top .search:focus-within > .info-tip:not(:hover, :focus-visible, .show) { color: #6b5644; border-color: #6b5644; }

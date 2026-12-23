@@ -4,6 +4,7 @@
 "bonfire in Maine"                       -> thing:bonfire, place:Maine
 "Alex when he was 10"                    -> person:Alex + age 10 (from Alex's birth date)
 "1990s beach"                            -> decade 1990s, setting:beach
+Words inside double quotes are one exact phrase: whole words, in that order, no typos or look-alike words.
 """
 from __future__ import annotations
 
@@ -36,6 +37,9 @@ LIVE_RX = re.compile(r"\blive (?:photos?|pictures?|pics?)\b", re.I)  # iPhone Li
 FAVORITE_RX = re.compile(r"\b(?:my\s+)?(?:favou?rites?|starred)\b", re.I)
 PRIORITY = {"favorite": 1, "normal": 0, "low": -1}  # photos.priority; searches rank favorites first, low ones last
 YEAR_RANGE_RX = re.compile(r"\b(18[5-9]\d|19\d\d|20[0-4]\d)\s*(?:-|to|through|until)\s*(18[5-9]\d|19\d\d|20[0-4]\d)\b")
+# "..." is an exact phrase. A quote that isn't closed (still being typed) is an ordinary search.
+QUOTES = '"\u201c\u201d\u201e\u201f'
+QUOTED_RX = re.compile(f"[{QUOTES}]([^{QUOTES}]*)[{QUOTES}]")
 GROUP_LABEL = {
     "People": "person", "Places": "place", "Events": "event", "Occasions": "occasion",
     "Activities": "activity", "Things": "thing", "Setting": "setting", "Keywords": "keyword",
@@ -128,18 +132,23 @@ def parse_query(lib: Library, q: str, correct: bool = False) -> list[dict]:
     chips: list[dict] = []
     if not q or not q.strip():
         return chips
-    text = q.strip()
+    quoted = [" ".join(m.group(1).split()) for m in QUOTED_RX.finditer(q)]
+    for phrase in dict.fromkeys(p for p in quoted if p):
+        chips.append({"type": "exact", "text": phrase, "label": f"\u201c{phrase}\u201d"})
+    text = QUOTED_RX.sub(" ", q).strip()
     vocab = _vocabulary(lib)
     people_names = {
         _norm(r["name"]): r["name"] for r in lib.conn().execute("SELECT name FROM tags WHERE grp='People'")
     }
+
+    quoted_people = [people_names[_norm(p)] for p in quoted if _norm(p) in people_names]
 
     # ages: "Alex when he was 10", "Alex at 10", "Alex age 10", "Alex 10 years old"
     age = None
     m = AGE_RX.search(text) or AGE_AFTER_RX.search(text)
     if m:
         before = _norm(text[: m.start()]).split()
-        if any(w in people_names or " ".join(before[-2:]) in people_names or w in vocab for w in before[-3:]):
+        if quoted_people or any(w in people_names or " ".join(before[-2:]) in people_names or w in vocab for w in before[-3:]):
             age = int(m.group(1))
             text = text[: m.start()] + " " + text[m.end():]
 
@@ -217,6 +226,8 @@ def parse_query(lib: Library, q: str, correct: bool = False) -> list[dict]:
 
     if age is not None:
         person_chips = [ch for ch in chips if ch["type"] == "tag" and ch["group"] == "person"]
+        if not person_chips and quoted_people:  # "Alex" in quotes, when he was 10
+            person_chips = [{"tag_ids": [lib.tag_id("People", quoted_people[0], create=False)], "label": quoted_people[0]}]
         if person_chips:
             pc = person_chips[0]
             row = lib.conn().execute(
@@ -293,6 +304,27 @@ def _age_range(birth: str, age: int) -> dict:
     return {"from_date": start.isoformat(), "to_date": end.isoformat()}
 
 
+def _exact_sql(phrase: str) -> tuple[str, list]:
+    """Photos where a name, place, event, story or spoken line has exactly this phrase. LIKE rules out most rows
+    quickly (loosely: it only knows a-z, so anything else is a wildcard); has_phrase decides."""
+    like = "%" + re.sub(r"[^A-Za-z0-9.,()&+-]+", "%", phrase) + "%"
+
+    def has(*columns: str) -> str:
+        return "(" + " OR ".join(f"({col} LIKE ? AND has_phrase({col}, ?))" for col in columns) + ")"
+
+    sql = (
+        f"({has('p.path')}"
+        " OR p.id IN (SELECT pt.photo_id FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
+        " LEFT JOIN people pe ON t.grp='People' AND pe.name=t.name COLLATE NOCASE"
+        f" WHERE pt.status!='rejected' AND {has('t.name', 'pe.aliases')})"
+        f" OR p.event_id IN (SELECT id FROM events WHERE {has('name', 'place')})"
+        f" OR p.path IN (SELECT target_key FROM stories WHERE target='photo' AND {has('body', 'title')})"
+        f" OR CAST(p.event_id AS TEXT) IN (SELECT target_key FROM stories WHERE target='event' AND {has('body', 'title')})"
+        f" OR p.id IN (SELECT photo_id FROM transcript_segments WHERE {has('text')}))"
+    )
+    return sql, [like, phrase] * (sql.count("?") // 2)
+
+
 LIVE = "p.status NOT IN ('missing','archived')"  # archived photos only show on the Archive page
 
 
@@ -324,6 +356,10 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
         elif ch["type"] == "priority":
             where.append("p.priority = ?")
             args.append(int(ch["level"]))
+        elif ch["type"] == "exact":
+            sql, eargs = _exact_sql(ch["text"])
+            where.append(sql)
+            args.extend(eargs)
         elif ch["type"] == "text":
             for w, taken, targs in _text_parts(ch["text"]):
                 like = f"%{w}%".replace("'", "_")  # either kind of apostrophe
@@ -564,8 +600,8 @@ def suggest(lib: Library, params: dict, q: str) -> dict | None:
     if not n:
         return None
     words = []
-    for w in q.split():
-        words.append(swaps.get(_norm(w), w))
+    for w in re.findall(f"[{QUOTES}][^{QUOTES}]*[{QUOTES}]|\\S+", q):  # a quoted phrase stays as typed
+        words.append(w if w[0] in QUOTES else swaps.get(_norm(w), w))
     return {"query": " ".join(words), "total": n, "changes": [{"from": a, "to": b} for a, b in swaps.items()]}
 
 

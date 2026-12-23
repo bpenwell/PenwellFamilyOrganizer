@@ -895,17 +895,20 @@ function fmtClock(ms) {
   const s = Math.floor(ms / 1000), hr = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
   return (hr ? hr + ':' + String(m).padStart(2, '0') : m) + ':' + String(sec).padStart(2, '0');
 }
+const phraseRx = (p) => new RegExp('(?<![\\p{L}\\p{N}])' + p.trim().replace(/[‘’ʼ]/g, "'").replace(/[.*+?^${}()|[\]\\/-]/g, (c) => (c === '-' ? c : '\\' + c)).replace(/\s+/g, '\\s+') + '(?![\\p{L}\\p{N}])', 'iu');
 async function transcriptBox(it, video) {
   const box = h('div', { class: 'transcript' });
   const r = await api(`/api/transcript/${it.id}`).catch(() => null);
   if (!r || (!r.segments.length && !r.progress)) return null;
-  const words = ((S.view === 'videos' && typeof VID !== 'undefined' ? VID.q : S.q) || '').toLowerCase().split(/\s+/).filter((w) => w.length > 2);
+  const asked = ((S.view === 'videos' && typeof VID !== 'undefined' ? VID.q : S.q) || '').toLowerCase();
+  const exact = []; // "quoted phrases" light up only where exactly that was said, like the search itself
+  const words = asked.replace(/["“”„‟]([^"“”„‟]*)["“”„‟]/g, (_, p) => { if (p.trim()) exact.push(phraseRx(p)); return ' '; }).split(/\s+/).filter((w) => w.length > 2);
   const seek = viewerSeek && viewerSeek.id === it.id ? viewerSeek.ms : null;
   viewerSeek = null;
   const filter = h('input', { type: 'search', placeholder: 'Find in what was said', 'aria-label': 'Find in what was said' });
   const list = h('div', { class: 'tlines' });
   const lines = r.segments.map((s) => {
-    const hit = words.length && words.some((w) => s.text.toLowerCase().includes(w));
+    const hit = words.some((w) => s.text.toLowerCase().includes(w)) || exact.some((rx) => rx.test(s.text.replace(/[‘’ʼ]/g, "'")));
     const el = h('button', { class: 'tline' + (hit ? ' hit' : ''), onclick: () => { if (video) { video.currentTime = s.start_ms / 1000; video.play(); } } },
       h('span', { class: 'tt' }, fmtClock(s.start_ms)), ' ', s.text);
     el._s = s;
@@ -992,8 +995,9 @@ async function refreshLib() {
   S.posters = st.video_previews;
 }
 
-const VIDEO_HINT = 'Search videos and what was said: "happy birthday", "Alex 1996", "tape 12"';
-const SEARCH_HINT = 'Search: "Alex baseball", "bonfire in Maine", "Sam when she was 10", "1990s Christmas"';
+const VIDEO_HINT = 'Search videos and what was said: happy birthday · Alex 1996 · tape 12';
+const SEARCH_HINT = 'Search: Alex baseball · bonfire in Maine · Sam when she was 10 · 1990s Christmas';
+const searchTip = () => infoTip('Type names, places, years or things, in any order. Put "double quotes" around words to find exactly those words, in that order: "lake house" 1994 finds only photos from 1994 with lake house in a name, place, tag, event, story or what was said.', 'How search works.');
 // Typing in any search box: results show as you type, in the Photos tab
 function runSearch(text) {
   if (S.view === 'videos' && typeof videoSearch === 'function') return videoSearch(text);
@@ -1015,7 +1019,7 @@ function showLibrary() {
       h('button', { class: 'logo-btn', title: 'Search home', 'aria-label': 'Search home', onclick: goHome },
         h('img', { class: 'logo', src: '/favicon.svg', alt: '', width: 24, height: 24 })),
       h('button', { class: 'title', title: 'Search home', onclick: goHome }, S.lib.name || 'Family Photos'),
-      h('div', { class: 'search' }, search),
+      h('div', { class: 'search' }, search, searchTip()),
       h('nav', { class: 'tabs', id: 'tabs' }, shownTabs().map(([k, label]) =>
         h('button', { class: (tabOf(S.view) === k ? 'on' : '') + (k === 'manage' && updateReady() ? ' shine' : ''), 'data-tab': k, onclick: () => openTab(k) },
           label, k === 'manage' ? h('span', { id: 'review-count', class: 'tab-badge', title: 'AI suggestions to check', hidden: !reviewCount }, reviewCount ? reviewCount.toLocaleString() : '') : null))),
@@ -1123,7 +1127,7 @@ async function searchHome(v) {
       : ['Every photo here is archived or can\'t be found right now. Look in Manage, or ',
         h('button', { class: 'link', onclick: async () => { await api('/api/close', {}); showPicker(); } }, 'choose another drive'), '.']),
     typeof window.homeNotes === 'function' ? window.homeNotes() : null,
-    h('div', { class: 'hero-box' }, h('span', { class: 'hero-icon', 'aria-hidden': 'true' }, '⌕'), box),
+    h('div', { class: 'hero-box' }, h('span', { class: 'hero-icon', 'aria-hidden': 'true' }, '⌕'), box, searchTip()),
     h('div', { class: 'hero-actions' },
       h('button', { class: 'primary', onclick: () => box.value.trim() && go(box.value) }, 'Search'),
       h('button', { onclick: () => { S.mode = 'gallery'; renderView(); } }, 'Browse the gallery'),
@@ -1286,7 +1290,7 @@ function renderChips(chips, dym, people) {
       ` (${dym.total.toLocaleString()} ${dym.total === 1 ? 'item' : 'items'})?`));
   }
   for (const c of chips) {
-    const kind = c.type === 'tag' ? c.group : c.type === 'years' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' ? 'look' : c.type === 'kind' || c.type === 'live' ? 'type' : c.type === 'priority' ? 'level' : 'words';
+    const kind = c.type === 'tag' ? c.group : c.type === 'years' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' ? 'look' : c.type === 'kind' || c.type === 'live' ? 'type' : c.type === 'priority' ? 'level' : c.type === 'exact' ? 'exactly' : 'words';
     add(box, h('span', { class: 'chip' + (c.missing_birth_date ? ' warn' : ''), title: c.missing_birth_date ? 'Add a birth date on the People page to search by age' : null },
       h('b', {}, kind), c.label));
   }

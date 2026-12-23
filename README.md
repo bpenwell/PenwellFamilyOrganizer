@@ -37,6 +37,7 @@ A key is a one-time purchase, $39 for you or $69 for you and 4 family members. K
 * **Search in plain words.** `bonfire in Maine`, `Alex and Sam Christmas reunion`,
   `Alex when he was 10` (uses birth dates from the People tab), `1990s beach`. The chips under the
   search box show how it was understood.
+  Double quotes find exactly those words, in that order: `"lake house" 1994`.
   Dates and folder names work after the first scan, people once you've named them, and places and things once photos are tagged.
 * **AI tags, if you want them.** They suggest places, occasions, activities and things for you to check. They're optional, send small
   previews to Anthropic after you agree, and need your own paid account there. See [docs/ai-tags.md](docs/ai-tags.md).

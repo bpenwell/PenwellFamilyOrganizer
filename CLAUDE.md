@@ -14,7 +14,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `catalog.py` library folder, SQLite schema, tag helpers
   * `scanner.py` read-only scan, thumbnails, event grouping; `move_to_event` moves photos the family picked to another or a new event (confirmed, never renamed by the AI)
   * `metadata.py` EXIF / XMP / MP4 dates, GPS, existing keywords
-  * `search.py` plain-English query → chips → SQL
+  * `search.py` plain-English query → chips → SQL; "quoted words" are an exact phrase (`catalog.has_phrase`, whole words)
   * `claude_tags.py` work list out, tag files in, known places, review queue (live photos only; `tag_undo` lets a removal be put back; `rename_suggestion` renames a suggestion for many photos, undone with `rename_undo`)
   * `ai_tags.py` Manage › AI tags (docs/ai-tags.md): the way in settings.json `ai_tags` (`cloud` Hand-Down Drive cloud via
     the website's `POST /api/tag` with the product key, `own_key` a pasted Anthropic API key (never on the drive), `files`
@@ -168,4 +168,6 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * An update must leave only one copy running: `restart_into` stops every job and the old copy exits for sure.
 * A new POST endpoint that only looks (no change to the library) must be added to `licensing.FREE_POSTS`;
   everything else is locked for the free Viewer. Never let the page or a released exe force the override `on`.
+* Opening the live website (handdowndrive.com) for any check: say so, or it counts as a visitor on the owner's dashboards. Use a
+  User-Agent with `HandDownDrive-check` in it, or add `?internal=1` to the first address when that can't be set.
 * Run `python -m pytest -q` before every commit.

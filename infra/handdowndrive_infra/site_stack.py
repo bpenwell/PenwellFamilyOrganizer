@@ -162,6 +162,7 @@ class HandDownDriveSiteStack(cdk.Stack):
                 "KINSHELF_MAIL": "ses",
                 "KINSHELF_MAIL_FROM": mail_from,
                 "KINSHELF_REPLY_TO": ctx("supportEmail"),
+                "KINSHELF_NUMBERS_EMAIL": ctx("numbersEmail"),
                 "KINSHELF_PAYMENTS": "stripe",
                 # not secret: which Stripe products the plans sell, and Stripe Tax on or off
                 "STRIPE_PRODUCTS": stripe_products,
@@ -180,9 +181,12 @@ class HandDownDriveSiteStack(cdk.Stack):
         )
         table.grant_read_write_data(fn)
         waitlist_table.grant_write_data(fn)   # the site only adds people; reading the list is for the export
-        fn.add_to_role_policy(iam.PolicyStatement(   # the numbers page counts sign-ups, and can't read an email
+        # The numbers page counts sign-ups. AWS wants every key of the table in this list ("email" is one) or it refuses the
+        # whole read, even though the page never asks for the addresses (store.WAITLIST_FACTS).
+        fn.add_to_role_policy(iam.PolicyStatement(
             actions=["dynamodb:Scan"], resources=[waitlist_table.table_arn],
-            conditions={"ForAllValues:StringEquals": {"dynamodb:Attributes": ["platform", "joined_at", "wants", "ref"]},
+            conditions={"ForAllValues:StringEquals": {"dynamodb:Attributes": [
+                            "platform", "email", "joined_at", "wants", "ref"]},
                         "StringEquals": {"dynamodb:Select": "SPECIFIC_ATTRIBUTES"}}))
         # ARNs built from names (not references) so the function doesn't depend on the distribution
         fn.add_to_role_policy(iam.PolicyStatement(

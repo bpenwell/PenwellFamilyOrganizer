@@ -50,6 +50,7 @@ class Settings:
     origin_secret: str = ""          # CloudFront adds this header; requests without it are refused
     support_email: str = ""          # where a reply to any of our emails goes (the sending address has no mailbox)
     orders_email: str = ""           # who sets up and ships drives: gets an email per paid drive order
+    numbers_email: str = ""          # the one address that can ask for a link to the numbers page; empty = nobody
     anthropic_api_key: str = ""      # Hand-Down Drive cloud tagging (POST /api/tag); empty = fake answers locally
     ai_model: str = "claude-opus-5-5"
     ai_effort: str = "low"
@@ -119,6 +120,7 @@ def from_env(env=None):
         origin_secret=env.get("KINSHELF_ORIGIN_SECRET", ""),
         support_email=env.get("KINSHELF_SUPPORT_EMAIL") or env.get("KINSHELF_REPLY_TO", ""),
         orders_email=env.get("KINSHELF_ORDERS_EMAIL", ""),
+        numbers_email=env.get("KINSHELF_NUMBERS_EMAIL", ""),
         anthropic_api_key=env.get("ANTHROPIC_API_KEY", ""),
         ai_model=env.get("KINSHELF_AI_MODEL") or "claude-opus-5-5",
         ai_effort=env.get("KINSHELF_AI_EFFORT") or "low",
