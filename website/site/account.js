@@ -49,7 +49,7 @@ async function copyKey(box) {
 function render(a) {
   show("acct");
   const owner = a.role === "owner";
-  $("#ac-plan").textContent = a.plan ? `Hand-Down Drive ${a.plan.name}` : "No plan";
+  $("#ac-plan").textContent = a.plan ? `Hand-Down Drive ${a.plan.name}` : "No key on this email";
   $("#ac-hello").textContent = owner ? "Your Hand-Down Drive keys" : "Your key from the family";
   $("#ac-who").textContent = owner
     ? `For ${a.email}. Each key works on ${a.plan ? a.plan.pcs : 2} of your computers.`

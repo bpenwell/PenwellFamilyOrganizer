@@ -33,7 +33,8 @@ def _how_to(s):
          "     Put the file on your photo drive and double-click it. If Windows says \"Windows protected your PC\", click\n"
          "     More info, then Run anyway: it does that for new programs.\n")
     return head + ("  2. Click Manage, open More tools, and choose Product key.\n"
-                   "  3. Paste the key and click Save key. Naming faces, tags, dates and clean-up are unlocked.\n")
+                   "  3. Paste the key and click Save key. You can now name faces, add stories and\n"
+                   "     tags, fix dates and clean up.\n")
 
 
 def _refund_line(s):
@@ -77,11 +78,13 @@ All your keys are on your keys page:
 
 def invite(s, owner_email, key, link):
     return (f"{owner_email} sent you a Hand-Down Drive key", f"""{owner_email} bought Hand-Down Drive for the family and sent you a key of your own.
-It's paid for: there is nothing for you to buy or sign up for.
+It's already paid for. You don't need to buy anything or sign up.
 
 Hand-Down Drive shows the photos on the family drive by year, by person and by place, with search.
-It runs on your own computer. Anyone can look for free; your key also lets you organize your copy:
-name faces, add tags, fix dates and clean up duplicates.
+It runs on your own Windows computer. Anyone can look through the photos free, without a key. With your key
+you can also name faces, add stories and tags, fix dates and clean up duplicates, on your own copy.
+
+The key doesn't include any photos. For those, ask {owner_email} for a copy of the family drive.
 
 {_key_block(key)}
 {_how_to(s)}
@@ -104,10 +107,10 @@ It works for 7 days and is only for you. If you didn't ask for it, ignore this e
 def refunded(s, tier, drive=None):
     what = " and ".join(x for x in (f"Hand-Down Drive {tier['name']}" if tier else "",
                                     f"the {drive['name']}" if drive else "") if x)
-    keys = ("\nThe key from that order no longer unlocks organizing"
+    keys = ("\nThe key from that order no longer works"
             + (", and neither do the family keys that came with it" if tier["invites"] else "") + ".\n"
-            "You can still look, search and play videos for free, and nothing on your drive changes:\n"
-            "the names, tags and fixes you made stay.\n") if tier else ""
+            "You can still look through your photos, search and play videos free, and nothing on your drive\n"
+            "changes: the names, stories, tags and fixes you made stay.\n") if tier else ""
     if drive:
         keys += ("\nSending the drive back? Copy your photos off it first: we wipe every drive that comes back.\n")
     return (f"Your {what} refund".replace("Your the ", "Your "), f"""Your payment for {what} was refunded in full.
@@ -132,10 +135,10 @@ def _address(order):
 
 def drive_ordered(s, drive, tier, order):
     ships = (s.tiers.get("drives") or {}).get("ships_in", "It ships in a few business days")
-    key = (f"\nYour Hand-Down Drive {tier['name']} key comes in its own email. Keep it: the drive works\n"
-           "without it (looking is free), and the key switches on Organize.\n") if tier else \
-        ("\nThe free Viewer is on it: browse, search and play, no key needed. Want to organize too\n"
-         f"(name faces, tag, fix dates)? A key is at {s.site_url}/#pricing\n")
+    key = (f"\nYour Hand-Down Drive {tier['name']} key comes in its own email. Keep that email. You can look\n"
+           "through your photos without the key, and you need it to name faces, add stories and clean up.\n") if tier else \
+        ("\nHand-Down Drive is on it. Without a key you can look through your photos, search and play\n"
+         f"videos. To name faces, add stories or fix dates, buy a key: {s.site_url}/#pricing\n")
     return (f"Your Hand-Down Drive {drive['name']} is being set up", f"""Thank you! We're setting up your {drive['name']}.
 
 We put the newest Hand-Down Drive on it, check the drive, and ship it to:

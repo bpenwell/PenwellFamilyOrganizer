@@ -251,7 +251,7 @@ details.more-tools .tool-icon { width: 36px; height: 36px; font-size: 16px; }
 #toast { background: var(--wood); color: var(--wood-ink); border-left: 4px solid var(--accent); border-radius: 4px; font-weight: 500; box-shadow: 0 12px 30px -8px rgba(20,10,4,.6); }
 #update-bar, .sharpen-status { background: var(--card); border-color: var(--line-strong); border-top: 4px solid var(--accent); border-radius: 4px; }
 #workbar { background: var(--wood); color: var(--wood-ink); border-top: none; }
-#workbar button.link { color: var(--wood-ink); text-decoration: underline; }
+#workbar button.link, #workbar button.link:hover { color: #f19a68; }
 #workbar .wb-track { background: rgba(0,0,0,.4); }
 #workbar .wb-track i { background: linear-gradient(90deg, var(--accent), var(--stamp)); }
 

@@ -5,12 +5,6 @@
   "presale": false,
   "viewer": {
     "name": "Viewer",
-    "blurb": "Only want to look? Browse and search any copy of the drive. No key, no account.",
-    "features": [
-      "Browse by year, person, place and event",
-      "Search in plain words",
-      "On this day, stories, home videos"
-    ],
     "download_url": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/latest/download/HandDownDrive.exe"
   },
   "tiers": [
@@ -21,11 +15,13 @@
       "list_price_cents": 3900,
       "invites": 0,
       "pcs": 2,
-      "blurb": "One person organizes. Everyone else can look for free.",
+      "blurb": "For one person who adds the names and stories. Everyone else opens their copy of the drive free.",
       "features": [
-        "Organize: name faces, tag, fix dates, clean up duplicates",
-        "Speech to text for home videos",
-        "Your key works on 2 PCs",
+        "Name faces, and add stories and tags",
+        "Fix dates, and clear out duplicates and blurry shots",
+        "Bring in photos from your phone",
+        "Turn the talking in home videos into text you can search",
+        "Works on 2 of your computers",
         "All version 2 updates included"
       ]
     },
@@ -37,11 +33,12 @@
       "invites": 4,
       "pcs": 2,
       "featured": true,
-      "blurb": "You and 4 family members each organize your own copy.",
+      "blurb": "For families where relatives want to add names and stories too. Each person works on their own copy of the drive.",
       "features": [
-        "Everything in Personal",
-        "4 more keys to send to family by email",
+        "Everything in Personal, for each person",
+        "4 more keys to send to relatives by email",
         "Take a key back and give it to someone else",
+        "Each key works on 2 computers",
         "All version 2 updates included"
       ]
     }
@@ -54,7 +51,7 @@
     "shipping_cents": 0,
     "ships_in": "Ships in 3 to 5 business days",
     "bundle_discount_cents": 1000,
-    "blurb": "It arrives with Hand-Down Drive on it. Plug it in, copy your photos over and double-click.",
+    "blurb": "Plug it into your Windows computer, copy your photos onto it and double-click Hand-Down Drive. Your key comes by email.",
     "options": [
       {
         "id": "drive-2tb",
