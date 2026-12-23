@@ -17,5 +17,12 @@ _PhotoLibrary/
 # face models are downloaded by CI / on first use, not committed
 familyphotos/models/
 *.onnx
+# drawn test pictures (tests/heic/README.md)
+!tests/heic/*.heic
 # the website's own logo pictures (made by website/tools/make_og.py) are not photos
 !website/site/assets/*.png
+THIRD-PARTY-NOTICES.txt
+# the home page's demo of the app: drawn sample pictures, no family photos
+!website/site/demo.jpg
+!website/site/demo.mp4
+!website/site/assets/*.jpg

@@ -8,6 +8,7 @@
                                       restarts the API. Run it again to switch Stripe from test mode to live.
     python3 infra/deploy.py check     what's still left before taking real orders; changes nothing
     python3 infra/deploy.py ai        saves the Anthropic API key for Hand-Down Drive cloud tagging (optional)
+    python3 infra/deploy.py numbers   a private link to your numbers page: visits, sign-ups, orders, what's left
 
 Each step is safe to run again: it only does what isn't done yet (`stripe` asks before replacing anything).
 Secrets go straight into SSM Parameter Store; the only one shown is the licence signing key, which you must
@@ -274,10 +275,34 @@ def wire_stripe(http, webhook_url):
     return secret
 
 
+def try_checkouts(site_key, site_url, ctx, http=None):
+    """Opens a payment page for every plan and drive with the website's own key, exactly as the site will, and closes
+    each again: nobody pays, nothing is charged. Finds a missing permission, product or tax setting before a buyer does."""
+    from kinshelf_web.config import Settings
+    from kinshelf_web.payments import PaymentError, StripePayments
+    s = Settings(payments="stripe", stripe_secret_key=site_key,
+                 stripe_automatic_tax=bool(ctx.get("stripeAutomaticTax")))
+    s.stripe_products.update(ctx.get("stripeProducts") or {})
+    pay = StripePayments(s, http=http)
+    tiers, drives = s.tiers["tiers"], (s.tiers.get("drives") or {}).get("options", [])
+    for tier, drive in [(t, None) for t in tiers] + [(t, d) for d in drives for t in tiers]:
+        what = " + ".join(x["name"] for x in (drive, tier) if x)
+        try:
+            cs = pay.http("POST", "/checkout/sessions",
+                          pay.session_params("setup-check", tier, "setup-check@example.com", site_url, drive=drive))
+            pay.http("POST", f"/checkout/sessions/{cs['id']}/expire")
+        except PaymentError as e:
+            die(f"Stripe wouldn't open the payment page for {what}: {e}\n"
+                "  The website still uses its old key. If Stripe names a missing permission, add it to the website's key\n"
+                "  (Stripe › API keys › the key › Edit) and run this again.")
+        print(f"  Payment page for {what}: opens")
+
+
 def cmd_stripe(a):
     import stripe_setup
     s = aws_session()
-    prefix = prefix_of(load_context())
+    ctx = load_context()
+    prefix = prefix_of(ctx)
     out = stack_outputs(s)
     if not out.get("StripeWebhookUrl"):
         die("The site isn't deployed yet: run the Website and infra action on GitHub first.")
@@ -297,13 +322,17 @@ def cmd_stripe(a):
     if key_mode(site_key) != mode:   # products and webhooks of one mode don't exist in the other
         print(f"\n  The website's own key is a {key_mode(site_key) or 'missing'} one and this is a {mode} one: they must match.")
         site_key = ask_site_key(mode)
-    secret = wire_stripe(stripe_setup.client(setup_key), out["StripeWebhookUrl"])
+    http = stripe_setup.client(setup_key)
+    stripe_setup.ensure_products(http)
+    try_checkouts(site_key, out["StripeWebhookUrl"].split("/api/")[0], ctx)   # before anything the site uses changes
+    secret = wire_stripe(http, out["StripeWebhookUrl"])
     if site_key != have.get("stripe-secret-key"):
         put_secret(ssm, prefix, "stripe-secret-key", site_key)
     put_secret(ssm, prefix, "stripe-webhook-secret", secret)
     restart_api(s, out.get("ApiFunctionName"))
     print("  Saved the webhook signing secret and restarted the API.")
-    print(f"\n✓ Stripe is wired up. Try a purchase at {out.get('SiteUrlOut', '')}")
+    print("\n✓ Stripe is wired up, in " + ("LIVE mode: once sales open, the site takes real money." if mode == "live" else
+          "test mode. The live site won't sell in test mode; run this again with live keys to open sales."))
 
 
 def save_ai_key(s, prefix, key):
@@ -322,6 +351,17 @@ def cmd_ai(a):
     save_ai_key(s, prefix, getpass.getpass("  sk-ant-…: "))
     print(f"  Saved {prefix}/anthropic-api-key.")
     restart_api(s, stack_outputs(s).get("ApiFunctionName"))
+
+
+def cmd_numbers(a):
+    from kinshelf_web.numbers import make_link
+    s = aws_session()
+    key = parameters(s.client("ssm"), prefix_of(load_context()), ["session-key"]).get("session-key", "")
+    site = stack_outputs(s).get("SiteUrlOut", "")
+    if not key or not site:
+        die("The site isn't set up yet: run `python3 infra/deploy.py check` to see what's left.")
+    print("Open this within an hour, on the device you want to see the numbers on. It stays signed in there for 30 days.\n"
+          f"Don't share it: anyone who opens it sees your sales.\n\n  {make_link(key, site)}")
 
 
 def cmd_check(a):
@@ -371,10 +411,10 @@ def cmd_check(a):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("command", choices=["setup", "secrets", "stripe", "check", "ai"])
+    ap.add_argument("command", choices=["setup", "secrets", "stripe", "check", "ai", "numbers"])
     a = ap.parse_args(argv)
     return {"setup": cmd_setup, "secrets": cmd_secrets, "stripe": cmd_stripe, "check": cmd_check,
-            "ai": cmd_ai}[a.command](a)
+            "ai": cmd_ai, "numbers": cmd_numbers}[a.command](a)
 
 
 if __name__ == "__main__":

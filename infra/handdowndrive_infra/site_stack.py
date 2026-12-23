@@ -22,6 +22,8 @@ from aws_cdk import (
     aws_certificatemanager as acm,
     aws_cloudfront as cf,
     aws_cloudfront_origins as origins,
+    aws_cloudwatch as cw,
+    aws_cloudwatch_actions as cw_actions,
     aws_dynamodb as ddb,
     aws_iam as iam,
     aws_lambda as lambda_,
@@ -31,17 +33,29 @@ from aws_cdk import (
     aws_s3 as s3,
     aws_s3_deployment as s3deploy,
     aws_ses as ses,
+    aws_sns as sns,
     aws_ssm as ssm,
+    custom_resources as cr,
 )
 from constructs import Construct
 
 WEBSITE = Path(__file__).resolve().parents[2] / "website"
 LOCAL_ONLY_PAGES = ["mock-checkout.html", "dev-inbox.html"]
 # pages search engines should list (the rest are for buyers, or are errors)
-PUBLIC_PAGES = ["", "privacy.html", "terms.html", "refunds.html"]
+PUBLIC_PAGES = ["", "contact.html", "privacy.html", "terms.html", "refunds.html"]
 # CloudFront waits up to 60 s for the function (its most without a quota raise); the function gets a little more
 ORIGIN_READ_TIMEOUT = 60
 API_TIMEOUT = 70
+# lines in the API's log that mean somebody has to look (app.handle turns every error into a 500 answer, so Lambda's own
+# "Errors" count stays at 0). The last two are Lambda's words for a function that ran out of time or memory.
+TROUBLE = ("wasn't sent", "NOBODY WAS TOLD", "CHECKOUT FAILED", "Traceback", "Task timed out", "Runtime.ExitError")
+# x-viewer-ip is always who really connected: whatever a visitor put in it, or first in X-Forwarded-For, is made up
+VIEWER_IP_JS = """function handler(event) {
+  var request = event.request;
+  request.headers['x-viewer-ip'] = { value: event.viewer.ip };
+  return request;
+}
+"""
 
 
 def sales_open():
@@ -62,7 +76,8 @@ def page_with_site_url(text, site_url, on_sale=False):
 
 
 def sitemap(site_url):
-    urls = "".join(f"  <url><loc>{site_url}/{p}</loc></url>\n" for p in PUBLIC_PAGES)
+    pages = PUBLIC_PAGES + (["download.html"] if sales_open() else [])   # before that it only says "not out yet"
+    urls = "".join(f"  <url><loc>{site_url}/{p}</loc></url>\n" for p in pages)
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls + "</urlset>\n")
 
@@ -94,6 +109,7 @@ class HandDownDriveSiteStack(cdk.Stack):
             billing=ddb.Billing.on_demand(),
             point_in_time_recovery_specification=ddb.PointInTimeRecoverySpecification(
                 point_in_time_recovery_enabled=True),
+            deletion_protection=True,   # restoring one: website/PRODUCTION.md, When something breaks
             removal_policy=cdk.RemovalPolicy.RETAIN,  # paid orders and keys must survive a stack delete
         )
 
@@ -106,6 +122,7 @@ class HandDownDriveSiteStack(cdk.Stack):
             billing=ddb.Billing.on_demand(),
             point_in_time_recovery_specification=ddb.PointInTimeRecoverySpecification(
                 point_in_time_recovery_enabled=True),
+            deletion_protection=True,   # restoring one: website/PRODUCTION.md, When something breaks
             removal_policy=cdk.RemovalPolicy.RETAIN,  # the list must survive a stack delete
         )
 
@@ -161,6 +178,10 @@ class HandDownDriveSiteStack(cdk.Stack):
         )
         table.grant_read_write_data(fn)
         waitlist_table.grant_write_data(fn)   # the site only adds people; reading the list is for the export
+        fn.add_to_role_policy(iam.PolicyStatement(   # the numbers page counts sign-ups, and can't read an email
+            actions=["dynamodb:Scan"], resources=[waitlist_table.table_arn],
+            conditions={"ForAllValues:StringEquals": {"dynamodb:Attributes": ["platform", "joined_at", "wants", "ref"]},
+                        "StringEquals": {"dynamodb:Select": "SPECIFIC_ATTRIBUTES"}}))
         # ARNs built from names (not references) so the function doesn't depend on the distribution
         fn.add_to_role_policy(iam.PolicyStatement(
             actions=["ssm:GetParameters", "ssm:GetParameter"],
@@ -171,6 +192,8 @@ class HandDownDriveSiteStack(cdk.Stack):
         fn.add_to_role_policy(iam.PolicyStatement(
             actions=["ses:SendEmail"],
             resources=[self.format_arn(service="ses", resource="identity", resource_name="*")]))
+        fn.add_to_role_policy(iam.PolicyStatement(   # GET /api/ready: may SES email everyone yet
+            actions=["ses:GetAccount"], resources=["*"]))
         fn_url = fn.add_function_url(auth_type=lambda_.FunctionUrlAuthType.NONE)
 
         # ---- CDN ----
@@ -191,6 +214,10 @@ class HandDownDriveSiteStack(cdk.Stack):
             cache_policy=cf.CachePolicy.CACHING_DISABLED,
             origin_request_policy=cf.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
             viewer_protocol_policy=cf.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+            function_associations=[cf.FunctionAssociation(
+                event_type=cf.FunctionEventType.VIEWER_REQUEST,   # 2 million free a month
+                function=cf.Function(self, "ViewerIp", code=cf.FunctionCode.from_inline(VIEWER_IP_JS),
+                                     runtime=cf.FunctionRuntime.JS_2_0))],
         )
         dist = cf.Distribution(
             self, "Cdn",
@@ -241,14 +268,28 @@ class HandDownDriveSiteStack(cdk.Stack):
             memory_limit=256,
         )
 
-        # ---- email ----
-        if mail_domain:   # with the hosted zone, the DKIM records are added for you
-            ses.EmailIdentity(self, "MailDomain", identity=ses.Identity.public_hosted_zone(zone)
-                              if zone and mail_domain == domain else ses.Identity.domain(mail_domain))
-
-        # ---- cost alarm (AWS Budgets: the first two budgets are free) ----
         # personal, so it can stay out of the public repo: the ALERT_EMAIL repository variable reaches it this way
         alert_email = ctx("alertEmail") or os.environ.get("KINSHELF_ALERT_EMAIL", "")
+        alerts = self._alerts(alert_email, fn, log_group) if alert_email else None
+
+        # ---- email ----
+        if mail_domain:   # with the hosted zone, the DKIM and MAIL FROM records are added for you
+            ours = bool(zone) and mail_domain == domain
+            bounces = self._bounce_alerts(alerts) if alerts else None
+            identity = ses.EmailIdentity(
+                self, "MailDomain",
+                identity=ses.Identity.public_hosted_zone(zone) if ours else ses.Identity.domain(mail_domain),
+                configuration_set=bounces,   # the default for everything this domain sends: the API names none
+                mail_from_domain=f"bounce.{domain}" if ours else None)   # SPF passes for our own name, not amazonses.com
+            if bounces:   # the API may use the set before the domain starts to: no email is refused in between
+                grant = iam.Policy(self, "MayUseBounceAlerts", roles=[fn.role], statements=[iam.PolicyStatement(
+                    actions=["ses:SendEmail"], resources=[self.format_arn(
+                        service="ses", resource="configuration-set", resource_name=bounces.configuration_set_name)])])
+                identity.node.add_dependency(grant)
+            if ours:
+                self._dmarc(zone, domain)
+
+        # ---- cost alarm (AWS Budgets: the first two budgets are free) ----
         if alert_email:
             limit = float(ctx("monthlyBudgetUsd", 1))
             budgets.CfnBudget(
@@ -271,3 +312,64 @@ class HandDownDriveSiteStack(cdk.Stack):
         cdk.CfnOutput(self, "ApiFunctionName", value=fn.function_name)   # deploy.py restarts it after a secret changes
         cdk.CfnOutput(self, "TableName", value=table.table_name)
         cdk.CfnOutput(self, "WaitlistTableName", value=waitlist_table.table_name)
+
+    def _alerts(self, alert_email, fn, log_group):
+        """The topic that emails the owner, and two alarms on it. All inside the always-free allowances: 10 alarms,
+        10 custom metrics, 1,000 SNS emails a month."""
+        topic = sns.Topic(self, "Alerts", display_name="Hand-Down Drive site")
+        # sns.Subscription, not subscriptions.EmailSubscription: that one puts the address in the resource's name, which
+        # the public deploy log prints. AWS emails a link that has to be clicked once.
+        sns.Subscription(self, "AlertsToOwner", topic=topic, protocol=sns.SubscriptionProtocol.EMAIL, endpoint=alert_email)
+        # said out loud, because the policy SES needs takes the place of the topic's own default one
+        topic.add_to_resource_policy(iam.PolicyStatement(
+            principals=[iam.ServicePrincipal("cloudwatch.amazonaws.com")], actions=["sns:Publish"],
+            resources=[topic.topic_arn], conditions={"StringEquals": {"AWS:SourceAccount": self.account}}))
+        logs.MetricFilter(self, "TroubleInLog", log_group=log_group, metric_namespace="HandDownDrive",
+                          metric_name="Trouble", metric_value="1", filter_pattern=logs.FilterPattern.any_term(*TROUBLE))
+        name = cdk.Aws.STACK_NAME
+        for cid, metric, threshold, text in (
+            ("TroubleAlarm", cw.Metric(namespace="HandDownDrive", metric_name="Trouble", statistic="Sum",
+                                       period=cdk.Duration.minutes(5)), 1,
+             "The site hit an error, or an email to a buyer or to who ships drives didn't go out."),
+            # a few at once: cloud tagging answers one 503 by itself whenever the AI service is busy
+            ("ServerErrorAlarm", cw.Metric(namespace="AWS/Lambda", metric_name="Url5xxCount", statistic="Sum",
+                                           dimensions_map={"FunctionName": fn.function_name},
+                                           period=cdk.Duration.minutes(15)), 3,
+             "The site's API failed 3 or more times in 15 minutes."),
+        ):
+            cw.Alarm(self, cid, metric=metric, threshold=threshold, evaluation_periods=1, alarm_name=f"{name}-{cid}",
+                     comparison_operator=cw.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+                     treat_missing_data=cw.TreatMissingData.NOT_BREACHING,
+                     alarm_description=f"{text} What to do: website/PRODUCTION.md, When something breaks.",
+                     ).add_alarm_action(cw_actions.SnsAction(topic))
+        return topic
+
+    def _bounce_alerts(self, topic):
+        """Bounced and complained-about emails go to the alerts topic: the sender address has no inbox to bounce to."""
+        may_publish = topic.add_to_resource_policy(iam.PolicyStatement(
+            principals=[iam.ServicePrincipal("ses.amazonaws.com")], actions=["sns:Publish"],
+            resources=[topic.topic_arn], conditions={"StringEquals": {"AWS:SourceAccount": self.account}}))
+        cs = ses.ConfigurationSet(self, "SiteMail")
+        dest = ses.CfnConfigurationSetEventDestination(
+            self, "Bounces", configuration_set_name=cs.configuration_set_name,
+            event_destination=ses.CfnConfigurationSetEventDestination.EventDestinationProperty(
+                enabled=True, matching_event_types=["bounce", "complaint", "reject"],
+                sns_destination=ses.CfnConfigurationSetEventDestination.SnsDestinationProperty(topic_arn=topic.topic_arn)))
+        dest.node.add_dependency(may_publish.policy_dependable)   # SES tries the topic when it's set up
+        return cs
+
+    def _dmarc(self, zone, domain):
+        """_dmarc TXT p=none (Gmail and Yahoo ask for one), only when the domain has none. A plain record set would stop
+        the whole deploy if somebody had added one by hand; this leaves theirs alone."""
+        cr.AwsCustomResource(
+            self, "Dmarc", install_latest_aws_sdk=False,
+            on_create=cr.AwsSdkCall(
+                service="Route53", action="changeResourceRecordSets",
+                parameters={"HostedZoneId": zone.hosted_zone_id, "ChangeBatch": {"Changes": [{
+                    "Action": "CREATE", "ResourceRecordSet": {
+                        "Name": f"_dmarc.{domain}", "Type": "TXT", "TTL": 3600,
+                        "ResourceRecords": [{"Value": '"v=DMARC1; p=none"'}]}}]}},
+                ignore_error_codes_matching="InvalidChangeBatch",   # there is one already
+                physical_resource_id=cr.PhysicalResourceId.of(f"_dmarc.{domain}")),
+            policy=cr.AwsCustomResourcePolicy.from_statements([iam.PolicyStatement(
+                actions=["route53:ChangeResourceRecordSets"], resources=[zone.hosted_zone_arn])]))

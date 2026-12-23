@@ -5,12 +5,6 @@
   "presale": false,
   "viewer": {
     "name": "Viewer",
-    "blurb": "Anyone with a copy of the drive. No key, no account.",
-    "features": [
-      "Browse by year, person, place and event",
-      "Search in plain words",
-      "On this day, stories, home videos"
-    ],
     "download_url": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/latest/download/HandDownDrive.exe"
   },
   "tiers": [
@@ -21,12 +15,14 @@
       "list_price_cents": 3900,
       "invites": 0,
       "pcs": 2,
-      "blurb": "You organize; everyone you copy the drive for can still look.",
+      "blurb": "For one person who adds the names and stories. Everyone else opens their copy of the drive free.",
       "features": [
-        "Organize: name faces, tag, fix dates, clean up duplicates",
-        "Speech to text for home videos",
-        "Your key works on 2 PCs",
-        "Every 2.x update"
+        "Name faces, and add stories and tags",
+        "Fix dates, and clear out duplicates and blurry shots",
+        "Bring in photos from your phone",
+        "Turn the talking in home videos into text you can search",
+        "Works on 2 of your computers",
+        "All version 2 updates included"
       ]
     },
     {
@@ -37,48 +33,39 @@
       "invites": 4,
       "pcs": 2,
       "featured": true,
-      "blurb": "You plus 4 family members who organize their own copy of the drive.",
+      "blurb": "For families where relatives want to add names and stories too. Each person works on their own copy of the drive.",
       "features": [
-        "Everything in Personal",
-        "4 more keys to send to family by email",
+        "Everything in Personal, for each person",
+        "4 more keys to send to relatives by email",
         "Take a key back and give it to someone else",
-        "Every 2.x update"
+        "Each key works on 2 computers",
+        "All version 2 updates included"
       ]
     }
   ],
   "drives": {
-    "note": "Drives we set up and ship. price_cents is the drive alone; with a key the plan's price is added and bundle_discount_cents taken off. shipping_cents 0 means free shipping. Every drive, with or without a key, keeps at least 20% after the drive, shipping and Stripe's fee: see PRODUCTION.md (Drives) before changing these.",
+    "note": "The one drive we set up and ship. It is always sold with a key (needs_key): the buyer pays price_cents plus the plan's price less bundle_discount_cents, so $179 + $39 - $9 = $209 with Personal and $239 with Family. The site shows only that total. shipping_cents 0 means free shipping. Every order keeps at least 20% after the drive, shipping and Stripe's fee: see PRODUCTION.md (Drives) before changing these.",
+    "needs_key": true,
     "ship_to": [
       "US"
     ],
     "shipping_cents": 0,
     "ships_in": "Ships in 3 to 5 business days",
-    "bundle_discount_cents": 1000,
-    "blurb": "A new portable drive with Hand-Down Drive already on it. Plug it in, copy your photos over (or hand down a copy of yours) and double-click.",
+    "bundle_discount_cents": 900,
+    "blurb": "Plug it into your Windows computer, copy your photos onto it and double-click Hand-Down Drive. Your key comes by email.",
     "options": [
       {
         "id": "drive-2tb",
         "name": "2 TB drive",
         "capacity": "2 TB",
-        "price_cents": 20900,
-        "holds": "About 400,000 photos, or 300 hours of home video",
-        "features": [
-          "Portable USB drive, no power cable",
-          "Hand-Down Drive on it, ready to double-click",
-          "Free Viewer for everyone, forever"
-        ]
-      },
-      {
-        "id": "drive-4tb",
-        "name": "4 TB drive",
-        "capacity": "4 TB",
-        "price_cents": 27900,
+        "model": "Seagate Portable 2 TB",
+        "model_number": "STGX2000400",
+        "price_cents": 17900,
         "featured": true,
-        "holds": "About 800,000 photos, or 600 hours of home video",
+        "holds": "Room for about 400,000 photos at 5 MB a photo. Home video takes more room.",
         "features": [
-          "Portable USB drive, no power cable",
-          "Room for every phone, scan and tape in the family",
-          "Hand-Down Drive on it, ready to double-click"
+          "New portable hard drive (not an SSD)",
+          "Plugs into a USB port and needs no power cable"
         ]
       }
     ]

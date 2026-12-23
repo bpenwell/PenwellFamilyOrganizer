@@ -159,6 +159,7 @@ def preview(lib: Library) -> dict:
                             % ",".join("?" * len(chunk)), chunk).fetchone()[0]
     return {"events": len(evs), "photos": photos,
             "sends": ["small previews (about 512 pixels, like the grid's)", "folder and file names", "dates",
+                      "where a photo was taken, when the photo file says so (its GPS location)",
                       "tags you already have", "stories you wrote", "names and birth dates of people already tagged",
                       "places you taught with This is…"],
             "never": ["your full-size photos or videos", "hidden or archived photos", "faces for recognition",
@@ -305,7 +306,7 @@ def check_ready(p: str) -> str:
             raise CantRun("Paste an Anthropic API key first.")
         return api_key()
     lic = licensing.status()
-    key = paths.settings().get("licence_key") or ""
+    key = licensing.current_key()
     if not key or not lic.get("key") or (lic.get("key") or {}).get("revoked"):
         raise CantRun("Hand-Down Drive cloud tagging comes with a product key. Add yours in Manage › Product key, "
                       "or pick another way.")

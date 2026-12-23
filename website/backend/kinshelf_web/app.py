@@ -7,6 +7,7 @@ emailed link, which the page swaps for a 30-day session.
 Routes (all JSON):
   GET  /api/tiers                       prices and seats, from tiers.json
   GET  /api/config                      browser settings: the public PostHog key, or {} when analytics is off
+  GET  /api/ready                       may sales open: Stripe live, email to everyone (website/open_sales_check.py)
   POST /api/checkout                    (403 until tiers.json says sales_open) {tier, drive, email} -> {url}: Stripe Checkout (or the mock page). A key,
                                         a drive we set up and ship, or both (tiers.json "drives")
   GET  /api/checkout/status?session=    is the order paid yet (the thank-you page polls this)
@@ -28,6 +29,7 @@ Routes (all JSON):
   GET  /api/dev/outbox                  local testing only: the mock mailbox
   GET  /api/waitlist                    the waitlists open now (Windows, the launch list, only until sales open)
   POST /api/waitlist                    {platform, email, consent: true, wants: [plan / drive ids]} join a waitlist
+  POST /api/hit, /api/numbers/...       counting visits, and the owner's numbers page: see numbers.py
 """
 import hmac
 import json
@@ -35,14 +37,16 @@ import time
 import traceback
 import urllib.parse
 
-from . import ai_prompt, auth, emails, licence, waitlist
+from . import ai_prompt, auth, emails, licence, numbers, waitlist
 from .analytics import make_analytics
 from .mailer import make_mailer
-from .payments import make_payments, new_order_id, verify_stripe_signature
+from .payments import PaymentError, make_payments, new_order_id, verify_stripe_signature
 from .store import make_store
 
 LINK_GAP = 10 * 60        # at most one keys-page link email per 10 minutes per address
 RESEND_GAP = 10 * 60
+INVITES_A_DAY = 20        # family key emails per buyer per day: giving and taking back in a loop can't send endless mail
+GRANT_TIME = 90           # seconds: a claimed order with no key after this was cut off halfway (the function stops at 70)
 
 
 class ApiError(Exception):
@@ -82,6 +86,7 @@ class App:
         self.routes = {
             ("GET", "/api/tiers"): self.tiers,
             ("GET", "/api/config"): self.site_config,
+            ("GET", "/api/ready"): self.ready,
             ("POST", "/api/checkout"): self.checkout,
             ("GET", "/api/checkout/status"): self.checkout_status,
             ("POST", "/api/stripe/webhook"): self.stripe_webhook,
@@ -103,6 +108,8 @@ class App:
             ("POST", "/api/waitlist"): self.join_waitlist,
         }
         self.waitlist_limit = waitlist.RateLimit()
+        self.numbers = numbers.Numbers(self)
+        self.routes.update(self.numbers.routes())
 
     # ---- plumbing ----
     def handle(self, req):
@@ -217,6 +224,14 @@ class App:
     def site_config(self, req):
         return self.analytics.browser_config()
 
+    def ready(self, req):
+        """What has to be true before sales open. Says yes or no only, so it can be public."""
+        return {"sales_open": self.s.sales_open,
+                "payments": "mock" if self.pay.name == "mock" else "live" if self.s.stripe_live else "test",
+                "email_everyone": self.mail.reaches_everyone(),
+                "orders_mailbox": bool(self.s.orders_email), "sales_tax": self.s.stripe_automatic_tax,
+                "public_key": self.public_key}
+
     def checkout(self, req):
         # Only starting a purchase is closed: the webhook, refunds and the keys page keep working for keys that exist
         if not self.s.sales_open:
@@ -226,14 +241,27 @@ class App:
             raise ApiError(400, "Pick a plan or a drive")
         tier = self._tier(body["tier"]) if body.get("tier") else None
         drive = self._drive(body["drive"]) if body.get("drive") else None
-        email = auth.normalize_email(body.get("email"))
+        if drive and drive.get("sold_out"):   # only here: older orders of this drive still ship and refund
+            raise ApiError(409, f"The {drive['name']} is sold out right now. Nothing was charged.")
+        if drive and not tier and self.s.tiers["drives"].get("needs_key"):
+            raise ApiError(400, "Every drive comes with a key. Pick Personal or Family.")
+        email = auth.buyer_email(body.get("email"))
         oid = new_order_id()
-        out = self.pay.checkout(oid, tier, email, self.s.site_url, drive=drive)
+        try:
+            out = self.pay.checkout(oid, tier, email, self.s.site_url, drive=drive)
+        except PaymentError as e:
+            print(f"CHECKOUT FAILED: {tier and tier['id']} {drive and drive['id']}: {e}", flush=True)
+            raise ApiError(502, "The payment page couldn't open. Nothing was charged. Please try again in a minute.")
         self.store.put_order({"id": oid, "status": "pending", "tier": tier["id"] if tier else None,
                               "drive": drive["id"] if drive else None, "email": email,
                               "amount": self._price(tier, drive), "created_at": int(time.time()),
+                              "live": self._live_money(), "ref": numbers.clean_ref(body.get("ref")),
                               **({"stripe_session": out["stripe_session"]} if "stripe_session" in out else {})})
         return {"url": out["url"], "session": oid}
+
+    def _live_money(self):
+        """Real sales only: orders paid with test cards never count on the numbers page."""
+        return self.pay.name == "stripe" and self.s.stripe_live
 
     def checkout_status(self, req):
         o = self.store.get_order(req.query.get("session", ""))
@@ -262,8 +290,11 @@ class App:
             return self._stripe_paid(obj)
         if kind == "charge.refunded":
             if obj.get("refunded") or obj.get("amount_refunded", 0) >= obj.get("amount", 1):
-                return self._stripe_take_back(obj.get("payment_intent"), "refunded")
+                return self._stripe_take_back(obj.get("payment_intent"), "refunded",
+                                              (obj.get("metadata") or {}).get("order"))
             return {"received": True, "ignored": "partial refund"}
+        if kind == "charge.dispute.created":
+            return self._stripe_hold(obj.get("payment_intent"))
         if kind == "charge.dispute.closed" and obj.get("status") == "lost":
             return self._stripe_take_back(obj.get("payment_intent"), "dispute_lost")
         return {"received": True}
@@ -286,13 +317,15 @@ class App:
             if not self.store.get_order(oid):
                 self.store.put_order({"id": oid, "status": "pending", "tier": meta["tier"] if tier_ok else None,
                                       "drive": meta["drive"] if drive_ok else None,
-                                      "email": auth.normalize_email(paid_email), "created_at": int(time.time())})
+                                      "email": auth.normalize_email(paid_email), "created_at": int(time.time()),
+                                      "live": self._live_money()})
             order = self.store.get_order(oid)
         if order["status"] == "pending":
             if paid_email and paid_email.strip().lower() != order["email"]:
                 order["email"] = auth.normalize_email(paid_email)   # the email typed on Stripe's page wins
             order.update(stripe_session=cs.get("id"), payment_intent=cs.get("payment_intent"),
-                         amount_paid=cs.get("amount_total"), currency=cs.get("currency"))
+                         amount_paid=cs.get("amount_total"), currency=cs.get("currency"),
+                         tax=(cs.get("total_details") or {}).get("amount_tax") or 0)
             ship = ((cs.get("collected_information") or {}).get("shipping_details")
                     or cs.get("shipping_details") or {})
             if order.get("drive") and ship:
@@ -308,54 +341,64 @@ class App:
         link = self.store.get_order("pi_" + str(payment_intent)) if payment_intent else None
         return self.store.get_order(link["order"]) if link else None
 
-    def _stripe_take_back(self, payment_intent, why):
-        order = self._order_for_payment(payment_intent)
+    def _stripe_take_back(self, payment_intent, why, order_id=None):
+        # order_id (from the payment's own notes) finds an order whose refund arrives before its "paid" does
+        order = self._order_for_payment(payment_intent) or (self.store.get_order(str(order_id)) if order_id else None)
         if not order:
             return {"received": True, "ignored": "unknown payment"}
-        if order.get("status") not in ("fulfilled", "pending"):   # pending: refunded before its key could be made
-            return {"received": True}
-        self.take_back_order(order, why)
+        if order.get("status") in ("fulfilled", "pending"):   # pending: refunded before its key could be made
+            self.take_back_order(order, why)
+        else:   # Stripe tries again: only the emails still missing
+            self._send_order_emails(order)
+        return {"received": True}
+
+    def _stripe_hold(self, payment_intent):
+        """A buyer disputes the charge: the key keeps working until it's decided, but a drive shouldn't leave."""
+        order = self._order_for_payment(payment_intent)
+        if (order and order.get("drive") and order.get("status") == "fulfilled" and not order.get("held")
+                and order.get("ship_status", "to_set_up") == "to_set_up"):
+            self._tell_shipper(*emails.drive_hold(self.s, self._drive(order["drive"]), order))
+            order["held"] = True
+            self.store.put_order(order)
         return {"received": True}
 
     def take_back_order(self, order, why):
         """Refunded or charged back: revoke the key this order made. If that was the buyer's last key,
         the family keys they gave are revoked too and the plan ends."""
-        order["status"] = why
         tier, drive = self._order_parts(order)
-        stop_shipping = bool(drive) and order.get("ship_status", "to_set_up") == "to_set_up"
-        if stop_shipping:
+        user = self.store.get_user(order["email"]) if tier else None
+        if user:   # first the keys: if anything after this fails, Stripe's next try finds them already stopped
+            for lic in user.get("licences", []):
+                if lic.get("order") == order["id"]:
+                    lic["revoked"] = True
+                    self.store.add_revoked(lic["id"])
+            if user["role"] == "owner":
+                self._fit_plan(user)
+            self.store.put_user(user)
+        left = []
+        if drive and order.get("ship_status", "to_set_up") == "to_set_up":
             order["ship_status"] = "cancelled"
-        self.store.put_order(order)
-        if stop_shipping:
-            self._tell_shipper(*emails.drive_dont_ship(self.s, drive, order))
-        if not tier:  # a drive on its own: no key to take back
-            if why == "refunded":
-                self.mail.send(order["email"], *emails.refunded(self.s, None, drive))
-            return
-        user = self.store.get_user(order["email"])
-        if not user:   # refunded before the key was made
-            if why == "refunded":
-                self.mail.send(order["email"], *emails.refunded(self.s, tier, drive))
-            return
-        for lic in user.get("licences", []):
-            if lic.get("order") == order["id"] and not lic.get("revoked"):
-                lic["revoked"] = True
-                self.store.add_revoked(lic["id"])
-        live = [lic for lic in user.get("licences", []) if not lic.get("revoked") and lic.get("role") == "owner"]
-        if user["role"] == "owner":
-            if not live:
-                for m in list(user.get("members", [])):
-                    mu = self.store.get_user(m)
-                    if mu and mu.get("owner") == user["email"]:
-                        self._revoke_all(mu, by=user["email"])
-                        self.store.delete_user(m)
-                user.update(tier=None, invites_allowed=0, members=[])
-            else:
-                best = max((self._tier(lic["tier"]) for lic in live), key=lambda t: t["invites"])
-                user.update(tier=best["id"], invites_allowed=best["invites"])
-        self.store.put_user(user)
+            left.append("dont_ship")
         if why == "refunded":
-            self.mail.send(user["email"], *emails.refunded(self.s, tier, drive))
+            left.append("refunded")
+        order.update(status=why, emails_left=left)
+        self.store.put_order(order)
+        self._send_order_emails(order)
+
+    def _fit_plan(self, owner):
+        """The plan and family seats that the buyer's working keys add up to. Family keys beyond that are taken back,
+        the newest first."""
+        plans = [self._tier(lic["tier"]) for lic in owner.get("licences", [])
+                 if not lic.get("revoked") and lic.get("role") == "owner"]
+        seats = sum(t["invites"] for t in plans)
+        members = owner.setdefault("members", [])
+        while len(members) > seats:
+            m = members.pop()
+            mu = self.store.get_user(m)
+            if mu and mu.get("owner") == owner["email"]:
+                self._revoke_all(mu, by=owner["email"])
+                self.store.delete_user(m)
+        owner.update(tier=max(plans, key=lambda t: t["invites"])["id"] if plans else None, invites_allowed=seats)
 
     def mock_complete(self, req):
         if self.pay.name != "mock":
@@ -393,6 +436,10 @@ class App:
                 raise
         elif order.get("status") != "fulfilled":
             return False   # refunded meanwhile
+        elif "emails_left" not in order and order.get("claimed_at"):   # someone took it on and hasn't finished
+            if order["claimed_at"] + GRANT_TIME > time.time():
+                raise RuntimeError(f"order {order_id} is being made ready right now")   # a 500: Stripe asks again later
+            self._grant(order)
         self._send_order_emails(order)
         return first
 
@@ -411,16 +458,16 @@ class App:
                 user.update(role="owner", tier=None, invites_allowed=0, members=[])
                 user.pop("owner", None)
             if user:
-                if tier["invites"] >= user.get("invites_allowed", 0) or not user.get("tier"):
-                    user.update(tier=tier["id"], invites_allowed=tier["invites"])   # keep the bigger plan
                 order["added"] = True   # an earlier key is on this email: "was added" instead of a welcome
             else:
                 user = self._new_user(order["email"], "owner", tier=tier["id"], invites_allowed=tier["invites"],
                                       members=[])
             user.setdefault("orders", []).append(order["id"])
             self._issue(user, tier, "owner", order=order["id"])
+            self._fit_plan(user)   # keeps the bigger plan, and adds up the family keys
             self.store.put_user(user)
         order["emails_left"] = left
+        order.setdefault("paid_at", int(time.time()))
         self.store.put_order(order)
         self._track_sale(order, tier, drive, repeat=repeat)
 
@@ -435,11 +482,16 @@ class App:
                     self._tell_shipper(*emails.drive_to_ship(self.s, drive, tier, order))
                 elif name == "key":
                     user = self.store.get_user(order["email"]) or {}
-                    key = next((lic["key"] for lic in user.get("licences", [])
-                                if lic.get("order") == order["id"] and not lic.get("revoked")), None)
-                    if key:
+                    lic = next((x for x in user.get("licences", []) if x.get("order") == order["id"]), None)
+                    if not lic:   # never tick off a key nobody got
+                        raise RuntimeError("the key isn't on the buyer's record")
+                    if not lic.get("revoked"):
                         text = emails.purchase_added if order.get("added") else emails.welcome
-                        self.mail.send(order["email"], *text(self.s, tier, key, self._link(user)))
+                        self.mail.send(order["email"], *text(self.s, tier, lic["key"], self._link(user)))
+                elif name == "dont_ship":
+                    self._tell_shipper(*emails.drive_dont_ship(self.s, drive, order))
+                elif name == "refunded":
+                    self.mail.send(order["email"], *emails.refunded(self.s, tier, drive))
             except Exception as e:
                 failed = e
                 print(f"order {order['id']}: the {name} email wasn't sent: {type(e).__name__}: {e}", flush=True)
@@ -459,7 +511,8 @@ class App:
         cents = order.get("amount", self._price(tier, drive))
         self.analytics.capture("order_fulfilled", order["id"], {
             "tier": tier["id"] if tier else None, "drive": drive["id"] if drive else None, "revenue": cents / 100, "currency": self.s.tiers["currency"].upper(),
-            "presale": bool(self.s.tiers.get("presale")), "repeat_buyer": repeat, "payments": self.pay.name})
+            "presale": bool(self.s.tiers.get("presale")), "repeat_buyer": repeat, "payments": self.pay.name,
+            "live": order.get("live") is True, "ref": order.get("ref") or None})
 
     def _detach(self, member):
         owner = self.store.get_user(member.get("owner", ""))
@@ -478,8 +531,7 @@ class App:
         # same answer whether or not the email has keys; at most one email per 10 minutes
         if user and user.get("link_sent", 0) + LINK_GAP < now:
             self.mail.send(email, *emails.sign_in_link(self.s, email, self._link(user)))
-            user["link_sent"] = int(now)   # after sending, so a failed email can be asked for again right away
-            self.store.put_user(user)
+            self.store.set_link_sent(email, int(now))   # after sending, so a failed email can be asked for again right away
         return {"ok": True}
 
     def open_session(self, req):
@@ -513,6 +565,11 @@ class App:
             raise ApiError(409, "That person already has a key from you")
         if len(owner.get("members", [])) >= owner.get("invites_allowed", 0):
             raise ApiError(409, "Every key on your plan is in use. Take one back to give it to someone else.")
+        today = time.strftime("%Y-%m-%d", time.gmtime())
+        sent = owner.get("invites_sent") or {}
+        sent = {"day": today, "n": (sent.get("n", 0) if sent.get("day") == today else 0) + 1}
+        if sent["n"] > INVITES_A_DAY:
+            raise ApiError(429, "That's a lot of keys for one day. Try again tomorrow.")
         member = self.store.get_user(email)
         if member and (member["role"] != "owner" or any(not lic.get("revoked") for lic in member.get("licences", []))):
             raise ApiError(409, "That email already has its own Hand-Down Drive key")
@@ -528,6 +585,7 @@ class App:
         member["key_sent"] = int(time.time())
         self.store.put_user(member)
         owner.setdefault("members", []).append(email)
+        owner["invites_sent"] = sent
         self.store.put_user(owner)
         self._send_family_key(owner, member, key)
         self.analytics.capture("family_key_sent", licence.new_id(), {   # a throwaway id: no email
@@ -579,6 +637,7 @@ class App:
         return {"algorithm": "ed25519", "public_key": self.public_key, "format": licence.PREFIX}
 
     def licences_revoked(self, req):
+        self.numbers.app_checked_in(req)
         return {"revoked": self.store.revoked()}
 
     def licence_check(self, req):
@@ -650,10 +709,12 @@ class App:
             raise ApiError(400, "Tick the box so we may email you when it's ready")
         if not self.waitlist_limit.allow(waitlist.client_ip(req.headers)):
             raise ApiError(429, "That's a lot of sign-ups. Try again in a few minutes.")
-        wants = waitlist.known_wants(self.s, body.get("wants"))
+        wants, ref = waitlist.known_wants(self.s, body.get("wants")), numbers.clean_ref(body.get("ref"))
         new = self.store.join_waitlist({"platform": platform, "email": email, "joined_at": int(time.time()),
-                                        "consent": waitlist.CONSENT, **({"wants": wants} if wants else {})})
+                                        "consent": waitlist.CONSENT, **({"wants": wants} if wants else {}),
+                                        **({"ref": ref} if ref else {})})
         if new:
-            self.analytics.capture("waitlist_joined", licence.new_id(), {"platform": platform, "wants": wants})   # no email
+            self.analytics.capture("waitlist_joined", licence.new_id(), {"platform": platform, "wants": wants,
+                                                                              "ref": ref or None})   # no email
         # the same answer either way, so the form can't be used to check who signed up
         return {"ok": True, "platform": platform, "name": lists[platform]}

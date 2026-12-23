@@ -1,0 +1,250 @@
+// The owner's numbers page. Opened from a signed link (#link=..., from deploy.py numbers or by email), swapped for a
+// 30-day session kept on this device. All sums are made by the API (backend numbers.py), which sends totals only.
+const $ = (s) => document.querySelector(s);
+const KEY = "handdowndrive-numbers";
+let token = null, days = 30, data = null, asked = 0;
+try { token = localStorage.getItem(KEY); } catch (e) { /* a private window: signed in until it closes */ }
+
+// Everything is built from text nodes, so a name in the data can never become part of the page's code.
+function el(tag, attrs, ...kids) {
+  const svg = ["svg", "g", "rect", "line", "path", "text"].includes(tag);
+  const n = svg ? document.createElementNS("http://www.w3.org/2000/svg", tag) : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (v !== null && v !== false && v !== undefined) n.setAttribute(k, v === true ? "" : v);
+  }
+  n.append(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
+  return n;
+}
+const num = (n) => Number(n).toLocaleString("en-US");
+const usd = (c) => (c < 0 ? "−" : "") + "$" + (Math.abs(c) / 100).toLocaleString("en-US", { minimumFractionDigits: Math.abs(c) % 100 ? 2 : 0, maximumFractionDigits: 2 });
+const pct = (x) => `${(x * 100).toFixed(1)}%`;
+const day = (d) => { const [y, m, n] = d.split("-").map(Number); return new Date(y, m - 1, n).toLocaleDateString("en-US", { month: "short", day: "numeric" }); };
+const plural = (n, one, many) => `${num(n)} ${n === 1 ? one : many || one + "s"}`;
+
+async function api(path, body) {
+  const headers = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = "Bearer " + token;
+  let r;
+  try { r = await fetch("/api/" + path, body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body) }); }
+  catch (e) { throw new Error("The site can't be reached. Check your connection and try again."); }
+  const out = await r.json().catch(() => ({}));
+  if (r.status === 401) { signOut(out.error); throw new Error(out.error); }
+  if (!r.ok) throw new Error(out.error || "Something went wrong on our side. Please try again in a minute.");
+  return out;
+}
+function keep(t) { token = t; try { t ? localStorage.setItem(KEY, t) : localStorage.removeItem(KEY); } catch (e) { /* see above */ } }
+function say(where, text, bad) { $(where).textContent = text || ""; $(where).className = "msg" + (bad ? " bad" : ""); }
+function signOut(why) {
+  keep(null);
+  $("#page").classList.add("hidden"); $("#out").classList.add("hidden"); $("#ask").classList.remove("hidden");
+  say("#ask-msg", why, !!why);
+}
+
+// ---- charts ----
+function tipOn(e, value, label) {
+  const t = $("#tip"), box = e.currentTarget.getBoundingClientRect();
+  t.replaceChildren(el("b", {}, value), label);
+  t.classList.remove("hidden");
+  const x = e.clientX || box.left + box.width / 2, y = e.clientX ? e.clientY : box.top;
+  t.style.left = Math.max(6, Math.min(x + 12, innerWidth - t.offsetWidth - 8)) + "px";
+  t.style.top = Math.max(6, y - t.offsetHeight - 10) + "px";
+}
+const tipOff = () => $("#tip").classList.add("hidden");
+function hot(value, label, hit, mark) {
+  const show = (e) => tipOn(e, value, label);
+  return el("g", { class: "hot", tabindex: 0, role: "img", "aria-label": `${label}: ${value}`, onpointermove: show, onfocus: show, onpointerleave: tipOff, onblur: tipOff },
+    el("rect", { ...hit, class: "hit" }), mark);
+}
+const topRound = (x, y, w, h) => { const r = Math.min(4, w / 2, h); return `M${x} ${y + h}V${y + r}Q${x} ${y} ${x + r} ${y}H${x + w - r}Q${x + w} ${y} ${x + w} ${y + r}V${y + h}Z`; };
+const endRound = (x, y, w, h) => { const r = Math.min(4, w); return `M${x} ${y}H${x + w - r}Q${x + w} ${y} ${x + w} ${y + r}V${y + h - r}Q${x + w} ${y + h} ${x + w - r} ${y + h}H${x}Z`; };
+
+function columns(series, key, one) {
+  const W = Math.max(240, Math.min(520, innerWidth - 70)), H = 170, L = 30, B = 24, T = 16, most = Math.max(...series.map((d) => d[key]));
+  const nice = [4, 8, 20, 40, 80, 200, 400, 800, 2000, 4000, 8000, 20000, 1e5, 1e6].find((n) => n >= most) || most;
+  const step = (W - L) / series.length, w = Math.min(24, Math.max(1.5, step - 2)), y = (v) => T + (H - T - B) * (1 - v / nice);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "group", "aria-label": `${one}s per day` });
+  for (const v of [nice / 2, nice]) svg.append(el("line", { x1: L, x2: W, y1: y(v), y2: y(v), class: "grid" }), el("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }, num(v)));
+  const peak = series.findIndex((d) => d[key] === most);
+  series.forEach((d, i) => {
+    const x = L + i * step + (step - w) / 2;
+    svg.append(hot(plural(d[key], one), day(d.day), { x: L + i * step, y: T, width: step, height: H - T - B },
+      d[key] ? el("path", { d: topRound(x, y(d[key]), w, H - B - y(d[key])), class: "mark" }) : null));
+    if (i === peak && most) svg.append(el("text", { x: Math.max(L + 8, Math.min(W - 8, x + w / 2)), y: y(most) - 5, "text-anchor": "middle", class: "strong" }, num(most)));
+  });
+  svg.append(el("line", { x1: L, x2: W, y1: H - B, y2: H - B, class: "axis" }), el("text", { x: L, y: H - 6 }, day(series[0].day)),
+    el("text", { x: W, y: H - 6, "text-anchor": "end" }, day(series[series.length - 1].day)));
+  return svg;
+}
+
+// Sideways bars: rows of {name, value, label, tip}; rules are dashed lines at a value, with their name on top.
+function bars(rows, { max, rules = [], what }) {
+  const W = Math.max(240, Math.min(1040, innerWidth - 70)), narrow = W < 600, L = narrow ? 0 : 210, R = 64, H = narrow ? 48 : 34, T = rules.length ? 24 : 4;
+  const x = (v) => L + (W - L - R) * Math.max(0, v) / (max || 1), height = T + rows.length * H + 4;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${height}`, role: "group", "aria-label": what });
+  rules.forEach((r, i) => svg.append(el("line", { x1: x(r.value), x2: x(r.value), y1: T - 4, y2: height, class: "rule" }),
+    el("text", { x: x(r.value) + (i ? 2 : -2), y: 12, "text-anchor": i ? "start" : "end" }, narrow ? pct(r.value).replace(".0", "") : r.name)));
+  rows.forEach((r, i) => {
+    const top = T + i * H, by = top + (narrow ? 22 : 8), w = x(r.value) - L;
+    svg.append(hot(r.tip || r.label, r.name, { x: 0, y: top, width: W, height: H }, w > 0 ? el("path", { d: endRound(L, by, w, 18), class: "mark" }) : null),
+      el("text", { x: narrow ? 0 : L - 12, y: narrow ? top + 15 : by + 13, "text-anchor": narrow ? "start" : "end" }, r.name),
+      el("text", { x: L + Math.max(0, w) + 8, y: by + 13, class: "strong" }, r.label));
+  });
+  if (!narrow) svg.append(el("line", { x1: L, x2: L, y1: T, y2: height, class: "axis" }));
+  return svg;
+}
+
+function table(heads, rows) {   // heads starting with # are numbers, set right
+  return el("div", { class: "scroll" }, el("table", {}, el("thead", {}, el("tr", {}, heads.map((h) => el("th", { class: h[0] === "#" ? "n" : null, scope: "col" }, h.replace("#", ""))))),
+    el("tbody", {}, rows.map((r) => el("tr", {}, r.map((c, i) => el("td", { class: heads[i][0] === "#" ? "n" : null }, c)))))));
+}
+const asTable = (t) => el("details", {}, el("summary", {}, "Show as a table"), t);
+const box = (title, sub, ...kids) => el("section", { class: "box" }, el("h2", {}, title), sub ? el("p", { class: "sub" }, sub) : null, kids);
+const tile = (label, value, ...more) => el("div", { class: "box" }, el("div", { class: "label" }, label), el("div", { class: "value" }, value), more);
+const hint = (t) => el("div", { class: "hint" }, t);
+const state = (ok, t) => el("div", { class: "state " + (ok ? "good" : "bad") }, (ok ? "✓ " : "! ") + t);
+
+// ---- the page ----
+function rate(n, of, few) { return of < few ? "too few visits to judge" : pct(n / of); }
+
+function drawNow(d) {
+  const g = d.goal, late = d.to_ship.oldest > d.to_ship.promise, soon = d.to_ship.oldest >= 3;
+  const goal = el("section", { class: "box wide" }, el("div", { class: "label" }, `Goal: a first order by ${day(g.by)}`),
+    el("div", { class: "hero-n" }, g.first_order ? "Done" : g.days_left > 0 ? `${plural(g.days_left, "day")} left` : g.days_left === 0 ? "Today" : `${plural(-g.days_left, "day")} past`),
+    g.first_order ? state(true, `First order on ${day(g.first_order)}`) : hint("No real order yet."),
+    hint(d.sales_open ? "The site is on sale, taking real money." : `The site only takes waitlist sign-ups. Payments are ${d.payments === "live" ? "set up for real money" : "in test mode"}.`));
+  $("#now").replaceChildren(goal, el("div", { class: "row" },
+    tile("On the waitlist", d.waitlist.readable ? num(d.waitlist.total) : "Can't read it", hint(d.waitlist.lists.filter((l) => l.count).map((l) => `${l.name} ${num(l.count)}`).join(" · ") || "Nobody yet")),
+    tile("Drives to ship", num(d.to_ship.count), d.to_ship.count ? state(!late && !soon, `Oldest: ${plural(d.to_ship.oldest, "business day")}. ${late ? "Late: email the buyer" : soon ? "Send it now" : "On time"}`) : null, hint(`Promised in 3 to ${d.to_ship.promise} business days`)),
+    tile("Family keys in use", num(d.family_keys), hint("Sent by Family buyers")),
+    tile("AWS this month", d.aws.cents === null ? "Not entered" : usd(d.aws.cents), d.aws.cents === null ? hint(`Limit ${usd(d.aws.limit)}. Type it in below`) : state(d.aws.cents <= d.aws.limit, `${d.aws.cents <= d.aws.limit ? "Under" : "Over"} the ${usd(d.aws.limit)} limit`))));
+}
+
+const NOTE = { question: "Someone had a question", import_ok: "Phone import worked", import_failed: "Phone import failed",
+  windows_blocked: "Windows blocked the app", refund_ask: "Asked for a refund", other: "Something else", ads: "Spent on ads", aws: "AWS bill" };
+
+function drawSlice(d) {
+  const t = d.totals, s = d.sales, out = [];
+  const opened = t.buy + t.waitbox;
+  const steps = [["Visits", t.visit], ["Saw the prices", t.pricing], ["Opened the order or waitlist box", opened], ["Joined the waitlist", t.waitlist], ["Went to pay", t.checkouts], ["Paid", s.orders]];
+  const share = (n) => t.visit >= d.few ? pct(n / t.visit) : "too few to judge";
+  out.push(el("div", { class: "row" },
+    tile("Visits", num(t.visit), hint("Someone who comes back counts again")),
+    tile("Visits that joined the waitlist", `${num(t.waitlist)} of ${num(t.visit)}`, hint(rate(t.waitlist, t.visit, d.few))),
+    tile("Visits that ordered", `${num(s.orders)} of ${num(t.visit)}`, hint(rate(s.orders, t.visit, d.few))),
+    tile("Money in", usd(s.revenue), hint(`${plural(s.orders, "order")}, without sales tax`))));
+  out.push(el("section", { class: "box wide" }, el("h2", {}, "From visit to order"),
+    el("p", { class: "sub" }, `People whose browser asks not to be tracked aren't counted as visits, so the shares can look a little high. Shares show from ${d.few} visits.`),
+    bars(steps.map(([name, value]) => ({ name, value, label: num(value), tip: name === "Visits" ? num(value) : `${num(value)} · ${share(value)}` })), { max: Math.max(...steps.map((x) => x[1])), what: "Steps from visit to order" }),
+    asTable(table(["Step", "#Count", "#Of visits"], steps.map(([n, v], i) => [n, num(v), i ? share(v) : ""])))));
+  out.push(el("div", { class: "row two" }, box("Visits per day", null, columns(d.series, "visit", "visit")), box("Waitlist sign-ups per day", null, columns(d.series, "waitlist", "sign-up"))),
+    el("section", { class: "box wide" }, asTable(table(["Day", "#Visits", "#Sign-ups", "#Went to pay", "#Orders"], d.series.slice().reverse().map((x) => [day(x.day), num(x.visit), num(x.waitlist), num(x.checkouts), num(x.orders)])))));
+  out[out.length - 1].querySelector("summary").textContent = "Show every day as a table";
+  out.push(el("div", { class: "row two" },
+    box("Where people came from", "The ?ref= name in each link you post.", d.refs.length ? table(["Link", "#Visits", "#Waitlist", "#Orders", "#Money in"], d.refs.map((r) => [r.ref || "No name in the link", num(r.visits), num(r.waitlist), num(r.orders), usd(r.revenue)])) : hint("Nobody yet.")),
+    box("What the waitlist wants", "Everyone waiting, whenever they joined. One person can pick several.", d.waitlist.wants.length ? table(["Picked", "#People"], d.waitlist.wants.map((w) => [w.name, num(w.count)])) : hint("Nobody has picked anything yet."))));
+
+  // money: the 20% floor each drive has to keep, and the 30% rule once ads are paid for
+  const after = s.left - d.ads, margin = s.revenue ? after / s.revenue : null, ok = margin !== null && margin >= d.rules.after_ads;
+  out.push(el("section", { class: "box wide" }, el("h2", {}, "What's left after costs"),
+    el("p", { class: "sub" }, "After the drive, postage, packing, Stripe's fee, a reserve for returns, and ads you logged. Before your taxes and your time."),
+    el("div", { class: "row" },
+      tile("Left before ads", usd(s.left), hint(`${plural(s.refunded, "refund")}, ${plural(s.disputed, "lost dispute")} taken off`)),
+      tile("Spent on ads", usd(d.ads), hint("From your log below")),
+      tile("Left after ads", usd(after), margin === null ? hint("No orders yet") : hint(`${pct(margin)} of the money in`)),
+      tile(`The ${Math.round(d.rules.after_ads * 100)}% rule`, margin === null ? "No orders yet" : ok ? "Kept" : "Broken", margin === null ? null : state(ok, ok ? "Ads still leave enough" : d.ads ? "Spend nothing more on ads" : "Leaves no room for ads"))),
+    s.cost_unknown ? state(false, `${plural(s.cost_unknown, "order")} left out: that drive has no cost in costs.json`) : null,
+    s.test_orders ? hint(`${plural(s.test_orders, "test order")} not counted.`) : null));
+  const kinds = d.kinds.filter((k) => k.left !== null);
+  out.push(el("section", { class: "box wide" }, el("h2", {}, "What one sale of each kind leaves"),
+    el("p", { class: "sub" }, "Share of today's price left after costs, before ads. A drive has to stay right of 20%; only what's right of 30% has room for ads."),
+    bars(kinds.map((k) => ({ name: k.name, value: k.left / k.price, label: pct(k.left / k.price), tip: `${usd(k.left)} of ${usd(k.price)}` })), { max: 1, what: "Share left per kind of sale",
+      rules: [{ value: d.rules.drive, name: `Drives ${d.rules.drive * 100}%` }, { value: d.rules.after_ads, name: `Ads ${Math.round(d.rules.after_ads * 100)}%` }] }),
+    asTable(table(["Sale", "#Price", "#Left", "#Most for ads", "#Sold", "#Left from those"], kinds.map((k) => { const room = Math.floor(k.left - k.price * d.rules.after_ads);
+      return [k.name, usd(k.price), usd(k.left), room > 0 ? usd(room) : "none", num(k.sold), usd(k.sold_left)]; })))));
+
+  out.push(el("div", { class: "row two" },
+    box("What people tell you", "Press a button when it happens. The app reports nothing back, so this is the only way to know if phone imports work. Don't type names anywhere here.",
+      el("div", { class: "log" }, Object.keys(d.log).map((k) => el("button", { type: "button", onclick: () => add(k) }, "+ " + NOTE[k], el("b", {}, num(d.log[k]))))),
+      hint(importLine(d.log)), money("ads", "Spent on ads, $"), money("aws", "AWS bill so far this month, $")),
+    box("Latest in the log", null, d.notes.length ? el("ul", { class: "notes" }, d.notes.slice(0, 8).map((n) => el("li", {}, `${day(n.day)} · ${NOTE[n.kind]}${n.cents === null ? "" : " " + usd(n.cents)}`,
+      el("button", { type: "button", "aria-label": `Undo ${NOTE[n.kind]}`, onclick: () => act(() => api("numbers/undo", { id: n.id })) }, "Undo")))) : hint("Nothing logged yet."))));
+  out.push(el("div", { class: "row two" },
+    box("The app out there", "Two rough counts. Neither says who.", table(["What", "#Count"], [["Download pressed on the site", num(t.download)], ["Weekly check-ins from computers with a key", num(t.app)], ["Downloads from GitHub, all time", el("span", { id: "gh" }, "…")]]),
+      hint("GitHub's count also includes updates and our own tests.")),
+    box("Orders", "Real ones only, in these days.", table(["What", "#Count"], [["With a key", num(s.with_key)], ["With a drive", num(s.with_drive)], ["Refunded in full", num(s.refunded)], ["Disputes lost", num(s.disputed)]]), hint("Part refunds made in Stripe don't show here."))));
+  $("#slice").replaceChildren(...out);
+  github(d.download_url);
+}
+
+function importLine(log) {
+  const n = log.import_ok + log.import_failed;
+  return n ? `Phone imports: ${num(log.import_ok)} of ${num(n)} you heard about worked.` : "No word on phone imports yet.";
+}
+
+function money(kind, label) {
+  const input = el("input", { type: "text", inputmode: "decimal", placeholder: "0.00" });
+  return el("form", { class: "money", onsubmit: (e) => { e.preventDefault(); const v = input.value.trim().replace("$", "");
+    if (!/^\d+(\.\d{1,2})?$/.test(v)) return say("#msg", "Type an amount in dollars, like 12.50", true);
+    add(kind, Math.round(Number(v) * 100)); } }, el("label", {}, label, input), el("button", { class: "plain" }, "Add"));
+}
+const add = (kind, cents) => act(() => api("numbers/note", cents === undefined ? { kind } : { kind, cents }));
+async function act(fn) {
+  try { await fn(); await load(); } catch (e) { if (token) say("#msg", e.message, true); }
+}
+
+let downloads = null;
+async function github(url) {
+  const m = /github\.com\/([^/]+\/[^/]+)\//.exec(url || "");
+  const show = (t) => { if ($("#gh")) $("#gh").textContent = t; };
+  try {
+    if (downloads === null) {
+      const r = await fetch(`https://api.github.com/repos/${m[1]}/releases?per_page=100`);
+      if (!r.ok) throw new Error();
+      downloads = (await r.json()).flatMap((x) => x.assets).filter((a) => a.name.endsWith(".exe")).reduce((n, a) => n + a.download_count, 0);
+    }
+    show(num(downloads));
+  } catch (e) { show("GitHub didn't answer"); }
+}
+
+async function load() {
+  const mine = ++asked;
+  $("#slice").classList.add("stale");
+  document.querySelectorAll("[data-days]").forEach((b) => b.setAttribute("aria-pressed", Number(b.dataset.days) === days));
+  try {
+    const got = await api("numbers?days=" + days);
+    if (mine !== asked) return;
+    data = got;
+    say("#msg", "");
+    draw();
+  } catch (e) { if (token) say("#msg", e.message, true); }
+  $("#slice").classList.remove("stale");
+}
+function draw() {
+  drawNow(data); drawSlice(data);
+  $("#ask").classList.add("hidden"); $("#page").classList.remove("hidden"); $("#out").classList.remove("hidden");
+}
+
+document.querySelectorAll("[data-days]").forEach((b) => b.addEventListener("click", () => { days = Number(b.dataset.days); load(); }));
+$("#out").addEventListener("click", () => signOut());
+$("#ask-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try { await api("numbers/link", { email: $("#ask-email").value }); say("#ask-msg", "If that's the owner's address, a link is on its way. It works for an hour."); }
+  catch (err) { say("#ask-msg", err.message, true); }
+});
+let width = innerWidth;
+addEventListener("resize", () => { if (data && Math.abs(innerWidth - width) > 40) { width = innerWidth; draw(); } });
+
+async function start() {
+  const link = new URLSearchParams(location.hash.slice(1)).get("link");
+  if (link) {
+    history.replaceState(null, "", location.pathname);
+    keep(null);
+    try { keep((await api("numbers/session", { link })).token); } catch (e) { return signOut(e.message); }
+  }
+  if (!token) return signOut();
+  $("#page").classList.remove("hidden");
+  await load();
+}
+addEventListener("hashchange", start);
+start();

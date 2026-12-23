@@ -251,6 +251,7 @@ details.more-tools .tool-icon { width: 36px; height: 36px; font-size: 16px; }
 #toast { background: var(--wood); color: var(--wood-ink); border-left: 4px solid var(--accent); border-radius: 4px; font-weight: 500; box-shadow: 0 12px 30px -8px rgba(20,10,4,.6); }
 #update-bar, .sharpen-status { background: var(--card); border-color: var(--line-strong); border-top: 4px solid var(--accent); border-radius: 4px; }
 #workbar { background: var(--wood); color: var(--wood-ink); border-top: none; }
+#workbar button.link, #workbar button.link:hover { color: #f19a68; }
 #workbar .wb-track { background: rgba(0,0,0,.4); }
 #workbar .wb-track i { background: linear-gradient(90deg, var(--accent), var(--stamp)); }
 
@@ -285,3 +286,16 @@ button.tool-card.shine { border: 2px solid var(--accent); }
 
 /* the small ⓘ (manage.css has the rest) */
 .info-tip:hover, .info-tip:focus-visible, .info-tip.show { color: var(--accent-ink); background: var(--accent); }
+
+/* the scan page: the photos as they're found, like prints laid on the table */
+.scan-prints { display: flex; gap: 14px; margin-top: 26px; padding: 6px 6px 16px; overflow: hidden; }
+.scan-print { flex: none; margin: 0; padding: 6px 6px 0; background: var(--print); box-shadow: var(--shadow); border-radius: 2px; animation: scan-lay .5s ease-out; }
+.scan-print:nth-child(odd) { rotate: -1deg; } .scan-print:nth-child(even) { rotate: 1deg; }
+.scan-print img { display: block; height: 170px; width: auto; max-width: 300px; object-fit: cover; }
+.scan-print figcaption { padding: 5px 0 6px; text-align: center; font: 13px var(--type); color: #5c4937; }
+@keyframes scan-lay { from { opacity: 0; transform: translateY(-14px) scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { .scan-print { animation: none; } }
+
+/* checking AI suggestions: nothing left */
+.rv-done h3 { font-size: 24px; margin: 0 0 6px; color: var(--ink); }
+.rv-done-go { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 16px; }

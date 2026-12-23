@@ -14,7 +14,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `catalog.py` library folder, SQLite schema, tag helpers
   * `scanner.py` read-only scan, thumbnails, event grouping; `move_to_event` moves photos the family picked to another or a new event (confirmed, never renamed by the AI)
   * `metadata.py` EXIF / XMP / MP4 dates, GPS, existing keywords
-  * `search.py` plain-English query → chips → SQL
+  * `search.py` plain-English query → chips → SQL; "quoted words" are an exact phrase (`catalog.has_phrase`, whole words)
   * `claude_tags.py` work list out, tag files in, known places, review queue (live photos only; `tag_undo` lets a removal be put back; `rename_suggestion` renames a suggestion for many photos, undone with `rename_undo`)
   * `ai_tags.py` Manage › AI tags (docs/ai-tags.md): the way in settings.json `ai_tags` (`cloud` Hand-Down Drive cloud via
     the website's `POST /api/tag` with the product key, `own_key` a pasted Anthropic API key (never on the drive), `files`
@@ -28,15 +28,18 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     location, work/school, description), `person_links` between people, and the People map (`graph`)
   * `diag.py` error ids with stack traces, "Report a problem" details (was Copy diagnostics), watches every catalog save (who holds the
     write lock, saves over 2 s logged), finds other copies of the app still running
-  * `licensing.py` product keys (docs/licensing.md): offline Ed25519 check of website keys, key in settings.json (never
-    on the drive), the free Viewer lock (every POST not in `FREE_POSTS` answers 402), admin override `auto` (unlocked while
-    `PUBLIC_KEY_HEX` is empty) / `off` / `on` (from source only); `web/licence.js` Manage › Product key
+  * `licensing.py` product keys (docs/licensing.md): offline Ed25519 check of website keys, key in settings.json and on
+    the drive (`_PhotoLibrary/product-key.json`, left out of handed-down copies), asked for when the app opens, the free Viewer
+    lock (every POST not in `FREE_POSTS` answers 402), admin override `auto` (unlocked while `KEYS_REQUIRED` is False) / `off` / `on` (from source only); `web/licence.js` Manage › Product key
   * `updater.py` in-app updates from GitHub releases (download, verify, swap exe, restart)
   * `portable.py` the app carried on the photo drive (docs/run-from-drive.md): `home_drive` (the exe's own drive, opened
     at start by `server.open_home_drive`), Manage › App on this drive (`copy_to_drive`, `_PhotoLibrary/app.json`),
     `preload` (a copy on a USB drive imports everything at start); `server.drive_gone`/`reconnect_drive` reopen a
     library whose drive came back under another letter
   * `posters.py` background video previews for videos scanned without ffmpeg
+  * `clone.py` Manage › Hand down a copy: the library on another drive for family: what the catalog knows (`make_plan`), its
+    sidecars and the app; other folders are measured (`Survey`) and go only when ticked, system folders never (this drive only read,
+    nothing overwritten, hidden photos never go, resumable: `clone-files.txt` lists what the copy wrote), then `_check_copy` reads every file back and compares fingerprints; `web/clone.js`
   * `lineage.py` original path/name/fingerprint of every photo the app changes (`lineage.record` before,
     `lineage.after` after); used by date writes, deletes, scan-found moves, crops, merges
   * `datefix.py` writes fixed dates into files (EXIF + file name) with backups and undo; `parse_typed_date` reads typed dates;
@@ -47,12 +50,16 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `archive.py` archived photos: moved to `_PhotoLibrary/Archive/<old path>`, `photos.status='archived'`,
     `archived_from`/`archived_at`; listing, put back, old Deleted folder moved in
   * `crop.py` hand crop and rotate from the viewer: confirm, backup, replace the file, undo (JPEG rotate is lossless);
+    HEIC can be read, not written (`pi-heif`, never `pillow-heif`: docs/open-source.md), so it becomes a JPG beside where it was;
     `set_view_turns` remembers a turn for viewing only (`photos.view_turns`, turned preview, `/media` served turned), file untouched
   * `similar.py` Similar photos in the viewer, ranked from the dupes look fingerprints (numpy, cached per catalog change)
   * `sharpen.py` AI-sharpened copies (Real-ESRGAN, downloaded once to the app data folder), saved next to the original
   * `vault.py` hidden photos: AES-256-GCM sealed files in `_PhotoLibrary/Vault/<random id>/` (data, thumb, meta, extras),
     key wrapped by scrypt from the passcode and from a recovery code (`Vault/vault.json`), unlocked key in memory only
     (`SESSION`, auto-lock), hide/put back/delete as a `VaultJob`; `vault_wipe` finishes an interrupted hide on open
+  * `snapshots.py` spare copies of the catalog: `Keeper` makes one about daily (backup API, checked, 3 in `_PhotoLibrary/snapshots`,
+    the newest also in the app data folder); every hide changes `meta.snapshots_mark` and wipes them all; `probe` is the quick
+    damage check on open, `restore`/`start_over` set the damaged file aside (`POST /api/library/repair`, page `damagedDialog`)
   * `reorganize.py` Manage › Sort into folders (was Organize folders): layouts (year/month, year/event, year + old folder name, year, person,
     place), `plan` writes `plans/reorganize-<run>.json` (preview, nothing moves), `Reorganizer` job applies it
     (undo line in `plans/undo-reorganize-<run>.jsonl` before each move, `lineage.record`, sidecars along, never
@@ -62,27 +69,27 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     move, archive, put back, delete, hide and date rename takes them along (only with the last copy when HEIC and JPG
     twins share a clip); `/media/<id>/live` plays it as H.264 cached in `_PhotoLibrary/live/`
   * `aimark.py` the "Edited with AI" corner label and EXIF note for AI-changed pictures
-  * `phones.py` Import from phone: sources (`FolderSource` DCIM on a drive letter, `UsbSource` phones on a cable via a
-    PowerShell Shell.Application script run with `jobs.run`, parsers `parse_devices`/`parse_items`/`parse_copy_line`),
-    what's new (`classify`: per-phone ledger `phone_imports`, then `Known`: library incl. archived, photos deleted for good via
-    `lineage.origins`, hidden photos only while unlocked; name + size confirmed by `quick_hash` where the file can be read),
-    `USB` background look for cable phones (the page never waits for PowerShell; paused while a phone is read;
-    `parse_look` tells ready / trust / locked / nodriver (Windows device list) / error apart, `settle` adds the next thing
-    to try after `STUCK` seconds, `USB.report()` goes into the Report a problem details), `Importer` job (staging folder
+  * `phones.py` Import from phone: one way in for every phone, the LocalSend app (`localsend.py`) over the home Wi-Fi; no cable
+    and no shortcut (the family asked for both to go). A camera or memory card with a drive letter (`FolderSource`, DCIM) is
+    offered in one line only while it is plugged in.
+    What's new (`classify`: per-phone ledger `phone_imports`, then `Known`: library incl. archived, photos deleted for good via
+    `lineage.origins`, hidden photos only while unlocked; name + size confirmed by `quick_hash`), `Importer` job for cards (staging folder
     `<dest>/.kinshelf-incoming`, `Placer` files into `<dest>/<phone>/<YYYY-MM>/`, never overwrites, Live Photo pairs and
     .AAE together, then scans the new folders), `WifiReceiver` (second server on the LAN address, on while the page is
     open and, once a phone has connected, in the background until that phone is done: `_background_over`; `_sync_job`
-    puts its progress in the job for the bottom bar;
-    the phone page waits out a lost connection (`backOnline`) and only counts real errors, `trouble` is a full/unplugged drive on both screens,
-    `_measure` makes the one time left both show; from the first pick on both show only the workflow step (`.focusing` in phones.js with Cancel as the only way out, `body.busy` on the phone), no setup text or options; when nothing is left to do both show only the finish screen (`phFinale` in phones.js, `#alldone` on the phone); token in the URL, phone page + `check` + streamed `upload`, nothing else; plus the whole-years routes
-    `job`/`count`/`years`/`has`/`finished` for the Hand-Down Drive iPhone shortcut, see `docs/phone-shortcut.md`, and
-    Android's whole-folder pick on the phone page; `NET` looks up the network's name for the page in the background,
-    `net_state` says when this computer left the network its code was made for)
-  * `localsend.py` the iPhone's first choice: receives from the free LocalSend app (its protocol v2: announce, register,
-    prepare-upload, upload, cancel) inside a `WifiReceiver`, because Safari's copies of picked photos can't be avoided or
-    deleted by a page. A phone that opened the phone page is let in; any other waits for `POST /api/phones/wifi/answer`.
+    puts its progress in the job for the bottom bar; `arrived` gives the page previews of the photos that just came in).
+    Both screens show the same five steps (Connect the phone, Pick photos, Sending, Adding to your library, Done) from the
+    first moment (`phStepper` in phones.js) to the finish screen (`phFinale`, `#alldone` on the phone); `body.busy` on the phone hides all but its step.
+    The phone page (`PHONE_PAGE`, opened by the code) leads to LocalSend in the right store and asks `app` whether LocalSend has
+    answered from this phone (a web page can't see which apps are installed, and LocalSend has no link that opens it);
+    sending from the browser is a folded fallback: `check` + streamed `upload`, waits out a lost connection (`backOnline`) and only
+    counts real errors. `trouble` is a full/unplugged drive on both screens, `_measure` makes the one time left both show; token in the URL.
+    `NET` looks up the network's name for the page in the background, `net_state` says when this computer left the network its code was made for
+  * `localsend.py` receives from the free LocalSend app (its protocol v2: announce, register, prepare-upload, upload, cancel)
+    inside a `WifiReceiver`, for iPhone and Android. It sends the original files, so there is no setting to check. A phone that
+    opened the phone page is let in; any other waits for `POST /api/phones/wifi/answer`. `apps` holds the phones whose LocalSend answered.
     `_report` feeds `phone_state`, so the progress card, bottom bar and finish screen are the same ones
-  * `originals.py` did the iPhone send originals or the picker's smaller copies? Judged from the file (JPG/H.264 signed by an
+  * `originals.py` for the browser fallback: did the iPhone send originals or the picker's smaller copies? Judged from the file (JPG/H.264 signed by an
     iPhone that saves HEIC/HEVC); the phone page asks (`looks` route) before sending and holds the batch (phase `held`), always with
     "Send these anyway" (Most Compatible cameras save JPG). Never put `image/heic` in the iPhone `accept` list (Safari converts JPGs)
   * `qr.py` QR code encoder (byte mode, versions 1–40) drawn as SVG, for the Wi-Fi import
@@ -100,7 +107,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     the brand kit (icon, favicon, lockups, one-colour mark, share card) is `brand/` at the repo root, copied into the website by `website/tools/make_og.py`
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage hub `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),
     `people.js` the People page (face sorter, faces in the viewer, People details and map), `photoedit.js` editing tags, place, event and stories in the viewer and in quick look (`photoEditPanel`),
-    `suggest.js` search suggestions, `organize.js` Sort into folders page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import from phone page, `vault.js` Hidden photos page and the hide/unlock dialogs, `home.js` On this day, `lucky.js` I'm feeling lucky (full-screen random photo, shuffle play) and A day from the past, `aitags.js` Manage › AI tags, `keys.js` shortcuts, `gallery.js` tile size, `videos.js` Videos tab
+    `suggest.js` search suggestions, `organize.js` Sort into folders page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import from phone page, `vault.js` Hidden photos page and the hide/unlock dialogs, `home.js` On this day, `lucky.js` I'm feeling lucky (full-screen random photo, shuffle play) and A day from the past, `aitags.js` Manage › AI tags, `keys.js` shortcuts, `help.js` Help and Email us (address: `diag.SUPPORT_EMAIL`), `gallery.js` tile size, `videos.js` Videos tab
+* `tools/third_party_notices.py` THIRD-PARTY-NOTICES.txt at build time (docs/open-source.md), shown by Manage › Open-source parts;
+  a new bundled part that isn't a Python package needs an entry in `parts()` and its licence in `tools/licences/`.
 * `docs/claude-tags-format.md` the tag file contract for any AI agent (and the built-in AI tags); `docs/ai-tags.md` the three ways.
 * `website/` the Hand-Down Drive marketing and purchase site (static `site/`, Python `backend/`, `dev_server.py` runs it
   locally with fake payments and email); `infra/` its AWS CDK stack. Separate from the app: they don't import

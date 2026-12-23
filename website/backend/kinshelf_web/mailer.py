@@ -5,6 +5,9 @@ from pathlib import Path
 
 
 class Outbox:
+    def reaches_everyone(self):
+        return True
+
     def __init__(self, folder=""):
         self.folder = Path(folder) if folder else None
         self.sent = []
@@ -31,6 +34,19 @@ class Ses:
         self.client = boto3.client("sesv2")
         self.sender = sender
         self.reply_to = reply_to   # the emails say "just reply", and the sender address has no inbox of its own
+        self._access = (0, None)
+
+    def reaches_everyone(self):
+        """False while SES only sends to verified addresses (buyers would never get their key); None: can't tell.
+        Asked at most once a minute: the answer is public (GET /api/ready)."""
+        if time.time() - self._access[0] > 60:
+            try:
+                ok = bool(self.client.get_account().get("ProductionAccessEnabled"))
+            except Exception as e:
+                print(f"SES didn't say whether it may email everyone: {type(e).__name__}", flush=True)
+                ok = None
+            self._access = (time.time(), ok)
+        return self._access[1]
 
     def send(self, to, subject, text):
         self.client.send_email(

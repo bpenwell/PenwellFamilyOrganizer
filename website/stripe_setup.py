@@ -6,7 +6,7 @@ Asks for a Stripe secret key (sk_test_… or sk_live_…; it is used for this ru
   * makes the products kinshelf_personal and kinshelf_family if they're missing (tax code Downloadable
     Software, personal use; a default price at the list price, for Stripe's reports only: checkout charges
     what backend/tiers.json says),
-  * adds the webhook endpoint with the four events the site handles, and prints its signing secret
+  * adds the webhook endpoint with the five events the site handles, and prints its signing secret
     (whsec_…), which goes into SSM as <prefix>/stripe-webhook-secret. Stripe shows that secret only when the
     endpoint is made; if the endpoint is already there, its events are brought up to date and the secret is
     left as it is (`--new-secret` makes a fresh endpoint instead).
@@ -28,7 +28,7 @@ from kinshelf_web.config import DEFAULT_PRODUCTS, load_tiers  # noqa: E402
 from kinshelf_web.payments import DRIVE_TAX_CODE, STRIPE_API, STRIPE_VERSION, TAX_CODE, form_encode  # noqa: E402
 
 WEBHOOK_EVENTS = ["checkout.session.completed", "checkout.session.async_payment_succeeded",
-                  "charge.refunded", "charge.dispute.closed"]
+                  "charge.refunded", "charge.dispute.created", "charge.dispute.closed"]
 
 
 class StripeError(Exception):

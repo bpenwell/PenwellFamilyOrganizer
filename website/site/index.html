@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Family Photo Organizer for Your External Drive, No Subscription | Hand-Down Drive</title>
-<meta name="description" content="Organize decades of family photos right on your external hard drive: faces named on your own PC, plain-English search, duplicates, searchable home videos. Windows. Pay once, no account.">
+<meta name="description" content="Organize decades of family photos on your own external drive. Name faces, search in plain words, and copy the drive for family with every name and story. For Windows. Pay once.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Hand-Down Drive: the family photo drive you can hand down">
-<meta property="og:description" content="Find any photo on the family hard drive. Faces, years, places and home videos, searchable. Copy the drive for family and every name goes with it. Pay once.">
+<meta property="og:description" content="Name the faces once and add the stories only you know. Copy the drive, and your family gets the photos, the names and the stories. Pay once.">
 <meta property="og:site_name" content="Hand-Down Drive">
 <meta property="og:image" content="/assets/og.png">
 <meta property="og:image:width" content="1200">
@@ -18,6 +18,7 @@
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="preload" href="assets/roboto-slab-700.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -26,15 +27,13 @@
   <div class="wrap">
     <a class="brand" href="/"><img src="assets/logo.svg" alt="">Hand-Down Drive</a>
     <nav>
+      <a href="#how">How it works</a>
       <a href="#features">What it does</a>
-      <a href="#cloud">Vs. the cloud</a>
-      <a href="#platforms">Get it</a>
-      <a href="#pricing">Price</a>
-      <a href="#drives">Drives</a>
+      <a href="#prices">Prices</a>
       <a href="#faq">Questions</a>
       <a class="when-sale" href="account.html">Your keys</a>
-      <a class="btn small when-sale" href="#pricing" data-track="cta_clicked" data-track-cta="nav_buy">Get your key</a>
-      <button class="btn small when-wait" type="button" data-waitlist="windows" data-track="cta_clicked" data-track-cta="nav_waitlist">Join the waitlist</button>
+      <a class="btn small when-sale" href="#prices" data-track="cta_clicked" data-track-cta="nav_buy">See prices</a>
+      <button class="btn small when-wait" type="button" data-waitlist="windows" data-where="nav" data-track="cta_clicked" data-track-cta="nav_waitlist">Notify me</button>
     </nav>
   </div>
 </header>
@@ -43,173 +42,206 @@
 <section class="hero">
   <div class="wrap">
     <div>
-      <span class="kicker">Photo organizer for Windows · runs from your drive</span>
-      <h1>The family photo drive you can <em>hand down.</em></h1>
-      <p class="lead">Hand-Down Drive turns the family photo drive into an album you can browse: every year, every face,
-        every trip, and a search box that understands "Grandpa at the lake 1994". Copy the drive for your sister and
-        every name and story goes with it. It runs from the drive, and your photos stay on it.</p>
+      <span class="kicker">For the one who keeps the family photos</span>
+      <h1>Name the faces once. Hand down the <em>whole story.</em></h1>
+      <p class="lead">Hand-Down Drive is a Windows app that sits on your photo drive and makes it easy to look through. You add the names and stories
+        only you know. Then you copy the drive, and your family can open it free and find anyone by name.</p>
       <div class="cta">
-        <button class="btn when-wait" type="button" data-waitlist="windows" data-track="cta_clicked" data-track-cta="hero_waitlist">Join the waitlist</button>
-        <a class="btn ghost when-wait" href="#features">See what it does</a>
-        <a class="btn when-sale" href="#pricing" data-track="cta_clicked" data-track-cta="hero_buy">Get your key, pay once</a>
-        <a class="btn ghost when-sale" href="#pricing" data-viewer data-track="download_clicked" data-track-where="hero">Get the free Viewer</a>
+        <button class="btn when-wait" type="button" data-waitlist="windows" data-where="hero" data-track="cta_clicked" data-track-cta="hero_waitlist">Tell me when it's ready</button>
+        <a class="btn when-sale" href="#prices" data-track="cta_clicked" data-track-cta="hero_buy">See the drive and prices</a>
+        <a class="btn ghost when-wait" href="#how">See how it works</a>
+        <a class="btn ghost when-sale" href="#free" data-track="cta_clicked" data-track-cta="hero_free">See what's free</a>
       </div>
-      <p class="fine when-wait">Coming soon to Windows 10 and 11 · <a href="#platforms">Mac, Linux, iPhone and Android after that</a> · No account, no monthly bill</p>
-      <p class="fine when-sale">Windows 10 and 11 today · <a href="#platforms">Mac, Linux, iPhone and Android coming</a> · No account, no monthly bill</p>
-      <p class="fine">No drive yet? <a href="#drives" data-track="cta_clicked" data-track-cta="hero_drives"><span class="when-wait">We'll have them set up and shipped</span><span class="when-sale">Get one set up and shipped</span></a>.</p>
+      <p class="fine when-wait">Coming soon for Windows 10 and 11. We'll send you one email, the day it goes on sale.</p>
+      <p class="fine when-sale">For Windows 10 and 11. Free to look through your photos. Pay once to add names and stories.</p>
+      <ul class="facts">
+        <li>Pay once, no monthly bill</li>
+        <li>No account needed</li>
+        <li>Your photos stay on your drive</li>
+      </ul>
     </div>
-    <div class="pile" aria-hidden="true">
-      <figure class="polaroid p1"><div class="pic lake"></div><figcaption>the lake, '94</figcaption></figure>
-      <figure class="polaroid p2"><div class="pic beach"></div><figcaption>summer '88</figcaption></figure>
-      <figure class="polaroid p3"><div class="pic party"></div><figcaption>turning 7!</figcaption></figure>
-      <figure class="polaroid p4"><div class="pic snow"></div><figcaption>first snow</figcaption></figure>
-    </div>
-  </div>
-</section>
-
-<section id="features" class="band torn-top torn-bottom">
-  <div class="wrap">
-    <span class="kicker">What it does</span>
-    <h2>Organize decades of family photos<br>by face, date and place.</h2>
-    <div class="grid3" style="margin-top:40px">
-      <div class="card"><span class="ico" aria-hidden="true">⌕</span><h3>Search in plain words</h3><p>"Beach 1990s", "Mom and Dad Christmas", "Sam when she was 10". It shows how it read your words, so you can fix them in a click.</p></div>
-      <div class="card"><span class="ico" aria-hidden="true">☺</span><h3>Name a face once</h3><p>Faces are found on your computer and grouped. Name one, and Hand-Down Drive finds that person in the rest of the photos. Wrong guess? Fix it once and it learns.</p></div>
-      <div class="card"><span class="ico" aria-hidden="true">✦</span><h3>On this day</h3><p>Opens to what happened this week, ten, twenty, thirty years ago. A small surprise every time you open it.</p></div>
-      <div class="card"><span class="ico" aria-hidden="true">▦</span><h3>Events and places</h3><p>Photos are grouped into the day trips, holidays and birthdays they came from. Teach it a place once and it remembers.</p></div>
-      <div class="card"><span class="ico" aria-hidden="true">⧉</span><h3>Clean up the mess</h3><p>Exact and look-alike duplicates, blurry shots, wrong dates from old scanners. You choose; nothing happens on its own.</p></div>
-      <div class="card"><span class="ico" aria-hidden="true">▶</span><h3>Old videos, searchable</h3><p>Digitized tapes get previews, and what people said becomes text you can search, made on your own computer.</p></div>
-    </div>
+    <figure class="keepsake">
+      <img src="assets/hero-photo.jpg" width="960" height="688" alt="A drawn family photo: a girl, a small boy and their grandfather on a lake dock, with the boy's first fish." fetchpriority="high">
+      <figcaption>Sam, Theo and Grandpa</figcaption>
+      <blockquote><b>Theo's first fish</b>Grandpa told everyone it was the biggest fish in the lake. We let it go before supper.</blockquote>
+    </figure>
   </div>
 </section>
 
 <section id="how">
   <div class="wrap">
     <span class="kicker">How it works</span>
-    <h2>Plug in. Double-click. Remember.</h2>
-    <video class="demo" autoplay muted loop playsinline controls preload="metadata" poster="demo.jpg" width="1280" height="720"
+    <h2>Plug in your drive. Launch the app. Remember.</h2>
+    <video class="demo" muted loop playsinline controls preload="none" poster="demo.jpg" width="1280" height="720"
       aria-label="The app, shown with drawn sample pictures: naming a face once, seeing every photo of that person, then searching for Grandpa at the lake 1994."><source src="demo.mp4" type="video/mp4"></video>
-    <div class="grid3" style="margin-top:36px">
-      <div class="card"><span class="ico">1</span><h3>Put it on the drive</h3><p>One file at the top of the photo drive. No install, no account on the computer you plug into.</p></div>
-      <div class="card"><span class="ico">2</span><h3>Scan once</h3><p>It reads your photos and never changes them. Its catalog goes in a _PhotoLibrary folder on the drive, so it travels with it.</p></div>
-      <div class="card"><span class="ico">3</span><h3>Hand down a copy</h3><p>Manage › Hand down a copy copies the whole drive for your siblings or kids, app included. Names, tags and stories come along, and anyone can look for free. Send a key to whoever wants to organize too.</p></div>
+    <p class="fine center">The real app with a drawn sample family. We don't show anyone's private photos.</p>
+    <div class="grid3 steps3">
+      <div class="card"><span class="ico">1</span><h3>Put the app on your photo drive</h3><p>It's one file that sits next to your photos. Double-click it to launch the app. There's nothing to install.</p></div>
+      <div class="card"><span class="ico">2</span><h3>Look through your photos</h3><p>The app reads the drive and shows your photos by year. This doesn't move, rename or change a single one.</p></div>
+      <div class="card"><span class="ico">3</span><h3>Add names, then hand it down</h3><p>Name the people and write the stories. Then plug in a second drive and copy everything for your sister or your kids.</p></div>
     </div>
+    <p class="needs"><b>Steps 1 and 2 are free.</b> Adding names and stories needs a key, which you buy once. Your family opens their copy free.</p>
   </div>
 </section>
 
-<section id="platforms">
+<section id="features" class="band torn-top torn-bottom">
   <div class="wrap">
-    <span class="kicker">Get it</span>
-    <h2 class="when-wait">Windows first. Then everywhere else.</h2>
-    <h2 class="when-sale">On Windows today. Everywhere else, soon.</h2>
-    <p>The same drive works on every computer: names, tags and stories are kept on the drive, not in the app.
-      Join a waitlist and we'll email you once, the day that version is ready.</p>
-    <div class="platforms">
-      <div class="plat ready">
-        <span class="state when-wait">First in line</span>
-        <span class="state when-sale">Available now</span>
-        <h3>Windows</h3>
-        <p>Windows 10 and 11. One file on the drive, nothing to install.</p>
-        <button class="btn when-wait" type="button" data-waitlist="windows">Join the waitlist</button>
-        <a class="btn when-sale" href="#pricing" data-viewer data-track="download_clicked" data-track-where="platforms">Download free</a>
+    <span class="kicker">What it does</span>
+    <h2>Find a photo, and see who's in it</h2>
+    <div class="shows">
+      <figure><img src="assets/show-faces.jpg" width="760" height="570" loading="lazy" alt="A group of 795 look-alike faces with the name Grandpa being typed under them.">
+        <figcaption><h3>Stop being the only one who knows who's who</h3><p>Name a face, and it finds that person in your other photos. It asks when it isn't sure, and you can put a wrong guess right.</p></figcaption></figure>
+      <figure><img src="assets/show-search.jpg" width="760" height="570" loading="lazy" alt="Photos of Grandpa at the lake in July 1994, found by searching for those words.">
+        <figcaption><h3>Find the one you're thinking of</h3><p>Type "Grandpa at the lake 1994" or "Sam when she was 10". The more you name, the more it finds.</p></figcaption></figure>
+      <figure><img src="assets/show-videos.jpg" width="760" height="570" loading="lazy" alt="Home videos found by the words spoken in them, such as Happy birthday, Theo.">
+        <figcaption><h3>Find the moment on the tape</h3><p>Search for "happy birthday" and go to the moment everyone sang it. The app turns the talking in your digitized home videos into text, on your own computer. It understands only English for now.</p></figcaption></figure>
+    </div>
+    <div class="grid3">
+      <div class="card"><h3>See today, years ago</h3><p>Open it and see what your family was doing around this date, ten, twenty or thirty years back.</p></div>
+      <div class="card"><h3>See photos by trip and birthday</h3><p>Photos taken close together are grouped for you. You add the name and the place.</p></div>
+      <div class="card"><h3>Clear out duplicates and blurry shots</h3><p>The app finds them and you decide what goes. No photo is deleted unless you choose it. You can put wrong dates right too.</p></div>
+    </div>
+    <p class="needs"><b>What's free here?</b> Browsing, searching, playing videos and seeing photos from this day in past years. Naming faces, adding stories, turning speech into text and cleaning up need a key.</p>
+  </div>
+</section>
+
+<section id="prices">
+  <div class="wrap">
+    <span class="kicker">Prices</span>
+    <h2>See your photos for free. Pay once to add names and stories.</h2>
+    <p>Hand-Down Drive is one app. It's free to look through your photos with it. When you want to add names and stories, you buy a key: a code we email you, which you type into the app once.</p>
+    <div class="presale when-wait">
+      <strong>Not on sale yet.</strong> These are the prices we plan to start with. Leave your email and we'll write once, the day you can buy it. There's nothing to pay now.
+    </div>
+    <div class="compare">
+      <div class="side" id="free">
+        <h3>Without a key</h3>
+        <p class="cost">Free, for as long as you like</p>
+        <ul>
+          <li>Browse your photos by year, place and event</li>
+          <li>Search them, and play home videos</li>
+          <li>See names and stories someone has already added</li>
+          <li>Copy the whole drive for family</li>
+        </ul>
+        <p class="aka">We call this <b>the free Viewer</b>. It's the same app, before you type in a key.</p>
+        <button class="btn ghost when-wait" type="button" data-waitlist="windows" data-where="viewer" data-want="viewer" data-want-name="Free, without a key">Tell me when I can download it</button>
+        <a class="btn ghost when-sale" href="download.html" data-track="cta_clicked" data-track-cta="viewer">Download it free</a>
       </div>
-      <div class="plat">
-        <span class="state">Coming soon</span>
-        <h3>Mac</h3>
-        <p>The same app for macOS, reading the same drive.</p>
-        <button class="btn ghost" type="button" data-waitlist="mac">Join the waitlist</button>
-      </div>
-      <div class="plat">
-        <span class="state">Coming soon</span>
-        <h3>Linux</h3>
-        <p>One download that runs on Ubuntu, Mint, Fedora and the rest.</p>
-        <button class="btn ghost" type="button" data-waitlist="linux">Join the waitlist</button>
-      </div>
-      <div class="plat">
-        <span class="state">Coming soon</span>
-        <h3>iPhone and iPad</h3>
-        <p>Browse and search the family drive from the couch, over your home Wi-Fi.</p>
-        <button class="btn ghost" type="button" data-waitlist="ios">Join the waitlist</button>
-      </div>
-      <div class="plat">
-        <span class="state">Coming soon</span>
-        <h3>Android</h3>
-        <p>The same couch browsing for Android phones and tablets.</p>
-        <button class="btn ghost" type="button" data-waitlist="android">Join the waitlist</button>
+      <div class="side paid">
+        <h3>With a key</h3>
+        <p class="cost" id="key-cost">One payment, no subscription</p>
+        <p class="plus">Everything that's free, and you can also:</p>
+        <ul>
+          <li>Name faces, and add stories and tags</li>
+          <li>Fix wrong dates</li>
+          <li>Clear out duplicates and blurry shots</li>
+          <li>Bring in photos from a phone</li>
+          <li>Turn the talking in home videos into text you can search</li>
+        </ul>
+        <a class="btn" href="#choose">Choose a drive with a key, or just a key</a>
       </div>
     </div>
+    <div class="who">
+      <p><b>Who needs a key?</b> Usually one person: the one who adds the names and stories. Everyone else opens their copy of the drive free and sees everything that person added.</p>
+      <p><b>Starting with a drive nobody has named yet?</b> Without a key you'll see your photos by date and folder, but no names. They appear once someone with a key adds them.</p>
+      <p><b>What does everyone need?</b> A Windows 10 or 11 computer. It doesn't work on a Mac, phone or tablet yet.</p>
+    </div>
+    <div class="chooser" id="choose">
+      <h3>Do you have a drive for the photos?</h3>
+      <a href="#drives" data-track="cta_clicked" data-track-cta="choose_drive"><b>No, I need a drive</b><span id="choose-drive">A new drive with the app on it</span></a>
+      <a href="#pricing" data-track="cta_clicked" data-track-cta="choose_key"><b>Yes, I just need a key</b><span id="choose-key">Use the drive you already have</span></a>
+    </div>
+    <div class="unfinished hidden" id="unfinished" role="status"></div>
+
+    <div id="drives">
+      <h3 class="group">A new drive with the app already on it, and a key</h3>
+      <p id="drives-blurb">Plug it into your Windows computer, copy your photos onto it and double-click Hand-Down Drive. Your key comes by email.</p>
+      <div class="drive-facts hidden" id="drive-facts"></div>
+      <div class="tiers drives" id="drive-cards"><p class="fine">Loading drives…</p></div>
+      <p class="note" id="drives-fine"></p>
+      <p class="note">The same drive on its own costs less in a store. Our price also covers setting it up, the app, your key, shipping and 30-day returns. Any USB drive works, so you can also use your own and <a href="#pricing">buy only a key</a>. <a href="refunds.html#shipping">Shipping and returns</a></p>
+    </div>
+
+    <div id="pricing">
+      <h3 class="group">A key for the drive you already have</h3>
+      <p>If one person will add the names and stories, Personal is enough. Choose Family if relatives want to add to their own copies too.</p>
+      <div class="tiers keys" id="tiers"><p class="fine">Loading prices…</p></div>
+      <noscript><p>Prices need JavaScript to load. Or write to <a href="mailto:benpenwell@gmail.com">benpenwell@gmail.com</a> and we'll send them.</p></noscript>
+    </div>
+
+    <div class="promise">
+      <h3>Full refund within 30 days, for any reason</h3>
+      <p><span class="when-wait">Once it's on sale, you can look</span><span class="when-sale">Look</span> through your own photos free before you buy anything. If you buy and it isn't right for your family, ask within 30 days of paying for a key,
+        or of a drive arriving. If you changed your mind about a drive, you pay to send it back. <a href="refunds.html">How refunds work</a></p>
+    </div>
+    <p class="note">Sold in the United States for now. Family members you send a key to can be anywhere. Sales tax is added at checkout where it applies.</p>
   </div>
 </section>
 
 <section id="cloud" class="band torn-top torn-bottom">
   <div class="wrap vs">
     <div>
-      <span class="kicker">Vs. the cloud</span>
-      <h2>You already own the drive. Stop renting it back.</h2>
-      <p>A family archive is big: scanned albums, twenty years of phone photos, digitized tapes. Cloud plans that fit it bill you every month,
-        and the bill never stops. Hand-Down Drive is a one-time purchase that works on the drive you already have, and on every copy of it.
-        Even if you buy a new 2 TB drive for it, you spend about what a year and a half of a 2 TB cloud plan costs, and then you're done paying.</p>
-      <p>Your photos stay on your drive. There's no account: your product key is checked on your own computer, not on our website.</p>
+      <span class="kicker">Compared with the cloud</span>
+      <h2>Pay once instead of every month</h2>
+      <p>Twenty years of phone photos, scanned albums and old tapes take up a lot of room. Cloud plans big enough to hold them bill you every month, for as long as you keep them there.
+        Hand-Down Drive is one payment, and it works on the drive you already have.</p>
+      <p>Need a drive too? <span id="cloud-line">You can buy one from us with a key, for one payment.</span></p>
+      <p><strong>One drive is not a backup.</strong> Any drive can fail, so keep a second copy in another home. A copy handed down to family is a good start.</p>
     </div>
-    <div class="receipt" role="img" aria-label="Five years of a 2 terabyte cloud plan costs about 600 dollars. A new 2 terabyte drive plus Hand-Down Drive costs about 175 dollars, once.">
+    <div class="receipt" id="receipt" role="img" aria-label="Five years of a 2 terabyte cloud plan costs about 600 dollars. Our 2 terabyte drive with a Personal key is paid for once.">
       <h3>2 TB OF PHOTOS, 5 YEARS</h3>
       <div class="row"><span>Cloud plan, $9.99/mo × 60</span><span>$599.40</span></div>
       <div class="row"><span>Year 6, 7, 8…</span><span>$119.88 a year</span></div>
-      <div class="row total"><span>Or own it:</span><span></span></div>
-      <div class="row"><span>New 2 TB USB drive</span><span>~$<span id="receipt-drive">135</span></span></div>
-      <div class="row"><span>Hand-Down Drive, once</span><span id="receipt-price">$39</span></div>
-      <div class="row total ours"><span>Yours to keep</span><span id="receipt-total">~$174</span></div>
-      <small>US prices, December 2026: iCloud+ 2 TB is $9.99 a month; portable 2 TB drives sell for about $130 to $165.
-        Already have the drive? Then it's just Hand-Down Drive.</small>
+      <div class="row total"><span>Or pay once:</span><span></span></div>
+      <div class="row total ours"><span id="receipt-what">Our 2 TB drive, the app and a Personal key</span><span id="receipt-total">$209</span></div>
+      <small>US prices before tax, December 2026: iCloud+ 2 TB is $9.99 a month. A cloud plan also keeps your photos away from home, so keep a second copy of your drive.
+        <span id="receipt-own">Already have a drive? Then you only need a key.</span></small>
     </div>
   </div>
 </section>
 
-<section id="pricing">
-  <div class="wrap">
-    <span class="kicker">Price</span>
-    <h2>Looking is free. Organizing, pay once.</h2>
-    <p>Anyone with a copy of the drive can browse and search it with the free Viewer. A key lets you organize:
-      name faces, tag, fix dates, clean up duplicates, turn home videos into searchable text.</p>
-    <div class="presale when-wait">
-      <strong>Not on sale yet.</strong> We're putting on the finishing touches. These are the prices we plan to launch with.
-      Join the waitlist and we'll email you once, the day it opens. Nothing to pay now.
+<section id="faq">
+  <div class="wrap narrow faq">
+    <div class="maker">
+      <h2>Made by one person, in Seattle</h2>
+      <p>Hand-Down Drive is made by Ben Penwell, who also sets up and ships the drives. It's new, so there are no reviews yet. If you have a question, <a href="contact.html">ask Ben</a>.</p>
     </div>
-    <div class="tiers" id="tiers"><p class="fine">Loading prices…</p></div>
-    <noscript><p>Prices need JavaScript to load.</p></noscript>
+    <h2>Questions people ask before buying</h2>
+    <details><summary>Will it change or delete my photos?</summary><p>Not when it reads the drive or when you look through it. It adds one folder to the drive for names, stories and small previews. Fixing dates, cropping, sorting, archiving, hiding and deleting do change or move files, and only when you choose them. "Delete for good" is permanent. If you're unsure, use Archive: it moves a photo out of sight, and you can bring it back.</p></details>
+    <details><summary>Are my photos uploaded anywhere?</summary><p>Not unless you turn on AI tags, which are optional. They use your own account with Anthropic, an AI company. After you agree, they send it small previews, names, birth dates, places, dates, file names and stories. Finding faces and turning speech into text happen on your computer.</p></details>
+    <details><summary>Do I need to be good with computers?</summary><p>If you can copy a file and double-click it, you can start. Long jobs show the time left and can be paused. If you get stuck, <a href="contact.html">write to Ben</a>.</p></details>
+    <details class="when-wait"><summary>When can I get it?</summary><p>Soon. Nothing is on sale yet. Leave your email and we'll write once, the day it goes on sale. There's nothing to pay now and no obligation later.</p></details>
+    <details><summary>Why does Windows say it "protected your PC"?</summary><p>Because the app is new and isn't signed yet, so Windows can't tell who made it. Only download it from the link on this site. Then click "More info" and "Run anyway".</p></details>
+    <details><summary>What's free, and what needs a key?</summary><p>It's one app. Without a key you can look through your photos, search them, play home videos and copy the whole drive for family. We call that the free Viewer. You need a key to add or change things: naming faces, writing stories, tagging, fixing dates, clearing out duplicates, bringing in photos from a phone and turning speech in videos into text. You pay for a key once, and all version 2 updates are included.</p></details>
+    <details><summary>Will I see names without a key?</summary><p>Yes, if someone with a key has added them to the drive. On a drive nobody has named yet, you'll see your photos by date and folder, without names.</p></details>
+    <details><summary>What does my family need to open their copy?</summary><p>The drive you copied for them and a Windows 10 or 11 computer. They plug it in and double-click Hand-Down Drive. They don't need a key or an account, and they'll see the names and stories you added. Their copy is separate from yours, so names you add later won't show up on it. If they want to add their own, they need a key, and Family includes four to give away.</p></details>
+    <details><summary>How do family keys work?</summary><p>Family is five keys: one for you and four to give away. Your email has a link to your keys page. Type a relative's email there and we send them their own key, no password needed. A key doesn't include any photos, so give them a copy of the drive too. You can take a key back and give it to someone else.</p></details>
+    <details><summary>Can I get my money back?</summary><p><span class="when-wait">Yes. Once it's on sale, ask</span><span class="when-sale">Yes. Ask</span> within 30 days of paying for a key, or of a drive arriving. If a drive is broken or stops working in that time, we replace it or refund you, and pay the postage. If you just changed your mind about a drive, you pay the return postage.</p></details>
+    <details><summary>Which drive do you send, and what am I paying for?</summary><p>A new Seagate Portable 2 TB, model STGX2000400. You can find the same drive for less in a store. Our price also covers putting the app on it, checking it, your key, shipping in the United States and 30-day returns. If you're happy to set up a drive yourself, buy only a key.</p></details>
+    <details><summary>I already have a key. Do I need your drive?</summary><p>No. Any USB drive with enough room works. Buy one in a store, plug it in and use "Hand down a copy" in the app.</p></details>
+    <details><summary>What's on a drive you ship?</summary><p>The app, and nothing else. Copy your photos onto it. If you already use Hand-Down Drive on another drive, use "Hand down a copy" in the app to bring everything over, with its names, tags and stories. Photos you've hidden stay behind, and archived ones do too unless you tick them.</p></details>
+    <details><summary>Do I still need a backup?</summary><p>Yes. Any drive can fail, ours included. Keep at least two copies, in two homes.</p></details>
+    <details><summary>Does it work without the internet?</summary><p>Yes, for browsing, searching and naming faces. Turning speech into text and sharpening photos each need one download first. AI tags and updates need the internet.</p></details>
+    <details><summary>Is there a Mac or phone version?</summary><p>Not yet. Today it needs a Windows computer. Mac, Linux, iPhone and Android versions are planned, and you can <a href="#platforms">ask us to email you</a> when yours is ready.</p></details>
+    <details><summary>What if Hand-Down Drive goes away?</summary><p>Your photos stay ordinary files in ordinary folders. The app you have and your key keep working without our website. Updates and help would stop. Names, tags and stories stay on the drive, in a standard kind of file that other programs can read.</p></details>
+    <p class="notfor"><strong>Not for you</strong> if you only use a Mac today, want your photos backed up online, or need a full photo editor.</p>
+    <div class="cta last">
+      <button class="btn when-wait" type="button" data-waitlist="windows" data-where="end" data-track="cta_clicked" data-track-cta="end_waitlist">Tell me when it's ready</button>
+      <a class="btn when-sale" href="#prices" data-track="cta_clicked" data-track-cta="end_buy">See the drive and prices</a>
+    </div>
   </div>
 </section>
 
-<section id="drives">
-  <div class="wrap">
-    <span class="kicker">Drives</span>
-    <h2>A drive for everyone in the family,<br>set up and shipped.</h2>
-    <p id="drives-blurb">A new portable drive with Hand-Down Drive already on it.</p>
-    <div class="drive-steps">
-      <div><b>1</b> Pick a size, and a key if they'll organize too</div>
-      <div><b>2</b> We put Hand-Down Drive on it and ship it</div>
-      <div><b>3</b> Fill it with Manage › Hand down a copy, or copy photos over</div>
+<section id="platforms">
+  <div class="wrap narrow">
+    <h2>Not on Windows?</h2>
+    <p>Other versions are planned. Pick yours and we'll email you once, when it's ready.</p>
+    <div class="platforms">
+      <button class="btn ghost" type="button" data-waitlist="mac" data-where="platforms">Mac</button>
+      <button class="btn ghost" type="button" data-waitlist="ios" data-where="platforms">iPhone and iPad</button>
+      <button class="btn ghost" type="button" data-waitlist="android" data-where="platforms">Android</button>
+      <button class="btn ghost" type="button" data-waitlist="linux" data-where="platforms">Linux</button>
     </div>
-    <div class="tiers drives" id="drive-cards"><p class="fine">Loading drives…</p></div>
-    <p class="fine" id="drives-fine"></p>
-  </div>
-</section>
-
-<section id="faq" style="padding-top:20px">
-  <div class="wrap narrow" style="width:min(820px,100% - 40px)">
-    <span class="kicker">Questions</span>
-    <h2>Fair questions</h2>
-    <details><summary>Do I need to be good with computers?</summary><p>No. Copy one file to the photo drive and double-click it; there's nothing to install and no account to make. Pick the drive and Hand-Down Drive looks through your photos for you. Long jobs like finding faces show the time left and can be paused. Nothing on the drive changes unless you say so.</p></details>
-    <details><summary>Do my photos get uploaded anywhere?</summary><p>Not unless you ask. AI tags are optional: they send small previews, names and dates to an AI service, after you agree. Everything else stays with you. Hand-Down Drive reads the photos on your drive and keeps its catalog there. Face finding and speech to text run on your computer. There's no account and no sign-in.</p></details>
-    <details class="when-wait"><summary>When can I get it?</summary><p>Soon. We're finishing Hand-Down Drive and nothing is on sale yet. Join the waitlist and we'll email you once, the day it opens. There's nothing to pay now and no obligation later.</p></details>
-    <details class="when-sale"><summary>Windows says "Windows protected your PC". Is it safe?</summary><p>Windows shows that for new programs it hasn't seen many downloads of yet. Hand-Down Drive is one file, HandDownDrive.exe, from our releases page. Click "More info", then "Run anyway". Nothing is installed: Hand-Down Drive opens in its own window.</p></details>
-    <details><summary>How do family keys work?</summary><p>With Family, your email has a link to your keys page. Type a family member's email there and they get their own key by email, no password needed. Take a key back any time and send it to someone else. Relatives who only want to look don't need a key at all.</p></details>
-    <details><summary>Does it work without the internet?</summary><p>Yes. Looking, searching and finding faces work without a connection. Speech to text and sharpening download a free tool the first time you use them, then run on your computer. Only the optional AI tags need the internet each time. When you're online it checks for updates now and then, and only installs one when you click "Update and restart".</p></details>
-    <details><summary>Is it a Picasa replacement?</summary><p>For organizing, yes: like Picasa did, it finds and groups faces on your own computer, sorts photos by date and place, and searches them, without moving your folders. It adds searchable home videos and copies that keep every name. It isn't a photo editor: it crops, rotates and can sharpen a copy.</p></details>
-    <details><summary>What's on a drive you ship?</summary><p>A new portable USB drive, checked, with the newest Hand-Down Drive at the top of it and nothing else. Plug it into a Windows computer and double-click HandDownDrive.exe. To fill it with your family's photos, open Hand-Down Drive on your own drive and pick Manage › Hand down a copy: every photo, name, tag and story goes across. Or just copy photos onto it and scan. Looking is free on every copy; add a key if the person getting it will organize too.</p></details>
-    <details><summary>Can I buy only the software, or only the drive?</summary><p>Either. A key on its own works on the drive you already have. A drive on its own comes with the free Viewer, and you can add a key later from this page. Buying a drive with a key costs a little less than buying them separately.</p></details>
-    <details class="when-wait"><summary>Mac? Linux? Phone?</summary><p>Windows 10 and 11 come first. Mac, Linux, iPhone and iPad, and Android versions follow, and the drive works with all of them: nothing needs converting. Each has its own waitlist under Get it, and your key will work on those versions too.</p></details>
-    <details class="when-sale"><summary>Mac? Linux? Phone?</summary><p>Windows 10 and 11 today. Mac, Linux, iPhone and iPad, and Android versions are coming, and the drive works with all of them: nothing needs converting. Join the waitlist for yours under Get it and we'll email you once when it's ready.</p></details>
-    <details><summary>What if Hand-Down Drive goes away?</summary><p>Your photos stay exactly where they are, in normal folders, and names, tags and stories are kept on the drive too, in a standard database file anyone can open (stories also as a plain text file). Keys are checked on your computer, not by our website, so they'll keep working even if this website disappears. You'd keep the version you have; only new updates would stop.</p></details>
   </div>
 </section>
 </main>
@@ -217,7 +249,7 @@
 <footer>
   <div class="wrap">
     <span>© Hand-Down Drive · Made for families with too many photos and not enough albums</span>
-    <span><a href="account.html">Your keys</a> · <a href="#faq">Help</a> · <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a> · <a href="refunds.html">Refunds</a></span>
+    <span><a href="account.html">Your keys</a> · <a href="#faq">Help</a> · <a href="contact.html">Contact</a> · <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a> · <a href="refunds.html">Refunds &amp; shipping</a></span>
   </div>
 </footer>
 
@@ -225,28 +257,36 @@
   <form class="panel" id="buy-form" method="dialog">
     <button class="close" type="button" aria-label="Close" data-close>×</button>
     <span class="kicker" id="buy-tier">Family</span>
-    <h3 style="font-size:32px" id="buy-title">Almost yours</h3>
-    <p class="fine" id="buy-note">We'll email your product key to this address after payment. You can change it at checkout.</p>
+    <h3 class="dlg-title" id="buy-title">Where should we send your key?</h3>
     <label for="buy-email">Your email</label>
     <input id="buy-email" type="email" autocomplete="email" required>
-    <div style="margin-top:22px"><button class="btn" id="buy-go" type="submit">Continue to payment</button></div>
+    <p class="fine" id="buy-note"></p>
+    <p class="fine" id="buy-licence">One payment. You're buying a licence to use Hand-Down Drive (see the <a href="terms.html" target="_blank" rel="noopener">terms</a>). Full refund within 30 days.</p>
+    <div class="go"><button class="btn" id="buy-go" type="submit">Continue to payment</button></div>
     <p class="msg" id="buy-msg" role="status"></p>
   </form>
 </dialog>
 <dialog id="wait" aria-labelledby="wait-title">
   <form class="panel" id="wait-form" method="dialog">
     <button class="close" type="button" aria-label="Close" data-close-wait>×</button>
-    <span class="kicker" id="wait-want">Waitlist</span>
-    <h3 style="font-size:32px" id="wait-title">Be first to know</h3>
-    <p class="fine">We'll email you once, the day it's ready. Nothing else.</p>
-    <label for="wait-email">Your email</label>
-    <input id="wait-email" type="email" autocomplete="email" required maxlength="254">
-    <div class="hp" aria-hidden="true"><label for="wait-website">Leave this empty</label>
-      <input id="wait-website" type="text" tabindex="-1" autocomplete="off"></div>
-    <label class="consent"><input id="wait-consent" type="checkbox" required>
-      <span>Email me once when it's ready. I can ask to be removed any time (<a href="privacy.html">privacy</a>).</span></label>
-    <div style="margin-top:22px"><button class="btn" id="wait-go" type="submit">Join the waitlist</button></div>
-    <p class="msg" id="wait-msg" role="status"></p>
+    <span class="kicker" id="wait-want">Coming soon</span>
+    <h3 class="dlg-title" id="wait-title" tabindex="-1">We'll email you when it's ready</h3>
+    <div id="wait-ask">
+      <label for="wait-email">Your email</label>
+      <input id="wait-email" type="email" autocomplete="email" required maxlength="254">
+      <div class="hp" aria-hidden="true"><label for="wait-website">Leave this empty</label>
+        <input id="wait-website" type="text" tabindex="-1" autocomplete="off"></div>
+      <!-- the server keeps this sentence with the sign-up (waitlist.py CONSENT): change both together -->
+      <p class="fine" id="wait-consent">Email me once when it's ready. Nothing else; I can ask to be removed any time.</p>
+      <p class="fine"><a href="privacy.html" target="_blank" rel="noopener">Privacy</a></p>
+      <div class="go"><button class="btn" id="wait-go" type="submit">Email me when it's ready</button></div>
+      <p class="msg" id="wait-msg" role="status"></p>
+    </div>
+    <div id="wait-done" class="hidden">
+      <p id="wait-done-text"></p>
+      <div class="go"><button class="btn" type="button" data-close-wait>Done</button>
+        <button class="linkish" type="button" id="wait-again">Wrong address? Use another</button></div>
+    </div>
   </form>
 </dialog>
 <script src="analytics.js"></script>

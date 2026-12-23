@@ -16,7 +16,7 @@ window.licenceCardStatus = () => {
     return '';
   }
   if (st.level === 'licensed') return `${String(st.key.tier).replace(/^./, (c) => c.toUpperCase())} key`;
-  if (st.level === 'admin') return 'Everything unlocked';
+  if (st.level === 'admin') return st.key_problem ? 'Your key needs a look' : 'Everything unlocked';
   return 'Viewer (free)';
 };
 
@@ -36,7 +36,10 @@ async function saveKey(field, after) {
     const st = await apiRaw('/api/licence/key', { key: field.input.value });
     LIC.status = st;
     if (st.keys_on_sale && !st.unlocked) { field.say(st.key_problem || 'This key doesn\'t work.'); return; }
-    toast(st.level === 'licensed' ? 'Thank you! Your key is saved, and everything is unlocked on this computer.' : 'Key saved.');
+    toast(st.level !== 'licensed' ? 'Key saved.'
+      : st.key_on_drive ? 'Thank you! Your key is saved on this drive, so any computer you plug it into knows it.'
+        : st.drive_open ? 'Thank you! Your key is saved on this computer. It couldn\'t be saved on the drive.'
+          : 'Thank you! Your key is saved on this computer.');
     if (after) after(st);
   } catch (e) { field.say(e.message); }
 }
@@ -67,19 +70,22 @@ window.licencePanel = async (box) => {
     h('p', { class: 'licence-level licence-' + st.level }, h('b', {}, st.why)),
     st.level === 'licensed' ? null : h('p', { class: 'muted small' }, 'A key unlocks organizing: naming faces, tags, dates, duplicates, importing from phones, moving and hiding photos. '
       + 'Looking, searching, On this day and home videos are free for anyone with a copy of the drive.'),
-    h('p', { class: 'muted small' }, 'There\'s no account, and the key works without the internet. It stays on this computer, not on the drive, so copies you hand down carry the photos, not your key.'),
+    h('p', { class: 'muted small' }, 'There\'s no account, and the key works without the internet. It\'s kept on your drive and on this computer, so you enter it once. Copies you hand down carry the photos, not your key.'),
     k ? h('div', { class: 'licence-key' },
       h('div', {}, `${keyPlan(k)} · ${k.email}${k.role === 'family' && k.by ? ` (from ${k.by})` : ''} · since ${fmtDate(k.issued)}`),
-      h('div', { class: 'small muted' }, `You can use it on ${plural(k.pcs || 2, 'computer')}: paste the same key on each one.`)) : null,
+      h('div', { class: 'small muted' }, `You can use it on ${plural(k.pcs || 2, 'computer')}: plug in the drive, or paste the same key.`),
+      h('div', { class: 'small' }, st.key_on_drive ? '✓ Saved on this drive'
+        : st.drive_open ? ['Saved on this computer only. ', h('button', { class: 'link licence-to-drive', onclick: async () => { if (await keepOnDrive()) redraw(); } }, 'Keep it on this drive too')]
+          : 'Saved on this computer')) : null,
     st.key_problem ? h('p', { class: 'warn small' }, st.key_problem) : null,
     h('label', { class: 'small' }, st.has_key ? 'Replace the key' : 'Enter your key'),
     field,
     h('div', { class: 'row' },
       h('button', { class: 'primary', onclick: () => saveKey(field, redraw) }, 'Save key'),
-      st.has_key ? h('button', { onclick: () => removeKey(redraw) }, 'Remove key from this computer') : null,
+      st.has_key ? h('button', { onclick: () => removeKey(redraw) }, 'Remove key') : null,
       st.level === 'licensed' ? null : buyLink(st), lostLink(st)),
     // once keys are on sale this switch does nothing, and a buyer would take "the owner" for themselves
-    st.keys_on_sale && st.override !== 'on' ? null : h('details', { class: 'licence-admin', open: st.override === 'off' || null },
+    (st.keys_on_sale && st.override !== 'on') || st.level === 'licensed' ? null : h('details', { class: 'licence-admin', open: st.override === 'off' || null },
       h('summary', {}, 'For the owner'),
       h('p', { class: 'small muted' }, st.keys_on_sale
         ? 'This version checks keys. This switch no longer unlocks anything here.'
@@ -94,7 +100,9 @@ window.licencePanel = async (box) => {
 };
 
 function removeKey(after) {
-  modal('Remove the key from this computer?', h('p', {}, 'Organizing locks on this computer until you enter a key again. Everything you\'ve named, tagged and fixed stays. Your key is still in your email, and you can paste it back any time.'),
+  const st0 = LIC.status || {};
+  modal('Remove the key?', h('p', {}, (st0.key_on_drive ? 'It comes off this drive and this computer. ' : 'It comes off this computer. ')
+    + (st0.keys_on_sale ? 'Organizing locks until you enter a key again. ' : '') + 'Everything you\'ve named, tagged and fixed stays. Your key is still in your email, and you can paste it back any time.'),
     (close) => [h('button', { onclick: close }, 'Keep it'),
       h('button', { class: 'primary', onclick: async () => {
         const st = await guard(() => apiRaw('/api/licence/remove', {}));
@@ -104,6 +112,45 @@ function removeKey(after) {
         after();
       } }, 'Remove key')]);
 }
+
+async function keepOnDrive() {
+  const st = await guard(() => apiRaw('/api/licence/drive', {}));
+  if (!st) return false;
+  LIC.status = st;
+  toast('Your key is saved on this drive. Any computer you plug it into knows it.');
+  return true;
+}
+
+// Opening a drive that has no key on it: ask once each time the app opens, until there's one or they say to stop.
+const keyAsked = new Set();
+window.askForKey = async () => {
+  const id = S.lib && S.lib.id;
+  const off = `keyAsk.${id}`;
+  if (!id || keyAsked.has(id) || PREF.get(off, false)) return;
+  keyAsked.add(id);
+  const st = await licenceStatus();
+  if (!st) { keyAsked.delete(id); return; }
+  if (!st.ask) return;
+  const here = () => S.lib && S.lib.id === id;
+  while (here() && document.querySelector('.modal-bg, .viewer')) await new Promise((r) => setTimeout(r, 1000));  // one thing at a time
+  if (!here()) { keyAsked.delete(id); return; }
+  const never = (close) => h('button', { class: 'link', onclick: () => { PREF.set(off, true); close(); } }, 'Don\'t ask again');
+  if (st.ask === 'drive') {
+    modal('Keep your key on this drive?', h('p', {}, 'Your product key is saved on this computer only. Keep it on the drive too, and any computer you plug the drive into knows it.'),
+      (close) => [never(close), h('button', { onclick: close }, 'Not now'),
+        h('button', { class: 'primary', onclick: async () => { if (await keepOnDrive()) close(); } }, 'Keep it on the drive')], 'licence-ask');
+    return;
+  }
+  const field = keyField();
+  modal('Enter your product key', h('div', {},
+    st.key_problem ? h('p', { class: 'warn' }, st.key_problem) : null,
+    h('p', {}, 'Paste it once. It\'s kept on this drive, so any computer you plug the drive into knows it.'),
+    h('p', { class: 'muted small' }, st.keys_on_sale ? 'No key? You can still look, search and play for free.' : 'No key? Everything works without one for now.'),
+    field,
+    st.buy_url ? h('p', { class: 'row' }, buyLink(st), lostLink(st)) : null),
+  (close) => [never(close), h('button', { onclick: close }, 'Not now'),
+    h('button', { class: 'primary', onclick: () => saveKey(field, () => { close(); if (S.view === 'manage' && [null, 'licence'].includes(S.tool)) renderView(); }) }, 'Save key')], 'licence-ask');
+};
 
 // Something the Viewer can't do: ask for a key, then the family member tries again.
 let needingKey = false;

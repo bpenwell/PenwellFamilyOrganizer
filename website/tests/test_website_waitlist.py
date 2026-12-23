@@ -132,9 +132,9 @@ def test_export_csv(tmp_path, monkeypatch, capsys):
     out = tmp_path / "all.csv"
     waitlist_export.main(["--local", "-o", str(out)])
     rows = list(csv.reader(io.StringIO(out.read_text("utf-8"))))
-    assert rows == [["platform", "email", "joined", "consent", "wants"],
-                    ["Linux", "a@example.com", "1970-01-01 00:00", "ok", ""],
-                    ["iPhone and iPad", "b@example.com", "1970-01-02 00:00", "ok", "family + viewer"]]
+    assert rows == [["platform", "email", "joined", "consent", "wants", "ref"],
+                    ["Linux", "a@example.com", "1970-01-01 00:00", "ok", "", ""],
+                    ["iPhone and iPad", "b@example.com", "1970-01-02 00:00", "ok", "family + viewer", ""]]
     assert "2 on the waitlist" in capsys.readouterr().err
     waitlist_export.main(["--local", "--platform", "ios"])
     assert "b@example.com" in capsys.readouterr().out
@@ -178,3 +178,13 @@ def test_dynamo_store_pages_through_the_table():
     assert not s.join_waitlist({"platform": "mac", "email": "a@example.com", "joined_at": 4, "wants": ["personal"]})
     assert not s.join_waitlist({"platform": "mac", "email": "a@example.com", "joined_at": 5, "wants": ["family"]})
     assert s.waitlist()[1]["wants"] == ["family", "personal"] and s.waitlist()[1]["joined_at"] == 2
+
+
+def test_export_has_the_link_name_and_no_formulas():
+    import waitlist_export
+    out = io.StringIO()
+    waitlist_export.write_csv([{"platform": "mac", "email": "=HYPERLINK(1)@example.com", "ref": "facebook"},
+                               {"platform": "mac", "email": "ann@example.com", "ref": "+cmd"}], out)
+    rows = list(csv.DictReader(io.StringIO(out.getvalue())))
+    assert rows[0]["email"] == "'=HYPERLINK(1)@example.com" and rows[0]["ref"] == "facebook"
+    assert rows[1]["email"] == "ann@example.com" and rows[1]["ref"] == "'+cmd"

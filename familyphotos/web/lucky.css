@@ -14,7 +14,8 @@
   background: linear-gradient(180deg, rgba(0,0,0,.6), rgba(0,0,0,0)); pointer-events: none; }
 .lk-top > * { pointer-events: auto; }
 .lk-title { font-family: var(--serif, Georgia, serif); font-size: 19px; font-weight: 700; white-space: nowrap; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
-.lk-info { display: inline-block; margin-left: 6px; font-size: 13px; opacity: .75; cursor: help; font-family: system-ui, sans-serif; font-weight: 400; }
+.lucky .info-tip { color: #fff; border-color: rgba(255,255,255,.6); }
+.lucky .info-tip::after { background: #fbf5e8; color: #2a1c12; text-shadow: none; }
 .lk-filtbox { flex: 1; min-width: 0; }
 .lk-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .lucky select { background: rgba(255,255,255,.12); color: #fff; border: 1px solid rgba(255,255,255,.22); border-radius: 999px;
@@ -60,7 +61,6 @@ header.top .lucky-btn { white-space: nowrap; }
 
 /* A day from the past */
 .lk-dayhome { margin-top: 22px; }
-.lk-dayhome .lk-info { color: var(--muted); opacity: 1; }
 
 @media (max-width: 720px) {
   .lk-lbl, .lucky-word { display: none; }

@@ -37,7 +37,12 @@ def test_bucket_is_private_and_accounts_are_kept():
     t = make()
     t.has_resource_properties("AWS::S3::Bucket", {"PublicAccessBlockConfiguration": {
         "BlockPublicAcls": True, "BlockPublicPolicy": True, "IgnorePublicAcls": True, "RestrictPublicBuckets": True}})
-    t.has_resource("AWS::DynamoDB::GlobalTable", {"DeletionPolicy": "Retain"})
+    tables = t.find_resources("AWS::DynamoDB::GlobalTable").values()
+    assert len(tables) == 2
+    for table in tables:
+        replica = table["Properties"]["Replicas"][0]
+        assert table["DeletionPolicy"] == "Retain" and replica["DeletionProtectionEnabled"] is True
+        assert replica["PointInTimeRecoverySpecification"] == {"PointInTimeRecoveryEnabled": True}
 
 
 def test_api_route_and_origin_secret():
@@ -89,7 +94,7 @@ def test_domain_from_hosted_zone_makes_certificate_records_and_dkim():
         "Region": "us-east-1", "HostedZoneId": "Z0123456789ABCDEFGHIJ"})
     t.has_resource_properties("AWS::CloudFront::Distribution", {"DistributionConfig": Match.object_like(
         {"Aliases": ["handdowndrive.com", "www.handdowndrive.com"]})})
-    t.resource_count_is("AWS::Route53::RecordSet", 4 + 3)   # A + AAAA for both names, 3 DKIM CNAMEs
+    t.resource_count_is("AWS::Route53::RecordSet", 4 + 3 + 2)   # A + AAAA for both names, 3 DKIM CNAMEs, MAIL FROM MX + SPF
     t.has_resource_properties("AWS::SES::EmailIdentity", {"EmailIdentity": "handdowndrive.com"})
     t.has_resource_properties("AWS::Lambda::Function", {"Environment": {"Variables": Match.object_like({
         "KINSHELF_MAIL_FROM": "Hand-Down Drive <hello@handdowndrive.com>",
@@ -123,6 +128,16 @@ def test_waitlist_table():
     t.has_resource_properties("AWS::Lambda::Function", {"Environment": {"Variables": Match.object_like({
         "KINSHELF_WAITLIST_TABLE": Match.any_value()})}})
     t.has_output("WaitlistTableName", {})
+
+
+def test_the_numbers_page_can_count_the_waitlist_but_not_read_emails():
+    t = make()
+    said = [s for p in t.find_resources("AWS::IAM::Policy").values() for s in p["Properties"]["PolicyDocument"]["Statement"]
+            if s["Action"] == "dynamodb:Scan"]
+    assert len(said) == 1 and said[0]["Condition"] == {
+        "ForAllValues:StringEquals": {"dynamodb:Attributes": ["platform", "joined_at", "wants", "ref"]},
+        "StringEquals": {"dynamodb:Select": "SPECIFIC_ATTRIBUTES"}}
+    assert "numbers" not in __import__("handdowndrive_infra.site_stack", fromlist=["x"]).sitemap("https://k.example")
 
 
 def test_link_previews_get_the_full_address():
@@ -165,3 +180,67 @@ def test_cloud_tagging_settings_and_time():
 def test_replies_go_to_the_support_address():
     make(supportEmail="help@example.com").has_resource_properties("AWS::Lambda::Function", {
         "Environment": {"Variables": Match.object_like({"KINSHELF_REPLY_TO": "help@example.com"})}})
+
+
+OURS = {"domainName": "handdowndrive.com", "hostedZoneId": "Z0123456789ABCDEFGHIJ"}
+
+
+def test_trouble_is_emailed_and_stays_in_the_free_allowances():
+    t = make(alertEmail="alerts@example.com", **OURS)
+    t.has_resource_properties("AWS::SNS::Subscription", {"Protocol": "email", "Endpoint": "alerts@example.com"})
+    alarms = [a["Properties"] for a in t.find_resources("AWS::CloudWatch::Alarm").values()]
+    assert {a["MetricName"] for a in alarms} == {"Trouble", "Url5xxCount"}   # 10 alarms and 10 custom metrics are free
+    assert all(a["TreatMissingData"] == "notBreaching" and a["AlarmActions"] and a["Period"] >= 60 for a in alarms)
+    pattern = list(t.find_resources("AWS::Logs::MetricFilter").values())[0]["Properties"]["FilterPattern"]
+    for words in ("wasn't sent", "NOBODY WAS TOLD", "CHECKOUT FAILED", "Traceback"):
+        assert f'?"{words}"' in pattern
+    # both services may write to the topic (its own default policy is gone once SES gets one)
+    policy = list(t.find_resources("AWS::SNS::TopicPolicy").values())[0]["Properties"]["PolicyDocument"]["Statement"]
+    assert {p["Principal"]["Service"] for p in policy} == {"cloudwatch.amazonaws.com", "ses.amazonaws.com"}
+    # the deploy log is public and prints resource names: the address may not be in one
+    assert not any("example" in name.lower() for name in t.to_json()["Resources"])
+    t.resource_count_is("AWS::WAFv2::WebACL", 0)
+
+
+def test_the_words_the_alarm_looks_for_are_the_ones_the_site_logs():
+    backend = Path(__file__).resolve().parents[2] / "website" / "backend" / "kinshelf_web"
+    said = "".join(f.read_text("utf-8") for f in backend.glob("*.py"))
+    assert "wasn't sent" in said and "NOBODY WAS TOLD" in said and "traceback.print_exc()" in said
+
+
+def test_bounced_emails_reach_the_owner():
+    t = make(alertEmail="alerts@example.com", **OURS)
+    t.has_resource_properties("AWS::SES::EmailIdentity", {
+        "ConfigurationSetAttributes": Match.any_value(), "MailFromAttributes": {"MailFromDomain": "bounce.handdowndrive.com"}})
+    dest = list(t.find_resources("AWS::SES::ConfigurationSetEventDestination").values())[0]
+    assert set(dest["Properties"]["EventDestination"]["MatchingEventTypes"]) >= {"bounce", "complaint"}
+    assert any(d.startswith("AlertsPolicy") for d in dest["DependsOn"])   # SES tries the topic when it's set up
+    # sending with a default configuration set needs its own permission, in place before the domain uses it
+    identity = list(t.find_resources("AWS::SES::EmailIdentity").values())[0]
+    grant = t.to_json()["Resources"][identity["DependsOn"][0]]["Properties"]["PolicyDocument"]["Statement"][0]
+    assert grant["Action"] == "ses:SendEmail" and "configuration-set/" in json.dumps(grant["Resource"])
+
+
+def test_no_alarms_without_an_alert_email():
+    t = make(**OURS)
+    for kind in ("AWS::SNS::Topic", "AWS::CloudWatch::Alarm", "AWS::Logs::MetricFilter", "AWS::SES::ConfigurationSet"):
+        t.resource_count_is(kind, 0)
+
+
+def test_dmarc_only_in_our_own_zone_and_never_over_another():
+    def dmarc(t):
+        return [r["Properties"]["Create"] for r in t.find_resources("Custom::AWS").values()]
+    assert dmarc(make(mailDomain="example.com")) == []
+    [call] = dmarc(make(**OURS))
+    call = json.loads(call)
+    change = call["parameters"]["ChangeBatch"]["Changes"][0]
+    assert change["Action"] == "CREATE" and call["ignoreErrorCodesMatching"] == "InvalidChangeBatch"
+    assert change["ResourceRecordSet"]["ResourceRecords"] == [{"Value": '"v=DMARC1; p=none"'}]
+
+
+def test_the_api_gets_the_real_visitor_address():
+    t = make()
+    dist = list(t.find_resources("AWS::CloudFront::Distribution").values())[0]["Properties"]["DistributionConfig"]
+    assert [f["EventType"] for f in dist["CacheBehaviors"][0]["FunctionAssociations"]] == ["viewer-request"]
+    code = list(t.find_resources("AWS::CloudFront::Function").values())[0]["Properties"]["FunctionCode"]
+    assert "headers['x-viewer-ip'] = { value: event.viewer.ip }" in code

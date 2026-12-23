@@ -6,20 +6,22 @@ import subprocess
 import pytest
 from PIL import Image, ImageDraw
 
-from familyphotos import crop, datefix, drives, livephotos
+from familyphotos import crop, datefix, drives, lineage, livephotos
 from familyphotos.catalog import Library
 
+from .sample_drive import heic
 from .test_app import call, env, scan  # noqa: F401  (fixture and helpers)
 from .test_archive import _run
 from .test_manage import _start, _stop
 from .test_vault import PASS, _post, _wait
 
-pillow_heif = pytest.importorskip("pillow_heif")
 imageio_ffmpeg = pytest.importorskip("imageio_ffmpeg")
 FF = imageio_ffmpeg.get_ffmpeg_exe()
 
 
 def _heic(path, color, date="2022:05:01 10:00:00", fmt="HEIF"):
+    if fmt == "HEIF":
+        return heic(path, color, date)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     im = Image.new("RGB", (640, 480), color)
     d = ImageDraw.Draw(im)
@@ -94,8 +96,127 @@ def test_heic_is_read_previewed_and_croppable(base, phone):
 
     out = crop.apply(srv_mod.STATE.lib, r["id"], [0.1, 0.1, 0.9, 0.9])
     assert out["cropped"]
-    with Image.open(os.path.join(phone, "iPhone", "IMG_0001.HEIC")) as im:
-        assert im.format == "HEIF" and im.size == (out["width"], out["height"])
+    with Image.open(os.path.join(phone, "iPhone", "IMG_0001.jpg")) as im:
+        assert im.format == "JPEG" and im.size == (out["width"], out["height"]) == (512, 384)
+
+
+def _files(phone):
+    return sorted(os.listdir(os.path.join(phone, "iPhone")))
+
+
+def test_cropping_a_heic_saves_a_jpg_and_undo_brings_the_heic_back(base, phone):
+    P = os.path.join(phone, "iPhone")
+    lib, before = _lib(), _files(phone)
+    row = _rows(base)["iPhone/IMG_0001.HEIC"]
+    pid = row["id"]
+    orig = open(f"{P}/IMG_0001.HEIC", "rb").read()
+    clip = open(f"{P}/IMG_0001.MOV", "rb").read()
+    assert call(base, "/api/stories", {"target": "photo", "key": row["path"], "body": "The red one"})[0] == 200
+    lib.set_tag(pid, "People", "Alex", "user", 1.0, "ok")
+    lib.conn().commit()
+    assert json.loads(call(base, f"/api/photo/{pid}")[1])["crop_makes_jpg"] is True
+    st, body, _ = call(base, "/api/crop", {"id": pid, "box": [0.1, 0.1, 0.9, 0.9], "confirm": True})
+    r = json.loads(body)
+    assert st == 200 and r["filename"] == "IMG_0001.jpg", body
+
+    # same photo in the catalog, under its new name; the Live clip and edit file stay with it
+    d = json.loads(call(base, f"/api/photo/{pid}")[1])
+    assert (d["path"], d["ext"], d["live"], d["crop_makes_jpg"]) == ("iPhone/IMG_0001.jpg", ".jpg", True, False)
+    assert d["taken_at"] == row["taken_at"] and [s["body"] for s in d["stories"]] == ["The red one"]
+    assert any(t["name"] == "Alex" for t in d["tags"]) and d["last_crop"]
+    assert _files(phone) == sorted(set(before) - {"IMG_0001.HEIC"} | {"IMG_0001.jpg"})
+    with Image.open(f"{P}/IMG_0001.jpg") as im:  # the date, camera and place are in the JPG itself
+        ex = im.getexif()
+        assert ex[272] == "iPhone 14" and ex.get_ifd(0x8769)[36867] == "2022:05:01 10:00:00"
+        assert ex.get_ifd(0x8825)[2] == (44.0, 23.0, 15.0)
+    # the backup is the untouched HEIC, and lineage knows where the photo came from
+    assert open(os.path.join(lib.lib_dir, *r["backup"].split("/")), "rb").read() == orig
+    assert lineage.origin(lib, pid)["orig_path"] == "iPhone/IMG_0001.HEIC"
+    h = lineage.history(lib, pid)[-1]
+    assert (h["reason"], h["from_path"], h["to_path"]) == ("crop", "iPhone/IMG_0001.HEIC", "iPhone/IMG_0001.jpg")
+    assert h["content_key_after"] == _rows(base)["iPhone/IMG_0001.jpg"]["content_key"]
+    scan(lib)  # nothing is lost, new or found twice
+    rows = _rows(base)
+    assert rows["iPhone/IMG_0001.jpg"]["id"] == pid and rows["iPhone/IMG_0001.jpg"]["live"] == 1
+    assert "iPhone/IMG_0001.HEIC" not in rows and "iPhone/IMG_0001.MOV" not in rows
+
+    # a second change is undone first, then the HEIC itself comes back
+    assert call(base, "/api/rotate", {"id": pid, "turns": 1, "confirm": True})[0] == 200
+    assert call(base, "/api/crop/undo", {"id": pid})[0] == 200 and "IMG_0001.jpg" in _files(phone)
+    st, body, _ = call(base, "/api/crop/undo", {"id": pid})
+    assert st == 200 and json.loads(body)["filename"] == "IMG_0001.HEIC", body
+    assert _files(phone) == before
+    assert open(f"{P}/IMG_0001.HEIC", "rb").read() == orig and open(f"{P}/IMG_0001.MOV", "rb").read() == clip
+    row2 = _rows(base)["iPhone/IMG_0001.HEIC"]
+    assert row2["id"] == pid and row2["live"] == 1 and (row2["width"], row2["height"]) == (640, 480)
+    assert json.loads(call(base, f"/api/photo/{pid}")[1])["stories"]
+
+
+def test_a_cropped_heic_never_goes_over_another_file(base, phone):
+    """IMG_0002 is there twice, as HEIC and as JPG, and shares one clip."""
+    P = os.path.join(phone, "iPhone")
+    jpg = open(f"{P}/IMG_0002.JPG", "rb").read()
+    rows = _rows(base)
+    pid, twin = rows["iPhone/IMG_0002.HEIC"]["id"], rows["iPhone/IMG_0002.JPG"]["id"]
+    r = crop.apply(_lib(), pid, [0.1, 0.1, 0.9, 0.9])
+    assert r["filename"] == "IMG_0002 (1).jpg"
+    assert open(f"{P}/IMG_0002.JPG", "rb").read() == jpg
+    rows = {x["id"]: x for x in _rows(base).values()}
+    assert rows[twin]["live"] == 1 and rows[pid]["live"] == 0  # the clip stays with the copy that has its name
+    assert "IMG_0002.MOV" in _files(phone)
+    crop.undo(_lib(), pid)
+    rows = {x["id"]: x for x in _rows(base).values()}
+    assert rows[pid]["path"] == "iPhone/IMG_0002.HEIC" and rows[pid]["live"] == 1
+    # its old name was taken meanwhile: the original comes back beside that file, not over it
+    crop.apply(_lib(), pid, [0.1, 0.1, 0.9, 0.9])
+    with open(f"{P}/IMG_0002.HEIC", "wb") as f:
+        f.write(b"someone else's file")
+    assert crop.undo(_lib(), pid)["filename"] == "IMG_0002 (1).HEIC"
+    assert open(f"{P}/IMG_0002.HEIC", "rb").read() == b"someone else's file"
+
+
+def test_an_upright_heic_is_turned_and_keeps_its_colours(env):  # noqa: F811
+    P = os.path.join(env, "iPhone")
+    heic(f"{P}/IMG_0009.HEIC", "upright")
+    d = drives.list_drives()[0]
+    lib = Library.create(d["root"], os.path.join(d["root"], drives.LIB_DIR), "Test", d["volume_id"], "drive")
+    scan(lib)
+    r = lib.conn().execute("SELECT * FROM photos WHERE path='iPhone/IMG_0009.HEIC'").fetchone()
+    assert (r["width"], r["height"]) == (480, 640) and r["status"] == "ok"
+    out = crop.rotate(lib, r["id"], 1)  # red on top becomes red on the right
+    assert (out["width"], out["height"], out["filename"]) == (640, 480, "IMG_0009.jpg")
+    with Image.open(f"{P}/IMG_0009.jpg") as im:
+        assert im.size == (640, 480) and im.getexif().get(0x0112, 1) == 1 and im.info.get("icc_profile")
+        left, right = im.convert("RGB").getpixel((20, 240)), im.convert("RGB").getpixel((620, 240))
+        assert left[2] > 150 > left[0] and right[0] > 150 > right[2]
+
+
+def test_nothing_changes_when_the_heic_cant_be_taken_away(base, phone, monkeypatch):
+    before = _files(phone)
+    pid = _rows(base)["iPhone/IMG_0001.HEIC"]["id"]
+    real = os.remove
+
+    def held(p, *a, **k):
+        if str(p).endswith("IMG_0001.HEIC") and "backups" not in str(p):
+            raise PermissionError("in use")
+        return real(p, *a, **k)
+
+    monkeypatch.setattr(os, "remove", held)
+    with pytest.raises(crop.CantCrop):
+        crop.apply(_lib(), pid, [0.1, 0.1, 0.9, 0.9])
+    monkeypatch.undo()
+    assert _files(phone) == before and _rows(base)["iPhone/IMG_0001.HEIC"]["id"] == pid
+    assert crop.last_crop(_lib(), pid) is None
+
+
+def test_hiding_a_cropped_heic_leaves_no_backup_behind(base, phone):
+    pid = _rows(base)["iPhone/IMG_0001.HEIC"]["id"]
+    backup = os.path.join(_lib().lib_dir, *crop.apply(_lib(), pid, [0.1, 0.1, 0.9, 0.9])["backup"].split("/"))
+    assert os.path.isfile(backup)
+    assert _post(base, "/api/vault/setup", {"passcode": PASS})[0] == 200
+    assert _post(base, "/api/vault/hide", {"ids": [pid], "confirm": True})[0] == 200
+    assert _wait(base)["done"] == 1
+    assert not os.path.exists(backup) and "IMG_0001.jpg" not in _files(phone)
 
 
 def test_live_clip_is_part_of_the_photo(base, phone):

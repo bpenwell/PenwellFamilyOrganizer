@@ -1,5 +1,6 @@
 """The emails the site sends, as (subject, plain text). Readers aren't technical: every email says what to do
 next, in steps, with the names they'll see on screen in the app (Manage, More tools, Product key, Save key)."""
+import time
 
 
 def _keys_page(s, link):
@@ -28,9 +29,12 @@ def _how_to(s):
             "  1. Open Hand-Down Drive. When it offers the new version, click Update and restart.\n") if presale else \
         ("HOW TO USE IT\n"
          "  1. Open Hand-Down Drive on your Windows computer. Don't have it yet? It's a free download:\n"
-         f"     {_download(s)}\n")
+         f"     {_download(s)}\n"
+         "     Put the file on your photo drive and double-click it. If Windows says \"Windows protected your PC\", click\n"
+         "     More info, then Run anyway: it does that for new programs.\n")
     return head + ("  2. Click Manage, open More tools, and choose Product key.\n"
-                   "  3. Paste the key and click Save key. Naming faces, tags, dates and clean-up are unlocked.\n")
+                   "  3. Paste the key and click Save key. You can now name faces, add stories and\n"
+                   "     tags, fix dates and clean up.\n")
 
 
 def _refund_line(s):
@@ -74,11 +78,13 @@ All your keys are on your keys page:
 
 def invite(s, owner_email, key, link):
     return (f"{owner_email} sent you a Hand-Down Drive key", f"""{owner_email} bought Hand-Down Drive for the family and sent you a key of your own.
-It's paid for: there is nothing for you to buy or sign up for.
+It's already paid for. You don't need to buy anything or sign up.
 
 Hand-Down Drive shows the photos on the family drive by year, by person and by place, with search.
-It runs on your own computer. Anyone can look for free; your key also lets you organize your copy:
-name faces, add tags, fix dates and clean up duplicates.
+It runs on your own Windows computer. Anyone can look through the photos free, without a key. With your key
+you can also name faces, add stories and tags, fix dates and clean up duplicates, on your own copy.
+
+The key doesn't include any photos. For those, ask {owner_email} for a copy of the family drive.
 
 {_key_block(key)}
 {_how_to(s)}
@@ -101,10 +107,10 @@ It works for 7 days and is only for you. If you didn't ask for it, ignore this e
 def refunded(s, tier, drive=None):
     what = " and ".join(x for x in (f"Hand-Down Drive {tier['name']}" if tier else "",
                                     f"the {drive['name']}" if drive else "") if x)
-    keys = ("\nThe key from that order no longer unlocks organizing"
+    keys = ("\nThe key from that order no longer works"
             + (", and neither do the family keys that came with it" if tier["invites"] else "") + ".\n"
-            "You can still look, search and play videos for free, and nothing on your drive changes:\n"
-            "the names, tags and fixes you made stay.\n") if tier else ""
+            "You can still look through your photos, search and play videos free, and nothing on your drive\n"
+            "changes: the names, stories, tags and fixes you made stay.\n") if tier else ""
     if drive:
         keys += ("\nSending the drive back? Copy your photos off it first: we wipe every drive that comes back.\n")
     return (f"Your {what} refund".replace("Your the ", "Your "), f"""Your payment for {what} was refunded in full.
@@ -127,18 +133,23 @@ def _address(order):
     return "\n".join("  " + x for x in lines if x) or "  (the address you gave when you paid)"
 
 
+def _model(drive):
+    return f" ({drive['model']}, model {drive['model_number']})" if drive.get("model") else ""
+
+
 def drive_ordered(s, drive, tier, order):
     ships = (s.tiers.get("drives") or {}).get("ships_in", "It ships in a few business days")
-    key = (f"\nYour Hand-Down Drive {tier['name']} key comes in its own email. Keep it: the drive works\n"
-           "without it (looking is free), and the key switches on Organize.\n") if tier else \
-        ("\nThe free Viewer is on it: browse, search and play, no key needed. Want to organize too\n"
-         f"(name faces, tag, fix dates)? A key is at {s.site_url}/#pricing\n")
-    return (f"Your Hand-Down Drive {drive['name']} is being set up", f"""Thank you! We're setting up your {drive['name']}.
+    key = (f"\nYour Hand-Down Drive {tier['name']} key comes in its own email. Keep that email. You can look\n"
+           "through your photos without the key, and you need it to name faces, add stories and clean up.\n") if tier else \
+        ("\nHand-Down Drive is on it. Without a key you can look through your photos, search and play\n"
+         f"videos. To name faces, add stories or fix dates, buy a key: {s.site_url}/#pricing\n")
+    return (f"Your Hand-Down Drive {drive['name']} is being set up", f"""Thank you! We're setting up your {drive['name']}{_model(drive)}.
 
 We put the newest Hand-Down Drive on it, check the drive, and ship it to:
 {_address(order)}
 
-{ships}. We'll email you the tracking number.
+{ships}. We'll email you the tracking number. If it can't leave on time,
+we'll email you a new date, and you can wait or cancel for a full refund.
 {key}
 When it arrives:
   1. Plug it into a Windows 10 or 11 computer.
@@ -147,22 +158,50 @@ When it arrives:
   3. Copy your photos onto it. Already use Hand-Down Drive on another drive? Open that one, click Manage,
      then Hand down a copy, and choose the new drive: every name, tag and story goes with it.
 
+Not right for your family? You have 30 days after it arrives to send it back:
+{s.site_url}/refunds.html#returns
+
 Order {order['id']}. Questions? To reach us, {_contact(s)}.
 """)
+
+
+def ship_by(paid_at, days=5):
+    """The last day a drive may leave: `days` weekdays after payment (tiers.json "ships_in" says 3 to 5)."""
+    t = paid_at
+    while days:
+        t += 86400
+        days -= time.gmtime(t).tm_wday < 5
+    return time.strftime("%A, %B %d", time.gmtime(t)).replace(" 0", " ")
 
 
 def drive_to_ship(s, drive, tier, order):
     return (f"Drive order to ship: {drive['name']}{' + ' + tier['name'] if tier else ''}", f"""A paid drive order is waiting to be set up and shipped.
 
 Order:    {order['id']}
-Drive:    {drive['name']} ({drive['capacity']})
+Drive:    {drive['name']}{_model(drive)}
 Key:      {tier['name'] + ' (emailed to the buyer)' if tier else 'none (free Viewer only)'}
 Paid:     {_money(s, order.get('amount_paid') or order.get('amount') or 0)}
 Buyer:    {order['email']}
+Ship by:  {ship_by(order.get('claimed_at') or time.time())}
 Ship to:
 {_address(order)}
 
+Can't make that day? Before it passes, email the buyer a new date and offer to cancel for a full refund
+(ready-made text: website/PRODUCTION.md, Drives).
+
 Set up: put the latest HandDownDrive.exe at the top of the drive (see website/PRODUCTION.md, Drives).
+""")
+
+
+def drive_hold(s, drive, order):
+    return (f"HOLD: {drive['name']} order is disputed", f"""The buyer's bank is disputing this payment. Please don't ship the drive until it's settled.
+
+Order:    {order['id']}
+Drive:    {drive['name']}
+Buyer:    {order['email']}
+
+Answer the dispute in Stripe (Payments, Disputes) before its deadline. If you win, ship the drive. If you lose, the site
+stops the key and sends you a DON'T SHIP email.
 """)
 
 
@@ -173,5 +212,5 @@ Order:    {order['id']}
 Drive:    {drive['name']}
 Buyer:    {order['email']}
 
-If it hasn't left yet, don't send it. If it's on its way, the refund policy asks the buyer to send it back.
+If it hasn't left yet, don't send it. If it's on its way or there already, email the buyer the address to send it back to.
 """)

@@ -55,3 +55,10 @@ altogether and keeps it only in encrypted form.
   of the drive (what the family does) never carries those, but a sector-by-sector disk image could.
 * The file names in older undo files under `_PhotoLibrary/plans/` are left as they are.
 * Forget the passcode and lose the recovery code, and the hidden photos are gone for good.
+
+## Spare copies of the library file
+
+The app saves a spare copy of the names, tags and dates about once a day (`snapshots.py`), on the drive and on the
+computer. Hiding a photo wipes all of them; a copy on a computer that wasn't there at the time is wiped the next time the
+drive is opened on it, and is never offered for repair. A damaged library file that was set aside is sealed into the vault
+(`Vault/kept/`) by the next hide.

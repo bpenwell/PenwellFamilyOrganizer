@@ -12,6 +12,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from datetime import datetime
 
 from . import diag, jobs, livephotos, metadata
@@ -96,13 +97,14 @@ class ScanJob:
         self.errors = 0
         self.moved = 0
         self.current = ""
+        self.recent: deque = deque(maxlen=8)  # the last photos read, for the scan page to show (newest last)
         self.started = time.time()
         self.finished: float | None = None
         self.message = ""
         self._cancel = threading.Event()
         self.workers = max(2, min(8, (os.cpu_count() or 4)))
         self.ctl = jobs.Job("scan", "Scanning the drive", stop=self._cancel, threads=self.workers, unit="files")
-        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread = threading.Thread(target=self._work, daemon=True)
         self.live_paths: set[str] = set()  # photos with an iPhone Live clip beside them (livephotos.py)
         self.clip_paths: set[str] = set()  # those clips: part of their photo, not videos of their own
         self.after = None  # called with the library when a scan finishes well (the app checks new photos for faces)
@@ -121,7 +123,7 @@ class ScanJob:
             "state": self.state, "found": self.found, "done": self.done, "new": self.new,
             "updated": self.updated, "errors": self.errors, "current": self.current,
             "elapsed": round((self.finished or time.time()) - self.started, 1), "message": self.message,
-            "error_id": getattr(self, "error_id", None),
+            "error_id": getattr(self, "error_id", None), "recent": list(self.recent),
         }
 
     # ---- walking
@@ -158,6 +160,11 @@ class ScanJob:
                     elif e.is_file(follow_symlinks=False):
                         if name_l in SKIP_FILES or name_l.startswith("._"):
                             continue
+                        if not rel_dir and name_l == "start here.txt":  # the note on a handed-down copy
+                            from .clone import is_start_here
+
+                            if is_start_here(e.path):
+                                continue
                         if e.name in clips:  # a Live Photo's clip goes with its photo
                             self.clip_paths.add(rel)
                             continue
@@ -170,6 +177,12 @@ class ScanJob:
                         yield rel, e.path, st.st_size, st.st_mtime
                 except OSError:
                     continue
+
+    def _work(self) -> None:
+        try:
+            self._run()
+        finally:
+            self.lib.close()  # this thread's connection: an open file keeps the drive busy
 
     def _run(self) -> None:
         lib = self.lib
@@ -260,7 +273,7 @@ class ScanJob:
                     break
                 rel, abs_path, size, mtime = item
                 self.current = rel
-                self._save(rel, size, mtime, info, rel in known)
+                pid = self._save(rel, size, mtime, info, rel in known)
                 if info.get("tile"):
                     tile_batch.append((info["thumb"], info["tile"]))
                     if len(tile_batch) >= 200:
@@ -271,6 +284,9 @@ class ScanJob:
                 # commit after every file: until it does, the scan holds the catalog's write lock and family edits
                 # wait, also while the scan is paused or waits for the drive
                 c.commit()
+                if info["kind"] == "photo" and info["thumb"]:
+                    sure = info["taken_at"] and info["date_source"] not in metadata.UNCERTAIN_SOURCES
+                    self.recent.append({"id": pid, "thumb": info["thumb"], "year": int(info["taken_at"][:4]) if sure else None})
             c.commit()
             tiles.put_many(tile_batch)
             if self._cancel.is_set():
@@ -408,7 +424,7 @@ class ScanJob:
         c.commit()
         return remaining
 
-    def _save(self, rel: str, size: int, mtime: float, info: dict, existed: bool) -> None:
+    def _save(self, rel: str, size: int, mtime: float, info: dict, existed: bool) -> int:
         c = self.lib.conn()
         folder, filename = (rel.rsplit("/", 1) if "/" in rel else ("", rel))
         ext = os.path.splitext(filename)[1].lower()
@@ -457,6 +473,7 @@ class ScanJob:
             self.new += 1
         for grp, name in info["tags"]:
             self.lib.set_tag(pid, grp, name, source="file")
+        return pid
 
 
 def split_into_events(rows) -> list[list]:

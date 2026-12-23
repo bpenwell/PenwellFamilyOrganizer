@@ -11,7 +11,7 @@ from .test_ui_phones import page  # noqa: F401  (fixture)
 from .test_ui_phones_edges import _photos
 
 SHOTS = os.environ.get("PHONE_SHOTS")
-PHONE_SETUP = ("h1", "#pick", "#ls-card", "#ls-or", "#opt-tip", "#batch-tip", "#tips-again", "#years-count", "#tips-ios", "#pickfail")
+PHONE_SETUP = ("h1", "#pick", "#ls-card", "#pickfail")
 
 
 def shot(pg, name):
@@ -61,8 +61,9 @@ def test_phone_shows_only_its_step_and_hears_cancel(pair):
     page.wait_for_timeout(2000)
     assert page.locator(".ph-qr").is_visible()
     with phone.expect_file_chooser():
+        phone.click("#fallback summary")
         phone.click("#pick")
-    only_the_step(phone, "Step 1 of 5")
+    only_the_step(phone, "Step 2 of 5")
     phone.evaluate("() => { pickOpened -= 30000; }")
     only_the_step(phone, "Step 2 of 5")
     shot(phone, "phone-preparing")
@@ -91,7 +92,7 @@ def test_closing_the_picker_after_the_copies_question_starts_over(pair, tmp_path
         phone.click("#copies-again")
     phone.evaluate("() => document.getElementById('file').dispatchEvent(new Event('cancel'))")
     phone.wait_for_selector("#pick:visible")
-    assert phone.locator("#pick").inner_text() == "Choose photos and videos" and phone.is_visible("#years")
+    assert phone.locator("#pick").inner_text() == "Choose photos and videos"
     page.wait_for_selector(".ph-qr:visible")
 
 
@@ -106,28 +107,10 @@ def test_a_stopped_phone_hears_cancel(pair):
     assert not phone.is_visible("#retry")
 
 
-def test_whole_years_are_a_workflow_too(pair):
-    page, phone, rx = pair  # noqa: F811
-    rx.add_count(2020, 3)
-    rx.pick_years([2020])
-    page.wait_for_selector(".ph-phone[data-phase=preparing] :text('years 2020')", timeout=8000)
-    assert not page.locator(".ph-qr").is_visible()
-    rx.shortcut_job("iPhone")
-    rx._plan_step("sent", "IMG_1.HEIC")
-    only_the_step(phone, "Step 3 of 5")
-    assert "Sending 2 of 3" in phone.locator("#years-body").inner_text()
-    shot(phone, "phone-years")
-    page.wait_for_selector(".ph-phone[data-phase=sending]")
-    page.click(".ph-cancel")
-    phone.wait_for_selector("#fin-title:text('Stopped: 1 of 3 sent')", timeout=10000)
-    assert "cancelled on the computer" in phone.locator("#fin-line").inner_text()
-
-
-def test_a_sending_phone_comes_before_the_cable_page(pair):
+def test_a_sending_phone_comes_before_the_card(pair):
     page, phone, rx = pair  # noqa: F811
     say(rx, "cancelled")  # the code was scanned
-    page.click(".ph-other summary")
-    page.click(".ph-choice[data-mode=cable]")
+    page.click(".ph-found button")
     page.wait_for_selector(".ph-go", timeout=15000)
     say(rx, "sending", total=5, sent=1)
     page.wait_for_selector(".ph-phone[data-phase=sending]", timeout=10000)
@@ -155,7 +138,7 @@ def test_turned_off_with_nothing_received_shows_no_dead_code(pair):
     page.wait_for_selector(".ph-phone[data-phase=preparing]")
     rx.stop("idle")
     page.wait_for_selector(".ph-off", timeout=8000)
-    assert page.locator(".ph-qr").count() == 0 and page.locator(".ph-flow").count() == 0
+    assert page.locator(".ph-qr").count() == 0 and page.locator(".ph-flow li.now").inner_text().endswith("Connect the phone")
     page.click(".ph-off button")
     page.wait_for_selector(".ph-qr:visible")
 

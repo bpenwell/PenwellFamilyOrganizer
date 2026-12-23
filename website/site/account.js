@@ -11,10 +11,15 @@ async function api(path, body) {
   const opts = { headers: { "Content-Type": "application/json" } };
   if (token) opts.headers.Authorization = "Bearer " + token;
   if (body !== undefined) { opts.method = "POST"; opts.body = JSON.stringify(body); }
-  const r = await fetch("/api/" + path, opts);
-  const data = await r.json().catch(() => ({}));
+  let r;
+  try { r = await fetch("/api/" + path, opts); }
+  catch (e) { throw Object.assign(new Error("We couldn't reach our website. Check your internet connection and try again."), { retry: true }); }
+  const data = await r.json().catch(() => null);
   if (r.status === 401 && path !== "session") close("Your page timed out. Ask for a new link below.");
-  if (!r.ok) throw new Error(data.error || "Something went wrong on our side. Please try again in a minute.");
+  if (!r.ok || !data) {   // no answer we can read: an error page from in front of our server
+    throw Object.assign(new Error((data && data.error) || "Something went wrong on our side. Please try again in a minute."),
+      { retry: !data || r.status >= 500 });
+  }
   return data;
 }
 
@@ -44,7 +49,7 @@ async function copyKey(box) {
 function render(a) {
   show("acct");
   const owner = a.role === "owner";
-  $("#ac-plan").textContent = a.plan ? `Hand-Down Drive ${a.plan.name}` : "No plan";
+  $("#ac-plan").textContent = a.plan ? `Hand-Down Drive ${a.plan.name}` : "No key on this email";
   $("#ac-hello").textContent = owner ? "Your Hand-Down Drive keys" : "Your key from the family";
   $("#ac-who").textContent = owner
     ? `For ${a.email}. Each key works on ${a.plan ? a.plan.pcs : 2} of your computers.`
@@ -52,7 +57,6 @@ function render(a) {
   const keys = a.keys.filter((k) => !k.revoked);
   $("#ac-presale").classList.toggle("hidden", !a.presale || !keys.length);
   $("#ac-how").classList.toggle("hidden", !keys.length);
-  if (a.download_url) $("#ac-download").href = a.download_url;
   $("#ac-keys").innerHTML = keys.length ? keys.map((k, i) => `
       <p class="label">${esc(k.tier)} key · ${esc(niceDate(k.issued))}</p>
       <div class="keybox" id="key-${i}" tabindex="0" role="textbox" aria-readonly="true" aria-label="Your ${esc(k.tier)} key">${esc(k.key)}</div>
@@ -120,20 +124,29 @@ $("#signout-all").addEventListener("click", async () => {
   close("Signed out everywhere. Ask for a new link any time.", "good");
 });
 
-async function open() {
-  const link = new URLSearchParams(location.hash.slice(1)).get("link");
+// The keys page couldn't be read this time (offline, or our side): offer the same again, keeping the emailed link.
+function offerRetry(err, link) {
+  if (!err.retry) return;
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "linkish"; b.textContent = "Try again";
+  b.addEventListener("click", () => { say($("#ask-expired"), "Opening your keys…"); open(link); });
+  $("#ask-expired").append(" ", b);
+}
+
+async function open(again) {
+  const link = again || new URLSearchParams(location.hash.slice(1)).get("link");
   if (link) {
     history.replaceState(null, "", location.pathname);   // keep the link out of history and bookmarks
     try {
       const d = await api("session", { link });
       token = d.token; sessionStorage.setItem("handdowndrive-token", token);
       render(d.account);
-    } catch (err) { close(err.message); }
+    } catch (err) { close(err.message); offerRetry(err, link); }
     return;
   }
   if (!token) { show("ask"); return; }
   try { render(await api("account")); }
-  catch (e) { if (token) { show("ask"); say($("#ask-expired"), e.message, "bad"); } }   // no session left: api() already said why
+  catch (e) { if (token) { show("ask"); say($("#ask-expired"), e.message, "bad"); offerRetry(e); } }   // no session left: api() already said why
 }
 open();
 // a second emailed link pasted into this same tab only changes the #part, which doesn't reload the page

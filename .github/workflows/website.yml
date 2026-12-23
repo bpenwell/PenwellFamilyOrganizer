@@ -42,6 +42,8 @@ jobs:
         run: npx -y aws-cdk@${{ env.CDK_VERSION }} synth --quiet
       - name: Go-live checklist (informational)
         run: python website/preflight.py || true
+      - name: If this puts the site on sale, is everything ready?
+        run: python website/open_sales_check.py --if-open
 
   diff:
     name: What a merge would change (cdk diff)
@@ -110,15 +112,11 @@ jobs:
         working-directory: infra
         run: |
           site=$(python -c "import json; print(json.load(open('cdk-outputs.json'))['HandDownDriveSite']['SiteUrlOut'])")
-          for i in 1 2 3 4 5 6 7 8 9 10; do
-            if curl -fsS "$site/" -o /dev/null && curl -fsS "$site/api/tiers" | grep -q '"tiers"'; then
-              echo "Live: $site" | tee -a "$GITHUB_STEP_SUMMARY"
-              code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$site/api/checkout")
-              echo "Checkout answers $code (403: waitlist only, 400: on sale)" | tee -a "$GITHUB_STEP_SUMMARY"
-              # the public half of the key pair: what PUBLIC_KEY_HEX in familyphotos/licensing.py has to be
-              curl -s "$site/api/licences/public-key" | tee -a "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-            sleep 30   # CloudFront takes a few minutes the first time
-          done
-          echo "::warning::$site didn't answer yet. If /api fails, run python3 infra/deploy.py check (DEPLOY-SETUP.md)."
+          # up to 5 minutes: CloudFront takes a few the first time. No answer by then: the deploy is red
+          python ../website/health_check.py "$site" --tries 10 --wait 30 | tee -a "$GITHUB_STEP_SUMMARY"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$site/api/checkout")
+          echo "Checkout answers $code (403: waitlist only, 400: on sale)" | tee -a "$GITHUB_STEP_SUMMARY"
+          # the public half of the key pair: what PUBLIC_KEY_HEX in familyphotos/licensing.py has to be
+          curl -s "$site/api/licences/public-key" | tee -a "$GITHUB_STEP_SUMMARY"
+          python ../website/open_sales_check.py | tee -a "$GITHUB_STEP_SUMMARY" || true
+        shell: bash   # with pipefail, so a failed check isn't hidden by tee

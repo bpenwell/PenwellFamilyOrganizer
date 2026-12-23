@@ -710,7 +710,7 @@ class FaceJob:
         self.ctl = _FaceCtl(lib.db_path, stop=self._cancel)
         if start_paused:
             self.ctl.pause()
-        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread = threading.Thread(target=self._work, daemon=True)
 
     def start(self) -> "FaceJob":
         if not self.refresh_only:  # a quick refresh isn't something to carry on after a restart
@@ -745,6 +745,12 @@ class FaceJob:
             " AND (s.photo_id IS NULL OR COALESCE(s.quick_hash,'') != COALESCE(p.quick_hash,''))"
             " ORDER BY p.taken_at DESC"
         ).fetchall()
+
+    def _work(self) -> None:
+        try:
+            self._run()
+        finally:
+            self.lib.close()  # this thread's connection: an open file keeps the drive busy
 
     def _run(self) -> None:
         lib = self.lib

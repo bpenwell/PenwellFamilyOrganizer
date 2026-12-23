@@ -5,6 +5,9 @@ One DynamoDB table, keys pk/sk:
   ORDER#<id>    / ORDER     a checkout: pending, then fulfilled once (the webhook can arrive twice)
   LICENCES      / REVOKED   ids of licence keys the family took back (a string set)
   AIUSE#<id>    / <YYYY-MM> cloud tagging requests one licence key made that month (a number)
+  STATS         / <day>     how many visits, price list views... that day (numbers.py): totals only, nobody's details
+  NOTES         / <id>      lines the owner logged on the numbers page
+  ONCE          / <name>    when something that may only happen now and then last happened
 An owner keeps its member emails in a list on its own item (at most a handful), so no index is needed.
 Each person's licence keys (a handful at most) are a list on their own item.
 
@@ -15,13 +18,24 @@ import copy
 import json
 import os
 import threading
+import time
 from pathlib import Path
+
+
+# all the numbers page may read of an order or a sign-up: no email, name, address or key
+ORDER_FACTS = ("status", "tier", "drive", "amount", "amount_paid", "tax", "created_at", "paid_at", "ship_status", "ref", "live")
+WAITLIST_FACTS = ("platform", "joined_at", "wants", "ref")
+
+
+def _only(row, names):
+    return {k: row[k] for k in names if row.get(k) is not None}
 
 
 class Store:
     def get_user(self, email): raise NotImplementedError
     def create_user(self, user): raise NotImplementedError      # False if it exists
     def put_user(self, user): raise NotImplementedError
+    def set_link_sent(self, email, at): raise NotImplementedError
     def delete_user(self, email): raise NotImplementedError
     def get_order(self, order_id): raise NotImplementedError
     def put_order(self, order): raise NotImplementedError
@@ -31,6 +45,15 @@ class Store:
     def join_waitlist(self, entry): raise NotImplementedError    # {platform, email, wants, ...}: False if already on it (new wants are added)
     def waitlist(self, platform=None): raise NotImplementedError  # entries, oldest first
     def add_ai_usage(self, licence_id, month, n=1): raise NotImplementedError  # -> that month's new total
+    # the owner's numbers page (numbers.py)
+    def add_stats(self, day, event, ref, max_refs): raise NotImplementedError   # one more `event`, and `ref:<ref>`
+    def stats(self, since): raise NotImplementedError            # {day: {event: count}}
+    def add_note(self, note): raise NotImplementedError          # {id, at, kind, cents?}
+    def delete_note(self, note_id): raise NotImplementedError
+    def notes(self): raise NotImplementedError                   # newest first
+    def once_every(self, name, seconds): raise NotImplementedError   # True at most once in that time
+    def order_facts(self): raise NotImplementedError             # (orders cut down to ORDER_FACTS, family keys in use)
+    def waitlist_facts(self): raise NotImplementedError          # waitlist rows cut down to WAITLIST_FACTS
 
 
 class MemoryStore(Store):
@@ -39,6 +62,7 @@ class MemoryStore(Store):
         self.users, self.orders, self._revoked = {}, {}, set()
         self._waitlist = {}   # "platform email" -> entry
         self.ai_usage = {}    # "licence id month" -> requests
+        self._stats, self._notes, self._once = {}, {}, {}
 
     def _saved(self):
         pass
@@ -67,6 +91,12 @@ class MemoryStore(Store):
             self.users[user["email"]] = copy.deepcopy(user)
             self._saved()
 
+    def set_link_sent(self, email, at):
+        with self._lock:
+            if email in self.users:
+                self.users[email]["link_sent"] = at
+                self._saved()
+
     def delete_user(self, email):
         with self._lock:
             self.users.pop(email, None)
@@ -86,7 +116,7 @@ class MemoryStore(Store):
             o = self.orders.get(order_id)
             if not o or o.get("status") != "pending":
                 return False
-            o["status"] = "fulfilled"
+            o.update(status="fulfilled", claimed_at=int(time.time()))
             self._saved()
             return True
 
@@ -117,6 +147,51 @@ class MemoryStore(Store):
             rows = [copy.deepcopy(e) for e in self._waitlist.values() if platform in (None, e["platform"])]
         return sorted(rows, key=lambda e: (e.get("joined_at", 0), e["platform"], e["email"]))
 
+    def add_stats(self, day, event, ref, max_refs):
+        with self._lock:
+            counts = self._stats.setdefault(day, {})
+            counts[event] = counts.get(event, 0) + 1
+            k = f"ref:{ref}"
+            if ref and (k in counts or sum(c.startswith("ref:") for c in counts) < max_refs):
+                counts[k] = counts.get(k, 0) + 1
+            self._saved()
+
+    def stats(self, since):
+        with self._lock:
+            return {d: dict(c) for d, c in self._stats.items() if d >= since}
+
+    def add_note(self, note):
+        with self._lock:
+            self._notes[note["id"]] = dict(note)
+            self._saved()
+
+    def delete_note(self, note_id):
+        with self._lock:
+            self._notes.pop(note_id, None)
+            self._saved()
+
+    def notes(self):
+        with self._lock:
+            return [dict(self._notes[k]) for k in sorted(self._notes, reverse=True)]
+
+    def once_every(self, name, seconds):
+        with self._lock:
+            now = int(time.time())
+            if self._once.get(name, 0) + seconds > now:
+                return False
+            self._once[name] = now
+            self._saved()
+            return True
+
+    def order_facts(self):
+        with self._lock:
+            return ([_only(o, ORDER_FACTS) for o in self.orders.values() if o.get("status") != "link"],
+                    sum(u.get("role") == "member" for u in self.users.values()))
+
+    def waitlist_facts(self):
+        with self._lock:
+            return [_only(e, WAITLIST_FACTS) for e in self._waitlist.values()]
+
 
 class FileStore(MemoryStore):
     """MemoryStore saved to one JSON file, for the local dev server."""
@@ -130,6 +205,7 @@ class FileStore(MemoryStore):
             self._revoked = set(data.get("revoked", []))
             self._waitlist = {f"{e['platform']} {e['email']}": e for e in data.get("waitlist", [])}
             self.ai_usage = data.get("ai_usage", {})
+            self._stats, self._notes, self._once = (data.get(k, {}) for k in ("stats", "notes", "once"))
 
     def _saved(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -137,7 +213,8 @@ class FileStore(MemoryStore):
         tmp.write_text(json.dumps({"users": self.users, "orders": self.orders,
                                    "revoked": sorted(self._revoked),
                                    "waitlist": list(self._waitlist.values()),
-                                   "ai_usage": self.ai_usage}, indent=1), "utf-8")
+                                   "ai_usage": self.ai_usage, "stats": self._stats,
+                                   "notes": self._notes, "once": self._once}, indent=1), "utf-8")
         os.replace(tmp, self.path)
 
 
@@ -160,7 +237,7 @@ class DynamoStore(Store):
                                      else int(d) if d == int(d) else float(d)))
 
     def get_user(self, email):
-        return self._plain(self.table.get_item(Key={"pk": f"USER#{email}", "sk": "ACCOUNT"}).get("Item"))
+        return self._plain(self.table.get_item(Key={"pk": f"USER#{email}", "sk": "ACCOUNT"}, ConsistentRead=True).get("Item"))
 
     def create_user(self, user):
         from botocore.exceptions import ClientError
@@ -176,11 +253,20 @@ class DynamoStore(Store):
     def put_user(self, user):
         self.table.put_item(Item={"pk": f"USER#{user['email']}", "sk": "ACCOUNT", **user})
 
+    def set_link_sent(self, email, at):
+        from botocore.exceptions import ClientError
+        try:   # only this one value: a purchase saved a moment ago must not be written over
+            self.table.update_item(Key={"pk": f"USER#{email}", "sk": "ACCOUNT"}, UpdateExpression="SET link_sent = :t",
+                                   ConditionExpression="attribute_exists(pk)", ExpressionAttributeValues={":t": at})
+        except ClientError as e:
+            if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                raise
+
     def delete_user(self, email):
         self.table.delete_item(Key={"pk": f"USER#{email}", "sk": "ACCOUNT"})
 
     def get_order(self, order_id):
-        return self._plain(self.table.get_item(Key={"pk": f"ORDER#{order_id}", "sk": "ORDER"}).get("Item"))
+        return self._plain(self.table.get_item(Key={"pk": f"ORDER#{order_id}", "sk": "ORDER"}, ConsistentRead=True).get("Item"))
 
     def put_order(self, order):
         self.table.put_item(Item={"pk": f"ORDER#{order['id']}", "sk": "ORDER", **order})
@@ -189,10 +275,10 @@ class DynamoStore(Store):
         from botocore.exceptions import ClientError
         try:
             self.table.update_item(Key={"pk": f"ORDER#{order_id}", "sk": "ORDER"},
-                                   UpdateExpression="SET #s = :f",
+                                   UpdateExpression="SET #s = :f, claimed_at = :t",
                                    ConditionExpression="#s = :p",
                                    ExpressionAttributeNames={"#s": "status"},
-                                   ExpressionAttributeValues={":f": "fulfilled", ":p": "pending"})
+                                   ExpressionAttributeValues={":f": "fulfilled", ":p": "pending", ":t": int(time.time())})
             return True
         except ClientError as e:
             if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
@@ -204,7 +290,7 @@ class DynamoStore(Store):
                                ExpressionAttributeValues={":i": {licence_id}})
 
     def revoked(self):
-        item = self.table.get_item(Key={"pk": "LICENCES", "sk": "REVOKED"}).get("Item") or {}
+        item = self.table.get_item(Key={"pk": "LICENCES", "sk": "REVOKED"}, ConsistentRead=True).get("Item") or {}
         return sorted(item.get("ids", set()))
 
     def add_ai_usage(self, licence_id, month, n=1):
@@ -246,6 +332,80 @@ class DynamoStore(Store):
                 break
             kw["ExclusiveStartKey"] = page["LastEvaluatedKey"]
         return sorted(rows, key=lambda e: (e.get("joined_at", 0), e["platform"], e["email"]))
+
+    # ---- the numbers page ----
+    def add_stats(self, day, event, ref, max_refs):
+        from botocore.exceptions import ClientError
+        key = {"pk": "STATS", "sk": day}
+        if ref:   # the names seen that day are kept too, so made-up ones can't grow the item without end
+            try:
+                self.table.update_item(
+                    Key=key, UpdateExpression="ADD #e :one, #r :one, ref_names :names",
+                    ConditionExpression="attribute_not_exists(ref_names) OR size(ref_names) < :max OR contains(ref_names, :ref)",
+                    ExpressionAttributeNames={"#e": event, "#r": f"ref:{ref}"},
+                    ExpressionAttributeValues={":one": 1, ":names": {ref}, ":ref": ref, ":max": max_refs})
+                return
+            except ClientError as e:
+                if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                    raise
+        self.table.update_item(Key=key, UpdateExpression="ADD #e :one", ExpressionAttributeNames={"#e": event},
+                               ExpressionAttributeValues={":one": 1})
+
+    @staticmethod
+    def _pages(read, **kw):
+        while True:
+            page = read(**kw)
+            yield from page.get("Items", [])
+            if "LastEvaluatedKey" not in page:
+                return
+            kw["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+    def _rows(self, pk, **kw):
+        return self._pages(self.table.query, ExpressionAttributeValues={":p": pk, **kw.pop("values", {})}, **kw)
+
+    def stats(self, since):
+        rows = self._rows("STATS", KeyConditionExpression="pk = :p AND sk >= :s", values={":s": since})
+        return {r["sk"]: {k: int(v) for k, v in r.items() if k not in ("pk", "sk", "ref_names")} for r in rows}
+
+    def add_note(self, note):
+        self.table.put_item(Item={"pk": "NOTES", "sk": note["id"], **note})
+
+    def delete_note(self, note_id):
+        if note_id:
+            self.table.delete_item(Key={"pk": "NOTES", "sk": note_id})
+
+    def notes(self):
+        return [self._plain(r) for r in self._rows("NOTES", KeyConditionExpression="pk = :p", ScanIndexForward=False)]
+
+    def once_every(self, name, seconds):
+        from botocore.exceptions import ClientError
+        now = int(time.time())
+        try:
+            self.table.update_item(Key={"pk": "ONCE", "sk": name}, UpdateExpression="SET last_at = :now",
+                                   ConditionExpression="attribute_not_exists(last_at) OR last_at <= :old",
+                                   ExpressionAttributeValues={":now": now, ":old": now - seconds})
+            return True
+        except ClientError as e:
+            if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+                return False
+            raise
+
+    @staticmethod
+    def _projection(names):   # "status" and others are reserved words, so each gets an alias
+        return {"ProjectionExpression": ", ".join(f"#{n}" for n in names),
+                "ExpressionAttributeNames": {f"#{n}": n for n in names}}
+
+    def order_facts(self):
+        want = self._projection(ORDER_FACTS + ("role",))
+        rows = [self._plain(r) for r in self._pages(
+            self.table.scan, FilterExpression="begins_with(pk, :o) OR begins_with(pk, :u)",
+            ExpressionAttributeValues={":o": "ORDER#", ":u": "USER#"}, **want)]
+        return ([_only(r, ORDER_FACTS) for r in rows if r.get("status") not in (None, "link")],
+                sum(r.get("role") == "member" for r in rows))
+
+    def waitlist_facts(self):
+        return [self._plain(r) for r in self._pages(self._waitlist_table().scan, Select="SPECIFIC_ATTRIBUTES",
+                                                    **self._projection(WAITLIST_FACTS))]
 
 
 def make_store(settings):

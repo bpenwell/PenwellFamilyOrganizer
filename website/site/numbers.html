@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Numbers – Hand-Down Drive</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#3b2416">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="numbers.css">
+</head>
+<body class="numbers">
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar"><div class="wrap"><a class="brand" href="/"><img src="/assets/logo.svg" alt="">Hand-Down Drive</a>
+<nav><button class="btn small hidden" id="out" type="button">Sign out</button></nav></div></header>
+<main id="main" class="wrap">
+
+<section id="ask" class="panel narrow hidden">
+  <h1>Your numbers</h1>
+  <p>This page is only for the owner. Type the address that gets the site's mail and we'll email a link.</p>
+  <form id="ask-form"><label for="ask-email">Your email</label><input type="email" id="ask-email" autocomplete="email" required>
+  <p><button class="btn" id="ask-go">Email me a link</button></p></form>
+  <p class="msg" id="ask-msg" role="status"></p>
+</section>
+
+<div id="page" class="hidden">
+  <h1>Your numbers</h1>
+  <div id="now"></div>
+  <div class="range" role="group" aria-label="How far back">
+    <button type="button" data-days="7">Last 7 days</button><button type="button" data-days="30">Last 30 days</button><button type="button" data-days="90">Last 90 days</button>
+  </div>
+  <p class="msg" id="msg" role="status"></p>
+  <div id="slice"></div>
+</div>
+</main>
+<div id="tip" class="tip hidden" role="status"></div>
+<script src="numbers.js"></script>
+</body></html>

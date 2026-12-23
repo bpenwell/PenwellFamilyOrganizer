@@ -232,9 +232,11 @@ function manageHub(v) {
   put(v, h('main', { class: 'content manage' },
     h('div', { class: 'manage-head' },
       h('h2', { class: 'manage-title' }, 'Manage'),
-      h('p', { class: 'muted manage-sub' }, 'One step at a time. Your place is kept, so you can stop whenever you like.')),
+      h('p', { class: 'muted manage-sub' }, emptyLibrary() ? 'Put some photos on the drive first. The steps to tidy them show up here.'
+        : 'One step at a time. Your place is kept, so you can stop whenever you like.')),
     box));
   const draw = (m) => {
+    const empty = emptyLibrary() && typeof window.firstPhotos === 'function';  // no photos: nothing is "tidy" or "done" yet
     const prog = manageProgress(m);
     const steps = shownSteps(m);
     const shown = TOOLS.filter((t) => !t.available || t.available());
@@ -251,11 +253,12 @@ function manageHub(v) {
     const doneCount = steps.filter((st) => stepLeft(st, m) === 0).length;
     put(box,
       typeof window.viewerNote === 'function' ? window.viewerNote() : null,
-      nextUpCard(m, prog, () => draw(manageSummary)),
-      h('h3', { class: 'manage-group' }, 'Your checklist',
+      empty ? h('section', { class: 'next-up first-up' }, h('div', { class: 'next-kicker' }, 'Start here'),
+        h('h3', {}, 'No photos on this drive yet'), window.firstPhotos()) : nextUpCard(m, prog, () => draw(manageSummary)),
+      empty ? null : h('h3', { class: 'manage-group' }, 'Your checklist',
         h('span', { class: 'muted small manage-count' }, `${doneCount} of ${steps.length} done`),
         infoTip('The steps that keep a library tidy, in a good order. Do them in any order you like; each one says what\'s left, and a ✓ means it\'s done.')),
-      h('div', { class: 'tool-cards steps' }, steps.map((st, i) => stepRow(st, m, i)), finalAvailable() ? finalRow(steps.length + 1) : null),
+      empty ? null : h('div', { class: 'tool-cards steps' }, steps.map((st, i) => stepRow(st, m, i)), finalAvailable() ? finalRow(steps.length + 1) : null),
       h('h3', { class: 'manage-group' }, 'Library and tools'),
       h('div', { class: 'tool-cards tiles' }, LIBRARY_PLACES.map(placeTile), tools.map((t) => toolTile(t, m))),
       moreBox);
@@ -265,6 +268,13 @@ function manageHub(v) {
     if (S.view !== 'manage' || S.tool || !box.isConnected) return;
     draw(m);
   }).catch(() => {});
+}
+
+// the next step with something left, going round from this one
+function stepAfter(st, m) {
+  const steps = shownSteps(m);
+  const i = steps.indexOf(st);
+  return [...steps.slice(i + 1), ...steps.slice(0, Math.max(0, i))].find((s) => s !== st && stepLeft(s, m) > 0);
 }
 
 // The bar above a step's page: where you are in the checklist, what's left, and the next step.
@@ -288,7 +298,7 @@ function manageGuide(key) {
     const n = stepLeft(st, m);
     put(left, n == null ? '' : n ? `· ${stepLine(st, m)}` : '· ✓ All done here');
     left.classList.toggle('done', n === 0);
-    const after = [...steps.slice(i + 1), ...steps.slice(0, Math.max(0, i))].find((s) => s !== st && stepLeft(s, m) > 0);
+    const after = stepAfter(st, m);
     put(next, after
       ? h('button', { class: n === 0 ? 'primary guide-go' : 'guide-go', onclick: () => goStep(after), title: stepLine(after, m) }, `Next: ${after.title} ›`)
       : n === 0 ? h('button', { class: 'primary guide-go', onclick: () => openTab('manage') }, 'All caught up ›') : null);
@@ -296,6 +306,7 @@ function manageGuide(key) {
   fill(manageSummary);
   const refresh = () => loadManageSummary(4000).then((m) => { if (bar.isConnected) fill(m); }).catch(() => {});
   refresh();
+  window.redrawGuide = () => { if (bar.isConnected) fill(manageSummary); };  // the count changed here: nothing to ask the app
   let drawn = false;  // the page's own first load isn't news
   window.refreshGuide = () => { if (drawn && bar.isConnected) loadManageSummary().then((m) => { if (bar.isConnected) fill(m); }).catch(() => {}); drawn = true; };
   const timer = setInterval(() => { if (!bar.isConnected) clearInterval(timer); else if (!document.hidden) refresh(); }, 15000);

@@ -12,8 +12,8 @@ What that needs from the app:
   pulled out, or comes back under another letter, any module not imported yet can't be loaded any more. So a copy
   running from a drive other than the system drive imports everything it may need while the drive is there.
 
-Settings, the product key, the log and the fast tile cache stay on each computer (`paths.app_data_dir`): the key is
-never written to the drive, so a copy of the drive handed to family opens in the free Viewer.
+Settings, the log and the fast tile cache stay on each computer (`paths.app_data_dir`). The product key is kept on
+the drive too (`licensing.DRIVE_FILE`), but never goes along on a copy handed to family.
 """
 from __future__ import annotations
 
@@ -105,7 +105,7 @@ def preload() -> int:
             n += 1
         except Exception as e:  # a missing optional part must not stop the app
             log.info("preload: %s not loaded (%s)", m.name, e)
-    for name in ("numpy", "cv2", "piexif", "pillow_heif", "imageio_ffmpeg", "sqlite3", "json", "email",
+    for name in ("numpy", "cv2", "piexif", "pi_heif", "imageio_ffmpeg", "sqlite3", "json", "email",
                  "http.client", "urllib.request", "concurrent.futures", "logging.handlers", "zipfile", "uuid"):
         try:
             importlib.import_module(name)

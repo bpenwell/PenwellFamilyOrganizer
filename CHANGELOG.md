@@ -2,6 +2,106 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.23.0 — 2026-12-23
+
+Search now understands double quotes. Put quotes around words, like "lake house", to find only the photos and videos that say exactly that, in that order. Without quotes, search works as it always has, and you can mix the two: "lake house" Alex 1994. A small ⓘ in the search box explains it.
+
+- Quoted words are looked for in names, nicknames, places, tags, events, stories, file and folder names, and what was said in videos.
+- Capital letters don't matter, but only whole words count: "art" doesn't find party.
+- In a video's transcript, only the lines that say the quoted words are marked.
+
+Import from phone is now one simple way for every phone, iPhone and Android alike: scan the code, open the free LocalSend app, pick your photos. The steps are on the screen from the moment you open it and tick themselves off as you go. Your photos appear on the screen one by one as they arrive. Importing over a USB cable, the iPhone shortcut and "Send whole years" are gone.
+
+- The phone's page shows check marks for the connection, full-size originals and the LocalSend app. It notices by itself when LocalSend is ready, and remembers it for next time.
+- LocalSend sends the originals, so there is no setting to look for. A Live Photo arrives as its still photo.
+- One short help, "Hand-Down Drive isn't in the list?", replaces three.
+- A camera's memory card still works: put it in, and the page offers to import from it.
+- Can't use the app? A phone can still send a few photos from the page itself.
+- Photos sent from LocalSend without a date of their own now land in the right month.
+- The Help button no longer slides off the edge of a narrow window during an import.
+
+## 2.22.0 — 2026-12-23
+
+Hand-Down Drive now asks for your product key when it opens. Paste it once and it's kept on your photo drive, so it's remembered after you unplug it and on any computer you plug it into. Nothing is locked: without a key, press Not now and everything works as before. Copies you hand down to family don't carry your key.
+
+- Don't ask again stops the question for that drive on that computer; you can still enter a key later in Manage › Product key.
+- If your key is only on this computer, the app offers to keep it on the drive too.
+- Manage › Product key shows where your key is saved, and Remove key takes it off both the drive and the computer.
+
+## 2.21.1 — 2026-12-23
+
+The Details link in the bar along the bottom is easier to read. In the light look it was dark orange on dark brown, and now it's a lighter orange. Nothing else about the bar has changed.
+
+- The Details link has the same color in the light and dark looks.
+
+## 2.21.0 — 2026-12-22
+
+A new, empty drive now shows you what to do: open the drive's folder, copy your photos in, and look for new photos. The drive the app runs from comes first in the drive list and is set up with one button. If you copy photos onto an empty drive and open it again, the app looks for them by itself. Manage no longer says everything is tidy when there are no photos yet.
+
+- A new library is called Family Photos when the drive's own name only says who made it.
+
+Hand down a copy now copies only your library: the photos, videos and documents the app knows, with their names, tags and stories, and the app itself. Before, it copied everything on the drive, so tax papers or an old computer backup could go along without a word. Anything else on the drive is now listed with its real size, and goes only if you tick it. If you gave away a copy made with an earlier version, look at what else is on it.
+
+- Windows' own folders and programs' saved data never go, and can't be ticked.
+- If files are missing from a copy, the app says how many and why, and Try again on the same drive copies only those. It says "ready to hand down" only when nothing is missing.
+- Photos that aren't on the copy aren't listed in it any more.
+- Photos you hid, archived or unticked before picking up a stopped copy are taken off that copy again.
+- A drive that can't hold files over 4 GB gets a warning before you start.
+- A finished copy has a short START HERE note at the top, for someone who has never seen the app.
+- A finished copy can't be updated yet. The page now says so, and what to do instead.
+
+There is now a Help page, with short how-tos and a way to email us. Open it from the ? button or the drive list. Report a problem has an Email us button too: copy the details, then paste them into the email. The details say which kind of key you have, never the key itself.
+
+- A drive that was handed down to you shows one line on the home page about starting your own. Close it once and it stays away.
+- AI tags now tells you, before the first run, that the place a photo was taken is sent when the photo file has it.
+- Other websites can't show the app inside their pages or load your photos from it.
+
+Hand-Down Drive now keeps spare copies of your names, tags, stories and dates. About once a day it saves one in the background: the last three stay on the drive, and the newest one on this computer too. If the library's file is ever damaged, opening the drive offers "Use the copy from" that day, or to scan again. Your photos aren't touched either way, and the damaged file is set aside, not deleted.
+
+- Hiding a photo wipes every spare copy that still knew about it and makes a new one without it.
+- A copy you hand down doesn't take your spare copies along.
+- After a scan from the start, the stories you wrote about photos, people and places come back by themselves.
+
+Hiding a photo now also clears out old notes about it that could stay behind, unseen, inside the library's own file, such as the folder it was in before you moved it. The photo itself was always locked away. The first time you hide something after this update, the app tidies the whole library file once, which can take a little while on a big library.
+
+- If it can't finish, because the drive is full or something else is saving, it tries again by itself.
+- The app lets go of your library's file as soon as a scan or face finding ends, so a damaged library can be put right and the drive ejected without closing the app first.
+
+Cropping or turning an iPhone photo (a HEIC file) now saves it as a high-quality JPG in the same folder. The app says so before anything changes. The photo keeps its date, place, tags, stories and Live Photo clip, and "Put the original back" brings the HEIC back exactly as it was. Manage has a new page, Open-source parts, that lists the free software inside Hand-Down Drive and its licenses.
+
+- If the folder already has a JPG with the same name, the new one gets a number after its name. No other file is ever replaced.
+- iPhone photos open and show the same way as before.
+- Hiding a cropped photo now also locks away the backup of its original when the photo was moved or got a new name after the crop.
+
+Clearing out duplicates now checks that the photo you're keeping is really on the drive before any copy of it goes. If someone tidied up in File Explorer since the last scan, the "extra" copy could have been the only one left, and it would have been deleted for good. Now that copy stays, and the app says why and what to do next. This goes for deleting and for archiving.
+
+- A photo that was swapped, emptied or replaced since the last scan isn't trusted as the one to keep either.
+- Photos you dated, cropped or turned in the app still count as before.
+
+The first scan of a drive now shows your photos as it finds them, each with its year, so you can enjoy them while you wait. When you finish checking the AI's suggestions, the page no longer goes blank: it says you're all caught up and offers the next thing to do. The count at the top of that page now goes down with every answer.
+
+- If you were checking only one kind of tag, such as Places, the page offers the other tags when that kind is done.
+- The ⓘ notes on I'm feeling lucky and A day from the past open right away, also with a tap or the keyboard, like everywhere else in the app.
+
+Pulling out a USB drive while the app is reading from it is now less likely to close the app without a word. The app used a faster way of reading that can't recover when the drive is suddenly gone. It now uses that only on the computer's own drive.
+
+- On a test library of 60,000 photos, opening pages and searching took about as long as before.
+
+## 2.20.1 — 2026-12-22
+
+The first scan of a drive now shows your photos as it finds them, each with its year, so you can enjoy them while you wait. When you finish checking the AI's suggestions, the page no longer goes blank: it says you're all caught up and offers the next thing to do. The count at the top of that page now goes down with every answer.
+
+- If you were checking only one kind of tag, such as Places, the page offers the other tags when that kind is done.
+- The ⓘ notes on I'm feeling lucky and A day from the past open right away, also with a tap or the keyboard, like everywhere else in the app.
+
+## 2.20.0 — 2026-12-22
+
+Hand down a copy now checks its own work. When everything is copied, the app goes over every file on the new drive and compares it with yours. If one doesn't match, it's copied again. If it still doesn't match, the app leaves that file out, names it, and suggests using another drive.
+
+- While it checks, the page says so and counts the files, and you can pause or stop as before.
+- When it's done, the page says how many files were compared.
+- A file that was already on the other drive is still never changed, even when it only looks the same as yours.
+
 ## 2.19.1 — 2026-12-22
 
 Entering a product key is easier and kinder. Paste it straight from the email, even the whole message, and the app finds the key and says clearly if part of it is missing. Without a key, Manage tells you once, at the top, what the free Viewer does and where to get a key, and opening a page to look around never asks for one. When the drive is full, locked or unplugged, messages now say exactly that and what to do.

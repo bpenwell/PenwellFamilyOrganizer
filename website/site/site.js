@@ -8,74 +8,102 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 // Until tiers.json says "sales_open": true the page only takes waitlist sign-ups (waitlist.js). The HTML starts that way;
 // .on-sale on <html> swaps every .when-wait part for its .when-sale one (styles.css).
 let selling = false;
-let tiers = [], currency = "usd", chosen = null, viewer = null, shop = null, chosenDrive = null;
+let tiers = [], currency = "usd", chosen = null, shop = null, chosenDrive = null;
+const CHOICE = "handdowndrive-choice";   // the order someone started, kept in this tab until thanks.html sees it paid
+const price = (cents) => money(cents, currency);
+const tierOf = (id) => tiers.find((t) => t.id === id) || null;
+const driveOf = (id) => (shop && (shop.options || []).find((d) => d.id === id)) || null;
 
-function waitButton(cls, want, name) {
-  return `<button class="btn ${cls}" type="button" data-waitlist="windows" data-want="${esc(want)}" data-want-name="${esc(name)}">Join the waitlist</button>`;
+// What someone can order is a key, or our drive with a key. The price is always worked out here from /api/tiers.
+function orderCents(drive, tier) {
+  if (!drive) return tier.price_cents;
+  return drive.price_cents + (tier ? tier.price_cents - (shop.bundle_discount_cents || 0) : 0) + (shop.shipping_cents || 0);
 }
+const orderName = (drive, tier) => [drive && drive.name, tier && `${tier.name} key`].filter(Boolean).join(" + ");
 
-function viewerCard(v) {
-  return `
-    <div class="tier free">
-      <h3>${esc(v.name || "Viewer")}</h3>
-      <div class="price">Free</div>
-      <div class="once">for everyone with a copy</div>
-      <span class="seats">No key needed</span>
-      <p>${esc(v.blurb || "")}</p>
-      <ul>${(v.features || []).map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
-      ${selling ? `<a class="btn ghost" href="${esc(v.download_url)}" rel="noopener" data-track="download_clicked" data-track-where="pricing">Download for Windows</a>`
-    : waitButton("ghost", "viewer", v.name || "Viewer")}
-    </div>`;
+// One button for every order: buys once sales are open, joins the waitlist for exactly that choice before.
+function orderButton(cls, label, drive, tier) {
+  const ids = `data-drive="${esc(drive ? drive.id : "")}" data-tier="${esc(tier ? tier.id : "")}"`;
+  if (selling && drive && drive.sold_out) return `<button class="${cls}" type="button" disabled>Sold out right now</button>`;
+  if (selling) return `<button class="${cls}" type="button" data-order ${ids}>${label}</button>`;
+  return `<button class="${cls}" type="button" data-waitlist="windows" data-where="${drive ? "drives" : "pricing"}" data-want="${esc([drive && drive.id, tier && tier.id].filter(Boolean).join(","))}"`
+    + ` data-want-name="${esc(orderName(drive, tier))}">${label}</button>`;
 }
 
 function tierCard(t, presale) {
-  const was = t.list_price_cents > t.price_cents ? `<span class="was">${esc(money(t.list_price_cents, currency))}</span>` : "";
+  const was = t.list_price_cents > t.price_cents ? `<span class="was">${esc(price(t.list_price_cents))}</span>` : "";
   return `
     <div class="tier${t.featured ? " featured" : ""}">
       ${t.featured ? '<span class="flag">For the family</span>' : ""}
-      <h3>${esc(t.name)}</h3>
-      <div class="price">${esc(money(t.price_cents, currency))}${was}</div>
-      <div class="once">${presale ? "launch price · once" : "once · no subscription"}</div>
-      <span class="seats">${t.seats === 1 ? "1 key" : `${t.seats} keys: you + ${t.invites} family`}</span>
+      <h3>${esc(t.name)} key</h3>
+      <div class="price">${esc(price(t.price_cents))}${was}</div>
+      <div class="once">${presale ? "Launch price, paid once" : "Paid once, no subscription"}</div>
+      <span class="seats">${t.seats === 1 ? "1 key" : `${t.seats} keys: you + ${t.invites} relatives`}</span>
       <p>${esc(t.blurb || "")}</p>
       <ul>${(t.features || []).map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
-      ${selling ? `<button class="btn${t.featured ? "" : " ghost"}" data-tier="${esc(t.id)}">${presale ? "Pre-order" : "Buy"} ${esc(t.name)}</button>`
-    : waitButton(t.featured ? "" : "ghost", t.id, t.name)}
+      ${orderButton(`btn${t.featured ? "" : " ghost"}`, selling ? `${presale ? "Pre-order" : "Buy"} ${esc(t.name)} · ${esc(price(t.price_cents))}` : "Tell me when I can buy it", null, t)}
+      <p class="under">Full refund within 30 days</p>
     </div>`;
 }
 
+async function getTiers() {
+  const r = await fetch("/api/tiers");
+  if (!r.ok) throw new Error("prices " + r.status);
+  return r.json();
+}
+
 async function loadTiers() {
-  const box = $("#tiers");
   let data;
   try {
-    data = await (await fetch("/api/tiers")).json();
+    data = await getTiers().catch(() => new Promise((ok) => setTimeout(ok, 1500)).then(getTiers));   // one more try
   } catch (e) {
-    box.innerHTML = '<p class="msg bad">Prices could not load. Refresh the page to try again.</p>';
+    $("#tiers").innerHTML = '<p class="msg bad">Prices could not load. Refresh the page to try again.</p>';
+    $("#drive-cards").innerHTML = '<p class="msg bad">Drives could not load. Refresh the page to try again.</p>';
+    kTrack("prices_failed", {});
     return;
   }
   selling = data.sales_open === true;
   document.documentElement.classList.toggle("on-sale", selling);
-  tiers = data.tiers; currency = data.currency; viewer = data.viewer; shop = data.drives;
-  showDrives(data);
-  if (!data.presale && $("#presale")) $("#presale").classList.add("hidden");
-  box.innerHTML = (viewer ? viewerCard(viewer) : "") + tiers.map((t) => tierCard(t, data.presale)).join("");
-  const cheapest = Math.min(...tiers.map((t) => t.price_cents));
-  if ($("#receipt-price")) $("#receipt-price").textContent = money(cheapest, currency);
-  if ($("#receipt-total") && $("#receipt-drive")) {
-    const drive = Number($("#receipt-drive").textContent) * 100;
-    $("#receipt-total").textContent = "~" + money(cheapest + drive, currency);
-  }
-  document.querySelectorAll("[data-viewer]").forEach((a) => { if (viewer) a.href = viewer.download_url; });
+  tiers = data.tiers; currency = data.currency; shop = data.drives;
+  showDrives();
+  $("#tiers").innerHTML = tiers.map((t) => tierCard(t, data.presale)).join("");
+  $("#key-cost").textContent = `From ${price(Math.min(...tiers.map((t) => t.price_cents)))}, paid once`;
+  $("#choose-key").textContent = `From ${price(Math.min(...tiers.map((t) => t.price_cents)))}, once`;
+  showReceipt();
+  showUnfinished();
+  const unfinished = !$("#unfinished").classList.contains("hidden");
   addStructuredData(data);
   watchPricing();
+  // someone who came to a part of the page below the prices was pushed away from it when the cards appeared
+  const back = unfinished && ["#drives", "#pricing"].includes(location.hash);   // where the payment page's Cancel leads
+  const here = back ? $("#unfinished") : location.hash.length > 1 && document.getElementById(location.hash.slice(1));
+  if (here && !moved) here.scrollIntoView({ behavior: "instant" });
+}
+let moved = false;
+for (const ev of ["wheel", "touchmove", "keydown", "pointerdown"]) addEventListener(ev, () => { moved = true; }, { once: true, passive: true });
+
+// The drive that leads the page, and the key it is priced with first: the cheapest way to get everything
+const leadDrive = () => (shop && (shop.options || []).find((d) => d.featured)) || (shop && (shop.options || [])[0]) || null;
+const leadTier = () => tiers.reduce((a, b) => (b.price_cents < a.price_cents ? b : a));
+
+// Five years of cloud against our own drive with a key. The cloud row is a 2 TB plan, so only a 2 TB drive is compared.
+function showReceipt() {
+  const d = driveOf("drive-2tb"), t = leadTier();
+  if (!d || !t) { $("#receipt").classList.add("hidden"); $("#cloud-line").parentElement.classList.add("hidden"); return; }
+  const all = orderCents(d, t);
+  $("#receipt-what").textContent = `Our 2 TB drive, the app and a ${t.name} key`;
+  $("#receipt-total").textContent = price(all);
+  $("#receipt-own").textContent = `Already have a drive? Then you only need a key: ${tiers.map((x) => price(x.price_cents)).join(" or ")}.`;
+  $("#receipt").setAttribute("aria-label", `Five years of a 2 terabyte cloud plan costs about 600 dollars. Our 2 terabyte drive with a ${t.name} key costs ${price(all)}, once.`);
+  $("#cloud-line").textContent = `Our 2 TB drive with a ${t.name} key is ${price(all)}, paid once. That's about what ${Math.round(all / 999)} months of a 2 TB cloud plan cost.`;
 }
 
 // Analytics (analytics.js): pricing seen once per page view, and which questions people open
 function watchPricing() {
-  const el = $("#pricing");
+  const el = $(".chooser");   // small enough to be fully seen on a phone
   if (!el || !window.IntersectionObserver) return;
   const io = new IntersectionObserver((seen) => {
-    if (seen.some((s) => s.isIntersecting)) { io.disconnect(); kTrack("pricing_viewed", { presale: selling && !!$("#presale:not(.hidden)"), waitlist: !selling }); }
+    if (seen.some((s) => s.isIntersecting)) { io.disconnect(); kTrack("pricing_viewed", { waitlist: !selling }); }
   }, { threshold: 0.35 });
   io.observe(el);
 }
@@ -86,18 +114,19 @@ document.querySelectorAll("#faq details").forEach((d) => d.addEventListener("tog
 // Search engines read these: what Hand-Down Drive is and costs (from the same /api/tiers answer) and the questions below.
 function addStructuredData(data) {
   const offers = [];
-  if (data.viewer) offers.push({ "@type": "Offer", name: data.viewer.name, price: "0", priceCurrency: data.currency.toUpperCase() });
+  if (data.viewer) offers.push({ "@type": "Offer", name: "Free Viewer (the app without a key)", price: "0", priceCurrency: data.currency.toUpperCase() });
   for (const t of data.tiers) {
     offers.push({ "@type": "Offer", name: t.name, price: (t.price_cents / 100).toFixed(2), priceCurrency: data.currency.toUpperCase(),
       availability: data.presale ? "https://schema.org/PreOrder" : "https://schema.org/InStock" });
   }
-  for (const d of (data.drives && data.drives.options) || []) {
-    offers.push({ "@type": "Offer", name: `Hand-Down Drive ${d.name}`, price: (d.price_cents / 100).toFixed(2),
-      priceCurrency: data.currency.toUpperCase(), availability: "https://schema.org/InStock" });
+  for (const d of (data.drives && data.drives.options) || []) for (const t of data.tiers) {
+    offers.push({ "@type": "Offer", name: `Hand-Down Drive ${orderName(d, t)}`, price: (orderCents(d, t) / 100).toFixed(2),
+      priceCurrency: data.currency.toUpperCase(), availability: `https://schema.org/${d.sold_out ? "OutOfStock" : "InStock"}` });
   }
   const faq = [...document.querySelectorAll(`#faq details:not(.${selling ? "when-wait" : "when-sale"})`)].map((d) => ({
     "@type": "Question", name: d.querySelector("summary").textContent.trim(),
-    acceptedAnswer: { "@type": "Answer", text: d.querySelector("p").textContent.trim() },
+    acceptedAnswer: { "@type": "Answer", text: [...d.querySelector("p").childNodes]
+      .filter((n) => !(n.classList && n.classList.contains(selling ? "when-wait" : "when-sale"))).map((n) => n.textContent).join("").trim() },
   }));
   const blocks = [
     { "@context": "https://schema.org", "@type": "SoftwareApplication", name: "Hand-Down Drive",
@@ -113,87 +142,111 @@ function addStructuredData(data) {
   }
 }
 
-// Drives we set up and ship (tiers.json "drives"): each card picks the software that goes with it.
-function drivePrice(d, tierId) {
-  const t = tiers.find((x) => x.id === tierId);
-  return d.price_cents + (t ? t.price_cents - (shop.bundle_discount_cents || 0) : 0) + (shop.shipping_cents || 0);
+// The drive we set up and ship (tiers.json "drives"): named exactly, then one card per key it can come with. Each card has one
+// price and says everything it covers.
+function driveFacts(d) {
+  if (!d.model) return "";
+  return `<h4>The drive we send: ${esc(d.model)}</h4>
+    <p class="model">Model ${esc(d.model_number)}</p>
+    <ul>${(d.features || []).concat(d.holds || []).map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
+    <p>If we ever have to use a different drive, we'll name it here before you order.</p>`;
 }
-
-function driveCard(d) {
-  const opts = [`<option value="">Free Viewer only (add a key any time)</option>`]
-    .concat(tiers.map((t) => `<option value="${esc(t.id)}">With a ${esc(t.name)} key: +${esc(money(t.price_cents - (shop.bundle_discount_cents || 0), currency))}</option>`));
+function driveCard(d, t) {
+  const lead = t === leadTier(), total = price(orderCents(d, t));
+  const covers = [`The ${d.model || d.name}, new`, "The app already on it, set up and checked",
+    t.seats === 1 ? `A ${t.name} key, so one person can add names and stories`
+      : `${t.seats} keys: one for you and ${t.invites} for relatives who want to add names and stories too`,
+    shop.shipping_cents ? "Shipping in the United States" : "Free shipping in the United States"];
   return `
-    <div class="tier drive${d.featured ? " featured" : ""}" data-drive-card="${esc(d.id)}">
-      ${d.featured ? '<span class="flag">Room to grow</span>' : ""}
-      <h3>${esc(d.name)}</h3>
-      <div class="price" data-drive-price>${esc(money(drivePrice(d, ""), currency))}</div>
-      <div class="once">${shop.shipping_cents ? "plus shipping" : "free shipping"} · once</div>
-      <span class="seats">${esc(d.holds || d.capacity)}</span>
-      <ul>${(d.features || []).map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
-      <label class="drive-sw">Software on it
-        <select data-drive-tier aria-label="Software on the ${esc(d.name)}">${opts.join("")}</select></label>
-      ${selling ? `<button class="btn${d.featured ? "" : " ghost"}" data-drive="${esc(d.id)}">Order the ${esc(d.capacity)} drive</button>`
-    : waitButton(d.featured ? "" : "ghost", d.id, d.name)}
+    <div class="tier drive${lead ? " featured" : ""}">
+      <span class="flag">Drive + ${t.seats === 1 ? "1 key" : `${t.seats} keys`}</span>
+      <h3>${esc(orderName(d, t))}</h3>
+      <div class="price">${esc(total)}</div>
+      <div class="once">Paid once, ${shop.shipping_cents ? "shipping included" : "free shipping"}</div>
+      <p><b>What ${esc(total)} covers:</b></p>
+      <ul>${covers.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
+      ${orderButton(`btn${lead ? "" : " ghost"}`, selling ? `Order drive + ${esc(t.name)} key` : "Tell me when I can order it", d, t)}
+      <p class="under">30-day returns</p>
     </div>`;
 }
 
-function showDrives(data) {
-  const box = $("#drive-cards");
-  if (!box) return;
-  if (!shop || !(shop.options || []).length) { $("#drives").classList.add("hidden"); return; }
-  if (shop.blurb && $("#drives-blurb")) $("#drives-blurb").textContent = shop.blurb;
-  box.innerHTML = shop.options.map(driveCard).join("");
-  const places = (shop.ship_to || []).join(", ");
-  if ($("#drives-fine")) {
-    $("#drives-fine").textContent = `${shop.ships_in || "Ships in a few business days"}${places ? ` · ships to ${places === "US" ? "the US" : places}` : ""}`
-      + ` · 30-day returns · a drive with a key saves ${money(shop.bundle_discount_cents || 0, currency)}`;
+function showDrives() {
+  if (!shop || !(shop.options || []).length) {
+    $("#drives").classList.add("hidden");
+    document.querySelector('.chooser a[href="#drives"]').classList.add("hidden");
+    return;
   }
-  box.addEventListener("change", (e) => {
-    const card = e.target.closest("[data-drive-card]");
-    if (!card) return;
-    const d = shop.options.find((x) => x.id === card.dataset.driveCard);
-    card.querySelector("[data-drive-price]").textContent = money(drivePrice(d, e.target.value), currency);
-  });
+  if (shop.blurb) $("#drives-blurb").textContent = shop.blurb;
+  const lead = leadDrive();
+  const first = leadTier();
+  $("#drive-facts").innerHTML = driveFacts(lead);
+  $("#drive-facts").classList.toggle("hidden", !lead.model);
+  $("#drive-cards").innerHTML = [first, ...tiers.filter((t) => t !== first)].map((t) => driveCard(lead, t)).join("");
+  $("#choose-drive").textContent = `${price(orderCents(lead, first))} for the drive, the app and a ${first.name} key${shop.shipping_cents ? "" : ", shipped free"}`;
+  const places = (shop.ship_to || []).join(", ");
+  $("#drives-fine").textContent = `${shop.ships_in || "Ships in a few business days"}${places ? `, to ${places === "US" ? "addresses in the United States" : places}` : ""}.`;
+}
+
+// Back from the payment page without paying: offer the same order again instead of making them pick it twice.
+function savedChoice() {
+  try {
+    const c = JSON.parse(sessionStorage.getItem(CHOICE)) || {};
+    const d = driveOf(c.drive), t = tierOf(c.tier);
+    return t && (c.drive ? d && !d.sold_out : true) ? [d, t] : null;
+  } catch (e) { return null; }
+}
+function showUnfinished() {
+  const c = selling && savedChoice(), box = $("#unfinished");
+  box.classList.toggle("hidden", !c);
+  if (!c) return;
+  box.innerHTML = `<p><b>Your choice is still here:</b> ${esc(orderName(...c))}, ${esc(price(orderCents(...c)))}</p>
+    ${orderButton("btn", "Continue to payment", ...c)}<button class="linkish" type="button" data-forget>Never mind</button>`;
 }
 
 function openBuy(id, driveId) {
-  chosen = id ? tiers.find((t) => t.id === id) : null;
-  chosenDrive = driveId && shop ? shop.options.find((d) => d.id === driveId) : null;
-  if (!chosen && !chosenDrive) return;
-  const cents = chosenDrive ? drivePrice(chosenDrive, chosen ? chosen.id : "") : chosen.price_cents;
-  const what = [chosenDrive && chosenDrive.name, chosen && `${chosen.name} key`].filter(Boolean).join(" + ");
-  $("#buy-tier").textContent = `${what} · ${money(cents, currency)} once`;
-  $("#buy-note").textContent = chosenDrive
-    ? (chosen ? "We'll email the key right after payment, and the tracking number when the drive ships. Stripe asks for the shipping address."
-      : "We'll email you when the drive ships. Stripe asks for the shipping address.")
-    : "We'll email your product key to this address after payment. You can change it at checkout.";
+  chosen = tierOf(id); chosenDrive = driveOf(driveId);
+  if (!chosen) return;
+  const cents = orderCents(chosenDrive, chosen);
+  $("#buy-tier").textContent = `${orderName(chosenDrive, chosen)} · ${price(cents)} once`;
+  $("#buy-note").textContent = "Check it's right: your key goes to this address after you pay."
+    + (chosenDrive ? " The tracking number follows when the drive ships. The next page asks where to ship it." : "");
   $("#buy-msg").textContent = "";
   $("#buy-msg").className = "msg";
   $("#buy-go").disabled = false;
   $("#buy").showModal();
-  kTrack("checkout_opened", { tier: chosen ? chosen.id : null, drive: chosenDrive ? chosenDrive.id : null, value: cents / 100, currency: currency.toUpperCase() });
+  kTrack("checkout_opened", { tier: chosen.id, drive: chosenDrive ? chosenDrive.id : null, value: cents / 100, currency: currency.toUpperCase() });
   $("#buy-email").focus();
 }
 
 document.addEventListener("click", (e) => {
-  const b = e.target.closest("[data-tier]");
-  if (b) openBuy(b.dataset.tier);
-  const dv = e.target.closest("[data-drive]");
-  if (dv) openBuy(dv.closest("[data-drive-card]").querySelector("[data-drive-tier]").value || null, dv.dataset.drive);
+  const b = e.target.closest("[data-order]");
+  if (b) openBuy(b.dataset.tier, b.dataset.drive);
+  if (e.target.closest("[data-forget]")) { sessionStorage.removeItem(CHOICE); showUnfinished(); }
   if (e.target.closest("[data-close]")) $("#buy").close();
 });
+
+// Sends a form and gives back the answer, or throws words a visitor can read (never the browser's own error text).
+async function post(url, body) {
+  let r;
+  try {
+    r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  } catch (e) {
+    throw new Error("We couldn't reach the website. Check your internet connection and try again.");
+  }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok || !Object.keys(data).length) throw new Error(data.error || "Something went wrong on our side. Please try again in a minute.");
+  return data;
+}
 
 $("#buy-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const go = $("#buy-go"), msg = $("#buy-msg");
   go.disabled = true; msg.className = "msg"; msg.textContent = "Opening payment…";
   try {
-    const r = await fetch("/api/checkout", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ tier: chosen ? chosen.id : null, drive: chosenDrive ? chosenDrive.id : null, email: $("#buy-email").value }) });
-    const data = await r.json();
-    if (!r.ok) throw new Error(data.error || "Something went wrong on our side. Please try again in a minute.");
-    const cents = chosenDrive ? drivePrice(chosenDrive, chosen ? chosen.id : "") : chosen.price_cents;
-    kTrack("checkout_started", { tier: chosen ? chosen.id : null, drive: chosenDrive ? chosenDrive.id : null, value: cents / 100, currency: currency.toUpperCase(),
+    const data = await post("/api/checkout", { tier: chosen.id, drive: chosenDrive ? chosenDrive.id : null, email: $("#buy-email").value, ref: window.kRef ? kRef() : "" });
+    const cents = orderCents(chosenDrive, chosen);
+    try { sessionStorage.setItem(CHOICE, JSON.stringify({ drive: chosenDrive && chosenDrive.id, tier: chosen && chosen.id })); } catch (e) { /* no storage: nothing to come back to */ }
+    kTrack("checkout_started", { tier: chosen.id, drive: chosenDrive ? chosenDrive.id : null, value: cents / 100, currency: currency.toUpperCase(),
       payments: data.url && data.url.startsWith("https://checkout.stripe.com") ? "stripe" : "mock" });
     location.href = data.url;   // Stripe's checkout page (locally: the pretend card page)
   } catch (err) {
@@ -205,10 +258,15 @@ $("#buy-form").addEventListener("submit", async (e) => {
 
 // Back from Stripe's page: the browser may bring this page back as it was left, with the button still off.
 window.addEventListener("pageshow", (e) => {
-  if (e.persisted) { $("#buy-go").disabled = false; $("#buy-msg").textContent = ""; }
+  if (e.persisted) { $("#buy-go").disabled = false; $("#buy-msg").textContent = ""; showUnfinished(); }
 });
 
-// Someone who asked for less motion starts the demo themselves.
-if (matchMedia("(prefers-reduced-motion: reduce)").matches) document.querySelectorAll("video.demo").forEach((v) => { v.autoplay = false; v.pause(); });
+// The demo is fetched and plays when it comes into view. Someone who asked for less motion starts it themselves.
+if (window.IntersectionObserver && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  const io = new IntersectionObserver((seen) => seen.forEach((s) => {
+    if (s.isIntersecting) { io.unobserve(s.target); s.target.play().catch(() => {}); }
+  }), { threshold: 0.3 });
+  document.querySelectorAll("video.demo").forEach((v) => io.observe(v));
+}
 
 loadTiers();

@@ -8,6 +8,23 @@ Commands run from the repository folder, signed in to AWS as an administrator (C
 
 Code changes marked (now) can be merged ahead of time; the ones marked (day) flip the switch.
 
+## What "open sales" needs
+
+`python website/open_sales_check.py` asks the live site what is missing. It needs no sign-in, so Claude can run it by running
+the Website and infra workflow and reading the end of its deploy log. The pull request that sets `"sales_open": true` stays red, and a
+deploy with it stops, until the first two are true. The site itself also refuses to sell while Stripe is in test mode.
+
+| Only the owner can | How it's checked |
+| --- | --- |
+| Amazon SES production access (step 1) | the check, by itself |
+| Live Stripe keys: `python3 infra/deploy.py stripe` (step 7.1), Stripe account name, statement name and receipts (step 1) | the check for the keys; the first payment page for the names |
+| Sales tax: decide, and register if needed (step 1) | nothing can check this: the owner says so |
+| Say "open sales" | |
+
+Everything after that is a merge: the website change (step 7.2), then, once the owner's own purchase worked, the app release (step 8).
+
+Tests run on every change: buying each plan and drive, the emails, a bought key unlocking the app, a refund locking it again.
+
 ## The days before
 
 ### 1. Things that take someone else's time
@@ -16,9 +33,11 @@ Code changes marked (now) can be merged ahead of time; the ones marked (day) fli
 | --- | --- | --- |
 | Email to strangers | AWS › SES › Account dashboard › Request production access (about a day) | `python3 infra/deploy.py check` has no SES line |
 | Domain and certificate | `hostedZoneId` in `infra/cdk.json` (`python3 infra/deploy.py setup`), merge | `https://handdowndrive.com` and `https://www.handdowndrive.com` open with a padlock |
-| Legal pages | the highlighted blanks, and the privacy and terms wording about AI tags, delivery address and analytics | `python website/preflight.py` has no `site/…` lines; no yellow text on the pages |
+| Legal pages | filled in: name, address and email | `python website/preflight.py` has no `site/…` lines; no yellow text on the pages |
 | Stripe account | rename it from KinShelf, statement name, support email, receipts on (`PRODUCTION.md`) | the test checkout page says Hand-Down Drive |
+| Business license | [Washington asks for one](https://dor.wa.gov/open-business/apply-business-license) if you sell something that sales tax is collected on, or do business under a name other than your full legal name. Applying online takes about 10 business days | the licence number (UBI) arrives |
 | Sales tax | decide with an accountant, register in Stripe Tax, then `stripeAutomaticTax: true` in `infra/cdk.json` | a test checkout with a home-state address adds tax |
+| Alerts | set the `ALERT_EMAIL` repository variable (GitHub › Settings › Secrets and variables › Actions › Variables), deploy, then click **Confirm subscription** in the email from AWS Notifications. Nothing is sent before that click | AWS › SNS › Subscriptions (us-east-2) says Confirmed; then the test in `PRODUCTION.md` › When something breaks |
 
 ### 2. Where replies and drive orders go
 
@@ -45,12 +64,13 @@ curl -s SITE/api/licences/public-key
 *Check:* it equals the public key saved in the password manager. **If they differ, stop**: every key sold would be
 refused by the app. (Do not run `make_licence_key.py` again; a new pair makes every sold key useless.)
 
-### 4. A full rehearsal in Stripe test mode
+### 4. A full rehearsal in Stripe test mode (optional)
 
-With selling switched on for the rehearsal (step 6 on a branch, `python website/dev_server.py --stripe`, see `README.md`),
+The tests play the same steps against a pretend Stripe, and `deploy.py stripe` tries the website's key on real payment pages. To
+also see it with your own eyes: with selling switched on for the rehearsal (step 6 on a branch, `python website/dev_server.py --stripe`, see `README.md`),
 card `4242 4242 4242 4242`:
 
-1. Buy Personal, Family, a drive, and a drive with a key. Each email arrives, once.
+1. Buy Personal, Family, a drive with a Personal key, and a drive with a Family key. Each email arrives, once.
 2. Paste a key into a build with the public key (step 5, built from the branch): it says the plan's name.
 3. Send a family key, take it back.
 4. Refund the drive with a key: the key is listed at `/api/licences/revoked`, and whoever ships gets a DON'T SHIP email.
@@ -61,8 +81,8 @@ card `4242 4242 4242 4242`:
 
 One pull request:
 
-* `familyphotos/licensing.py`: `PUBLIC_KEY_HEX = "<64 characters from step 3>"` and
-  `SITE_URL = "https://handdowndrive.com"` (no `/` at the end).
+* `familyphotos/licensing.py`: `KEYS_REQUIRED = True`. The public key and the site address are already in it: the app takes and
+  checks keys today, and locks nothing without one.
 * `changes/keys-on-sale.md`: `minor` on the first line, then in everyday words: looking, searching and playing stay
   free; organizing now needs a product key; nothing on the drive changes; where to paste it (Manage › More tools ›
   Product key). People who organized for free until now read this first, so say it plainly.
@@ -87,7 +107,8 @@ waitlist (the Mac, Linux and phone waitlists stay). The sale wording is already 
 ### 7. Real money on, then the website (day)
 
 1. `python3 infra/deploy.py stripe`, answer `y`, and paste the **live** restricted key (`rk_live_…`, Checkout Sessions: Write), then the
-   live secret key it asks for once. This makes the live products and the live webhook.
+   live secret key it asks for once. This makes the live products and the live webhook. It then opens a payment page for every plan and
+   drive with the website's key and closes it unpaid. If Stripe refuses one, the message says why and the site keeps its old key.
 2. Merge the website pull request. It deploys by itself in about 5 minutes.
 
 *Check, in a private browser window:*
@@ -111,17 +132,22 @@ Merge the pull request from step 5. GitHub builds it and publishes the release (
 *Check:* the release has exactly one `HandDownDrive.exe`; the download link on the site gets it; on a computer with the old
 version, App updates offers it and it opens as the Viewer; paste your key and organize something.
 
-*Undo:* a release can't be taken back from computers that have it. Put `PUBLIC_KEY_HEX = ""` back with a new `changes/` file
+*Undo:* a release can't be taken back from computers that have it. Put `KEYS_REQUIRED = False` back with a new `changes/` file
 and merge: that release unlocks everything for everyone again, and saved keys are kept for later.
 
 ### 9. Tell people
 
-* The waitlist: `python website/waitlist_export.py -o waitlist.csv` (keep the file out of the repo). They agreed to **one** email, so make it count, once steps 7 and 8 are checked.
+* The launch list: `python website/waitlist_export.py --platform windows -o ../launch.csv` (outside the repo, which is public). Only this
+  list: the Mac, Linux, iPhone and Android ones were promised an email when *their* version is ready. They agreed to **one** email, so make it count, once steps 7 and 8 are checked.
 
 ## The first two weeks, daily
 
 * Stripe › Webhooks: any event that isn't 200? A failed one is an email that didn't go out. Stripe sends it again for up to 3 days and
   the site then sends only what's missing. The reason is in CloudWatch › Log groups › the ApiLogs group (search `wasn't sent`).
-* The orders mailbox: drives to set up. Send the tracking number yourself, by replying to the buyer.
+* `python website/orders.py list`: a line with EMAIL NOT SENT is a buyer without a key (`orders.py resend <order>`).
+* `python website/orders.py to-ship`: drives to set up, the most urgent first. After the post office:
+  `orders.py shipped <order> usps <tracking>` emails the buyer. Can't make the date? `orders.py delay <order> <new date>` *before* it. Late, lost or returned drives: `PRODUCTION.md` › Drives.
 * Refunds: refund in Stripe, nothing else to do. A **full** refund takes the key back. For a drive with a key where the person keeps
   the key, refund only the drive's part: a partial refund changes nothing on the site and sends no email, so write to them.
+* Questions: ready answers, and the daily and weekly routine, are in [SUPPORT.md](SUPPORT.md). The site is down: `PRODUCTION.md` ›
+  When something breaks.

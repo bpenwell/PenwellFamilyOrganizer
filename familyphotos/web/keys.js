@@ -92,7 +92,9 @@
     const body = h('div', { class: 'keys-grid' }, GROUPS.map(([title, rows]) =>
       h('section', { class: 'keys-group' }, h('h3', {}, title), h('dl', {}, rows.map(keysCell)))));
     const note = h('p', { class: 'muted small keys-note' }, 'Shortcuts don\'t work while you are typing in a box. Press Esc to close this.');
-    const close = modal('Keyboard shortcuts', [body, note], (c) => [h('button', { class: 'primary', onclick: c }, 'Close')], 'keys-help');
+    const help = typeof window.helpDialog === 'function' ? h('p', { class: 'keys-help-row' }, 'Looking for how to do something, or need a hand? ',
+      h('button', { class: 'open-help', onclick: () => { closeHelp(); window.helpDialog(); } }, 'Open Help')) : null;
+    const close = modal('Keyboard shortcuts', [help, body, note].filter(Boolean), (c) => [h('button', { class: 'primary', onclick: c }, 'Close')], 'keys-help');
     const bg = $('.modal.keys-help') && $('.modal.keys-help').parentNode;
     closeHelp = () => { closeHelp = null; close(); };
     if (bg) {

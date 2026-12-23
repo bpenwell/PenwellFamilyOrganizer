@@ -1,4 +1,5 @@
-// Site analytics (PostHog), cookieless. Nothing loads unless the site has a PostHog key (/api/config),
+// Two counts of visits, both cookieless: our own daily totals (POST /api/hit, kept in our own database, no ids) and PostHog.
+// PostHog: nothing loads unless the site has a PostHog key (/api/config),
 // and nothing at all is sent for visitors whose browser asks not to be tracked (Do Not Track or Global Privacy Control).
 // No cookies, no local storage, no session recording, no autocapture: page views, a few named events, and the
 // page address with its #fragment and private query values taken off (keys-page links carry a sign-in token there).
@@ -7,7 +8,37 @@
 (() => {
   const queue = [];
   let ph = null, off = false;
+  const nav = navigator;
+  const asked = nav.globalPrivacyControl || nav.doNotTrack === "1" || window.doNotTrack === "1";   // asked not to be tracked
+
+  // Our own totals for the numbers page (backend numbers.py): "one more visit today", and the ?ref= name of the link.
+  const COUNTED = { pricing_viewed: "pricing", checkout_opened: "buy", waitlist_opened: "waitbox", download_clicked: "download" };
+  window.kRef = () => {
+    if (asked) return "";
+    const q = new URLSearchParams(location.search);
+    const name = (q.get("ref") || q.get("utm_source") || "").trim().toLowerCase();
+    return /^[a-z0-9-]{1,20}$/.test(name) ? name : "";
+  };
+  // Links to our other pages carry the name along, so the page that takes the order still has it. Nothing is stored.
+  const carry = (e) => {
+    const a = e.target.closest("a[href]"), ref = window.kRef();
+    if (!ref || !a || a.origin !== location.origin || a.getAttribute("href").startsWith("#")) return;
+    const url = new URL(a.href);
+    if (!url.searchParams.has("ref")) { url.searchParams.set("ref", ref); a.href = url.href; }
+  };
+  document.addEventListener("click", carry);
+  document.addEventListener("auxclick", carry);
+  function count(event) {
+    if (asked || nav.webdriver) return;
+    fetch("/api/hit", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ event, ref: event === "visit" ? window.kRef() : "" }) }).catch(() => {});
+  }
+  // A visit starts on a public page, from outside: moving between our own pages isn't another one.
+  const inside = document.referrer.startsWith(location.origin + "/");
+  if (!inside && !/^\/(account|thanks|mock-checkout)\.html/.test(location.pathname)) count("visit");
+
   window.kTrack = (event, props) => {
+    if (COUNTED[event]) count(COUNTED[event]);
     if (off) return;
     if (ph) ph.capture(event, props || {});
     else if (queue.length < 50) queue.push([event, props || {}]);
@@ -40,8 +71,7 @@
     window.kTrack(el.dataset.track, props);
   });
 
-  const nav = navigator;
-  if (nav.globalPrivacyControl || nav.doNotTrack === "1" || window.doNotTrack === "1") { off = true; return; }
+  if (asked) { off = true; return; }
 
   fetch("/api/config").then((r) => r.json()).then((cfg) => {
     const p = cfg && cfg.posthog;

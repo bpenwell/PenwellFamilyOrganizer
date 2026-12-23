@@ -1,13 +1,16 @@
-"""Import from phone with the free LocalSend app (localsend.org), so an iPhone needs neither Safari nor a cable.
+"""Import from phone with the free LocalSend app (localsend.org): the one way in for every phone. It's in the
+App Store (iOS 13 and newer) and on Google Play (Android 7 and newer), and it sends the original files.
 
-Safari copies every picked photo into its own temporary folder and may never give that space back; no web page can
-change that. LocalSend makes copies while it sends too, but deletes them when it's done, and an app can be removed.
+Why an app and not the phone's browser: a browser copies every picked photo into its own temporary folder, may never
+give that space back, and an iPhone's may hand over smaller copies instead of the originals. No web page can change
+that. LocalSend cleans up after itself, and an app can be removed. (A Live Photo arrives as its still photo only.)
 
 This is the receiving half of the LocalSend protocol v2 (github.com/localsend/protocol), nothing else of it:
 * `announce`: every few seconds a small message to the home network says "Hand-Down Drive is here" with the address
   and port, so it shows under Nearby devices. The phone answers with `register`.
 * `prepare-upload`: the list of picked files. The first time a phone asks, someone at the computer has to say yes
-  (`answer`), unless that phone opened the phone page before (`let_in`: it scanned the code); LocalSend waits meanwhile. The answer names only the files that aren't in the library yet.
+  (`answer`), unless that phone opened the phone page before (`let_in`: it scanned the code); LocalSend waits
+  meanwhile. The answer names only the files that aren't in the library yet.
 * `upload`: one file each, handed to `WifiReceiver.receive` like the phone page's uploads.
 * `cancel`: the phone gave up.
 
@@ -30,7 +33,6 @@ GROUP, PORT = "224.0.0.167", 53317  # where LocalSend listens for announcements
 HTTP_PORT = 53318                    # ours, so LocalSend can be open on this computer too (the announcement names it)
 API = "/api/localsend/v2/"
 ALIAS = "Hand-Down Drive"
-APP_STORE = "https://apps.apple.com/app/id1661733229"
 MAX_LIST = 8_000_000     # bytes of a file list (a few thousand photos)
 MAX_FILES = 5000
 
@@ -47,6 +49,7 @@ class LocalSend:
         self.fingerprint = secrets.token_hex(32)
         self.lock = threading.Lock()
         self.seen = 0.0                         # a phone with LocalSend open last answered the announcement
+        self.apps: set[str] = set()             # addresses whose LocalSend answered: it is installed on that phone
         self.allowed: set[str] = set()          # addresses someone said yes to, for this import
         self.ask: dict | None = None            # the phone waiting for a yes: id, who, device, ip, total, new, answer
         self.session: dict | None = None        # the transfer under way
@@ -115,6 +118,17 @@ class LocalSend:
             self.ask["answer"] = bool(yes)
             return True
 
+    def met(self, ip: str) -> None:
+        with self.lock:
+            self.seen = time.time()
+            self.apps.add(ip)
+
+    def has_app(self, ip: str) -> bool:
+        """Has LocalSend been open on this phone during this import? A web page can't see which apps a phone has, so
+        the phone page asks here."""
+        with self.lock:
+            return ip in self.apps
+
     def let_in(self, ip: str) -> None:
         with self.lock:
             self.allowed.add(ip)
@@ -144,6 +158,7 @@ class LocalSend:
                 return 409, {"message": "Another phone is sending"}
             ask = self.ask = {"id": secrets.token_urlsafe(8), "who": str(info.get("alias") or "A phone")[:60],
                               "device": _device(info), "ip": ip, "total": len(listed), "new": None, "answer": None}
+        self.met(ip)
         self.rx.hello(ask["device"])
         try:
             seen = self.rx.check(listed, ask["device"])
@@ -220,7 +235,7 @@ class LocalSend:
         try:
             # LocalSend always starts a file from its beginning
             phones._rm(self.rx._part(self.rx._key(f["name"], f["size"], f["modified"]), f["name"]))
-            self.rx.receive(body, f["size"], f["name"], f["size"], 0, f["modified"], s["device"], from_page=True)
+            self.rx.receive(body, f["size"], f["name"], f["size"], 0, f["modified"], s["device"])
             status, answer = 200, None
         except phones._Reply as e:
             status, answer = e.status, {"message": e.body.get("error", "")}
@@ -246,12 +261,15 @@ class LocalSend:
 
 
 def _device(info: dict) -> str:
-    """The same names as for the phone page (`device_from_agent`), so a phone keeps one folder and one memory."""
-    model = str(info.get("deviceModel") or "")
+    """The same names as for the phone page (`device_from_agent`), so a phone keeps one folder and one memory.
+    LocalSend says "iPhone" or "iPad" on those, and the maker ("Samsung", "Google") or nothing on Android."""
+    model = str(info.get("deviceModel") or "").lower()
     for name in ("iPhone", "iPad"):
-        if name.lower() in model.lower():
+        if name.lower() in model:
             return name
-    return {"mobile": "Android phone"}.get(str(info.get("deviceType") or ""), "Phone")
+    if "ipod" in model:
+        return "iPhone"
+    return "Android phone" if str(info.get("deviceType") or "").lower() == "mobile" else "Phone"
 
 
 class _Chunked:
@@ -363,7 +381,7 @@ class _Handler(BaseHTTPRequestHandler):
                     return self._json(400, {"message": "Invalid body"})
                 if route == "register":
                     if data.get("fingerprint") != ls.fingerprint:
-                        ls.seen = time.time()
+                        ls.met(ip)
                     return self._json(200, ls.info())
                 return self._json(*ls.prepare(data, ip, self._gone))
             s = ls.find(q.get("sessionId", ""), ip) if route in ("upload", "cancel") else None

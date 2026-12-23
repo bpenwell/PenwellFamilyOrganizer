@@ -16,6 +16,9 @@ to its own repositories later. It does not touch the desktop app.
 Refunds, the keys page and keys made with `issue_key.py` work either way. In `site/index.html`, parts marked `when-wait` show before
 launch and `when-sale` after.
 
+The deployed site also stays shut while Stripe is in test mode, whatever the switch says, because a test card would get a real key
+for nothing. `GET /api/ready` says what is still missing, and `python website/open_sales_check.py` puts it in words.
+
 ## Try it on your computer
 
 ```
@@ -50,6 +53,9 @@ two products too (`kinshelf_personal`, `kinshelf_family`; see [PRODUCTION.md](PR
 
 ## Prices
 
+A drive you can't get right now: add `"sold_out": true` to it in `tiers.json`. Never delete a drive or plan that was ever sold, or its
+orders can't be refunded or shipped.
+
 All prices and seat counts are in [`backend/tiers.json`](backend/tiers.json). The page, the checkout
 and the invite limits read that file, so a price change is a one-line edit.
 
@@ -58,6 +64,10 @@ and the invite limits read that file, so a price change is a one-line edit.
 | (none) | Viewer | free | none needed |
 | personal | Personal | $39 | 1 (2 PCs) |
 | family | Family | $69 | 5: the buyer + 4 family (2 PCs each) |
+| drive-2tb + personal | 2 TB drive + Personal key | $209 | 1 |
+| drive-2tb + family | 2 TB drive + Family key | $239 | 5 |
+
+The drive is always sold with a key (`needs_key`), and the site names its exact model. See [PRODUCTION.md](PRODUCTION.md) › Drives.
 
 `"presale"` stays `false`: selling starts with a working paid app, not with pre-orders (`true` turns the pre-order
 wording in the emails and on the keys page back on). Anyone can browse a drive with the free Viewer; a key is for organizing.
@@ -74,9 +84,9 @@ per-address limit keep scripts out. The platforms are listed in `backend/kinshel
 To write to everyone when a version ships, export the list (your own AWS credentials, read-only):
 
 ```
-python website/waitlist_export.py -o waitlist.csv            # every list
-python website/waitlist_export.py --platform windows -o launch.csv   # everyone waiting for the launch
-python website/waitlist_export.py --platform linux -o linux.csv
+python website/waitlist_export.py -o ../waitlist.csv         # every list (outside the repo: it's public)
+python website/waitlist_export.py --platform windows -o ../launch.csv   # everyone waiting for the launch
+python website/waitlist_export.py --platform linux -o ../linux.csv
 python website/waitlist_export.py --local                    # the local test site's list
 ```
 
@@ -122,6 +132,7 @@ store it). The app side (offline check, the free Viewer lock, the admin override
   * `app.py` routes: tiers, checkout, Stripe webhook, refunds, keys page, family keys, licence checks
   * `licence.py` + `ed25519.py` licence keys; `auth.py` emails and signed page links
   * `store.py` memory / JSON file / DynamoDB
+  * `numbers.py` counting visits and the owner's numbers page
   * `mailer.py` mock outbox / Amazon SES; `emails.py` the email texts
   * `payments.py` mock / Stripe (Checkout Sessions over plain HTTPS, `Stripe-Signature` webhook check)
 * `tools/make_og.py` copies the logo from `brand/` (repository root) into `site/assets/` and redraws `og.png` (link
@@ -147,22 +158,49 @@ send nothing. Page addresses lose their `#fragment` and every query value except
 | Event | Where | Properties |
 | --- | --- | --- |
 | `$pageview`, `$pageleave` | every page | address (cleaned), referrer, campaign tags |
-| `waitlist_opened` | a waitlist button (email box opens) | `platform`, `wants` |
-| `waitlist_joined` | server, someone new joined a list | `platform`, `wants` |
-| `cta_clicked` | hero and nav Get your key / Join the waitlist buttons | `cta` |
+| `waitlist_opened` | a waitlist button (email box opens) | `platform`, `wants`, `where` (part of the page) |
+| `waitlist_submitted` | the visitor sees "You're on the list" (the browser's side of `waitlist_joined`) | `platform`, `wants`, `where` |
+| `waitlist_failed` | joining answered with an error | `platform`, `where`, `error` |
+| `waitlist_joined` | server, someone new joined a list | `platform`, `wants`, `ref` |
+| `cta_clicked` | hero, nav and end buttons, and "Do you have a drive?" (`choose_drive`, `choose_key`) | `cta` |
+| `prices_failed` | the prices could not load, twice | |
 | `download_clicked` | free Viewer links | `where` |
 | `pricing_viewed` | price section scrolled into view (once a page view) | `presale`, `waitlist` |
 | `faq_opened` | a question opened | `question` |
-| `checkout_opened` | a plan's Buy button (email box opens) | `tier`, `value`, `currency` |
+| `checkout_opened` | an order button (email box opens) | `tier`, `drive`, `value`, `currency` |
 | `checkout_started` | the order is made and payment opens | `tier`, `value`, `currency`, `payments` |
-| `checkout_failed` | checkout answered with an error | `tier`, `error` |
+| `checkout_failed` | checkout answered with an error | `tier`, `drive`, `error` |
 | `purchase_completed` | thank-you page once the order is paid (once per order) | `tier`, `revenue`, `currency` |
 | `key_copied` | keys page, Copy key | `tier` |
-| `order_fulfilled` | server, when an order is paid and its key emailed (the count to trust: ad blockers can't hide it) | `tier`, `revenue`, `currency`, `presale`, `repeat_buyer`, `payments` |
+| `order_fulfilled` | server, when an order is paid and its key emailed (the count to trust: ad blockers can't hide it) | `tier`, `revenue`, `currency`, `presale`, `repeat_buyer`, `payments`, `live`, `ref` |
 | `family_key_sent` | server, a buyer sends a family key | `tier`, `keys_used`, `keys_allowed` |
 
 Server events use the order id (or a throwaway id) and never an email or a key. A new payment provider only
 needs to call `App.fulfill(order_id)`, which sends `order_fulfilled`; keep `checkout_started` in `site.js`.
+
+### Your numbers
+
+`/numbers.html` is a private page for the owner: visits, where they came from, the waitlist, orders, drives to ship, and what is left
+after costs against the two margin rules. Nothing links to it and search engines are asked to skip it. To open it:
+
+* `python3 infra/deploy.py numbers` in CloudShell prints a link that works for an hour (also before email is approved), or
+* type the support or orders address on the page, and the link is emailed.
+
+The device then stays signed in for 30 days. To end every sign-in at once, change the session key in AWS (that ends buyers' keys-page
+links too; they can ask for new ones). `python website/dev_server.py --sample` shows the page with made-up numbers.
+
+* **Visits** are our own totals, one database item per day: no cookies, addresses or ids. Someone who comes back is counted again.
+  `POST /api/hit` takes only `visit`, `pricing`, `buy`, `waitbox` and `download`, and skips robots and anyone with Do Not Track or
+  Global Privacy Control. PostHog carries on beside it.
+* **Links you post** can end in `?ref=name` (small letters, digits and dashes, up to 20). The name is kept with a sign-up and an order,
+  so the page can say which link sold something. The first 40 names a day are kept apart.
+* **Money** counts live, paid orders only, without sales tax. Test cards and refunds never count; a refund takes off Stripe's fee.
+  Part refunds made in Stripe aren't seen. Costs are in [`backend/costs.json`](backend/costs.json), which the margin test reads too.
+* **The log** (questions, phone imports that worked or failed, ad money, the AWS bill) is what you type in: the app reports nothing back.
+* The API answers with totals only, and its access to the waitlist table leaves emails out.
+
+Cost: each event is one small database write. 100,000 visits with three events each is 300,000 to 600,000 write units, about 20 to 40
+cents at DynamoDB's on-demand price as we know it ($0.625 a million; check the AWS price page). A normal month costs under a cent.
 
 ### Stripe
 
@@ -176,6 +214,7 @@ The webhook (`/api/stripe/webhook`, checked with `Stripe-Signature`: HMAC-SHA256
 | --- | --- |
 | `checkout.session.completed` (paid) / `checkout.session.async_payment_succeeded` | the order is fulfilled once: licence key + keys-page link by email; the email typed on Stripe's page wins |
 | `charge.refunded` (full refund) | that order's key is revoked, a refund email goes out; if it was the buyer's last key, the family keys they gave are revoked too |
+| `charge.dispute.created` | a drive that hasn't left: whoever ships gets a HOLD email; the key keeps working |
 | `charge.dispute.closed` (lost) | same as a refund, without the email |
 | any event, when an email can't be sent | answers 500, so Stripe sends the event again later; only the emails still missing (`emails_left` on the order) are tried, the key is made once |
 | anything else, or the other mode (test vs live) | acknowledged and ignored |
@@ -187,7 +226,7 @@ Settings (environment variables; secrets come from SSM in AWS):
 | `KINSHELF_PAYMENTS=stripe` | turn Stripe on (`mock` locally) |
 | `STRIPE_SECRET_KEY` | `sk_test_…` / `sk_live_…`, or a restricted key with Checkout Sessions write. SSM: `<prefix>/stripe-secret-key` |
 | `STRIPE_WEBHOOK_SECRET` | `whsec_…` of the webhook endpoint. SSM: `<prefix>/stripe-webhook-secret` |
-| `STRIPE_PRODUCTS` | only the ones that differ from the defaults `personal=kinshelf_personal,family=kinshelf_family,drive-2tb=handdown_drive_2tb,drive-4tb=handdown_drive_4tb` |
+| `STRIPE_PRODUCTS` | only the ones that differ from the defaults `personal=kinshelf_personal,family=kinshelf_family,drive-2tb=handdown_drive_2tb` |
 | `KINSHELF_SUPPORT_EMAIL` | where replies to our emails go (Reply-To); every email invites a reply and the sending address has no mailbox. The stack sets it from `supportEmail` in `infra/cdk.json`; SSM: `<prefix>/support-email` |
 | `KINSHELF_ORDERS_EMAIL` | who sets up and ships drives: gets one email per paid drive order, with the address, and a DON'T SHIP one if it's refunded. SSM: `<prefix>/orders-email`; the support email if unset |
 | `STRIPE_AUTOMATIC_TAX` | `1` to add sales tax / VAT with Stripe Tax (needs a tax registration first) |
