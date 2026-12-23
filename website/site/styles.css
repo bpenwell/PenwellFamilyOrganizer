@@ -231,7 +231,7 @@ html:not(.on-sale) .when-sale, html.on-sale .when-wait { display: none !importan
 /* home page: what it does, with the app's own screens */
 .center { text-align: center; }
 .steps3 { margin-top: 30px; }
-.shows { display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px; margin: 34px 0 40px; }
+.shows { display: grid; grid-template-columns: repeat(2, 1fr); gap: 30px; margin: 34px 0 40px; }
 .shows figure { margin: 0; background: var(--frame); color: var(--ink); padding: 12px 12px 22px; box-shadow: var(--shadow); }
 .shows img { display: block; width: 100%; height: auto; }
 .shows figcaption { padding: 16px 10px 0; }
