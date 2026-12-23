@@ -2,6 +2,13 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.23.2 — 2026-12-23
+
+Photos you once copied from your iPhone by cable no longer come in a second time. The cable often turns iPhone photos into JPGs, so the same photo looked like a new one when you sent it again with Import from phone. The app now sees that it's the same picture and counts it as already in your library.
+
+- The JPG you already have stays as it is, and nothing on your phone changes.
+- A photo that was edited, or a smaller copy of it, still counts as a different photo, so the original comes in.
+
 ## 2.23.1 — 2026-12-23
 
 Nothing you type is lost any more when a page has to draw itself again. If you name one group of faces and start typing the next name straight away, that name now stays in its box. The product key pages say more plainly what you can do without a key and what a key adds. If a key is needed, whatever you had typed is still there afterwards.
