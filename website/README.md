@@ -189,10 +189,13 @@ links too; they can ask for new ones). `python website/dev_server.py --sample` s
 * **Visits** are our own totals, one database item per day: no cookies, addresses or ids. Someone who comes back is counted again.
   `POST /api/hit` takes only `visit`, `pricing`, `buy`, `waitbox` and `download`, and skips robots and anyone with Do Not Track or
   Global Privacy Control. PostHog carries on beside it.
-* **The owner's own visits** are left out of this page and of PostHog. Signing in on the page marks that browser (`handdowndrive-mine` in
+* **The owner's own visits** are left out of this page and of PostHog. Signing in on the page, or opening any page with `?internal=1`, marks that browser (`handdowndrive-mine` in
   local storage), and `analytics.js` then sends nothing from it; a sign-up or an order from there is kept with the ref name `mine` and not
   counted. "Your own visits" at the end of the page can also leave out the network you're on: only a keyed hash of its address is
   stored, and every visit, sign-up, order and app check-in from it is skipped. Visits counted before that can't be taken out.
+* **Our own checks** (people, scripts, Claude) must never look like visitors. Give the program's User-Agent `HandDownDrive-check`, or, where that
+  can't be set, open the first page with `?internal=1`: that marks the browser like the owner's (`?internal=0` takes it back). The numbers
+  page and PostHog skip both, and any browser driven by a program (`navigator.webdriver`).
 * **Links you post** can end in `?ref=name` (small letters, digits and dashes, up to 20). The name is kept with a sign-up and an order,
   so the page can say which link sold something. The first 40 names a day are kept apart.
 * **Money** counts live, paid orders only, without sales tax. Test cards and refunds never count; a refund takes off Stripe's fee.

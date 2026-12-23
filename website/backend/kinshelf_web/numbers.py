@@ -10,7 +10,8 @@
                             {others: true} counts all the other ones again  (owner session)
 
 The owner's own visits, sign-ups and orders are left out: from a device that signed in here (analytics.js then sends
-nothing, and the ref name "mine" with a sign-up or an order), and from a network the owner left out.
+nothing, and the ref name "mine" with a sign-up or an order), and from a network the owner left out. So are our own
+checks of the site, known by HandDownDrive-check in their User-Agent or by opening it with ?internal=1.
 
 Counting keeps no cookies, addresses or ids: one database item per day holds plain totals, so the same person coming
 back is counted again (visits, not visitors). The answer holds totals only, never an email, a name, an address or a key.
@@ -47,6 +48,7 @@ MONEY_NOTES = ("ads", "aws")
 BOTS = re.compile(r"bot|crawl|spider|slurp|preview|headless|lighthouse|monitor|curl|wget|python|^$", re.I)
 REF = re.compile(r"[a-z0-9-]{1,20}")
 OWN = "mine"                   # the ref name of the owner's own sign-ups and orders: kept, never counted
+CHECK = re.compile(r"HandDownDrive-\S*check", re.I)   # in the User-Agent of every check we run on the live site
 NETWORK = "network"            # the kind of note that holds a network left out: a keyed hash, never the address
 
 
@@ -289,8 +291,10 @@ class Numbers:
             self._left_out = (time.time(), nets)
         return nets
 
-    def own_network(self, req):
-        """Is this from a network the owner left out? If that can't be read, no: it must never stop anybody."""
+    def ours(self, req):
+        """One of our own checks, or from a network the owner left out? If that can't be read, no: it must never stop anybody."""
+        if CHECK.search(req.headers.get("user-agent", "")):
+            return True
         try:
             return network_id(self.app.s.session_key, client_ip(req.headers)) in self._networks()
         except Exception:
@@ -299,7 +303,7 @@ class Numbers:
 
     def ref_of(self, req, ref):
         """The ref name to keep with a sign-up or an order."""
-        return OWN if self.own_network(req) else clean_ref(ref)
+        return OWN if self.ours(req) else clean_ref(ref)
 
     def network(self, req):
         self._owner(req)
@@ -327,14 +331,14 @@ class Numbers:
     def hit(self, req):
         body = req.json()
         event = body.get("event")
-        if (event in HITS and clean_ref(body.get("ref")) != OWN and not self.own_network(req) and not no_tracking(req.headers) and not BOTS.search(req.headers.get("user-agent", ""))
+        if (event in HITS and clean_ref(body.get("ref")) != OWN and not self.ours(req) and not no_tracking(req.headers) and not BOTS.search(req.headers.get("user-agent", ""))
                 and self.per_visitor.allow(client_ip(req.headers)) and self.everyone.allow("all")):
             self.count(event, clean_ref(body.get("ref")) if event == "visit" else "")
         return {"ok": True}
 
     def app_checked_in(self, req):
         """The desktop app fetched the list of taken-back keys, which a computer with a key does once a week."""
-        if req.headers.get("user-agent", "").startswith("HandDownDrive") and not self.own_network(req):
+        if req.headers.get("user-agent", "").startswith("HandDownDrive") and not self.ours(req):
             self.count("app")
 
     # ---- the owner ----

@@ -185,7 +185,7 @@ function yours(d) {
   const row = (name, text, label, onclick) => el("li", {}, el("span", {}, el("b", {}, name + ": "), text), el("button", { type: "button", onclick }, label));
   if (d.own.waitlist) own.push(plural(d.own.waitlist, "sign-up"));
   if (d.own.orders) own.push(plural(d.own.orders, "order"));
-  return box("Your own visits", "Left out here and in PostHog. Sign in to this page once on every phone and computer you use, in each browser, and it is left out from then on.",
+  return box("Your own visits", "Left out here and in PostHog. Signing in here leaves this browser out. For your other phones and computers, open handdowndrive.com/?internal=1 on each, once in every browser.",
     el("ul", { class: "notes" },
       row("This device", here ? "left out" : "counted", here ? "Count it" : "Leave it out", () => { ownDevice(here ? "0" : "1"); draw(); }),
       n.known ? row("This network", n.out ? "left out, with everyone on it" : "counted", n.out ? "Count it" : "Leave it out", () => act(() => api("numbers/network", { out: !n.out }))) : null,

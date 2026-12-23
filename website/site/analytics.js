@@ -1,8 +1,9 @@
 // Two counts of visits, both cookieless: our own daily totals (POST /api/hit, kept in our own database, no ids) and PostHog.
 // PostHog: nothing loads unless the site has a PostHog key (/api/config),
 // and nothing at all is sent for visitors whose browser asks not to be tracked (Do Not Track or Global Privacy Control).
-// or for the owner's own devices (the numbers page leaves a mark there, the only thing read from local storage).
-// No cookies, nothing stored, no session recording, no autocapture: page views, a few named events, and the
+// or for the owner's own devices and our own checks of the site: signing in on numbers.html or opening any page with
+// ?internal=1 marks that browser (?internal=0 takes it back), and a check's User-Agent says HandDownDrive-check.
+// No cookies, nothing stored on anybody else's device, no session recording, no autocapture: page views, a few named events, and the
 // page address with its #fragment and private query values taken off (keys-page links carry a sign-in token there).
 // Pages call kTrack("event_name", {props}); elements with data-track="event_name" (and data-track-x="…" props)
 // are tracked when clicked. Event names are listed in website/README.md (Analytics).
@@ -11,8 +12,13 @@
   let ph = null, off = false;
   const nav = navigator;
   const asked = nav.globalPrivacyControl || nav.doNotTrack === "1" || window.doNotTrack === "1";   // asked not to be tracked
-  let mine = false;   // the owner's own device: signed in on numbers.html once
-  try { mine = localStorage.getItem("handdowndrive-mine") === "1"; } catch (e) { /* storage is off */ }
+  const said = { 1: "1", 0: "0" }[new URLSearchParams(location.search).get("internal")];
+  let mine = said === "1";   // ours: never counted
+  try {
+    if (said) localStorage.setItem("handdowndrive-mine", said);
+    mine = localStorage.getItem("handdowndrive-mine") === "1";
+  } catch (e) { /* storage is off: this page only */ }
+  if (nav.webdriver || /HandDownDrive-\S*check/i.test(nav.userAgent)) mine = true;   // a browser run by a program
 
   // Our own totals for the numbers page (backend numbers.py): "one more visit today", and the ?ref= name of the link.
   const COUNTED = { pricing_viewed: "pricing", checkout_opened: "buy", waitlist_opened: "waitbox", download_clicked: "download" };
@@ -34,7 +40,7 @@
   document.addEventListener("click", carry);
   document.addEventListener("auxclick", carry);
   function count(event) {
-    if (asked || mine || nav.webdriver) return;
+    if (asked || mine) return;
     fetch("/api/hit", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ event, ref: event === "visit" ? window.kRef() : "" }) }).catch(() => {});
   }

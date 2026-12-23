@@ -222,7 +222,7 @@ class App:
                 "drives": self.s.tiers.get("drives")}
 
     def site_config(self, req):
-        return {} if self.numbers.own_network(req) else self.analytics.browser_config()   # the owner's visits aren't counted
+        return {} if self.numbers.ours(req) else self.analytics.browser_config()   # the owner's visits aren't counted
 
     def ready(self, req):
         """What has to be true before sales open. Says yes or no only, so it can be public."""
@@ -588,7 +588,7 @@ class App:
         owner["invites_sent"] = sent
         self.store.put_user(owner)
         self._send_family_key(owner, member, key)
-        if not self.numbers.own_network(req):
+        if not self.numbers.ours(req):
             self.analytics.capture("family_key_sent", licence.new_id(), {   # a throwaway id: no email
                 "tier": owner["tier"], "keys_used": len(owner["members"]), "keys_allowed": owner.get("invites_allowed", 0)})
         return self._summary(owner)

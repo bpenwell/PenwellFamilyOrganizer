@@ -218,6 +218,18 @@ def test_the_owners_device_is_not_counted_either(app):
     assert page(app)["refs"] == []
 
 
+def test_our_own_checks_are_not_counted(app):
+    for ua in ("HandDownDrive-check", "HandDownDrive-health-check", "Mozilla/5.0 (Windows NT 10.0) HandDownDrive-check/1"):
+        h = {**from_ip("203.0.113.9"), "User-Agent": ua}
+        call(app, "POST", "/api/hit", {"event": "visit"}, h)
+        call(app, "POST", "/api/waitlist", {"platform": "mac", "email": "check@example.com", "consent": True}, h)
+        call(app, "GET", "/api/licences/revoked", headers=h)
+        assert call(app, "GET", "/api/config", headers=h) == (200, {})
+    assert counted(app) == (0,) * 7 and app.analytics.sent == []
+    import health_check
+    assert numbers.CHECK.search(Path(health_check.__file__).read_text("utf-8").split('"User-Agent": "')[1].split('"')[0])
+
+
 def test_an_own_drive_order_still_has_to_be_sent(app):
     order(app, "o1", drive="drive-2tb", amount=20900, ship_status="to_set_up", ref="mine")
     d = page(app)
