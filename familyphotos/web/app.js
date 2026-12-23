@@ -2097,7 +2097,7 @@ function storyDialog(d, after, existing) {
     localStorage.setItem('fp-author', author.value);
     const r = await guard(() => api('/api/stories', { id: existing ? existing.id : null, target: t, key: k, title: title.value, body: body.value, author: author.value }));
     if (r) { close(); toast('Story saved.'); if (after) after(); }
-  } }, 'Save')]);
+  } }, 'Save')], 'sticky');  // a stray click beside the box must not lose the story
 }
 
 // ---------------------------------------------------------------- events
