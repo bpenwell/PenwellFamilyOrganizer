@@ -188,3 +188,8 @@ def test_export_has_the_link_name_and_no_formulas():
     rows = list(csv.DictReader(io.StringIO(out.getvalue())))
     assert rows[0]["email"] == "'=HYPERLINK(1)@example.com" and rows[0]["ref"] == "facebook"
     assert rows[1]["email"] == "ann@example.com" and rows[1]["ref"] == "'+cmd"
+
+
+def test_an_obvious_email_slip_is_asked_about(app):
+    st, d = join(app, email="ann@gmial.com")
+    assert st == 400 and "Did you mean ann@gmail.com?" in d["error"] and app.store.waitlist() == []

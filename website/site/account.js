@@ -52,7 +52,7 @@ function render(a) {
   $("#ac-plan").textContent = a.plan ? `Hand-Down Drive ${a.plan.name}` : "No key on this email";
   $("#ac-hello").textContent = owner ? "Your Hand-Down Drive keys" : "Your key from the family";
   $("#ac-who").textContent = owner
-    ? `For ${a.email}. Each key works on ${a.plan ? a.plan.pcs : 2} of your computers.`
+    ? `For ${a.email}.${a.plan ? ` Each key works on ${a.plan.pcs} of your computers.` : ""}`
     : `For ${a.email}. ${a.plan ? a.plan.owner + " sent you this key." : ""}`;
   const keys = a.keys.filter((k) => !k.revoked);
   $("#ac-presale").classList.toggle("hidden", !a.presale || !keys.length);
