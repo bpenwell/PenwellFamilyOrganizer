@@ -127,3 +127,18 @@ def test_header_suggestions_mouse_tab_escape(home):
     top.evaluate("el => el.blur()")
     assert not home.locator("header.top .sg-box").is_visible()
     assert not home.errors
+
+
+def test_exact_phrase_and_its_hint(home):
+    tip = home.locator(".hero-box .info-tip")
+    assert '"double quotes"' in tip.get_attribute("data-tip")
+    home.locator(".hero-input").fill('"bar harbor"')
+    home.wait_for_selector("#chips .chip")
+    assert "bar harbor" in home.inner_text("#chips .chip") and "1 item" in home.inner_text("#chips .total")
+    top_tip = home.locator("header.top .search .info-tip")
+    top_tip.hover()
+    assert top_tip.evaluate("e => getComputedStyle(e, '::after').display") == "block"
+    # only where exactly that was said, as whole words
+    assert home.evaluate("""() => ['Happy  Birthday!', 'happy birthdays', 'unhappy birthday'].map((s) => phraseRx('happy birthday').test(s))""") == [True, False, False]
+    assert home.evaluate("() => phraseRx('a.b (c) - [d]/$').source.length > 0")
+    assert not home.errors
