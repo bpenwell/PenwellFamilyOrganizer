@@ -8,7 +8,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 // Until tiers.json says "sales_open": true the page only takes waitlist sign-ups (waitlist.js). The HTML starts that way;
 // .on-sale on <html> swaps every .when-wait part for its .when-sale one (styles.css).
 let selling = false;
-let tiers = [], currency = "usd", chosen = null, viewer = null, shop = null, chosenDrive = null;
+let tiers = [], currency = "usd", chosen = null, shop = null, chosenDrive = null;
 const CHOICE = "handdowndrive-choice";   // the order someone started, kept in this tab until thanks.html sees it paid
 const price = (cents) => money(cents, currency);
 const tierOf = (id) => tiers.find((t) => t.id === id) || null;
@@ -30,14 +30,6 @@ function orderButton(cls, label, drive, tier) {
     + ` data-want-name="${esc(orderName(drive, tier))}">${label}</button>`;
 }
 
-function viewerStrip(v) {
-  return `
-    <div><h3>${esc(v.name || "Viewer")}: free</h3><p>${esc(v.blurb || "")}</p>
-    ${selling ? '<p class="fine">Windows will warn you, because the app is new and not signed yet. Click "More info", then "Run anyway".</p>' : ""}</div>
-    ${selling ? `<a class="btn ghost" href="download.html" data-track="cta_clicked" data-track-cta="viewer">Get it free for Windows</a>`
-    : `<button class="btn ghost" type="button" data-waitlist="windows" data-where="viewer" data-want="viewer" data-want-name="free ${esc(v.name || "Viewer")}">Email me when it opens</button>`}`;
-}
-
 function tierCard(t, presale) {
   const was = t.list_price_cents > t.price_cents ? `<span class="was">${esc(price(t.list_price_cents))}</span>` : "";
   return `
@@ -45,11 +37,11 @@ function tierCard(t, presale) {
       ${t.featured ? '<span class="flag">For the family</span>' : ""}
       <h3>${esc(t.name)} key</h3>
       <div class="price">${esc(price(t.price_cents))}${was}</div>
-      <div class="once">${presale ? "launch price · once" : "once · no subscription"}</div>
-      <span class="seats">${t.seats === 1 ? "1 key" : `${t.seats} keys: you + ${t.invites} family`}</span>
+      <div class="once">${presale ? "Launch price, paid once" : "Paid once, no subscription"}</div>
+      <span class="seats">${t.seats === 1 ? "1 key" : `${t.seats} keys: you + ${t.invites} relatives`}</span>
       <p>${esc(t.blurb || "")}</p>
       <ul>${(t.features || []).map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
-      ${orderButton(`btn${t.featured ? "" : " ghost"}`, selling ? `${presale ? "Pre-order" : "Buy"} ${esc(t.name)} · ${esc(price(t.price_cents))}` : "Email me when it opens", null, t)}
+      ${orderButton(`btn${t.featured ? "" : " ghost"}`, selling ? `${presale ? "Pre-order" : "Buy"} ${esc(t.name)} · ${esc(price(t.price_cents))}` : "Tell me when I can buy it", null, t)}
       <p class="under">Full refund within 30 days</p>
     </div>`;
 }
@@ -72,10 +64,10 @@ async function loadTiers() {
   }
   selling = data.sales_open === true;
   document.documentElement.classList.toggle("on-sale", selling);
-  tiers = data.tiers; currency = data.currency; viewer = data.viewer; shop = data.drives;
+  tiers = data.tiers; currency = data.currency; shop = data.drives;
   showDrives();
   $("#tiers").innerHTML = tiers.map((t) => tierCard(t, data.presale)).join("");
-  if (viewer) $("#free").innerHTML = viewerStrip(viewer); else $("#free").classList.add("hidden");
+  $("#key-cost").textContent = `From ${price(Math.min(...tiers.map((t) => t.price_cents)))}, paid once`;
   $("#choose-key").textContent = `From ${price(Math.min(...tiers.map((t) => t.price_cents)))}, once`;
   showReceipt();
   showUnfinished();
@@ -102,9 +94,9 @@ function showReceipt() {
   $("#receipt-drive").textContent = price(d.price_cents + (shop.shipping_cents || 0));
   $("#receipt-key").textContent = price(all - d.price_cents - (shop.shipping_cents || 0));
   $("#receipt-total").textContent = price(all);
-  $("#receipt-own").textContent = `Already have a drive? Then it's just a key: ${tiers.map((x) => price(x.price_cents)).join(" or ")}.`;
+  $("#receipt-own").textContent = `Already have a drive? Then you only need a key: ${tiers.map((x) => price(x.price_cents)).join(" or ")}.`;
   $("#receipt").setAttribute("aria-label", `Five years of a 2 terabyte cloud plan costs about 600 dollars. Our 2 terabyte drive with a ${t.name} key costs ${price(all)}, once.`);
-  $("#cloud-line").textContent = `Our 2 TB drive with a ${t.name} key is ${price(all)} once, what about ${Math.round(all / 999)} months of a 2 TB cloud plan costs.`;
+  $("#cloud-line").textContent = `Our 2 TB drive with a ${t.name} key is ${price(all)}, paid once. That's about what ${Math.round(all / 999)} months of a 2 TB cloud plan cost.`;
 }
 
 // Analytics (analytics.js): pricing seen once per page view, and which questions people open
@@ -123,7 +115,7 @@ document.querySelectorAll("#faq details").forEach((d) => d.addEventListener("tog
 // Search engines read these: what Hand-Down Drive is and costs (from the same /api/tiers answer) and the questions below.
 function addStructuredData(data) {
   const offers = [];
-  if (data.viewer) offers.push({ "@type": "Offer", name: data.viewer.name, price: "0", priceCurrency: data.currency.toUpperCase() });
+  if (data.viewer) offers.push({ "@type": "Offer", name: "Free Viewer (the app without a key)", price: "0", priceCurrency: data.currency.toUpperCase() });
   for (const t of data.tiers) {
     offers.push({ "@type": "Offer", name: t.name, price: (t.price_cents / 100).toFixed(2), priceCurrency: data.currency.toUpperCase(),
       availability: data.presale ? "https://schema.org/PreOrder" : "https://schema.org/InStock" });
@@ -155,20 +147,21 @@ function addStructuredData(data) {
 // smaller key or none is a plain button on the same card, with its own price.
 function driveCard(d) {
   const lead = leadTier(), save = shop.bundle_discount_cents || 0;
-  const others = tiers.filter((t) => t !== lead).map((t) => [`With a ${t.name} key`, t]).concat([["Drive only, just looking", null]]);
+  const others = tiers.filter((t) => t !== lead).map((t) => [`With a ${t.name} key`, t]).concat([["Drive only, no key", null]]);
   return `
     <div class="tier drive${d.featured ? " featured" : ""}">
-      <span class="flag">${d.featured ? `Drive + ${lead.seats} keys` : "Room to grow"}</span>
+      <span class="flag">${d.featured ? `Drive + ${lead.seats} keys` : "Twice the room"}</span>
       <h3>${esc(orderName(d, lead))}</h3>
       <div class="price">${esc(price(orderCents(d, lead)))}</div>
-      <div class="once">once · ${shop.shipping_cents ? "shipping included" : "free shipping"}</div>
+      <div class="once">Paid once, ${shop.shipping_cents ? "shipping included" : "free shipping"}</div>
       ${save ? `<p class="saving"><b>${esc(price(save))} less</b> than buying them separately: drive ${esc(price(d.price_cents))}, key ${esc(price(lead.price_cents))}</p>` : ""}
-      <ul><li>${lead.seats === 1 ? "1 key to organize" : `${lead.seats} keys: you and ${lead.invites} family members can organize`}</li>
+      <ul><li>${lead.seats === 1 ? "1 key, to add names and stories" : `${lead.seats} keys: one for you and ${lead.invites} for relatives who want to add names and stories too`}</li>
         <li>${esc(d.holds || d.capacity)}</li>${(d.features || []).map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
-      ${orderButton(`btn${d.featured ? "" : " ghost"}`, selling ? `Order drive + ${esc(lead.name)} key` : "Email me when it opens", d, lead)}
+      ${orderButton(`btn${d.featured ? "" : " ghost"}`, selling ? `Order drive + ${esc(lead.name)} key` : "Tell me when I can order it", d, lead)}
       <p class="under">30-day returns</p>
-      <div class="less"><b>Need less?</b>${others.map(([label, t]) =>
-    orderButton("option", `<span>${esc(label)}</span><span>${esc(price(orderCents(d, t)))}</span>`, d, t)).join("")}</div>
+      <div class="less"><b>Same drive, fewer keys</b>${others.map(([label, t]) =>
+    orderButton("option", `<span>${esc(label)}</span><span>${esc(price(orderCents(d, t)))}</span>`, d, t)).join("")}
+        <p>With no key you can look through photos, but not add names or stories. You can buy a key later.</p></div>
     </div>`;
 }
 
@@ -181,10 +174,10 @@ function showDrives() {
   if (shop.blurb) $("#drives-blurb").textContent = shop.blurb;
   const lead = leadDrive();
   $("#drive-cards").innerHTML = [lead, ...shop.options.filter((d) => d !== lead)].map(driveCard).join("");
-  $("#choose-drive").textContent = `${price(orderCents(lead, leadTier()))} with a ${leadTier().name} key, ${price(orderCents(lead, null))} without`;
+  $("#choose-drive").textContent = `${price(orderCents(lead, leadTier()))} with a ${leadTier().name} key, or ${price(orderCents(lead, null))} for the drive alone`;
   const places = (shop.ship_to || []).join(", ");
   $("#drives-fine").textContent = `${shop.ships_in || "Ships in a few business days"}${places ? `, to ${places === "US" ? "addresses in the United States" : places}` : ""}.`
-    + " Already have a key? Choose the drive only.";
+    + " Already have a key? Choose \"Drive only, no key\".";
 }
 
 // Back from the payment page without paying: offer the same order again instead of making them pick it twice.

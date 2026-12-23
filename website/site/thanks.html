@@ -35,7 +35,7 @@
   const keysPage = () => document.getElementById("th-keys").classList.remove("hidden");
   if (!sid) {
     document.getElementById("th-title").textContent = "Looking for your key?";
-    text.textContent = "It's in the email we sent when you paid. Your keys page can send you a link to it too.";
+    text.textContent = "It's in the email we sent when you paid. If you can't find it, your keys page can email you a link.";
     keysPage();
     return;
   }

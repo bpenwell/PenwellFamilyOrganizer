@@ -11,10 +11,10 @@
   const launch = () => platform === "windows";
 
   function ask() {   // the form, before or instead of the "you're on the list" part
-    q("#wait-title").textContent = launch() ? "Be first to know" : `Hand-Down Drive for ${names[platform]}`;
+    q("#wait-title").textContent = launch() ? "We'll email you when it's ready" : `Hand-Down Drive for ${names[platform]}`;
     q("#wait-msg").textContent = ""; q("#wait-msg").className = "msg";
     q("#wait-go").disabled = false;
-    q("#wait-go").textContent = launch() ? "Email me when it opens" : "Email me when it's ready";
+    q("#wait-go").textContent = "Email me when it's ready";
     q("#wait-ask").classList.remove("hidden"); q("#wait-done").classList.add("hidden");
   }
 
@@ -23,7 +23,7 @@
     wants = (b.dataset.want || "").split(",").filter(Boolean);
     picked = b.dataset.wantName || "";
     where = b.dataset.where || "";
-    q("#wait-want").textContent = picked || "Waitlist";
+    q("#wait-want").textContent = picked || "Coming soon";
     ask();
     dlg.showModal();
     q("#wait-email").focus();
@@ -48,7 +48,7 @@
       await post("/api/waitlist", { platform, wants, email, consent: true, website: q("#wait-website").value, ref: window.kRef ? kRef() : "" });
       q("#wait-title").textContent = "You're on the list";
       q("#wait-done-text").textContent = `We'll email ${email} once, when Hand-Down Drive ${launch() ? "" : `for ${names[platform]} `}is ready.`
-        + (picked ? ` You picked: ${picked}.` : "") + (launch() ? " Nothing to pay now." : "");
+        + (picked ? ` You picked: ${picked}.` : "") + (launch() ? " There's nothing to pay now." : "");
       q("#wait-ask").classList.add("hidden"); q("#wait-done").classList.remove("hidden");
       q("#wait-title").focus();
       window.kTrack && kTrack("waitlist_submitted", { platform, wants: wants.join(","), where });
