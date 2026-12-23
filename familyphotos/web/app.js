@@ -951,7 +951,7 @@ const TABS = [['photos', 'Photos'], ['videos', 'Videos'], ['manage', 'Manage']];
 const shownTabs = () => TABS.filter(([k]) => k !== 'videos' || typeof window.viewVideos === 'function');
 // Events, People and Review were tabs before 2.1: they still have their own address, but open from Manage
 const UNDER_MANAGE = { events: 'Events', people: 'People', review: 'Check AI suggestions', archive: 'Archive', vault: 'Hidden photos' };
-const tabOf = (view) => (UNDER_MANAGE[view] ? 'manage' : view);
+const tabOf = (view) => (UNDER_MANAGE[view] ? 'manage' : view === 'growing' ? 'photos' : view);  // Growing up (growing.js) opens from Photos
 // Older addresses (bookmarks, Back) for tabs that now live elsewhere
 const OLD_TABS = { dupes: ['manage', 'dupes'], blurry: ['manage', 'blurry'], library: ['manage', 'library'], places: ['people', 'places'] };
 
@@ -1068,6 +1068,7 @@ function renderView() {
   const views = { photos: viewPhotos, events: viewEvents, people: viewPeople, review: viewReview, manage: viewManage, archive: viewArchive };
   if (typeof window.viewVideos === 'function') views.videos = (el) => window.viewVideos(el);
   if (typeof window.viewVault === 'function') views.vault = (el) => window.viewVault(el);
+  if (typeof window.viewGrowing === 'function') views.growing = (el) => window.viewGrowing(el);
   if (!views[S.view]) S.view = 'photos';
   if (UNDER_MANAGE[S.view]) {
     // a page that opens from Manage: a way back above it
@@ -1296,6 +1297,11 @@ function renderChips(chips, dym, people) {
     const kind = c.type === 'tag' ? c.group : c.type === 'years' || c.type === 'birthday' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' ? 'look' : c.type === 'kind' || c.type === 'live' ? 'type' : c.type === 'priority' ? 'level' : c.type === 'exact' ? 'exactly' : 'words';
     add(box, h('span', { class: 'chip' + (c.missing_birth_date ? ' warn' : ''), title: !c.missing_birth_date ? null : c.type === 'birthday' ? 'Add the full birth date (month, day and year) on the People page to find birthdays' : 'Add a birth date on the People page to search by age' },
       h('b', {}, kind), c.label));
+  }
+  // one person's photos: their Growing up page is a click away
+  const who = chips.filter((c) => c.type === 'tag' && c.group === 'person');
+  if (who.length === 1 && chips.length === 1 && typeof window.openGrowing === 'function') {
+    add(box, h('button', { class: 'link grow-link', onclick: () => window.openGrowing(who[0].label) }, `${who[0].label} growing up ›`));
   }
   const filterChip = (label, clear) => add(box, h('span', { class: 'chip' }, h('b', {}, 'filter'), label, h('button', { onclick: clear, 'aria-label': 'Remove filter' }, '×')));
   if (S.f.year != null) filterChip(`Year ${S.f.year}`, () => { S.f.year = null; refreshPhotos(); });
@@ -3675,6 +3681,7 @@ function routeOf() {
   if (S.view === 'photos' && S.mode === 'gallery') p.set('mode', 'gallery');
   if (S.view === 'manage' && S.tool) p.set('tool', S.tool);
   if (S.view === 'people' && S.sub) p.set('sub', S.sub);
+  if (S.view === 'growing' && S.who) p.set('who', S.who);
   if (S.view === 'review' && reviewFilter) p.set('grp', reviewFilter);
   if (S.view === 'videos' && typeof videoRoute === 'function') videoRoute(p);
   const it = $('.viewer') && vItems()[viewerIdx];
@@ -3722,9 +3729,10 @@ async function applyRoute() {
         S.view = tab;
         if (tab === 'manage') S.tool = sub; else S.sub = sub;
       } else {
-        S.view = shownTabs().some(([k]) => k === view) || UNDER_MANAGE[view] ? view : 'photos';
+        S.view = shownTabs().some(([k]) => k === view) || UNDER_MANAGE[view] || view === 'growing' ? view : 'photos';
         if (S.view === 'manage') S.tool = p.get('tool') || null;
         if (S.view === 'people') S.sub = p.get('sub') || null;
+        if (S.view === 'growing') S.who = p.get('who') || '';
       }
       if (S.view === 'photos') {
         S.mode = p.get('mode') === 'gallery' ? 'gallery' : 'search';

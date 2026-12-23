@@ -1549,6 +1549,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(lucky.day(lib, flat) if path == "/api/lucky/day" else lucky.pick(lib, flat))
             except ValueError as e:
                 raise ApiError(400, str(e))
+        if path in ("/api/growing", "/api/growing/age", "/api/growing/people"):  # Growing up (growing.py)
+            from . import growing
+
+            lib = STATE.require_lib()
+            name, key = ((params.get(k) or [""])[0] for k in ("name", "key"))
+            if path == "/api/growing/people":
+                return self._json(_cached(lib, "growing", self.path, lambda: {"people": growing.children(lib)}))
+            if path == "/api/growing/age":
+                return self._json({"items": growing.one_age(lib, name, key)})
+            r = _cached(lib, "growing", self.path, lambda: growing.growing(lib, name))
+            if r is None:
+                raise ApiError(404, f"Nobody called {name} is named in these photos.")
+            return self._json(r)
         if path == "/api/videos":
             lib = STATE.require_lib()
             return self._json(_cached(lib, "videos", self.path, lambda: videos.find_videos(lib, params)))

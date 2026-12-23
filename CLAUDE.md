@@ -95,6 +95,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `qr.py` QR code encoder (byte mode, versions 1–40) drawn as SVG, for the Wi-Fi import
   * `lucky.py` I'm feeling lucky: random live photo (by person, decade, favorites; skips recent, low priority last) with
     when/ages/place, the Lucky page's options, and A day from the past; read-only apart from the page's favorite heart
+  * `growing.py` Growing up: one person's pictures with a sure date, a row for every age (from the birth date) and then-and-now
+    pairs, best shots first; read-only; `web/growing.js` the page (`openGrowing`), its row on the search home (`growingHome`)
   * `blur.py` sharpness score from each preview, Manage › Blurry photos and filter; "it's fine" marks (`photos.blur_ok`)
   * `jobs.py` pause / resume / stop, processor limit and time left for every long job; `jobs.run` runs programs
     (whisper, ffmpeg) under a Windows job object CPU cap and suspends them on pause; `jobs.prefetch` reads a few

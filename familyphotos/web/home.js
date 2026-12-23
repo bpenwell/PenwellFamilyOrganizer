@@ -68,7 +68,10 @@
   function stillHome(el) { return el.isConnected && S.view === 'photos'; }
 
   window.heroExtras = async function (el) {
-    await strip(el);
+    // Growing up (growing.js) is one short row, so it comes first and never waits for the pictures under it
+    const kids = h('div', { class: 'home-kids' }), days = h('div', {});
+    put(el, kids, days);
+    await Promise.all([strip(days), typeof window.growingHome === 'function' ? window.growingHome(kids) : null]);
     // then "A day from the past" (lucky.js) under it
     if (stillHome(el) && typeof window.luckyDay === 'function') window.luckyDay(el);
   };

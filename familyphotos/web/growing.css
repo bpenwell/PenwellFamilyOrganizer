@@ -1,0 +1,46 @@
+/* styles for growing.js: Growing up (one row for every age, a then-and-now pair on top) and its row on the home page.
+   Tiles are the ones from home.css, so the rows match "On this day". */
+.growing { display: flex; flex-direction: column; gap: 34px; }
+.grow-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.grow-top h1 { margin: 0; font-family: var(--serif); font-size: clamp(28px, 4vw, 42px); line-height: 1.1; text-wrap: balance; }
+.grow-top p { margin: 8px 0 0; }
+
+/* then and now: two prints side by side */
+.grow-pair { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.grow-prints { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(12px, 3vw, 34px); width: 100%; max-width: 900px; }
+.growing .grow-print { display: flex; flex-direction: column; padding: clamp(8px, 1.2vw, 14px); text-align: left; color: #2a1c12; background: #fffaf0; border: 1px solid var(--line); border-radius: 3px; box-shadow: var(--shadow-lift); }
+.growing .grow-print:hover { color: #2a1c12; background: #fff; }
+.grow-photo { display: block; aspect-ratio: 1; overflow: hidden; background: var(--chip); }
+.grow-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.grow-cap { display: flex; flex-direction: column; gap: 2px; padding: 12px 4px 4px; font-size: 14px; font-weight: 400; }
+.grow-cap b { font-family: var(--serif); font-size: clamp(20px, 2.4vw, 27px); line-height: 1.15; }
+
+.grow-age { display: flex; flex-direction: column; gap: 12px; }
+.grow-head { display: flex; align-items: baseline; gap: 6px 16px; flex-wrap: wrap; border-bottom: 1px solid var(--line-strong); padding-bottom: 8px; }
+.grow-head h2 { margin: 0; font-family: var(--serif); font-size: 24px; }
+.grow-head .link { margin-left: auto; padding: 0; }
+.grow-row .home-tile { max-height: 300px; flex-basis: calc(var(--r) * 170px); }
+.grow-notes p { margin: 0 0 8px; }
+.grow-ask { max-width: 560px; }
+.grow-ask h2 { margin: 0 0 6px; }
+.grow-ask input { flex: 1; min-width: 180px; }
+
+/* a round picture and a name: the home page, and "See someone else grow up" */
+.grow-kids { display: flex; flex-wrap: wrap; gap: 20px 26px; }
+.home-kids:not(:empty) { margin-bottom: 26px; }
+.grow-kids .grow-kid { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 112px; padding: 0; background: none; border: 0; box-shadow: none; color: var(--ink); }
+.grow-kid b { font-size: 15px; max-width: 100%; overflow-wrap: anywhere; }
+.grow-round { display: block; width: 104px; height: 104px; border-radius: 50%; overflow: hidden; border: 4px solid var(--print); box-shadow: var(--shadow); background: var(--chip); transition: transform .12s ease; }
+.grow-round img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.grow-kid:hover .grow-round { transform: translateY(-2px); }
+.grow-kid:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.grow-more h2 { font-family: var(--serif); font-size: 20px; margin: 0 0 14px; }
+@media (max-width: 560px) {
+  .growing { gap: 26px; }
+  .grow-row .home-tile { flex-basis: calc(var(--r) * 105px); }
+  .grow-cap { font-size: 12.5px; }
+  .grow-kids { gap: 16px; }
+  .grow-kids .grow-kid { width: 88px; }
+  .grow-round { width: 80px; height: 80px; }
+}
+@media (prefers-reduced-motion: reduce) { .grow-round { transition: none; } }

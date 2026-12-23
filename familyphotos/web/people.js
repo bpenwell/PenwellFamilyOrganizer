@@ -826,6 +826,7 @@ async function viewPeople(v) {
       h('td', {}, bd), h('td', {}, al),
       h('td', { class: 'row-actions' },
         h('span', { class: 'save-state small muted', 'aria-live': 'polite' }),
+        typeof window.openGrowing === 'function' ? h('button', { title: `${p.name} at every age, oldest photos first`, onclick: () => window.openGrowing(p.name) }, 'Growing up') : null,
         h('button', { title: `Relationships, where you know ${p.name} from, where they live…`, onclick: () => personDetailsDialog(p.name, () => refreshPeople(v)) }, 'Details'),
         org ? [
           h('button', { title: `Combine ${p.name} with someone else`, onclick: () => mergePersonDialog(p, r.people, v) }, 'Merge…'),
