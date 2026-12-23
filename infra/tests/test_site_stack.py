@@ -140,6 +140,12 @@ def test_the_numbers_page_can_count_the_waitlist_but_not_read_emails():
     assert "numbers" not in __import__("handdowndrive_infra.site_stack", fromlist=["x"]).sitemap("https://k.example")
 
 
+def test_the_sitemap_lists_every_guide():
+    from handdowndrive_infra.site_stack import WEBSITE, sitemap
+    guides = [p.name for p in (WEBSITE / "site").glob("guide-*.html")]
+    assert guides and all(f"<loc>https://k.example/{g}</loc>" in sitemap("https://k.example") for g in guides)
+
+
 def test_link_previews_get_the_full_address():
     from handdowndrive_infra.site_stack import page_with_site_url, sitemap
     html = '<head><meta property="og:image" content="/assets/og.png"></head>'

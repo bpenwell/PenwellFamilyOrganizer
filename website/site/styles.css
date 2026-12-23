@@ -208,6 +208,22 @@ html:not(.on-sale) .when-sale, html.on-sale .when-wait { display: none !importan
 .legal ul { padding-left: 22px; }
 .legal .fill { background: #ffe58a; padding: 0 4px; }
 
+/* the guides: one table each, stacked on phones */
+.guide h1, .guide h2, .guide td, .guide th { overflow-wrap: break-word; }
+.guide h2 { font-size: clamp(26px, 3.2vw, 34px); margin-top: 44px; }
+.guide li { margin: 6px 0; }
+.guide table { width: 100%; border-collapse: collapse; margin: 20px 0 10px; background: var(--frame); border: 3px solid var(--ink); font-size: 16px; line-height: 1.45; }
+.guide th, .guide td { text-align: left; vertical-align: top; padding: 12px 14px; border-bottom: 1px dashed #cdb99a; }
+.guide thead th { font: 700 14px var(--mono); background: var(--paper-2); }
+@media (max-width: 720px) {
+  .guide thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .guide table, .guide tbody, .guide tr, .guide th, .guide td { display: block; }
+  .guide tr { border-bottom: 3px solid var(--ink); padding: 8px 0; }
+  .guide tr:last-child { border-bottom: 0; }
+  .guide tbody th, .guide td { border: 0; padding: 5px 14px; }
+  .guide td::before { content: attr(data-l) ": "; font-weight: 700; }
+}
+
 .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 
 .tier.drive { color: var(--ink); }
