@@ -7,3 +7,4 @@ Nothing you type is lost any more when a page has to draw itself again. If you n
 - If a name, birth date or nickname in the People list doesn't save, it says so, and Enter tries again.
 - Don't ask again now tells you where to enter a key later.
 - Manage › Product key no longer says that keys aren't on sale.
+- Report a problem no longer fails now and then while the app is saving.

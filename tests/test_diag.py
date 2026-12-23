@@ -177,3 +177,18 @@ def test_opening_a_drive_locked_against_changes_explains_it(lib, server, monkeyp
     monkeypatch.setattr(drives, "get_drive", lambda vid: d)
     st, body, _ = call(server, "/api/open", {"volume_id": d["volume_id"]})
     assert st == 409 and "locked against changes" in json.loads(body)["error"] and "switch" in json.loads(body)["error"]
+
+
+def test_report_survives_a_save_that_finishes_while_it_looks(monkeypatch):
+    class Rec(dict):
+        reads = 0
+
+        def __getitem__(self, key):
+            if key == "since":
+                self.reads += 1
+                return 1.0 if self.reads == 1 else None   # the other thread finished its save in between
+            return super().__getitem__(key)
+
+    rec = Rec(thread="scan", tid=-1, what="scan", since=1.0, sql=None, noted=None)
+    monkeypatch.setattr(diag, "_conns", {1: rec})
+    assert [h["what"] for h in diag.holders()] == ["scan"]
