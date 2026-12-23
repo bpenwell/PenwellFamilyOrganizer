@@ -20,13 +20,13 @@ desktop shortcut, and the exe doesn't care where it runs from.
 
 ## What stays per computer (on purpose)
 
-Settings, the product key, the log, the fast tile cache and downloaded tools (whisper, sharpening) stay in
+Settings, the log, the fast tile cache and downloaded tools (whisper, sharpening) stay in
 `%LOCALAPPDATA%\FamilyPhotos` on each computer. That keeps the drive free of anything private and keeps browsing
 fast. The face models are inside the exe, so face finding works on a new computer without a download.
 
-The key never goes on the drive, so a copy of the drive given to family opens in the free viewer until they add
-their own key. A family that buys a drive with the software types the key from the box or email the first time
-on each computer they use.
+The product key is kept on the drive as well (`_PhotoLibrary/product-key.json`), so it's entered once and known on
+every computer the drive is plugged into. Manage › Hand down a copy leaves it out: whoever gets the copy looks,
+searches and plays for free, and adds their own key to organize. Anyone holding the drive itself can use its key.
 
 ## Known limits
 

@@ -40,6 +40,7 @@ def test_copy_has_everything_but_hidden_backups_and_archived(lib, env, tmp_path,
     for sub, name in (("Vault/abc", "data"), ("backups", "old.jpg"), ("plans", "undo-x.jsonl")):
         os.makedirs(os.path.join(ld, sub), exist_ok=True)
         open(os.path.join(ld, sub, name), "wb").write(b"secret")
+    open(os.path.join(ld, "product-key.json"), "w").write('{"key": "KS1.owner"}')  # the owner's, not the copy's
     c = lib.conn()
     archived = c.execute("SELECT id, path FROM photos WHERE status NOT IN ('missing','archived') ORDER BY id LIMIT 1").fetchone()
     c.execute("UPDATE photos SET status='archived' WHERE id=?", (archived["id"],))
@@ -56,7 +57,8 @@ def test_copy_has_everything_but_hidden_backups_and_archived(lib, env, tmp_path,
         if p.startswith(drives.LIB_DIR + "/"):
             continue
         assert p in got, p
-    assert not [p for p in got if "/Vault/" in p or "/backups/" in p or "/plans/" in p or p.endswith(clone.PART)]
+    assert not [p for p in got if "/Vault/" in p or "/backups/" in p or "/plans/" in p or p.endswith(clone.PART)
+                or p.endswith("product-key.json")]
     assert drives.LIB_DIR + "/catalog.sqlite" in got
     info = json.load(open(os.path.join(gift, drives.LIB_DIR, "library.json")))
     assert info["id"] != lib.info["id"] and info["cloned_from"] == lib.info["id"]

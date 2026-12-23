@@ -7,11 +7,11 @@ importing, moving, hiding) needs a product key. A key is the website's Ed25519-s
 
 (website/backend/kinshelf_web/licence.py makes them). The app checks it offline with the public key below,
 so a key keeps working with no network and even if the website goes away. The key is kept in this
-computer's settings.json, never on the drive: copying the drive for family hands down the photos, not the key.
+computer's settings.json and in the open drive's library folder (``DRIVE_FILE``), so it's entered once and known
+wherever the drive is plugged in. Hand down a copy leaves it out: a copy carries the photos, not the key.
 
-Admin override ("auto", the default): while this app has no public key built in (the website isn't selling
-keys yet) everything is unlocked, so the app works today exactly as before. A build that carries a public
-key stops unlocking by itself. Turning the override off ("off", in Manage › Product key, settings.json
+Admin override ("auto", the default): while keys aren't required (``KEYS_REQUIRED``, the launch switch)
+everything is unlocked, key or no key. A build that requires keys stops unlocking by itself. Turning the override off ("off", in Manage › Product key, settings.json
 ``licence_override`` or ``KINSHELF_LICENCE_OVERRIDE=off``) shows what a family without a key sees. "on"
 unlocks everything for good, and only when running from source (never in the released exe), for development.
 
@@ -29,16 +29,21 @@ import threading
 import time
 import urllib.request
 
-from . import paths
+from . import diag, paths
 
 PREFIX = "KS1"
 DOMAIN = b"kinshelf-licence-v1\n"
 
 # The website's licence public key (64 hex characters), printed by `python website/make_licence_key.py`.
-# Empty until keys go on sale; while it is empty the "auto" admin override unlocks everything.
-PUBLIC_KEY_HEX = ""
-# The website's address, e.g. "https://kinshelf.app" (no trailing slash). Empty: never goes online.
-SITE_URL = ""
+# Empty: this version can't check keys at all.
+PUBLIC_KEY_HEX = "270fb26c42e2e92ddf139a2c34cd717d9a28d8b67f594d7f0a8e0449641edd0d"
+# The website's address (no trailing slash). Empty: never goes online.
+SITE_URL = "https://handdowndrive.com"
+# The launch switch. False: keys can be entered and are checked, but nothing is locked without one (the "auto"
+# override unlocks everything). True: organizing needs a key.
+KEYS_REQUIRED = False
+# the key as kept on the photo drive, in its library folder, so every computer the drive is plugged into knows it
+DRIVE_FILE = "product-key.json"
 
 REVOKED_EVERY = 7 * 24 * 3600
 OVERRIDES = ("auto", "off", "on")
@@ -53,7 +58,7 @@ FREE_POSTS = {
     "/api/scan", "/api/scan/cancel", "/api/faces/cancel", "/api/view-turn",
     "/api/vault/unlock", "/api/vault/lock",
     "/api/clone/start",  # copies the drive for family: this library is only read, and copies run the free Viewer
-    "/api/licence/key", "/api/licence/remove", "/api/licence/override", "/api/licence/refresh",
+    "/api/licence/key", "/api/licence/drive", "/api/licence/remove", "/api/licence/override", "/api/licence/refresh",
     "/api/phones/wifi/stop",  # like the jobs: something running can always be stopped, key or no key
 }
 FREE_PREFIXES = ("/api/jobs/",)
@@ -83,6 +88,19 @@ def public_key() -> str:
     return PUBLIC_KEY_HEX
 
 
+def keys_required() -> bool:
+    """Does organizing need a key? From source, a stand-in public key means yes (KINSHELF_KEYS_REQUIRED=0: not yet)."""
+    if not public_key():
+        return False
+    if not frozen():
+        env = (os.environ.get("KINSHELF_KEYS_REQUIRED") or "").strip()
+        if env in ("0", "1"):
+            return env == "1"
+        if os.environ.get("KINSHELF_LICENCE_PUBLIC_KEY"):
+            return True
+    return KEYS_REQUIRED
+
+
 def site_url() -> str:
     if not frozen():
         env = (os.environ.get("KINSHELF_SITE_URL") or "").strip()
@@ -94,10 +112,15 @@ def site_url() -> str:
 handed_down = lambda: False  # noqa: E731  set by server.py: is the open library a copy someone was given?
 
 
+def open_library():
+    """The open library, or None. Replaced by server.py."""
+    return None
+
+
 def shop_link(anchor: str = "") -> str | None:
-    """The website's page for a key or a drive, with where the visit came from; None while there is no website."""
+    """The website's page for a key or a drive, with where the visit came from; None while nothing is for sale."""
     site = site_url()
-    if not site:
+    if not site or (public_key() and not keys_required()):
         return None
     return f"{site}/?ref={'handed' if handed_down() else 'app'}" + (f"#{anchor}" if anchor else "")
 
@@ -162,12 +185,73 @@ def _revoked() -> set:
     return set((paths.settings().get("licence_revoked") or {}).get("ids") or [])
 
 
+def _drive_library():
+    """The open library when it lives on a drive (one kept on this computer has no drive to carry the key)."""
+    lib = open_library()
+    return None if lib is None or lib.info.get("stored_on") == "computer" else lib
+
+
+def drive_key() -> str:
+    """The key kept on the open drive. Read once each time the drive is opened: every change asks for it."""
+    lib = _drive_library()
+    if lib is None:
+        return ""
+    key = getattr(lib, "product_key", None)
+    if key is None:
+        try:
+            with open(os.path.join(lib.lib_dir, DRIVE_FILE), encoding="utf-8") as f:
+                data = json.load(f)
+            key = clean_key(str(data.get("key") or "")) if isinstance(data, dict) else ""
+        except (OSError, ValueError):
+            key = ""
+        lib.product_key = key
+    return key
+
+
+def _write_drive_key(key: str) -> bool:
+    """Keep the key on the open drive ("" takes it off). False: there's no drive open, or it can't be written to."""
+    lib = _drive_library()
+    if lib is None:
+        return False
+    path = os.path.join(lib.lib_dir, DRIVE_FILE)
+    try:
+        if key:
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"key": key}, f)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, path)
+        elif os.path.exists(path):
+            os.remove(path)
+    except OSError as e:
+        diag.record("Keeping the product key on the drive", e)
+        return False
+    lib.product_key = key
+    return True
+
+
+def _works(key: str) -> bool:
+    claims = read_key(key) if key else None
+    return bool(claims) and claims.get("id") not in _revoked()
+
+
+def current_key() -> str:
+    """This computer's key, or the one on the open drive when this computer has none that works."""
+    here = paths.settings().get("licence_key") or ""
+    if _works(here):
+        return here
+    there = drive_key()
+    return there if _works(there) else here or there
+
+
 def status() -> dict:
     """What this computer may do, for the page and for every POST."""
     s = paths.settings()
     mode, source = override()
     ready = bool(public_key())
-    key = s.get("licence_key") or ""
+    required = keys_required()
+    key = current_key()
     claims = read_key(key) if key and ready else None
     info = None
     if claims:
@@ -185,19 +269,26 @@ def status() -> dict:
         level, why = "admin", "Everything is unlocked (admin override, from source)."
     elif info and not info["revoked"]:
         level, why = "licensed", f"Hand-Down Drive {str(info['tier']).title()} key for {info['email']}."
-    elif mode == "auto" and not ready:
+    elif mode == "auto" and not required:
         level, why = "admin", "Everything is unlocked: product keys aren't on sale yet."
     else:
         level, why = "viewer", "Viewer: browse, search and play for free. Organizing needs a product key."
+    lib = _drive_library()
+    on_drive = bool(key) and drive_key() == key
+    # what to ask when the app opens: for a key, or whether to keep this computer's key on the drive too.
+    # Never on a copy someone was given: the key isn't theirs to put there, and looking is free.
+    ask = None
+    if lib is not None and ready and mode != "on" and not handed_down():
+        ask = "key" if level != "licensed" else None if on_drive else "drive"
     site = site_url()
     checked = (s.get("licence_revoked") or {}).get("checked")
     return {
         "level": level, "unlocked": level != "viewer", "why": why,
         "override": mode, "override_source": source, "override_changeable": source != "env",
-        "keys_on_sale": ready, "key": info, "has_key": bool(key), "key_problem": problem,
+        "keys_on_sale": required, "key": info, "has_key": bool(key), "key_problem": problem,
         "buy_url": shop_link("pricing"), "how_url": shop_link("how"),
         "keys_page": f"{site}/account.html" if site else None,
-        "revoked_checked": checked,
+        "revoked_checked": checked, "drive_open": lib is not None, "key_on_drive": on_drive, "ask": ask,
     }
 
 
@@ -231,11 +322,27 @@ def save_key(key: str) -> dict:
         s = paths.settings()
         s["licence_key"] = key
         paths.save_settings(s)
+    _write_drive_key(key)  # a drive that can't be written to: the page says the key is only on this computer
     refresh_revoked(background=True)
     return status()
 
 
+def keep_on_drive() -> dict:
+    """Put the key this computer has on the open drive too."""
+    key = current_key()
+    if not _works(key):
+        raise ValueError("Enter a key that works first.")
+    if _drive_library() is None:
+        raise ValueError("Open your photo drive first.")
+    if not _write_drive_key(key):
+        raise ValueError("The key couldn't be saved on the drive. Check that it's plugged in and isn't locked or full.")
+    return status()
+
+
 def remove_key() -> dict:
+    """Forget the key on the open drive and on this computer."""
+    if drive_key() and not _write_drive_key(""):
+        raise ValueError("The key couldn't be taken off the drive. Check that it's plugged in and isn't locked, then try again.")
     with _lock:
         s = paths.settings()
         s.pop("licence_key", None)
@@ -257,7 +364,7 @@ def refresh_revoked(background: bool = False, force: bool = False, fetch=None) -
     """Fetch the website's list of taken-back key ids (at most once a week). False when nothing was asked."""
     global _refreshing
     site = site_url()
-    if not site or not (paths.settings().get("licence_key") or force):
+    if not site or not (current_key() or force):
         return False
     checked = (paths.settings().get("licence_revoked") or {}).get("checked") or 0
     if not force and time.time() - checked < REVOKED_EVERY:

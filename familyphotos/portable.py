@@ -12,8 +12,8 @@ What that needs from the app:
   pulled out, or comes back under another letter, any module not imported yet can't be loaded any more. So a copy
   running from a drive other than the system drive imports everything it may need while the drive is there.
 
-Settings, the product key, the log and the fast tile cache stay on each computer (`paths.app_data_dir`): the key is
-never written to the drive, so a copy of the drive handed to family opens in the free Viewer.
+Settings, the log and the fast tile cache stay on each computer (`paths.app_data_dir`). The product key is kept on
+the drive too (`licensing.DRIVE_FILE`), but never goes along on a copy handed to family.
 """
 from __future__ import annotations
 

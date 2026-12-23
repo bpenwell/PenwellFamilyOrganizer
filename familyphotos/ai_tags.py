@@ -306,7 +306,7 @@ def check_ready(p: str) -> str:
             raise CantRun("Paste an Anthropic API key first.")
         return api_key()
     lic = licensing.status()
-    key = paths.settings().get("licence_key") or ""
+    key = licensing.current_key()
     if not key or not lic.get("key") or (lic.get("key") or {}).get("revoked"):
         raise CantRun("Hand-Down Drive cloud tagging comes with a product key. Add yours in Manage › Product key, "
                       "or pick another way.")

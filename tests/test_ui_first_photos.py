@@ -185,6 +185,7 @@ def test_a_handed_down_drive_says_so_once(web, tmp_path, monkeypatch):
     lib.info["cloned_from"] = "someone"
     snapshots.paths.write_json(os.path.join(lib.lib_dir, "library.json"), lib.info)
     monkeypatch.setenv("KINSHELF_SITE_URL", "https://x.example")
+    monkeypatch.setenv("KINSHELF_KEYS_REQUIRED", "1")
     assert licensing.shop_link()  # there is a website
     pg.goto(url)
     pg.click(".drive button:text-is('Open')")

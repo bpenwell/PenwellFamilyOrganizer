@@ -28,9 +28,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     location, work/school, description), `person_links` between people, and the People map (`graph`)
   * `diag.py` error ids with stack traces, "Report a problem" details (was Copy diagnostics), watches every catalog save (who holds the
     write lock, saves over 2 s logged), finds other copies of the app still running
-  * `licensing.py` product keys (docs/licensing.md): offline Ed25519 check of website keys, key in settings.json (never
-    on the drive), the free Viewer lock (every POST not in `FREE_POSTS` answers 402), admin override `auto` (unlocked while
-    `PUBLIC_KEY_HEX` is empty) / `off` / `on` (from source only); `web/licence.js` Manage › Product key
+  * `licensing.py` product keys (docs/licensing.md): offline Ed25519 check of website keys, key in settings.json and on
+    the drive (`_PhotoLibrary/product-key.json`, left out of handed-down copies), asked for when the app opens, the free Viewer
+    lock (every POST not in `FREE_POSTS` answers 402), admin override `auto` (unlocked while `KEYS_REQUIRED` is False) / `off` / `on` (from source only); `web/licence.js` Manage › Product key
   * `updater.py` in-app updates from GitHub releases (download, verify, swap exe, restart)
   * `portable.py` the app carried on the photo drive (docs/run-from-drive.md): `home_drive` (the exe's own drive, opened
     at start by `server.open_home_drive`), Manage › App on this drive (`copy_to_drive`, `_PhotoLibrary/app.json`),
