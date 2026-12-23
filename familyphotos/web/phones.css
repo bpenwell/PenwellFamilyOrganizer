@@ -61,6 +61,7 @@
 .ph-help-body .ph-ips button { margin: 0 4px; font-size: inherit; padding: 0; }
 .ph-found { margin: 16px 0 0; text-align: center; }
 .ph-found button { font-size: inherit; }
+p.ph-tight { margin: 16px 0 0; }
 .ph-lead { margin: 14px 0 0; text-align: center; }
 .ph-card-head { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; justify-content: space-between; margin-bottom: 14px; }
 @media (prefers-reduced-motion: reduce) {
@@ -182,6 +183,8 @@ main.manage-tool:has(.ph-finale) > .tool-head, .tool-body:has(.ph-finale) .ph-he
 .ph-finale-row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
 .ph-finale-row button { padding: 12px 24px; font-size: 17px; }
 .ph-finale > .ph-finale-row { margin-top: 12px; }
+.ph-finale .ph-keep { max-width: 52ch; }
+.ph-finale .ph-clear { display: block; margin: 4px auto 0; }
 .ph-finale .ph-adding[hidden] { display: none; }
 .ph-finale .ph-errors { max-width: 60ch; }
 .ph-finale .ph-errors summary { cursor: pointer; color: var(--muted); }

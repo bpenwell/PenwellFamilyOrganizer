@@ -3,6 +3,7 @@
 "Alex and Sam Christmas family reunion" -> person:Alex, person:Sam, occasion:Christmas, text:family reunion
 "bonfire in Maine"                       -> thing:bonfire, place:Maine
 "Alex when he was 10"                    -> person:Alex + age 10 (from Alex's birth date)
+"Theo's birthday", "Theo's 2nd birthday" -> birthday:Theo (photos of Theo within three days of it, from the birth date)
 "1990s beach"                            -> decade 1990s, setting:beach
 Words inside double quotes are one exact phrase: whole words, in that order, no typos or look-alike words.
 """
@@ -10,7 +11,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from datetime import date
+from datetime import date, timedelta
 
 from .catalog import Library
 
@@ -44,6 +45,14 @@ GROUP_LABEL = {
     "People": "person", "Places": "place", "Events": "event", "Occasions": "occasion",
     "Activities": "activity", "Things": "thing", "Setting": "setting", "Keywords": "keyword",
 }
+
+
+# "Theo's 2nd birthday", "Theo's second birthday"
+ORDINALS = {w: i + 1 for i, w in enumerate(
+    "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth fifteenth"
+    " sixteenth seventeenth eighteenth nineteenth twentieth".split())}
+ORDINAL_RX = re.compile(r"(\d{1,3})(?:st|nd|rd|th)$")
+BIRTHDAY_DAYS = 3  # the party is often a day or two from the day itself
 
 
 def edit_distance(a: str, b: str) -> int:
@@ -124,6 +133,57 @@ def _vocabulary(lib: Library) -> dict[str, list[dict]]:
     return vocab
 
 
+def _look_up(vocab: dict[str, list[dict]], phrase: str) -> list[dict]:
+    return (vocab.get(phrase) or vocab.get(" ".join(_singular(w) for w in phrase.split()))
+            or vocab.get(_fold(phrase)) or [])
+
+
+def _birthday_at(words: list[str], i: int, vocab: dict[str, list[dict]]) -> dict | None:
+    """Someone's birthday starting at this word: a name or nickname, perhaps a number, then "birthday"."""
+    for end in range(i + 1, min(i + 8, len(words))):
+        if words[end] not in ("birthday", "birthdays"):
+            continue
+        number, last = None, end
+        m = ORDINAL_RX.match(words[end - 1])
+        if end - 1 > i and (m or words[end - 1] in ORDINALS):
+            number, last = int(m.group(1)) if m else ORDINALS[words[end - 1]], end - 1
+        name = " ".join(words[i:last])
+        # as typed first ("James birthday"), then without its ending ("Theo's", "James'")
+        for typed in dict.fromkeys((name, name.removesuffix("'s"), name.removesuffix("'"))):
+            people = [t for t in _look_up(vocab, typed) if t["grp"] == "People"]
+            if people:
+                return {"n": end + 1 - i, "people": people, "number": number, "typed": typed}
+        return None
+    return None
+
+
+def _birthday_chip(lib: Library, found: dict, vocab: dict[str, list[dict]], phrase: str, number: int | None) -> dict:
+    """The chip for "Theo's birthday". A birthday tag the family already uses counts too (not when a number was
+    given: the tag doesn't say which birthday), and so does a tag called exactly what was typed."""
+    c = lib.conn()
+    people = found["people"]
+    who = []
+    for t in people:
+        row = c.execute("SELECT birth_date FROM people WHERE name=? COLLATE NOCASE", (t["name"],)).fetchone()
+        who.append({"tag_id": t["id"], "birth_date": row["birth_date"] if row and full_date(row["birth_date"]) else None})
+    name = people[0]["name"] if len(people) == 1 else found["typed"]
+    nth = f"{number}{_nth(number)} " if number is not None else ""
+    chip = {"type": "birthday", "who": who, "number": number, "person": name, "phrase": found["typed"],
+            "tag_ids": [t["id"] for t in vocab.get("birthday", [])] if number is None else [],
+            "same_name_ids": [t["id"] for t in _look_up(vocab, phrase)], "label": f"{name}'s {nth}birthday"}
+    if not any(w["birth_date"] for w in who):
+        chip["missing_birth_date"] = True
+        chip["label"] += " (add birth date)"
+        if chip["tag_ids"]:  # photos of them already tagged birthday are the ones to show, as before
+            where, args = _birthday_tagged(chip)
+            chip["tagged_only"] = bool(c.execute(f"SELECT 1 FROM photos p WHERE {LIVE} AND {where} LIMIT 1", args).fetchone())
+    return chip
+
+
+def _nth(n: int) -> str:
+    return "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+
+
 def parse_query(lib: Library, q: str, correct: bool = False) -> list[dict]:
     """Split a search into chips. Each chip is one condition; all chips must match.
 
@@ -192,12 +252,20 @@ def parse_query(lib: Library, q: str, correct: bool = False) -> list[dict]:
     leftovers: list[str] = []
     while i < len(words):
         matched = False
-        for n in range(min(6, len(words) - i), 0, -1):
+        birthday = _birthday_at(words, i, vocab)
+        for n in range(max(min(6, len(words) - i), birthday["n"] if birthday else 0), 0, -1):
             phrase = " ".join(words[i : i + n])
+            if birthday and n == birthday["n"]:  # a longer tag ("Theo's birthday party") was tried first
+                number = birthday["number"]
+                if number is None and age is not None:  # "Theo birthday when he turned 2"
+                    number, age = age, None
+                chips.append(_birthday_chip(lib, birthday, vocab, phrase, number))
+                i += n
+                matched = True
+                break
             if n == 1 and phrase in STOPWORDS:
                 break
-            cands = (vocab.get(phrase) or vocab.get(" ".join(_singular(w) for w in words[i : i + n]))
-                     or vocab.get(_fold(phrase)))
+            cands = _look_up(vocab, phrase)
             if cands:
                 grps = sorted({t["grp"] for t in cands})
                 label_grp = GROUP_LABEL.get(grps[0], "tag") if len(grps) == 1 else "tag"
@@ -304,6 +372,51 @@ def _age_range(birth: str, age: int) -> dict:
     return {"from_date": start.isoformat(), "to_date": end.isoformat()}
 
 
+def full_date(d: str | None) -> bool:
+    """A birth date with its month and day, not just a year."""
+    try:
+        return bool(re.fullmatch(r"\d{4}-\d\d-\d\d", d or "") and date.fromisoformat(d))
+    except ValueError:
+        return False
+
+
+def _tagged(ids: list[int]) -> str:
+    return f"p.id IN (SELECT photo_id FROM photo_tags WHERE status!='rejected' AND tag_id IN ({','.join('?' * len(ids))}))"
+
+
+def _birthday_tagged(ch: dict) -> tuple[str, list]:
+    who = [w["tag_id"] for w in ch["who"]]
+    return f"({_tagged(who)} AND {_tagged(ch['tag_ids'])})", who + ch["tag_ids"]
+
+
+def _birthday_sql(ch: dict) -> tuple[str, list]:
+    """Photos of the person with a sure date within three days of their birthday, in any year or the one asked for."""
+    parts, args = [], []
+    for w in ch["who"]:
+        if w["birth_date"]:
+            born = int(w["birth_date"][:4])
+            ages = [ch["number"]] if ch["number"] is not None else range(max(0, date.today().year - born) + 2)
+            days = []
+            args.append(w["tag_id"])
+            for age in ages:
+                day = date.fromisoformat(_age_range(w["birth_date"], age)["from_date"])
+                days.append("(p.taken_at >= ? AND p.taken_at < ?)")
+                args += [(day - timedelta(days=BIRTHDAY_DAYS)).isoformat(), (day + timedelta(days=BIRTHDAY_DAYS + 1)).isoformat()]
+            parts.append(f"({_tagged([w['tag_id']])} AND {SURE_DATE} AND ({' OR '.join(days)}))")
+    if ch.get("missing_birth_date") and not ch.get("tagged_only"):  # nothing to go by yet: all of their photos
+        who = [w["tag_id"] for w in ch["who"]]
+        parts.append(_tagged(who))
+        args += who
+    elif ch["tag_ids"]:
+        sql, targs = _birthday_tagged(ch)
+        parts.append(sql)
+        args += targs
+    if ch["same_name_ids"]:
+        parts.append(_tagged(ch["same_name_ids"]))
+        args += ch["same_name_ids"]
+    return "(" + " OR ".join(parts) + ")", args
+
+
 def _exact_sql(phrase: str) -> tuple[str, list]:
     """Photos where a name, place, event, story or spoken line has exactly this phrase. LIKE rules out most rows
     quickly (loosely: it only knows a-z, so anything else is a wildcard); has_phrase decides."""
@@ -344,6 +457,10 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
         elif ch["type"] == "age" and ch.get("from_date"):
             where.append("p.taken_at >= ? AND p.taken_at < ?")
             args.extend([ch["from_date"], ch["to_date"]])
+        elif ch["type"] == "birthday":
+            sql, bargs = _birthday_sql(ch)
+            where.append(sql)
+            args.extend(bargs)
         elif ch["type"] == "blurry":
             from .blur import blurry_sql
 

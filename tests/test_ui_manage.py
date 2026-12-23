@@ -21,6 +21,7 @@ def page(env, monkeypatch):  # noqa: F811
     from familyphotos import server as srv_mod
 
     monkeypatch.setenv("FAMILYPHOTOS_NO_UPDATE_CHECK", "1")
+    monkeypatch.setattr(srv_mod.faces, "support", lambda: {"ok": False, "reason": "Not in these tests."})
     os.makedirs(os.path.join(env, "Copies"), exist_ok=True)
     shutil.copy(os.path.join(env, "Pictures", "Maine", "IMG_1001.jpg"), os.path.join(env, "Copies", "IMG_1001 copy.jpg"))
     for i in range(40):  # enough blurry photos to scroll
@@ -249,6 +250,25 @@ def test_swipe_review_blurry_one_at_a_time(page):
     page.wait_for_selector(".modal:has-text('Delete 1 photo for good.')")
     page.click(".modal button:has-text('Throw away my calls')")
     page.wait_for_selector(".sw-bg", state="detached")
+    assert not page.errors
+
+
+def test_find_the_faces_comes_first_until_its_on(page, monkeypatch):
+    from familyphotos import server as srv_mod
+
+    monkeypatch.setattr(srv_mod.faces, "support", lambda: {"ok": True, "models_ready": True})
+    page.reload()
+    page.wait_for_selector(".next-up h3:has-text('Find the faces')")
+    assert "name each child once" in page.inner_text(".next-left")
+    tools = page.locator(".tool-card").evaluate_all("cs => cs.map(c => c.dataset.tool)")
+    assert tools.count("faces") == 1 and tools.index("faces") < tools.index("dupes")
+    page.click(".next-go")
+    page.wait_for_selector(".manage-guide .guide-title:has-text('Find the faces')")
+    page.wait_for_selector(".face-tool button")
+    srv_mod.STATE.require_lib().meta_set("faces_enabled", "1")
+    page.click(".manage-guide .back")
+    page.wait_for_selector(".next-up:not(.counting) h3:has-text('Clear duplicates')")
+    assert page.locator(".step[data-tool=faces]").count() == 0 and page.locator(".step[data-step=naming]").count() == 1
     assert not page.errors
 
 

@@ -86,6 +86,7 @@ def test_all_sent_then_more_then_done(page, opened, tmp_path):  # noqa: F811
     ph.set_input_files("#file", photos(tmp_path, 3))
     finish_only(ph)
     assert text(ph, "#fin-title") == "3 photos and videos sent"
+    assert "until you've made a second copy" in text(ph, "#fin-keep")
     top = ph.locator("#finish-btn").bounding_box()["y"]
     in_library(ph)
     assert ph.locator("#finish-btn").bounding_box()["y"] == top  # the line changed, the buttons stayed

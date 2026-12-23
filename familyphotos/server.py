@@ -596,8 +596,14 @@ def manage_summary(lib: Library) -> dict:
         out["faces_groups"], out["faces_guesses"] = r[0] or 0, r[1] or 0
         if lib.meta_get("faces_enabled", "0") != "1" and not (r[0] or r[1]):
             raise LookupError("Face finding isn't included in this copy of the app.")
-    except Exception:  # faces never turned on: the step stays off the checklist
+    except Exception:  # faces never turned on: "Name faces" stays off the checklist
         out["faces_groups"] = out["faces_guesses"] = None
+    # ... and "Find the faces" is on it instead, where this copy of the app can find them
+    try:
+        out["faces_off"] = bool(out["faces_groups"] is None and lib.meta_get("faces_enabled", "0") != "1" and faces.support()["ok"]
+                                and lib.conn().execute("SELECT 1 FROM photos WHERE status='ok' AND kind='photo' LIMIT 1").fetchone())
+    except Exception:
+        out["faces_off"] = False
     try:
         out["events_review"] = lib.conn().execute("SELECT COUNT(*) FROM events WHERE status='review'").fetchone()[0]
     except Exception:
@@ -2452,10 +2458,13 @@ def suggest_terms(lib: Library, q: str, limit: int = 8) -> list[dict]:
     return out
 
 def on_this_day(lib: Library, params: dict) -> dict:
-    """Photos taken on this month-day (or within 3 days of it) in earlier years, newest years first.
+    """Photos taken on this month-day (or within 3 days of it) in earlier years, newest years first,
+    with how old the children in them were.
 
     One small index range query per year on taken_at, so it stays fast on big libraries."""
     import datetime as _dt
+
+    from . import lucky
 
     md = (params.get("md", [""])[0] or "").strip()
     today = _dt.date.today()
@@ -2496,7 +2505,8 @@ def on_this_day(lib: Library, params: dict) -> dict:
                 (start, end, per_year),
             ).fetchall()
             if rows:
-                groups.append({"year": y, "items": [dict(r) for r in rows]})
+                items = [dict(r) for r in rows]
+                groups.append({"year": y, "items": items, "people": lucky.children(c, items)})
                 if len(groups) >= max_years:
                     break
         return groups

@@ -44,6 +44,10 @@ const STEPS = [
     left: () => S.lib.stats.review || 0,
     line: (n) => `${plural(n, 'tag')} the AI wasn't sure about`,
     open: () => openTab('review') },
+  // only until faces are turned on in this library; naming them is the step after it
+  { key: 'faces', tool: true, optional: true, icon: '☺', title: 'Find the faces', done: '✓ Turned on',
+    tip: 'Looks at your photos on this computer. Nothing is uploaded. The first time, it may download a small face finder.',
+    left: (m) => (m.faces_off ? 1 : 0) },
   { key: 'naming', page: 'people', icon: '☺', title: 'Name faces',
     tip: 'Faces that look alike are grouped together. Type a name once and Hand-Down Drive finds that person in the rest of your photos. Guesses are faces it thinks it knows, waiting for a yes or no.',
     left: (m) => (m.faces_groups == null ? undefined : m.faces_groups + (m.faces_guesses || 0)),
@@ -74,7 +78,7 @@ const STEPS = [
 // the last step, after the checklist: hand a copy of the drive to the family. It's never "done" (there's
 // always someone else to give one to), so it isn't counted and only becomes Next up once everything is clear.
 const FINAL_STEP = { key: 'clone', icon: '⎘', title: 'Hand down a copy',
-  tip: 'Copy the whole drive for someone in the family: every photo and video, the names, tags and stories, and the app. They plug it in and look, with no key or account. Your drive is only read.' };
+  tip: 'Copy the whole drive: every photo and video, the names, tags and stories, and the app. For someone in the family, or a second copy for you. They plug it in and look, with no key or account. Your drive is only read.' };
 const finalAvailable = () => typeof window.clonePanel === 'function';
 const stepLeft = (st, m = manageSummary) => st.left(m || {});
 // the steps shown in the checklist: optional ones only while they have something waiting, and the ones
@@ -296,7 +300,7 @@ function manageGuide(key) {
     const i = steps.indexOf(st);
     put(pos, i >= 0 ? `Step ${i + 1} of ${steps.length}` : '');
     const n = stepLeft(st, m);
-    put(left, n == null ? '' : n ? `· ${stepLine(st, m)}` : '· ✓ All done here');
+    put(left, n == null ? '' : n ? `· ${stepLine(st, m)}` : `· ${st.done || '✓ All done here'}`);
     left.classList.toggle('done', n === 0);
     const after = stepAfter(st, m);
     put(next, after

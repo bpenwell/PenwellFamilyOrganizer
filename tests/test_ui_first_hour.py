@@ -152,7 +152,7 @@ def test_empty_drive_says_what_to_do(tmp_path, monkeypatch):
             b = p.chromium.launch(executable_path=exe) if os.path.exists(exe) else p.chromium.launch()
             pg = b.new_page()
             pg.goto(f"http://127.0.0.1:{srv.server_address[1]}/#/photos")
-            pg.wait_for_selector(".hero-sub:has-text('No photos on this drive yet')")
+            pg.wait_for_selector(".hero-sub:has-text('Nothing here yet')")
             pg.click("text=choose another drive")
             pg.wait_for_selector("#drives .drive")
             b.close()

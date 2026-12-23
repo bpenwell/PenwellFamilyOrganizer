@@ -547,7 +547,7 @@ function showScan(d, libName) {
   const stop = h('button', { onclick: () => api('/api/scan/cancel', {}) }, 'Stop');
   const pause = h('button', { onclick: async () => { const s = await api('/api/scan').catch(() => null); if (s) await api(`/api/jobs/scan/${s.paused ? 'resume' : 'pause'}`, {}).catch(() => null); } }, 'Pause');
   put(app(), h('div', { class: 'picker' },
-    h('h1', {}, `Scanning ${libName || (d && d.library_info && d.library_info.name) || (d ? (d.label || d.letter) : 'drive')}`),
+    h('h1', {}, `Looking through ${libName || (d && d.library_info && d.library_info.name) || (d ? (d.label || d.letter) : 'drive')}`),
     d ? h('div', { class: 'muted' }, `Drive ${d.letter}${d.label ? ' (' + d.label + ')' : ''}`) : null,
     h('p', { class: 'muted' }, 'Leave this window open while it works. You can stop any time and carry on later.'),
     h('div', { class: 'panel' }, label, h('div', { class: 'bar progress' }, bar), h('div', { class: 'row', style: { marginTop: '10px' } }, pause, stop)),
@@ -576,9 +576,11 @@ function showScan(d, libName) {
     bar.style.width = s.found ? `${Math.round((s.done / s.found) * 100)}%` : '3%';
     lay(s.recent);
     if (['done', 'cancelled', 'error'].includes(s.state)) {
-      toast(s.message || 'Scan finished.');
       const st = await api('/api/status');
-      if (st.library) { S.lib = st.library; S.drive = st.drive; resetFilters(); return showLibrary(); }
+      if (st.library) { S.lib = st.library; S.drive = st.drive; }
+      // a new, empty drive: the first screen says what to do next, so no "nothing was found" over it
+      if (!(s.state === 'done' && st.library && emptyLibrary())) toast(s.message || 'Scan finished.');
+      if (st.library) { resetFilters(); return showLibrary(); }
       return showPicker();
     }
     setTimeout(tick, 1000);
@@ -996,7 +998,7 @@ async function refreshLib() {
 }
 
 const VIDEO_HINT = 'Search videos and what was said: happy birthday · Alex 1996 · tape 12';
-const SEARCH_HINT = 'Search: Alex baseball · bonfire in Maine · Sam when she was 10 · 1990s Christmas';
+const SEARCH_HINT = 'Search: Alex baseball · Theo\'s birthday · bonfire in Maine · Sam when she was 10 · 1990s Christmas';
 const searchTip = () => infoTip('Type names, places, years or things, in any order. Put "double quotes" around words to find exactly those words, in that order: "lake house" 1994 finds only photos from 1994 with lake house in a name, place, tag, event, story or what was said.', 'How search works.');
 // Typing in any search box: results show as you type, in the Photos tab
 function runSearch(text) {
@@ -1107,10 +1109,11 @@ async function searchHome(v) {
   if (emptyLibrary() && typeof window.firstPhotos === 'function') {
     return put(v, h('main', { class: 'hero first' },
       h('h1', { class: 'hero-title' }, S.lib.name || 'Family Photos'),
-      h('div', { class: 'hero-sub muted' }, ['No photos on this drive yet. Three steps and they\'re in, or ',
-        h('button', { class: 'link', onclick: async () => { await api('/api/close', {}); showPicker(); } }, 'choose another drive'), '.']),
+      h('div', { class: 'hero-sub muted' }, 'Nothing here yet. Let\'s start with last month\'s photos.'),
       typeof window.homeNotes === 'function' ? window.homeNotes() : null,
-      window.firstPhotos()));
+      window.firstPhotos(),
+      h('p', { class: 'first-wrong muted' }, 'Not the drive you meant? ',
+        h('button', { class: 'link', onclick: async () => { await api('/api/close', {}); showPicker(); } }, 'Choose another drive'))));
   }
   const s = S.lib.stats || {};
   const box = h('input', { type: 'search', class: 'hero-input', placeholder: 'Search your family photos', 'aria-label': 'Search photos', autocomplete: 'off' });
@@ -1290,8 +1293,8 @@ function renderChips(chips, dym, people) {
       ` (${dym.total.toLocaleString()} ${dym.total === 1 ? 'item' : 'items'})?`));
   }
   for (const c of chips) {
-    const kind = c.type === 'tag' ? c.group : c.type === 'years' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' ? 'look' : c.type === 'kind' || c.type === 'live' ? 'type' : c.type === 'priority' ? 'level' : c.type === 'exact' ? 'exactly' : 'words';
-    add(box, h('span', { class: 'chip' + (c.missing_birth_date ? ' warn' : ''), title: c.missing_birth_date ? 'Add a birth date on the People page to search by age' : null },
+    const kind = c.type === 'tag' ? c.group : c.type === 'years' || c.type === 'birthday' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' ? 'look' : c.type === 'kind' || c.type === 'live' ? 'type' : c.type === 'priority' ? 'level' : c.type === 'exact' ? 'exactly' : 'words';
+    add(box, h('span', { class: 'chip' + (c.missing_birth_date ? ' warn' : ''), title: !c.missing_birth_date ? null : c.type === 'birthday' ? 'Add the full birth date (month, day and year) on the People page to find birthdays' : 'Add a birth date on the People page to search by age' },
       h('b', {}, kind), c.label));
   }
   const filterChip = (label, clear) => add(box, h('span', { class: 'chip' }, h('b', {}, 'filter'), label, h('button', { onclick: clear, 'aria-label': 'Remove filter' }, '×')));
@@ -2673,7 +2676,7 @@ const TOOLS = [
   ['run', 'phones', '📱', 'Import from phone', 'Bring over the new photos and videos from an iPhone, an Android phone or a memory card.',
     () => (typeof window.phonesCardStatus === 'function' ? window.phonesCardStatus() : ''), panelOf('phonesPanel'),
     () => typeof window.phonesPanel === 'function', null, true],
-  ['run', 'clone', '⎘', 'Hand down a copy', 'Copy your library to another drive for someone in the family: photos, videos, every tag and name, and the app.',
+  ['run', 'clone', '⎘', 'Hand down a copy', 'Copy your library to another drive: photos, videos, every tag and name, and the app. For someone in the family, or a second copy for you.',
     () => (typeof window.cloneCardStatus === 'function' ? window.cloneCardStatus() : ''), panelOf('clonePanel'),
     () => typeof window.clonePanel === 'function', null, true],
   ['run', 'scan', '⟳', 'Scan for new photos', 'Find photos and videos added to the drive.',
@@ -2682,7 +2685,7 @@ const TOOLS = [
     () => S.lib.stats.events_untagged ? `${plural(S.lib.stats.events_untagged, 'event')} waiting` : 'All events tagged', panelOf('aiTagsPanel'),
     () => typeof window.aiTagsPanel === 'function'],
   ['run', 'faces', '☺', 'Find faces', 'Find faces in new photos, or re-match them using the names you gave and corrected.',
-    () => 'Naming happens on the People page', panelOf('facesToolPanel', 'face-tool'), () => typeof window.facesToolPanel === 'function'],
+    (m) => (m.faces_off ? 'Then name each child once, and it looks for them in the rest' : 'Naming happens on the People page'), panelOf('facesToolPanel', 'face-tool'), () => typeof window.facesToolPanel === 'function'],
   ['run', 'transcribe', '♪', 'Speech to text', 'Turn speech in home videos into searchable text.',
     (m) => m.transcribe || '', panelOf('transcribePanel'), () => typeof window.transcribePanel === 'function'],
   ['more', 'jobs', '≡', 'Activity', 'What Hand-Down Drive is working on, and how hard it may work.',
@@ -2935,7 +2938,7 @@ function dupesSummary(m) {
   const t = m.dupes_tiers;
   if (!t) return `${m.dupes.toLocaleString()} to check`;
   return [t.exact ? `${t.exact.toLocaleString()} exact ${t.exact === 1 ? 'copy' : 'copies'}` : '',
-    t.same ? `${t.same.toLocaleString()} same photo, other file` : '',
+    t.same ? `${t.same.toLocaleString()} ${t.same === 1 ? 'photo' : 'photos'} saved again` : '',
     t.similar ? `${t.similar.toLocaleString()} look-alike${t.similar === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
 }
 const mp = (x) => (x.width && x.height ? x.width * x.height / 1e6 : 0);

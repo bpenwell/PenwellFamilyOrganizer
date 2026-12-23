@@ -162,3 +162,20 @@ def test_manage_counts_the_guided_steps(base):
     lib.meta_set("faces_enabled", "1")
     m = manage(base)
     assert m["faces_groups"] == 0 and m["faces_guesses"] == 0
+
+
+def test_find_the_faces_is_offered_until_its_on(base, monkeypatch):
+    from familyphotos import faces
+    from familyphotos import server as srv_mod
+
+    monkeypatch.setattr(faces, "support", lambda: {"ok": False, "reason": "not here"})
+    assert manage(base)["faces_off"] is False  # this copy can't find faces
+    monkeypatch.setattr(faces, "support", lambda: {"ok": True, "models_ready": False})
+    assert manage(base)["faces_off"] is True
+    lib = srv_mod.STATE.require_lib()
+    lib.meta_set("faces_enabled", "1")
+    assert manage(base)["faces_off"] is False
+    lib.meta_set("faces_enabled", "0")
+    with lib.conn() as c:
+        c.execute("UPDATE photos SET status='archived'")
+    assert manage(base)["faces_off"] is False  # no photos to look at

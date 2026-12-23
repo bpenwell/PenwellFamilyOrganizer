@@ -113,7 +113,7 @@ function videoChips(r) {
   if (!box) return;
   put(box);
   for (const c of r.chips) {
-    const kind = c.type === 'tag' ? c.group : c.type === 'years' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' ? 'look' : c.type === 'tape' ? 'tape' : c.type === 'exact' ? 'exactly' : 'words';
+    const kind = c.type === 'tag' ? c.group : c.type === 'years' || c.type === 'birthday' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' ? 'look' : c.type === 'tape' ? 'tape' : c.type === 'exact' ? 'exactly' : 'words';
     add(box, h('span', { class: 'chip', title: c.type === 'tag' ? `Tagged ${c.label}, or "${c.phrase}" was said` : null }, h('b', {}, kind), c.label));
   }
   const filterChip = (label, k) => add(box, h('span', { class: 'chip' }, h('b', {}, 'filter'), label,

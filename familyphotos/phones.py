@@ -2081,6 +2081,7 @@ body.busy > :not(.brand):not(#lost):not(#waiting):not(#progress):not(#copies):no
   <div id="fin-list"></div>
   <button class="big" id="finish-btn">Done</button>
   <button class="second" id="fin-more">Send more</button>
+  <p class="muted hide" id="fin-keep">These are on one drive. Keep them on your phone until you've made a second copy.</p>
   <details class="hide" id="fin-how">
     <summary>How to close this tab</summary>
     <ol>
@@ -2163,7 +2164,7 @@ body.busy > :not(.brand):not(#lost):not(#waiting):not(#progress):not(#copies):no
   <ul class="checks" role="list">
     <li class="ok">Connected to the computer</li>
     <li class="ok">Full-size originals <span class="muted">The app always sends them.</span></li>
-    <li id="ls-check" role="status">LocalSend app <span class="muted" id="ls-note">Free. Needed once.</span></li>
+    <li id="ls-check" role="status">LocalSend app <span class="muted" id="ls-note">Free, made by other people. Needed once.</span></li>
   </ul>
   <div id="ls-stores">
     <a class="big" id="ls-get" href="https://apps.apple.com/app/id1661733229" target="_blank" rel="noopener">Get it for iPhone or iPad</a>
@@ -2174,6 +2175,7 @@ body.busy > :not(.brand):not(#lost):not(#waiting):not(#progress):not(#copies):no
     <li>Tap <b>Send</b>, then <b>Media</b>, and pick your photos.</li>
     <li>Tap <b>Hand-Down Drive</b> under Nearby devices.</li>
   </ol>
+  <p class="muted">Nearly full? Send a few at a time. Live Photos arrive as still photos.</p>
   <p class="muted" id="ls-side" role="status"></p>
   <button class="stop-send" id="ls-again" type="button" hidden>LocalSend isn't on this phone any more?</button>
 </div>
@@ -2227,7 +2229,7 @@ $('ls-again').addEventListener('click', () => {
   $('ls-stores').hidden = false;
   $('ls-again').hidden = true;
   $('ls-check').className = '';
-  $('ls-note').textContent = 'Free. Needed once.';
+  $('ls-note').textContent = 'Free, made by other people. Needed once.';
   $('ls-get').focus();
 });
 async function lookForApp() {
@@ -2512,6 +2514,7 @@ function showFinish(c) {
   const put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
   put('fin-title', title);
   put('fin-line', line);
+  $('fin-keep').classList.toggle('hide', !c.sent && !arrived);
   $('alldone').classList.toggle('fail', bad);
   $('retry').classList.toggle('hide', !bad || gone);
   put('retry', cut && !problem ? 'Send the rest' : 'Try again');

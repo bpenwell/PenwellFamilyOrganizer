@@ -414,7 +414,7 @@ function phFinale(host, box, r) {
     window.scrollTo({ top: 0 });
   }
   el.phAway = r.away;
-  el.querySelectorAll('.ph-see, .ph-organize').forEach((b) => { b.disabled = !!r.adding; });
+  el.querySelectorAll('.ph-see, .ph-organize, .ph-clear').forEach((b) => { b.disabled = !!r.adding; });
   el.querySelector('.ph-adding').hidden = !r.adding;
   if (!r.adding && !el.phReady) {
     el.phReady = true;
@@ -442,6 +442,9 @@ function phDone(r, box) {
     r.added ? h('div', { class: 'ph-finale-row' },
       h('button', { class: 'primary big ph-see', title: `They're in ${r.folder.replace(/\//g, '\\')}`, onclick: leave(phSee) }, 'See them'),
       h('button', { class: 'big ph-organize', title: 'File just these by year, event, person or place', onclick: leave(phOrganize) }, 'Sort into folders')) : null,
+    // photos from a phone: what to check before deleting them there, once everything that was picked is here
+    r.added && !r.card ? h('p', { class: 'ph-keep' }, 'These are on one drive. Keep them on your phone until you\'ve made a second copy.',
+      ok && !r.skipped && typeof window.clearPhoneDialog === 'function' ? h('button', { class: 'link ph-clear', onclick: () => window.clearPhoneDialog() }, 'Before you clear your phone') : null) : null,
     h('p', { class: 'small muted ph-adding' }, h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), 'Adding them to your library…'),
     r.failed ? h('details', { class: 'ph-errors' }, h('summary', {}, `${plural(r.failed, 'file')} didn't copy`),
       r.errors.length ? h('ul', { class: 'small' }, r.errors.slice(0, 30).map((e) => h('li', {}, e.name ? h('b', {}, e.name, ': ') : null, e.error))) : null,
@@ -636,7 +639,7 @@ function phSetup() {
     h('div', { class: 'ph-do' },
       h('div', { class: 'ph-do-head' }, h('h3', {}, 'iPhone or Android, it works the same'),
         infoTip('LocalSend sends the original photos and videos, not smaller copies. A Live Photo arrives as the still photo. The phone needs room for copies while it sends, so if it\'s nearly full, send a few hundred at a time.')),
-      ui.how, ui.status, ui.help));
+      ui.how, h('p', { class: 'ph-tight' }, 'Nearly full? Send a few at a time. Live Photos arrive as still photos.'), ui.status, ui.help));
   ui.setup = h('div', { class: 'ph-setup' }, ui.card, ui.under,
     h('p', { class: 'small muted ph-lead' }, 'Only new photos are copied. Nothing is ever deleted from the phone.'));
   ui.el = h('div', { class: 'ph-wifi' }, ui.steps, ui.banners, ui.setup);
@@ -652,7 +655,7 @@ function phHow(ui, w, done) {
   const list = [
     ['Put the phone on the same Wi-Fi as this computer', name ? [': ', h('b', { class: 'ph-ssid' }, `📶 ${name}`)] : '.',
       wired ? infoTip('This computer is on a network cable, so use the Wi-Fi from the same router.', 'Which Wi-Fi?') : null],
-    app ? ['Point the phone\'s camera at the code and get the free ', b('LocalSend'), ' app. ', h('span', { class: 'muted' }, 'First time only.')]
+    app ? ['Point the phone\'s camera at the code and get the free ', b('LocalSend'), ' app, made by other people. ', h('span', { class: 'muted' }, 'First time only.')]
       : ['Point the phone\'s camera at the code and open the page.'],
     app ? ['In LocalSend, tap ', b('Send'), ' › ', b('Media'), ' and pick your photos. Then tap ', b('Hand-Down Drive'), ' under Nearby devices.']
       : ['On that page, pick your photos. Keep it open until it says Done.'],

@@ -272,7 +272,7 @@ def status() -> dict:
     elif mode == "auto" and not required:
         level, why = "admin", "Everything is unlocked: this version works without a product key."
     else:
-        level, why = "viewer", "You're using the free Viewer. You need a key to add or change things."
+        level, why = "viewer", "Without a key, you can look, search, play videos and copy the drive."
     lib = _drive_library()
     on_drive = bool(key) and drive_key() == key
     # what to ask when the app opens: for a key, or whether to keep this computer's key on the drive too.
