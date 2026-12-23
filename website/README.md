@@ -64,6 +64,10 @@ and the invite limits read that file, so a price change is a one-line edit.
 | (none) | Viewer | free | none needed |
 | personal | Personal | $39 | 1 (2 PCs) |
 | family | Family | $69 | 5: the buyer + 4 family (2 PCs each) |
+| drive-2tb + personal | 2 TB drive + Personal key | $209 | 1 |
+| drive-2tb + family | 2 TB drive + Family key | $239 | 5 |
+
+The drive is always sold with a key (`needs_key`), and the site names its exact model. See [PRODUCTION.md](PRODUCTION.md) › Drives.
 
 `"presale"` stays `false`: selling starts with a working paid app, not with pre-orders (`true` turns the pre-order
 wording in the emails and on the keys page back on). Anyone can browse a drive with the free Viewer; a key is for organizing.
@@ -222,7 +226,7 @@ Settings (environment variables; secrets come from SSM in AWS):
 | `KINSHELF_PAYMENTS=stripe` | turn Stripe on (`mock` locally) |
 | `STRIPE_SECRET_KEY` | `sk_test_…` / `sk_live_…`, or a restricted key with Checkout Sessions write. SSM: `<prefix>/stripe-secret-key` |
 | `STRIPE_WEBHOOK_SECRET` | `whsec_…` of the webhook endpoint. SSM: `<prefix>/stripe-webhook-secret` |
-| `STRIPE_PRODUCTS` | only the ones that differ from the defaults `personal=kinshelf_personal,family=kinshelf_family,drive-2tb=handdown_drive_2tb,drive-4tb=handdown_drive_4tb` |
+| `STRIPE_PRODUCTS` | only the ones that differ from the defaults `personal=kinshelf_personal,family=kinshelf_family,drive-2tb=handdown_drive_2tb` |
 | `KINSHELF_SUPPORT_EMAIL` | where replies to our emails go (Reply-To); every email invites a reply and the sending address has no mailbox. The stack sets it from `supportEmail` in `infra/cdk.json`; SSM: `<prefix>/support-email` |
 | `KINSHELF_ORDERS_EMAIL` | who sets up and ships drives: gets one email per paid drive order, with the address, and a DON'T SHIP one if it's refunded. SSM: `<prefix>/orders-email`; the support email if unset |
 | `STRIPE_AUTOMATIC_TAX` | `1` to add sales tax / VAT with Stripe Tax (needs a tax registration first) |

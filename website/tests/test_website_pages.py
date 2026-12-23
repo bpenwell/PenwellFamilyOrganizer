@@ -104,4 +104,7 @@ def test_readme_prices_match():
 def test_drives_say_what_they_are():
     for d in json.loads((HERE / "backend" / "tiers.json").read_text("utf-8"))["drives"]["options"]:
         said = " ".join(d["features"])
-        assert "not an SSD" in said and "Seagate or Toshiba" in said and "5 MB a photo" in d["holds"]
+        page = (HERE / "site" / "index.html").read_text("utf-8")
+        assert f"{d['model']}, model {d['model_number']}" in page   # the exact drive, also where the page is read without scripts
+        assert "amazon." not in page   # named, not linked to a store
+        assert "not an SSD" in said and "5 MB a photo" in d["holds"]

@@ -285,7 +285,7 @@ def try_checkouts(site_key, site_url, ctx, http=None):
     s.stripe_products.update(ctx.get("stripeProducts") or {})
     pay = StripePayments(s, http=http)
     tiers, drives = s.tiers["tiers"], (s.tiers.get("drives") or {}).get("options", [])
-    for tier, drive in [(t, None) for t in tiers] + [(None, d) for d in drives] + [(tiers[0], d) for d in drives[:1]]:
+    for tier, drive in [(t, None) for t in tiers] + [(t, d) for d in drives for t in tiers]:
         what = " + ".join(x["name"] for x in (drive, tier) if x)
         try:
             cs = pay.http("POST", "/checkout/sessions",
