@@ -34,18 +34,23 @@ def _save_geometry(win) -> None:
 
 
 def bring_to_front() -> bool:
-    """Called when someone opens the app again while it's running."""
+    """Called when someone opens the app again while it's running. Answers at once: these calls wait until the
+    window is up, and the second copy must hear quickly that this one is running."""
     win = WINDOW["w"]
     if not win:
         return False
-    try:
-        win.restore()
-        win.show()
-        win.on_top = True
-        threading.Timer(0.5, lambda: setattr(win, "on_top", False)).start()
-        return True
-    except Exception:
-        return False
+
+    def go():
+        try:
+            win.restore()
+            win.show()
+            win.on_top = True
+            threading.Timer(0.5, lambda: setattr(win, "on_top", False)).start()
+        except Exception as e:
+            log.info("the window couldn't be brought forward: %s", e)
+
+    threading.Thread(target=go, daemon=True).start()
+    return True
 
 
 def close_window() -> None:

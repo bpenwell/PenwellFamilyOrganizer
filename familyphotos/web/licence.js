@@ -17,7 +17,7 @@ window.licenceCardStatus = () => {
   }
   if (st.level === 'licensed') return `${String(st.key.tier).replace(/^./, (c) => c.toUpperCase())} key`;
   if (st.level === 'admin') return st.key_problem ? 'Your key needs a look' : 'Everything unlocked';
-  return 'Viewer (free)';
+  return 'No key yet';
 };
 
 // what anyone can do, and what a key adds: the same two sentences wherever it comes up
@@ -57,7 +57,7 @@ window.viewerNote = () => {
   const st = LIC.status;
   if (!st || st.unlocked) return null;
   return h('section', { class: 'panel viewer-note' },
-    h('div', {}, h('b', {}, 'You\'re using the free Viewer.'), ` ${CAN_LOOK} ${NEEDS_KEY}`),
+    h('div', {}, h('b', {}, CAN_LOOK), ` ${NEEDS_KEY}`),
     st.key_problem ? h('p', { class: 'warn small' }, st.key_problem) : null,
     h('div', { class: 'row' }, buyLink(st, 'as-button'), h('button', { onclick: () => { S.view = 'manage'; S.tool = 'licence'; renderView(); } }, 'Enter a key')));
 };
@@ -71,7 +71,7 @@ window.licencePanel = async (box) => {
   const k = st.key;
   put(box,
     h('p', { class: 'licence-level licence-' + st.level }, h('b', {}, st.why)),
-    st.level === 'licensed' ? null : h('p', { class: 'muted small' }, st.unlocked ? 'Bought a key? Enter it here so it\'s ready when a later version asks for it.' : `${CAN_LOOK} ${NEEDS_KEY}`),
+    st.level === 'licensed' ? null : h('p', { class: 'muted small' }, st.unlocked ? 'Bought a key? Enter it here so it\'s ready when a later version asks for it.' : NEEDS_KEY),
     h('p', { class: 'muted small' }, 'There\'s no account, and the key works without the internet. It\'s kept on your drive and on this computer, so you enter it once. Copies you hand down carry the photos, not your key.'),
     k ? h('div', { class: 'licence-key' },
       h('div', {}, `${keyPlan(k)} · ${k.email}${k.role === 'family' && k.by ? ` (from ${k.by})` : ''} · since ${fmtDate(k.issued)}`),
@@ -133,6 +133,8 @@ window.askForKey = async () => {
   const st = await licenceStatus();
   if (!st) { keyAsked.delete(id); return; }
   if (!st.ask) return;
+  // nothing here yet and nothing asks for a key: the first screen comes first, and this waits for some photos
+  if (!st.keys_on_sale && emptyLibrary()) { keyAsked.delete(id); return; }
   const here = () => S.lib && S.lib.id === id;
   while (here() && document.querySelector('.modal-bg, .viewer')) await new Promise((r) => setTimeout(r, 1000));  // one thing at a time
   if (!here()) { keyAsked.delete(id); return; }
@@ -154,7 +156,7 @@ window.askForKey = async () => {
     field,
     st.buy_url ? h('p', { class: 'row' }, buyLink(st), lostLink(st)) : null),
   (close) => [never(close), h('button', { onclick: close }, 'Not now'),
-    h('button', { class: 'primary', onclick: () => saveKey(field, () => { close(); if (S.view === 'manage' && [null, 'licence'].includes(S.tool)) renderView(); }) }, 'Save key')], 'licence-ask');
+    h('button', { class: 'primary', onclick: () => saveKey(field, () => { close(); if ((S.view === 'manage' && [null, 'licence'].includes(S.tool)) || document.querySelector('.first-photos')) renderView(); }) }, 'Save key')], 'licence-ask');
 };
 
 // Something the Viewer can't do: ask for a key, then the family member tries again.
@@ -178,7 +180,7 @@ async function needKey(why) {
       close();
       toast('Unlocked, thank you! Now press the same button again.');
       // these pages say what's locked; the others keep what was picked or typed
-      if (S.view === 'manage' && [null, 'licence', 'tagging', 'phones'].includes(S.tool)) renderView();
+      if ((S.view === 'manage' && [null, 'licence', 'tagging', 'phones'].includes(S.tool)) || document.querySelector('.first-photos')) renderView();
     }) }, 'Unlock'),
   ], 'licence-needed');
 }

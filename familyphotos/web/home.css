@@ -4,8 +4,8 @@ main.hero .hero-strip { width: 100%; margin-top: 22px; text-align: left; }
 .home-sec { display: flex; flex-direction: column; gap: 14px; }
 .home-h { font-size: 15px; font-weight: 600; margin: 0; color: var(--ink); }
 .home-year { display: flex; flex-direction: column; gap: 6px; }
-.home-yh { display: flex; align-items: baseline; gap: 10px; font-size: 13px; color: var(--muted); }
-.home-yh .link { padding: 0; }
+.home-yh { display: flex; align-items: baseline; gap: 16px; font-size: 13px; color: var(--muted); }
+.home-yh .link { padding: 0; flex: none; }
 .home-row { display: flex; flex-wrap: wrap; gap: 10px; }
 .home-row::after { content: ""; flex: 1e6 1 0; }
 .home-tile { --r: 1; position: relative; flex: calc(var(--r) * 100) 1 calc(var(--r) * 200px); aspect-ratio: var(--r); max-height: 380px; min-width: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius);
@@ -18,7 +18,7 @@ main.hero .hero-strip { width: 100%; margin-top: 22px; text-align: left; }
 @media (max-width: 560px) { .home-tile { flex-basis: calc(var(--r) * 110px); } }
 @media (prefers-reduced-motion: reduce) { .home-tile { transition: none; } }
 
-/* an empty library: three steps (home.js firstPhotos), on the home page and on Manage */
+/* an empty library: the phone, then three steps (home.js firstPhotos), on the home page and on Manage */
 .first-photos { width: 100%; max-width: 720px; text-align: left; }
 .first-steps { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 12px; }
 .first-step { display: flex; align-items: center; gap: 16px; padding: 14px 18px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--shadow); }
@@ -27,7 +27,13 @@ main.hero .hero-strip { width: 100%; margin-top: 22px; text-align: left; }
 .first-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .first-text b { font-family: var(--serif); font-size: 18px; }
 .first-step button { flex: none; }
-.first-phone { margin: 14px 0 0; }
+.first-phone { display: flex; align-items: center; gap: 24px; margin: 18px 0 0; padding: 26px 28px; background: var(--card); border: 2px solid var(--accent); border-radius: 8px; box-shadow: var(--shadow); }
+.first-phone h2 { margin: 0 0 6px; font-family: var(--serif); font-size: 26px; line-height: 1.2; }
+.first-phone p { margin: 0; }
+.first-phone button { flex: none; }
+.first-key { margin-top: 8px; font-weight: 600; }
+section.first-photos h3.first-other { margin: 30px 0 0; font-family: var(--serif); font-size: 18px; }
+.first-wrong { margin: 22px 0 0; }
 .next-up.first-up h3 { margin: 0; font-family: var(--serif); font-size: 26px; }
 .next-up.first-up .first-photos { max-width: none; }
 
@@ -44,13 +50,18 @@ main.hero .hero-strip { width: 100%; margin-top: 22px; text-align: left; }
 .modal.damaged-dialog .actions { flex-wrap: wrap; }
 .help-item { border-bottom: 1px solid var(--line); }
 .help-item summary { cursor: pointer; padding: 10px 2px; font-weight: 600; }
-.help-item p { margin: 0 0 12px; }
+.help-item p, .help-text { margin: 0 0 12px; }
+/* before you clear your phone (help.js), in Help and after an import */
+.clear-steps { margin: 0 0 14px; padding-left: 24px; }
+.clear-steps li { margin: 0 0 10px; padding-left: 4px; }
+.clear-steps li button { display: block; margin-top: 8px; }
 .modal h3.help-ask { margin: 20px 0 4px; font-size: 18px; }
 .keys-help-row { margin: 0 0 14px; }
 @media (max-width: 560px) {
   .first-step { flex-wrap: wrap; gap: 10px 14px; }
   .first-text { flex-basis: calc(100% - 60px); }
   .first-step button { width: 100%; }
+  .first-phone { flex-direction: column; align-items: stretch; gap: 18px; padding: 20px 18px; }
   .home-note { align-items: flex-start; }
   .home-note.bad-note { flex-direction: column; align-items: stretch; }
 }

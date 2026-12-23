@@ -81,6 +81,7 @@ def test_wifi_finish_takes_over_by_itself(wifi):
     only_the_finish(pg)
     assert pg.locator(".ph-see").is_enabled() and pg.locator(".ph-organize").inner_text() == "Sort into folders"
     pg.wait_for_function("() => { const i = [...document.querySelectorAll('.ph-fan img')]; return i.length === 5 && i.every((x) => x.naturalWidth); }")
+    assert "until you've made a second copy" in pg.inner_text(".ph-keep")
     shots(pg, "finish")
     pg.wait_for_function("() => document.querySelector('.ph-say').textContent === '6 photos and videos added'")
     # polling leaves it alone: focus stays, nothing is rebuilt or read out again
@@ -100,6 +101,29 @@ def test_wifi_finish_takes_over_by_itself(wifi):
     pg.wait_for_selector(".ph-done-title:text('8 photos and videos added')", timeout=20000)
     pg.click(".ph-see")
     pg.wait_for_function("() => document.querySelectorAll('.cell').length === 8")
+    assert not pg.errors, pg.errors
+
+
+def test_before_you_clear_your_phone(wifi):
+    pg, ph, rx = wifi
+    rx.QUIET_ADD = 0.5
+    ph.say("sending", total=2)
+    ph.send(61, 62)
+    ph.say("done", sent=2)
+    pg.click(".ph-clear", timeout=20000)
+    pg.wait_for_selector(".modal.clear-phone")
+    steps = pg.locator(".clear-phone .clear-steps li").all_inner_texts()
+    assert len(steps) == 5
+    for said, words in zip(steps, ("Do they look right?", "Make a second copy on another drive", "never deletes them for you", "on your other devices too", "Recently Deleted")):
+        assert words in said
+    assert "Live Photos arrive as still photos" in pg.inner_text(".clear-phone")
+    shots(pg, "clear")
+    pg.click(".clear-phone button:has-text('Close')")
+    assert pg.locator(".ph-finale").is_visible()
+    pg.click(".ph-clear")
+    pg.click(".clear-phone button:has-text('Make a second copy')")
+    pg.wait_for_selector(".clone-intro")
+    assert not pg.locator(".modal").count()
     assert not pg.errors, pg.errors
 
 
@@ -171,6 +195,7 @@ def test_not_done_while_a_phone_still_has_photos(wifi, tmp_path):
     pg.wait_for_selector(".ph-finale.partly")
     assert title(pg) == "Stopped: 2 photos and videos added"
     assert "6 were not sent yet" in pg.locator(".ph-done-line").inner_text()
+    assert pg.locator(".ph-keep").count() == 1 and pg.locator(".ph-clear").count() == 0  # not all here: no word about clearing
     only_the_finish(pg)
     pg.wait_for_selector(".ph-see:enabled", timeout=20000)
     shots(pg, "stopped")
@@ -207,6 +232,7 @@ def test_failed_files_are_folded_away(wifi):
     assert title(pg) == "2 photos and videos added"
     assert pg.locator(".ph-done-line").inner_text() == "1 was already in your library"
     assert pg.locator(".ph-errors summary").inner_text() == "1 file didn't copy"
+    assert pg.locator(".ph-clear").count() == 0
     assert not pg.locator(".ph-errors ul").is_visible()
     shots(pg, "failed")
     pg.click(".ph-errors summary")
@@ -241,6 +267,7 @@ def test_card_finish_and_import_more(page):  # noqa: F811
     page.click(".ph-go")
     page.wait_for_selector(".ph-finale", timeout=30000)
     assert title(page) == "4 photos and videos added"
+    assert page.locator(".ph-keep, .ph-clear").count() == 0  # a card isn't a phone
     only_the_finish(page)
     assert page.locator(".ph-flow li.done").count() == 4  # every step ticked
     page.wait_for_function("() => { const i = [...document.querySelectorAll('.ph-fan img')]; return i.length > 1 && i.every((x) => x.naturalWidth); }")

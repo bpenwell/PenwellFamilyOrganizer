@@ -52,7 +52,8 @@ def _where(lib: Library, params: dict) -> tuple[str, list, list[dict], list[str]
     word was said, so tapes nobody has tagged still turn up. Returns the phrases to show from transcripts."""
     q = _without_tape((params.get("q") or [""])[0])
     chips = [ch for ch in search.parse_query(lib, q) if ch["type"] != "kind"]
-    plain = [ch for ch in chips if ch["type"] != "tag"]
+    spoken = [ch for ch in chips if ch["type"] == "tag" or (ch["type"] == "birthday" and ch["number"] is None)]
+    plain = [ch for ch in chips if ch not in spoken]
     base = {k: v for k, v in params.items() if k in ("year", "status")}
     where, args = search.build_where(lib, base, plain)
     where += " AND p.kind = 'video'"
@@ -64,6 +65,14 @@ def _where(lib: Library, params: dict) -> tuple[str, list, list[dict], list[str]
                       f" OR {SAID})")
             args += list(ch["tag_ids"]) + [_like(ch["phrase"])]
             phrases.append(ch["phrase"])
+        elif ch["type"] == "birthday" and ch in spoken:  # "Theo's birthday": the date, or Theo and "birthday" said
+            sql, bargs = search.build_where(lib, {}, [ch])
+            ids = [w["tag_id"] for w in ch["who"]]
+            qs = ",".join("?" * len(ids))
+            where += (f" AND (({sql}) OR ((p.id IN (SELECT photo_id FROM photo_tags WHERE status!='rejected' AND tag_id IN ({qs}))"
+                      f" OR {SAID}) AND {SAID}))")
+            args += bargs + ids + [_like(ch["phrase"]), _like("birthday")]
+            phrases.append("birthday")
         elif ch["type"] == "text":
             phrases += ch["text"].split()
     for tid in params.get("tag", []):

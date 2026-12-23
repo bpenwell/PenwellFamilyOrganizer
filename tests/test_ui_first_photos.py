@@ -1,4 +1,4 @@
-"""Browser tests: a new, empty drive (set it up, three steps, scan), a damaged library put right from the drive list,
+"""Browser tests: a new, empty drive (set it up, the phone first, three steps, scan), a damaged library put right from the drive list,
 Help and Report a problem, and the note on a drive that was handed down. FIRST_SHOT_DIR keeps pictures of each."""
 import os
 import shutil
@@ -68,7 +68,11 @@ def test_a_new_drive_from_nothing_to_photos(web, tmp_path, monkeypatch):
     monkeypatch.setenv("FAMILYPHOTOS_EXE", str(drive / "HandDownDrive.exe"))
     opened = []
     monkeypatch.setattr(srv_mod, "open_drive_folder", lambda: opened.append(1) or {"ok": True})
-    monkeypatch.setenv("KINSHELF_LICENCE_OVERRIDE", "off")  # the free Viewer: no way to import from a phone
+    monkeypatch.setenv("KINSHELF_LICENCE_OVERRIDE", "off")  # without a key: the phone card stays and leads to the key
+    monkeypatch.setenv("KINSHELF_LICENCE_PUBLIC_KEY", licensing.PUBLIC_KEY_HEX or "11" * 32)
+    monkeypatch.setenv("KINSHELF_KEYS_REQUIRED", "0")  # keys aren't on sale yet
+    monkeypatch.setenv("FAMILYPHOTOS_LAN_IP", "127.0.0.1")
+    pg.add_init_script("window.toasts = []; new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => toasts.push(n.textContent || '')))).observe(document, { childList: true, subtree: true });")
     pg.goto(url)
     card = pg.wait_for_selector("#drives .drive >> nth=0")
     assert "The app runs from this drive" in card.inner_text() and "Family Photos" in card.inner_text()
@@ -78,9 +82,18 @@ def test_a_new_drive_from_nothing_to_photos(web, tmp_path, monkeypatch):
     pg.wait_for_selector(".first-steps .first-step >> nth=2")
     assert pg.locator(".hero-title").inner_text() == "Family Photos"
     pg.wait_for_timeout(300)
-    assert not pg.locator(".first-phone").is_visible()
+    # the phone is the big card, above the three steps, and says it needs a key
+    assert pg.locator(".first-photos > *").first.get_attribute("class") == "first-phone"
+    assert pg.locator(".first-photos .primary").all_inner_texts() == ["Start with my phone"]
+    assert pg.locator(".first-key").is_visible()
     shot(pg, "empty-home")
-    pg.click(".modal.licence-ask button:has-text('Not now')")  # a new drive has no key on it yet: asked once
+    pg.wait_for_timeout(1200)
+    assert not pg.locator(".modal").count()  # nothing asks for a key over the first screen
+    assert not [t for t in pg.evaluate("toasts") if "found here" in t]  # and no "nothing was found"
+    pg.click("text=Start with my phone")
+    pg.wait_for_selector(".modal.licence-needed")
+    assert "bringing in photos from your phone" in pg.inner_text(".modal.licence-needed")
+    pg.click(".modal.licence-needed button:has-text('Not now')")
     pg.click("text=Open the folder")
     pg.wait_for_timeout(300)
     assert opened == [1]
@@ -92,7 +105,13 @@ def test_a_new_drive_from_nothing_to_photos(web, tmp_path, monkeypatch):
     shot(pg, "empty-manage")
     monkeypatch.setenv("KINSHELF_LICENCE_OVERRIDE", "on")
     pg.reload()
-    pg.wait_for_selector(".first-phone button:has-text('Import from phone')")
+    pg.wait_for_selector(".first-phone")
+    pg.wait_for_load_state("networkidle")
+    assert not pg.locator(".first-key").is_visible()
+    pg.click(".first-phone button")
+    pg.wait_for_selector(".ph-qr")
+    pg.click("#tabs button[data-tab=manage]")
+    pg.wait_for_selector(".first-steps")
     shutil.copytree(made, drive, dirs_exist_ok=True)
     pg.click(".first-steps button:has-text('Look for new photos')")
     pg.wait_for_selector(".hero-box", timeout=60000)
@@ -163,7 +182,9 @@ def test_help_and_report_a_problem(web, tmp_path, monkeypatch):
     pg.wait_for_selector(".help-dialog")
     assert pg.get_attribute(".help-dialog .email-us", "href").startswith(f"mailto:{diag.SUPPORT_EMAIL}?subject=")
     assert diag.SUPPORT_EMAIL in pg.inner_text(".help-dialog")
-    pg.click(".help-item summary >> nth=0")
+    assert pg.locator(".help-item summary").all_inner_texts()[:2] == ["Bring in photos from my phone", "Make room on my phone"]
+    pg.click(".help-item summary >> nth=1")
+    assert pg.locator(".help-item .clear-steps li").count() == 5 and not pg.locator(".help-item .clear-steps button").count()
     shot(pg, "help")
     pg.click(".help-dialog .actions button")
     pg.click(".drive button:text-is('Open')")

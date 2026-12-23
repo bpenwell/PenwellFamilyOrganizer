@@ -18,28 +18,31 @@
     S.mode = 'gallery'; resetFilterOnly(); S.f.year = y; renderView();
   }
 
-  // ---- an empty library (a new drive): three steps to get photos onto it. Also on Manage (manage.js).
+  // ---- an empty library (a new drive): the phone first, then three steps for photos kept elsewhere. Also on Manage (manage.js).
   window.firstPhotos = function () {
     const step = (n, title, text, action) => h('li', { class: 'first-step' }, h('span', { class: 'first-num', 'aria-hidden': 'true' }, String(n)),
       h('div', { class: 'first-text' }, h('b', {}, title), h('span', { class: 'muted' }, text)), action);
-    const phone = h('p', { class: 'first-phone', hidden: true });
-    const box = h('section', { class: 'first-photos' },
+    // bringing them from a phone changes the library: without a key the card stays, says so, and leads to the key
+    const locked = h('span', { class: 'first-key', hidden: true }, 'This part needs a key.');
+    const showLock = (st) => { locked.hidden = !st || st.unlocked; };
+    const start = async () => {
+      const st = typeof licenceStatus === 'function' ? await licenceStatus() : null;  // asked again: a key may have been entered since
+      showLock(st);
+      if (st && !st.unlocked) window.needKey(); else window.openPhones();
+    };
+    const phone = typeof window.openPhones !== 'function' ? null : h('div', { class: 'first-phone' },
+      h('div', { class: 'first-text' }, h('h2', {}, 'Bring in photos from your phone'),
+        h('p', {}, 'iPhone or Android, over your home Wi-Fi. You pick them, and the originals are copied. Nothing is deleted from the phone.'), locked),
+      h('button', { class: 'primary big', onclick: start }, 'Start with my phone'));
+    if (phone && typeof licenceStatus === 'function') licenceStatus().then(showLock);
+    return h('section', { class: 'first-photos' }, phone,
+      h('h3', { class: 'first-other' }, 'Already on a computer or another drive?'),
       h('ol', { class: 'first-steps' },
         step(1, 'Open the drive\'s folder', 'It opens in a window of its own. Leave what\'s already there: that\'s the app.',
           h('button', { onclick: (e) => busy(e.currentTarget, 'Opening…', () => guard(() => api('/api/drive-folder', {}))) }, 'Open the folder')),
         step(2, 'Copy your photos in', 'Drag your photo folders into that window and wait until they\'re all copied. Any folders will do.'),
         step(3, 'Look for new photos', 'The app reads them where they are and makes small previews. Then you can browse.',
-          h('button', { class: 'primary', onclick: async () => { if (await guard(() => api('/api/scan', {}))) showScan(S.drive, S.lib.name); } }, 'Look for new photos'))),
-      phone);
-    // bringing them from a phone changes the library, so it's only offered where a key (or no lock) allows it
-    if (typeof licenceStatus === 'function' && typeof window.openPhones === 'function') {
-      licenceStatus().then((st) => {
-        if (!st || !st.unlocked) return;
-        put(phone, 'Are they on a phone? ', h('button', { class: 'link', onclick: () => window.openPhones() }, 'Import from phone'));
-        phone.hidden = false;
-      });
-    }
-    return box;
+          h('button', { onclick: async () => { if (await guard(() => api('/api/scan', {}))) showScan(S.drive, S.lib.name); } }, 'Look for new photos'))));
   };
 
   // ---- one-line notes over the search box: a damaged library, and a drive that was handed down
@@ -65,10 +68,19 @@
   function stillHome(el) { return el.isConnected && S.view === 'photos'; }
 
   window.heroExtras = async function (el) {
-    await strip(el);
+    // Growing up (growing.js) is one short row, so it comes first and never waits for the pictures under it
+    const kids = h('div', { class: 'home-kids' }), days = h('div', {});
+    put(el, kids, days);
+    await Promise.all([strip(days), typeof window.growingHome === 'function' ? window.growingHome(kids) : null]);
     // then "A day from the past" (lucky.js) under it
     if (stillHome(el) && typeof window.luckyDay === 'function') window.luckyDay(el);
   };
+
+  // "Theo was 2 and Sam was 9 months old": the children in one year's photos, oldest first
+  function agesLine(people) {
+    const parts = (people || []).map((p) => `${p.name} was ${p.age ? p.age : !p.months ? 'less than a month old' : `${p.months} month${p.months === 1 ? '' : 's'} old`}`);
+    return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0] || '';
+  }
 
   async function strip(el) {
     const now = new Date();
@@ -85,10 +97,11 @@
             h('span', { class: 'muted small' }, r.window ? ` · around ${MONTHS[now.getMonth()]} ${now.getDate()}` : ` · ${MONTHS[now.getMonth()]} ${now.getDate()}`)),
           groups.map((g) => {
             const ago = now.getFullYear() - g.year;
+            const ages = agesLine(g.people);
             const row = h('div', { class: 'home-row' }, g.items.map(() => tile(all, i++)));
             return h('div', { class: 'home-year' },
               h('div', { class: 'home-yh' },
-                h('span', {}, `${ago} year${ago === 1 ? '' : 's'} ago · ${g.year}`),
+                h('span', {}, `${ago} year${ago === 1 ? '' : 's'} ago · ${g.year}`, ages ? ' · ' : null, ages ? h('b', { class: 'home-ages' }, ages) : null),
                 h('button', { class: 'link small', onclick: () => seeYear(g.year) }, `All of ${g.year}`)),
               row);
           })));

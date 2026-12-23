@@ -11,6 +11,7 @@ import re
 
 from .catalog import Library
 from .metadata import UNCERTAIN_SOURCES
+from .search import full_date
 
 LIVE = "p.status NOT IN ('missing','archived') AND p.kind='photo' AND p.thumb IS NOT NULL"
 SURE_DATE = "COALESCE(p.date_source, '') NOT IN (" + ",".join(f"'{s}'" for s in sorted(UNCERTAIN_SOURCES)) + ")"
@@ -62,6 +63,36 @@ def _age_on(birth: str, when: str) -> int | None:
         return None
     age = w[0] - b[0] - (1 if (w[1], w[2]) < (b[1], b[2]) else 0)
     return age if 0 <= age < 130 else None
+
+
+def _months_on(birth: str, when: str) -> int:
+    """Whole months old, for a baby under a year (both dates in full)."""
+    by, bm, bd = (int(x) for x in birth.split("-"))
+    y, m, d = (int(x) for x in when[:10].split("-"))
+    return (y - by) * 12 + m - bm - (1 if d < bd else 0)
+
+
+def children(c, items: list[dict], most: int = 3) -> list[dict]:
+    """How old the children tagged in these photos were, oldest first: only people with a full birth date who were
+    under 18. A baby under a year gets months too. The first photo each child is in sets the age."""
+    ids = [it["id"] for it in items]
+    if not ids:
+        return []
+    when = {it["id"]: it["taken_at"] for it in items}
+    first: dict[str, tuple[str, str]] = {}  # name -> (when, birth date)
+    for r in c.execute(
+            "SELECT pt.photo_id, t.name, pe.birth_date FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
+            " JOIN people pe ON pe.name=t.name COLLATE NOCASE"
+            f" WHERE t.grp='People' AND pt.status!='rejected' AND pt.photo_id IN ({','.join('?' * len(ids))})", ids):
+        at = when[r["photo_id"]]
+        if full_date(r["birth_date"]) and (r["name"] not in first or at < first[r["name"]][0]):
+            first[r["name"]] = (at, r["birth_date"])
+    out = []
+    for name, (at, birth) in sorted(first.items(), key=lambda x: (x[1][1], x[0].lower())):
+        age = _age_on(birth, at)  # None: before they were born
+        if age is not None and age < 18:
+            out.append({"name": name, "age": age, "months": _months_on(birth, at) if age == 0 else None})
+    return out[:most]
 
 
 def _years_ago(taken_at: str | None, today: _dt.date) -> int | None:
