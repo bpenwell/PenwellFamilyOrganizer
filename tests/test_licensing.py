@@ -474,7 +474,7 @@ def test_ui_asks_for_the_key_once(page, monkeypatch, tmp_path):
     assert kept[0].exists()
     licensing.remove_key()
     page.reload()
-    dlg.locator("button:has-text('Don\'t ask again')").click()
+    dlg.locator("button:has-text('ask again')").click()
     page.reload()
     page.wait_for_selector(".tool-card")
     page.wait_for_timeout(500)

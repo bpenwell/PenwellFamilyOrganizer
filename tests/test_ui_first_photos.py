@@ -80,6 +80,7 @@ def test_a_new_drive_from_nothing_to_photos(web, tmp_path, monkeypatch):
     pg.wait_for_timeout(300)
     assert not pg.locator(".first-phone").is_visible()
     shot(pg, "empty-home")
+    pg.click(".modal.licence-ask button:has-text('Not now')")  # a new drive has no key on it yet: asked once
     pg.click("text=Open the folder")
     pg.wait_for_timeout(300)
     assert opened == [1]
