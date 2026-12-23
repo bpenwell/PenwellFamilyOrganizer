@@ -11,10 +11,10 @@
   const launch = () => platform === "windows";
 
   function ask() {   // the form, before or instead of the "you're on the list" part
-    q("#wait-title").textContent = launch() ? "Be first to know" : `Hand-Down Drive for ${names[platform]}`;
+    q("#wait-title").textContent = launch() ? "We'll email you when it's ready" : `Hand-Down Drive for ${names[platform]}`;
     q("#wait-msg").textContent = ""; q("#wait-msg").className = "msg";
     q("#wait-go").disabled = false;
-    q("#wait-go").textContent = launch() ? "Email me when it opens" : "Email me when it's ready";
+    q("#wait-go").textContent = "Email me when it's ready";
     q("#wait-ask").classList.remove("hidden"); q("#wait-done").classList.add("hidden");
   }
 
@@ -23,7 +23,7 @@
     wants = (b.dataset.want || "").split(",").filter(Boolean);
     picked = b.dataset.wantName || "";
     where = b.dataset.where || "";
-    q("#wait-want").textContent = picked || "Waitlist";
+    q("#wait-want").textContent = picked || "Coming soon";
     ask();
     dlg.showModal();
     q("#wait-email").focus();
