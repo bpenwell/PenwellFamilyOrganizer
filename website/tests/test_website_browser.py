@@ -41,6 +41,8 @@ def pay_page(page, button):
 
 def test_the_link_name_survives_a_cancelled_payment(shop):
     app, page, url = shop
+    # a customer's browser: one run by a program is counted as ours, under the name "mine" (analytics.js)
+    page.add_init_script("Object.defineProperty(Navigator.prototype, 'webdriver', {get: () => false})")
     page.goto(url + "/?ref=fb")
     pay_page(page, '#tiers [data-tier="personal"]')
     page.click("text=Cancel")
