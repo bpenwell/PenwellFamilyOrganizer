@@ -2,6 +2,35 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.25.0 — 2026-12-23
+
+On this day now says how old the children were: "3 years ago · 2023 · Theo was 2". You can also search for a birthday. Type "Theo's birthday" to see that day in every year, or "Theo's 2nd birthday" to see just that one. Both use the birth dates you've added on the People page.
+
+- On this day names up to three children in each year's photos, oldest first. Babies under a year get months: "Sam was 9 months old".
+- Only people with a full birth date (month, day and year) who were under 18 in the photo get an age there.
+- A birthday search finds photos of that person from up to three days before or after the day. Nicknames work, and so does "Theo's second birthday".
+- Photos with only a guessed date are left out, unless you've tagged them as a birthday.
+- No birth date yet? The search says so and still shows that person's photos.
+
+Every child now has a Growing up page: a row of photos and home videos for every age, from newborn to now, with a then-and-now pair on top. Open it from the new Growing up row on the search page, from a search for one person, or from Manage › People. It needs only a name on the photos and a birth date, so it works for scanned photos too.
+
+- "Another pair" shows a different then and now. Click any picture to see it bigger.
+- Each row picks favorites and sharp photos where you can see the child, spread over the year. "Show all" opens the rest.
+- No birth date yet? The page asks for it. Just the year is fine, and then the ages say "about".
+- Photos without a sure date are left out, and the page says how many, so you can fix their dates.
+
+A new drive now starts with your phone: the first screen has one big button, Start with my phone, and the steps for photos you already have on a computer come after it. When everything you sent from a phone has arrived, "Before you clear your phone" lists what to check before you delete anything there. Manage now offers Find the faces as a step, so you can name each child sooner.
+
+- The app still never deletes anything from your phone. The list reminds you to make a second copy first, and to think of iCloud Photos or Google Photos.
+- Help has two new answers: Bring in photos from my phone, and Make room on my phone.
+- On an empty drive nothing asks for a product key or says that no photos were found. Where bringing in photos needs a key, the first screen says so.
+- Import from phone now says in plain sight that LocalSend is made by other people, that a nearly full phone should send a few at a time, and that Live Photos arrive as still photos.
+- Clearer words about what you can do without a key, and that Hand down a copy can also make a second copy for you.
+
+Opening the app twice no longer starts a second copy when the computer is slow. The window that is already open comes forward, even when it needs a few seconds to answer.
+
+- Bringing the window forward no longer makes the second launch wait for it.
+
 ## 2.24.0 — 2026-12-23
 
 You can now find faces and name three people without a product key. That way you can see how well it recognizes your own family before you decide on a key. The People page shows how many names you have left.
