@@ -29,3 +29,4 @@
 .clone-opt span { min-width: 0; overflow-wrap: anywhere; }
 .clone-missing { max-height: 320px; overflow: auto; overflow-wrap: anywhere; }
 .clone-missing li { margin-bottom: 4px; }
+.clone-news p { margin: 0; }

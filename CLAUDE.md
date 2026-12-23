@@ -40,6 +40,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `clone.py` Manage › Hand down a copy: the library on another drive for family: what the catalog knows (`make_plan`), its
     sidecars and the app; other folders are measured (`Survey`) and go only when ticked, system folders never (this drive only read,
     nothing overwritten, hidden photos never go, resumable: `clone-files.txt` lists what the copy wrote), then `_check_copy` reads every file back and compares fingerprints; `web/clone.js`
+  * `clone_update.py` the same page for a finished copy (`cloned_from` this library): adds only photos that came in since
+    (`updated_at`/`cloned_at` in the copy's library.json), reads them in with `ScanJob(only=…)`, then `carry` merges names, tags,
+    dates, events and stories three ways in one transaction. What they changed on the copy since wins; no file there is changed or
+    removed. It relies on `photo_tags.updated_at`: any code that sets or rejects a tag must write it with `catalog.now()`
   * `lineage.py` original path/name/fingerprint of every photo the app changes (`lineage.record` before,
     `lineage.after` after); used by date writes, deletes, scan-found moves, crops, merges
   * `datefix.py` writes fixed dates into files (EXIF + file name) with backups and undo; `parse_typed_date` reads typed dates;

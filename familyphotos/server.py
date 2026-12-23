@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from . import (__version__, ai_tags, bestshot, blur, changelog, claude_tags, crop, datefix, diag, drives, dupes, faces, inventory, jobs, licensing, livephotos, merge,
                metadata, paths, people, portable, posters, search, sharpen, snapshots, thumbcache, transcribe, updater, vault, videos)
-from .catalog import Library
+from .catalog import Library, now
 from .scanner import ScanJob
 
 
@@ -663,6 +663,20 @@ def clone_info(again: bool = False) -> dict:
             "job": STATE.cloning.status() if STATE.cloning else None}
 
 
+def clone_news(volume_id: str) -> dict:
+    """What a copy made earlier doesn't have yet."""
+    from . import clone, clone_update
+
+    lib = STATE.require_lib()
+    t = next((x for x in clone.targets(lib) if x["volume_id"] == volume_id and x["update"]), None)
+    if t is None:
+        raise ApiError(404, "That drive isn't connected any more. Plug it in and try again.")
+    try:
+        return clone_update.whats_new(lib, t["root"]).summary()
+    except clone.CantClone as e:
+        raise ApiError(409, str(e))
+
+
 def clone_post(path: str, body: dict) -> dict:
     from . import clone
 
@@ -679,8 +693,13 @@ def clone_post(path: str, body: dict) -> dict:
             busy = STATE.moving_files(scan=False)
             if busy:
                 raise ApiError(409, busy)
-            STATE.cloning = clone.Cloner(lib, t, include_archive=bool(body.get("include_archive")),
-                                         extras=[str(x) for x in body.get("extras") or []]).start()
+            if t["update"]:
+                from .clone_update import Updater
+
+                STATE.cloning = Updater(lib, t).start()
+            else:
+                STATE.cloning = clone.Cloner(lib, t, include_archive=bool(body.get("include_archive")),
+                                             extras=[str(x) for x in body.get("extras") or []]).start()
         return STATE.cloning.status()
     raise ApiError(404, "Not found.")
 
@@ -1100,8 +1119,8 @@ def edit_tags(body: dict) -> dict:
             continue
         for pid in ids:
             c.execute(
-                "UPDATE photo_tags SET status='rejected', source='user', updated_at=datetime('now') WHERE photo_id=? AND tag_id=?",
-                (pid, int(tid)),
+                "UPDATE photo_tags SET status='rejected', source='user', updated_at=? WHERE photo_id=? AND tag_id=?",
+                (now(), pid, int(tid)),
             )
             n += 1
         t = c.execute("SELECT grp, name FROM tags WHERE id=?", (int(tid),)).fetchone()
@@ -1216,8 +1235,8 @@ def update_event(body: dict) -> dict:
             tid = lib.tag_id(old_grp, old, create=False)
             if tid:
                 c.execute(
-                    "UPDATE photo_tags SET status='rejected', source='user' WHERE tag_id=? AND photo_id IN (%s)"
-                    % ",".join("?" * len(members)), [tid] + members,
+                    "UPDATE photo_tags SET status='rejected', source='user', updated_at=? WHERE tag_id=? AND photo_id IN (%s)"
+                    % ",".join("?" * len(members)), [now(), tid] + members,
                 ) if members else None
     for pid in members:
         if name:
@@ -1498,6 +1517,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=600"})
         if path == "/api/reorganize":
             return self._json(reorganize_info())
+        if path == "/api/clone/news":
+            return self._json(clone_news((params.get("volume_id") or [""])[0]))
         if path == "/api/clone":
             return self._json(clone_info((params.get("again") or ["0"])[0] == "1"))
         if path == "/api/reorganize/job":

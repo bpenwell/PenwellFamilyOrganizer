@@ -85,8 +85,10 @@ def _done_words(found: int, new: int, updated: int) -> str:
 class ScanJob:
     """Runs one scan in a background thread and reports progress."""
 
-    def __init__(self, lib: Library, folders: list[str] | None = None, include_documents: bool = True):
+    def __init__(self, lib: Library, folders: list[str] | None = None, include_documents: bool = True,
+                 only: list[str] | None = None):
         self.lib = lib
+        self.only = only  # just these files (new ones on a handed-down copy): nothing else is looked at or marked missing
         self.include_documents = include_documents
         self.folders = folders or [""]
         self.state = "starting"
@@ -127,7 +129,7 @@ class ScanJob:
         }
 
     # ---- walking
-    def _walk(self, start_rel: str):
+    def _walk(self, start_rel: str, deep: bool = True):
         root = self.lib.drive_root
         stack = [start_rel]
         while stack:
@@ -156,7 +158,8 @@ class ScanJob:
                     if e.is_dir(follow_symlinks=False):
                         if name_l in SKIP_DIRS or name_l.startswith("."):
                             continue
-                        stack.append(rel)
+                        if deep:
+                            stack.append(rel)
                     elif e.is_file(follow_symlinks=False):
                         if name_l in SKIP_FILES or name_l.startswith("._"):
                             continue
@@ -178,6 +181,16 @@ class ScanJob:
                 except OSError:
                     continue
 
+    def _named(self):
+        """The files in `only`, with their Live Photo clips known."""
+        want = set(self.only)
+        for folder in sorted({p.rpartition("/")[0] for p in want}):
+            for item in self._walk(folder, deep=False):
+                if item[0] in want:
+                    yield item
+        self.live_paths &= want
+        self.clip_paths &= want
+
     def _work(self) -> None:
         try:
             self._run()
@@ -190,8 +203,8 @@ class ScanJob:
         try:
             self.state = "finding"
             files = []
-            for folder in self.folders:
-                for item in self._walk(folder.strip("/")):
+            for walk in ([self._named()] if self.only is not None else [self._walk(f.strip("/")) for f in self.folders]):
+                for item in walk:
                     files.append(item)
                     self.found = len(files)
             if self._cancel.is_set():
@@ -216,7 +229,8 @@ class ScanJob:
                     continue
                 todo.append((rel, abs_path, size, mtime))
             seen.update(p for p in self.clip_paths if p in known)  # not gone: absorbed into their photo below
-            todo = self._follow_moves(todo, known, seen)
+            if self.only is None:
+                todo = self._follow_moves(todo, known, seen)
 
             def work(item):
                 rel, abs_path, size, mtime = item
@@ -295,7 +309,7 @@ class ScanJob:
             self._live_photos(known, seen)
             # files that disappeared since the last scan are marked, never deleted from the catalog
             scanned_prefixes = tuple(f.strip("/") + "/" for f in self.folders if f.strip("/"))
-            for path in known:
+            for path in known if self.only is None else ():
                 if path not in seen and (not scanned_prefixes or path.startswith(scanned_prefixes)):
                     c.execute("UPDATE photos SET status='missing' WHERE path=?", (path,))
             c.commit()
