@@ -118,10 +118,11 @@ def holders(exclude_current: bool = True) -> list[dict]:
     with _conns_lock:
         recs = list(_conns.values())
     for rec in recs:
-        if rec["since"] is None or (exclude_current and rec["tid"] == me):
+        since = rec["since"]   # read once: the save can finish on its own thread at any moment
+        if since is None or (exclude_current and rec["tid"] == me):
             continue
         stack = _where(rec["tid"])
-        out.append({"thread": rec["thread"], "what": rec["what"] or _job_name(stack), "for_s": round(now - rec["since"], 1),
+        out.append({"thread": rec["thread"], "what": rec["what"] or _job_name(stack), "for_s": round(now - since, 1),
                     "first_statement": rec["sql"], "doing_now": stack})
     return sorted(out, key=lambda h: -h["for_s"])
 

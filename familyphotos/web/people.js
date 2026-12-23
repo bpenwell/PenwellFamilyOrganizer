@@ -38,8 +38,15 @@ function learnedNote(r) {
 const namedMessage = (r) => `Named ${plural(r.named, 'face')} ${r.name}. ${r.name} is now in ${plural(r.photos, 'photo')}.${learnedNote(r)}`;
 // The People page keeps its place when it redraws after a change: how many groups were shown, which lists were open.
 // `saving`: groups already named or set aside, waiting for their turn to be saved.
-const PEOPLE_UI = { shown: 0, piles: new Map(), saving: new Set(), everyone: false };
-const refreshPeople = (v) => keepScroll(() => viewPeople(v)).then((r) => { if (window.refreshGuide) window.refreshGuide(); return r; });  // and the "to name" count above
+const PEOPLE_UI = { shown: 0, piles: new Map(), saving: new Set(), everyone: false, drafts: new Map() };
+// `drafts`: a name typed on a group card but not saved yet (and the faces clicked away), so a redraw keeps it.
+const draftKey = (g) => `${S.lib && S.lib.id}:${g.sample.map((f) => f.id).join()}`;  // the same faces, or it isn't that group
+const refreshPeople = (v) => keepScroll(async () => {
+  const r = await viewPeople(v);
+  const d = PEOPLE_UI.drafts.get(PEOPLE_UI.typing);
+  if (d && d.box.isConnected && document.activeElement === document.body) { d.box.focus(); d.box.setSelectionRange(d.box.value.length, d.box.value.length); }
+  return r;
+}).then((r) => { if (window.refreshGuide) window.refreshGuide(); return r; });  // and the "to name" count above
 
 // Open the photo a face is in. From a dialog, the photo opens on top of it (Esc or ✕ comes back to the dialog,
 // with everything you picked still picked), and the face is outlined.
@@ -68,14 +75,15 @@ function faceGrid(list, marked) { return h('div', { class: 'faces' }, list.map((
 
 // "These are <name>": name every face in the list except the marked ones; marked ones leave the group.
 async function nameFaces(ids, marked, name) {
-  if (!ids.length) return;
+  if (!ids.length) return false;
   const keep = ids.filter((i) => !marked.has(i));
   const out = [...marked].filter((i) => ids.includes(i));
   // the clicked-away faces aren't this person: remember that so matching never puts them back
   if (out.length) await guard(() => api('/api/faces/not', { face_ids: out, name }));
-  if (!keep.length) { toast('Every face was marked as not belonging.'); return; }
+  if (!keep.length) { toast('Every face was marked as not belonging.'); return true; }
   const r = await guard(() => api('/api/faces/name', { face_ids: keep, name }));
   if (r) { toast(namedMessage(r)); S.tagsCache = null; peopleNamesAt = 0; }
+  return !!r;
 }
 
 // ---------------------------------------------------------------- the face sorter
@@ -437,8 +445,16 @@ function facesToolPanel(el) {
 }
 
 function groupCard(g, v) {
-  const marked = new Set();
-  const name = h('input', { type: 'text', list: 'peoplelist', placeholder: 'Who is this?' });
+  const key = draftKey(g), draft = PEOPLE_UI.drafts.get(key) || { name: '', marked: new Set() };
+  const marked = draft.marked;
+  const name = h('input', { type: 'text', list: 'peoplelist', placeholder: 'Who is this?', 'aria-label': 'Name for these faces', value: draft.name });
+  draft.box = name;
+  PEOPLE_UI.drafts.set(key, draft);
+  name.addEventListener('input', () => { draft.name = name.value; });
+  name.addEventListener('focus', () => { PEOPLE_UI.typing = key; });
+  // left by hand, not because the page is being drawn again (then the box is gone a moment later)
+  name.addEventListener('blur', () => setTimeout(() => { if (name.isConnected && document.activeElement !== name && PEOPLE_UI.typing === key) PEOPLE_UI.typing = null; }));
+  name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); nameBtn.click(); } });
   // the card dims and its change waits its turn, so the next group can be named straight away
   const send = async (say, run) => {
     PEOPLE_UI.saving.add(g.id);
@@ -447,18 +463,19 @@ function groupCard(g, v) {
   };
   const allIds = async () => ((await guard(() => api(`/api/faces/group/${g.id}`))) || { faces: [] }).faces.map((f) => f.id);
   const dates = g.first ? (g.first.slice(0, 4) === (g.last || '').slice(0, 4) ? g.first.slice(0, 4) : `${g.first.slice(0, 4)}–${(g.last || '').slice(0, 4)}`) : '';
+  const nameBtn = h('button', { class: 'primary', title: g.faces > g.sample.length ? `Names all ${g.faces} faces except the ones you clicked. Use "Sort faces" to check them all first.` : '', onclick: () => {
+    if (!organizeOn()) return toast('Open your photo library to name people.');
+    const who = name.value.trim();
+    if (!who) return toast('Type a name first.');
+    const ids = allIds();  // the group as it is now, before the changes ahead of this one are matched
+    send(`Naming ${plural(Math.max(0, g.faces - marked.size), 'face')} ${who}`, async () => { if (await nameFaces(await ids, marked, who)) PEOPLE_UI.drafts.delete(key); });
+  } }, 'Name');
   const card = h('div', { class: 'panel facegroup' + (PEOPLE_UI.saving.has(g.id) ? ' saving' : '') },
     h('div', { class: 'row' }, h('b', {}, plural(g.faces, 'face')), h('span', { class: 'muted small' }, `in ${plural(g.photos, 'photo')}${dates ? ' · ' + dates : ''}`)),
     faceGrid(g.sample, marked),
     g.faces > g.sample.length ? h('div', { class: 'small muted' }, `+ ${(g.faces - g.sample.length).toLocaleString()} more`) : null,
     h('div', { class: 'row', style: { marginTop: '6px' } }, name,
-      h('button', { class: 'primary', title: g.faces > g.sample.length ? `Names all ${g.faces} faces except the ones you clicked. Use "Sort faces" to check them all first.` : '', onclick: () => {
-        if (!organizeOn()) return toast('Open your photo library to name people.');
-        const who = name.value.trim();
-        if (!who) return toast('Type a name first.');
-        const ids = allIds();  // the group as it is now, before the changes ahead of this one are matched
-        send(`Naming ${plural(Math.max(0, g.faces - marked.size), 'face')} ${who}`, async () => nameFaces(await ids, marked, who));
-      } }, 'Name'),
+      nameBtn,
       h('button', { onclick: () => groupDialog(g, v) }, g.faces > g.sample.length ? `Sort all ${g.faces}…` : 'Sort faces…'),
       h('button', { class: 'link', title: 'Set these faces aside under "Don\'t know yet". Nothing is hidden: anyone can still name them later.', onclick: () => {
         if (!organizeOn()) return toast('Open your photo library first.');
@@ -512,6 +529,7 @@ async function savePerson(row, p, fields, v, merge = false) {
   const parts = severalPeople(name);
   if (parts.length) { undo(); return toast(`"${name}" looks like ${parts.length} people. Use one name per person (add the others with Add a person).`); }
   const status = row.querySelector('.save-state');
+  delete row.dataset.unsaved;
   if (status) { status.textContent = 'Saving…'; status.className = 'save-state small muted'; }
   try {
     await apiRaw('/api/people', { name: p.name, rename_to: name, birth_date: birth, aliases, merge });
@@ -522,6 +540,8 @@ async function savePerson(row, p, fields, v, merge = false) {
       undo();
       return confirmMerge(p.name, target, v, { birth, aliases });
     }
+    row.dataset.unsaved = '1';
+    if (status) { status.textContent = 'Not saved. Press Enter to try again.'; status.className = 'save-state small warn'; }
     return toast(`That didn't save: ${e.message}`, e);
   }
   S.tagsCache = null;
@@ -813,7 +833,13 @@ async function viewPeople(v) {
         ] : null));
     for (const box of [rn, bd, al]) {
       box.addEventListener('change', () => savePerson(tr, p, fields, v));
-      box.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); box.blur(); } });
+      box.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        const again = tr.dataset.unsaved;  // didn't save before, and the box may not have changed since
+        box.blur();
+        if (again && tr.dataset.unsaved) savePerson(tr, p, fields, v);
+      });
     }
     return tr;
   });
@@ -912,6 +938,7 @@ async function viewPeople(v) {
 // ---------------------------------------------------------------- faces in the photo viewer
 // The viewer lists the faces found in the photo with who they are. Point at one to outline it on the photo; type a
 // name to name it (or move it to someone else), "Not them" to take the name off, ✓ to confirm a recognized face.
+const faceDrafts = new Map();  // names typed on a face that couldn't be saved: still there when the panel redraws
 function viewerFaces(it, d, info, media) {
   const list = d.faces || [];
   if (!list.length) return;
@@ -933,15 +960,16 @@ function viewerFaces(it, d, info, media) {
   const redraw = { key: `viewer:${it.id}`, run: () => { S.tagsCache = null; peopleNamesAt = 0; return $('.viewer') && (vItems()[viewerIdx] || {}).id === it.id ? renderViewer() : null; } };
   const row = (f) => {
     const named = f.person && f.person_source !== 'suggested';
-    const input = h('input', { type: 'text', list: 'peoplelist', placeholder: named ? 'Someone else? Type a name' : 'Who is this?', 'aria-label': 'Name for this face', disabled: !org });
+    const input = h('input', { type: 'text', list: 'peoplelist', placeholder: named ? 'Someone else? Type a name' : 'Who is this?', 'aria-label': 'Name for this face', disabled: !org, value: faceDrafts.get(f.id) || '' });
     const save = async () => {
       const n = input.value.trim();
       if (!n || input.disabled) return;
+      faceDrafts.delete(f.id);
       input.disabled = true;  // Enter and leaving the box both save: only once
       await saveInTurn(`Naming a face ${n}`, async () => {
         const r = await guard(() => api('/api/faces/name', { face_ids: [f.id], name: n }));
         if (r) toast(f.person && named ? `Moved from ${f.person} to ${r.name}. The photo's tags follow.` : `Named ${r.name}.`);
-        else input.disabled = false;
+        else { input.disabled = false; faceDrafts.set(f.id, n); }
       }, redraw);
     };
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });

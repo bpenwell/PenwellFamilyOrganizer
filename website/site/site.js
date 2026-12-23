@@ -9,7 +9,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 // .on-sale on <html> swaps every .when-wait part for its .when-sale one (styles.css).
 let selling = false;
 let tiers = [], currency = "usd", chosen = null, shop = null, chosenDrive = null;
-const CHOICE = "handdowndrive-choice";   // the order someone started, kept in this tab until thanks.html sees it paid
+const CHOICE = "handdowndrive-choice";   // the order someone started, kept in this tab until they come back from paying
 const price = (cents) => money(cents, currency);
 const tierOf = (id) => tiers.find((t) => t.id === id) || null;
 const driveOf = (id) => (shop && (shop.options || []).find((d) => d.id === id)) || null;
@@ -187,6 +187,11 @@ function showDrives() {
   $("#drives-fine").textContent = `${shop.ships_in || "Ships in a few business days"}${places ? `, to ${places === "US" ? "addresses in the United States" : places}` : ""}.`;
 }
 
+// The ?ref= name of the link that brought them. The payment page's Cancel comes back without it, so it's kept with the choice.
+function cameFrom() {
+  try { return (window.kRef && kRef()) || (JSON.parse(sessionStorage.getItem(CHOICE)) || {}).ref || ""; } catch (e) { return ""; }
+}
+
 // Back from the payment page without paying: offer the same order again instead of making them pick it twice.
 function savedChoice() {
   try {
@@ -221,7 +226,7 @@ function openBuy(id, driveId) {
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-order]");
   if (b) openBuy(b.dataset.tier, b.dataset.drive);
-  if (e.target.closest("[data-forget]")) { sessionStorage.removeItem(CHOICE); showUnfinished(); }
+  if (e.target.closest("[data-forget]")) { sessionStorage.setItem(CHOICE, JSON.stringify({ ref: cameFrom() })); showUnfinished(); }
   if (e.target.closest("[data-close]")) $("#buy").close();
 });
 
@@ -243,9 +248,10 @@ $("#buy-form").addEventListener("submit", async (e) => {
   const go = $("#buy-go"), msg = $("#buy-msg");
   go.disabled = true; msg.className = "msg"; msg.textContent = "Opening payment…";
   try {
-    const data = await post("/api/checkout", { tier: chosen.id, drive: chosenDrive ? chosenDrive.id : null, email: $("#buy-email").value, ref: window.kRef ? kRef() : "" });
+    const ref = cameFrom();
+    const data = await post("/api/checkout", { tier: chosen.id, drive: chosenDrive ? chosenDrive.id : null, email: $("#buy-email").value, ref });
     const cents = orderCents(chosenDrive, chosen);
-    try { sessionStorage.setItem(CHOICE, JSON.stringify({ drive: chosenDrive && chosenDrive.id, tier: chosen && chosen.id })); } catch (e) { /* no storage: nothing to come back to */ }
+    try { sessionStorage.setItem(CHOICE, JSON.stringify({ drive: chosenDrive && chosenDrive.id, tier: chosen && chosen.id, ref })); } catch (e) { /* no storage: nothing to come back to */ }
     kTrack("checkout_started", { tier: chosen.id, drive: chosenDrive ? chosenDrive.id : null, value: cents / 100, currency: currency.toUpperCase(),
       payments: data.url && data.url.startsWith("https://checkout.stripe.com") ? "stripe" : "mock" });
     location.href = data.url;   // Stripe's checkout page (locally: the pretend card page)

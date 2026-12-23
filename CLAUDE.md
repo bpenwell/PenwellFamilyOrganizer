@@ -168,4 +168,6 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * An update must leave only one copy running: `restart_into` stops every job and the old copy exits for sure.
 * A new POST endpoint that only looks (no change to the library) must be added to `licensing.FREE_POSTS`;
   everything else is locked for the free Viewer. Never let the page or a released exe force the override `on`.
+* Opening the live website (handdowndrive.com) for any check: say so, or it counts as a visitor on the owner's dashboards. Use a
+  User-Agent with `HandDownDrive-check` in it, or add `?internal=1` to the first address when that can't be set.
 * Run `python -m pytest -q` before every commit.
