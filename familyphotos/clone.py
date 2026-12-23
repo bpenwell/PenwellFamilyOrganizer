@@ -45,7 +45,7 @@ import threading
 import time
 import uuid
 
-from . import diag, drives, jobs, livephotos, metadata, paths, portable
+from . import diag, drives, jobs, licensing, livephotos, metadata, paths, portable
 from .catalog import Library, now
 from .reorganize import SIDECAR_EXTS
 from .scanner import MIN_PHOTO_BYTES, SKIP_DIRS, SKIP_FILES, quick_hash
@@ -71,6 +71,7 @@ APP_FILES = {n.lower() for n in (portable.EXE_NAME,) + portable.OLD_NAMES}
 # inside _PhotoLibrary: what stays behind
 LIB_SKIP = {"vault", "backups", "deleted", "plans", "archive", "claude-work", "snapshots"}
 CATALOG_FILES = {"catalog.sqlite", "catalog.sqlite-wal", "catalog.sqlite-shm", "library.json", IN_PROGRESS, WROTE,
+                 licensing.DRIVE_FILE, licensing.DRIVE_FILE + ".tmp",  # the product key is the owner's, not the copy's
                  "inventory.csv"}  # a survey's list of every file on the drive, family or not
 
 

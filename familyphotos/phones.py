@@ -1,17 +1,13 @@
-"""Import from phone: copy new photos and videos off a phone, camera or memory card onto the library's drive.
+"""Import from phone: bring new photos and videos from a phone, camera or memory card onto the library's drive.
 
 The family asked for this (2.9): before, they dragged DCIM folders off the phone in File Explorer, lost track of
 what was already copied, and ended up with piles of duplicates. Here:
 
-* **Sources** all look the same to the import (`list_items()` and `fetch()`):
-  - `FolderSource`: anything with a DCIM folder that has a drive letter or folder (cameras, SD cards, some
-    Android phones in USB-stick mode). Also what the tests use (FAMILYPHOTOS_ROOTS).
-  - `UsbSource`: an iPhone or Android phone on a cable. Windows shows these as portable devices (WPD/MTP), not
-    as drive letters, so they are read through the Windows Shell (Shell.Application, "This PC") from a small
-    PowerShell script run with `jobs.run`. The parsing of what the script prints is plain Python
-    (`parse_devices`, `parse_items`, `parse_copy_line`) so it is tested with canned output.
-  - Wi-Fi (`WifiReceiver`): a second, tiny web server on the home network, only while the import page is
-    open, that serves one phone page and takes uploads. See its docstring for the safety rules.
+* **From a phone** (`WifiReceiver`): a second, tiny web server on the home network, only while there is something to
+  receive. Every phone sends with the free LocalSend app (localsend.py, inside the receiver); the phone page its code
+  opens says how, and can send from the browser where the app can't be used. See its docstring for the safety rules.
+* **From a memory card or camera** (`FolderSource`): anything with a DCIM folder that has a drive letter or folder.
+  Also what the tests use (FAMILYPHOTOS_ROOTS).
 * **What's new**: every item is checked against a per-phone ledger in the catalog (`phone_imports`), then
   against the library (same file name and size, or the same fingerprint `scanner.quick_hash` where the
   file can be read before copying). After copying, the fingerprint is checked again, so a photo already on
@@ -72,24 +68,6 @@ def wanted(name: str) -> bool:
     return metadata.kind_for(low) in ("photo", "video") or ext in SIDECARS
 
 
-def sniff_ext(head: bytes) -> str:
-    """A photo or video's type from its first bytes, for files sent without one (".heic", ".jpg", ...)."""
-    if head[:3] == b"\xff\xd8\xff":
-        return ".jpg"
-    if head[:8] == b"\x89PNG\r\n\x1a\n":
-        return ".png"
-    if head[:6] in (b"GIF87a", b"GIF89a"):
-        return ".gif"
-    if head[4:8] == b"ftyp":
-        brand = head[8:12]
-        if brand in (b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1"):
-            return ".heic"
-        if brand == b"qt  ":
-            return ".mov"
-        return ".mp4"
-    return ""
-
-
 def clean_name(name: str, fallback: str = "photo") -> str:
     from .reorganize import clean
 
@@ -106,7 +84,7 @@ def stem_of(name: str) -> str:
 
 
 def _iso(value) -> str | None:
-    """An ISO date from a phone listing (ISO text, or seconds / milliseconds since 1970)."""
+    """An ISO date from a phone's list of files (ISO text, or seconds / milliseconds since 1970)."""
     if value in (None, ""):
         return None
     try:
@@ -115,8 +93,10 @@ def _iso(value) -> str | None:
             if v > 1e11:
                 v /= 1000
             return datetime.fromtimestamp(v).isoformat(timespec="seconds")
-        s = str(value).strip().replace("Z", "")
-        return datetime.fromisoformat(s[:19]).isoformat(timespec="seconds")
+        s = str(value).strip()
+        zone = re.search(r"(?:Z|[+-]\d\d:?\d\d)$", s[19:])  # LocalSend gives the time in UTC: make it this computer's
+        d = datetime.fromisoformat(s[:19] + (zone.group().replace("Z", "+00:00") if zone else ""))
+        return (d.astimezone().replace(tzinfo=None) if zone else d).isoformat(timespec="seconds")
     except (ValueError, OSError, OverflowError):
         return None
 
@@ -197,7 +177,7 @@ class Known:
       doesn't bring back what was weeded out;
     * hidden photos, while Hidden photos is unlocked (their details are sealed otherwise: `vault_locked`).
     A name and size match is trusted on its own only where the phone's file can't be read before copying
-    (cable phones); every copy is checked by fingerprint again before it's kept (`Placer`)."""
+    (Wi-Fi); every copy is checked by fingerprint again before it's kept (`Placer`)."""
 
     def __init__(self, lib: Library):
         self.lib = lib
@@ -250,7 +230,7 @@ class Known:
 
 def classify(lib: Library, device: str, items: list[Item], fingerprint=None) -> dict:
     """Mark each item new / ledger (this phone gave it before) / library (already on the drive).
-    `fingerprint(item)` may return scanner.quick_hash of the file on the phone (folder sources can read it):
+    `fingerprint(item)` may return scanner.quick_hash of the file on the phone (a card can be read):
     then a name and size match is confirmed by it, so a different IMG_0001.JPG of the same size from another
     camera is never skipped."""
     known_keys = ledger_keys(lib, device)
@@ -322,7 +302,7 @@ class Source:
 
 
 class FolderSource(Source):
-    """A camera, memory card or phone with a drive letter (or a mounted folder): files under DCIM."""
+    """A camera or memory card with a drive letter (or a mounted folder): files under DCIM."""
 
     kind = "folder"
 
@@ -399,7 +379,7 @@ def _os_error(e: OSError) -> str:
     if getattr(e, "errno", None) == 28 or getattr(e, "winerror", None) in (39, 112):
         return "The drive is full."
     if isinstance(e, FileNotFoundError):
-        return "The file isn't on the phone any more (or the phone was unplugged)."
+        return "The file isn't on the card any more (or the card was taken out)."
     if isinstance(e, PermissionError):
         return "Windows wouldn't let Hand-Down Drive read or write it."
     return "It couldn't be read or copied."
@@ -446,7 +426,7 @@ def _save_error(e: Exception) -> str:
         return "There isn't enough room on the photo drive for this file."
     if isinstance(e, PermissionError):
         return "Windows wouldn't let Hand-Down Drive save this file."
-    return "The computer couldn't save this file. It's still on the phone."
+    return "The computer couldn't save this file. It's still on the phone or card."
 
 
 def _remember(lib: Library, device: str, item: Item, path: str | None, outcome: str) -> None:
@@ -470,748 +450,6 @@ def folder_sources(lib: Library | None) -> list[FolderSource]:
         if os.path.isdir(os.path.join(root, "DCIM")):
             out.append(FolderSource(root, d.get("label") or "", d["volume_id"]))
     return out
-
-
-# ------------------------------------------------------------------ USB phones on Windows (Shell / WPD)
-# Every script prints one JSON object per line on stdout (listing) or a tab-separated line per file on the
-# error output (copying, so jobs.run can read it while it runs). $jobFile is put in front by _ps_script.
-_PS_HEAD = r"""
-$ErrorActionPreference = 'Stop'
-try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch {}  # UTF-8 names, no BOM
-$shell = New-Object -ComObject Shell.Application
-$pc = $shell.NameSpace(17)
-function Emit($o) { [Console]::Out.WriteLine(($o | ConvertTo-Json -Compress -Depth 4)) }
-function Child($folder, $name) {
-  foreach ($i in $folder.Items()) { if ($i.Name -eq $name) { return $i } }
-  return $null
-}
-function DeviceOf($job) {
-  # by its Windows path first (two iPhones are both called "Apple iPhone"), then by name
-  if ($job.path) { foreach ($i in $pc.Items()) { if ([string]$i.Path -eq [string]$job.path) { return $i } } }
-  return (Child $pc $job.device)
-}
-function FileName($i) {
-  $n = $null
-  try { $n = $i.ExtendedProperty('System.FileName') } catch {}
-  if (-not $n) { $n = $i.Name }
-  return [string]$n
-}
-"""
-
-# One look for phones. Nothing here is skipped quietly: a phone Windows can't open says why (`error`), and a
-# phone that shows no photos yet is asked again a few times, because right after "Trust" (or unlocking) Windows
-# often answers with an empty phone for a second or two. Then what Windows' device list says about Apple
-# devices on USB (`apple_usb`), so a missing or broken iPhone driver can be told apart from a locked iPhone.
-PS_DEVICES = _PS_HEAD + r"""
-function Look($dev) {
-  $r = @{ storages = @(); error = $null }
-  $kids = @()
-  try { $f = $dev.GetFolder; if ($f) { $kids = @($f.Items()) } } catch { $r.error = [string]$_.Exception.Message }
-  foreach ($s in $kids) {
-    # not $s.IsFolder: a phone's storage isn't always marked as a folder, so just try to open it
-    $one = @{ name = [string]$s.Name; dcim = $false; items = -1 }
-    try {
-      $sf = $s.GetFolder
-      if ($sf) {
-        $inside = @($sf.Items())
-        $one.items = $inside.Count
-        foreach ($k in $inside) { if ([string]$k.Name -eq 'DCIM') { $one.dcim = $true; break } }
-      }
-    } catch { $one.error = [string]$_.Exception.Message }
-    $r.storages += $one
-  }
-  return $r
-}
-foreach ($dev in @($pc.Items())) {
-  if ($dev.IsFileSystem) { continue }
-  $path = [string]$dev.Path
-  $o = @{ t = 'device'; name = [string]$dev.Name; type = [string]$dev.Type; path = $path; tries = 0 }
-  $usb = $path -match 'usb#'
-  while ($true) {
-    $o.tries++
-    $r = Look $dev
-    $ready = @($r.storages | Where-Object { $_.dcim }).Count -gt 0
-    if ($ready -or -not $usb -or $o.tries -ge 3) { break }
-    Start-Sleep -Milliseconds 1200
-    # a fresh look at This PC: the old one can keep showing the phone as it was before Trust
-    $pc = $shell.NameSpace(17)
-    $again = $null
-    foreach ($i in @($pc.Items())) { if ([string]$i.Path -eq $path) { $again = $i; break } }
-    if (-not $again) { break }
-    $dev = $again
-  }
-  $o.storages = $r.storages
-  if ($r.error) { $o.error = $r.error }
-  Emit $o
-}
-try {
-  $pnp = @(Get-CimInstance -ClassName Win32_PnPEntity -Filter "DeviceID LIKE 'USB\\VID_05AC%' OR (PNPClass = 'WPD' AND ConfigManagerErrorCode <> 0)" -ErrorAction Stop)
-  foreach ($p in $pnp) {
-    Emit @{ t = 'pnp'; name = [string]$p.Name; id = [string]$p.DeviceID; cls = [string]$p.PNPClass; service = [string]$p.Service; code = [int]$p.ConfigManagerErrorCode }
-  }
-} catch { Emit @{ t = 'pnp_error'; message = [string]$_.Exception.Message } }
-try {
-  $svc = @(Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'Apple Mobile Device*' -or $_.DisplayName -like 'Apple Mobile Device*' })
-  if ($svc.Count) { Emit @{ t = 'apple_service'; status = [string]$svc[0].Status } } else { Emit @{ t = 'apple_service'; status = 'missing' } }
-} catch {}
-Emit @{ t = 'end' }
-"""
-
-PS_LIST = _PS_HEAD + r"""
-$job = Get-Content -Raw -Encoding UTF8 -LiteralPath $jobFile | ConvertFrom-Json
-$dev = DeviceOf $job
-if (-not $dev) { Emit @{ t = 'error'; code = 'gone' }; exit }
-$st = Child $dev.GetFolder $job.storage
-if (-not $st) { Emit @{ t = 'error'; code = 'locked' }; exit }
-$dcim = Child $st.GetFolder 'DCIM'
-if (-not $dcim) { Emit @{ t = 'error'; code = 'nodcim' }; exit }
-function Walk($f, $rel) {
-  foreach ($i in $f.Items()) {
-    if ($i.IsFolder) {
-      $sub = if ($rel) { $rel + '/' + $i.Name } else { [string]$i.Name }
-      Walk $i.GetFolder $sub
-      continue
-    }
-    $size = 0; $date = $null
-    try { $size = [int64]$i.ExtendedProperty('System.Size') } catch {}
-    try { $d = $i.ExtendedProperty('System.ItemDate'); if (-not $d) { $d = $i.ExtendedProperty('System.DateModified') }; if ($d) { $date = ([datetime]$d).ToString('s') } } catch {}
-    Emit @{ t = 'item'; folder = $rel; name = (FileName $i); size = $size; date = $date }
-  }
-}
-Walk $dcim.GetFolder ''
-Emit @{ t = 'end' }
-"""
-
-PS_COPY = _PS_HEAD + r"""
-$job = Get-Content -Raw -Encoding UTF8 -LiteralPath $jobFile | ConvertFrom-Json
-function Say($s) { [Console]::Error.WriteLine($s); [Console]::Error.Flush() }
-$dev = DeviceOf $job
-if (-not $dev) { Say "GONE`t-1`tgone"; exit 3 }
-$st = Child $dev.GetFolder $job.storage
-if (-not $st) { Say "GONE`t-1`tlocked"; exit 3 }
-$dcim = Child $st.GetFolder 'DCIM'
-if (-not $dcim) { Say "GONE`t-1`tnodcim"; exit 3 }
-$folders = @{}
-$names = @{}
-function FolderAt($rel) {
-  if ($folders.ContainsKey($rel)) { return $folders[$rel] }
-  $f = $dcim.GetFolder
-  if ($rel) { foreach ($p in $rel.Split('/')) { $c = Child $f $p; if (-not $c) { return $null }; $f = $c.GetFolder } }
-  $folders[$rel] = $f
-  $map = @{}
-  foreach ($i in $f.Items()) { if (-not $i.IsFolder) { $map[(FileName $i)] = $i } }
-  $names[$rel] = $map
-  return $f
-}
-foreach ($x in $job.items) {
-  try {
-    $f = FolderAt ([string]$x.folder)
-    if (-not $f) { Say "FAIL`t$($x.i)`tgone"; continue }
-    $item = $names[[string]$x.folder][[string]$x.name]
-    if (-not $item) { Say "FAIL`t$($x.i)`tgone"; continue }
-    [void][IO.Directory]::CreateDirectory([string]$x.out)  # not New-Item: [ ] in a folder name are wildcards there
-    $dest = $shell.NameSpace([string]$x.out)
-    $dest.CopyHere($item, 4 + 16 + 512 + 1024)
-    # wait until the file stops growing and Windows lets go of it; give up after $x.stall seconds without
-    # progress (counted in loop turns, so a paused import doesn't run the clock)
-    $done = $null; $last = -1; $still = 0; $limit = [int]([double]$x.stall / 0.3)
-    while ($still -lt $limit) {
-      Start-Sleep -Milliseconds 300
-      $files = @(Get-ChildItem -LiteralPath $x.out -File -Force -ErrorAction SilentlyContinue)
-      if ($files.Count -eq 0) { $still++; continue }
-      $fi = $files[0]; $len = $fi.Length
-      if ($len -eq $last -and $len -gt 0) {
-        try { $s = [IO.File]::Open($fi.FullName, 'Open', 'Read', 'None'); $s.Close(); $done = $fi; break } catch {}
-        $still++
-      } elseif ($len -eq $last) { $still++ } else { $still = 0 }
-      $last = $len
-    }
-    if ($done) { Say "OK`t$($x.i)`t$($done.Name)`t$($done.Length)" } else { Say "FAIL`t$($x.i)`ttimeout" }
-  } catch {
-    $m = ([string]$_.Exception.Message) -replace "[`t`r`n]+", ' '
-    Say "FAIL`t$($x.i)`t$m"
-  }
-}
-Say "END`t-1`t"
-"""
-
-APPLE = re.compile(r"iphone|ipad|ipod|apple", re.I)
-PHONEISH = re.compile(r"iphone|ipad|ipod|apple|android|galaxy|pixel|phone|tablet|camera|portable|mtp|xiaomi|oneplus|"
-                      r"motorola|moto |huawei|oppo|vivo|nokia|sony|lg-|htc", re.I)
-
-
-def usb_supported() -> bool:
-    return sys.platform == "win32" and not os.environ.get("FAMILYPHOTOS_ROOTS")
-
-
-def _ps_script(body: str, job_file: str = "") -> str:
-    return f"$jobFile = '{job_file.replace(chr(39), chr(39) * 2)}'\n" + body
-
-
-def _ps_cmd(script: str) -> list[str]:
-    import base64
-
-    enc = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
-    return ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-STA", "-EncodedCommand", enc]
-
-
-def _ps_lines(script: str, timeout: float = 60, on_line=None, stop: threading.Event | None = None) -> list[str]:
-    """Run a listing script; its output lines (stdout). Raises CantImport if PowerShell can't run."""
-    kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
-    try:
-        p = subprocess.Popen(_ps_cmd(script), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, **kw)
-    except OSError as e:
-        raise CantImport("A part of Windows that Hand-Down Drive needs to read phones on a cable (PowerShell) didn't start. "
-                         "Restart the computer and try again, or send the photos over Wi-Fi.") from e
-    lines: list[str] = []
-    killer = threading.Timer(timeout, p.kill)
-    killer.daemon = True
-    killer.start()
-    try:
-        for raw in iter(p.stdout.readline, b""):
-            line = raw.decode("utf-8", "replace").strip()
-            if line:
-                lines.append(line)
-                if on_line:
-                    on_line(line)
-            if stop is not None and stop.is_set():
-                p.kill()
-                break
-        p.wait()
-    finally:
-        killer.cancel()
-        if p.poll() is None:
-            p.kill()
-    return lines
-
-
-def _loads(line: str) -> dict | None:
-    line = line.strip().lstrip("\ufeff")
-    if not line.startswith("{"):
-        return None
-    try:
-        v = json.loads(line)
-    except ValueError:
-        return None
-    return v if isinstance(v, dict) else None
-
-
-def _as_list(v) -> list:
-    """ConvertTo-Json writes a one-element array as the element itself."""
-    if v is None:
-        return []
-    return v if isinstance(v, list) else [v]
-
-
-IPHONE_TRUST = ("Unlock your iPhone. When it asks \"Trust This Computer?\" (or \"Allow this device to access photos "
-                "and videos?\"), tap Trust or Allow and type your passcode. Then keep it unlocked.")
-IPHONE_LOCKED = ("Your iPhone is connected but locked, so Windows can't see the photos yet. Unlock it and keep it on "
-                 "the Home Screen.")
-IPHONE_NODRIVER = ("Windows sees an iPhone on the cable but is missing the software to show its photos. "
-                   "Install Apple Devices from the Microsoft Store (it's free and made by Apple), then unplug "
-                   "the iPhone and plug it in again.")
-ANDROID_MTP = ("Unlock the phone, swipe down from the top, tap the USB notice (\"Charging this device via USB\") "
-               "and choose File transfer (sometimes called Transfer files / Android Auto, or MTP).")
-ANDROID_NODCIM = ("The phone is connected, but there's no camera folder (DCIM) on it. Unlock it and choose File "
-                  "transfer in the USB notice. If it's set to Charging only or PTP, photos may not show.")
-# shown when a phone stays in the same state for a while although the family did what it said
-STUCK_HINT = {
-    "trust": "Already did that? Unplug the cable and plug it back in with the iPhone unlocked, then look for the "
-             "question again. Windows often only sees the photos after that. If the question never shows up, "
-             "open Settings › General › Transfer or Reset iPhone › Reset › Reset Location & Privacy on the iPhone, "
-             "then plug it in again.",
-    "locked": "Already unlocked? Unplug the cable and plug it back in with the iPhone unlocked. Windows often only "
-              "sees the photos after that.",
-    "nodriver": "Already installed? Restart the computer once, then plug the iPhone in again.",
-    "error": "Unplug the phone, plug it back in and unlock it. If it keeps saying this, restart the computer once.",
-}
-STATE_TITLES = {"trust": "Waiting for Trust", "locked": "Locked", "nodriver": "Needs Apple's app",
-                "error": "Windows can't open it", "nodcim": "No camera folder", "android": "Needs File transfer"}
-_IPHONE_PNP = re.compile(r"iphone|ipad|ipod|apple mobile device", re.I)
-
-
-def _apple_phone_pnp(p: dict) -> bool:
-    """An iPhone / iPad entry in Windows' device list (not an Apple keyboard or mouse on USB)."""
-    did = str(p.get("id") or "").upper()
-    return did.startswith("USB\\VID_05AC") and ("&PID_12" in did or bool(_IPHONE_PNP.search(str(p.get("name") or ""))))
-
-
-def parse_look(lines: list[str]) -> dict:
-    """Everything PS_DEVICES printed: phones (with their state and what to do, in plain words), what Windows'
-    device list says about iPhones (`pnp`), the Apple Mobile Device service, and whether the look finished."""
-    devices, pnp, service, ended, pnp_error = [], [], None, False, None
-    for line in lines:
-        o = _loads(line)
-        if not o:
-            continue
-        t = o.get("t")
-        if t == "end":
-            ended = True
-        elif t == "pnp":
-            pnp.append({k: o.get(k) for k in ("name", "id", "cls", "service", "code")})
-        elif t == "pnp_error":
-            pnp_error = str(o.get("message") or "")
-        elif t == "apple_service":
-            service = str(o.get("status") or "")
-        elif t == "device":
-            d = _device(o)
-            if d:
-                devices.append(d)
-    apple_pnp = [p for p in pnp if _apple_phone_pnp(p)]
-    broken = [p for p in apple_pnp if int(p.get("code") or 0) not in (0, 22)]  # 22: switched off by hand
-    if apple_pnp and not any(d["apple"] for d in devices):
-        # plugged in, but nothing under This PC: Windows has no working iPhone driver (or is still loading it)
-        why = "; ".join(f"{p.get('name')}: code {p.get('code')}" for p in broken)
-        pnp_id = next((str(p.get("id") or "") for p in apple_pnp if "&MI_" not in str(p.get("id") or "").upper()), "")
-        devices.append({"name": "iPhone", "apple": True, "storages": [], "path": "", "serial": "", "pnp_id": pnp_id,
-                        "state": "nodriver", "title": STATE_TITLES["nodriver"], "message": IPHONE_NODRIVER,
-                        "detail": why or "The iPhone is on USB, but Windows doesn't show it as a phone."})
-    elif broken:
-        for d in devices:
-            if d["apple"] and d["state"] != "ready":
-                d["detail"] = "; ".join(f"{p.get('name')}: code {p.get('code')}" for p in broken)
-    return {"devices": devices, "pnp": pnp, "pnp_error": pnp_error, "apple_service": service, "ended": ended}
-
-
-def parse_devices(lines: list[str]) -> list[dict]:
-    """What PS_DEVICES printed → phones (and their state, with what to do about it in plain words)."""
-    return parse_look(lines)["devices"]
-
-
-def _device(o: dict) -> dict | None:
-    name = str(o.get("name") or "Phone")
-    storages = [s for s in _as_list(o.get("storages")) if isinstance(s, dict)]
-    path = str(o.get("path") or "")
-    low = path.lower()
-    wpd = "usb#" in low or "\\\\?\\" in path  # a portable device (phone, camera) Windows reads over USB
-    if not wpd and not PHONEISH.search(name + " " + str(o.get("type") or "")):
-        return None  # some other shell item under This PC (network places, media servers, Control Panel)
-    m = re.search(r"usb#vid_([0-9a-f]{4})&pid_[0-9a-f]{4}[^#]*#([^#]+)#", low)
-    apple = bool(APPLE.search(name)) or bool(m and m.group(1) == "05ac")
-    serial = m.group(2) if m and "&" not in m.group(2) else ""  # "6&2a1b..." is a port, not the phone's own number
-    dev = {"name": name, "apple": apple, "storages": [], "state": "ready", "title": "", "message": "", "path": path,
-           "serial": serial, "detail": ""}
-    errors = [str(x) for x in [o.get("error"), *(s.get("error") for s in storages)] if x]
-    with_dcim = [s for s in storages if s.get("dcim")]
-    if with_dcim:
-        dev["storages"] = [str(s.get("name") or "") for s in with_dcim]
-        return dev
-    if errors and not any((s.get("items") or 0) > 0 for s in storages):
-        # Windows answered with an error, not an empty phone: say so instead of guessing "locked"
-        dev["state"] = "error"
-        dev["message"] = (f"Windows couldn't open the {'iPhone' if apple else 'phone'}. "
-                          + ("Unlock it, and if it asks, tap Trust." if apple else "Unlock it and choose File transfer."))
-    elif not storages:
-        # an iPhone shows no storage at all until it's unlocked and has trusted this computer
-        dev["state"] = "trust" if apple else "locked"
-        dev["message"] = IPHONE_TRUST if apple else ANDROID_MTP
-    else:
-        empty = all((s.get("items") or 0) <= 0 for s in storages)
-        dev["state"] = "locked" if apple or empty else "nodcim"
-        dev["message"] = IPHONE_LOCKED if apple else ANDROID_MTP if empty else ANDROID_NODCIM
-    dev["title"] = STATE_TITLES["android" if dev["state"] == "locked" and not apple else dev["state"]]
-    dev["detail"] = "; ".join(errors)
-    return dev
-
-
-def parse_items(lines: list[str]) -> tuple[list[Item], str | None]:
-    """What PS_LIST printed → items, and an error code (gone | locked | nodcim | cut) if it didn't finish."""
-    items: list[Item] = []
-    error = None
-    ended = False
-    for line in lines:
-        o = _loads(line)
-        if not o:
-            continue
-        t = o.get("t")
-        if t == "error":
-            error = str(o.get("code") or "error")
-        elif t == "end":
-            ended = True
-        elif t == "item":
-            name = str(o.get("name") or "")
-            folder = str(o.get("folder") or "").strip("/")
-            if not name or not wanted(name):
-                continue
-            size = int(o.get("size") or 0)
-            items.append(Item(f"{folder}/{name}|{size}", name, size, _iso(o.get("date")), folder, None))
-    if not ended and not error:
-        error = "cut"
-    return items, error
-
-
-def parse_copy_line(line: str) -> tuple[str, int, str, int | None] | None:
-    """One line of PS_COPY's progress: (OK | FAIL | GONE | END, item index, file name or reason, size)."""
-    parts = line.lstrip("\ufeff").rstrip("\r\n").split("\t")
-    if len(parts) < 3 or parts[0] not in ("OK", "FAIL", "GONE", "END"):
-        return None
-    try:
-        idx = int(parts[1])
-    except ValueError:
-        return None
-    size = None
-    if parts[0] == "OK" and len(parts) > 3:
-        try:
-            size = int(parts[3])
-        except ValueError:
-            size = None
-    return parts[0], idx, parts[2], size
-
-
-COPY_ERRORS = {
-    "gone": "The phone was unplugged or locked while copying. Plug it back in, unlock it and press Import again; "
-            "what was copied is kept.",
-    "locked": "The phone locked itself. Unlock it, keep it on the Home Screen and press Import again.",
-    "nodcim": "The phone stopped showing its photos. Unlock it and press Import again.",
-    "timeout": "The phone stopped sending this file. Keep the phone unlocked and press Import again.",
-}
-
-
-class UsbSource(Source):
-    """An iPhone or Android phone on a USB cable, read through the Windows Shell."""
-
-    kind = "usb"
-    BATCH_FILES = 12
-    BATCH_BYTES = 400 * 1024 * 1024
-
-    def __init__(self, device: dict, storage: str):
-        self.device = device["name"]
-        self.path = device.get("path") or ""
-        self.storage = storage
-        self.apple = device.get("apple", False)
-        self.name = self.device if len(device.get("storages") or []) < 2 else f"{self.device} ({storage})"
-        serial = device.get("serial") or ""
-        self.id = "usb:" + hashlib.sha1(f"{self.device}|{storage}|{serial}".encode()).hexdigest()[:12]
-        # per phone: two iPhones are both "Apple iPhone", so their USB serial number tells them apart
-        self.device_key = f"usb:{self.device}|{storage}" + (f"|{serial}" if serial else "")
-        self.state = device.get("state", "ready")
-        self.message = device.get("message", "")
-        self.title = device.get("title", "")
-        self.stuck = bool(device.get("stuck"))
-        self.error_id = device.get("error_id")
-        self.iid = instance_id(device)
-
-    def public(self) -> dict:
-        return {"id": self.id, "kind": self.kind, "name": self.name, "state": self.state, "message": self.message,
-                "apple": self.apple, "title": self.title, "stuck": self.stuck, "error_id": self.error_id,
-                "reconnect": bool(self.state != "ready" and self.iid)}
-
-    def _job_file(self, payload: dict) -> str:
-        import tempfile
-
-        fd, path = tempfile.mkstemp(prefix="kinshelf-phone-", suffix=".json")
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(payload, f)
-        return path
-
-    def list_items(self, on_found=None) -> list[Item]:
-        jf = self._job_file({"device": self.device, "path": self.path, "storage": self.storage})
-        count = [0]
-
-        def seen(line):
-            if '"t":"item"' in line.replace(" ", ""):
-                count[0] += 1
-                if on_found and count[0] % 25 == 0:
-                    on_found(count[0])
-
-        USB.hold(True)
-        try:
-            lines = _ps_lines(_ps_script(PS_LIST, jf), timeout=3600, on_line=seen)
-        finally:
-            USB.hold(False)
-            _rm(jf)
-        items, err = parse_items(lines)
-        if err:
-            raise CantImport(COPY_ERRORS.get(err, "The phone stopped answering while Hand-Down Drive listed its photos. "
-                                                  "Unlock it and try again."))
-        return items
-
-    unplugged = False
-
-    def gone(self) -> bool:
-        return self.unplugged
-
-    def fetch(self, items, staging, job):
-        self.unplugged = False
-        USB.hold(True)
-        try:
-            yield from self._fetch(items, staging, job)
-        finally:
-            USB.hold(False)
-
-    def _fetch(self, items, staging, job):
-        batches, cur, cur_bytes = [], [], 0
-        for it in items:
-            cur.append(it)
-            cur_bytes += it.size
-            if len(cur) >= self.BATCH_FILES or cur_bytes >= self.BATCH_BYTES:
-                batches.append(cur)
-                cur, cur_bytes = [], 0
-        if cur:
-            batches.append(cur)
-        n = 0
-        for batch in batches:
-            if not job.checkpoint():
-                return
-            todo = []
-            for it in batch:
-                out = os.path.join(staging, f"u{n:06d}")
-                todo.append({"i": n, "folder": it.folder, "name": it.name, "out": out,
-                             "stall": 180})
-                n += 1
-            by_idx = {t["i"]: (it, t["out"]) for t, it in zip(todo, batch)}
-            results: dict[int, tuple] = {}
-            base_done = job.done
-
-            def on_line(line, results=results, by_idx=by_idx, base=base_done):
-                r = parse_copy_line(line)
-                if not r:
-                    return
-                results[r[1]] = r
-                job.progress(base + sum(by_idx[i][0].size for i in results if i in by_idx))
-
-            jf = self._job_file({"device": self.device, "path": self.path, "storage": self.storage, "items": todo})
-            try:
-                jobs.run(_ps_cmd(_ps_script(PS_COPY, jf)), job, on_line=on_line)
-            except jobs.Stopped:
-                return
-            finally:
-                _rm(jf)
-            gone = next((r for r in results.values() if r[0] == "GONE"), None)
-            self.unplugged = gone is not None
-            if gone:  # what did arrive first: the import ends at the first one that's missing
-                todo.sort(key=lambda t: (results.get(t["i"]) or ("",))[0] != "OK")
-            for t in todo:
-                it, out = by_idx[t["i"]]
-                r = results.get(t["i"])
-                if r and r[0] == "OK":
-                    p = os.path.join(out, r[2])
-                    if not os.path.isfile(p):  # Windows renamed it at the very end: the one file in its folder
-                        try:
-                            got = [os.path.join(out, f) for f in os.listdir(out) if os.path.isfile(os.path.join(out, f))]
-                        except OSError:
-                            got = []
-                        p = got[0] if len(got) == 1 else p
-                    if os.path.isfile(p):
-                        yield it, p, None
-                        continue
-                why = (r[2] if r else (gone[2] if gone else "")) or "gone"
-                yield it, None, COPY_ERRORS.get(why, why)
-            if gone:
-                return
-
-
-def instance_id(device: dict) -> str:
-    """The Windows device instance id to restart for a phone on the cable ("USB\\VID_05AC&PID_12A8\\<serial>"),
-    or "" when it can't be told from what Windows gave us."""
-    if device.get("pnp_id"):  # an iPhone This PC doesn't show: Windows' device list already named it
-        return str(device["pnp_id"])
-    m = re.search(r"usb#(vid_[0-9a-f]{4}&pid_[0-9a-f]{4})(&mi_[0-9a-f]{2})?#([^#]+)#", str(device.get("path") or ""), re.I)
-    if not m:
-        return ""
-    vidpid, mi, serial = m.group(1).upper(), (m.group(2) or "").upper(), m.group(3).upper()
-    if "&" in serial and mi:
-        # an id Windows made up from the USB port belongs to the interface, not the whole phone: restart that
-        return f"USB\\{vidpid}{mi}\\{serial}"
-    return f"USB\\{vidpid}\\{serial}"
-
-
-def reconnect(device: dict) -> str:
-    """Restart the phone's USB connection in Windows, the same as unplugging it and plugging it back in: Windows
-    asks the phone for its photos again (it only does that when the phone arrives, so a phone that was locked then
-    stays empty). Restarting a device needs an administrator, so Windows asks the family member once (the usual
-    "allow this app to make changes" question). Returns what happened, in plain words."""
-    iid = instance_id(device)
-    if not iid or not usb_supported():
-        raise CantImport("Hand-Down Drive can't reconnect this phone by itself. Unplug the cable and plug it back in.")
-    q = iid.replace("'", "''")
-    script = (
-        "$ErrorActionPreference = 'Stop'\n"
-        "try {\n"
-        f"  $p = Start-Process -FilePath pnputil.exe -ArgumentList '/restart-device', '\"{q}\"' -Verb RunAs "
-        "-WindowStyle Hidden -Wait -PassThru\n"
-        "  [Console]::Out.WriteLine('EXIT ' + $p.ExitCode)\n"
-        "} catch { [Console]::Out.WriteLine('NO ' + ($_.Exception.Message -replace '[\\r\\n]+', ' ')) }\n"
-    )
-    lines = _ps_lines(script, timeout=180)
-    out = next((ln for ln in lines if ln.startswith(("EXIT ", "NO "))), "")
-    USB.forget(device)
-    if out == "EXIT 0":
-        return "Reconnected. Keep the phone unlocked: it shows up again in a few seconds (tap Trust if it asks)."
-    if out.startswith("NO "):
-        if re.search(r"cancel", out, re.I):
-            raise CantImport("Windows didn't get permission, so nothing changed. You can unplug the cable and plug "
-                             "it back in instead.")
-        raise CantImport("Windows couldn't reconnect the phone. "
-                         "Unplug the cable and plug it back in instead.")
-    if out == "EXIT 3010":
-        raise CantImport("Windows says it needs to restart the computer to reconnect the phone. Unplug the cable "
-                         "and plug it back in instead.")
-    if out.startswith("EXIT "):
-        raise CantImport("Windows couldn't reconnect the phone (this needs Windows 10 version 2004 or newer). "
-                         "Unplug the cable and plug it back in instead.")
-    raise CantImport("Windows didn't answer. Unplug the cable and plug it back in instead.")
-
-
-class _UsbWatch:
-    """Looks for phones on a cable in the background while the import page is open, so the page never waits
-    for Windows: `devices()` answers at once from the last look. Checking starts on the first ask and stops
-    by itself a little after the page stops asking.
-
-    It also remembers how long each phone has been in the state it's in: a phone still not readable after
-    `STUCK` seconds gets the next thing to try added to its message, and its details are kept for
-    "Copy error details" (`report()`)."""
-
-    EVERY = 3.0      # seconds between looks while the page is open
-    KEEP_ON = 20.0   # stop looking this long after the last ask
-    SETTLE = 10.0    # an iPhone on USB that This PC doesn't show yet: Windows may still be loading its driver
-    STUCK = 20.0     # seconds in the same not-ready state before the message offers the next thing to try
-
-    def __init__(self):
-        self.devices: list[dict] = []
-        self.error: str | None = None
-        self.looked = False      # at least one look finished
-        self.asked = 0.0
-        self.busy = 0            # a phone is being listed or copied: don't talk to Windows' phone layer meanwhile
-        self.lock = threading.Lock()
-        self.thread: threading.Thread | None = None
-        self.since: dict[tuple, float] = {}   # (phone, state) -> first seen in that state
-        self.recorded: dict[tuple, str] = {}  # (phone, state) -> error id, once it got stuck
-        self.last: dict = {}                  # the last look, for the diagnostics report
-
-    def hold(self, on: bool) -> None:
-        with self.lock:
-            self.busy += 1 if on else -1
-
-    def forget(self, device: dict) -> None:
-        """Start the "still stuck?" clock again for a phone that was just reconnected."""
-        who = device.get("path") or device.get("name")
-        for key in [k for k in self.since if k[0] == who]:
-            self.since.pop(key, None)
-            self.recorded.pop(key, None)
-
-    def find(self, source_id: str) -> dict | None:
-        """A phone from the last look, by the id the page knows it by."""
-        for d in self.devices:
-            if any(UsbSource(d, st).id == source_id for st in (d.get("storages") or [""])):
-                return d
-        return None
-
-    def get(self) -> tuple[list[dict], str | None, bool]:
-        self.asked = time.time()
-        with self.lock:
-            if self.thread is None or not self.thread.is_alive():
-                self.thread = threading.Thread(target=self._run, name="phones-usb", daemon=True)
-                self.thread.start()
-        return self.devices, self.error, self.looked
-
-    def _look(self) -> tuple[list[dict], str | None]:
-        started = time.time()
-        lines = _ps_lines(_ps_script(PS_DEVICES), timeout=40)
-        look = parse_look(lines)
-        self.last = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "seconds": round(time.time() - started, 1),
-                     "look": look, "raw": lines[-60:]}
-        error = None if look["ended"] else ("Hand-Down Drive couldn't finish looking for phones (Windows didn't answer in "
-                                            "time). Unplug the phone, plug it back in and unlock it.")
-        return self.settle(look["devices"]), error
-
-    def settle(self, devices: list[dict], now: float | None = None) -> list[dict]:
-        """Add how long each phone has been waiting, and what to try next once it's stuck."""
-        now = time.time() if now is None else now
-        seen = set()
-        out = []
-        for d in devices:
-            d = dict(d)
-            key = (d.get("path") or d["name"], d["state"])
-            seen.add(key)
-            first = self.since.setdefault(key, now)
-            waited = now - first
-            if d["state"] == "nodriver" and waited < self.SETTLE:
-                d.update(state="connecting", title="Getting ready",
-                         message="Windows is getting the iPhone ready. Unlock it while you wait.")
-            elif d["state"] != "ready" and waited >= self.STUCK:
-                d["stuck"] = True
-                hint = STUCK_HINT.get(d["state"])
-                if hint:
-                    d["message"] = f"{d['message']} {hint}"
-                if key not in self.recorded:
-                    self.recorded[key] = diag.record(
-                        "phones.usb", message=f"{d['name']} still '{d['state']}' after {round(waited)} s"
-                                              + (f": {d['detail']}" if d.get("detail") else ""))
-                d["error_id"] = self.recorded[key]
-            out.append(d)
-        for key in list(self.since):
-            if key not in seen:  # unplugged or moved on: start counting afresh next time
-                self.since.pop(key, None)
-                self.recorded.pop(key, None)
-        return out
-
-    def _run(self) -> None:
-        while time.time() - self.asked < self.KEEP_ON:
-            if self.busy > 0:  # the phone stays as it was last seen while it's being read
-                time.sleep(self.EVERY)
-                continue
-            try:
-                devices, error = self._look()
-            except CantImport as e:
-                devices, error = [], str(e)
-            except Exception as e:  # noqa: BLE001 - keep looking; tell the page once
-                devices, error = self.devices, "Hand-Down Drive couldn't look for phones just now. It keeps trying by itself."
-                self.last = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "failed": diag.record("phones.usb", e)}
-            self.devices, self.error, self.looked = devices, error, True
-            time.sleep(self.EVERY)
-
-    def report(self) -> list[str]:
-        """The last look at phones on a cable, for "Copy error details"."""
-        if not usb_supported():
-            return ["not on Windows"]
-        last = self.last
-        if not last:
-            return ["no look yet (open Import from phone first)"]
-        if last.get("failed"):
-            return [f"{last['at']}: the look failed, see error {last['failed']}"]
-        look = last["look"]
-        out = [f"looked {last['at']}, took {last['seconds']} s, finished: {look['ended']}",
-               f"Apple Mobile Device service: {look['apple_service'] or 'not checked'}"]
-        for d in self.devices:
-            out.append(f"phone: {d['name']} | state {d['state']} | apple {d['apple']} | storages {d['storages']}"
-                       + (f" | {d['detail']}" if d.get("detail") else "") + (" | stuck" if d.get("stuck") else ""))
-        if not self.devices:
-            out.append("phone: none found")
-        for p in look["pnp"]:
-            out.append(f"windows device: {p['name']} | {p['cls']} | driver {p['service'] or 'none'} | code {p['code']}")
-        if look["pnp_error"]:
-            out.append(f"windows device list failed: {look['pnp_error']}")
-        out.append("raw:")
-        out.extend("  " + ln[:400] for ln in last["raw"])
-        return out
-
-
-USB = _UsbWatch()
-
-
-def usb_devices() -> tuple[list[dict], str | None]:
-    """Phones on a cable (Windows only), from the last background look (never waits for Windows)."""
-    if not usb_supported():
-        return [], None
-    devices, error, _ = USB.get()
-    return devices, error
-
-
-def usb_sources() -> tuple[list[UsbSource], list[dict], str | None]:
-    devices, error = usb_devices()
-    sources, waiting = [], []
-    for d in devices:
-        if d["state"] == "ready":
-            sources.extend(UsbSource(d, s) for s in d["storages"])
-        else:
-            waiting.append(UsbSource(d, "").public())
-    return sources, waiting, error
-
-
-def all_sources(lib: Library | None) -> tuple[list[Source], list[dict], str | None]:
-    usb, waiting, error = usb_sources()
-    return [*usb, *folder_sources(lib)], waiting, error
 
 
 # ------------------------------------------------------------------ where things go
@@ -1314,14 +552,10 @@ class Placer:
         size = os.path.getsize(staged)
         name = clean_name(item.name)
         ext = os.path.splitext(name)[1]
-        same_type = os.path.splitext(os.path.basename(staged))[1].lower() == ext.lower()
-        if expect_size is not None and same_type and size != expect_size:
+        if expect_size is not None and size != expect_size:
             raise CantImport(f"{item.name} didn't copy completely. Import it again.")
         if size == 0:
             raise CantImport(f"{item.name} came across empty. Import it again.")
-        if not same_type:  # iPhone's "Automatic" transfer sent a JPG for a HEIC: keep the name it really has
-            name = os.path.splitext(name)[0] + os.path.splitext(staged)[1]
-            ext = os.path.splitext(name)[1]
         media = metadata.kind_for(name) in ("photo", "video")
         qh = quick_hash(staged, size) if media else None
         with self.lock:
@@ -1344,7 +578,7 @@ class Placer:
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             _move_new(staged, dst)
             if item.date:
-                try:  # the phone's date on the file (Wi-Fi uploads and some cables give it today's date)
+                try:  # the phone's date on the file (an upload gives it today's date)
                     t = datetime.fromisoformat(item.date).timestamp()
                     os.utime(dst, (t, t))
                 except (ValueError, OSError, OverflowError):
@@ -1392,7 +626,7 @@ def clean_staging(path: str) -> None:
         pass  # a Wi-Fi import is using it too
 
 
-# ------------------------------------------------------------------ listing (a phone with thousands of photos takes a while)
+# ------------------------------------------------------------------ listing (a card with thousands of photos takes a while)
 class Lister:
     """Lists one source in the background and works out what's new."""
 
@@ -1417,8 +651,7 @@ class Lister:
             items = self.source.list_items(on_found=lambda n: setattr(self, "found", n))
             self.found = len(items)
             self.state = "checking"
-            self.summary = classify(self.lib, self.source.device_key, items,
-                                    self.source.fingerprint if self.source.kind == "folder" else None)
+            self.summary = classify(self.lib, self.source.device_key, items, self.source.fingerprint)
             self.items = items
             self.state = "ready"
         except CantImport as e:
@@ -1438,20 +671,22 @@ class Lister:
             new.sort(key=lambda i: i.date or "", reverse=True)
             out.update(self.summary)
             out["sample"] = [i.public() for i in new[:sample]]
-            out["thumbs"] = self.source.kind == "folder"
+            out["thumbs"] = True
         return out
 
 
 def thumb(source: FolderSource, item: Item, size: int = 240) -> bytes | None:
     """A small preview of a photo on a card (for the preview grid)."""
+    return small_picture(item.ref, size) if metadata.kind_for(item.name) == "photo" else None
+
+
+def small_picture(path: str, size: int = 240) -> bytes | None:
     from io import BytesIO
 
     from PIL import Image, ImageOps
 
-    if metadata.kind_for(item.name) != "photo":
-        return None
     try:
-        with Image.open(item.ref) as im:
+        with Image.open(path) as im:
             im.draft("RGB", (size * 2, size * 2))
             im = ImageOps.exif_transpose(im)
             im.thumbnail((size, size))
@@ -1486,6 +721,7 @@ class Importer:
                        "folders": [], "files": len(self.items),
                        "media": sum(i.kind in ("photo", "video") for i in self.items), "bytes": total, "source": source.name,
                        "scan": None, "error_id": None}
+        # "cable" is its old name: what an older version left there is cleared too
         self.staging = os.path.join(self.lib.abs_path(dest_rel), STAGING, "cable")
         self.thread = threading.Thread(target=self._run, daemon=True)
 
@@ -1534,9 +770,7 @@ class Importer:
             msg = DRIVE_TROUBLE[why]
             self.no_scan = self.no_scan or why == "gone"  # nothing to read there now
         elif self.source.gone():
-            msg = f"{self.source.name} was " + ("unplugged or locked before everything was copied. Plug it in and unlock it"
-                                                if self.source.kind == "usb" else
-                                                "taken out before everything was copied. Put it back in") + ", then try again."
+            msg = f"{self.source.name} was taken out before everything was copied. Put it back in, then try again."
         else:
             return False
         left = 0 if seen is None else sum(1 for i in self.items if i.kind in ("photo", "video")) - seen
@@ -1553,7 +787,6 @@ class Importer:
             for n, (it, staged, err) in enumerate(self.source.fetch(self.items, self.staging, self.ctl), 1):
                 done_bytes += it.size
                 self.ctl.note = f"{n:,} of {len(self.items):,} files"
-                # a phone copies a whole batch, then hands it over file by file: don't step back to its first file
                 self.ctl.progress(max(done_bytes, self.ctl.done), detail=it.name)
                 if err or not staged:
                     if self._cut_off(seen):
@@ -1563,7 +796,7 @@ class Importer:
                     self._fail(it, err or "It didn't copy.")
                     continue
                 try:
-                    r = self.placer.place(staged, it, expect_size=it.size if self.source.kind == "folder" else None)
+                    r = self.placer.place(staged, it, expect_size=it.size)
                 except Exception as e:  # noqa: BLE001 - this one file; the rest still copy
                     _rm(staged)
                     if self._cut_off(seen):
@@ -1684,7 +917,7 @@ def lan_ip() -> str | None:
 PS_NETWORK = r"""
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch {}
-$a = Get-NetIPAddress -AddressFamily IPv4 -IPAddress $jobFile | Select-Object -First 1
+$a = Get-NetIPAddress -AddressFamily IPv4 -IPAddress $ip | Select-Object -First 1
 $p = Get-NetConnectionProfile -InterfaceIndex $a.InterfaceIndex | Select-Object -First 1
 $wifi = $null
 try { $wifi = ([int](Get-NetAdapter -InterfaceIndex $a.InterfaceIndex).NdisPhysicalMedium -eq 9) } catch {}
@@ -1700,12 +933,28 @@ if ($wifi -and $name -match '^(.+?) \d+$') {
 """
 
 
+def _ask_windows(ip: str) -> list[str]:
+    """What PS_NETWORK prints for this computer's address `ip`."""
+    import base64
+
+    enc = base64.b64encode(f"$ip = '{ip}'\n{PS_NETWORK}".encode("utf-16-le")).decode("ascii")
+    p = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", enc],
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, timeout=20,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return p.stdout.decode("utf-8", "replace").splitlines()
+
+
 def parse_network(lines: list[str]) -> dict:
     for line in lines:
-        o = _loads(line)
-        if o is not None:
-            return {"name": str(o.get("name") or "").strip()[:64], "wifi": o.get("wifi"),
-                    "public": o.get("category") == "Public"}
+        line = line.strip().lstrip("\ufeff")
+        if not line.startswith("{"):
+            continue
+        try:
+            o = json.loads(line)
+        except ValueError:
+            continue
+        return {"name": str(o.get("name") or "").strip()[:64], "wifi": o.get("wifi"),
+                "public": o.get("category") == "Public"}
     return {}
 
 
@@ -1723,7 +972,7 @@ class _NetLook:
 
     def get(self, ip: str) -> dict:
         """What is known now ({} until the first look is done, and off Windows)."""
-        if not usb_supported():
+        if sys.platform != "win32" or os.environ.get("FAMILYPHOTOS_ROOTS"):
             return {}
         with self.lock:
             if ip != self.ip:
@@ -1735,7 +984,7 @@ class _NetLook:
 
     def _run(self, ip: str) -> None:
         try:
-            info = parse_network(_ps_lines(_ps_script(PS_NETWORK, ip), timeout=20))
+            info = parse_network(_ask_windows(ip))
         except Exception:  # noqa: BLE001 - only a name for the page: it says "the same Wi-Fi" without it
             info = {}
         with self.lock:
@@ -1759,14 +1008,12 @@ def _private(ip: str) -> bool:
 
 def device_from_agent(ua: str) -> str:
     ua = ua or ""
-    if "iPad" in ua:
+    if "iPad" in ua or "Macintosh" in ua:  # Safari on an iPad calls itself a Mac
         return "iPad"
     if "iPhone" in ua:
         return "iPhone"
     if "Android" in ua:
         return "Android phone"
-    if ua.startswith("Shortcuts/") or ("CFNetwork/" in ua and "Darwin/" in ua):  # the Hand-Down Drive shortcut
-        return "iPhone"
     return "Phone"
 
 
@@ -1778,7 +1025,7 @@ class _PhoneServer(ThreadingHTTPServer):
 
 
 class WifiReceiver:
-    """The Over Wi-Fi import: a second, tiny web server for the phone.
+    """Receives photos from phones on the home network: a second, tiny web server.
 
     Safety rules (the main app server stays on 127.0.0.1 and never changes):
     * It runs only while there is something to receive. With the import page open: until 30 minutes pass without
@@ -1842,25 +1089,20 @@ class WifiReceiver:
         self.trouble: dict | None = None      # the photo drive can't take anything now (`_drive_stuck`)
         self._told: set[str] = set()          # phones that heard it stopped
         self._place_lock = threading.Lock()   # two phones with the same photo: one after the other
+        self._look_lock = threading.Lock()    # one small preview at a time (`arrived`)
         self._hashes: set[str] = set()
         self.stopped_reason = ""
         self.closing = False     # Finish pressed: taking no new files, finishing the ones on their way
         self.adding = False      # what came in is being scanned into the library (set by the app)
         self.devices: set[str] = set()
-        self.phones: dict[str, dict] = {}   # what each phone page (or Shortcut run) says it is doing, by session
+        self.phones: dict[str, dict] = {}   # what each phone (its page, or LocalSend) is doing, by session
         self.on_stop = None  # called with the folders that got photos, once it stops (the app scans them)
         self.on_quiet = None  # called with the folders that got photos when the phone pauses (the app scans them)
         self.unscanned = 0    # photos placed since the last add to the library
         self.in_library = 0   # photos already added to the library while the import was open
         self.last_upload = 0.0
         self.lock = threading.Lock()
-        # whole years (iPhone Shortcut): what the phone counted per year, and the years picked to send
-        self.year_counts: dict[str, int] = {}
-        self.counted_at: float | None = None
-        self.years_plan: dict | None = None
-        self.years_asked = 0.0  # a phone page last asked how the whole years are going
-        self.shortcut_seen: float | None = None  # the Hand-Down Drive shortcut last asked for its job (so it's installed)
-        self.localsend = None  # the same import for the free LocalSend app (localsend.py), once started
+        self.localsend = None  # what the LocalSend app sends to (localsend.py), once started
         handler = type("PhoneHandler", (_PhoneHandler,), {"rx": self})
         for p in ([port] if port else [8766, 8767, 8768, 0]):
             try:
@@ -1946,10 +1188,8 @@ class WifiReceiver:
         hear it: otherwise their page only sees a lost connection and waits for the computer to come back."""
         t = time.time()
         with self.lock:
-            ears = {k for k, p in self.phones.items() if k != "shortcut" and p["phase"] in self.BUSY + self.STUCK
+            ears = {k for k, p in self.phones.items() if p["phase"] in self.BUSY + self.STUCK
                     and t - p["at"] < 5}
-            if t - self.years_asked < 5 and (self.years_plan or {}).get("phase") == "sending":
-                ears.add("years")  # a phone page showing the shortcut's run
         while time.time() - t < self.GOODBYE:
             with self.lock:
                 if not self.active and not ears - self._told:
@@ -1970,7 +1210,6 @@ class WifiReceiver:
 
     def _cant_save(self, e: Exception, name: str) -> "_Reply":
         """The answer for a file that couldn't be saved: 507 with `all` when no other file can be either."""
-        self._plan_step("failed", name)
         stuck = self._drive_stuck()
         if stuck:
             return _Reply(507, {**stuck, "all": True})
@@ -2015,13 +1254,11 @@ class WifiReceiver:
         with self.lock:
             phones = [dict(p) for p in self.phones.values() if not self._replaced(p, time.time())]
             busy = self._busy_phones(t)
-            plan = dict(self.years_plan) if self.years_plan else {}
         if busy:
             return False  # IDLE_STOP ends it if that phone never comes back
         if phones and all(p["phase"] == "finished" for p in phones):
             return True
-        last = max([self.phone_seen, self.last_upload, self.counted_at or 0, self.shortcut_seen or 0,
-                    plan.get("picked") or 0] + [p["since"] for p in phones])
+        last = max([self.phone_seen, self.last_upload] + [p["since"] for p in phones])
         return t - last > self.BACKGROUND_IDLE
 
     def _busy_phones(self, t: float) -> list[dict]:
@@ -2045,13 +1282,13 @@ class WifiReceiver:
     @staticmethod
     def _batch(p: dict) -> tuple[int, int, int, int]:
         """The pick under way: files, files dealt with, bytes, bytes sent. The phone's other numbers cover
-        everything since its page was opened; the shortcut (whole years) counts files only."""
+        everything since its page was opened."""
         if p.get("batch_total"):
             return p["batch_total"], p.get("batch_done", 0), p.get("batch_bytes", 0), p.get("batch_bytes_sent", 0)
         files = max(0, p.get("total", 0) - p.get("skipped", 0))
         done = p.get("sent", 0) + p.get("failed", 0)
         if not p.get("bytes_total"):
-            return files, done + p.get("have", 0), 0, 0  # it finds out what's here already as it goes
+            return files, done + p.get("have", 0), 0, 0  # nothing to send: all of them are here already
         return max(0, files - p.get("have", 0)), done, p["bytes_total"], p.get("bytes_sent", 0)
 
     def _measure(self, p: dict, t: float) -> None:
@@ -2088,9 +1325,9 @@ class WifiReceiver:
     def _replaced(self, p: dict, t: float) -> bool:
         """A page that was closed halfway and opened again (a new session from the same phone) doesn't count twice
         (call with the lock held)."""
-        return p["session"] != "shortcut" and t - p["at"] > self.PHONE_STALE and any(
+        return t - p["at"] > self.PHONE_STALE and any(
             q["device"] == p["device"] and q["since"] > p["at"] for q in self.phones.values()
-            if q["session"] not in (p["session"], "shortcut"))
+            if q["session"] != p["session"])
 
     def _sync_job(self) -> None:
         """Put what the phones are doing into the job, so the bottom bar shows it on every page."""
@@ -2111,7 +1348,7 @@ class WifiReceiver:
         if sending:
             batches = [self._batch(p) for p in sending]
             files, sent = sum(b[0] for b in batches), sum(b[1] for b in batches)
-            k = 2 if all(b[2] for b in batches) else 0  # the shortcut (whole years) counts files only
+            k = 2 if all(b[2] for b in batches) else 0  # no sizes known: count files
             unit = "bytes" if k else "files"
             total = sum(b[k] for b in batches)
             done = sum(max(b[k + 1], round(b[k] * p.get("_part", 0.0))) for b, p in zip(batches, sending))
@@ -2258,6 +1495,16 @@ class WifiReceiver:
         ips = lan_ips() if ips is None else ips
         return "ok" if self.ip in ips else "changed" if ips else "none"
 
+    def arrived(self, i: int) -> bytes | None:
+        """A small preview of the i-th file of this import, for the prints on the "Sending" step. Only a photo this
+        import added, read where it was placed; one at a time, so receiving always has the drive and processor first."""
+        with self.lock:
+            r = self.received[i] if 0 <= i < len(self.received) else None
+        if not r or r["outcome"] != "added" or r["kind"] != "photo" or not r["path"]:
+            return None
+        with self._look_lock:
+            return small_picture(self.lib.abs_path(r["path"]))
+
     def status(self) -> dict:
         t = time.time()
         ips = lan_ips()
@@ -2271,7 +1518,7 @@ class WifiReceiver:
                 "firewall_hint": self.phone_seen is None and t - self.started > self.FIREWALL_HINT_AFTER,
                 "private": _private(self.ip), "stopped_reason": self.stopped_reason, "closing": self.closing and self.on,
                 "adding": self.adding, "ips": ips, "net": self.net_state(ips), "network": NET.get(self.ip),
-                "folders": self.folders(), "folder": folder, "years": self.years_status(), "phones": self._phones_public(),
+                "folders": self.folders(), "folder": folder, "phones": self._phones_public(),
                 "in_library": self.in_library, "scanning": self.scanning_now, "trouble": self.trouble,
                 "localsend": self.localsend.status() if self.localsend else None,
                 "idle_minutes_left": max(0, round((self.IDLE_STOP - (t - self.last_phone)) / 60))}
@@ -2316,188 +1563,19 @@ class WifiReceiver:
         h = hashlib.sha1(key.encode("utf-8")).hexdigest()[:16]
         return os.path.join(self.staging, f"{h}-{name}.part")
 
-    # -- whole years (the iPhone Shortcut; see docs/phone-shortcut.md)
-    # A phone's browser only sees the photos tapped in its picker. The Hand-Down Drive Shortcut can read the whole
-    # library: it counts photos per year (`count`), the phone page shows the years, the family ticks some
-    # (`years`), and the Shortcut sends each photo of those years (`has` to skip what's here, then `upload`).
-    FIRST_YEAR = 1995
-
-    def year_ranges(self, years=None) -> list[dict]:
-        this = datetime.now().year
-        ys = sorted({int(y) for y in years}, reverse=True) if years is not None else range(this, self.FIRST_YEAR - 1, -1)
-        return [{"year": y, "from": f"{y}-01-01 00:00:00", "to": f"{y}-12-31 23:59:59"} for y in ys]
-
-    def shortcut_job(self, device: str) -> dict:
-        """What the Shortcut should do now: send the years picked on the phone page, or count every year."""
-        with self.lock:
-            self.shortcut_seen = time.time()
-            plan = self.years_plan
-            if plan and plan["phase"] in ("ready", "sending") and not self.closing:
-                plan["phase"] = "sending"
-                plan["device"] = device
-                plan.setdefault("started", time.time())
-                job = {"do": "send", "years": self.year_ranges(plan["years"]), "total": plan["total"]}
-            else:
-                job = None
-                self.year_counts = {}
-                self.counted_at = None
-        if job:
-            self._shortcut_card()
-            return job
-        return {"do": "count", "years": self.year_ranges()}
-
-    def add_count(self, year, n) -> dict:
-        try:
-            y, k = int(str(year).strip()), int(float(str(n).strip() or 0))
-        except (TypeError, ValueError):
-            raise _Reply(400, {"error": "Bad request."}) from None
-        if not (self.FIRST_YEAR <= y <= datetime.now().year + 1) or k < 0:
-            raise _Reply(400, {"error": "Bad request."})
-        with self.lock:
-            if k:
-                self.year_counts[str(y)] = k
-            else:
-                self.year_counts.pop(str(y), None)
-            self.counted_at = time.time()
-        return {"ok": True}
-
-    def pick_years(self, years: list, device: str = "iPhone") -> dict:
-        """The phone page's choice: these years go next time the Shortcut runs."""
-        try:
-            ys = sorted({int(y) for y in years}, reverse=True)
-        except (TypeError, ValueError):
-            raise _Reply(400, {"error": "Bad request."}) from None
-        with self.lock:
-            ys = [y for y in ys if str(y) in self.year_counts]
-            if not ys:
-                raise _Reply(400, {"error": "Pick at least one year."})
-            if self.closing or self.stop_event.is_set():
-                raise _Reply(503, {"error": "The computer has stopped receiving. Scan the code again to send more."})
-            self.years_plan = {"years": ys, "total": sum(self.year_counts[str(y)] for y in ys), "sent": 0,
-                               "heic": 0, "copies": 0,
-                               "have": 0, "failed": 0, "phase": "ready", "picked": time.time(), "current": "",
-                               "device": device}
-        self._shortcut_card()
-        return self.years_status()
-
-    def shortcut_finished(self) -> dict:
-        with self.lock:
-            if self.years_plan and self.years_plan["phase"] == "sending":
-                self.years_plan["phase"] = "done"
-                self.years_plan["ended"] = time.time()
-        self._shortcut_card()
-        return {"ok": True}
-
-    def _plan_step(self, what: str, name: str = "") -> None:
-        with self.lock:
-            p = self.years_plan
-            if not (p and p["phase"] == "sending"):
-                return
-            p[what] += 1
-            p["current"] = name
-            p["last"] = time.time()
-        self._shortcut_card()
-
-    def _shortcut_card(self) -> None:
-        """Show the Shortcut's run on the computer like any phone page's (`phone_state`, session "shortcut")."""
-        with self.lock:
-            p = dict(self.years_plan) if self.years_plan else None
-        if not p:
-            return
-        phase = "preparing" if p["phase"] == "ready" else p["phase"]  # picked, and the shortcut is about to start
-        self.phone_state({"session": "shortcut", "phase": phase, "total": p["total"], "sent": p["sent"],
-                          "have": p["have"], "failed": p["failed"],
-                          "label": "Years " + ", ".join(str(y) for y in sorted(p["years"]))},
-                         p.get("device") or "iPhone")
-
-    def years_status(self) -> dict:
-        with self.lock:
-            p = dict(self.years_plan) if self.years_plan else None
-            counts = dict(self.year_counts)
-        if p:
-            p["done"] = p["sent"] + p["have"] + p["failed"]
-            p["label"] = ", ".join(str(y) for y in sorted(p["years"]))
-            if p["heic"]:  # HEIC came through as it is, so the JPGs were JPGs on the phone too
-                p["copies"] = 0
-            # the Shortcut doesn't say when it's cut off (phone locked, Shortcuts closed): call it paused
-            p["quiet"] = p["phase"] == "sending" and \
-                time.time() - max(p.get("last", p.get("started", time.time())), self.last_upload) > 90
-        seen = self.shortcut_seen
-        return {"counts": [{"year": int(y), "count": n} for y, n in sorted(counts.items(), reverse=True)],
-                "counted": self.counted_at is not None, "plan": p,
-                "shortcut_seen": None if seen is None else round(time.time() - seen, 1)}
-
-    def years_page(self) -> dict:
-        """`years` for the phone page, which also hears here that the computer stopped."""
-        with self.lock:
-            self.years_asked = time.time()
-            if self.stop_event.is_set():
-                self._told.add("years")
-        return {**self.years_status(), "on": self.on, "closing": self.closing, "stopped_reason": self.stopped_reason}
-
-    def _plan_looks(self, path: str) -> None:
-        """The phone page checks for smaller copies before sending; the Shortcut can't, so look at what came."""
-        look = originals.looks_file(path)
-        with self.lock:
-            if self.years_plan and look in ("original", "copy"):
-                self.years_plan["heic" if look == "original" else "copies"] += 1
-
-    def has(self, name: str, modified, device: str) -> dict:
-        """Is this photo (name as the Shortcut gives it, date taken) here already? Asked before each upload,
-        so a Shortcut run that was cut off picks up where it stopped without sending anything twice."""
-        if self.closing or self.stop_event.is_set():
-            return {"have": True, "send": "no", "stopped": True}  # the Shortcut skips the rest quickly
+    def receive(self, rfile, length: int, name: str, size: int, offset: int, modified, device: str) -> dict:
         name = clean_name(name)
-        if self.trouble:  # drive full or unplugged: nothing can be saved, so don't send hundreds in vain
-            self._plan_step("failed", name)
-            return {"have": False, "send": "no", "stopped": True}
-        iso = _iso(modified)
-        stem = os.path.splitext(name)[0].lower()
-        if not stem or not iso:
-            return {"have": False, "send": "yes"}
-        esc = lambda v: v.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")  # noqa: E731
-        c = self.lib.conn()
-        ensure_schema(c, self.lib.db_path)
-        try:
-            have = c.execute("SELECT 1 FROM phone_imports WHERE device=? AND (item_key LIKE ? ESCAPE '\\' OR "
-                             "item_key LIKE ? ESCAPE '\\') LIMIT 1",
-                             (f"wifi:{device}", f"{esc(stem)}|%|{iso}", f"{esc(stem)}.%|%|{iso}")).fetchone() is not None
-            if not have:  # on the drive already (a cable import, a copy from the computer): same name, same minute
-                have = c.execute("SELECT 1 FROM photos WHERE status != 'missing' AND (lower(filename) = ? OR "
-                                 "lower(filename) LIKE ? ESCAPE '\\') AND substr(taken_at, 1, 16) = ? LIMIT 1",
-                                 (name.lower(), esc(stem) + ".%", iso[:16])).fetchone() is not None
-        finally:
-            self.lib.close()
-        if have:
-            self._plan_step("have", name)
-        return {"have": have, "send": "no" if have else "yes"}  # "send" is easy to test in a Shortcut
-
-    def receive(self, rfile, length: int, name: str, size: int, offset: int, modified, device: str,
-                from_page: bool = False) -> dict:
-        name = clean_name(name)
-        if size <= 0 and offset == 0:  # the Shortcut doesn't know the size in bytes: the request does
-            size = length
-        head = b""
-        sent_name = name
-        if not wanted(name) and offset == 0 and not metadata.kind_for(name) and 0 < length <= MAX_UPLOAD:
-            # the Shortcut may give a photo's name without its type (IMG_1234): look at the first bytes
-            head = rfile.read(min(64, length))
-            ext = sniff_ext(head)
-            if ext:
-                name = clean_name(name + ext)
         if not wanted(name):
-            self._plan_step("failed", name)
             raise _Reply(415, {"error": "Only photos and videos can be sent."})
         if self.closing or self.stop_event.is_set():
             raise _Reply(503, {"error": "The computer has stopped receiving. Scan the code again to send more."})
         if size > MAX_UPLOAD:
-            raise _Reply(413, {"error": f"This file is bigger than {_gb(MAX_UPLOAD)}. Copy it by cable."})
+            raise _Reply(413, {"error": f"This file is bigger than {_gb(MAX_UPLOAD)}, which is too big to send."})
         if size == 0:
-            self._plan_step("failed", name)
             raise _Reply(400, {"error": "The phone sent an empty file."})
         if size < 0 or offset < 0 or offset > size or length != size - offset:
             raise _Reply(400, {"error": "That file didn't arrive whole. Send it again."})
-        key = self._key(sent_name, size, modified)
+        key = self._key(name, size, modified)
         part = self._part(key, name)
         self._take_over(key)
         busy = {"error": "This file is already being sent.", "busy": True}
@@ -2528,9 +1606,6 @@ class WifiReceiver:
             try:
                 os.makedirs(self.staging, exist_ok=True)
                 with open(part, "ab") as out:
-                    if head:
-                        out.write(head)
-                        left -= len(head)
                     while left > 0 and not self.stop_event.is_set() and not entry["over"]:
                         try:
                             if not rfile.wait(0.2):  # look up now and then: Stop, or the phone sending it again
@@ -2556,7 +1631,7 @@ class WifiReceiver:
                 raise _Reply(400, {"error": "The connection dropped.", "offset": size - left})
             staged = part[:-5]
             # each file on its own: a phone's browser may call every photo "image.jpg", so a shared name
-            # says nothing about Live Photo pairs here (those come by cable)
+            # says nothing about Live Photo pairs here
             it = Item(key, name, size, _iso(modified), folder=f"wifi-{token}")
             placer = self.placer_for(device)
             try:
@@ -2574,11 +1649,9 @@ class WifiReceiver:
                 else:
                     self.added += media
                     self.unscanned += 1
-                self.received.append({"name": name, "outcome": r["outcome"], "path": r.get("path"), "size": size})
+                self.received.append({"name": name, "outcome": r["outcome"], "path": r.get("path"), "size": size,
+                                      "i": len(self.received), "kind": it.kind})
                 self.ctl.detail = name
-            if r["outcome"] == "added" and not from_page and self.years_plan:
-                self._plan_looks(self.lib.abs_path(r["path"]))
-            self._plan_step("have" if r["outcome"] == "dupe" else "sent", name)
             self.last_upload = time.time()
             return r
         finally:
@@ -2586,7 +1659,6 @@ class WifiReceiver:
                 self.active.pop(token, None)
             self.lib.close()
             self._sync_job()
-
 
     def _take_over(self, key: str) -> None:
         """The phone sends a file again after losing the connection, while this side still waits on the old one
@@ -2706,7 +1778,7 @@ class _PhoneHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return None
-        if rest not in ("", "check", "upload", "state", "looks") + self.YEAR_ROUTES:
+        if rest not in ("", "app", "check", "upload", "state", "looks"):
             self._nope()
             return None
         rx.hello(device_from_agent(self.headers.get("User-Agent", "")))
@@ -2714,36 +1786,15 @@ class _PhoneHandler(BaseHTTPRequestHandler):
             rx.localsend.let_in(self.client_address[0])  # it scanned the code: no need to ask again at the computer
         return rest
 
-    # the whole-years routes (WifiReceiver.shortcut_job and below); the Shortcut asks with GET where it can
-    YEAR_ROUTES = ("job", "count", "years", "has", "finished")
-
-    def _query(self) -> dict:
-        q = parse_qs(urlparse(self.path).query)
-        return {k: v[0] for k, v in q.items() if v}
-
     def do_GET(self):
         r = self._route()
-        if r is None:
-            return
-        rx = self.rx
-        device = device_from_agent(self.headers.get("User-Agent", ""))
-        q = self._query()
-        try:
-            if r == "":
-                return self._send(200, phone_page().encode("utf-8"), "text/html; charset=utf-8")
-            if r == "job":
-                return self._json(200, rx.shortcut_job(device))
-            if r == "years":
-                return self._json(200, rx.years_page())
-            if r == "has":
-                return self._json(200, rx.has(q.get("name", ""), q.get("modified"), device))
-            if r == "count":
-                return self._json(200, rx.add_count(q.get("year"), q.get("n")))
-            if r == "finished":
-                return self._json(200, rx.shortcut_finished())
-        except _Reply as e:
-            return self._json(e.status, e.body)
-        self._nope()
+        if r == "":
+            self._send(200, phone_page().encode("utf-8"), "text/html; charset=utf-8")
+        elif r == "app":  # is LocalSend on this phone? (it answered the computer's announcement)
+            ls = self.rx.localsend
+            self._json(200, {"app": bool(ls and ls.has_app(self.client_address[0]))})
+        elif r is not None:
+            self._nope()
 
     def do_HEAD(self):
         self._nope()
@@ -2795,33 +1846,6 @@ class _PhoneHandler(BaseHTTPRequestHandler):
                     raise _Reply(400, {"error": "Bad request."})
                 return self._json(200, {"files": self.rx.check(files, device), "device": device,
                                         "room": self.rx.room()})
-            if r == "years":
-                if n > 100_000:
-                    raise _Reply(413, {"error": "Too big."})
-                try:
-                    body = json.loads(self.rfile.read(n) or b"{}")
-                except ValueError:
-                    raise _Reply(400, {"error": "Bad request."}) from None
-                years = body.get("years") if isinstance(body, dict) else None
-                if not isinstance(years, list):
-                    raise _Reply(400, {"error": "Bad request."})
-                return self._json(200, self.rx.pick_years(years, device))
-            if r in ("count", "has", "job", "finished"):
-                if n > 100_000:
-                    raise _Reply(413, {"error": "Too big."})
-                raw = self.rfile.read(n) if n else b""
-                try:
-                    body = json.loads(raw) if raw.strip() else {}
-                except ValueError:
-                    body = {}
-                q = {**self._query(), **(body if isinstance(body, dict) else {})}
-                if r == "count":
-                    return self._json(200, self.rx.add_count(q.get("year"), q.get("n")))
-                if r == "has":
-                    return self._json(200, self.rx.has(str(q.get("name") or ""), q.get("modified"), device))
-                if r == "job":
-                    return self._json(200, self.rx.shortcut_job(device))
-                return self._json(200, self.rx.shortcut_finished())
             if r == "upload":
                 q = parse_qs(urlparse(self.path).query)
                 g = lambda k, d="": (q.get(k) or [d])[0]  # noqa: E731
@@ -2830,8 +1854,7 @@ class _PhoneHandler(BaseHTTPRequestHandler):
                 except ValueError:
                     raise _Reply(400, {"error": "Bad request."}) from None
                 upload = _Body(self.rfile, n, self.connection)
-                res = self.rx.receive(upload, n, unquote(g("name")), size, offset, g("modified") or None, device,
-                                      from_page=g("page") == "1")
+                res = self.rx.receive(upload, n, unquote(g("name")), size, offset, g("modified") or None, device)
                 return self._json(200, res)
             self._nope()
         except _Reply as e:
@@ -2870,32 +1893,27 @@ class _PhoneHandler(BaseHTTPRequestHandler):
                 return
 
 
-# The Hand-Down Drive shortcut for iPhone (docs/phone-shortcut.md): its iCloud link, shown on the phone page as
-# "Get the Hand-Down Drive shortcut". Empty until one is shared; the page then just says to run it.
-SHORTCUT_URL = os.environ.get("FAMILYPHOTOS_SHORTCUT_URL", "")
-
-
 def phone_page() -> str:
-    url = SHORTCUT_URL if SHORTCUT_URL.startswith("https://www.icloud.com/shortcuts/") else ""
-    return PHONE_PAGE.replace("__SHORTCUT_URL__", json.dumps(url))
+    return PHONE_PAGE
 
 
+# What a phone gets when it scans the code: the way to the LocalSend app, and folded below it, sending from the browser.
 PHONE_PAGE = r"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>Send photos to Hand-Down Drive</title>
 <style>
-:root { color-scheme: light dark; --bg:#ece2cd; --card:#fbf5e8; --ink:#2a1c12; --muted:#7b6550; --accent:#a8431f; --accent-ink:#fff7ea; --line:#d8c6a4; --bad:#8f2a1d; --ok:#3f6b2a; }
+:root { color-scheme: light dark; --bg:#ece2cd; --card:#fbf5e8; --ink:#2a1c12; --muted:#6f5a46; --accent:#a8431f; --accent-ink:#fff7ea; --line:#d8c6a4; --bad:#8f2a1d; --ok:#3f6b2a; }
 @media (prefers-color-scheme: dark) { :root { --bg:#17110c; --card:#231a13; --ink:#f2e5cd; --muted:#b39c80; --accent:#e47b44; --accent-ink:#1d0f06; --line:#3e3024; --bad:#ec7a68; --ok:#9cc27e; } }
 * { box-sizing: border-box; }
-body { margin:0; font: 17px/1.45 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); padding: 18px 16px calc(28px + env(safe-area-inset-bottom)); }
-h1 { font-size: 26px; margin: 2px 0 4px; font-family: Rockwell, "Roboto Slab", Georgia, serif; }
+body { max-width:600px; margin:0 auto; font: 17px/1.45 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); padding: 18px 16px calc(28px + env(safe-area-inset-bottom)); }
+button { font: inherit; }
+h1 { font-size: clamp(21px, 7vw, 28px); line-height:1.2; margin: 2px 0 4px; text-wrap:balance; font-family: Rockwell, "Roboto Slab", Georgia, serif; }
 p { margin: 8px 0; }
 .muted { color: var(--muted); }
 .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; margin:14px 0; }
 .big { display:block; width:100%; font-size:20px; font-weight:600; padding:18px; border-radius:14px; border:0; background:var(--accent); color:var(--accent-ink); text-align:center; text-decoration:none; -webkit-tap-highlight-color: transparent; }
-label.second { text-align:center; }
 .big:active { opacity:.85; }
 .big[disabled] { opacity:.5; }
 .second { display:block; width:100%; font-size:17px; padding:14px; border-radius:12px; border:1px solid var(--line); background:var(--card); color:var(--ink); margin-top:10px; }
@@ -2910,27 +1928,42 @@ li { margin: 4px 0; }
 .files .s { color: var(--muted); white-space:nowrap; }
 .files .ok { color: var(--ok); }
 .brand { display:flex; align-items:center; gap:8px; color:var(--accent); font-weight:700; letter-spacing:.02em; font-size:14px; text-transform:uppercase; }
-.tips-toggle { background:none; border:0; color:var(--accent); font-size:16px; padding:6px 0; text-decoration:underline; }
 .files .bad { color: var(--bad); }
-.files button { font-size:14px; padding:6px 10px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); }
-.done { font-size: 20px; font-weight:600; }
-.years { list-style:none; padding:0; margin:8px 0; }
-.years li { display:flex; gap:10px; align-items:center; padding:10px 0; border-top:1px solid var(--line); }
-.years label { flex:1; display:flex; gap:10px; align-items:center; }
-.years input { width:22px; height:22px; accent-color: var(--accent); }
-.years .s { color: var(--muted); white-space:nowrap; font-size:15px; }
-p.warn { color: var(--bad); font-weight:600; }
+.files button { font-size:15px; min-height:44px; padding:6px 14px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); }
 [hidden] { display:none !important; }
-details summary { padding: 6px 0; }
 .hide { display:none; }
 .small { font-size: 14px; }
-.row { display:flex; gap:10px; align-items:center; }
 .warn { border-color: var(--bad); }
 .warn ul { padding-left: 20px; margin: 6px 0 0; }
 .pc { margin: 6px 0 0; font-size: 15px; color: var(--ok); }
 .pc:empty { display:none; }
-.spin { width:18px; height:18px; border-radius:50%; border:3px solid var(--line); border-top-color: var(--accent); animation: spin 0.9s linear infinite; flex: none; }
-@keyframes spin { to { transform: rotate(360deg); } }
+/* the way in: the LocalSend app */
+#ls-card { padding:18px 16px; }
+#ls-get { margin-top:14px; }
+#ls-other { margin-top:10px; }
+.how { list-style:none; counter-reset:how; margin:16px 0 0; padding:0; }
+.how li { counter-increment:how; position:relative; min-height:32px; margin:0; padding:12px 0 12px 44px; border-top:1px solid var(--line); }
+.how li::before { content:counter(how); position:absolute; left:0; top:9px; width:32px; height:32px; border-radius:50%; background:var(--accent); color:var(--accent-ink); font-weight:700; line-height:32px; text-align:center; }
+.how .muted { display:block; font-size:15px; }
+.checks { list-style:none; margin:12px 0 0; padding:0; }
+.checks li { position:relative; margin:0; padding:7px 0 7px 36px; font-weight:600; }
+.checks li::before { content:""; position:absolute; left:2px; top:8px; box-sizing:border-box; width:23px; height:23px; border:2px dashed var(--muted); border-radius:50%; }
+.checks li.ok::before { content:"\2713" / "Done:"; border:0; background:var(--ok); color:var(--card); font-size:14px; line-height:23px; text-align:center; }
+.checks li.new::before { animation: fin-pop .35s ease-out; }
+.checks .muted { display:block; font-weight:400; font-size:15px; }
+.how li.did { color:var(--muted); }
+.how li.did::before { content:"\2713" / "Done:"; background:var(--ok); color:var(--card); }
+.how li.did .muted { display:none; }
+#ls-side { margin:6px 0 0; font-size:15px; }
+#ls-side:empty { display:none; }
+#fallback summary { display:flex; align-items:center; gap:10px; min-height:48px; padding:8px 4px; color:var(--muted); font-size:16px; cursor:pointer; list-style:none; -webkit-tap-highlight-color:transparent; }
+#fallback summary::-webkit-details-marker { display:none; }
+#fallback summary::before { content:""; flex:none; width:8px; height:8px; margin:0 4px; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(-45deg); }
+#fallback[open] summary::before { transform:rotate(45deg); }
+#fallback .card { margin-top:4px; }
+#pick { margin:14px 0; }
+#opt-tip.hide + #pick { margin-top:4px; }
+a:focus-visible, button:focus-visible, summary:focus-visible { outline:3px solid var(--accent); outline-offset:3px; border-radius:14px; }
 /* progress and waiting */
 .step { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--accent); }
 .step:empty, #paused:empty { display: none; }
@@ -2955,12 +1988,8 @@ details summary { padding: 6px 0; }
 /* ---- phone finish: nothing left to send, so nothing else on the page */
 body.over { padding: calc(18px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(28px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left)); }
 body.over > :not(.brand):not(#alldone):not(#fin-say) { display:none !important; }
-/* from the first pick to the finish screen: the step it is on, no title, tips or other ways to send */
+/* from the first pick to the finish screen: the step it is on, nothing about the app, no tips */
 body.busy > :not(.brand):not(#lost):not(#waiting):not(#progress):not(#copies):not(#file):not(.sr) { display:none; }
-/* the iPhone shortcut's run is shown in the years card: only its progress */
-body.busy.yrun > #years { display:block !important; }
-body.yrun #years > b, body.yrun #years-ios > :not(#years-body) { display:none; }
-#wait-again { cursor:pointer; text-align:center; }
 #alldone { max-width:440px; margin:0 auto; padding-top:9vh; text-align:center; }
 #alldone h2 { font: 700 28px/1.2 Rockwell, "Roboto Slab", Georgia, serif; margin:20px 0 6px; text-wrap:balance; outline:none; }
 #alldone .big, #alldone .second { min-height:52px; margin-top:12px; }
@@ -2993,7 +2022,7 @@ body.yrun #years > b, body.yrun #years-ios > :not(#years-body) { display:none; }
 /* errors and stopping */
 .files li { flex-wrap:wrap; gap:2px 10px; }
 .files .s.bad { order:1; flex:1 0 100%; white-space:normal; }  /* the reason under the name, all of it */
-.stop-send { display:block; margin:10px auto 0; padding:10px 16px; background:none; border:0; color:var(--muted); font-size:15px; text-decoration:underline; }
+.stop-send { display:block; min-height:44px; margin:10px auto 0; padding:10px 16px; background:none; border:0; color:var(--muted); font-size:15px; text-decoration:underline; }
 </style></head><body>
 <div class="brand">Hand-Down Drive</div>
 <div class="hide" id="alldone">
@@ -3011,12 +2040,11 @@ body.yrun #years > b, body.yrun #years-ios > :not(#years-body) { display:none; }
       <li>Tap <b>Close This Tab</b>.</li>
     </ol>
     <p class="muted small">Safari keeps copies of the photos you picked at least until this tab is closed. Sometimes it
-      holds on to them longer, and a web page can't remove them. For a big import, use the cable: it makes no copies.</p>
+      holds on to them longer, and a web page can't remove them. LocalSend
+      clears its copies by itself, so it's the better way for a big import.</p>
   </details>
 </div>
 <p class="sr" id="fin-say" role="status"></p>
-<h1>Send photos to the computer</h1>
-<p class="muted">They go straight to the family photo drive. Nothing is deleted from this phone.</p>
 
 <div class="card hide warn" id="lost" role="alert">
   <b>Can't reach the computer</b>
@@ -3038,7 +2066,7 @@ body.yrun #years > b, body.yrun #years-ios > :not(#years-body) { display:none; }
   <p class="muted" id="wait-time"></p>
   <div class="bar wait" style="margin-top:12px" aria-hidden="true"><i></i></div>
   <p class="muted" id="wait-detail"></p>
-  <label class="stop-send" id="wait-again" for="file">Choose again</label>
+  <button class="stop-send" id="wait-again" type="button">Choose again</button>
 </div>
 
 <div class="card hide warn" id="pickfail">
@@ -3050,6 +2078,7 @@ body.yrun #years > b, body.yrun #years-ios > :not(#years-body) { display:none; }
     <li>Close this tab and scan the code on the computer again. That lets the phone remove
       its copies.</li>
   </ul>
+  <button class="second" id="fail-again" type="button">Choose again</button>
 </div>
 
 <div class="card hide" id="progress">
@@ -3081,98 +2110,90 @@ body.yrun #years > b, body.yrun #years-ios > :not(#years-body) { display:none; }
   <p class="muted small" id="copies-note"></p>
 </div>
 
-<div class="card hide" id="ls-card">
-  <b>Best on iPhone: the free LocalSend app</b>
-  <p>Safari copies every photo you pick and may not give that space back. LocalSend clears its copies when it's done.</p>
-  <a class="big" id="ls-get" href="https://apps.apple.com/app/id1661733229" target="_blank" rel="noopener">Get LocalSend</a>
-  <ol>
-    <li>Open <b>LocalSend</b>. The first time, allow it to use your local network and your photos.</li>
+<div class="card" id="ls-card">
+  <h1 id="ls-title">Send your photos home</h1>
+  <ul class="checks" role="list">
+    <li class="ok">Connected to the computer</li>
+    <li class="ok">Full-size originals <span class="muted">The app always sends them.</span></li>
+    <li id="ls-check" role="status">LocalSend app <span class="muted" id="ls-note">Free. Needed once.</span></li>
+  </ul>
+  <div id="ls-stores">
+    <a class="big" id="ls-get" href="https://apps.apple.com/app/id1661733229" target="_blank" rel="noopener">Get it for iPhone or iPad</a>
+    <a class="big" id="ls-other" href="https://play.google.com/store/apps/details?id=org.localsend.localsend_app" target="_blank" rel="noopener">Get it for Android</a>
+  </div>
+  <ol class="how" role="list">
+    <li id="ls-open">Open <b>LocalSend</b>. <span class="muted">The first time, allow it to use your local network and your photos.</span></li>
     <li>Tap <b>Send</b>, then <b>Media</b>, and pick your photos.</li>
     <li>Tap <b>Hand-Down Drive</b> under Nearby devices.</li>
   </ol>
-  <p class="muted small">This iPhone is let in already. You can close this page now.</p>
+  <p class="muted" id="ls-side" role="status"></p>
+  <button class="stop-send" id="ls-again" type="button" hidden>LocalSend isn't on this phone any more?</button>
 </div>
-<p class="muted hide" id="ls-or">Or send a few from here, with Safari:</p>
 
-<p class="hide" id="opt-tip">In the photo picker, tap <b>Options</b> and pick <b>Current</b> before you tap Add.
-  That sends the originals.</p>
-<label class="big" id="pick" for="file">Choose photos and videos</label>
-<input type="file" id="file" multiple accept="image/*,video/*,image/heic,image/heif,.heic,.heif,.mov,.mp4">
-<p class="muted small" id="batch-tip">Tip: about 100 at a time works best. The phone copies what you pick
-  before sending it, and needs free space for that.</p>
-<button class="tips-toggle hide" id="tips-again">How to pick photos</button>
-
-
-<div class="card" id="years">
-  <b>Send whole years</b>
-  <div id="years-ios" hidden>
-    <p class="muted">This page can only see the photos you tap. The free <b>Hand-Down Drive</b> shortcut can look
-      through your whole library, so you can send whole years at once. It sends one photo at a time, so it
-      doesn't need free space on the phone the way picking hundreds of photos here does.</p>
-    <div id="years-body"></div>
-    <p class="warn" id="years-missing" hidden></p>
-    <a class="big" id="years-add" href="#" hidden>1. Add the Hand-Down Drive shortcut</a>
-    <button class="second" id="years-count">Count my photos by year</button>
-    <details id="years-first">
-      <summary class="muted">First time: what to tap</summary>
-      <ol>
-        <li id="years-add-step">Tap <b>Add the Hand-Down Drive shortcut</b>, then <b>Add Shortcut</b>, and come back here.</li>
-        <li id="years-build-step">Build the <b>Hand-Down Drive</b> shortcut in the Shortcuts app once. The steps are on the
-          computer: Import from phone › Over Wi-Fi › <b>Build the iPhone shortcut</b>.</li>
-        <li>Tap <b>Count my photos by year</b>. If Safari asks to open Shortcuts, tap <b>Open</b>.</li>
-        <li>When asked about Photos, tap <b>Allow Full Access</b> (with limited access the shortcut sees only a few photos).</li>
-        <li>When asked about sending to this computer, tap <b>Always Allow</b>.</li>
-        <li>Sending a lot? In <b>Settings › Apps › Shortcuts › Advanced</b>, turn on <b>Allow Sharing Large Amounts of Data</b>.</li>
-      </ol>
-    </details>
+<details id="fallback">
+  <summary>Can't use the app? Send from this page instead</summary>
+  <div class="card">
+    <p class="hide" id="opt-tip">In the photo picker, tap <b>Options</b> and pick <b>Current</b> before you tap Add.
+      That sends the originals.</p>
+    <button class="big" id="pick" type="button">Choose photos and videos</button>
+    <p class="muted small" id="batch-tip">About 100 at a time works best. The phone copies what you pick before sending
+      it, and needs free space for that. Keep this page open until it says Done.</p>
   </div>
-  <div id="years-folder" hidden>
-    <p class="muted">Pick the <b>Camera</b> folder (in <b>DCIM</b>) and choose which years to send.</p>
-    <label class="second" for="folder" style="text-align:center">Choose the Camera folder</label>
-    <input type="file" id="folder" webkitdirectory multiple>
-    <div id="folder-body"></div>
-  </div>
-  <p class="muted" id="years-none" hidden>This phone's browser can't look through whole folders. Pick photos
-    with the button above instead.</p>
-</div>
-<div class="card" id="tips-ios" hidden>
-  <b>On iPhone</b>
-  <ol>
-    <li>Tap <b>Choose photos and videos</b>, then <b>Photo Library</b>.</li>
-    <li>Tap <b>Options</b> near the top and pick <b>Current</b>. That sends the originals (HEIC photos,
-      full-quality videos). <b>Automatic</b> sends smaller JPG copies.</li>
-    <li>Tap the photos you want (drag your finger across a row to pick many), then tap <b>Add</b>.</li>
-    <li>Wait while the phone gets them ready, then keep this page open and the screen on until it says Done.</li>
-  </ol>
-  <p class="muted">Videos take longest: the iPhone saves a fresh copy of each one before sending. Send them in a
-    smaller batch of their own. Live Photos arrive as the still photo. For the whole Live Photo, use the cable instead.</p>
-</div>
-<div class="card" id="tips-android" hidden>
-  <b>On Android</b>
-  <ol>
-    <li>Tap <b>Choose photos and videos</b>. If you see a menu, pick <b>Photos</b> or <b>Gallery</b>
-      (or <b>Browse</b> › <b>Camera</b> folder).</li>
-    <li>Press and hold one photo, then tap the others to pick many. Tap <b>Select</b> / <b>Done</b>.</li>
-    <li>Keep this page open and the screen on until it says Done.</li>
-  </ol>
-</div>
-
+</details>
+<input type="file" id="file" multiple tabindex="-1" aria-hidden="true" accept="image/*,video/*,image/heic,image/heif,.heic,.heif,.mov,.mp4">
 
 <script>
 'use strict';
 const ua = navigator.userAgent;
 const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-document.getElementById(ios ? 'tips-ios' : 'tips-android').hidden = false;
 const $ = (id) => document.getElementById(id);
 if (ios) {
   // naming image/heic here makes Safari 17+ turn JPG and PNG pictures into HEIC, so iPhones get the plain list
   $('file').accept = 'image/*,video/*';
   $('opt-tip').classList.remove('hide');
-  $('ls-card').classList.remove('hide');  // Safari's copies can outlive the tab, and a page can't delete them
-  $('ls-or').classList.remove('hide');
-  $('pick').className = 'second';  // the app is the main way
-  $('batch-tip').classList.add('hide');
 }
+// the store for this phone; on anything else (a computer, a browser asking for desktop pages) both stay
+if (ios || /Android/i.test(ua)) {
+  if (!ios) $('ls-get').href = $('ls-other').href;
+  $('ls-get').textContent = 'Get LocalSend';
+  $('ls-other').hidden = true;
+}
+// Is LocalSend on this phone? A web page can't see that, but the computer can: LocalSend answers it as soon as it is
+// open on the same Wi-Fi. Once it has, the store button makes way for the steps, on later visits too.
+let hasApp = false;
+let went = false;          // the store was opened from here
+const remember = (v) => { try { if (v) localStorage.setItem('localsend', '1'); return localStorage.getItem('localsend') === '1'; } catch (e) { return false; } };
+function appHere(now) {
+  if (now) remember(true);
+  if (hasApp && !now) return;
+  hasApp = now;
+  $('ls-stores').hidden = true;
+  $('ls-title').textContent = now ? 'LocalSend is ready' : 'Open LocalSend';
+  $('ls-note').textContent = now ? 'It has found the computer.' : 'You used it here before.';
+  $('ls-check').className = now ? 'ok new' : 'ok';
+  $('ls-open').classList.toggle('did', now);
+  $('ls-again').hidden = now;
+}
+$('ls-again').addEventListener('click', () => {
+  try { localStorage.removeItem('localsend'); } catch (e) { /* it wasn't kept */ }
+  $('ls-stores').hidden = false;
+  $('ls-again').hidden = true;
+  $('ls-check').className = '';
+  $('ls-note').textContent = 'Free. Needed once.';
+  $('ls-get').focus();
+});
+async function lookForApp() {
+  if (hasApp || document.hidden || document.body.matches('.busy, .over')) return;
+  try { if ((await (await fetch('app')).json()).app) { appHere(true); return; } } catch (e) { return; }
+  if (!went) return;
+  $('ls-title').textContent = 'Now open LocalSend';
+  $('ls-note').textContent = 'Not seen yet. ' + (ios ? 'Opened it already? Turn on LocalSend in Settings \u203a Privacy & Security \u203a Local Network.' : 'Open it once on this Wi-Fi and it gets its check mark here.');
+}
+if (remember()) appHere(false);
+lookForApp();
+setInterval(lookForApp, 3000);
+document.addEventListener('visibilitychange', lookForApp);
+['ls-get', 'ls-other'].forEach((id) => $(id).addEventListener('click', () => { went = true; }));
 const PARALLEL = 3;        // files on their way at once: hides the wait between one file and the next
 const session = Math.random().toString(36).slice(2) + Date.now().toString(36);
 let queue = [];
@@ -3181,7 +2202,6 @@ let stopped = false;       // the computer has stopped receiving (Cancel, Finish
 let offline = false;       // the computer can't be reached: sending waits and carries on by itself
 let problem = '';          // why the whole batch stopped (drive full, connection lost for long), in words
 let phase = '';            // what this page tells the computer it is doing
-let label = '';
 let pickOpened = 0;        // when the photo picker was opened (0: not open)
 let pc = null;             // the computer's side, from the last `state` answer
 let lastReport = 0;
@@ -3205,7 +2225,7 @@ function timeLeft(s) {
   if (s < 60) return 'less than a minute left';
   return m < 60 ? `about ${m} min left` : m % 60 ? `about ${Math.floor(m / 60)} h ${m % 60} min left` : `about ${m / 60} h left`;
 }
-const STEPS = ['Pick on the phone', 'Phone gets them ready', 'Sending', 'Adding to your library', 'Done'];
+const STEPS = ['Connect the phone', 'Pick photos', 'Sending', 'Adding to your library', 'Done'];
 const stepText = (i) => `Step ${i + 1} of ${STEPS.length} · ${STEPS[i]}`;
 const say = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };  // read out only when it changes
 
@@ -3301,7 +2321,7 @@ async function report(now) {
 function stateBody() {
   const c = counts();
   const b = batch();
-  return JSON.stringify({ session, phase, label, batch_total: b.files, batch_done: b.done, batch_bytes: b.bytes, batch_bytes_sent: b.sent, total: heldTotal || queue.length, bytes_total: c.total, sent: c.sent, bytes_sent: c.done,
+  return JSON.stringify({ session, phase, batch_total: b.files, batch_done: b.done, batch_bytes: b.bytes, batch_bytes_sent: b.sent, total: heldTotal || queue.length, bytes_total: c.total, sent: c.sent, bytes_sent: c.done,
     have: c.have, failed: c.failed, skipped: c.skipped, unsent: c.unsent });
 }
 // one request with a time limit: on a dead Wi-Fi a phone can wait minutes before it says so
@@ -3325,11 +2345,9 @@ async function tell() {
 }
 function setPhase(p) { if (phase !== p) { phase = p; drawBusy(); report(true); } }
 // something was picked, or is being picked: the page shows that and nothing else
-let yearsRun = false;      // the iPhone shortcut is sending whole years (second script)
 function drawBusy() {
   const over = document.body.classList.contains('over');
-  document.body.classList.toggle('busy', !over && !stopped && (yearsRun || !!pickOpened || ['choosing', 'preparing', 'checking', 'held', 'sending'].includes(phase)));
-  document.body.classList.toggle('yrun', !over && yearsRun);
+  document.body.classList.toggle('busy', !over && (counts().left > 0 || (!stopped && (!!pickOpened || ['choosing', 'preparing', 'checking', 'held', 'sending'].includes(phase)))));
 }
 // keep saying where we are while something is going on, and hear back what the computer did with it
 setInterval(() => {
@@ -3345,18 +2363,17 @@ let readySince = 0;        // when the phone began handing over the picked photo
 function waitingText() {
   if (Date.now() - pickOpened > 20000 && phase === 'choosing') { readySince = Date.now(); setPhase('preparing'); }
   const ready = phase === 'preparing';
-  say('wait-step', stepText(ready ? 1 : 0));
+  say('wait-step', stepText(1));
   say('wait-title', ready ? 'Getting the photos ready to send…' : 'Choose your photos…');
   say('wait-detail', (ready ? 'The phone makes a copy of every photo you picked before it can send any.' : 'After you tap Add, the phone makes a copy of every photo you picked before it can send any.')
     + ' With a few hundred photos, or with videos, that can take a few minutes. Keep this page open and the screen on.');
   say('wait-time', ready ? `${mmss(Math.max(1, (Date.now() - readySince) / 1000))} so far` : '');
 }
 
-const hideChoices = () => ['pick', 'finish', 'opt-tip', 'batch-tip', 'ls-card', 'ls-or', 'retry', 'keepopen'].forEach((id) => { if ($(id)) $(id).classList.add('hide'); });
 // picked, not sending yet: which of them are new, and are they the originals? Both take a moment with many photos
 function drawChecking(text) {
   $('progress').classList.remove('hide');
-  hideChoices();
+  $('keepopen').classList.add('hide');
   $('list').hidden = true;
   say('step', stepText(2));
   say('summary', text);
@@ -3384,9 +2401,7 @@ function drawSending(c) {
 // The iPhone keeps its own copy of every picked photo for this tab (WebKit removes them only when the tab is
 // closed), and a page can't close a tab it didn't open: after Done the page asks for that, and nothing more.
 let finished = false;      // Done was tapped
-let aside = false;         // "Send other years" was tapped: the page is open again although nothing is on its way
-let yearsEnd = null;       // the iPhone shortcut's run is over: its counts, and what the buttons do (second script)
-let otherYears = null;     // the last batch came from a whole folder: back to its years
+let unused = false;        // the computer stopped, and nothing was ever sent from this page: LocalSend did it all
 let pickedBytes = 0;       // about how much the iPhone keeps for this tab
 let pcBefore = null;       // the computer's answer from before the last file: too old to say "in the library"
 const VIDEO = /\.(mp4|mov|m4v|3gp|avi|mkv|webm|mts|m2ts|mpg|mpeg|wmv)$/i;
@@ -3395,7 +2410,7 @@ function showFinish(c) {
   if (finished) return;
   const between = phase === 'checking' || phase === 'held';
   const idle = !c.left && (stopped || (!pickOpened && !between
-    && (yearsEnd || (queue.length && !aside && (phase === 'done' || phase === 'stopped')))));
+    && queue.length && (phase === 'done' || phase === 'stopped')));
   const was = document.body.classList.contains('over');
   document.body.classList.toggle('over', !!idle);
   $('alldone').classList.toggle('hide', !idle);
@@ -3405,46 +2420,46 @@ function showFinish(c) {
     return;
   }
   if (!was) pcBefore = pc;
-  const e = yearsEnd || c;
   const gone = stopped || !!(pc && (!pc.on || pc.closing));  // this page's address has stopped working for good
   const one = queue.find((f) => f.state === 'done');
   // stopped before the end, by the person, the computer or a problem that hit the whole batch
-  const cut = yearsEnd ? !!yearsEnd.cut : c.unsent > 0 || !!problem;
-  const why = pc && pc.stopped_reason === 'cancelled' ? 'The import was cancelled on the computer.' : 'The computer stopped receiving.';
+  const cut = c.unsent > 0 || !!problem;
+  const cancelled = !!pc && pc.stopped_reason === 'cancelled';
+  const why = cancelled ? 'The import was cancelled on the computer.' : 'The computer stopped receiving.';
   const rescan = ' To send the rest, scan the new code on the computer (press Import more there if you don\'t see one)';
-  const bad = cut || e.failed > 0 || (stopped && !yearsEnd && !queue.length);
+  const arrived = unused && !cancelled && pc && pc.on === false ? pc.added : 0;
+  const bad = cut || c.failed > 0 || (!queue.length && !arrived);
   let title, line = '';
   if (cut) {
-    title = `Stopped: ${many(e.sent)} of ${many(yearsEnd ? Math.max(e.sent, e.total - e.have) : queue.length - c.have - c.skipped)} sent`;
-    line = gone ? `${why}${rescan} and pick the same ${yearsEnd ? 'years' : 'photos'}. What already arrived is skipped.`
+    title = `Stopped: ${many(c.sent)} of ${many(queue.length - c.have - c.skipped)} sent`;
+    line = gone ? `${why}${rescan} and pick the same photos. What already arrived is skipped.`
       : problem || (c.sent ? 'What was sent is safe on the computer.' : 'Nothing was sent.');
-  } else if (e.failed) {
-    title = (e.sent ? `${many(e.sent)} sent, ` : '') + `${many(e.failed)} didn't make it`;
+  } else if (c.failed) {
+    title = (c.sent ? `${many(c.sent)} sent, ` : '') + `${many(c.failed)} didn't make it`;
     if (gone) line = `${why}${rescan}.`;
-    else if (e.have) line = `${many(e.have)} ${e.have === 1 ? 'was' : 'were'} already there`;
-  } else if (e.sent) {
-    title = e.sent > 1 ? `${many(e.sent)} photos and videos sent`
-      : yearsEnd ? '1 photo or video sent' : VIDEO.test(one.file.name) ? '1 video sent' : '1 photo sent';
+    else if (c.have) line = `${many(c.have)} ${c.have === 1 ? 'was' : 'were'} already there`;
+  } else if (c.sent) {
+    title = c.sent > 1 ? `${many(c.sent)} photos and videos sent` : VIDEO.test(one.file.name) ? '1 video sent' : '1 photo sent';
     const bits = [];
-    if (e.copies) bits.push(`${many(e.copies)} came as smaller copies. The cable gets the originals.`);
-    else {
-      if (e.have) bits.push(`${many(e.have)} ${e.have === 1 ? 'was' : 'were'} already there`);
-      if (e.skipped) bits.push(`${many(e.skipped)} left out (not ${e.skipped === 1 ? 'a photo or video' : 'photos or videos'})`);
-      else if (!yearsEnd && pc && pc !== pcBefore && pc.on) {
-        if (pc.adding || pc.added > pc.library_added) bits.push('Adding to the photo library');
-        else if (pc.library_added) bits.push('In the photo library');
-      }
+    if (c.have) bits.push(`${many(c.have)} ${c.have === 1 ? 'was' : 'were'} already there`);
+    if (c.skipped) bits.push(`${many(c.skipped)} left out (not ${c.skipped === 1 ? 'a photo or video' : 'photos or videos'})`);
+    else if (pc && pc !== pcBefore && pc.on) {
+      if (pc.adding || pc.added > pc.library_added) bits.push('Adding to the photo library');
+      else if (pc.library_added) bits.push('In the photo library');
     }
     line = bits.join(' · ');
-  } else if (e.have) {
+  } else if (c.have) {
     title = 'Nothing new to send';
-    line = 'The computer already has ' + (e.have === 1 ? 'this one.' : 'these.');
-  } else if (stopped && !yearsEnd && !queue.length) {
+    line = 'The computer already has ' + (c.have === 1 ? 'this one.' : 'these.');
+  } else if (unused) {
+    title = arrived ? `${many(arrived)} ${arrived === 1 ? 'photo or video' : 'photos and videos'} arrived` : cancelled ? why.slice(0, -1) : 'This import is closed';
+    line = 'To send more, scan the new code on the computer.';
+  } else if (!queue.length) {
     title = why.slice(0, -1);
     line = 'Nothing was sent.';
   } else {
     title = 'Nothing to send';
-    line = yearsEnd ? 'No photos came from the years you picked.' : c.skipped === 1 ? 'That file isn\'t a photo or video.' : 'Those files aren\'t photos or videos.';
+    line = c.skipped === 1 ? 'That file isn\'t a photo or video.' : 'Those files aren\'t photos or videos.';
   }
   const put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
   put('fin-title', title);
@@ -3453,10 +2468,9 @@ function showFinish(c) {
   $('retry').classList.toggle('hide', !bad || gone);
   put('retry', cut && !problem ? 'Send the rest' : 'Try again');
   $('finish-btn').className = bad && !gone ? 'second' : 'big';
-  put('fin-more', yearsEnd || otherYears ? 'Send other years' : 'Send more');
   $('fin-more').classList.toggle('hide', gone || (bad && !(cut && !problem)));  // stopped by hand: perhaps to pick others
   if ($('list').parentNode !== $('fin-list')) $('fin-list').append($('list'));
-  $('list').hidden = !!yearsEnd || !c.failed || !queue.some((f) => !f.li.hidden);
+  $('list').hidden = !c.failed || !queue.some((f) => !f.li.hidden);
   if (!was) {
     window.scrollTo({ top: 0 });
     $('fin-say').textContent = title + (line ? '. ' + line : '');  // said once; later changes to the line are quiet
@@ -3470,25 +2484,13 @@ function reopen() {
   $('progress').append($('list'));
   $('progress').classList.add('hide');
   $('overall').style.width = '0';
-  $('pick').classList.remove('hide');
   drawBusy();
 }
-function endYears(e) { yearsEnd = e; draw(); }
-$('fin-more').addEventListener('click', () => {
-  const again = yearsEnd ? yearsEnd.again : otherYears;
-  yearsEnd = null;
-  reopen();
-  if (!again) { $('pick').click(); return; }
-  aside = true;
-  $('years').classList.remove('hide');
-  again();
-  $('years').scrollIntoView();
-});
+$('fin-more').addEventListener('click', () => { reopen(); $('pick').click(); });
 $('finish-btn').addEventListener('click', () => {
   finished = true;
   clearTimeout(reportTimer);
   if (queue.length) setPhase('finished');  // tells the computer (with the counts) before the files are let go
-  if (yearsEnd) yearsEnd.close();
   queue = [];
   $('list').replaceChildren();
   $('file').value = '';
@@ -3514,13 +2516,10 @@ function drawNow() {
   const c = counts();
   $('stop-send').hidden = !c.left;
   showFinish(c);
-  if (heldTotal) { hideChoices(); return; }  // checking a new pick, or asking about it: that's what shows, not the last one
+  if (heldTotal) return;  // checking a new pick, or asking about it: that's what shows, not the last one
   if (!c.left) return;
   $('progress').classList.remove('hide');
   $('keepopen').classList.remove('hide');
-  $('pick').classList.add('hide');
-  $('batch-tip').classList.add('hide');
-  ['ls-card', 'ls-or'].forEach((id) => $(id).classList.add('hide'));
   $('list').hidden = !queue.some((f) => !f.li.hidden);
   drawSending(c);
   // the computer's side
@@ -3538,15 +2537,18 @@ function drawNow() {
 
 // ---- picking
 function openPick() {
+  $('fallback').open = true;  // whoever has sent from this page finds the button again
   pickOpened = Date.now();
   $('pickfail').classList.add('hide');
   $('waiting').classList.remove('hide');
   setPhase('choosing');
   drawBusy();
   waitingText();
+  $('file').click();
 }
-$('pick').addEventListener('click', openPick);
-$('wait-again').addEventListener('click', openPick);  // older iPhones don't say when the picker is closed without a pick
+// (older iPhones don't say when the picker is closed without a pick: hence wait-again)
+['pick', 'wait-again', 'fail-again'].forEach((id) => $(id).addEventListener('click', openPick));
+$('fallback').addEventListener('toggle', () => { if ($('fallback').open) $('batch-tip').scrollIntoView({ block: 'nearest' }); });
 function pickClosed() {
   pickOpened = 0;
   $('waiting').classList.add('hide');
@@ -3642,6 +2644,7 @@ function batchProblem(why) {
 // the computer takes no more files. `now`: it's off, so what is on its way won't arrive either
 function computerStopped(now) {
   stopped = true;
+  unused = !queue.length && ['', 'cancelled'].includes(phase);
   if (pickOpened) pickClosed();
   if (dropCopies) dropCopies();  // asked about smaller copies: there's nothing left to answer
   leaveRest(now);
@@ -3887,13 +2890,12 @@ function askCopies(found) {
   $('copies-title').textContent = again ? 'Still the smaller format' : `These ${what} look like smaller copies, not the originals`;
   const fmtName = found.photos && found.videos ? 'JPG photos and H.264 videos' : found.photos ? 'JPG photos' : 'H.264 videos';
   $('copies-why').textContent = again
-    ? `They came as ${fmtName} again. If Options was set to Current this time, ${found.photos ? 'your camera is probably set to save JPG, so these are the originals: send them.' : 'the camera may be set to save this format, or Safari converted them. The cable always gets the untouched videos.'}`
+    ? `They came as ${fmtName} again. If Options was set to Current this time, ${found.photos ? 'your camera is probably set to save JPG, so these are the originals: send them.' : 'the camera may be set to save this format, or Safari converted them. LocalSend always sends the untouched files.'}`
     : `They came as ${fmtName}, but the iPhone that took them normally saves a better format. The photo picker's Options are probably not set to Current. Nothing has been sent yet.`;
   $('copies-steps').classList.toggle('hide', again);
   $('copies-send').textContent = again ? 'Send these' : 'Send these anyway';
   $('copies-note').textContent = 'Is Settings › Camera › Formats on this iPhone set to Most Compatible? Then these are the originals and fine to send.';
   $('progress').classList.add('hide');
-  ['pick', 'opt-tip', 'batch-tip', 'ls-card', 'ls-or', 'tips-again'].forEach((id) => $(id).classList.add('hide'));
   $('copies-step').textContent = stepText(2);
   $('copies').classList.remove('hide');
   window.scrollTo({ top: 0 });
@@ -3901,7 +2903,6 @@ function askCopies(found) {
     const close = (send) => {
       dropCopies = null;
       $('copies').classList.add('hide');
-      ['pick', 'opt-tip', 'tips-again'].forEach((id) => $(id).classList.remove('hide'));
       if (queue.length || send) $('progress').classList.remove('hide');
       resolve(send);
     };
@@ -3911,17 +2912,11 @@ function askCopies(found) {
   });
 }
 
-// hand files to the queue (the picker below, or another way of choosing them on this page)
-async function addFiles(files, why, again) {
+// hand the picked files to the queue
+async function addFiles(files) {
   if (!files.length) return;
-  otherYears = again || null;
-  aside = false;
   files.forEach((f) => { pickedBytes += f.size; });
-  label = why || label;
   $('progress').classList.remove('hide');
-  // the steps have done their job: make room for the progress, keep them one tap away
-  document.querySelectorAll('[id^=tips-]').forEach((t) => { if (t.id !== 'tips-again') t.hidden = true; });
-  $('tips-again').classList.remove('hide');
   window.scrollTo({ top: 0, behavior: 'smooth' });
   heldTotal = files.length;  // the computer hears how many were picked
   drawChecking(`Checking which of ${files.length.toLocaleString()} are new…`);
@@ -3942,9 +2937,6 @@ async function addFiles(files, why, again) {
   }
   heldTotal = 0;
   if (stopped) { draw(); return; }  // cancelled on the computer meanwhile
-  $('pick').textContent = 'Send more';
-  $('years').classList.add('hide');
-  $('opt-tip').classList.add('hide');
   // a new pick takes the place of what was stopped, and of failed ones picked again
   const picked = new Set(files.map(keyOf));
   queue = queue.filter((f) => { const old = f.state === 'stopped' || (f.state === 'failed' && picked.has(keyOf(f.file))); if (old) f.li.remove(); return !old; });
@@ -3963,7 +2955,6 @@ async function addFiles(files, why, again) {
   draw();
   pump();
 }
-window.ksQueue = addFiles;
 
 $('file').addEventListener('change', async (e) => {
   const files = [...e.target.files];
@@ -3972,225 +2963,17 @@ $('file').addEventListener('change', async (e) => {
   $('pickfail').classList.add('hide');
   if (stopped) return;
   if (!files.length) { setPhase(queue.length ? 'done' : 'cancelled'); return; }
-  await addFiles(files, '');
+  await addFiles(files);
 });
-$('tips-again').addEventListener('click', () => { document.getElementById(ios ? 'tips-ios' : 'tips-android').hidden = false; $('tips-again').classList.add('hide'); });
-$('retry').addEventListener('click', () => { if (yearsEnd) { yearsEnd.retry(); return; } again(queue.filter((f) => f.state === 'failed' || f.state === 'stopped')); });
+$('retry').addEventListener('click', () => again(queue.filter((f) => f.state === 'failed' || f.state === 'stopped')));
 window.addEventListener('beforeunload', (e) => { if (queue.some((f) => f.state === 'sending' || f.state === 'waiting')) { e.preventDefault(); e.returnValue = ''; } });
 // the screen went off or the tab was put away: say so when it comes back (sending pauses meanwhile on iPhone)
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !finished) report(true); });
-</script>
-<script>
-'use strict';
-// Send whole years. A phone's browser only sees what is tapped in its picker, so:
-// * iPhone: the Hand-Down Drive shortcut counts the photo library by year (job/count), this page shows the years,
-//   the ticked ones go to the computer (years), and the shortcut sends them (has + upload).
-// * Android: the browser can open a whole folder (webkitdirectory); years come from file names and dates.
-(() => {
-  const $ = (id) => document.getElementById(id);
-  const ua = navigator.userAgent;
-  const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const SHORTCUT = __SHORTCUT_URL__;
-  const base = location.href.split('#')[0].split('?')[0];
-  // when the shortcut was last run from here (Shortcuts may come back in a new tab, so not sessionStorage)
-  const store = { get: () => { try { return Number(localStorage.getItem('ks-ran') || 0); } catch (e) { return 0; } },
-    set: (v) => { try { localStorage.setItem('ks-ran', String(v)); } catch (e) { /* private mode */ } } };
-  let ranAt = store.get();
-  if (Date.now() - ranAt > 30 * 60 * 1000) ranAt = 0;
-  // the years picked on this phone (their `picked` time): only this phone gets the finish screen, and only once
-  let mine = 0;
-  let through = 0;
-  try { mine = Number(localStorage.getItem('ks-plan') || 0); } catch (e) { /* private mode */ }
-  const setMine = (v) => { mine = v; try { localStorage.setItem('ks-plan', String(v)); } catch (e) { /* private mode */ } };
-  const back = (why) => encodeURIComponent(base + '#shortcut-' + why);
-  const run = () => {
-    ranAt = Date.now(); store.set(ranAt);
-    location.href = 'shortcuts://x-callback-url/run-shortcut?name=Hand-Down%20Drive&input=text&text=' + encodeURIComponent(base)
-      + '&x-success=' + back('ran') + '&x-cancel=' + back('cancel') + '&x-error=' + back('error');
-  };
-  // what came back from Shortcuts (#shortcut-ran / -cancel / -error), checked against what the computer heard
-  let came = (location.hash.match(/^#shortcut-(ran|cancel|error)$/) || [])[1] || '';
-  window.addEventListener('hashchange', () => { came = (location.hash.match(/^#shortcut-(ran|cancel|error)$/) || [])[1] || came; });
-  const STEPS = 'Open the Shortcuts app, tap ••• on Hand-Down Drive and add the steps from the computer screen (Import from phone › Over Wi-Fi › Build the iPhone shortcut).';
-  function problem(y) {
-    if (!ranAt) return '';
-    const heard = y.shortcut_seen != null && y.shortcut_seen * 1000 < Date.now() - ranAt + 2000;
-    if (came === 'cancel') return '';
-    if (came === 'error' && !heard) return 'Shortcuts couldn\'t run Hand-Down Drive. If it said there is no shortcut called "Hand-Down Drive", make one with exactly that name. ' + STEPS;
-    if (came === 'ran' && !heard) return 'Your Hand-Down Drive shortcut ran but never reached the computer, so it is probably empty or its first steps are missing. ' + STEPS;
-    if (came === 'error' && heard) return 'The shortcut started but stopped with an error. Open it in Shortcuts and check the step it stopped on against the steps on the computer screen (press Cancel there first to see them).';
-    if (came === 'ran' && heard && !y.counted && !(y.plan && y.plan.phase !== 'ready')) return 'The shortcut reached the computer but sent no counts. Check the "count" steps (5.1 to 5.6) on the computer screen.';
-    if (!came && !document.hidden && Date.now() - ranAt > 6000 && !heard) return 'The shortcut didn\'t start. Is there a shortcut called exactly "Hand-Down Drive" in the Shortcuts app? ' + STEPS;
-    return '';
-  }
-  const num = (n) => Number(n).toLocaleString();
-  const el = (tag, attrs, ...kids) => {
-    const e = document.createElement(tag);
-    Object.entries(attrs || {}).forEach(([k, v]) => { if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v); });
-    kids.flat().forEach((k) => { if (k != null && k !== false) e.append(k.nodeType ? k : String(k)); });
-    return e;
-  };
-  const put = (box, ...kids) => { box.replaceChildren(); kids.flat().forEach((k) => { if (k) box.append(k); }); };
-
-  function yearList(rows, picked, onchange) {
-    return el('ul', { class: 'years' }, rows.map((r) => el('li', {},
-      el('label', {}, el('input', { type: 'checkbox', checked: picked.has(r.year), onchange: (e) => { if (e.target.checked) picked.add(r.year); else picked.delete(r.year); onchange(); } }),
-        el('b', {}, r.year)),
-      el('span', { class: 's' }, r.extra || `${num(r.count)} photos and videos`))));
-  }
-
-  // ---------------------------------------------------------------- iPhone: the shortcut
-  if (ios) {
-    $('years-ios').hidden = false;
-    if (SHORTCUT) { $('years-add').href = SHORTCUT; $('years-add').hidden = false; $('years-count').textContent = '2. Count my photos by year'; $('years-build-step').hidden = true; } else $('years-add-step').hidden = true;
-    $('years-count').addEventListener('click', run);
-    const body = $('years-body');
-    const picked = new Set();
-    let shown = '';
-    let timer = null;
-    let last = null;  // the run as last heard
-    const setRun = (on) => { if (yearsRun !== on) { yearsRun = on; drawBusy(); if (on) window.scrollTo({ top: 0 }); } };
-    async function poll() {
-      clearTimeout(timer);
-      let y = null;
-      let status = 0;
-      try { const r = await fetch('years', { cache: 'no-store' }); status = r.status; if (r.ok) y = await r.json(); } catch (e) { /* computer not reachable */ }
-      if (stopped || finished) return;
-      if (yearsRun) {
-        reached(status !== 0);
-        if (status === 404 || (y && y.on === false)) {  // cancelled on the computer, or another import there now
-          const p = (y && y.plan) || last;
-          if (y) pc = { ...(pc || {}), on: false, stopped_reason: y.stopped_reason };
-          setRun(false);
-          yearsEnd = { sent: p.sent, have: p.have, failed: p.failed, total: p.total, cut: true, close: () => setMine(0) };
-          computerStopped(true);
-          return;
-        }
-      }
-      if (y) {
-        // tapped Count/Send and came back: did the shortcut reach the computer? (missing, empty, half built)
-        const why = problem(y);
-        $('years-missing').textContent = why;
-        $('years-missing').hidden = !why;
-        if (why && !$('years-missing').dataset.opened) { $('years-first').open = true; $('years-missing').dataset.opened = '1'; }
-        if (y.shortcut_seen != null && y.counted) { $('years-add').hidden = true; $('years-count').textContent = y.counts.length ? 'Count again' : 'Count my photos by year'; $('years-first').hidden = true; }
-        draw(y);
-      }
-      timer = setTimeout(poll, y && y.plan && y.plan.phase === 'sending' ? 1000 : 2500);
-    }
-    const sendYears = async (years) => {
-      const r = await fetch('years', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ years }) });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error || 'failed');
-      setMine((d.plan || {}).picked || 0);
-      run();
-    };
-    function ended(y, p) {
-      const over = () => { through = p.picked; setMine(0); };
-      endYears({ sent: p.sent, have: p.have, failed: p.failed, copies: p.copies, close: over,
-        again: () => { over(); picked.clear(); shown = ''; draw({ ...y, plan: null }); },
-        retry: async () => {
-          const b = $('retry');
-          b.disabled = true;
-          // what already arrived is skipped
-          try { await sendYears(p.years); shown = ''; reopen(); endYears(null); } catch (e) { $('fin-line').textContent = 'The computer didn\'t answer. Scan the code on the computer again.'; }
-          b.disabled = false;
-        } });
-    }
-    function draw(y) {
-      const p = y.plan && y.plan.picked === through ? null : y.plan;
-      if (p) last = p;
-      setRun(!!p && p.phase === 'sending');
-      if (p && p.phase === 'done' && p.picked === mine) { ended(y, p); return; }
-      if (p && p.phase !== 'ready' && (p.phase === 'sending' || p.phase === 'done')) {
-        const pct = p.total ? Math.min(100, (p.done / p.total) * 100) : 0;
-        const head = p.phase === 'done' ? (p.failed ? `Done: ${num(p.sent)} sent, ${num(p.failed)} didn't make it` : 'Done! ✓')
-          : p.quiet ? 'Paused' : `Sending ${num(Math.min(p.done + 1, p.total))} of ${num(p.total)}…`;
-        const bits = [`${p.label}`, p.sent ? `${num(p.sent)} sent` : '', p.have ? `${num(p.have)} already on the computer` : '',
-          p.copies ? `${num(p.copies)} came as smaller JPG or H.264 copies (the cable gets the originals)` : ''].filter(Boolean).join(' · ');
-        put(body, p.phase === 'sending' ? el('p', { class: 'step' }, stepText(2)) : null, el('div', { class: p.phase === 'done' ? 'done' : '' }, head),
-          el('div', { class: 'bar', style: 'margin-top:10px' }, el('i', { style: `width:${pct}%` })),
-          el('p', { class: 'muted' }, bits),
-          p.quiet ? el('p', {}, 'The shortcut stopped (the phone may have locked). Tap below to carry on; what already arrived is skipped.') : null,
-          p.phase === 'sending' && !p.quiet ? el('p', { class: 'muted' }, 'Keep Shortcuts open and the screen on. You can watch here or on the computer.') : null,
-          p.quiet ? el('button', { class: 'big', onclick: run }, 'Carry on sending') : null,
-          p.phase === 'done' ? el('button', { class: 'second', onclick: () => { through = p.picked; shown = ''; draw({ ...y, plan: null }); } }, 'Send other years') : null);
-        $('years-count').hidden = true;
-        return;
-      }
-      $('years-count').hidden = false;
-      if (!y.counts.length) {
-        put(body, y.counted ? el('p', {}, 'The shortcut found no photos.') : null);
-        return;
-      }
-      const key = JSON.stringify(y.counts);
-      if (key === shown) return;  // don't redraw under the finger
-      shown = key;
-      $('years-count').textContent = 'Count again';
-      const total = () => y.counts.filter((r) => picked.has(r.year)).reduce((a, r) => a + r.count, 0);
-      const go = el('button', { class: 'big', disabled: true, onclick: async () => {
-        go.disabled = true; go.textContent = 'Getting ready…';
-        try {
-          await sendYears([...picked]);
-        } catch (e) { go.textContent = e.message || 'Something went wrong. Try again.'; go.disabled = false; }
-      } }, 'Tick the years to send');
-      const upd = () => { const t = total(); go.disabled = !t; go.textContent = t ? `Send ${num(t)} photos and videos` : 'Tick the years to send'; };
-      put(body, el('p', {}, 'Your photos by year:'), yearList(y.counts, picked, upd), go,
-        el('p', { class: 'muted' }, 'Shortcuts opens and sends them one by one. Photos already on the computer are skipped.'));
-      upd();
-    }
-    poll();
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
-    return;
-  }
-
-  // ---------------------------------------------------------------- Android: a whole folder
-  const inp = $('folder');
-  if (!('webkitdirectory' in inp)) { $('years-none').hidden = false; return; }
-  $('years-folder').hidden = false;
-  const MEDIA = /\.(jpe?g|heic|heif|png|gif|webp|dng|mp4|mov|3gp|m4v|webm|avi|mkv)$/i;
-  const yearOf = (f) => {
-    const m = f.name.match(/(?:^|[^0-9])((?:19|20)\d\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?:[^0-9]|$)/);
-    if (m) return Number(m[1]);
-    return f.lastModified ? new Date(f.lastModified).getFullYear() : 0;
-  };
-  inp.addEventListener('change', async () => {
-    const all = [...inp.files].filter((f) => MEDIA.test(f.name) && !/(^|\/)\./.test(f.webkitRelativePath || ''));
-    inp.value = '';
-    const body = $('folder-body');
-    if (!all.length) { put(body, el('p', {}, 'No photos or videos in that folder. Try DCIM › Camera.')); return; }
-    put(body, el('p', { class: 'muted' }, `Found ${num(all.length)} photos and videos. Checking what the computer already has…`));
-    const byYear = new Map();
-    all.forEach((f) => { const y = yearOf(f) || 'Date unknown'; if (!byYear.has(y)) byYear.set(y, []); byYear.get(y).push(f); });
-    // what's new, a few thousand at a time
-    const have = new Set();
-    try {
-      for (let i = 0; i < all.length; i += 2000) {
-        const part = all.slice(i, i + 2000);
-        const r = await fetch('check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(part.map((f) => ({ name: f.name, size: f.size, modified: f.lastModified }))) });
-        const d = await r.json();
-        (d.files || []).forEach((c, j) => { if (c.have) have.add(part[j]); });
-        put(body, el('p', { class: 'muted' }, `Found ${num(all.length)} photos and videos. Checked ${num(Math.min(all.length, i + 2000))}…`));
-      }
-    } catch (e) { /* the computer skips copies anyway */ }
-    const show = () => {
-    const rows = [...byYear.entries()].sort((a, b) => (b[0] === 'Date unknown' ? -1 : Number(b[0])) - (a[0] === 'Date unknown' ? -1 : Number(a[0])))
-      .map(([year, files]) => { const fresh = files.filter((f) => !have.has(f)); return { year, files: fresh, count: fresh.length, extra: fresh.length ? `${num(fresh.length)} new` + (fresh.length < files.length ? ` · ${num(files.length - fresh.length)} already there` : '') : 'All on the computer' }; });
-    const picked = new Set();
-    const go = el('button', { class: 'big', disabled: true, onclick: async () => {
-      const files = rows.filter((r) => picked.has(r.year)).flatMap((r) => r.files);
-      put(body, el('p', { class: 'muted' }, `Sending ${num(files.length)} from ${[...picked].join(', ')}. Progress is at the top.`));
-      if (window.ksQueue) await window.ksQueue(files, 'Years ' + [...picked].join(', '), () => {
-        queue.forEach((f) => { if (f.state === 'done' || f.state === 'have') have.add(f.file); });
-        show();
-      });
-    } }, 'Tick the years to send');
-    const upd = () => { const n = rows.filter((r) => picked.has(r.year)).reduce((a, r) => a + r.count, 0); go.disabled = !n; go.textContent = n ? `Send ${num(n)} photos and videos` : 'Tick the years to send'; };
-    put(body, yearList(rows, picked, upd), go);
-    };
-    show();
-  });
-})();
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || finished) return;
+  await report(true);
+  // back from LocalSend: what the computer has got meanwhile
+  if (pc && pc.on && pc.added) say('ls-side', `The computer has received ${many(pc.added)} ${pc.added === 1 ? 'photo or video' : 'photos and videos'} so far.`);
+});
 </script>
 </body></html>
 """

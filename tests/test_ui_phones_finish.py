@@ -10,7 +10,7 @@ from .test_phones import _req
 from .test_ui_phones import page  # noqa: F401  (fixture)
 
 SHOTS = os.environ.get("PHONE_SHOTS")
-GONE = (".ph-qr", ".ph-head", ".ph-choices", ".ph-other", ".ph-finish", ".ph-recv", ".ph-flow", ".ph-phone", ".tool-head")
+GONE = (".ph-qr", ".ph-head", ".ph-how", ".ph-found", ".ph-finish", ".ph-recv", ".ph-flow li.now", ".ph-phone", ".tool-head")
 
 
 def shots(pg, name):
@@ -236,23 +236,23 @@ def test_finish_button_and_videos_only(wifi):
 def test_card_finish_and_import_more(page):  # noqa: F811
     page.click(".tool-card[data-tool=phones]")
     page.wait_for_selector(".ph-qr")
-    page.click(".ph-other summary")
-    page.click(".ph-choice[data-mode=cable]")
+    page.click(".ph-found button")
     page.wait_for_selector(".ph-go", timeout=15000)
     page.click(".ph-go")
     page.wait_for_selector(".ph-finale", timeout=30000)
     assert title(page) == "4 photos and videos added"
     only_the_finish(page)
-    assert page.locator(".ph-sources").count() == 0
+    assert page.locator(".ph-flow li.done").count() == 4  # every step ticked
     page.wait_for_function("() => { const i = [...document.querySelectorAll('.ph-fan img')]; return i.length > 1 && i.every((x) => x.naturalWidth); }")
     shots(page, "card")
     page.click("#tabs button[data-tab=photos]")
     page.click("header.top .phones-btn")
     page.wait_for_selector(".ph-finale")  # not acted on yet: still there
-    page.click(".ph-more")
-    page.wait_for_selector(".ph-allin", timeout=15000)
+    page.click(".ph-more")  # nothing is left on the card: back to the start, with its line still there
+    page.wait_for_selector(".ph-qr")
     assert page.locator(".ph-finale").count() == 0
-    page.click("#tabs button[data-tab=photos]")
-    page.click("header.top .phones-btn")
+    page.click(".ph-found button")
     page.wait_for_selector(".ph-allin", timeout=15000)
+    page.click(".ph-back")
+    page.wait_for_selector(".ph-qr")
     assert not page.errors, page.errors

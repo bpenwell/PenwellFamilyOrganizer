@@ -1021,7 +1021,7 @@ function showLibrary() {
           label, k === 'manage' ? h('span', { id: 'review-count', class: 'tab-badge', title: 'AI suggestions to check', hidden: !reviewCount }, reviewCount ? reviewCount.toLocaleString() : '') : null))),
       h('span', { class: 'spacer' }),
       typeof window.luckyButton === 'function' ? window.luckyButton() : null,
-      h('button', { class: 'phones-btn', 'data-phones': '1', title: 'Copy new photos from a phone, camera or memory card', 'aria-label': 'Import from phone', onclick: () => typeof window.openPhones === 'function' && window.openPhones() }, '📱 Import', h('span', { class: 'ph-btn-long' }, ' from phone')),
+      h('button', { class: 'phones-btn', 'data-phones': '1', title: 'Copy new photos from a phone or memory card', 'aria-label': 'Import from phone', onclick: () => typeof window.openPhones === 'function' && window.openPhones() }, '📱 Import', h('span', { class: 'ph-btn-long' }, ' from phone')),
       h('button', { id: 'jobs-pill', class: 'jobs-pill', hidden: true, onclick: openJobs, 'aria-label': 'Activity: what Hand-Down Drive is working on' }),
       themeSwitch(),
       h('button', { class: 'icon', title: 'Help and keyboard shortcuts (?)', 'aria-label': 'Help and keyboard shortcuts', onclick: () => typeof shortcutsHelp === 'function' && shortcutsHelp() }, '?')),
@@ -1029,6 +1029,7 @@ function showLibrary() {
   applyTheme();
   renderView();
   jobsPill();  // the bottom bar follows running jobs from the start, not only after a tab is pressed
+  if (typeof window.askForKey === 'function') window.askForKey();
 }
 
 function openTab(k) {
@@ -2665,7 +2666,7 @@ const TOOLS = [
     () => typeof window.organizePanel === 'function', 'warn'],
   ['act', 'deleted', '⌫', 'Old Deleted folder', 'Files older versions set aside: move them to the Archive.',
     (m) => m.deleted == null ? '' : m.deleted ? `${plural(m.deleted, 'file')} waiting` : 'Empty', plain(deletedPanel), null, 'warn'],
-  ['run', 'phones', '📱', 'Import from phone', 'Copy new photos and videos from an iPhone, Android phone, camera or memory card, by cable or Wi-Fi.',
+  ['run', 'phones', '📱', 'Import from phone', 'Bring over the new photos and videos from an iPhone, an Android phone or a memory card.',
     () => (typeof window.phonesCardStatus === 'function' ? window.phonesCardStatus() : ''), panelOf('phonesPanel'),
     () => typeof window.phonesPanel === 'function', null, true],
   ['run', 'clone', '⎘', 'Hand down a copy', 'Copy your library to another drive for someone in the family: photos, videos, every tag and name, and the app.',

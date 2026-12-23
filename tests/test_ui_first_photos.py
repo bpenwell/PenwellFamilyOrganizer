@@ -80,6 +80,7 @@ def test_a_new_drive_from_nothing_to_photos(web, tmp_path, monkeypatch):
     pg.wait_for_timeout(300)
     assert not pg.locator(".first-phone").is_visible()
     shot(pg, "empty-home")
+    pg.click(".modal.licence-ask button:has-text('Not now')")  # a new drive has no key on it yet: asked once
     pg.click("text=Open the folder")
     pg.wait_for_timeout(300)
     assert opened == [1]
@@ -185,6 +186,7 @@ def test_a_handed_down_drive_says_so_once(web, tmp_path, monkeypatch):
     lib.info["cloned_from"] = "someone"
     snapshots.paths.write_json(os.path.join(lib.lib_dir, "library.json"), lib.info)
     monkeypatch.setenv("KINSHELF_SITE_URL", "https://x.example")
+    monkeypatch.setenv("KINSHELF_KEYS_REQUIRED", "1")
     assert licensing.shop_link()  # there is a website
     pg.goto(url)
     pg.click(".drive button:text-is('Open')")

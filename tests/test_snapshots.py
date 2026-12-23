@@ -376,10 +376,14 @@ def test_support_address_is_the_websites_and_the_report_never_has_the_key(monkey
 
 def test_shop_links_say_where_they_came_from(monkeypatch):
     monkeypatch.setenv("KINSHELF_SITE_URL", "https://x.example/")
+    monkeypatch.setenv("KINSHELF_KEYS_REQUIRED", "0")
+    assert licensing.shop_link("drives") is None  # nothing for sale yet
+    monkeypatch.setenv("KINSHELF_KEYS_REQUIRED", "1")
     assert licensing.status()["buy_url"].endswith("/?ref=app#pricing")
     monkeypatch.setattr(licensing, "handed_down", lambda: True)
     assert licensing.shop_link("drives") == "https://x.example/?ref=handed#drives"
     monkeypatch.setenv("KINSHELF_SITE_URL", "")
+    monkeypatch.setattr(licensing, "SITE_URL", "")
     assert licensing.shop_link("drives") is None
 
 

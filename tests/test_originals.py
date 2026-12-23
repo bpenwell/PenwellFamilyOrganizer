@@ -30,8 +30,7 @@ def box(kind, body):
 
 def mov(codec=b"avc1", model=b"iPhone 15 Pro", software=b"18.1.1"):
     val = lambda t: box(b"data", b"\x00\x00\x00\x01\x00\x00\x00\x00" + t)  # noqa: E731
-    moov = box(b"moov", box(b"trak", box(b"stsd", codec)) + box(b"ilst", val(b"Apple") + val(model) + val(software)))
-    return box(b"ftyp", b"qt  \x00\x00\x00\x00") + box(b"mdat", b"\x07" * 5000) + moov
+    return box(b"moov", box(b"trak", box(b"stsd", codec)) + box(b"ilst", val(b"Apple") + val(model) + val(software)))
 
 
 @pytest.mark.parametrize("model,software,yes", [
@@ -43,7 +42,7 @@ def test_which_iphones_save_heic(model, software, yes):
     assert originals.saves_heic(model, software) is yes
 
 
-def test_looks_at_photos_and_videos(tmp_path):
+def test_looks_at_photos_and_videos():
     assert originals.looks(jpg()) == "copy"
     assert originals.looks(jpg()[:1000]) in ("copy", "unknown")
     assert originals.looks(jpg(model="iPhone 6s")) == "unknown"
@@ -53,31 +52,15 @@ def test_looks_at_photos_and_videos(tmp_path):
     assert originals.looks(b"") == "unknown"
     for data, want in ((mov(), "copy"), (mov(b"hvc1"), "original"), (mov(b"apch"), "original"),
                        (mov(model=b"iPhone 6s"), "unknown"), (mov(model=b"Other", software=b"x"), "unknown"),
-                       (jpg(), "copy"), (b"\x00\x00\x00\x00junk" * 9, "unknown")):
-        p = tmp_path / "f"
-        p.write_bytes(data)
-        assert originals.looks_file(str(p)) == want
+                       (b"\x00\x00\x00\x00junk" * 9, "unknown")):
+        assert originals.looks(data) == want
 
 
-def test_shortcut_uploads_are_checked_as_they_arrive(wifi):  # noqa: F811
-    lib, rx = wifi
-    t = rx.token
-    st, raw = _req(rx, "POST", f"/{t}/looks", jpg())
+def test_the_phone_page_asks_about_a_photo_before_sending_it(wifi):  # noqa: F811
+    _, rx = wifi
+    st, raw = _req(rx, "POST", f"/{rx.token}/looks", jpg())
     assert st == 200 and json.loads(raw) == {"looks": "copy"}
-    assert _req(rx, "GET", f"/{t}/looks")[0] == 404
-    rx.add_count(2025, 3)
-    rx.pick_years([2025])
-    rx.shortcut_job("iPhone")
-    a, b = jpg(), jpg(color=(200, 1, 1))
-    assert _req(rx, "POST", f"/{t}/upload?name=IMG_1&modified=2025-05-06T07:08:09", a)[0] == 200
-    assert rx.years_status()["plan"]["copies"] == 1
-    # the phone page asked already: its uploads aren't counted again
-    assert _req(rx, "POST", f"/{t}/upload?name=IMG_2.JPG&size={len(b)}&page=1", b)[0] == 200
-    assert rx.years_status()["plan"]["copies"] == 1
-    # a HEIC arriving as it is means the JPGs were JPGs on the phone too
-    heic = b"\x00\x00\x00\x18ftypheic" + b"\x05" * 3000
-    assert _req(rx, "POST", f"/{t}/upload?name=IMG_3&modified=2025-05-07T07:08:09", heic)[0] == 200
-    assert rx.years_status()["plan"]["copies"] == 0
+    assert _req(rx, "GET", f"/{rx.token}/looks")[0] == 404
 
 
 def test_phone_page_holds_copies_until_asked(page):  # noqa: F811
@@ -92,6 +75,7 @@ def test_phone_page_holds_copies_until_asked(page):  # noqa: F811
     phone.on("pageerror", lambda e: errors.append(str(e)))
     phone.goto(rx.url)
     assert phone.locator("#file").get_attribute("accept") == "image/*,video/*"
+    phone.click("#fallback summary")  # sending from the browser is folded away under the LocalSend steps
     assert "Current" in phone.locator("#opt-tip").inner_text()
     f = lambda name, data, mime="image/jpeg": {"name": name, "mimeType": mime, "buffer": data}  # noqa: E731
 

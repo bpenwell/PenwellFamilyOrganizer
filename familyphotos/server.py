@@ -90,6 +90,7 @@ class ApiError(Exception):
 STATE = AppState()
 # shop links from a drive someone was given say so (licensing.shop_link)
 licensing.handed_down = lambda: bool(STATE.lib and STATE.lib.info.get("cloned_from"))
+licensing.open_library = lambda: STATE.lib  # its drive can carry the product key
 
 
 def drive_gone(lib: Library) -> bool:
@@ -743,13 +744,12 @@ def _wifi_quiet(rx, folders: list[str], n: int) -> bool:
 
 
 def phones_info() -> dict:
-    """Import from phone: phones and cards found now, the options, and any import or Wi-Fi session."""
+    """Import from phone: memory cards found now, the options, and any import or phone session."""
     from . import phones
 
     lib = STATE.require_lib()
-    sources, waiting, usb_error = phones.all_sources(lib)
     out = []
-    for src in sources:
+    for src in phones.folder_sources(lib):
         d = src.public()
         lst = STATE.phone_listers.get(src.id)
         if lst is not None and lst.state == "ready" and lst.at >= STATE.phone_import_at:
@@ -757,9 +757,7 @@ def phones_info() -> dict:
         d["label"] = phones.phone_names(lib).get(src.device_key) or src.name
         out.append(d)
     imp = STATE.phone_import
-    return {"sources": out, "waiting": waiting, "usb": phones.usb_supported(), "usb_error": usb_error,
-            "usb_checking": phones.usb_supported() and not phones.USB.looked,
-            "options": phones.options(lib), "cant": phones.can_import(lib), "busy": STATE.moving_files(),
+    return {"sources": out, "options": phones.options(lib), "cant": phones.can_import(lib), "busy": STATE.moving_files(),
             "job": imp.status() if imp else None, "wifi": STATE.wifi.status() if STATE.wifi else None,
             "platform": sys.platform}
 
@@ -768,13 +766,12 @@ def _phone_source(source_id: str):
     from . import phones
 
     lst = STATE.phone_listers.get(source_id)
-    sources, _, _ = phones.all_sources(STATE.lib)
-    for src in sources:
+    for src in phones.folder_sources(STATE.lib):
         if src.id == source_id:
             return src
     if lst is not None:
         return lst.source
-    raise ApiError(404, "That phone or card isn't connected any more. Plug it in again.")
+    raise ApiError(404, "That card isn't connected any more. Put it back in.")
 
 
 def phones_preview(source_id: str, refresh: bool = False) -> dict:
@@ -809,7 +806,7 @@ def phones_post(path: str, body: dict) -> dict:
                     raise ApiError(409, busy)
                 lst = STATE.phone_listers.get(str(body.get("source") or ""))
                 if lst is None or lst.state != "ready":
-                    raise ApiError(409, "Look at the phone first (it's still being read).")
+                    raise ApiError(409, "The card is still being read. Try again in a moment.")
                 dest = phones.clean_dest(lib, body.get("dest"))
                 label = str(body.get("name") or "").strip() or phones.phone_names(lib).get(lst.source.device_key) or lst.source.name
                 label = phones.device_folder(label)
@@ -853,16 +850,12 @@ def phones_post(path: str, body: dict) -> dict:
                 rx.on_quiet = lambda folders, n, rx=rx: _wifi_quiet(rx, folders, n)
                 STATE.wifi = rx.start()
             return STATE.wifi.status()
-        if path == "/api/phones/reconnect":
-            dev = phones.USB.find(str(body.get("source") or ""))
-            if dev is None:
-                raise phones.CantImport("That phone isn't on the cable any more.")
-            return {"message": phones.reconnect(dev)}
         if path == "/api/phones/wifi/answer":  # a phone with LocalSend asks to send: let it in or not
             rx = STATE.wifi
             if rx is None or not rx.on or rx.localsend is None:
                 raise ApiError(409, "Import from phone isn't on any more. Open it again.")
             rx.localsend.answer(str(body.get("id") or ""), body.get("yes") is True)
+            rx._sync_job()  # the bottom bar stops asking
             return rx.status()
         if path == "/api/phones/wifi/stop":
             rx = STATE.wifi
@@ -1410,10 +1403,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(ai_tags.preview(STATE.require_lib()))
         if path == "/api/diagnostics":
             lib = STATE.lib
-            from . import phones
-
-            extra = {"Phones on a cable": phones.USB.report()} if phones.usb_supported() else None
-            text = diag.report(lib, STATE.drive, (params.get("error") or [None])[0], extra=extra)
+            text = diag.report(lib, STATE.drive, (params.get("error") or [None])[0])
             return self._json({"text": text, "other_copies": diag.other_copies()})
         if path == "/api/jobs":
             m = jobs.memory_status()
@@ -1490,6 +1480,12 @@ class Handler(BaseHTTPRequestHandler):
             if STATE.wifi is None or not STATE.wifi.on:
                 raise ApiError(404, "Wi-Fi import isn't on.")
             return self._send(200, qr.svg(STATE.wifi.url).encode(), "image/svg+xml", {"Cache-Control": "no-store"})
+        if path == "/api/phones/arrived":  # a print for the "Sending" step: by its number, never by a path
+            i = (params.get("i") or [""])[0]
+            data = STATE.wifi.arrived(int(i)) if STATE.wifi and i.isascii() and i.isdigit() and len(i) < 9 else None
+            if not data:
+                raise ApiError(404, "No preview.")
+            return self._send(200, data, "image/jpeg", {"Cache-Control": "no-store"})  # the page asks once for each
         if path == "/api/phones/thumb":
             from . import phones
 
@@ -1655,6 +1651,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if path == "/api/licence/key":
                     return self._json(licensing.save_key(str(body.get("key") or "")))
+                if path == "/api/licence/drive":
+                    return self._json(licensing.keep_on_drive())
                 if path == "/api/licence/remove":
                     return self._json(licensing.remove_key())
                 if path == "/api/licence/override":

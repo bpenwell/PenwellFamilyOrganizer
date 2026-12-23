@@ -31,6 +31,7 @@ def shop(tmp_path, monkeypatch):
         def __init__(self):
             self.path = tmp_path / "shop" / "store.json"
             self.app = App(Settings(licence_key=KEY, store="file", store_path=str(self.path), support_email="help@example.com"))
+            self.app.s.tiers["drives"]["needs_key"] = False   # the tool has to handle a drive on its own too
             self.store = self.app.store
 
         def post(self, path, body):

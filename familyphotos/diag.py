@@ -373,7 +373,7 @@ def _licence_lines() -> list[str]:
         return [f"not known ({type(e).__name__})"]
 
 
-def report(lib=None, drive: dict | None = None, error_id: str | None = None, extra: dict | None = None) -> str:
+def report(lib=None, drive: dict | None = None, error_id: str | None = None) -> str:
     """Everything useful for finding a problem, as text to paste into a message."""
     from . import __version__, jobs
 
@@ -422,8 +422,6 @@ def report(lib=None, drive: dict | None = None, error_id: str | None = None, ext
     for j in jobs.all_status():
         js.append(f"{j.get('title') or j.get('key')}: {j.get('state')} {j.get('done', '')}/{j.get('total', '')} {j.get('note') or ''}".rstrip())
     section("Background jobs", js or ["none"])
-    for k, v in (extra or {}).items():
-        section(k, v if isinstance(v, (list, str)) else [str(v)])
     h = holders(exclude_current=True)
     section("Saving to the catalog right now", [f"{x['what'] or x['thread']} for {x['for_s']} s: {x['first_statement']}"
                                                  for x in h] or ["nothing"])

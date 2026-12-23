@@ -442,7 +442,7 @@ def test_real_settings_need_real_keys():
     s = from_env({**base, "KINSHELF_LICENCE_KEY": KEY, "STRIPE_SECRET_KEY": "sk_live_x",
                   "STRIPE_WEBHOOK_SECRET": "whsec_x", "STRIPE_AUTOMATIC_TAX": "1"})
     assert s.stripe_products == {"personal": "kinshelf_personal", "family": "kinshelf_family",
-                                 "drive-2tb": "handdown_drive_2tb", "drive-4tb": "handdown_drive_4tb"}
+                                 "drive-2tb": "handdown_drive_2tb"}
     assert s.stripe_live and s.stripe_automatic_tax and not s.stripe_promo_codes and not s.dev
     s = from_env({**base, "KINSHELF_LICENCE_KEY": KEY, "STRIPE_SECRET_KEY": "sk_test_x",
                   "STRIPE_WEBHOOK_SECRET": "whsec_x", "STRIPE_PRODUCTS": "personal=prod_a, family=prod_b"})
@@ -522,12 +522,21 @@ def test_a_failed_send_never_breaks_a_sale(monkeypatch):
 # ---- drives we set up and ship (tiers.json "drives") ----
 def test_drives_are_served_from_tiers_json(app):
     st, d = call(app, "GET", "/api/tiers")
-    assert st == 200 and [o["id"] for o in d["drives"]["options"]] == ["drive-2tb", "drive-4tb"]
+    assert st == 200 and [o["id"] for o in d["drives"]["options"]] == ["drive-2tb"] and d["drives"]["needs_key"] is True
     assert d["drives"]["ship_to"] and d["drives"]["options"][0]["price_cents"] > 0
 
 
-def test_a_drive_on_its_own_ships_and_makes_no_key():
+def test_a_drive_is_only_sold_with_a_key_and_costs_what_the_site_says(app):
+    st, d = call(app, "POST", "/api/checkout", {"drive": "drive-2tb", "email": "o@example.com"})
+    assert st == 400 and "comes with a key" in d["error"]
+    for tier, cents in (("personal", 20900), ("family", 23900)):
+        st, d = call(app, "POST", "/api/checkout", {"drive": "drive-2tb", "tier": tier, "email": "o@example.com"})
+        assert st == 200 and app.store.get_order(d["session"])["amount"] == cents
+
+
+def test_a_drive_on_its_own_ships_and_makes_no_key():   # not sold today (needs_key), and still works if it is again
     app = App(Settings(licence_key=KEY, orders_email="ship@example.com"))
+    app.s.tiers["drives"]["needs_key"] = False
     st, d = call(app, "POST", "/api/checkout", {"drive": "drive-2tb", "email": "gift@example.com"})
     assert st == 200, d
     order = app.store.get_order(d["session"])
@@ -543,10 +552,10 @@ def test_a_drive_on_its_own_ships_and_makes_no_key():
 
 
 def test_drive_with_a_key_gets_both_and_the_bundle_price(app):
-    st, d = call(app, "POST", "/api/checkout", {"drive": "drive-4tb", "tier": "family", "email": "o@example.com"})
+    st, d = call(app, "POST", "/api/checkout", {"drive": "drive-2tb", "tier": "family", "email": "o@example.com"})
     assert st == 200
     family = next(t for t in app.s.tiers["tiers"] if t["id"] == "family")
-    drive = app.s.tiers["drives"]["options"][1]
+    drive = app.s.tiers["drives"]["options"][0]
     off = app.s.tiers["drives"]["bundle_discount_cents"]
     assert app.store.get_order(d["session"])["amount"] == family["price_cents"] + drive["price_cents"] - off
     call(app, "POST", "/api/mock/complete", {"session": d["session"]})
@@ -576,6 +585,7 @@ def test_stripe_drive_checkout_collects_a_shipping_address():
 
 def test_stripe_paid_drive_order_keeps_the_address():
     app = stripe_app(orders_email="ship@example.com")
+    app.s.tiers["drives"]["needs_key"] = False
     st, d = call(app, "POST", "/api/checkout", {"drive": "drive-2tb", "email": "o@example.com"})
     cs = paid(d["session"], tier="")
     cs["metadata"]["drive"] = "drive-2tb"
@@ -956,6 +966,7 @@ def test_checkout_page_for_a_key_asks_for_the_billing_address():
     assert p["billing_address_collection"] == "required" and "licence" in p["custom_text"]["submit"]["message"]
     assert "United States only" in p["custom_text"]["submit"]["message"]
     assert 1800 < p["expires_at"] - time.time() < 86400
+    app.s.tiers["drives"]["needs_key"] = False
     drive_order(app, tier=None)
     p = app.pay.http.calls[1][2]
     assert "billing_address_collection" not in p and "licence" not in p["custom_text"]["submit"]["message"]

@@ -41,12 +41,14 @@ def problems():
     if not ctx.get("stripeAutomaticTax"):
         out.append("infra/cdk.json: stripeAutomaticTax is off: no sales tax is added (decide, see PRODUCTION.md)")
     app_licensing = ROOT / "familyphotos" / "licensing.py"
-    if app_licensing.exists():   # the app's licence check: empty values keep the app in its everything-unlocked mode
+    if app_licensing.exists():   # the app's licence check: empty values, or KEYS_REQUIRED off, keep the app in its everything-unlocked mode
         text = app_licensing.read_text("utf-8")
         empty = [n for n in ("PUBLIC_KEY_HEX", "SITE_URL") if re.search(rf'^{n}\s*=\s*(""|\'\')', text, re.M)]
         if empty:
             out.append(f"familyphotos/licensing.py: {' and '.join(empty)} still empty (the public key "
                        "`deploy.py secrets` showed, and the site address)")
+        elif re.search(r"^KEYS_REQUIRED\s*=\s*False", text, re.M):
+            out.append("familyphotos/licensing.py: KEYS_REQUIRED is False: the app takes keys but locks nothing without one")
     return out
 
 
