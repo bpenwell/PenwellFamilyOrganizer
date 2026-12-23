@@ -290,3 +290,21 @@ def test_short_people_list_shows_everyone(page):
     assert _listed(page) == ["Alex", "Guest"]
     assert page.locator(".people-few button").count() == 0
     assert not page.errors
+
+
+def test_a_name_half_typed_survives_the_group_before_it(page):
+    """Naming one group redraws the page: what's being typed on the next one, and the place in it, stay."""
+    from familyphotos import server as srv_mod
+
+    run_faces(srv_mod.STATE.lib)
+    _people_page(page)
+    first, second = page.locator(".facegroup input").nth(0), page.locator(".facegroup input").nth(1)
+    first.fill("Alex")
+    first.press("Enter")
+    second.fill("Rob")
+    _toast(page, "Named 4 faces Alex")
+    page.wait_for_function("!SAVES.total")
+    assert page.locator(".facegroup input").nth(0).input_value() == "Rob"
+    page.keyboard.type("in")
+    assert page.locator(".facegroup input").nth(0).input_value() == "Robin"
+    assert not page.errors

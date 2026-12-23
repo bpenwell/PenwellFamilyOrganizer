@@ -975,3 +975,34 @@ def test_checkout_page_for_a_key_asks_for_the_billing_address():
 def test_ship_by_skips_weekends():
     from kinshelf_web.emails import ship_by
     assert ship_by(1798128000) == "Thursday, December 31"   # paid Thursday December 24, 2026
+
+
+def test_a_refund_of_the_second_payment_says_the_other_key_still_works(app):
+    """Someone who paid twice by accident and got one payment back."""
+    buy(app)
+    tok, _ = session(app, "owner@example.com")
+    call(app, "POST", "/api/invites", {"email": "kid@example.com"}, tok)
+    twice = buy(app)
+    call(app, "POST", "/api/mock/refund", {"session": twice})
+    text = last_mail(app, "owner@example.com")["text"]
+    assert "another key that does" in text and "/account.html#link=" in text and "still give 4 family keys" in text
+    assert "neither do the family keys" not in text and app.store.get_user("kid@example.com")["licences"][0].get("revoked") is None
+
+
+def test_the_keys_page_after_a_full_refund_names_no_plan(app):
+    oid = buy(app)
+    tok, _ = session(app, "owner@example.com")
+    call(app, "POST", "/api/mock/refund", {"session": oid})
+    _, acct = call(app, "GET", "/api/account", token=tok)
+    assert "plan" not in acct and all(k["revoked"] for k in acct["keys"])   # it said "Hand-Down Drive null"
+
+
+def test_a_slip_in_a_relatives_email_is_asked_about(app):
+    buy(app)
+    tok, _ = session(app, "owner@example.com")
+    st, d = call(app, "POST", "/api/invites", {"email": "kid@gmial.com"}, tok)
+    assert st == 400 and "Did you mean kid@gmail.com?" in d["error"] and app.store.get_user("kid@gmial.com") is None
+
+
+def test_our_own_notes_about_prices_stay_off_the_site(app):
+    assert "note" in app.s.tiers["drives"] and "note" not in call(app, "GET", "/api/tiers")[1]["drives"]

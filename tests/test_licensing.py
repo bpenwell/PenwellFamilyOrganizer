@@ -387,7 +387,7 @@ def test_ui_key_page_and_prompt(page):
     page.evaluate("document.querySelector('.more-tools').open = true")
     page.wait_for_function("(document.querySelector('[data-tool=licence] .tool-status') || {}).textContent === 'Everything unlocked'")
     page.click(".tool-card[data-tool=licence]")
-    page.wait_for_selector("text=Product keys aren't on sale yet")
+    page.wait_for_selector("text=this version works without a product key")
     # override off: the Viewer; anything that organizes asks for a key
     page.click(".licence-admin summary")
     page.click(".licence-admin input[type=checkbox]")
@@ -450,7 +450,7 @@ def test_ui_asks_for_the_key_once(page, monkeypatch, tmp_path):
     monkeypatch.setenv("KINSHELF_KEYS_REQUIRED", "0")
     page.reload()
     dlg = page.locator(".modal.licence-ask")
-    dlg.locator("text=Everything works without one for now").wait_for()
+    dlg.locator("text=This version works without one").wait_for()
     dlg.locator("button:has-text('Not now')").click()
     dlg.wait_for(state="detached")
     page.reload()
@@ -479,6 +479,70 @@ def test_ui_asks_for_the_key_once(page, monkeypatch, tmp_path):
     page.wait_for_selector(".tool-card")
     page.wait_for_timeout(500)
     assert not dlg.count() and not page.errors
+
+
+def test_ui_the_locked_app_keeps_what_was_typed(page, monkeypatch):
+    """Saying no to the key question loses nothing: a name on a group of faces, a name on a face in the photo, a birth
+    date and a story are all still there, and go through once a key is pasted."""
+    from familyphotos import server as srv_mod
+
+    from .test_faces import run_faces
+
+    lib = srv_mod.STATE.lib
+    run_faces(lib)
+    monkeypatch.setenv("KINSHELF_LICENCE_PUBLIC_KEY", PUBLIC)
+    monkeypatch.setenv("KINSHELF_SITE_URL", "http://127.0.0.1:9")
+    page.reload()
+    page.click(".modal.licence-ask button:has-text('Not now')")
+    dlg = page.locator(".modal.licence-needed")
+
+    def not_now():
+        dlg.wait_for()
+        assert "writing stories" in dlg.inner_text() and dlg.locator("a:has-text('Get a key')").count()
+        dlg.locator("button:has-text('Not now')").click()
+        dlg.wait_for(state="detached")
+        page.wait_for_function("!SAVES.total")  # the page has drawn itself again
+
+    page.evaluate("openTab('people')")
+    group = page.locator(".facegroup").first
+    group.locator("input").fill("Grandma Jo")
+    group.locator("input").press("Enter")
+    not_now()
+    assert group.locator("input").input_value() == "Grandma Jo"
+    birth = page.locator("tr[data-person=Alex] input").nth(1)
+    birth.fill("July 4 1950")
+    birth.press("Enter")
+    not_now()
+    assert birth.input_value() == "July 4 1950"
+    page.wait_for_selector(".save-state:has-text('Not saved')")
+
+    pid = lib.conn().execute("SELECT id FROM photos WHERE path LIKE '%IMG_20090704%'").fetchone()[0]
+    page.evaluate(f"openFacePhoto({pid})")
+    face = page.locator(".vface input")
+    face.fill("Uncle Bob")
+    face.press("Enter")
+    not_now()
+    assert face.input_value() == "Uncle Bob"
+    page.click(".viewer button:has-text('Add a story')")
+    story = page.locator(".modal textarea").first
+    story.fill("We drove all night.")
+    page.mouse.click(5, 5)  # a stray click beside the box
+    page.click(".modal button:text-is('Save')")
+    not_now()
+    assert story.input_value() == "We drove all night."
+    page.click(".modal button:text-is('Save')")
+    dlg.locator("textarea").fill(key())
+    dlg.locator("button:has-text('Unlock')").click()
+    dlg.wait_for(state="detached")
+    page.click(".modal button:text-is('Save')")
+    page.wait_for_selector(".vstories:has-text('We drove all night.')")
+    face.press("Enter")
+    page.wait_for_selector(".vface b:has-text('Uncle Bob')")
+    page.click(".viewer .vclose")
+    birth.press("Enter")
+    page.wait_for_selector(".save-state:has-text('✓ Saved')")
+    assert lib.conn().execute("SELECT birth_date FROM people WHERE name='Alex'").fetchone()[0] == "1950-07-04"
+    assert not page.errors
 
 
 def test_ui_manage_never_scrolls_sideways(page):

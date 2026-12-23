@@ -1,4 +1,5 @@
 """The pages themselves: every local file they use exists and is in git, downloads wait for sales to open, help is easy to find."""
+import ast
 import json
 import re
 import subprocess
@@ -108,3 +109,49 @@ def test_drives_say_what_they_are():
         assert f"{d['model']}, model {d['model_number']}" in page   # the exact drive, also where the page is read without scripts
         assert "amazon." not in page   # named, not linked to a store
         assert "not an SSD" in said and "5 MB a photo" in d["holds"]
+
+
+GUIDES = [p for p in PAGES if p.startswith("guide-")]
+ADDRESS = "https://handdowndrive.com/"
+
+
+def sitemap_guides():
+    """The guides the sitemap lists, read from the stack's source: aws-cdk-lib isn't installed everywhere."""
+    source = (ROOT / "infra" / "handdowndrive_infra" / "site_stack.py").read_text("utf-8")
+    values = {n.targets[0].id: n.value for n in ast.parse(source).body
+              if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)}
+    assert any(isinstance(e, ast.Starred) and e.value.id == "GUIDES" for e in values["PUBLIC_PAGES"].elts)
+    return ast.literal_eval(values["GUIDES"])
+
+
+def test_every_guide_is_in_the_sitemap_and_on_the_home_page():
+    assert len(GUIDES) >= 4 and sorted(sitemap_guides()) == GUIDES
+    assert all(f'<li><a href="{g}">' in text("index.html") for g in GUIDES)
+
+
+@pytest.mark.parametrize("page", GUIDES)
+def test_guides_keep_their_address_and_say_who_wrote_them(page):
+    html = text(page)
+    assert re.findall(r'<link rel="canonical" href="([^"]+)">', html) == [ADDRESS + page]
+    assert f'<meta property="og:url" content="{ADDRESS}{page}">' in html
+    article, crumbs = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)[1])["@graph"]
+    assert article["url"] == article["mainEntityOfPage"] == crumbs["itemListElement"][-1]["item"] == ADDRESS + page
+    assert article["author"]["@type"] == "Organization"
+    assert "Hand-Down Drive is made by one person" in html and "drafted with AI help" in html
+    # prices live in tiers.json, and these pages don't load it: they must read right before and after sales open
+    assert "when-sale" not in html and "when-wait" not in html and "whether it's on sale yet" in html
+    assert "ooking is free" not in html and "<style" not in html
+
+
+@pytest.mark.parametrize("page", ["index.html", *GUIDES])
+def test_links_to_our_own_pages_land_somewhere(page):
+    """The page exists, and so does the #part it points to."""
+    p = Links()
+    p.feed(text(page))
+    for url in (u for u in p.found if not re.match(r"[a-z]+:|//|/api/", u)):
+        path, _, part = url.partition("#")
+        path = path.split("?")[0].lstrip("/")
+        target = path or ("index.html" if url.startswith("/") else page)
+        assert (SITE / target).is_file(), url
+        if part:
+            assert f'id="{part}"' in text(target), url

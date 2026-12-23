@@ -178,7 +178,7 @@ def read_key(key: str, public_hex: str | None = None) -> dict | None:
 
 
 REVOKED = ("This key no longer works: it was refunded, or the person who sent it took it back. "
-           "Your photos and everything you've organized are still here.")
+           "Your photos and every name, story and date you've added are still here.")
 
 
 def _revoked() -> set:
@@ -270,9 +270,9 @@ def status() -> dict:
     elif info and not info["revoked"]:
         level, why = "licensed", f"Hand-Down Drive {str(info['tier']).title()} key for {info['email']}."
     elif mode == "auto" and not required:
-        level, why = "admin", "Everything is unlocked: product keys aren't on sale yet."
+        level, why = "admin", "Everything is unlocked: this version works without a product key."
     else:
-        level, why = "viewer", "Viewer: browse, search and play for free. Organizing needs a product key."
+        level, why = "viewer", "You're using the free Viewer. You need a key to add or change things."
     lib = _drive_library()
     on_drive = bool(key) and drive_key() == key
     # what to ask when the app opens: for a key, or whether to keep this computer's key on the drive too.
@@ -301,7 +301,8 @@ def allowed(path: str, body: dict | None = None) -> bool:
     return status()["unlocked"]
 
 
-NEEDED = "Organizing needs a product key. Looking, searching and playing stay free."
+NEEDED = ("You need a product key to add or change things. Without one you can still look through your photos, "
+          "search them, play home videos and copy the drive.")
 
 
 # ---- changes from the page ----

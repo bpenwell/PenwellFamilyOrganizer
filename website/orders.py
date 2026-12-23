@@ -134,7 +134,8 @@ def print_order(o):
             print(f"  sent {day(o.get('shipped_at'))} with {o.get('carrier')}, tracking {o['tracking']}"
                   + (f", drive serial {o['drive_serial']}" if o.get("drive_serial") else ""))
         elif waiting(o):
-            print(f"  leave by {ship_by(o)}")
+            print("  DON'T SEND IT YET: the buyer disputes the payment. Look at it in Stripe first." if o.get("held")
+                  else f"  leave by {ship_by(o)}")
 
 
 def print_user(u):
@@ -409,6 +410,8 @@ one or refund you, whichever you prefer.
 
 Order {order['id']}
 """)
+    if order.get("held"):
+        print("Careful: the buyer disputes this payment. Only go on if you've settled it in Stripe or it has already left.")
     if not ask([f"mark order {order['id']} as sent" + (f", drive serial {serial}" if serial else "")], [mail]):
         return
     order.update(ship_status="shipped", carrier=name, tracking=tracking, shipped_at=int(time.time()),
@@ -584,7 +587,7 @@ def run(a):
         todo = sorted((o for o in all_orders(data) if waiting(o)), key=ship_by)
         for o in todo:
             late = " LATE: send the delay notice or refund" if ship_by(o) < dt.date.today() else ""
-            print(f"Leave by {ship_by(o)}{late}")
+            print("On hold" if o.get("held") else f"Leave by {ship_by(o)}{late}")
             print_order(o)
             print()
         print(f"{len(todo)} to ship" if todo else "Nothing to ship.")

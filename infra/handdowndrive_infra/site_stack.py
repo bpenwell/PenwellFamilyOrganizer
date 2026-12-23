@@ -42,7 +42,9 @@ from constructs import Construct
 WEBSITE = Path(__file__).resolve().parents[2] / "website"
 LOCAL_ONLY_PAGES = ["mock-checkout.html", "dev-inbox.html"]
 # pages search engines should list (the rest are for buyers, or are errors)
-PUBLIC_PAGES = ["", "contact.html", "privacy.html", "terms.html", "refunds.html"]
+GUIDES = ["guide-parents-photos.html", "guide-label-scanned-photos.html", "guide-copy-photos-with-names.html",
+          "guide-picasa-alternative-windows.html"]
+PUBLIC_PAGES = ["", *GUIDES, "contact.html", "privacy.html", "terms.html", "refunds.html"]
 # CloudFront waits up to 60 s for the function (its most without a quota raise); the function gets a little more
 ORIGIN_READ_TIMEOUT = 60
 API_TIMEOUT = 70
