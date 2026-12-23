@@ -104,13 +104,20 @@ It works for 7 days and is only for you. If you didn't ask for it, ignore this e
 """)
 
 
-def refunded(s, tier, drive=None):
+def refunded(s, tier, drive=None, link=None, family_keys=0):
+    """`link`: they have another key that still works (someone who paid twice
+    and got one payment back), with `family_keys` to give away."""
     what = " and ".join(x for x in (f"Hand-Down Drive {tier['name']}" if tier else "",
                                     f"the {drive['name']}" if drive else "") if x)
     keys = ("\nThe key from that order no longer works"
             + (", and neither do the family keys that came with it" if tier["invites"] else "") + ".\n"
             "You can still look through your photos, search and play videos free, and nothing on your drive\n"
             "changes: the names, stories, tags and fixes you made stay.\n") if tier else ""
+    if tier and link:
+        keys = ("\nThe key from that order no longer works. You have another key that does. If the app says yours stopped,\n"
+                f"copy the working one from your keys page and paste it in:\n{_keys_page(s, link)}\n"
+                + (f"You can still give {family_keys} family keys.\n" if family_keys else
+                   "The family keys that came with that order no longer work.\n" if tier["invites"] else ""))
     if drive:
         keys += ("\nSending the drive back? Copy your photos off it first: we wipe every drive that comes back.\n")
     return (f"Your {what} refund".replace("Your the ", "Your "), f"""Your payment for {what} was refunded in full.

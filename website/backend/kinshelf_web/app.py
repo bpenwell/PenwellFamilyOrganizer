@@ -195,7 +195,7 @@ class App:
                "keys": [{k: lic.get(k) for k in ("id", "key", "tier", "issued", "revoked")}
                         for lic in user.get("licences", [])]}
         owner = user if user["role"] == "owner" else self.store.get_user(user.get("owner", ""))
-        if owner:
+        if owner and owner.get("tier"):   # no plan left after a full refund
             t = next((t for t in self.s.tiers["tiers"] if t["id"] == owner.get("tier")), None)
             out["plan"] = {"tier": owner.get("tier"), "name": t["name"] if t else owner.get("tier"),
                            "owner": owner["email"], "pcs": t.get("pcs", 2) if t else 2}
@@ -219,7 +219,7 @@ class App:
                 "tiers": [{k: t[k] for k in ("id", "name", "price_cents", "list_price_cents", "invites", "seats",
                                               "pcs", "blurb", "features", "featured") if k in t}
                           for t in self.s.tiers["tiers"]],
-                "drives": self.s.tiers.get("drives")}
+                "drives": {k: v for k, v in (self.s.tiers.get("drives") or {}).items() if k != "note"}}   # the note is for us
 
     def site_config(self, req):
         return self.analytics.browser_config()
@@ -245,7 +245,7 @@ class App:
             raise ApiError(409, f"The {drive['name']} is sold out right now. Nothing was charged.")
         if drive and not tier and self.s.tiers["drives"].get("needs_key"):
             raise ApiError(400, "Every drive comes with a key. Pick Personal or Family.")
-        email = auth.buyer_email(body.get("email"))
+        email = auth.careful_email(body.get("email"))
         oid = new_order_id()
         try:
             out = self.pay.checkout(oid, tier, email, self.s.site_url, drive=drive)
@@ -491,7 +491,10 @@ class App:
                 elif name == "dont_ship":
                     self._tell_shipper(*emails.drive_dont_ship(self.s, drive, order))
                 elif name == "refunded":
-                    self.mail.send(order["email"], *emails.refunded(self.s, tier, drive))
+                    user = self.store.get_user(order["email"]) or {}
+                    works = tier and any(not x.get("revoked") for x in user.get("licences", []))   # paid twice, say
+                    self.mail.send(order["email"], *emails.refunded(
+                        self.s, tier, drive, link=self._link(user) if works else None, family_keys=user.get("invites_allowed", 0)))
             except Exception as e:
                 failed = e
                 print(f"order {order['id']}: the {name} email wasn't sent: {type(e).__name__}: {e}", flush=True)
@@ -560,7 +563,7 @@ class App:
 
     def invite(self, req):
         owner = self._owner(req)
-        email = auth.normalize_email(req.json().get("email"))
+        email = auth.careful_email(req.json().get("email"), "Their key goes to this address.")
         if email == owner["email"] or email in owner.get("members", []):
             raise ApiError(409, "That person already has a key from you")
         if len(owner.get("members", [])) >= owner.get("invites_allowed", 0):
@@ -704,7 +707,7 @@ class App:
         lists = waitlist.open_lists(self.s)
         if platform not in lists:
             raise ApiError(400, "Pick " + ", ".join(lists.values()))
-        email = auth.normalize_email(body.get("email"))
+        email = auth.careful_email(body.get("email"), "Our one email goes to this address.")
         if body.get("consent") is not True:
             raise ApiError(400, "Tick the box so we may email you when it's ready")
         if not self.waitlist_limit.allow(waitlist.client_ip(req.headers)):
