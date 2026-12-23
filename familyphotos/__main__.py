@@ -49,13 +49,16 @@ def _setup_logging() -> None:
 
 
 def _already_running(port: int) -> bool:
-    """If Hand-Down Drive is already open, bring its window forward instead of starting a second copy."""
+    """If Hand-Down Drive is already open, bring its window forward instead of starting a second copy.
+
+    A free port refuses at once. A copy that is still starting, or a busy computer, can take seconds to answer:
+    giving up on it early would open a second copy on the same library."""
     import urllib.request
 
     try:
         req = urllib.request.Request(f"http://127.0.0.1:{port}/api/focus", data=b"{}",
                                      headers={"X-Family-Photos": "1", "Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=2) as r:
+        with urllib.request.urlopen(req, timeout=15) as r:
             return r.headers.get("Server", "").startswith("FamilyPhotos")
     except Exception:
         return False

@@ -164,6 +164,7 @@ jobs:
       !cancelled() && needs.windows.result == 'success'
       && (needs.sign.result == 'success' || needs.sign.result == 'skipped')
     runs-on: windows-latest
+    timeout-minutes: 30   # takes about 3; a stuck window must not hold the checks for hours
     steps:
       - uses: actions/checkout@v4
         with:
@@ -211,7 +212,11 @@ jobs:
           if ($p.HasExited) { throw "the app quit on its own" }
           if ($log -match "no desktop window|desktop window failed") { throw "the desktop window didn't open" }
           # a second launch must hand over to the running copy and exit
-          $q = Start-Process -FilePath "dist/HandDownDrive.exe" -ArgumentList "--port","8797" -PassThru -Wait
+          $q = Start-Process -FilePath "dist/HandDownDrive.exe" -ArgumentList "--port","8797" -PassThru
+          if (-not $q.WaitForExit(90000)) {
+            Get-Content "$env:FAMILYPHOTOS_DATA\family-photos.log" -Raw
+            throw "a second launch kept running instead of handing over to the open copy"
+          }
           Write-Output "second launch exited with $($q.ExitCode)"
           Stop-Process -Id $p.Id -Force
       - name: Smoke test an in-app update (download, swap, restart)
