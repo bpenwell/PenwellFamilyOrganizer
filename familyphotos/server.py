@@ -90,6 +90,7 @@ class ApiError(Exception):
 STATE = AppState()
 # shop links from a drive someone was given say so (licensing.shop_link)
 licensing.handed_down = lambda: bool(STATE.lib and STATE.lib.info.get("cloned_from"))
+licensing.open_library = lambda: STATE.lib  # its drive can carry the product key
 
 
 def drive_gone(lib: Library) -> bool:
@@ -1655,6 +1656,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if path == "/api/licence/key":
                     return self._json(licensing.save_key(str(body.get("key") or "")))
+                if path == "/api/licence/drive":
+                    return self._json(licensing.keep_on_drive())
                 if path == "/api/licence/remove":
                     return self._json(licensing.remove_key())
                 if path == "/api/licence/override":

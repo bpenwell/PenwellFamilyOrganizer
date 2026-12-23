@@ -81,8 +81,8 @@ card `4242 4242 4242 4242`:
 
 One pull request:
 
-* `familyphotos/licensing.py`: `PUBLIC_KEY_HEX = "<64 characters from step 3>"` and
-  `SITE_URL = "https://handdowndrive.com"` (no `/` at the end).
+* `familyphotos/licensing.py`: `KEYS_REQUIRED = True`. The public key and the site address are already in it: the app takes and
+  checks keys today, and locks nothing without one.
 * `changes/keys-on-sale.md`: `minor` on the first line, then in everyday words: looking, searching and playing stay
   free; organizing now needs a product key; nothing on the drive changes; where to paste it (Manage › More tools ›
   Product key). People who organized for free until now read this first, so say it plainly.
@@ -132,7 +132,7 @@ Merge the pull request from step 5. GitHub builds it and publishes the release (
 *Check:* the release has exactly one `HandDownDrive.exe`; the download link on the site gets it; on a computer with the old
 version, App updates offers it and it opens as the Viewer; paste your key and organize something.
 
-*Undo:* a release can't be taken back from computers that have it. Put `PUBLIC_KEY_HEX = ""` back with a new `changes/` file
+*Undo:* a release can't be taken back from computers that have it. Put `KEYS_REQUIRED = False` back with a new `changes/` file
 and merge: that release unlocks everything for everyone again, and saved keys are kept for later.
 
 ### 9. Tell people

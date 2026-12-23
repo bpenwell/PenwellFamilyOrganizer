@@ -1029,6 +1029,7 @@ function showLibrary() {
   applyTheme();
   renderView();
   jobsPill();  // the bottom bar follows running jobs from the start, not only after a tab is pressed
+  if (typeof window.askForKey === 'function') window.askForKey();
 }
 
 function openTab(k) {

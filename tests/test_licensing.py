@@ -21,10 +21,12 @@ CLAIMS = {"id": "k7m2q9xd4b", "tier": "family", "email": "ann@example.com", "rol
 @pytest.fixture()
 def data(tmp_path, monkeypatch):
     monkeypatch.setenv("FAMILYPHOTOS_DATA", str(tmp_path / "appdata"))
-    for k in ("KINSHELF_LICENCE_PUBLIC_KEY", "KINSHELF_SITE_URL", "KINSHELF_LICENCE_OVERRIDE"):
+    for k in ("KINSHELF_LICENCE_PUBLIC_KEY", "KINSHELF_SITE_URL", "KINSHELF_LICENCE_OVERRIDE", "KINSHELF_KEYS_REQUIRED"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(licensing, "PUBLIC_KEY_HEX", "")
     monkeypatch.setattr(licensing, "SITE_URL", "")
+    from familyphotos import server as srv_mod
+    monkeypatch.setattr(srv_mod.STATE, "lib", None)  # a drive another test left open could carry a key
     return tmp_path
 
 
@@ -195,6 +197,103 @@ def test_key_saved_before_keys_go_on_sale(data):
     assert st["level"] == "admin" and st["has_key"] and "checked once" in st["key_problem"]
 
 
+class Drive:
+    """As much of an open library as keys need; a new one is the drive opened again."""
+
+    def __init__(self, d, **info):
+        self.lib_dir, self.info = str(d), info
+
+
+@pytest.fixture()
+def drive(on_sale, monkeypatch):
+    folder = on_sale / "_PhotoLibrary"
+    folder.mkdir()
+
+    def plug(**info):
+        lib = Drive(folder, **info)
+        monkeypatch.setattr(licensing, "open_library", lambda: lib)
+        return folder / licensing.DRIVE_FILE
+
+    return plug
+
+
+def other_computer():
+    paths.save_settings({})
+
+
+def test_key_travels_with_the_drive(drive):
+    f = drive()
+    assert licensing.status()["ask"] == "key"
+    st = licensing.save_key(key())
+    assert st["key_on_drive"] and st["ask"] is None and json.loads(f.read_text())["key"] == key()
+    other_computer()
+    drive()  # unplugged and plugged into another computer
+    st = licensing.status()
+    assert st["level"] == "licensed" and st["key_on_drive"] and licensing.allowed("/api/tags")
+    # a key that stopped working here doesn't hide the drive's good one
+    paths.save_settings({"licence_key": key(id="dead000001"), "licence_revoked": {"ids": ["dead000001"], "checked": 1}})
+    assert licensing.status()["key"]["id"] == CLAIMS["id"]
+    assert licensing.remove_key()["level"] == "viewer" and not f.exists()
+    drive()
+    assert not licensing.status()["has_key"]
+
+
+def test_a_key_from_before_is_offered_to_the_drive(drive):
+    paths.save_settings({"licence_key": key()})
+    f = drive()
+    assert licensing.status()["ask"] == "drive" and not f.exists()  # never put there without asking
+    st = licensing.keep_on_drive()
+    assert st["ask"] is None and st["key_on_drive"] and f.exists()
+
+
+def test_drives_that_are_never_asked_about(drive):
+    drive(cloned_from="x")
+    licensing_handed, licensing.handed_down = licensing.handed_down, lambda: True
+    try:
+        assert licensing.status()["ask"] is None
+    finally:
+        licensing.handed_down = licensing_handed
+    f = drive(stored_on="computer")
+    st = licensing.save_key(key())
+    assert st["level"] == "licensed" and not st["drive_open"] and not f.exists()
+
+
+def test_a_drive_that_cannot_keep_the_key(drive):
+    f = drive()
+    f.mkdir()  # nothing can be written over it
+    st = licensing.save_key(key())
+    assert st["level"] == "licensed" and not st["key_on_drive"] and st["ask"] == "drive"
+    with pytest.raises(ValueError, match="couldn't be saved on the drive"):
+        licensing.keep_on_drive()
+
+
+def test_a_damaged_key_file_is_no_key(drive):
+    for text in ("", "[]", "{", '{"key": 5}'):
+        drive().write_text(text)
+        assert licensing.status()["level"] == "viewer"
+
+
+def test_keys_work_before_they_are_needed(drive, monkeypatch):
+    monkeypatch.setenv("KINSHELF_KEYS_REQUIRED", "0")
+    monkeypatch.setenv("KINSHELF_SITE_URL", "https://site.invalid")
+    drive()
+    st = licensing.status()
+    assert st["level"] == "admin" and st["ask"] == "key" and st["buy_url"] is None and licensing.allowed("/api/tags")
+    with pytest.raises(ValueError):
+        licensing.save_key(site_licence.make_key("33" * 32, CLAIMS))
+    assert licensing.save_key(key())["level"] == "licensed"
+    paths.save_settings({**paths.settings(), "licence_revoked": {"ids": [CLAIMS["id"]], "checked": 1}})
+    st = licensing.status()
+    assert st["level"] == "admin" and "no longer works" in st["key_problem"]
+
+
+def test_released_app_checks_keys_and_locks_nothing_yet(monkeypatch, tmp_path):
+    monkeypatch.setenv("FAMILYPHOTOS_DATA", str(tmp_path / "appdata"))
+    monkeypatch.setattr(licensing.sys, "frozen", True, raising=False)
+    st = licensing.status()
+    assert st["unlocked"] and st["level"] == "admin" and not st["keys_on_sale"] and len(licensing.public_key()) == 64
+
+
 # ---- over HTTP ----
 @pytest.fixture()
 def server(data):
@@ -311,6 +410,7 @@ def test_ui_viewer_buys_and_unlocks(page, monkeypatch):
     monkeypatch.setenv("KINSHELF_LICENCE_PUBLIC_KEY", PUBLIC)
     monkeypatch.setenv("KINSHELF_SITE_URL", "http://127.0.0.1:9")  # nothing there: offline
     page.reload()
+    page.click(".modal.licence-ask button:has-text('Not now')")  # asked once when the app opens
     page.wait_for_selector(".viewer-note a[href$='/?ref=app#pricing']")
     page.click(".place-card[data-place=events]")  # looks for mixed-up events by itself: that's not organizing
     page.wait_for_selector("button:has-text('Name it')")
@@ -335,13 +435,50 @@ def test_ui_viewer_buys_and_unlocks(page, monkeypatch):
     page.click(".tool-card[data-tool=licence]")
     page.wait_for_selector(".licence-licensed")
     assert not page.locator(".licence-admin").count()
-    page.click("button:has-text('Remove key from this computer')")
+    page.click("button:has-text('Remove key')")
     page.click(".modal button:has-text('Keep it')")
     assert licensing.status()["level"] == "licensed"
-    page.click("button:has-text('Remove key from this computer')")
+    page.click("button:has-text('Remove key')")
     page.click(".modal button:has-text('Remove key')")
     page.wait_for_selector(".licence-viewer")
     assert not page.errors
+
+
+def test_ui_asks_for_the_key_once(page, monkeypatch, tmp_path):
+    """Before keys are needed: the app asks when it opens, nothing is locked, and the drive remembers the key."""
+    monkeypatch.setenv("KINSHELF_LICENCE_PUBLIC_KEY", PUBLIC)
+    monkeypatch.setenv("KINSHELF_KEYS_REQUIRED", "0")
+    page.reload()
+    dlg = page.locator(".modal.licence-ask")
+    dlg.locator("text=Everything works without one for now").wait_for()
+    dlg.locator("button:has-text('Not now')").click()
+    dlg.wait_for(state="detached")
+    page.reload()
+    dlg.locator("textarea").fill(key())
+    dlg.locator("button:has-text('Save key')").click()
+    dlg.wait_for(state="detached")
+    kept = list((tmp_path / "drive").rglob(licensing.DRIVE_FILE))
+    assert len(kept) == 1
+    other_computer()
+    page.reload()
+    page.wait_for_function("LIC.status && LIC.status.level === 'licensed'")
+    page.wait_for_timeout(500)
+    assert not dlg.count()
+    kept[0].unlink()  # a key only this computer has: offered to the drive
+    paths.save_settings({"licence_key": key()})
+    from familyphotos import server as srv_mod
+    srv_mod.STATE.lib.product_key = None
+    page.reload()
+    dlg.locator("button:has-text('Keep it on the drive')").click()
+    dlg.wait_for(state="detached")
+    assert kept[0].exists()
+    licensing.remove_key()
+    page.reload()
+    dlg.locator("button:has-text('ask again')").click()
+    page.reload()
+    page.wait_for_selector(".tool-card")
+    page.wait_for_timeout(500)
+    assert not dlg.count() and not page.errors
 
 
 def test_ui_manage_never_scrolls_sideways(page):

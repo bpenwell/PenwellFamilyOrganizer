@@ -83,9 +83,14 @@ in SSM: `/handdowndrive/licence-signing-key`, `/handdowndrive/session-key`, the 
 
 ## The app side (`familyphotos/licensing.py`)
 
-* **Where the key lives:** `settings.json` in the app data folder (`%LOCALAPPDATA%\FamilyPhotos`), never
-  on the drive. Copying the drive for family hands down the photos, not the buyer's key; each family member
-  enters their own (Family plan) or uses the free Viewer.
+* **Where the key lives:** `settings.json` in the app data folder (`%LOCALAPPDATA%\FamilyPhotos`) and
+  `_PhotoLibrary/product-key.json` on the open drive, so it's entered once and known wherever the drive goes. The
+  computer's key counts first, the drive's when that one is missing or no longer works. Hand down a copy leaves the
+  file out: a copy carries the photos, not the buyer's key; each family member enters their own (Family plan) or
+  uses the free Viewer.
+* **When the app opens** (`ask` in the status, `askForKey` in `web/licence.js`): a drive without a working key asks
+  for one, once each time the app opens, with "Not now" and "Don't ask again". If only this computer has a key, it
+  offers to keep it on the drive too. A copy someone was given is never asked.
 * **Check:** `read_key` verifies the signature with `PUBLIC_KEY_HEX` (the `cryptography` package, already a
   dependency for hidden photos). `clean_key` finds the key in whatever was pasted: line breaks, `> ` quote marks,
   invisible characters and the rest of the email don't matter. A bad or taken-back key never replaces a saved one.
@@ -95,7 +100,8 @@ in SSM: `/handdowndrive/licence-signing-key`, `/handdowndrive/session-key`, the 
 * **Levels** (`GET /api/licence`): `admin` (override), `licensed` (genuine, not revoked key), `viewer`.
 * **Page:** Manage › More tools › Product key (`web/licence.js`): the level, the key's plan and email,
   paste/replace/remove, links to buy and to the keys page once `SITE_URL` is set, and, until keys are on sale, the admin override.
-* **App endpoints:** `GET /api/licence`; `POST /api/licence/key {key}`, `/api/licence/remove`,
+* **App endpoints:** `GET /api/licence`; `POST /api/licence/key {key}`, `/api/licence/drive` (keep it on the drive too),
+  `/api/licence/remove`,
   `/api/licence/override {mode: auto|off}`, `/api/licence/refresh`.
 
 ## Admin override
@@ -104,7 +110,7 @@ So the app works today, before the website sells anything, with everything unloc
 
 | Mode | Where it's set | Effect |
 | --- | --- | --- |
-| `auto` (default) | nothing set, or Manage › Product key, or `settings.json` `licence_override` | everything unlocked **while the app has no public key built in**; once a release carries one, `auto` unlocks nothing |
+| `auto` (default) | nothing set, or Manage › Product key, or `settings.json` `licence_override` | everything unlocked **while `KEYS_REQUIRED` is `False`**; once a release sets it, `auto` unlocks nothing |
 | `off` | the same places, or `KINSHELF_LICENCE_OVERRIDE=off` | the real thing: Viewer unless there's a key. Use it to see what a family without a key sees |
 | `on` | `KINSHELF_LICENCE_OVERRIDE=on`, **from source only** | everything unlocked always; ignored by the released exe |
 
@@ -118,10 +124,10 @@ After launch, Ben unlocks his own copies with a real key: buy one, or sign one w
 ## Going live (app)
 
 1. `python website/make_licence_key.py` once; store the private key in SSM (see `infra/README.md`) and offline.
-2. Paste the public key into `familyphotos/licensing.py` `PUBLIC_KEY_HEX` and the site address into
-   `SITE_URL`. Check it matches `GET <site>/api/licences/public-key`.
+2. `PUBLIC_KEY_HEX` and `SITE_URL` in `familyphotos/licensing.py` are filled in (keys can be entered and are
+   checked, nothing is locked). Check the public key matches `GET <site>/api/licences/public-key`.
 3. Sign a key for yourself (`website/issue_key.py`) or buy one, and enter it in the new build before release.
-4. Release. From that version on, computers without a key are in the Viewer.
+4. Set `KEYS_REQUIRED = True` and release. From that version on, computers without a key are in the Viewer.
 
 To try the whole loop before then, run from source against the local test site:
 `KINSHELF_LICENCE_PUBLIC_KEY=<public key printed for website/.local/licence-signing-key.txt>`
