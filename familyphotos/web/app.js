@@ -655,7 +655,7 @@ async function scanDialog(d, rescan = false) {
     h('p', { class: 'muted' }, 'Your photos and videos are only read. They are never moved, renamed or changed.'),
     rescan ? null : [
       h('label', {}, 'Library name'), nameIn,
-      h('label', {}, 'Where should names, tags and previews be kept?'),
+      h('label', {}, 'Where should names, tags and thumbnails be kept?'),
       h('label', { style: { fontWeight: 400 } }, onDrive, ' On this drive (best for most families, because they go where the drive goes)'),
       h('label', { style: { fontWeight: 400 } }, onPc, ' On this computer only (nothing is added to the drive)'),
     ],
@@ -758,8 +758,8 @@ function jobCounts(j) {
 }
 // the ⓘ beside a task that starts by itself: what it is for, and that the photos stay as they are
 const JOB_TIPS = {
-  tiles: 'These are the small pictures you see while you scroll. Each is made once and kept on this computer, so your photos show up quickly. Your photos don\'t change.',
-  posters: 'This is the still picture you see for each video before you play it. Your videos don\'t change.',
+  tiles: 'Thumbnails are the small pictures you see while you scroll. Each is made once and kept on this computer, so your photos show up quickly. Your photos don\'t change.',
+  posters: 'A thumbnail is the small still picture you see for a video before you play it. Your videos don\'t change.',
   looks: 'Compares your photos to find ones that look nearly the same. You\'ll find them in Manage › Duplicates. Nothing is deleted unless you say so.',
   sharpness: 'Finds photos that came out blurry. You\'ll find them in Manage › Blurry photos. Nothing is deleted unless you say so.',
   bestshot: 'When several photos look alike, it works out which one came out best, to help you pick. Nothing is deleted unless you say so.',
@@ -2960,7 +2960,7 @@ function libraryPanel() {
   return h('div', {},
     h('div', { class: 'panel' }, h('table', { class: 'list' },
       stat('Drive', `${S.drive ? S.drive.label || '' : ''} ${S.drive ? '(' + S.drive.letter + ')' : ''}`),
-      stat('Tags and previews kept', S.lib.stored_on === 'computer' ? 'On this computer (nothing on the drive is changed)' : 'On the drive, with your photos'),
+      stat('Tags and thumbnails kept', S.lib.stored_on === 'computer' ? 'On this computer (nothing on the drive is changed)' : 'On the drive, with your photos'),
       stat('Photos', (s.photos || 0).toLocaleString()), stat('Videos', (s.videos || 0).toLocaleString()),
       s.documents ? stat('Documents', s.documents.toLocaleString()) : null, stat('Stories', (s.stories || 0).toLocaleString()),
       stat('Total size', fmtBytes(s.bytes)), stat('Years', s.first_year ? `${s.first_year} – ${s.last_year}` : '—'),
@@ -2980,9 +2980,9 @@ function scanPanel() {
 
 function videoPanel() {
   const p = S.posters;
-  const line = !p ? 'Video previews are made when the app looks for new photos.'
-    : p.state === 'no-ffmpeg' ? 'This copy of the app can\'t make video previews.'
-      : p.state === 'working' ? `Making previews for older videos: ${p.done.toLocaleString()} of ${p.total.toLocaleString()} done.`
+  const line = !p ? 'Video thumbnails are made when the app looks for new photos.'
+    : p.state === 'no-ffmpeg' ? 'This copy of the app can\'t make video thumbnails.'
+      : p.state === 'working' ? `Making video thumbnails: ${p.done.toLocaleString()} of ${p.total.toLocaleString()} done.`
         : `${plural(p.done || 0, 'preview')} made${p.failed ? `, ${plural(p.failed, 'video')} couldn't be read` : ''}. New videos get one by themselves.`;
   return h('div', { class: 'panel' }, h('p', {}, line),
     p && p.state === 'working' && p.total ? h('div', { class: 'bar' }, h('i', { style: { width: `${Math.round(100 * p.done / p.total)}%` } })) : null,
@@ -3029,7 +3029,7 @@ const TOOLS = [
     (m) => m.transcribe || '', panelOf('transcribePanel'), () => typeof window.transcribePanel === 'function'],
   ['more', 'jobs', '≡', 'Activity', 'See what the app is working on, pause it, or make it go slower or faster.',
     (m) => m.jobs || '', panelOf('jobsPanel', 'panel jobs'), () => typeof window.jobsPanel === 'function'],
-  ['more', 'videos', '▶', 'Video previews', 'The still picture you see for each video before you play it.',
+  ['more', 'videos', '▶', 'Video thumbnails', 'The small still picture you see for each video before you play it.',
     () => !S.posters ? '' : S.posters.state === 'working' ? `${S.posters.done.toLocaleString()} of ${S.posters.total.toLocaleString()} made` : S.posters.state === 'no-ffmpeg' ? 'Not available' : 'Up to date', plain(videoPanel)],
   ['more', 'tidy', '✎', 'Tidy older AI tags', 'Tidies tags that earlier versions of AI tags added. Your own tags stay as they are.', () => '', plain(cleanupPanel)],
   ['more', 'library', 'ℹ', 'Library details', 'How many photos you have, how much room they take, and when the app last looked for new ones.', () => fmtBytes(S.lib.stats.bytes), plain(libraryPanel)],

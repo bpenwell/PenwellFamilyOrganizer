@@ -58,7 +58,7 @@ Write one sentence that works for both of these people. If it only works for one
 | save the date in the file | write to the file, metadata |
 | put back, undo | restore, revert |
 | task | job, process, run |
-| small pictures (the ones you scroll through) | grid previews, thumbnails, tiles |
+| photo thumbnails, video thumbnails (the small pictures you scroll through) | grid previews, tiles |
 | a second copy | clone, backup of the library |
 | product key, or key | licence, activation |
 | free version | Viewer, trial |
@@ -90,7 +90,7 @@ Write one sentence that works for both of these people. If it only works for one
 
 ## Tasks in Activity
 
-A task's name says what the app is doing, starting with an -ing word: "Getting small pictures ready", "Looking for blurry photos". A task that starts by itself has an ⓘ (`JOB_TIPS` in `app.js`): what it is for, and that the photos stay as they are.
+A task's name says what the app is doing, starting with an -ing word: "Making photo thumbnails", "Looking for blurry photos". A task that starts by itself has an ⓘ (`JOB_TIPS` in `app.js`): what it is for, and that the photos stay as they are.
 
 ## Before you ship a line
 

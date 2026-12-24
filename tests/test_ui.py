@@ -358,11 +358,11 @@ def test_activity_explains_the_tasks_it_starts_by_itself(page):
     import threading
     from familyphotos import jobs
 
-    ctl = jobs.register(jobs.Job("tiles", "Getting small pictures ready", stop=threading.Event()))
+    ctl = jobs.register(jobs.Job("tiles", "Making photo thumbnails", stop=threading.Event()))
     ctl.state, ctl.total, ctl.done = "working", 10, 3
     try:
         page.evaluate("openJobs()")
-        row = page.locator(".modal .job", has_text="Getting small pictures ready")
+        row = page.locator(".modal .job", has_text="Making photo thumbnails")
         row.locator(".info-tip").click()
         page.wait_for_timeout(2600)  # the list is redrawn every 2 seconds
         assert row.locator(".info-tip.show").count() == 1

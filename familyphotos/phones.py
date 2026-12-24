@@ -937,7 +937,7 @@ class Settling:
     """What happens to photos once they're saved (server._settle), for the page and the bottom bar: `step` is
     "" (waiting for its turn), "reading" (dates and previews) or "sorting" (into the family's folders)."""
 
-    NOTES = {"": "adding them to your library", "reading": "reading dates and making previews", "sorting": "sorting them into your folders"}
+    NOTES = {"": "adding them to your library", "reading": "reading dates and making thumbnails", "sorting": "sorting them into your folders"}
 
     def __init__(self):
         self.step = ""

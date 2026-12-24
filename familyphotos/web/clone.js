@@ -143,7 +143,7 @@ const cloneFat = (n) => `This drive can't hold files over 4 GB, so ${plural(n, '
 
 function cloneIntro() {
   return h('div', { class: 'clone-intro' },
-    h('h2', {}, 'Hand down a copy', infoTip('The copy holds the photos, videos and documents in your library, in the same folders, every tag, person, event and story, the previews, and the app. Your drive is only read. Pause or stop any time; starting again with the same drive picks up where it left off.')),
+    h('h2', {}, 'Hand down a copy', infoTip('The copy holds the photos, videos and documents in your library, in the same folders, every tag, person, event and story, the thumbnails, and the app. Your drive is only read. Pause or stop any time; starting again with the same drive picks up where it left off.')),
     h('p', { class: 'muted' }, 'Make a copy of your library for someone in the family. They plug it in, double-click Hand-Down Drive, and see everything you\'ve named and tagged. Looking, searching and playing need no key or account.'));
 }
 

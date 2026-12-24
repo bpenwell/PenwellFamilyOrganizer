@@ -92,7 +92,7 @@ function phBar(pct, still) {
 function phSettling(s) {
   const n = s && s.total ? `: ${Math.min(s.done, s.total).toLocaleString()} of ${s.total.toLocaleString()}` : '';
   return { pct: s && s.total ? Math.min(100, (s.done / s.total) * 100) : null,
-    line: s && s.step === 'reading' ? `Reading dates and making previews${n}` : s && s.step === 'sorting' ? `Sorting them into your folders${n}` : 'Getting ready to read them…' };
+    line: s && s.step === 'reading' ? `Reading dates and making thumbnails${n}` : s && s.step === 'sorting' ? `Sorting them into your folders${n}` : 'Getting ready to read them…' };
 }
 const phNumbers = (pct, done, total, eta) => [`${Math.round(pct)}%`, total ? `${fmtBytes(done)} of ${fmtBytes(total)}` : '', eta].filter(Boolean).join(' · ');
 

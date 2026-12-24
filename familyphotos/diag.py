@@ -103,8 +103,8 @@ def _where(tid: int | None) -> list[str]:
 def _job_name(stack: list[str]) -> str:
     for line in reversed(stack):
         for mod, label in (("faces.py", "Face finding"), ("scanner.py", "Scan"), ("dupes.py", "Duplicates / delete"),
-                           ("blur.py", "Blur check"), ("posters.py", "Video previews"), ("transcribe.py", "Speech to text"),
-                           ("claude_tags.py", "AI tags import"), ("thumbcache.py", "Previews"),
+                           ("blur.py", "Blur check"), ("posters.py", "Video thumbnails"), ("transcribe.py", "Speech to text"),
+                           ("claude_tags.py", "AI tags import"), ("thumbcache.py", "Photo thumbnails"),
                            ("server.py", "Your change in the app")):
             if f"familyphotos/{mod}" in line:
                 return label
