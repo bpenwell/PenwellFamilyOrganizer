@@ -54,9 +54,28 @@ def _button(url, words):
         "border-collapse:separate", 'class="btn"')
 
 
+def _windows_box(s):
+    """The blue warning Windows shows for new programs, with a drawing of each click."""
+    def picture(n, alt):
+        return (f'<img src="{escape(s.site_url)}/assets/email/windows-{n}.png" width="400" alt="{escape(alt)}" '
+                f'style="display:block;width:100%;max-width:400px;height:auto;border:0;font-size:14px;line-height:20px;color:{SOFT}">')
+
+    return _table(
+        f'<tr><td style="padding:16px 18px 18px;background-color:{MILK};border:1px solid {LINE};border-radius:10px;font-family:{SANS};'
+        f'font-size:15px;line-height:22px;color:{WALNUT}"><b>If Windows shows a blue box</b><br>It says "Windows protected your PC". '
+        'It does that for new programs.'
+        '<div style="padding:12px 0 8px">Click <b>More info</b>.</div>'
+        + picture(1, "Drawing of the blue Windows box: More info is the underlined link below the message.")
+        + '<div style="padding:14px 0 8px">Then click <b>Run anyway</b>.</div>'
+        + picture(2, "Drawing of the same box after that click: Run anyway is a button at the bottom.")
+        + f'<div style="padding-top:12px;font-size:14px;line-height:21px;color:{SOFT}">Only do this for the file from this email.</div>'
+        "</td></tr>", "border-collapse:separate;margin:0 0 22px")
+
+
 def _steps(steps):
-    """[(what to do, how)], the first in bold on a line of its own. No numbers: they read as something to look for."""
-    return "".join(f'<p style="margin:0 0 18px"><b style="font-size:17px">{escape(head)}</b><br>{how}</p>' for head, how in steps)
+    """[(what to do, how, a box to go under it)], the first in bold on a line of its own. No numbers: they read as something to look for."""
+    return "".join(f'<p style="margin:0 0 18px"><b style="font-size:17px">{escape(head)}</b><br>{how}</p>{"".join(box)}'
+                   for head, how, *box in steps)
 
 
 def _use_the_key(s, email):
@@ -76,9 +95,7 @@ def _use_the_key(s, email):
                 [("When the paid version comes out", "Open Hand-Down Drive and click <b>Update and restart</b>."), *unlock])
     return ("Download for Windows", "Free download. Already have it? Just open it.",
             [("Open Hand-Down Drive on your Windows computer",
-              "Put the download on your photo drive and double-click it."
-              f'<br><span style="font-size:14px;line-height:21px;color:{SOFT}">If Windows says "Windows protected your PC", click '
-              "<b>More info</b>, then <b>Run anyway</b>. It does that for new programs.</span>"), *unlock])
+              "Put the download on your photo drive and double-click it.", _windows_box(s)), *unlock])
 
 
 def page(s, *, title, intro, email, download, keys_page, keys_head, keys_text, keys_words, link_note, two_drives, foot,
@@ -91,7 +108,7 @@ def page(s, *, title, intro, email, download, keys_page, keys_head, keys_text, k
     button, under, steps = _use_the_key(s, email)
     small = f"font-size:14px;line-height:21px;color:{SOFT}"
     rows = "".join([
-        _row(f'<img src="{escape(s.site_url)}/assets/email-logo.png" width="256" height="48" alt="Hand-Down Drive" '
+        _row(f'<img src="{escape(s.site_url)}/assets/email/logo.png" width="256" height="48" alt="Hand-Down Drive" '
              f'style="display:block;border:0;width:256px;height:48px;font-family:{SANS};font-size:22px;font-weight:700;'
              f'color:{WALNUT}">', 32, 28),
         _row(f'<h1 class="title" style="margin:0 0 10px;font-family:{SANS};font-size:30px;line-height:36px;font-weight:700;'

@@ -827,8 +827,9 @@ def test_the_key_emails_say_the_same_as_html(presale):
         for said in ("Unlock everything", "Email me a link", "Unlock Hand-Down Drive?", "Paste the key instead", "Save key", "Approve", "2 of your computers", "7 days", "two drives", SELLER):
             assert said in words
         assert ("pre-order" in words) is presale and ("Run anyway" in words) is not presale
-        logo = re.search(r'<img src="https://shop\.example/(assets/[^"]+)"', m["html"]).group(1)
-        assert (Path(__file__).resolve().parents[1] / "site" / logo).is_file()
+        pictures = re.findall(r'<img src="https://shop\.example/(assets/[^"]+)"', m["html"])
+        assert len(pictures) == (1 if presale else 3) == m["html"].count("<img")
+        assert all((Path(__file__).resolve().parents[1] / "site" / f).is_file() for f in pictures)
         assert len(m["html"]) < 100_000   # Gmail cuts off anything over 102 KB
     assert "refund" in owner["html"] and "mailto:help@example.com" in owner["html"] and "Share it with family" in owner["html"]
     assert "refund" not in kid["html"] and "owner@example.com bought" in kid["html"]
