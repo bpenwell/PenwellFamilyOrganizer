@@ -182,7 +182,7 @@ def test_the_buyers_email_unlocks_once_they_say_yes(on_sale, monkeypatch):
 
     assert licensing.ask_status(post) == {"state": "none"} and not sent
     out = licensing.ask_buyer(" ann@example.com ", "kid@example.com", post)
-    assert out["code"] == "47" and "ask" not in out  # the secret stays out of the page
+    assert out["email"] and "ask" not in out  # the secret stays out of the page
     assert sent[0][1] == {"email": "ann@example.com", "mine": "kid@example.com"}
     assert licensing.ask_status(post)["state"] == "waiting" and licensing.status()["level"] == "viewer"
     offline = lambda p, b: (_ for _ in ()).throw(ValueError("offline"))  # noqa: E731
@@ -205,6 +205,55 @@ def test_the_buyers_email_unlocks_once_they_say_yes(on_sale, monkeypatch):
     assert licensing.ask_status(post)["state"] == "over"
     with pytest.raises(ValueError, match="Type the email"):
         licensing.ask_buyer(" ", "", post)
+
+
+def test_one_key_for_every_drive(on_sale, monkeypatch, tmp_path):
+    """A relative with a key, and a new drive with other photos: unlocked already on their computer; on another
+    computer their own email brings the same key, however many times, and never uses up another family key."""
+    from familyphotos.catalog import Library
+    from kinshelf_web.app import App, Request
+    from kinshelf_web.config import TIERS_FILE, Settings, load_tiers
+
+    def drive(name):
+        root = tmp_path / name
+        root.mkdir()
+        lib = Library.create(str(root), str(root / "_PhotoLibrary"), name, name, "drive")
+        monkeypatch.setattr(licensing, "open_library", lambda: lib)
+
+    opened = tmp_path / "tiers.json"
+    opened.write_text(json.dumps({**json.loads(TIERS_FILE.read_text("utf-8")), "sales_open": True}), "utf-8")
+    site = App(Settings(licence_key=PRIVATE, tiers=load_tiers(opened)))
+    monkeypatch.setattr(site.store, "once_every", lambda *a: True)
+
+    def post(path, body, token=""):
+        status, _, out = site.handle(Request("POST", path, {}, {"Authorization": "Bearer " + token}, json.dumps(body).encode()))
+        assert status == 200, out
+        return json.loads(out)
+
+    def signed_in(email):
+        return post("/api/session", {"link": site._link(site.store.get_user(email))})["token"]
+
+    post("/api/mock/complete", {"session": post("/api/checkout", {"tier": "family", "email": "ann@example.com"})["session"]})
+    post("/api/invites", {"email": "dad@example.com"}, signed_in("ann@example.com"))
+    dads = site.store.get_user("dad@example.com")["licences"][0]["key"]
+    monkeypatch.setenv("KINSHELF_SITE_URL", "http://127.0.0.1:9")
+    monkeypatch.setattr(licensing, "_asking", None)
+    for n in range(3):
+        other_computer()
+        drive(f"drive{n}")
+        assert licensing.status()["level"] == "viewer"
+        licensing.ask_buyer("dad@example.com", post=post)
+        at = site.store.get_user("dad@example.com")["unlock"]["at"]
+        assert site.mail.sent[-1]["to"] == "dad@example.com"
+        post("/api/unlock/answer", {"yes": True, "at": at}, signed_in("dad@example.com"))
+        assert licensing.ask_status(post=post)["state"] == "yes"
+        st = licensing.status()
+        assert st["level"] == "licensed" and st["key_on_drive"] and st["key_on_computer"] and licensing.shown_key()["key"] == dads
+        assert "KS1." not in json.dumps(st)
+    drive("one more on the same computer")
+    st = licensing.status()
+    assert st["level"] == "licensed" and not st["key_on_drive"] and st["ask"] == "drive"
+    assert site.store.get_user("ann@example.com")["members"] == ["dad@example.com"]
 
 
 def test_env_override(on_sale, monkeypatch):
@@ -519,11 +568,12 @@ def test_ui_viewer_buys_and_unlocks(page, monkeypatch):
     dlg.wait_for()
     assert dlg.locator("a:has-text('Get a key')").get_attribute("href").endswith("/?ref=app#pricing")  # the first time too
     assert "on" not in (page.locator("#toast").get_attribute("class") or "").split()
+    dlg.locator("summary:has-text('Paste the key instead')").click()
     dlg.locator("textarea").fill(key()[:-12])
-    dlg.locator("button:has-text('Unlock')").click()
+    dlg.get_by_role("button", name="Save key", exact=True).click()
     dlg.locator(".licence-says:has-text('Part of the key is missing')").wait_for()
     dlg.locator("textarea").fill(key())
-    dlg.locator("button:has-text('Unlock')").click()
+    dlg.get_by_role("button", name="Save key", exact=True).click()
     dlg.wait_for(state="detached")
     assert licensing.status()["level"] == "licensed"
     page.click("nav.tabs button:has-text('Manage')")
@@ -533,6 +583,17 @@ def test_ui_viewer_buys_and_unlocks(page, monkeypatch):
     page.click(".tool-card[data-tool=licence]")
     page.wait_for_selector(".licence-licensed")
     assert not page.locator(".licence-admin").count()
+    # the key itself stays off the page until it's asked for
+    assert key() not in page.content()
+    page.click("button:has-text('Show my key')")
+    page.wait_for_selector(".licence-key-text:not([hidden])")
+    assert page.inner_text(".licence-key-text") == key()
+    page.click("button:has-text('Hide my key')")
+    assert key() not in page.content()
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    page.click("button:has-text('Copy my key')")
+    page.wait_for_selector("text=Copied")
+    assert page.evaluate("navigator.clipboard.readText()") == key() and key() not in page.content()
     page.click("button:has-text('Remove key')")
     page.click(".modal button:has-text('Keep it')")
     assert licensing.status()["level"] == "licensed"
@@ -635,20 +696,21 @@ def test_ui_unlock_with_the_buyers_email(page, monkeypatch, tmp_path):
     page.reload()
     dlg = page.locator(".modal.licence-choice")
     dlg.locator(".uw-buyer").fill("ann@gmial.com")
-    dlg.locator("button:has-text('Ask to unlock')").click()
+    dlg.locator("button[type=submit]").click()
     dlg.locator(".licence-says:has-text('Did you mean ann@gmail.com')").wait_for()
     dlg.locator(".uw-buyer").fill("ann@example.com")
     dlg.locator(".uw-relative").check()
     dlg.locator(".uw-mine").fill("kid@example.com")
-    dlg.locator("button:has-text('Ask to unlock')").click()
-    code = dlg.locator(".uw-code b").inner_text()
+    dlg.locator("button[type=submit]").click()
+    dlg.locator(".uw-waiting:has-text('Ask them to check their email')").wait_for()
+    at = site.store.get_user("ann@example.com")["unlock"]["at"]
     mail = site.mail.sent[-1]
-    assert mail["to"] == "ann@example.com" and code in mail["subject"] and "kid@example.com" in mail["text"]
+    assert mail["to"] == "ann@example.com" and "kid@example.com" in mail["text"]
     assert licensing.status()["level"] == "viewer"
     page.reload()  # opened again while waiting: it carries on
-    dlg.locator(f".uw-code b:has-text('{code}')").wait_for()
+    dlg.locator(".uw-waiting:has-text('ann@example.com')").wait_for()
     token = post("/api/session", {"link": mail["text"].split("#link=")[1].split()[0]})["token"]
-    post("/api/unlock/answer", {"yes": True, "code": code}, token)
+    post("/api/unlock/answer", {"yes": True, "at": at}, token)
     dlg.wait_for(state="detached", timeout=15000)
     st = licensing.status()
     assert st["level"] == "licensed" and st["key"]["email"] == "kid@example.com" and st["key"]["by"] == "ann@example.com"
@@ -706,8 +768,9 @@ def test_ui_the_locked_app_keeps_what_was_typed(page, monkeypatch):
     not_now()
     assert story.input_value() == "We drove all night."
     page.click(".modal button:text-is('Save')")
+    dlg.locator("summary:has-text('Paste the key instead')").click()
     dlg.locator("textarea").fill(key())
-    dlg.locator("button:has-text('Unlock')").click()
+    dlg.get_by_role("button", name="Save key", exact=True).click()
     dlg.wait_for(state="detached")
     page.click(".modal button:text-is('Save')")
     page.wait_for_selector(".vstories:has-text('We drove all night.')")

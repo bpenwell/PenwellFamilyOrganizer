@@ -982,7 +982,7 @@ class Cloner:
         out.execute(f"DELETE FROM events WHERE id IN ({empty})")
         out.execute("DROP TABLE staying_tags")
         out.execute("DROP TABLE staying")
-        out.execute("DELETE FROM meta WHERE key=?", (labels.KEY,))
+        out.execute("DELETE FROM meta WHERE key IN (?,?)", (labels.KEY, labels.CHECKED))
         picked = scanner.picked_folders(self.lib)
         said = labels.read(self.lib)
         # these came along with a folder that was ticked, and stay out of the library there too

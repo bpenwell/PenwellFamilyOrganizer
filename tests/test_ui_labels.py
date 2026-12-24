@@ -24,3 +24,24 @@ def test_a_folder_leaves_the_album_and_comes_back(page):  # noqa: F811
     inside.locator(".lab-family").click()
     page.wait_for_selector("text=Looking through")
     assert not page.errors
+
+
+def test_going_through_the_folders_one_at_a_time(page):  # noqa: F811
+    page.click(".tool-card[data-tool=labels]")
+    page.locator("li[data-path=Pictures] > .lab-row .lab-go").click()
+    page.locator(".modal .primary").click()  # leave them out until they're answered
+    page.wait_for_selector(".lab-check .lab-shots img")
+    n = int(page.locator(".lab-check-head span").inner_text().split(" of ")[1])
+    first = page.locator(".lab-check h2").inner_text()
+    page.keyboard.press("w")
+    page.wait_for_function("t => document.querySelector('.lab-check h2').innerText !== t", arg=first)
+    page.click("text=‹ Back")
+    page.wait_for_function("t => document.querySelector('.lab-check h2').innerText === t", arg=first)
+    assert page.locator(".lab-check .on").inner_text().startswith("No, work")
+    for i in range(n):
+        page.wait_for_selector(f"text=folder {i + 1} of {n}")
+        page.click(".lab-a-family" if i == 0 else ".lab-a-private")
+    page.wait_for_selector(f"text=1 family, 0 work, {n - 1} private.")
+    page.click("text=Add them to the album")
+    page.wait_for_selector("text=Looking through")
+    assert not page.errors

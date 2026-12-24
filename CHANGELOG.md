@@ -2,6 +2,22 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.31.0 — 2026-12-24
+
+Bring in the names and tags from a family member's drive. If one of you already named everyone, plug that drive in next to yours and go to Manage › Bring in names and tags: the faces, names, tags, event names, fixed dates and stories go on your photos. Anything you set yourself stays the way you have it, the other drive isn't changed, and you can undo all of it. When "Dad" on their drive might be someone else on yours, the app shows both faces and asks.
+
+- This takes the place of "Copy tags from another drive", which brought names that disappeared again the next time faces were checked.
+- Photos are matched by what's in them, so your folders can be different.
+- After you import photos from a drive that has names on it, the app offers to bring the names in too.
+- A drive that was never checked for faces gets them from the other one, so that work isn't done twice.
+- Stopped halfway or the drive was unplugged? Start again and it does only the rest.
+
+Unlocking with your email is simpler: type it, click the link we email you and press Approve. The app now says exactly which email to look for, and there is no number to compare any more. Your product key also stays out of sight: Manage › Product key says that everything is unlocked, with Show my key and Copy my key when you want the key itself.
+
+- When the app asks for a key, someone who was sent one by family types their own email. It used to ask for the email of the person who bought it.
+- Every question about a key now lets you unlock with your email. Some only took a pasted key.
+- The product key page explains what to do with a second drive or another computer.
+
 ## 2.30.0 — 2026-12-24
 
 You can now say which folders on the drive are for the family. Under Manage, Family, work and private lists every folder, and each one can be family, work or private, also folders inside folders. Only family folders are in the album, in search, in AI tags and in copies you hand down. The files themselves stay exactly where they are.
