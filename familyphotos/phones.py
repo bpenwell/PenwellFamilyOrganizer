@@ -1325,6 +1325,7 @@ class WifiReceiver:
     LAST_FILE = 20       # Finish waits for files on their way, as long as they got something in the last seconds
     SILENT = 120         # an upload that got nothing for this long lets go of its thread
     STALLED = 3          # a file sent again takes over from a connection that has been silent this long
+    MANY = 200           # batches remembered: LocalSend's are one each, and 30,000 photos take over 30 of them
     PHONE_STALE = 25     # a phone that was sending and hasn't said anything for this long has probably gone to sleep
 
     def __init__(self, lib: Library, dest_rel: str, port: int = 0, ip: str | None = None):
@@ -1372,6 +1373,7 @@ class WifiReceiver:
         self.on_stop = None  # called with the folders that got photos, once it stops (the app scans them)
         self.on_quiet = None  # called with the folders that got photos when the phone pauses (the app scans them)
         self.unscanned = 0    # photos placed since the last add to the library
+        self.batch_waits = False  # a whole batch is in: added next, also while the phone sends another one
         self.in_library = 0   # photos already added to the library while the import was open
         self.last_upload = 0.0
         self.lock = threading.Lock()
@@ -1499,13 +1501,16 @@ class WifiReceiver:
             t = time.time()
             if self.trouble:
                 self._drive_stuck()  # plugged back in, or room made?
-            if self.active or self.closing:
+            if self.closing:
                 continue
-            if self.unscanned and t - self.last_upload > self.QUIET_ADD and self.on_quiet is not None:
+            quiet = not self.active and t - self.last_upload > self.QUIET_ADD
+            if self.unscanned and (quiet or self.batch_waits) and self.on_quiet is not None:
                 if os.path.isdir(self.lib.lib_dir):
                     self._add_now()
                 else:
                     self._drive_stuck()  # pulled out: say so, and add them once it's back
+            if self.active:
+                continue
             if t - self.last_phone > self.IDLE_STOP:
                 self.stop("idle")
             elif t - self.last_pc > self.PAGE_GONE and self._background_over(t):
@@ -1529,7 +1534,8 @@ class WifiReceiver:
             busy = self._busy_phones(t)
         if busy:
             return False  # IDLE_STOP ends it if that phone never comes back
-        if phones and all(p["phase"] == "finished" for p in phones):
+        # LocalSend says "finished" after every batch, and the next one may be being picked: only the phone page's Done is one
+        if phones and all(p["phase"] == "finished" and not p["session"].startswith("localsend-") for p in phones):
             return True
         last = max([self.phone_seen, self.last_upload] + [p["since"] for p in phones])
         return t - last > self.BACKGROUND_IDLE
@@ -1665,13 +1671,15 @@ class WifiReceiver:
         """The phone paused: add what came in to the library now, so it shows up without pressing Finish."""
         with self.lock:
             n, self.unscanned = self.unscanned, 0
+            waited, self.batch_waits = self.batch_waits, False
         try:
             started = self.on_quiet(self.folders(), n)
         except Exception:  # noqa: BLE001 - Finish adds them anyway
             started = False
         if not started:
             with self.lock:
-                self.unscanned += n  # another scan is running: try again on the next quiet moment
+                self.unscanned += n  # another scan is running (or the batch before): try again in a moment
+                self.batch_waits = self.batch_waits or waited
 
     def library_done(self, n: int, moved: dict[str, str] | None = None) -> None:
         """Called by the app when an add to the library (started by `on_quiet`) is finished. `moved`: where sorting
@@ -1699,7 +1707,7 @@ class WifiReceiver:
         with self.lock:
             cur = self.phones.get(sid)
             if cur is None:
-                if len(self.phones) >= 20:  # forget the oldest
+                if len(self.phones) >= self.MANY:  # forget the oldest
                     self.phones.pop(min(self.phones, key=lambda k: self.phones[k]["at"]), None)
                 # (a page that is only open says no phase: nothing was picked on it)
                 cur = self.phones[sid] = {"session": sid, "device": device, "phase": "cancelled", "since": t,
@@ -1708,6 +1716,7 @@ class WifiReceiver:
             if phase in self.PHASES and phase != cur["phase"]:
                 cur["phase"], cur["since"] = phase, t
                 cur["_part"], cur["_left"], cur["_seen"], cur["_b"] = 0.0, None, 0.0, None  # a new batch, its own bar
+                self.batch_waits = self.batch_waits or (phase in ("done", "finished", "stopped") and self.unscanned > 0)
             for k in self.NUMS:
                 if k in data:
                     try:
@@ -1799,7 +1808,7 @@ class WifiReceiver:
                 "private": _private(self.ip), "stopped_reason": self.stopped_reason, "closing": self.closing and self.on,
                 "adding": self.adding, "ips": ips, "net": self.net_state(ips), "network": NET.get(self.ip),
                 "folders": self.folders(), "folder": folder, "phones": self._phones_public(),
-                "in_library": self.in_library, "scanning": self.scanning_now, "settling": self.settling.status(), "trouble": self.trouble,
+                "in_library": self.in_library, "scanning": self.scanning_now, "batch_waits": self.batch_waits, "settling": self.settling.status(), "trouble": self.trouble,
                 "localsend": self.localsend.status() if self.localsend else None,
                 "idle_minutes_left": max(0, round((self.IDLE_STOP - (t - self.last_phone)) / 60))}
 
@@ -2547,7 +2556,7 @@ function timeLeft(s) {
   if (s < 60) return 'less than a minute left';
   return m < 60 ? `about ${m} min left` : m % 60 ? `about ${Math.floor(m / 60)} h ${m % 60} min left` : `about ${m / 60} h left`;
 }
-const STEPS = ['Connect the phone', 'Pick photos', 'Saving to the drive', 'Adding to your library', 'Done'];
+const STEPS = ['Connect the phone', 'Pick photos', 'Saving to the drive', 'Done'];
 const stepText = (i) => `Step ${i + 1} of ${STEPS.length} · ${STEPS[i]}`;
 const say = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };  // read out only when it changes
 

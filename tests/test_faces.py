@@ -350,3 +350,42 @@ def test_photo_deleted_while_faces_are_checked(lib):
     assert gone and job.state == "done", job.message
     left = {r[0] for r in lib.conn().execute("SELECT p.path FROM faces f JOIN photos p ON p.id=f.photo_id")}
     assert gone[0] not in left and len(left) >= 3
+
+
+def _by_itself(monkeypatch):
+    from familyphotos import server as srv_mod
+
+    started = []
+
+    class Job:
+        active, state = False, "done"
+
+        def __init__(self, lib, **kw):
+            self.lib = lib
+
+        def start(self):
+            started.append(self.lib.lib_dir)
+            return self
+
+    monkeypatch.setattr(srv_mod, "FACES_BY_ITSELF", True)
+    monkeypatch.setattr(srv_mod.faces, "FaceJob", Job)
+    monkeypatch.setattr(srv_mod.faces, "support", lambda: {"ok": True, "models_ready": True})
+    return srv_mod, started
+
+
+def test_faces_start_by_themselves_after_the_first_scan(server, env, monkeypatch):
+    srv_mod, started = _by_itself(monkeypatch)
+    d = json.loads(call(server, "/api/drives")[1])["drives"][0]
+    call(server, "/api/scan", {"volume_id": d["volume_id"], "store": "drive", "name": "Fam"})
+    for _ in range(200):
+        if started:
+            break
+        time.sleep(0.1)
+    assert len(started) == 1  # and nobody opened Manage
+    lib = srv_mod.STATE.lib
+    srv_mod._resume_faces(lib)  # scanned by a version that waited for a click: it begins when the drive opens
+    assert len(started) == 2
+    lib.meta_set("faces_enabled", "1")
+    lib.meta_set("faces_state", "stopped")
+    srv_mod._resume_faces(lib)  # stopped by hand: opening the app doesn't start it again
+    assert len(started) == 2

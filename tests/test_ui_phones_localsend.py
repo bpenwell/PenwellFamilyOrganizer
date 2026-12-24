@@ -131,3 +131,50 @@ def test_while_photos_come_in_it_says_to_keep_localsend_open_and_stay_on_the_wif
     page.wait_for_selector(".ph-stay:visible", timeout=8000)
     assert "Wi-Fi" in page.inner_text(".ph-stay") and "LocalSend" not in page.inner_text(".ph-stay")
     assert not page.errors, page.errors
+
+
+def test_the_next_batch_doesnt_wait_for_the_library(pair, tmp_path, monkeypatch):  # noqa: F811
+    """The finish screen comes as soon as a batch is on the drive, the next one can be sent right away, and the library
+    catches up behind both."""
+    import threading
+
+    from familyphotos import filing
+    from familyphotos import server as srv_mod
+
+    page, _, rx = pair  # noqa: F811
+    hold, real = threading.Event(), srv_mod._settle
+
+    def slow(*a, **kw):
+        assert hold.wait(60)
+        real(*a, **kw)
+
+    monkeypatch.setattr(srv_mod, "_settle", slow)
+    app = App(rx)
+    try:
+        t, out = _send(app, _photos(tmp_path, 3))
+        t.join(20)
+        page.wait_for_selector(".ph-finale", timeout=5000)
+        assert page.inner_text(".ph-done-title") == "3 photos and videos saved to your drive"
+        assert "Ready for the next batch" in page.inner_text(".ph-next") and "Hand-Down Drive" in page.inner_text(".ph-next")
+        assert "in the background" in page.inner_text(".ph-adding") and page.locator(".ph-see").is_disabled()
+        assert "until you've made a second copy" in page.inner_text(".ph-keep") and page.locator(".ph-clear").is_disabled()
+        assert "close this page" not in page.inner_text(".ph-safe")
+        assert rx.in_library == 0
+        _shot(page, "pc-batch-1-saved")
+        _, got = app.prepare(_photos(tmp_path, 4, 8300))
+        assert app.upload(got, "id0")[0] == 200
+        page.wait_for_selector(".ph-phone[data-phase=sending]", timeout=8000)
+        page.wait_for_selector(".ph-behind:has-text('in the background')", timeout=8000)
+        assert page.locator(".ph-finale").count() == 0
+        _shot(page, "pc-batch-2-sending")
+        assert [app.upload(got, f)[0] for f in ("id1", "id2", "id3")] == [200] * 3
+        page.wait_for_selector(".ph-done-title:text('7 photos and videos saved to your drive')", timeout=8000)
+        assert "2 batches so far, 4 in the last one" in page.inner_text(".ph-done-line")
+        assert rx.in_library == 0
+    finally:
+        hold.set()
+    page.wait_for_selector(".ph-see:enabled", timeout=40000)
+    page.wait_for_selector(".ph-adding", state="hidden")
+    _shot(page, "pc-batches-done")
+    assert rx.in_library == 7 and not filing.pending(srv_mod.STATE.lib)
+    assert not page.errors, page.errors

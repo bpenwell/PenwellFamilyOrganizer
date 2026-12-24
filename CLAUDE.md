@@ -23,7 +23,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     photos only), consent before the first run; `web/aitags.js` the panel
   * `ai_prompt.py` the AI tags prompt, structured-output schema, Messages API call (stdlib) and answer → tag file;
     an identical copy is `website/backend/kinshelf_web/ai_prompt.py` (a test keeps them the same)
-  * `faces.py` face finding (OpenCV YuNet + SFace), look-alike groups, naming and matching; resumes after restart (`meta.faces_state`)
+  * `faces.py` face finding (OpenCV YuNet + SFace), look-alike groups, naming and matching; resumes after restart (`meta.faces_state`);
+    starts by itself after a scan or import, the first time too (`server._faces_after_scan`)
   * `people.py` one name per person: split "A and B", merge, delete, tidy-up suggestions; details (relation, known from,
     location, work/school, description), `person_links` between people, and the People map (`graph`)
   * `diag.py` error ids with stack traces, "Report a problem" details (was Copy diagnostics), watches every catalog save (who holds the
@@ -95,7 +96,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     .AAE together, then scans the new folders), `WifiReceiver` (second server on the LAN address, on while the page is
     open and, once a phone has connected, in the background until that phone is done: `_background_over`; `_sync_job`
     puts its progress in the job for the bottom bar; `arrived` gives the page previews of the photos that just came in).
-    Both screens show the same five steps (Connect the phone, Pick photos, Saving to the drive, Adding to your library, Done) from the
+    Both screens show the same four steps (Connect the phone, Pick photos, Saving to the drive, Done; adding to the library isn't one: it goes on
+    behind the finish screen and behind the next batch, `batch_waits`, so nobody waits for it between LocalSend's 999 at a time) from the
     first moment (`phStepper` in phones.js) to the finish screen (`phFinale`, `#alldone` on the phone); `body.busy` on the phone hides all but its step.
     The phone page (`PHONE_PAGE`, opened by the code) leads to LocalSend in the right store and asks `app` whether LocalSend has
     answered from this phone (a web page can't see which apps are installed, and LocalSend has no link that opens it);

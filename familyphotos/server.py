@@ -404,9 +404,10 @@ def start_scan(body: dict) -> dict:
 
 
 def _resume_faces(lib: Library) -> None:
-    """Carry on finding faces if it was running (or paused) when the app last closed or updated."""
+    """Carry on finding faces if it was running (or paused) when the app last closed or updated, and begin in a library
+    where it never ran (scanned by a version that waited for Find faces to be pressed)."""
     try:
-        wanted = lib.meta_get("faces_state", "")
+        wanted = lib.meta_get("faces_state", "") or ("running" if _faces_first_time(lib) else "")
     except Exception:
         return
     if wanted not in ("running", "paused") or not faces.support().get("models_ready"):
@@ -1435,13 +1436,23 @@ def start_faces(redo_all: bool = False, refresh_only: bool = False) -> dict:
 
 
 def _faces_after_scan(lib: Library) -> None:
-    """After a scan, check the new photos for faces if the family has turned faces on."""
+    """After a scan or an import, look for faces in the new photos. The first time too: nobody has to press Find faces."""
     try:
-        if lib.meta_get("faces_enabled", "0") == "1" and faces.support().get("models_ready") \
-                and STATE.lib and STATE.lib.lib_dir == lib.lib_dir:
+        if STATE.lib and STATE.lib.lib_dir == lib.lib_dir and faces.support().get("models_ready") \
+                and (lib.meta_get("faces_enabled", "0") == "1" or _faces_first_time(lib)):
             start_faces()
-    except ApiError:
+    except (ApiError, sqlite3.Error):
         pass
+
+
+FACES_BY_ITSELF = True  # (most tests turn it off)
+
+
+def _faces_first_time(lib: Library) -> bool:
+    """There are photos, and nobody ever looked for faces in them. (Stopped by hand counts as looked: it isn't begun again
+    each time the app opens.)"""
+    return FACES_BY_ITSELF and lib.meta_get("faces_enabled", "0") != "1" and \
+        lib.conn().execute("SELECT 1 FROM photos WHERE status='ok' AND kind='photo' LIMIT 1").fetchone() is not None
 
 
 def faces_status() -> dict:

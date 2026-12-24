@@ -63,9 +63,9 @@ def test_phone_shows_only_its_step_and_hears_cancel(pair):
     with phone.expect_file_chooser():
         phone.click("#fallback summary")
         phone.click("#pick")
-    only_the_step(phone, "Step 2 of 5")
+    only_the_step(phone, "Step 2 of 4")
     phone.evaluate("() => { pickOpened -= 30000; }")
-    only_the_step(phone, "Step 2 of 5")
+    only_the_step(phone, "Step 2 of 4")
     shot(phone, "phone-preparing")
     assert phone.locator("#wait-again").is_visible()  # a picker closed without a word isn't a dead end
     page.wait_for_selector(".ph-phone[data-phase=preparing]")
@@ -78,7 +78,7 @@ def test_cancel_while_the_phone_asks_about_copies(pair, tmp_path):
     phone.evaluate("() => { findCopies = async () => ({ photos: 1, videos: 0 }); }")
     phone.set_input_files("#file", _photos(tmp_path, 2))
     phone.wait_for_selector("#copies:visible")
-    only_the_step(phone, "Step 3 of 5")
+    only_the_step(phone, "Step 3 of 4")
     page.wait_for_selector(".ph-phone[data-phase=held]")
     cancelled(page, phone)
 

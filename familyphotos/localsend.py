@@ -154,10 +154,18 @@ class LocalSend:
         with self.lock:
             if self.rx.closing or self.rx.stop_event.is_set():
                 return 403, {"message": "Import from phone is closed on the computer"}
+            # the same phone starts its next batch: the one before is over, also when some of it didn't make it
+            before = self.session
+            if before and before["ip"] == ip and not before["busy"]:
+                self.session = None
+            else:
+                before = None
             if self.session or (self.ask and self.ask["answer"] is None):
                 return 409, {"message": "Another phone is sending"}
             ask = self.ask = {"id": secrets.token_urlsafe(8), "who": str(info.get("alias") or "A phone")[:60],
                               "device": _device(info), "ip": ip, "total": len(listed), "new": None, "removed": 0, "answer": None}
+        if before:
+            self._report(before, "finished" if all(f["done"] or f["failed"] for f in before["files"].values()) else "stopped")
         self.met(ip)
         self.rx.hello(ask["device"])
         try:
