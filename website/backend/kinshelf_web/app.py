@@ -270,7 +270,8 @@ class App:
             out = self.pay.checkout(oid, tier, email, self.s.site_url, drive=drive, owner=owner)
         except PaymentError as e:
             print(f"CHECKOUT FAILED: {tier and tier['id']} {drive and drive['id']}: {e}", flush=True)
-            raise ApiError(502, "The payment page couldn't open. Nothing was charged. Please try again in a minute.")
+            raise ApiError(502, "The payment page couldn't open. Nothing was charged. Please try again in a minute."
+                           + (f" Stripe says: {e}" if owner else ""))
         self.store.put_order({"id": oid, "status": "pending", "tier": tier["id"] if tier else None,
                               "drive": drive["id"] if drive else None, "email": email,
                               "amount": self._price(tier, drive), "created_at": int(time.time()),

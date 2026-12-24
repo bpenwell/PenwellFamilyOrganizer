@@ -143,6 +143,7 @@ class StripePayments:
         params = self.session_params(order_id, tier, email, site_url, drive=drive)
         if owner:
             params["cancel_url"] = f"{site_url}/numbers.html"
+            params.pop("automatic_tax", None)   # nothing is sold; Stripe refuses the page where Stripe Tax isn't set up (test mode)
             if self.s.stripe_live:   # the owner pays nothing; in test mode a test card pays the full price, as a buyer would
                 for line in params["line_items"]:
                     line["price_data"]["unit_amount"] = 0
