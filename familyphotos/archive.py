@@ -23,7 +23,7 @@ import json
 import os
 import shutil
 
-from . import diag, livephotos
+from . import diag, livephotos, safety
 from .catalog import Library, now
 
 FOLDER = "Archive"
@@ -83,7 +83,7 @@ def archive_files(lib: Library, ids: list[int], keep_id: int | None = None, job=
     """Move these photos into the Archive. With keep_id, their tags, stories and best date are copied to
     that photo first (like a delete), so the photo kept has everything."""
     from . import lineage
-    from .dupes import _merge_into, keeper_problem
+    from .dupes import IN_SET, _merge_into, keeper_problem
 
     base = archive_rel(lib)
     c = lib.conn()
@@ -107,18 +107,22 @@ def archive_files(lib: Library, ids: list[int], keep_id: int | None = None, job=
                 job.progress(job.done + 1)
             continue
         why = keeper_problem(lib, keep_id, r["path"], c) if keep_id else None  # never set aside the only copy left
+        if safety.in_set(r["folder"] or ""):
+            why = IN_SET
         if why:
             errors.append({"path": r["path"], "error": why})
             if job is not None:
                 job.progress(job.done + 1)
             continue
         comps = livephotos.companions(lib, r["path"], c)  # a Live Photo's clip and edit files go along
-        lineage.record(lib, pid, "archive" + (f" (kept {keep_id})" if keep_id else ""), dst, commit=False)
+        lineage.record(lib, pid, "archive" + (f" (kept {keep_id})" if keep_id else ""), dst)  # saved first: `finish_moves` reads it
+        noted = lineage.last_change(c, pid)
         try:
             os.makedirs(os.path.dirname(dst_abs), exist_ok=True)
-            os.replace(src_abs, dst_abs)
+            safety.move_new(src_abs, dst_abs)
         except OSError as e:
             c.rollback()
+            lineage.unrecord(lib, noted)
             errors.append({"path": r["path"], "error": diag.plain(e)})
             if job is not None:
                 job.progress(job.done + 1)
@@ -171,13 +175,15 @@ def restore_files(lib: Library, ids: list[int], job=None) -> dict:
             fail("The archived file isn't in the Archive folder any more.")
             continue
         comps = livephotos.companions(lib, r["path"], c, shared=True)
-        lineage.record(lib, pid, "restore from archive", orig, commit=False)
+        lineage.record(lib, pid, "restore from archive", orig)
+        noted = lineage.last_change(c, pid)
         try:
             os.makedirs(os.path.dirname(dst_abs), exist_ok=True)
-            os.replace(src_abs, dst_abs)
+            safety.move_new(src_abs, dst_abs)
         except OSError as e:
             c.rollback()
-            fail(str(e))
+            lineage.unrecord(lib, noted)
+            fail(diag.plain(e))
             continue
         livephotos.move_with(lib, comps, r["path"], orig)
         folder, filename = _split(orig)
@@ -190,6 +196,34 @@ def restore_files(lib: Library, ids: list[int], job=None) -> dict:
         if job is not None:
             job.progress(job.done + 1, detail=filename)
     return {"restored": done, "errors": errors}
+
+
+def finish_moves(lib: Library) -> int:
+    """The app stopped between moving a file (into the Archive or back) and noting it: the catalog still has the old place.
+    The move was written down first, so the photo is found again. Runs when a library opens."""
+    from . import lineage
+
+    c = lib.conn()
+    ensure_schema(c)
+    lineage.ensure_schema(c)
+    n = 0
+    for r in c.execute("SELECT p.id, p.path, p.status, p.event_id, f.from_path, f.to_path, f.reason FROM file_changes f JOIN photos p ON p.id=f.photo_id"
+                       " WHERE f.id=(SELECT MAX(id) FROM file_changes WHERE photo_id=p.id) AND f.from_path=p.path"
+                       " AND f.to_path!=p.path AND f.to_path!='' AND (f.reason LIKE 'archive%' OR f.reason='restore from archive')").fetchall():
+        old, new = r["from_path"], r["to_path"]
+        into = r["reason"].startswith("archive")
+        if into == (r["status"] == "archived") or os.path.lexists(lib.abs_path(old)) or not os.path.isfile(lib.abs_path(new)) \
+                or c.execute("SELECT 1 FROM photos WHERE path=?", (new,)).fetchone():
+            continue
+        livephotos.move_with(lib, livephotos.companions(lib, old, c), old, new)
+        folder, filename = _split(new)
+        c.execute("UPDATE photos SET path=?, folder=?, filename=?, status=?, archived_from=?, archived_at=? WHERE id=?",
+                  (new, folder, filename, "archived" if into else "ok", old if into else None, now() if into else None, r["id"]))
+        c.execute("UPDATE stories SET target_key=? WHERE target='photo' AND target_key=?", (new, old))
+        _recount(c, r["event_id"])
+        c.commit()
+        n += 1
+    return n
 
 
 SORTS = {"newest": "archived_at DESC, id DESC", "oldest": "archived_at, id", "taken": "taken_at DESC, id DESC",
@@ -246,7 +280,7 @@ def adopt_deleted(lib: Library) -> dict:
         dst = _free_slot(lib, f"{base}/{r['orig_path']}")
         try:
             os.makedirs(os.path.dirname(lib.abs_path(dst)), exist_ok=True)
-            os.replace(src, lib.abs_path(dst))
+            safety.move_new(src, lib.abs_path(dst))
         except OSError as e:
             errors.append({"path": r["orig_path"], "error": diag.plain(e)})
             continue

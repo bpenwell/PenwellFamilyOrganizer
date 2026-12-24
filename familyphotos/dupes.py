@@ -28,7 +28,7 @@ from collections import defaultdict
 
 from PIL import Image
 
-from . import diag, jobs
+from . import diag, jobs, safety
 from .catalog import Library, now
 from .metadata import UNCERTAIN_SOURCES
 
@@ -575,6 +575,10 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
     for i, n in bestshot.people_hints(c, in_sets).items():
         people[i] = max(people.get(i, 0), n)
     face_scores = bestshot.photo_scores(c, [i for t, _, _, ids in groups if t == "similar" for i in ids])
+    from . import reorganize
+
+    filed = {r[0] for r in c.execute("SELECT DISTINCT folder FROM photos WHERE kind='document' AND status!='missing'")}
+    never = reorganize.never_move(lib)
     out = []
     hidden = 0
     for tier, sim, keep, ids in groups:
@@ -611,11 +615,13 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
         shown = "same" if tier == "similar" and sim >= NEARLY_SAME else tier
         resized = tier == "similar" and px(kp) > 0 and all(
             0 < px(x) < px(kp) and abs(ratio(x) - ratio(kp)) <= 0.02 for x in items[1:])
+        # a copy beside documents, or in a folder that is left alone, was put there by somebody: never ticked by the app
+        placed = any(safety.in_set(x["folder"] or "") or x["folder"] in filed or safety.under(x["path"], never) for x in items[1:])
         out.append({
             "kind": tier, "tier": shown, "similarity": sim, "keep": keep, "dates_differ": len(dates) > 1,
             "key": group_key(ids), "people": has_people, "all_blurry": all(x["blurry"] for x in items),
             "burst": group_key(ids) in bursts,
-            "resized": resized, "safe": not has_people and (tier in ("exact", "same") or resized),
+            "resized": resized, "safe": not has_people and not placed and (tier in ("exact", "same") or resized),
             "items": items,
         })
     order = {"exact": 0, "same": 1, "similar": 2}
@@ -694,6 +700,9 @@ def _merge_into(c, src_id: int, keep_id: int) -> None:
     c.execute("UPDATE stories SET target_key=? WHERE target='photo' AND target_key=?", (keep["path"], src["path"]))
 
 
+IN_SET = "It's part of an Apple photo library, a phone backup, a DVD or a saved page, which breaks when a piece is taken out. It was left alone."
+
+
 def _same_file(a: str, b: str) -> bool:
     """Do two paths lead to one file on the drive (another spelling, a link)?"""
     if os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b)):
@@ -704,6 +713,67 @@ def _same_file(a: str, b: str) -> bool:
         return False
     # some drives give every file the number 0, which says nothing
     return bool(sa.st_ino) and (sa.st_dev, sa.st_ino) == (sb.st_dev, sb.st_ino)
+
+
+def _picture_at(path: str) -> int:
+    """Where a JPEG's picture starts, after the notes in front of it (0: not a JPEG, or not found)."""
+    size = os.path.getsize(path)
+    with open(path, "rb") as f:
+        if f.read(2) != b"\xff\xd8":
+            return 0
+        pos = 2
+        while pos < size:
+            f.seek(pos)
+            m = f.read(4)
+            if len(m) < 4 or m[0] != 0xFF:
+                return 0
+            if m[1] == 0xDA:
+                return pos
+            pos += 2 + int.from_bytes(m[2:4], "big")
+    return 0
+
+
+def _same_picture(a: str, b: str) -> bool:
+    """Compare every byte: of the whole files, or else of the pictures in two JPEGs (a date or a tag may differ)."""
+    def same(at_a: int, at_b: int) -> bool:
+        if os.path.getsize(a) - at_a != os.path.getsize(b) - at_b:
+            return False
+        with open(a, "rb") as fa, open(b, "rb") as fb:
+            fa.seek(at_a)
+            fb.seek(at_b)
+            while True:
+                x, y = fa.read(1 << 20), fb.read(1 << 20)
+                if x != y:
+                    return False
+                if not x:
+                    return True
+
+    if same(0, 0):
+        return True
+    pa, pb = _picture_at(a), _picture_at(b)
+    return bool(pa and pb) and same(pa, pb)
+
+
+def delete_problem(lib: Library, keep_id: int, r, c) -> str | None:
+    """Why this copy can't go for good although another is kept. Sets are found by the start and end of each file, which is
+    quick; before a copy is deleted all of it is compared, since the kept one may be damaged in the middle."""
+    k = c.execute("SELECT * FROM photos WHERE id=?", (keep_id,)).fetchone()
+    a, b = lib.abs_path(r["path"]), lib.abs_path(k["path"])
+    if not os.path.isfile(a):
+        return None
+    alike = bool(r["quick_hash"]) and (r["quick_hash"], r["size"]) == (k["quick_hash"], k["size"])
+    if alike or ((r["content_key"] or "").startswith("j") and r["content_key"] == k["content_key"]):
+        try:
+            if not _same_picture(a, b):
+                return "This copy isn't quite the same as the photo to keep: one of the two may be damaged. Both were left alone."
+        except OSError:
+            return "The two copies couldn't be compared, so both were left alone."
+    from . import livephotos
+
+    clips = [p for p in livephotos.companions(lib, r["path"], c) if os.path.splitext(p)[1].lower() in livephotos.CLIP_EXTS]
+    if clips and not livephotos.clip_of(lib, k["path"], c):
+        return "This copy has the Live Photo's moving part and the one to keep doesn't, so it was left alone."
+    return None
 
 
 def keeper_problem(lib: Library, keep_id: int, src_rel: str, c=None) -> str | None:
@@ -753,7 +823,9 @@ def delete_files(lib: Library, ids: list[int], keep_id: int | None = None, job: 
             if job is not None:
                 job.progress(job.done + 1)
             continue
-        why = keeper_problem(lib, keep_id, r["path"], c) if keep_id else None  # each time: it may go missing half way
+        why = (keeper_problem(lib, keep_id, r["path"], c) or delete_problem(lib, keep_id, r, c)) if keep_id else None  # each time: it may go missing half way
+        if safety.in_set(r["folder"] or ""):
+            why = IN_SET
         if why:
             errors.append({"path": r["path"], "error": why})
             if job is not None:
@@ -915,7 +987,7 @@ def restore(lib: Library, del_ids: list[int]) -> dict:
             continue
         try:
             os.makedirs(os.path.dirname(dst), exist_ok=True)
-            os.replace(src, dst)
+            safety.move_new(src, dst)
         except OSError as e:
             errors.append({"path": r["orig_path"], "error": diag.plain(e)})
             continue

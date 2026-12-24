@@ -75,6 +75,17 @@ def record(lib: Library, photo_id: int, reason: str, new_path: str | None = None
     return origin(lib, photo_id)
 
 
+def last_change(c, photo_id: int) -> int | None:
+    return c.execute("SELECT MAX(id) FROM file_changes WHERE photo_id=?", (photo_id,)).fetchone()[0]
+
+
+def unrecord(lib: Library, change_id: int | None) -> None:
+    """A change that was written down and then couldn't be made."""
+    c = lib.conn()
+    c.execute("DELETE FROM file_changes WHERE id=?", (change_id,))
+    c.commit()
+
+
 def after(lib: Library, photo_id: int, commit: bool = True) -> None:
     """Call AFTER new bytes are written: notes the new content key on the latest change."""
     from .dupes import content_key

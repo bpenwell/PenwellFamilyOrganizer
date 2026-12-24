@@ -1,0 +1,85 @@
+{
+ "clone.py": {
+  "os.remove": 5,
+  "os.replace": 3,
+  "os.rmdir": 1,
+  "shutil.rmtree": 1
+ },
+ "crop.py": {
+  "os.remove": 6,
+  "os.rename": 1,
+  "os.replace": 1,
+  "os.rmdir": 1
+ },
+ "datefix.py": {
+  "os.remove": 3,
+  "os.replace": 1
+ },
+ "dupes.py": {
+  "os.remove": 4
+ },
+ "faces.py": {
+  "os.replace": 1,
+  "os.unlink": 1
+ },
+ "licensing.py": {
+  "os.remove": 1,
+  "os.replace": 1
+ },
+ "livephotos.py": {
+  "os.remove": 4,
+  "os.replace": 1
+ },
+ "paths.py": {
+  "os.replace": 1,
+  "os.unlink": 1
+ },
+ "phones.py": {
+  "os.remove": 1,
+  "os.replace": 2,
+  "os.rmdir": 1,
+  "shutil.rmtree": 1
+ },
+ "portable.py": {
+  "os.remove": 1,
+  "os.replace": 1
+ },
+ "reorganize.py": {
+  "os.remove": 2,
+  "os.rename": 1,
+  "os.replace": 1,
+  "os.rmdir": 1
+ },
+ "safety.py": {
+  "os.remove": 6,
+  "os.rename": 2,
+  "os.replace": 3
+ },
+ "scanner.py": {
+  "os.remove": 1
+ },
+ "sharpen.py": {
+  "os.replace": 2,
+  "shutil.rmtree": 3
+ },
+ "snapshots.py": {
+  "os.remove": 3,
+  "os.rename": 3,
+  "os.replace": 4
+ },
+ "transcribe.py": {
+  "os.remove": 2,
+  "os.replace": 2,
+  "shutil.rmtree": 2
+ },
+ "updater.py": {
+  "os.remove": 3,
+  "os.replace": 4
+ },
+ "vault.py": {
+  "os.remove": 3,
+  "os.replace": 2,
+  "os.unlink": 2,
+  "shutil.rmtree": 3
+ }
+}

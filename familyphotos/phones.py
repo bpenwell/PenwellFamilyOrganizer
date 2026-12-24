@@ -46,6 +46,7 @@ from PIL import Image
 
 from . import diag, filing, jobs, lineage, metadata, originals, reorganize
 from .catalog import Library, now
+from .safety import move_new
 
 DEFAULT_DEST = "From phones"
 DRIVE_DEST = "From other drives"  # photos from folders picked on another drive, in the folders they had there
@@ -787,7 +788,7 @@ class Placer:
             dst = self.lib.abs_path(final_rel)
             with reorganize.GATE:
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
-                _move_new(staged, dst)
+                move_new(staged, dst)
             if item.date:
                 try:  # the phone's date on the file (an upload gives it today's date)
                     t = datetime.fromisoformat(item.date).timestamp()
@@ -827,22 +828,6 @@ def _same_look(a: str, b: str) -> bool:
         with Image.open(io.BytesIO(jpeg)) as im:
             small.append(im.convert("RGB").resize((32, 32), Image.Resampling.BOX).tobytes())
     return sum(abs(x - y) for x, y in zip(*small)) / len(small[0]) <= SAME_LOOK
-
-
-def _move_new(src: str, dst: str) -> None:
-    """Rename src to dst on the same drive, never replacing a file that is already there."""
-    if sys.platform == "win32":
-        os.rename(src, dst)  # raises FileExistsError instead of replacing
-        return
-    try:
-        os.link(src, dst)  # fails if dst exists, atomically
-        os.remove(src)
-    except FileExistsError:
-        raise
-    except OSError:
-        if os.path.lexists(dst):
-            raise FileExistsError(dst) from None
-        os.rename(src, dst)
 
 
 def clean_staging(path: str) -> None:

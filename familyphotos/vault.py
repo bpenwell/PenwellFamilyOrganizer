@@ -46,7 +46,7 @@ import uuid
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from . import crop, diag, jobs, livephotos, paths
+from . import crop, diag, jobs, livephotos, paths, safety
 from .catalog import Library, now
 
 FOLDER = "Vault"
@@ -530,6 +530,11 @@ def hide_one(lib: Library, key: bytes, pid: int) -> dict:
         # ... also those under an earlier name or folder: a cropped HEIC became a JPG, or the photo was moved since
         crop.ensure_schema(c)
         had = {r["path"]}
+        lineage.ensure_schema(c)
+        for x in c.execute("SELECT from_path, to_path FROM file_changes WHERE photo_id=?", (pid,)):
+            had |= {p for p in x if p}
+        for x in list(had):  # its clip and edit files were in the same places
+            had |= {os.path.splitext(x)[0] + e for ext in (*livephotos.CLIP_EXTS, ".aae", ".xmp") for e in (ext, ext.upper())}
         for rel, old, new in c.execute("SELECT backup, path, new_path FROM crops WHERE photo_id=?", (pid,)).fetchall():
             had |= {p for p in (old, new) if p}
             cand = os.path.join(lib.lib_dir, *(rel or "").split("/"))
@@ -603,6 +608,7 @@ def hide_one(lib: Library, key: bytes, pid: int) -> dict:
     c.commit()
     _forget_previews(lib, r["thumb"], face_ids)
     _scrub_json_files(lib, had)
+    safety.forget(os.path.join(lib.lib_dir, "plans"), had | set(comps))
     if stories:
         lib.export_stories()  # the plain copy of every story next to the catalog
     return {"entry": entry, "path": r["path"], "size": size}
