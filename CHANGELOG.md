@@ -2,6 +2,25 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.27.1 — 2026-12-24
+
+Taking people off faces, naming them and confirming them now saves straight away, however many you do in a row. Before, every single change compared all the faces in your library again before the next one could start, so a list of ten could take minutes and slowed down everything else you clicked. That comparison now runs once, after your last change, and you can keep working while it does. Add tag opens as soon as you press it, and only once.
+
+- The bar at the bottom says how long a step has been going when it takes more than a few seconds.
+- A change that couldn't be saved stays in the bar with Try again, and the ones behind it carry on.
+- If the photo drive stops answering, the bar says so instead of waiting for good.
+- Close the app before the comparison is done and it runs the next time you open it.
+- Pressing Fix date, Change event or a person's details several times opens one window, not several.
+
+The arrows on a full-screen photo no longer bounce when you press them, and every press now counts: before, a press on the upper half of an arrow was often lost. Next and previous go through the photos that were on the screen, in the same order, wherever you opened one: the gallery, a search, the home page, Growing up, or a list of faces. Photos change at once, because the ones around it are ready before you get there.
+
+- "12 of 340" at the top says where you are, and there is no arrow where there is no photo to go to.
+- Opening a photo from someone's faces used to show that one photo only. Now the arrows go through the rest of their photos too.
+- On the home page, next goes on from On this day to A day from the past, instead of stopping at the end of a row.
+- Swipe left or right on a touch screen, or sideways with two fingers on a touchpad, to change photos.
+- Close a photo after moving through several, and the gallery is at the last one you looked at.
+- After opening one of the Similar photos, "Back" returns to the photo you came from.
+
 ## 2.27.0 — 2026-12-24
 
 Import from phone now says plainly that your photos are saved: each one goes onto your drive the moment it arrives, and the page counts them as they land. Before a photo counts as saved, the app reads the whole file back from the drive and compares it with what the phone sent. Sorting into folders is only a suggestion at the end, never a step you have to do. Photos that aren't on the drive are never called "already there" any more.
