@@ -1135,7 +1135,7 @@ async function searchHome(v) {
     h('div', { class: 'hero-actions' },
       h('button', { class: 'primary', onclick: () => box.value.trim() && go(box.value) }, 'Search'),
       h('button', { onclick: () => { S.mode = 'gallery'; renderView(); } }, 'Browse the gallery'),
-      typeof window.openLucky === 'function' ? h('button', { class: 'hero-lucky', title: 'A random photo from anywhere in your library (L)', onclick: () => window.openLucky() }, '🎲 I\'m feeling lucky') : null),
+      typeof window.openLucky === 'function' ? h('button', { class: 'hero-lucky', title: 'Opens a random photo from anywhere in your library (L)', onclick: () => window.openLucky() }, '🎲 Surprise me') : null),
     recent.length ? h('div', { class: 'hero-row' }, h('span', { class: 'muted small' }, 'Recent'),
       recent.map((q) => h('button', { class: 'pill', onclick: () => go(q) }, q)),
       h('button', { class: 'link small', onclick: () => { PREF.set('recent', []); renderView(); } }, 'Clear')) : null,
@@ -2563,7 +2563,7 @@ function reviewDone(r, showAll) {
   const next = h('span', {});
   add(box, h('h3', {}, '✓ All caught up'), h('p', {}, 'Nothing to check right now.'),
     h('div', { class: 'rv-done-go' }, next,
-      typeof window.openLucky === 'function' ? h('button', { title: 'A random photo from anywhere in your library (L)', onclick: () => window.openLucky() }, '🎲 I\'m feeling lucky') : null));
+      typeof window.openLucky === 'function' ? h('button', { title: 'Opens a random photo from anywhere in your library (L)', onclick: () => window.openLucky() }, '🎲 Surprise me') : null));
   loadManageSummary(4000).then((m) => {
     const st = stepAfter(stepOf('review'), m);
     put(next, st ? h('button', { class: 'primary', title: stepLine(st, m), onclick: () => goStep(st) }, `Next: ${st.title} ›`)

@@ -18,9 +18,9 @@
       [['g', 'a'], 'Go to Archive'],
       [['1'], '…', '3', 'Go to a tab, in the order of the top bar'],
       [['t'], 'Switch light / dark look'],
-      [['l'], "I'm feeling lucky: a random photo"],
+      [['l'], 'Surprise me: open a random photo'],
     ]],
-    ["I'm feeling lucky", [
+    ['Surprise me', [
       [['Space'], 'Another random photo'],
       [['←'], 'The one before'],
       [['p'], 'Shuffle play: a new photo every few seconds'],

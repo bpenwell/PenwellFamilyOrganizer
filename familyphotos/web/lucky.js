@@ -1,4 +1,4 @@
-/* lucky.js: "I'm feeling lucky". One photo from anywhere in the library, full screen, with a few words about
+/* lucky.js: "Surprise me" (first called "I'm feeling lucky"). One photo from anywhere in the library, full screen, with a few words about
    it (when, how long ago, who and how old they were, where). Space for another one, ← to go back, P to let it
    shuffle on its own, F to make it a favorite, D to see the whole day. Can be narrowed to one person, one
    decade or the favorites. Also "A day from the past" on the search home page.
@@ -37,7 +37,7 @@
     });
   }
 
-  // ------------------------------------------------------------------ the full-screen Lucky page
+  // ------------------------------------------------------------------ the full-screen Surprise me page
   const L = { el: null, shown: [], at: -1, next: null, busy: false, timer: null, playing: false, opts: null, filt: {} };
 
   function query() {
@@ -261,12 +261,12 @@
     const btn = (cls, label, title, fn, icon) => h('button', { class: `lk-btn ${cls}`, title, 'aria-label': label, onclick: (e) => { e.currentTarget.blur(); fn(); } },
       icon, h('span', { class: 'lk-lbl' }, ` ${label}`));
     const filtBox = h('div', { class: 'lk-filtbox' });
-    L.el = h('div', { class: 'lucky', tabindex: -1, role: 'dialog', 'aria-label': "I'm feeling lucky" },
+    L.el = h('div', { class: 'lucky', tabindex: -1, role: 'dialog', 'aria-label': 'Surprise me' },
       h('div', { class: 'lk-stage', onclick: (e) => { if (e.target.classList.contains('lk-img')) another(); } }),
       h('div', { class: 'lk-progress', 'aria-hidden': 'true' }),
       h('div', { class: 'lk-top' },
-        h('div', { class: 'lk-title' }, '🎲 ', h('span', {}, "I'm feeling lucky"),
-          infoTip('A photo from anywhere in your library, picked at random. Press Space or click the photo for another one, ← goes back. Favorites turn up a little more often.')),
+        h('div', { class: 'lk-title' }, '🎲 ', h('span', {}, 'Surprise me'),
+          infoTip('Opens a random photo from anywhere in your library. Press Space or click the photo for another one, ← goes back. Favorites turn up a little more often.')),
         filtBox,
         h('button', { class: 'lk-close', onclick: close, 'aria-label': 'Close', title: 'Close (Esc)' }, '✕')),
       h('div', { class: 'lk-bottom' },
@@ -300,8 +300,8 @@
 
   // the dice in the top bar, on every page
   window.luckyButton = function () {
-    return h('button', { class: 'lucky-btn', title: "I'm feeling lucky: a random photo from your library (L)", 'aria-label': "I'm feeling lucky", onclick: () => window.openLucky() },
-      h('span', { class: 'lucky-die', 'aria-hidden': 'true' }, '🎲'), h('span', { class: 'lucky-word' }, ' Lucky'));
+    return h('button', { class: 'lucky-btn', title: 'Opens a random photo from anywhere in your library (L)', 'aria-label': 'Surprise me', onclick: () => window.openLucky() },
+      h('span', { class: 'lucky-die', 'aria-hidden': 'true' }, '🎲'), h('span', { class: 'lucky-word' }, ' Surprise me'));
   };
 
   // L anywhere (not while typing, not in the viewer or a dialog) opens it

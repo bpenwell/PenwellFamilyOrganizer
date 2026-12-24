@@ -1538,7 +1538,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/onthisday":
             lib = STATE.require_lib()
             return self._json(_cached(lib, "onthisday", self.path, lambda: on_this_day(lib, params)))
-        if path in ("/api/lucky", "/api/lucky/day", "/api/lucky/options"):  # I'm feeling lucky (lucky.py)
+        if path in ("/api/lucky", "/api/lucky/day", "/api/lucky/options"):  # Surprise me (lucky.py)
             from . import lucky
 
             lib = STATE.require_lib()
