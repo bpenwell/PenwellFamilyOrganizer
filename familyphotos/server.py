@@ -2141,6 +2141,18 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"folders": found, "picked": picked})
         if path == "/api/folder-labels":  # Manage › Family, work and private (labels.py)
             return self._json(folder_labels(params.get("path", [""])[0]))
+        if path == "/api/original-folders":  # Manage › Original folders (oldfolders.py)
+            from . import oldfolders
+
+            lib = STATE.require_lib()
+            t = _cached(lib, "oldfolders", "", lambda: oldfolders.tree(lib))
+            words = params.get("q", [""])[0].strip()
+            if words:
+                return self._json(oldfolders.find(lib, t, words))
+            out = oldfolders.page(lib, t, params.get("path", [""])[0], max(0, int(params.get("start", ["0"])[0] or 0)))
+            if out is None:
+                raise ApiError(404, "There's no folder with that name.")
+            return self._json(out)
         if path == "/api/folder-labels/check":  # the folders in one that still need an answer
             return self._json({"folders": labels.to_check(STATE.require_lib(), _inside_drive(params.get("path", [""])[0]))})
         if path == "/api/folder-labels/look":
