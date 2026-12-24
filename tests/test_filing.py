@@ -267,7 +267,7 @@ def test_photos_already_under_date_unknown_come_out_after_the_update(base):  # n
     call(url, "/api/open", {"volume_id": vid})
     _until(lambda: _photo(lib, "a.jpg")["path"] == "Photos/1994/July/a.jpg")
     assert _photo(lib, "a.jpg")["taken_at"][:10] == "1994-07-04"
-    assert not os.path.exists(os.path.join(root, "Photos", "Date unknown", "July 4 1994"))
+    _until(lambda: not os.path.exists(os.path.join(root, "Photos", "Date unknown", "July 4 1994")))  # emptied folders go last
 
 
 def test_faces_start_by_themselves_after_the_first_import(base, tmp_path, monkeypatch):  # noqa: F811
