@@ -51,6 +51,8 @@ class Store:
     def waitlist(self, platform=None): raise NotImplementedError  # entries, oldest first
     def add_ai_usage(self, licence_id, month, n=1): raise NotImplementedError  # -> that month's new total
     # the owner's numbers page (numbers.py)
+    def get_seats(self, licence_id): raise NotImplementedError   # {v, computers: [{id, since, seen}], swaps: [times]}
+    def put_seats(self, licence_id, row): raise NotImplementedError   # row['v'] is the version it was read at; False if it changed since
     def add_stats(self, day, events, ref, max_refs): raise NotImplementedError  # one more of each event, and `ref:<ref>:<event>`
     def stats(self, since): raise NotImplementedError            # {day: {event: count}}
     def add_note(self, note): raise NotImplementedError          # {id, at, kind, cents?}
@@ -67,6 +69,7 @@ class MemoryStore(Store):
         self.users, self.orders, self._revoked = {}, {}, set()
         self._waitlist = {}   # "platform email" -> entry
         self.ai_usage = {}    # "licence id month" -> requests
+        self.seats = {}       # licence id -> the computers it is used on
         self._stats, self._notes, self._once = {}, {}, {}
 
     def _saved(self):
@@ -78,6 +81,18 @@ class MemoryStore(Store):
             self.ai_usage[k] = self.ai_usage.get(k, 0) + n
             self._saved()
             return self.ai_usage[k]
+
+    def get_seats(self, licence_id):
+        with self._lock:
+            return copy.deepcopy(self.seats.get(licence_id)) or {"v": 0, "computers": [], "swaps": []}
+
+    def put_seats(self, licence_id, row):
+        with self._lock:
+            if self.seats.get(licence_id, {"v": 0})["v"] != row["v"]:
+                return False
+            self.seats[licence_id] = {**copy.deepcopy(row), "v": row["v"] + 1}
+            self._saved()
+            return True
 
     def get_user(self, email):
         with self._lock:
@@ -210,6 +225,7 @@ class FileStore(MemoryStore):
             self._revoked = set(data.get("revoked", []))
             self._waitlist = {f"{e['platform']} {e['email']}": e for e in data.get("waitlist", [])}
             self.ai_usage = data.get("ai_usage", {})
+            self.seats = data.get("seats", {})
             self._stats, self._notes, self._once = (data.get(k, {}) for k in ("stats", "notes", "once"))
 
     def _saved(self):
@@ -218,7 +234,7 @@ class FileStore(MemoryStore):
         tmp.write_text(json.dumps({"users": self.users, "orders": self.orders,
                                    "revoked": sorted(self._revoked),
                                    "waitlist": list(self._waitlist.values()),
-                                   "ai_usage": self.ai_usage, "stats": self._stats,
+                                   "ai_usage": self.ai_usage, "seats": self.seats, "stats": self._stats,
                                    "notes": self._notes, "once": self._once}, indent=1), "utf-8")
         os.replace(tmp, self.path)
 
@@ -302,6 +318,21 @@ class DynamoStore(Store):
         r = self.table.update_item(Key={"pk": f"AIUSE#{licence_id}", "sk": month}, UpdateExpression="ADD n :n",
                                    ExpressionAttributeValues={":n": n}, ReturnValues="UPDATED_NEW")
         return int(r["Attributes"]["n"])
+
+    def get_seats(self, licence_id):
+        item = self.table.get_item(Key={"pk": f"SEATS#{licence_id}", "sk": "SEATS"}, ConsistentRead=True).get("Item")
+        return self._plain(item) or {"v": 0, "computers": [], "swaps": []}
+
+    def put_seats(self, licence_id, row):
+        from botocore.exceptions import ClientError
+        try:   # two computers at the same moment: the second one reads again
+            self.table.put_item(Item={"pk": f"SEATS#{licence_id}", "sk": "SEATS", **row, "v": row["v"] + 1},
+                                ConditionExpression="attribute_not_exists(pk) OR v = :v", ExpressionAttributeValues={":v": row["v"]})
+            return True
+        except ClientError as e:
+            if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+                return False
+            raise
 
     def _waitlist_table(self):
         if self.waitlist_table is None:

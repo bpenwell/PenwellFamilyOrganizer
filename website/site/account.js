@@ -58,14 +58,20 @@ async function copyKey(n) {
   try { return document.execCommand("copy"); } catch (e) { return false; }
 }
 
+// a computer has no name here, only when it was first and last used
+const computer = (c, i) => {
+  const day = (t) => new Date(t * 1000).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+  return `<b>Computer ${i + 1}</b><br><span class="fine">Added ${day(c.since)} · last used ${day(c.seen)}</span>`;
+};
+
 function render(a) {
   show("acct");
   const owner = a.role === "owner";
   $("#ac-plan").textContent = a.plan ? `Hand-Down Drive ${a.plan.name}` : "No key on this email";
   $("#ac-hello").textContent = owner ? "Your Hand-Down Drive keys" : "Your key from the family";
   $("#ac-who").textContent = owner
-    ? `For ${a.email}.${a.plan ? ` Each key works on ${a.plan.pcs} of your computers, and isn't tied to one drive.` : ""}`
-    : `For ${a.email}. ${a.plan ? `${a.plan.owner} sent you this key. It works on ${a.plan.pcs} of your computers, and isn't tied to one drive.` : ""}`;
+    ? `For ${a.email}.${a.plan ? ` Each key works on ${a.plan.pcs} computers, with any drives and any photos.` : ""}`
+    : `For ${a.email}. ${a.plan ? `${a.plan.owner} sent you this key. It works on ${a.plan.pcs} of your computers, with any drives and any photos.` : ""}`;
   asking = a.asking || null;
   let noSeat = false;
   $("#ac-asking").classList.toggle("hidden", !asking);
@@ -73,13 +79,19 @@ function render(a) {
     const me = asking.who === a.email, left = (a.invites_allowed || 0) - (a.members || []).length;
     const when = asking.ago < 90 ? "just now" : `${Math.round(asking.ago / 60)} minutes ago`;
     $("#as-title").textContent = me ? "Unlock Hand-Down Drive?" : `Unlock Hand-Down Drive for ${asking.who}?`;
-    $("#as-text").textContent = me ? `Someone typed ${a.email} in the app ${when}. If that was you, press Approve.`
+    $("#as-text").textContent = me ? `Someone typed ${a.email} in the app ${when}. If that was you, ${asking.full ? "pick a computer below" : "press Approve"}.`
       : `They asked ${when}. ` + (asking.seat ? "They already have a key from you, so this uses no new one."
         : left > 0 ? `This gives them one of your ${left} remaining family keys.`
           : a.invites_allowed ? "All your family keys are in use. Take one back below first."
             : "Your plan has no key to give. They can still look through their copy of the drive free.");
     noSeat = !me && !asking.seat && left <= 0;
     $("#as-yes").disabled = noSeat;
+    $("#as-yes").classList.toggle("hidden", !!asking.full);
+    $("#as-full").innerHTML = asking.full ? `
+      <p>${me ? "Your" : "Their"} key is already on ${asking.full.length} computer${asking.full.length === 1 ? "" : "s"}. Pick the one to replace; it goes back to the free version.</p>
+      <ul class="members">${asking.full.map((c, i) => `<li><span>${computer(c, i)}</span>
+        <button type="button" class="btn small" data-replace="${esc(c.id)}" aria-label="Replace computer ${i + 1}">Replace</button></li>`).join("")}</ul>
+      ${owner && a.plan && !a.invites_allowed ? '<p class="fine">Is it for someone else in your family? The <a href="/#prices">Family plan</a> has a key for each person.</p>' : ""}` : "";
   }
   keys = a.keys.filter((k) => !k.revoked);
   $("#ac-presale").classList.toggle("hidden", !a.presale || !keys.length || !!asking);
@@ -91,7 +103,10 @@ function render(a) {
       <p class="label">${esc(k.tier)} key · ${esc(niceDate(k.issued))}</p>
       <div class="keyrow"><button class="btn small ghost" data-show="${i}" aria-expanded="false" aria-controls="key-${i}">Show my key</button>
       <button class="btn small" data-copy="${i}" data-track="key_copied" data-track-tier="${esc(k.tier)}">Copy my key</button><span class="fine" id="copied-${i}" role="status"></span></div>
-      <div class="keybox hidden" id="key-${i}" tabindex="0" role="textbox" aria-readonly="true" aria-label="Your ${esc(k.tier)} key"></div>`).join("")
+      <div class="keybox hidden" id="key-${i}" tabindex="0" role="textbox" aria-readonly="true" aria-label="Your ${esc(k.tier)} key"></div>
+      <p class="fine">Used on ${k.computers.length} of ${k.pcs} computers</p>
+      ${k.computers.length ? `<ul class="members">${k.computers.map((c, n) => `<li><span>${computer(c, n)}</span>
+        <button type="button" class="btn small ghost" data-off="${esc(c.id)}" data-key="${esc(k.id)}" aria-label="Take computer ${n + 1} off this key">Take off</button></li>`).join("")}</ul>` : ""}`).join("")
     : '<p class="fine">There is no working key on this email. A refunded key stops working.</p>';
   $("#ac-owner").classList.toggle("hidden", !owner || !a.invites_allowed || (!!asking && !noSeat));
   if (owner && a.invites_allowed) {
@@ -123,6 +138,14 @@ document.addEventListener("click", async (e) => {
     $("#copied-" + n).textContent = await copyKey(n) ? "Copied. Now paste it into Hand-Down Drive."
       : "The key is selected. Press Ctrl and C to copy it.";
   }
+  const swap = e.target.closest("[data-replace]");
+  if (swap) answer(true, swap.dataset.replace);
+  const off = e.target.closest("[data-off]");
+  if (off) {
+    if (!confirm("Take this computer off your key? It goes back to the free version, and your key can be used on another one. You can do this 3 times a year.")) return;
+    try { render(await api("computers/remove", { key: off.dataset.key, computer: off.dataset.off })); say($("#as-msg"), "Done. You can use your key on another computer now.", "good"); }
+    catch (err) { say($("#as-msg"), err.message, "bad"); }
+  }
   const resend = e.target.closest("[data-resend]");
   if (resend) {
     try { render(await api("invites/resend", { email: resend.dataset.resend })); say($("#iv-msg"), `Sent ${resend.dataset.resend} their key again.`, "good"); }
@@ -137,11 +160,11 @@ document.addEventListener("click", async (e) => {
 });
 
 let answered = false;
-async function answer(yes) {
+async function answer(yes, replace) {
   if (answered || !asking) return;
   answered = true; say($("#as-msg"), yes ? "Unlocking…" : "Saving…");
   try {
-    render(await api("unlock/answer", { yes, at: asking.at }));
+    render(await api("unlock/answer", { yes, at: asking.at, replace }));
     say($("#as-msg"), yes ? "Approved. Go back to Hand-Down Drive: it unlocks by itself in a few seconds." : "OK, nothing was unlocked.", "good");
   } catch (err) { say($("#as-msg"), err.message, "bad"); }
   answered = false;

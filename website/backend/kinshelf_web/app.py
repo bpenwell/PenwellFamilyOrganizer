@@ -38,6 +38,7 @@ Routes (all JSON):
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import time
 import traceback
@@ -50,6 +51,7 @@ from .payments import PaymentError, make_payments, new_order_id, verify_stripe_s
 from .store import make_store
 
 UNLOCK_WAIT = 30 * 60   # how long the buyer has to say yes to unlocking a drive
+SWAPS_A_YEAR = 3   # computers taken off a key: enough for a new laptop, not for passing a key around
 UNLOCK_GAP = 60   # one request a minute for each buyer
 LINK_GAP = 10 * 60        # at most one keys-page link email per 10 minutes per address
 RESEND_GAP = 10 * 60
@@ -113,6 +115,8 @@ class App:
             ("GET", "/api/licences/public-key"): self.licence_public_key,
             ("GET", "/api/licences/revoked"): self.licences_revoked,
             ("POST", "/api/licences/check"): self.licence_check,
+            ("POST", "/api/licences/use"): self.licence_use,
+            ("POST", "/api/computers/remove"): self.remove_computer,
             ("POST", "/api/tag"): self.ai_tag,
             ("GET", "/api/dev/outbox"): self.dev_outbox,
             ("GET", "/api/waitlist"): self.waitlist_platforms,
@@ -202,10 +206,13 @@ class App:
                 self.store.add_revoked(lic["id"])
 
     def _summary(self, user):
+        keys = [{k: lic.get(k) for k in ("id", "key", "tier", "issued", "revoked")} for lic in user.get("licences", [])]
+        for k in keys:
+            if not k["revoked"]:
+                k.update(pcs=self._pcs(k["key"]), computers=self.store.get_seats(k["id"])["computers"])
         out = {"email": user["email"], "role": user["role"], "presale": bool(self.s.tiers.get("presale")),
                "download_url": (self.s.tiers.get("viewer") or {}).get("download_url", ""),
-               "keys": [{k: lic.get(k) for k in ("id", "key", "tier", "issued", "revoked")}
-                        for lic in user.get("licences", [])]}
+               "keys": keys}
         owner = user if user["role"] == "owner" else self.store.get_user(user.get("owner", ""))
         if owner and owner.get("tier"):   # no plan left after a full refund
             t = next((t for t in self.s.tiers["tiers"] if t["id"] == owner.get("tier")), None)
@@ -222,6 +229,10 @@ class App:
         if ask and ask["state"] == "waiting":
             out["asking"] = {"at": ask["at"], "ago": max(0, int(time.time()) - ask["at"]), "who": ask["who"],
                              "seat": ask["who"] == user["email"] or ask["who"] in user.get("members", [])}
+            lic = self._ask_licence(user, ask)
+            seats = self.store.get_seats(lic["id"])["computers"] if lic else []
+            if lic and self._full(seats, ask.get("computer"), self._pcs(lic["key"])):
+                out["asking"]["full"] = seats   # one of these has to make room
         return out
 
     def _new_user(self, email, role, **extra):
@@ -690,8 +701,94 @@ class App:
     # it then checks offline like a pasted one. Knowing someone's email is never enough. The request sits on the buyer's
     # item, one at a time, for UNLOCK_WAIT seconds; the app's secret is kept only as a hash.
     @staticmethod
-    def _live_key(user):
-        return next((lic["key"] for lic in reversed((user or {}).get("licences", [])) if not lic.get("revoked")), None)
+    def _live_licence(user):
+        return next((lic for lic in reversed((user or {}).get("licences", [])) if not lic.get("revoked")), None)
+
+    def _live_key(self, user):
+        return (self._live_licence(user) or {}).get("key")
+
+    def _ask_licence(self, user, ask):
+        """The key a request is about, if that person has one yet."""
+        return self._live_licence(user if ask["who"] == user["email"] else self.store.get_user(ask["who"]))
+
+    # ---- the computers a key is used on ----
+    # The app makes up a random id for its computer; nothing else about it is sent or kept. Drives and photos aren't counted.
+    def _pcs(self, key):
+        return int((licence.read_key(self.public_key, key) or {}).get("pcs") or 2)
+
+    @staticmethod
+    def _full(computers, computer, pcs):
+        return bool(computer) and len(computers) >= pcs and all(c["id"] != computer for c in computers)
+
+    @staticmethod
+    def _computer(body):
+        c = body.get("computer")
+        if c is None:
+            return None   # an app from before computers were counted
+        if not isinstance(c, str) or not re.fullmatch(r"[0-9a-f]{32}", c):
+            raise ApiError(400, "That computer id isn't one of ours")
+        return c
+
+    def _change_seats(self, lid, change):
+        for _ in range(5):
+            row = self.store.get_seats(lid)
+            before = json.dumps(row)
+            out = change(row)
+            if json.dumps(row) == before or self.store.put_seats(lid, row):
+                return out
+        raise ApiError(503, "Something went wrong on our side. Please try again in a minute.")
+
+    @staticmethod
+    def _take_off(row, computer):
+        now = int(time.time())
+        row["swaps"] = [t for t in row["swaps"] if t > now - 365 * 86400]
+        if len(row["swaps"]) >= SWAPS_A_YEAR:
+            raise ApiError(409, f"This key has already moved to another computer {SWAPS_A_YEAR} times in a year. Write to us and we'll sort it out.")
+        left = [c for c in row["computers"] if c["id"] != computer]
+        if len(left) == len(row["computers"]):
+            raise ApiError(409, "That computer isn't on the list any more. Refresh this page.")
+        row["computers"] = left
+        row["swaps"].append(now)
+
+    def _use(self, lic, computer, replace=None):
+        """Count this computer for a key. False: every place is taken by other computers."""
+        pcs, now = self._pcs(lic["key"]), int(time.time())
+
+        def change(row):
+            here = next((c for c in row["computers"] if c["id"] == computer), None)
+            if here:
+                if here["seen"] < now - 86400:
+                    here["seen"] = now
+                return True
+            if self._full(row["computers"], computer, pcs):
+                if not replace:
+                    return False
+                self._take_off(row, replace)
+                if self._full(row["computers"], computer, pcs):
+                    return False
+            row["computers"].append({"id": computer, "since": now, "seen": now})
+            return True
+        return self._change_seats(lic["id"], change)
+
+    def licence_use(self, req):
+        """The app, when a key is entered or first used on a computer, and once a week."""
+        body = req.json()
+        claims = licence.read_key(self.public_key, body.get("key")) if self.public_key else None
+        computer = self._computer(body)
+        if not claims or not computer:
+            raise ApiError(400, "That isn't a product key")
+        user = self.store.get_user(claims.get("email") or "")
+        lic = next((k for k in (user or {}).get("licences", []) if k["id"] == claims["id"] and not k.get("revoked")), None)
+        # a key made by hand isn't on record, and a revoked one is told so by the list of revoked keys
+        return {"ok": self._use(lic, computer) if lic else True}
+
+    def remove_computer(self, req):
+        user, body = self._signed_in(req), req.json()
+        lic = next((k for k in user.get("licences", []) if k["id"] == body.get("key") and not k.get("revoked")), None)
+        if not lic:
+            raise ApiError(409, "That key isn't on this email any more. Refresh this page.")
+        self._change_seats(lic["id"], lambda row: self._take_off(row, body.get("computer")))
+        return self._summary(user)
 
     @staticmethod
     def _open_ask(user):
@@ -700,6 +797,7 @@ class App:
 
     def unlock_ask(self, req):
         body = req.json()
+        computer = self._computer(body)
         email = auth.careful_email(body.get("email"), "The request to unlock goes to this address.")
         who = auth.careful_email(body["mine"], "The key is made for this address.") if body.get("mine") else email
         if not self.unlock_limit.allow(waitlist.client_ip(req.headers)):
@@ -711,6 +809,7 @@ class App:
         user = self.store.get_user(email)
         if user and self._live_key(user):
             user["unlock"] = {"hash": hashlib.sha256(secret.encode()).hexdigest(), "who": who,
+                              **({"computer": computer} if computer else {}),
                               "at": int(time.time()), "state": "waiting"}
             self.store.put_user(user)
             self.mail.send(email, *emails.unlock_request(self.s, who if who != email else "", self._link(user)))
@@ -747,6 +846,10 @@ class App:
                 raise ApiError(409, "A Personal key is for one person, so it has no key to give. They can still look through "
                                     "their copy of the drive free.")
             self._give_family_key(user, ask["who"], req)
+            user = self.store.get_user(user["email"])   # with the new family key on it
+        lic = self._ask_licence(user, ask)
+        if yes and lic and ask.get("computer") and not self._use(lic, ask["computer"], body.get("replace")):
+            raise ApiError(409, "This key is already on as many computers as it covers. Pick the one to replace.")
         user["unlock"] = {**ask, "state": "yes" if yes else "no"}
         self.store.put_user(user)
         return self._summary(user)
