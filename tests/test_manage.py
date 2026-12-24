@@ -179,3 +179,73 @@ def test_find_the_faces_is_offered_until_its_on(base, monkeypatch):
     with lib.conn() as c:
         c.execute("UPDATE photos SET status='archived'")
     assert manage(base)["faces_off"] is False  # no photos to look at
+
+
+def test_manage_answers_while_the_photos_are_still_compared(base, monkeypatch):
+    """Comparing 140,000 photos takes a while: Manage answers at once and says how far it is, and two pages asking
+    don't start it twice."""
+    import time
+
+    from familyphotos import server as srv_mod
+
+    go, runs, real = threading.Event(), [], srv_mod.dupes.find_groups
+
+    def slow(lib, similar=True, progress=lambda done, total: None):
+        runs.append(1)
+        while not go.wait(0.1):
+            progress(63000, 140000)
+        return real(lib, similar, progress)
+    srv_mod.STATE.bestshot.thread.join(30)  # it asks for the same sets when the library opens
+    srv_mod._cache.clear()
+    srv_mod._slow_last.clear()
+    monkeypatch.setattr(srv_mod.dupes, "find_groups", slow)
+    try:
+        began = time.monotonic()
+        m = manage(base)
+        assert time.monotonic() - began < 5
+        assert m["dupes"] is None and m["blurry"] >= 2
+        assert [(s["what"], s["steps"], s["done"], s["total"]) for s in m["still"]] == [("compare", ["dupes"], 63000, 140000)]
+        manage(base)
+        assert len(runs) == 1
+        time.sleep(0.3)
+        assert "compare" in [j["key"] for j in json.loads(call(base, "/api/jobs")[1])["jobs"]]  # the bottom bar shows it
+    finally:
+        go.set()
+    until = time.monotonic() + 20
+    while (m := manage(base))["still"] and time.monotonic() < until:
+        time.sleep(0.1)
+    assert m["dupes"] >= 1 and not m["still"] and not m["failed"] and len(runs) == 1
+
+
+def test_manage_says_what_the_counts_still_wait_for(base, monkeypatch):
+    from familyphotos import server as srv_mod
+
+    class Scan:
+        state = "reading"
+
+        def status(self):
+            return {"state": "reading", "done": 40, "found": 100, "eta_seconds": 90, "paused": False}
+
+        def cancel(self):
+            pass
+    before = manage(base)
+    monkeypatch.setattr(srv_mod.STATE, "scan", Scan())
+    m = manage(base)
+    assert m["dupes"] == before["dupes"]  # the last answer, marked as not final
+    s = m["still"][0]
+    assert s["what"] == "scan" and "dupes" in s["steps"] and (s["done"], s["total"], s["eta_seconds"]) == (40, 100, 90)
+
+
+def test_find_groups_says_how_far_it_is(base):
+    from familyphotos import dupes, jobs
+    from familyphotos import server as srv_mod
+
+    lib, seen = srv_mod.STATE.require_lib(), []
+    d = dupes.find_groups(lib, True, lambda done, total: seen.append((done, total)))
+    assert [x[0] for x in seen] == sorted(x[0] for x in seen) and all(0 <= a <= b for a, b in seen) and len(seen) > 5
+    assert d["tiers"] == dupes.find_groups(lib)["tiers"]
+
+    def stop(done, total):
+        raise jobs.Stopped()
+    with pytest.raises(jobs.Stopped):
+        dupes.find_groups(lib, True, stop)
