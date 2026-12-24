@@ -61,7 +61,7 @@ async function saveKey(field, after) {
 }
 function thankForKey(st) {
   toast(st.level !== 'licensed' ? 'Key saved.'
-      : st.key_on_drive ? 'Thank you! Your key is saved on this drive, so any computer you plug it into knows it.'
+      : st.key_on_drive ? 'Thank you! Your key is saved on this drive, so it\'s there when you plug the drive into your other computer.'
         : st.drive_open ? 'Thank you! Your key is saved on this computer. It couldn\'t be saved on the drive.'
           : 'Thank you! Your key is saved on this computer.');
 }
@@ -193,7 +193,7 @@ window.licencePanel = async (box) => {
     h('p', { class: 'licence-level licence-' + st.level }, h('b', {}, ok ? '✓ Everything is unlocked' : st.why)),
     k ? h('div', { class: 'licence-key' },
       h('div', {}, `${keyPlan(k)} for ${k.email}${k.role === 'family' && k.by ? `, from ${k.by}` : ''}, since ${fmtDate(k.issued)}`),
-      h('div', { class: 'small muted' }, `Use it on ${plural(k.pcs || 2, 'computer')} of yours. It isn\'t tied to one drive.`),
+      h('div', { class: 'small muted' }, `Use it on ${plural(k.pcs || 2, 'computer')} of yours, with any drives and any photos.`),
       h('div', { class: 'small' }, saved),
       showKey(remove)) : null,
     ok ? null : h('p', { class: 'muted small' }, st.unlocked ? 'Bought a key? Enter it here so it\'s ready when a later version asks for it.' : NEEDS_KEY),
@@ -238,7 +238,7 @@ async function keepOnDrive() {
   const st = await guard(() => apiRaw('/api/licence/drive', {}));
   if (!st) return false;
   setLicence(st);
-  toast('Your key is saved on this drive. Any computer you plug it into knows it.');
+  toast('Your key is saved on this drive. It\'s there when you plug the drive into your other computer.');
   return true;
 }
 
@@ -264,7 +264,7 @@ window.askForKey = async () => {
     PREF.set(off, true); close(); toast('OK. You can enter a key any time: Manage, then More tools, then Product key.');
   } }, 'Don\'t ask again');
   if (st.ask === 'drive') {
-    modal('Keep your key on this drive?', h('p', {}, 'Your product key is saved on this computer only. Keep it on the drive too, and any computer you plug the drive into knows it.'),
+    modal('Keep your key on this drive?', h('p', {}, 'Your product key is saved on this computer only. Keep it on the drive too, and it\'s there when you plug the drive into your other computer.'),
       (close) => [never(close), h('button', { onclick: close }, 'Not now'),
         h('button', { class: 'primary', onclick: async () => { if (await keepOnDrive()) close(); } }, 'Keep it on the drive')], 'licence-ask');
     return;
@@ -273,7 +273,7 @@ window.askForKey = async () => {
   const field = keyField();
   modal('Enter your product key', h('div', {},
     st.key_problem ? h('p', { class: 'warn' }, st.key_problem) : null,
-    h('p', {}, 'Paste it once. It\'s kept on this drive, so any computer you plug the drive into knows it.'),
+    h('p', {}, 'Paste it once. It\'s kept on this drive, so it\'s there when you plug the drive into your other computer.'),
     h('p', { class: 'muted small' }, 'No key? Press Not now. This version works without one.'),
     field,
     st.buy_url ? h('p', { class: 'row' }, buyLink(st), lostLink(st)) : null),
@@ -352,7 +352,7 @@ function unlockPage(box, st) {
         h('p', { class: 'muted small' }, 'Everything already on this drive stays, with or without a key.')),
       h('div', { class: 'unlock-side' },
         h('section', { class: 'panel' }, h('h3', {}, 'Get a key'), plans, buy,
-          h('p', { class: 'muted small' }, 'Your key is kept on this drive, so a computer you plug it into knows it. Relatives open their own copies free.')),
+          h('p', { class: 'muted small' }, 'Your key is kept on this drive, so it\'s there on your other computer too. Relatives open their own copies free.')),
         h('section', { class: 'panel licence-viewer' }, h('h3', {}, 'Already bought?'), unlockWays(st, () => window.licencePanel(box)),
           st.has_key ? h('button', { onclick: () => removeKey(() => window.licencePanel(box)) }, 'Remove key') : null)))));
   apiRaw('/api/manage').then((m) => {
