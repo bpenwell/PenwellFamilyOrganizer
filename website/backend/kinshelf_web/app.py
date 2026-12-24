@@ -21,7 +21,7 @@ Routes (all JSON):
   POST /api/invites                     {email} the buyer sends a family member a key  (session)
   POST /api/invites/resend              {email} send that family member their key again  (session)
   POST /api/invites/remove              {email} take a key back: it is revoked and the seat is free  (session)
-  POST /api/unlock/ask                  {email, mine?} -> {ask, code}: the app asks the buyer (by email) to unlock a drive;
+  POST /api/unlock/ask                  {email, mine?} -> {ask}: the app asks the buyer (by email) to unlock a drive;
                                         `mine`: the relative who is asking
   POST /api/unlock/check                {email, ask} -> {state, key?}: has the buyer answered yet (the app polls this)
   POST /api/unlock/answer               {yes} the buyer approves or refuses on the keys page  (session)
@@ -220,7 +220,7 @@ class App:
             out["members"] = members
         ask = self._open_ask(user)
         if ask and ask["state"] == "waiting":
-            out["asking"] = {"code": ask["code"], "who": ask["who"],
+            out["asking"] = {"at": ask["at"], "ago": max(0, int(time.time()) - ask["at"]), "who": ask["who"],
                              "seat": ask["who"] == user["email"] or ask["who"] in user.get("members", [])}
         return out
 
@@ -707,14 +707,14 @@ class App:
         # from here on the answer is the same whether or not that email has a key
         if not self.store.once_every("unlock:" + hashlib.sha256(email.encode()).hexdigest()[:32], UNLOCK_GAP):
             raise ApiError(429, "A request went to that email a moment ago. Wait a minute, then try again.")
-        secret, code = secrets.token_urlsafe(24), str(secrets.randbelow(90) + 10)
+        secret = secrets.token_urlsafe(24)
         user = self.store.get_user(email)
         if user and self._live_key(user):
-            user["unlock"] = {"hash": hashlib.sha256(secret.encode()).hexdigest(), "code": code, "who": who,
+            user["unlock"] = {"hash": hashlib.sha256(secret.encode()).hexdigest(), "who": who,
                               "at": int(time.time()), "state": "waiting"}
             self.store.put_user(user)
-            self.mail.send(email, *emails.unlock_request(self.s, who if who != email else "", code, self._link(user)))
-        return {"ask": secret, "code": code, "wait": UNLOCK_WAIT}
+            self.mail.send(email, *emails.unlock_request(self.s, who if who != email else "", self._link(user)))
+        return {"ask": secret, "code": "", "wait": UNLOCK_WAIT}   # apps up to 2.29 stop without a code
 
     def unlock_check(self, req):
         body = req.json()
@@ -737,7 +737,7 @@ class App:
         if not ask or ask["state"] != "waiting":
             raise ApiError(409, "That request has run out. Ask again in the app.")
         body = req.json()
-        if str(body.get("code") or "") != ask["code"]:   # a newer request came in while this page was open
+        if body.get("at") != ask["at"]:   # a newer request came in while this page was open
             raise ApiError(409, "There's a newer request. Refresh this page to see it.")
         yes = body.get("yes") is True
         if yes and ask["who"] != user["email"] and ask["who"] not in user.get("members", []):

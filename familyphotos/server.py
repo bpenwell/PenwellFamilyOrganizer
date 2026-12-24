@@ -1740,6 +1740,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(licensing.status())
         if path == "/api/licence/ask":  # waiting for the buyer's yes (licensing.ask_buyer)
             return self._json(licensing.ask_status())
+        if path == "/api/licence/key":  # only when "Show my key" or "Copy my key" is pressed
+            return self._json(licensing.shown_key())
         if path == "/api/licence/shop":
             return self._json(licensing.shop())
         if path == "/api/ai/settings":  # AI tags (ai_tags.py): the way, the model, the masked key, the job
