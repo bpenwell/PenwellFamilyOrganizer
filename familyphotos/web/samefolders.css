@@ -1,0 +1,13 @@
+/* Manage › Folders you have twice (samefolders.js) */
+.same-list { display: grid; gap: 12px; }
+.same-pair { display: grid; grid-template-columns: 1fr 1fr auto; gap: 16px; padding: 14px; border: 1px solid var(--line); border-radius: 6px; }
+.same-pair.same-two { grid-template-columns: 1fr 1fr; margin-top: 14px; }
+.same-side { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.same-side .row { margin-top: 8px; }
+.same-go { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 6px; }
+.same-names-list { margin: 6px 0; }
+.same-names-list ul { max-height: 220px; overflow: auto; margin: 6px 0; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .same-pair, .same-pair.same-two { grid-template-columns: 1fr; }
+  .same-go { align-items: flex-start; }
+}

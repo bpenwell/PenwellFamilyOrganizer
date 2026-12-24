@@ -42,6 +42,7 @@ class AppState:
         self.cloning = None       # clone.Cloner
         self.merge_look = None    # merge.Look
         self.merging = None       # merge.Merger
+        self.comparing = None     # samefolders.Compare
         self.sharpen_setup = sharpen.Setup()
         self.transcribe: transcribe.TranscribeJob | None = None
         self.vault_job: vault.VaultJob | None = None
@@ -294,7 +295,8 @@ def close_library() -> None:
             STATE.faces.ctl.halt()
         if STATE.scan:
             STATE.scan.cancel()
-        for job in (STATE.deleting, STATE.vault_job, STATE.reorganizing, STATE.phone_import, STATE.cloning, STATE.merging):
+        for job in (STATE.deleting, STATE.vault_job, STATE.reorganizing, STATE.phone_import, STATE.cloning, STATE.merging,
+                    STATE.comparing):
             if job:
                 job.stop.set()
         if STATE.merge_look:
@@ -302,6 +304,7 @@ def close_library() -> None:
         STATE.merge_look = STATE.merging = None
         STATE.warmer = STATE.posters = STATE.transcribe = STATE.wifi = STATE.keeper = None
         STATE.phone_listers = {}
+        STATE.comparing = None
         if STATE.lib:
             STATE.lib.release()
         STATE.lib = STATE.drive = None
@@ -2153,6 +2156,12 @@ class Handler(BaseHTTPRequestHandler):
             if out is None:
                 raise ApiError(404, "There's no folder with that name.")
             return self._json(out)
+        if path == "/api/same-folders":  # Manage › Folders you have twice (samefolders.py)
+            from . import samefolders
+
+            lib = STATE.require_lib()
+            found = _cached(lib, "samefolders", "", lambda: samefolders.pairs(lib))
+            return self._json({"pairs": found[:100], "total": len(found), "job": STATE.comparing.status() if STATE.comparing else None})
         if path == "/api/folder-labels/check":  # the folders in one that still need an answer
             return self._json({"folders": labels.to_check(STATE.require_lib(), _inside_drive(params.get("path", [""])[0]))})
         if path == "/api/folder-labels/look":
@@ -2532,6 +2541,22 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(start_scan(body))
         if path == "/api/folder-labels":
             return self._json(label_folder(body))
+        if path == "/api/same-folders/compare":  # only reads
+            from . import samefolders
+
+            lib = STATE.require_lib()
+            a, b = (_inside_drive(str(body.get(k) or "")) for k in ("a", "b"))
+            why = samefolders.check_pair(lib, a, b)
+            if why:
+                raise ApiError(409, why)
+            with STATE.lock:
+                if STATE.comparing and STATE.comparing.running():
+                    raise ApiError(409, "Two folders are being compared already. Wait for that to finish.")
+                busy = STATE.moving_files(scan=False)
+                if busy:
+                    raise ApiError(409, busy)
+                STATE.comparing = samefolders.Compare(lib, a, b).start()
+            return self._json(STATE.comparing.status())
         if path == "/api/scan/cancel":
             if STATE.scan:
                 STATE.scan.cancel()
@@ -3260,6 +3285,8 @@ def restart_into(new_exe: str) -> None:
             STATE.cloning.stop.set()
         if STATE.merging:  # what it did so far is kept and can be undone; starting it again does the rest
             STATE.merging.stop.set()
+        if STATE.comparing:
+            STATE.comparing.stop.set()
         if STATE.vault_job:  # a hide stops between photos: each one is sealed and checked before its original goes
             STATE.vault_job.stop.set()
         if STATE.phone_import:
@@ -3273,7 +3300,8 @@ def restart_into(new_exe: str) -> None:
               STATE.deleting and STATE.deleting.thread, STATE.reorganizing and STATE.reorganizing.thread,
               STATE.phone_import and STATE.phone_import.thread, STATE.vault_job and STATE.vault_job.thread,
               STATE.sharpening and STATE.sharpening.thread, ai_tags.RUNNER and ai_tags.RUNNER.thread,
-              STATE.cloning and STATE.cloning.thread, STATE.merging and STATE.merging.thread, STATE.keeper and STATE.keeper.thread]:
+              STATE.cloning and STATE.cloning.thread, STATE.merging and STATE.merging.thread,
+              STATE.comparing and STATE.comparing.thread, STATE.keeper and STATE.keeper.thread]:
         if t is not None and t.is_alive():
             t.join(10)
     with STATE.lock:
