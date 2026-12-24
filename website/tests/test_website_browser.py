@@ -147,3 +147,16 @@ def test_the_thank_you_page_says_two_drives_before_deleting(shop):
     page.click("#mc-pay")
     page.wait_for_selector("#th-safe:not(.hidden)")
     assert "Don't delete from your phone until the photos open on two drives." in page.inner_text("#th-safe")
+
+
+def test_an_ad_opens_the_page_with_its_own_words(shop):
+    app, page, url = shop
+    plain = "Your phone is full. Keep your photos on a drive you own."
+    for ref, head, tapes_line in (("", plain, True), ("ad-full", plain, True), ("ad-tapesx", plain, True),
+                                  ("ad-tapes-2", "You paid to digitize them. Now watch them.", False),
+                                  ("ad-bill", "Your photos shouldn't come with a monthly bill.", True),
+                                  ("ad-names", "Name the faces once. Hand down the whole story.", True)):
+        page.goto(f"{url}/?ref={ref}")
+        page.wait_for_function("(i => i.complete && i.naturalWidth)(document.querySelector('.heropic img'))")   # its picture is there
+        assert " ".join(page.inner_text(".hero h1").split()) == head and page.locator("#hero-tapes").count() == tapes_line
+        assert page.is_visible("#hero-key")

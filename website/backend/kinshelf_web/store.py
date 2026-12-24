@@ -31,6 +31,11 @@ def _only(row, names):
     return {k: row[k] for k in names if row.get(k) is not None}
 
 
+def stat_names(events, ref):
+    """The totals one hit adds to: each event, and the same again under the name of the link. A visit by itself is `ref:<ref>`."""
+    return list(events) + [f"ref:{ref}" + ("" if e == "visit" else f":{e}") for e in events if ref]
+
+
 class Store:
     def get_user(self, email): raise NotImplementedError
     def create_user(self, user): raise NotImplementedError      # False if it exists
@@ -46,7 +51,7 @@ class Store:
     def waitlist(self, platform=None): raise NotImplementedError  # entries, oldest first
     def add_ai_usage(self, licence_id, month, n=1): raise NotImplementedError  # -> that month's new total
     # the owner's numbers page (numbers.py)
-    def add_stats(self, day, event, ref, max_refs): raise NotImplementedError   # one more `event`, and `ref:<ref>`
+    def add_stats(self, day, events, ref, max_refs): raise NotImplementedError  # one more of each event, and `ref:<ref>:<event>`
     def stats(self, since): raise NotImplementedError            # {day: {event: count}}
     def add_note(self, note): raise NotImplementedError          # {id, at, kind, cents?}
     def delete_note(self, note_id): raise NotImplementedError
@@ -147,12 +152,12 @@ class MemoryStore(Store):
             rows = [copy.deepcopy(e) for e in self._waitlist.values() if platform in (None, e["platform"])]
         return sorted(rows, key=lambda e: (e.get("joined_at", 0), e["platform"], e["email"]))
 
-    def add_stats(self, day, event, ref, max_refs):
+    def add_stats(self, day, events, ref, max_refs):
         with self._lock:
             counts = self._stats.setdefault(day, {})
-            counts[event] = counts.get(event, 0) + 1
-            k = f"ref:{ref}"
-            if ref and (k in counts or sum(c.startswith("ref:") for c in counts) < max_refs):
+            names = {k.split(":")[1] for k in counts if k.startswith("ref:")}
+            keep = ref and (ref in names or len(names) < max_refs)
+            for k in stat_names(events, ref if keep else ""):
                 counts[k] = counts.get(k, 0) + 1
             self._saved()
 
@@ -334,21 +339,26 @@ class DynamoStore(Store):
         return sorted(rows, key=lambda e: (e.get("joined_at", 0), e["platform"], e["email"]))
 
     # ---- the numbers page ----
-    def add_stats(self, day, event, ref, max_refs):
+    def add_stats(self, day, events, ref, max_refs):
         from botocore.exceptions import ClientError
         key = {"pk": "STATS", "sk": day}
+
+        def adds(names):
+            return "ADD " + ", ".join(f"#n{i} :one" for i in range(len(names))), {f"#n{i}": n for i, n in enumerate(names)}
         if ref:   # the names seen that day are kept too, so made-up ones can't grow the item without end
+            update, names = adds(stat_names(events, ref))
             try:
                 self.table.update_item(
-                    Key=key, UpdateExpression="ADD #e :one, #r :one, ref_names :names",
+                    Key=key, UpdateExpression=update + ", ref_names :names",
                     ConditionExpression="attribute_not_exists(ref_names) OR size(ref_names) < :max OR contains(ref_names, :ref)",
-                    ExpressionAttributeNames={"#e": event, "#r": f"ref:{ref}"},
+                    ExpressionAttributeNames=names,
                     ExpressionAttributeValues={":one": 1, ":names": {ref}, ":ref": ref, ":max": max_refs})
                 return
             except ClientError as e:
                 if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
                     raise
-        self.table.update_item(Key=key, UpdateExpression="ADD #e :one", ExpressionAttributeNames={"#e": event},
+        update, names = adds(stat_names(events, ""))
+        self.table.update_item(Key=key, UpdateExpression=update, ExpressionAttributeNames=names,
                                ExpressionAttributeValues={":one": 1})
 
     @staticmethod

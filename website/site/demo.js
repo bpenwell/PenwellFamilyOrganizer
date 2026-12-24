@@ -9,3 +9,17 @@ if (window.IntersectionObserver && !matchMedia("(prefers-reduced-motion: reduce)
   }), { threshold: 0.3 });
   document.querySelectorAll("video.demo").forEach((v) => io.observe(v));
 }
+
+/* Counted once a page: somebody had a demo video playing in front of them for ten seconds. */
+{
+  let watched = 0, told = false;
+  document.querySelectorAll("video.demo").forEach((v) => {
+    let last = null;
+    v.addEventListener("timeupdate", () => {
+      const step = last === null ? 0 : v.currentTime - last;
+      last = v.currentTime;
+      if (step > 0 && step < 1) watched += step;   // a jump or the start of a new round isn't watching
+      if (watched >= 10 && !told) { told = true; window.kTrack && kTrack("video_watched", { video: v.currentSrc.split("/").pop() }); }
+    });
+  });
+}

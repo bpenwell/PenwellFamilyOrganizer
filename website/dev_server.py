@@ -102,14 +102,18 @@ def sample_data(path, now=None):
     path.unlink(missing_ok=True)
     now, rnd, day = now or time.time(), random.Random(4), 86400
     st = FileStore(path)
-    names = ["ask-leo", "fb", "organizer", "producthunt", "genea"]
+    names = ["ask-leo", "fb", "organizer", "ad-tapes", "ad-full"]
     for i in range(14):
         d = day_of(now - i * day)
         visits = rnd.randint(6, 34)
         st._stats[d] = {"visit": visits, "pricing": int(visits * .45), "buy": visits // 9, "waitbox": visits // 6,
-                        "download": visits // 7, "app": rnd.randint(0, 2)}
+                        "download": visits // 7, "app": rnd.randint(0, 2), "video": visits // 4,
+                        "on-windows": visits - visits // 3 - visits // 6, "on-phone": visits // 3, "on-mac": visits // 6}
         for name in rnd.sample(names, 3):
-            st._stats[d][f"ref:{name}"] = rnd.randint(1, visits // 4)
+            n = st._stats[d][f"ref:{name}"] = rnd.randint(1, visits // 4)
+            on_pc = rnd.randint(0, n)
+            for step, count in (("on-windows", on_pc), ("on-phone", n - on_pc), ("video", rnd.randint(0, n // 2)), ("waitbox", rnd.randint(0, n // 2))):
+                st._stats[d][f"ref:{name}:{step}"] = count
     for i in range(19):
         st._waitlist[f"windows sample{i}@example.com"] = {
             "platform": rnd.choice(["windows"] * 3 + ["mac", "ios"]), "email": f"sample{i}@example.com",

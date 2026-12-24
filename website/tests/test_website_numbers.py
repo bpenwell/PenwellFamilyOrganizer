@@ -167,7 +167,34 @@ def test_hits_count_only_what_is_on_the_list(app):
             continue
         assert call(app, "POST", "/api/hit", {"event": event, "ref": " Ask-Leo "}, BROWSER) == (200, {"ok": True})
     (counts,) = app.store.stats("2000").values()
-    assert counts == {"visit": 2, "ref:ask-leo": 2, "pricing": 1}
+    assert counts == {"visit": 2, "on-windows": 2, "ref:ask-leo": 2, "ref:ask-leo:on-windows": 2, "pricing": 1, "ref:ask-leo:pricing": 1}
+
+
+PHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 [FBAN/FBIOS;FBAV/540]"
+
+
+@pytest.mark.parametrize("agent,device", [(BROWSER["User-Agent"], "windows"), (PHONE, "phone"), ("Mozilla/5.0 (Linux; Android 16)", "phone"),
+                                          ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", "mac"), ("Mozilla/5.0 (X11; Linux x86_64)", "other")])
+def test_devices(agent, device):
+    assert numbers.device_of(agent) == device
+
+
+def test_each_ad_shows_how_far_its_visitors_got(app):
+    app.s.tiers["sales_open"] = False   # the launch list is only open until then
+    def came(agent, ref, *steps):
+        for event in ("visit", *steps):
+            call(app, "POST", "/api/hit", {"event": event, "ref": ref}, {**BROWSER, "User-Agent": agent})
+    came(BROWSER["User-Agent"], "ad-tapes", "video", "waitbox")
+    came(PHONE, "ad-tapes")
+    came(PHONE, "", "waitbox")
+    for platform in ("windows", "mac"):
+        call(app, "POST", "/api/waitlist", {"platform": platform, "email": f"{platform}@example.com", "consent": True, "ref": "ad-tapes"}, BROWSER)
+    d = page(app)
+    rows = {r.pop("ref"): r for r in d["refs"]}
+    assert rows["ad-tapes"] == {"visits": 2, "windows": 1, "phone": 1, "video": 1, "opened": 1, "waitlist": 2, "waitlist_windows": 1,
+                                "orders": 0, "revenue": 0}
+    assert (rows[""]["visits"], rows[""]["phone"], rows[""]["opened"], rows[""]["waitlist"]) == (1, 1, 1, 0)
+    assert d["totals"]["on-phone"] == 2 and d["totals"]["video"] == 1
 
 
 def test_a_list_instead_of_an_event_is_ignored(app):
@@ -176,7 +203,7 @@ def test_a_list_instead_of_an_event_is_ignored(app):
 
 
 @pytest.mark.parametrize("extra", [{"DNT": "1"}, {"Sec-GPC": "1"}, {"User-Agent": "Googlebot/2.1"}, {"User-Agent": ""},
-                                   {"User-Agent": "HeadlessChrome"}])
+                                   {"User-Agent": "HeadlessChrome"}, {"User-Agent": "facebookexternalhit/1.1"}])
 def test_people_who_asked_and_robots_are_not_counted(app, extra):
     assert call(app, "POST", "/api/hit", {"event": "visit"}, {**BROWSER, **extra})[0] == 200
     assert app.store.stats("2000") == {}
@@ -192,10 +219,10 @@ def test_one_visitor_cannot_run_the_count_up(app):
 def test_made_up_ref_names_stop_at_the_days_limit():
     st = MemoryStore()
     for i in range(numbers.REFS_A_DAY + 5):
-        st.add_stats("2026-12-24", "visit", f"n{i}", numbers.REFS_A_DAY)
-    st.add_stats("2026-12-24", "visit", "n0", numbers.REFS_A_DAY)
+        st.add_stats("2026-12-24", ["visit", "on-mac"], f"n{i}", numbers.REFS_A_DAY)
+    st.add_stats("2026-12-24", ["visit"], "n0", numbers.REFS_A_DAY)
     counts = st.stats("2026")["2026-12-24"]
-    assert counts["visit"] == 46 and counts["ref:n0"] == 2 and len(counts) == 1 + numbers.REFS_A_DAY
+    assert counts["visit"] == 46 and counts["ref:n0"] == 2 and len(counts) == 2 + 2 * numbers.REFS_A_DAY
 
 
 @pytest.mark.parametrize("given,kept", [("ask-leo", "ask-leo"), (" FB ", "fb"), ("a" * 21, ""), ("<b>", ""), ("a b", ""),
@@ -324,7 +351,8 @@ def test_only_real_paid_orders_are_money(app):
     assert s["left"] == round(3757 - .1 - 143.1) == 3614      # one kept sale, less Stripe's fee on the refunded one
     assert d["goal"]["first_order"] == numbers.day_of(time.time())
     assert d["totals"]["checkouts"] == 3   # o1, o4, o5
-    assert d["refs"][0] == {"ref": "ask-leo", "visits": 0, "waitlist": 0, "orders": 1, "revenue": 3900}
+    assert d["refs"][0] == {"ref": "ask-leo", "visits": 0, "windows": 0, "phone": 0, "video": 0, "opened": 0, "waitlist": 0,
+                            "waitlist_windows": 0, "orders": 1, "revenue": 3900}
 
 
 def test_sales_tax_and_a_discount_are_not_income(app):
@@ -415,7 +443,7 @@ def test_live_payments_are_marked_by_stripes_mode():
 
 def test_everything_survives_a_restart_of_the_local_site(tmp_path):
     st = FileStore(tmp_path / "s.json")
-    st.add_stats("2026-12-24", "visit", "fb", 40)
+    st.add_stats("2026-12-24", ["visit"], "fb", 40)
     st.add_note({"id": "1", "at": 1, "kind": "question"})
     assert st.once_every("x", 60) and not st.once_every("x", 60)
     again = FileStore(tmp_path / "s.json")
@@ -462,12 +490,14 @@ def dynamo(table):
 def test_dynamo_counts_with_one_write():
     t = Table()
     s = dynamo(t)
-    s.add_stats("2026-12-24", "visit", "fb", 40)
-    s.add_stats("2026-12-24", "pricing", "", 40)
-    assert len(t.calls) == 2 and t.calls[0]["ExpressionAttributeNames"] == {"#e": "visit", "#r": "ref:fb"}
+    s.add_stats("2026-12-24", ["visit", "on-phone"], "fb", 40)
+    s.add_stats("2026-12-24", ["pricing"], "", 40)
+    assert len(t.calls) == 2 and t.calls[0]["ExpressionAttributeNames"] == {
+        "#n0": "visit", "#n1": "on-phone", "#n2": "ref:fb", "#n3": "ref:fb:on-phone"}
+    assert t.calls[0]["UpdateExpression"] == "ADD #n0 :one, #n1 :one, #n2 :one, #n3 :one, ref_names :names"
     t.fail = True
-    s.add_stats("2026-12-24", "visit", "one-too-many", 40)    # over the day's limit: still a visit, without its name
-    assert t.calls[-1]["ExpressionAttributeNames"] == {"#e": "visit"}
+    s.add_stats("2026-12-24", ["visit"], "one-too-many", 40)    # over the day's limit: still a visit, without its name
+    assert t.calls[-1]["ExpressionAttributeNames"] == {"#n0": "visit"}
     assert s.once_every("numbers-link", 600) is False
 
 

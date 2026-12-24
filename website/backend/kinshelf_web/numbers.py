@@ -29,7 +29,7 @@ import uuid
 from pathlib import Path
 
 from . import auth
-from .waitlist import PLATFORMS, RateLimit, client_ip
+from .waitlist import LAUNCH, PLATFORMS, RateLimit, client_ip
 
 COSTS_FILE = Path(__file__).resolve().parent.parent / "costs.json"
 DAY_OFFSET = -8 * 3600         # days start at midnight in Seattle (winter time all year; Lambda may have no time zone data)
@@ -42,10 +42,11 @@ FEW = 100                      # fewer visits than this say nothing about a rate
 SHIP_DAYS = 5                  # tiers.json "ships_in": 3 to 5 business days
 REFS_A_DAY = 40                # different ?ref= names counted per day; the rest count without their name
 
-HITS = ("visit", "pricing", "buy", "waitbox", "download")   # what the pages may send
+HITS = ("visit", "pricing", "buy", "waitbox", "download", "video")   # what the pages may send
+DEVICES = ("windows", "phone", "mac", "other")   # what a visit was on, told from the browser's User-Agent and counted as on-<device>
 NOTES = ("question", "import_ok", "import_failed", "windows_blocked", "refund_ask", "other", "ads", "aws")
 MONEY_NOTES = ("ads", "aws")
-BOTS = re.compile(r"bot|crawl|spider|slurp|preview|headless|lighthouse|monitor|curl|wget|python|^$", re.I)
+BOTS = re.compile(r"bot|facebookexternalhit|meta-external|crawl|spider|slurp|preview|headless|lighthouse|monitor|curl|wget|python|^$", re.I)
 REF = re.compile(r"[a-z0-9-]{1,20}")
 OWN = "mine"                   # the ref name of the owner's own sign-ups and orders: kept, never counted
 CHECK = re.compile(r"HandDownDrive-\S*check", re.I)   # in the User-Agent of every check we run on the live site
@@ -69,6 +70,13 @@ def clean_ref(ref):
     """The ?ref= name of the link someone came from, or '' when it isn't one of ours in form."""
     ref = ref.strip().lower() if isinstance(ref, str) else ""
     return ref if REF.fullmatch(ref) else ""
+
+
+def device_of(agent):
+    """The app needs Windows, so that is what matters; an iPad says it's a Mac and is counted as one."""
+    if re.search(r"iphone|ipad|ipod|android|mobile", agent, re.I):
+        return "phone"
+    return "windows" if "Windows NT" in agent else "mac" if "Macintosh" in agent else "other"
 
 
 def day_of(t):
@@ -120,7 +128,7 @@ def is_owner(session_key, token, kind="owner"):
 
 # ---- the sums ----
 def _blank_day(day):
-    return {"day": day, **{h: 0 for h in HITS}, "app": 0, "waitlist": 0, "checkouts": 0, "orders": 0}
+    return {"day": day, **{h: 0 for h in HITS}, **{"on-" + d: 0 for d in DEVICES}, "app": 0, "waitlist": 0, "checkouts": 0, "orders": 0}
 
 
 def _kinds(tiers, costs):
@@ -148,18 +156,25 @@ def summarize(raw, settings, costs, days, now):
     refs, wants, lists = {}, {}, {k: 0 for k in PLATFORMS}
 
     def ref_row(name):
-        return refs.setdefault(clean_ref(name), {"visits": 0, "waitlist": 0, "orders": 0, "revenue": 0})
+        return refs.setdefault(clean_ref(name), {"visits": 0, "windows": 0, "phone": 0, "video": 0, "opened": 0, "waitlist": 0,
+                                                 "waitlist_windows": 0, "orders": 0, "revenue": 0})
+
+    steps = {"": "visits", "on-windows": "windows", "on-phone": "phone", "video": "video", "waitbox": "opened", "buy": "opened"}
 
     for day, counts in raw["stats"].items():
         if day not in series:
             continue
         for k, n in counts.items():
             if k.startswith("ref:"):
-                ref_row(k[4:])["visits"] += n
+                name, _, step = k[4:].partition(":")
+                if step in steps:
+                    ref_row(name)[steps[step]] += n
             elif k in series[day]:
                 series[day][k] += n
-    named = sum(r["visits"] for r in refs.values())
-    ref_row("")["visits"] = max(0, sum(d["visit"] for d in series.values()) - named)
+    # what came without a name is the day's total less the named; days before a step was counted by link land here too
+    totals = {"visits": ("visit",), "windows": ("on-windows",), "phone": ("on-phone",), "video": ("video",), "opened": ("waitbox", "buy")}
+    unnamed = {k: sum(d[e] for d in series.values() for e in events) - sum(r[k] for r in refs.values()) for k, events in totals.items()}
+    ref_row("").update({k: max(0, n) for k, n in unnamed.items()})
 
     own = {"waitlist": 0, "orders": 0}
     for w in raw["waitlist"] or []:
@@ -172,7 +187,9 @@ def summarize(raw, settings, costs, days, now):
         day = day_of(w.get("joined_at", 0))
         if day in series:
             series[day]["waitlist"] += 1
-            ref_row(w.get("ref"))["waitlist"] += 1
+            row = ref_row(w.get("ref"))
+            row["waitlist"] += 1
+            row["waitlist_windows"] += w["platform"] == LAUNCH
 
     kinds = _kinds(settings.tiers, costs)
     names = {(k["tier"], k["drive"]): k for k in kinds}
@@ -323,10 +340,10 @@ class Numbers:
         return {"ok": True}
 
     # ---- counting ----
-    def count(self, event, ref=""):
+    def count(self, *events, ref=""):
         """One more for today. A count that can't be saved must never stop what somebody came to do."""
         try:
-            self.app.store.add_stats(day_of(time.time()), event, ref, REFS_A_DAY)
+            self.app.store.add_stats(day_of(time.time()), events, ref, REFS_A_DAY)
         except Exception:
             traceback.print_exc()
 
@@ -335,7 +352,8 @@ class Numbers:
         event = body.get("event")
         if (event in HITS and clean_ref(body.get("ref")) != OWN and not self.ours(req) and not no_tracking(req.headers) and not BOTS.search(req.headers.get("user-agent", ""))
                 and self.per_visitor.allow(client_ip(req.headers)) and self.everyone.allow("all")):
-            self.count(event, clean_ref(body.get("ref")) if event == "visit" else "")
+            on = ["on-" + device_of(req.headers.get("user-agent", ""))] if event == "visit" else []
+            self.count(event, *on, ref=clean_ref(body.get("ref")))
         return {"ok": True}
 
     def app_checked_in(self, req):

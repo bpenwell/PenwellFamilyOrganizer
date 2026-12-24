@@ -167,6 +167,7 @@ send nothing. Page addresses lose their `#fragment` and every query value except
 | `prices_failed` | the prices could not load, twice | |
 | `download_clicked` | free Viewer links | `where` |
 | `pricing_viewed` | price section scrolled into view (once a page view) | `presale`, `waitlist` |
+| `video_watched` | a demo video played for 10 seconds (once a page view) | `video` |
 | `faq_opened` | a question opened | `question` |
 | `checkout_opened` | an order button (email box opens) | `tier`, `drive`, `value`, `currency` |
 | `checkout_started` | the order is made and payment opens | `tier`, `value`, `currency`, `payments` |
@@ -196,7 +197,7 @@ links too; they can ask for new ones). `python website/dev_server.py --sample` s
 * **Give a free key** (owner only, `POST /api/numbers/give`) makes and emails a key without a payment. There's no order, so it never
   counts as a sale. An address with a working key is refused; `orders.py revoke-key` stops a key given by mistake.
 * **Visits** are our own totals, one database item per day: no cookies, addresses or ids. Someone who comes back is counted again.
-  `POST /api/hit` takes only `visit`, `pricing`, `buy`, `waitbox` and `download`, and skips robots and anyone with Do Not Track or
+  `POST /api/hit` takes only `visit`, `pricing`, `buy`, `waitbox`, `download` and `video` (a demo video watched for 10 seconds), and skips robots and anyone with Do Not Track or
   Global Privacy Control. PostHog carries on beside it.
 * **The owner's own visits** are left out of this page and of PostHog. Signing in on the page, or opening any page with `?internal=1`, marks that browser (`handdowndrive-mine` in
   local storage), and `analytics.js` then sends nothing from it; a sign-up or an order from there is kept with the ref name `mine` and not
@@ -206,7 +207,10 @@ links too; they can ask for new ones). `python website/dev_server.py --sample` s
   can't be set, open the first page with `?internal=1`: that marks the browser like the owner's (`?internal=0` takes it back). The numbers
   page and PostHog skip both, and any browser driven by a program (`navigator.webdriver`).
 * **Links you post** can end in `?ref=name` (small letters, digits and dashes, up to 20). The name is kept with a sign-up and an order,
-  so the page can say which link sold something. The first 40 names a day are kept apart.
+  so the page can say which link sold something. The first 40 names a day are kept apart. Each step is counted under the link's name too
+  (`ref:<name>:<event>`), and a visit also as `on-windows`, `on-phone`, `on-mac` or `on-other`, told from the browser's User-Agent.
+* **Ads** use the names `ad-full`, `ad-tapes`, `ad-bill` and `ad-names`, with `-2`, `-3`… for a later round. `site/hero.js` then opens the home page
+  with that ad's words and picture. There is no advertising pixel on the site: ads are judged from these counts.
 * **Money** counts live, paid orders only, without sales tax. Test cards and refunds never count; a refund takes off Stripe's fee.
   Part refunds made in Stripe aren't seen. Costs are in [`backend/costs.json`](backend/costs.json), which the margin test reads too.
 * **The log** (questions, phone imports that worked or failed, ad money, the AWS bill) is what you type in: the app reports nothing back.
