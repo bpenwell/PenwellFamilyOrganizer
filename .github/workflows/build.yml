@@ -55,6 +55,7 @@ jobs:
   test:
     needs: version
     runs-on: ubuntu-latest
+    timeout-minutes: 60   # takes about 25; a test that hangs must not hold every release for hours
     steps:
       - uses: actions/checkout@v4
         with:
@@ -68,13 +69,15 @@ jobs:
       - run: python -m playwright install chromium
       - run: python tools/get_face_models.py
       # the browser tests (filters, Back/Forward) must run here, not be skipped
-      - run: python -m pytest -q
+      # a test stuck for 5 minutes prints where, so the log says which one it was
+      - run: python -m pytest -q -o faulthandler_timeout=300
         env:
           FAMILYPHOTOS_REQUIRE_UI_TESTS: "1"
 
   windows:
     needs: [version, test]
     runs-on: windows-latest
+    timeout-minutes: 60   # takes about 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -85,7 +88,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt pytest pyinstaller
       - run: python tools/get_face_models.py
-      - run: python -m pytest -q
+      - run: python -m pytest -q -o faulthandler_timeout=300
       # Every open-source part in the exe with its licence (docs/open-source.md). Fails when a licence is missing.
       - name: Open-source notices
         run: python tools/third_party_notices.py THIRD-PARTY-NOTICES.txt
