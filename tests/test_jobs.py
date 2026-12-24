@@ -295,6 +295,23 @@ def test_real_processor_time_counts_up():
     assert jobs._proc_cpu_seconds(os.getpid()) >= 0
 
 
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_usage_readings_start_again_after_one_went_wrong(monkeypatch):
+    _stop_usage_reader()
+    monkeypatch.setattr(jobs, "USAGE_EVERY", 0.01)
+    with monkeypatch.context() as m:
+        m.setattr(jobs, "cpu_status", lambda: 1 / 0)
+        jobs.usage_history()
+        _stop_usage_reader()
+    jobs._usage.clear()
+    end = time.monotonic() + 10
+    while not jobs.usage_history()["cpu"] and time.monotonic() < end:
+        time.sleep(0.02)
+    assert jobs.usage_history()["cpu"]
+    _stop_usage_reader()
+    jobs._usage.clear()
+
+
 def test_usage_history_is_kept_while_looked_at(monkeypatch):
     _stop_usage_reader()
     monkeypatch.setattr(jobs, "USAGE_EVERY", 0.01)

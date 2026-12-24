@@ -11,3 +11,4 @@ Sorting a drive is now much safer, also when it holds a lifetime of work files n
 - Camera files from Nikon, Pentax and older Canon cameras now move along with their photos.
 - The date on a copied computer's folder ("2020-3-9 PC Data") isn't taken for the date of the photos in it, and "2008 - Maybe" isn't taken for sure.
 - Hidden photos are now also taken out of the lists and undo files on the drive.
+- The charts under Activity carry on by themselves after a reading went wrong.
