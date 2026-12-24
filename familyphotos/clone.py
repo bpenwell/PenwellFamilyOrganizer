@@ -901,9 +901,7 @@ class Cloner:
         digest = hashlib.blake2b(digest_size=16)
         try:
             if self._cache(rel):  # the app's caches: a consistent snapshot, even while they're in use
-                if _snapshot(src, part):  # closing the source can leave it looking newer than its snapshot: it isn't
-                    at = max(os.path.getmtime(x) for x in (src, src + "-wal") if os.path.exists(x))
-                    os.utime(part, (at, max(at, os.path.getmtime(part))))
+                _snapshot(src, part)
                 os.replace(part, dst)
                 done += os.path.getsize(src)
                 if report:
@@ -1069,18 +1067,15 @@ def _remove(path: str) -> None:
     os.remove(path)
 
 
-def _snapshot(src: str, dst: str) -> bool:
-    """Copy a database that may be in use. True when nobody changed it in the meantime."""
+def _snapshot(src: str, dst: str) -> None:
     a = sqlite3.connect(src, timeout=30)
     try:
-        before = a.execute("PRAGMA data_version").fetchone()[0]
         b = sqlite3.connect(dst)
         try:
             a.backup(b)
             b.execute("PRAGMA journal_mode = DELETE")
         finally:
             b.close()
-        return a.execute("PRAGMA data_version").fetchone()[0] == before
     finally:
         a.close()
 
