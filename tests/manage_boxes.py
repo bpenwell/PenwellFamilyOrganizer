@@ -15,6 +15,6 @@ def open_tool(page, key):
 def open_import(page):
     """Photos from your phone, from the Import button at the top (an import under way opens straight away)."""
     page.click("header.top .phones-btn")
-    page.wait_for_selector(".box-row[data-tool=phones], .ph-head")
+    page.wait_for_selector(".box-row[data-tool=phones], .ph-body")
     if page.locator(".box-row[data-tool=phones]").count():
         page.click(".box-row[data-tool=phones]")

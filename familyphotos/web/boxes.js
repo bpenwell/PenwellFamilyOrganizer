@@ -18,7 +18,7 @@ const BOXES = [
       { tool: 'scan', title: 'New photos already on this drive', line: 'Look for photos you put on the drive yourself.', status: true },
     ] },
   { key: 'clean', icon: '⧉', title: 'Clean up', blurb: 'Copies, blurry photos, folders and dates.', ask: 'What would you like to tidy?',
-    items: [{ tool: 'dupes' }, { tool: 'blurry' }, { tool: 'organize', line: 'Put everything into one tidy set of folders, by year, event, person or place.' },
+    items: [{ tool: 'dupes' }, { tool: 'blurry' }, { tool: 'organize', line: 'Put everything into one tidy set of folders, by year, event, person or place.', status: true },
       { tool: 'original', line: 'Open a folder by the name it had before it was sorted.' }, { tool: 'dates' }, { place: 'archive' }, { tool: 'deleted', when: (m) => m.deleted > 0 }],
     status: (m) => [m.dupes ? plural(m.dupes, 'extra photo') : '', m.blurry ? `${m.blurry.toLocaleString()} blurry` : '',
       m.dates ? `${plural(m.dates, 'date')} to save` : ''].filter(Boolean).join(' · ') },
