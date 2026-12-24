@@ -41,8 +41,8 @@ PUBLIC_KEY_HEX = "270fb26c42e2e92ddf139a2c34cd717d9a28d8b67f594d7f0a8e0449641edd
 # The website's address (no trailing slash). Empty: never goes online.
 SITE_URL = "https://handdowndrive.com"
 # The launch switch. False: keys can be entered and are checked, but nothing is locked without one (the "auto"
-# override unlocks everything). True: organizing needs a key.
-KEYS_REQUIRED = False
+# override unlocks everything). True: adding or changing things needs a key.
+KEYS_REQUIRED = True
 # the key as kept on the photo drive, in its library folder, so every computer the drive is plugged into knows it
 DRIVE_FILE = "product-key.json"
 

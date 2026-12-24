@@ -1,7 +1,7 @@
 # Launch day: from waitlist to a real sale
 
-Do the steps in order. The site must be able to sell **before** the app starts asking for keys: from the release
-in step 5 on, every computer without a key becomes the free Viewer, including your own and your family's.
+Do the steps in order. The app already needs a key: every computer without one is the free Viewer, including your own and your
+family's, so sign keys for those first (step 5).
 
 Commands run from the repository folder, signed in to AWS as an administrator (CloudShell works; the region is us-east-2). `SITE` is
 `https://handdowndrive.com`, or the `*.cloudfront.net` address until the domain is on.
@@ -71,24 +71,19 @@ also see it with your own eyes: with selling switched on for the rehearsal (step
 card `4242 4242 4242 4242`:
 
 1. Buy Personal, Family, a drive with a Personal key, and a drive with a Family key. Each email arrives, once.
-2. Paste a key into a build with the public key (step 5, built from the branch): it says the plan's name.
+2. Paste a key into the newest version of the app: it says the plan's name.
 3. Send a family key, take it back.
 4. Refund the drive with a key: the key is listed at `/api/licences/revoked`, and whoever ships gets a DON'T SHIP email.
 
 ## Launch day
 
-### 5. Prepare the app release, don't merge it yet (day)
+### 5. The app already needs a key
 
-One pull request:
+The version that needs a key goes out before sales open (`KEYS_REQUIRED = True` in `familyphotos/licensing.py`). Until step 7 its buy
+button leads to the waitlist.
 
-* `familyphotos/licensing.py`: `KEYS_REQUIRED = True`. The public key and the site address are already in it: the app takes and
-  checks keys today, and locks nothing without one.
-* `changes/keys-on-sale.md`: `minor` on the first line, then in everyday words: looking, searching, playing and naming three people stay
-  free; organizing now needs a product key; nothing on the drive changes; where to paste it (Manage › More tools ›
-  Product key). People who organized for free until now read this first, so say it plainly.
-
-*Check:* the pull request's tests are green. Install its build on a computer and see: without a key, browsing works and
-three people can be named, and the fourth asks for a key; with a key from this site, everyone can be named.
+*Check:* on a computer with the newest version and no key, browsing works and three people can be named, and the fourth asks for a
+key; with a key, everyone can be named.
 
 Sign keys for yourself and your testers now. `KINSHELF_LICENCE_SIGNING_KEY` is the private key; don't leave it in the shell history:
 
@@ -117,7 +112,7 @@ waitlist (the Mac, Linux and phone waitlists stay). The sale wording is already 
 * `curl -s SITE/api/tiers` shows `"sales_open": true` and `"payments": "stripe"`.
 * `python3 infra/deploy.py check` has no "test mode" line.
 * Buy Personal with your own card. Within a minute: the thank-you page says "Order confirmed", one email arrives,
-  and its key works in the build from step 5.
+  and its key works in the newest version of the app.
 * Stripe › Developers › Webhooks: the event shows 200. Refund it in Stripe: the refund email arrives and the key's id is in
   `SITE/api/licences/revoked`.
 
@@ -126,15 +121,13 @@ waitlist (the Mac, Linux and phone waitlists stay). The sale wording is already 
 *Undo:* revert the website pull request (selling stops, the waitlist is back, about 5 minutes). Keys already sold stay good.
 To go back to test mode, run `deploy.py stripe` again with test keys, and only after selling has stopped.
 
-### 8. The app release (day)
+### 8. Check the app sells (day)
 
-Merge the pull request from step 5. GitHub builds it and publishes the release (about 20 minutes).
+*Check:* the newest release has exactly one `HandDownDrive.exe`, and the download link on the site gets it. Open it without a key: Unlock
+everything shows the prices and "Get a key" leads to the plans, not the waitlist (the app asks the site again within an hour).
 
-*Check:* the release has exactly one `HandDownDrive.exe`; the download link on the site gets it; on a computer with the old
-version, App updates offers it and it opens as the Viewer; paste your key and organize something.
-
-*Undo:* a release can't be taken back from computers that have it. Put `KEYS_REQUIRED = False` back with a new `changes/` file
-and merge: that release unlocks everything for everyone again, and saved keys are kept for later.
+*Undo, if the lock itself is wrong:* a release can't be taken back from computers that have it. Put `KEYS_REQUIRED = False` back with a
+new `changes/` file and merge: that release unlocks everything for everyone again, and saved keys are kept for later.
 
 ### 9. Tell people
 
