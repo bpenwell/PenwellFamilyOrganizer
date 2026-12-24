@@ -2836,6 +2836,15 @@ _slow_last: dict = {}
 USER_CHANGES = [0]  # bumped after every POST: the family's own change always shows at once
 
 
+def _photos_there(lib: Library) -> tuple | None:
+    """Which photos the library holds, in two numbers per status. None while a scan is adding them one by one."""
+    scan = STATE.scan
+    if scan and scan.state in ("starting", "finding", "reading", "grouping"):
+        return None
+    return tuple(tuple(r) for r in lib.conn().execute(
+        "SELECT status, COUNT(*), MAX(id) FROM photos GROUP BY status ORDER BY status"))
+
+
 def _cached(lib: Library, kind: str, url: str, compute):
     """Answer repeat questions (going back to a year, the sidebar counts) from memory."""
     key = (lib.db_path, kind, url)
@@ -2850,7 +2859,10 @@ def _cached(lib: Library, kind: str, url: str, compute):
         # an answer that took long to work out is kept for longer, so a job that saves all day isn't slowed by it all day
         if (last and last[0] == USER_CHANGES[0] and time.monotonic() - last[1] < max(SLOW_KINDS[kind], 20 * last[3])
                 and _busy_writing()):
-            return (last[2],)
+            # a scan that has finished brought or missed photos: the list from before it is wrong, not just a bit old
+            there = _photos_there(lib)
+            if there is None or there == last[4]:
+                return (last[2],)
         return None
 
     hit = kept(_catalog_generation(lib))
@@ -2866,6 +2878,7 @@ def _cached(lib: Library, kind: str, url: str, compute):
             if hit:
                 return hit[0]
             began = time.monotonic()
+            there = _photos_there(lib) if kind in SLOW_KINDS else None
             value = compute()
             with _cache_lock:
                 _cache[key] = (gen, value)
@@ -2873,7 +2886,7 @@ def _cached(lib: Library, kind: str, url: str, compute):
                 while len(_cache) > KEPT_ANSWERS:
                     _cache.popitem(last=False)
                 if kind in SLOW_KINDS:
-                    _slow_last[key] = (user_gen, time.monotonic(), value, time.monotonic() - began)
+                    _slow_last[key] = (user_gen, time.monotonic(), value, time.monotonic() - began, there)
                     while len(_slow_last) > 20:
                         _slow_last.pop(next(iter(_slow_last)))
             return value

@@ -1,4 +1,6 @@
 """A very big drive: background work keeps its memory small, says honestly how long it takes, and works things out once."""
+import os
+import shutil
 import threading
 import time
 
@@ -7,7 +9,7 @@ import pytest
 from familyphotos import bestshot, dupes, jobs
 from familyphotos import server as srv_mod
 
-from .test_app import env, lib  # noqa: F401  (fixtures)
+from .test_app import env, lib, scan  # noqa: F401  (fixtures)
 
 
 @pytest.fixture(autouse=True)
@@ -50,6 +52,18 @@ def test_a_slow_answer_is_worked_out_once_for_everyone(lib, monkeypatch):
         t.join(20)
     assert len(got) == 5 and len(calls) == 1
     assert not srv_mod._working_out
+
+
+def test_photos_a_scan_brought_show_in_the_duplicates_at_once(env, lib, monkeypatch):  # noqa: F811
+    """The checks after a scan keep saving for hours; the list from before the scan must not stand in for the new one."""
+    monkeypatch.setattr(srv_mod, "_busy_writing", lambda: True)
+    before = srv_mod.duplicate_sets(lib)
+    lib.meta_set("bench", 1)
+    assert srv_mod.duplicate_sets(lib) is before  # a job that saves doesn't start it over
+    shutil.copy(os.path.join(env, "Pictures", "Maine", "IMG_1001.jpg"), os.path.join(env, "Pictures", "IMG_1001 (2).jpg"))
+    scan(lib)
+    new = {r["id"] for r in lib.conn().execute("SELECT id FROM photos WHERE path LIKE '%IMG_1001 (2).jpg'")}
+    assert new and new <= {i["id"] for g in srv_mod.duplicate_sets(lib)["groups"] for i in g["items"]}
 
 
 def test_a_question_that_fails_does_not_lock_out_the_next(lib):
