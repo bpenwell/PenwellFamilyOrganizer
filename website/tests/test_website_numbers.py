@@ -90,7 +90,7 @@ def test_give_a_free_key_that_works_like_a_bought_one(app):
     # the app can ask that email to unlock, and yes hands over this key
     _, asked = call(app, "POST", "/api/unlock/ask", {"email": ann})
     buyer = {"Authorization": "Bearer " + auth.make_token(app.s.session_key, ann, 1)}
-    assert call(app, "POST", "/api/unlock/answer", {"yes": True, "code": asked["code"]}, buyer)[0] == 200
+    assert call(app, "POST", "/api/unlock/answer", {"yes": True, "at": app.store.get_user("ann@example.com")["unlock"]["at"]}, buyer)[0] == 200
     assert call(app, "POST", "/api/unlock/check", {"email": ann, "ask": asked["ask"]})[1] == {"state": "yes", "key": lic["key"]}
     # Family has keys to send; nobody with a working key gets a second one, and nothing counts as a sale
     assert call(app, "POST", "/api/invites", {"email": kid}, buyer)[0] == 200

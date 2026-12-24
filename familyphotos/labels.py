@@ -13,15 +13,19 @@ sharing, copies) has to remember to leave them out.
 """
 from __future__ import annotations
 
+import collections
 import json
 import os
 import sqlite3
+import time
+from datetime import datetime
 
-from . import jobs
+from . import jobs, metadata
 from .catalog import Library
-from .scanner import SKIP_DIRS, pick_folders, picked_folders
+from .scanner import MIN_PHOTO_BYTES, SKIP_DIRS, SKIP_FILES, pick_folders, picked_folders
 
 KEY = "folder_labels"  # in meta: {folder: "work" | "private"}
+CHECKED = "folders_checked"  # in meta: folders somebody said yes to that are family anyway, like the folder around them
 KINDS = ("family", "work", "private", "")
 
 
@@ -31,6 +35,13 @@ def read(lib: Library) -> dict[str, str]:
         return {str(k): v for k, v in d.items() if v in ("work", "private")}
     except (ValueError, TypeError, AttributeError):
         return {}
+
+
+def _checked(lib: Library) -> set[str]:
+    try:
+        return {str(x) for x in json.loads(lib.meta_get(CHECKED) or "[]")}
+    except (ValueError, TypeError):
+        return set()
 
 
 def _write(lib: Library, labels: dict[str, str]) -> None:
@@ -147,16 +158,95 @@ def states(lib: Library, folders: list[str]) -> dict[str, dict]:
     """What each folder is, for the page: `label`, if that was said of the folder itself (`own`), and what else is inside it."""
     labels = {k.lower(): v for k, v in read(lib).items()}
     picks = Picks(picked_folders(lib))
-    mine = {k.lower() for k, v in picks.own.items() if k}
+    left = {k.lower() for k, v in picks.own.items() if k}
+    # only left out isn't an answer: nobody said yet what it is
+    said = set(labels) | {k.lower() for k, v in picks.own.items() if k and v} | {k.lower() for k in _checked(lib)}
 
     def of(rel: str) -> str:
         if picks.on(rel):
             return "family"
         return next((labels[p] for p in _ups(rel) if p in labels), "")
 
-    marked = set(labels) | mine
-    return {f: {"label": of(f), "own": f.lower() in marked,
+    marked = said | left
+    return {f: {"label": of(f), "own": f.lower() in said,
                 "inside": sorted({of(m) or "none" for m in marked if _inside(m, f)} - {of(f) or "none"})} for f in folders}
+
+
+PEEK_FILES = 20_000  # a look inside is for deciding, not for counting a million files
+PEEK_SECONDS = 4.0
+
+
+def peek(lib: Library, rel: str, pictures: int = 8) -> dict:
+    """What a folder holds, read from the drive as it is: how much of what, from when, and a few of its pictures and file names."""
+    is_private = private_check(lib)
+    until = time.monotonic() + PEEK_SECONDS
+    n = {"photo": 0, "video": 0, "document": 0, "other": 0}
+    shots: list[str] = []
+    names: list[str] = []
+    years: set[int] = set()
+    seen, size, more, closed = 0, 0, False, 0
+    todo = collections.deque([rel])
+    while todo and not more:
+        d = todo.popleft()  # the folder itself first, then the ones inside
+        try:
+            entries = sorted(os.scandir(lib.abs_path(d)), key=lambda e: e.name.lower())
+        except OSError:
+            closed += 1
+            continue
+        found = []
+        for e in entries:
+            low = e.name.lower()
+            if low.startswith((".", "$")) or low in SKIP_FILES:
+                continue
+            path = f"{d}/{e.name}"
+            try:
+                if e.is_dir(follow_symlinks=False):
+                    if low not in SKIP_DIRS and not is_private(path):
+                        todo.append(path)
+                    continue
+                if not e.is_file(follow_symlinks=False):
+                    continue
+                st = e.stat()
+            except OSError:
+                continue
+            seen += 1
+            size += st.st_size
+            kind = metadata.kind_for(e.name) or "other"
+            n[kind] += 1
+            if kind == "photo" and st.st_size >= MIN_PHOTO_BYTES:
+                found.append(path)
+            elif kind in ("document", "other") and len(names) < 5:
+                names.append(e.name)
+            if kind in ("photo", "video"):
+                years.add(datetime.fromtimestamp(st.st_mtime).year)
+            if seen >= PEEK_FILES or time.monotonic() > until:
+                more = True
+                break
+        shots += found[:: max(1, len(found) // 3)][:3]  # a few from each folder, so one long day doesn't fill the page
+    step = max(1, len(shots) // pictures)
+    return {"path": rel, "counts": n, "size": size, "more": more or bool(closed and not seen), "closed": closed,
+            "pictures": shots[::step][:pictures], "names": names, "years": [min(years), max(years)] if years else []}
+
+
+def picture(lib: Library, rel: str) -> bytes | None:
+    """One small picture for that look. Only photos inside the drive, and never one in a private folder."""
+    p = lib.abs_path(rel)
+    root = os.path.realpath(lib.drive_root)
+    if metadata.kind_for(rel) != "photo" or private_check(lib)(rel) or not os.path.isfile(p) \
+            or os.path.commonpath([root, os.path.realpath(p)]) != root:
+        return None
+    return metadata.render_jpeg(p, 360)
+
+
+def to_check(lib: Library, rel: str) -> list[str]:
+    """The folders right inside one that nothing was said about yet, in the order they're gone through."""
+    try:
+        subs = [f"{rel}/{e.name}" for e in os.scandir(lib.abs_path(rel)) if e.is_dir(follow_symlinks=False)
+                and not e.name.startswith((".", "$")) and e.name.lower() not in SKIP_DIRS]
+    except OSError:
+        return []
+    said = states(lib, subs)
+    return sorted((s for s in subs if not said[s]["own"]), key=str.lower)
 
 
 def _under(lib: Library, rel: str, picks: Picks) -> list:
@@ -183,12 +273,28 @@ def set_label(lib: Library, rel: str, label: str) -> dict:
         for p in private:
             if picks.on(p):
                 picks.own[next(k for k in labels if k.lower() == p)] = False
+    checked = {k for k in _checked(lib) if k.lower() != rel.lower() and not _inside(k, rel)} | ({rel} if label == "family" else set())
     with jobs.user_action():
         _write(lib, labels)
+        lib.meta_set(CHECKED, json.dumps(sorted(checked)))
         pick_folders(lib, **picks.picked())
         gone = _under(lib, rel, picks)
         leave(lib, gone, for_good=label == "private")
     return {"left": len(gone), "scan": rel if label == "family" else None, "kept_private": len(private)}
+
+
+def hold_back(lib: Library, rel: str) -> dict:
+    """Before going through a folder that's in the library: the folders inside that nobody said anything about leave it until they're answered."""
+    picks = Picks(picked_folders(lib))
+    gone: list = []
+    with jobs.user_action():
+        for f in to_check(lib, rel):
+            if picks.on(f):
+                picks.set(f, False, {k.lower() for k, v in picks.own.items() if v} | {k.lower() for k in read(lib)})
+                gone += _under(lib, f, picks)
+        pick_folders(lib, **picks.picked())
+        leave(lib, gone)
+    return {"left": len(gone)}
 
 
 def new_folders_wait(lib: Library, on: bool | None = None) -> bool:

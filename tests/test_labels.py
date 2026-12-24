@@ -288,3 +288,48 @@ def test_imported_photos_stay_when_only_some_folders_are_ticked_and_nothing_was_
     labels.set_label(lib, "Photos", "work")  # and the family's own word still counts
     labels.tidy(lib)
     assert labels.states(lib, ["Photos"])["Photos"]["label"] == "work"
+
+
+def test_going_through_a_mixed_folder(lib):
+    """One folder at a time: every answer is saved at once, and what has no answer waits outside the album."""
+    get = lambda p: json.loads(call(lib.url, p)[1])  # noqa: E731
+    q = A.replace(" ", "%20")
+    files = family_files(lib.drive_root)
+    say(lib, f"{A}/Tax", "private")
+    left = get("/api/folder-labels/check?path=" + q)["folders"]
+    assert f"{A}/Tax" not in left and f"{A}/Kids" in left
+    st, raw, _ = call(lib.url, "/api/folder-labels", {"path": A, "hold_back": True})
+    assert st == 200 and json.loads(raw)["left"]
+    assert not [p for p in live(lib) if p.count("/") > 1 and p.startswith(A)]
+    assert get("/api/folder-labels/check?path=" + q)["folders"] == left, "left out isn't an answer"
+    look = get(f"/api/folder-labels/look?path={q}/Camera")
+    assert look["counts"]["photo"] == 1 and look["pictures"] == [f"{A}/Camera/P100.jpg"] and "P100.nef" in look["names"]
+    st, raw, h = call(lib.url, f"/api/folder-labels/picture?path={q}/Camera/P100.jpg")
+    assert st == 200 and raw[:2] == b"\xff\xd8"
+    for path, label in ((f"{A}/Kids", "family"), (f"{A}/Camera", "family"), (f"{A}/Acme Radio", "work"), (f"{A}/Mail", "private")):
+        st, raw, _ = call(lib.url, "/api/folder-labels", {"path": path, "label": label, "later": True})
+        assert st == 200, raw
+    assert set(left) - set(get("/api/folder-labels/check?path=" + q)["folders"]) == {f"{A}/{x}" for x in ("Kids", "Camera", "Acme Radio", "Mail")}
+    st, raw, _ = call(lib.url, "/api/folder-labels", {"scan": [f"{A}/Kids", f"{A}/Camera", f"{A}/Mail"]})
+    assert json.loads(raw)["scan"] == [f"{A}/Kids", f"{A}/Camera"]  # never one that isn't family
+    _until(lambda: lib.state.scan.state in ("done", "error"))
+    assert {p.split("/")[1] for p in live(lib) if p.startswith(A) and p.count("/") > 1} == {"Kids", "Camera"}
+    assert family_files(lib.drive_root) == files
+
+
+def test_a_look_never_opens_a_private_folder(lib):
+    q = A.replace(" ", "%20")
+    say(lib, f"{A}/Kids", "private")
+    assert call(lib.url, f"/api/folder-labels/look?path={q}/Kids")[0] == 404
+    assert call(lib.url, f"/api/folder-labels/picture?path={q}/Kids/For%20the%20calendar/best.jpg")[0] == 404
+    assert call(lib.url, "/api/folder-labels/picture?path=../secret.jpg")[0] == 400
+    assert call(lib.url, f"/api/folder-labels/picture?path={q}/Tax/2011/return.pdf")[0] == 404
+    look = labels.peek(lib, A)
+    assert not [p for p in look["pictures"] if "/Kids/" in p]
+
+
+def test_a_yes_is_remembered_in_a_family_folder(lib):
+    say(lib, f"{A}/Kids", "family")
+    assert f"{A}/Kids" not in labels.to_check(lib, A)
+    say(lib, A, "work")
+    assert f"{A}/Kids" in labels.to_check(lib, A)
