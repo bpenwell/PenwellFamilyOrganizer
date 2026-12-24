@@ -155,8 +155,8 @@ function nextUpCard(m, prog, redraw) {
         h('div', { class: 'next-text' },
           h('h3', {}, counting ? 'One moment' : 'Nothing waiting. Time to enjoy the photos!'),
           h('p', { class: 'muted' }, counting ? 'Looking for duplicates and blurry photos.'
-            : finalAvailable() ? 'Your library is tidy: a good moment to hand a copy to the family. New photos from a scan or a phone will bring new steps here.'
-              : 'New photos from a scan or a phone will bring new steps here.'))),
+            : finalAvailable() ? 'Your library is tidy: a good moment to hand a copy to the family.'
+              : 'New photos bring new steps here.'))),
       counting ? null : h('div', { class: 'next-actions' },
         finalAvailable() ? h('button', { class: 'primary next-final', onclick: openToolStep('clone') }, `${FINAL_STEP.title} ›`) : null,
         h('button', { class: finalAvailable() ? '' : 'primary', onclick: () => { S.mode = 'gallery'; openTab('photos'); } }, 'Browse photos'),
@@ -234,7 +234,7 @@ function manageHub(v) {
     h('div', { class: 'manage-head' },
       h('h2', { class: 'manage-title' }, 'Manage'),
       h('p', { class: 'muted manage-sub' }, emptyLibrary() ? 'Put some photos on the drive first. The steps to tidy them show up here.'
-        : 'One step at a time. Your place is kept, so you can stop whenever you like.')),
+        : 'One step at a time. Stop whenever you like.')),
     box));
   const draw = (m) => {
     const empty = emptyLibrary() && typeof window.firstPhotos === 'function';  // no photos: nothing is "tidy" or "done" yet

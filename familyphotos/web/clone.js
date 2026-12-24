@@ -144,7 +144,7 @@ const cloneFat = (n) => `This drive can't hold files over 4 GB, so ${plural(n, '
 function cloneIntro() {
   return h('div', { class: 'clone-intro' },
     h('h2', {}, 'Hand down a copy', infoTip('The copy holds the photos, videos and documents in your library, in the same folders, every tag, person, event and story, the thumbnails, and the app. Your drive is only read. Pause or stop any time; starting again with the same drive picks up where it left off.')),
-    h('p', { class: 'muted' }, 'Make a copy of your library for someone in the family. They plug it in, double-click Hand-Down Drive, and see everything you\'ve named and tagged. Looking, searching and playing need no key or account.'));
+    h('p', { class: 'muted' }, 'Make a copy of your library for someone in the family, with everything you\'ve named and tagged. They don\'t need a key to look, search and play.'));
 }
 
 function cloneConfirm(info, reload) {
@@ -164,7 +164,7 @@ function cloneConfirm(info, reload) {
     h('label', { class: 'clone-field' }, h('span', {}, 'What the copy is called'), name),
     h('label', { class: 'clone-field' }, h('span', {}, 'A note for them, shown when they first open it (optional)'), note),
     t.resume ? h('p', { class: 'small muted' }, 'What\'s there already is kept, and what doesn\'t belong to the copy any more is taken off that drive again. Names and tags on the copy become the same as here.') : null,
-    h('p', { class: 'small muted' }, `Nothing on this drive changes, and none of ${t.resume ? 'the other files' : 'the files'} already on the other drive are overwritten. Then every file on the copy is read back and compared.`),
+    h('p', { class: 'small muted' }, `Nothing on this drive changes, and none of ${t.resume ? 'the other files' : 'the files'} already on the other drive are overwritten. Then every file on the copy is checked.`),
     h('p', { class: 'small muted' }, `Allow about ${cloneHours(sum.bytes)}. Keep the computer plugged in and Hand-Down Drive open; you can use it meanwhile.`)),
   (close) => [h('button', { onclick: close }, 'Cancel'),
     h('button', { class: 'primary', onclick: async (e) => {
@@ -202,7 +202,7 @@ function cloneProgress(job, reload) {
     const pct = st.total ? Math.min(100, Math.round((st.done / st.total) * 100)) : 0;
     const checking = st.phase === 'check';
     [...steps.children].forEach((li, i) => { li.className = i < (checking ? 1 : 0) ? 'done' : i === (checking ? 1 : 0) ? 'now' : ''; });
-    head.textContent = checking ? `Reading back every file on on ${st.label || st.target}` : `Copying to ${st.label || st.target}`;
+    head.textContent = checking ? `Checking every file on ${st.label || st.target}` : `Copying to ${st.label || st.target}`;
     bar.style.width = pct + '%';
     line.textContent = st.total ? [checking ? `${(st.checked || 0).toLocaleString()} of ${plural(st.to_check || 0, 'file')}` : `${fmtBytes(st.done)} of ${fmtBytes(st.total)}`, `${pct}%`,
       st.state === 'working' ? fmtEta(st.eta_seconds) : JOB_STATE[st.state]].filter(Boolean).join(' · ') : (st.detail || 'Starting…');
@@ -249,7 +249,7 @@ function cloneResult(j, info, reload) {
         .map(([n, what]) => h('div', {}, h('b', {}, n.toLocaleString()), h('span', {}, what)))),
       h('p', { class: 'small' }, `${plural(j.copied, 'file')} copied${j.already ? `, ${plural(j.already, 'file')} already there` : ''}.`,
         j.app ? ' The app is on it too.' : ''),
-      j.checked ? h('p', { class: 'small clone-checked' }, `Every file was read back from start to end and compared with this drive${j.recopied ? `, and ${plural(j.recopied, 'file')} copied again to put right` : ''}.`) : null,
+      j.checked ? h('p', { class: 'small clone-checked' }, `Every file on the copy was checked${j.recopied ? `, and ${plural(j.recopied, 'file')} copied again to put right` : ''}.`) : null,
       j.missing ? h('p', { class: 'small warn' }, `Finished without ${plural(j.missing, 'file')}: ${cloneNames(errs.map((e) => e.path))}.`) : null,
       stayed, cloneCantGo(left),
       j.gone ? h('p', { class: 'small warn' }, `${plural(j.gone, 'file')} in your library ${j.gone === 1 ? 'wasn\'t' : 'weren\'t'} on this drive any more, so the copy doesn't have ${j.gone === 1 ? 'it' : 'them'}.`) : null,

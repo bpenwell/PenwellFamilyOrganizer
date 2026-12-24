@@ -92,6 +92,16 @@ Write one sentence that works for both of these people. If it only works for one
 
 A task's name says what the app is doing, starting with an -ing word: "Making photo thumbnails", "Looking for blurry photos". A task that starts by itself has an ⓘ (`JOB_TIPS` in `app.js`): what it is for, and that the photos stay as they are.
 
+## What to leave out
+
+Take a line out when the page already shows it. Don't write:
+
+* a sentence that repeats a number, bar or button next to it ("Working on 3 tasks, within the limits below")
+* a setting that isn't on ("no limit")
+* "Come back later", "More may show up later", "You can keep using the app" on a page that isn't an import
+
+Keep the few words that say a photo is safe, can be put back, or will be gone for good.
+
 ## Before you ship a line
 
 Read it out loud to someone who has never seen the app. Then ask:

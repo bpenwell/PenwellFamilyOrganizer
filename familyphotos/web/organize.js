@@ -180,7 +180,7 @@ window.organizePanel = async function organizePanel(box) {
   }
   const step = (n, title, ...kids) => h('section', { class: 'org-step' }, h('h3', { class: 'org-step-h' }, h('span', { class: 'org-num', 'aria-hidden': 'true' }, n), title), ...kids);
   put(box,
-    h('p', { class: 'org-lead' }, 'Put all your photos and videos into tidy folders. You see every move first, and you can change your mind any time. Photos you import later are sorted the same way.', infoTip(ORG_SAFETY)),
+    h('p', { class: 'org-lead' }, 'Put all your photos and videos into tidy folders. You see every move first, and you can undo it. Photos you import later are sorted the same way.', infoTip(ORG_SAFETY)),
     info.cant ? h('p', { class: 'org-cant' }, info.cant, ' You can still preview.') : null,
     info.busy ? h('p', { class: 'org-cant' }, info.busy) : null,
     old,

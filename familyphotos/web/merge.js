@@ -55,7 +55,7 @@ window.mergePanel = async function mergePanel(box) {
 function mergeIntro(step) {
   return h('div', { class: 'merge-intro' },
     h('h2', {}, 'Bring in names and tags', infoTip('Photos are matched by what is in the files, so it doesn\'t matter that the folders are different. It brings names, faces, tags, event names, fixed dates, favorites, stories and the text of home videos. Hidden photos never come along.')),
-    h('p', { class: 'muted' }, 'Someone in the family already named everyone? Plug in their drive and add their work to yours. Anything you set yourself stays the way you have it, and their drive isn\'t changed.'),
+    h('p', { class: 'muted' }, 'Someone in the family already named everyone? Plug in their drive and add their work to yours. Nothing you set yourself changes.'),
     h('ol', { class: 'ph-flow', 'aria-label': 'Steps' }, MERGE_FLOW.map((s, i) => h('li', { class: i < step ? 'done' : i === step ? 'now' : '', 'aria-current': i === step ? 'step' : null },
       h('span', { class: 'ph-flow-dot', 'aria-hidden': 'true' }, i < step ? '✓' : String(i + 1)), h('span', {}, s)))));
 }
@@ -158,7 +158,7 @@ function mergeProgress(box, job) {
       h('div', { class: 'bar big', role: 'progressbar', 'aria-valuenow': pct, 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('i', { style: { width: pct + '%' } })),
       h('div', { class: 'small muted' }, job.total && job.done >= job.total ? 'Checking the other faces against the new names…' : [`${pct}%`, jobCounts(job), job.state === 'working' ? fmtEta(job.eta_seconds) : ''].filter(Boolean).join(' · ')),
       h('div', { class: 'row' }, h('button', { onclick: act(paused ? 'resume' : 'pause') }, paused ? 'Resume' : 'Pause'), h('button', { onclick: act('stop') }, 'Stop')),
-      h('p', { class: 'small muted' }, `${job.undo ? '' : 'Leave the other drive plugged in. '}You can use Hand-Down Drive meanwhile.`)));
+      h('p', { class: 'small muted' }, `${job.undo ? '' : 'Leave the other drive plugged in.'}`)));
 }
 
 function mergeResult(box, job, info, reload) {

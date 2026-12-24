@@ -651,7 +651,7 @@ async function scanDialog(d, rescan = false) {
   const tree = folderTree(d.volume_id, { first: folders.folders, picked: folders.picked, all: 'Everything on the drive' });
   const was = JSON.stringify(tree.picked());
   const body = h('div', {},
-    rescan ? null : h('p', {}, 'The app looks at each photo once, to make a small preview and note its date and place.'),
+    rescan ? null : h('p', {}, 'The app looks at each photo once, to make a thumbnail and note its date and place.'),
     h('p', { class: 'muted' }, 'Your photos and videos are only read. They are never moved, renamed or changed.'),
     rescan ? null : [
       h('label', {}, 'Library name'), nameIn,
@@ -663,7 +663,7 @@ async function scanDialog(d, rescan = false) {
     tree.el,
     h('p', { class: 'small muted' }, 'Untick a folder to leave it out. Open it to choose the ones inside. The app remembers your choice.'),
     h('label', { style: { fontWeight: 400 } }, docs, ' Include documents, such as PDF and Word files'),
-    h('p', { class: 'small muted' }, 'A big drive can take a while the first time. After that, only new photos are looked at.'));
+    h('p', { class: 'small muted' }, 'A big drive can take a while the first time.'));
   modal(rescan ? `Look for new photos on ${d.label || d.letter}` : `Look for photos on ${d.label || d.letter}`, body, (close) => [
     h('button', { onclick: close }, 'Cancel'),
     h('button', { class: 'primary', onclick: async () => {
@@ -685,7 +685,7 @@ function showScan(d, libName) {
   put(app(), h('div', { class: 'picker' },
     h('h1', {}, `Looking through ${libName || (d && d.library_info && d.library_info.name) || (d ? (d.label || d.letter) : 'drive')}`),
     d ? h('div', { class: 'muted' }, `Drive ${d.letter}${d.label ? ' (' + d.label + ')' : ''}`) : null,
-    h('p', { class: 'muted' }, 'Leave this window open for now. You can stop at any time and carry on later.'),
+    h('p', { class: 'muted' }, 'Leave this window open. You can stop and carry on later.'),
     h('div', { class: 'panel' }, label, h('div', { class: 'bar progress' }, bar), h('div', { class: 'row', style: { marginTop: '10px' } }, pause, stop)),
     prints));
   // the photos themselves, as they're found: at most two new prints a second, so each one can be seen
@@ -994,7 +994,7 @@ async function transcribePanel(box) {
     const label = s.done || s.partial || s.script_done ? 'Continue' : 'Start';
     action = h('div', {},
       s.script_found && s.script_done && !s.done ? h('p', { class: 'small muted' }, `The older speech-to-text window already finished ${plural(s.script_done, 'tape')}. Close it if it's still open, then press ${label}, and those tapes are added here without doing them again.`) : null,
-      setup.uses_script_copy ? h('p', { class: 'small muted' }, 'There is nothing to download. The older speech-to-text window already did that.') : null,
+      setup.uses_script_copy ? h('p', { class: 'small muted' }, 'Nothing to download.') : null,
       job && job.message ? h('div', { class: job.state === 'failed' ? 'bad small' : 'small muted' }, job.message) : null,
       s.done >= s.videos && s.videos ? h('div', { class: 'small' }, 'Every video is done. Added new ones? Press Check new videos.') : null,
       h('button', { class: 'primary', onclick: async (e) => {
@@ -2986,7 +2986,7 @@ function videoPanel() {
         : `${plural(p.done || 0, 'preview')} made${p.failed ? `, ${plural(p.failed, 'video')} couldn't be read` : ''}. New videos get one by themselves.`;
   return h('div', { class: 'panel' }, h('p', {}, line),
     p && p.state === 'working' && p.total ? h('div', { class: 'bar' }, h('i', { style: { width: `${Math.round(100 * p.done / p.total)}%` } })) : null,
-    h('p', { class: 'muted small' }, 'A preview is the still picture you see before you play a video. The app makes them on this computer while you do other things, and never changes the videos.'));
+    h('p', { class: 'muted small' }, 'A thumbnail is the still picture you see before you play a video. Your videos don\'t change.'));
 }
 
 const plain = (fn) => (el) => put(el, fn());
@@ -3402,7 +3402,7 @@ async function viewDuplicates(v, again) {
         h('div', { class: 'small muted' }, 'Later hides a set until next time. Not duplicates hides it for good.'
           + (r.kept_all ? ` ${r.kept_all.toLocaleString()} hidden as not duplicates.` : ''))),
       showSel),
-    looks && looks.state === 'working' ? h('p', { class: 'small warn' }, `Still comparing older photos: ${looks.done.toLocaleString()} of ${looks.total.toLocaleString()}. More may show up later.`) : null,
+    looks && looks.state === 'working' ? h('p', { class: 'small warn' }, `Still comparing older photos: ${looks.done.toLocaleString()} of ${looks.total.toLocaleString()}`) : null,
     DUP.skipped.size ? h('p', { class: 'small muted' }, 'Some are put off for later. ',
       h('button', { class: 'link', onclick: () => { DUP.skipped.clear(); reload(); } }, 'Show them again')) : null,
     groups.length ? bar : h('p', { class: 'muted' }, 'Nothing here.'),
@@ -3570,10 +3570,10 @@ async function viewBlurry(v, again) {
     h('p', { class: 'muted' }, BL.fine
       ? `${plural(r.total, 'photo')} marked as fine. You can put any of them back on the list.`
       : r.total
-        ? [`${plural(r.total, 'photo looks', 'photos look')} out of focus or shaken. Nothing goes until you pick photos and confirm. `,
+        ? [`${plural(r.total, 'photo looks', 'photos look')} blurry. `,
           infoTip('The % says how blurry the sharpest part of a photo is. Some photos are soft on purpose, like fog. Mark those as fine, and they leave this list. Use Show to start with the easy ones, such as photos that have a sharper copy.')]
         : 'No blurry photos found.'),
-    job && job.state === 'working' ? h('p', { class: 'small warn' }, `Still checking photos: ${job.done.toLocaleString()} of ${job.total.toLocaleString()}. Come back later for the full list.`) : null,
+    job && job.state === 'working' ? h('p', { class: 'small warn' }, `Still checking photos: ${job.done.toLocaleString()} of ${job.total.toLocaleString()}`) : null,
     r.sharpened_originals && r.sharpened_originals.length ? h('div', { class: 'panel row ai-box' },
       h('span', { style: { flex: 1 } }, `${plural(r.sharpened_originals.length, 'photo has', 'photos have')} an AI-sharpened copy but ${r.sharpened_originals.length === 1 ? 'is' : 'are'} still in searches next to ${r.sharpened_originals.length === 1 ? 'it' : 'them'}.`),
       h('button', { class: 'primary', onclick: (e) => archiveOriginals(r.sharpened_originals, () => reload(), e.currentTarget) }, 'Keep only the sharpened copies')) : null,
@@ -3661,11 +3661,11 @@ async function viewArchive(v, again) {
   const disk = r.disk ? h('div', { class: 'archive-space' },
     h('div', { class: 'bar' }, h('i', { style: { width: `${Math.min(100, Math.round((r.disk.used / Math.max(1, r.disk.total)) * 100))}%` } })),
     h('div', { class: 'small' }, h('b', {}, `${fmtBytes(r.disk.free)} free`), ` of ${fmtBytes(r.disk.total)} on this drive. `,
-      r.total ? `The Archive takes ${fmtBytes(r.bytes)}: deleting photos from it for good frees that space.` : '')) : null;
+      r.total ? `The Archive takes ${fmtBytes(r.bytes)}.` : '')) : null;
   put(v, h('main', { class: 'content blur-view archive-view' },
     h('h2', { style: { margin: 0 } }, 'Archive'),
     h('p', { class: 'muted' }, r.total
-      ? `${plural(r.total, 'photo')} set aside. They don't show in searches or on the Photos tab. Put them back, or delete them for good.`
+      ? `${plural(r.total, 'photo')} set aside. They don't show in searches or on the Photos tab.`
       : 'Nothing archived yet. When you\'d rather not see a photo, but don\'t want to delete it, archive it. It waits here.'),
     r.can_change ? null : h('p', { class: 'small warn' }, 'This drive was set up so nothing on it is ever changed. You can look at archived photos, but not put them back or delete them.'),
     disk,
@@ -3713,7 +3713,7 @@ function dateFixPanel() {
           x.write_date ? (x.current_file_date ? `The file says ${x.current_file_date.slice(0, 10).replaceAll(':', '-')} now.` : 'The file has no date yet.') : '',
           x.new_filename ? ` Renamed to ${x.new_filename}.` : '', x.note ? ` ${x.note}` : '')),
       h('button', { title: 'Give this photo its old date back', onclick: (e) => forget([x.id], e.currentTarget) }, 'Undo'))));
-    const head = h('p', {}, `${r.count.toLocaleString()} ${r.count === 1 ? 'photo has' : 'photos have'} a date you fixed. Save them in the files, and other apps such as Windows Photos show the right date too.`);
+    const head = h('p', {}, `${r.count.toLocaleString()} ${r.count === 1 ? 'photo has' : 'photos have'} a date you fixed. Save the dates in the files, so other apps show them too.`);
     if (!r.can_write) {
       put(box, head, h('p', { class: 'small muted' }, 'This drive was set up so nothing on it is ever changed, so the dates can\'t be saved in its files. Hand-Down Drive still uses them.'), rows,
         h('div', { class: 'row', style: { marginTop: '10px' } }, h('button', { onclick: (e) => forget('all', e.currentTarget) }, 'Undo all')));
@@ -3764,7 +3764,7 @@ async function sharpenFlow(ids, after) {
     modal(ids.length === 1 ? 'Make a sharper copy?' : `Make ${ids.length} sharper copies?`, h('div', {},
       h('p', {}, 'AI makes a sharper copy and saves it next to the original. The original doesn\'t change.'),
       h('label', { class: 'check-line' }, keepOnly, ' Then archive the originals, so you only see the sharper copies'),
-      h('p', { class: 'small muted' }, 'Each copy says "Edited with AI" in the corner. It takes up to a minute for each photo. You can put archived originals back from Manage › Archive.')),
+      h('p', { class: 'small muted' }, 'Each copy says "Edited with AI" in the corner. It takes up to a minute for each photo.')),
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: () => { close(); go(); } }, ids.length === 1 ? 'Make the copy' : 'Make the copies')]);
     return;
   }
@@ -3870,7 +3870,7 @@ function cleanupPanel() {
     const total = r.note_keywords + r.settings_split + r.event_names;
     if (!total) { put(box, h('p', { class: 'muted' }, 'Nothing to tidy. All your AI tags are up to date.')); return; }
     put(box,
-      h('p', {}, 'Earlier versions of AI tags left some untidy ones behind. This puts them right. Tags your family added are never touched.'),
+      h('p', {}, 'Earlier versions of AI tags left some untidy ones behind. Your own tags stay as they are.'),
       h('ul', {},
         r.note_keywords ? h('li', {}, `Remove ${r.note_keywords.toLocaleString()} remarks used as tags, such as "low value", "blurry" or "near-duplicate of…". They describe the picture rather than what's in it.`) : null,
         r.settings_split ? h('li', {}, `Split ${r.settings_split.toLocaleString()} joined tags such as "home; school" into separate tags, for you to check.`) : null,
