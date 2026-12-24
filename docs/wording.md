@@ -58,6 +58,7 @@ Write one sentence that works for both of these people. If it only works for one
 | save the date in the file | write to the file, metadata |
 | put back, undo | restore, revert |
 | task | job, process, run |
+| small pictures (the ones you scroll through) | grid previews, thumbnails, tiles |
 | a second copy | clone, backup of the library |
 | product key, or key | licence, activation |
 | free version | Viewer, trial |
@@ -86,6 +87,10 @@ Write one sentence that works for both of these people. If it only works for one
 | Scan for new photos | Look for new photos | 4 |
 | 340 transcribed, 12 part way | 340 videos done, 12 part way | 3 |
 | Couldn't follow the job here. Activity at the top shows how it went. | This page lost track of the task. Open Activity at the top to see how it went. | 1 |
+
+## Tasks in Activity
+
+A task's name says what the app is doing, starting with an -ing word: "Getting small pictures ready", "Looking for blurry photos". A task that starts by itself has an ⓘ (`JOB_TIPS` in `app.js`): what it is for, and that the photos stay as they are.
 
 ## Before you ship a line
 

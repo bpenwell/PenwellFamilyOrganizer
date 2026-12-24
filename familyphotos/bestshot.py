@@ -4,7 +4,7 @@ The family asked (2.3) for the suggested keeper to be the one that looks best: f
 sharp, eyes open and looking at the camera; otherwise the sharpest picture. Resolution still decides between
 photos that are otherwise as good, and a smaller resized copy never wins over the full-size photo.
 
-Two things are worked out in the background (a `jobs.Job`, "Best-shot check") for the photos that are in a
+Two things are worked out in the background (a `jobs.Job`, "Finding the best shot of each group") for the photos that are in a
 look-alike set, and kept in the catalog:
 
   * face_quality: for every face found in them, from its 160 px crop in faces.sqlite. The face finder's
@@ -164,7 +164,7 @@ class Rater:
         self.stop = threading.Event()
         self.total = self.done = 0
         self.state = "starting"
-        self.ctl = jobs.Job("bestshot", "Best-shot check for look-alikes", stop=self.stop, busy=busy)
+        self.ctl = jobs.Job("bestshot", "Finding the best shot of each group", stop=self.stop, busy=busy)
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> "Rater":

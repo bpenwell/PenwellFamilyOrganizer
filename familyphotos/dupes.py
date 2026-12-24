@@ -178,7 +178,7 @@ class LookHasher:
         self.stop = threading.Event()
         self.total = self.done = 0
         self.state = "starting"
-        self.ctl = jobs.Job("looks", "Look-alike check for duplicates", stop=self.stop, busy=busy)
+        self.ctl = jobs.Job("looks", "Looking for photos that look alike", stop=self.stop, busy=busy)
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> "LookHasher":

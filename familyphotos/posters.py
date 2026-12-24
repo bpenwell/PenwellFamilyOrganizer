@@ -23,7 +23,7 @@ class Posters:
         self.done = 0
         self.failed = 0
         self.state = "starting"
-        self.ctl = jobs.Job("posters", "Previews for older videos", stop=self.stop, threads=2, busy=busy)
+        self.ctl = jobs.Job("posters", "Getting pictures for older videos", stop=self.stop, threads=2, busy=busy)
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> "Posters":

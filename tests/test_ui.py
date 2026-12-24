@@ -353,6 +353,29 @@ def test_background_work_pause_and_limit(page):
     assert not page.errors
 
 
+def test_activity_explains_the_tasks_it_starts_by_itself(page):
+    """The ⓘ beside such a task says what it is for, and stays open while the list is redrawn."""
+    import threading
+    from familyphotos import jobs
+
+    ctl = jobs.register(jobs.Job("tiles", "Getting small pictures ready", stop=threading.Event()))
+    ctl.state, ctl.total, ctl.done = "working", 10, 3
+    try:
+        page.evaluate("openJobs()")
+        row = page.locator(".modal .job", has_text="Getting small pictures ready")
+        row.locator(".info-tip").click()
+        page.wait_for_timeout(2600)  # the list is redrawn every 2 seconds
+        assert row.locator(".info-tip.show").count() == 1
+        assert "while you scroll" in row.locator(".info-tip").get_attribute("data-tip")
+        ctl.done = 7
+        page.locator(".modal h2").first.click()
+        page.mouse.move(2, 2)
+        page.wait_for_selector(".modal .job:has-text('7 of 10')")
+    finally:
+        jobs.forget("tiles")
+    assert not page.errors
+
+
 def test_manage_shows_speech_to_text(page):
     page.click("#tabs button:has-text('Manage')")
     page.click(".tool-card[data-tool=transcribe]")

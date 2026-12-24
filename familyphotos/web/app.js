@@ -756,12 +756,22 @@ function jobCounts(j) {
   if (j.unit === 'bytes') return `${fmtBytes(j.done)} of ${fmtBytes(j.total)}`;
   return `${Math.round(j.done).toLocaleString()} of ${Math.round(j.total).toLocaleString()} ${j.unit === 'items' ? '' : j.unit}`.trim();
 }
+// the ⓘ beside a task that starts by itself: what it is for, and that the photos stay as they are
+const JOB_TIPS = {
+  tiles: 'These are the small pictures you see while you scroll. Each is made once and kept on this computer, so your photos show up quickly. Your photos don\'t change.',
+  posters: 'This is the still picture you see for each video before you play it. Your videos don\'t change.',
+  looks: 'Compares your photos to find ones that look nearly the same. You\'ll find them in Manage › Duplicates. Nothing is deleted unless you say so.',
+  sharpness: 'Finds photos that came out blurry. You\'ll find them in Manage › Blurry photos. Nothing is deleted unless you say so.',
+  bestshot: 'When several photos look alike, it works out which one came out best, to help you pick. Nothing is deleted unless you say so.',
+  faces: 'Finds the faces in your photos, so you can put names to them. It all happens on this computer.',
+  transcribe: 'Writes down what people say in your videos, so you can search for it. It all happens on this computer.',
+};
 function jobRow(j, after) {
   const pct = j.total ? Math.min(100, Math.round((j.done / j.total) * 100)) : 0;
   const live = ['working', 'paused', 'waiting'].includes(j.state);
   const act = (what) => async (e) => { await busy(e.currentTarget, '…', () => guard(() => api(`/api/jobs/${j.key}/${what}`, {}))); after && after(); };
   return h('div', { class: 'job' + (j.state === 'paused' ? ' paused' : '') },
-    h('div', { class: 'job-top' }, h('b', {}, j.label),
+    h('div', { class: 'job-top' }, h('b', {}, j.label, JOB_TIPS[j.key] ? ' ' : null, JOB_TIPS[j.key] ? infoTip(JOB_TIPS[j.key]) : null),
       h('span', { class: 'small muted' }, [JOB_STATE[j.state], jobCounts(j), j.state === 'working' ? fmtEta(j.eta_seconds) : ''].filter(Boolean).join(' · '))),
     j.total ? h('div', { class: 'bar' }, h('i', { style: { width: pct + '%' } })) : null,
     j.memory_note && live ? h('div', { class: 'small warn memory-note' }, j.memory_note) : null,
@@ -925,7 +935,8 @@ async function jobsPanel(box) {
     h('summary', { class: 'small muted' }, `Finished since Hand-Down Drive opened (${finished.length})`),
     finished.map((j) => h('div', { class: 'small done-task' }, h('span', {}, j.label),
       h('span', { class: 'muted' }, [JOB_STATE[j.state], jobCounts(j)].filter(Boolean).join(' · '))))) : null;
-  put(ui.tasks, live.length ? live.map((j) => jobRow(j, refresh)) : h('div', { class: 'muted small' }, 'Nothing is running right now. Long tasks, like looking for new photos or faces, show up here.'),
+  // someone is reading an ⓘ: leave the list alone, or its bubble would close every two seconds
+  if (!ui.tasks.querySelector('.info-tip:hover, .info-tip.show, .info-tip:focus-visible')) put(ui.tasks, live.length ? live.map((j) => jobRow(j, refresh)) : h('div', { class: 'muted small' }, 'Nothing is running right now. Long tasks, like looking for new photos or faces, show up here.'),
     ui.doneList);
   clearTimeout(box._t);
   box._t = setTimeout(() => { if (box.isConnected) jobsPanel(box); }, 2000);
