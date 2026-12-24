@@ -353,32 +353,11 @@ def _proc_cpu_seconds(pid: int) -> float:
         return 0.0
 
 
-def _job_cpu_seconds() -> float | None:
-    """Processor time of everything in the whole-app job object (the app and every program it started)."""
-    if _app_job is None:
-        return None
-    try:
-        ct = _app_job.ctypes
-
-        class ACCT(ct.Structure):
-            _fields_ = [("TotalUserTime", ct.c_longlong), ("TotalKernelTime", ct.c_longlong),
-                        ("ThisPeriodTotalUserTime", ct.c_longlong), ("ThisPeriodTotalKernelTime", ct.c_longlong),
-                        ("TotalPageFaultCount", ct.c_uint32), ("TotalProcesses", ct.c_uint32),
-                        ("ActiveProcesses", ct.c_uint32), ("TotalTerminatedProcesses", ct.c_uint32)]
-
-        info = ACCT()
-        if not _app_job.k32.QueryInformationJobObject(_app_job.handle, 1, ct.byref(info), ct.sizeof(info), None):
-            return None
-        return (info.TotalUserTime + info.TotalKernelTime) / 1e7
-    except Exception:
-        return None
-
-
 def app_cpu_seconds() -> float:
-    """Processor time used so far by the app and the programs it is running (whisper, ffmpeg)."""
-    t = _job_cpu_seconds()
-    if t is not None:
-        return t
+    """Processor time used so far by the app and the programs it is running (whisper, ffmpeg).
+
+    Not the total of the whole-app job object: the browser that shows the pages is started from here, so it can be in
+    that job, and then its work counts too. This is the number next to the app's name in Task Manager."""
     return time.process_time() + sum(_proc_cpu_seconds(p.pid) for p in list(_programs) if p.poll() is None)
 
 

@@ -77,6 +77,46 @@ def test_names_come_from_another_drive(page, env, tmp_path, monkeypatch):  # noq
     assert not page.errors
 
 
+def test_where_the_drives_disagree_each_one_is_compared(page, env, tmp_path, monkeypatch):  # noqa: F811
+    from familyphotos import server as srv_mod
+
+    shots = os.environ.get("MERGE_SHOT_DIR", str(tmp_path))
+    root = str(tmp_path / "mias")
+    shutil.copytree(os.path.join(env, "Pictures"), os.path.join(root, "Pictures"))
+    monkeypatch.setenv("FAMILYPHOTOS_ROOTS", os.pathsep.join([env, root]))
+    d = next(x for x in drives.list_drives() if x["root"] == os.path.abspath(root))
+    mia = Library.create(root, os.path.join(root, drives.LIB_DIR), "Mia's photos", d["volume_id"], "drive")
+    scan(mia)
+    run_faces(mia, FakeEngine())
+    lib = Library(srv_mod.STATE.lib.drive_root, srv_mod.STATE.lib.lib_dir)
+    run_faces(lib, FakeEngine())
+    for f, there, here in (("IMG_20090704_153012.jpg", "Sam", "Robert"), ("DSC0003.jpg", "Nora", "Jo")):
+        name(mia, f, 0, there)
+        name(lib, f, 0, here)
+    mia.close()
+    page.click(".tool-card[data-tool=merge]")
+    page.click(".merge-look")
+    page.wait_for_selector(".merge-go", timeout=20000)
+    for b in page.query_selector_all(".merge-ask:visible button[data-as=new]"):
+        b.click()
+    page.click(".merge-go")
+    page.wait_for_selector(".merge-done", timeout=30000)
+    page.screenshot(path=shots + "/8-done-differs.png", full_page=True)
+    page.click(".merge-compare")
+    page.wait_for_selector(".merge-differ")
+    page.wait_for_function("[...document.querySelectorAll('.merge-differ img')].every((i) => i.complete)")
+    page.screenshot(path=shots + "/9-differs.png", full_page=True)
+    assert page.locator(".merge-differ").count() == 2
+    page.click(".merge-differ:has-text('Robert') .merge-mine")
+    page.wait_for_selector(".merge-differ:has-text('Robert')", state="detached")
+    page.click(".merge-differ:has-text('Nora') .merge-theirs")
+    page.wait_for_selector("text=Nothing left to compare", timeout=20000)
+    assert tagged(lib, "Robert") == ["IMG_20090704_153012.jpg"] and "DSC0003.jpg" in tagged(lib, "Nora") and "DSC0003.jpg" not in tagged(lib, "Jo")
+    page.click(".merge-actions button")
+    page.wait_for_selector(".merge-done")
+    assert not page.query_selector(".merge-compare") and not page.errors
+
+
 def test_folders_at_any_depth_come_in_and_their_names_follow(page, env, tmp_path, monkeypatch):  # noqa: F811
     """The whole way: photos only the other drive has are picked folder by folder, imported and sorted, then get their names."""
     from familyphotos import server as srv_mod
