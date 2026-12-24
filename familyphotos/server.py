@@ -805,7 +805,7 @@ def manage_summary(lib: Library, wait: float = MANAGE_WAIT, again: bool = False)
     out: dict = {"dupes": None, "failed": {}}
     if not STATE.scanning():  # comparing while photos stream in would be out of date before it's done
         failed = _counts.get(lib.db_path, {}).get("failed")
-        if failed and not again:  # not over and over by itself
+        if failed and not again and lib.db_path not in _Compare.running:  # not over and over by itself; "Check again" is followed to its end
             out["failed"]["dupes"] = failed
         elif not _Compare.ask(lib, wait):
             ctl = _comparing.get(lib.db_path)

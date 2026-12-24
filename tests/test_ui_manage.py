@@ -2,6 +2,7 @@
 import os
 import shutil
 import threading
+import time
 
 import pytest
 
@@ -391,7 +392,11 @@ def test_a_check_that_fails_is_said_and_can_be_tried_again(page, monkeypatch):
     page.reload()
     page.wait_for_selector(".next-up.failed .next-again")
     assert "Couldn't be checked" in page.inner_text(".step[data-tool=dupes]")
-    monkeypatch.setattr(srv_mod.dupes, "find_groups", real)
+
+    def slow(*a, **k):  # on a big library it takes longer than Manage waits for it
+        time.sleep(srv_mod.MANAGE_WAIT + 2)
+        return real(*a, **k)
+    monkeypatch.setattr(srv_mod.dupes, "find_groups", slow)
     page.click(".next-again")
     page.wait_for_selector(".next-up .next-go")
     assert "Clear duplicates" in page.inner_text(".next-up h3")
