@@ -394,6 +394,10 @@ def _free_naming(path: str, body: dict) -> bool:
         ids = [int(i) for i in body.get("face_ids") or []]
     except (TypeError, ValueError):
         return False
+    if path == "/api/faces/match":  # checks the other faces after one of these changes, and only then
+        from . import faces
+
+        return faces.match_due(lib)
     c = lib.conn()
     if path == "/api/faces/name":
         name = str(body.get("name") or "").strip()
@@ -413,7 +417,8 @@ def _free_naming(path: str, body: dict) -> bool:
     return bool(who) and who <= mine
 
 
-_FREE_NAMING = ("/api/faces/name", "/api/faces/confirm", "/api/faces/not", "/api/faces/ignore", "/api/faces/unknown")
+_FREE_NAMING = ("/api/faces/name", "/api/faces/confirm", "/api/faces/not", "/api/faces/ignore", "/api/faces/unknown",
+                "/api/faces/match")
 
 
 def _free_rename(body: dict) -> bool:

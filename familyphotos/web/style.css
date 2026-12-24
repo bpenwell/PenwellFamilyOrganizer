@@ -317,6 +317,11 @@ main.manage-tool:has(.blur-view), main.manage-tool:has(.dup-list) { max-width: n
 #workbar .wb-row { display: flex; align-items: center; gap: 10px; padding: 5px 16px; font-size: 13px; min-height: 28px; }
 #workbar .wb-verb { font-style: italic; white-space: nowrap; }
 #workbar .wb-text { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#workbar .wb-text:empty { display: none; }
+#workbar .wb-slow { white-space: nowrap; opacity: .8; font-variant-numeric: tabular-nums; }
+#workbar .wb-failed { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#workbar .wb-failed::before { content: "⚠ "; }
+#workbar .wb-retry, #workbar .wb-dismiss { white-space: nowrap; }
 body.working #toast, body:has(#update-bar:not([hidden])) #toast { bottom: calc(var(--strip) + 2px + var(--actionbar-h) + var(--update-h)); }
 body.working .actionbar { bottom: var(--strip); }
 body.working .sharpen-status { bottom: calc(var(--strip) + var(--actionbar-h)); }

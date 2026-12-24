@@ -60,26 +60,45 @@ function loadEnd(id) {
 const SAVE_VERBS = ['Reminiscing', 'Squinting', 'Leafing through albums', 'Dusting off frames', 'Matching smiles', 'Comparing dimples',
   'Asking Grandma', 'Connecting the dots', 'Saying cheese', 'Untangling cousins', 'Pondering', 'Jogging memories', 'Peering closely',
   'Flipping Polaroids', 'Checking the back of the photo', 'Rummaging in the attic', 'Daydreaming', 'Counting freckles'];
-const SAVES = { total: 0, done: 0, now: '', verb: '', timer: null, last: Promise.resolve(), after: new Map(), redrawing: false };
+const SAVES = { total: 0, done: 0, now: '', verb: '', timer: null, since: 0, last: Promise.resolve(), after: new Map(), redrawing: false,
+  match: false, failed: [], stalled: null };
+const SAVE_WAIT = 75000;  // a save that hasn't answered by now isn't going to: say so instead of holding up the rest
 const savesWaiting = () => SAVES.done < SAVES.total;
+const savesOn = () => SAVES.total > 0 || SAVES.redrawing;
 function nextVerb() {
   const rest = SAVE_VERBS.filter((x) => x !== SAVES.verb);
   SAVES.verb = rest[Math.floor(Math.random() * rest.length)];
 }
+function savesNow(label) { SAVES.now = label; SAVES.since = Date.now(); }
+function savesClock() {
+  if (SAVES.timer) return;
+  nextVerb();
+  let n = 0;
+  SAVES.timer = setInterval(() => { if (++n % 3 === 0) nextVerb(); renderWorkbar(); }, 1000);
+  setTimeout(renderWorkbar, 300);
+}
+// `fn` throws when it didn't save. It then stays in the strip with "Try again" (unless the app said what's wrong
+// with it, such as a missing name: trying again wouldn't help), and the ones behind it carry on.
 function saveInTurn(label, fn, refresh) {
-  if (!SAVES.total) {
-    nextVerb();
-    SAVES.now = label;
-    SAVES.timer = setInterval(() => { nextVerb(); renderWorkbar(); }, 2800);
-    setTimeout(renderWorkbar, 300);
-  }
+  if (!SAVES.total) savesNow(label);
   SAVES.total++;
+  savesClock();
   if (SAVES.total > 1) renderWorkbar();
   const run = SAVES.last.then(async () => {
-    SAVES.now = label;
+    savesNow(label);
     if (SAVES.total > 1) renderWorkbar();
-    try { return await fn(); } finally {
+    try {
+      if (SAVES.stalled) throw SAVES.stalled;  // the one before never answered: don't wait as long for each of these
+      return await fn();
+    } catch (e) {
+      if (e.timedOut) SAVES.stalled = e;
+      if (!(e.status >= 400 && e.status < 500)) SAVES.failed.push({ label, fn, refresh, err: e });
+      if (e.status !== 402) console.error(e);
+      toast(e.message, e);
+      return null;
+    } finally {
       SAVES.done++;
+      if (!savesWaiting()) SAVES.stalled = null;
       if (refresh) SAVES.after.set(refresh.key, refresh.run);
       savesRedraw();
     }
@@ -87,31 +106,77 @@ function saveInTurn(label, fn, refresh) {
   SAVES.last = run.catch(() => null);
   return run;
 }
+function retrySaves() {
+  for (const f of SAVES.failed.splice(0)) saveInTurn(f.label, f.fn, f.refresh);
+}
+// After the last change: draw the page again, then check every other face against what was just said (seconds on a
+// big library, so once for all of them) and draw it again if that changed anything. Changes made meanwhile don't
+// wait for this: they are saved at once, and it starts over when they are in.
 async function savesRedraw() {
   if (SAVES.redrawing || savesWaiting()) return;
   SAVES.redrawing = true;
-  while (SAVES.after.size && !savesWaiting()) {
-    SAVES.now = 'Updating the page';
-    const runs = [...SAVES.after.values()];
-    SAVES.after.clear();
+  savesClock();
+  const drawn = new Map();
+  const draw = async (runs) => {
+    savesNow('Updating the page');
+    renderWorkbar();
     for (const r of runs) await guard(r);
+  };
+  while ((SAVES.after.size || SAVES.match) && !savesWaiting()) {
+    if (SAVES.after.size) {
+      const now = [...SAVES.after];
+      SAVES.after.clear();
+      now.forEach(([k, r]) => drawn.set(k, r));
+      await draw(now.map(([, r]) => r));
+    } else {
+      await new Promise((r) => setTimeout(r, 400));  // more changes often follow
+      if (savesWaiting() || SAVES.after.size) continue;
+      if (await matchFaces()) await draw(drawn.values());
+    }
   }
   SAVES.redrawing = false;
   if (savesWaiting()) return;  // something new was picked meanwhile: its end comes back here
   clearInterval(SAVES.timer);
+  SAVES.timer = null;
   SAVES.total = SAVES.done = 0;
   renderWorkbar();
 }
-// changes still waiting their turn would be lost if the window closed now: the browser asks first
-window.addEventListener('beforeunload', (e) => { if (savesWaiting()) e.preventDefault(); });
+// The app answers a change to who is who with `match_later`: the other faces still have to be checked against it.
+function matchFacesSoon() {
+  SAVES.match = true;
+  setTimeout(savesRedraw);
+}
+async function matchFaces() {
+  SAVES.match = false;
+  savesNow('Checking the other faces');
+  renderWorkbar();
+  const t = $('#toast'), said = t.classList.contains('on') ? t.textContent : '';
+  let r;
+  try { r = await apiRaw('/api/faces/match', {}); } catch (e) {
+    if (e.status !== 402) toast('Your changes are saved, but the other faces couldn\'t be checked against them. That\'s tried again after your next change.', e);
+    return false;
+  }
+  if (r.superseded) { SAVES.match = true; return false; }
+  const note = learnedNote(r).trim();
+  if (!note) return false;
+  S.tagsCache = null;
+  // beside what was just said about the change itself, if that is still showing
+  if (!t.classList.contains('on')) toast(note);
+  else if (t.textContent === said && !t.classList.contains('has-error') && !t.classList.contains('has-action')) toast(`${said} ${note}`);
+  return true;
+}
+// changes still waiting their turn, or not saved, would be lost if the window closed now: the browser asks first
+window.addEventListener('beforeunload', (e) => { if (savesWaiting() || SAVES.failed.length) e.preventDefault(); });
 function renderWorkbar() {
   let bar = document.getElementById('workbar');
   if (!bar) {
-    bar = h('div', { id: 'workbar', role: 'status', 'aria-live': 'polite' }, h('div', { class: 'wb-track' }, h('i')), h('div', { class: 'wb-row' }, h('span', { class: 'wb-verb', 'aria-hidden': 'true', hidden: true }), h('span', { class: 'wb-text' }), h('button', { class: 'link wb-import', hidden: true, onclick: () => window.openPhones() }, 'Open import'), h('button', { class: 'link wb-more', onclick: () => openJobs() }, 'Details')));
+    bar = h('div', { id: 'workbar', role: 'status', 'aria-live': 'polite' }, h('div', { class: 'wb-track' }, h('i')), h('div', { class: 'wb-row' }, h('span', { class: 'wb-verb', 'aria-hidden': 'true', hidden: true }), h('span', { class: 'wb-text' }), h('span', { class: 'wb-slow', 'aria-hidden': 'true', hidden: true }),
+      h('span', { class: 'wb-failed', hidden: true }), h('button', { class: 'link wb-retry', hidden: true, onclick: retrySaves }, 'Try again'),
+      h('button', { class: 'link wb-dismiss', hidden: true, title: 'Leave these as they were', onclick: () => { SAVES.failed = []; renderWorkbar(); } }, 'Dismiss'), h('button', { class: 'link wb-import', hidden: true, onclick: () => window.openPhones() }, 'Open import'), h('button', { class: 'link wb-more', onclick: () => openJobs() }, 'Details')));
     document.body.appendChild(bar);
   }
-  const saves = SAVES.total;
-  const loading = saves ? [] : [...WORK.pending.values()];  // the count already covers what they load and save
+  const saves = SAVES.total, saving = savesOn(), left = savesWaiting(), failed = SAVES.failed;
+  const loading = saving ? [] : [...WORK.pending.values()];  // the count already covers what they load and save
   const j = WORK.job;
   const parts = [];
   if (j) {
@@ -120,17 +185,26 @@ function renderWorkbar() {
     parts.push(j.state === 'paused' ? `Paused: ${j.label}` : [j.phone ? j.label : `Working: ${j.label}`, j.note, pct != null && !(j.phone && pct >= 100) ? `${pct}%` : '', j.count > 1 ? `${j.count} tasks` : '', fmtEta(j.eta_seconds)].filter(Boolean).join(' · '));
   }
   if (loading.length) parts.unshift(`${loading[loading.length - 1]}…`);
-  if (saves) parts.unshift(saves > 1 ? `${Math.min(SAVES.done + 1, saves)}/${saves} · ${SAVES.now}` : SAVES.now);
-  const on = parts.length > 0;
+  if (saving) parts.unshift(saves > 1 ? (left ? `${SAVES.done + 1}/${saves} · ${SAVES.now}` : `${failed.length ? '' : `All ${saves} saved · `}${SAVES.now}`) : SAVES.now);
+  const on = parts.length > 0 || failed.length > 0;
   bar.classList.toggle('on', on);
   document.body.classList.toggle('working', on);
-  bar.classList.toggle('indeterminate', saves ? saves === 1 : !!loading.length || !(j && j.total));
-  bar.querySelector('.wb-track i').style.width = saves ? `${Math.max(6, (SAVES.done / saves) * 100)}%`
+  bar.classList.toggle('indeterminate', saving ? saves < 2 || !left : !!loading.length || !(j && j.total) && parts.length > 0);
+  bar.querySelector('.wb-track i').style.width = saving ? `${Math.max(6, (SAVES.done / (saves || 1)) * 100)}%`
     : j && j.total && !loading.length ? `${Math.min(100, (j.done / j.total) * 100)}%` : '';
   const verb = bar.querySelector('.wb-verb');
-  verb.hidden = !saves;
-  verb.textContent = saves ? `${SAVES.verb}…` : '';
+  verb.hidden = !saving;
+  verb.textContent = saving ? `${SAVES.verb}…` : '';
   bar.querySelector('.wb-text').textContent = parts.join('   ·   ');
+  const secs = saving ? Math.floor((Date.now() - SAVES.since) / 1000) : 0;
+  const slow = bar.querySelector('.wb-slow');
+  slow.hidden = secs < 5;
+  slow.textContent = secs < 5 ? '' : `${secs} seconds${left && secs >= 20 ? ', longer than usual' : ''}`;
+  const lost = bar.querySelector('.wb-failed');
+  lost.hidden = !failed.length;
+  lost.textContent = !failed.length ? '' : failed.length === 1 ? `Not saved: ${failed[0].label}` : `${failed.length} changes weren't saved`;
+  lost.title = failed.map((f) => f.label).join('\n');
+  bar.querySelector('.wb-retry').hidden = bar.querySelector('.wb-dismiss').hidden = !failed.length;
   bar.querySelector('.wb-more').hidden = !j;
   bar.querySelector('.wb-import').hidden = !(j && j.phone) || onPhonesPage();
 }
@@ -148,23 +222,33 @@ async function apiQuiet(path, body) {
   try { return await apiRaw(path, body); } catch (e) { toast(`That didn't save: ${e.message || e}`, e); return null; }
 }
 
-async function api(path, body) {
+async function api(path, body, wait) {
   const tok = loadStart(path, body);
-  try { return await apiRaw(path, body); } finally { if (tok) loadEnd(tok); }
+  try { return await apiRaw(path, body, wait); } finally { if (tok) loadEnd(tok); }
 }
-async function apiRaw(path, body) {
+// `wait`: give up after this many milliseconds (e.timedOut), for a change that holds up others behind it
+async function apiRaw(path, body, wait) {
   const opts = body === undefined ? {} : {
     method: 'POST', body: JSON.stringify(body),
     headers: { 'Content-Type': 'application/json', 'X-Family-Photos': '1' },
   };
-  const r = await fetch(path, opts);
-  const data = await r.json().catch(() => ({}));
+  if (wait) opts.signal = AbortSignal.timeout(wait);
+  let r, data;
+  try {
+    r = await fetch(path, opts);
+    data = await r.json().catch((e) => { if (e.name === 'TimeoutError') throw e; return {}; });
+  } catch (e) {
+    if (wait && e instanceof TypeError) throw new Error('Hand-Down Drive didn\'t answer. Check that it\'s still open, then try again.');
+    if (e.name !== 'TimeoutError') throw e;
+    throw Object.assign(new Error('Your photo drive didn\'t answer in time. Check that it\'s plugged in, then try again.'), { timedOut: true });
+  }
   if (!r.ok) {
     const e = new Error(data.error || 'Hand-Down Drive didn\'t answer the way it should. Try again.');
     e.errorId = data.error_id || null;
     e.status = r.status;
     throw e;
   }
+  if (data.match_later && path !== '/api/status') matchFacesSoon();
   return data;
 }
 
@@ -311,6 +395,7 @@ const photoQuery = (extra = {}) => queryString(withVideos() ? extra : { novideo:
 async function boot() {
   const st = await api('/api/status');
   S.support = st.support_email;
+  if (st.match_later) matchFacesSoon();  // the app was closed before that was done
   if (st.scan && ['starting', 'finding', 'reading', 'grouping'].includes(st.scan.state)) return showScan(st.drive, st.library && st.library.name);
   if (st.library) {
     S.lib = st.library; S.drive = st.drive; S.damaged = st.damaged;
@@ -1522,27 +1607,44 @@ function renderActionBar() {
   stackBottom();
 }
 
+let tagsAsked = null;
 async function tagOptions() {
-  if (!S.tagsCache) S.tagsCache = (await api('/api/tags')).tags;
+  if (S.tagsCache) return S.tagsCache;
+  tagsAsked = tagsAsked || api('/api/tags').finally(() => { tagsAsked = null; });  // asked once, however many wait for it
+  S.tagsCache = (await tagsAsked).tags;
   return S.tagsCache;
 }
+// A dialog that loads something first: more presses while it is on its way don't open it again.
+const OPENING = new Set();
+const openOnce = (fn) => async (...args) => {
+  if (OPENING.has(fn)) return undefined;
+  OPENING.add(fn);
+  try { return await fn(...args); } finally { OPENING.delete(fn); }
+};
+scanDialog = openOnce(scanDialog);
+fixDateDialog = openOnce(fixDateDialog);
+sharpenFlow = openOnce(sharpenFlow);
 function groupSelect(value = 'People') {
   return h('select', {}, GROUPS.map((g) => h('option', { value: g, selected: g === value }, g)));
 }
 
-async function addTagDialog(ids, after) {
-  const tags = await tagOptions();
+// Opens at once: the tags to pick from arrive a moment later when they aren't known yet.
+function addTagDialog(ids, after) {
+  if ($('.add-tag-dialog')) return;
+  let tags = S.tagsCache || [];
   const grp = groupSelect('People');
   const dl = h('datalist', { id: 'taglist' });
   const fill = () => put(dl, ...tags.filter((t) => t.grp === grp.value).map((t) => h('option', { value: t.name })));
   grp.addEventListener('change', fill); fill();
+  const known = tagOptions().then((t) => { tags = t; fill(); }).catch(() => null);  // without the list a tag can still be typed
   const name = h('input', { type: 'text', list: 'taglist', placeholder: 'e.g. Grandma Jo, baseball, Christmas, USA/Maine/Bar Harbor' });
   modal(`Add a tag to ${ids.length} ${ids.length === 1 ? 'photo' : 'photos'}`,
     h('div', {}, h('label', {}, 'Kind of tag'), grp, h('label', {}, 'Tag'), name, dl,
       h('p', { class: 'small muted' }, 'Places can have levels separated by / so "Maine" also finds USA/Maine/Bar Harbor.')),
-    (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async () => {
+    (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: (e) => busy(e.currentTarget, 'Adding…', async () => {
       let typed = name.value.trim();
       if (!typed) return toast('Type a tag.');
+      await known;
       const same = tags.filter((t) => t.grp === grp.value);
       const exact = same.find((t) => t.name.toLowerCase() === typed.toLowerCase());
       if (exact) typed = exact.name; // same name in other capitals: reuse the existing spelling
@@ -1552,7 +1654,7 @@ async function addTagDialog(ids, after) {
         toast(r.split_into && r.split_into.length ? `Added ${r.split_into.join(', ')} as separate people.` : 'Tag added.');
         await refreshLib(); if (after) after(); else refreshPhotos();
       }
-    } }, 'Add')]);
+    }) }, 'Add')], 'add-tag-dialog');
 }
 
 function thisIsDialog(ids, after) {
