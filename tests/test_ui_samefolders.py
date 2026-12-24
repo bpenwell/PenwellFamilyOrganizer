@@ -28,6 +28,7 @@ def test_compare_two_folders_and_archive_the_copies(page):  # noqa: F811
     side.locator("button", has_text="Take the copies out").click()
     page.wait_for_selector("text=1 other file stays where it is")
     page.locator(".modal button.primary").click()
-    page.wait_for_function("async () => (await api('/api/delete')).state === 'done'")
+    # what the page says, not the job's state: until this job has started, that is still the one of an earlier test
+    page.wait_for_selector(f"text=Archived {n} files")
     assert os.listdir(twin) == ["notes.txt"] and len([x for x in os.listdir(src) if x.lower().endswith(".jpg")]) == n
     assert not page.errors
