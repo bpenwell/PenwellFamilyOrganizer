@@ -2906,10 +2906,11 @@ def library_summary(lib: Library) -> dict:
     worked out again at most every few seconds instead of on every poll."""
     gen = _catalog_generation(lib)
     last = _summary_last.get(lib.db_path)
-    if last and (last[0] == gen or (time.monotonic() - last[1] < 3 and _busy_writing())):
+    user = USER_CHANGES[0]  # the family's own change shows at once
+    if last and (last[0] == gen or (last[3] == user and time.monotonic() - last[1] < 3 and _busy_writing())):
         return last[2]
     value = lib.describe()
-    _summary_last[lib.db_path] = (gen, time.monotonic(), value)
+    _summary_last[lib.db_path] = (gen, time.monotonic(), value, user)
     return value
 
 
@@ -2919,8 +2920,9 @@ def _busy_writing() -> bool:
         return True
     if STATE.faces and STATE.faces.active:
         return True
-    # background helpers that fill in previews, look hashes and sharpness scores row by row
-    return any(getattr(job, "state", None) in ("starting", "working")
+    # background helpers that fill in previews, look hashes and sharpness scores row by row ("starting" ones only read,
+    # or wait for the one before them)
+    return any(getattr(job, "state", None) == "working"
                for job in (STATE.posters, STATE.looks, STATE.sharp, STATE.bestshot))
 
 

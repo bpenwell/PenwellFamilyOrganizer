@@ -158,3 +158,27 @@ def test_the_best_shot_check_rates_every_face(lib, monkeypatch):
     r.thread.join(60)
     assert r.state == "done" and r.done == r.total == 12
     assert c.execute("SELECT COUNT(*) FROM face_quality").fetchone()[0] == 12
+
+
+def test_the_counts_are_only_old_while_a_job_is_saving(lib, monkeypatch):
+    """A check that waits for its turn saves nothing, so it's no reason to show the counts from before a change."""
+    from types import SimpleNamespace
+
+    srv_mod._summary_last.clear()
+    monkeypatch.setattr(srv_mod.STATE, "scan", None)
+    monkeypatch.setattr(srv_mod.STATE, "faces", None)
+    for name in ("posters", "looks", "sharp"):
+        monkeypatch.setattr(srv_mod.STATE, name, None)
+    monkeypatch.setattr(srv_mod.STATE, "bestshot", SimpleNamespace(state="starting"))
+    n = [0]
+    monkeypatch.setattr(type(lib), "describe", lambda self: n.__setitem__(0, n[0] + 1) or n[0])
+    assert srv_mod.library_summary(lib) == 1
+    lib.meta_set("bench", 1)
+    assert srv_mod.library_summary(lib) == 2
+    srv_mod.STATE.bestshot.state = "working"
+    lib.meta_set("bench", 2)
+    assert srv_mod.library_summary(lib) == 2  # its own saves don't start the counts over at every look
+    with srv_mod._bump_after():
+        lib.meta_set("bench", 3)
+    assert srv_mod.library_summary(lib) == 3  # the family's own change always shows
+    srv_mod._summary_last.clear()
