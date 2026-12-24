@@ -65,6 +65,39 @@ def _work_dir() -> str:
     return os.path.join(paths.app_data_dir(), "merge-tmp")
 
 
+def _copy_db(db: str, to_dir: str) -> None:
+    """A database and its second file (-wal), copied as they belong together. A program closing it folds the second file
+    into the first and removes it: copied halfway through that, the newest names would be missing, so it's copied again."""
+    def state():
+        out = []
+        for x in ("", "-wal"):
+            try:
+                st = os.stat(db + x)
+                out.append((st.st_size, st.st_mtime_ns))
+            except FileNotFoundError:
+                out.append(None)
+        return out
+
+    to = os.path.join(to_dir, os.path.basename(db))
+    for _ in range(5):
+        before = state()
+        for x in ("", "-wal"):
+            if os.path.exists(to + x):
+                os.remove(to + x)
+        try:
+            shutil.copyfile(db, to)
+            if before[1]:
+                shutil.copyfile(db + "-wal", to + "-wal")
+        except FileNotFoundError:
+            if not os.path.exists(db):
+                raise
+            continue
+        if state() == before:
+            return
+        time.sleep(0.2)
+    raise CantMerge("The other drive's library is being changed right now. Close Hand-Down Drive wherever that drive is open, then try again.")
+
+
 class Source:
     """The other drive's library, opened from a copy on this computer: nothing is ever written to that drive."""
 
@@ -77,7 +110,8 @@ class Source:
             need = sum(os.path.getsize(db + x) for x in ("", "-wal") if os.path.exists(db + x))
             if shutil.disk_usage(self.dir).free < need + 200_000_000:
                 raise CantMerge("There isn't enough free space on this computer to read the other drive's names. Make some room, then try again.")
-            for name in ("catalog.sqlite", "catalog.sqlite-wal", "library.json", "known-places.json"):
+            _copy_db(db, self.dir)
+            for name in ("library.json", "known-places.json"):
                 p = os.path.join(lib_dir, name)
                 if os.path.exists(p):
                     shutil.copyfile(p, os.path.join(self.dir, name))
@@ -97,11 +131,14 @@ class Source:
         self.id = (self.lib.info or {}).get("id") or ""
         self.label = label or (self.lib.info or {}).get("name") or "the other drive"
         self.crops_db = os.path.join(lib_dir, "faces.sqlite")
-        wal = self.crops_db + "-wal"
-        if os.path.exists(wal) and os.path.getsize(wal) and os.path.getsize(self.crops_db) + os.path.getsize(wal) + 200_000_000 < shutil.disk_usage(self.dir).free:
-            for x in ("", "-wal"):  # that drive was unplugged with the app open: its last pictures are in a second file
-                shutil.copyfile(self.crops_db + x, os.path.join(self.dir, "faces.sqlite" + x))
-            self.crops_db = os.path.join(self.dir, "faces.sqlite")
+        try:
+            size, wal = os.path.getsize(self.crops_db), os.path.getsize(self.crops_db + "-wal")
+            if wal and size + wal + 200_000_000 < shutil.disk_usage(self.dir).free:
+                # that drive was unplugged with the app open: its last pictures are in a second file
+                _copy_db(self.crops_db, self.dir)
+                self.crops_db = os.path.join(self.dir, "faces.sqlite")
+        except (OSError, CantMerge):
+            pass  # no second file (any more), or it's being changed: the pictures are read from the drive
         self._local = threading.local()
 
     def crop(self, face_id: int) -> bytes | None:
@@ -180,17 +217,16 @@ def _resized(s, d, left: list[int]) -> dict[int, list[int]]:
     cols = f"SELECT id, dhash, look, width, height, taken_at, date_source FROM photos WHERE kind='photo' AND length(dhash)>=22 AND length(look)=256 AND {LIVE}"
     want = set(left)
     theirs, ours = [r for r in s.execute(cols) if r["id"] in want], d.execute(cols).fetchall()
-    look_s, look_d = dupes.look_vectors(theirs), dupes.look_vectors(ours)
     bands: dict[tuple[int, int], list] = {}
     for r in ours:
         v = int(r["dhash"][:16], 16)
-        if r["id"] in look_d and 6 <= v.bit_count() <= 58:  # plain pictures (a black one, the sky) look like everything
+        if min(r["look"]) != max(r["look"]) and 6 <= v.bit_count() <= 58:  # plain pictures (a black one, the sky) look like everything
             for b in range(4):
                 bands.setdefault((b, (v >> b * 16) & 0xFFFF), []).append((v, r))
     out: dict[int, list[int]] = {}
     unsure: dict[int, list[int]] = {}  # photo here -> the ones there that may be it, going by looks alone
     for r in theirs:
-        if r["id"] not in look_s:
+        if min(r["look"]) == max(r["look"]):
             continue
         v, t, col = int(r["dhash"][:16], 16), _taken(r), dupes._colour(r["dhash"])
         near = {o["id"]: o for b in range(4) for w, o in bands.get((b, (v >> b * 16) & 0xFFFF), ()) if (v ^ w).bit_count() <= dupes.NEAR_BITS}
@@ -198,7 +234,7 @@ def _resized(s, d, left: list[int]) -> dict[int, list[int]]:
         for o in near.values():
             if sum(abs(x - y) for x, y in zip(col, dupes._colour(o["dhash"]))) > SAME_COLOUR or not _same_shape(r, o):
                 continue
-            if float(look_s[r["id"]] @ look_d[o["id"]]) < SAME_LOOK:
+            if _alike(r["look"], o["look"]) < SAME_LOOK:
                 continue
             u = _taken(o)
             if not (t and u):
@@ -216,6 +252,13 @@ def _resized(s, d, left: list[int]) -> dict[int, list[int]]:
             for i in many:
                 out.pop(i, None)
     return out
+
+
+def _alike(a: bytes, b: bytes) -> float:
+    """How alike two photos' small pictures are (their correlation, up to 1)."""
+    x, y = (faces.np.frombuffer(v, dtype="uint8").astype("float32") for v in (a, b))
+    x, y = x - x.mean(), y - y.mean()
+    return float(x @ y / (faces.np.linalg.norm(x) * faces.np.linalg.norm(y)))
 
 
 def _same_shape(a, b) -> bool:
