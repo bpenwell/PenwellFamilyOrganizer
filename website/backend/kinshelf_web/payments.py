@@ -14,6 +14,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from .config import SELLER
+
 STRIPE_API = "https://api.stripe.com/v1"
 STRIPE_VERSION = "2025-03-31.basil"   # pinned so a Stripe default change can't alter the webhook shape
 # Stripe tax code "Downloadable Software - personal use" (checked in Stripe's tax code list, Dec 2026)
@@ -118,7 +120,7 @@ class StripePayments:
                  "not ownership of the software. " if tier else "")
                 + "For now we sell to buyers in the United States only. "
                 + ("We email you when your drive ships. " if drive else "")
-                + f"By paying you agree to the terms "
+                + f"Sold by {SELLER}. By paying you agree to the terms "
                 f"({site_url}/terms.html) and the refund policy ({site_url}/refunds.html).")}},
         }
         if drive:

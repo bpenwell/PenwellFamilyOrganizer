@@ -28,8 +28,8 @@ line and the deploy puts the buy and download buttons back. Then write to the la
 
 ## Before taking real money
 
-1. **Legal pages** (`site/terms.html`, `privacy.html`, `refunds.html`) are filled in with the seller's name,
-   street address and support email. California's rule for online sellers (Business and Professions Code 17538) asks for the
+1. **Legal pages** (`site/terms.html`, `privacy.html`, `refunds.html`) name the seller (InstantlyAnalyze LLC), its
+   street address and the support email; emails and Stripe's page say the name too (`config.py` `SELLER`). California's rule for online sellers (Business and Professions Code 17538) asks for the
    address before payment. The phone number stays off the site. Have someone qualified look them over if you can.
    The 30-day promise is also on the home page, in the key and drive emails and on Stripe's page.
 2. **US buyers only, for now.** The terms and Stripe's page say so; drives can only ship to the US. Stripe can't refuse a card
@@ -162,7 +162,7 @@ is `infra/DEPLOY-SETUP.md`. Left to do:
 2. ~~Domain~~: done, `handdowndrive.com` with its certificate and email records.
 3. **SES production access** (SES › Account dashboard), else key emails only reach verified addresses.
 4. **Live Stripe keys**: `python3 infra/deploy.py stripe` (it makes the live products and webhook too).
-5. **Stripe account name**: the account is still called "KinShelf" (Settings › Business details and
+5. **Stripe account**: its business details must say InstantlyAnalyze LLC (tax id and bank account of the company), like the terms. It is still called "KinShelf" (Settings › Business details and
    Public details), which shows on the checkout page and receipts.
 6. ~~Budget alarm~~: done, from the `ALERT_EMAIL` repository variable. The same address gets the site's alarms and bounced emails,
    **once you click Confirm subscription** in the email AWS sends after the deploy.
