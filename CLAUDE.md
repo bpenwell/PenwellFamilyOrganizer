@@ -203,4 +203,5 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   everything else is locked for the free Viewer. Never let the page or a released exe force the override `on`.
 * Opening the live website (handdowndrive.com) for any check: say so, or it counts as a visitor on the owner's dashboards. Use a
   User-Agent with `HandDownDrive-check` in it, or add `?internal=1` to the first address when that can't be set.
-* Run `python -m pytest -q` before every commit.
+* Run `python -m pytest -q -n 4` before every commit (needs `pytest-xdist`; about 7 minutes, 27 without `-n 4`). Tests run side by side, so a
+  test never counts on another one, a fixed port or a shared folder; `tests/leftovers.py` stops what a test left running.

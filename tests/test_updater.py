@@ -230,6 +230,19 @@ def test_release_workflow_gives_each_job_only_what_it_needs():
         assert t.count("actions/checkout@") == t.count("persist-credentials: false") + (j == "version"), j
 
 
+def test_release_waits_for_every_check():
+    """The checks run side by side, so nothing but `publish` itself keeps a release from going out before they are done."""
+    wf = open(os.path.join(os.path.dirname(__file__), "..", ".github", "workflows", "build.yml"), encoding="utf-8").read()
+    jobs = _jobs(wf)
+    testing = {j for j, t in jobs.items() if "-m pytest" in t or "smoke_update.py" in t}
+    assert testing == {"test", "windows_tests", "smoke"}
+    needs = re.search(r"needs: \[(.*)\]", jobs["publish"]).group(1).split(", ")
+    assert testing <= set(needs)
+    assert all(f"needs.{j}.result == 'success'" in jobs["publish"] for j in testing)
+    parts = re.search(r"part: \[(.*?)\]", jobs["test"]).group(1).replace('"', "").split(", ")
+    assert parts == [f"{i + 1}/{len(parts)}" for i in range(len(parts))]  # no part of the tests is left out
+
+
 def test_release_workflow_publishes_a_version_once():
     wf = open(os.path.join(os.path.dirname(__file__), "..", ".github", "workflows", "build.yml"), encoding="utf-8").read()
     job = _jobs(wf)["publish"]
