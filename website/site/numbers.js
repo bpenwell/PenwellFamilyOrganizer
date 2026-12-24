@@ -142,8 +142,13 @@ function drawSlice(d) {
   out.push(el("div", { class: "row two" }, box("Visits per day", null, columns(d.series, "visit", "visit")), box("Waitlist sign-ups per day", null, columns(d.series, "waitlist", "sign-up"))),
     el("section", { class: "box wide" }, asTable(table(["Day", "#Visits", "#Sign-ups", "#Went to pay", "#Orders"], d.series.slice().reverse().map((x) => [day(x.day), num(x.visit), num(x.waitlist), num(x.checkouts), num(x.orders)])))));
   out[out.length - 1].querySelector("summary").textContent = "Show every day as a table";
+  out.push(el("section", { class: "box wide" }, el("h2", {}, "Where people came from"),
+    el("p", { class: "sub" }, "The ?ref= name in each link you post, and how far people from it got. The app needs Windows, so compare links on the Windows columns. A phone visitor may still have a PC at home."),
+    d.refs.length ? table(["Link", "#Visits", "#On Windows", "#On a phone", "#Watched a video", "#Opened the box", "#Joined", "#Joined for Windows", "#Orders", "#Money in"],
+      d.refs.map((r) => [r.ref || "No name in the link", num(r.visits), num(r.windows), num(r.phone), num(r.video), num(r.opened), num(r.waitlist), num(r.waitlist_windows), num(r.orders), usd(r.revenue)])) : hint("Nobody yet."),
+    hint("\"The box\" is the waitlist or order box. Devices, videos and boxes are counted by link from December 24, 2026.")));
   out.push(el("div", { class: "row two" },
-    box("Where people came from", "The ?ref= name in each link you post.", d.refs.length ? table(["Link", "#Visits", "#Waitlist", "#Orders", "#Money in"], d.refs.map((r) => [r.ref || "No name in the link", num(r.visits), num(r.waitlist), num(r.orders), usd(r.revenue)])) : hint("Nobody yet.")),
+    box("What visitors were on", "Each visit counts once.", table(["Device", "#Visits"], [["Windows computer", num(t["on-windows"])], ["Phone or tablet", num(t["on-phone"])], ["Mac or iPad", num(t["on-mac"])], ["Something else", num(t["on-other"])], ["Watched a video for 10 seconds", num(t.video)]])),
     box("What the waitlist wants", "Everyone waiting, whenever they joined. One person can pick several.", d.waitlist.wants.length ? table(["Picked", "#People"], d.waitlist.wants.map((w) => [w.name, num(w.count)])) : hint("Nobody has picked anything yet."))));
 
   // money: the 20% floor each drive has to keep, and the 30% rule once ads are paid for

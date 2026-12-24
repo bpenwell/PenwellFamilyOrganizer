@@ -21,7 +21,7 @@
   if (nav.webdriver || /HandDownDrive-\S*check/i.test(nav.userAgent)) mine = true;   // a browser run by a program
 
   // Our own totals for the numbers page (backend numbers.py): "one more visit today", and the ?ref= name of the link.
-  const COUNTED = { pricing_viewed: "pricing", checkout_opened: "buy", waitlist_opened: "waitbox", download_clicked: "download" };
+  const COUNTED = { pricing_viewed: "pricing", checkout_opened: "buy", waitlist_opened: "waitbox", download_clicked: "download", video_watched: "video" };
   window.kRef = () => {
     if (mine) return "mine";   // goes with a sign-up or an order, so the numbers page can leave it out
     if (asked) return "";
@@ -42,7 +42,7 @@
   function count(event) {
     if (asked || mine) return;
     fetch("/api/hit", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ event, ref: event === "visit" ? window.kRef() : "" }) }).catch(() => {});
+      body: JSON.stringify({ event, ref: window.kRef() }) }).catch(() => {});
   }
   // A visit starts on a public page, from outside: moving between our own pages isn't another one.
   const inside = document.referrer.startsWith(location.origin + "/");
