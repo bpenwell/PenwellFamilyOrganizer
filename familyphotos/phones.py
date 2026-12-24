@@ -48,6 +48,7 @@ from . import diag, filing, jobs, lineage, metadata, originals, reorganize
 from .catalog import Library, now
 
 DEFAULT_DEST = "From phones"
+DRIVE_DEST = "From other drives"  # photos from folders picked on another drive, in the folders they had there
 STAGING = ".kinshelf-incoming"   # hidden folder inside the destination, on the same drive (renames, not copies)
 SIDECARS = {".aae", ".xmp"}      # iPhone edit notes and edit sidecars: copied with their photo
 SPARE_BYTES = 300 * 1024 * 1024  # leave this much free on the drive
@@ -114,13 +115,14 @@ def _month(iso: str | None) -> str | None:
 class Item:
     """One file on a phone or card."""
 
-    __slots__ = ("key", "name", "size", "date", "folder", "ref", "status", "qh", "beside", "sum")
+    __slots__ = ("key", "name", "size", "date", "folder", "ref", "status", "qh", "beside", "sum", "here")
 
     def __init__(self, key: str, name: str, size: int, date: str | None = None, folder: str = "", ref=None):
         self.key, self.name, self.size, self.date, self.folder, self.ref = key, name, int(size or 0), date, folder, ref
         self.sum: bytes | None = None  # fingerprint of every byte that was copied (`check_saved`)
         self.status = "new"  # new | ledger | library | removed
         self.qh: str | None = None
+        self.here: str | None = None    # the same photo in the library, where that's known
         self.beside: str | None = None  # the photo it belongs to, where an earlier import put it
 
     @property
@@ -289,7 +291,7 @@ def classify(lib: Library, device: str, items: list[Item], fingerprint=None) -> 
         seen = known.came_before(it, known_keys[it.key]) if it.key in known_keys else None
         if seen is None and fingerprint is not None:
             it.qh = fingerprint(it)
-            seen = known.by_hash(it.qh)[0]
+            seen, it.here = known.by_hash(it.qh)
         elif seen is None:
             seen = known.by_name(it.name, it.size)
         it.status = seen or "new"
@@ -328,6 +330,7 @@ def classify(lib: Library, device: str, items: list[Item], fingerprint=None) -> 
 # ------------------------------------------------------------------ sources
 class Source:
     kind = "folder"
+    keep_folders = False  # its folders are the family's own: photos keep them until they're sorted
     id = ""
     name = ""
     device_key = ""
@@ -420,6 +423,67 @@ class FolderSource(Source):
             except OSError as e:
                 _rm(part)
                 yield it, None, _os_error(e)
+
+
+class DriveSource(FolderSource):
+    """Folders the family picked on another drive (`take`, without the ones in `skip`; "" is the whole drive). The photos keep
+    their folders on the way in, so names, dates and events come from them (foldernames.py) and the old path stays known."""
+
+    keep_folders = True
+
+    def __init__(self, root: str, label: str, volume_id: str, take: list[str], skip: list[str]):
+        super().__init__(root, label, volume_id)
+        self.take, self.skip = list(take), {s.lower() for s in skip}
+        self.id = f"pick:{volume_id}"
+        self.device_key = f"drive:{volume_id}"
+        self.closed: list[str] = []  # folders that wouldn't open
+
+    def list_items(self, on_found=None) -> list[Item]:
+        from .scanner import MIN_PHOTO_BYTES, SKIP_DIRS
+
+        out: list[Item] = []
+        seen: set[str] = set()
+        stack = [t.strip("/") for t in reversed(self.take)]
+        self.closed = []
+        while stack:
+            rel = stack.pop()
+            if rel.lower() in seen or rel.lower() in self.skip:
+                continue
+            seen.add(rel.lower())
+            try:
+                with os.scandir(os.path.join(self.root, *rel.split("/")) if rel else self.root) as it:
+                    entries = sorted(it, key=lambda e: e.name.lower())
+            except OSError:
+                self.closed.append(rel)
+                continue
+            down = []
+            for e in entries:
+                p = f"{rel}/{e.name}" if rel else e.name
+                try:
+                    if e.is_dir(follow_symlinks=False):
+                        if e.name.lower() not in SKIP_DIRS and not e.name.startswith((".", "$")) \
+                                and not getattr(e, "is_junction", lambda: False)():
+                            down.append(p)
+                        continue
+                    if not e.is_file(follow_symlinks=False) or not wanted(e.name) or e.name.startswith("._"):
+                        continue
+                    st = e.stat()
+                except OSError:
+                    continue
+                if metadata.kind_for(e.name) == "photo" and st.st_size < MIN_PHOTO_BYTES:
+                    continue
+                out.append(Item(f"{p}|{st.st_size}", e.name, st.st_size,
+                                datetime.fromtimestamp(st.st_mtime).isoformat(timespec="seconds"), rel, e.path))
+                if on_found and len(out) % 50 == 0:
+                    on_found(len(out))
+            stack += reversed(down)
+        return out
+
+    def gone(self) -> bool:
+        return not os.path.isdir(self.root)
+
+    def public(self) -> dict:
+        return {**super().public(), "picked": True, "closed": self.closed[:20], "take": self.take, "skip": sorted(self.skip)}
 
 
 def _rm(path: str) -> None:
@@ -610,8 +674,9 @@ class Placer:
     """Moves copied files from the staging folder into <dest>/<phone>/<YYYY-MM>/, never over another file, and
     skips copies of photos already in the library. One per import; safe to call from several threads."""
 
-    def __init__(self, lib: Library, dest_rel: str, device_label: str):
+    def __init__(self, lib: Library, dest_rel: str, device_label: str, keep_folders: bool = False):
         self.lib = lib
+        self.keep_folders = keep_folders
         self.base_rel = f"{dest_rel}/{device_folder(device_label)}"
         self.groups: dict[str, tuple[str, str]] = {}  # group -> (folder rel, final stem)
         self.hashes: dict[str, str] = {}              # fingerprints added by this import -> where they are
@@ -710,8 +775,11 @@ class Placer:
             if g:
                 folder, stem = g
             else:
-                taken = self._date(staged, name, item.date)
-                folder = f"{self.base_rel}/{_month(taken) or 'Date unknown'}"
+                if self.keep_folders:
+                    folder = f"{self.base_rel}/{item.folder}".rstrip("/")
+                else:
+                    taken = self._date(staged, name, item.date)
+                    folder = f"{self.base_rel}/{_month(taken) or 'Date unknown'}"
                 stem = os.path.splitext(name)[0]
             final_rel = self._free(folder, stem, ext)
             if not g:
@@ -839,6 +907,21 @@ class Lister:
         return out
 
 
+def keep_context(lib: Library, source: Source, base_rel: str, items: list[Item], moved: dict[str, str] | None = None) -> int:
+    """Photos on the other drive that are here already aren't copied, but the folder they were in there still says something."""
+    from . import foldernames
+
+    n = 0
+    for it in items if source.keep_folders else ():
+        if it.here and it.kind in ("photo", "video") and it.status != "removed":
+            try:
+                n += foldernames.also_in(lib, (moved or {}).get(it.here, it.here), f"{base_rel}/{it.folder}/{it.name}".replace("//", "/"))
+            except Exception as e:  # noqa: BLE001 - the photos themselves are what counts
+                diag.record("Keeping a folder's name", e)
+                break
+    return n
+
+
 def thumb(source: FolderSource, item: Item, size: int = 240) -> bytes | None:
     """A small preview of a photo on a card (for the preview grid)."""
     return small_picture(item.ref, size) if metadata.kind_for(item.name) == "photo" else None
@@ -903,7 +986,7 @@ class Importer:
         self.source = source
         self.items = self._ordered(items)
         self.dest_rel = dest_rel
-        self.placer = Placer(self.lib, dest_rel, device_label)
+        self.placer = Placer(self.lib, dest_rel, device_label, keep_folders=source.keep_folders)
         self.settle = settle   # called with (folders, settling): shows them in the library and sorts them (the app)
         self.no_scan = False  # set when the app is closing or updating: the next start does that instead
         self.stop = threading.Event()
@@ -1009,6 +1092,7 @@ class Importer:
                 if r["outcome"] == "dupe":
                     self.result["removed" if r.get("removed") else "dupes"] += it.kind in ("photo", "video")
                     _remember(self.lib, dev, it, r.get("path"), "dupe")
+                    it.here = r.get("path")  # its folder's name goes on that one (`keep_context`)
                 else:
                     self.result["added"] += it.kind in ("photo", "video")
                     if it.kind in ("photo", "video"):
@@ -1118,7 +1202,8 @@ PS_NETWORK = r"""
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch {}
 $a = Get-NetIPAddress -AddressFamily IPv4 -IPAddress $ip | Select-Object -First 1
-$p = Get-NetConnectionProfile -InterfaceIndex $a.InterfaceIndex | Select-Object -First 1
+$p = $null  # Windows has none for a network it is still identifying: then only Wi-Fi or cable is known
+try { $p = Get-NetConnectionProfile -InterfaceIndex $a.InterfaceIndex | Select-Object -First 1 } catch {}
 $wifi = $null
 try { $wifi = ([int](Get-NetAdapter -InterfaceIndex $a.InterfaceIndex).NdisPhysicalMedium -eq 9) } catch {}
 $name = [string]$p.Name
@@ -2288,7 +2373,7 @@ body.busy > :not(.brand):not(#lost):not(#waiting):not(#progress):not(#copies):no
     <li>Open <b>Settings › Wi-Fi</b> on this phone and join the network the computer is on (its name is on the
       computer screen). Not a guest network.</li>
     <li>Using a VPN? Turn it off for now.</li>
-    <li>Was the import cancelled or finished on the computer? Open <b>Import from phone</b> there and scan the new
+    <li>Was the import cancelled or finished on the computer? Open <b>Import photos</b> there and scan the new
       code.</li>
   </ul>
   <button class="second" id="lost-retry">Try again</button>

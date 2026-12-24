@@ -34,7 +34,7 @@ def test_a_file_that_did_not_copy_is_said_plainly(page, env, tmp_path, monkeypat
     monkeypatch.setenv("FAMILYPHOTOS_ROOTS", os.pathsep.join([env, str(gift)]))
     real = clone.Cloner._matches
     monkeypatch.setattr(clone.Cloner, "_matches",
-                        lambda self, src, rel, known: not rel.lower().endswith(".jpg") and real(self, src, rel, known))
+                        lambda self, src, rel, *a: not rel.lower().endswith(".jpg") and real(self, src, rel, *a))
     page.evaluate("openClone()")
     page.wait_for_selector(".clone-drive")
     page.click("text=Make the copy…")
@@ -66,6 +66,7 @@ def test_other_folders_are_offered_unticked_and_try_again_works(page, env, tmp_p
     page.evaluate("openClone()")
     page.wait_for_selector(".clone-others", timeout=20000)
     texts = page.locator(".clone-others .clone-opt").all_inner_texts()
+    assert texts.pop(0).startswith("All of it")
     assert [t.split(" ·")[0].strip() for t in texts] == [
         "Old PC", "Other files in Pictures", "Taxes", "Files at the top of the drive, in no folder"]
     assert "not scanned yet" in texts[0]
@@ -91,4 +92,65 @@ def test_other_folders_are_offered_unticked_and_try_again_works(page, env, tmp_p
     page.click(".clone-again")
     page.wait_for_selector(".clone-done", timeout=30000)
     assert (gift / "Taxes" / "2024.pdf").exists() and not (gift / "Old PC").exists()
+    assert not page.errors
+
+
+def test_the_copy_says_what_stays_and_greets_whoever_opens_it(page, env, tmp_path, monkeypatch):  # noqa: F811
+    gift, full = tmp_path / "gift", tmp_path / "full"
+    gift.mkdir()
+    (full / "Dads photos").mkdir(parents=True)
+    os.makedirs(os.path.join(env, "BMW"))
+    with open(os.path.join(env, "BMW", "seats.zip"), "wb") as f:
+        f.write(b"x" * 5000)
+    shots = os.environ.get("CLONE_SHOT_DIR", str(tmp_path))
+    monkeypatch.setenv("FAMILYPHOTOS_ROOTS", os.pathsep.join([env, str(full), str(gift)]))
+    page.evaluate("openClone()")
+    page.wait_for_selector(".clone-others", timeout=20000)
+    assert "Dads photos" in page.inner_text(".clone-holds")
+    picked = page.locator(".clone-drive:has(input:checked)").inner_text()
+    assert "gift" in picked  # never the drive with files of its own
+    page.click("text=Make the copy…")
+    assert "BMW" in page.inner_text(".clone-stay")
+    page.fill("#clone-name", "Dad's photos")
+    page.fill("#clone-note", "Merry Christmas, Dad. It's all here.")
+    page.screenshot(path=f"{shots}/confirm.png")
+    page.click(".modal button.primary")
+    page.wait_for_selector(".clone-done", timeout=30000)
+    assert "BMW" in page.inner_text(".clone-stayed")
+    page.screenshot(path=f"{shots}/finished.png", full_page=True)
+    page.click(".clone-open")
+    page.wait_for_selector(".home-hello", timeout=20000)
+    text = page.inner_text(".home-hello")
+    assert "Dad's photos" in page.inner_text("body") and "Merry Christmas, Dad" in text
+    for scheme, width in (("light", 1280), ("dark", 390)):
+        page.emulate_media(color_scheme=scheme)
+        page.set_viewport_size({"width": width, "height": 844})
+        page.screenshot(path=f"{shots}/hello-{scheme}-{width}.png")
+    page.click(".home-hello button:has-text('Got it')")
+    assert not page.query_selector(".home-hello")
+    assert not page.errors
+
+
+def test_finish_without_a_file_that_cant_be_read(page, env, tmp_path, monkeypatch):  # noqa: F811
+    from familyphotos import clone
+
+    gift = tmp_path / "gift"
+    gift.mkdir()
+    monkeypatch.setenv("FAMILYPHOTOS_ROOTS", os.pathsep.join([env, str(gift)]))
+    real, bad = clone.Cloner._copy, []
+
+    def copy(self, src, dst, done, rel, report=True):
+        if rel.lower().endswith(".jpg") and not rel.startswith("_") and (not bad or bad[0] == rel):
+            bad[:] = [rel]
+            raise OSError(5, "Input/output error")
+        return real(self, src, dst, done, rel, report)
+    monkeypatch.setattr(clone.Cloner, "_copy", copy)
+    page.evaluate("openClone()")
+    page.click("text=Make the copy…", timeout=20000)
+    page.click(".modal button.primary")
+    page.wait_for_selector(".clone-without", timeout=30000)
+    page.screenshot(path=os.environ.get("CLONE_SHOT_DIR", str(tmp_path)) + "/without.png", full_page=True)
+    page.click(".clone-without")
+    page.wait_for_selector(".clone-done", timeout=10000)
+    assert "Finished without 1 file" in page.inner_text(".clone-done")
     assert not page.errors

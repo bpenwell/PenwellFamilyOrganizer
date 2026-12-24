@@ -284,6 +284,8 @@ def plain(e: BaseException, fallback: str = "Something unexpected went wrong. Tr
             return "There isn't enough free space on the drive."
         if win in (32, 33):
             return "The file is open in another program. Close it there and try again."
+        if code == errno.EIO or win in (23, 483, 1117):
+            return "The drive couldn't read this file. That part of the drive may be damaged."
         if isinstance(e, FileNotFoundError):
             return "The file or folder isn't there any more. Is the drive still plugged in?"
         if isinstance(e, PermissionError) or code == errno.EROFS:

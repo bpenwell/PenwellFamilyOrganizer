@@ -82,6 +82,23 @@ def _done_words(found: int, new: int, updated: int) -> str:
     return f"All done: {' and '.join(parts)}."
 
 
+def picked_folders(lib: Library) -> dict:
+    """Which folders of the drive belong to the library: {"take": [] (all of it) or folders, "skip": folders inside those}."""
+    import json
+
+    try:
+        p = json.loads(lib.meta_get("scan_folders") or "{}")
+        return {"take": [str(x) for x in p.get("take") or []], "skip": [str(x) for x in p.get("skip") or []]}
+    except (ValueError, TypeError, AttributeError):
+        return {"take": [], "skip": []}
+
+
+def pick_folders(lib: Library, take: list[str], skip: list[str]) -> None:
+    import json
+
+    lib.meta_set("scan_folders", json.dumps({"take": take, "skip": skip}))
+
+
 class ScanJob:
     """Runs one scan in a background thread and reports progress."""
 
@@ -89,6 +106,8 @@ class ScanJob:
         self.lib = lib
         self.include_documents = include_documents
         self.folders = folders or [""]
+        self.skip: set[str] = set()  # folders the family left out, lower case (`picked_folders`)
+        self.repicked = False  # the folders were just picked again: photos outside them leave the library (files untouched)
         self.state = "starting"
         self.found = 0
         self.done = 0
@@ -96,6 +115,7 @@ class ScanJob:
         self.updated = 0
         self.errors = 0
         self.moved = 0
+        self.closed: list[str] = []  # folders that wouldn't open
         self.current = ""
         self.recent: deque = deque(maxlen=8)  # the last photos read, for the scan page to show (newest last)
         self.started = time.time()
@@ -137,6 +157,8 @@ class ScanJob:
             try:
                 entries = list(os.scandir(abs_dir))
             except OSError:
+                if os.path.isdir(abs_dir):  # there, but it won't open (another computer's permissions, a worn-out spot)
+                    self.closed.append(rel_dir)
                 continue
             names = []
             for e in entries:
@@ -155,7 +177,7 @@ class ScanJob:
                 rel = f"{rel_dir}/{e.name}" if rel_dir else e.name
                 try:
                     if e.is_dir(follow_symlinks=False):
-                        if name_l in SKIP_DIRS or name_l.startswith("."):
+                        if name_l in SKIP_DIRS or name_l.startswith(".") or rel.lower() in self.skip:
                             continue
                         stack.append(rel)
                     elif e.is_file(follow_symlinks=False):
@@ -191,8 +213,12 @@ class ScanJob:
         try:
             self.state = "finding"
             files = []
+            walked: set[str] = set()  # a folder and one inside it can both be asked for
             for folder in self.folders:
                 for item in self._walk(folder.strip("/")):
+                    if item[0] in walked:
+                        continue
+                    walked.add(item[0])
                     files.append(item)
                     self.found = len(files)
             if self._cancel.is_set():
@@ -295,9 +321,12 @@ class ScanJob:
                 return
             self._live_photos(known, seen)
             # files that disappeared since the last scan are marked, never deleted from the catalog
-            scanned_prefixes = tuple(f.strip("/") + "/" for f in self.folders if f.strip("/"))
+            whole = self.repicked or any(not f.strip("/") for f in self.folders)
+            scanned_prefixes = () if whole else tuple(f.strip("/") + "/" for f in self.folders)
+            shut = tuple(f"{f}/" if f else "" for f in self.closed)
             for path in known:
-                if path not in seen and (not scanned_prefixes or path.startswith(scanned_prefixes)):
+                if path not in seen and (not scanned_prefixes or path.startswith(scanned_prefixes)) \
+                        and not (shut and path.startswith(shut)):  # their folder wouldn't open: nobody knows
                     c.execute("UPDATE photos SET status='missing' WHERE path=?", (path,))
             c.commit()
             self.state = "grouping"
@@ -315,6 +344,10 @@ class ScanJob:
             self.message = _done_words(self.found, self.new, self.updated)
             if self.moved:
                 self.message += f" {self.moved:,} moved or renamed (their tags and stories came along)."
+            if self.closed:
+                n = len(self.closed)
+                self.message += (f" {diag.n_of(n, 'folder')} wouldn't open, so what's in {'it' if n == 1 else 'them'} isn't here: "
+                                 f"{', '.join(self.closed[:3])}{' and more' if n > 3 else ''}.")
             if inv:
                 self.message += f" Matched {diag.n_of(inv['matched'], 'file')} to your earlier file list."
         except Exception as e:  # report, don't crash the app

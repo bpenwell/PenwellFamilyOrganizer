@@ -79,7 +79,7 @@ def fix_dates(lib: Library) -> int:
     ensure_schema(c, lib.db_path)
     rows = c.execute("SELECT p.id, p.path, p.event_id, MIN(i.at) at FROM to_sort q JOIN photos p ON p.path=q.path"
                      " JOIN phone_imports i ON i.path=q.path AND i.outcome='added'"
-                     " WHERE p.date_source IN ('folder','file') GROUP BY p.id").fetchall()
+                     " WHERE p.date_source IN ('folder','file') AND i.device NOT LIKE 'drive:%' GROUP BY p.id").fetchall()
     n, events = 0, set()
     for r in rows:
         try:
@@ -132,7 +132,7 @@ def names_again(lib: Library) -> int:
     lineage.ensure_schema(c)
     phoned = set()
     if c.execute("SELECT 1 FROM sqlite_master WHERE name='phone_imports'").fetchone():
-        phoned = {r[0] for r in c.execute("SELECT path FROM phone_imports WHERE outcome='added'")}
+        phoned = {r[0] for r in c.execute("SELECT path FROM phone_imports WHERE outcome='added' AND device NOT LIKE 'drive:%'")}
     latest = (datetime.now() + FRESH).isoformat(timespec="seconds")
     found = []
     for r in c.execute("SELECT p.id, p.taken_at, p.date_source, COALESCE(o.orig_path, p.path) path FROM photos p LEFT JOIN origins o"

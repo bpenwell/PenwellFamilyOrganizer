@@ -48,7 +48,8 @@ def test_copy_has_everything_but_hidden_backups_and_archived(lib, env, tmp_path,
     before = _files(env)
     st = _run(lib, gift)
     assert st.ctl.state == "done", st.result
-    assert _files(env) == before  # this drive is only read
+    # this drive is only read (the app's own databases may tidy up after themselves when they're closed)
+    assert {p for p in _files(env) ^ before if not p.endswith(("-wal", "-shm"))} == set()
     got = _files(gift)
     for p in before:
         if p.startswith("System Volume Information/") or os.path.basename(p).lower() in clone.SKIP_FILES or p == archived["path"]:
@@ -336,8 +337,12 @@ def test_missing_files_are_said_and_try_again_finishes_the_same_drive(lib, env, 
     assert not os.path.exists(os.path.join(gift, clone.START_HERE))
     t = next(x for x in clone.targets(lib) if x["root"] == os.path.abspath(gift))
     assert t["resume"] and not t["cant"] and t["resume_with"] == {"archive": False, "extras": []}
+    again = []
+    real = clone.Cloner._copy
+    monkeypatch.setattr(clone.Cloner, "_copy", lambda self, src, dst, done, r, **k: (again.append(r.replace(os.sep, "/")), real(self, src, dst, done, r, **k))[1])
     st = _run(lib, gift)
-    assert st.result["finished"] and st.result["copied"] == 1, st.result
+    # the app's own previews may be taken once more: on Windows, just closing them makes them look newer
+    assert st.result["finished"] and [r for r in again if not r.endswith(".sqlite")] == [rel], again
     assert rel in _copied(gift) and "ready to hand down" in st.ctl.status()["detail"]
     assert not os.path.exists(os.path.join(gift, drives.LIB_DIR, clone.IN_PROGRESS))
     assert not os.path.exists(os.path.join(gift, drives.LIB_DIR, clone.WROTE))
@@ -442,3 +447,136 @@ def test_a_preview_taken_out_since_does_not_stay_on_an_unfinished_copy(lib, env,
     copy = sqlite3.connect(os.path.join(gift, drives.LIB_DIR, "tiles.sqlite"))
     assert not copy.execute("SELECT 1 FROM tiles WHERE key=?", (key,)).fetchone()
     assert copy.execute("SELECT COUNT(*) FROM tiles").fetchone()[0] > 0
+
+
+def _target(lib, gift):  # noqa: F811
+    return next(x for x in clone.targets(lib) if x["root"] == os.path.abspath(gift))
+
+
+def test_damage_in_the_middle_of_a_file_is_found(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    _put(env, "Tapes/big.vob", os.urandom(600_000))
+    real, hit = clone.Cloner._copy, []
+
+    def copy(self, src, dst, done, rel, report=True):
+        out = real(self, src, dst, done, rel, report)
+        if rel.endswith("big.vob") and not hit:
+            hit.append(rel)
+            with open(dst, "r+b") as f:
+                f.seek(300_000)
+                f.write(b"rot")
+        return out
+    monkeypatch.setattr(clone.Cloner, "_copy", copy)
+    st = _run(lib, gift, extras=["Tapes"])
+    assert hit and st.result["recopied"] == 1 and st.result["finished"], st.result
+    assert open(os.path.join(gift, "Tapes/big.vob"), "rb").read() == open(os.path.join(env, "Tapes/big.vob"), "rb").read()
+
+
+def test_a_date_the_other_drive_cant_hold_does_not_lose_the_photo(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    monkeypatch.setattr(clone.shutil, "copystat", lambda *a, **k: (_ for _ in ()).throw(OSError(22, "Invalid argument")))
+    st = _run(lib, gift)
+    assert st.result["finished"] and not st.result["errors"], st.result
+
+
+def test_a_nearly_full_memory_does_not_slow_the_copy(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    monkeypatch.setattr(jobs, "memory_status", lambda: {"tight": True, "note": "busy"})
+    monkeypatch.setattr(jobs, "memory_tight", lambda: True)
+    began = time.monotonic()
+    assert _run(lib, gift).result["finished"]
+    assert time.monotonic() - began < 10
+
+
+def test_an_unreadable_file_can_be_let_go(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    rel = _a_photo(env)
+    real = clone.Cloner._copy
+
+    def copy(self, src, dst, done, r, report=True):
+        if r.replace(os.sep, "/") == rel:
+            raise OSError(5, "Input/output error")
+        return real(self, src, dst, done, r, report)
+    monkeypatch.setattr(clone.Cloner, "_copy", copy)
+    st = _run(lib, gift)
+    assert st.result["missing"] == 1 and "couldn't read" in st.result["errors"][0]["error"]
+    out = st.finish_without()
+    assert out["finished"] and "ready to hand down" in out["detail"]
+    assert os.path.exists(os.path.join(gift, clone.START_HERE))
+    assert not os.path.exists(os.path.join(gift, drives.LIB_DIR, clone.IN_PROGRESS))
+    assert rel not in _copied(gift)
+
+
+def test_a_drive_with_files_says_so_and_a_used_copy_is_never_picked_up(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    assert _target(lib, gift)["holds"] == []
+    _put(gift, "Dads photos/a.jpg")
+    assert _target(lib, gift)["holds"] == ["Dads photos"]
+    rel = _a_photo(env)
+    with monkeypatch.context() as m:
+        _damage(m, rel, 99)
+        assert _run(lib, gift).result["missing"] == 1
+    assert _target(lib, gift)["resume"]
+    theirs = Library(gift, os.path.join(gift, drives.LIB_DIR))
+    theirs.conn().execute("INSERT INTO stories(target, target_key, body) VALUES('person', 'Alex', 'Added by Dad')")
+    theirs.conn().commit()
+    theirs.close()
+    t = _target(lib, gift)
+    assert not t["resume"] and "used it since" in t["cant"]
+
+
+def test_a_new_drive_set_up_first_can_still_take_the_copy(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    ld = os.path.join(gift, drives.LIB_DIR)
+    empty = Library.create(gift, ld, "Family Photos", "X", "drive")
+    empty.conn()
+    empty.close()
+    _put(gift, f"{drives.LIB_DIR}/product-key.json", b"{}")
+    t = _target(lib, gift)
+    assert t["empty_library"] and not t["cant"] and t["holds"] == []
+    st = _run(lib, gift, name="Dad's photos", note="Merry Christmas")
+    assert st.result["finished"] and st.result["photos"] > 0, st.result
+    d = Library(gift, ld).describe()
+    assert (d["name"], d["note"], d["handed_down"]) == ("Dad's photos", "Merry Christmas", True)
+    assert os.path.exists(os.path.join(ld, "product-key.json"))
+    assert not _target(lib, gift)["empty_library"]
+
+
+def test_nothing_stays_behind_without_a_word(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    _put(env, "BMW/seats.vob")
+    _put(env, "Recovery/rescued.jpg")
+    _put(env, "Pictures/thumbs/small.jpg")
+    _put(env, ".git/a.jpg")
+    _put(env, "Locked/a.jpg")
+    real = clone._list
+
+    def listing(folder):
+        if os.path.basename(folder) == "Locked":
+            raise PermissionError(13, "Access is denied")
+        return real(folder)
+    monkeypatch.setattr(clone, "_list", listing)
+    est = _measured(lib)
+    bmw = next(o for o in est["others"] if o["name"] == "BMW")
+    assert bmw["media"] == 1
+    assert est["loud"] == [{"path": "Pictures/thumbs", "media": 1}, {"path": "Recovery", "media": 1}]
+    assert est["closed"] == ["Locked"]
+    left = _run(lib, gift).result["left"]
+    assert "BMW" in [o["name"] for o in left["others"]] and left["closed"] == ["Locked"] and len(left["loud"]) == 2
+
+
+def test_a_folder_that_wont_open_does_not_lose_its_photos(lib, env, monkeypatch):  # noqa: F811
+    from familyphotos import scanner
+
+    rel = _a_photo(env)
+    folder = rel.rsplit("/", 1)[0]
+    real = os.scandir
+
+    def listing(p="."):
+        if str(p).replace(os.sep, "/").endswith(folder):
+            raise PermissionError(13, "Access is denied")
+        return real(p)
+    monkeypatch.setattr(scanner.os, "scandir", listing)
+    job = scan(lib)
+    assert lib.conn().execute("SELECT status FROM photos WHERE path=?", (rel,)).fetchone()[0] == "ok"
+    assert job is None or "wouldn't open" in job.message

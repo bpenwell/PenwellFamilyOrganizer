@@ -54,6 +54,18 @@
       add(box, h('div', { class: 'home-note bad-note', role: 'alert' }, h('span', {}, 'Part of the file with your names and tags is damaged. Your photos are fine.'),
         h('button', { class: 'primary', onclick: (e) => openDrive(S.drive, e.currentTarget) }, 'Put it right')));
     }
+    const seen = `handedHello.${S.lib.id}`;
+    if (S.lib.handed_down && !PREF.get(seen, false)) {
+      const st = S.lib.stats || {};
+      const card = h('section', { class: 'home-hello', 'aria-label': 'Welcome' },
+        h('h2', {}, 'Welcome'),
+        S.lib.note ? h('p', { class: 'hello-note' }, S.lib.note) : null,
+        h('p', {}, 'Your family made this copy for you. Search for a name, a place or a year, or let it pick a photo.'),
+        h('div', { class: 'row' },
+          typeof window.openLucky === 'function' && (st.photos || st.total) !== 0 ? h('button', { class: 'primary big', onclick: () => window.openLucky() }, 'Show me a photo') : null,
+          h('button', { onclick: () => { PREF.set(seen, true); card.remove(); } }, 'Got it')));
+      add(box, card);
+    }
     const off = `handedNote.${S.lib.id}`;
     if (S.lib.handed_down && !PREF.get(off, false) && typeof licenceStatus === 'function') {
       licenceStatus().then((st) => {
