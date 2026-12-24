@@ -139,6 +139,7 @@ CREATE INDEX IF NOT EXISTS ix_photos_event_taken ON photos(event_id, taken_at);
 CREATE INDEX IF NOT EXISTS ix_pt_tag_status ON photo_tags(tag_id, status, photo_id);
 CREATE INDEX IF NOT EXISTS ix_pt_photo_status ON photo_tags(photo_id, status, tag_id);
 CREATE INDEX IF NOT EXISTS ix_pt_review ON photo_tags(tag_id) WHERE status='review';
+CREATE INDEX IF NOT EXISTS ix_photos_thumb ON photos(thumb);
 CREATE INDEX IF NOT EXISTS ix_people_nocase ON people(name COLLATE NOCASE);
 DROP INDEX IF EXISTS ix_photos_hash;
 DROP INDEX IF EXISTS ix_photos_event;
@@ -172,6 +173,19 @@ _indexed: set[str] = set()  # catalogs whose indexes were checked by this proces
 
 def now() -> str:
     return datetime.now().isoformat(timespec="seconds")
+
+
+def story_rows(c: sqlite3.Connection) -> list[dict]:
+    """Every story, as it's written to stories.json: readable without the catalog."""
+    rows = []
+    for r in c.execute("SELECT * FROM stories ORDER BY created_at"):
+        d = dict(r)
+        if d["target"] == "event":
+            ev = c.execute("SELECT name, folder, start_at FROM events WHERE id=?", (d["target_key"],)).fetchone()
+            if ev:
+                d["event"] = dict(ev)
+        rows.append(d)
+    return rows
 
 
 class Library:
@@ -483,16 +497,7 @@ class Library:
 
     def export_stories(self) -> None:
         """Keep a plain, human-readable copy of every story next to the catalog."""
-        c = self.conn()
-        rows = []
-        for r in c.execute("SELECT * FROM stories ORDER BY created_at"):
-            d = dict(r)
-            if d["target"] == "event":
-                ev = c.execute("SELECT name, folder, start_at FROM events WHERE id=?", (d["target_key"],)).fetchone()
-                if ev:
-                    d["event"] = dict(ev)
-            rows.append(d)
-        paths.write_json(os.path.join(self.lib_dir, "stories.json"), {"version": 1, "stories": rows})
+        paths.write_json(os.path.join(self.lib_dir, "stories.json"), {"version": 1, "stories": story_rows(self.conn())})
 
     # ---- summary
     def stats(self) -> dict:

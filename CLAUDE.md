@@ -46,6 +46,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     (matched by fingerprint). The other drive is only read, through a copy of its catalog on this computer (`Source`); nothing set by hand here is replaced;
     `people_plan` asks when a name may be someone else ("Dad"); every change is saved together with its undo row (`merge_undo`, goes with its photo), so it can be
     stopped, cut off and undone. "How they're related" stays behind: that depends on whose drive it is. `web/merge.js`; an import from such a drive offers it (`mergeOffer`)
+  * `labels.py` Manage › Family, work and private (`web/labels.js`): what each folder is, at any depth. Family = in the library
+    (`scanner.picked_folders`); work, private and unlabelled folders aren't in the catalog at all, so no reader has to leave them out. Private is
+    never offered for a scan or copy (`private_check`, `left_out`); every scan's `skip` comes from `left_out`. `leave` takes photos out with
+    their tiles and work-list lines; `clone._forget_left` keeps every word about them out of a copy
   * `lineage.py` original path/name/fingerprint of every photo the app changes (`lineage.record` before,
     `lineage.after` after); used by date writes, deletes, scan-found moves, crops, merges
   * `datefix.py` writes fixed dates into files (EXIF + file name) with backups and undo; `parse_typed_date` reads typed dates;

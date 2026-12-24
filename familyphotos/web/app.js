@@ -595,7 +595,7 @@ function folderTree(volumeId, { first, picked, all } = {}) {
   const own = new Map();  // path -> ticked, where that was said
   const p0 = picked || {};
   own.set('', !(p0.take || []).length && picked !== null);
-  (p0.take || []).forEach((p) => own.set(p, true));
+  (p0.take || []).filter((p) => p !== '?').forEach((p) => own.set(p, true));  // "?": nothing is picked
   (p0.skip || []).forEach((p) => own.set(p, false));
   const up = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
   const on = (p) => (own.has(p) ? own.get(p) : on(up(p)));
@@ -612,7 +612,7 @@ function folderTree(volumeId, { first, picked, all } = {}) {
     if (api_.onchange) api_.onchange();
   };
   const row = (f) => {
-    const box = h('input', { type: 'checkbox', value: f.path, onchange: () => set(f.path, box.checked) });
+    const box = h('input', { type: 'checkbox', value: f.path, disabled: f.label === 'private', onchange: () => set(f.path, box.checked) });
     rows.push({ box, path: f.path });
     const kids = h('ul', { hidden: true });
     const turn = f.more ? h('button', { type: 'button', class: 'tree-turn', 'aria-expanded': 'false', 'aria-label': `Folders in ${f.name}`, onclick: () => open() }, '▸') : h('span', { class: 'tree-turn' });
@@ -628,6 +628,7 @@ function folderTree(volumeId, { first, picked, all } = {}) {
       turn.setAttribute('aria-expanded', String(!kids.hidden));
     };
     return h('li', {}, h('div', { class: 'tree-row' }, turn, h('label', {}, box, h('span', {}, f.name),
+      f.label === 'private' ? h('span', { class: 'small muted' }, '🔒 private') : f.label === 'work' && !on(f.path) ? h('span', { class: 'small muted' }, 'work') : null,
       f.closed ? h('span', { class: 'small warn' }, 'won\'t open') : f.media ? h('span', { class: 'small muted' }, plural(f.media, 'photo or video', 'photos and videos')) : null)), kids);
   };
   const root = h('input', { type: 'checkbox', value: '', onchange: () => set('', root.checked) });
@@ -3006,6 +3007,8 @@ const TOOLS = [
     () => typeof window.mergePanel === 'function', null, true],
   ['run', 'scan', '⟳', 'Scan for new photos', 'Find photos and videos added to the drive.',
     () => S.lib.last_scan ? `Last scan ${fmtDate(S.lib.last_scan)}` : 'Never scanned', plain(scanPanel)],
+  ['run', 'labels', '⌂', 'Family, work and private', 'Say which folders are for the family. The others stay out of the album, AI tags and copies.',
+    () => '', panelOf('labelsPanel'), () => typeof window.labelsPanel === 'function'],
   ['run', 'tagging', '✦', 'AI tags', 'Suggest places, occasions and things for each event, so photos are easy to find.',
     () => S.lib.stats.events_untagged ? `${plural(S.lib.stats.events_untagged, 'event')} waiting` : 'All events tagged', panelOf('aiTagsPanel'),
     () => typeof window.aiTagsPanel === 'function'],

@@ -16,7 +16,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import (__version__, ai_tags, bestshot, blur, changelog, claude_tags, crop, datefix, diag, drives, dupes, faces, filing, foldernames, inventory, jobs, licensing, livephotos, merge,
+from . import (__version__, ai_tags, bestshot, blur, changelog, claude_tags, crop, datefix, diag, drives, dupes, faces, filing, foldernames, inventory, jobs, labels, licensing, livephotos, merge,
                metadata, paths, people, portable, posters, search, sharpen, snapshots, thumbcache, transcribe, updater, vault, videos)
 from .catalog import Library, now
 from .scanner import ScanJob, pick_folders, picked_folders
@@ -382,14 +382,18 @@ def start_scan(body: dict) -> dict:
         before = picked_folders(lib)
         if "skip" in body:  # picked in the scan box: later scans keep to it
             pick_folders(lib, folders, [_inside_drive(f) for f in body["skip"] or [] if isinstance(f, str)])
+            labels.after_picking(lib, before)
         picked = picked_folders(lib)
-        folders = folders or picked["take"]
+        private = labels.private_check(lib)
+        if folders and all(private(f) for f in folders if f) and "" not in folders:
+            raise ApiError(409, "That folder is private. Change that first, under Manage, Family, work and private.")
+        folders = picked["take"] if "skip" in body else [f for f in folders if not f or not private(f)] or picked["take"]
         if STATE.faces and STATE.faces.active:  # one writer at a time; faces pick up again after the scan
             STATE.faces.ctl.halt()  # not Stop: face finding carries on after the scan
         # the scan thread gets its own Library so it has its own database connection
         STATE.scan = ScanJob(Library(d["root"], lib_dir), folders or None,
                              include_documents=bool(body.get("include_documents", True)))
-        STATE.scan.skip = {f.lower() for f in picked["skip"]}
+        STATE.scan.skip = labels.left_out(lib)
         STATE.scan.repicked = picked != before
         STATE.scan.after = _faces_after_scan
         STATE.scan.start()
@@ -483,12 +487,15 @@ def folders_in(volume_id: str, path: str = "") -> list[dict]:
         for e in sorted(os.scandir(os.path.join(d["root"], *path.split("/")) if path else d["root"]), key=lambda e: e.name.lower()):
             if not ok(e):
                 continue
-            f = {"name": e.name, "path": f"{path}/{e.name}" if path else e.name, "media": 0, "more": False}
+            f = {"name": e.name, "path": f"{path}/{e.name}" if path else e.name, "media": 0, "docs": 0, "more": False}
             try:
                 with os.scandir(e.path) as inside:
                     for x in inside:
-                        if metadata.kind_for(x.name) in ("photo", "video"):
-                            f["media"] += 1
+                        kind = metadata.kind_for(x.name)
+                        if kind in ("photo", "video"):
+                            f["media"] += not x.name.startswith("._")
+                        elif kind:
+                            f["docs"] += not x.name.startswith("._")
                         elif not f["more"] and ok(x):
                             f["more"] = True
             except OSError:
@@ -496,6 +503,41 @@ def folders_in(volume_id: str, path: str = "") -> list[dict]:
             out.append(f)
     except OSError as ex:
         raise ApiError(500, "Couldn't read the drive. " + diag.plain(ex))
+    return out
+
+
+def folder_labels(path: str) -> dict:
+    """What the folders in one folder of the drive are: family, work, private, or not said yet."""
+    lib = STATE.require_lib()
+    labels.tidy(lib)
+    found = folders_in(STATE.drive["volume_id"], path)
+    said = labels.states(lib, [f["path"] for f in found])
+    return {"folders": [{**f, **said[f["path"]]} for f in found], "wait": labels.new_folders_wait(lib),
+            "busy": STATE.moving_files()}
+
+
+def label_folder(body: dict) -> dict:
+    lib = STATE.require_lib()
+    with STATE.lock:
+        busy = STATE.moving_files()  # a scan going on would bring the photos straight back
+        if busy:
+            raise ApiError(409, busy)
+        if "wait" in body:
+            return {"wait": labels.new_folders_wait(lib, bool(body["wait"]))}
+        rel = _inside_drive(str(body.get("path") or ""))
+        if not rel or not os.path.isdir(lib.abs_path(rel)):
+            raise ApiError(404, "That folder isn't on the drive any more.")
+        try:
+            out = labels.set_label(lib, rel, str(body.get("label") or ""))
+        except ValueError as e:
+            raise ApiError(400, str(e))
+        if out["scan"]:
+            if STATE.faces and STATE.faces.active:
+                STATE.faces.ctl.halt()
+            STATE.scan = ScanJob(Library(lib.drive_root, lib.lib_dir), [out["scan"]])
+            STATE.scan.skip = labels.left_out(lib)
+            STATE.scan.after = _faces_after_scan
+            STATE.scan.start()
     return out
 
 
@@ -837,7 +879,7 @@ def _phone_scan(folders: list[str], lib_dir: str | None = None):
         if STATE.faces and STATE.faces.active:
             STATE.faces.ctl.halt()
         STATE.scan = ScanJob(Library(lib.drive_root, lib.lib_dir), folders)
-        STATE.scan.skip = {f.lower() for f in picked_folders(lib)["skip"]}
+        STATE.scan.skip = labels.left_out(lib)
         STATE.scan.before_events = filing.fix_dates
         STATE.scan.start()  # faces are looked for once the photos are sorted (_settle)
         return STATE.scan
@@ -1933,8 +1975,15 @@ class Handler(BaseHTTPRequestHandler):
             d = drives.get_drive(vid)
             picked = {"take": [], "skip": []}
             if STATE.lib and d and d["library"] == STATE.lib.lib_dir:
-                picked = picked_folders(STATE.lib)
-            return self._json({"folders": folders_in(vid, params.get("path", [""])[0]), "picked": picked})
+                picked = labels.tidy(STATE.lib)
+            found = folders_in(vid, params.get("path", [""])[0])
+            if STATE.lib and d and d["library"] == STATE.lib.lib_dir:
+                said = labels.states(STATE.lib, [f["path"] for f in found])
+                for f in found:
+                    f["label"] = said[f["path"]]["label"]
+            return self._json({"folders": found, "picked": picked})
+        if path == "/api/folder-labels":  # Manage › Family, work and private (labels.py)
+            return self._json(folder_labels(params.get("path", [""])[0]))
         if path == "/api/scan":
             return self._json(STATE.scan.status() if STATE.scan else {"state": "idle"})
         if path == "/api/onthisday":
@@ -2299,6 +2348,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if path == "/api/scan":
             return self._json(start_scan(body))
+        if path == "/api/folder-labels":
+            return self._json(label_folder(body))
         if path == "/api/scan/cancel":
             if STATE.scan:
                 STATE.scan.cancel()

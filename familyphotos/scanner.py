@@ -324,11 +324,17 @@ class ScanJob:
             whole = self.repicked or any(not f.strip("/") for f in self.folders)
             scanned_prefixes = () if whole else tuple(f.strip("/") + "/" for f in self.folders)
             shut = tuple(f"{f}/" if f else "" for f in self.closed)
+            left = []
             for path in known:
                 if path not in seen and (not scanned_prefixes or path.startswith(scanned_prefixes)) \
                         and not (shut and path.startswith(shut)):  # their folder wouldn't open: nobody knows
                     c.execute("UPDATE photos SET status='missing' WHERE path=?", (path,))
+                    left.append(path)
             c.commit()
+            if self.repicked and left:
+                from . import labels
+
+                labels.leave(lib, [c.execute("SELECT id, path, folder, thumb FROM photos WHERE path=?", (p,)).fetchone() for p in left])
             self.state = "grouping"
             if self.before_events:
                 self.before_events(lib)
