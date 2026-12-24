@@ -239,8 +239,9 @@ def test_release_waits_for_every_check():
     needs = re.search(r"needs: \[(.*)\]", jobs["publish"]).group(1).split(", ")
     assert testing <= set(needs)
     assert all(f"needs.{j}.result == 'success'" in jobs["publish"] for j in testing)
-    parts = re.search(r"part: \[(.*?)\]", jobs["test"]).group(1).replace('"', "").split(", ")
-    assert parts == [f"{i + 1}/{len(parts)}" for i in range(len(parts))]  # no part of the tests is left out
+    for j in ("test", "windows_tests"):  # no part of the tests is left out
+        parts = re.search(r"part: \[(.*?)\]", jobs[j]).group(1).replace('"', "").split(", ")
+        assert parts == [f"{i + 1}/{len(parts)}" for i in range(len(parts))] and "--shard ${{ matrix.part }}" in jobs[j]
 
 
 def test_release_workflow_publishes_a_version_once():

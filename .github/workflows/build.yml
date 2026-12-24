@@ -107,6 +107,10 @@ jobs:
   windows_tests:
     needs: version
     if: needs.version.outputs.app == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/2", "2/2"]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -120,7 +124,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt pytest pytest-xdist
       - run: python tools/get_face_models.py
-      - run: python -m pytest -q -n auto --dist worksteal --durations 15 -o faulthandler_timeout=300
+      - run: python -m pytest -q -n auto --dist worksteal --shard ${{ matrix.part }} --durations 15 -o faulthandler_timeout=300
 
   # The exe. Built while the tests run: nothing is published before all of them pass
   windows:
