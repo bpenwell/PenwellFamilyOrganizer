@@ -64,7 +64,7 @@ const STEPS = [
   { key: 'blurry', tool: true, icon: '◌', title: 'Sort blurry photos',
     tip: 'Photos that look out of focus. Keep the ones that matter (or make a sharpened copy), and archive the rest. Marking one "it\'s fine" takes it off the list.',
     left: (m) => m.blurry },
-  { key: 'dates', tool: true, icon: '◷', title: 'Write fixed dates into files',
+  { key: 'dates', tool: true, icon: '◷', title: 'Save fixed dates in the files',
     tip: 'Dates you fixed already sort the photos in Hand-Down Drive. Writing them into the files lets other apps see them too. A backup of every file is kept, and it can be undone.',
     left: (m) => m.dates },
   // these two only show up when they have something waiting

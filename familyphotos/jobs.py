@@ -222,11 +222,11 @@ def memory_status() -> dict:
             if out["limit"] < 100 and out["app_pct"] >= out["limit"]:
                 out["tight"] = True
                 out["note"] = (f"Hand-Down Drive is using {app / 1024**3:.1f} GB, its memory limit, "
-                               "so background work is going slower.")
+                               "so tasks are going slower.")
             elif out["computer_pct"] >= MEM_HIGH:
                 out["tight"] = True
                 out["note"] = (f"This computer's memory is {round(out['computer_pct'])}% full, "
-                               "so background work is going slower.")
+                               "so tasks are going slower.")
     except Exception:
         pass
     _mem_cache.clear()
@@ -375,7 +375,7 @@ def slowdown_reason(cpu: dict | None = None, mem: dict | None = None) -> str:
     cpu = cpu if cpu is not None else cpu_status()
     if cpu.get("app_pct") is not None and cpu["limit"] < 100 and cpu["app_pct"] >= cpu["limit"] * 0.9 \
             and any(j.state == "working" for j in list(_jobs.values())):
-        return f"Hand-Down Drive is at its processor limit ({cpu['limit']}%), so background work is taking it slower."
+        return f"Hand-Down Drive is at its processor limit ({cpu['limit']}%), so tasks are going slower."
     return ""
 
 

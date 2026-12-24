@@ -29,7 +29,7 @@
     ['Bring in photos from another drive', () => 'Plug it in, press Import photos at the top, then Import from another drive. Pick the drive, open its folders and tick the ones you want. '
       + `Nothing on that drive is changed, photos you already have aren\'t copied again, and folder names like “Fargo trip” stay on the photos as tags.${needsKey()}`],
     ['Put photos on the drive', 'Open the drive on your computer and copy your photo folders onto it, any way you like. Then come back here and press '
-      + 'Manage › Scan for new photos. The app reads your photos where they are; it doesn\'t move them.'],
+      + 'Manage › Look for new photos. The app doesn\'t move them.'],
     ['Find a photo', 'Type what you remember in the search box: a name, a place, a year, or all of them, like Alex Maine 1996. Put "double quotes" around words to find exactly those words. '
       + 'Photos › Gallery shows everything month by month.'],
     ['Tell the app who is who', 'Go to Manage › Name faces, type a name under a group of faces, and that person is found in your other photos too.'],

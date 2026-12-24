@@ -167,7 +167,7 @@ def test_a_damaged_library_is_put_right(web, tmp_path, monkeypatch):
     pg.click(".hero-title")
     pg.evaluate("api('/api/close', {}).then(() => showPicker())")
     pg.click(".drive button:text-is('Open')")
-    pg.click(".damaged-dialog button:text-is('Scan again')")
+    pg.click(".damaged-dialog button:text-is('Start over')")
     pg.wait_for_selector(".hero-box", timeout=60000)
     assert not pg.errors
 

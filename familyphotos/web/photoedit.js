@@ -46,7 +46,7 @@ function tagNameInput(grp, value) {
   fill();
   if (!S.tagsCache) tagOptions().then((t) => { tags = t; fill(); }).catch(() => null);
   const name = h('input', { type: 'text', list: id, value: value || '', autocomplete: 'off',
-    placeholder: 'e.g. Grandma Jo, baseball, Christmas, USA/Maine/Bar Harbor' });
+    placeholder: 'Such as Grandma Jo, baseball, Christmas, USA/Maine/Bar Harbor' });
   let picked = false;
   grp.addEventListener('change', () => { picked = true; });
   name.addEventListener('input', () => {
@@ -68,7 +68,7 @@ async function editTagDialog(it, t, after) {
   const box = tagNameInput(grp, t.name);
   modal(`Change “${t.name.split('/').pop()}” on this photo`,
     h('div', {}, h('label', {}, 'Kind of tag'), grp, h('label', {}, 'Tag'), box.name, box.dl,
-      h('p', { class: 'small muted' }, 'Only this photo changes. The new name is saved as the family\'s own, so the AI never changes it back.')),
+      h('p', { class: 'small muted' }, 'Only this photo changes. The AI won\'t change it back.')),
     (close) => [
       h('button', { class: 'danger', onclick: async () => {
         if (await guard(() => api('/api/tags', { ids: [it.id], remove: [t.id] }))) {
@@ -129,8 +129,8 @@ async function changeEventDialog(ids, d, after) {
   };
   search.addEventListener('input', debounce(fill, 120));
   fill();
-  const rnName = h('input', { type: 'text', value: cur ? cur.name || '' : '', placeholder: 'Event name, e.g. 2005 Lake Tahoe Trip', 'aria-label': 'Event name' });
-  const rnPlace = h('input', { type: 'text', value: cur ? cur.place || '' : '', placeholder: 'Place, e.g. USA/California/Lake Tahoe', 'aria-label': 'Event place' });
+  const rnName = h('input', { type: 'text', value: cur ? cur.name || '' : '', placeholder: 'Event name, such as 2005 Lake Tahoe Trip', 'aria-label': 'Event name' });
+  const rnPlace = h('input', { type: 'text', value: cur ? cur.place || '' : '', placeholder: 'Place, such as USA/California/Lake Tahoe', 'aria-label': 'Event place' });
   const nwName = h('input', { type: 'text', placeholder: 'New event name', 'aria-label': 'New event name' });
   const nwPlace = h('input', { type: 'text', placeholder: 'Place (optional)', 'aria-label': 'New event place' });
   modal(`Event for ${what}`, h('div', { class: 'pe-evdialog' },
@@ -195,7 +195,7 @@ function photoEditPanel(it, d, after) {
       Object.keys(byGroup).length ? null : h('div', { class: 'small muted' }, 'No tags yet.'),
       canEdit ? addRow : null,
       canEdit ? h('div', { class: 'row pe-btns' },
-        h('button', { title: 'Name the place (or occasion) in this photo; the AI looks for it in other photos next time', onclick: () => thisIsDialog([it.id], after) }, 'Set place…')) : null),
+        h('button', { title: 'Name the place in this photo. If you use AI tags, the AI looks for it in other photos too.', onclick: () => thisIsDialog([it.id], after) }, 'Set place…')) : null),
     h('div', { class: 'pe-sec' },
       h('div', { class: 'small muted' }, 'Stories'),
       d.stories.map((s) => h('div', { class: 'pe-story' },

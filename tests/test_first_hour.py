@@ -93,7 +93,7 @@ def test_on_this_day_leaves_out_files_without_a_picture(lib):  # noqa: F811
 def test_scan_messages_are_sentences():
     assert _done_words(9, 9, 0) == "All done: 9 files added."
     assert _done_words(9, 1, 2) == "All done: 1 file added and 2 files updated."
-    assert _done_words(9, 0, 0) == "All done. Nothing new since the last scan."
+    assert _done_words(9, 0, 0) == "All done. Nothing new since last time."
     assert _done_words(0, 0, 0) == "No photos or videos were found here."
 
 

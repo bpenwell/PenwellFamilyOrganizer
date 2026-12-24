@@ -486,7 +486,7 @@ def restore(lib_dir: str, copy_id: str) -> None:
     try:
         _copy(src, part, None)
         if _damage(part):
-            raise CantRestore("That copy is damaged too. Pick another one, or scan again.")
+            raise CantRestore("That copy is damaged too. Pick another one, or start over.")
         moved = _set_aside(lib_dir)
         try:
             os.replace(part, db)

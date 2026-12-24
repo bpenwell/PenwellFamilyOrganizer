@@ -115,7 +115,7 @@ def test_typing_on_home_shows_results_in_header_box(page):
 
 
 def test_gallery_mode_survives_reload(page):
-    page.get_by_role("button", name="Browse the gallery").click()
+    page.get_by_role("button", name="See every photo").click()
     page.wait_for_selector(".cell")
     assert "mode=gallery" in page.url
     assert not on_home(page)
@@ -127,7 +127,7 @@ def test_gallery_mode_survives_reload(page):
 
 
 def test_filters_sidebar_toggles_and_is_remembered(page):
-    page.get_by_role("button", name="Browse the gallery").click()
+    page.get_by_role("button", name="See every photo").click()
     page.wait_for_selector(".cell")
     layout = page.locator(".layout")
     assert "side-closed" in layout.get_attribute("class")  # closed the first time

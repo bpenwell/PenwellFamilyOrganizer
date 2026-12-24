@@ -96,7 +96,7 @@
     stage.querySelectorAll('.lk-img').forEach((x) => x.remove());
     put($('.lk-cap', L.el), h('div', { class: 'lk-empty' },
       h('div', { class: 'lk-date' }, 'No photos fit'),
-      h('div', { class: 'lk-ago' }, L.filt.who || L.filt.decade || L.filt.fav ? 'Try "Anyone" and "Any time" above.' : 'Scan a drive with photos first.')));
+      h('div', { class: 'lk-ago' }, L.filt.who || L.filt.decade || L.filt.fav ? 'Try "Anyone" and "Any time" above.' : 'Put some photos on the drive first.')));
     setPlaying(false);
   }
 

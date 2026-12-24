@@ -264,7 +264,7 @@ def test_crop_by_hand_needs_the_check(page, env):  # noqa: F811
         page.mouse.move(stage["x"] + stage["width"] * frac, stage["y"] + stage["height"] * frac, steps=5)
         page.mouse.up()
     page.get_by_role("button", name="Next: check it").click()
-    go = page.get_by_role("button", name="Crop the photo file")
+    go = page.get_by_role("button", name="Crop the photo")
     assert go.is_disabled()  # not until the after picture is checked
     assert open(path, "rb").read() == before
     page.locator(".crop-sure input").check()

@@ -10,9 +10,9 @@ window.organizeCardStatus = (m) => {
   return m.organize ? `${plural(m.organize, 'photo')} not sorted yet` : 'All sorted';
 };
 
-const ORG_SAFETY = 'Files are only moved on this drive, never copied or deleted. You see every move before anything changes, '
+const ORG_SAFETY = 'Your files move to new folders on this drive. You see every move before anything changes, '
   + 'and Undo on this page puts each file back. Archived and hidden photos, documents and Hand-Down Drive\'s own folder are never moved. '
-  + 'Editing files that belong to a photo move with it. Tags, people, events and stories stay linked.';
+  + 'Names, tags and stories stay with each photo.';
 
 // one plain line per layout; the longer rules (person, place) sit in a hover
 const ORG_LINES = {
@@ -99,27 +99,27 @@ window.organizePanel = async function organizePanel(box) {
       h('input', { type: 'radio', name: 'org-months', value: k, checked: o.months === k }), h('span', {}, label))));
   const monthRow = h('div', { class: 'org-opt org-months-row' },
     h('span', { class: 'org-opt-label' }, 'Month folders'), monthSeg,
-    infoTip('How month folders are named. Windows sorts month names alphabetically (April before January); numbers keep them in calendar order. "2009-07 July" is the old style, with the year repeated.'));
+    infoTip('Windows sorts names by letter, so April comes before January. Numbers keep the months in order.'));
   const decades = orgCheck('org-decades', !!o.decades, 'Group years into decades (1990s › 1994)',
-    'Adds a folder for each decade above the years, so the top level stays short when you have many years.');
+    'Puts the years inside a folder for each decade. Handy when you have many years.');
   const together = orgCheck('org-together', o.videos !== 'separate', 'Keep photos and videos together',
-    'Videos go in the same folders as the photos from that day. Folders named like "Lake trip videos" are merged with "Lake trip". Untick to give videos their own Videos folder.');
+    'Videos go in the same folders as photos from that day. Untick this to give videos a folder of their own.');
   const undated = h('div', { class: 'org-opt org-undated' },
-    h('span', { class: 'org-opt-label' }, 'Photos without a sure date', infoTip('Photos whose date the app can\'t be sure of. "Date unknown" keeps a folder named like the one they came from inside it, so you can find them again.')),
+    h('span', { class: 'org-opt-label' }, 'Photos without a sure date', infoTip('These go in a folder called "Date unknown". Inside it, they keep the folder name they came from.')),
     h('div', { class: 'org-inline' },
       orgRadio('org-undated', 'folder', o.undated !== 'stay', 'Put them in "Date unknown"'),
       orgRadio('org-undated', 'stay', o.undated === 'stay', 'Leave them where they are')));
   const work = orgCheck('org-work', o.work !== 'move', 'Leave work and project folders alone',
-    'Photos in a folder that also holds documents, a web page or a program stay where they are, so nothing gets pulled out of a project. Untick to sort those photos too.');
+    'Photos next to documents or programs stay where they are. Untick this to sort them too.');
   const never = new Set((info.never_move || []).map((f) => f.toLowerCase()));
   const deep = (info.never_move || []).filter((f) => !info.folders.some((x) => x.toLowerCase() === f.toLowerCase()));
   const keepBoxes = [...info.folders, ...deep].map((f) => h('label', { class: 'check-line org-keep' },
     h('input', { type: 'checkbox', value: f, checked: never.has(f.toLowerCase()) }), h('span', {}, f)));
   const keep = keepBoxes.length ? h('details', { class: 'org-opt org-keep-row', open: never.size > 0 },
-    h('summary', {}, 'Folders that are never touched', infoTip('Nothing is ever moved out of these, and the app never ticks copies in them for removal. You can still see and search their photos. A folder full of documents is ticked by itself.')),
+    h('summary', {}, 'Folders that are never touched', infoTip('Photos in these folders stay where they are. You can still see and search them.')),
     h('div', { class: 'org-keeps' }, keepBoxes)) : null;
   const names = orgCheck('org-names', o.names === 'date', 'Start file names with the date',
-    'Adds the day the photo was taken in front of its name: 2009-07-04 IMG_1234.jpg. Handy when photos from several cameras end up in one folder.');
+    'Puts the day a photo was taken in front of its name, like 2009-07-04 IMG_1234.jpg.');
   const dest = h('input', { type: 'text', class: 'org-dest', value: o.dest, spellcheck: 'false', 'aria-label': 'Folder to put them in' });
   const folderPick = h('select', { class: 'org-folder', 'aria-label': 'Folder' },
     info.folders.map((f) => h('option', { value: f, selected: f === o.folder }, f)));
@@ -129,7 +129,7 @@ window.organizePanel = async function organizePanel(box) {
   const more = h('details', { class: 'org-more' },
     h('summary', {}, 'More options'),
     h('label', { class: 'org-opt org-dest-row' }, h('span', { class: 'org-opt-label' }, 'Main folder'), dest,
-      infoTip('The folder at the top of this drive that everything goes into. It is made if it isn\'t there yet.')),
+      infoTip('Everything goes into this folder at the top of the drive. The app makes it if it isn\'t there.')),
     h('div', { class: 'org-opt org-scope-row' }, h('span', { class: 'org-opt-label' }, 'Which photos'), scope),
     names);
 
@@ -180,7 +180,7 @@ window.organizePanel = async function organizePanel(box) {
   }
   const step = (n, title, ...kids) => h('section', { class: 'org-step' }, h('h3', { class: 'org-step-h' }, h('span', { class: 'org-num', 'aria-hidden': 'true' }, n), title), ...kids);
   put(box,
-    h('p', { class: 'org-lead' }, 'Put all your photos and videos into one tidy set of folders. Change your mind any time: every photo moves to the new folders, and you see every move first. Photos from a phone are sorted the same way by themselves.', infoTip(ORG_SAFETY)),
+    h('p', { class: 'org-lead' }, 'Put all your photos and videos into tidy folders. You see every move first, and you can change your mind any time. Photos you import later are sorted the same way.', infoTip(ORG_SAFETY)),
     info.cant ? h('p', { class: 'org-cant' }, info.cant, ' You can still preview.') : null,
     info.busy ? h('p', { class: 'org-cant' }, info.busy) : null,
     old,
@@ -259,7 +259,7 @@ function showPreview(out, p, reload) {
   const notes = [
     p.left_undated ? h('li', {}, `${plural(p.left_undated, 'photo')} without a sure date stay${one(p.left_undated, 's', '')} where ${one(p.left_undated, 'it is', 'they are')}.`) : null,
     p.left_kept ? h('li', { class: 'org-left-kept' }, `${plural(p.left_kept, 'file')} stay${one(p.left_kept, 's', '')} in the folders that are never touched: ${p.kept.slice(0, 5).join(', ')}${p.kept.length > 5 ? ' and more' : ''}.`) : null,
-    p.left_work ? h('li', { class: 'org-left-work' }, `${plural(p.left_work, 'photo')} stay${one(p.left_work, 's', '')} with the documents, web pages or programs in the same folder, so work and projects aren't pulled apart. `,
+    p.left_work ? h('li', { class: 'org-left-work' }, `${plural(p.left_work, 'photo')} stay${one(p.left_work, 's', '')} with the documents or programs in the same folder. `,
       p.work_folders.length ? h('details', {}, h('summary', {}, 'See the folders'), h('ul', {}, p.work_folders.map((f) => h('li', {}, f || 'Top of the drive')))) : null) : null,
     p.renamed ? h('li', {}, `${plural(p.renamed, 'file')} would land on a name that's taken, so ${one(p.renamed, 'it gets', 'they get')} " (2)" added. Nothing is ever overwritten.`) : null,
     p.sidecars ? h('li', {}, `${plural(p.sidecars, 'editing file')} move${one(p.sidecars, 's', '')} along with ${one(p.sidecars, 'its photo', 'their photos')}.`) : null,
@@ -271,7 +271,7 @@ function showPreview(out, p, reload) {
   put(out,
     h('p', { class: 'org-sum' }, h('b', {}, `${plural(p.count, 'file')} move into ${plural(p.folders, 'folder')}`), ` inside ${dest}`,
       p.unchanged ? `; ${p.unchanged.toLocaleString()} ${one(p.unchanged, 'is', 'are')} in the right place already` : '', '.',
-      infoTip('Tags, people, events, stories and duplicates stay linked. Folders left empty are removed.')),
+      infoTip('Names, tags and stories stay with each photo. Folders left empty are removed.')),
     notes.length ? h('ul', { class: 'small org-notes' }, notes) : null,
     action,
     orgFolders(p),
@@ -283,8 +283,8 @@ function showPreview(out, p, reload) {
 
 function confirmMoves(p, reload) {
   modal(`Move ${plural(p.count, 'file')}?`, h('div', {},
-    h('p', {}, `The files move into ${p.options.dest} on this drive, as shown in the preview. Nothing is copied or deleted.`),
-    h('p', { class: 'small muted' }, 'A list of every move is kept, and Undo on this page puts each file back where it was. You can pause or stop it while it runs.')),
+    h('p', {}, `The files move into ${p.options.dest} on this drive, as shown in the preview. Nothing is deleted.`),
+    h('p', { class: 'small muted' }, 'You can pause or stop at any time. Undo on this page puts each file back where it was.')),
   (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
     const st = await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/reorganize/apply', { run: p.run, confirm: true })));
     if (!st) return;
@@ -297,7 +297,7 @@ function confirmMoves(p, reload) {
 function drawRuns(el, runs, reload) {
   const live = runs.filter((r) => r.moved);
   if (!live.length) { put(el); return; }
-  put(el, h('h3', {}, 'Earlier sorting', infoTip('Each time you moved files here. Undo puts that run\'s files back in the folders they came from.')), live.map((r) => h('div', { class: 'org-run' },
+  put(el, h('h3', {}, 'Earlier sorting', infoTip('Undo puts the files back in the folders they came from.')), live.map((r) => h('div', { class: 'org-run' },
     h('b', {}, fmtDate(r.made, true)),
     h('span', { class: 'muted small' }, ` ${r.layout} into ${r.dest} · ${plural(r.moved, 'file')} moved`),
     h('span', { class: 'spacer' }),

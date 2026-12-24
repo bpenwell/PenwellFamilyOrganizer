@@ -140,10 +140,10 @@ def test_viewer_similar_photos_and_rotate(page, env):  # noqa: F811
     page.wait_for_selector(".viewer .rotate-tools")
     # turning only changes the screen until Save
     page.keyboard.press("r")
-    page.wait_for_selector(".rotate-tools button:has-text('Save rotation')")
-    page.click(".rotate-tools button:has-text('Save rotation')")
-    page.wait_for_selector("#toast:has-text('Rotated')")
-    page.wait_for_selector(".viewer :text('Rotated in the app')")
+    page.wait_for_selector(".rotate-tools button:has-text('Save the turn')")
+    page.click(".rotate-tools button:has-text('Save the turn')")
+    page.wait_for_selector("#toast:has-text('The turn is saved')")
+    page.wait_for_selector(".viewer :text('Turned in the app')")
     assert not page.errors
 
 
@@ -225,8 +225,8 @@ def test_swipe_review_keep_one_archive_rest_with_undo(page, env):  # noqa: F811
     page.keyboard.press("2")
     page.wait_for_selector(f".sw-t-arc:has-text('{rest} to archive')")
     page.click(".sw-head button.primary:has-text('Done')")
-    page.wait_for_selector(".modal:has-text('Apply your calls?')")
-    assert "for good" not in page.locator(".modal").inner_text().split("Photos marked Keep")[0]
+    page.wait_for_selector(".modal:has-text('Go ahead with your choices?')")
+    assert "for good" not in page.locator(".modal").inner_text().split("All other photos stay")[0]
     page.click(f".modal button.primary:has-text('Archive {rest}')")
     page.wait_for_selector("#toast:has-text('Archived')")
     assert page.locator(".sw-bg").count() == 0
@@ -248,7 +248,7 @@ def test_swipe_review_blurry_one_at_a_time(page):
     page.wait_for_selector(".sw-t-keep:has-text('1 kept')")
     page.keyboard.press("Escape")  # asks before anything happens
     page.wait_for_selector(".modal:has-text('Delete 1 photo for good.')")
-    page.click(".modal button:has-text('Throw away my calls')")
+    page.click(".modal button:has-text('Forget my choices')")
     page.wait_for_selector(".sw-bg", state="detached")
     assert not page.errors
 

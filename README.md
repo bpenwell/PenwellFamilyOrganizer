@@ -60,7 +60,7 @@ and it arrives by email right after paying.
 
 1. Download `HandDownDrive.exe` from the latest [release](../../releases) and copy it to the top of the drive.
 2. Double-click it. The app opens in its own window; closing it quits the app.
-3. Pick the drive. The first time, choose **Scan this drive**. Big drives take a while; later scans only
+3. Pick the drive. The first time, choose **Look for photos here**. Big drives take a while; later looks only
    look at new or changed files.
 
 Video previews are made with the ffmpeg that ships inside `HandDownDrive.exe`. Videos scanned by an older version get their previews in the background the next time a library is opened.

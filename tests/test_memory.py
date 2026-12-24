@@ -122,7 +122,7 @@ def test_tight_memory_frees_caches_and_shows_a_note(monkeypatch):
     tight = {"on": True}
 
     def status():
-        return {"tight": tight["on"], "note": "This computer's memory is 94% full, so background work is going slower."
+        return {"tight": tight["on"], "note": "This computer's memory is 94% full, so tasks are going slower."
                 if tight["on"] else "", "computer_pct": 94 if tight["on"] else 50}
 
     monkeypatch.setattr(jobs, "memory_status", status)
