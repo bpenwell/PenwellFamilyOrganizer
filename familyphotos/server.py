@@ -967,6 +967,7 @@ def merge_info() -> dict:
         look = STATE.merge_look = None
     going = bool(job and job.running())
     return {"drives": others, "look": look.status() if look else None, "job": job.status() if job else None, "runs": [] if going else merge.runs(lib)[:1],
+            "differs": 0 if going else merge.differences(lib, 0)["total"],
             "busy": None if going else STATE.moving_files()}
 
 
@@ -991,6 +992,12 @@ def merge_post(path: str, body: dict) -> dict:
             if STATE.merging and not STATE.merging.running():
                 STATE.merging = None
         return {"ok": True}
+    if path == "/api/merge/settle":  # keep mine, or take theirs
+        lib = STATE.require_organize()
+        dated = merge.settle_difference(lib, [int(i) for i in body.get("ids") or []], bool(body.get("take")))
+        if dated:
+            _dates_changed(lib, dated)
+        return {"left": merge.differences(lib, 0)["total"], "match_later": faces.match_due(lib)}
     if path not in ("/api/merge/start", "/api/merge/undo"):
         raise ApiError(404, "Not found.")
     with STATE.lock:
@@ -2213,6 +2220,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(reorganize_info())
         if path == "/api/merge":
             return self._json(merge_info())
+        if path == "/api/merge/differences":
+            return self._json(merge.differences(STATE.require_lib()))
         if path == "/api/clone":
             return self._json(clone_info((params.get("again") or ["0"])[0] == "1"))
         if path == "/api/reorganize/job":

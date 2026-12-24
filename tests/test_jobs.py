@@ -281,6 +281,20 @@ def test_live_processor_use(monkeypatch):
     jobs._cpu_cache.clear()
 
 
+def test_the_browser_is_not_counted_as_the_app(monkeypatch):
+    """Everything the app started counted, the browser showing its pages too: 23% in Activity, 11% in Task Manager."""
+    class Program:
+        pid = 1
+
+        def poll(self):
+            return None
+
+    monkeypatch.setattr(jobs, "_programs", {Program()})
+    monkeypatch.setattr(jobs, "_proc_cpu_seconds", lambda pid: 100.0)
+    monkeypatch.setattr(jobs, "_app_job", object())  # the whole-app job is there, and isn't asked
+    assert 100.0 <= jobs.app_cpu_seconds() <= 100.0 + time.process_time()
+
+
 def test_real_processor_time_counts_up():
     jobs._cpu_cache.clear()
     a = jobs.app_cpu_seconds()

@@ -2,6 +2,20 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.34.1 — 2026-12-24
+
+Activity is easier to read. The processor and memory each have a graph from 0 to 100%, so you can see at a glance how much of your computer Hand-Down Drive uses. The processor number only counts Hand-Down Drive and the programs it runs, not the browser that shows its pages.
+
+- Lines that repeated what you could already see are gone.
+- A limit you set is a dashed line in the graph.
+
+## 2.34.0 — 2026-12-24
+
+After you bring in names and tags, you can now see each photo where the two drives disagree. Your own choice always stays, and until now the app only told you how many there were. Compare them shows the photo, the face, what you said and what the other drive says. Keep yours or use theirs with one click.
+
+- It covers names of faces, dates and tags that both of you set by hand
+- What you settle isn't asked again the next time you bring in names from that drive
+
 ## 2.33.0 — 2026-12-24
 
 Manage no longer says "All caught up" while it is still checking your photos. It opens right away, says what it is working on, how far it is and about how long it will take, and only says you're done when every check has finished. On a new drive it now starts you with the best first steps: clear the duplicates, then the blurry photos.
