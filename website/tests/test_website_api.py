@@ -157,6 +157,69 @@ def test_invites_up_to_the_plan_limit(app):
     assert not call(app, "POST", "/api/licences/check", {"key": key_from(app, "owner@example.com")})[1]["revoked"]
 
 
+def ask_unlock(app, email="owner@example.com", mine=None):
+    st, d = call(app, "POST", "/api/unlock/ask", {"email": email, **({"mine": mine} if mine else {})})
+    assert st == 200, d
+    return d, lambda: call(app, "POST", "/api/unlock/check", {"email": email, "ask": d["ask"]})[1]
+
+
+def test_the_buyer_unlocks_with_an_email(app):
+    buy(app)
+    own = key_from(app, "owner@example.com")
+    d, check = ask_unlock(app)
+    m = last_mail(app, "owner@example.com")
+    assert d["code"] in m["subject"] and d["ask"] not in m["text"] and "KS1" not in m["text"]
+    assert check() == {"state": "waiting"}   # knowing the email, or opening the page, is not enough
+    tok, acct = session(app, "owner@example.com")
+    assert acct["asking"] == {"code": d["code"], "who": "owner@example.com", "seat": True} and check() == {"state": "waiting"}
+    assert call(app, "POST", "/api/unlock/answer", {"yes": True, "code": d["code"]})[0] == 401
+    assert call(app, "POST", "/api/unlock/answer", {"yes": True, "code": "1"}, tok)[0] == 409   # a newer request
+    st, acct = call(app, "POST", "/api/unlock/answer", {"yes": True, "code": d["code"]}, tok)
+    assert st == 200 and "asking" not in acct and check() == {"state": "yes", "key": own}
+    # someone else's guess at the secret gets nothing
+    assert call(app, "POST", "/api/unlock/check", {"email": "owner@example.com", "ask": "guess"})[1] == {"state": "waiting"}
+
+
+def test_a_relative_unlocks_with_the_buyers_email(app, monkeypatch):
+    monkeypatch.setattr("kinshelf_web.app.UNLOCK_GAP", 0)
+    buy(app)
+    d, check = ask_unlock(app, mine="kid@example.com")
+    assert "kid@example.com" in last_mail(app, "owner@example.com")["text"]
+    tok, _ = session(app, "owner@example.com")
+    st, acct = call(app, "POST", "/api/unlock/answer", {"yes": True, "code": d["code"]}, tok)
+    assert st == 200 and [m["email"] for m in acct["members"]] == ["kid@example.com"]
+    key = check()["key"]
+    claims = licence.read_key(licence.public_key_hex(KEY), key)
+    assert claims["email"] == "kid@example.com" and claims["by"] == "owner@example.com" and key == key_from(app, "kid@example.com")
+    # their next drive asks again but takes no second seat; a key taken back is never handed out
+    d, check = ask_unlock(app, mine="kid@example.com")
+    assert len(call(app, "POST", "/api/unlock/answer", {"yes": True, "code": d["code"]}, tok)[1]["members"]) == 1
+    assert check()["key"] == key
+    call(app, "POST", "/api/invites/remove", {"email": "kid@example.com"}, tok)
+    assert check() == {"state": "no"}
+
+
+def test_unlock_refused_run_out_or_unknown(app, monkeypatch):
+    buy(app, tier="personal")
+    n = len(app.mail.sent)
+    # the same answer for an email nobody bought with, and no email sent
+    d, check = ask_unlock(app, "stranger@example.com")
+    assert set(d) == {"ask", "code", "wait"} and check() == {"state": "waiting"} and len(app.mail.sent) == n
+    assert call(app, "POST", "/api/unlock/ask", {"email": "stranger@example.com"})[0] == 429
+    d, check = ask_unlock(app, mine="kid@example.com")
+    assert call(app, "POST", "/api/unlock/ask", {"email": "owner@example.com"})[0] == 429   # nobody can flood the buyer
+    tok, _ = session(app, "owner@example.com")
+    st, out = call(app, "POST", "/api/unlock/answer", {"yes": True, "code": d["code"]}, tok)
+    assert st == 409 and "one person" in out["error"] and check() == {"state": "waiting"}
+    assert call(app, "POST", "/api/unlock/answer", {"yes": False, "code": d["code"]}, tok)[0] == 200 and check() == {"state": "no"}
+    monkeypatch.setattr("kinshelf_web.app.UNLOCK_GAP", 0)
+    d, check = ask_unlock(app)
+    monkeypatch.setattr("kinshelf_web.app.UNLOCK_WAIT", 0)
+    assert call(app, "POST", "/api/unlock/answer", {"yes": True, "code": d["code"]}, tok)[0] == 409
+    assert check() == {"state": "waiting"}
+    assert call(app, "POST", "/api/unlock/ask", {"email": "x@gmial.com"})[0] == 400
+
+
 def test_personal_plan_has_no_invites(app):
     buy(app, tier="personal")
     tok, acct = session(app, "owner@example.com")

@@ -55,12 +55,70 @@ async function saveKey(field, after) {
     const st = await apiRaw('/api/licence/key', { key: field.input.value });
     setLicence(st);
     if (st.keys_on_sale && !st.unlocked) { field.say(st.key_problem || 'This key doesn\'t work.'); return; }
-    toast(st.level !== 'licensed' ? 'Key saved.'
+    thankForKey(st);
+    if (after) after(st);
+  } catch (e) { field.say(e.message); }
+}
+function thankForKey(st) {
+  toast(st.level !== 'licensed' ? 'Key saved.'
       : st.key_on_drive ? 'Thank you! Your key is saved on this drive, so any computer you plug it into knows it.'
         : st.drive_open ? 'Thank you! Your key is saved on this computer. It couldn\'t be saved on the drive.'
           : 'Thank you! Your key is saved on this computer.');
-    if (after) after(st);
-  } catch (e) { field.say(e.message); }
+}
+
+// Two ways to unlock: the buyer's email, which they approve, or the key itself. One box, wherever a key is asked for.
+function unlockWays(st, after) {
+  const box = h('div', { class: 'unlock-ways' });
+  let timer = null;
+  const paste = () => {
+    const field = keyField();
+    return [field, h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => saveKey(field, after) }, 'Save key'), lostLink(st)),
+      h('p', { class: 'muted small' }, 'Paste it once from your email. It\'s kept on this drive.')];
+  };
+  const form = (msg) => {
+    clearTimeout(timer);
+    const buyer = h('input', { type: 'email', class: 'uw-buyer', autocomplete: 'email', placeholder: 'name@example.com', 'aria-label': 'Email it was bought with' });
+    const mine = h('input', { type: 'email', class: 'uw-mine', autocomplete: 'off', placeholder: 'you@example.com', 'aria-label': 'Your own email' });
+    const mineBox = h('div', { hidden: true }, h('label', { class: 'small' }, 'Your own email'), mine,
+      h('p', { class: 'muted small' }, 'They can give you one of the keys on their Family plan.'));
+    const relative = h('input', { type: 'checkbox', class: 'uw-relative', onchange: () => { mineBox.hidden = !relative.checked; if (relative.checked) mine.focus(); } });
+    const says = h('p', { class: 'licence-says bad small', role: 'alert', hidden: !msg }, msg || '');
+    const go = h('button', { class: 'primary', type: 'submit' }, 'Ask to unlock');
+    put(box, h('form', { novalidate: true, onsubmit: async (e) => {
+      e.preventDefault();
+      if (relative.checked && !mine.value.trim()) { put(says, 'Type your own email too.'); says.hidden = false; mine.focus(); return; }
+      go.disabled = true;
+      try { waiting(await apiRaw('/api/licence/ask', { email: buyer.value, mine: relative.checked ? mine.value : '' })); }
+      catch (err) { put(says, err.message); says.hidden = false; go.disabled = false; }
+    } },
+    h('label', { class: 'small' }, 'Email it was bought with'), buyer,
+    h('label', { class: 'small uw-check' }, relative, ' Someone in my family bought it'), mineBox, says,
+    h('div', { class: 'row' }, go, h('span', { class: 'muted small' }, 'We email them, and they press Approve.'))),
+    h('details', { class: 'uw-paste' }, h('summary', {}, 'Paste the key instead'), paste()));
+  };
+  const waiting = (a) => {
+    put(box, h('div', { class: 'uw-waiting', role: 'status' },
+      h('p', {}, 'We sent an email to ', h('b', {}, a.email), ' if a key was bought with it. Open it and press Approve.'),
+      h('p', { class: 'uw-code' }, h('span', { class: 'small muted' }, 'It shows this number'), h('b', {}, a.code)),
+      h('p', { class: 'muted small' }, 'This unlocks by itself once it\'s approved. No email after a few minutes? Check the spelling and the spam folder.'),
+      h('button', { onclick: async () => { await apiRaw('/api/licence/ask/cancel', {}).catch(() => {}); form(); } }, 'Start again')));
+    const look = async () => {
+      if (!box.isConnected) return;  // the dialog closed: opening one again carries on
+      const r = await apiRaw('/api/licence/ask').catch(() => null);
+      if (!box.isConnected || !box.querySelector('.uw-waiting')) return;
+      if (r && r.state === 'yes') { setLicence(r.licence); thankForKey(r.licence); if (after) after(r.licence); return; }
+      if (r && r.state === 'no') { form('They said no, so nothing was unlocked.'); return; }
+      if (r && r.state !== 'waiting') { form('Nobody approved it in time. You can ask again.'); return; }
+      timer = setTimeout(look, 4000);
+    };
+    timer = setTimeout(look, 4000);
+  };
+  if (!st.keys_page) { put(box, paste()); return box; }  // no website to ask
+  form();
+  apiRaw('/api/licence/ask').then((r) => {
+    if (r.state === 'yes') { setLicence(r.licence); thankForKey(r.licence); if (after) after(r.licence); } else if (r.state === 'waiting') waiting(r);
+  }).catch(() => {});
+  return box;
 }
 
 const keyPlan = (k) => `${String(k.tier || '').replace(/^./, (c) => c.toUpperCase())} key`;
@@ -186,17 +244,14 @@ function redrawLocked() {
 const FREE_CAN = ['Look through, search and play everything', 'Find faces and name three people', 'Copy the whole drive for family'];
 const KEY_ADDS = ['Bring in photos from your phone', 'Name everyone', 'Add stories, tags and dates, by hand or with AI', 'Clear out duplicates and blurry photos'];
 function chooseVersion(st) {
-  const field = keyField();
   const list = (cls, items) => h('ul', { class: cls }, items.map((t) => h('li', {}, t)));
   let shut = () => {};
-  const unlock = () => saveKey(field, () => { shut(); redrawLocked(); });
   const body = h('div', {},
     st.key_problem ? h('p', { class: 'warn' }, st.key_problem) : null,
     h('p', {}, 'Every photo, name and story already on this drive is here to look at, with or without a key.'),
     h('div', { class: 'version-choice' },
-      h('section', { class: 'with-key' }, h('h3', {}, 'With your key'), list('adds', KEY_ADDS), field,
-        h('div', { class: 'row' }, h('button', { class: 'primary', onclick: unlock }, 'Unlock'), buyLink(st), lostLink(st)),
-        h('p', { class: 'muted small' }, 'Paste it once from your email. It\'s kept on this drive.')),
+      h('section', { class: 'with-key' }, h('h3', {}, 'With your key'), list('adds', KEY_ADDS),
+        unlockWays(st, () => { shut(); redrawLocked(); }), st.buy_url ? h('p', { class: 'small' }, 'No key yet? ', buyLink(st)) : null),
       h('section', { class: 'for-free' }, h('h3', {}, 'Free version'), list('can', FREE_CAN),
         h('button', { class: 'go-free', onclick: () => shut() }, 'Use the free version'))));
   shut = modal('Do you have a product key?', body, () => [], 'licence-ask licence-choice sticky');
@@ -235,7 +290,6 @@ function waitingFor(m) {
     [m.blurry, `${n(m.blurry)} blurry ${m.blurry === 1 ? 'photo' : 'photos'} to check`]].filter(([c]) => c > 0).map(([, t]) => t);
 }
 function unlockPage(box, st) {
-  const field = keyField();
   const waiting = h('div', { class: 'unlock-waiting', hidden: true });
   const plans = h('div', { class: 'unlock-plans' });
   const buy = h('div', { class: 'row unlock-buy' }, buyLink(st, 'as-button'));
@@ -254,9 +308,8 @@ function unlockPage(box, st) {
       h('div', { class: 'unlock-side' },
         h('section', { class: 'panel' }, h('h3', {}, 'Get a key'), plans, buy,
           h('p', { class: 'muted small' }, 'Your key is kept on this drive, so a computer you plug it into knows it. Relatives open their own copies free.')),
-        h('section', { class: 'panel licence-viewer' }, h('h3', {}, 'Already have a key?'), field,
-          h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => saveKey(field, () => window.licencePanel(box)) }, 'Unlock'),
-            st.has_key ? h('button', { onclick: () => removeKey(() => window.licencePanel(box)) }, 'Remove key') : null, lostLink(st)))))));
+        h('section', { class: 'panel licence-viewer' }, h('h3', {}, 'Already bought?'), unlockWays(st, () => window.licencePanel(box)),
+          st.has_key ? h('button', { onclick: () => removeKey(() => window.licencePanel(box)) }, 'Remove key') : null)))));
   apiRaw('/api/manage').then((m) => {
     const w = waitingFor(m);
     if (!w.length) return;

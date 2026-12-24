@@ -27,6 +27,7 @@ import re
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 
 from . import diag, paths
@@ -59,6 +60,7 @@ FREE_POSTS = {
     "/api/vault/unlock", "/api/vault/lock",
     "/api/clone/start",  # copies the drive for family: this library is only read, and copies run the free Viewer
     "/api/licence/key", "/api/licence/drive", "/api/licence/remove", "/api/licence/override", "/api/licence/refresh",
+    "/api/licence/ask", "/api/licence/ask/cancel",
     "/api/phones/wifi/stop",  # like the jobs: something running can always be stopped, key or no key
 }
 FREE_PREFIXES = ("/api/jobs/",)
@@ -483,6 +485,75 @@ def save_key(key: str) -> dict:
     _write_drive_key(key)  # a drive that can't be written to: the page says the key is only on this computer
     refresh_revoked(background=True, force=True)  # a refunded key typed in on another computer is found out now
     return status()
+
+
+# ---- unlocking with the buyer's email: the website asks the buyer, and a yes brings the key here ----
+_asking: dict | None = None  # {email, ask, code, until}: in memory only, so closing the app forgets it
+_NO_SITE = "The website can't be reached right now. Check your internet connection, or paste the key instead."
+
+
+def _site_post(path: str, body: dict) -> dict:
+    req = urllib.request.Request(site_url() + path, data=json.dumps(body).encode(),
+                                 headers={"User-Agent": "HandDownDrive", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            data = json.loads(r.read(100_000))
+    except urllib.error.HTTPError as e:
+        try:  # the website's own words ("Did you mean ...?")
+            says = str(json.loads(e.read(10_000))["error"]) if e.code in (400, 429) else ""
+        except (ValueError, KeyError, TypeError, OSError):
+            says = ""
+        raise ValueError(says or _NO_SITE)
+    except (OSError, ValueError):
+        raise ValueError(_NO_SITE)
+    if not isinstance(data, dict):
+        raise ValueError(_NO_SITE)
+    return data
+
+
+def ask_buyer(email: str, mine: str = "", post=None) -> dict:
+    """Ask whoever bought Hand-Down Drive to unlock this drive. ``mine``: the relative's own email, whose key it becomes."""
+    global _asking
+    email, mine = email.strip(), mine.strip()
+    if not email:
+        raise ValueError("Type the email Hand-Down Drive was bought with.")
+    if not site_url() or not public_key():
+        raise ValueError(_NO_SITE)
+    r = (post or _site_post)("/api/unlock/ask", {"email": email, **({"mine": mine} if mine else {})})
+    try:
+        _asking = {"email": email, "ask": str(r["ask"]), "code": str(r["code"]), "until": time.time() + int(r["wait"])}
+    except (KeyError, TypeError, ValueError):
+        raise ValueError(_NO_SITE)
+    return {"state": "waiting", "email": email, "code": _asking["code"]}
+
+
+def ask_status(post=None) -> dict:
+    """Has the buyer answered? A yes saves the key, checked like a pasted one, and unlocks."""
+    global _asking
+    a = _asking
+    if a is None:
+        return {"state": "none"}
+    out = {"state": "waiting", "email": a["email"], "code": a["code"]}
+    if time.time() > a["until"]:
+        _asking = None
+        return {**out, "state": "over"}
+    try:
+        r = (post or _site_post)("/api/unlock/check", {"email": a["email"], "ask": a["ask"]})
+    except ValueError:
+        return out  # offline for a moment: the page asks again
+    if r.get("state") == "no":
+        _asking = None
+        return {**out, "state": "no"}
+    if r.get("state") != "yes" or _asking is not a:  # (cancelled, or asked again, while the website was answering)
+        return out
+    _asking = None
+    return {**out, "state": "yes", "licence": save_key(str(r.get("key") or ""))}
+
+
+def ask_cancel() -> dict:
+    global _asking
+    _asking = None
+    return {"state": "none"}
 
 
 def keep_on_drive() -> dict:

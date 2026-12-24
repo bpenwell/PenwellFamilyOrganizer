@@ -171,6 +171,42 @@ def test_prices_come_from_the_website(on_sale, monkeypatch):
     assert licensing.shop(fetch) == out and asked == ["https://site.invalid/api/tiers"]  # not asked again for an hour
 
 
+def test_the_buyers_email_unlocks_once_they_say_yes(on_sale, monkeypatch):
+    monkeypatch.setenv("KINSHELF_SITE_URL", "https://site.invalid")
+    monkeypatch.setattr(licensing, "_asking", None)
+    answer, sent = {"state": "waiting"}, []
+
+    def post(path, body):
+        sent.append((path, body))
+        return {"ask": "secret", "code": "47", "wait": 1800} if path.endswith("/ask") else answer
+
+    assert licensing.ask_status(post) == {"state": "none"} and not sent
+    out = licensing.ask_buyer(" ann@example.com ", "kid@example.com", post)
+    assert out["code"] == "47" and "ask" not in out  # the secret stays out of the page
+    assert sent[0][1] == {"email": "ann@example.com", "mine": "kid@example.com"}
+    assert licensing.ask_status(post)["state"] == "waiting" and licensing.status()["level"] == "viewer"
+    offline = lambda p, b: (_ for _ in ()).throw(ValueError("offline"))  # noqa: E731
+    assert licensing.ask_status(offline)["state"] == "waiting"
+    answer = {"state": "yes", "key": key()}
+    assert licensing.ask_status(post)["licence"]["level"] == "licensed" and licensing.allowed("/api/tags")
+    assert licensing.ask_status(post) == {"state": "none"}
+    # an answer with a made-up key unlocks nothing; no, and no answer in time, end it
+    licensing.remove_key()
+    licensing.ask_buyer("ann@example.com", "", post)
+    answer = {"state": "yes", "key": site_licence.make_key("33" * 32, CLAIMS)}
+    with pytest.raises(ValueError, match="doesn't work"):
+        licensing.ask_status(post)
+    assert licensing.status()["level"] == "viewer"
+    licensing.ask_buyer("ann@example.com", "", post)
+    answer = {"state": "no"}
+    assert licensing.ask_status(post)["state"] == "no" and licensing.ask_status(post)["state"] == "none"
+    licensing.ask_buyer("ann@example.com", "", post)
+    monkeypatch.setattr(licensing.time, "time", lambda now=licensing.time.time(): now + 3600)
+    assert licensing.ask_status(post)["state"] == "over"
+    with pytest.raises(ValueError, match="Type the email"):
+        licensing.ask_buyer(" ", "", post)
+
+
 def test_env_override(on_sale, monkeypatch):
     monkeypatch.setenv("KINSHELF_LICENCE_OVERRIDE", "on")
     st = licensing.status()
@@ -546,6 +582,7 @@ def test_ui_key_or_free_version(page, monkeypatch):
     """Once keys are needed the app asks for one or the free version each time it opens, whatever was pressed before
     keys were needed, and the top bar says it's the free version until there's a key."""
     monkeypatch.setenv("KINSHELF_LICENCE_PUBLIC_KEY", PUBLIC)
+    monkeypatch.setenv("KINSHELF_SITE_URL", "http://127.0.0.1:9")
     page.evaluate("PREF.set('keyAsk.' + S.lib.id, true)")  # "Don't ask again" from an earlier version
     dlg, badge = page.locator(".modal.licence-choice"), page.locator(".free-badge")
     for _ in range(2):
@@ -558,18 +595,63 @@ def test_ui_key_or_free_version(page, monkeypatch):
         dlg.wait_for(state="detached")
         assert badge.is_visible()
     page.reload()
+    dlg.locator("summary:has-text('Paste the key instead')").click()
     dlg.locator("textarea").fill(site_licence.make_key("33" * 32, CLAIMS))
-    dlg.locator("button:has-text('Unlock')").click()
+    dlg.get_by_role("button", name="Save key", exact=True).click()
     dlg.locator(".licence-says:has-text('This key doesn')").wait_for()
     assert licensing.status()["level"] == "viewer"
     dlg.locator("textarea").fill(key())
-    dlg.locator("button:has-text('Unlock')").click()
+    dlg.get_by_role("button", name="Save key", exact=True).click()
     dlg.wait_for(state="detached")
     badge.wait_for(state="hidden")
     page.reload()
     page.wait_for_function("LIC.status && LIC.status.level === 'licensed'")
     page.wait_for_timeout(500)
     assert not dlg.count() and not badge.is_visible() and not page.errors
+
+
+def test_ui_unlock_with_the_buyers_email(page, monkeypatch, tmp_path):
+    """The whole way against the real website code: a relative asks, the buyer approves on the keys page, the app unlocks."""
+    from kinshelf_web.app import App, Request
+    from kinshelf_web.config import TIERS_FILE, Settings, load_tiers
+    opened = tmp_path / "tiers.json"
+    opened.write_text(json.dumps({**json.loads(TIERS_FILE.read_text("utf-8")), "sales_open": True}), "utf-8")
+    site = App(Settings(licence_key=PRIVATE, tiers=load_tiers(opened)))
+
+    def post(path, body, token=""):
+        status, _, out = site.handle(Request("POST", path, {}, {"Authorization": "Bearer " + token}, json.dumps(body).encode()))
+        out = json.loads(out)
+        if status != 200:
+            raise ValueError(out["error"])
+        return out
+
+    order = post("/api/checkout", {"tier": "family", "email": "ann@example.com"})["session"]
+    post("/api/mock/complete", {"session": order})
+    monkeypatch.setenv("KINSHELF_LICENCE_PUBLIC_KEY", PUBLIC)
+    monkeypatch.setenv("KINSHELF_SITE_URL", "http://127.0.0.1:9")
+    monkeypatch.setattr(licensing, "_site_post", post)
+    monkeypatch.setattr(licensing, "_asking", None)
+    page.reload()
+    dlg = page.locator(".modal.licence-choice")
+    dlg.locator(".uw-buyer").fill("ann@gmial.com")
+    dlg.locator("button:has-text('Ask to unlock')").click()
+    dlg.locator(".licence-says:has-text('Did you mean ann@gmail.com')").wait_for()
+    dlg.locator(".uw-buyer").fill("ann@example.com")
+    dlg.locator(".uw-relative").check()
+    dlg.locator(".uw-mine").fill("kid@example.com")
+    dlg.locator("button:has-text('Ask to unlock')").click()
+    code = dlg.locator(".uw-code b").inner_text()
+    mail = site.mail.sent[-1]
+    assert mail["to"] == "ann@example.com" and code in mail["subject"] and "kid@example.com" in mail["text"]
+    assert licensing.status()["level"] == "viewer"
+    page.reload()  # opened again while waiting: it carries on
+    dlg.locator(f".uw-code b:has-text('{code}')").wait_for()
+    token = post("/api/session", {"link": mail["text"].split("#link=")[1].split()[0]})["token"]
+    post("/api/unlock/answer", {"yes": True, "code": code}, token)
+    dlg.wait_for(state="detached", timeout=15000)
+    st = licensing.status()
+    assert st["level"] == "licensed" and st["key"]["email"] == "kid@example.com" and st["key"]["by"] == "ann@example.com"
+    assert not page.errors
 
 
 def test_ui_the_locked_app_keeps_what_was_typed(page, monkeypatch):

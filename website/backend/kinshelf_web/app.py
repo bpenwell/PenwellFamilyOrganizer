@@ -21,6 +21,10 @@ Routes (all JSON):
   POST /api/invites                     {email} the buyer sends a family member a key  (session)
   POST /api/invites/resend              {email} send that family member their key again  (session)
   POST /api/invites/remove              {email} take a key back: it is revoked and the seat is free  (session)
+  POST /api/unlock/ask                  {email, mine?} -> {ask, code}: the app asks the buyer (by email) to unlock a drive;
+                                        `mine`: the relative who is asking
+  POST /api/unlock/check                {email, ask} -> {state, key?}: has the buyer answered yet (the app polls this)
+  POST /api/unlock/answer               {yes} the buyer approves or refuses on the keys page  (session)
   GET  /api/licences/public-key         the public key the app checks licence keys with
   GET  /api/licences/revoked            ids of keys that were taken back
   POST /api/licences/check              {key} -> {valid, revoked, claims}
@@ -31,8 +35,10 @@ Routes (all JSON):
   POST /api/waitlist                    {platform, email, consent: true, wants: [plan / drive ids]} join a waitlist
   POST /api/hit, /api/numbers/...       counting visits, and the owner's numbers page: see numbers.py
 """
+import hashlib
 import hmac
 import json
+import secrets
 import time
 import traceback
 import urllib.parse
@@ -43,6 +49,8 @@ from .mailer import make_mailer
 from .payments import PaymentError, make_payments, new_order_id, verify_stripe_signature
 from .store import make_store
 
+UNLOCK_WAIT = 30 * 60   # how long the buyer has to say yes to unlocking a drive
+UNLOCK_GAP = 60   # one request a minute for each buyer
 LINK_GAP = 10 * 60        # at most one keys-page link email per 10 minutes per address
 RESEND_GAP = 10 * 60
 INVITES_A_DAY = 20        # family key emails per buyer per day: giving and taking back in a loop can't send endless mail
@@ -99,6 +107,9 @@ class App:
             ("POST", "/api/invites"): self.invite,
             ("POST", "/api/invites/resend"): self.resend_invite,
             ("POST", "/api/invites/remove"): self.uninvite,
+            ("POST", "/api/unlock/ask"): self.unlock_ask,
+            ("POST", "/api/unlock/check"): self.unlock_check,
+            ("POST", "/api/unlock/answer"): self.unlock_answer,
             ("GET", "/api/licences/public-key"): self.licence_public_key,
             ("GET", "/api/licences/revoked"): self.licences_revoked,
             ("POST", "/api/licences/check"): self.licence_check,
@@ -108,6 +119,7 @@ class App:
             ("POST", "/api/waitlist"): self.join_waitlist,
         }
         self.waitlist_limit = waitlist.RateLimit()
+        self.unlock_limit = waitlist.RateLimit()
         self.numbers = numbers.Numbers(self)
         self.routes.update(self.numbers.routes())
 
@@ -206,6 +218,10 @@ class App:
                 members.append({"email": m, "sent": mu.get("created_at", 0)})
             out["invites_allowed"] = user.get("invites_allowed", 0)
             out["members"] = members
+        ask = self._open_ask(user)
+        if ask and ask["state"] == "waiting":
+            out["asking"] = {"code": ask["code"], "who": ask["who"],
+                             "seat": ask["who"] == user["email"] or ask["who"] in user.get("members", [])}
         return out
 
     def _new_user(self, email, role, **extra):
@@ -565,7 +581,11 @@ class App:
 
     def invite(self, req):
         owner = self._owner(req)
-        email = auth.careful_email(req.json().get("email"), "Their key goes to this address.")
+        self._give_family_key(owner, auth.careful_email(req.json().get("email"), "Their key goes to this address."), req)
+        return self._summary(owner)
+
+    def _give_family_key(self, owner, email, req):
+        """One of the owner's family keys for this email: made, saved and emailed."""
         if email == owner["email"] or email in owner.get("members", []):
             raise ApiError(409, "That person already has a key from you")
         if len(owner.get("members", [])) >= owner.get("invites_allowed", 0):
@@ -596,7 +616,6 @@ class App:
         if not self.numbers.ours(req):
             self.analytics.capture("family_key_sent", licence.new_id(), {   # a throwaway id: no email
                 "tier": owner["tier"], "keys_used": len(owner["members"]), "keys_allowed": owner.get("invites_allowed", 0)})
-        return self._summary(owner)
 
     def _member_of(self, owner, req):
         email = auth.normalize_email(req.json().get("email"))
@@ -637,6 +656,72 @@ class App:
         self.store.put_user(owner)
         self.store.delete_user(member["email"])
         return self._summary(owner)
+
+    # ---- unlocking a drive with the buyer's email ----
+    # The app sends the buyer's email, the buyer gets an email and says yes on their keys page, and the app fetches a key
+    # it then checks offline like a pasted one. Knowing someone's email is never enough. The request sits on the buyer's
+    # item, one at a time, for UNLOCK_WAIT seconds; the app's secret is kept only as a hash.
+    @staticmethod
+    def _live_key(user):
+        return next((lic["key"] for lic in reversed((user or {}).get("licences", [])) if not lic.get("revoked")), None)
+
+    @staticmethod
+    def _open_ask(user):
+        ask = user.get("unlock")
+        return ask if ask and ask["at"] + UNLOCK_WAIT > time.time() else None
+
+    def unlock_ask(self, req):
+        body = req.json()
+        email = auth.careful_email(body.get("email"), "The request to unlock goes to this address.")
+        who = auth.careful_email(body["mine"], "The key is made for this address.") if body.get("mine") else email
+        if not self.unlock_limit.allow(waitlist.client_ip(req.headers)):
+            raise ApiError(429, "That's a lot of requests. Try again in a few minutes.")
+        # from here on the answer is the same whether or not that email has a key
+        if not self.store.once_every("unlock:" + hashlib.sha256(email.encode()).hexdigest()[:32], UNLOCK_GAP):
+            raise ApiError(429, "A request went to that email a moment ago. Wait a minute, then try again.")
+        secret, code = secrets.token_urlsafe(24), str(secrets.randbelow(90) + 10)
+        user = self.store.get_user(email)
+        if user and self._live_key(user):
+            user["unlock"] = {"hash": hashlib.sha256(secret.encode()).hexdigest(), "code": code, "who": who,
+                              "at": int(time.time()), "state": "waiting"}
+            self.store.put_user(user)
+            self.mail.send(email, *emails.unlock_request(self.s, who if who != email else "", code, self._link(user)))
+        return {"ask": secret, "code": code, "wait": UNLOCK_WAIT}
+
+    def unlock_check(self, req):
+        body = req.json()
+        try:
+            user = self.store.get_user(auth.normalize_email(body.get("email")))
+        except ValueError:
+            user = None
+        ask = self._open_ask(user) if user else None
+        got = hashlib.sha256(str(body.get("ask") or "").encode()).hexdigest()
+        if not ask or not hmac.compare_digest(ask["hash"], got):
+            return {"state": "waiting"}   # also for an email without a key: the app stops asking by itself
+        if ask["state"] != "yes":
+            return {"state": ask["state"]}
+        key = self._live_key(user if ask["who"] == user["email"] else self.store.get_user(ask["who"]))
+        return {"state": "yes", "key": key} if key else {"state": "no"}
+
+    def unlock_answer(self, req):
+        user = self._signed_in(req)
+        ask = self._open_ask(user)
+        if not ask or ask["state"] != "waiting":
+            raise ApiError(409, "That request has run out. Ask again in the app.")
+        body = req.json()
+        if str(body.get("code") or "") != ask["code"]:   # a newer request came in while this page was open
+            raise ApiError(409, "There's a newer request. Refresh this page to see it.")
+        yes = body.get("yes") is True
+        if yes and ask["who"] != user["email"] and ask["who"] not in user.get("members", []):
+            if user["role"] != "owner":
+                raise ApiError(403, "Only the person who bought Hand-Down Drive can give someone a key.")
+            if not user.get("invites_allowed"):
+                raise ApiError(409, "A Personal key is for one person, so it has no key to give. They can still look through "
+                                    "their copy of the drive free.")
+            self._give_family_key(user, ask["who"], req)
+        user["unlock"] = {**ask, "state": "yes" if yes else "no"}
+        self.store.put_user(user)
+        return self._summary(user)
 
     # ---- for the desktop app ----
     def licence_public_key(self, req):

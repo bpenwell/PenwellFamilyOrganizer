@@ -69,8 +69,8 @@ future format gets a new prefix (`KS2`), and the app keeps reading `KS1`.
 
 ## Website endpoints
 
-All exist today and deploy with the `HandDownDriveSite` stack (CloudFront `/api/*` → Lambda). No new routes or
-infra are needed for the app.
+All exist today and deploy with the `HandDownDriveSite` stack (CloudFront `/api/*` → Lambda). No new
+infra is needed for the app.
 
 | Endpoint | Who calls it | What |
 | --- | --- | --- |
@@ -78,6 +78,8 @@ infra are needed for the app.
 | `POST /api/checkout` → Stripe → `POST /api/stripe/webhook` | site, Stripe | pay; webhook signs and emails the key |
 | `POST /api/link`, `POST /api/session`, `GET /api/account`, `POST /api/signout` | keys page | emailed sign-in link, 30-day page session |
 | `POST /api/invites`, `/api/invites/resend`, `/api/invites/remove` | keys page (Family owner) | send, resend, take back a family key |
+| `POST /api/unlock/ask`, `/api/unlock/check` | **the app** | ask the buyer to unlock a drive, and fetch the key once they approve |
+| `POST /api/unlock/answer` | keys page | the buyer approves or refuses |
 | `GET /api/licences/public-key` | support, build check | `{algorithm, public_key, format}` |
 | `GET /api/licences/revoked` | **the app**, weekly | `{"revoked": [key ids]}`: refunds, lost disputes, taken-back family keys |
 | `GET /api/ready` | launch check | may sales open: Stripe live, email to everyone (`website/open_sales_check.py`) |
@@ -111,7 +113,13 @@ in SSM: `/handdowndrive/licence-signing-key`, `/handdowndrive/session-key`, the 
   this drive (faces to name, extra copies, blurry photos), and the prices, asked from `GET <site>/api/tiers` when the page is
   opened (`GET /api/licence/shop`; offline it shows none). While sales are closed it leads to the waitlist. The top bar, Manage
   and the dialog on every locked feature, which names that feature, all lead there.
-* **App endpoints:** `GET /api/licence`, `/api/licence/shop`; `POST /api/licence/key {key}`, `/api/licence/drive` (keep it on the drive too),
+* **Unlocking with the buyer's email** (`unlockWays` in `web/licence.js`, `licensing.ask_buyer`): the app sends the buyer's email,
+  and the relative's own if they're asking, to `POST /api/unlock/ask`. The buyer gets an email with a two-digit number the app
+  shows too, and presses Approve on the keys page (`/api/unlock/answer`); opening the link is not enough. The app polls
+  `/api/unlock/check` and saves the key it gets, checked offline like a pasted one. A relative gets one of the Family plan's
+  keys; a Personal plan has none to give. One request a minute per buyer, gone after 30 minutes, and the site answers the
+  same for an email nobody bought with. The key itself can always be pasted, with no internet.
+* **App endpoints:** `GET /api/licence`, `/api/licence/ask`, `/api/licence/shop`; `POST /api/licence/key {key}`, `/api/licence/drive` (keep it on the drive too),
   `/api/licence/remove`,
   `/api/licence/override {mode: auto|off}`, `/api/licence/refresh`.
 
