@@ -4,13 +4,14 @@ import shutil
 from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 
-from familyphotos import datefix, faces, licensing, merge, people
+from familyphotos import archive, datefix, dupes, faces, licensing, merge, people
 from familyphotos.catalog import Library, now
 
 from . import sample_drive
 from .test_app import scan
-from .test_faces import FakeEngine, face_ids, run_faces
+from .test_faces import CAST, FakeEngine, face_ids, run_faces
 
 
 def files(root):
@@ -404,3 +405,73 @@ def test_a_hidden_photo_leaves_nothing_in_the_undo_list(two):
 
 def test_bringing_names_in_needs_a_key_and_looking_does_not():
     assert "/api/merge/look" in licensing.FREE_POSTS and "/api/merge/start" not in licensing.FREE_POSTS and "/api/merge/undo" not in licensing.FREE_POSTS
+
+
+def everyone(lib):
+    """Who is on which photo, by the faces."""
+    return sorted((r[0], r[1], r[2]) for r in lib.conn().execute(
+        "SELECT p.filename, f.person, f.person_source FROM faces f JOIN photos p ON p.id=f.photo_id WHERE f.person IS NOT NULL AND p.status='ok'"))
+
+
+def test_faces_go_on_working_after_names_were_brought_in(two, monkeypatch):
+    """New photos, a face check, two people made one, bringing in again: names follow, and what Dad said stands every time."""
+    mia, dad = two
+    name(dad, "scan0001.jpg", 0, "Joanna")
+    theirs = face_ids(dad, path_of(dad, "IMG_20090704_153012.jpg"), 0)
+    faces.name_faces(dad, [theirs], "Robert")  # Mia calls this face Sam
+    through_a_copy(mia, dad, {"Sam": {"as": "new"}})
+
+    def robert_stays():
+        assert tuple(dad.conn().execute("SELECT person, person_source FROM faces WHERE id=?", (theirs,)).fetchone()) == ("Robert", "user")
+        assert "IMG_20090704_153012.jpg" in tagged(dad, "Robert")
+    robert_stays()
+
+    # photos that come in later get the names that were brought in, by themselves
+    for i, who in enumerate(("alex", "alex", "jo")):
+        rel = f"Photos/2020/later{i}.jpg"
+        sample_drive._img(os.path.join(dad.drive_root, *rel.split("/")), (10 * i, 60, 90), exif_date=f"2020:0{i + 1}:02 10:00:00")
+        monkeypatch.setitem(CAST, rel, [who])
+    scan(dad)
+    run_faces(dad, Elsewhere())
+    assert {"later0.jpg", "later1.jpg"} <= set(tagged(dad, "Alex")) and "later2.jpg" in tagged(dad, "Joanna")
+    robert_stays()
+
+    # Dad already calls Alex something else: one person from then on, also after the next face check
+    before = tagged(dad, "Alex")
+    people.merge(dad, "Alex", "Alexander")
+    for again in (lambda: faces.match_all(dad), lambda: run_faces(dad, Elsewhere())):
+        again()
+        assert tagged(dad, "Alexander") == before and not tagged(dad, "Alex")
+    robert_stays()
+
+    # bringing in again doesn't bring the old name back, or change anything
+    was = everyone(dad)
+    e = plan_of(mia, dad)["Alex"]
+    assert (e["kind"], e["here"]) == ("same", "Alexander") or e["kind"] == "ask", e
+    through_a_copy(mia, dad, {"Alex": {"as": "same"}, "Sam": {"as": "new"}})
+    assert everyone(dad) == was and not tagged(dad, "Alex")
+    robert_stays()
+
+
+@pytest.mark.parametrize("how", ["delete", "archive"])
+def test_names_reach_the_copy_that_was_kept(two, how):
+    """Duplicates are often cleared out first. A name on the copy that's gone goes to the photo it was cleared out for."""
+    mia, dad = two
+    small = pid(dad, "DSC0002.jpg")
+    root = dad.drive_root
+    keep, better = [os.path.join(root, "Dads stuff", x) for x in ("last.jpg", "better.jpg")]
+    for p, size in ((better, (1000, 750)), (keep, (1200, 900))):  # bigger ones only Dad has, sorted out one after the other
+        Image.open(dad.abs_path(path_of(dad, "DSC0002.jpg"))).resize(size).save(p, quality=95)
+    scan(dad)
+    act = dupes.delete_files if how == "delete" else archive.archive_files
+    for gone, kept in ((small, pid(dad, "better.jpg")), (pid(dad, "better.jpg"), pid(dad, "last.jpg"))):
+        r = act(dad, [gone], keep_id=kept)
+        assert not r["errors"], r
+    assert not tagged(dad, "Alex")
+    look, job = through_a_copy(mia, dad)
+    assert "last.jpg" in tagged(dad, "Alex")
+    faces.match_all(dad)
+    assert "last.jpg" in tagged(dad, "Alex")
+    run = job.result["run"] if "run" in job.result else merge.runs(dad)[0]["run"]
+    merge.undo(dad, run)
+    assert not tagged(dad, "Alex")
