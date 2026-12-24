@@ -452,7 +452,8 @@ tr.just-added td { animation: just-added 2.5s ease-out; }
 td.row-actions { white-space: nowrap; }
 td.row-actions button { margin-right: 4px; }
 .people-note { width: 100%; margin-bottom: 6px; font-size: 13px; }
-.people-note .link { font-weight: 600; padding-left: 0; }
+.taken-off { width: 100%; margin-bottom: 6px; }
+.people-note .link, .taken-off .link { font-weight: 600; padding-left: 0; }
 
 /* Archive tab and archived marks */
 main.content.archive-view { max-width: none; }
