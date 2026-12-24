@@ -14,7 +14,7 @@ from kinshelf_web import auth, licence, numbers  # noqa: E402
 from kinshelf_web.analytics import Recorder  # noqa: E402
 from kinshelf_web.app import App, Request  # noqa: E402
 from kinshelf_web.config import Settings  # noqa: E402
-from kinshelf_web.payments import StripePayments, sign_stripe  # noqa: E402
+from kinshelf_web.payments import PaymentError, StripePayments, sign_stripe  # noqa: E402
 from kinshelf_web.store import ORDER_FACTS, WAITLIST_FACTS, FileStore, MemoryStore  # noqa: E402
 
 BROWSER = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0)", "X-Forwarded-For": "1.2.3.4"}
@@ -107,6 +107,7 @@ def test_the_owner_can_buy_while_sales_are_closed(app, stripe_key, live, amount)
         return {"id": "cs_1", "url": "https://checkout.stripe.com/c/1"}
     s = app.s
     s.payments, s.stripe_secret_key, s.stripe_webhook_secret, s.tiers = "stripe", stripe_key, "whsec_x", {**s.tiers, "sales_open": False}
+    s.stripe_automatic_tax = True
     app.pay = StripePayments(s, http=stripe)
     body = {"email": "ann@example.com", "tier": "family"}
     assert call(app, "POST", "/api/checkout", body)[0] == 403   # still closed to everybody else
@@ -115,6 +116,7 @@ def test_the_owner_can_buy_while_sales_are_closed(app, stripe_key, live, amount)
     st, out = call(app, "POST", "/api/numbers/buy", body, signed_in(app))
     assert st == 200 and out["url"].startswith("https://checkout.stripe.com/")
     assert [x["price_data"]["unit_amount"] for x in asked[0]["line_items"]] == [amount]
+    assert "automatic_tax" not in asked[0]   # Stripe refuses the page until Stripe Tax is set up in that mode
     paid = json.dumps({"type": "checkout.session.completed", "livemode": live, "data": {"object": {
         "id": "cs_1", "mode": "payment", "payment_status": "paid" if amount else "no_payment_required", "amount_total": amount,
         "client_reference_id": out["session"], "payment_intent": "pi_1" if amount else None, "customer_details": {"email": body["email"]}}}}).encode()
@@ -125,6 +127,18 @@ def test_the_owner_can_buy_while_sales_are_closed(app, stripe_key, live, amount)
     d = page(app)
     assert d["sales"]["orders"] == d["totals"]["checkouts"] == 0 and d["goal"]["first_order"] is None
     assert not [e for e in app.analytics.sent if e["event"] == "order_fulfilled"]
+
+
+def test_only_the_owner_reads_why_stripe_refused(app):
+    def refuse(*a, **kw):
+        raise PaymentError("No such product")
+    app.pay.checkout = refuse
+    app.s.tiers = {**app.s.tiers, "sales_open": True}
+    body = {"email": "ann@example.com", "tier": "family"}
+    st, out = call(app, "POST", "/api/numbers/buy", body, signed_in(app))
+    assert st == 502 and "No such product" in out["error"]
+    st, out = call(app, "POST", "/api/checkout", body)
+    assert st == 502 and "No such product" not in out["error"]
 
 
 def test_a_free_key_is_kept_when_its_email_fails(app):
