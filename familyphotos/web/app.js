@@ -3018,6 +3018,8 @@ const TOOLS = [
     () => S.lib.last_scan ? `Last scan ${fmtDate(S.lib.last_scan)}` : 'Never scanned', plain(scanPanel)],
   ['run', 'original', '▤', 'Original folders', 'Open any folder by the name it had, with its photos together, also after they were sorted into other folders.',
     () => '', panelOf('originalPanel'), () => typeof window.originalPanel === 'function'],
+  ['run', 'samefolders', '⧉', 'Folders you have twice', 'Two folders with the same photos: compare them file by file, then keep one.',
+    () => '', panelOf('sameFoldersPanel'), () => typeof window.sameFoldersPanel === 'function'],
   ['run', 'labels', '⌂', 'Family, work and private', 'Say which folders are for the family. The others stay out of the album, AI tags and copies.',
     () => '', panelOf('labelsPanel'), () => typeof window.labelsPanel === 'function'],
   ['run', 'tagging', '✦', 'AI tags', 'Suggest places, occasions and things for each event, so photos are easy to find.',
