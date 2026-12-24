@@ -1,7 +1,10 @@
-"""The emails the site sends, as (subject, plain text). Readers aren't technical: every email says what to do
-next, in steps, with the names they'll see on screen in the app (Manage, More tools, Product key, Save key)."""
+"""The emails the site sends, as (subject, plain text) or, for the ones with a key in them, (subject, plain text, HTML).
+Readers aren't technical: every email says what to do next, in steps, with the names they'll see on screen in the app
+(Manage, More tools, Product key, Save key). A fact added to a key email goes in both its texts (email_family.py)."""
 import time
+from html import escape
 
+from . import email_family as fam
 from .config import SELLER
 
 
@@ -21,6 +24,12 @@ def _key_block(key):
     return f"Your product key (copy all of it, from KS1 to the end):\n\n{key}\n"
 
 
+def _paste_instead(key):
+    """The key itself comes last: typing the email address is the way in. The HTML leaves it to the keys page, because
+    mail programs can't fold a part of an email away."""
+    return f"RATHER PASTE A KEY?\nPaste it on that same Product key page and click Save key.\n{_key_block(key)}"
+
+
 TWO_DRIVES = "Don't delete from your phone until the photos open on two drives."
 
 
@@ -38,9 +47,9 @@ def _how_to(s):
          "     Put the file on your photo drive and double-click it. If Windows says \"Windows protected your PC\", click\n"
          "     More info, then Run anyway: it does that for new programs.\n")
     return head + ("  2. Click Manage, open More tools, and choose Product key.\n"
-                   "  3. Paste the key and click Save key. (Or type this email address there and approve the email we\n"
-                   "     send you.) You can now bring in photos from your phone,\n"
-                   "     name everyone, add stories and tags, fix dates and clean up.\n"
+                   "  3. Type this email address there and click Ask to unlock. We email you; press Approve, and you're in.\n"
+                   "     You can now bring in photos from your phone, name everyone, add stories and tags, fix dates\n"
+                   "     and clean up.\n"
                    f"\n{TWO_DRIVES}\n")
 
 
@@ -65,41 +74,61 @@ LINK_NOTE = ("That link works for 7 days and is only for you. After that, the pa
 
 
 def welcome(s, tier, key, link):
-    return (f"Your Hand-Down Drive {tier['name']} key", f"""Thank you for buying Hand-Down Drive {tier['name']}. Please keep this email.
+    subject = f"Your Hand-Down Drive {tier['name']} key"
+    text = f"""Thank you for buying Hand-Down Drive {tier['name']}. Please keep this email.
 
-{_key_block(key)}
 {_how_to(s)}
 The key works on {tier.get('pcs', 2)} of your computers. You paid once: there is no account, no password and
 nothing more to pay. The key is checked on your own computer.
 
 {_family_page(s, tier, link)}{LINK_NOTE}
-{_refund_line(s)}""")
+{_refund_line(s)}
+{_paste_instead(key)}"""
+    return subject, text, fam.page(
+        s, subject, "Thank you. Your family's photos are coming home.",
+        fam.plain(f"Thank you for buying <b>Hand-Down Drive {escape(tier['name'])}</b>. Please keep this email."),
+        _keys_page(s, link), _download(s), fam.computers(tier.get("pcs", 2), paid=True)
+        + fam.family(s, tier["invites"], _keys_page(s, link)) + fam.footer(s, fam.refund(s)))
 
 
 def given(s, tier, key, link):
     """A key given away on the numbers page: nobody paid, so no thanks for buying and no refund line."""
-    return (f"Your Hand-Down Drive {tier['name']} key", f"""Here is your Hand-Down Drive {tier['name']} key. There's nothing to pay. Please keep this email.
+    subject = f"Your Hand-Down Drive {tier['name']} key"
+    text = f"""Here is your Hand-Down Drive {tier['name']} key. There's nothing to pay. Please keep this email.
 
-{_key_block(key)}
 {_how_to(s)}
 The key works on {tier.get('pcs', 2)} of your computers, and is checked on your own computer.
 
-{_family_page(s, tier, link)}{LINK_NOTE}""")
+{_family_page(s, tier, link)}{LINK_NOTE}
+{_paste_instead(key)}"""
+    return subject, text, fam.page(
+        s, subject, "A key for you, and for your family's photos.",
+        fam.plain(f"Here is your <b>Hand-Down Drive {escape(tier['name'])}</b> key. There's nothing to pay. "
+                  "Please keep this email."),
+        _keys_page(s, link), _download(s), fam.computers(tier.get("pcs", 2), paid=False)
+        + fam.family(s, tier["invites"], _keys_page(s, link)) + fam.footer(s))
 
 
 def purchase_added(s, tier, key, link):
-    return (f"Your Hand-Down Drive {tier['name']} key", f"""Thank you! Hand-Down Drive {tier['name']} was added to this email address. Please keep this email.
+    subject = f"Your Hand-Down Drive {tier['name']} key"
+    text = f"""Thank you! Hand-Down Drive {tier['name']} was added to this email address. Please keep this email.
 
-{_key_block(key)}
 {_how_to(s)}
 All your keys are on your keys page:
 {_keys_page(s, link)}
 {LINK_NOTE}
-{_refund_line(s)}""")
+{_refund_line(s)}
+{_paste_instead(key)}"""
+    return subject, text, fam.page(
+        s, subject, "Thank you! It's all yours.",
+        fam.plain(f"<b>Hand-Down Drive {escape(tier['name'])}</b> was added to this email address. "
+                  "Please keep this email."),
+        _keys_page(s, link), _download(s), fam.footer(s, fam.refund(s)))
 
 
 def invite(s, owner_email, key, link):
-    return (f"{owner_email} sent you a Hand-Down Drive key", f"""{owner_email} bought Hand-Down Drive for the family and sent you a key of your own.
+    subject = f"{owner_email} sent you a Hand-Down Drive key"
+    text = f"""{owner_email} bought Hand-Down Drive for the family and sent you a key of your own.
 It's already paid for. You don't need to buy anything or sign up.
 
 Hand-Down Drive shows the photos on the family drive by year, by person and by place, with search.
@@ -108,13 +137,24 @@ you can also name everyone, add stories and tags, fix dates and clean up duplica
 
 The key doesn't include any photos. For those, ask {owner_email} for a copy of the family drive.
 
-{_key_block(key)}
 {_how_to(s)}
 Your keys page, if you need the key again:
 {_keys_page(s, link)}
 {LINK_NOTE}
 Don't know {owner_email}? Then ignore this email; nothing happens.
-""")
+
+{_paste_instead(key)}"""
+    owner = escape(owner_email)
+    return subject, text, fam.page(
+        s, subject, "Someone in your family sent you a key.",
+        fam.plain(f"<b>{owner}</b> bought Hand-Down Drive for the family and sent you a key of your own. It's already paid for. "
+                  "You don't need to buy anything or sign up.",
+                  "Hand-Down Drive shows the photos on the family drive by year, by person and by place, with search. It runs on "
+                  "your own Windows computer. Anyone can look through the photos free, without a key. With your key you can also "
+                  "name everyone, add stories and tags, fix dates and clean up duplicates, on your own copy."),
+        _keys_page(s, link), _download(s), fam.strip(fam.plain(
+            f"<b>The key doesn't include any photos.</b> For those, ask {owner} for a copy of the family drive."))
+        + fam.footer(s, f"<b>Don't know {owner}?</b> Then ignore this email; nothing happens."))
 
 
 def unlock_request(s, who, code, link):

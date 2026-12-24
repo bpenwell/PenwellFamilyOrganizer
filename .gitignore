@@ -27,3 +27,5 @@ THIRD-PARTY-NOTICES.txt
 !website/site/demo.mp4
 !website/site/assets/phone-import.mp4
 !website/site/assets/*.jpg
+!website/site/assets/email/*.jpg
+!website/site/assets/email/*.png

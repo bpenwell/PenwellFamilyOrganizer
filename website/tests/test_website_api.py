@@ -685,10 +685,10 @@ class FlakyMail(Outbox):
         super().__init__()
         self.broken = broken
 
-    def send(self, to, subject, text):
+    def send(self, to, subject, text, html=None):
         if self.broken(to):
             raise RuntimeError("MessageRejected")
-        super().send(to, subject, text)
+        super().send(to, subject, text, html)
 
 
 def test_a_key_email_that_fails_is_sent_when_stripe_tries_again():
@@ -1079,3 +1079,74 @@ def test_a_slip_in_a_relatives_email_is_asked_about(app):
 
 def test_our_own_notes_about_prices_stay_off_the_site(app):
     assert "note" in app.s.tiers["drives"] and "note" not in call(app, "GET", "/api/tiers")[1]["drives"]
+
+
+# ---- the formatted key emails ----
+def words(html):
+    """What a reader sees of a formatted email, plus where its links go."""
+    import html as h
+    links = re.findall(r'href="([^"]+)"', html)
+    seen = re.sub(r"<(style|title)>.*?</\1>|<!--.*?-->", "", html, flags=re.S)
+    return " ".join(h.unescape(re.sub(r"<[^>]+>", "", re.sub(r"</(p|h1|h2|td|div)>|<br>", " ", seen))).split()), [h.unescape(x) for x in links]
+
+
+@pytest.mark.parametrize("presale", [False, True])
+@pytest.mark.parametrize("kind", ["welcome", "personal", "given", "added", "invite"])
+def test_formatted_key_emails_say_what_the_plain_text_says(kind, presale):
+    from kinshelf_web import emails
+    s = Settings(site_url="https://k.example", support_email="help@example.com")
+    s.tiers["presale"] = presale
+    personal, fam = s.tiers["tiers"]
+    key, link = "KS1." + "a-_9" * 60 + ".sig", "abc.def"
+    subject, text, html = {"welcome": lambda: emails.welcome(s, fam, key, link), "personal": lambda: emails.welcome(s, personal, key, link),
+                           "given": lambda: emails.given(s, fam, key, link), "added": lambda: emails.purchase_added(s, fam, key, link),
+                           "invite": lambda: emails.invite(s, "o<b>@example.com", key, link)}[kind]()
+    seen, links = words(html)
+    assert key in text and "KS1" not in html                 # the formatted one keeps the key on the keys page
+    assert text.index(key) > text.index("Ask to unlock")     # and in plain text it comes last
+    keys_page, download = f"https://k.example/account.html#link={link}", s.tiers["viewer"]["download_url"]
+    for url in (keys_page, download):
+        assert url in text and url in links
+    flat = " ".join(text.split())
+    facts = ["Please keep this email"] if kind != "invite" else ["It's already paid for", "The key doesn't include any photos"]
+    facts += ["Don't delete from your phone until the photos open on two drives.", "More tools", "Product key",
+              "Ask to unlock", "Approve", "works for 7 days and is only for you"]
+    facts += ["This is a pre-order", "Update and restart"] if presale else ["Windows protected your PC", "Run anyway"]
+    if kind in ("welcome", "personal"):
+        facts += ["2 of your computers", "no account, no password and nothing more to pay", "checked on your own computer"]
+    if kind in ("welcome", "given"):
+        facts += ["4 more keys", "each person gets a key of their own"]
+    if kind in ("welcome", "personal", "added"):
+        facts += ["For a full refund" if presale else "You have 30 days to get a full refund", "help@example.com", SELLER]
+    for fact in facts:
+        assert fact in flat and fact in seen.replace("’", "'").replace("“", '"').replace("”", '"'), fact
+    if kind in ("given", "invite"):
+        assert "refund" not in seen                          # they didn't pay
+    assert "o<b>@" not in html
+
+
+def test_formatted_key_emails_work_in_mail_programs():
+    from kinshelf_web import emails
+    s = Settings(site_url="https://k.example")
+    html = emails.welcome(s, s.tiers["tiers"][1], "KS1.a.b", "l")[2]
+    site = Path(__file__).resolve().parents[1] / "site"
+    pictures = re.findall(r"<img [^>]+>", html)
+    assert len(pictures) == 3
+    for img in pictures:
+        src = re.search(r'src="https://k\.example/([^"]+)"', img)[1]
+        assert (site / src).stat().st_size < 100_000 and re.search(r'alt="[^"]+"', img) and 'width="' in img
+    assert len(html) < 90_000                                # Gmail cuts longer ones off
+    assert not re.search(r"<script|<link|@import|@font-face|display:(flex|grid)", html)
+
+
+def test_a_key_email_goes_out_formatted_and_in_plain_text(monkeypatch):
+    from kinshelf_web import mailer
+    sent, ses = [], mailer.Ses.__new__(mailer.Ses)
+    ses.sender, ses.reply_to = "Shop <hello@example.com>", ""
+    ses.client = type("C", (), {"send_email": lambda self, **kw: sent.append(kw["Content"]["Simple"]["Body"])})()
+    ses.send("a@example.com", "s", "words", "<p>words</p>")
+    ses.send("a@example.com", "s", "words")
+    assert sent[0]["Text"]["Data"] == "words" and sent[0]["Html"]["Data"] == "<p>words</p>" and list(sent[1]) == ["Text"]
+    app = stripe_app()
+    post_event(app, event("checkout.session.completed", paid(start(app))))
+    assert key_from(app, "o@example.com") and "Show my key" in last_mail(app, "o@example.com")["html"]

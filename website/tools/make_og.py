@@ -7,6 +7,7 @@ Writes into site/ (or the folder given as the first argument, with an assets/ fo
   assets/apple-touch-icon.png 180 px, full-bleed (iOS rounds the corners itself)
   assets/icon-512.png         square logo for search engines and app stores
   assets/og.png               1200x630 link preview card
+  assets/email/family-*       the pictures and logo in the emails with a product key (twice the size they're shown at)
 
 Run after a logo change and commit the results:  python website/tools/make_og.py
 Needs Pillow and Playwright with Chromium (set CHROMIUM_PATH to use another Chromium).
@@ -59,6 +60,12 @@ def main() -> None:
     touch.convert("RGB").save(assets / "apple-touch-icon.png", optimize=True)
     i512.save(assets / "icon-512.png", optimize=True)
     og.convert("RGB").save(assets / "og.png", optimize=True)
+    (assets / "email").mkdir(exist_ok=True)
+    logo, hero, sofa = render([("email-family-logo.svg", 620, 112), ("email-family-hero.svg", 1200, 500),
+                               ("email-family-sofa.svg", 1200, 400)])
+    logo.convert("RGB").quantize(128).save(assets / "email" / "family-logo.png", optimize=True)
+    hero.convert("RGB").save(assets / "email" / "family-hero.jpg", quality=84, optimize=True)
+    sofa.convert("RGB").save(assets / "email" / "family-sofa.jpg", quality=84, optimize=True)
     print("wrote", SITE, file=sys.stderr)
 
 

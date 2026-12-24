@@ -183,9 +183,9 @@ def hide_keys(text):
     return re.sub(r"KS1\.\S+", "KS1.(the key)", text)
 
 
-def send(app, to, subject, text):
+def send(app, to, subject, text, html=None):
     try:
-        app.mail.send(to, subject, text)
+        app.mail.send(to, subject, text, html)
     except Exception as e:   # noqa: BLE001 what was saved stays saved, so say how to go on
         raise Stop(f"Saved, but the email to {to} wasn't sent ({type(e).__name__}: {e}).\n"
                    "Run the same command again, or `resend`, to send it.") from None
@@ -216,7 +216,7 @@ def key_mails(app, user):
 
 
 def shown(mails):
-    return [(to, subject, hide_keys(re.sub(r"#link=\S+", "#link=(private link)", text))) for to, subject, text in mails]
+    return [(to, subject, hide_keys(re.sub(r"#link=\S+", "#link=(private link)", text))) for to, subject, text, *_ in mails]
 
 
 def resend(app, what):
