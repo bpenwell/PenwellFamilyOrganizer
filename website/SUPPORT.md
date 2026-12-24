@@ -47,7 +47,14 @@ Run `python website/orders.py resend <email>`. If `find` shows a bounce-looking 
 > No. Your key isn't tied to one drive. On a computer where you've entered your key, a new drive is unlocked already. On another
 > computer, type the email your key was bought with or sent to when the app asks, then click the link we email you and press Approve.
 
-Each key is meant for 2 of that person's computers. The app doesn't count them, and never refuses a third.
+### "It says my key is already used on 2 computers"
+
+> Each key covers 2 of your computers. To move it, type your email in the app on the new one and click the link we email you. The page shows
+> the 2 computers with the days they were used; press **Replace** next to the one you no longer need. If family members need their
+> own, the Family plan has a key for each of them.
+
+A key can move 3 times a year. For a good reason, `python website/orders.py reset-computers <key id>` starts its count again (`find <email>`
+shows the key id). Looking at a drive never counts, only changing something, and nothing locks while a computer is offline.
 
 ### "The app says my key doesn't work"
 

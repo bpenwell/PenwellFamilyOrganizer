@@ -63,7 +63,7 @@ def _pages(table):
 def snapshot(store):
     """Everything, in the shape of the local test site's store.json, so FileStore can open it."""
     if isinstance(store, DynamoStore):
-        out = {"users": {}, "orders": {}, "revoked": [], "ai_usage": {}, "other": []}
+        out = {"users": {}, "orders": {}, "revoked": [], "ai_usage": {}, "seats": {}, "other": []}
         for item in _pages(store.table):
             pk, sk, row = item["pk"], item["sk"], DynamoStore._plain(item)
             kind, _, name = pk.partition("#")
@@ -75,13 +75,16 @@ def snapshot(store):
                 out["revoked"] = row.get("ids", [])
             elif kind == "AIUSE":
                 out["ai_usage"][f"{name} {sk}"] = row.get("n", 0)
+            elif kind == "SEATS":
+                out["seats"][name] = row
             else:
                 out["other"].append({"pk": pk, "sk": sk, **row})
         if store.waitlist_table is not None:
             out["waitlist"] = store.waitlist()
         return out
     return {"users": copy.deepcopy(store.users), "orders": copy.deepcopy(store.orders), "revoked": store.revoked(),
-            "waitlist": store.waitlist(), "ai_usage": dict(store.ai_usage)}
+            "waitlist": store.waitlist(), "ai_usage": dict(store.ai_usage),
+            "seats": copy.deepcopy(store.seats)}
 
 
 def all_orders(data):
@@ -183,9 +186,9 @@ def hide_keys(text):
     return re.sub(r"KS1\.\S+", "KS1.(the key)", text)
 
 
-def send(app, to, subject, text):
+def send(app, to, subject, text, html=None):
     try:
-        app.mail.send(to, subject, text)
+        app.mail.send(to, subject, text, html)
     except Exception as e:   # noqa: BLE001 what was saved stays saved, so say how to go on
         raise Stop(f"Saved, but the email to {to} wasn't sent ({type(e).__name__}: {e}).\n"
                    "Run the same command again, or `resend`, to send it.") from None
@@ -216,7 +219,7 @@ def key_mails(app, user):
 
 
 def shown(mails):
-    return [(to, subject, hide_keys(re.sub(r"#link=\S+", "#link=(private link)", text))) for to, subject, text in mails]
+    return [(to, subject, hide_keys(re.sub(r"#link=\S+", "#link=(private link)", text))) for to, subject, text, *_ in mails]
 
 
 def resend(app, what):
@@ -382,6 +385,16 @@ def revoke_key(app, key_id):
     print("Stopped.")
 
 
+def reset_computers(app, key_id):
+    """A new start for a key: no computers counted, and none taken off this year."""
+    row = app.store.get_seats(key_id)
+    if not row["v"]:
+        raise Stop("No computer has used that key. `find <email>` shows the key ids.")
+    if not app.store.put_seats(key_id, {"v": row["v"], "computers": [], "swaps": []}):
+        raise Stop("A computer used the key at this moment. Run it again.")
+    print(f"{len(row['computers'])} computers taken off key {key_id}. The next ones to use it are counted again.")
+
+
 def shipped(app, order_id, carrier, tracking, serial=""):
     order = get_order(app, order_id, drive=True)
     tracking = "".join(tracking.split())
@@ -540,6 +553,7 @@ def main(argv=None):
     command("resend", "what")
     command("change-email", "old", "new")
     command("revoke-key", "key")
+    command("reset-computers", "key")
     command("shipped", "order", "carrier", "tracking").add_argument("--serial", default="", help="the drive's serial number")
     command("delay", "order", "date")
     # not set_defaults: parser and subcommands share these options, and a subcommand's default would undo --local before it
@@ -568,6 +582,8 @@ def run(a):
         return change_email(open_app(a), a.old, a.new)
     if a.cmd == "revoke-key":
         return revoke_key(open_app(a), a.key.strip())
+    if a.cmd == "reset-computers":
+        return reset_computers(open_app(a), a.key.strip())
     if a.cmd == "shipped":
         return shipped(open_app(a), a.order, a.carrier, a.tracking, a.serial)
     if a.cmd == "delay":
