@@ -110,7 +110,7 @@ def slow_drive(kind: str) -> None:
     def fsync(fd):
         sync(fd)
         p = os.readlink(f"/proc/self/fd/{fd}")
-        busy(0 if p in synced or ".part" not in p and "/wifi/" not in p else os.fstat(fd).st_size)
+        busy(0 if p in synced or "/wifi/" not in p else os.fstat(fd).st_size)
         synced.add(p)
 
     def forget(path):

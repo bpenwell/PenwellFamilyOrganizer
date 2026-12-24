@@ -1956,6 +1956,8 @@ class WifiReceiver:
                         self._sums[key] = (size - left, h)
                     elif later is None:
                         os.fsync(out.fileno())
+                    else:
+                        fd = os.dup(out.fileno())  # written out later. Not opened again: a virus scanner may hold a new file
             except OSError as e:  # the drive
                 if _is_full(e):
                     _rm(part)  # half a file helps nobody on a full drive; the phone still has it
@@ -1970,8 +1972,10 @@ class WifiReceiver:
             def work():
                 failed = None
                 try:
-                    with open(part, "r+b") as f:
-                        os.fsync(f.fileno())
+                    try:
+                        os.fsync(fd)
+                    finally:
+                        os.close(fd)
                     self._save(token, entry, part, h.digest(), modified)
                 except _Reply as e:
                     failed = e
@@ -1987,6 +1991,7 @@ class WifiReceiver:
                 arrived()
             if not self.finishing.put(size, work):
                 handed = False
+                os.close(fd)
                 raise _Reply(503, {"error": "The computer has stopped receiving. Scan the code again to send more."})
             return None
         finally:

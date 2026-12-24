@@ -114,6 +114,11 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     inside a `WifiReceiver`, for iPhone and Android. It sends the original files, so there is no setting to check. A phone that
     opened the phone page is let in; any other waits for `POST /api/phones/wifi/answer`. `apps` holds the phones whose LocalSend answered.
     `_report` feeds `phone_state`, so the progress card, bottom bar and finish screen are the same ones
+  * `finishing.py` what is done with a LocalSend file once it has arrived (write out, read back, place), beside the receiving:
+    LocalSend has a fixed couple of files on their way and waits for each answer, so the answer comes on arrival, and the last
+    files of a batch are answered only once all of it is checked ("Finished" on the phone means it's on the drive). `Finisher` bounds what waits;
+    `Lanes` measures how many checks at once suit the drive. The phone page measures how many it sends at once (`steer`).
+    `tools/bench_phone_import.py` times an import over a made-up Wi-Fi and drive
   * `originals.py` for the browser fallback: did the iPhone send originals or the picker's smaller copies? Judged from the file (JPG/H.264 signed by an
     iPhone that saves HEIC/HEVC); the phone page asks (`looks` route) before sending and holds the batch (phase `held`), always with
     "Send these anyway" (Most Compatible cameras save JPG). Never put `image/heic` in the iPhone `accept` list (Safari converts JPGs)
