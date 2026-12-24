@@ -160,8 +160,8 @@ is `infra/DEPLOY-SETUP.md`. Left to do:
 
 1. ~~AWS access~~: done, `main` deploys by itself.
 2. ~~Domain~~: done, `handdowndrive.com` with its certificate and email records.
-3. **SES production access** (SES › Account dashboard), else key emails only reach verified addresses.
-4. **Live Stripe keys**: `python3 infra/deploy.py stripe` (it makes the live products and webhook too).
+3. ~~SES production access~~: done, key emails reach every address.
+4. ~~Live Stripe keys~~: done, with the live products and webhook (`python3 infra/deploy.py stripe` replaces them).
 5. **Stripe account**: its business details must say InstantlyAnalyze LLC (tax id and bank account of the company), like the terms. It is still called "KinShelf" (Settings › Business details and
    Public details), which shows on the checkout page and receipts.
 6. ~~Budget alarm~~: done, from the `ALERT_EMAIL` repository variable. The same address gets the site's alarms and bounced emails,
