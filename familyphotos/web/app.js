@@ -799,46 +799,47 @@ const SPEED_PRESETS = [
   ['fast', 'Fast', 100, 70, 'Tasks finish sooner. Best when nobody else needs the computer.'],
 ];
 const gbText = (b) => `${(b / 1024 ** 3).toFixed(1)} GB`;
-function sparkline(canvas, values, limit) {
-  const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth || 160, hgt = canvas.clientHeight || 34;
-  if (canvas.width !== w * dpr) { canvas.width = w * dpr; canvas.height = hgt * dpr; }
+const USAGE_POINTS = 60;  // two minutes of readings, one every 2 seconds (jobs.USAGE_POINTS)
+// the last two minutes, always drawn from 0 to 100% of this computer; a limit is a dashed line
+function usageGraph(canvas, values, limit) {
+  const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth || 200, hgt = canvas.clientHeight || 90;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(hgt * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(hgt * dpr); }
   const g = canvas.getContext('2d');
   if (!g) return;
-  const css = getComputedStyle(canvas);
+  const css = getComputedStyle(canvas), left = 34, right = w - 1, top = 7, bottom = hgt - 7;
+  const muted = css.getPropertyValue('--muted') || '#888', accent = css.getPropertyValue('--accent') || '#2f6f5e';
+  const y = (v) => bottom - (Math.max(0, Math.min(100, v)) / 100) * (bottom - top);
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, w, hgt);
-  const y = (v) => hgt - 2 - (Math.min(100, v) / 100) * (hgt - 4);
-  if (limit < 100) {  // the limit, as a dashed line
-    g.strokeStyle = css.getPropertyValue('--muted') || '#888'; g.setLineDash([3, 3]); g.lineWidth = 1;
-    g.beginPath(); g.moveTo(0, y(limit)); g.lineTo(w, y(limit)); g.stroke(); g.setLineDash([]);
+  g.font = `11px ${css.fontFamily}`; g.textAlign = 'right'; g.textBaseline = 'middle'; g.lineWidth = 1;
+  for (const v of [0, 50, 100]) {
+    g.fillStyle = muted; g.fillText(`${v}%`, left - 5, y(v));
+    g.strokeStyle = css.getPropertyValue('--line') || '#ddd'; g.beginPath(); g.moveTo(left, y(v)); g.lineTo(right, y(v)); g.stroke();
   }
-  const pts = values.filter((v) => v != null);
-  if (pts.length < 2) return;
-  const step = w / (USAGE_POINTS - 1), x0 = w - (pts.length - 1) * step;
-  g.beginPath();
-  pts.forEach((v, i) => (i ? g.lineTo(x0 + i * step, y(v)) : g.moveTo(x0, y(v))));
-  g.strokeStyle = css.getPropertyValue('--accent') || '#2f6f5e'; g.lineWidth = 1.5; g.stroke();
-  g.lineTo(x0 + (pts.length - 1) * step, hgt); g.lineTo(x0, hgt); g.closePath();
-  g.globalAlpha = 0.12; g.fillStyle = g.strokeStyle; g.fill(); g.globalAlpha = 1;
+  if (limit < 100) {
+    g.strokeStyle = muted; g.setLineDash([4, 3]);
+    g.beginPath(); g.moveTo(left, y(limit)); g.lineTo(right, y(limit)); g.stroke(); g.setLineDash([]);
+  }
+  const pts = values.filter((v) => v != null).slice(-USAGE_POINTS);
+  const step = (right - left) / (USAGE_POINTS - 1), x0 = right - (pts.length - 1) * step;
+  if (pts.length > 1) {
+    g.beginPath();
+    pts.forEach((v, i) => (i ? g.lineTo(x0 + i * step, y(v)) : g.moveTo(x0, y(v))));
+    g.strokeStyle = accent; g.lineWidth = 1.5; g.stroke();
+    g.lineTo(right, bottom); g.lineTo(x0, bottom); g.closePath();
+    g.globalAlpha = 0.15; g.fillStyle = accent; g.fill(); g.globalAlpha = 1;
+  }
 }
-const USAGE_POINTS = 60;  // two minutes of readings, one every 2 seconds (jobs.USAGE_POINTS)
 function usageMeter(name) {
-  const big = h('b', { class: 'meter-now' }, '…'), of = h('span', { class: 'small muted' }, '');
-  const fill = h('i', {}), mark = h('span', { class: 'meter-limit', title: 'Limit' });
-  const canvas = h('canvas', { class: 'spark', 'aria-hidden': 'true' });
-  const foot = h('div', { class: 'small muted' }, '');
+  const now = h('b', { class: 'meter-now' }, '…');
+  const canvas = h('canvas', { class: 'usage-graph', 'aria-hidden': 'true' });
   const el = h('div', { class: 'meter', role: 'group', 'aria-label': name },
-    h('div', { class: 'meter-head' }, h('span', {}, name), h('span', {}, big, ' ', of)),
-    h('div', { class: 'bar meter-bar' }, fill, mark), canvas, foot);
-  // hist: recent readings (% of the computer used by Hand-Down Drive), now: the latest; limit: % allowed
-  el.update = (hist, now, limit, [bigText, ofText, footText]) => {
-    big.textContent = bigText; of.textContent = ofText; foot.textContent = footText || '';
-    const share = now == null ? 0 : limit >= 100 ? now : Math.min(100, (now / limit) * 100);
-    fill.style.width = `${limit >= 100 ? Math.min(100, now || 0) : share}%`;
-    mark.hidden = limit >= 100;
-    el.classList.toggle('at-limit', limit < 100 && now != null && now >= limit * 0.9);
-    el.setAttribute('aria-label', `${name}: ${bigText} ${ofText}`);
-    sparkline(canvas, hist, limit);
+    h('div', { class: 'meter-head' }, h('span', {}, name), now), canvas);
+  // hist: recent readings (% of this computer that Hand-Down Drive uses); limit: % allowed (100: none)
+  el.update = (hist, limit, text) => {
+    now.textContent = text;
+    el.setAttribute('aria-label', `${name}: ${text}${limit < 100 ? `, limit ${limit}%` : ''}`);
+    usageGraph(canvas, hist, limit);
   };
   return el;
 }
@@ -857,7 +858,7 @@ function buildActivity(box) {
     presetNote: h('div', { class: 'small muted' }), tasks: h('div', { class: 'tasks' }), st: null };
   const apply = async (cpu, mem, name) => {
     await Promise.all([api('/api/jobs/limit', { limit: cpu }), api('/api/jobs/mem-limit', { limit: mem })]);
-    toast(`${name}: Hand-Down Drive may use ${cpu >= 100 ? 'the computer\'s full speed' : `${cpu}% of the processor`} and ${mem >= 100 ? 'all the memory it needs' : `${mem}% of the memory`}.`);
+    toast(`Speed set to ${name}.`);
     jobsPanel(box);
   };
   ui.presetButtons = SPEED_PRESETS.map(([key, name, cpu, mem, note]) => {
@@ -866,9 +867,9 @@ function buildActivity(box) {
     return b;
   });
   add(ui.presets, ui.presetButtons);
-  const pctText = (v) => (v >= 100 ? 'No limit' : `${v}%`);
+  const pctText = (v) => `${v}%`;
   ui.cpuSlider = limitSlider('Processor', 50, pctText, '/api/jobs/limit', (v) => { toast(v >= 100 ? 'Hand-Down Drive can use the whole processor.' : `Hand-Down Drive now uses at most ${v}% of the processor.`); jobsPanel(box); });
-  ui.memSlider = limitSlider('Memory', 40, (v) => (v >= 100 ? 'No limit' : ui.st && ui.st.memory.total ? `${v}% (${gbText(ui.st.memory.total * v / 100)})` : `${v}%`),
+  ui.memSlider = limitSlider('Memory', 40, (v) => (ui.st && ui.st.memory.total ? `${v}% (${gbText(ui.st.memory.total * v / 100)})` : `${v}%`),
     '/api/jobs/mem-limit', (v) => { toast(v >= 100 ? 'Hand-Down Drive can use all the memory it needs.' : `Hand-Down Drive now slows down above ${v}% of this computer's memory.`); jobsPanel(box); });
   ui.custom = h('details', { class: 'fine-tune' }, h('summary', {}, 'Set your own limits'), ui.cpuSlider, ui.memSlider);
   ui.allBtn = h('div', { class: 'row', style: { margin: '6px 0' } });
@@ -894,15 +895,11 @@ async function jobsPanel(box) {
   ui.st = st;
   const refresh = () => jobsPanel(box);
   const live = st.jobs.filter((j) => ['working', 'paused', 'waiting', 'stopping'].includes(j.state));
-  const working = live.filter((j) => j.state === 'working');
   const mem = st.memory || {};
-  // what is happening, in one line
-  const [cls, text] = st.slowdown ? ['warn', st.slowdown]
-    : working.length ? ['ok', `Working on ${working.length === 1 ? working[0].label.toLowerCase() : `${working.length} tasks`}, within the limits below.`]
-    : live.length ? ['idle', live.every((j) => j.state === 'paused') ? 'Everything is paused.' : 'Waiting to carry on.']
-    : ['idle', 'Nothing is running. The app is resting.'];
-  ui.status.className = 'activity-status ' + cls;
-  ui.status.textContent = text;
+  // only said when something is going slower than it could; the tasks below say the rest
+  ui.status.hidden = !st.slowdown;
+  ui.status.className = 'activity-status warn';
+  ui.status.textContent = st.slowdown || '';
   // another copy of the app saving to the same catalog (often one left behind by an update)
   const copies = st.other_copies || [];
   if (!box._copies) { box._copies = h('div'); box.prepend(box._copies); }
@@ -915,14 +912,8 @@ async function jobsPanel(box) {
     } }, copies.length === 1 ? 'Close the other copy' : 'Close the other copies')) : null);
   // live usage against the limits
   const hist = st.history || { cpu: [], memory: [] };
-  ui.cpu.update(hist.cpu.concat(st.cpu_pct), st.cpu_pct, st.limit, [st.cpu_pct == null ? '…' : `${Math.round(st.cpu_pct)}%`,
-    st.limit >= 100 ? 'of the processor (no limit)' : `of ${st.limit}% allowed`,
-    st.whole_app ? '' : 'The limit applies to long tasks.']);
-  if (mem.total) {
-    const allowed = mem.total * mem.limit / 100;
-    ui.mem.update(hist.memory.concat(mem.app_pct), mem.app_pct, mem.limit, [gbText(mem.app_bytes),
-      mem.limit >= 100 ? `of ${gbText(mem.total)} (no limit)` : `of ${gbText(allowed)} allowed`]);
-  }
+  ui.cpu.update(hist.cpu.concat(st.cpu_pct), st.limit, st.cpu_pct == null ? '…' : `${Math.round(st.cpu_pct)}%`);
+  if (mem.total) ui.mem.update(hist.memory.concat(mem.app_pct), mem.limit, `${gbText(mem.app_bytes)} of ${gbText(mem.total)}`);
   ui.mem.hidden = !mem.total || !mem.app_bytes;  // not known: no meter, rather than "0.0 GB"
   // presets and sliders
   const preset = SPEED_PRESETS.find(([, , c, m]) => c === st.limit && m === mem.limit);
