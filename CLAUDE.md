@@ -74,7 +74,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     offered in one line only while it is plugged in.
     Every file is written into its month folder as it arrives and read back whole first (`check_saved`); sorting is only suggested. "Already here" needs the
     file on the drive (`Known.came_before`); ones deleted in the app are `removed`: left out, never called here.
-    What's new (`classify`: per-phone ledger `phone_imports`, then `Known`: library incl. archived, HEICs a cable turned into JPGs (`_is_cable_copy`), photos deleted for good via
+    What's new (`classify`: per-phone ledger `phone_imports`, then `Known`: library incl. archived, HEICs a cable turned into JPGs (`_cable_copy`), photos deleted for good via
     `lineage.origins`, hidden photos only while unlocked; name + size confirmed by `quick_hash`), `Importer` job for cards (staging folder
     `<dest>/.kinshelf-incoming`, `Placer` files into `<dest>/<phone>/<YYYY-MM>/`, never overwrites, Live Photo pairs and
     .AAE together, then scans the new folders), `WifiReceiver` (second server on the LAN address, on while the page is
