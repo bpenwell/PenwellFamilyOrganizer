@@ -34,20 +34,20 @@ def library(root, name, engine=None):
 
 @pytest.fixture()
 def two(tmp_path, monkeypatch):
-    """Ben's drive, with everyone named, and Dad's: the same photos in other folders, scanned, faces found, nobody named."""
+    """Mia's drive, with everyone named, and Dad's: the same photos in other folders, scanned, faces found, nobody named."""
     monkeypatch.setenv("FAMILYPHOTOS_DATA", str(tmp_path / "computer"))
-    a = sample_drive.build(str(tmp_path / "ben"))
+    a = sample_drive.build(str(tmp_path / "mia"))
     b = str(tmp_path / "dad")
     shutil.copytree(os.path.join(a, "Pictures"), os.path.join(b, "Dads stuff"))
-    ben, dad = library(a, "Ben", FakeEngine()), library(b, "Dad", Elsewhere())
-    for x in (ben, dad):  # nobody is known from the files themselves in these tests
+    mia, dad = library(a, "Mia", FakeEngine()), library(b, "Dad", Elsewhere())
+    for x in (mia, dad):  # nobody is known from the files themselves in these tests
         x.conn().execute("DELETE FROM tags WHERE grp='People'")
         x.conn().execute("DELETE FROM people")
         x.conn().execute("UPDATE faces SET person=NULL, person_source=NULL")
         x.conn().commit()
-    name(ben, "DSC0002.jpg", 0, "Alex")
-    name(ben, "IMG_20090704_153012.jpg", 0, "Sam")
-    return ben, dad
+    name(mia, "DSC0002.jpg", 0, "Alex")
+    name(mia, "IMG_20090704_153012.jpg", 0, "Sam")
+    return mia, dad
 
 
 def path_of(lib, filename):
@@ -83,9 +83,9 @@ def state(lib):
     }
 
 
-def through_a_copy(ben, dad, answers=None, stop_after=None):
+def through_a_copy(mia, dad, answers=None, stop_after=None):
     """The way the app does it: the other drive read through a copy, as a job."""
-    look = merge.Look(dad, {"volume_id": "ben", "root": ben.drive_root, "library": ben.lib_dir, "label": "Ben's drive"}).start()
+    look = merge.Look(dad, {"volume_id": "mia", "root": mia.drive_root, "library": mia.lib_dir, "label": "Mia's drive"}).start()
     merge.wait(look)
     assert look.state == "ready", look.error
     job = merge.Merger(dad, look, answers)
@@ -105,60 +105,60 @@ def through_a_copy(ben, dad, answers=None, stop_after=None):
 
 
 def test_names_and_faces_arrive_and_stay(two):
-    ben, dad = two
-    look, job = through_a_copy(ben, dad)
+    mia, dad = two
+    look, job = through_a_copy(mia, dad)
     assert job.status()["state"] == "done" and job.result["faces"] >= 2
     for who in ("Alex", "Sam"):
-        assert tagged(dad, who) == tagged(ben, who) != []
+        assert tagged(dad, who) == tagged(mia, who) != []
     faces.match_all(dad)  # the face check that used to take the names off again
-    assert tagged(dad, "Sam") == tagged(ben, "Sam")
-    # and they're used here: a face only Dad's drive has is recognized from Ben's naming
+    assert tagged(dad, "Sam") == tagged(mia, "Sam")
+    # and they're used here: a face only Dad's drive has is recognized from Mia's naming
     assert dad.conn().execute("SELECT COUNT(*) FROM faces WHERE person='Alex' AND person_source='user'").fetchone()[0]
 
 
 def test_nothing_on_the_other_drive_changes(two):
-    ben, dad = two
-    ben.close()
+    mia, dad = two
+    mia.close()
     from familyphotos.thumbcache import _store
 
-    _store(os.path.join(ben.lib_dir, "faces.sqlite")).close_thread()
-    before = files(ben.drive_root)
+    _store(os.path.join(mia.lib_dir, "faces.sqlite")).close_thread()
+    before = files(mia.drive_root)
     photos = {p: v for p, v in files(dad.drive_root).items() if "_PhotoLibrary" not in p}
-    through_a_copy(ben, dad)
-    assert files(ben.drive_root) == before
+    through_a_copy(mia, dad)
+    assert files(mia.drive_root) == before
     assert {p: v for p, v in files(dad.drive_root).items() if "_PhotoLibrary" not in p} == photos
     assert not os.path.isdir(merge._work_dir()) or not os.listdir(merge._work_dir())  # no copy of the names stays on the computer
 
 
 def test_a_drive_not_checked_for_faces_gets_them_without_looking_again(two, tmp_path):
-    ben, _ = two
+    mia, _ = two
     root = str(tmp_path / "sister")
-    shutil.copytree(os.path.join(ben.drive_root, "Pictures"), os.path.join(root, "Old PC"))
+    shutil.copytree(os.path.join(mia.drive_root, "Pictures"), os.path.join(root, "Old PC"))
     sis = library(root, "Sister")
-    through_a_copy(ben, sis, {"Alex": {"as": "same"}})  # one photo there already says Alex in its own file
-    assert tagged(sis, "Sam") == tagged(ben, "Sam")
+    through_a_copy(mia, sis, {"Alex": {"as": "same"}})  # one photo there already says Alex in its own file
+    assert tagged(sis, "Sam") == tagged(mia, "Sam")
     f = sis.conn().execute("SELECT id FROM faces WHERE person='Sam'").fetchone()[0]
     assert faces.crop_store(sis).get(str(f))  # the little pictures came along
     job, engine = run_faces(sis)
-    assert engine.calls == 0 and tagged(sis, "Sam") == tagged(ben, "Sam")
+    assert engine.calls == 0 and tagged(sis, "Sam") == tagged(mia, "Sam")
 
 
 def test_what_was_set_here_wins(two):
-    ben, dad = two
-    p = pid(ben, "DSC0003.jpg")
+    mia, dad = two
+    p = pid(mia, "DSC0003.jpg")
     q = pid(dad, "DSC0003.jpg")
-    ben.set_tag(p, "Places", "USA/Maine", "user")
-    ben.set_tag(p, "Things", "canoe", "user")
-    ben.conn().execute("UPDATE photos SET taken_at='1990-01-01T00:00:00', date_source='user' WHERE id=?", (p,))
-    ben.conn().commit()
+    mia.set_tag(p, "Places", "USA/Maine", "user")
+    mia.set_tag(p, "Things", "canoe", "user")
+    mia.conn().execute("UPDATE photos SET taken_at='1990-01-01T00:00:00', date_source='user' WHERE id=?", (p,))
+    mia.conn().commit()
     dad.set_tag(q, "Things", "canoe", "user", status="rejected")
     dad.conn().execute("UPDATE photos SET taken_at='1985-05-05T00:00:00', date_source='user' WHERE id=?", (q,))
     dad.conn().commit()
-    # Dad says the face Ben calls Sam is Robert, and that another one isn't Alex
+    # Dad says the face Mia calls Sam is Robert, and that another one isn't Alex
     name(dad, "IMG_20090704_153012.jpg", 0, "Robert")
     not_alex = face_ids(dad, path_of(dad, "DSC0002.jpg"), 0)
     faces.not_person(dad, [not_alex], "Alex")
-    _, job = through_a_copy(ben, dad, {"Sam": {"as": "new"}})
+    _, job = through_a_copy(mia, dad, {"Sam": {"as": "new"}})
     c = dad.conn()
     assert c.execute("SELECT taken_at FROM photos WHERE id=?", (q,)).fetchone()[0].startswith("1985")
     tags = {(t["name"], t["status"]) for t in dad.photo_tags(q)}
@@ -168,79 +168,79 @@ def test_what_was_set_here_wins(two):
     assert job.result["kept"] >= 3
 
 
-def plan_of(ben, dad):
+def plan_of(mia, dad):
     from familyphotos import lineage, transcribe
 
     for fn in (lineage.ensure_schema, transcribe.ensure_schema):
-        fn(ben.conn())
-    pairs, _ = merge.match_photos(ben.conn(), dad.conn())
-    return {e["name"]: e for e in merge.people_plan(ben, dad, pairs)}
+        fn(mia.conn())
+    pairs, _ = merge.match_photos(mia.conn(), dad.conn())
+    return {e["name"]: e for e in merge.people_plan(mia, dad, pairs)}
 
 
 def test_the_same_name_is_not_enough(two):
-    """Ben's "Dad" is not Dad's "Dad"."""
-    ben, dad = two
-    name(ben, "old print.png", 0, "Dad")      # one face
+    """Mia's "Dad" is not Dad's "Dad"."""
+    mia, dad = two
+    name(mia, "old print.png", 0, "Dad")      # one face
     name(dad, "DSC0003.jpg", 1, "Dad")        # quite another
-    e = plan_of(ben, dad)["Dad"]
+    e = plan_of(mia, dad)["Dad"]
     assert e["kind"] == "ask" and e["here"] == "Dad" and e["why"]
-    assert plan_of(ben, dad)["Alex"]["kind"] == "new"
+    assert plan_of(mia, dad)["Alex"]["kind"] == "new"
     with pytest.raises(merge.CantMerge):
-        merge.merge_library(ben, dad)
+        merge.merge_library(mia, dad)
     assert not tagged(dad, "Alex")  # nothing was started
     before = tagged(dad, "Dad")
-    merge.merge_library(ben, dad, {"Dad": {"as": "new"}}, label="Ben's drive")
-    assert tagged(dad, "Dad") == before and tagged(dad, "Dad (Ben's drive)") == ["old print.png"]
+    merge.merge_library(mia, dad, {"Dad": {"as": "new"}}, label="Mia's drive")
+    assert tagged(dad, "Dad") == before and tagged(dad, "Dad (Mia's drive)") == ["old print.png"]
     # the next time that is remembered
-    merge.merge_library(ben, dad)
-    assert tagged(dad, "Dad (Ben's drive)") == ["old print.png"]
+    merge.merge_library(mia, dad)
+    assert tagged(dad, "Dad (Mia's drive)") == ["old print.png"]
 
 
 def test_the_same_person_is_seen_from_the_faces(two):
-    ben, dad = two
+    mia, dad = two
     name(dad, "DSC0004.jpg", 0, "alex")   # the same person, on another photo
-    e = plan_of(ben, dad)["Alex"]
+    e = plan_of(mia, dad)["Alex"]
     assert (e["kind"], e["here"]) == ("same", "alex")
-    name(dad, "DSC0003.jpg", 0, "Samuel")  # Ben's Sam
-    e = plan_of(ben, dad)["Sam"]
+    name(dad, "DSC0003.jpg", 0, "Samuel")  # Mia's Sam
+    e = plan_of(mia, dad)["Sam"]
     assert (e["kind"], e["here"]) == ("ask", "Samuel")
-    merge.merge_library(ben, dad, {"Sam": {"as": "same"}})
-    assert people.find(dad, "Sam") is None and tagged(dad, "Samuel") == tagged(ben, "Sam")
+    merge.merge_library(mia, dad, {"Sam": {"as": "same"}})
+    assert people.find(dad, "Sam") is None and tagged(dad, "Samuel") == tagged(mia, "Sam")
     assert people.details(dad, "Samuel")["aliases"] == "Sam"  # still found by it
 
 
 def test_different_birth_dates_are_asked_about(two):
-    ben, dad = two
+    mia, dad = two
     name(dad, "DSC0002.jpg", 0, "Alex")
-    ben.set_person("Alex", "2002-05-01", None)
+    mia.set_person("Alex", "2002-05-01", None)
     dad.set_person("Alex", "1950", None)
-    assert plan_of(ben, dad)["Alex"]["kind"] == "ask"
+    assert plan_of(mia, dad)["Alex"]["kind"] == "ask"
 
 
 def test_left_out(two):
-    ben, dad = two
-    merge.merge_library(ben, dad, {"Sam": {"as": "skip"}})
+    mia, dad = two
+    merge.merge_library(mia, dad, {"Sam": {"as": "skip"}})
     assert people.find(dad, "Sam") is None and tagged(dad, "Alex")
 
 
-def rich(ben, dad):
+def rich(mia, dad):
     """Something of every kind to bring over, and work of Dad's own."""
-    c = ben.conn()
-    p = pid(ben, "DSC0002.jpg")
-    ben.set_tag(p, "Activities", "swimming", "user")
-    ben.set_person("Alex", "2002-05-01", "Al")
-    people.save_details(ben, "Alex", {"relation": "my son", "location": "Fargo"}, [{"other": "Sam", "kind": "sibling"}])
-    ben.save_story("photo", path_of(ben, "DSC0002.jpg"), "We swam to the raft.")
-    ben.save_story("person", "Alex", "Loved the water.")
+    c = mia.conn()
+    p = pid(mia, "DSC0002.jpg")
+    mia.set_tag(p, "Activities", "swimming", "user")
+    mia.set_person("Alex", "2002-05-01", "Al")
+    people.save_details(mia, "Alex", {"relation": "my son", "location": "Lake"}, [{"other": "Sam", "kind": "sibling"}])
+    mia.save_story("photo", path_of(mia, "DSC0002.jpg"), "We swam to the raft.")
+    mia.save_story("person", "Alex", "Loved the water.")
     e = c.execute("SELECT event_id FROM photos WHERE id=?", (p,)).fetchone()[0]
     c.execute("UPDATE events SET name='Lake week', status='confirmed', source='user' WHERE id=?", (e,))
-    ben.save_story("event", str(e), "It rained once.")
-    s = pid(ben, "scan0001.jpg")
-    prev = datefix.before(ben, [s])
+    mia.save_story("event", str(e), "It rained once.")
+    s = pid(mia, "scan0001.jpg")
+    prev = datefix.before(mia, [s])
     c.execute("UPDATE photos SET taken_at='1985-06-01T12:00:00', date_source='user', priority=1 WHERE id=?", (s,))
-    datefix.remember(ben, [s], prev)
+    datefix.remember(mia, [s], prev)
     c.commit()
-    faces.ignore(ben, [face_ids(ben, path_of(ben, "old print.png"), 0)])
+    faces.ignore(mia, [face_ids(mia, path_of(mia, "old print.png"), 0)])
     v = c.execute("SELECT id FROM photos WHERE kind='video'").fetchone()
     if v:
         c.execute("INSERT INTO transcript_segments VALUES (?,0,900,'Blow out the candles')", (v[0],))
@@ -253,9 +253,9 @@ def rich(ben, dad):
 
 
 def test_everything_else_comes_too(two):
-    ben, dad = two
-    rich(ben, dad)
-    _, job = through_a_copy(ben, dad)
+    mia, dad = two
+    rich(mia, dad)
+    _, job = through_a_copy(mia, dad)
     c = dad.conn()
     p = pid(dad, "DSC0002.jpg")
     ev = c.execute("SELECT * FROM events WHERE id=(SELECT event_id FROM photos WHERE id=?)", (p,)).fetchone()
@@ -265,7 +265,7 @@ def test_everything_else_comes_too(two):
     assert (s["taken_at"], s["date_source"], s["priority"]) == ("1985-06-01T12:00:00", "user", 1)
     assert c.execute("SELECT 1 FROM date_fixes WHERE photo_id=?", (s["id"],)).fetchone()
     d = people.details(dad, "Alex")
-    assert (d["birth_date"], d["location"], d["relation"]) == ("2002-05-01", "Fargo", None)  # "my son" is only true on Ben's
+    assert (d["birth_date"], d["location"], d["relation"]) == ("2002-05-01", "Lake", None)  # "my son" is only true on Mia's
     assert [(x["other"], x["kind"]) for x in d["links"]] == [("Sam", "sibling")]
     assert tagged(dad, "Jo") and "tent" in {t["name"] for t in dad.photo_tags(pid(dad, "DSC0004.jpg"))}
     # the folder it was in there is known here
@@ -273,15 +273,15 @@ def test_everything_else_comes_too(two):
                      (p, "%/Pictures/2005 Lake Trip/DSC0002.jpg")).fetchone()[0] == 1
     # a second time there is nothing left to bring
     once = state(dad)
-    _, again = through_a_copy(ben, dad)
+    _, again = through_a_copy(mia, dad)
     assert state(dad) == once and not again.result["tags"] and not again.result["faces"] and len(merge.runs(dad)) == 1
 
 
 def test_undo_puts_everything_back(two):
-    ben, dad = two
-    rich(ben, dad)
+    mia, dad = two
+    rich(mia, dad)
     before = state(dad)
-    _, job = through_a_copy(ben, dad)
+    _, job = through_a_copy(mia, dad)
     assert state(dad) != before
     r = merge.undo(dad, job.run)
     assert r["whole"] and not r["kept"]
@@ -291,28 +291,28 @@ def test_undo_puts_everything_back(two):
 
 @pytest.mark.parametrize("n", [1, 4, 7])
 def test_stopped_halfway_it_can_be_undone_or_finished(two, n):
-    ben, dad = two
-    rich(ben, dad)
+    mia, dad = two
+    rich(mia, dad)
     before = state(dad)
-    _, job = through_a_copy(ben, dad, stop_after=n)
+    _, job = through_a_copy(mia, dad, stop_after=n)
     assert job.status()["state"] == "stopped" and merge.runs(dad)[0]["state"] == "stopped"
     merge.undo(dad, job.run)
     assert state(dad) == before
-    through_a_copy(ben, dad, stop_after=n)
-    through_a_copy(ben, dad)
+    through_a_copy(mia, dad, stop_after=n)
+    through_a_copy(mia, dad)
     whole = state(dad)
     for r in merge.runs(dad):
         merge.undo(dad, r["run"])
     assert state(dad) == before
-    through_a_copy(ben, dad)
+    through_a_copy(mia, dad)
     now_ = state(dad)
     assert now_ == whole
 
 
 def test_cut_off_at_any_step_it_can_be_undone(two, monkeypatch):
     """The drive is pulled out or the power goes in the middle of a photo: that photo's changes and their undo are both gone or both there."""
-    ben, dad = two
-    rich(ben, dad)
+    mia, dad = two
+    rich(mia, dad)
     before = state(dad)
     real = merge._Writer.undo
     for at in range(1, 40, 3):
@@ -326,7 +326,7 @@ def test_cut_off_at_any_step_it_can_be_undone(two, monkeypatch):
 
         monkeypatch.setattr(merge._Writer, "undo", undo)
         try:
-            merge.merge_library(ben, dad)
+            merge.merge_library(mia, dad)
         except OSError:
             pass
         monkeypatch.setattr(merge._Writer, "undo", real)
@@ -336,8 +336,8 @@ def test_cut_off_at_any_step_it_can_be_undone(two, monkeypatch):
 
 
 def test_undo_keeps_what_was_done_since(two):
-    ben, dad = two
-    _, job = through_a_copy(ben, dad)
+    mia, dad = two
+    _, job = through_a_copy(mia, dad)
     sam = face_ids(dad, path_of(dad, "IMG_20090704_153012.jpg"), 0)
     faces.name_faces(dad, [sam], "Samantha")
     dad.save_story("person", "Samantha", "Mine.")
@@ -349,15 +349,15 @@ def test_undo_keeps_what_was_done_since(two):
 
 
 def test_a_cropped_photo_names_the_whole_one(two):
-    """Ben cropped his: it's another file now. The names go to Dad's whole photo, the places of the faces don't."""
+    """Mia cropped theirs: it's another file now. The names go to Dad's whole photo, the places of the faces don't."""
     from familyphotos import crop
 
-    ben, dad = two
-    p = pid(ben, "DSC0002.jpg")
-    crop.apply(ben, p, [0, 0, 0.8, 0.8])
-    assert ben.conn().execute("SELECT quick_hash FROM photos WHERE id=?", (p,)).fetchone()[0] != \
+    mia, dad = two
+    p = pid(mia, "DSC0002.jpg")
+    crop.apply(mia, p, [0, 0, 0.8, 0.8])
+    assert mia.conn().execute("SELECT quick_hash FROM photos WHERE id=?", (p,)).fetchone()[0] != \
         dad.conn().execute("SELECT quick_hash FROM photos WHERE id=?", (pid(dad, "DSC0002.jpg"),)).fetchone()[0]
-    _, job = through_a_copy(ben, dad)
+    _, job = through_a_copy(mia, dad)
     assert job.result["only_there"] >= 1
     assert "DSC0002.jpg" in tagged(dad, "Alex")
 
@@ -365,8 +365,8 @@ def test_a_cropped_photo_names_the_whole_one(two):
 def test_a_hidden_photo_leaves_nothing_in_the_undo_list(two):
     from familyphotos import vault
 
-    ben, dad = two
-    through_a_copy(ben, dad)
+    mia, dad = two
+    through_a_copy(mia, dad)
     p = pid(dad, "DSC0002.jpg")
     c = dad.conn()
     assert c.execute("SELECT COUNT(*) FROM merge_undo WHERE photo_id=?", (p,)).fetchone()[0]

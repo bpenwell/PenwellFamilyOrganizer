@@ -16,20 +16,20 @@ def test_names_come_from_another_drive(page, env, tmp_path, monkeypatch):  # noq
     from familyphotos import server as srv_mod
 
     shots = os.environ.get("MERGE_SHOT_DIR", str(tmp_path))
-    root = str(tmp_path / "bens")
+    root = str(tmp_path / "mias")
     shutil.copytree(os.path.join(env, "Pictures"), os.path.join(root, "Pictures"))
     monkeypatch.setenv("FAMILYPHOTOS_ROOTS", os.pathsep.join([env, root]))
     d = next(x for x in drives.list_drives() if x["root"] == os.path.abspath(root))
-    ben = Library.create(root, os.path.join(root, drives.LIB_DIR), "Ben's photos", d["volume_id"], "drive")
-    scan(ben)
-    run_faces(ben, FakeEngine())
-    name(ben, "IMG_20090704_153012.jpg", 0, "Sam")
-    name(ben, "old print.png", 0, "Dad")
+    mia = Library.create(root, os.path.join(root, drives.LIB_DIR), "Mia's photos", d["volume_id"], "drive")
+    scan(mia)
+    run_faces(mia, FakeEngine())
+    name(mia, "IMG_20090704_153012.jpg", 0, "Sam")
+    name(mia, "old print.png", 0, "Dad")
     lib = Library(srv_mod.STATE.lib.drive_root, srv_mod.STATE.lib.lib_dir)
     run_faces(lib, FakeEngine())
     name(lib, "DSC0003.jpg", 1, "Dad")
     mine = tagged(lib, "Dad")
-    ben.close()
+    mia.close()
 
     page.click(".tool-card[data-tool=merge]")
     page.wait_for_selector(".merge-drive")
@@ -46,7 +46,7 @@ def test_names_come_from_another_drive(page, env, tmp_path, monkeypatch):  # noq
     page.click(".merge-go")
     page.wait_for_selector(".merge-done", timeout=30000)
     page.screenshot(path=shots + "/3-done.png", full_page=True)
-    assert tagged(lib, "Sam") == tagged(ben, "Sam") and tagged(lib, "Grandpa Joe") == ["old print.png"] and tagged(lib, "Dad") == mine
+    assert tagged(lib, "Sam") == tagged(mia, "Sam") and tagged(lib, "Grandpa Joe") == ["old print.png"] and tagged(lib, "Dad") == mine
     page.click(".merge-undo")
     page.click(".modal button.primary")
     page.wait_for_selector("text=Your library is as it was before", timeout=30000)
@@ -60,27 +60,27 @@ def test_folders_at_any_depth_come_in_and_their_names_follow(page, env, tmp_path
     from familyphotos import server as srv_mod
 
     shots = os.environ.get("MERGE_SHOT_DIR", str(tmp_path))
-    root = str(tmp_path / "bens")
-    for rel, color, day in (("Photos/Trips/Fargo/one.jpg", (10, 20, 200), "2014:06:02"), ("Photos/Trips/Island/two.jpg", (90, 20, 20), "2015:06:02"),
+    root = str(tmp_path / "mias")
+    for rel, color, day in (("Photos/Trips/Lake/one.jpg", (10, 20, 200), "2014:06:02"), ("Photos/Trips/Island/two.jpg", (90, 20, 20), "2015:06:02"),
                             ("Photos/Trips/Work/three.jpg", (10, 200, 20), "2016:06:02"), ("Old/Deep/Deeper/four.jpg", (10, 200, 200), "2017:06:02")):
         _img(os.path.join(root, *rel.split("/")), color, exif_date=day + " 10:00:00")
     shutil.copytree(os.path.join(env, "Pictures", "Maine"), os.path.join(root, "Maine"))
     monkeypatch.setenv("FAMILYPHOTOS_ROOTS", os.pathsep.join([env, root]))
     d = next(x for x in drives.list_drives() if x["root"] == os.path.abspath(root))
-    ben = Library.create(root, os.path.join(root, drives.LIB_DIR), "Ben's photos", d["volume_id"], "drive")
-    scan(ben)
-    for rel, who in (("Photos/Trips/Fargo/one.jpg", "alex"), ("Photos/Trips/Island/two.jpg", "sam"), ("Photos/Trips/Work/three.jpg", "sam"), ("Old/Deep/Deeper/four.jpg", "sam")):
+    mia = Library.create(root, os.path.join(root, drives.LIB_DIR), "Mia's photos", d["volume_id"], "drive")
+    scan(mia)
+    for rel, who in (("Photos/Trips/Lake/one.jpg", "alex"), ("Photos/Trips/Island/two.jpg", "sam"), ("Photos/Trips/Work/three.jpg", "sam"), ("Old/Deep/Deeper/four.jpg", "sam")):
         monkeypatch.setitem(CAST, rel, [who])
-    run_faces(ben, FakeEngine())
-    name(ben, "one.jpg", 0, "Megan")
-    name(ben, "four.jpg", 0, "Sam")
-    ben.close()
+    run_faces(mia, FakeEngine())
+    name(mia, "one.jpg", 0, "Nora")
+    name(mia, "four.jpg", 0, "Sam")
+    mia.close()
     page.click(".tool-card[data-tool=merge]")
     page.click(".merge-look")
     page.click(".merge-import", timeout=20000)
     page.click("[aria-label='Folders in Photos']")
     page.click("[aria-label='Folders in Trips']")
-    page.check(".tree input[value='Photos/Trips/Fargo']")
+    page.check(".tree input[value='Photos/Trips/Lake']")
     page.check(".tree input[value='Photos/Trips/Island']")
     page.click("[aria-label='Folders in Old']")
     page.click("[aria-label='Folders in Deep']")
@@ -95,6 +95,6 @@ def test_folders_at_any_depth_come_in_and_their_names_follow(page, env, tmp_path
     page.click(".merge-go", timeout=20000)
     page.wait_for_selector(".merge-done", timeout=30000)
     lib = Library(srv_mod.STATE.lib.drive_root, srv_mod.STATE.lib.lib_dir)
-    assert tagged(lib, "Megan") == ["one.jpg"] and tagged(lib, "Sam") == ["four.jpg", "two.jpg"]  # not three.jpg: its folder wasn't picked
+    assert tagged(lib, "Nora") == ["one.jpg"] and tagged(lib, "Sam") == ["four.jpg", "two.jpg"]  # not three.jpg: its folder wasn't picked
     assert lib.conn().execute("SELECT path FROM photos WHERE filename='one.jpg'").fetchone()[0].startswith("Photos/2014/")  # sorted here, matched all the same
     assert not page.errors
