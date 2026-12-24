@@ -80,7 +80,7 @@ def test_import_from_a_card_then_organize_these(page):
     assert "Sam's camera" in page.locator(".ph-where").inner_text()
     page.click(".ph-go")
     page.wait_for_selector(".ph-done", timeout=30000)
-    assert "4 photos and videos added" in page.locator(".ph-done-title").inner_text()
+    assert "4 photos and videos saved to your drive" in page.locator(".ph-done-title").inner_text()
     assert os.path.exists(os.path.join(page.drive, "From phones", "Sam's camera", "2024-07", "IMG_0001.JPG"))
     page.click(".ph-organize")
     page.wait_for_selector(".org-preset")
@@ -161,11 +161,11 @@ def test_header_button_and_wifi_import(page, tmp_path):
     c.request("POST", f"/{rx.token}/upload?name=IMG_7000.JPG&size={len(data)}&offset=0", body=data,
               headers={"Host": f"{rx.ip}:{rx.port}", "User-Agent": IPHONE})
     assert c.getresponse().status == 200
-    page.wait_for_selector(".ph-recv :text('1 received')", timeout=10000)
+    page.wait_for_selector(".ph-recv :text('1 saved to your drive')", timeout=10000)
     assert "iPhone is here!" in page.locator(".ph-wifi-status").inner_text()
     page.click(".ph-finish")
     page.wait_for_selector(".ph-done")
-    assert "1 photo or video added" in page.locator(".ph-done-title").inner_text()
+    assert "1 photo or video saved to your drive" in page.locator(".ph-done-title").inner_text()
     assert not rx.on
     assert os.path.exists(os.path.join(page.drive, "From phones", "iPhone", "2025-02", "IMG_7000.JPG"))
     assert not page.errors, page.errors
@@ -193,7 +193,7 @@ def test_an_import_under_way_takes_over_the_page(page):
     _req(rx, "POST", f"/{rx.token}/state", json.dumps({"session": "s1", "phase": "sending", "total": 10, "sent": 4,
                                                        "bytes_total": 1000, "bytes_sent": 400}))
     page.wait_for_selector(".ph-focus-view .ph-phone[data-phase=sending]", timeout=10000)
-    assert page.locator(".ph-flow li.now").inner_text().endswith("Sending")
+    assert page.locator(".ph-flow li.now").inner_text().endswith("Saving to the drive")
     assert "Receiving 5 of 10" in page.locator(".ph-focus-view").inner_text()
     assert page.locator(".ph-recv-list").count() == 0
     assert not page.errors, page.errors
@@ -232,16 +232,16 @@ def test_every_stage_shows_the_steps_and_only_cancel(page):
     say("preparing")
     workflow("preparing", "Pick photos")
     say("checking", total=10)
-    workflow("checking", "Sending")
+    workflow("checking", "Saving to the drive")
     say("held", total=10)
-    workflow("held", "Sending")
+    workflow("held", "Saving to the drive")
     say("sending", total=10, sent=4, bytes_total=1000, bytes_sent=400)
-    workflow("sending", "Sending")
+    workflow("sending", "Saving to the drive")
     assert page.locator(".ph-qr-again").count() == 0
     rx.phones["s1"]["at"] -= 60  # gone quiet: the code to open the page again is right there
     page.wait_for_selector(".ph-phone.stale .ph-qr-again:visible", timeout=8000)
     say("stopped", unsent=6)
-    workflow("stopped", "Sending")
+    workflow("stopped", "Saving to the drive")
     page.wait_for_function("() => document.querySelector('.ph-phone-stopped .ph-qr-again').naturalWidth > 0")
     assert not page.errors, page.errors
 
@@ -297,7 +297,7 @@ def test_wifi_import_goes_on_when_you_leave_the_page(page, tmp_path):
     page.click("#tabs button[data-tab=photos]")
     say(phase="done", sent=2, bytes_sent=1000)
     page.wait_for_selector("#toast.on :text('See them')", timeout=20000)
-    assert "2 photos and videos added" in page.locator("#toast").inner_text()
+    assert "2 photos and videos saved to the drive" in page.locator("#toast").inner_text()
     page.click("#toast .toast-act")
     page.wait_for_function("() => document.querySelectorAll('.cell').length === 2", timeout=10000)
     page.wait_for_function("() => !document.querySelector('#workbar.on')", timeout=10000)
@@ -341,13 +341,13 @@ def test_phone_page_sends_many_with_progress_on_both_sides(page, tmp_path):
     assert "choosing photos" in page.locator(".ph-phone").inner_text()
     chooser.value.set_files(files)
     phone.wait_for_selector("#alldone:not(.hide)", timeout=60000)
-    assert phone.locator("#fin-title").inner_text() == "40 photos and videos sent"
+    assert phone.locator("#fin-title").inner_text() == "40 photos and videos saved to the drive"
     assert max(seen_parallel) >= 2  # more than one file on its way at once
     # the computer's side reaches the phone, and the photos reach the library while the import is still open
     phone.wait_for_function("() => /In the photo library/.test(document.getElementById('fin-line').textContent)", timeout=30000)
     # the computer's page turns into the finish screen by itself
     page.wait_for_selector(".ph-finale", timeout=10000)
-    assert page.locator(".ph-done-title").inner_text() == "40 photos and videos added"
+    assert page.locator(".ph-done-title").inner_text() == "40 photos and videos saved to your drive"
     assert rx.on and rx.in_library == 40
     # nothing else on the phone: no list of 40 "Sent" rows, no bar, just the two next steps
     for gone in ("#list", "#progress", "#pick", "h1", "#retry", "#tips-again"):
@@ -358,7 +358,7 @@ def test_phone_page_sends_many_with_progress_on_both_sides(page, tmp_path):
     assert "can remove its copies (about" in phone.locator("#fin-line").inner_text()
     assert not phone.is_visible("#pick") and not phone.is_visible("#progress") and not phone.is_visible("#fin-more")
     page.wait_for_timeout(2000)
-    assert page.locator(".ph-done-title").inner_text() == "40 photos and videos added"
+    assert page.locator(".ph-done-title").inner_text() == "40 photos and videos saved to your drive"
     assert not errors, errors
     assert not page.errors, page.errors
     ctx.close()
@@ -430,6 +430,6 @@ def test_phone_page_says_when_it_is_off_the_wifi_and_carries_on(page, tmp_path):
     phone.click("#lost-retry")
     phone.wait_for_function("() => /Still can/.test(document.getElementById('lost-note').textContent)")
     ctx.set_offline(False)
-    phone.wait_for_selector("#fin-title:text('1 photo sent')", timeout=60000)
+    phone.wait_for_selector("#fin-title:text('1 photo saved to the drive')", timeout=60000)
     assert not phone.is_visible("#lost")
     ctx.close()

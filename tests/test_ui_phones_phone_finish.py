@@ -85,12 +85,12 @@ def test_all_sent_then_more_then_done(page, opened, tmp_path):  # noqa: F811
         if (t) window.said.push(t); }).observe(document.getElementById('fin-say'), { childList: true }); }""")
     ph.set_input_files("#file", photos(tmp_path, 3))
     finish_only(ph)
-    assert text(ph, "#fin-title") == "3 photos and videos sent"
+    assert text(ph, "#fin-title") == "3 photos and videos saved to the drive"
     assert "until you've made a second copy" in text(ph, "#fin-keep")
     top = ph.locator("#finish-btn").bounding_box()["y"]
     in_library(ph)
     assert ph.locator("#finish-btn").bounding_box()["y"] == top  # the line changed, the buttons stayed
-    assert ph.evaluate("window.said") == ["3 photos and videos sent"]  # announced once
+    assert ph.evaluate("window.said") == ["3 photos and videos saved to the drive"]  # announced once
     assert ph.locator("#alldone button:visible").all_inner_texts() == ["Done", "Send more"]
     shot(ph, "sent-320")
 
@@ -106,7 +106,7 @@ def test_all_sent_then_more_then_done(page, opened, tmp_path):  # noqa: F811
         ph.click("#fin-more")
     chooser.value.set_files(photos(tmp_path, 1, 7200))
     finish_only(ph)
-    assert text(ph, "#fin-title") == "4 photos and videos sent"
+    assert text(ph, "#fin-title") == "4 photos and videos saved to the drive"
 
     ph.click("#finish-btn")
     finish_only(ph)
@@ -131,7 +131,7 @@ def test_nothing_new_and_android(opened, tmp_path):
     ph = opened(ANDROID)
     ph.set_input_files("#file", files[:1])
     finish_only(ph)
-    assert text(ph, "#fin-title") == "1 photo sent"
+    assert text(ph, "#fin-title") == "1 photo saved to the drive"
     ph.evaluate("reopen()")
     ph.set_input_files("#file", files)
     ph.wait_for_function("() => /^2 photos/.test(document.getElementById('fin-title').textContent)", timeout=15000)
@@ -145,7 +145,7 @@ def test_nothing_new_and_android(opened, tmp_path):
     ph = opened(ANDROID)
     ph.set_input_files("#file", files)
     finish_only(ph)
-    assert text(ph, "#fin-title") == "Nothing new to send" and text(ph, "#fin-line") == "The computer already has these."
+    assert text(ph, "#fin-title") == "Nothing new to send" and text(ph, "#fin-line") == "The drive already has these."
     shot(ph, "nothing-new")
 
 
@@ -162,7 +162,7 @@ def test_some_failed_try_again(opened, tmp_path):
     ph.route("**/upload?**", full)
     ph.set_input_files("#file", photos(tmp_path, 5))
     finish_only(ph)
-    assert text(ph, "#fin-title") == "3 sent, 2 didn't make it"
+    assert text(ph, "#fin-title") == "3 saved, 2 didn't make it"
     assert ph.locator("#alldone button:visible").all_inner_texts() == ["Try again", "Done"]
     rows = ph.locator("#alldone .files li:visible")
     assert rows.count() == 2 and "photo drive is full" in rows.first.inner_text()
@@ -239,7 +239,7 @@ def test_sending_from_the_page_is_folded_away(page, opened, tmp_path, agent):  #
         ph.keyboard.press("Enter")
     chooser.value.set_files(photos(tmp_path, 2))
     finish_only(ph)
-    assert text(ph, "#fin-title") == "2 photos and videos sent"
+    assert text(ph, "#fin-title") == "2 photos and videos saved to the drive"
 
 
 def test_coming_back_after_the_app_sent_the_photos(rx, opened):
@@ -251,13 +251,13 @@ def test_coming_back_after_the_app_sent_the_photos(rx, opened):
     assert text(ph, "#ls-side") == ""
     rx.added = 12
     ph.evaluate(look)
-    ph.wait_for_selector("#ls-side:text('received 12 photos and videos so far')")
+    ph.wait_for_selector("#ls-side:text('12 photos and videos are saved to the drive so far')")
     shot(ph, "back-from-app")
     rx.stop("finished")
     ph.route("**/state", lambda r: r.fulfill(json={"on": False, "added": 12, "library_added": 12, "stopped_reason": "finished"}))
     ph.evaluate(look)
     finish_only(ph)
-    assert text(ph, "#fin-title") == "12 photos and videos arrived" and "scan the new code" in text(ph, "#fin-line")
+    assert text(ph, "#fin-title") == "12 photos and videos saved to the drive" and "scan the new code" in text(ph, "#fin-line")
     assert "fail" not in ph.get_attribute("#alldone", "class").split()
     shot(ph, "app-finished")
 

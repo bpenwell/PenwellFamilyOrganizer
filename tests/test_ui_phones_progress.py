@@ -163,7 +163,7 @@ def test_computer_updates_in_place(page):  # noqa: F811
     _say(rx, phase="checking", total=25)
     page.wait_for_selector(".ph-phone[data-phase=checking]", timeout=8000)
     assert "iPhone picked 25. Checking which are new" in page.locator(".ph-phone").inner_text()
-    assert page.locator(".ph-flow li.now").inner_text().endswith("Sending")
+    assert page.locator(".ph-flow li.now").inner_text().endswith("Saving to the drive")
     _say(rx, session="s2", phase="choosing")
     page.wait_for_selector(".ph-phone[data-session=s2]", timeout=8000)
     page.click(".ph-cancel")
@@ -297,7 +297,7 @@ def test_phone_shows_each_step_and_a_second_batch_has_its_own_bar(page, tmp_path
         gate.set()
         phone.wait_for_selector("#alldone:not(.hide)", timeout=30000)
         seen = [s for s in phone.evaluate("() => window.seen") if s[1].startswith("Sending")]
-        assert seen and all(s[0] == "Step 3 of 5 · Sending" and s[1].endswith(f"of {n}") for s in seen), seen[:3]
+        assert seen and all(s[0] == "Step 3 of 5 · Saving to the drive" and s[1].endswith(f"of {n}") for s in seen), seen[:3]
         widths = [s[3] for s in seen]
         assert widths == sorted(widths), widths
         assert re.match(r"\d+% · \S+ \S+ of \S+ \S+", seen[-1][4]), seen[-1]

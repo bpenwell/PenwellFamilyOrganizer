@@ -114,11 +114,12 @@ def _month(iso: str | None) -> str | None:
 class Item:
     """One file on a phone or card."""
 
-    __slots__ = ("key", "name", "size", "date", "folder", "ref", "status", "qh", "beside")
+    __slots__ = ("key", "name", "size", "date", "folder", "ref", "status", "qh", "beside", "sum")
 
     def __init__(self, key: str, name: str, size: int, date: str | None = None, folder: str = "", ref=None):
         self.key, self.name, self.size, self.date, self.folder, self.ref = key, name, int(size or 0), date, folder, ref
-        self.status = "new"  # new | ledger | library
+        self.sum: bytes | None = None  # fingerprint of every byte that was copied (`check_saved`)
+        self.status = "new"  # new | ledger | library | removed
         self.qh: str | None = None
         self.beside: str | None = None  # the photo it belongs to, where an earlier import put it
 
@@ -149,10 +150,11 @@ def ensure_schema(c, db_path: str = "") -> None:
         _SCHEMA_DONE.add(db_path)
 
 
-def ledger_keys(lib: Library, device: str) -> set[str]:
+def ledger(lib: Library, device: str) -> dict[str, str | None]:
+    """What this phone gave before: item key -> where it is on the drive (or was then)."""
     c = lib.conn()
     ensure_schema(c, lib.db_path)
-    return {r[0] for r in c.execute("SELECT item_key FROM phone_imports WHERE device=?", (device,))}
+    return {r[0]: r[1] for r in c.execute("SELECT item_key, path FROM phone_imports WHERE device=?", (device,))}
 
 
 def _photos_placed(lib: Library, device: str, items: list[Item]) -> dict[str, str]:
@@ -174,30 +176,39 @@ def remember(lib: Library, device: str, item: Item, path: str | None, outcome: s
 
 
 class Known:
-    """What the library already has, for telling new photos from old ones. Counts as "have it":
-    * photos on the drive, archived ones too (the family set those aside; they don't want them back),
-      but not files that went missing;
-    * photos the family deleted for good (`lineage` keeps their name, size and fingerprint), so a phone
-      doesn't bring back what was weeded out;
-    * hidden photos, while Hidden photos is unlocked (their details are sealed otherwise: `vault_locked`).
-    An iPhone photo a cable import turned into a JPG is only recognised once it's here (`Placer._is_cable_copy`).
+    """What the library already has, for telling new photos from old ones. Two kinds of "don't bring it in":
+    * it's here (`HERE`): photos on the drive, archived ones too (the family set those aside; they don't want them
+      back), and hidden photos while Hidden photos is unlocked (their details are sealed otherwise: `vault_locked`).
+      The file itself is looked for each time: someone may delete the photo from the phone because we say it's here;
+    * it was weeded out (`REMOVED`): photos the family deleted for good (`lineage` keeps their name, size and
+      fingerprint). A phone doesn't bring those back, and nobody is told that they are on the drive.
+    An iPhone photo a cable import turned into a JPG is only recognised once it's here (`Placer._cable_copy`).
     A name and size match is trusted on its own only where the phone's file can't be read before copying
     (Wi-Fi); every copy is checked by fingerprint again before it's kept (`Placer`)."""
 
     def __init__(self, lib: Library):
         self.lib = lib
         c = lib.conn()
-        self.names: set[tuple[str, int]] = {
-            (r[0], r[1]) for r in c.execute("SELECT lower(filename), size FROM photos WHERE status != 'missing'"
-                                            " AND kind IN ('photo','video')")}
-        self.extra_hashes: set[str] = set()
+        self.names: dict[tuple[str, int], list[str]] = {}
+        for r in c.execute("SELECT lower(filename), size, path FROM photos WHERE status != 'missing'"
+                           " AND kind IN ('photo','video')"):
+            self.names.setdefault((r[0], r[1]), []).append(r[2])
+        self.hidden_names: set[tuple[str, int]] = set()
+        self.hidden_hashes: set[str] = set()
+        self.removed_names: set[tuple[str, int]] = set()
+        self.removed_hashes: set[str] = set()
+        self.moved: dict[str, list[tuple[int, str | None]]] = {}  # first path -> (size then, path now; None: deleted)
         try:
-            for r in c.execute("SELECT lower(o.orig_filename), o.size, o.quick_hash FROM origins o"
-                               " WHERE NOT EXISTS (SELECT 1 FROM photos p WHERE p.id = o.photo_id)"):
+            for r in c.execute("SELECT lower(o.orig_filename), o.size, o.quick_hash, o.orig_path, p.id, p.path"
+                               " FROM origins o LEFT JOIN photos p ON p.id = o.photo_id"):
+                if r[3]:
+                    self.moved.setdefault(r[3], []).append((r[1], r[5]))
+                if r[4] is not None:
+                    continue
                 if r[0] and r[1]:
-                    self.names.add((r[0], r[1]))
+                    self.removed_names.add((r[0], r[1]))
                 if r[2]:
-                    self.extra_hashes.add(r[2])
+                    self.removed_hashes.add(r[2])
         except Exception:  # noqa: BLE001 - no lineage table yet
             pass
         self.vault_locked = False
@@ -215,42 +226,66 @@ class Known:
                         except Exception:  # noqa: BLE001 - a damaged entry
                             continue
                         if ph.get("filename") and ph.get("size"):
-                            self.names.add((str(ph["filename"]).lower(), int(ph["size"])))
+                            self.hidden_names.add((str(ph["filename"]).lower(), int(ph["size"])))
                         if isinstance(ph.get("quick_hash"), str):
-                            self.extra_hashes.add(ph["quick_hash"])
+                            self.hidden_hashes.add(ph["quick_hash"])
         except Exception:  # noqa: BLE001 - Hidden photos never stops an import
             pass
 
-    def has_name(self, name: str, size: int) -> bool:
-        return (name.lower(), int(size or 0)) in self.names
+    HERE, REMOVED = "library", "removed"
 
-    def has_hash(self, qh: str | None) -> bool:
+    def _file(self, path: str | None) -> bool:
+        return bool(path) and os.path.isfile(self.lib.abs_path(path))
+
+    def by_name(self, name: str, size: int) -> str | None:
+        k = (name.lower(), int(size or 0))
+        if k in self.hidden_names or any(self._file(p) for p in self.names.get(k, ())):
+            return self.HERE
+        return self.REMOVED if k in self.removed_names else None
+
+    def by_hash(self, qh: str | None) -> tuple[str | None, str | None]:
+        """(`HERE`, `REMOVED` or None, the path of the copy that's here)."""
         if not qh:
-            return False
-        if qh in self.extra_hashes:
-            return True
-        return self.lib.conn().execute(
-            "SELECT 1 FROM photos WHERE quick_hash=? AND status != 'missing' LIMIT 1", (qh,)).fetchone() is not None
+            return None, None
+        for r in self.lib.conn().execute("SELECT path FROM photos WHERE quick_hash=? AND status != 'missing'", (qh,)):
+            if self._file(r[0]):
+                return self.HERE, r[0]
+        return (self.HERE if qh in self.hidden_hashes else self.REMOVED if qh in self.removed_hashes else None), None
+
+    def came_before(self, item: Item, path: str | None) -> str | None:
+        """An earlier import had this file and left it at `path`: is it still on the drive? None: it's gone and nobody
+        deleted it in the app, so it comes in again."""
+        then = [p for size, p in self.moved.get(path or "", ()) if size == item.size]
+        if any(self._file(p) for p in then):  # moved, renamed, cropped or archived since
+            return "ledger"
+        if then and all(p is None for p in then):
+            return self.REMOVED
+        if self._file(path):
+            return "ledger"
+        seen = self.by_name(item.name, item.size)
+        if seen is None and self.vault_locked:
+            return self.REMOVED  # perhaps it was hidden: it neither comes back nor counts as here
+        return "ledger" if seen == self.HERE else seen
 
 
 def classify(lib: Library, device: str, items: list[Item], fingerprint=None) -> dict:
-    """Mark each item new / ledger (this phone gave it before) / library (already on the drive).
+    """Mark each item new / ledger (this phone gave it before, and it's still here) / library (already on the drive) /
+    removed (it was here and the family deleted it, or it may be hidden: left out, but never called "here").
     `fingerprint(item)` may return scanner.quick_hash of the file on the phone (a card can be read):
     then a name and size match is confirmed by it, so a different IMG_0001.JPG of the same size from another
     camera is never skipped."""
-    known_keys = ledger_keys(lib, device)
+    known_keys = ledger(lib, device)
     known = Known(lib)
     for it in items:
         if it.kind not in ("photo", "video"):
             continue
-        if it.key in known_keys:
-            it.status = "ledger"
-        elif fingerprint is not None:
+        seen = known.came_before(it, known_keys[it.key]) if it.key in known_keys else None
+        if seen is None and fingerprint is not None:
             it.qh = fingerprint(it)
-            if known.has_hash(it.qh):
-                it.status = "library"
-        elif known.has_name(it.name, it.size):
-            it.status = "library"
+            seen = known.by_hash(it.qh)[0]
+        elif seen is None:
+            seen = known.by_name(it.name, it.size)
+        it.status = seen or "new"
     # a Live Photo's clip (IMG_1.MOV next to IMG_1.HEIC) isn't in the catalog on its own (livephotos.py):
     # it goes with its photo, so it's only new when the photo is
     photo_seen = {i.group: i.status for i in items if i.kind == "photo"}
@@ -266,7 +301,8 @@ def classify(lib: Library, device: str, items: list[Item], fingerprint=None) -> 
     groups_new = {i.group for i in items if i.kind in ("photo", "video") and i.status == "new"}
     for it in items:
         if it.kind == "sidecar":
-            it.status = "ledger" if it.key in known_keys else "new" if it.group in groups_new or it.beside else "library"
+            again = photo_seen.get(it.group) == "new"  # its photo is gone from the drive and comes in again
+            it.status = "ledger" if it.key in known_keys and not again else "new" if it.group in groups_new or it.beside else "library"
     new = [i for i in items if i.status == "new"]
     media_new = [i for i in new if i.kind in ("photo", "video")]
     months: dict[str, int] = {}
@@ -275,7 +311,8 @@ def classify(lib: Library, device: str, items: list[Item], fingerprint=None) -> 
         months[m] = months.get(m, 0) + 1
     media = [i for i in items if i.kind in ("photo", "video")]
     return {"total": len(media), "new": len(media_new), "new_files": len(new),
-            "already": sum(1 for i in media if i.status != "new"),
+            "already": sum(1 for i in media if i.status in ("ledger", "library")),
+            "removed": sum(1 for i in media if i.status == "removed"),
             "photos": sum(1 for i in media_new if i.kind == "photo"), "videos": sum(1 for i in media_new if i.kind == "video"),
             "bytes": sum(i.size for i in new), "vault_locked": known.vault_locked,
             "months": [{"month": k, "count": v} for k, v in sorted(months.items(), reverse=True)]}
@@ -354,6 +391,7 @@ class FolderSource(Source):
             dst = os.path.join(staging, f"{n:06d}-{clean_name(it.name)}")
             part = dst + ".part"
             try:
+                h = new_digest()
                 with open(it.ref, "rb") as src, open(part, "wb") as out:
                     while True:
                         if not job.wait_while_paused():
@@ -362,11 +400,15 @@ class FolderSource(Source):
                         if not buf:
                             break
                         out.write(buf)
+                        h.update(buf)
                         job.progress(job.done + len(buf))
+                    out.flush()
+                    os.fsync(out.fileno())
                 if job.stopping:
                     _rm(part)
                     return
                 os.replace(part, dst)
+                it.sum = h.digest()
                 yield it, dst, None
             except OSError as e:
                 _rm(part)
@@ -507,6 +549,56 @@ def save_options(lib: Library, dest: str) -> None:
     lib.meta_set("phone_import", json.dumps({"dest": dest}))
 
 
+def _uncached(path: str) -> None:
+    """Ask the system to forget its own copy of a file, so that reading it back reads the drive. Best effort."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            k32 = ctypes.WinDLL("kernel32")
+            k32.CreateFileW.restype = ctypes.c_void_p
+            k32.CreateFileW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p,
+                                        ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]
+            k32.CloseHandle.argtypes = [ctypes.c_void_p]
+            # opening it unbuffered (FILE_FLAG_NO_BUFFERING) empties the cached pages of a file nobody else has open
+            fh = k32.CreateFileW(path, 0x80000000, 7, None, 3, 0x20000000, None)
+            if fh and fh != ctypes.c_void_p(-1).value:
+                k32.CloseHandle(fh)
+        elif hasattr(os, "posix_fadvise"):
+            with open(path, "rb") as f:
+                os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+    except Exception:  # noqa: BLE001 - then it may be read from memory
+        pass
+
+
+def _settle(path: str) -> None:
+    """Have the drive write down a file's name and place now, in case it's unplugged next (what's in it was written
+    and checked before)."""
+    try:
+        with open(path, "r+b") as f:
+            os.fsync(f.fileno())
+    except OSError:
+        pass  # a virus scanner may hold a new file for a moment
+
+
+def check_saved(path: str, name: str, size: int, digest: bytes, alive=None) -> None:
+    """Read a file that was just written back from the drive and compare all of it with what was sent. Nothing counts
+    as saved before this. `alive()` is called as it goes; False gives up."""
+    _uncached(path)
+    h, n = new_digest(), 0
+    with open(path, "rb") as f:
+        while buf := f.read(CHUNK):
+            h.update(buf)
+            n += len(buf)
+            if alive is not None and not alive():
+                raise CantImport(f"The import stopped before {name} was checked. Send it again.")
+    if n != size or h.digest() != digest:
+        raise CantImport(f"{name} didn't save correctly on the drive. Send it again.")
+
+
+new_digest = hashlib.blake2b
+
+
 class Placer:
     """Moves copied files from the staging folder into <dest>/<phone>/<YYYY-MM>/, never over another file, and
     skips copies of photos already in the library. One per import; safe to call from several threads."""
@@ -515,21 +607,27 @@ class Placer:
         self.lib = lib
         self.base_rel = f"{dest_rel}/{device_folder(device_label)}"
         self.groups: dict[str, tuple[str, str]] = {}  # group -> (folder rel, final stem)
-        self.hashes: set[str] = set()                 # fingerprints added by this import
+        self.hashes: dict[str, str] = {}              # fingerprints added by this import -> where they are
         self.folders: set[str] = set()
         self.known: Known | None = None
         self.lock = threading.Lock()
 
-    def _is_dupe(self, qh: str | None, size: int) -> bool:
+    def _seen(self, qh: str | None, size: int) -> tuple[str | None, str | None]:
+        """Is this very file here already? As `Known.by_hash`."""
         if not qh:
-            return False
-        if qh in self.hashes:
-            return True
+            return None, None
+        if qh in self.hashes and os.path.isfile(self.lib.abs_path(self.hashes[qh])):
+            return Known.HERE, self.hashes[qh]
         if self.known is None:
             self.known = Known(self.lib)
-        return self.known.has_hash(qh) or self._placed_before(qh, size)
+        seen, path = self.known.by_hash(qh)
+        if seen != Known.HERE:
+            before = self._placed_before(qh, size)
+            if before:
+                return Known.HERE, before
+        return seen, path
 
-    def _placed_before(self, qh: str, size: int) -> bool:
+    def _placed_before(self, qh: str, size: int) -> str | None:
         """An earlier import put this very file on the drive, but it isn't in the catalog yet (its scan is waiting
         or was cut off): the phone page was closed and opened again, or another phone has the same photo."""
         from .scanner import quick_hash
@@ -538,35 +636,35 @@ class Placer:
         ensure_schema(c, self.lib.db_path)
         rows = c.execute("SELECT DISTINCT path FROM phone_imports WHERE size=? AND outcome='added' AND path IS NOT NULL",
                          (size,)).fetchall()
-        return any(quick_hash(self.lib.abs_path(r[0]), size) == qh for r in rows)
+        return next((r[0] for r in rows if quick_hash(self.lib.abs_path(r[0]), size) == qh), None)
 
-    def _is_cable_copy(self, staged: str, name: str) -> bool:
-        """The library already has this iPhone photo as a JPG: a cable import with the iPhone on Automatic (or Windows
-        asking for JPGs) converts every HEIC, so the bytes never match. The same photo means the same number in its name,
+    def _cable_copy(self, staged: str, name: str) -> str | None:
+        """Where the JPG is, if the library already has this iPhone photo as one: a cable import with the iPhone on
+        Automatic (or Windows asking for JPGs) converts every HEIC, so the bytes never match. The same photo means the same number in its name,
         the same second, camera and size in pixels, and the same picture; an edited copy counts as a different photo."""
         stem, ext = os.path.splitext(name)
         if ext.lower() not in (".heic", ".heif"):
-            return False
+            return None
         like = stem.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         rows = [r for r in self.lib.conn().execute(
             "SELECT path, filename FROM photos WHERE lower(filename) LIKE ? ESCAPE '\\' AND lower(ext) IN ('.jpg','.jpeg')"
             " AND status != 'missing'", (like + "%",))
             if re.fullmatch(re.escape(stem) + r"(?: \(\d+\))?", os.path.splitext(r[1])[0], re.I)]
         if not rows:
-            return False
+            return None
         try:
             mine = metadata.read_metadata(staged, name)
             if mine.get("date_source") != "exif" or not mine.get("camera_model"):
-                return False
+                return None
             for path, _ in rows:
                 other = metadata.read_metadata(self.lib.abs_path(path), path)
                 if other.get("date_source") == "exif" and all(
                         mine[k] == other[k] for k in ("taken_at", "camera_model", "width", "height")) \
                         and _same_look(staged, self.lib.abs_path(path)):
-                    return True
+                    return path
         except Exception:  # noqa: BLE001 - can't tell, so it comes in as a new photo
             pass
-        return False
+        return None
 
     def _date(self, staged: str, name: str, fallback: str | None) -> str | None:
         if metadata.kind_for(name) in ("photo", "video"):
@@ -579,7 +677,8 @@ class Placer:
         return fallback
 
     def place(self, staged: str, item: Item, expect_size: int | None = None) -> dict:
-        """Returns {"outcome": "added", "path": rel} or {"outcome": "dupe"}. Raises OSError / CantImport."""
+        """Returns {"outcome": "added", "path": rel}, {"outcome": "dupe", "path": rel of the copy that's here, None if
+        it's hidden} or {"outcome": "dupe", "removed": True} (the family deleted it). Raises OSError / CantImport."""
         from .scanner import quick_hash
 
         size = os.path.getsize(staged)
@@ -592,12 +691,12 @@ class Placer:
         media = metadata.kind_for(name) in ("photo", "video")
         qh = quick_hash(staged, size) if media else None
         with self.lock:
-            if media and self._is_dupe(qh, size):
+            seen, there = self._seen(qh, size) if media else (None, None)
+            if media and not seen:
+                there = self._cable_copy(staged, name)
+            if seen or there:
                 _rm(staged)
-                return {"outcome": "dupe"}
-            if media and self._is_cable_copy(staged, name):
-                _rm(staged)
-                return {"outcome": "dupe"}
+                return {"outcome": "dupe", "removed": True} if seen == Known.REMOVED else {"outcome": "dupe", "path": there}
             g = self.groups.get(item.group)
             if not g and item.beside:  # its photo came with an earlier import
                 g = self.groups[item.group] = (item.beside.rpartition("/")[0], os.path.splitext(item.beside.rpartition("/")[2])[0])
@@ -620,8 +719,17 @@ class Placer:
                 except (ValueError, OSError, OverflowError):
                     pass
             if qh:
-                self.hashes.add(qh)
+                self.hashes[qh] = final_rel
             self.folders.add(folder)
+        _settle(dst)
+        try:
+            whole = os.path.getsize(dst) == size
+        except OSError:  # the drive was pulled out this very moment
+            self.hashes.pop(qh, None)
+            raise
+        if not whole:
+            self.hashes.pop(qh, None)
+            raise CantImport(f"{item.name} didn't save correctly on the drive. Send it again.")
         return {"outcome": "added", "path": final_rel}
 
     def _free(self, folder: str, stem: str, ext: str) -> str:
@@ -765,7 +873,7 @@ class Importer:
         self.ctl = jobs.Job("phone_import", f"Importing from {source.name}", stop=self.stop, unit="bytes")
         self.ctl.total = total
         self.ctl.note = "getting the first files"
-        self.result = {"added": 0, "dupes": 0, "errors": [], "phase": "copying", "folder": self.placer.base_rel,
+        self.result = {"added": 0, "dupes": 0, "removed": 0, "errors": [], "phase": "copying", "folder": self.placer.base_rel,
                        "folders": [], "files": len(self.items),
                        "media": sum(i.kind in ("photo", "video") for i in self.items), "bytes": total, "source": source.name,
                        "scan": None, "error_id": None}
@@ -844,6 +952,8 @@ class Importer:
                     self._fail(it, err or "It didn't copy.")
                     continue
                 try:
+                    if it.sum is not None:
+                        check_saved(staged, it.name, os.path.getsize(staged), it.sum)
                     r = self.placer.place(staged, it, expect_size=it.size)
                 except Exception as e:  # noqa: BLE001 - this one file; the rest still copy
                     _rm(staged)
@@ -857,8 +967,8 @@ class Importer:
                     continue
                 seen += it.kind in ("photo", "video")
                 if r["outcome"] == "dupe":
-                    self.result["dupes"] += it.kind in ("photo", "video")
-                    _remember(self.lib, dev, it, None, "dupe")
+                    self.result["removed" if r.get("removed") else "dupes"] += it.kind in ("photo", "video")
+                    _remember(self.lib, dev, it, r.get("path"), "dupe")
                 else:
                     self.result["added"] += it.kind in ("photo", "video")
                     _remember(self.lib, dev, it, r["path"], "added")
@@ -897,7 +1007,7 @@ class Importer:
                 self.result["scan"] = job.status()
         self.result.pop("scan_job", None)
         self.result["phase"] = state
-        word = f"Added {self.result['added']:,} photos and videos"
+        word = f"Saved {self.result['added']:,} photos and videos to the drive"
         self.ctl.finish(state, word)
         self.lib.close()
 
@@ -1131,14 +1241,16 @@ class WifiReceiver:
         self.active: dict[str, dict] = {}
         self.received: list[dict] = []
         self.added = 0
-        self.dupes = 0
+        self.dupes = 0           # already on the drive
+        self.removed = 0         # left out: the family deleted these from the drive before
         self.errors: list[dict] = []
         self.bad_requests = 0
         self.trouble: dict | None = None      # the photo drive can't take anything now (`_drive_stuck`)
         self._told: set[str] = set()          # phones that heard it stopped
         self._place_lock = threading.Lock()   # two phones with the same photo: one after the other
         self._look_lock = threading.Lock()    # one small preview at a time (`arrived`)
-        self._hashes: set[str] = set()
+        self._hashes: dict[str, str] = {}
+        self._sums: dict[str, tuple[int, object]] = {}  # half-sent files: bytes so far and their running fingerprint
         self.stopped_reason = ""
         self.closing = False     # Finish pressed: taking no new files, finishing the ones on their way
         self.adding = False      # what came in is being scanned into the library (set by the app)
@@ -1216,9 +1328,9 @@ class WifiReceiver:
         clean_staging(self.staging)  # half-sent files: the phone still has them
         with self.lock:  # the finished line in Activity: how many came in all together
             self.ctl.unit, self.ctl.note = "files", ""
-            self.ctl.total = self.ctl.done = self.added + self.dupes
+            self.ctl.total = self.ctl.done = self.added + self.dupes + self.removed
         self.ctl.finish("done" if reason in ("finished", "closed", "idle") else "stopped",
-                        f"Received {self.added:,} photos and videos")
+                        f"Saved {self.added:,} photos and videos to the drive")
         self.lib.release()
         if self.on_stop is not None:
             try:
@@ -1457,7 +1569,8 @@ class WifiReceiver:
     # -- what the phone says it is doing
     PHASES = ("choosing", "preparing", "checking", "held", "sending", "done", "picker_failed", "cancelled", "stopped",
               "finished")
-    NUMS = ("total", "bytes_total", "sent", "bytes_sent", "have", "failed", "skipped",
+    # "have" are the ones not to send; "removed" says how many of those were deleted here, so aren't on the drive
+    NUMS = ("total", "bytes_total", "sent", "bytes_sent", "have", "removed", "failed", "skipped",
             "batch_total", "batch_done", "batch_bytes", "batch_bytes_sent", "unsent")
 
     def phone_state(self, data: dict, device: str) -> dict:
@@ -1560,7 +1673,7 @@ class WifiReceiver:
             active = [dict(v) for v in self.active.values()]
         folder = next(iter(self.placers.values())).base_rel if len(self.placers) == 1 else self.dest_rel
         return {"on": self.on, "url": self.url, "ip": self.ip, "port": self.port, "added": self.added,
-                "dupes": self.dupes, "errors": self.errors[-20:], "received": self.received[-40:][::-1],
+                "dupes": self.dupes, "removed": self.removed, "errors": self.errors[-20:], "received": self.received[-40:][::-1],
                 "active": active, "phone_seen": self.phone_seen is not None,
                 "devices": sorted(self.devices),
                 "firewall_hint": self.phone_seen is None and t - self.started > self.FIREWALL_HINT_AFTER,
@@ -1592,7 +1705,7 @@ class WifiReceiver:
             part = self._part(it.key, it.name)
             offset = os.path.getsize(part) if os.path.isfile(part) else 0
             out.append({"i": it.ref, "have": it.status != "new" and it.kind in ("photo", "video"),
-                        "offset": offset, "ok": wanted(it.name)})
+                        "removed": it.status == "removed", "offset": offset, "ok": wanted(it.name)})
         self.lib.close()
         return out
 
@@ -1653,6 +1766,13 @@ class WifiReceiver:
             left = length
             try:
                 os.makedirs(self.staging, exist_ok=True)
+                n, h = self._sums.pop(key, (0, None))
+                if h is None or n != offset:
+                    h = new_digest()
+                    if offset:  # the first half came before this computer kept count of it
+                        with open(part, "rb") as first:
+                            while buf := first.read(CHUNK):
+                                h.update(buf)
                 with open(part, "ab") as out:
                     while left > 0 and not self.stop_event.is_set() and not entry["over"]:
                         try:
@@ -1666,9 +1786,15 @@ class WifiReceiver:
                         if not buf:
                             break
                         out.write(buf)
+                        h.update(buf)
                         left -= len(buf)
                         self.last_phone = self.last_upload = time.time()
                         entry.update(done=size - left, at=self.last_upload)
+                    out.flush()
+                    if left:
+                        self._sums[key] = (size - left, h)
+                    else:
+                        os.fsync(out.fileno())
             except OSError as e:  # the drive
                 if _is_full(e):
                     _rm(part)  # half a file helps nobody on a full drive; the phone still has it
@@ -1682,8 +1808,14 @@ class WifiReceiver:
             # says nothing about Live Photo pairs here
             it = Item(key, name, size, _iso(modified), folder=f"wifi-{token}")
             placer = self.placer_for(device)
+
+            def alive():  # reading a long video back takes a while: the phone isn't quiet meanwhile
+                self.last_phone = self.last_upload = entry["at"] = time.time()
+                return not self.stop_event.is_set()
+
             try:
                 os.replace(part, staged)
+                check_saved(staged, name, size, h.digest(), alive)
                 r = placer.place(staged, it, expect_size=size)
             except Exception as e:  # noqa: BLE001 - said in plain words, details kept (`_cant_save`)
                 _rm(staged)
@@ -1692,7 +1824,9 @@ class WifiReceiver:
             media = it.kind in ("photo", "video")
             _remember(self.lib, f"wifi:{device}", it, r.get("path"), r["outcome"])
             with self.lock:
-                if r["outcome"] == "dupe":
+                if r.get("removed"):
+                    self.removed += media
+                elif r["outcome"] == "dupe":
                     self.dupes += media
                 else:
                     self.added += media
@@ -2040,6 +2174,7 @@ body.over > :not(.brand):not(#alldone):not(#fin-say) { display:none !important; 
 body.busy > :not(.brand):not(#lost):not(#waiting):not(#progress):not(#copies):not(#file):not(.sr) { display:none; }
 #alldone { max-width:440px; margin:0 auto; padding-top:9vh; text-align:center; }
 #alldone h2 { font: 700 28px/1.2 Rockwell, "Roboto Slab", Georgia, serif; margin:20px 0 6px; text-wrap:balance; outline:none; }
+#fin-left:empty { display:none; }
 #alldone .big, #alldone .second { min-height:52px; margin-top:12px; }
 .fin-mark { display:block; width:104px; height:104px; margin:0 auto; color:var(--ok); }
 .fin-mark circle { fill:currentColor; }
@@ -2077,6 +2212,7 @@ body.busy > :not(.brand):not(#lost):not(#waiting):not(#progress):not(#copies):no
   <svg class="fin-mark" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48"/><path class="fin-tick" d="M29 52l15 15 28-32"/><path class="fin-bang" d="M50 27v28M50 72v.5"/></svg>
   <h2 id="fin-title" tabindex="-1"></h2>
   <p id="fin-line"></p>
+  <p id="fin-left" class="muted"></p>
   <button class="big hide" id="retry">Try again</button>
   <div id="fin-list"></div>
   <button class="big" id="finish-btn">Done</button>
@@ -2275,7 +2411,7 @@ function timeLeft(s) {
   if (s < 60) return 'less than a minute left';
   return m < 60 ? `about ${m} min left` : m % 60 ? `about ${Math.floor(m / 60)} h ${m % 60} min left` : `about ${m / 60} h left`;
 }
-const STEPS = ['Connect the phone', 'Pick photos', 'Sending', 'Adding to your library', 'Done'];
+const STEPS = ['Connect the phone', 'Pick photos', 'Saving to the drive', 'Adding to your library', 'Done'];
 const stepText = (i) => `Step ${i + 1} of ${STEPS.length} · ${STEPS[i]}`;
 const say = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };  // read out only when it changes
 
@@ -2292,7 +2428,7 @@ function setRow(f, text, cls) {
   if (f.shown === text + (cls || '')) return;
   f.shown = text + (cls || '');
   f.s.textContent = text; f.s.className = 's' + (cls ? ' ' + cls : '');
-  // the list only shows the ones that need attention (a few hundred "Sent" rows helped nobody)
+  // the list only shows the ones that need attention (a few hundred "Saved" rows helped nobody)
   f.li.hidden = cls !== 'bad';
   const old = f.li.querySelector('button'); if (old) old.remove();
   if (f.state === 'failed') {
@@ -2303,9 +2439,9 @@ function setRow(f, text, cls) {
 }
 
 function counts() {
-  let total = 0, done = 0, sent = 0, have = 0, failed = 0, left = 0, skipped = 0, unsent = 0;
+  let total = 0, done = 0, sent = 0, have = 0, removed = 0, failed = 0, left = 0, skipped = 0, unsent = 0;
   for (const f of queue) {
-    if (f.state === 'have') { have++; continue; }
+    if (f.state === 'have') { have++; removed += f.removed ? 1 : 0; continue; }
     if (f.state === 'skipped') { skipped++; continue; }
     total += f.file.size;
     if (f.state === 'done') { sent++; done += f.file.size; } else done += f.sent || 0;
@@ -2313,7 +2449,7 @@ function counts() {
     if (f.state === 'stopped') unsent++;
     if (f.state === 'waiting' || f.state === 'sending') left++;
   }
-  return { total, done, sent, have, failed, left, skipped, unsent };
+  return { total, done, sent, have, removed, failed, left, skipped, unsent };
 }
 
 // the files picked last (or tried again): each batch has its own bar, however many went before it on this page
@@ -2372,7 +2508,7 @@ function stateBody() {
   const c = counts();
   const b = batch();
   return JSON.stringify({ session, phase, batch_total: b.files, batch_done: b.done, batch_bytes: b.bytes, batch_bytes_sent: b.sent, total: heldTotal || queue.length, bytes_total: c.total, sent: c.sent, bytes_sent: c.done,
-    have: c.have, failed: c.failed, skipped: c.skipped, unsent: c.unsent });
+    have: c.have, removed: c.removed, failed: c.failed, skipped: c.skipped, unsent: c.unsent });
 }
 // one request with a time limit: on a dead Wi-Fi a phone can wait minutes before it says so
 async function ask(path, body, ms, type) {
@@ -2479,19 +2615,20 @@ function showFinish(c) {
   const rescan = ' To send the rest, scan the new code on the computer (press Import more there if you don\'t see one)';
   const arrived = unused && !cancelled && pc && pc.on === false ? pc.added : 0;
   const bad = cut || c.failed > 0 || (!queue.length && !arrived);
+  const here = c.have - c.removed;  // the others were deleted from the drive before: never said to be there
   let title, line = '';
   if (cut) {
-    title = `Stopped: ${many(c.sent)} of ${many(queue.length - c.have - c.skipped)} sent`;
+    title = `Stopped: ${many(c.sent)} of ${many(queue.length - c.have - c.skipped)} saved`;
     line = gone ? `${why}${rescan} and pick the same photos. What already arrived is skipped.`
-      : problem || (c.sent ? 'What was sent is safe on the computer.' : 'Nothing was sent.');
+      : problem || (c.sent ? 'What was saved is on the photo drive. The rest is only on this phone.' : 'Nothing was sent.');
   } else if (c.failed) {
-    title = (c.sent ? `${many(c.sent)} sent, ` : '') + `${many(c.failed)} didn't make it`;
+    title = (c.sent ? `${many(c.sent)} saved, ` : '') + `${many(c.failed)} didn't make it`;
     if (gone) line = `${why}${rescan}.`;
-    else if (c.have) line = `${many(c.have)} ${c.have === 1 ? 'was' : 'were'} already there`;
+    else if (here) line = `${many(here)} ${here === 1 ? 'was' : 'were'} already there`;
   } else if (c.sent) {
-    title = c.sent > 1 ? `${many(c.sent)} photos and videos sent` : VIDEO.test(one.file.name) ? '1 video sent' : '1 photo sent';
+    title = (c.sent > 1 ? `${many(c.sent)} photos and videos` : VIDEO.test(one.file.name) ? '1 video' : '1 photo') + ' saved to the drive';
     const bits = [];
-    if (c.have) bits.push(`${many(c.have)} ${c.have === 1 ? 'was' : 'were'} already there`);
+    if (here) bits.push(`${many(here)} ${here === 1 ? 'was' : 'were'} already there`);
     if (c.skipped) bits.push(`${many(c.skipped)} left out (not ${c.skipped === 1 ? 'a photo or video' : 'photos or videos'})`);
     else if (pc && pc !== pcBefore && pc.on) {
       if (pc.adding || pc.added > pc.library_added) bits.push('Adding to the photo library');
@@ -2500,9 +2637,9 @@ function showFinish(c) {
     line = bits.join(' · ');
   } else if (c.have) {
     title = 'Nothing new to send';
-    line = 'The computer already has ' + (c.have === 1 ? 'this one.' : 'these.');
+    line = here ? 'The drive already has ' + (c.have === 1 ? 'this one.' : c.removed ? `${many(here)} of these.` : 'these.') : '';
   } else if (unused) {
-    title = arrived ? `${many(arrived)} ${arrived === 1 ? 'photo or video' : 'photos and videos'} arrived` : cancelled ? why.slice(0, -1) : 'This import is closed';
+    title = arrived ? `${many(arrived)} ${arrived === 1 ? 'photo or video' : 'photos and videos'} saved to the drive` : cancelled ? why.slice(0, -1) : 'This import is closed';
     line = 'To send more, scan the new code on the computer.';
   } else if (!queue.length) {
     title = why.slice(0, -1);
@@ -2514,6 +2651,7 @@ function showFinish(c) {
   const put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
   put('fin-title', title);
   put('fin-line', line);
+  put('fin-left', !c.removed ? '' : `${many(c.removed)} ${c.removed === 1 ? 'was' : 'were'} left out: ${c.removed === 1 ? 'it isn\'t' : 'they aren\'t'} in the library any more, because ${c.removed === 1 ? 'it was' : 'they were'} deleted or hidden there before. Keep ${c.removed === 1 ? 'it' : 'them'} on this phone if you still want ${c.removed === 1 ? 'it' : 'them'}.`);
   $('fin-keep').classList.toggle('hide', !c.sent && !arrived);
   $('alldone').classList.toggle('fail', bad);
   $('retry').classList.toggle('hide', !bad || gone);
@@ -2545,7 +2683,7 @@ $('finish-btn').addEventListener('click', () => {
   queue = [];
   $('list').replaceChildren();
   $('file').value = '';
-  ['retry', 'fin-list', 'finish-btn', 'fin-more'].forEach((id) => $(id).classList.add('hide'));
+  ['retry', 'fin-list', 'finish-btn', 'fin-more', 'fin-left'].forEach((id) => $(id).classList.add('hide'));
   $('alldone').classList.remove('fail');
   const copies = ios && pickedBytes;
   $('fin-title').textContent = 'All done';
@@ -2578,7 +2716,7 @@ function drawNow() {
     const bits = [];
     if (!pc.on) bits.push('The computer has stopped receiving.');
     else {
-      if (pc.added || pc.dupes) bits.push(`On the computer: ${pc.added.toLocaleString()} saved` + (pc.dupes ? `, ${pc.dupes.toLocaleString()} it already had` : ''));
+      if (pc.added || pc.dupes) bits.push(`Saved to the drive: ${pc.added.toLocaleString()}` + (pc.dupes ? `, ${pc.dupes.toLocaleString()} it already had` : ''));
       if (pc.adding) bits.push('Adding them to the photo library…');
       else if (pc.library_added) bits.push(`${pc.library_added.toLocaleString()} in the photo library`);
     }
@@ -2784,7 +2922,7 @@ async function recheck(f, mine) {
     return false;
   }
   if (!mine()) return false;
-  if (c.have) { done(f, 'Sent ✓'); return false; }  // it did arrive: only the answer got lost
+  if (c.have) { done(f, 'Saved ✓'); return false; }  // it did arrive: only the answer got lost
   if ((c.offset || 0) > (f.offset || 0)) f.tries = 0;  // it moves on, however often the connection breaks
   f.offset = f.sent = c.offset || 0;
   if (room < f.file.size - f.offset && room !== Infinity) {
@@ -2801,7 +2939,8 @@ async function sendOne(f) {
   if (!f.file.size) { fail(f, 'The phone gave an empty file. Open it in Photos so it downloads, then pick it again'); return; }
   if (f.recheck && !(await recheck(f, mine))) return;
   const r = await send(f);
-  if (r.status === 200) { silent = 0; done(f, r.data.outcome === 'dupe' ? 'Already there' : 'Sent ✓'); return; }  // (also right after Stop sending)
+  if (r.status === 200 && r.data.removed) { silent = 0; f.state = 'have'; f.removed = true; f.sent = 0; setRow(f, 'Left out', 'ok'); draw(); return; }
+  if (r.status === 200) { silent = 0; done(f, r.data.outcome === 'dupe' ? 'Already there' : 'Saved ✓'); return; }  // (also right after Stop sending)
   if (!mine()) return;  // stopped meanwhile
   const why = r.data.error || 'The computer couldn\'t take it';
   if (r.status === 0) {
@@ -2997,9 +3136,9 @@ async function addFiles(files) {
   const list = $('list');
   files.forEach((file, i) => {
     const c = info[i] || {};
-    const f = { file, have: !!c.have, offset: c.offset || 0, sent: c.offset || 0, state: c.have ? 'have' : c.ok === false ? 'skipped' : 'waiting' };
+    const f = { file, have: !!c.have, removed: !!c.removed, offset: c.offset || 0, sent: c.offset || 0, state: c.have ? 'have' : c.ok === false ? 'skipped' : 'waiting' };
     queue.push(f); row(f); frag.append(f.li);
-    if (f.have) setRow(f, 'Already there', 'ok');
+    if (f.have) setRow(f, f.removed ? 'Left out' : 'Already there', 'ok');
     else if (f.state === 'skipped') setRow(f, 'Not a photo or video', 'bad');
   });
   list.append(frag);
@@ -3023,7 +3162,7 @@ document.addEventListener('visibilitychange', async () => {
   if (document.hidden || finished) return;
   await report(true);
   // back from LocalSend: what the computer has got meanwhile
-  if (pc && pc.on && pc.added) say('ls-side', `The computer has received ${many(pc.added)} ${pc.added === 1 ? 'photo or video' : 'photos and videos'} so far.`);
+  if (pc && pc.on && pc.added) say('ls-side', `${many(pc.added)} ${pc.added === 1 ? 'photo or video is' : 'photos and videos are'} saved to the drive so far.`);
 });
 </script>
 </body></html>

@@ -263,6 +263,9 @@ def test_photo_drive_that_stops_answering_in_the_middle_of_a_file(wifi, monkeypa
                 raise OSError(22, "Invalid argument")
             return self.f.write(b)
 
+        def __getattr__(self, name):
+            return getattr(self.f, name)
+
     def no_usage(p):
         if away(p):
             raise FileNotFoundError(2, "The system cannot find the path specified")
@@ -421,3 +424,91 @@ def test_an_unexpected_problem_is_said_in_plain_words(setup):  # noqa: F811
     st = _go(lib, _Break(_source(lib), 1, boom))
     assert st["phase"] == "failed" and st["error_id"]
     assert "Press Import again" in st["errors"][0]["error"] and "secret" not in json.dumps(st["errors"])
+
+
+# ------------------------------------------------------------------ saved means saved
+def test_a_file_the_drive_kept_wrongly_isnt_called_saved(wifi, monkeypatch):  # noqa: F811
+    """Every file is read back whole: one wrong byte in the middle, where the quick fingerprint doesn't look."""
+    lib, rx = wifi
+    data = os.urandom(600_000)
+    real = phones._uncached
+
+    def rot(path):
+        with open(path, "r+b") as f:
+            f.seek(300_000)
+            f.write(bytes([data[300_000] ^ 0xFF]))
+
+    monkeypatch.setattr(phones, "_uncached", rot)
+    st, raw = _up(rx, "IMG_7.JPG", data)
+    assert st == 500 and "didn't save correctly" in raw["error"] and rx.added == 0
+    on_drive = [f for _, _, fs in os.walk(lib.abs_path("From phones")) for f in fs]
+    assert "IMG_7.JPG" not in on_drive
+    monkeypatch.setattr(phones, "_uncached", real)
+    st, raw = _up(rx, "IMG_7.JPG", data)  # the phone sends it again
+    assert st == 200 and raw["outcome"] == "added" and rx.added == 1
+    with open(lib.abs_path(raw["path"]), "rb") as f:
+        assert f.read() == data
+
+
+def _said(rx, name, size):
+    st, raw = _req(rx, "POST", f"/{rx.token}/check", json.dumps([{"name": name, "size": size}]))
+    assert st == 200, raw
+    return json.loads(raw)["files"][0]
+
+
+def test_already_here_means_the_file_is_on_the_drive(wifi):  # noqa: F811
+    from familyphotos import lineage
+
+    lib, rx = wifi
+    data = os.urandom(5000)
+    path = _up(rx, "IMG_8.JPG", data)[1]["path"]
+    f = _said(rx, "IMG_8.JPG", 5000)
+    assert f["have"] and not f["removed"]
+    # sorted into another folder under another name: still here
+    scan(lib)
+    c = lib.conn()
+    pid = c.execute("SELECT id FROM photos WHERE path=?", (path,)).fetchone()[0]
+    new = "Sorted/2024 IMG_8.JPG"
+    os.makedirs(lib.abs_path("Sorted"))
+    lineage.record(lib, pid, "move", new)
+    os.rename(lib.abs_path(path), lib.abs_path(new))
+    c.execute("UPDATE photos SET path=?, folder='Sorted', filename='2024 IMG_8.JPG' WHERE id=?", (new, pid))
+    c.commit()
+    f = _said(rx, "IMG_8.JPG", 5000)
+    assert f["have"] and not f["removed"]
+    # gone from the drive without the app: the phone sends it again, and it's saved again
+    os.remove(lib.abs_path(new))
+    assert not _said(rx, "IMG_8.JPG", 5000)["have"]
+    r = _up(rx, "IMG_8.JPG", data)[1]
+    assert r["outcome"] == "added" and os.path.isfile(lib.abs_path(r["path"]))
+
+
+def test_photos_deleted_in_the_app_are_left_out_but_never_called_here(wifi):  # noqa: F811
+    from familyphotos import lineage
+
+    lib, rx = wifi
+    data = os.urandom(5000)
+    path = _up(rx, "IMG_9.JPG", data)[1]["path"]
+    scan(lib)
+    c = lib.conn()
+    pid = c.execute("SELECT id FROM photos WHERE path=?", (path,)).fetchone()[0]
+    lineage.record(lib, pid, "delete", "")
+    os.remove(lib.abs_path(path))
+    c.execute("DELETE FROM photos WHERE id=?", (pid,))
+    c.commit()
+    f = _said(rx, "IMG_9.JPG", 5000)
+    assert f["have"] and f["removed"]
+    rx._hashes.clear()  # a later import, and the phone gives it another name
+    rx.placers.clear()
+    r = _up(rx, "image.jpg", data)[1]
+    assert r == {"outcome": "dupe", "removed": True} and rx.status()["removed"] == 1 and rx.dupes == 0
+
+
+def test_a_missing_photo_counts_as_perhaps_hidden_while_hidden_photos_are_locked(wifi, monkeypatch):  # noqa: F811
+    lib, rx = wifi
+    path = _up(rx, "IMG_10.JPG", os.urandom(5000))[1]["path"]
+    os.remove(lib.abs_path(path))
+    monkeypatch.setattr("familyphotos.vault.entry_count", lambda lib: 3)
+    monkeypatch.setattr("familyphotos.vault.SESSION.get", lambda lib: None)
+    f = _said(rx, "IMG_10.JPG", 5000)
+    assert f["have"] and f["removed"]

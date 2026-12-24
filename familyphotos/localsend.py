@@ -109,7 +109,7 @@ class LocalSend:
         with self.lock:
             a = self.ask
             return {"port": self.port, "nearby": time.time() - self.seen < 15,
-                    "ask": {k: a[k] for k in ("id", "who", "device", "total", "new")} if a and a["answer"] is None else None}
+                    "ask": {k: a[k] for k in ("id", "who", "device", "total", "new", "removed")} if a and a["answer"] is None else None}
 
     def answer(self, ask_id: str, yes: bool) -> bool:
         with self.lock:
@@ -157,7 +157,7 @@ class LocalSend:
             if self.session or (self.ask and self.ask["answer"] is None):
                 return 409, {"message": "Another phone is sending"}
             ask = self.ask = {"id": secrets.token_urlsafe(8), "who": str(info.get("alias") or "A phone")[:60],
-                              "device": _device(info), "ip": ip, "total": len(listed), "new": None, "answer": None}
+                              "device": _device(info), "ip": ip, "total": len(listed), "new": None, "removed": 0, "answer": None}
         self.met(ip)
         self.rx.hello(ask["device"])
         try:
@@ -168,7 +168,7 @@ class LocalSend:
             raise
         want = [f for f, s in zip(listed, seen) if s["ok"] and not s["have"]]
         with self.lock:
-            ask["new"] = len(want)
+            ask["new"], ask["removed"] = len(want), sum(1 for x in seen if x["ok"] and x["have"] and x["removed"])
             if ip in self.allowed and ask["answer"] is None:
                 ask["answer"] = True
         self.rx._sync_job()  # the bottom bar says someone is waiting, on every page
@@ -186,6 +186,7 @@ class LocalSend:
                  "page": f"localsend-{secrets.token_hex(6)}",
                  "files": {f["id"]: {**f, "token": secrets.token_urlsafe(16), "done": False, "failed": False} for f in want},
                  "total": len(listed), "have": sum(1 for x in seen if x["ok"] and x["have"]),
+                 "removed": sum(1 for x in seen if x["ok"] and x["have"] and x["removed"]),
                  "skipped": sum(1 for x in seen if not x["ok"])}
             if want:
                 self.session = s
@@ -202,7 +203,7 @@ class LocalSend:
         size = sum(f["size"] for f in fs)
         sent = sum(f["size"] if f["done"] else going.get(self.rx._key(f["name"], f["size"], f["modified"]), 0) for f in fs)
         done, failed = sum(f["done"] for f in fs), sum(f["failed"] for f in fs)
-        self.rx.phone_state({"session": s["page"], "phase": phase, "total": s["total"], "have": s["have"],
+        self.rx.phone_state({"session": s["page"], "phase": phase, "total": s["total"], "have": s["have"], "removed": s["removed"],
                              "skipped": s["skipped"], "sent": done, "failed": failed if phase != "stopped" else 0,
                              "unsent": len(fs) - done if phase == "stopped" else 0,
                              "bytes_total": size, "bytes_sent": sent, "batch_total": len(fs), "batch_done": done + failed,
