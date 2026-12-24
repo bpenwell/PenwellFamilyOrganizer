@@ -203,6 +203,8 @@ html:not(.on-sale) .when-sale, html.on-sale .when-wait { display: none !importan
 .guide h1, .guide h2, .guide td, .guide th { overflow-wrap: break-word; }
 .guide h2 { font-size: clamp(26px, 3.2vw, 34px); margin-top: 44px; }
 .guide li { margin: 6px 0; }
+.guide figure { margin: 24px 0; }
+.guide figcaption { margin-top: 12px; }
 .guide table { width: 100%; border-collapse: collapse; margin: 20px 0 10px; background: var(--frame); border: 3px solid var(--ink); font-size: 16px; line-height: 1.45; }
 .guide th, .guide td { text-align: left; vertical-align: top; padding: 12px 14px; border-bottom: 1px dashed #cdb99a; }
 .guide thead th { font: 700 15px var(--body); background: var(--paper-2); }

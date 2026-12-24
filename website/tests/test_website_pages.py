@@ -61,6 +61,8 @@ def local_files():
 def test_every_file_a_page_uses_is_there_and_in_git():
     used = sorted(set(local_files()))
     assert ("index.html", "demo.mp4") in used and ("index.html", "demo.jpg") in used
+    for page in ("index.html", "guide-phone-photos-to-pc-without-cable.html"):
+        assert (page, "assets/phone-import.mp4") in used and (page, "assets/phone-import.jpg") in used
     missing = [u for u in used if u[1] not in DEPLOY_MAKES and not (SITE / u[1]).is_file()]
     assert not missing
     if not (ROOT / ".git").exists():
@@ -68,6 +70,16 @@ def test_every_file_a_page_uses_is_there_and_in_git():
     tracked = set(subprocess.run(["git", "ls-files", "."], cwd=SITE, capture_output=True, text=True, check=True).stdout.split("\n"))
     # a file .gitignore hides works on this computer and is missing on the real site
     assert not [u for u in used if u[1] not in tracked | DEPLOY_MAKES]
+
+
+def test_videos_wait_until_they_are_looked_at():
+    """Nothing of a video but its picture loads with the page, and it has words for people who can't see it."""
+    for page in PAGES:
+        tags = re.findall(r"<video[^>]*>", text(page))
+        for tag in tags:
+            assert all(w in tag for w in ('preload="none"', "poster=", "muted", "controls", "playsinline", "aria-label=", "width=")), page
+            assert "autoplay" not in tag, page   # demo.js plays it once it's in view
+        assert not tags or '<script src="demo.js">' in text(page), page
 
 
 def test_downloads_go_through_the_download_page_only_when_on_sale():
