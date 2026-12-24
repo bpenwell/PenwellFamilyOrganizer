@@ -131,6 +131,35 @@ def shop_link(anchor: str = "") -> str | None:
     return f"{site}/?ref={'handed' if handed_down() else 'app'}" + (f"#{anchor}" if anchor else "")
 
 
+SHOP_EVERY = 3600
+_shop: dict = {}  # the last answer and when it came, for this address
+
+
+def shop(fetch=None) -> dict:
+    """Plans and prices for the Unlock everything page: {open, plans}. They live on the website only (tiers.json), so
+    they're asked for when that page is opened. No answer (offline): no prices, and the page works without them."""
+    site = site_url()
+    if not shop_link():
+        return {"open": None, "plans": []}
+    if _shop.get("site") == site and time.time() - _shop["at"] < SHOP_EVERY:
+        return _shop["answer"]
+    try:
+        if fetch:
+            data = fetch(site + "/api/tiers")
+        else:
+            req = urllib.request.Request(site + "/api/tiers", headers={"User-Agent": "HandDownDrive"})
+            with urllib.request.urlopen(req, timeout=6) as r:
+                data = json.loads(r.read(1_000_000))
+        sign = "$" if data.get("currency") == "usd" else ""
+        plans = [{"id": str(t["id"]), "name": str(t["name"]), "blurb": str(t.get("blurb") or ""),
+                  "price": f"{sign}{int(t['price_cents']) / 100:.2f}".removesuffix(".00")} for t in data["tiers"]][:4]
+        answer = {"open": bool(data.get("sales_open")), "plans": plans}
+    except Exception:
+        return {"open": None, "plans": []}
+    _shop.update(site=site, at=time.time(), answer=answer)
+    return answer
+
+
 def override() -> tuple[str, str]:
     """(mode, where it came from). "on" counts only from source."""
     env = (os.environ.get("KINSHELF_LICENCE_OVERRIDE") or "").strip().lower()
@@ -187,19 +216,30 @@ REVOKED = ("This key no longer works: it was refunded, or the person who sent it
            "Your photos and every name, story and date you've added are still here.")
 
 
+def _revoked_list() -> tuple[set, float]:
+    """(ids that were taken back, when the website was last asked). A settings file someone changed by hand never
+    breaks this, and a time that isn't in the past counts as never asked."""
+    saved = paths.settings().get("licence_revoked")
+    saved = saved if isinstance(saved, dict) else {}
+    ids, checked = saved.get("ids"), saved.get("checked")
+    if isinstance(checked, bool) or not isinstance(checked, (int, float)) or not 0 < checked <= time.time() + 60:
+        checked = 0
+    return {str(i) for i in ids} if isinstance(ids, list) else set(), checked
+
+
 def _revoked() -> set:
-    return set((paths.settings().get("licence_revoked") or {}).get("ids") or [])
+    return _revoked_list()[0]
 
 
-def _drive_library():
-    """The open library when it lives on a drive (one kept on this computer has no drive to carry the key)."""
-    lib = open_library()
+def _drive_library(lib=None):
+    """The open library (or ``lib``) when it lives on a drive (one kept on this computer has no drive to carry the key)."""
+    lib = lib or open_library()
     return None if lib is None or lib.info.get("stored_on") == "computer" else lib
 
 
-def drive_key() -> str:
-    """The key kept on the open drive. Read once each time the drive is opened: every change asks for it."""
-    lib = _drive_library()
+def drive_key(lib=None) -> str:
+    """The key kept on the open drive (or ``lib``'s). Read once each time the drive is opened: every change asks for it."""
+    lib = _drive_library(lib)
     if lib is None:
         return ""
     key = getattr(lib, "product_key", None)
@@ -237,14 +277,29 @@ def _write_drive_key(key: str) -> bool:
     return True
 
 
+def _computer_key() -> str:
+    """The key saved on this computer. Anything but text there (a file changed by hand) is no key."""
+    key = paths.settings().get("licence_key")
+    return key if isinstance(key, str) else ""
+
+
 def _works(key: str) -> bool:
     claims = read_key(key) if key else None
     return bool(claims) and claims.get("id") not in _revoked()
 
 
+def unlocked_for(lib) -> bool:
+    """May work that needs a key run on this library by itself? For what the app starts without anyone pressing a
+    button (picking up AI tag files, carrying on with speech to text): `allowed` only sees requests from the page."""
+    mode, _ = override()
+    if mode == "on" or (mode == "auto" and not keys_required()):
+        return True
+    return _works(_computer_key()) or _works(drive_key(lib))
+
+
 def current_key() -> str:
     """This computer's key, or the one on the open drive when this computer has none that works."""
-    here = paths.settings().get("licence_key") or ""
+    here = _computer_key()
     if _works(here):
         return here
     there = drive_key()
@@ -253,7 +308,6 @@ def current_key() -> str:
 
 def status() -> dict:
     """What this computer may do, for the page and for every POST."""
-    s = paths.settings()
     mode, source = override()
     ready = bool(public_key())
     required = keys_required()
@@ -287,14 +341,13 @@ def status() -> dict:
     if lib is not None and ready and mode != "on" and not handed_down():
         ask = "key" if level != "licensed" else None if on_drive else "drive"
     site = site_url()
-    checked = (s.get("licence_revoked") or {}).get("checked")
     return {
         "level": level, "unlocked": level != "viewer", "why": why,
         "override": mode, "override_source": source, "override_changeable": source != "env",
         "keys_on_sale": required, "key": info, "has_key": bool(key), "key_problem": problem,
         "buy_url": shop_link("pricing"), "how_url": shop_link("how"),
         "keys_page": f"{site}/account.html" if site else None,
-        "revoked_checked": checked, "drive_open": lib is not None, "key_on_drive": on_drive, "ask": ask,
+        "revoked_checked": _revoked_list()[1] or None, "drive_open": lib is not None, "key_on_drive": on_drive, "ask": ask,
     }
 
 
@@ -428,7 +481,7 @@ def save_key(key: str) -> dict:
         s["licence_key"] = key
         paths.save_settings(s)
     _write_drive_key(key)  # a drive that can't be written to: the page says the key is only on this computer
-    refresh_revoked(background=True)
+    refresh_revoked(background=True, force=True)  # a refunded key typed in on another computer is found out now
     return status()
 
 
@@ -471,8 +524,7 @@ def refresh_revoked(background: bool = False, force: bool = False, fetch=None) -
     site = site_url()
     if not site or not (current_key() or force):
         return False
-    checked = (paths.settings().get("licence_revoked") or {}).get("checked") or 0
-    if not force and time.time() - checked < REVOKED_EVERY:
+    if not force and time.time() - _revoked_list()[1] < REVOKED_EVERY:
         return False
 
     def run():

@@ -1,13 +1,28 @@
 'use strict';
 /* Product key (licensing.py): the free Viewer looks, searches and plays; organizing needs a key.
-   Manage › Product key shows the key and the admin override; anything the Viewer can't do opens the key dialog. */
+   Manage › Product key shows the key and the admin override; a drive without a key asks for one or the free version; anything the Viewer can't do opens the key dialog. */
 
 const LIC = { status: null };
 
+function setLicence(st) { LIC.status = st; drawFreeBadge(); return st; }
 async function licenceStatus() {
-  LIC.status = await apiRaw('/api/licence').catch(() => null);
-  return LIC.status;
+  return setLicence(await apiRaw('/api/licence').catch(() => null));
 }
+
+// The free version says so in the top bar, on every page, with the way to a key. Nothing there once there's a key.
+function drawFreeBadge() {
+  const st = LIC.status;
+  document.querySelectorAll('.free-badge').forEach((b) => { b.hidden = !st || st.unlocked; });
+}
+function openUnlock() {
+  if (typeof closeViewerQuiet === 'function') closeViewerQuiet();
+  S.view = 'manage'; S.tool = 'licence'; renderView();
+}
+window.freeBadge = () => {
+  const b = h('button', { class: 'free-badge', hidden: true, title: 'You\'re using the free version. See what a key adds, or enter yours.', onclick: openUnlock }, 'Unlock everything');
+  licenceStatus();  // asked each time a drive opens: the key can be on the drive
+  return b;
+};
 
 window.licenceCardStatus = () => {
   const st = LIC.status;
@@ -17,7 +32,7 @@ window.licenceCardStatus = () => {
   }
   if (st.level === 'licensed') return `${String(st.key.tier).replace(/^./, (c) => c.toUpperCase())} key`;
   if (st.level === 'admin') return st.key_problem ? 'Your key needs a look' : 'Everything unlocked';
-  return 'No key yet';
+  return 'Free version';
 };
 
 // what anyone can do, and what a key adds: the same two sentences wherever it comes up
@@ -38,7 +53,7 @@ function keyField() {
 async function saveKey(field, after) {
   try {
     const st = await apiRaw('/api/licence/key', { key: field.input.value });
-    LIC.status = st;
+    setLicence(st);
     if (st.keys_on_sale && !st.unlocked) { field.say(st.key_problem || 'This key doesn\'t work.'); return; }
     toast(st.level !== 'licensed' ? 'Key saved.'
       : st.key_on_drive ? 'Thank you! Your key is saved on this drive, so any computer you plug it into knows it.'
@@ -59,7 +74,7 @@ window.viewerNote = () => {
   return h('section', { class: 'panel viewer-note' },
     h('div', {}, h('b', {}, CAN_LOOK), ` ${NEEDS_KEY}`),
     st.key_problem ? h('p', { class: 'warn small' }, st.key_problem) : null,
-    h('div', { class: 'row' }, buyLink(st, 'as-button'), h('button', { onclick: () => { S.view = 'manage'; S.tool = 'licence'; renderView(); } }, 'Enter a key')));
+    h('div', { class: 'row' }, h('button', { class: 'primary', onclick: openUnlock }, 'See what a key adds')));
 };
 
 window.licencePanel = async (box) => {
@@ -67,9 +82,10 @@ window.licencePanel = async (box) => {
   const st = await licenceStatus();
   if (!st) { put(box, h('p', {}, 'Couldn\'t read the key settings.')); return; }
   const redraw = () => window.licencePanel(box);
+  if (st.level === 'viewer' && st.keys_on_sale) { unlockPage(box, st); return; }
   const field = keyField();
   const k = st.key;
-  put(box,
+  put(box, h('h2', {}, 'Product key'),
     h('p', { class: 'licence-level licence-' + st.level }, h('b', {}, st.why)),
     st.level === 'licensed' ? null : h('p', { class: 'muted small' }, st.unlocked ? 'Bought a key? Enter it here so it\'s ready when a later version asks for it.' : NEEDS_KEY),
     h('p', { class: 'muted small' }, 'There\'s no account, and the key works without the internet. It\'s kept on your drive and on this computer, so you enter it once. Copies you hand down carry the photos, not your key.'),
@@ -109,7 +125,7 @@ function removeKey(after) {
       h('button', { class: 'primary', onclick: async () => {
         const st = await guard(() => apiRaw('/api/licence/remove', {}));
         if (!st) return;
-        LIC.status = st;
+        setLicence(st);
         close();
         after();
       } }, 'Remove key')]);
@@ -118,21 +134,24 @@ function removeKey(after) {
 async function keepOnDrive() {
   const st = await guard(() => apiRaw('/api/licence/drive', {}));
   if (!st) return false;
-  LIC.status = st;
+  setLicence(st);
   toast('Your key is saved on this drive. Any computer you plug it into knows it.');
   return true;
 }
 
-// Opening a drive that has no key on it: ask once each time the app opens, until there's one or they say to stop.
+// Opening a drive that has no key on it: ask once each time the app opens, until there's one. While nothing needs a key
+// yet, they can also say to stop.
 const keyAsked = new Set();
 window.askForKey = async () => {
   const id = S.lib && S.lib.id;
   const off = `keyAsk.${id}`;
-  if (!id || keyAsked.has(id) || PREF.get(off, false)) return;
+  if (!id || keyAsked.has(id)) return;
   keyAsked.add(id);
   const st = await licenceStatus();
   if (!st) { keyAsked.delete(id); return; }
-  if (!st.ask) return;
+  // "Don't ask again" is from before keys were needed. It still stops the other two questions, never this one.
+  const choose = st.ask === 'key' && st.keys_on_sale;
+  if (!st.ask || (!choose && PREF.get(off, false))) return;
   // nothing here yet and nothing asks for a key: the first screen comes first, and this waits for some photos
   if (!st.keys_on_sale && emptyLibrary()) { keyAsked.delete(id); return; }
   const here = () => S.lib && S.lib.id === id;
@@ -147,31 +166,127 @@ window.askForKey = async () => {
         h('button', { class: 'primary', onclick: async () => { if (await keepOnDrive()) close(); } }, 'Keep it on the drive')], 'licence-ask');
     return;
   }
+  if (choose) { chooseVersion(st); return; }
   const field = keyField();
   modal('Enter your product key', h('div', {},
     st.key_problem ? h('p', { class: 'warn' }, st.key_problem) : null,
     h('p', {}, 'Paste it once. It\'s kept on this drive, so any computer you plug the drive into knows it.'),
-    h('p', { class: 'muted small' }, st.keys_on_sale ? 'No key? Press Not now. You can still look through your photos, search them, play home videos, name three people and copy the drive.'
-      : 'No key? Press Not now. This version works without one.'),
+    h('p', { class: 'muted small' }, 'No key? Press Not now. This version works without one.'),
     field,
     st.buy_url ? h('p', { class: 'row' }, buyLink(st), lostLink(st)) : null),
   (close) => [never(close), h('button', { onclick: close }, 'Not now'),
-    h('button', { class: 'primary', onclick: () => saveKey(field, () => { close(); if ((S.view === 'manage' && [null, 'licence'].includes(S.tool)) || document.querySelector('.first-photos')) renderView(); }) }, 'Save key')], 'licence-ask');
+    h('button', { class: 'primary', onclick: () => saveKey(field, () => { close(); redrawLocked(); }) }, 'Save key')], 'licence-ask');
 };
+// pages that say what's locked draw themselves again once there's a key; the others keep what was picked or typed
+function redrawLocked() {
+  if ((S.view === 'manage' && [null, 'licence', 'tagging', 'phones'].includes(S.tool)) || document.querySelector('.first-photos')) renderView();
+}
+
+// A key is needed and this drive has none: enter it, or go on with the free version, which says what it does and doesn't do.
+const FREE_CAN = ['Look through, search and play everything', 'Find faces and name three people', 'Copy the whole drive for family'];
+const KEY_ADDS = ['Bring in photos from your phone', 'Name everyone', 'Add stories, tags and dates, by hand or with AI', 'Clear out duplicates and blurry photos'];
+function chooseVersion(st) {
+  const field = keyField();
+  const list = (cls, items) => h('ul', { class: cls }, items.map((t) => h('li', {}, t)));
+  let shut = () => {};
+  const unlock = () => saveKey(field, () => { shut(); redrawLocked(); });
+  const body = h('div', {},
+    st.key_problem ? h('p', { class: 'warn' }, st.key_problem) : null,
+    h('p', {}, 'Every photo, name and story already on this drive is here to look at, with or without a key.'),
+    h('div', { class: 'version-choice' },
+      h('section', { class: 'with-key' }, h('h3', {}, 'With your key'), list('adds', KEY_ADDS), field,
+        h('div', { class: 'row' }, h('button', { class: 'primary', onclick: unlock }, 'Unlock'), buyLink(st), lostLink(st)),
+        h('p', { class: 'muted small' }, 'Paste it once from your email. It\'s kept on this drive.')),
+      h('section', { class: 'for-free' }, h('h3', {}, 'Free version'), list('can', FREE_CAN),
+        h('button', { class: 'go-free', onclick: () => shut() }, 'Use the free version'))));
+  shut = modal('Do you have a product key?', body, () => [], 'licence-ask licence-choice sticky');
+}
+
+// ---- Unlock everything: what Manage › Product key is while there's no key
+// what each locked request was for, to name it in the dialog
+const FEATURE_OF = [
+  [/^\/api\/phones/, 'Bring in photos from your phone'],
+  [/^\/api\/(faces|people)/, 'Name everyone in your photos'],
+  [/^\/api\/stories/, 'Write down the stories'],
+  [/^\/api\/(ai|claude|review)/, 'Let AI help with tags'],
+  [/^\/api\/(delete|duplicates|archive|blurry)/, 'Clear out the extras'],
+  [/^\/api\/transcribe/, 'Search what people say in videos'],
+  [/^\/api\/vault/, 'Hide private photos'],
+  [/^\/api\/reorganize/, 'Sort photos into folders'],
+  [/^\/api\/(crop|rotate|sharpen)/, 'Fix up your photos'],
+];
+// [what, without a key, with one]
+const COMPARE = [
+  ['Look through, search and play everything', '✓', '✓'],
+  ['Copy the whole drive for family', '✓', '✓'],
+  ['Name people', '3 people', 'Everyone'],
+  ['Bring in photos from your phone', '', '✓'],
+  ['Add stories, tags and dates', '', '✓'],
+  ['Get help with tags from AI', '', '✓'],
+  ['Clear out duplicates and blurry photos', '', '✓'],
+  ['Search what people say in home videos', '', '✓'],
+  ['Crop, sharpen and hide photos', '', '✓'],
+];
+// what's waiting on this drive, in its own numbers; only things the app has really found
+function waitingFor(m) {
+  const n = (v) => Number(v || 0).toLocaleString();
+  return [[m.faces_groups, `${n(m.faces_groups)} ${m.faces_groups === 1 ? 'face' : 'faces'} to name`],
+    [m.dupes, `${n(m.dupes)} extra ${m.dupes === 1 ? 'copy' : 'copies'} to clear out`],
+    [m.blurry, `${n(m.blurry)} blurry ${m.blurry === 1 ? 'photo' : 'photos'} to check`]].filter(([c]) => c > 0).map(([, t]) => t);
+}
+function unlockPage(box, st) {
+  const field = keyField();
+  const waiting = h('div', { class: 'unlock-waiting', hidden: true });
+  const plans = h('div', { class: 'unlock-plans' });
+  const buy = h('div', { class: 'row unlock-buy' }, buyLink(st, 'as-button'));
+  const cell = (v) => h('td', {}, v || h('span', { class: 'muted', 'aria-label': 'No' }, '–'));
+  put(box, h('div', { class: 'unlock-page' },
+    h('h2', {}, 'Unlock everything'),
+    h('p', { class: 'unlock-lead' }, 'Bring your phone photos home, put a name to every face and write down the stories while someone still remembers them. You pay once. There\'s no monthly bill.'),
+    st.key_problem ? h('p', { class: 'warn' }, st.key_problem) : null,
+    waiting,
+    h('div', { class: 'unlock-cols' },
+      h('section', { class: 'panel' },
+        h('table', { class: 'unlock-table' },
+          h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Free version'), h('th', {}, 'With a key'))),
+          h('tbody', {}, COMPARE.map(([what, free, all]) => h('tr', {}, h('th', { scope: 'row' }, what), cell(free), cell(all))))),
+        h('p', { class: 'muted small' }, 'Everything already on this drive stays, with or without a key.')),
+      h('div', { class: 'unlock-side' },
+        h('section', { class: 'panel' }, h('h3', {}, 'Get a key'), plans, buy,
+          h('p', { class: 'muted small' }, 'Your key is kept on this drive, so a computer you plug it into knows it. Relatives open their own copies free.')),
+        h('section', { class: 'panel licence-viewer' }, h('h3', {}, 'Already have a key?'), field,
+          h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => saveKey(field, () => window.licencePanel(box)) }, 'Unlock'),
+            st.has_key ? h('button', { onclick: () => removeKey(() => window.licencePanel(box)) }, 'Remove key') : null, lostLink(st)))))));
+  apiRaw('/api/manage').then((m) => {
+    const w = waitingFor(m);
+    if (!w.length) return;
+    put(waiting, h('b', {}, 'Waiting on this drive: '), w.map((t) => h('span', { class: 'unlock-chip' }, t)));
+    waiting.hidden = false;
+  }).catch(() => {});
+  apiRaw('/api/licence/shop').then((shop) => {
+    put(plans, shop.plans.map((p) => h('div', { class: 'unlock-plan' }, h('b', {}, p.name), h('span', { class: 'price' }, p.price), h('span', { class: 'muted small' }, p.blurb))));
+    // not on sale yet: say so here, not after they've pressed
+    if (shop.open === false && st.buy_url) {
+      put(buy, h('p', {}, 'Keys aren\'t on sale yet.'), h('a', { class: 'as-button', href: st.buy_url, target: '_blank', rel: 'noopener' }, 'Tell me when they are'));
+    }
+  }).catch(() => {});
+}
 
 // Something the Viewer can't do: ask for a key, then the family member tries again.
 let needingKey = false;
-async function needKey(why) {
+async function needKey(why, path) {
   if (needingKey || document.querySelector('.modal.licence-needed')) return;
   needingKey = true;  // fresh every time: it says whether there's a key here that stopped working, and where to get one
   const st = (await licenceStatus()) || {};
   needingKey = false;
   const field = keyField();
-  modal('This needs a product key', h('div', {},
+  const what = FEATURE_OF.find(([re]) => re.test(path || ''));
+  let shut = () => {};
+  shut = modal(what ? `${what[1]} with a key` : 'This needs a product key', h('div', {},
     st.key_problem ? h('p', { class: 'warn' }, st.key_problem) : null,
     /^You've named/.test(why || '') ? h('p', {}, why) : h('p', {}, `${NEEDS_KEY} ${CAN_LOOK}`),
     h('p', { class: 'muted small' }, 'Nothing has changed or been lost. If you typed something, it\'s still there when you close this.'),
-    st.buy_url ? h('p', { class: 'row' }, buyLink(st, 'as-button'), lostLink(st)) : null,
+    h('p', { class: 'row' }, h('button', { class: 'see-all', onclick: () => { shut(); openUnlock(); } }, 'See everything a key adds'), buyLink(st), lostLink(st)),
     h('p', { class: 'small licence-have' }, st.buy_url ? 'Already have one? Paste it from your email:' : 'Paste it from your email:'),
     field),
   (close) => [
@@ -179,8 +294,7 @@ async function needKey(why) {
     h('button', { class: 'primary', onclick: () => saveKey(field, () => {
       close();
       toast('Unlocked, thank you! Now press the same button again.');
-      // these pages say what's locked; the others keep what was picked or typed
-      if ((S.view === 'manage' && [null, 'licence', 'tagging', 'phones'].includes(S.tool)) || document.querySelector('.first-photos')) renderView();
+      redrawLocked();
     }) }, 'Unlock'),
   ], 'licence-needed');
 }
@@ -192,7 +306,7 @@ window.needKey = needKey;
   if (typeof raw !== 'function') return;
   window.apiRaw = async (path, body) => {
     try { return await raw(path, body); } catch (e) {
-      if (e && e.status === 402) needKey(e.message);
+      if (e && e.status === 402) needKey(e.message, path);
       throw e;
     }
   };

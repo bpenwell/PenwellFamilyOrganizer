@@ -95,20 +95,41 @@ in SSM: `/handdowndrive/licence-signing-key`, `/handdowndrive/session-key`, the 
   file out: a copy carries the photos, not the buyer's key; each family member enters their own (Family plan) or
   uses the free Viewer.
 * **When the app opens** (`ask` in the status, `askForKey` in `web/licence.js`): a drive without a working key asks
-  for one, once each time the app opens, with "Not now" and "Don't ask again". If only this computer has a key, it
+  each time the app opens. Once keys are required it's a choice, enter a key or use the free version, with what each does,
+  and no "Don't ask again"; the top bar then says "Unlock everything" until there's a key. Before that it's "Not now". If only this computer has a key, it
   offers to keep it on the drive too. A copy someone was given is never asked.
 * **Check:** `read_key` verifies the signature with `PUBLIC_KEY_HEX` (the `cryptography` package, already a
   dependency for hidden photos). `clean_key` finds the key in whatever was pasted: line breaks, `> ` quote marks,
   invisible characters and the rest of the email don't matter. A bad or taken-back key never replaces a saved one.
 * **Revoked keys:** when `SITE_URL` is set and a key is saved, the app fetches `/api/licences/revoked` in the
-  background at most once a week and keeps the list in `settings.json`. Offline or site down: the last list
+  background at most once a week, and right after a key is entered, and keeps the list in `settings.json`. Offline or site down: the last list
   stays and nothing else changes. With `SITE_URL` empty the app never goes online for keys.
 * **Levels** (`GET /api/licence`): `admin` (override), `licensed` (genuine, not revoked key), `viewer`.
 * **Page:** Manage › More tools › Product key (`web/licence.js`): the level, the key's plan and email,
   paste/replace/remove, links to buy and to the keys page once `SITE_URL` is set, and, until keys are on sale, the admin override.
-* **App endpoints:** `GET /api/licence`; `POST /api/licence/key {key}`, `/api/licence/drive` (keep it on the drive too),
+* **Unlock everything:** without a key that page is instead what the free version does next to what a key adds, what's waiting on
+  this drive (faces to name, extra copies, blurry photos), and the prices, asked from `GET <site>/api/tiers` when the page is
+  opened (`GET /api/licence/shop`; offline it shows none). While sales are closed it leads to the waitlist. The top bar, Manage
+  and the dialog on every locked feature, which names that feature, all lead there.
+* **App endpoints:** `GET /api/licence`, `/api/licence/shop`; `POST /api/licence/key {key}`, `/api/licence/drive` (keep it on the drive too),
   `/api/licence/remove`,
   `/api/licence/override {mode: auto|off}`, `/api/licence/refresh`.
+
+* **Work the app starts by itself:** the lock on requests can't see it, so it asks `licensing.unlocked_for(lib)`: picking up
+  AI tag files (when a drive opens and every few minutes) and carrying on with speech to text. Without a key both wait.
+
+## What gets around it, and what doesn't
+
+| Tried | What happens |
+| --- | --- |
+| Closing the question, or never answering | the free version: every change is refused by the server, not by the page |
+| A made-up or altered key, a key put into the settings or onto the drive by hand | the signature fails: free version |
+| Deleting the settings, or the drive's key file | no key: free version |
+| Editing the saved list of taken-back keys | a time in the future or a broken list counts as never asked, so it's fetched again |
+| Staying offline | a good key keeps working (on purpose); a refunded one is found out at the next connection |
+| The admin override, or a stand-in public key | ignored by the released exe once `KEYS_REQUIRED` is on |
+| Sharing a key | works: computers aren't counted (see "Possible later") |
+| An older version, the source code, a patched exe, or editing the library's database | works: nothing on a person's own computer can stop this |
 
 ## Admin override
 

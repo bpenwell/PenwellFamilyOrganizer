@@ -28,7 +28,7 @@
     const start = async () => {
       const st = typeof licenceStatus === 'function' ? await licenceStatus() : null;  // asked again: a key may have been entered since
       showLock(st);
-      if (st && !st.unlocked) window.needKey(); else window.openPhones();
+      if (st && !st.unlocked) window.needKey('', '/api/phones'); else window.openPhones();
     };
     const phone = typeof window.openPhones !== 'function' ? null : h('div', { class: 'first-phone' },
       h('div', { class: 'first-text' }, h('h2', {}, 'Bring in photos from your phone'),

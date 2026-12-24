@@ -397,6 +397,8 @@ def _resume_transcribe(lib: Library) -> None:
         return
     if wanted not in ("running", "paused") or not transcribe.SETUP.status()["installed"]:
         return
+    if not licensing.unlocked_for(lib):  # it carries on the next time the drive opens with a key
+        return
 
     def go():
         if wanted == "running" and transcribe.script_running():
@@ -1403,6 +1405,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/licence":
             licensing.refresh_revoked(background=True)
             return self._json(licensing.status())
+        if path == "/api/licence/shop":
+            return self._json(licensing.shop())
         if path == "/api/ai/settings":  # AI tags (ai_tags.py): the way, the model, the masked key, the job
             return self._json(ai_tags.settings_view())
         if path == "/api/ai/preview":
