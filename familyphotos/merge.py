@@ -54,10 +54,20 @@ class CantMerge(Exception):
     pass
 
 
+# where the family here had said something else than the family there: theirs stayed, and they can look at each one
+DIFFERS = """
+CREATE TABLE IF NOT EXISTS merge_differs(
+    id INTEGER PRIMARY KEY, run TEXT NOT NULL, photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL, what TEXT NOT NULL, data TEXT NOT NULL, label TEXT NOT NULL, answered INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(photo_id, kind, what));
+"""
+
+
 def ensure_schema(c) -> None:
-    if not c.execute("SELECT 1 FROM sqlite_master WHERE name='merge_undo'").fetchone():
-        c.executescript(SCHEMA)
-        c.commit()
+    for name, sql in (("merge_undo", SCHEMA), ("merge_differs", DIFFERS)):
+        if not c.execute("SELECT 1 FROM sqlite_master WHERE name=?", (name,)).fetchone():
+            c.executescript(sql)
+            c.commit()
 
 
 # --------------------------------------------------------------------------- the other drive
@@ -559,6 +569,12 @@ class _Writer:
     def undo(self, op: str, pid: int | None = None, **data) -> None:
         self.d.execute("INSERT INTO merge_undo(run, photo_id, op, data) VALUES (?,?,?,?)", (self.run, pid, op, json.dumps(data)))
 
+    def differs(self, pid: int, kind: str, what: str, **data) -> None:
+        """Said one way here and another way there: it stays as it is here, and is kept to be looked at (`differences`)."""
+        self.n["kept"] += 1
+        self.d.execute("INSERT OR IGNORE INTO merge_differs(run, photo_id, kind, what, data, label) VALUES (?,?,?,?,?,?)",
+                       (self.run, pid, kind, what.lower(), json.dumps(data), self.label))
+
     def person(self, name: str) -> str | None:
         return self.lower.get((name or "").lower())
 
@@ -601,7 +617,8 @@ class _Writer:
         old = self.d.execute("SELECT * FROM photo_tags WHERE photo_id=? AND tag_id=?", (pid, tid)).fetchone() if tid else None
         if old is not None:
             if old["source"] == "user":
-                self.n["kept"] += source == "user" and old["status"] != status
+                if source == "user" and old["status"] != status:
+                    self.differs(pid, "tag", f"{grp}/{name}/{status}", grp=grp, name=name, status=status)
                 return
             if source != "user":
                 return
@@ -667,13 +684,14 @@ class _Writer:
                     self.crops.append((str(fid), pic))
                 continue
             if old["person_source"] == "user" or old["status"] != "ok":
-                self.n["kept"] += bool(by_hand and (old["person"] or "").lower() != name.lower())
+                if by_hand and (old["person"] or "").lower() != name.lower():
+                    self.differs(pid, "face", f"{old['id']}/{name}", face=old["id"], name=name)
                 continue
             said_no = faces._rejected(old)
             new = {k: old[k] for k in FACE}
             if by_hand:
                 if name.lower() in said_no | off or any(o["id"] != old["id"] and o["person_source"] == "user" and o["person"].lower() == name.lower() for o in ours):
-                    self.n["kept"] += 1
+                    self.differs(pid, "face", f"{old['id']}/{name}", face=old["id"], name=name)
                 else:
                     self.tag_id("People", name)
                     new.update(person=name, person_source="user")
@@ -698,7 +716,8 @@ class _Writer:
 
     def _date(self, s, p) -> None:
         if not _better_date(s, p):
-            self.n["kept"] += _other_date(s, p)
+            if _other_date(s, p):
+                self.differs(p["id"], "date", s["taken_at"] or "", taken_at=s["taken_at"])
             return
         old = [p["taken_at"], p["date_source"]]
         self.d.execute("UPDATE photos SET taken_at=?, date_source=? WHERE id=?", (s["taken_at"], s["date_source"], p["id"]))
@@ -984,6 +1003,7 @@ def undo(lib: Library, run: str, job: jobs.Job | None = None) -> dict:
             break
     if not stopped:
         c.execute("DELETE FROM merge_runs WHERE run=?", (run,))
+        c.execute("DELETE FROM merge_differs WHERE run=?", (run,))
         c.execute("DELETE FROM meta WHERE key=?", (f"merge_people:{source_id}",))  # asked afresh next time
         c.commit()
     if gone_faces:
@@ -1069,6 +1089,65 @@ def _in_use(c, name: str) -> bool:
     """Has somebody here named a face or a photo like this?"""
     return bool(c.execute("SELECT 1 FROM faces WHERE person=? COLLATE NOCASE AND person_source='user' UNION ALL SELECT 1 FROM photo_tags pt"
                           " JOIN tags t ON t.id=pt.tag_id WHERE t.grp='People' AND t.name=? COLLATE NOCASE AND pt.source!='face' LIMIT 1", (name, name)).fetchone())
+
+
+# --------------------------------------------------------------------------- where the two drives disagree
+def differences(lib: Library, limit: int = 60) -> dict:
+    """What the family here and the family there said differently and nobody has looked at yet: {"total", "items"}. An item has
+    `mine` and `theirs` in words. One that was settled some other way since (the name was changed, the face is gone) is left out."""
+    c = lib.conn()
+    ensure_schema(c)
+    items = []
+    for r in c.execute(f"SELECT m.*, p.taken_at, p.thumb, p.kind AS file_kind, p.filename, p.date_source FROM merge_differs m JOIN photos p ON p.id=m.photo_id"
+                       f" WHERE m.answered=0 AND p.{LIVE} ORDER BY m.kind='face' DESC, m.kind, m.id"):
+        x = json.loads(r["data"])
+        e = {"id": r["id"], "kind": r["kind"], "photo_id": r["photo_id"], "thumb": r["thumb"], "file_kind": r["file_kind"], "filename": r["filename"],
+             "taken_at": r["taken_at"], "from": r["label"]}
+        if r["kind"] == "face":
+            f = c.execute("SELECT person, person_source, status FROM faces WHERE id=? AND photo_id=?", (x["face"], r["photo_id"])).fetchone()
+            if f is None or f["person_source"] == "user" and (f["person"] or "").lower() == x["name"].lower():
+                continue
+            mine = f["person"] if f["person_source"] == "user" else f"Not {x['name']}" if f["status"] == "ok" else "Nobody to name"
+            e.update(face=x["face"], mine=mine, theirs=x["name"])
+        elif r["kind"] == "date":
+            if r["date_source"] != "user" or r["taken_at"] == x["taken_at"]:
+                continue
+            e.update(mine=r["taken_at"], theirs=x["taken_at"])
+        else:
+            t = c.execute("SELECT pt.status FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE pt.photo_id=? AND t.grp=? AND t.name=? COLLATE NOCASE"
+                          " AND pt.source='user'", (r["photo_id"], x["grp"], x["name"])).fetchone()
+            if t is None or t["status"] == x["status"]:
+                continue
+            words = (x["name"], f"Not {x['name']}")
+            e.update(mine=words[t["status"] == "rejected"], theirs=words[x["status"] == "rejected"])
+        items.append(e)
+    return {"total": len(items), "items": items[:limit]}
+
+
+def settle_difference(lib: Library, ids: list[int], take: bool) -> list[int]:
+    """Keep what is here, or take what the other drive says: then it's saved like anything the family does by hand, so
+    undoing the run leaves it. Answers the photos that got another date."""
+    c = lib.conn()
+    ensure_schema(c)
+    dated = []
+    for i in ids:
+        r = c.execute("SELECT * FROM merge_differs WHERE id=?", (int(i),)).fetchone()
+        if r is None:
+            continue
+        x, pid = json.loads(r["data"]), r["photo_id"]
+        if take and r["kind"] == "face":
+            if c.execute("SELECT 1 FROM faces WHERE id=? AND photo_id=?", (x["face"], pid)).fetchone():
+                faces.name_faces(lib, [x["face"]], x["name"], match=False)
+        elif take and r["kind"] == "date":
+            prev = datefix.before(lib, [pid])
+            c.execute("UPDATE photos SET taken_at=?, date_source='user' WHERE id=?", (x["taken_at"], pid))
+            datefix.remember(lib, [pid], prev)
+            dated.append(pid)
+        elif take:
+            lib.set_tag(pid, x["grp"], x["name"], "user", status=x["status"])
+        c.execute("UPDATE merge_differs SET answered=1 WHERE id=?", (r["id"],))
+        c.commit()
+    return dated
 
 
 # --------------------------------------------------------------------------- the page: look, then the job

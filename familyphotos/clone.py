@@ -1041,7 +1041,7 @@ class Cloner:
             try:
                 src.backup(out)
                 out.execute("PRAGMA foreign_keys = ON")
-                for t in ("merge_undo", "merge_runs"):  # what was merged into this drive is undone here, not on the copy
+                for t in ("merge_undo", "merge_runs", "merge_differs"):  # what was merged into this drive is undone here, not on the copy
                     out.execute(f"DROP TABLE IF EXISTS {t}")
                 left = [(i, path, status, ev) for i, path, status, ev in out.execute(
                     "SELECT id, path, status, event_id FROM photos") if path not in good or status == "missing"]
