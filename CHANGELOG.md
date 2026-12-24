@@ -21,6 +21,30 @@ Photos you import from a phone or a card now go into your folders by themselves,
 - Sort into folders tells you when some photos are still sorted an older way. You still see every move first and can undo it.
 - Turning off "Start file names with the date" gives the files their old names back.
 
+Hand down a copy now reads every file on the copy from start to end and compares it with your drive, instead of checking only parts of each file. It also tells you what stays behind: folders you didn't tick, folders that wouldn't open and folders the app never looks in, both before you start and when it's done. You can give the copy its own name and write a note, and whoever opens it first is greeted with it. The computer no longer goes to sleep in the middle of a copy.
+
+- A copy no longer slows to a crawl when the computer's memory is nearly full.
+- If the drive can't read a file any more, you can finish the copy without it.
+- A drive that already has files on it is never picked for you, and the page says what's on it.
+- A copy someone has used since is never finished over the top of what they added.
+- A new drive you set up in the app first can still take the copy, as long as it's empty.
+- "All of it" ticks every other folder at once, and Open the copy shows it to you the way they will see it.
+- The drive list shows which library is a copy and when it was made.
+- Scanning says when a folder wouldn't open, and keeps its photos in your library.
+
+Import photos now brings in photos from another drive too, not only from a phone. Pick the drive, open its folders and tick the ones you want, or leave out the ones you don't, down to any folder inside. The names of your old folders, like "Fargo trip", stay on the photos as tags when they're sorted by year, so you can still find them by searching. Folders to scan opens up the same way, and later scans keep to what you picked.
+
+- Photos you already have aren't copied again, but they get the name of the folder they were in on the other drive.
+- Each photo remembers its whole old folder path. See it under Original when you open a photo.
+- Photos sorted by an earlier version get their old folder names back too.
+- Names that say nothing, like "New folder" or "2014", are left out.
+- Nothing on the other drive is ever changed.
+- Folders you leave out of a scan no longer show in your library. The files stay where they are.
+
+Import from phone now knows whether this computer is on Wi-Fi or a network cable even when Windows hasn't recognised the network yet. Before, the page had nothing to go by until Windows was done and gave only the general steps. The network's name appears as soon as Windows knows it.
+
+- The code and the steps to connect a phone are the same as before.
+
 ## 2.27.2 — 2026-12-24
 
 Typing a new search now starts fresh. Before, a filter you had picked earlier, such as the year 2004, quietly stayed on and hid photos from the new search. Now earlier filters come off as soon as the search words change, and one click puts them back. Filters you pick after searching still narrow the results, as before. A search now also shows matching videos right among the photos, marked "▶ video", instead of only a link to them.
