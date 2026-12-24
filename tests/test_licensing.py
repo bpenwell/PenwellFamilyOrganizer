@@ -25,6 +25,7 @@ def data(tmp_path, monkeypatch):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(licensing, "PUBLIC_KEY_HEX", "")
     monkeypatch.setattr(licensing, "SITE_URL", "")
+    monkeypatch.setattr(licensing, "_refreshing", False)  # another test's look at the website may still be under way
     from familyphotos import server as srv_mod
     monkeypatch.setattr(srv_mod.STATE, "lib", None)  # a drive another test left open could carry a key
     return tmp_path
