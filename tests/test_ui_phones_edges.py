@@ -124,14 +124,31 @@ def _shot(pg, name):
 def test_lost_wifi_carries_on_by_itself_from_where_it_was(pair, tmp_path):
     page, phone, rx = pair  # noqa: F811
     rx.STALLED = 0.3
-    size = 30_000_000  # going offline lets go of the slow speed for a moment: a small clip could be over before the cut
+    size = 30_000_000  # more than fits in the connection's buffers
     clip = _video(tmp_path, "IMG_7001.MOV", size)
     cdp = _slow(phone, 400_000)
     offsets, bodies = [], []
+    cut = [False]
     orig = rx.receive
+
+    def until_cut(body):
+        """Going offline lets go of the slow speed, and on a busy computer the whole clip could arrive before the
+        cut: past 300 kB the computer reads no more of it until the connection is gone."""
+        read1, got = body.read1, [0]
+
+        def held(n):
+            while got[0] > 300_000 and not cut[0] and not rx.stop_event.is_set():
+                time.sleep(0.02)
+            buf = read1(n)
+            got[0] += len(buf)
+            return buf
+
+        body.read1 = held
 
     def note(rfile, length, name, size_, offset, *a, **k):
         if name.endswith(".MOV"):
+            if not offsets:
+                until_cut(rfile)
             offsets.append(offset)
         bodies.append(rfile)
         return orig(rfile, length, name, size_, offset, *a, **k)
@@ -142,10 +159,14 @@ def test_lost_wifi_carries_on_by_itself_from_where_it_was(pair, tmp_path):
     phone.context.set_offline(True)
     cdp.send("Network.emulateNetworkConditions", {"offline": True, "latency": 0, "downloadThroughput": -1, "uploadThroughput": -1})
     _cut(bodies)
+    cut[0] = True
+    was = phone.evaluate("stallLimit")
+    phone.evaluate("stallLimit = 1500")  # the browser doesn't always say the connection broke: the page gives up on it by itself
     phone.wait_for_function("() => offline === true", timeout=8000)
     phone.wait_for_timeout(2500)  # longer than the tries of a real error would last
     assert phone.evaluate("counts().failed") == 0 and phone.evaluate("queue.every((f) => (f.tries || 0) <= 1)")
     _shot(phone, "phone-offline")
+    phone.evaluate(f"stallLimit = {was}")
     phone.context.set_offline(False)
     cdp.send("Network.emulateNetworkConditions", {"offline": False, "latency": 0, "downloadThroughput": -1, "uploadThroughput": -1})
     phone.wait_for_selector("#alldone:not(.hide):not(.fail)", timeout=15000)
