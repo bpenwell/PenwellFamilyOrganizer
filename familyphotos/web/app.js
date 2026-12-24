@@ -222,17 +222,18 @@ async function apiQuiet(path, body) {
   try { return await apiRaw(path, body); } catch (e) { toast(`That didn't save: ${e.message || e}`, e); return null; }
 }
 
-async function api(path, body, wait) {
+async function api(path, body, wait, signal) {
   const tok = loadStart(path, body);
-  try { return await apiRaw(path, body, wait); } finally { if (tok) loadEnd(tok); }
+  try { return await apiRaw(path, body, wait, signal); } finally { if (tok) loadEnd(tok); }
 }
 // `wait`: give up after this many milliseconds (e.timedOut), for a change that holds up others behind it
-async function apiRaw(path, body, wait) {
+async function apiRaw(path, body, wait, signal) {
   const opts = body === undefined ? {} : {
     method: 'POST', body: JSON.stringify(body),
     headers: { 'Content-Type': 'application/json', 'X-Family-Photos': '1' },
   };
   if (wait) opts.signal = AbortSignal.timeout(wait);
+  if (signal) opts.signal = signal;
   let r, data;
   try {
     r = await fetch(path, opts);
@@ -1866,6 +1867,7 @@ function viewerLand() {
 function viewerForget() {
   viewerList = null; viewerGrid = null; viewerBack = null; viewerOnClose = null; viewerReview = null;
   dropPictures([...viewerPrefetch.values(), viewerFull]);
+  dropSimilar();
   viewerPrefetch = new Map(); viewerFull = null;
 }
 function closeViewer() {
@@ -2062,6 +2064,7 @@ async function renderViewer(quick) {
     ask(0);
   });
   dropPictures([viewerFull]);
+  dropSimilar();
   viewerFull = null;
   const closeX = () => h('button', { class: 'vclose', onclick: closeViewer, 'aria-label': 'Close', title: 'Close (Esc)' }, '✕');
   const info = h('div', { class: 'info' }, h('div', { class: 'vhead' }, h('div', { class: 'muted' }, 'Loading…'), closeX()));
@@ -2161,7 +2164,7 @@ async function renderViewer(quick) {
     !d.browser_can_show && d.kind === 'video' ? h('p', { class: 'small warn' }, 'This kind of video may not play here. If it doesn\'t, open it from its folder on the drive.') : null);
   if (it.kind === 'photo' && org && !d.archived && d.status !== 'damaged') addRotate(v, it, media, d);
   if (typeof viewerFaces === 'function' && it.kind === 'photo') viewerFaces(it, d, info, media);
-  if (it.kind === 'photo') similarPanel(it, info);
+  if (it.kind === 'photo') sharp.then(() => { if (still() && info.isConnected) similarPanel(it, info); });
   if (it.kind === 'video') {
     const tb = await transcriptBox(it, media);
     if (tb && vItems()[viewerIdx] === it && info.isConnected) add(info, tb);
@@ -2169,10 +2172,13 @@ async function renderViewer(quick) {
 }
 
 // Similar photos: the closest look-alikes in the whole library, from the fingerprints the duplicate finder keeps.
+let similarAsk = null;  // only the photo on screen is asked about: the ones they already left would stand in its way
+function dropSimilar() { if (similarAsk) similarAsk.abort(); similarAsk = null; }
 async function similarPanel(it, info) {
   const box = h('div', { class: 'similar' }, h('div', { class: 'small muted' }, 'Similar photos'), h('div', { class: 'small muted' }, 'Looking…'));
   add(info, box);
-  const r = await api(`/api/similar/${it.id}?n=10`).catch(() => null);
+  const ask = similarAsk = new AbortController();
+  const r = await api(`/api/similar/${it.id}?n=10`, undefined, undefined, ask.signal).catch(() => null);
   if (!box.isConnected || vItems()[viewerIdx] !== it) return;
   if (!r || !r.items.length) { put(box, h('div', { class: 'small muted' }, 'Similar photos'), h('div', { class: 'small muted' }, 'None that look close.')); return; }
   const list = r.items;

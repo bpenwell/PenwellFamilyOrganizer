@@ -1689,7 +1689,7 @@ def update_event(body: dict) -> dict:
 
 
 # what the family is looking at right now (jobs.viewing)
-LOOKING_AT = re.compile(r"/(thumb|media|face)/|/api/(photo/|photos$|similar/)")
+LOOKING_AT = re.compile(r"/(thumb|media|face)/|/api/(photo/|photos$)")
 
 
 class Handler(BaseHTTPRequestHandler):

@@ -1,6 +1,6 @@
 patch
 
-Photos open quickly on very big drives, also while the app is still working through them. Background work now rests while a photo is on its way to the screen; before, a photo could stay blurry for half a minute. Hand-Down Drive also uses much less memory: it kept an old copy of its duplicates list every time something was saved, and could grow to several gigabytes. The time left counts all the waiting now, so it no longer stands still at 1%.
+Photos open quickly on very big drives, also while the app is still working through them. Background work now rests while a photo is on its way to the screen, and looking for similar photos no longer holds it up; before, a photo could stay blurry for half a minute. Hand-Down Drive also uses much less memory: it kept an old copy of its duplicates list every time something was saved, and could grow to several gigabytes. The time left counts all the waiting now, so it no longer stands still at 1%.
 
 - The photo you opened and its details load first, and the photos around it after that.
 - A photo that takes a while says "Loading the sharp photo…", and one that didn't come is asked for again by itself.

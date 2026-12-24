@@ -102,3 +102,29 @@ def test_the_checks_of_a_drive_take_turns(monkeypatch):
     first.ctl.resume()
     first.alive = False
     assert not busy()
+
+
+def test_long_sums_really_let_the_page_have_a_turn(monkeypatch):
+    naps = []
+    real = time.sleep
+    monkeypatch.setattr(jobs.time, "sleep", lambda s: (naps.append(s), real(s)))
+    began = time.monotonic()
+    while time.monotonic() - began < 0.2:
+        jobs.breathe()
+    assert 3 <= len(naps) <= 21 and min(naps) > 0  # a sleep of 0 hands over and takes the turn right back
+    job = jobs.Job("looks", "Look-alike check")
+    naps.clear()
+    real(0.02)
+    assert job.checkpoint() and naps
+
+
+def test_photos_opened_while_the_similar_index_is_made_wait_for_that_one(lib, monkeypatch):
+    built = []
+    real = similar._build
+    monkeypatch.setattr(similar, "_build", lambda l: (built.append(1), time.sleep(0.4), real(l))[2])
+    threads = [threading.Thread(target=similar.index, args=(lib, ("made", "once"))) for _ in range(5)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(20)
+    assert len(built) == 1

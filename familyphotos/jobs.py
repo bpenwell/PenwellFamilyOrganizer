@@ -44,18 +44,23 @@ _listeners: list = []  # called with the new limit (live programs re-cap themsel
 # ------------------------------------------------------------------ the limit
 def cpu_limit() -> int:
     global _limit
-    if _limit is None:
-        try:
-            _limit = int(paths.settings().get("cpu_limit", DEFAULT_LIMIT))
-        except (TypeError, ValueError):
-            _limit = DEFAULT_LIMIT
-    return max(10, min(100, _limit))
+    pct = _limit
+    if pct is None:
+        with _lock:  # read from the settings once, never over a limit that is being picked right now
+            if _limit is None:
+                try:
+                    _limit = int(paths.settings().get("cpu_limit", DEFAULT_LIMIT))
+                except (TypeError, ValueError):
+                    _limit = DEFAULT_LIMIT
+            pct = _limit
+    return max(10, min(100, pct))
 
 
 def set_cpu_limit(pct: int) -> int:
     global _limit
     pct = max(10, min(100, int(pct)))
-    _limit = pct
+    with _lock:
+        _limit = pct
     s = paths.settings()
     s["cpu_limit"] = pct
     try:
@@ -139,8 +144,20 @@ def family_looking() -> bool:
     return _looking > 0 or time.monotonic() - _looked_at < LOOK_QUIET
 
 
+# Python runs one thread at a time: a real nap now and then makes sure that a request that just came in gets its turn.
+NAP_EVERY = 0.01
+_napped = threading.local()
+
+
+def _nap() -> None:
+    if time.monotonic() - getattr(_napped, "at", 0.0) >= NAP_EVERY:
+        time.sleep(0.001)
+        _napped.at = time.monotonic()
+
+
 def breathe() -> None:
     """Called often inside long sums that hold the processor (finding duplicates): lets a photo that is being opened by."""
+    _nap()
     deadline = time.monotonic() + LOOK_LONGEST
     while family_looking() and time.monotonic() < deadline:
         time.sleep(0.02)
@@ -446,6 +463,7 @@ def spread(fn, items, job: "Job | None" = None):
                 gate.wait(0.5)
             running[0] += 1
         try:
+            _nap()
             return fn(item)
         finally:
             with gate:
@@ -614,6 +632,7 @@ class Job:
                 self.stop.wait(nap)
         ok = self.wait_while_paused()
         if ok:
+            _nap()
             if not self.light:
                 self.ease_memory()
             deadline = time.monotonic() + 5  # never stall a job for long, even if a request hangs

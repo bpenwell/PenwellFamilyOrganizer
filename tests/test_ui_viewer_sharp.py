@@ -68,3 +68,16 @@ def test_a_photo_that_never_comes_offers_to_try_again(page):  # noqa: F811
     pg.wait_for_function(SHARP, timeout=15000)
     assert not pg.locator(".viewer .vsharp").count()
     assert pg.errors == []
+
+
+def test_similar_photos_of_a_photo_they_left_are_not_waited_for(page):  # noqa: F811
+    pg, gone = page, []
+    pg.route(re.compile(r"/api/similar/"), lambda r: None)  # never answered
+    pg.on("requestfailed", lambda r: gone.append(r.url))
+    pid = _open(pg)
+    pg.wait_for_function("() => similarAsk")
+    pg.keyboard.press("ArrowRight")
+    pg.wait_for_function(SHARP)
+    pg.wait_for_timeout(300)
+    assert any(f"/api/similar/{pid}" in u for u in gone)
+    assert pg.errors == []
