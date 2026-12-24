@@ -2,6 +2,7 @@
 (licensing.PUBLIC_KEY_HEX). Unlock them from source, so filling that in on launch day doesn't fail the build.
 Tests about keys (test_licensing.py) take this off again and set their own."""
 import os
+import time
 
 os.environ.setdefault("KINSHELF_LICENCE_OVERRIDE", "on")
 
@@ -15,3 +16,23 @@ def _faces_wait(monkeypatch):
     from familyphotos import server
 
     monkeypatch.setattr(server, "FACES_BY_ITSELF", False)
+
+
+@pytest.fixture(autouse=True)
+def _nothing_left_running():
+    """An import goes on adding its photos in the background. Left over from one test, its scan would take the place of the
+    scan the next test starts (only one runs at a time), so it's stopped the way closing the app stops it."""
+    from familyphotos import server
+
+    yield
+    state = server.STATE
+    server.AfterPhotos.now = None
+    if not server._SETTLE.locked():
+        return
+    was, state.closing = state.closing, True
+    until = time.time() + 60
+    while server._SETTLE.locked() and time.time() < until:
+        if state.scan:
+            state.scan.cancel()
+        time.sleep(0.05)
+    state.closing = was

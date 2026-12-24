@@ -142,6 +142,7 @@ def test_the_next_batch_doesnt_wait_for_the_library(pair, tmp_path, monkeypatch)
     from familyphotos import server as srv_mod
 
     page, _, rx = pair  # noqa: F811
+    rx.on_quiet = rx.adds
     hold, real = threading.Event(), srv_mod._settle
 
     def slow(*a, **kw):
