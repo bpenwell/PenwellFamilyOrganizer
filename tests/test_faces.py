@@ -5,6 +5,7 @@ test images, so no real faces are needed.
 """
 import json
 import os
+import threading
 import time
 import zlib
 
@@ -350,3 +351,140 @@ def test_photo_deleted_while_faces_are_checked(lib):
     assert gone and job.state == "done", job.message
     left = {r[0] for r in lib.conn().execute("SELECT p.path FROM faces f JOIN photos p ON p.id=f.photo_id")}
     assert gone[0] not in left and len(left) >= 3
+
+
+def _by_itself(monkeypatch):
+    from familyphotos import server as srv_mod
+
+    started = []
+
+    class Job:
+        active, state = False, "done"
+
+        def __init__(self, lib, **kw):
+            self.lib = lib
+
+        def start(self):
+            started.append(self.lib.lib_dir)
+            return self
+
+    monkeypatch.setattr(srv_mod, "FACES_BY_ITSELF", True)
+    monkeypatch.setattr(srv_mod.faces, "FaceJob", Job)
+    monkeypatch.setattr(srv_mod.faces, "support", lambda: {"ok": True, "models_ready": True})
+    return srv_mod, started
+
+
+def _order(srv_mod, monkeypatch):
+    """What runs, in the order it runs."""
+    ran, real = [], srv_mod.dupes.find_groups
+
+    def find_groups(*a, **kw):
+        ran.append("dupes")
+        time.sleep(0.5)  # a big library takes a while
+        out = real(*a, **kw)
+        ran.append("dupes done")
+        return out
+
+    real_start = srv_mod.faces.FaceJob.start
+    monkeypatch.setattr(srv_mod.dupes, "find_groups", find_groups)
+    monkeypatch.setattr(srv_mod.faces.FaceJob, "start", lambda self: (ran.append("faces"), real_start(self))[1])
+    return ran
+
+
+def _wait_for(ok, secs=20):
+    until = time.time() + secs
+    while not ok():
+        assert time.time() < until
+        time.sleep(0.05)
+
+
+def test_duplicates_then_faces_run_by_themselves_after_the_first_scan(server, env, monkeypatch):
+    srv_mod, started = _by_itself(monkeypatch)
+    ran = _order(srv_mod, monkeypatch)
+    d = json.loads(call(server, "/api/drives")[1])["drives"][0]
+    call(server, "/api/scan", {"volume_id": d["volume_id"], "store": "drive", "name": "Fam"})
+    _wait_for(lambda: started)
+    assert ran == ["dupes", "dupes done", "faces"]  # and nobody opened Manage
+    lib = srv_mod.STATE.lib
+    assert lib.meta_get("faces_state") == "running"  # closed in between, it would go on the next time
+    srv_mod._resume_faces(lib)  # scanned by a version that waited for a click: it begins when the drive opens
+    _wait_for(lambda: len(started) == 2)
+    lib.meta_set("faces_enabled", "1")
+    lib.meta_set("faces_state", "stopped")
+    srv_mod._resume_faces(lib)  # stopped by hand: opening the app doesn't start it again
+    time.sleep(0.5)
+    assert len(started) == 2
+
+
+def test_faces_wait_for_the_blur_check_and_for_more_photos(server, env, monkeypatch):
+    srv_mod, started = _by_itself(monkeypatch)
+    d = json.loads(call(server, "/api/drives")[1])["drives"][0]
+    call(server, "/api/scan", {"volume_id": d["volume_id"], "store": "drive", "name": "Fam"})
+    _wait_for(lambda: started)
+    ran = _order(srv_mod, monkeypatch)
+    more, blur_going = [True], [True]
+
+    class Sharp:
+        class ctl:
+            paused = False
+
+        class thread:
+            is_alive = staticmethod(lambda: blur_going[0])
+
+        stop = threading.Event()
+
+    monkeypatch.setattr(srv_mod.STATE, "sharp", Sharp)
+    monkeypatch.setattr(srv_mod.AfterPhotos, "_more_coming", staticmethod(lambda: more[0]))
+    lib = srv_mod.STATE.lib
+    lib.conn().execute("UPDATE photos SET dhash=dhash, size=size+1")  # something new to compare
+    lib.conn().commit()
+    srv_mod._after_photos(lib)
+    first = srv_mod.AfterPhotos.now
+    srv_mod._after_photos(lib)  # the next batch: only the newest goes on
+    first.thread.join(5)
+    assert not first.thread.is_alive() and ran == []
+    more[0] = False
+    _wait_for(lambda: srv_mod.AfterPhotos.now.at == "blurry")
+    time.sleep(0.5)
+    assert "faces" not in ran
+    Sharp.ctl.paused = True  # paused by the family: faces don't wait for it
+    _wait_for(lambda: "faces" in ran)
+
+
+def test_faces_are_checked_again_after_names_from_another_drive(server, env, monkeypatch):
+    srv_mod, started = _by_itself(monkeypatch)
+    d = json.loads(call(server, "/api/drives")[1])["drives"][0]
+    call(server, "/api/scan", {"volume_id": d["volume_id"], "store": "drive", "name": "Fam"})
+    _wait_for(lambda: started)
+    n = len(started)
+
+    class Merger:
+        done = threading.Event()
+
+        def __init__(self, *a, **kw):
+            self.thread = threading.Thread(target=self.done.wait, daemon=True)
+
+        def start(self):
+            self.thread.start()
+            return self
+
+        def running(self):
+            return self.thread.is_alive()
+
+        def status(self):
+            return {}
+
+    class Look:
+        state = "ready"
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(srv_mod.merge, "Merger", Merger)
+    monkeypatch.setattr(srv_mod.STATE, "merge_look", Look())
+    srv_mod.merge_post("/api/merge/start", {})
+    time.sleep(0.5)
+    assert len(started) == n  # not while names are being brought in
+    Merger.done.set()
+    _wait_for(lambda: len(started) == n + 1)
+    srv_mod.STATE.merging = None

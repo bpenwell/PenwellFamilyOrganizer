@@ -23,7 +23,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     photos only), consent before the first run; `web/aitags.js` the panel
   * `ai_prompt.py` the AI tags prompt, structured-output schema, Messages API call (stdlib) and answer → tag file;
     an identical copy is `website/backend/kinshelf_web/ai_prompt.py` (a test keeps them the same)
-  * `faces.py` face finding (OpenCV YuNet + SFace), look-alike groups, naming and matching; resumes after restart (`meta.faces_state`)
+  * `faces.py` face finding (OpenCV YuNet + SFace), look-alike groups, naming and matching; resumes after restart (`meta.faces_state`);
+    starts by itself after a scan or import, the first time too, but last: `server.AfterPhotos` compares for duplicates and look-alikes first, then blurry (the family asked for this order)
   * `people.py` one name per person: split "A and B", merge, delete, tidy-up suggestions; details (relation, known from,
     location, work/school, description), `person_links` between people, and the People map (`graph`)
   * `diag.py` error ids with stack traces, "Report a problem" details (was Copy diagnostics), watches every catalog save (who holds the
@@ -53,6 +54,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `goThrough` (labels.js) asks folder by folder (`to_check`, `peek` read the drive, `hold_back` first takes the unanswered ones out); the yeses are scanned together at the end
   * `oldfolders.py` Manage › Original folders (`web/original.js`): every folder as it was first seen, from `lineage.origins`, with the kept photo
     standing in for a deleted copy and `also in` folders of other drives; read-only, cached per catalog change
+  * `samefolders.py` Manage › Folders you have twice (`web/samefolders.js`): pairs guessed from the catalog, then `Compare` reads both whole (documents
+    too, read-only); only photos and videos that are the same can go, through `deleteFlow`; other files are never taken out
   * `lineage.py` original path/name/fingerprint of every photo the app changes (`lineage.record` before,
     `lineage.after` after); used by date writes, deletes, scan-found moves, crops, merges
   * `datefix.py` writes fixed dates into files (EXIF + file name) with backups and undo; `parse_typed_date` reads typed dates;
@@ -98,7 +101,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     .AAE together, then scans the new folders), `WifiReceiver` (second server on the LAN address, on while the page is
     open and, once a phone has connected, in the background until that phone is done: `_background_over`; `_sync_job`
     puts its progress in the job for the bottom bar; `arrived` gives the page previews of the photos that just came in).
-    Both screens show the same five steps (Connect the phone, Pick photos, Saving to the drive, Adding to your library, Done) from the
+    Both screens show the same four steps (Connect the phone, Pick photos, Saving to the drive, Done; adding to the library isn't one: it goes on
+    behind the finish screen and behind the next batch, `batch_waits`, so nobody waits for it between LocalSend's 999 at a time) from the
     first moment (`phStepper` in phones.js) to the finish screen (`phFinale`, `#alldone` on the phone); `body.busy` on the phone hides all but its step.
     The phone page (`PHONE_PAGE`, opened by the code) leads to LocalSend in the right store and asks `app` whether LocalSend has
     answered from this phone (a web page can't see which apps are installed, and LocalSend has no link that opens it);
@@ -108,12 +112,17 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `filing.py` what happens right after an import, by itself (the family asked for no button and no optional step): the photos
     wait in the table `to_sort`, `server._settle` scans their folders (`fix_dates` gives undated pictures the phone's date,
     `date_source='phone'`), sorts them with the options of the last Sort into folders (`sort_plan`, a `Reorganizer` run that can be
-    undone) and starts faces; an interrupted import finishes when the drive opens (`_finish_imports`). A date fixed by hand moves the
+    undone) and starts the checks (`server.AfterPhotos`); an interrupted import finishes when the drive opens (`_finish_imports`). A date fixed by hand moves the
     file the same way (`follow_dates`, `server._dates_changed`, only in sorted folders); `names_again` rereads dates in names once
   * `localsend.py` receives from the free LocalSend app (its protocol v2: announce, register, prepare-upload, upload, cancel)
     inside a `WifiReceiver`, for iPhone and Android. It sends the original files, so there is no setting to check. A phone that
     opened the phone page is let in; any other waits for `POST /api/phones/wifi/answer`. `apps` holds the phones whose LocalSend answered.
     `_report` feeds `phone_state`, so the progress card, bottom bar and finish screen are the same ones
+  * `finishing.py` what is done with a LocalSend file once it has arrived (write out, read back, place), beside the receiving:
+    LocalSend has a fixed couple of files on their way and waits for each answer, so the answer comes on arrival, and the last
+    files of a batch are answered only once all of it is checked ("Finished" on the phone means it's on the drive). `Finisher` bounds what waits;
+    `Lanes` measures how many checks at once suit the drive. The phone page measures how many it sends at once (`steer`).
+    `tools/bench_phone_import.py` times an import over a made-up Wi-Fi and drive
   * `originals.py` for the browser fallback: did the iPhone send originals or the picker's smaller copies? Judged from the file (JPG/H.264 signed by an
     iPhone that saves HEIC/HEVC); the phone page asks (`looks` route) before sending and holds the batch (phase `held`), always with
     "Send these anyway" (Most Compatible cameras save JPG). Never put `image/heic` in the iPhone `accept` list (Safari converts JPGs)
@@ -130,7 +139,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     imports tapes the old transcribe.ps1 finished; segments in `transcript_segments`, .srt files in `_PhotoLibrary/transcripts`
   * `videos.py` the Videos tab: videos with length (transcript or MP4 header, kept in `video_info`), tape number, people,
     transcript lines that match the search; the Photos tab sends `novideo=1` (`search.hide_videos`) to leave videos out while browsing, never for a typed search; new search words take earlier filters off on both tabs (`setWords`, `videoSearch`)
-  * `web/manage.js` the Manage hub: the checklist `STEPS` (duplicates and blurry first, asked for by the family). `server.manage_summary` answers at once: comparing photos
+  * `web/manage.js` the Manage hub: the checklist `STEPS` (duplicates and blurry first, asked for by the family; folded at the start, fixed order and numbers, every box counted, `Hand down a copy` apart below it). `server.manage_summary` answers at once: comparing photos
     runs on its own thread (`_Compare`, a job with time left), what isn't final is in `still`, what broke in `failed`; never call a step done while it is in either
   * `assets/` app icon (`kinshelf.ico`, made from `web/logo.svg` and, at 32 px and below, `web/favicon.svg` by `tools/make_icons.py`);
     the brand kit (icon, favicon, lockups, one-colour mark, share card) is `brand/` at the repo root, copied into the website by `website/tools/make_og.py`
@@ -208,4 +217,5 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   everything else is locked for the free Viewer. Never let the page or a released exe force the override `on`.
 * Opening the live website (handdowndrive.com) for any check: say so, or it counts as a visitor on the owner's dashboards. Use a
   User-Agent with `HandDownDrive-check` in it, or add `?internal=1` to the first address when that can't be set.
-* Run `python -m pytest -q` before every commit.
+* Run `python -m pytest -q -n 4` before every commit (needs `pytest-xdist`; about 7 minutes, 27 without `-n 4`). Tests run side by side, so a
+  test never counts on another one, a fixed port or a shared folder; `tests/leftovers.py` stops what a test left running.
