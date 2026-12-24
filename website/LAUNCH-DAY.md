@@ -36,7 +36,7 @@ Tests run on every change: buying each plan and drive, the emails, a bought key 
 | Legal pages | filled in: name, address and email | `python website/preflight.py` has no `site/…` lines; no yellow text on the pages |
 | Stripe account | rename it from KinShelf, statement name, support email, receipts on (`PRODUCTION.md`) | the test checkout page says Hand-Down Drive |
 | Business license | [Washington asks for one](https://dor.wa.gov/open-business/apply-business-license) if you sell something that sales tax is collected on, or do business under a name other than your full legal name. Applying online takes about 10 business days | the licence number (UBI) arrives |
-| Sales tax | decide with an accountant, register in Stripe Tax, then `stripeAutomaticTax: true` in `infra/cdk.json` | a test checkout with a home-state address adds tax |
+| Sales tax | switched on in the site; register with your state, then set up Stripe Tax in the **live** account (head office, your state) | a test checkout with a home-state address adds tax |
 | Alerts | set the `ALERT_EMAIL` repository variable (GitHub › Settings › Secrets and variables › Actions › Variables), deploy, then click **Confirm subscription** in the email from AWS Notifications. Nothing is sent before that click | AWS › SNS › Subscriptions (us-east-2) says Confirmed; then the test in `PRODUCTION.md` › When something breaks |
 
 ### 2. Where replies and drive orders go

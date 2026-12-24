@@ -36,9 +36,10 @@ line and the deploy puts the buy and download buttons back. Then write to the la
    by country on its page, so if a key order with a foreign billing address comes in, refund it. Selling abroad can mean
    registering for VAT there; to widen it, change `payments.py` and `site/terms.html`.
    **Sales tax.** Until Stripe Tax has a registration, it adds $0 tax.
-   Stripe is not a merchant of record: registering and filing are the seller's job. Decide with an
-   accountant: add your home state registration (and others as Stripe's threshold monitoring flags them),
-   then set `stripeAutomaticTax: true`. Prices show tax on top ("exclusive").
+   Stripe is not a merchant of record: registering and filing are the seller's job. `stripeAutomaticTax` in
+   `infra/cdk.json` is on, so Stripe Tax needs its live setup before the live keys go in: the head office address, and your
+   home state once you're registered there (others as Stripe's threshold monitoring flags them). `deploy.py stripe` stops
+   without changing anything if Stripe refuses. Prices show tax on top ("exclusive").
 3. **Statement name.** Card statements read `HANDDOWN* DRIVE`: the account's shortened descriptor plus
    the suffix the site sends. In Settings › Public details set the statement descriptor to `HAND-DOWN DRIVE`
    and the shortened descriptor to `HANDDOWN`, and rename the account itself (still "KinShelf") to
