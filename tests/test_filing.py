@@ -123,7 +123,8 @@ def test_a_card_is_sorted_with_its_live_clip(base):  # noqa: F811
     s = _get(url, "/api/phones/shown")
     assert s["shown"] == 3 and not s["not_shown"] and [y["y"] for y in s["years"]] == ["2024"]
     # nothing on the card is new now
-    _until(lambda: _get(url, f"/api/phones/preview?source={src['id']}&refresh=1")["state"] == "ready")
+    _get(url, f"/api/phones/preview?source={src['id']}&refresh=1")  # once, like the page: each one reads the card again
+    _until(lambda: _get(url, f"/api/phones/preview?source={src['id']}")["state"] == "ready")
     assert _get(url, f"/api/phones/preview?source={src['id']}")["new"] == 0
 
 

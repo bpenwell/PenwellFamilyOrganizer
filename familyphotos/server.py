@@ -1234,16 +1234,28 @@ def faces_status() -> dict:
     return {"support": faces.support(), "job": job, "summary": faces.summary(lib), "free_names": licensing.free_names()}
 
 
+def _match_due(lib: Library) -> bool:
+    """The app was closed before the other faces were checked against the family's last changes."""
+    try:
+        return faces.match_due(lib)
+    except sqlite3.Error:  # a damaged catalog: the page says so itself
+        return False
+
+
 def faces_action(path: str, body: dict) -> dict:
+    """The family changed who is who. Each change is saved at once and answers right away; checking every other
+    face against it takes seconds on a big library, so the page asks for that (`match`) once, after the last one."""
     lib = STATE.require_organize()
+    if path == "/api/faces/match":
+        return faces.match_all(lib, give_way=True)
     ids = body.get("face_ids") or []
     try:
         if path == "/api/faces/name":
-            out = faces.name_faces(lib, ids, body.get("name", ""))
+            out = faces.name_faces(lib, ids, body.get("name", ""), match=False)
         elif path == "/api/faces/not":
-            out = faces.not_person(lib, ids, (body.get("name") or "").strip() or None)
+            out = faces.not_person(lib, ids, (body.get("name") or "").strip() or None, match=False)
         elif path == "/api/faces/confirm":
-            out = faces.confirm(lib, ids)
+            out = faces.confirm(lib, ids, match=False)
         elif path == "/api/faces/ignore":
             out = faces.ignore(lib, ids)
         elif path == "/api/faces/unknown":
@@ -1252,7 +1264,7 @@ def faces_action(path: str, body: dict) -> dict:
             raise ApiError(404, "Unknown API.")
     except ValueError as e:
         raise ApiError(400, str(e))
-    return out
+    return {**out, "match_later": faces.match_due(lib)}
 
 
 def _age_on(birth: str, when: str) -> int:
@@ -1303,7 +1315,7 @@ def edit_tags(body: dict) -> dict:
         # a face named that person in these photos isn't them either: unname it, so the face (and every
         # face that was recognized from it) stops putting the wrong name on other photos
         for name in people_removed:
-            faces.tag_removed(lib, ids, name)
+            faces.tag_removed(lib, ids, name, match=False)
     prev = datefix.before(lib, ids) if (body.get("date_from") or body.get("date")) else {}
     if body.get("date_from"):
         src = c.execute("SELECT taken_at FROM photos WHERE id=?", (int(body["date_from"]),)).fetchone()
@@ -1325,7 +1337,8 @@ def edit_tags(body: dict) -> dict:
         datefix.remember(lib, ids, prev)  # so the fix can be written into the files later, or undone
     c.commit()
     moving = _dates_changed(lib, ids) if prev else 0
-    return {"changed": n, "split_into": split_into, "moving": moving}
+    return {"changed": n, "split_into": split_into, "moving": moving,
+            "match_later": bool(people_removed) and faces.match_due(lib)}
 
 
 def date_suggestions(pid: int) -> dict:
@@ -1582,6 +1595,7 @@ class Handler(BaseHTTPRequestHandler):
                 "library": library_summary(STATE.lib) if STATE.lib and not gone else None,
                 "drive": STATE.drive,
                 "scan": STATE.scan.status() if STATE.scan else None,
+                "match_later": bool(STATE.lib) and not gone and _match_due(STATE.lib),
                 "damaged": bool(STATE.lib) and STATE.lib.lib_dir in snapshots.SUSPECT,
                 "support_email": diag.SUPPORT_EMAIL,
                 "last_volume_id": paths.settings().get("last_volume_id"),

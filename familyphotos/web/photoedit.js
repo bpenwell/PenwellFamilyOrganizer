@@ -38,10 +38,13 @@ function photoTagChip(it, t, after, canEdit) {
 }
 
 // A name box that offers the tags already in the library (any kind); picking one also picks its kind.
-async function tagNameInput(grp, value) {
-  const tags = await tagOptions();
+function tagNameInput(grp, value) {
+  let tags = S.tagsCache || [];  // the box shows at once; the tags to pick from arrive a moment later if need be
   const id = 'tl' + Math.random().toString(36).slice(2, 8);
-  const dl = h('datalist', { id }, tags.map((t) => h('option', { value: t.name, label: t.grp })));
+  const dl = h('datalist', { id });
+  const fill = () => put(dl, ...tags.map((t) => h('option', { value: t.name, label: t.grp })));
+  fill();
+  if (!S.tagsCache) tagOptions().then((t) => { tags = t; fill(); }).catch(() => null);
   const name = h('input', { type: 'text', list: id, value: value || '', autocomplete: 'off',
     placeholder: 'e.g. Grandma Jo, baseball, Christmas, USA/Maine/Bar Harbor' });
   let picked = false;
@@ -62,7 +65,7 @@ async function tagNameInput(grp, value) {
 // Rename a tag on this photo only: done as take-off-the-old + add-the-new, so the new one is the family's own.
 async function editTagDialog(it, t, after) {
   const grp = groupSelect(t.grp);
-  const box = await tagNameInput(grp, t.name);
+  const box = tagNameInput(grp, t.name);
   modal(`Change “${t.name.split('/').pop()}” on this photo`,
     h('div', {}, h('label', {}, 'Kind of tag'), grp, h('label', {}, 'Tag'), box.name, box.dl,
       h('p', { class: 'small muted' }, 'Only this photo changes. The new name is saved as the family\'s own, so the AI never changes it back.')),
@@ -157,10 +160,10 @@ function photoEditPanel(it, d, after) {
   const byGroup = {};
   for (const t of d.tags) if (t.status !== 'rejected') (byGroup[t.grp] = byGroup[t.grp] || []).push(t);
   const addRow = h('div', { class: 'pe-add' });
-  const openAdd = async () => {
+  const openAdd = openOnce(async () => {
     const grp = groupSelect('People');
     grp.setAttribute('aria-label', 'Kind of tag');
-    const box = await tagNameInput(grp, '');
+    const box = tagNameInput(grp, '');
     box.name.setAttribute('aria-label', 'New tag');
     const save = async () => {
       const nm = box.resolve();
@@ -171,7 +174,7 @@ function photoEditPanel(it, d, after) {
     box.name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } if (e.key === 'Escape') { e.stopPropagation(); put(addRow, addBtn); } });
     put(addRow, grp, box.name, box.dl, h('button', { class: 'primary', onclick: save }, 'Add'), h('button', { class: 'link', onclick: () => put(addRow, addBtn) }, 'Cancel'));
     box.name.focus();
-  };
+  });
   const addBtn = h('button', { onclick: openAdd }, '+ Add tag');
   put(addRow, addBtn);
   const ev = d.event;
@@ -212,3 +215,6 @@ async function quickLookPanel(panel, it, still) {
   if (!d) { put(panel, h('div', { class: 'small muted' }, 'Couldn\'t load this photo\'s details.')); return; }
   put(panel, photoEditPanel(it, d, () => { if (still()) quickLookPanel(panel, it, still); }));
 }
+
+// these load something before they show: pressing again meanwhile doesn't open a second one
+changeEventDialog = openOnce(changeEventDialog);

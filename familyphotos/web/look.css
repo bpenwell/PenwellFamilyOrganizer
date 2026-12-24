@@ -222,9 +222,9 @@ details.more-tools .tool-icon { width: 36px; height: 36px; font-size: 16px; }
   backdrop-filter: blur(6px); }
 .viewer .vinfo-toggle:hover { opacity: 1; background: var(--accent); border-color: var(--accent); color: #fff7ea; }
 .viewer:not(.info-off) .vinfo-toggle { background: rgba(228,123,68,.35); }
-.viewer.info-off .stage .close.m-only { display: block; width: 38px; height: 38px; padding: 0; border-radius: 50%; background: rgba(246,233,210,.1);
+.viewer.info-off .close.m-only { display: block; width: 38px; height: 38px; padding: 0; border-radius: 50%; background: rgba(246,233,210,.1);
   border: 1px solid rgba(246,233,210,.2); color: #f6e9d2; }
-.viewer.info-off .stage .close.m-only:hover { background: var(--accent); border-color: var(--accent); }
+.viewer.info-off .close.m-only:hover { background: var(--accent); border-color: var(--accent); }
 .viewer.info-off .vinfo-toggle { right: 58px; }
 @media (max-width: 800px) { .viewer .vinfo-toggle { display: none; } }
 .viewer .nav { width: 46px; height: 46px; border-radius: 50%; font-size: 26px; line-height: 1; background: rgba(28,18,10,.55); border: 1px solid rgba(246,233,210,.35);

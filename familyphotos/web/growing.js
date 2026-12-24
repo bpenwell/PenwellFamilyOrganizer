@@ -32,8 +32,10 @@
   function tile(list, idx, d) {
     const p = list[idx];
     const label = `${d.name}, ${ageWords(p, d.about)}, ${fmtDate(p.taken_at)}`;
-    return h('button', { class: 'home-tile grow-tile', title: label, 'aria-label': label, style: { '--r': String(cellRatio(p)) }, onclick: () => openViewerList(list, idx) },
+    const el = h('button', { class: 'home-tile grow-tile', title: label, 'aria-label': label, style: { '--r': String(cellRatio(p)) }, onclick: () => openTile(el) },
       picture(p), p.kind === 'video' ? h('span', { class: 'home-play', 'aria-hidden': 'true' }, '▶') : null);
+    el._photo = p;
+    return el;
   }
 
   function pairSection(d) {
