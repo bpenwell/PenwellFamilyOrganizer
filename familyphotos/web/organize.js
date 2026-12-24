@@ -7,7 +7,7 @@ const ORG = { info: null, preview: null };
 
 window.organizeCardStatus = (m) => {
   if (m.organize == null) return 'Pick how folders look';
-  return m.organize ? `${plural(m.organize, 'new photo')} to sort` : 'All sorted';
+  return m.organize ? `${plural(m.organize, 'photo')} not sorted yet` : 'All sorted';
 };
 
 const ORG_SAFETY = 'Files are only moved on this drive, never copied or deleted. You see every move before anything changes, '
@@ -80,15 +80,6 @@ window.organizePanel = async function organizePanel(box) {
   ORG.preview = null;
   const o = { months: 'name', decades: false, undated: 'folder', videos: 'together', names: 'keep', ...info.options };
   if (!ORG_MONTHS.some(([k]) => k === o.months)) o.months = 'name';
-  // "Sort these into folders" after an import from a phone: just the photos in that folder
-  const preset = window.ORG_PRESET;
-  window.ORG_PRESET = null;
-  if (preset && preset.folder) {
-    o.scope = 'folder';
-    o.folder = preset.folder;
-    if (!info.folders.includes(preset.folder)) info.folders = [preset.folder, ...info.folders];
-  }
-
   // -- step 1: the layouts, each as a small folder tree
   const trees = {};
   const layoutCards = h('div', { class: 'org-layouts', role: 'radiogroup', 'aria-label': 'How the folders look' }, info.layouts.map((l) => {
@@ -124,10 +115,9 @@ window.organizePanel = async function organizePanel(box) {
   const folderPick = h('select', { class: 'org-folder', 'aria-label': 'Folder' },
     info.folders.map((f) => h('option', { value: f, selected: f === o.folder }, f)));
   const scope = h('div', { class: 'org-scope', role: 'radiogroup', 'aria-label': 'Which photos' },
-    orgRadio('org-scope', 'outside', o.scope === 'outside', 'New ones that aren\'t in that folder yet'),
-    orgRadio('org-scope', 'all', o.scope === 'all', 'Every photo, re-sorting ones already filed'),
-    info.folders.length ? orgRadio('org-scope', 'folder', o.scope === 'folder', 'Only the photos in ', folderPick) : null);
-  const more = h('details', { class: 'org-more', open: !!(preset && preset.folder) },
+    orgRadio('org-scope', 'all', true, 'Every photo, so all your folders match'),
+    info.folders.length ? orgRadio('org-scope', 'folder', false, 'Only the photos in ', folderPick) : null);
+  const more = h('details', { class: 'org-more' },
     h('summary', {}, 'More options'),
     h('label', { class: 'org-opt org-dest-row' }, h('span', { class: 'org-opt-label' }, 'Main folder'), dest,
       infoTip('The folder at the top of this drive that everything goes into. It is made if it isn\'t there yet.')),
@@ -141,7 +131,7 @@ window.organizePanel = async function organizePanel(box) {
   const options = () => ({
     layout: val('org-layout', 'year_month'),
     dest: dest.value,
-    scope: val('org-scope', 'outside'),
+    scope: val('org-scope', 'all'),
     folder: folderPick.value || '',
     videos: box.querySelector('.org-together').checked ? 'together' : 'separate',
     names: box.querySelector('.org-names').checked ? 'date' : 'keep',
@@ -167,14 +157,21 @@ window.organizePanel = async function organizePanel(box) {
     out.scrollIntoView({ block: 'start', behavior: 'smooth' });
   } }, 'Preview the moves');
 
+  // folders left from another way of sorting (or a sort that was stopped): counted a moment later, it looks at every photo
+  const old = h('p', { class: 'org-waiting org-old', hidden: true });
+  if (!info.first_time && !info.cant) {
+    api('/api/reorganize/check').then((r) => {
+      if (!r.out_of_place) return;
+      put(old, h('b', {}, `${plural(r.out_of_place, 'photo or video', 'photos and videos')}`), ` ${r.out_of_place === 1 ? 'isn\'t' : 'aren\'t'} in the folders you picked last. Preview to make them all match.`);
+      old.hidden = false;
+    }).catch(() => {});
+  }
   const step = (n, title, ...kids) => h('section', { class: 'org-step' }, h('h3', { class: 'org-step-h' }, h('span', { class: 'org-num', 'aria-hidden': 'true' }, n), title), ...kids);
   put(box,
-    h('p', { class: 'org-lead' }, 'Put all your photos and videos into one tidy set of folders. You see every move first.', infoTip(ORG_SAFETY)),
+    h('p', { class: 'org-lead' }, 'Put all your photos and videos into one tidy set of folders. Change your mind any time: every photo moves to the new folders, and you see every move first. Photos from a phone are sorted the same way by themselves.', infoTip(ORG_SAFETY)),
     info.cant ? h('p', { class: 'org-cant' }, info.cant, ' You can still preview.') : null,
     info.busy ? h('p', { class: 'org-cant' }, info.busy) : null,
-    preset && preset.folder ? h('p', { class: 'org-waiting org-preset' }, h('b', {}, 'Already saved to your drive. '), `Sorting is optional. Only the photos in ${preset.folder} are picked: choose how folders look and press Preview the moves.`) : null,
-    !info.first_time && info.waiting ? h('p', { class: 'org-waiting' }, h('b', {}, `${plural(info.waiting, 'new photo or video', 'new photos and videos')}`),
-      ` since you last sorted. Preview to put ${info.waiting === 1 ? 'it' : 'them'} in the same folders.`) : null,
+    old,
     step(1, 'How should your folders look?', layoutCards),
     step(2, 'Fine-tune', h('div', { class: 'org-opts' }, monthRow, decades, together, undated, more)),
     step(3, 'Check the moves', h('div', { class: 'row' }, previewBtn, h('span', { class: 'small muted' }, 'Nothing moves until you say so.')), out),

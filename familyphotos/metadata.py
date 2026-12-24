@@ -39,6 +39,7 @@ BROWSER_VIDEO_EXTS = {".mp4", ".m4v", ".mov", ".webm"}
 # Where a date came from, best first. Anything at or after "folder" is uncertain.
 # "suspect" = a camera date we don't trust: a clock-reset default (1980-01-01) or the date a print was
 # scanned/edited. It ranks below a folder date because a folder like "1970s" is usually closer.
+# "phone" = the date an imported file had on the phone, for pictures without one of their own (filing.fix_dates)
 DATE_SOURCES = ["exif", "xmp", "video", "filename", "claude", "folder", "suspect", "file"]
 UNCERTAIN_SOURCES = {"folder", "suspect", "file"}
 
@@ -102,7 +103,8 @@ def date_from_filename(name: str) -> str | None:
     base = os.path.splitext(os.path.basename(name))[0]
     m = _FILENAME_DT.search(base)
     if not m:
-        return None
+        d = named_date(base)  # "07-04-1994.jpg", "July 4 1994 beach.jpg": a whole day, nothing less
+        return _iso_day(*d) if d and d[2] else None
     y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
     h = int(m.group(4) or 0)
     mi = int(m.group(5) or 0)
@@ -113,21 +115,86 @@ def date_from_filename(name: str) -> str | None:
         return None
 
 
+_MONTH_NAMES = {m: i for i, m in enumerate(
+    "january february march april may june july august september october november december".split(), 1)}
+_MONTH_NAMES.update({m[:3]: i for m, i in list(_MONTH_NAMES.items())})
+_MONTH_NAMES["sept"] = 9
+_MON = r"(?<![a-z])(" + "|".join(sorted(_MONTH_NAMES, key=len, reverse=True)) + r")(?![a-z])\.?"
+_Y4 = r"(?<!\d)((?:19\d|20[0-4])\d)"
+_YEAR = _Y4 + r"(?![\ds])"  # "1970s" isn't a year
+_DAY = r"(?<!\d)(0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?(?![\da-z])"
+_S = r"[ ,._-]*"
+# (pattern, which group is the year, month and day), the most exact first
+_NAMED = [(re.compile(p, re.I), g) for p, g in (
+    (_Y4 + r"[-_. ]?(0[1-9]|1[0-2])[-_. ]?(0[1-9]|[12]\d|3[01])(?!\d)", (1, 2, 3)),   # 1994-07-04, 19940704
+    (r"(?<!\d)(\d{1,2})[-_./ ](\d{1,2})[-_./ ]((?:19\d|20[0-4])\d)(?!\d)", (3, 1, 2)),     # 7-4-1994
+    (_MON + _S + _DAY + _S + _YEAR, (3, 1, 2)),                                             # July 4, 1994
+    (_DAY + _S + _MON + _S + _YEAR, (3, 2, 1)),                                             # 4 July 1994
+    (_YEAR + _S + _MON + _S + _DAY, (1, 2, 3)),                                             # 1994 July 4
+    (_MON + _S + _YEAR, (2, 1, None)),                                                      # July 1994
+    (_YEAR + _S + _MON, (1, 2, None)),                                                      # 1994 July
+    (_Y4 + r"[-_.](0[1-9]|1[0-2])(?![\d])", (1, 2, None)),                           # 1994-07
+    (_YEAR, (1, None, None)),                                                               # 1994
+)]
+# a date in these names is the day of the download or the scan, not of the photo
+_NOT_TAKEN = re.compile(r"download|scan|backup|back up|upload|import|export|transfer|copied|restored", re.I)
+
+
+_YEARS = re.compile(r"(?<!\d)(?:19|20)\d\d ?(?:-|–|to) ?(?:19|20)\d\d(?!\d)")  # "1994-1996"
+
+
+def named_date(name: str) -> tuple[int, int | None, int | None] | None:
+    """The date someone wrote in a name: (year, month, day), without the parts it doesn't say. "1994-07 Lake" is
+    (1994, 7, None). None: no date, or a name that says when it was downloaded or scanned."""
+    if _NOT_TAKEN.search(name) or _YEARS.search(name):
+        return None
+    for rx, (yi, mi, di) in _NAMED:
+        for m in rx.finditer(name):
+            y = int(m.group(yi))
+            mo, d = (m.group(i) if i else None for i in (mi, di))
+            mo = _MONTH_NAMES.get(mo.lower()) or int(mo) if mo else None
+            d = int(d) if d else None
+            if mo and d and mo > 12 >= d:  # 25-12-1994 is the 25th of December
+                mo, d = d, mo
+            try:
+                datetime(y, mo or 1, d or 1)
+            except ValueError:
+                continue
+            return y, mo, d
+    return None
+
+
+def _iso_day(y: int, m: int | None, d: int | None) -> str:
+    return datetime(y, m or 1, d or 1).isoformat(timespec="seconds")
+
+
+def folder_date(rel_folder: str) -> tuple[int, int | None, int | None] | None:
+    """The date the nearest folder with one says a photo is from. None too when that folder is about a download or scan."""
+    for part in reversed([p for p in re.split(r"[\\/]", rel_folder) if p]):
+        d = named_date(part)
+        if d:
+            return d
+        if _NOT_TAKEN.search(part) and _FOLDER_YEAR.search(part):
+            return None
+    return None
+
+
 def date_from_folder(rel_folder: str) -> str | None:
-    """A date hint from folder names. Often the download date, so it is 'uncertain'."""
+    """A date hint from folder names, also from names that may give the day of a download, so it is 'uncertain'."""
+    d = folder_date(rel_folder)
+    if d:
+        return _iso_day(*d)
     parts = [p for p in re.split(r"[\\/]", rel_folder) if p]
     for part in reversed(parts):
         m = _FILENAME_DT.search(part)
         if m:
             try:
-                return datetime(int(m.group(1)), int(m.group(2)), int(m.group(3))).isoformat(
-                    timespec="seconds"
-                )
+                return _iso_day(int(m.group(1)), int(m.group(2)), int(m.group(3)))
             except ValueError:
                 pass
         m = _FOLDER_YEAR.search(part)
         if m:
-            return datetime(int(m.group(1)), 1, 1).isoformat(timespec="seconds")
+            return _iso_day(int(m.group(1)), None, None)
     return None
 
 

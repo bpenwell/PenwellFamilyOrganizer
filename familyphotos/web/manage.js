@@ -68,9 +68,6 @@ const STEPS = [
     tip: 'Dates you fixed already sort the photos in Hand-Down Drive. Writing them into the files lets other apps see them too. A backup of every file is kept, and it can be undone.',
     left: (m) => m.dates },
   // these two only show up when they have something waiting
-  { key: 'organize', tool: true, optional: true, icon: '▦', title: 'Sort new photos into folders',
-    tip: 'New photos arrived outside the folders you sorted into. Moving them in is previewed first, and can be undone.',
-    left: (m) => m.organize, available: () => typeof window.organizePanel === 'function' },
   { key: 'deleted', tool: true, optional: true, icon: '⌫', title: 'Old Deleted folder',
     tip: 'Older versions of the app set files aside in a Deleted folder. Move them to the Archive, where they can be put back or deleted for good.',
     left: (m) => m.deleted },

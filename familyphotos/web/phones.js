@@ -2,7 +2,8 @@
 /* Import from phone (phones.py): copy new photos and videos off a phone with the free LocalSend app over Wi-Fi, or off a
    memory card that's plugged in. Only what isn't in the library yet is copied, and nothing is deleted from the phone.
    Every photo is saved to the drive and read back as it arrives: nobody has to press anything to keep it, and the page
-   says so. Sort into folders afterwards is only a suggestion. */
+   says so. Then the app reads them and sorts them into the family's folders by itself, and the finish screen shows the
+   years they're in. */
 
 const PH = { source: null, timer: null, wifiTimer: null, seq: 0, info: null, met: {},
   running: new Set(), told: { url: '', added: 0 }, away: null, sample: [] };
@@ -43,9 +44,9 @@ async function phEnded(key) {
   if (onPhonesPage()) return;  // the page itself says it
   const cut = wifi ? (st.phones || []).some((p) => p.phase === 'sending' || (p.phase === 'stopped' && p.total - p.have - p.skipped > p.sent)) : st.phase !== 'done';
   const bad = (st.errors || []).length;
-  const text = [n ? `${plural(n, 'photo or video', 'photos and videos')} saved to the drive from your phone or card.` : '',
+  const text = [n ? `${plural(n, 'photo or video', 'photos and videos')} from your phone or card ${n === 1 ? 'is' : 'are'} in your library.` : '',
     cut ? 'The import stopped before the end.' : '', bad ? `${plural(bad, 'file')} didn't copy.` : ''].filter(Boolean).join(' ');
-  if (n) toastAction(text, 'See them', () => { if (wifi) phAway(st); else PH.dismissed = true; phSee(st.folder); });
+  if (n) toastAction(text, 'See them', () => { const query = wifi ? phQuery(st) : ''; if (wifi) phAway(st); else PH.dismissed = true; phSee(query); });
   else if (text) toastAction(text, 'Open import', () => window.openPhones());
   else if (!wifi || (st.phones || []).some((p) => p.have)) toast('Nothing new came in from the phone.');
 }
@@ -87,6 +88,12 @@ function phBar(pct, still) {
   return h('div', { class: 'bar big ph-glisten-bar' + (pct == null ? ' ph-unknown' : '') + (still ? ' ph-still' : ''), role: 'progressbar', 'aria-label': 'Import progress',
     'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct == null ? null : Math.round(pct) }, h('i', { style: { width: `${(pct || 0).toFixed(1)}%` } }));
 }
+// how far the app is with photos that were saved: reading them, then sorting them (phones.Settling)
+function phSettling(s) {
+  const n = s && s.total ? `: ${Math.min(s.done, s.total).toLocaleString()} of ${s.total.toLocaleString()}` : '';
+  return { pct: s && s.total ? Math.min(100, (s.done / s.total) * 100) : null,
+    line: s && s.step === 'reading' ? `Reading dates and making previews${n}` : s && s.step === 'sorting' ? `Sorting them into your folders${n}` : 'Getting ready to read them…' };
+}
 const phNumbers = (pct, done, total, eta) => [`${Math.round(pct)}%`, total ? `${fmtBytes(done)} of ${fmtBytes(total)}` : '', eta].filter(Boolean).join(' · ');
 
 // the glistening wait: big words with a shine across them, a shimmering bar, and a word to be patient
@@ -98,24 +105,24 @@ function phPatient(title, sofar, ...more) {
     ...more);
 }
 
-// the photos just imported, in the Photos tab
-async function phSee(folder) {
+// Photos with one filter on: what just came in, or one year of the library
+async function phShow(filter) {
   phStop();
-  // only videos came in: the Photos tab leaves those out unless it's asked for them
-  const r = withVideos() ? null : await api('/api/photos?' + new URLSearchParams({ folder, novideo: '1', limit: '1' })).catch(() => null);
+  // only videos: the Photos tab leaves those out unless it's asked for them
+  const r = withVideos() ? null : await api('/api/photos?' + new URLSearchParams({ ...filter, novideo: '1', limit: '1' })).catch(() => null);
   resetFilterOnly();
   if (r && r.total === 0) S.f.kind = 'video';
-  S.q = ''; S.f.folder = folder; S.view = 'photos'; S.mode = 'search';
+  Object.assign(S.f, filter);
+  S.q = ''; S.view = 'photos'; S.mode = 'search';
   const q = $('header.top input[type=search]');
   if (q) q.value = '';
   renderView();
 }
-// Sort into folders with only these photos picked
-function phOrganize(folder) {
-  phStop();
-  window.ORG_PRESET = { scope: 'folder', folder };
-  S.view = 'manage'; S.tool = 'organize';
-  renderView();
+const phShown = (query) => api('/api/phones/shown' + query).catch(() => null);
+async function phSee(query) {
+  const s = await phShown(query);
+  if (s && s.since) return phShow({ since: s.since });
+  phStop(); resetFilterOnly(); S.q = ''; S.mode = 'gallery'; openTab('photos');
 }
 
 // The page opened from somewhere else in the app always starts with the phone; phDraw alone keeps the card being looked at.
@@ -245,10 +252,11 @@ async function phPreview(el, sourceId, box, refresh) {
     p.months.length > 1 ? h('div', { class: 'ph-months small' }, p.months.slice(0, 18).map((m) => h('span', { class: 'pill' }, `${m.month === 'Date unknown' ? m.month : fmtMonth(m.month)} · ${m.count.toLocaleString()}`))) : null,
     grid,
     p.new > p.sample.length ? h('div', { class: 'small muted' }, `The newest ${p.sample.length} of ${p.new.toLocaleString()} are shown.`) : null,
-    h('details', { class: 'ph-where-box' }, h('summary', {}, 'Where they go: ', where),
+    h('details', { class: 'ph-where-box' }, h('summary', {}, 'Where they go: ', h('code', { class: 'small ph-sorted' }, (PH.info.sorts_into || 'Photos').replace(/\//g, '\\'))),
+      h('p', { class: 'small muted' }, 'First to ', where),
       h('label', { class: 'ph-row' }, h('span', {}, 'Folder at the top of the drive'), dest),
       h('label', { class: 'ph-row' }, h('span', {}, 'Folder for this card'), name),
-      h('p', { class: 'small muted' }, 'Inside, one folder per month the photos were taken. Live Photos keep their video and editing files next to them. Nothing is ever overwritten.')),
+      h('p', { class: 'small muted' }, 'They\'re copied here first, then sorted into your folders by themselves. Live Photos keep their video and editing files next to them. Nothing is ever overwritten.')),
     h('div', { class: 'row' }, go));
 }
 
@@ -299,9 +307,9 @@ function phProgress(el, box) {
     if (st.phase === 'adding') {
       say(title, 'Adding them to your library…');
       setStep(1);
-      phUpdate(bar, phBar(null));
-      const sc = st.scan || {};
-      line.textContent = sc.found ? `Reading ${Math.min(sc.done || 0, sc.found).toLocaleString()} of ${sc.found.toLocaleString()} new files…` : 'Reading the new photos…';
+      const go = phSettling(st.settling);
+      phUpdate(bar, phBar(go.pct));
+      say(line, go.line);
       sub.textContent = `${plural(st.added, 'photo or video', 'photos and videos')} saved to the drive`;
       pause.hidden = stop.hidden = true;
       PH.timer = setTimeout(tick, 700);
@@ -340,7 +348,7 @@ function phCardResult(st) {
   const errors = st.errors || [];
   const ok = st.phase === 'done';
   return { added: st.added, already: st.dupes, removed: st.removed || 0, failed: errors.length, errors, error_id: st.error_id, ok, unsent: ok ? 0 : Math.max(0, (st.media || 0) - st.added - st.dupes - (st.removed || 0) - errors.length),
-    folder: st.folder, adding: false, card: true, again: 'Press Import again to try these. What was copied isn\'t copied twice.', all: 'Everything on the card is already in your library',
+    query: '', adding: false, card: true, again: 'Press Import again to try these. What was copied isn\'t copied twice.', all: 'Everything on the card is already in your library',
     pics: ok && !errors.length ? PH.sample : [], away: () => {
       PH.dismissed = true;
       PH.source = ok && !errors.length ? null : PH.source;  // something is left on it: Import more goes back to the card
@@ -364,6 +372,7 @@ function phAway(w) {
   PH.away = { url: w.url, last: ((w.received || [])[0] || { i: -1 }).i, over: !w.on, added: w.added, dupes: w.dupes, removed: w.removed, phones: Object.fromEntries((w.phones || []).map((p) => [p.session, p])) };
 }
 const phBase = (w) => PH.away && PH.away.url === w.url ? PH.away : null;
+const phQuery = (w) => `?after=${phNews(w) && phBase(w) ? phBase(w).last : -1}`;  // what came in since then (`shown`)
 const phSamePick = (p, a) => !!a && (p.phase === a.phase || (PH_OVER.includes(p.phase) && PH_OVER.includes(a.phase))) && !PH_BUSY.includes(p.phase) && ['total', 'sent', 'have', 'failed'].every((k) => p[k] === a[k]);
 // the phones that matter now: not cancelled, not replaced, and not already seen on a finish screen
 function phLive(w) {
@@ -396,7 +405,7 @@ function phWifiResult(w) {
   const left = (p) => Math.max(0, p.total - p.have - p.skipped - p.sent - p.failed);
   const unsent = now.reduce((n, p) => n + (p.phase === 'sending' ? left(p) : p.unsent || 0), 0);
   return { added, already, removed, failed, skipped: since(now, 'skipped'), errors: failed ? [...bad.values()].slice(-failed) : [], error_id: null, unsent,
-    ok: !unsent && !cut.some((p) => p.phase !== 'sending' || left(p)), folder: w.folder, adding: w.adding,
+    ok: !unsent && !cut.some((p) => p.phase !== 'sending' || left(p)), query: phQuery(w), adding: w.adding,
     again: 'Tap Try again on the phone, or pick them again. What came in isn\'t copied twice.', all: 'Everything you picked is already in your library',
     paths: (w.received || []).filter((r) => r.outcome === 'added' && r.path).map((r) => r.path).slice(0, added), away: () => phAway(w) };
 }
@@ -409,7 +418,7 @@ function phHasResult(w) {
 // Draws the finish screen in `host`. Asked again with the same result (the page looks every 1.5 s) it only lets the
 // buttons work once the photos are in the library, so a focused button stays focused and nothing is read out twice.
 function phFinale(host, box, r) {
-  const sig = JSON.stringify([r.added, r.already, r.removed, r.failed, r.skipped, r.unsent, r.ok, r.folder]);
+  const sig = JSON.stringify([r.added, r.already, r.removed, r.failed, r.skipped, r.unsent, r.ok, r.query]);
   let el = host.querySelector(':scope > .ph-finale');
   const fresh = !el || el.phSig !== sig;
   if (fresh) {
@@ -425,13 +434,14 @@ function phFinale(host, box, r) {
     window.scrollTo({ top: 0 });
   }
   el.phAway = r.away;
-  el.querySelectorAll('.ph-see, .ph-organize, .ph-clear').forEach((b) => { b.disabled = !!r.adding; });
+  el.querySelectorAll('.ph-see, .ph-clear').forEach((b) => { b.disabled = !!r.adding; });
   el.querySelector('.ph-adding').hidden = !r.adding;
   if (!r.adding && !el.phReady) {
     el.phReady = true;
     watchJobs();  // the bottom bar lets go of the import now, not at its next look
     if (S.lib && S.lib.stats) refreshLib().catch(() => {});
     phFan(el, r);
+    if (r.added) phYears(el, r);
   }
 }
 
@@ -443,7 +453,6 @@ function phDone(r, box) {
   const line = [r.already && !(ok && !r.added) ? `${r.already.toLocaleString()} ${r.already === 1 ? 'was' : 'were'} already in your library` : '',
     r.unsent ? `${r.unsent.toLocaleString()} ${r.unsent === 1 ? 'was' : 'were'} not ${r.card ? 'copied' : 'sent'} yet` : '',
     r.skipped ? `${plural(r.skipped, 'file')} ${r.skipped === 1 ? 'wasn\'t a photo or video' : 'weren\'t photos or videos'}` : ''].filter(Boolean).join(' · ');
-  const leave = (go) => () => { el.phAway(); go(r.folder); };
   const pics = r.added && ((r.paths || []).length || (r.pics || []).length);
   const el = h('div', { class: 'ph-done ph-finale' + (ok ? '' : ' partly') },
     pics ? h('div', { class: 'ph-fan', 'aria-hidden': 'true' }) : null,
@@ -453,9 +462,8 @@ function phDone(r, box) {
     line ? h('p', { class: 'muted ph-done-line' }, line) : null,
     r.removed ? h('p', { class: 'ph-left-out' }, phLeftOut(r.removed, r.card ? 'the card' : 'your phone')) : null,
     r.added ? h('div', { class: 'ph-finale-row' },
-      h('button', { class: 'primary big ph-see', title: `They're in ${r.folder.replace(/\//g, '\\')}`, onclick: leave(phSee) }, 'See them')) : null,
-    r.added ? h('p', { class: 'small ph-later' }, 'If you like, now or any other day: ',
-      h('button', { class: 'link ph-organize', title: 'File just these by year, event, person or place', onclick: leave(phOrganize) }, 'sort them into folders')) : null,
+      h('button', { class: 'primary big ph-see', onclick: () => { el.phAway(); phSee(r.query); } }, 'See them')) : null,
+    r.added ? h('div', { class: 'ph-years', hidden: true }) : null,
     // photos from a phone: what to check before deleting them there, once everything that was picked is here
     r.added && !r.card ? h('p', { class: 'ph-keep' }, 'These are on one drive. Keep them on your phone until you\'ve made a second copy.',
       ok && !r.skipped && typeof window.clearPhoneDialog === 'function' ? h('button', { class: 'link ph-clear', onclick: () => window.clearPhoneDialog() }, 'Before you clear your phone') : null) : null,
@@ -473,6 +481,22 @@ function phDone(r, box) {
     } }, 'Import more'),
     h('div', { class: 'ph-say', role: 'status', 'aria-live': 'polite' }));
   return el;
+}
+
+// Proof that they're in the library: the years they went to, each a way into that year
+async function phYears(el, r) {
+  const s = await phShown(r.query);
+  const box = el.querySelector('.ph-years');
+  if (!s || !box || !el.isConnected || !(s.shown || s.not_shown)) return;
+  const about = s.years.reduce((n, y) => n + y.about, 0);
+  const year = (y) => h('button', { class: 'ph-year', title: y.y ? `Every photo from ${y.y}` : '', onclick: () => { el.phAway(); phShow({ year: y.y }); } },
+    h('b', {}, y.y), h('span', { class: 'muted' }, ` ${y.n.toLocaleString()}`));
+  put(box, s.shown ? h('p', {}, s.years.length > 1 ? 'They\'re in your library, sorted by year:' : `${s.shown === 1 ? 'It\'s' : 'They\'re'} in your library, under ${s.years[0].y}:`) : null,
+    h('div', { class: 'ph-year-row' }, s.years.filter((y) => y.y).map(year)),
+    about ? h('p', { class: 'small muted ph-about' }, `${about.toLocaleString()} came without a sure date, so ${about === 1 ? 'its year is' : 'their years are'} a guess.`,
+      infoTip('Screenshots and pictures saved from messages often don\'t say when they were taken. They\'re shown by the date the phone gave them. Open one and press its date to fix it.')) : null,
+    s.not_shown ? h('p', { class: 'small muted' }, `${plural(s.not_shown, 'file')} ${s.not_shown === 1 ? 'is' : 'are'} saved on the drive but too small to show as a photo.`) : null);
+  box.hidden = false;
 }
 
 // a small fan of the prints that just came in; it only decorates, so anything that doesn't load is left out
@@ -895,6 +919,7 @@ async function phWifi(ui, body, box, info) {
     phUpdate(flow, going.map((p) => phWifiPhone(p, w, qrSrc)),
       saved ? h('p', { class: 'ph-saved' }, `✓ ${saved.toLocaleString()} saved to your drive so far`) : null,
       adding ? h('div', { class: 'ph-phone ph-phone-big', 'data-phase': 'adding' }, phPatient('Adding what came in to your library…', '',
+        phBar(phSettling(w.settling).pct), h('p', { class: 'ph-settling' }, phSettling(w.settling).line),
         h('p', { class: 'ph-saved' }, `✓ ${plural(phWifiResult(w).added, 'photo or video', 'photos and videos')} saved to your drive`))) : null,
       going.length && !going.some((p) => PH_BUSY.includes(p.phase)) ? errorList(w) : null);
     return true;

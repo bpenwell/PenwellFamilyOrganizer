@@ -89,6 +89,11 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     sending from the browser is a folded fallback: `check` + streamed `upload`, waits out a lost connection (`backOnline`) and only
     counts real errors. `trouble` is a full/unplugged drive on both screens, `_measure` makes the one time left both show; token in the URL.
     `NET` looks up the network's name for the page in the background, `net_state` says when this computer left the network its code was made for
+  * `filing.py` what happens right after an import, by itself (the family asked for no button and no optional step): the photos
+    wait in the table `to_sort`, `server._settle` scans their folders (`fix_dates` gives undated pictures the phone's date,
+    `date_source='phone'`), sorts them with the options of the last Sort into folders (`sort_plan`, a `Reorganizer` run that can be
+    undone) and starts faces; an interrupted import finishes when the drive opens (`_finish_imports`). A date fixed by hand moves the
+    file the same way (`follow_dates`, `server._dates_changed`, only in sorted folders); `names_again` rereads dates in names once
   * `localsend.py` receives from the free LocalSend app (its protocol v2: announce, register, prepare-upload, upload, cancel)
     inside a `WifiReceiver`, for iPhone and Android. It sends the original files, so there is no setting to check. A phone that
     opened the phone page is let in; any other waits for `POST /api/phones/wifi/answer`. `apps` holds the phones whose LocalSend answered.
@@ -130,7 +135,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   and apply it with a script that asks first and writes an undo file.
   The exceptions (asked for by the family): Import from phone (`phones.py`: only adds new files under the chosen
   folder, never overwrites or deletes anything, never touches the phone), Manage › Sort into folders (`reorganize.py`: the plan file is the
-  preview, the family confirms, an undo file is written as it goes and each run can be undone), archiving from the app (moves into `_PhotoLibrary/Archive` and
+  preview, the family confirms, an undo file is written as it goes and each run can be undone; it always covers
+  every photo, so a new style leaves no old folders behind), the same sorting without a preview for photos just imported and photos whose date was fixed (`filing.py`), archiving from the app (moves into `_PhotoLibrary/Archive` and
   back, after a confirmation, with `lineage.record` first) and deleting from the app. Only photos the family picked are
   deleted, after a confirmation, and they are removed for good (the family asked for this; they never used
   the Deleted folder). Automation may only tick photos for review, never delete them. Deletes run as a

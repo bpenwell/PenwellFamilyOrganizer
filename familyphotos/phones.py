@@ -16,8 +16,8 @@ what was already copied, and ended up with piles of duplicates. Here:
   "From phones"), always to a hidden staging file first, size checked, then renamed into place. Nothing is
   ever overwritten (a name that's taken gets " (2)") and nothing is ever deleted from the phone.
   Live Photo pairs (IMG_1234.HEIC + IMG_1234.MOV) and iPhone edit files (IMG_1234.AAE) stay together.
-* **Afterwards** the new folders are scanned into the catalog (the server passes `scan`), and the page offers
-  Organize folders for just these photos.
+* **Afterwards**, without anyone asking, the app reads the new photos and sorts them into the family's folders
+  (filing.py, `server._settle`). `Settling` is how far that is.
 """
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from PIL import Image
 
-from . import diag, jobs, metadata, originals
+from . import diag, filing, jobs, lineage, metadata, originals, reorganize
 from .catalog import Library, now
 
 DEFAULT_DEST = "From phones"
@@ -161,7 +161,11 @@ def _photos_placed(lib: Library, device: str, items: list[Item]) -> dict[str, st
     """group -> path of the photos an earlier import copied from this phone and that are still where it put them."""
     keys = {i.key: i.group for i in items if i.kind == "photo" and i.status == "ledger"}
     out = {}
-    for r in lib.conn().execute("SELECT item_key, path FROM phone_imports WHERE device=? AND outcome='added'", (device,)):
+    c = lib.conn()
+    lineage.ensure_schema(c)
+    # sorting moved them since: their own folder is where the clip belongs
+    for r in c.execute("SELECT i.item_key, COALESCE(p.path, i.path) FROM phone_imports i LEFT JOIN origins o ON o.orig_path=i.path"
+                       " AND o.size=i.size LEFT JOIN photos p ON p.id=o.photo_id WHERE i.device=? AND i.outcome='added'", (device,)):
         if r[0] in keys and r[1] and os.path.isfile(lib.abs_path(r[1])):
             out[keys[r[0]]] = r[1]
     return out
@@ -170,8 +174,11 @@ def _photos_placed(lib: Library, device: str, items: list[Item]) -> dict[str, st
 def remember(lib: Library, device: str, item: Item, path: str | None, outcome: str) -> None:
     c = lib.conn()
     ensure_schema(c, lib.db_path)
+    filing.ensure_schema(c, lib.db_path)
     c.execute("INSERT OR REPLACE INTO phone_imports(device, item_key, name, size, path, outcome, at) VALUES (?,?,?,?,?,?,?)",
               (device, item.key, item.name, item.size, path, outcome, now()))
+    if outcome == "added" and path:
+        filing.queue(c, path)  # sorted and shown under its year next, even if the app is closed before that
     c.commit()  # after every file: never hold the catalog's write lock across a batch
 
 
@@ -710,8 +717,9 @@ class Placer:
             if not g:
                 self.groups[item.group] = (folder, os.path.splitext(final_rel.rsplit("/", 1)[1])[0])
             dst = self.lib.abs_path(final_rel)
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            _move_new(staged, dst)
+            with reorganize.GATE:
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                _move_new(staged, dst)
             if item.date:
                 try:  # the phone's date on the file (an upload gives it today's date)
                     t = datetime.fromisoformat(item.date).timestamp()
@@ -857,22 +865,54 @@ def small_picture(path: str, size: int = 240) -> bytes | None:
 ACTIVE = ("working", "paused", "waiting", "stopping")
 
 
+class Settling:
+    """What happens to photos once they're saved (server._settle), for the page and the bottom bar: `step` is
+    "" (waiting for its turn), "reading" (dates and previews) or "sorting" (into the family's folders)."""
+
+    NOTES = {"": "adding them to your library", "reading": "reading dates and making previews", "sorting": "sorting them into your folders"}
+
+    def __init__(self):
+        self.step = ""
+        self.scan = None              # scanner.ScanJob
+        self.sort = None              # reorganize.Reorganizer
+        self.moved: dict[str, str] = {}  # where a photo was saved -> where it was sorted to
+        self.on_change = None
+
+    def at(self, step: str, scan=None, sort=None) -> None:
+        self.step, self.scan, self.sort = step, scan or self.scan, sort
+        self.look()
+
+    def look(self) -> None:
+        if self.on_change is not None:
+            self.on_change()
+
+    def status(self) -> dict:
+        done = total = 0
+        if self.step == "reading" and self.scan is not None:
+            done, total = min(self.scan.done, self.scan.found), self.scan.found
+        elif self.step == "sorting" and self.sort is not None:
+            done, total = self.sort.ctl.done, self.sort.ctl.total
+        return {"step": self.step, "note": self.NOTES[self.step], "done": int(done), "total": int(total)}
+
+
 class Importer:
     """Copy the new items of one source onto the drive (job key "phone_import"), then scan the new folders."""
 
-    def __init__(self, lib: Library, source: Source, items: list[Item], dest_rel: str, device_label: str, scan=None):
+    def __init__(self, lib: Library, source: Source, items: list[Item], dest_rel: str, device_label: str, settle=None):
         self.lib = Library(lib.drive_root, lib.lib_dir)
         self.source = source
         self.items = self._ordered(items)
         self.dest_rel = dest_rel
         self.placer = Placer(self.lib, dest_rel, device_label)
-        self.scan = scan
-        self.no_scan = False  # set when the app is closing or updating: the next start scans them instead
+        self.settle = settle   # called with (folders, settling): shows them in the library and sorts them (the app)
+        self.no_scan = False  # set when the app is closing or updating: the next start does that instead
         self.stop = threading.Event()
         total = sum(i.size for i in self.items)
         self.ctl = jobs.Job("phone_import", f"Importing from {source.name}", stop=self.stop, unit="bytes")
         self.ctl.total = total
         self.ctl.note = "getting the first files"
+        self.settling = Settling()
+        self.saved: list[str] = []  # where each new photo and video is
         self.result = {"added": 0, "dupes": 0, "removed": 0, "errors": [], "phase": "copying", "folder": self.placer.base_rel,
                        "folders": [], "files": len(self.items),
                        "media": sum(i.kind in ("photo", "video") for i in self.items), "bytes": total, "source": source.name,
@@ -906,9 +946,9 @@ class Importer:
     def status(self) -> dict:
         st = {**self.ctl.status(), **self.result}
         st["folders"] = sorted(self.placer.folders)
-        if self.result["phase"] == "adding" and self.result.get("scan_job") is not None:
-            st["scan"] = self.result["scan_job"].status()
-        st.pop("scan_job", None)
+        st["settling"] = self.settling.status()
+        if self.result["phase"] == "adding" and self.settling.scan is not None:
+            st["scan"] = self.settling.scan.status()
         return st
 
     def _fail(self, item: Item | None, msg: str) -> None:
@@ -971,6 +1011,8 @@ class Importer:
                     _remember(self.lib, dev, it, r.get("path"), "dupe")
                 else:
                     self.result["added"] += it.kind in ("photo", "video")
+                    if it.kind in ("photo", "video"):
+                        self.saved.append(r["path"])
                     _remember(self.lib, dev, it, r["path"], "added")
             if self.stop.is_set():
                 state = "stopped"
@@ -985,27 +1027,27 @@ class Importer:
             self.result["folders"] = sorted(self.placer.folders)
         self._add_to_library(state)
 
+    def _show_settling(self) -> None:
+        """The bottom bar says what is being done with the photos that came in."""
+        st = self.settling.status()
+        self.ctl.note = st["note"]
+        self.ctl.progress(st["done"], st["total"])
+
     def _add_to_library(self, state: str) -> None:
-        """Scan just the new folders (so the photos show up), then finish the job."""
+        """Have the app read and sort the new photos, then finish the job."""
         folders = sorted(self.placer.folders)
-        if folders and self.scan is not None and not self.no_scan:
+        if folders and self.settle is not None and not self.no_scan:
             self.result["phase"] = "adding"
             self.ctl.detail = "Adding them to the library"
-            self.ctl.note = "adding them to your library"
-            deadline = time.time() + 3600
-            job = None
-            while job is None and time.time() < deadline and not self.no_scan:
-                job = self.scan(folders)
-                if job is None:  # another scan is running: wait for it
-                    time.sleep(1.0)
-            job = job or None
-            self.result["scan_job"] = job
-            if job is not None:
-                t = getattr(job, "_thread", None)
-                while t is not None and t.is_alive():
-                    t.join(0.5)
-                self.result["scan"] = job.status()
-        self.result.pop("scan_job", None)
+            self.ctl.unit = "files"
+            self.ctl._samples.clear()
+            self.settling.on_change = self._show_settling
+            self._show_settling()
+            self.settle(folders, self.settling)
+            self.saved = [self.settling.moved.get(p, p) for p in self.saved]
+            if self.settling.scan is not None:
+                self.result["scan"] = self.settling.scan.status()
+            self.ctl.progress(self.ctl.total)
         self.result["phase"] = state
         word = f"Saved {self.result['added']:,} photos and videos to the drive"
         self.ctl.finish(state, word)
@@ -1253,6 +1295,7 @@ class WifiReceiver:
         self._sums: dict[str, tuple[int, object]] = {}  # half-sent files: bytes so far and their running fingerprint
         self.stopped_reason = ""
         self.closing = False     # Finish pressed: taking no new files, finishing the ones on their way
+        self.settling = Settling()  # how far that is
         self.adding = False      # what came in is being scanned into the library (set by the app)
         self.devices: set[str] = set()
         self.phones: dict[str, dict] = {}   # what each phone (its page, or LocalSend) is doing, by session
@@ -1529,6 +1572,9 @@ class WifiReceiver:
         else:
             note = ""
         ask = self.localsend.status()["ask"] if self.localsend else None
+        if note == Settling.NOTES[""]:
+            st = self.settling.status()
+            note, done, total = st["note"], st["done"], st["total"]
         if ask and not sending:
             who, note = ask["device"], "wants to send photos, open the import to let it in"
         if self.trouble and not sending:
@@ -1557,10 +1603,13 @@ class WifiReceiver:
             with self.lock:
                 self.unscanned += n  # another scan is running: try again on the next quiet moment
 
-    def library_done(self, n: int) -> None:
-        """Called by the app when an add to the library (started by `on_quiet`) is finished."""
+    def library_done(self, n: int, moved: dict[str, str] | None = None) -> None:
+        """Called by the app when an add to the library (started by `on_quiet`) is finished. `moved`: where sorting
+        put the photos, so their previews are still found."""
         with self.lock:
             self.in_library += n
+            for r in self.received if moved else ():
+                r["path"] = moved.get(r["path"], r["path"])
         self._sync_job()
 
     def pc_poll(self) -> None:
@@ -1680,7 +1729,7 @@ class WifiReceiver:
                 "private": _private(self.ip), "stopped_reason": self.stopped_reason, "closing": self.closing and self.on,
                 "adding": self.adding, "ips": ips, "net": self.net_state(ips), "network": NET.get(self.ip),
                 "folders": self.folders(), "folder": folder, "phones": self._phones_public(),
-                "in_library": self.in_library, "scanning": self.scanning_now, "trouble": self.trouble,
+                "in_library": self.in_library, "scanning": self.scanning_now, "settling": self.settling.status(), "trouble": self.trouble,
                 "localsend": self.localsend.status() if self.localsend else None,
                 "idle_minutes_left": max(0, round((self.IDLE_STOP - (t - self.last_phone)) / 60))}
 

@@ -108,6 +108,7 @@ class ScanJob:
         self._thread = threading.Thread(target=self._work, daemon=True)
         self.live_paths: set[str] = set()  # photos with an iPhone Live clip beside them (livephotos.py)
         self.clip_paths: set[str] = set()  # those clips: part of their photo, not videos of their own
+        self.before_events = None  # called with the library once everything is read (dates an import knows better)
         self.after = None  # called with the library when a scan finishes well (the app checks new photos for faces)
 
     def start(self) -> "ScanJob":
@@ -305,6 +306,8 @@ class ScanJob:
                     c.execute("UPDATE photos SET status='missing' WHERE path=?", (path,))
             c.commit()
             self.state = "grouping"
+            if self.before_events:
+                self.before_events(lib)
             build_events(lib)
             lib.meta_set("last_scan", now())
             from .inventory import auto_import
@@ -459,10 +462,10 @@ class ScanJob:
                 info["kind"] == "photo" and info["thumb"] and info.get("content_key")
                 and row["content_key"] == info["content_key"] and row["orientation"] == info["orientation"]) else 0
             if row["date_source"] == "user" or (
-                row["date_source"] == "claude" and info["date_source"] in metadata.UNCERTAIN_SOURCES
+                row["date_source"] in ("claude", "phone") and info["date_source"] in metadata.UNCERTAIN_SOURCES
             ):
                 vals.pop("taken_at")
-                vals.pop("date_source")  # keep a date someone fixed by hand or Claude estimated
+                vals.pop("date_source")  # keep a date someone fixed by hand or Claude estimated, or the one from the phone
             sets = ", ".join(f"{k}=?" for k in vals if k != "path")
             c.execute(f"UPDATE photos SET {sets} WHERE id=?", [v for k, v in vals.items() if k != "path"] + [pid])
             self.updated += 1
