@@ -76,6 +76,10 @@ The checklist in Manage is easier to follow. Every step now keeps its place and 
 - Bigger words and clearer pictures for every step.
 - Sort into folders and AI tags are back under Library and tools.
 
+Bring in names and tags no longer stops with "The file or folder isn't there any more" when the other drive was only just closed. The app now checks that it read the other drive's names whole, and reads them again if they changed meanwhile. If that drive is still busy in another window, it says so and asks you to close it there.
+
+- Nothing on the other drive is changed, as before
+
 ## 2.32.0 — 2026-12-24
 
 A folder with a bit of everything in it can now be gone through one folder at a time. The app shows a few pictures and file names from each folder inside, and you say family, work or private. Each answer is saved at once, so you can stop and carry on another day. The folders you said yes to join the album together at the end.
