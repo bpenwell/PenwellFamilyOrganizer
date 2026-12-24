@@ -32,7 +32,7 @@ class PaymentError(Exception):
 class MockPayments:
     name = "mock"
 
-    def checkout(self, order_id, tier, email, site_url, drive=None):
+    def checkout(self, order_id, tier, email, site_url, drive=None, owner=False):
         return {"url": "/mock-checkout.html?session=" + urllib.parse.quote(order_id)}
 
 
@@ -139,8 +139,13 @@ class StripePayments:
             p["automatic_tax"] = {"enabled": True}
         return p
 
-    def checkout(self, order_id, tier, email, site_url, drive=None):
+    def checkout(self, order_id, tier, email, site_url, drive=None, owner=False):
         params = self.session_params(order_id, tier, email, site_url, drive=drive)
+        if owner:
+            params["cancel_url"] = f"{site_url}/numbers.html"
+            if self.s.stripe_live:   # the owner pays nothing; in test mode a test card pays the full price, as a buyer would
+                for line in params["line_items"]:
+                    line["price_data"]["unit_amount"] = 0
         cs = self.http("POST", "/checkout/sessions", params, idempotency_key=order_id)
         return {"url": cs["url"], "stripe_session": cs["id"]}
 

@@ -153,16 +153,17 @@ Why it's safe to leave in: `auto` turns itself off when keys go on sale, the pag
 `off`, and nothing in a released exe can force `on` or swap the public key (`KINSHELF_LICENCE_PUBLIC_KEY`
 and `KINSHELF_SITE_URL` are also honoured from source only, for tests and the local test site).
 
-After launch, Ben unlocks his own copies with a real key: buy one, or sign one with
-`website/issue_key.py` (offline, uses the signing key; not on the site's records, so no keys page).
+After launch, Ben unlocks his own copies with a real key: buy one, or use "Give a free key" on
+the numbers page (on the site's records, so the keys page and unlocking by email work). `website/issue_key.py` signs one offline that the site
+knows nothing about.
 
 ## Going live (app)
 
 1. `python website/make_licence_key.py` once; store the private key in SSM (see `infra/README.md`) and offline.
 2. `PUBLIC_KEY_HEX` and `SITE_URL` in `familyphotos/licensing.py` are filled in. Check the public key matches `GET <site>/api/licences/public-key`.
-3. Sign a key for yourself (`website/issue_key.py`) or buy one, and enter it in the new build before release.
+3. Give yourself a key ("Give a free key" on the numbers page) or buy one, and enter it in the new build before release.
 4. `KEYS_REQUIRED = True` is set, ahead of opening sales. From that release on, computers without a key are in the Viewer.
-   Until keys are on sale, the buy button leads to the waitlist, and testers need a key signed by hand (step 3).
+   Until keys are on sale, the buy button leads to the waitlist, and testers need a key given to them (step 3).
 
 To try the whole loop before then, run from source against the local test site:
 `KINSHELF_LICENCE_PUBLIC_KEY=<public key printed for website/.local/licence-signing-key.txt>`

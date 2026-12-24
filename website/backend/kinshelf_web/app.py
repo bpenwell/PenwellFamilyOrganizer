@@ -261,17 +261,20 @@ class App:
             raise ApiError(409, f"The {drive['name']} is sold out right now. Nothing was charged.")
         if drive and not tier and self.s.tiers["drives"].get("needs_key"):
             raise ApiError(400, "Every drive comes with a key. Pick Personal or Family.")
-        email = auth.careful_email(body.get("email"))
+        return self.start_checkout(tier, drive, auth.careful_email(body.get("email")), self.numbers.ref_of(req, body.get("ref")))
+
+    def start_checkout(self, tier, drive, email, ref, owner=False):
+        """The payment page for an order. `owner`: the owner trying it out from the numbers page, also while sales are closed."""
         oid = new_order_id()
         try:
-            out = self.pay.checkout(oid, tier, email, self.s.site_url, drive=drive)
+            out = self.pay.checkout(oid, tier, email, self.s.site_url, drive=drive, owner=owner)
         except PaymentError as e:
             print(f"CHECKOUT FAILED: {tier and tier['id']} {drive and drive['id']}: {e}", flush=True)
             raise ApiError(502, "The payment page couldn't open. Nothing was charged. Please try again in a minute.")
         self.store.put_order({"id": oid, "status": "pending", "tier": tier["id"] if tier else None,
                               "drive": drive["id"] if drive else None, "email": email,
                               "amount": self._price(tier, drive), "created_at": int(time.time()),
-                              "live": self._live_money(), "ref": self.numbers.ref_of(req, body.get("ref")),
+                              "live": self._live_money(), "ref": ref,
                               **({"stripe_session": out["stripe_session"]} if "stripe_session" in out else {})})
         return {"url": out["url"], "session": oid}
 
@@ -486,6 +489,30 @@ class App:
         order.setdefault("paid_at", int(time.time()))
         self.store.put_order(order)
         self._track_sale(order, tier, drive, repeat=repeat)
+
+    def give_key(self, email, tier_id, pcs=None):
+        """A key nobody pays for (the owner, a tester, a gift). It works like a bought one: keys page, unlocking by email,
+        family keys. There is no order, so it never counts as a sale. False when its email couldn't be sent."""
+        tier = dict(self._tier(tier_id))
+        tier["pcs"] = pcs or tier.get("pcs", 2)
+        user = self.store.get_user(email)
+        if user and any(not lic.get("revoked") for lic in user.get("licences", [])):
+            raise ApiError(409, "That address already has a working key. Its keys page shows it, and the app can unlock with that email.")
+        if user and user["role"] == "member":
+            self._detach(user)
+            user.update(role="owner", tier=None, invites_allowed=0, members=[])
+            user.pop("owner", None)
+        if not user:
+            user = self._new_user(email, "owner", tier=tier["id"], invites_allowed=tier["invites"], members=[])
+        key = self._issue(user, tier, "owner")
+        self._fit_plan(user)
+        self.store.put_user(user)
+        try:
+            self.mail.send(email, *emails.given(self.s, tier, key, self._link(user)))
+        except Exception:
+            traceback.print_exc()   # the key is kept: the keys page still emails a link to it
+            return False
+        return True
 
     def _send_order_emails(self, order):
         tier, drive = self._order_parts(order)

@@ -70,6 +70,17 @@ nothing more to pay. The key is checked on your own computer.
 {_refund_line(s)}""")
 
 
+def given(s, tier, key, link):
+    """A key given away on the numbers page: nobody paid, so no thanks for buying and no refund line."""
+    return (f"Your Hand-Down Drive {tier['name']} key", f"""Here is your Hand-Down Drive {tier['name']} key. There's nothing to pay. Please keep this email.
+
+{_key_block(key)}
+{_how_to(s)}
+The key works on {tier.get('pcs', 2)} of your computers, and is checked on your own computer.
+
+{_family_page(s, tier, link)}{LINK_NOTE}""")
+
+
 def purchase_added(s, tier, key, link):
     return (f"Your Hand-Down Drive {tier['name']} key", f"""Thank you! Hand-Down Drive {tier['name']} was added to this email address. Please keep this email.
 
