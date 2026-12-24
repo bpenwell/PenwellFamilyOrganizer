@@ -49,3 +49,13 @@ def test_rescan_everything_follows_the_folder_ticks(page):  # noqa: F811
         b.check()
     assert everything.is_checked()
     assert not page.errors
+
+
+def test_search_words_stop_before_the_info_button(page):  # noqa: F811
+    boxes = """() => [...document.querySelectorAll('.sg-host > input[type=search]')].map((i) => {
+      const r = i.getBoundingClientRect(), t = i.parentElement.querySelector('.info-tip').getBoundingClientRect();
+      return [i.className, r.right - parseFloat(getComputedStyle(i).paddingRight), t.left]; })"""
+    page.wait_for_selector(".sg-host > input.hero-input")
+    found = page.evaluate(boxes)
+    assert len(found) == 2  # the one in the header and the big one on the search page
+    assert all(text_end <= tip for _, text_end, tip in found), found
