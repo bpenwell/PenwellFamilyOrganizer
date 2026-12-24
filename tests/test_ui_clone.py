@@ -1,4 +1,4 @@
-"""Browser test for the last Manage step, Hand down a copy: the step under the checklist, the page, a copy."""
+"""Browser test for the last Manage step, Hand down a copy: the box under the checklist, the page, a copy."""
 import os
 
 from .test_ui_manage import env, page  # noqa: F401
@@ -8,11 +8,11 @@ def test_last_step_makes_a_copy(page, env, tmp_path, monkeypatch):  # noqa: F811
     gift = tmp_path / "gift"
     gift.mkdir()
     monkeypatch.setenv("FAMILYPHOTOS_ROOTS", os.pathsep.join([env, str(gift)]))
-    step = page.wait_for_selector(".steps .step.final[data-tool=clone]")
-    assert "Last step" in step.inner_text()
+    step = page.wait_for_selector(".final-row .step.final[data-tool=clone]")
+    assert "Whenever you like" in step.inner_text()
     page.screenshot(path=os.environ.get("CLONE_SHOT_DIR", str(tmp_path)) + "/manage.png", full_page=True)
     page.wait_for_timeout(500)  # the hub draws again once the counts are in
-    page.click(".steps .step.final[data-tool=clone]")
+    page.click(".final-row .step.final[data-tool=clone]")
     page.wait_for_selector(".clone-drive")
     assert "Hand down a copy" in page.inner_text(".clone-intro h2")
     assert page.is_checked(".clone-drive input")

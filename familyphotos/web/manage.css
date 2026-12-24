@@ -41,24 +41,38 @@ section.next-up.done { border-color: var(--line-strong); box-shadow: var(--hard)
 .next-up.counting .next-icon { animation: next-pulse 1.4s ease-in-out infinite; }
 @keyframes next-pulse { 50% { opacity: .45; } }
 
-/* the checklist */
-.manage .tool-cards.steps { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 10px; }
-.manage button.step { position: relative; display: flex; align-items: center; gap: 12px; text-align: left; padding: 12px 14px; border-radius: 4px;
-  background: var(--panel); border: 1px solid var(--line); box-shadow: none; transform: none; min-height: 0; }
+/* the checklist: folded, so the box above is what stands out */
+details.checklist { margin-top: 26px; }
+details.checklist > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 10px; padding: 12px 16px; border: 1px solid var(--line-strong);
+  border-radius: 6px; background: var(--panel); font-family: var(--type); font-weight: 700; font-size: 15px; letter-spacing: .1em; text-transform: uppercase; color: var(--accent-deep); }
+details.checklist > summary::-webkit-details-marker { display: none; }
+details.checklist > summary::before { content: "▸"; width: 14px; transition: transform .15s; }
+details.checklist[open] > summary::before { transform: rotate(90deg); }
+details.checklist > summary:hover { border-color: var(--accent); }
+details.checklist .manage-count { font-size: 15px; letter-spacing: 0; text-transform: none; font-weight: 400; }
+details.checklist > .steps { margin-top: 12px; }
+.final-row { margin-top: 12px; }
+.next-then { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; font-size: 15px; }
+.step-art { display: inline-flex; }
+.step-art svg { width: 30px; height: 30px; display: block; }
+.next-icon .step-art svg { width: 40px; height: 40px; }
+.manage .tool-cards.steps, .manage .tool-cards.final-row { grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 12px; }
+.manage button.step { position: relative; display: flex; align-items: center; gap: 14px; text-align: left; padding: 16px 18px; border-radius: 4px;
+  background: var(--panel); border: 1px solid var(--line); box-shadow: none; transform: none; min-height: 92px; }
 .manage button.step::before { display: none; }
 .manage button.step:hover { transform: translateY(-1px); border-color: var(--accent); box-shadow: var(--shadow); color: inherit; }
-.manage button.step b { font-family: var(--serif); font-size: 17px; }
+.manage button.step b { font-family: var(--serif); font-size: 21px; line-height: 1.2; }
+.manage button.step .tool-status { font-size: 15px; line-height: 1.35; }
 .manage button.step.waiting { background: var(--card); border: 2px solid var(--accent); }
-.manage button.step.done { opacity: .85; }
-.manage button.step.done b { text-decoration: line-through; text-decoration-color: var(--line-strong); }
-.manage button.step .tool-icon { width: 38px; height: 38px; font-size: 17px; }
-.manage button.step.done .tool-icon { background: var(--chip); color: var(--muted); border-color: var(--line); }
-.step-num { flex: none; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
-  font: 700 12px/1 var(--type); color: var(--muted); border: 1.5px dashed var(--line-strong); }
+.manage button.step.done b, .manage button.step.idle b { color: var(--muted); }
+.manage button.step .tool-icon { width: 54px; height: 54px; }
+.manage button.step.done .tool-icon, .manage button.step.idle .tool-icon { background: var(--chip); color: var(--muted); border-color: var(--line); }
+.step-num { flex: none; width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  font: 700 16px/1 var(--type); color: var(--muted); border: 1.5px dashed var(--line-strong); }
 .step.waiting .step-num { color: var(--accent-deep); border-style: solid; border-color: var(--accent); }
-.step.done .step-num { background: var(--accent); color: var(--accent-ink); border: none; font-size: 13px; }
+.step.done .step-num { background: var(--accent); color: var(--accent-ink); border: none; font-size: 18px; }
 .manage button.step .tool-text { flex: 1; }
-.step-go { flex: none; font-size: 22px; color: var(--accent); width: 14px; }
+.step-go { flex: none; font-size: 26px; color: var(--accent); width: 14px; }
 
 /* Library and tools: small tiles, the explanations behind ⓘ */
 .manage .tool-cards.tiles { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
@@ -84,6 +98,8 @@ section.next-up.done { border-color: var(--line-strong); box-shadow: var(--hard)
 .manage-guide .guide-left.done { color: var(--accent); font-weight: 700; }
 .manage-guide .guide-go { white-space: nowrap; }
 @media (max-width: 700px) {
+  .manage .tool-cards.steps, .manage .tool-cards.final-row { grid-template-columns: 1fr; }
+  .next-icon .step-art svg { width: 30px; height: 30px; }
   .next-text h3 { font-size: 22px; }
   .next-icon { width: 48px; height: 48px; font-size: 22px; }
   .manage-guide .guide-pos { display: none; }
@@ -98,8 +114,6 @@ main.content.manage { max-width: 1480px; }
 .manage button.step.still { border-style: dashed; border-color: var(--accent); }
 .manage button.step.still .step-num { animation: next-pulse 1.4s ease-in-out infinite; }
 .manage button.step.still .tool-status { color: var(--accent-deep); }
-.manage button.step.extra { border-style: dashed; }
 .next-why { max-width: 62ch; }
 @media (prefers-reduced-motion: reduce) { .manage button.step.still .step-num { animation: none; } }
 .cmp-panel { max-width: 640px; }
-.manage button.step.idle { opacity: .75; }
