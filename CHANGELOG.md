@@ -2,6 +2,15 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.27.0 — 2026-12-24
+
+Import from phone now says plainly that your photos are saved: each one goes onto your drive the moment it arrives, and the page counts them as they land. Before a photo counts as saved, the app reads the whole file back from the drive and compares it with what the phone sent. Sorting into folders is only a suggestion at the end, never a step you have to do. Photos that aren't on the drive are never called "already there" any more.
+
+- The finish screen says how many were saved to your drive, and warns you when some are still only on your phone.
+- If a photo went missing from the drive, sending it from the phone again brings it back.
+- Photos you deleted or hid before are still left out, and the page now tells you so, so you can keep them on your phone.
+- Files copied from a memory card are checked the same way.
+
 ## 2.26.0 — 2026-12-24
 
 There is a new page that shows everything a product key adds, next to what stays free, with what's waiting on your own drive. Once keys are needed, opening a drive without one gives you a clear choice: unlock it, or use the free version. You'll be able to unlock with the email it was bought with, instead of pasting a long key: the buyer gets an email and presses Approve. Nothing is locked yet in this version, and everything you've named, tagged and fixed stays exactly as it is.
