@@ -134,6 +134,7 @@ header.top button.phones-btn { white-space: nowrap; }
 .ph-patient-time { font-size: 18px; margin-top: 8px; color: var(--accent); font-variant-numeric: tabular-nums; font-weight: 600; }
 .ph-patient p { max-width: 58ch; margin: 14px auto 0; }
 .ph-patient-note { font-weight: 600; }
+.ph-saved { text-align: center; font-weight: 600; margin: 12px 0; font-variant-numeric: tabular-nums; }
 /* the glisten: a band of light sweeping across the words and along the bar */
 .ph-glisten { color: var(--ink); background: linear-gradient(100deg, var(--ink) 0%, var(--ink) 40%, var(--accent) 48%,
   color-mix(in srgb, var(--accent) 35%, #fff) 50%, var(--accent) 52%, var(--ink) 60%, var(--ink) 100%);
@@ -184,7 +185,8 @@ main.manage-tool:has(.ph-finale) > .tool-head, .tool-body:has(.ph-finale) .ph-he
 .ph-finale-row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
 .ph-finale-row button { padding: 12px 24px; font-size: 17px; }
 .ph-finale > .ph-finale-row { margin-top: 12px; }
-.ph-finale .ph-keep { max-width: 52ch; }
+.ph-finale .ph-keep, .ph-finale .ph-safe, .ph-finale .ph-left-out { max-width: 52ch; }
+.ph-finale .ph-later { color: var(--muted); }
 .ph-finale .ph-clear { display: block; margin: 4px auto 0; }
 .ph-finale .ph-adding[hidden] { display: none; }
 .ph-finale .ph-errors { max-width: 60ch; }

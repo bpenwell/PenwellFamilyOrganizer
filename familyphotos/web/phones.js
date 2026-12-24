@@ -1,7 +1,8 @@
 'use strict';
 /* Import from phone (phones.py): copy new photos and videos off a phone with the free LocalSend app over Wi-Fi, or off a
-   memory card that's plugged in. Only what isn't in the library yet is copied, nothing is deleted from the phone, and
-   afterwards the new photos can be filed with Sort into folders. */
+   memory card that's plugged in. Only what isn't in the library yet is copied, and nothing is deleted from the phone.
+   Every photo is saved to the drive and read back as it arrives: nobody has to press anything to keep it, and the page
+   says so. Sort into folders afterwards is only a suggestion. */
 
 const PH = { source: null, timer: null, wifiTimer: null, seq: 0, info: null, met: {},
   running: new Set(), told: { url: '', added: 0 }, away: null, sample: [] };
@@ -42,18 +43,18 @@ async function phEnded(key) {
   if (onPhonesPage()) return;  // the page itself says it
   const cut = wifi ? (st.phones || []).some((p) => p.phase === 'sending' || (p.phase === 'stopped' && p.total - p.have - p.skipped > p.sent)) : st.phase !== 'done';
   const bad = (st.errors || []).length;
-  const text = [n ? `${plural(n, 'photo or video', 'photos and videos')} added from your phone or card.` : '',
+  const text = [n ? `${plural(n, 'photo or video', 'photos and videos')} saved to the drive from your phone or card.` : '',
     cut ? 'The import stopped before the end.' : '', bad ? `${plural(bad, 'file')} didn't copy.` : ''].filter(Boolean).join(' ');
   if (n) toastAction(text, 'See them', () => { if (wifi) phAway(st); else PH.dismissed = true; phSee(st.folder); });
   else if (text) toastAction(text, 'Open import', () => window.openPhones());
-  else if (!wifi || (st.phones || []).some((p) => p.have)) toast('Nothing new on the phone: it\'s all in your library already.');
+  else if (!wifi || (st.phones || []).some((p) => p.have)) toast('Nothing new came in from the phone.');
 }
 
 // ---------------------------------------------------------------- the import workflow
 // The steps show from the moment the page opens to the finish screen. Once an import starts, the page shows only that
 // import: the steps along the top, the one under way big below.
-const PH_FLOW = ['Connect the phone', 'Pick photos', 'Sending', 'Adding to your library', 'Done'];
-const PH_CARD_FLOW = ['See what\'s new', 'Copying', 'Adding to your library', 'Done'];
+const PH_FLOW = ['Connect the phone', 'Pick photos', 'Saving to the drive', 'Adding to your library', 'Done'];
+const PH_CARD_FLOW = ['See what\'s new', 'Saving to the drive', 'Adding to your library', 'Done'];
 
 function phStepper(steps, at) {
   return h('ol', { class: 'ph-flow', 'aria-label': 'Import steps' }, steps.map((s, i) =>
@@ -212,7 +213,8 @@ async function phPreview(el, sourceId, box, refresh) {
   }
   const again = h('button', { class: 'link small', onclick: () => phPreview(el, sourceId, box, true) }, 'Look again');
   if (!p.new) {
-    put(el, h('div', { class: 'ph-allin' }, h('b', {}, '✓ Everything on ', p.label, ' is already in your library.'),
+    put(el, h('div', { class: 'ph-allin' }, h('b', {}, p.removed ? ['Nothing new on ', p.label, '.'] : ['✓ Everything on ', p.label, ' is already in your library.']),
+      p.removed ? h('div', { class: 'small ph-left-out' }, phLeftOut(p.removed, 'this card')) : null,
       h('div', { class: 'muted small' }, `${plural(p.already, 'photo or video', 'photos and videos')} checked. `, again)));
     return;
   }
@@ -236,7 +238,8 @@ async function phPreview(el, sourceId, box, refresh) {
   put(el,
     h('div', { class: 'ph-summary' },
       h('div', { class: 'ph-big' }, h('b', {}, `${p.new.toLocaleString()} new`), h('span', { class: 'muted' }, ` · ${counts} · ${fmtBytes(p.bytes)}`)),
-      h('div', { class: 'muted' }, p.already ? `${p.already.toLocaleString()} ${p.already === 1 ? 'is' : 'are'} already in your library. ` : '', again)),
+      h('div', { class: 'muted' }, p.already ? `${p.already.toLocaleString()} ${p.already === 1 ? 'is' : 'are'} already in your library. ` : '', again),
+      p.removed ? h('div', { class: 'small muted ph-left-out' }, phLeftOut(p.removed, 'this card')) : null),
     p.vault_locked ? h('div', { class: 'ph-warn small ph-vault' }, 'Your hidden photos are locked, so Hand-Down Drive can\'t tell whether any of these are hidden ones. ',
       'If you hid photos that are still on this card, unlock Hidden photos (Manage › Hidden photos) first, then press Look again.') : null,
     p.months.length > 1 ? h('div', { class: 'ph-months small' }, p.months.slice(0, 18).map((m) => h('span', { class: 'pill' }, `${m.month === 'Date unknown' ? m.month : fmtMonth(m.month)} · ${m.count.toLocaleString()}`))) : null,
@@ -299,7 +302,7 @@ function phProgress(el, box) {
       phUpdate(bar, phBar(null));
       const sc = st.scan || {};
       line.textContent = sc.found ? `Reading ${Math.min(sc.done || 0, sc.found).toLocaleString()} of ${sc.found.toLocaleString()} new files…` : 'Reading the new photos…';
-      sub.textContent = `${plural(st.added, 'photo or video', 'photos and videos')} copied`;
+      sub.textContent = `${plural(st.added, 'photo or video', 'photos and videos')} saved to the drive`;
       pause.hidden = stop.hidden = true;
       PH.timer = setTimeout(tick, 700);
       return;
@@ -317,7 +320,7 @@ function phProgress(el, box) {
       phUpdate(bar, phBar(st.done || !going ? pct : null, !going));
       say(line, st.done ? phNumbers(pct, st.done, st.total, going && !asked ? fmtEta(st.eta_seconds) : '') : `${plural(st.files, 'file')}, ${fmtBytes(st.total)}`);
       say(sub, [stopping ? 'What\'s copied so far is kept.' : paused ? 'Press Resume to carry on where it was.' : st.detail ? `Now: ${st.detail}` : '',
-        st.added ? `${plural(st.added, 'photo or video', 'photos and videos')} copied` : '',
+        st.added ? `${plural(st.added, 'photo or video', 'photos and videos')} saved to the drive` : '',
         st.dupes ? `${st.dupes.toLocaleString()} already there` : '', st.errors.length ? `${plural(st.errors.length, 'problem')}` : ''].filter(Boolean).join(' · '));
       PH.timer = setTimeout(tick, 500);
       return;
@@ -336,13 +339,18 @@ const PH_OVER = ['done', 'finished'];
 function phCardResult(st) {
   const errors = st.errors || [];
   const ok = st.phase === 'done';
-  return { added: st.added, already: st.dupes, failed: errors.length, errors, error_id: st.error_id, ok, unsent: ok ? 0 : Math.max(0, (st.media || 0) - st.added - st.dupes - errors.length),
+  return { added: st.added, already: st.dupes, removed: st.removed || 0, failed: errors.length, errors, error_id: st.error_id, ok, unsent: ok ? 0 : Math.max(0, (st.media || 0) - st.added - st.dupes - (st.removed || 0) - errors.length),
     folder: st.folder, adding: false, card: true, again: 'Press Import again to try these. What was copied isn\'t copied twice.', all: 'Everything on the card is already in your library',
     pics: ok && !errors.length ? PH.sample : [], away: () => {
       PH.dismissed = true;
       PH.source = ok && !errors.length ? null : PH.source;  // something is left on it: Import more goes back to the card
     } };
 }
+
+// skipped, but not because it's here: never counted as "already on the drive"
+const phLeftOut = (n, from) => n === 1
+  ? `1 was left out: it isn't in your library any more, because it was deleted or hidden here before. Keep it on ${from} if you still want it.`
+  : `${n.toLocaleString()} were left out: they aren't in your library any more, because they were deleted or hidden here before. Keep them on ${from} if you still want them.`;
 
 // a page closed halfway and opened again is a new session from the same phone: the old one no longer counts, as long as
 // the new pick is at least as big (two phones can both be called "iPhone")
@@ -353,7 +361,7 @@ function phReplaced(p, phones) {
 }
 // what was already on the finish screen when "Import more" (or See them) was pressed: never shown twice
 function phAway(w) {
-  PH.away = { url: w.url, last: ((w.received || [])[0] || { i: -1 }).i, over: !w.on, added: w.added, dupes: w.dupes, phones: Object.fromEntries((w.phones || []).map((p) => [p.session, p])) };
+  PH.away = { url: w.url, last: ((w.received || [])[0] || { i: -1 }).i, over: !w.on, added: w.added, dupes: w.dupes, removed: w.removed, phones: Object.fromEntries((w.phones || []).map((p) => [p.session, p])) };
 }
 const phBase = (w) => PH.away && PH.away.url === w.url ? PH.away : null;
 const phSamePick = (p, a) => !!a && (p.phase === a.phase || (PH_OVER.includes(p.phase) && PH_OVER.includes(a.phase))) && !PH_BUSY.includes(p.phase) && ['total', 'sent', 'have', 'failed'].every((k) => p[k] === a[k]);
@@ -364,11 +372,11 @@ function phLive(w) {
   return phones.filter((p) => !phReplaced(p, phones) && !(base && phSamePick(p, base.phones[p.session])));
 }
 const phUnderWay = (w) => !!w && w.on && phLive(w).some((p) => !PH_OVER.includes(p.phase));
-const phNews = (w) => { const b = phBase(w); return !b || (!b.over && (w.added > b.added || w.dupes > b.dupes || phLive(w).length > 0)); };
+const phNews = (w) => { const b = phBase(w); return !b || (!b.over && (w.added > b.added || w.dupes > b.dupes || w.removed > b.removed || phLive(w).length > 0)); };
 
 // what came in since the last finish screen (or since the code was first shown)
 function phWifiResult(w) {
-  const base = (phNews(w) && phBase(w)) || { added: 0, dupes: 0, phones: {} };
+  const base = (phNews(w) && phBase(w)) || { added: 0, dupes: 0, removed: 0, phones: {} };
   const phones = (w.phones || []).filter((p) => p.phase !== 'cancelled');
   const now = phones.filter((p) => !phReplaced(p, phones));
   const since = (list, k) => list.reduce((n, p) => n + Math.max(0, p[k] - ((base.phones[p.session] || {})[k] || 0)), 0);
@@ -376,7 +384,10 @@ function phWifiResult(w) {
   const dupes = w.dupes - base.dupes;
   // photos an interrupted first try sent are "already here" for the second try, but they came in with this import
   const resent = since(phones.filter((p) => !now.includes(p)), 'sent');
-  const already = Math.max(0, since(now, 'have') - resent) + dupes;
+  const gone = since(now, 'removed');
+  const already = Math.max(0, since(now, 'have') - gone - resent) + dupes;
+  const page = (p) => !p.session.startsWith('localsend-');  // the phone page counts these itself, LocalSend can't
+  const removed = now.some(page) ? Math.max(gone, w.removed - base.removed) : gone + w.removed - base.removed;
   // a file that failed and then came through on a later try is not a failure
   const here = new Set((w.received || []).map((r) => r.name));
   const bad = new Map((w.errors || []).filter((e) => !here.has(e.name)).map((e) => [e.name, e]));
@@ -384,7 +395,7 @@ function phWifiResult(w) {
   const cut = now.filter((p) => ['sending', 'checking', 'held', 'stopped'].includes(p.phase));
   const left = (p) => Math.max(0, p.total - p.have - p.skipped - p.sent - p.failed);
   const unsent = now.reduce((n, p) => n + (p.phase === 'sending' ? left(p) : p.unsent || 0), 0);
-  return { added, already, failed, skipped: since(now, 'skipped'), errors: failed ? [...bad.values()].slice(-failed) : [], error_id: null, unsent,
+  return { added, already, removed, failed, skipped: since(now, 'skipped'), errors: failed ? [...bad.values()].slice(-failed) : [], error_id: null, unsent,
     ok: !unsent && !cut.some((p) => p.phase !== 'sending' || left(p)), folder: w.folder, adding: w.adding,
     again: 'Tap Try again on the phone, or pick them again. What came in isn\'t copied twice.', all: 'Everything you picked is already in your library',
     paths: (w.received || []).filter((r) => r.outcome === 'added' && r.path).map((r) => r.path).slice(0, added), away: () => phAway(w) };
@@ -392,13 +403,13 @@ function phWifiResult(w) {
 function phHasResult(w) {
   if (!phNews(w)) return false;
   const r = phWifiResult(w);
-  return !!(r.added || r.already || r.failed || r.skipped || r.unsent);
+  return !!(r.added || r.already || r.removed || r.failed || r.skipped || r.unsent);
 }
 
 // Draws the finish screen in `host`. Asked again with the same result (the page looks every 1.5 s) it only lets the
 // buttons work once the photos are in the library, so a focused button stays focused and nothing is read out twice.
 function phFinale(host, box, r) {
-  const sig = JSON.stringify([r.added, r.already, r.failed, r.skipped, r.unsent, r.ok, r.folder]);
+  const sig = JSON.stringify([r.added, r.already, r.removed, r.failed, r.skipped, r.unsent, r.ok, r.folder]);
   let el = host.querySelector(':scope > .ph-finale');
   const fresh = !el || el.phSig !== sig;
   if (fresh) {
@@ -427,8 +438,8 @@ function phFinale(host, box, r) {
 function phDone(r, box) {
   const ok = r.ok && !r.failed;
   const what = plural(r.added, 'photo or video', 'photos and videos');
-  const title = r.added ? `${r.ok ? '' : 'Stopped: '}${what} added` : !r.ok ? 'Stopped before anything was added'
-    : r.failed ? 'Nothing was added' : r.already ? r.all : 'Nothing was imported';
+  const title = r.added ? `${r.ok ? '' : 'Stopped: '}${what} saved to your drive` : !r.ok ? 'Stopped before anything was saved'
+    : r.failed ? 'Nothing was saved' : r.already && !r.removed ? r.all : r.removed ? 'Nothing new was saved' : 'Nothing was imported';
   const line = [r.already && !(ok && !r.added) ? `${r.already.toLocaleString()} ${r.already === 1 ? 'was' : 'were'} already in your library` : '',
     r.unsent ? `${r.unsent.toLocaleString()} ${r.unsent === 1 ? 'was' : 'were'} not ${r.card ? 'copied' : 'sent'} yet` : '',
     r.skipped ? `${plural(r.skipped, 'file')} ${r.skipped === 1 ? 'wasn\'t a photo or video' : 'weren\'t photos or videos'}` : ''].filter(Boolean).join(' · ');
@@ -438,14 +449,18 @@ function phDone(r, box) {
     pics ? h('div', { class: 'ph-fan', 'aria-hidden': 'true' }) : null,
     h('div', { class: 'ph-check', 'aria-hidden': 'true' }, ok ? '✓' : '!'),
     h('h2', { class: 'ph-done-title', tabindex: '-1' }, title),
+    r.added ? h('p', { class: 'ph-safe' }, `Each one was read back from the drive and matches ${r.card ? 'the card' : 'what the phone sent'}.${ok ? ' You can close this page.' : ''}`) : null,
     line ? h('p', { class: 'muted ph-done-line' }, line) : null,
+    r.removed ? h('p', { class: 'ph-left-out' }, phLeftOut(r.removed, r.card ? 'the card' : 'your phone')) : null,
     r.added ? h('div', { class: 'ph-finale-row' },
-      h('button', { class: 'primary big ph-see', title: `They're in ${r.folder.replace(/\//g, '\\')}`, onclick: leave(phSee) }, 'See them'),
-      h('button', { class: 'big ph-organize', title: 'File just these by year, event, person or place', onclick: leave(phOrganize) }, 'Sort into folders')) : null,
+      h('button', { class: 'primary big ph-see', title: `They're in ${r.folder.replace(/\//g, '\\')}`, onclick: leave(phSee) }, 'See them')) : null,
+    r.added ? h('p', { class: 'small ph-later' }, 'If you like, now or any other day: ',
+      h('button', { class: 'link ph-organize', title: 'File just these by year, event, person or place', onclick: leave(phOrganize) }, 'sort them into folders')) : null,
     // photos from a phone: what to check before deleting them there, once everything that was picked is here
     r.added && !r.card ? h('p', { class: 'ph-keep' }, 'These are on one drive. Keep them on your phone until you\'ve made a second copy.',
       ok && !r.skipped && typeof window.clearPhoneDialog === 'function' ? h('button', { class: 'link ph-clear', onclick: () => window.clearPhoneDialog() }, 'Before you clear your phone') : null) : null,
-    h('p', { class: 'small muted ph-adding' }, h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), 'Adding them to your library…'),
+    !ok && !r.card && (r.failed || r.unsent) ? h('p', { class: 'ph-keep ph-not-here' }, 'The ones that didn\'t come in are only on your phone. Don\'t delete them there.') : null,
+    h('p', { class: 'small muted ph-adding' }, h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), 'Getting them ready to look at…'),
     r.failed ? h('details', { class: 'ph-errors' }, h('summary', {}, `${plural(r.failed, 'file')} didn't copy`),
       r.errors.length ? h('ul', { class: 'small' }, r.errors.slice(0, 30).map((e) => h('li', {}, e.name ? h('b', {}, e.name, ': ') : null, e.error))) : null,
       r.error_id ? copyDetailsButton(r.error_id, 'Copy error details') : null,
@@ -573,22 +588,22 @@ function phWifiPhone(p, w, qrSrc) {
   if (p.phase === 'sending') {
     const line = `Receiving ${Math.min(p.batch_total, p.batch_done + 1).toLocaleString()} of ${p.batch_total.toLocaleString()} from ${who}`;
     const sub = [phNumbers(p.pct, p.batch_bytes_sent, p.batch_bytes, p.stale ? '' : fmtEta(p.secs_left)),
-      p.have ? `${p.have.toLocaleString()} already here` : '', p.failed ? `${p.failed} failed` : ''].filter(Boolean).join(' · ');
+      p.have > p.removed ? `${(p.have - p.removed).toLocaleString()} already here` : '', p.failed ? `${p.failed} failed` : ''].filter(Boolean).join(' · ');
     return card('ph-phone-big' + (p.stale ? ' stale' : ''), h('div', { class: 'ph-line' }, line), phBar(p.pct || (p.stale ? 0 : null), p.stale), h('div', { class: 'small muted ph-numbers' }, sub), quiet);
   }
   const n = Math.max(0, p.total - p.have - p.skipped);
   const left = Math.max(0, n - p.sent);
   if (p.phase === 'stopped' && left && app) {
-    return card('ph-warn ph-phone-stopped', h('b', {}, `${who} stopped: ${p.sent.toLocaleString()} of ${n.toLocaleString()} sent, ${left.toLocaleString()} still to go.`),
+    return card('ph-warn ph-phone-stopped', h('b', {}, `${who} stopped: ${p.sent.toLocaleString()} of ${n.toLocaleString()} saved, ${left.toLocaleString()} still to go.`),
       h('div', { class: 'small' }, 'To send the rest, pick the same photos in LocalSend again and tap Hand-Down Drive. What\'s already here is skipped.'));
   }
   if (p.phase === 'stopped' && left) {
-    return card('ph-warn ph-phone-stopped', h('b', {}, `${who} stopped: ${p.sent.toLocaleString()} of ${n.toLocaleString()} sent, ${left.toLocaleString()} still to go.`),
+    return card('ph-warn ph-phone-stopped', h('b', {}, `${who} stopped: ${p.sent.toLocaleString()} of ${n.toLocaleString()} saved, ${left.toLocaleString()} still to go.`),
       h('div', { class: 'small' }, `To send the rest, use the page on the phone if it's still open.${ok ? ' Otherwise scan the code again and pick the same photos: what\'s already here is skipped.' : ''}`), code());
   }
   if (p.phase === 'done' || p.phase === 'stopped' || p.phase === 'finished') {
     const sent = p.sent.toLocaleString();
-    return card('ph-phone-done', `✓ ${who} finished: ${sent} sent` + (p.have ? `, ${p.have.toLocaleString()} were already here` : '') + (p.failed ? `, ${p.failed} didn't make it` : '') + '.',
+    return card('ph-phone-done', `✓ ${who} finished: ${sent} sent` + (p.have > p.removed ? `, ${(p.have - p.removed).toLocaleString()} were already here` : '') + (p.failed ? `, ${p.failed} didn't make it` : '') + '.',
       h('div', { class: 'small muted' }, app ? (p.failed ? 'In LocalSend, tap the ones that didn\'t make it to try again.' : 'You can close LocalSend on the phone.')
         : p.phase === 'finished' ? 'The phone is finished. Close its browser tab so it can remove its copies.'
         : 'Tap Done on the phone when there\'s nothing more to send.'));
@@ -754,7 +769,7 @@ async function phWifi(ui, body, box, info) {
     cancelling = false;
     if (!r || seq !== PH.seq || !el.isConnected) return;
     const came = phWifiResult(r);
-    if (came.added || came.already || came.failed) { phWifiOver(body, box, r); return; }
+    if (came.added || came.already || came.removed || came.failed) { phWifiOver(body, box, r); return; }
     phAway(r);  // nothing came in: back to the start, with a new code
     toast('Import cancelled. Nothing was copied.');
     again();
@@ -783,7 +798,7 @@ async function phWifi(ui, body, box, info) {
     };
     put(askBox, a ? h('div', { class: 'ph-ask' },
       h('div', { class: 'ph-ask-title' }, `${a.device} "${a.who}" wants to send ${plural(a.total, 'photo or video', 'photos and videos')}`),
-      h('div', { class: 'muted' }, !a.new ? 'All of them are in your library already.' : a.new < a.total ? `${a.new.toLocaleString()} are new. The rest are in your library already and are skipped.` : 'All of them are new.'),
+      h('div', { class: 'muted' }, !a.new ? (a.removed ? 'None of them are new.' : 'All of them are in your library already.') : a.new < a.total ? `${a.new.toLocaleString()} are new. The rest ${a.removed ? 'came in before' : 'are in your library already'} and are skipped.` : 'All of them are new.'),
       h('div', { class: 'ph-ask-row' }, h('button', { class: 'primary big ph-let-in', onclick: say(true) }, 'Let it in'), h('button', { class: 'big ph-keep-out', onclick: say(false) }, 'No')))
       : soon ? h('div', { class: 'ph-phone ph-phone-big' }, phPatient('Here they come…')) : null);
     return !!id;
@@ -816,10 +831,9 @@ async function phWifi(ui, body, box, info) {
     const news = phNews(w);  // after Import more the page starts fresh
     const came = phWifiResult(w);
     put(recv, news && ((w.received || []).length || w.added || w.dupes) ? [
-      h('div', { class: 'ph-big' }, h('b', {}, `${came.added.toLocaleString()} received`), came.already ? h('span', { class: 'muted' }, ` · ${came.already.toLocaleString()} already in your library`) : null),
+      h('div', { class: 'ph-big' }, h('b', {}, `${came.added.toLocaleString()} saved to your drive`), came.already ? h('span', { class: 'muted' }, ` · ${came.already.toLocaleString()} already in your library`) : null),
       errorList(w)] : null);
-    finishRow.hidden = !(news && (came.added || came.already || came.failed));  // nothing to finish yet
-    if (!finish.disabled) finish.textContent = news && came.added ? `Finish: add ${plural(came.added, 'photo or video', 'photos and videos')}` : 'Finish';
+    finishRow.hidden = !(news && (came.added || came.already || came.removed || came.failed));  // nothing to finish yet
     return met ? 1 : 0;
   };
   const errorList = (w) => {  // (a drive that can't take anything has its own banner)
@@ -877,9 +891,11 @@ async function phWifi(ui, body, box, info) {
       return true;
     }
     phUpdate(ui.steps, phStepper(PH_FLOW, adding ? 3 : Math.min(...going.map((p) => PH_STEP[p.phase]))));
+    const saved = going.length ? phWifiResult(w).added : 0;
     phUpdate(flow, going.map((p) => phWifiPhone(p, w, qrSrc)),
+      saved ? h('p', { class: 'ph-saved' }, `✓ ${saved.toLocaleString()} saved to your drive so far`) : null,
       adding ? h('div', { class: 'ph-phone ph-phone-big', 'data-phase': 'adding' }, phPatient('Adding what came in to your library…', '',
-        h('p', {}, `${plural(phWifiResult(w).added, 'photo or video', 'photos and videos')} received.`))) : null,
+        h('p', { class: 'ph-saved' }, `✓ ${plural(phWifiResult(w).added, 'photo or video', 'photos and videos')} saved to your drive`))) : null,
       going.length && !going.some((p) => PH_BUSY.includes(p.phase)) ? errorList(w) : null);
     return true;
   };

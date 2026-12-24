@@ -100,11 +100,11 @@ def test_phone_page_holds_copies_until_asked(page):  # noqa: F811
     phone.wait_for_selector("#copies:not(.hide)")
     assert "Still" in phone.locator("#copies-title").inner_text()
     phone.click("#copies-send")
-    phone.wait_for_function("() => /^3 photos and videos sent/.test(document.getElementById('fin-title').textContent)", timeout=15000)
+    phone.wait_for_function("() => /^3 photos and videos saved to the drive/.test(document.getElementById('fin-title').textContent)", timeout=15000)
     assert rx.added == 3
     # answered once: not asked again on this page
     phone.set_input_files("#file", [f("IMG_5.JPG", jpg(color=(7, 70, 7)))])
-    phone.wait_for_function("() => /^4 photos and videos sent/.test(document.getElementById('fin-title').textContent)", timeout=15000)
+    phone.wait_for_function("() => /^4 photos and videos saved to the drive/.test(document.getElementById('fin-title').textContent)", timeout=15000)
     assert not errors and not page.errors, (errors, page.errors)
     ctx.close()
 

@@ -172,7 +172,7 @@ window.organizePanel = async function organizePanel(box) {
     h('p', { class: 'org-lead' }, 'Put all your photos and videos into one tidy set of folders. You see every move first.', infoTip(ORG_SAFETY)),
     info.cant ? h('p', { class: 'org-cant' }, info.cant, ' You can still preview.') : null,
     info.busy ? h('p', { class: 'org-cant' }, info.busy) : null,
-    preset && preset.folder ? h('p', { class: 'org-waiting org-preset' }, h('b', {}, 'Just imported: '), `only the photos in ${preset.folder} are picked. Choose how folders look and press Preview the moves.`) : null,
+    preset && preset.folder ? h('p', { class: 'org-waiting org-preset' }, h('b', {}, 'Already saved to your drive. '), `Sorting is optional. Only the photos in ${preset.folder} are picked: choose how folders look and press Preview the moves.`) : null,
     !info.first_time && info.waiting ? h('p', { class: 'org-waiting' }, h('b', {}, `${plural(info.waiting, 'new photo or video', 'new photos and videos')}`),
       ` since you last sorted. Preview to put ${info.waiting === 1 ? 'it' : 'them'} in the same folders.`) : null,
     step(1, 'How should your folders look?', layoutCards),

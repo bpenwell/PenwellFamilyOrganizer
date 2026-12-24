@@ -108,7 +108,7 @@ def test_a_stopped_transfer_says_how_to_go_on_in_the_app(pair, tmp_path):  # noq
     assert app.upload(got, "id0")[0] == 200
     app.post(f"cancel?sessionId={got['sessionId']}")
     page.wait_for_selector(".ph-phone-stopped:has-text('in LocalSend again')", timeout=8000)
-    assert "1 of 3 sent" in page.inner_text(".ph-phone-stopped")
+    assert "1 of 3 saved" in page.inner_text(".ph-phone-stopped")
     _until(lambda: rx.added == 1)
 
 

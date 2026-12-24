@@ -168,14 +168,14 @@ def test_lost_for_too_long_stops_with_try_again(pair, tmp_path):
     phone.evaluate("queue.forEach((f) => f.x && f.x.abort())")
     phone.wait_for_selector("#alldone.fail", timeout=10000)
     assert "Lost the connection" in phone.locator("#fin-line").inner_text()
-    assert "0 of 5 sent" in phone.locator("#fin-title").inner_text()
+    assert "0 of 5 saved" in phone.locator("#fin-title").inner_text()
     assert not phone.is_visible("#list")  # one message, not five
     _shot(phone, "phone-lost")
     phone.context.set_offline(False)
     gate[0] = True
     phone.click("#retry")
     phone.wait_for_function("() => counts().sent === 5", timeout=15000)
-    phone.wait_for_selector("#fin-title:text('5 photos and videos sent')", timeout=5000)
+    phone.wait_for_selector("#fin-title:text('5 photos and videos saved to the drive')", timeout=5000)
     assert len(_on_drive(page)) == 5
 
 
@@ -226,12 +226,12 @@ def test_stop_sending_keeps_what_arrived_and_can_send_the_rest(pair, tmp_path):
     assert _wait(lambda: phone.evaluate("workers") == 3)
     _shot(phone, "phone-sending")
     phone.click("#stop-send")
-    phone.wait_for_selector("#fin-title:text('Stopped: 4 of 12 sent')")
+    phone.wait_for_selector("#fin-title:text('Stopped: 4 of 12 saved')")
     assert not phone.is_visible("#stop-send") and phone.locator("#retry").inner_text() == "Send the rest"
     assert phone.evaluate("[counts().failed, counts().unsent, counts().left, workers]") == [0, 8, 0, 0]
     page.wait_for_selector(".ph-phone-stopped", timeout=8000)
     text = page.locator(".ph-phone-stopped").inner_text()
-    assert "4 of 12 sent" in text and "8 still to go" in text and "finished" not in text
+    assert "4 of 12 saved" in text and "8 still to go" in text and "finished" not in text
     _shot(phone, "phone-stopped")
     _shot(page, "computer-stopped")
     gate[0] = True
@@ -240,7 +240,7 @@ def test_stop_sending_keeps_what_arrived_and_can_send_the_rest(pair, tmp_path):
     assert len(calls) <= n + 3 and phone.evaluate("workers") == 0  # nothing starts again by itself
     phone.click("#retry")
     phone.wait_for_function("() => counts().sent === 12", timeout=15000)
-    phone.wait_for_selector("#fin-title:text('12 photos and videos sent')", timeout=5000)
+    phone.wait_for_selector("#fin-title:text('12 photos and videos saved to the drive')", timeout=5000)
     assert len(_on_drive(page)) == 12 and rx.added == 12
 
 
@@ -282,7 +282,7 @@ def test_the_computer_stops_receiving(pair, tmp_path, left):
     if left:
         phone.wait_for_selector("#alldone.fail:visible", timeout=8000)
         assert "The computer stopped receiving" in phone.locator("#fin-line").inner_text()
-        assert "2 of 9 sent" in phone.locator("#fin-title").inner_text()
+        assert "2 of 9 saved" in phone.locator("#fin-title").inner_text()
         assert phone.evaluate("[counts().failed, counts().unsent, offline]") == [0, 7, False]
         for gone in ("#pick", "#stop-send", "#retry"):
             assert not phone.is_visible(gone), gone
@@ -290,7 +290,7 @@ def test_the_computer_stops_receiving(pair, tmp_path, left):
     assert _wait(lambda: rx.ctl.finished_at is not None)
     assert not os.path.exists(os.path.join(page.drive, "From phones", phones.STAGING))
     page.wait_for_selector(".ph-finale", timeout=8000)
-    assert page.locator(".ph-done-title").inner_text() == ("Stopped: " if left else "") + "2 photos and videos added"
+    assert page.locator(".ph-done-title").inner_text() == ("Stopped: " if left else "") + "2 photos and videos saved to your drive"
 
 
 def test_a_full_drive_stops_the_batch_at_once(pair, tmp_path, monkeypatch):
@@ -386,7 +386,7 @@ def test_a_photo_the_phone_never_hands_over_does_not_hold_up_the_rest(pair, tmp_
     phone.evaluate(SILENT_FILES, ["IMG_7300.MOV"])
     phone.set_input_files("#file", [clip, *_photos(tmp_path, 5)])
     phone.wait_for_selector("body.over #fin-title", timeout=20000)
-    assert phone.inner_text("#fin-title") == "5 sent, 1 didn't make it"
+    assert phone.inner_text("#fin-title") == "5 saved, 1 didn't make it"
     assert "can't read it" in phone.inner_text("#alldone") and rx.added == 5
 
 
@@ -395,7 +395,7 @@ def test_a_phone_that_hands_over_nothing_stops_the_import_and_says_why(pair, tmp
     phone.evaluate(SILENT_FILES, "all")
     phone.set_input_files("#file", [_video(tmp_path, f"IMG_{7400 + i}.MOV", 9000 + i) for i in range(40)])
     phone.wait_for_selector("body.over #fin-title", timeout=20000)  # not a wait for each of the 40
-    assert "Stopped: 0 of 40 sent" in phone.inner_text("#fin-title")
+    assert "Stopped: 0 of 40 saved" in phone.inner_text("#fin-title")
     assert "stopped handing over" in phone.inner_text("#fin-line") and rx.added == 0
 
 
@@ -409,4 +409,4 @@ def test_a_big_batch_gets_through(pair, tmp_path):
             f.write(base + b"%06d" % i)
     phone.set_input_files("#file", paths)
     phone.wait_for_selector("body.over #fin-title", timeout=120000)
-    assert phone.inner_text("#fin-title") == "1,200 photos and videos sent" and rx.added == 1200
+    assert phone.inner_text("#fin-title") == "1,200 photos and videos saved to the drive" and rx.added == 1200

@@ -72,13 +72,15 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `phones.py` Import from phone: one way in for every phone, the LocalSend app (`localsend.py`) over the home Wi-Fi; no cable
     and no shortcut (the family asked for both to go). A camera or memory card with a drive letter (`FolderSource`, DCIM) is
     offered in one line only while it is plugged in.
-    What's new (`classify`: per-phone ledger `phone_imports`, then `Known`: library incl. archived, HEICs a cable turned into JPGs (`_is_cable_copy`), photos deleted for good via
+    Every file is written into its month folder as it arrives and read back whole first (`check_saved`); sorting is only suggested. "Already here" needs the
+    file on the drive (`Known.came_before`); ones deleted in the app are `removed`: left out, never called here.
+    What's new (`classify`: per-phone ledger `phone_imports`, then `Known`: library incl. archived, HEICs a cable turned into JPGs (`_cable_copy`), photos deleted for good via
     `lineage.origins`, hidden photos only while unlocked; name + size confirmed by `quick_hash`), `Importer` job for cards (staging folder
     `<dest>/.kinshelf-incoming`, `Placer` files into `<dest>/<phone>/<YYYY-MM>/`, never overwrites, Live Photo pairs and
     .AAE together, then scans the new folders), `WifiReceiver` (second server on the LAN address, on while the page is
     open and, once a phone has connected, in the background until that phone is done: `_background_over`; `_sync_job`
     puts its progress in the job for the bottom bar; `arrived` gives the page previews of the photos that just came in).
-    Both screens show the same five steps (Connect the phone, Pick photos, Sending, Adding to your library, Done) from the
+    Both screens show the same five steps (Connect the phone, Pick photos, Saving to the drive, Adding to your library, Done) from the
     first moment (`phStepper` in phones.js) to the finish screen (`phFinale`, `#alldone` on the phone); `body.busy` on the phone hides all but its step.
     The phone page (`PHONE_PAGE`, opened by the code) leads to LocalSend in the right store and asks `app` whether LocalSend has
     answered from this phone (a web page can't see which apps are installed, and LocalSend has no link that opens it);

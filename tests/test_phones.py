@@ -211,7 +211,7 @@ def test_a_ledger_from_an_older_version_still_counts(setup):
     staged = os.path.join(lib.drive_root, "staged.JPG")
     shutil.copyfile(p, staged)
     r = phones.Placer(lib, "From phones", "iPhone").place(staged, phones.Item("k", "IMG_7.JPG", size), expect_size=size)
-    assert r == {"outcome": "dupe"} and os.path.isfile(p)
+    assert r == {"outcome": "dupe", "path": rel} and os.path.isfile(p)
 
 
 # ------------------------------------------------------------------ QR code
@@ -564,7 +564,7 @@ def test_photos_deleted_for_good_are_not_brought_back(setup):
     src = _source(lib)
     items = src.list_items()
     phones.classify(lib, src.device_key, items, src.fingerprint)
-    assert {i.name: i.status for i in items}["IMG_0099.JPG"] == "library"  # its copy on the card
+    assert {i.name: i.status for i in items}["IMG_0099.JPG"] == "removed"  # its copy on the card
 
 
 def test_locked_hidden_photos_are_mentioned(setup, monkeypatch):

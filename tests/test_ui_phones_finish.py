@@ -74,16 +74,17 @@ def test_wifi_finish_takes_over_by_itself(wifi):
     ph.say("done", sent=6, bytes_sent=600)
     pg.wait_for_selector("[data-phase=adding]", timeout=5000)  # also through the quiet seconds before the scan
     pg.wait_for_selector(".ph-finale", timeout=30000)
-    assert title(pg) == "6 photos and videos added"
+    assert title(pg) == "6 photos and videos saved to your drive"
     pg.wait_for_function("() => seen[seen.length - 1] === 'finish'")
     assert pg.evaluate("seen") == ["qr", "phone", "adding", "finish"]
     assert rx.on and rx.in_library == 6
     only_the_finish(pg)
-    assert pg.locator(".ph-see").is_enabled() and pg.locator(".ph-organize").inner_text() == "Sort into folders"
+    assert pg.locator(".ph-see").is_enabled() and pg.locator(".ph-organize").inner_text() == "sort them into folders"
     pg.wait_for_function("() => { const i = [...document.querySelectorAll('.ph-fan img')]; return i.length === 5 && i.every((x) => x.naturalWidth); }")
     assert "until you've made a second copy" in pg.inner_text(".ph-keep")
+    assert "read back from the drive" in pg.inner_text(".ph-safe")
     shots(pg, "finish")
-    pg.wait_for_function("() => document.querySelector('.ph-say').textContent === '6 photos and videos added'")
+    pg.wait_for_function("() => document.querySelector('.ph-say').textContent === '6 photos and videos saved to your drive'")
     # polling leaves it alone: focus stays, nothing is rebuilt or read out again
     pg.evaluate("() => { window.changes = 0; new MutationObserver((m) => { changes += m.length; }).observe(document.querySelector('.ph-focus-view'), { childList: true, subtree: true, characterData: true }); }")
     pg.focus(".ph-organize")
@@ -98,7 +99,7 @@ def test_wifi_finish_takes_over_by_itself(wifi):
     ph.say("sending", total=8, sent=6)
     ph.send(7, 8)
     ph.say("done", sent=8)
-    pg.wait_for_selector(".ph-done-title:text('8 photos and videos added')", timeout=20000)
+    pg.wait_for_selector(".ph-done-title:text('8 photos and videos saved to your drive')", timeout=20000)
     pg.click(".ph-see")
     pg.wait_for_function("() => document.querySelectorAll('.cell').length === 8")
     assert not pg.errors, pg.errors
@@ -153,7 +154,7 @@ def test_import_more_stays_on_the_code(wifi):
     ph.send(13)
     ph.say("done", sent=3)
     pg.wait_for_selector(".ph-finale", timeout=20000)
-    assert title(pg) == "1 photo or video added"
+    assert title(pg) == "1 photo or video saved to your drive"
     assert not pg.errors, pg.errors
 
 
@@ -193,9 +194,10 @@ def test_not_done_while_a_phone_still_has_photos(wifi, tmp_path):
     # Cancel: what came in stays, and it says what is missing
     pg.click(".ph-cancel")
     pg.wait_for_selector(".ph-finale.partly")
-    assert title(pg) == "Stopped: 2 photos and videos added"
+    assert title(pg) == "Stopped: 2 photos and videos saved to your drive"
     assert "6 were not sent yet" in pg.locator(".ph-done-line").inner_text()
-    assert pg.locator(".ph-keep").count() == 1 and pg.locator(".ph-clear").count() == 0  # not all here: no word about clearing
+    assert pg.locator(".ph-clear").count() == 0  # not all here: no word about clearing
+    assert "only on your phone" in pg.inner_text(".ph-not-here")
     only_the_finish(pg)
     pg.wait_for_selector(".ph-see:enabled", timeout=20000)
     shots(pg, "stopped")
@@ -216,7 +218,7 @@ def test_reopened_phone_page_replaces_the_old_one(wifi, tmp_path):
     again.send(32, 33)
     again.say("done", sent=2)
     pg.wait_for_selector(".ph-finale", timeout=20000)
-    assert title(pg) == "3 photos and videos added"
+    assert title(pg) == "3 photos and videos saved to your drive"
     assert pg.locator(".ph-done-line").count() == 0  # the one resent isn't called "already there"
 
 
@@ -229,7 +231,7 @@ def test_failed_files_are_folded_away(wifi):
                   {"name": "IMG_43.JPG", "error": "The drive is <full>."}]
     ph.say("done", sent=2, failed=1, have=1)
     pg.wait_for_selector(".ph-finale.partly", timeout=20000)
-    assert title(pg) == "2 photos and videos added"
+    assert title(pg) == "2 photos and videos saved to your drive"
     assert pg.locator(".ph-done-line").inner_text() == "1 was already in your library"
     assert pg.locator(".ph-errors summary").inner_text() == "1 file didn't copy"
     assert pg.locator(".ph-clear").count() == 0
@@ -243,11 +245,11 @@ def test_failed_files_are_folded_away(wifi):
 def test_finish_button_and_videos_only(wifi):
     pg, ph, rx = wifi
     ph.send(51, ext="MOV")
-    pg.wait_for_selector(".ph-recv :text('1 received')")
+    pg.wait_for_selector(".ph-recv :text('1 saved to your drive')")
     pg.focus(".ph-finish")
     pg.keyboard.press("Enter")
     pg.wait_for_selector(".ph-finale")
-    assert title(pg) == "1 photo or video added"
+    assert title(pg) == "1 photo or video saved to your drive"
     only_the_finish(pg)
     assert pg.evaluate("document.activeElement.className") == "ph-done-title"
     pg.wait_for_selector(".ph-see:enabled", timeout=20000)
@@ -266,7 +268,7 @@ def test_card_finish_and_import_more(page):  # noqa: F811
     page.wait_for_selector(".ph-go", timeout=15000)
     page.click(".ph-go")
     page.wait_for_selector(".ph-finale", timeout=30000)
-    assert title(page) == "4 photos and videos added"
+    assert title(page) == "4 photos and videos saved to your drive"
     assert page.locator(".ph-keep, .ph-clear").count() == 0  # a card isn't a phone
     only_the_finish(page)
     assert page.locator(".ph-flow li.done").count() == 4  # every step ticked
@@ -283,3 +285,21 @@ def test_card_finish_and_import_more(page):  # noqa: F811
     page.click(".ph-back")
     page.wait_for_selector(".ph-qr")
     assert not page.errors, page.errors
+
+
+def test_it_counts_what_is_saved_and_never_calls_a_deleted_photo_here(wifi):
+    pg, ph, rx = wifi
+    rx.QUIET_ADD = 0.5
+    ph.say("sending", total=7, have=3, removed=2, bytes_total=600)
+    ph.send(31, 32)
+    ph.say("sending", total=7, have=3, removed=2, sent=2, bytes_total=600, bytes_sent=300, batch_total=4, batch_done=2)
+    pg.wait_for_selector(".ph-saved:text('2 saved to your drive so far')", timeout=5000)
+    assert "1 already here" in pg.inner_text(".ph-numbers")
+    ph.send(33, 34)
+    ph.say("done", total=7, have=3, removed=2, sent=4)
+    pg.wait_for_selector(".ph-finale", timeout=20000)
+    assert title(pg) == "4 photos and videos saved to your drive"
+    assert pg.inner_text(".ph-done-line") == "1 was already in your library"
+    assert "2 were left out: they aren't in your library any more" in pg.inner_text(".ph-left-out")
+    shots(pg, "left-out")
+    assert not pg.errors, pg.errors
