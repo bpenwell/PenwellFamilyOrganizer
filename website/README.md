@@ -119,7 +119,8 @@ the `cryptography` package.
 Make the real signing key once with `python website/make_licence_key.py` (it prints the AWS command to
 store it). The app side (offline check, the free Viewer lock, the admin override until keys go on sale) is
 `familyphotos/licensing.py`; the contract between the two is [docs/licensing.md](../docs/licensing.md).
-`python website/issue_key.py you@example.com` signs a key by hand (yourself, testers, gifts).
+"Give a free key" on the numbers page makes one for yourself, testers and gifts, kept on the site's records so the keys page and
+unlocking by email work. `python website/issue_key.py you@example.com` signs one offline, which the site knows nothing about.
 
 ## How it fits together
 
@@ -190,6 +191,10 @@ after costs against the two margin rules. Nothing links to it and search engines
 The device then stays signed in for 30 days. To end every sign-in at once, change the session key in AWS (that ends buyers' keys-page
 links too; they can ask for new ones). `python website/dev_server.py --sample` shows the page with made-up numbers.
 
+* **Try buying a key** (owner only, `POST /api/numbers/buy`) opens the real payment page, also while sales are closed. In Stripe's test mode a test
+  card pays; with live keys the price is $0. The webhook, key and emails are a buyer's; the order carries the ref name `mine`, so it isn't counted.
+* **Give a free key** (owner only, `POST /api/numbers/give`) makes and emails a key without a payment. There's no order, so it never
+  counts as a sale. An address with a working key is refused; `orders.py revoke-key` stops a key given by mistake.
 * **Visits** are our own totals, one database item per day: no cookies, addresses or ids. Someone who comes back is counted again.
   `POST /api/hit` takes only `visit`, `pricing`, `buy`, `waitbox` and `download`, and skips robots and anyone with Do Not Track or
   Global Privacy Control. PostHog carries on beside it.
