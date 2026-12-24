@@ -4,3 +4,4 @@ Looking for new photos, fixing dates, duplicates, the Archive, hidden photos and
 
 - Every place that asks before deleting says first what happens and whether it can be undone.
 - Messages say what the app is doing and what to do next.
+- Import photos, Hand down a copy, and Family, work and private use the same plain words.
