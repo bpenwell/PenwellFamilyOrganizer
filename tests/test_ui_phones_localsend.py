@@ -120,7 +120,7 @@ def test_while_photos_come_in_it_says_to_keep_localsend_open_and_stay_on_the_wif
     page.wait_for_selector(".ph-stay:visible", timeout=8000)
     _shot(page, "pc-localsend-sending")
     said = page.inner_text(".ph-focus-foot")
-    at = [said.index(s) for s in ("Please keep the LocalSend app open", "off the Wi-Fi", "You can continue using Hand-Down Drive")]
+    at = [said.index(s) for s in ("Keep LocalSend open", "off the Wi-Fi", "You can keep using Hand-Down Drive")]
     assert at == sorted(at)
     for fid in ("id1", "id2"):
         assert app.upload(got, fid)[0] == 200

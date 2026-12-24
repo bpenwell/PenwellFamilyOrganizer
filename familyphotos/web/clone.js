@@ -100,7 +100,7 @@ function cloneDraw(box, info, draw, reload) {
       h('div', { class: 'clone-size' },
         h('b', {}, `About ${fmtBytes(sum.bytes)}`),
         h('span', { class: 'muted' }, ` · ${plural(est.files, 'photo or video', 'photos and videos')}${est.documents ? ` and ${plural(est.documents, 'document')}` : ''} from your library, with every tag, name and story`)),
-      est.gone ? h('p', { class: 'small warn' }, `${plural(est.gone, 'file')} in your library ${est.gone === 1 ? 'isn\'t' : 'aren\'t'} on this drive any more, so the copy won't have ${est.gone === 1 ? 'it' : 'them'}. If you moved ${est.gone === 1 ? 'it' : 'them'}, scan for new photos first.`) : null,
+      est.gone ? h('p', { class: 'small warn' }, `${plural(est.gone, 'file')} in your library ${est.gone === 1 ? 'isn\'t' : 'aren\'t'} on this drive any more, so the copy won't have ${est.gone === 1 ? 'it' : 'them'}. If you moved ${est.gone === 1 ? 'it' : 'them'}, look for new photos first.`) : null,
       est.archived ? tick('clone-archive', CLONE.archive, (v) => { CLONE.archive = v; },
         `Include archived photos (${plural(est.archived, 'photo')}, ${fmtBytes(est.archived_bytes)})`) : null,
       est.measuring ? h('p', { class: 'small muted clone-measuring' }, 'Checking what else is on this drive…') : null,
@@ -112,7 +112,7 @@ function cloneDraw(box, info, draw, reload) {
           h('b', {}, est.others.some((o) => o.work) ? 'All but the work folders' : 'All of it'), h('span', { class: 'small muted' }, ` · ${fmtBytes(est.others.reduce((n, o) => n + (o.work ? 0 : o.bytes), 0))}`)) : null,
         est.others.map((o, i) => tick(`clone-x${i}`, CLONE.extras.has(o.name), (v) => { if (v) CLONE.extras.add(o.name); else CLONE.extras.delete(o.name); },
           cloneFolder(o), h('span', { class: 'small muted' }, `${o.work ? ' · work' : ''} · ${plural(o.files, 'file')}, ${fmtBytes(o.bytes)}`),
-          o.media ? h('span', { class: 'small warn' }, ` · ${plural(o.media, 'photo or video', 'photos and videos')} not scanned yet`) : null))) : null,
+          o.media ? h('span', { class: 'small warn' }, ` · ${plural(o.media, 'photo or video', 'photos and videos')} not in your library yet`) : null))) : null,
       (est.private || []).length ? h('p', { class: 'small muted clone-private' }, `🔒 Marked private or work, so ${est.private.length === 1 ? 'this folder stays' : 'these folders stay'} on this drive: ${cloneNames(est.private.map((p) => p.replace(/\//g, ' › ')))}.`) : null,
       cloneCantGo(est),
       h('p', { class: 'small muted' }, 'Hidden photos never go into a copy. Backups and Windows\' own files stay on this drive too.')),
@@ -136,7 +136,7 @@ function cloneCantGo(x) {
   if (!x.closed_count && !(x.loud || []).length) return null;
   return h('div', { class: 'clone-cantgo small' },
     x.closed_count ? h('p', { class: 'warn' }, `${plural(x.closed_count, 'folder')} on this drive wouldn't open, so ${x.closed_count === 1 ? 'it' : 'they'} can't be copied: ${cloneNames(x.closed)}.`) : null,
-    (x.loud || []).length ? h('p', { class: 'warn' }, `The app doesn't look in folders with these names, but there are photos or videos in them: ${cloneNames(x.loud.map((l) => `${l.path} (${l.media.toLocaleString()})`))}. To bring them along, rename the folder in File Explorer and scan for new photos.`) : null);
+    (x.loud || []).length ? h('p', { class: 'warn' }, `The app doesn't look in folders with these names, but there are photos or videos in them: ${cloneNames(x.loud.map((l) => `${l.path} (${l.media.toLocaleString()})`))}. To bring them along, rename the folder in File Explorer, then look for new photos.`) : null);
 }
 
 const cloneFat = (n) => `This drive can't hold files over 4 GB, so ${plural(n, 'big file')} would be left out. Use another drive, or have this one formatted as exFAT first (that erases it).`;
@@ -159,7 +159,7 @@ function cloneConfirm(info, reload) {
     h('p', {}, `Copy about ${fmtBytes(sum.bytes)} to ${cloneWhere(t)}: your library${with_.length ? ', and also:' : '.'}`),
     with_.length ? h('ul', { class: 'clone-with' }, with_.map((x) => h('li', {}, x))) : null,
     stay.length ? h('p', { class: 'small warn clone-stay' }, `Staying here, not on the copy: ${cloneNames(stay.map(cloneFolder))}.`) : null,
-    (t.holds || []).length ? h('p', { class: 'small warn' }, `That drive isn't empty. Your folders will sit next to ${cloneNames(t.holds)}, and the photos already there won't show in the app until you scan that drive.`) : null,
+    (t.holds || []).length ? h('p', { class: 'small warn' }, `That drive isn't empty. Your folders will sit next to ${cloneNames(t.holds)}, and the photos already there won't show in the app until you open that drive and look for photos on it.`) : null,
     t.small_files && sum.big ? h('p', { class: 'small warn' }, cloneFat(sum.big)) : null,
     h('label', { class: 'clone-field' }, h('span', {}, 'What the copy is called'), name),
     h('label', { class: 'clone-field' }, h('span', {}, 'A note for them, shown when they first open it (optional)'), note),

@@ -55,7 +55,7 @@
       [['z'], 'Undo the last choice'],
       [['s'], 'Skip the set'],
     ]],
-    ['Viewer', [
+    ['One photo', [
       [['←'], 'Previous photo'],
       [['→'], 'Next photo'],
       [['Esc'], 'Close the photo'],

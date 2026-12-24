@@ -353,7 +353,7 @@ function phProgress(el, box) {
   watchJobs();  // the bottom bar picks it up now, not at its next look
   const card = h('div', { class: 'ph-progress' }, title, bar, line, sub,
     h('div', { class: 'row ph-card-row' }, pause, stop),
-    h('p', { class: 'small muted ph-card-note' }, (String(PH.source).startsWith('pick:') ? 'Leave the drive plugged in.' : 'Leave the card in.') + ' You can continue using Hand-Down Drive while this happens in the background.'));
+    h('p', { class: 'small muted ph-card-note' }, (String(PH.source).startsWith('pick:') ? 'Leave the drive plugged in.' : 'Leave the card in.') + ' You can keep using Hand-Down Drive while this runs.'));
   put(el, h('div', { class: 'ph-steps-top' }, steps), card);
   const say = (e, text) => { if (e.textContent !== text) e.textContent = text; };
   let paused = false;
@@ -872,10 +872,10 @@ async function phWifi(ui, body, box, info) {
     toast('Import cancelled. Nothing was copied.');
     again();
   } }, 'Cancel');
-  const keepApp = h('div', {}, 'Please keep the LocalSend app open while import is in progress.');
+  const keepApp = h('div', {}, 'Keep LocalSend open until it\'s done.');
   const keep = h('div', { class: 'ph-warn ph-stay', hidden: true }, keepApp,
     h('div', {}, 'Don\'t take your phone or this computer off the Wi-Fi during the transfer.'));
-  const roam = h('p', { class: 'small muted ph-roam' }, 'You can continue using Hand-Down Drive while this happens in the background.');
+  const roam = h('p', { class: 'small muted ph-roam' }, 'You can keep using Hand-Down Drive while this runs.');
   const aloud = h('div', { class: 'ph-say', role: 'status' });  // the steps without a big title of their own, for screen readers
   const foot = h('div', { class: 'ph-focus-foot', hidden: true }, keep, roam, cancel, aloud);
   const askBox = h('div', { class: 'ph-ask-box', role: 'alert' });
