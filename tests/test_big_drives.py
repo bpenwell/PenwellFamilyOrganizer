@@ -30,7 +30,8 @@ def test_an_answer_replaces_the_old_one(lib):
     for i in range(8):
         lib.meta_set("bench", i)  # what a background job does all the time
         srv_mod.duplicate_sets(lib)
-    assert len(srv_mod._cache) == 1 and len(srv_mod._slow_last) == 1
+    for kept in (srv_mod._cache, srv_mod._slow_last):  # (a check of the test before may still be finishing its own library)
+        assert len([k for k in list(kept) if k[0] == lib.db_path]) == 1
 
 
 def test_a_slow_answer_is_worked_out_once_for_everyone(lib, monkeypatch):

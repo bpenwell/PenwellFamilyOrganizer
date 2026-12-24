@@ -45,8 +45,9 @@ def test_photos_count_as_looking_and_videos_only_until_they_start(lib, server, m
     monkeypatch.setattr(jobs.viewing, "over", lambda self: (seen.append(self.on), real(self)))
     lib_ = srv_mod.STATE.lib
     c = lib_.conn()
-    photo = c.execute("SELECT id FROM photos WHERE kind='photo' AND thumb IS NOT NULL").fetchone()[0]
-    video = c.execute("SELECT id FROM photos WHERE kind='video'").fetchone()[0]
+    photo, video = (r[0] for r in c.execute("SELECT id FROM photos WHERE kind='photo' AND thumb IS NOT NULL ORDER BY id LIMIT 2"))
+    c.execute("UPDATE photos SET kind='video' WHERE id=?", (video,))  # the made-up drive only has a real one where ffmpeg is
+    c.commit()
     lib_.close()
     for path in (f"/thumb/{photo}", f"/media/{photo}", f"/api/photo/{photo}"):
         seen.clear()
