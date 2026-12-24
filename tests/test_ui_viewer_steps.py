@@ -10,6 +10,7 @@ from .test_app import env  # noqa: F401  (fixture)
 from .test_faces import run_faces
 from .test_ui import app_url  # noqa: F401  (fixture)
 from .test_ui_gallery import page  # noqa: F401  (fixture)
+from .manage_boxes import open_tool
 
 CUR = "vItems()[viewerIdx].id"
 SHOWN = "S.items.map((x) => x.id)"
@@ -132,7 +133,7 @@ def test_a_list_of_faces_goes_through_their_photos(page):  # noqa: F811
     pg = page
     run_faces(srv_mod.STATE.lib)
     pg.click("nav.tabs button:has-text('Manage')")
-    pg.click(".place-card[data-place=people]")
+    open_tool(pg, "people")
     pg.locator(".facegroup").first.locator("button:has-text('Sort')").click()
     dlg = pg.locator(".modal.sorter-modal")
     dlg.locator(".sorter-face").first.wait_for()

@@ -1,4 +1,5 @@
 """Browser test for Manage › Original folders."""
+from .manage_boxes import open_tool
 from .test_app import env  # noqa: F401
 from .test_ui_organize import page  # noqa: F401
 
@@ -7,7 +8,7 @@ def test_an_old_folder_opens_by_its_name_after_a_sort(page):  # noqa: F811
     run = page.evaluate("api('/api/reorganize/preview', { options: { layout: 'year' } })")["run"]
     page.evaluate("run => api('/api/reorganize/apply', { run, confirm: true })", run)
     page.wait_for_function("async () => (await api('/api/reorganize')).job.state === 'done'")
-    page.click(".tool-card[data-tool=original]")
+    open_tool(page, "original")
     page.wait_for_selector(".orig-card[data-path=Pictures] img")
     page.fill(".orig-find", "lake")
     page.click(".orig-card[data-path='Pictures/2005 Lake Trip']")

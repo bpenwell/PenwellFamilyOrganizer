@@ -10,12 +10,13 @@ from .sample_drive import _img
 from .test_app import env  # noqa: F401  (fixture)
 from .test_phones import IPHONE, _req, setup, wifi  # noqa: F401  (fixtures)
 from .test_ui_phones import page  # noqa: F401  (fixture)
+from .manage_boxes import open_tool
 
 
 def _open(page):  # noqa: F811
     from familyphotos import server as srv_mod
 
-    page.click(".tool-card[data-tool=phones]")
+    open_tool(page, "phones")
     page.wait_for_selector(".ph-qr")
     return srv_mod.STATE.wifi
 

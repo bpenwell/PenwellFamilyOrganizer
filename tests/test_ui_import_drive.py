@@ -6,6 +6,7 @@ from familyphotos import drives
 from .sample_drive import _img
 from .test_app import env  # noqa: F401  (fixture)
 from .test_ui_phones import page  # noqa: F401  (fixture)
+from .manage_boxes import open_tool
 
 SHOTS = os.environ.get("IMPORT_SHOT_DIR")
 
@@ -25,7 +26,7 @@ def test_pick_folders_on_another_drive(page, tmp_path, monkeypatch):  # noqa: F8
     monkeypatch.setenv("FAMILYPHOTOS_ROOTS", os.environ["FAMILYPHOTOS_ROOTS"] + os.pathsep + root)
     vid = next(d for d in drives.list_drives() if d["root"] == os.path.abspath(root))["volume_id"]
 
-    page.click(".tool-card[data-tool=phones]")
+    open_tool(page, "phones")
     page.wait_for_selector(".ph-other")
     _shot(page, "import-start.jpg")
     page.click(".ph-pick-open")

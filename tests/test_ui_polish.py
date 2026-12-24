@@ -11,6 +11,7 @@ from familyphotos import drives
 from familyphotos.catalog import Library
 
 from .test_app import env, scan  # noqa: F401  (fixture and helper)
+from .manage_boxes import open_tool
 
 if os.environ.get("FAMILYPHOTOS_REQUIRE_UI_TESTS"):
     import playwright.sync_api as playwright
@@ -176,9 +177,7 @@ def test_top_bar_is_photos_and_manage_without_drives(page):
     assert tabs[0] == "photos" and tabs[-1] == "manage" and set(tabs) <= {"photos", "videos", "manage"}
     assert page.locator("header.top button:has-text('Drives')").count() == 0
     open_manage(page)
-    assert not page.locator(".tool-card[data-tool=drives]").is_visible()
-    open_more(page)
-    page.click(".tool-card[data-tool=drives]")
+    open_tool(page, "drives")
     page.wait_for_selector("#drives")
     assert not page.errors
 
@@ -186,16 +185,18 @@ def test_top_bar_is_photos_and_manage_without_drives(page):
 def test_manage_puts_waiting_work_first(page):
     open_manage(page)
     page.wait_for_selector(".tool-card[data-tool=dupes] .tool-status.todo")  # the sample drive has duplicates
-    first = page.locator(".tool-cards").first.locator(".tool-card").evaluate_all("cs => cs.map(c => c.dataset.tool)")
-    assert "dupes" in first and "library" not in first
-    assert page.locator("details.more-tools .tool-card[data-tool=library]").count() == 1
-    assert not page.locator("details.more-tools").evaluate("d => d.open")
-    for place in ("events", "people", "review"):
-        page.click(f".place-card[data-place={place}]")
+    first = page.locator(".steps .step").first
+    assert first.get_attribute("data-tool") == "dupes"
+    assert page.locator(".box-card").evaluate_all("cs => cs.map(c => c.dataset.box)") == ["import", "clean", "people", "share", "settings"]
+    assert "extra photo" in page.inner_text(".box-card[data-box=clean]")
+    for place in ("events", "people", "archive", "vault"):
+        open_tool(page, place)
         page.wait_for_selector("#tabs button.on[data-tab=manage]")
         assert f"#/{place}" in page.url
-        page.click(".crumb .back")
-        page.wait_for_selector(".place-card")
+        page.click(".crumb .back")  # the checklist's pages go back to Manage, the others to their box
+        if page.locator(".box-page").count():
+            page.click(".box-page > .back")
+        page.wait_for_selector(".box-card")
     assert not page.errors
 
 
@@ -205,36 +206,46 @@ def open_manage(pg):
     settle(pg)
 
 
-def open_more(pg):
-    """Unfold More tools on Manage (it stays unfolded on this computer once opened)."""
-    if not pg.locator("details.more-tools").evaluate("d => d.open"):
-        pg.click("details.more-tools > summary")
-
-
 def open_people(pg):
     open_manage(pg)
-    pg.click(".place-card[data-place=people]")
+    open_tool(pg, "people")
 
 
-def test_every_manage_card_opens(page):
+def test_every_tool_is_in_one_box_and_opens(page):
     open_manage(page)
     assert "#/manage" in page.url
-    open_more(page)
     page.wait_for_selector(".tool-card[data-tool=dupes] .tool-status.todo")
-    tools = page.locator(".tool-card").evaluate_all("cs => cs.map(c => c.dataset.tool)")
-    assert {"scan", "tagging", "dupes", "blurry", "deleted", "dates", "library", "updates"} <= set(tools)
+    assert page.evaluate("strays()") == []
+    tools = page.evaluate("TOOLS.filter((t) => !t.available || t.available()).map((t) => t.key)")
+    boxed = page.evaluate("BOXES.flatMap((b) => boxItems(b)).filter((i) => !i.id).map((i) => i.tool || i.place)")
+    assert len(boxed) == len(set(boxed)) and set(tools) <= set(boxed)
     for tool in tools:
-        if tool == "drives":  # closes the library; tested on its own
+        if tool in ("drives", "deleted"):  # closes the library, tested on its own; only there when it has something
             continue
-        page.click(f".tool-card[data-tool={tool}]")
+        open_tool(page, tool)
         settle(page)
         assert f"tool={tool}" in page.url, tool
-        page.wait_for_selector(".manage-tool h2")
+        page.wait_for_selector(".manage-tool h2, .manage-tool .guide-title")
         assert page.locator(".tool-body").inner_text().strip(), tool
-        page.click("text=‹ Manage")
-        page.wait_for_selector(".tool-card")
+        page.click("#tabs button[data-tab=manage]")
+        page.wait_for_selector(".box-card")
         assert "tool=" not in page.url
         assert not page.errors, (tool, page.errors)
+
+
+def test_import_asks_what_to_bring_in(page):
+    """One Import, at the top and on Manage, then a choice: phone, another drive, names and tags, or this drive."""
+    page.click("header.top .phones-btn")
+    rows = page.wait_for_selector(".box-list").eval_on_selector_all(".box-row b", "bs => bs.map(b => b.textContent)")
+    assert rows == ["Photos from your phone", "Photos from another drive", "Names and tags from another drive", "New photos already on this drive"]
+    page.click(".box-row[data-tool=drive]")
+    page.wait_for_selector(".ph-pick")  # straight to picking the drive
+    page.click("text=‹ Import")
+    page.click(".box-row[data-tool=merge]")
+    page.wait_for_selector(".tool-body h2")
+    page.go_back()
+    page.wait_for_selector(".box-row[data-tool=merge]")  # the browser's Back works too
+    assert not page.errors
 
 
 def test_manage_tool_survives_reload_and_back(page):
@@ -422,8 +433,7 @@ def test_errors_can_be_copied_and_diagnostics_shown(page):
         srv_mod.Handler._post = real
     page.evaluate("document.querySelectorAll('.modal-bg').forEach((m) => m.remove())")
     open_manage(page)
-    open_more(page)
-    page.click(".tool-card[data-tool=diagnostics]")
+    open_tool(page, "diagnostics")
     page.locator("button", has_text="Show them").click()
     page.wait_for_function("() => /== Background jobs/.test(document.querySelector('pre.diag-text').textContent)")
     assert "RuntimeError: deliberate test failure" in page.locator("pre.diag-text").inner_text()

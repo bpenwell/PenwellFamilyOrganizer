@@ -8,6 +8,7 @@ from .sample_drive import _img
 from .test_app import env  # noqa: F401  (fixture)
 from .test_phones import _req
 from .test_ui_phones import page  # noqa: F401  (fixture)
+from .manage_boxes import open_import, open_tool
 
 SHOTS = os.environ.get("PHONE_SHOTS")
 GONE = (".ph-qr", ".ph-head", ".ph-how", ".ph-found", ".ph-finish", ".ph-recv", ".ph-flow li.now", ".ph-phone", ".tool-head")
@@ -47,7 +48,7 @@ class Phone:
 def wifi(page, tmp_path):  # noqa: F811
     from familyphotos import server as srv_mod
 
-    page.click(".tool-card[data-tool=phones]")
+    open_tool(page, "phones")
     page.wait_for_selector(".ph-qr")
     return page, Phone(srv_mod.STATE.wifi, tmp_path), srv_mod.STATE.wifi
 
@@ -107,7 +108,7 @@ def test_wifi_finish_takes_over_by_itself(wifi):
     pg.wait_for_function("() => document.querySelectorAll('.cell').length === 8")
     pg.wait_for_selector(".chip:has-text('Just imported')")
     pg.go_back()
-    pg.click("header.top .phones-btn")
+    open_import(pg)
     pg.wait_for_selector(".ph-qr")
     assert not pg.errors, pg.errors
 
@@ -148,7 +149,7 @@ def test_import_more_stays_on_the_code(wifi):
     assert pg.locator(".ph-qr").is_visible() and pg.locator(".ph-finale").count() == 0
     assert pg.locator(".ph-finish").inner_text() == "Finish" and pg.locator(".ph-recv").inner_text() == ""
     pg.click("#tabs button[data-tab=photos]")
-    pg.click("header.top .phones-btn")
+    open_import(pg)
     pg.wait_for_selector(".ph-qr")
     ph.say("finished")  # only tidying up on the phone: nothing new
     pg.wait_for_timeout(2500)
@@ -172,7 +173,7 @@ def test_nothing_new_and_a_late_look(wifi):
     ph.say("done", total=40, have=40)
     rx.phones["s1"]["at"] -= 500  # the family comes back much later
     rx.phones["s1"]["since"] -= 500
-    pg.click("header.top .phones-btn")
+    open_import(pg)
     pg.wait_for_selector(".ph-finale")
     assert title(pg) == "Everything you picked is already in your library"
     assert pg.locator(".ph-see").count() == 0 and pg.locator(".ph-year").count() == 0
@@ -263,13 +264,13 @@ def test_finish_button_and_videos_only(wifi):
     assert not pg.locator(".ph-finale .ph-adding").is_visible()
     pg.click(".ph-see")  # the Photos tab leaves videos out, so ask for them
     pg.wait_for_selector(".cell")
-    pg.click("header.top .phones-btn")  # seen: the page starts fresh
+    open_import(pg)  # seen: the page starts fresh
     pg.wait_for_selector(".ph-qr")
     assert not pg.errors, pg.errors
 
 
 def test_card_finish_and_import_more(page):  # noqa: F811
-    page.click(".tool-card[data-tool=phones]")
+    open_tool(page, "phones")
     page.wait_for_selector(".ph-qr")
     page.click(".ph-found button")
     page.wait_for_selector(".ph-go", timeout=15000)
@@ -282,7 +283,7 @@ def test_card_finish_and_import_more(page):  # noqa: F811
     page.wait_for_function("() => { const i = [...document.querySelectorAll('.ph-fan img')]; return i.length > 1 && i.every((x) => x.naturalWidth); }")
     shots(page, "card")
     page.click("#tabs button[data-tab=photos]")
-    page.click("header.top .phones-btn")
+    open_import(page)
     page.wait_for_selector(".ph-finale")  # not acted on yet: still there
     page.click(".ph-more")  # nothing is left on the card: back to the start, with its line still there
     page.wait_for_selector(".ph-qr")

@@ -10,6 +10,7 @@ from .test_app import scan
 from .test_faces import CAST, FakeEngine, run_faces
 from .test_merge_faces import name, tagged
 from .test_ui_manage import env, page  # noqa: F401
+from .manage_boxes import open_tool
 
 
 def test_names_come_from_another_drive(page, env, tmp_path, monkeypatch):  # noqa: F811
@@ -31,7 +32,7 @@ def test_names_come_from_another_drive(page, env, tmp_path, monkeypatch):  # noq
     mine = tagged(lib, "Dad")
     mia.close()
 
-    page.click(".tool-card[data-tool=merge]")
+    open_tool(page, "merge")
     page.wait_for_selector(".merge-drive")
     page.screenshot(path=shots + "/1-pick.png")
     page.click(".merge-look")
@@ -75,7 +76,7 @@ def test_folders_at_any_depth_come_in_and_their_names_follow(page, env, tmp_path
     name(mia, "one.jpg", 0, "Nora")
     name(mia, "four.jpg", 0, "Sam")
     mia.close()
-    page.click(".tool-card[data-tool=merge]")
+    open_tool(page, "merge")
     page.click(".merge-look")
     page.click(".merge-import", timeout=20000)
     page.click("[aria-label='Folders in Photos']")

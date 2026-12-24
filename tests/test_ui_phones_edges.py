@@ -13,6 +13,7 @@ from .sample_drive import _img
 from .test_app import env  # noqa: F401
 from .test_phones import IPHONE
 from .test_ui_phones import page  # noqa: F401
+from .manage_boxes import open_tool
 
 SHOTS = os.environ.get("KINSHELF_SHOTS", "")
 Usage = namedtuple("Usage", "total used free")
@@ -23,7 +24,7 @@ def pair(page):  # noqa: F811
     """The computer's page on Over Wi-Fi, and a phone with the import page open."""
     from familyphotos import server as srv_mod
 
-    page.click(".tool-card[data-tool=phones]")
+    open_tool(page, "phones")
     page.wait_for_selector(".ph-qr")
     rx = srv_mod.STATE.wifi
     ctx = page.context.browser.new_context(user_agent=IPHONE, viewport={"width": 390, "height": 844})

@@ -60,17 +60,6 @@ section.next-up.done { border-color: var(--line-strong); box-shadow: var(--hard)
 .manage button.step .tool-text { flex: 1; }
 .step-go { flex: none; font-size: 22px; color: var(--accent); width: 14px; }
 
-/* Library and tools: small tiles, the explanations behind ⓘ */
-.manage .tool-cards.tiles { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
-.manage button.tile { position: relative; display: flex; align-items: center; gap: 10px; text-align: left; padding: 10px 12px; border-radius: 4px;
-  background: var(--panel); border: 1px solid var(--line); box-shadow: none; transform: none; }
-.manage button.tile::before { display: none; }
-.manage button.tile:hover { transform: translateY(-1px) rotate(0); border-color: var(--accent); box-shadow: var(--shadow); color: inherit; }
-.manage button.tile b { font-family: var(--serif); font-size: 15px; }
-.manage button.tile .tool-text { flex: 1; gap: 1px; }
-.manage button.tile .tool-icon { width: 34px; height: 34px; font-size: 15px; }
-.manage button.tile .tool-status { font-family: var(--type); font-size: 12px; color: var(--muted); }
-.manage button.tile.waiting { border: 2px solid var(--accent); }
 
 /* the guide bar above a step's page */
 .manage-guide { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 16px; margin: 0 0 4px;
@@ -90,7 +79,7 @@ section.next-up.done { border-color: var(--line-strong); box-shadow: var(--hard)
 }
 @media (prefers-reduced-motion: reduce) {
   .next-up.counting .next-icon { animation: none; }
-  .manage button.step, .manage button.tile { transition: none; }
+  .manage button.step { transition: none; }
 }
 main.content.manage { max-width: 1480px; }
 
