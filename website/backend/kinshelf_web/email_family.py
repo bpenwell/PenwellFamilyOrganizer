@@ -60,10 +60,10 @@ def _how_to(s, keys_url, download):
     needs only the email address, and whoever wants the key opens it on the keys page."""
     get = _button(download, "Download Hand-Down Drive")
     unlock = [("In Hand-Down Drive", _p(
-        "Click <b>Manage</b>, then <b>More tools</b>, then <b>Product key</b>. Type the email address this email came to, "
-        "and click <b>Ask to unlock</b>.")),
-        ("Then in your email", _p("We send you a new email, &ldquo;Unlock Hand-Down Drive?&rdquo;. Open it, follow its link and press "
-                                  "<b>Approve</b>. That&rsquo;s it: the app unlocks by itself."))]
+        "It asks for your email when it opens. Type the address this email came to, and click <b>Email me a link</b>. "
+        "Not asked? Click <b>Unlock everything</b> at the top.")),
+        ("Then in your email", _p("Look for a new email from us called <b>Unlock Hand-Down Drive?</b> Click the link in it, "
+                                  "then <b>Approve</b>. That&rsquo;s it: the app unlocks by itself."))]
     paste = _p(f"Rather paste a key? {_a(keys_url, 'Show my key')}. {LINK_NOTE}", 14, SOFT)
     if s.tiers.get("presale"):
         return _row(_h("You don&rsquo;t need the key yet") + _p(

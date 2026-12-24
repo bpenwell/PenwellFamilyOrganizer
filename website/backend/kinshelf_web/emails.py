@@ -1,6 +1,6 @@
 """The emails the site sends, as (subject, plain text) or, for the ones with a key in them, (subject, plain text, HTML).
 Readers aren't technical: every email says what to do next, in steps, with the names they'll see on screen in the app
-(Manage, More tools, Product key, Save key). A fact added to a key email goes in both its texts (email_family.py)."""
+(Email me a link, Unlock everything, Save key). A fact added to a key email goes in both its texts (email_family.py)."""
 import time
 from html import escape
 
@@ -27,7 +27,7 @@ def _key_block(key):
 def _paste_instead(key):
     """The key itself comes last: typing the email address is the way in. The HTML leaves it to the keys page, because
     mail programs can't fold a part of an email away."""
-    return f"RATHER PASTE A KEY?\nPaste it on that same Product key page and click Save key.\n{_key_block(key)}"
+    return f"RATHER PASTE A KEY?\nWhere the app asks for your email, click Paste the key instead, paste it and click Save key.\n{_key_block(key)}"
 
 
 TWO_DRIVES = "Don't delete from your phone until the photos open on two drives."
@@ -36,11 +36,11 @@ TWO_DRIVES = "Don't delete from your phone until the photos open on two drives."
 def _how_to(s):
     """The steps to use a key. During the pre-order there is nothing to unlock yet, so they are for later."""
     unlock = ("IN HAND-DOWN DRIVE\n"
-              "Click Manage, then More tools, then Product key. Type the email address this email came to, and\n"
-              "click Ask to unlock.\n\n"
+              "It asks for your email when it opens. Type the address this email came to, and click Email me a link.\n"
+              "Not asked? Click Unlock everything at the top.\n\n"
               "THEN IN YOUR EMAIL\n"
-              "We send you a new email, \"Unlock Hand-Down Drive?\". Open it, follow its link and press\n"
-              f"Approve. That's it: the app unlocks by itself.\n\n{TWO_DRIVES}\n")
+              "Look for a new email from us called \"Unlock Hand-Down Drive?\" Click the link in it, then Approve.\n"
+              f"That's it: the app unlocks by itself.\n\n{TWO_DRIVES}\n")
     if s.tiers.get("presale"):
         return ("YOU DON'T NEED THE KEY YET\n"
                 "This is a pre-order. Until the paid version comes out, everything in Hand-Down Drive is free.\n"

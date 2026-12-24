@@ -793,7 +793,7 @@ def test_key_emails_name_the_real_screens_and_match_the_sale(presale):
     screens = (web / "app.js").read_text("utf-8") + (web / "licence.js").read_text("utf-8")
     for to in ("owner@example.com", "kid@example.com"):
         text = last_mail(app, to)["text"]
-        for name in ("Manage", "More tools", "Product key", "Save key"):
+        for name in ("Email me a link", "Unlock everything", "Paste the key instead", "Save key"):
             assert name in text and name in screens
         assert s.tiers["viewer"]["download_url"] in text
         assert ("pre-order" in text) is presale
@@ -1103,14 +1103,14 @@ def test_formatted_key_emails_say_what_the_plain_text_says(kind, presale):
                            "invite": lambda: emails.invite(s, "o<b>@example.com", key, link)}[kind]()
     seen, links = words(html)
     assert key in text and "KS1" not in html                 # the formatted one keeps the key on the keys page
-    assert text.index(key) > text.index("Ask to unlock")     # and in plain text it comes last
+    assert text.index(key) > text.index("Email me a link")     # and in plain text it comes last
     keys_page, download = f"https://k.example/account.html#link={link}", s.tiers["viewer"]["download_url"]
     for url in (keys_page, download):
         assert url in text and url in links
     flat = " ".join(text.split())
     facts = ["Please keep this email"] if kind != "invite" else ["It's already paid for", "The key doesn't include any photos"]
-    facts += ["Don't delete from your phone until the photos open on two drives.", "More tools", "Product key",
-              "Ask to unlock", "Open it, follow its link and press Approve", "works for 7 days and is only for you"]
+    facts += ["Don't delete from your phone until the photos open on two drives.", "Email me a link", "Unlock everything",
+              "Click the link in it, then Approve", "works for 7 days and is only for you"]
     facts += ["This is a pre-order", "Update and restart"] if presale else ["Windows protected your PC", "Run anyway"]
     if kind in ("welcome", "personal"):
         facts += ["2 of your computers", "no account, no password and nothing more to pay", "checked on your own computer"]
