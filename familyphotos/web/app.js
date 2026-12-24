@@ -3048,7 +3048,7 @@ const PLACES = [
   ['events', '❖', 'Events', 'Photos grouped by day and place, named by AI.',
     () => `${n0(S.lib.stats.events)} events${S.lib.stats.events_untagged ? ` · ${n0(S.lib.stats.events_untagged)} not named yet` : ''}`, () => 0],
   ['people', '☺', 'People', 'Name faces, birth dates and nicknames; places too.', () => 'Faces and places', () => 0],
-  ['review', '✓', 'Check AI suggestions', 'Tags the AI wasn\'t sure about. Keep, remove or rename them, many at a time.',
+  ['review', '?', 'Check AI suggestions', 'Tags the AI wasn\'t sure about. Keep, remove or rename them, many at a time.',
     () => S.lib.stats.review ? `${n0(S.lib.stats.review)} to check` : 'Nothing to check', () => S.lib.stats.review || 0],
   ['archive', '▤', 'Archive', 'Photos set aside: put them back or delete them for good.',
     () => S.lib.stats.archived ? `${n0(S.lib.stats.archived)} archived` : 'Nothing archived', () => 0],
