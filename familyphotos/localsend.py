@@ -11,7 +11,10 @@ This is the receiving half of the LocalSend protocol v2 (github.com/localsend/pr
 * `prepare-upload`: the list of picked files. The first time a phone asks, someone at the computer has to say yes
   (`answer`), unless that phone opened the phone page before (`let_in`: it scanned the code); LocalSend waits
   meanwhile. The answer names only the files that aren't in the library yet.
-* `upload`: one file each, handed to `WifiReceiver.receive` like the phone page's uploads.
+* `upload`: one file each, handed to `WifiReceiver.receive` like the phone page's uploads. LocalSend has a couple of
+  files on their way and sends the next after each answer, so the answer comes as soon as a file has arrived; it is
+  checked and put in its folder beside the next ones (finishing.py). It only counts as saved here after that, and
+  the last ones aren't answered before everything is checked: LocalSend's "Finished" still means it is all on the drive.
 * `cancel`: the phone gave up.
 
 It lives and dies with a `WifiReceiver`: same staging folder, Placer, ledger, progress card, bottom bar and finish.
@@ -48,6 +51,7 @@ class LocalSend:
         self.rx = rx
         self.fingerprint = secrets.token_hex(32)
         self.lock = threading.Lock()
+        self.saved = threading.Condition(self.lock)  # a file that arrived was checked
         self.seen = 0.0                         # a phone with LocalSend open last answered the announcement
         self.apps: set[str] = set()             # addresses whose LocalSend answered: it is installed on that phone
         self.allowed: set[str] = set()          # addresses someone said yes to, for this import
@@ -101,7 +105,7 @@ class LocalSend:
             s = self.session
             if not s or s["busy"] or time.time() - s["at"] < self.QUIET:
                 return
-            self.session = None
+            self.session, s["over"] = None, True
             over = all(f["done"] or f["failed"] for f in s["files"].values())
         self._report(s, "finished" if over else "stopped")
 
@@ -151,13 +155,22 @@ class LocalSend:
             except (TypeError, ValueError):
                 return 400, {"message": "Invalid body"}
             listed.append({"id": str(fid), "name": clean_name(str(f.get("fileName") or "")), "size": size, "modified": meta.get("modified")})
+        self.rx.finishing.wait(30)  # picked again right after: what arrived before counts as here
         with self.lock:
             if self.rx.closing or self.rx.stop_event.is_set():
                 return 403, {"message": "Import from phone is closed on the computer"}
+            # the same phone starts its next batch: the one before is over, also when some of it didn't make it
+            before = self.session
+            if before and before["ip"] == ip and not before["busy"]:
+                self.session = None
+            else:
+                before = None
             if self.session or (self.ask and self.ask["answer"] is None):
                 return 409, {"message": "Another phone is sending"}
             ask = self.ask = {"id": secrets.token_urlsafe(8), "who": str(info.get("alias") or "A phone")[:60],
                               "device": _device(info), "ip": ip, "total": len(listed), "new": None, "removed": 0, "answer": None}
+        if before:
+            self._report(before, "finished" if all(f["done"] or f["failed"] for f in before["files"].values()) else "stopped")
         self.met(ip)
         self.rx.hello(ask["device"])
         try:
@@ -182,9 +195,10 @@ class LocalSend:
                 return 403, {"message": "Not let in on the computer"}
             self.allowed.add(ip)
             t = time.time()
-            s = {"id": secrets.token_urlsafe(16), "ip": ip, "device": ask["device"], "at": t, "busy": 0,
+            s = {"id": secrets.token_urlsafe(16), "ip": ip, "device": ask["device"], "at": t, "busy": 0, "behind": 0, "over": False,
                  "page": f"localsend-{secrets.token_hex(6)}",
-                 "files": {f["id"]: {**f, "token": secrets.token_urlsafe(16), "done": False, "failed": False} for f in want},
+                 "files": {f["id"]: {**f, "token": secrets.token_urlsafe(16), "begun": False, "arrived": False, "done": False, "failed": False}
+                           for f in want},
                  "total": len(listed), "have": sum(1 for x in seen if x["ok"] and x["have"]),
                  "removed": sum(1 for x in seen if x["ok"] and x["have"] and x["removed"]),
                  "skipped": sum(1 for x in seen if not x["ok"])}
@@ -199,6 +213,8 @@ class LocalSend:
         """What the phone page would say about itself: the same card, bottom bar and finish screen follow from it."""
         with self.lock:
             fs = [dict(f) for f in s["files"].values()]
+            if phase == "sending" and s["over"]:
+                phase = "stopped"  # cancelled while the last ones were still being checked
         going = {a["key"]: a["done"] for a in list(self.rx.active.values())}
         size = sum(f["size"] for f in fs)
         sent = sum(f["size"] if f["done"] else going.get(self.rx._key(f["name"], f["size"], f["modified"]), 0) for f in fs)
@@ -219,10 +235,10 @@ class LocalSend:
         if f is None or not hmac.compare_digest(f["token"].encode(), token.encode()):
             return 403, {"message": "Invalid token"}
         with self.lock:
-            if f["done"]:
+            if f["done"] or f["arrived"]:
                 return 200, None
             s["busy"] += 1
-            f["failed"] = False
+            f["begun"], f["failed"] = True, False
         from . import phones
 
         over = threading.Event()
@@ -231,19 +247,21 @@ class LocalSend:
             while not over.wait(1.0):
                 self._report(s, "sending")
 
-        threading.Thread(target=tell, daemon=True).start()
-        status, answer = 500, {"message": "The computer couldn't save it"}
-        try:
-            # LocalSend always starts a file from its beginning
-            phones._rm(self.rx._part(self.rx._key(f["name"], f["size"], f["modified"]), f["name"]))
-            self.rx.receive(body, f["size"], f["name"], f["size"], 0, f["modified"], s["device"])
-            status, answer = 200, None
-        except phones._Reply as e:
-            status, answer = e.status, {"message": e.body.get("error", "")}
-        finally:
-            over.set()
+        answer: list[tuple[int, dict | None]] = []
+
+        def ended(e: Exception | None) -> None:
+            """It is on the drive and checked, or it isn't going to be."""
+            if e is None:
+                got = 200, None
+            elif isinstance(e, phones._Reply):
+                got = e.status, {"message": e.body.get("error", "")}
+            else:
+                got = 500, {"message": "The computer couldn't save it"}
             with self.lock:
-                f["done"], f["failed"] = status == 200, status != 200
+                answer.append(got)
+                f["done"], f["failed"] = e is None, e is not None
+                s["behind"] -= f["arrived"]
+                f["arrived"] = False
                 s["busy"] -= 1
                 s["at"] = time.time()
                 last = all(x["done"] or x["failed"] for x in s["files"].values()) and not s["busy"]
@@ -252,12 +270,35 @@ class LocalSend:
                     self.session = None
             # with failed ones the transfer stays open for a while: LocalSend can try those again
             self._report(s, "finished" if good and last else "done" if last else "sending")
-        return status, answer
+            with self.lock:
+                self.saved.notify_all()
+
+        def arrived() -> None:
+            with self.lock:
+                f["arrived"] = True
+                s["behind"] += 1
+            self._report(s, "sending")
+
+        threading.Thread(target=tell, daemon=True).start()
+        try:
+            self.rx.receive(body, f["size"], f["name"], f["size"], 0, f["modified"], s["device"], later=ended, arrived=arrived)
+        except Exception as e:
+            ended(e)
+            if not isinstance(e, phones._Reply):
+                raise
+        finally:
+            over.set()
+        with self.lock:
+            # is there more to come? Then on with it. If not, the phone hears "Finished" only once all of it is checked
+            while (not answer or s["behind"]) and not s["over"] and all(x["begun"] for x in s["files"].values()):
+                self.saved.wait(1.0)
+            return answer[0] if answer else (200, None)
 
     def cancel(self, s: dict) -> None:
         with self.lock:
             if self.session is s:
                 self.session = None
+            s["over"] = True
         self._report(s, "stopped")
 
 

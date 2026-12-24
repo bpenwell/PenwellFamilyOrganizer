@@ -23,7 +23,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     photos only), consent before the first run; `web/aitags.js` the panel
   * `ai_prompt.py` the AI tags prompt, structured-output schema, Messages API call (stdlib) and answer → tag file;
     an identical copy is `website/backend/kinshelf_web/ai_prompt.py` (a test keeps them the same)
-  * `faces.py` face finding (OpenCV YuNet + SFace), look-alike groups, naming and matching; resumes after restart (`meta.faces_state`)
+  * `faces.py` face finding (OpenCV YuNet + SFace), look-alike groups, naming and matching; resumes after restart (`meta.faces_state`);
+    starts by itself after a scan or import, the first time too, but last: `server.AfterPhotos` compares for duplicates and look-alikes first, then blurry (the family asked for this order)
   * `people.py` one name per person: split "A and B", merge, delete, tidy-up suggestions; details (relation, known from,
     location, work/school, description), `person_links` between people, and the People map (`graph`)
   * `diag.py` error ids with stack traces, "Report a problem" details (was Copy diagnostics), watches every catalog save (who holds the
@@ -43,9 +44,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     back whole and compares; `left` names what stays behind (unticked, closed and never-scanned folders); `finish_without` accepts files that can't be read;
     `library.json` `name`/`note` greet whoever opens it (`homeNotes` in home.js); `web/clone.js`
   * `merge.py` Manage › Bring in names and tags: another drive's names, faces, tags, events, dates, stories and speech to text on the photos both have
-    (matched by fingerprint; a copy cleared out here counts as the photo it was cleared out for, `_cleared_out`). The other drive is only read, through a copy of its catalog on this computer (`Source`); nothing set by hand here is replaced;
+    (matched by fingerprint; a copy cleared out here counts as the photo it was cleared out for, `_cleared_out`; a smaller or re-saved copy by its look, never a guess between burst shots, `_resized`). The other drive is only read, through a copy of its catalog on this computer (`Source`); nothing set by hand here is replaced;
     `people_plan` asks when a name may be someone else ("Dad"); every change is saved together with its undo row (`merge_undo`, goes with its photo), so it can be
-    stopped, cut off and undone. "How they're related" stays behind: that depends on whose drive it is. `web/merge.js`; an import from such a drive offers it (`mergeOffer`)
+    stopped, cut off and undone. Only photos `something_to_add` finds are gone through (keep it in step with what `_Writer.photo` brings). "How they're related" stays behind: that depends on whose drive it is. `web/merge.js`; an import from such a drive offers it (`mergeOffer`)
   * `labels.py` Manage › Family, work and private (`web/labels.js`): what each folder is, at any depth. Family = in the library
     (`scanner.picked_folders`); work, private and unlabelled folders aren't in the catalog at all, so no reader has to leave them out. Private is
     never offered for a scan or copy (`private_check`, `left_out`); every scan's `skip` comes from `left_out`. `leave` takes photos out with
@@ -100,7 +101,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     .AAE together, then scans the new folders), `WifiReceiver` (second server on the LAN address, on while the page is
     open and, once a phone has connected, in the background until that phone is done: `_background_over`; `_sync_job`
     puts its progress in the job for the bottom bar; `arrived` gives the page previews of the photos that just came in).
-    Both screens show the same five steps (Connect the phone, Pick photos, Saving to the drive, Adding to your library, Done) from the
+    Both screens show the same four steps (Connect the phone, Pick photos, Saving to the drive, Done; adding to the library isn't one: it goes on
+    behind the finish screen and behind the next batch, `batch_waits`, so nobody waits for it between LocalSend's 999 at a time) from the
     first moment (`phStepper` in phones.js) to the finish screen (`phFinale`, `#alldone` on the phone); `body.busy` on the phone hides all but its step.
     The phone page (`PHONE_PAGE`, opened by the code) leads to LocalSend in the right store and asks `app` whether LocalSend has
     answered from this phone (a web page can't see which apps are installed, and LocalSend has no link that opens it);
@@ -110,12 +112,17 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `filing.py` what happens right after an import, by itself (the family asked for no button and no optional step): the photos
     wait in the table `to_sort`, `server._settle` scans their folders (`fix_dates` gives undated pictures the phone's date,
     `date_source='phone'`), sorts them with the options of the last Sort into folders (`sort_plan`, a `Reorganizer` run that can be
-    undone) and starts faces; an interrupted import finishes when the drive opens (`_finish_imports`). A date fixed by hand moves the
+    undone) and starts the checks (`server.AfterPhotos`); an interrupted import finishes when the drive opens (`_finish_imports`). A date fixed by hand moves the
     file the same way (`follow_dates`, `server._dates_changed`, only in sorted folders); `names_again` rereads dates in names once
   * `localsend.py` receives from the free LocalSend app (its protocol v2: announce, register, prepare-upload, upload, cancel)
     inside a `WifiReceiver`, for iPhone and Android. It sends the original files, so there is no setting to check. A phone that
     opened the phone page is let in; any other waits for `POST /api/phones/wifi/answer`. `apps` holds the phones whose LocalSend answered.
     `_report` feeds `phone_state`, so the progress card, bottom bar and finish screen are the same ones
+  * `finishing.py` what is done with a LocalSend file once it has arrived (write out, read back, place), beside the receiving:
+    LocalSend has a fixed couple of files on their way and waits for each answer, so the answer comes on arrival, and the last
+    files of a batch are answered only once all of it is checked ("Finished" on the phone means it's on the drive). `Finisher` bounds what waits;
+    `Lanes` measures how many checks at once suit the drive. The phone page measures how many it sends at once (`steer`).
+    `tools/bench_phone_import.py` times an import over a made-up Wi-Fi and drive
   * `originals.py` for the browser fallback: did the iPhone send originals or the picker's smaller copies? Judged from the file (JPG/H.264 signed by an
     iPhone that saves HEIC/HEVC); the phone page asks (`looks` route) before sending and holds the batch (phase `held`), always with
     "Send these anyway" (Most Compatible cameras save JPG). Never put `image/heic` in the iPhone `accept` list (Safari converts JPGs)
@@ -196,7 +203,12 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   changes: `faces.*(match=False)` saves it with its photos' tags and answers `match_later`, and the page asks for
   `/api/faces/match` once after the last one (`matchFaces`), which gives way to a newer change (`superseded`).
 * A click opens its dialog straight away: show it, then fill in what has to be loaded, or wrap it in `openOnce`.
+* Opening a photo comes first: requests for what is on screen run inside `jobs.viewing()` (`server.LOOKING_AT`), jobs rest at their next
+  `checkpoint()` and long sums over many photos call `jobs.breathe()` every few hundred photos. The checks of a drive take turns (`server._after`).
 * Work that reads files ahead of a slower step uses `jobs.prefetch`, not `ThreadPoolExecutor.map`.
+* Sums over every photo go through `jobs.spread` (as many cores as the limit allows, files read one after the other). Never hold a
+  Python object per photo of the whole library: flat numpy arrays (`dupes._Looks`), and whole rows only for the photos that need them.
+  `server._cached` keeps one answer per question. `tools/bench_viewing.py` times opening a photo on a made-up 140,000-photo drive.
 * Background jobs commit after every item (never hold the catalog's write lock across a batch, a pause or a
   memory slowdown); the family's own changes run inside `jobs.user_action()` and come first.
 * Everything the family reads (pages, buttons, messages, release notes) is in everyday words: no GitHub, checksum,

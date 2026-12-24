@@ -226,17 +226,18 @@ async function apiQuiet(path, body) {
   try { return await apiRaw(path, body); } catch (e) { toast(`That didn't save: ${e.message || e}`, e); return null; }
 }
 
-async function api(path, body, wait) {
+async function api(path, body, wait, signal) {
   const tok = loadStart(path, body);
-  try { return await apiRaw(path, body, wait); } finally { if (tok) loadEnd(tok); }
+  try { return await apiRaw(path, body, wait, signal); } finally { if (tok) loadEnd(tok); }
 }
 // `wait`: give up after this many milliseconds (e.timedOut), for a change that holds up others behind it
-async function apiRaw(path, body, wait) {
+async function apiRaw(path, body, wait, signal) {
   const opts = body === undefined ? {} : {
     method: 'POST', body: JSON.stringify(body),
     headers: { 'Content-Type': 'application/json', 'X-Family-Photos': '1' },
   };
   if (wait) opts.signal = AbortSignal.timeout(wait);
+  if (signal) opts.signal = signal;
   let r, data;
   try {
     r = await fetch(path, opts);
@@ -910,16 +911,13 @@ async function jobsPanel(box) {
   if (mem.total) {
     const allowed = mem.total * mem.limit / 100;
     ui.mem.update(hist.memory.concat(mem.app_pct), mem.app_pct, mem.limit, [gbText(mem.app_bytes),
-      mem.limit >= 100 ? `of ${gbText(mem.total)} (no limit)` : `of ${gbText(allowed)} allowed`,
-      mem.computer_pct != null ? `The whole computer is using ${Math.round(mem.computer_pct)}% of its ${gbText(mem.total)}, counting other programs.` : '']);
+      mem.limit >= 100 ? `of ${gbText(mem.total)} (no limit)` : `of ${gbText(allowed)} allowed`]);
   }
-  ui.mem.hidden = !mem.total;
+  ui.mem.hidden = !mem.total || !mem.app_bytes;  // not known: no meter, rather than "0.0 GB"
   // presets and sliders
   const preset = SPEED_PRESETS.find(([, , c, m]) => c === st.limit && m === mem.limit);
   ui.presetButtons.forEach((b) => { const on = !!preset && b.dataset.preset === preset[0]; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
-  ui.presetNote.textContent = preset ? preset[4] : `Your own limits: ${st.limit >= 100 ? 'no processor limit' : `${st.limit}% of the processor`}, ${mem.limit >= 100 ? 'no memory limit' : `${mem.limit}% of the memory`}.`;
-  if (!preset && !ui.openedOnce) { ui.custom.open = true; }
-  ui.openedOnce = true;
+  ui.presetNote.textContent = preset ? preset[4] : '';  // own limits: "Set your own limits" shows them, when it's opened
   ui.cpuSlider.set(st.limit);
   if (mem.total) ui.memSlider.set(mem.limit);
   ui.memSlider.hidden = !mem.total;
@@ -1874,6 +1872,7 @@ function viewerLand() {
 function viewerForget() {
   viewerList = null; viewerGrid = null; viewerBack = null; viewerOnClose = null; viewerReview = null;
   dropPictures([...viewerPrefetch.values(), viewerFull]);
+  dropSimilar();
   viewerPrefetch = new Map(); viewerFull = null;
 }
 function closeViewer() {
@@ -1961,7 +1960,7 @@ async function prefetchNeighbours(settled) {
   dropPictures([...viewerPrefetch].filter(([src]) => !want.includes(src)).map(([, im]) => im));
   viewerPrefetch = new Map(want.map((src) => {
     let im = viewerPrefetch.get(src);
-    if (!im) { im = new Image(); im.src = src; }
+    if (!im) { im = new Image(); im.fetchPriority = 'low'; im.src = src; }
     return [src, im];
   }));
   if (list === S.items && list.length < S.total && at > list.length - 40) { await loadPhotos(false); viewerFrame(); }
@@ -2044,15 +2043,33 @@ async function renderViewer(quick) {
       media.addEventListener('load', () => { media.style.background = ''; }, { once: true });
     }
   }
-  const showFull = () => {
-    const full = new Image();
-    full.src = mediaSrc(it.id, it.thumb);
-    viewerFull = full;
-    const swap = () => { media.src = full.src; };
-    full.onerror = () => { if (!it.thumb || !media.naturalWidth) cantShow('This photo can\'t be shown. The file may be damaged, or the drive isn\'t connected.'); };
-    (full.decode ? full.decode() : Promise.reject()).then(swap, () => { if (viewerFull !== full) return; full.onload = swap; if (full.complete && full.naturalWidth) swap(); });
-  };
+  // The sharp photo. When it takes a while (a busy drive) the stage says so, and when it doesn't come it is asked for
+  // again a few times: a photo never just stays blurry. Resolves once it shows, or once there's nothing more to wait for.
+  const showFull = () => new Promise((done) => {
+    const note = h('div', { class: 'vsharp', role: 'status' });
+    const slow = setTimeout(() => { if (still() && media.isConnected && media.naturalWidth) { put(note, 'Loading the sharp photo…'); v._stage.append(note); } }, 900);
+    const over = () => { clearTimeout(slow); note.remove(); done(); };
+    const ask = (tries) => {
+      const full = new Image();
+      full.fetchPriority = 'high';
+      viewerFull = full;
+      let shown = false;
+      const swap = () => { if (shown) return; shown = true; media.src = full.src; over(); };
+      full.onload = () => (full.decode ? full.decode() : Promise.resolve()).then(swap, swap);
+      full.onerror = () => {
+        if (!still() || !media.isConnected || viewerFull !== full) return over();
+        if (!it.thumb || (tries >= 3 && !media.naturalWidth)) { cantShow('This photo can\'t be shown. The file may be damaged, or the drive isn\'t connected.'); return over(); }
+        if (tries < 3) { setTimeout(() => { if (still() && media.isConnected && viewerFull === full) ask(tries + 1); else over(); }, 500 * 3 ** tries); return; }
+        over();
+        put(note, 'This is the small copy. The full photo couldn\'t be loaded. ', h('button', { class: 'link', onclick: () => { note.remove(); showFull(); } }, 'Try again'));
+        v._stage.append(note);
+      };
+      full.src = mediaSrc(it.id, it.thumb);
+    };
+    ask(0);
+  });
   dropPictures([viewerFull]);
+  dropSimilar();
   viewerFull = null;
   const closeX = () => h('button', { class: 'vclose', onclick: closeViewer, 'aria-label': 'Close', title: 'Close (Esc)' }, '✕');
   const info = h('div', { class: 'info' }, h('div', { class: 'vhead' }, h('div', { class: 'muted' }, 'Loading…'), closeX()));
@@ -2067,9 +2084,15 @@ async function renderViewer(quick) {
     await new Promise((r) => setTimeout(r, 160));
     if (!still() || !media.isConnected) return;
   }
-  if (it.kind === 'photo') showFull();
-  prefetchNeighbours(true);
-  const d = await guard(() => api(`/api/photo/${it.id}`));
+  // this photo first: its details, then the sharp photo, and only then the ones around it (the browser asks for six
+  // things at a time, so on a busy drive the neighbours used to stand in the way of the photo on screen)
+  const asked = guard(() => api(`/api/photo/${it.id}`));
+  const sharp = it.kind === 'photo' ? showFull() : Promise.resolve();
+  let settled = false;
+  const small = () => { if (!settled && still() && media.isConnected) prefetchNeighbours(false); };
+  if (it.kind !== 'photo' || media.complete) small(); else media.addEventListener('load', small, { once: true });
+  sharp.then(() => { settled = true; if (still() && v._stage === stage) prefetchNeighbours(true); });
+  const d = await asked;
   if (!still() || !info.isConnected) return;
   if (!d) {  // the drive is unplugged, or the photo is gone: don't stay on "Loading…"
     put(info, h('div', { class: 'vhead' }, h('div', {}, 'The details couldn\'t be loaded.'), closeX()),
@@ -2147,7 +2170,7 @@ async function renderViewer(quick) {
     !d.browser_can_show && d.kind === 'video' ? h('p', { class: 'small warn' }, 'This kind of video may not play here. If it doesn\'t, open it from its folder on the drive.') : null);
   if (it.kind === 'photo' && org && !d.archived && d.status !== 'damaged') addRotate(v, it, media, d);
   if (typeof viewerFaces === 'function' && it.kind === 'photo') viewerFaces(it, d, info, media);
-  if (it.kind === 'photo') similarPanel(it, info);
+  if (it.kind === 'photo') sharp.then(() => { if (still() && info.isConnected) similarPanel(it, info); });
   if (it.kind === 'video') {
     const tb = await transcriptBox(it, media);
     if (tb && vItems()[viewerIdx] === it && info.isConnected) add(info, tb);
@@ -2155,10 +2178,13 @@ async function renderViewer(quick) {
 }
 
 // Similar photos: the closest look-alikes in the whole library, from the fingerprints the duplicate finder keeps.
+let similarAsk = null;  // only the photo on screen is asked about: the ones they already left would stand in its way
+function dropSimilar() { if (similarAsk) similarAsk.abort(); similarAsk = null; }
 async function similarPanel(it, info) {
   const box = h('div', { class: 'similar' }, h('div', { class: 'small muted' }, 'Similar photos'), h('div', { class: 'small muted' }, 'Looking…'));
   add(info, box);
-  const r = await api(`/api/similar/${it.id}?n=10`).catch(() => null);
+  const ask = similarAsk = new AbortController();
+  const r = await api(`/api/similar/${it.id}?n=10`, undefined, undefined, ask.signal).catch(() => null);
   if (!box.isConnected || vItems()[viewerIdx] !== it) return;
   if (!r || !r.items.length) { put(box, h('div', { class: 'small muted' }, 'Similar photos'), h('div', { class: 'small muted' }, 'None that look close.')); return; }
   const list = r.items;
@@ -3011,7 +3037,7 @@ const TOOLS = [
   ['run', 'clone', '⎘', 'Hand down a copy', 'Copy your library to another drive: photos, videos, every tag and name, and the app. For someone in the family, or a second copy for you.',
     () => (typeof window.cloneCardStatus === 'function' ? window.cloneCardStatus() : ''), panelOf('clonePanel'),
     () => typeof window.clonePanel === 'function', null, true],
-  ['run', 'merge', '⇄', 'Bring in names and tags', 'From a family member\'s drive: the names, faces, tags, dates and stories they already did, added to your photos.',
+  ['run', 'merge', '⇄', 'Bring in names and tags', 'Add the names someone in the family already gave to the photos you both have. No photos are copied unless you ask.',
     () => (typeof window.mergeCardStatus === 'function' ? window.mergeCardStatus() : ''), panelOf('mergePanel'),
     () => typeof window.mergePanel === 'function', null, true],
   ['run', 'scan', '⟳', 'Scan for new photos', 'Find photos and videos added to the drive.',
