@@ -270,12 +270,4 @@ window.addEventListener("pageshow", (e) => {
   if (e.persisted) { $("#buy-go").disabled = false; $("#buy-msg").textContent = ""; showUnfinished(); }
 });
 
-// The demo is fetched and plays when it comes into view. Someone who asked for less motion starts it themselves.
-if (window.IntersectionObserver && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-  const io = new IntersectionObserver((seen) => seen.forEach((s) => {
-    if (s.isIntersecting) { io.unobserve(s.target); s.target.play().catch(() => {}); }
-  }), { threshold: 0.3 });
-  document.querySelectorAll("video.demo").forEach((v) => io.observe(v));
-}
-
 loadTiers();
