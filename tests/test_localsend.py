@@ -165,7 +165,7 @@ def test_a_cut_file_can_be_sent_again_and_cancel_says_what_is_left(wifi, tmp_pat
     s.close()
     _until(lambda: not rx.active and not rx.localsend.session["busy"])
     assert rx.added == 0
-    assert app.upload(got, "id0") == (200, None) and rx.added == 1
+    assert app.upload(got, "id0") == (200, None) and _until(lambda: rx.added == 1)
     assert app.post(f"cancel?sessionId={got['sessionId']}")[0] == 200
     p = rx.status()["phones"][0]
     assert (p["phase"], p["sent"], p["unsent"]) == ("stopped", 1, 2) and rx.localsend.session is None

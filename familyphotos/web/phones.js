@@ -707,9 +707,13 @@ function phWifiPhone(p, w, qrSrc) {
       h('div', { class: 'small' }, 'Usually the phone ran out of space while copying them, or photos kept in iCloud couldn\'t be downloaded. Pick fewer at a time (about 100). To give back the space it used, close the page on the phone and scan the code again.'), code());
   }
   if (p.phase === 'sending') {
-    const line = `Receiving ${Math.min(p.batch_total, p.batch_done + 1).toLocaleString()} of ${p.batch_total.toLocaleString()} from ${who}`;
+    // the ones that are here and are being read back from the drive, beside the next ones coming in (LocalSend)
+    const checking = (w.active || []).filter((a) => a.saving && a.device === p.device).length;
+    const all = checking && p.batch_done + checking >= p.batch_total;
+    const line = all ? `Everything arrived. Checking the last ${checking > 1 ? checking.toLocaleString() : 'one'} on your drive`
+      : `Receiving ${Math.min(p.batch_total, p.batch_done + checking + 1).toLocaleString()} of ${p.batch_total.toLocaleString()} from ${who}`;
     const sub = [phNumbers(p.pct, p.batch_bytes_sent, p.batch_bytes, p.stale ? '' : fmtEta(p.secs_left)),
-      p.have > p.removed ? `${(p.have - p.removed).toLocaleString()} already here` : '', p.failed ? `${p.failed} failed` : ''].filter(Boolean).join(' · ');
+      p.have > p.removed ? `${(p.have - p.removed).toLocaleString()} already here` : '', checking > 1 && !all ? `checking ${checking.toLocaleString()} on your drive` : '', p.failed ? `${p.failed} failed` : ''].filter(Boolean).join(' · ');
     return card('ph-phone-big' + (p.stale ? ' stale' : ''), h('div', { class: 'ph-line' }, line), phBar(p.pct || (p.stale ? 0 : null), p.stale), h('div', { class: 'small muted ph-numbers' }, sub), quiet);
   }
   const n = Math.max(0, p.total - p.have - p.skipped);
@@ -725,7 +729,7 @@ function phWifiPhone(p, w, qrSrc) {
   if (p.phase === 'done' || p.phase === 'stopped' || p.phase === 'finished') {
     const sent = p.sent.toLocaleString();
     return card('ph-phone-done', `✓ ${who} finished: ${sent} sent` + (p.have > p.removed ? `, ${(p.have - p.removed).toLocaleString()} were already here` : '') + (p.failed ? `, ${p.failed} didn't make it` : '') + '.',
-      h('div', { class: 'small muted' }, app ? (p.failed ? 'In LocalSend, tap the ones that didn\'t make it to try again.' : 'You can close LocalSend on the phone.')
+      h('div', { class: 'small muted' }, app ? (p.failed ? 'Pick the same photos in LocalSend again: only the ones that didn\'t make it are sent.' : 'You can close LocalSend on the phone.')
         : p.phase === 'finished' ? 'The phone is finished. Close its browser tab so it can remove its copies.'
         : 'Tap Done on the phone when there\'s nothing more to send.'));
   }
@@ -943,7 +947,7 @@ async function phWifi(ui, body, box, info) {
     const who = (w.devices || []).join(', ') || 'Your phone';
     const pulse = () => h('span', { class: 'ph-pulse', 'aria-hidden': 'true' });
     phUpdate(ui.status, w.active.length
-      ? h('div', { class: 'ph-active-list small muted' }, w.active.slice(0, 4).map((a) => h('div', { class: 'ph-active' }, pulse(), `Receiving ${a.name} · ${Math.round((a.done / Math.max(1, a.size)) * 100)}%`)))
+      ? h('div', { class: 'ph-active-list small muted' }, w.active.slice(0, 4).map((a) => h('div', { class: 'ph-active' }, pulse(), a.saving ? `Checking ${a.name}` : `Receiving ${a.name} · ${Math.round((a.done / Math.max(1, a.size)) * 100)}%`)))
       : met ? h('div', { class: 'ph-connected' }, h('span', { class: 'ph-wave', 'aria-hidden': 'true' }, '👋'),
         h('span', {}, h('b', {}, `${who} is here!`), !w.localsend ? ' Pick your photos on it.' : met > 1 ? ' Pick your photos in LocalSend.' : ' Open LocalSend on it next.'))
         : phWaiting(),

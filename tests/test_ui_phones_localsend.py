@@ -178,3 +178,52 @@ def test_the_next_batch_doesnt_wait_for_the_library(pair, tmp_path, monkeypatch)
     _shot(page, "pc-batches-done")
     assert rx.in_library == 7 and not filing.pending(srv_mod.STATE.lib)
     assert not page.errors, page.errors
+
+
+def test_the_page_says_how_many_are_being_checked(pair, tmp_path, monkeypatch):  # noqa: F811
+    import threading
+
+    from familyphotos import phones
+
+    page, _, rx = pair
+    go, real = threading.Event(), phones.check_saved
+    monkeypatch.setattr(phones, "check_saved", lambda *a: (go.wait(30), real(*a))[1])
+    app = App(rx)
+    paths = _photos(tmp_path, 8)
+    _, got = app.prepare(paths)
+    try:
+        for i in range(5):
+            assert app.upload(got, f"id{i}")[0] == 200
+        page.wait_for_selector(".ph-phone[data-phase=sending] .ph-numbers:has-text('checking 5 on your drive')", timeout=10000)
+        assert page.inner_text(".ph-phone .ph-line") == "Receiving 6 of 8 from iPhone"
+        page.wait_for_selector("#workbar .wb-text:has-text('6 of 8')", timeout=10000)
+        assert page.inner_text(".ph-numbers").startswith("6")  # in % of the bytes, counted when they arrive
+        _shot(page, "pc-checking")
+        assert [app.upload(got, f"id{i}")[0] for i in (5, 6)] == [200, 200]
+        last = threading.Thread(target=app.upload, args=(got, "id7"))
+        last.start()
+        page.wait_for_selector(".ph-line:has-text('Everything arrived. Checking the last 8 on your drive')", timeout=10000)
+        _shot(page, "pc-checking-last")
+    finally:
+        go.set()
+    last.join(20)
+    page.wait_for_selector(".ph-finale", timeout=20000)
+    assert rx.added == 8 and not page.errors, page.errors
+
+
+def test_the_phone_page_finds_how_many_at_once_are_fastest(pair):  # noqa: F811
+    _, phone, _ = pair
+    settles = """(speed) => {
+      Object.assign(lanes, { n: 3, up: true, base: 0, trial: false, rest: 0, nap: 1, from: 0, bytes: 0 });
+      const real = [moreWorkers, queue, workers];
+      moreWorkers = () => {}; queue = [{ state: 'waiting', file: {} }];
+      const used = {};
+      for (let t = 1000; t < 200000; t += 1000) {
+        workers = lanes.n; steer(t); lanes.bytes += speed[lanes.n] * 1e6; used[lanes.n] = (used[lanes.n] || 0) + 1;
+      }
+      [moreWorkers, queue, workers] = real;
+      return Number(Object.keys(used).sort((a, b) => used[b] - used[a])[0]);
+    }"""
+    assert phone.evaluate(settles, [0, 5, 10, 15, 20, 25]) == 5
+    assert phone.evaluate(settles, [0, 20, 20, 20, 20, 20]) == 2
+    assert phone.evaluate(settles, [0, 5, 10, 20, 14, 10]) == 3
