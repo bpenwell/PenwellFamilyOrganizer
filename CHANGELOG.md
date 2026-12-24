@@ -2,6 +2,29 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.33.0 — 2026-12-24
+
+Manage no longer says "All caught up" while it is still checking your photos. It opens right away, says what it is working on, how far it is and about how long it will take, and only says you're done when every check has finished. On a new drive it now starts you with the best first steps: clear the duplicates, then the blurry photos.
+
+- Duplicates and blurry photos are always on the list, also while they are still being counted.
+- The bar at the bottom says what the app is doing instead of only "Loading".
+- The Duplicates page shows a progress bar with the time left while it compares your photos, and Blurry photos opens without waiting for it.
+- Duplicates are named more clearly: exact copies, nearly identical and look-alikes, each explained behind the ⓘ. The total of the three is shown, and a photo is never counted in two of them.
+- Finding faces can run by itself while you clear the duplicates.
+- Steps that never had anything in them are no longer ticked off as done.
+- After a scan, one button takes you straight to the first step.
+- AI tags and sorting into folders are on the list too, marked as optional.
+- If a check doesn't work, Manage says so and offers to check again.
+- Opening another drive no longer shows the numbers of the drive before it for a moment.
+
+Imported photos stay in the album on a drive where only some folders are ticked. Before, the folder the app sorts an import into wasn't ticked by itself if nobody had ever used Sort into folders. The next scan then took those photos out of the album. The files were never touched.
+
+- The folders the app fills itself now always show as family, until you say something else.
+
+Names from another drive now also reach photos you kept when you cleared out duplicates. Before, a name that was only on the copy you removed was left behind. It goes to the photo you kept instead.
+
+- Works for copies you deleted and for ones you archived.
+
 ## 2.32.0 — 2026-12-24
 
 A folder with a bit of everything in it can now be gone through one folder at a time. The app shows a few pictures and file names from each folder inside, and you say family, work or private. Each answer is saved at once, so you can stop and carry on another day. The folders you said yes to join the album together at the end.

@@ -1,0 +1,16 @@
+/* Manage › Original folders (original.js) */
+.orig-find { width: 100%; max-width: 420px; margin-bottom: 14px; }
+.orig-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; overflow-wrap: anywhere; }
+.orig-crumbs .link { padding: 0; }
+.orig-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; margin-bottom: 18px; }
+.orig-card { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 8px 8px 10px; text-align: left; min-width: 0; }
+.orig-card b { overflow-wrap: anywhere; }
+.orig-show { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; width: 100%; aspect-ratio: 4 / 3; margin-bottom: 5px; overflow: hidden; border-radius: 3px; background: var(--panel); }
+.orig-show img { width: 100%; height: 100%; object-fit: cover; min-height: 0; }
+.orig-show.n1, .orig-show.n0 { grid-template-columns: 1fr; }
+.orig-show.n0 { place-items: center; }
+.orig-show.n3 img:first-child { grid-row: span 2; }
+.orig-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; margin-bottom: 14px; }
+.orig-tile { aspect-ratio: 4 / 3; width: 100%; height: auto; position: relative; overflow: hidden; padding: 0; }
+.orig-tile img { width: 100%; height: 100%; object-fit: cover; }
+.orig-none { padding: 10px; overflow-wrap: anywhere; }
