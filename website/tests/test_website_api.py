@@ -204,6 +204,46 @@ def test_a_relative_unlocks_with_the_buyers_email(app, monkeypatch):
     assert check() == {"state": "no"}
 
 
+def test_a_key_covers_so_many_computers(app, monkeypatch):
+    monkeypatch.setattr("kinshelf_web.app.UNLOCK_GAP", 0)
+    buy(app)
+    key, pc = key_from(app, "owner@example.com"), [f"{n:032x}" for n in range(9)]
+    use = lambda n, k=key: call(app, "POST", "/api/licences/use", {"key": k, "computer": pc[n]})  # noqa: E731
+    assert [use(n)[1]["ok"] for n in (0, 1, 1, 0, 2)] == [True, True, True, True, False]
+    assert use(0, "KS1.x.y")[0] == 400 and call(app, "POST", "/api/licences/use", {"key": key, "computer": "my laptop"})[0] == 400
+    by_hand = licence.make_key(KEY, {"id": "nobody", "tier": "family", "email": "x@example.com", "role": "owner", "by": "",
+                                     "issued": "2026-12-20", "pcs": 2, "v": 1})
+    assert use(3, by_hand)[1] == {"ok": True}
+    # approving a third one needs a place, and changes nothing until one is picked
+    tok, _ = session(app, "owner@example.com")
+
+    def ask(n):
+        assert call(app, "POST", "/api/unlock/ask", {"email": "owner@example.com", "computer": pc[n]})[0] == 200
+        return call(app, "GET", "/api/account", token=tok)[1]["asking"].get("full")
+
+    def yes(**kw):
+        return call(app, "POST", "/api/unlock/answer", {"yes": True, "at": asked_at(app), **kw}, tok)
+    assert [c["id"] for c in ask(2)] == pc[:2] and ask(1) is None and ask(2)
+    assert yes()[0] == 409 and yes(replace=pc[7])[0] == 409
+    st, acct = yes(replace=pc[0])
+    assert st == 200 and [c["id"] for c in acct["keys"][0]["computers"]] == [pc[1], pc[2]] and use(0)[1] == {"ok": False}
+    # three moves a year, from either place
+    lid = acct["keys"][0]["id"]
+    off = lambda n: call(app, "POST", "/api/computers/remove", {"key": lid, "computer": pc[n]}, tok)  # noqa: E731
+    assert off(1)[0] == 200 and use(3)[1]["ok"] and off(1)[0] == 409 and off(2)[0] == 200 and use(4)[1]["ok"]
+    st, out = off(3)
+    assert st == 409 and "3 times in a year" in out["error"]
+    assert ask(5) and yes(replace=pc[3])[0] == 409
+    row = app.store.get_seats(lid)
+    app.store.put_seats(lid, {**row, "swaps": [t - 366 * 86400 for t in row["swaps"]]})
+    assert off(3)[0] == 200
+    assert call(app, "POST", "/api/computers/remove", {"key": "other", "computer": pc[4]}, tok)[0] == 409
+    assert not app.store.put_seats(lid, row)   # written since it was read
+    # an app from before computers were counted still unlocks
+    d, check = ask_unlock(app)
+    assert yes()[0] == 200 and check()["key"] == key
+
+
 def test_unlock_refused_run_out_or_unknown(app, monkeypatch):
     buy(app, tier="personal")
     n = len(app.mail.sent)

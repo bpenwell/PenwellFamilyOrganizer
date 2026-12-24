@@ -7,7 +7,7 @@ This page is the contract between the two.
 ## The model: signed keys checked offline, no accounts
 
 Paying emails the buyer a **product key**, a short text signed by the website. The app checks it with a
-public key built into the exe, on the computer, with no login and no network.
+public key built into the exe, on the computer, with no login and no network. The website counts the computers a key is used on, when it can be reached.
 
 Why this and not a login or online activation:
 
@@ -17,7 +17,7 @@ Why this and not a login or online activation:
   emailed link.
 * **Least data held.** The site stores an email per key and nothing else about the family. No photo, name or
   device ever reaches it.
-* **Cheap and simple to run.** Signing happens once per sale; the app never calls the site to work.
+* **Cheap and simple to run.** Signing happens once per sale; the app never needs an answer from the site to work.
 * **The cost:** an offline check can't stop someone sharing a key or patching the exe. For a $39–69
   family product that's an acceptable loss; the free Viewer and the 30-day refund already set an honest tone.
 
@@ -47,8 +47,8 @@ to change. Pages call some of those by themselves, and just opening a page must 
 at the top, that this is the free Viewer, with "Get a key" and "Enter a key". Jobs already running carry on without a
 key, and can always be paused or stopped.
 
-Seats: Personal is 1 key, Family is 5 (buyer + 4 sent by email). Each key says `pcs: 2`; the app shows it
-but doesn't count computers (honour system, see "Possible later").
+Seats: Personal is 1 key, Family is 5 (buyer + 4 sent by email). Each key says `pcs: 2`, and the website counts
+the computers it's used on ("Counting computers").
 
 **Three free names.** Without a key anyone can find faces and name three people, so they see it recognize their own
 family before paying. The names are remembered per library (`meta.free_names`); a corrected or removed name gives its
@@ -83,6 +83,8 @@ infra is needed for the app.
 | `GET /api/licences/public-key` | support, build check | `{algorithm, public_key, format}` |
 | `GET /api/licences/revoked` | **the app**, weekly | `{"revoked": [key ids]}`: refunds, lost disputes, taken-back family keys |
 | `GET /api/ready` | launch check | may sales open: Stripe live, email to everyone (`website/open_sales_check.py`) |
+| `POST /api/licences/use {key, computer}` | **the app** | count this computer: `{ok}`, false when the key is on all its computers |
+| `POST /api/computers/remove {key, computer}` | keys page | take a computer off a key |
 | `POST /api/licences/check {key}` | support | `{valid, revoked, claims}` |
 
 Data (DynamoDB, `store.py`): a user item per email (`role`, `licences[]` with id, key, tier, order, revoked;
@@ -102,7 +104,7 @@ in SSM: `/handdowndrive/licence-signing-key`, `/handdowndrive/session-key`, the 
   offers to keep it on the drive too. A copy someone was given is never asked.
 * **More than one drive:** a key isn't tied to a drive or to what's on it. A new drive opened on a computer that has the key is
   unlocked straight away (and offered the key to keep). On another computer the same email unlocks it again: a relative with a key types
-  their own email, approves it themselves, and gets the key they already have, so no seat is used.
+  their own email, approves it themselves, and gets the key they already have, so no family key is used. That computer is counted.
 * **The key isn't shown** unless asked for: `status` never carries it, only `GET /api/licence/key`, which Show my key and Copy my key
   call. The keys page keeps it off the page the same way.
 * **Check:** `read_key` verifies the signature with `PUBLIC_KEY_HEX` (the `cryptography` package, already a
@@ -141,8 +143,22 @@ in SSM: `/handdowndrive/licence-signing-key`, `/handdowndrive/session-key`, the 
 | Editing the saved list of taken-back keys | a time in the future or a broken list counts as never asked, so it's fetched again |
 | Staying offline | a good key keeps working (on purpose); a refunded one is found out at the next connection |
 | The admin override, or a stand-in public key | ignored by the released exe |
-| Sharing a key | works: computers aren't counted (see "Possible later") |
+| Sharing a key | works on 2 computers; a third has to replace one, 3 times a year. A computer that never goes online isn't counted |
 | An older version, the source code, a patched exe, or editing the library's database | works: nothing on a person's own computer can stop this |
+
+## Counting computers
+
+A key covers `pcs` computers, with any drives and any photos (the owner's choice: a relative has another computer, while one person
+with many drives keeps the same two).
+
+* The app makes a random id (`settings.json` `computer_id`) and sends it with the key when a key is entered, the first time
+  something is changed here with a key (also one kept on the drive; only looking never counts), and once a week after that.
+* The website keeps `{computers: [{id, since, seen}], swaps}` for each key id, in its own row (`store.get_seats`).
+* Not on the list and no room: `ok: false`. The app then treats the key as not working on this computer and says so
+  (`licensing._full`). Typing the email leads to the approve page, which offers to replace one of the computers.
+* A replaced computer finds out at its next weekly check. No answer from the website never locks anything.
+* `SWAPS_A_YEAR` (3) computers can be taken off a key in a year; `orders.py reset-computers <key id>` starts again.
+* Apps up to 2.29 send no id and aren't counted. Keys made with `issue_key.py` aren't on record and aren't either.
 
 ## Admin override
 
@@ -176,7 +192,5 @@ To try the whole loop before then, run from source against the local test site:
 
 ## Possible later (not built)
 
-* `POST /api/licences/activate {key, device}` → `{ok, used, allowed}`: count computers per key (`pcs`).
-  The app would call it once when a key is entered and keep working if the site doesn't answer.
 * Short-lived signed "revoked list" so a cached list can't be edited (today a person can delete it from
   `settings.json`, the same as never going online).
