@@ -79,7 +79,9 @@ def test_wifi_finish_takes_over_by_itself(wifi):
     assert pg.evaluate("seen") == ["qr", "phone", "adding", "finish"]
     assert rx.on and rx.in_library == 6
     only_the_finish(pg)
-    assert pg.locator(".ph-see").is_enabled() and pg.locator(".ph-organize").inner_text() == "sort them into folders"
+    assert pg.locator(".ph-see").is_enabled() and pg.get_by_text("Sort into folders").count() == 0  # it happened by itself
+    pg.wait_for_selector(".ph-year")
+    assert pg.locator(".ph-year").all_inner_texts() == ["2025 6"] and "under 2025" in pg.inner_text(".ph-years")
     pg.wait_for_function("() => { const i = [...document.querySelectorAll('.ph-fan img')]; return i.length === 5 && i.every((x) => x.naturalWidth); }")
     assert "until you've made a second copy" in pg.inner_text(".ph-keep")
     assert "read back from the drive" in pg.inner_text(".ph-safe")
@@ -87,10 +89,10 @@ def test_wifi_finish_takes_over_by_itself(wifi):
     pg.wait_for_function("() => document.querySelector('.ph-say').textContent === '6 photos and videos saved to your drive'")
     # polling leaves it alone: focus stays, nothing is rebuilt or read out again
     pg.evaluate("() => { window.changes = 0; new MutationObserver((m) => { changes += m.length; }).observe(document.querySelector('.ph-focus-view'), { childList: true, subtree: true, characterData: true }); }")
-    pg.focus(".ph-organize")
+    pg.focus(".ph-year")
     ph.say("finished")
     pg.wait_for_timeout(3500)
-    assert pg.evaluate("document.activeElement.className").endswith("ph-organize") and pg.evaluate("changes") == 0
+    assert pg.evaluate("document.activeElement.className").endswith("ph-year") and pg.evaluate("changes") == 0
     # the phone picks more: progress again, then the total of this import
     rx.QUIET_ADD = 0.5
     ph.say("choosing")
@@ -100,8 +102,13 @@ def test_wifi_finish_takes_over_by_itself(wifi):
     ph.send(7, 8)
     ph.say("done", sent=8)
     pg.wait_for_selector(".ph-done-title:text('8 photos and videos saved to your drive')", timeout=20000)
+    pg.wait_for_selector(".ph-year:has-text('8')")
     pg.click(".ph-see")
     pg.wait_for_function("() => document.querySelectorAll('.cell').length === 8")
+    pg.wait_for_selector(".chip:has-text('Just imported')")
+    pg.go_back()
+    pg.click("header.top .phones-btn")
+    pg.wait_for_selector(".ph-qr")
     assert not pg.errors, pg.errors
 
 
@@ -168,7 +175,7 @@ def test_nothing_new_and_a_late_look(wifi):
     pg.click("header.top .phones-btn")
     pg.wait_for_selector(".ph-finale")
     assert title(pg) == "Everything you picked is already in your library"
-    assert pg.locator(".ph-see").count() == 0 and pg.locator(".ph-organize").count() == 0
+    assert pg.locator(".ph-see").count() == 0 and pg.locator(".ph-year").count() == 0
     only_the_finish(pg)
     shots(pg, "nothing-new")
 

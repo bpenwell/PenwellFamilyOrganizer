@@ -66,7 +66,7 @@ def page(env, tmp_path, monkeypatch):  # noqa: F811
 SETUP = (".ph-qr", ".ph-how", ".ph-lead", ".ph-found", ".ph-help", ".ph-finish")
 
 
-def test_import_from_a_card_then_organize_these(page):
+def test_import_from_a_card_sorts_them_and_shows_their_year(page):
     page.click(".tool-card[data-tool=phones]")
     page.wait_for_selector(".ph-qr")  # the phone is the way in; a card that's plugged in gets one line
     assert page.locator(".ph-found").inner_text().endswith("Found card. Import from it")
@@ -81,15 +81,11 @@ def test_import_from_a_card_then_organize_these(page):
     page.click(".ph-go")
     page.wait_for_selector(".ph-done", timeout=30000)
     assert "4 photos and videos saved to your drive" in page.locator(".ph-done-title").inner_text()
-    assert os.path.exists(os.path.join(page.drive, "From phones", "Sam's camera", "2024-07", "IMG_0001.JPG"))
-    page.click(".ph-organize")
-    page.wait_for_selector(".org-preset")
-    assert page.locator("input[name=org-scope][value=folder]").is_checked()
-    assert page.locator(".org-folder").input_value() == "From phones/Sam's camera"
-    page.click(".org-go")
-    page.wait_for_selector(".org-apply")
-    assert "From phones/Sam's camera/2024-07/IMG_0001.JPG" in page.locator(".org-moves").text_content()
-    assert "Pictures/" not in page.locator(".org-moves").text_content()
+    assert os.path.exists(os.path.join(page.drive, "Photos", "2024", "July", "IMG_0001.JPG"))
+    assert not os.path.exists(os.path.join(page.drive, "From phones", "Sam's camera"))
+    page.click(".ph-year:has-text('2024')")
+    page.wait_for_selector(".chip:has-text('Year 2024')")
+    page.wait_for_function("() => document.querySelectorAll('.cell').length >= 2")
     assert not page.errors, page.errors
 
 

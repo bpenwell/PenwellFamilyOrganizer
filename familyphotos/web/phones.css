@@ -186,7 +186,12 @@ main.manage-tool:has(.ph-finale) > .tool-head, .tool-body:has(.ph-finale) .ph-he
 .ph-finale-row button { padding: 12px 24px; font-size: 17px; }
 .ph-finale > .ph-finale-row { margin-top: 12px; }
 .ph-finale .ph-keep, .ph-finale .ph-safe, .ph-finale .ph-left-out { max-width: 52ch; }
-.ph-finale .ph-later { color: var(--muted); }
+.ph-years[hidden] { display: none; }
+.ph-years { max-width: 60ch; margin: 18px auto 0; }
+.ph-years p { margin: 0 0 8px; }
+.ph-year-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 8px; }
+.ph-year { border-radius: 999px; padding: 6px 14px; font-variant-numeric: tabular-nums; }
+.ph-settling { font-variant-numeric: tabular-nums; }
 .ph-finale .ph-clear { display: block; margin: 4px auto 0; }
 .ph-finale .ph-adding[hidden] { display: none; }
 .ph-finale .ph-errors { max-width: 60ch; }
