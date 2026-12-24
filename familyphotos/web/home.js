@@ -17,7 +17,7 @@
   }
 
   function seeYear(y) {
-    S.mode = 'gallery'; resetFilterOnly(); S.f.year = y; renderView();
+    S.mode = 'gallery'; S.q = ''; resetFilterOnly(); S.f.year = y; renderView();
   }
 
   // ---- an empty library (a new drive): the phone first, then three steps for photos kept elsewhere. Also on Manage (manage.js).

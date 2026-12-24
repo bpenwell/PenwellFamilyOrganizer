@@ -386,10 +386,10 @@ function queryString(extra = {}) {
   return p.toString();
 }
 const organizeOn = () => !!S.lib;
-// Videos have their own tab, so the Photos tab leaves them out unless "Show videos here too" is on
-// (or the search asks for videos: the server lifts it for a Videos chip or the Videos type)
+// Videos have their own tab, so browsing the Photos tab leaves them out unless "Show videos here too" is on.
+// A search finds everything that matches, videos too.
 const withVideos = () => PREF.get('withVideos', false);
-const photoQuery = (extra = {}) => queryString(withVideos() ? extra : { novideo: '1', ...extra });
+const photoQuery = (extra = {}) => queryString(withVideos() || S.q ? extra : { novideo: '1', ...extra });
 
 // ---------------------------------------------------------------- boot
 async function boot() {
@@ -536,7 +536,7 @@ function damagedDialog(d, r) {
 }
 
 function resetFilters() {
-  S.q = ''; S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null, since: null, priority: null };
+  S.q = ''; resetFilterOnly();
   S.selected.clear(); S.view = 'photos'; S.tagsCache = null;
 }
 
@@ -1126,11 +1126,33 @@ async function refreshLib() {
 
 const VIDEO_HINT = 'Search videos and what was said: happy birthday · Alex 1996 · tape 12';
 const SEARCH_HINT = 'Search: Alex baseball · Theo\'s birthday · bonfire in Maine · Sam when she was 10 · 1990s Christmas';
-const searchTip = () => infoTip('Type names, places, years or things, in any order. Put "double quotes" around words to find exactly those words, in that order: "lake house" 1994 finds only photos from 1994 with lake house in a name, place, tag, event, story or what was said.', 'How search works.');
+const searchTip = () => infoTip('Type names, places, years or things, in any order. Put "double quotes" around words to find exactly those words, in that order: "lake house" 1994 finds only photos from 1994 with lake house in a name, place, tag, event, story or what was said. A new search starts fresh; to narrow it down, use Filters afterwards.', 'How search works.');
+// One rule for searches and filters, the same on Photos and Videos: new words start a fresh search, so filters
+// picked before them come off; filters picked afterwards narrow it. `takenOff` remembers what came off for "Put it back".
+// Typing makes a search every few letters, so what the first one took off is kept while the typing goes on.
+const TYPING_MS = 5000;
+function takenOff(before, filters, saved) {
+  if (filters.length) return { labels: filters.map(([label]) => label), saved, at: Date.now() };
+  return before && Date.now() - before.at < TYPING_MS ? { ...before, at: Date.now() } : null;
+}
+function takenOffNote(t, putBack) {
+  const one = t.labels.length === 1;
+  return h('div', { class: 'taken-off small' }, `New search, so ${one ? 'this filter' : 'these filters'} came off: ${t.labels.join(', ')}. `,
+    h('button', { class: 'link', onclick: putBack }, one ? 'Put it back' : 'Put them back'));
+}
+function setWords(text, fresh = false) {
+  const q = text.trim();
+  if (q === S.q && !fresh) return;
+  const off = takenOff(S.takenOff, activeFilters(), S.f);
+  resetFilterOnly();
+  S.takenOff = off;
+  S.selected.clear();  // photos ticked in the old results aren't on the page any more
+  S.q = q;
+}
 // Typing in any search box: results show as you type, in the Photos tab
 function runSearch(text) {
   if (S.view === 'videos' && typeof videoSearch === 'function') return videoSearch(text);
-  S.q = text.trim();
+  setWords(text, S.view !== 'photos');
   if (S.view !== 'photos') S.view = 'photos';
   const top = $('header.top input[type=search]');
   const fromHero = document.activeElement && document.activeElement.classList.contains('hero-input');
@@ -1219,8 +1241,25 @@ function setSide(open) {
   const b = $('#filters-btn');
   if (b) b.classList.toggle('on', open);
 }
+// every filter that is on, as [label, take it off]
+function activeFilters() {
+  const list = [];
+  const one = (k, label) => { if (S.f[k] != null) list.push([label, () => { S.f[k] = null; }]); };
+  one('year', `Year ${S.f.year}`);
+  one('kind', { photo: 'Photos', video: 'Videos', document: 'Documents' }[S.f.kind] || S.f.kind);
+  one('camera', `Camera: ${S.f.camera}`);
+  one('priority', PRIORITY_LABEL[S.f.priority] || S.f.priority);
+  for (const id of S.f.tag) list.push([S.tagNames[id] || 'Tag', () => { S.f.tag = S.f.tag.filter((x) => x !== id); }]);
+  for (const [k, label] of [['uncertain', 'Approximate dates'], ['untagged', 'No tags yet'], ['gps', 'Has a map location'], ['dupes', 'Possible duplicates'], ['blurry', 'Blurry']]) {
+    if (S.f[k]) list.push([label, () => { S.f[k] = false; }]);
+  }
+  one('event', 'One event');
+  one('since', 'Just imported');
+  one('folder', `Folder: ${S.f.folder}`);
+  return list;
+}
 function activeFilterCount() {
-  return S.f.tag.length + ['year', 'kind', 'camera', 'event', 'folder', 'priority', 'uncertain', 'untagged', 'gps', 'dupes', 'blurry'].filter((k) => S.f[k]).length;
+  return S.f.tag.length + ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'uncertain', 'untagged', 'gps', 'dupes', 'blurry'].filter((k) => S.f[k]).length;
 }
 
 function rememberSearch(q) {
@@ -1290,7 +1329,7 @@ function viewPhotos(v) {
       h('div', { class: 'gtools', id: 'gtools' }, fb,
         h('div', { class: 'seg', role: 'group', 'aria-label': 'View' },
           h('button', { class: S.mode !== 'gallery' ? 'on' : '', title: 'Search: the best matches for what you typed come first', onclick: () => { if (S.mode === 'gallery') { S.mode = 'search'; renderView(); } } }, 'Search'),
-          h('button', { class: S.mode === 'gallery' ? 'on' : '', title: 'Gallery: every photo, month by month', onclick: () => { if (S.mode !== 'gallery') { S.mode = 'gallery'; S.q = ''; const q = $('header.top input[type=search]'); if (q) q.value = ''; renderView(); } } }, 'Gallery')),
+          h('button', { class: S.mode === 'gallery' ? 'on' : '', title: 'Gallery: every photo, month by month', onclick: () => { if (S.mode !== 'gallery') { S.mode = 'gallery'; setWords(''); const q = $('header.top input[type=search]'); if (q) q.value = ''; renderView(); } } }, 'Gallery')),
         // search chips, the count and the sort order share the toolbar row, so the photos start higher up
         h('div', { class: 'chips', id: 'chips' })),
       h('div', { class: 'vidnote small muted', id: 'vidnote', hidden: true }),
@@ -1333,9 +1372,9 @@ async function loadFacets(attempt = 0) {
     facet('Photos', kinds.photo || 0, () => S.f.kind === 'photo', () => toggle('kind', 'photo')),
     facet('Videos', kinds.video || 0, () => S.f.kind === 'video', () => toggle('kind', 'video')),
     kinds.document ? facet('Documents', kinds.document, () => S.f.kind === 'document', () => toggle('kind', 'document')) : null,
-    kinds.video ? facet('Show videos here too', null, withVideos, () => { PREF.set('withVideos', !withVideos()); refreshPhotos(); },
+    kinds.video && !S.q ? facet('Show videos here too', null, withVideos, () => { PREF.set('withVideos', !withVideos()); refreshPhotos(); },
       'Videos have their own tab. Turn this on to see them mixed in with the photos as well.') : null].filter(Boolean), 'kind');
-  videoNote(f.videos_hidden ? kinds.video || 0 : 0);
+  videoNote(kinds.video || 0, f.videos_hidden, !S.q || S.f.kind || !kinds.photo);
   for (const g of GROUPS) {
     for (const t of f.tags[g] || []) S.tagNames[String(t.id)] = t.name.split('/').pop();
     const rows = (f.tags[g] || []).map((t) => facet(t.name.split('/').join(' › '), t.n, () => S.f.tag.includes(String(t.id)), () => {
@@ -1361,12 +1400,16 @@ async function loadFacets(attempt = 0) {
     flag('blurry', 'Blurry', 'Photos that look out of focus or shaken. See Manage › Blurry photos to sort them out.')], 'check');
 }
 
-// Videos left out of these results: say how many, with a way to see them in the Videos tab
-function videoNote(n) {
+// Videos among a search's results, or left out while browsing: say how many, with a way to see them in the Videos tab
+function videoNote(n, hidden, quiet) {
   const el = $('#vidnote');
   if (!el) return;
-  el.hidden = !n;
-  if (!n) return put(el);
+  el.hidden = !n || (!hidden && quiet);
+  if (el.hidden) return put(el);
+  if (!hidden) {
+    return put(el, `${n.toLocaleString()} of these ${n === 1 ? 'is a video' : 'are videos'}. `,
+      h('button', { class: 'link', onclick: () => { S.f.kind = 'video'; refreshPhotos(); } }, n === 1 ? 'Show just the video' : 'Show just the videos'));
+  }
   put(el, `${n.toLocaleString()} ${n === 1 ? 'video matches' : 'videos match'} too. `,
     h('button', { class: 'link', onclick: () => { if (typeof openVideosFor === 'function') openVideosFor(S.q, S.f.year); } }, n === 1 ? 'See it in Videos' : 'See them in Videos'));
 }
@@ -1376,6 +1419,7 @@ function markFacets() {
 }
 function refreshPhotos() {
   S.selected.clear();
+  S.takenOff = null;
   if (onSearchHome()) { renderView(); return; }
   markFacets();
   const fc = $('#filter-count');
@@ -1413,6 +1457,7 @@ function renderChips(chips, dym, people) {
   if (!box) return;
   put(box);
   const pn = peopleNote(people);
+  if (S.takenOff && !anyFilter()) add(box, takenOffNote(S.takenOff, () => { S.f = S.takenOff.saved; refreshPhotos(); }));
   if (pn) add(box, pn);
   if (dym && !pn) {
     // nothing matched as typed: offer a correction, never apply it on our own
@@ -1430,18 +1475,10 @@ function renderChips(chips, dym, people) {
   if (who.length === 1 && chips.length === 1 && typeof window.openGrowing === 'function') {
     add(box, h('button', { class: 'link grow-link', onclick: () => window.openGrowing(who[0].label) }, `${who[0].label} growing up ›`));
   }
-  const filterChip = (label, clear) => add(box, h('span', { class: 'chip' }, h('b', {}, 'filter'), label, h('button', { onclick: clear, 'aria-label': 'Remove filter' }, '×')));
-  if (S.f.year != null) filterChip(`Year ${S.f.year}`, () => { S.f.year = null; refreshPhotos(); });
-  if (S.f.kind != null) filterChip({ photo: 'Photos', video: 'Videos', document: 'Documents' }[S.f.kind] || S.f.kind, () => { S.f.kind = null; refreshPhotos(); });
-  if (S.f.camera != null) filterChip(`Camera: ${S.f.camera}`, () => { S.f.camera = null; refreshPhotos(); });
-  if (S.f.priority != null) filterChip(PRIORITY_LABEL[S.f.priority] || S.f.priority, () => { S.f.priority = null; refreshPhotos(); });
-  for (const id of S.f.tag) filterChip(S.tagNames[id] || 'Tag', () => { S.f.tag = S.f.tag.filter((x) => x !== id); refreshPhotos(); });
-  for (const [k, label] of [['uncertain', 'Approximate dates'], ['untagged', 'No tags yet'], ['gps', 'Has a map location'], ['dupes', 'Possible duplicates'], ['blurry', 'Blurry']]) {
-    if (S.f[k]) filterChip(label, () => { S.f[k] = false; refreshPhotos(); });
+  for (const [label, clear] of activeFilters()) {
+    add(box, h('span', { class: 'chip' }, h('b', {}, 'filter'), label,
+      h('button', { onclick: () => { clear(); refreshPhotos(); }, 'aria-label': 'Remove filter' }, '×')));
   }
-  if (S.f.event != null) filterChip('One event', () => { S.f.event = null; refreshPhotos(); });
-  if (S.f.since != null) filterChip('Just imported', () => { S.f.since = null; refreshPhotos(); });
-  if (S.f.folder != null) filterChip(`Folder: ${S.f.folder}`, () => { S.f.folder = null; refreshPhotos(); });
   const total = h('span', { class: 'muted small total' }, `${S.total.toLocaleString()} ${S.total === 1 ? 'item' : 'items'}`);
   const order = h('select', { 'aria-label': 'Sort order', title: PHOTO_SORTS.find(([v]) => v === S.order)?.[2] },
     PHOTO_SORTS.map(([v, label]) => h('option', { value: v, selected: S.order === v }, label)));
@@ -1468,7 +1505,7 @@ const PHOTO_SORTS = [
 ];
 const SORT_HEAD = { shuffle: 'Shuffled', favorites: 'Favorites first', season: 'Around this time of year', people: 'Most people first' };
 const newSeed = () => 1 + Math.floor(Math.random() * 2000000000);
-function resetFilterOnly() { S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null, since: null, priority: null }; }
+function resetFilterOnly() { S.takenOff = null; S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null, since: null, priority: null }; }
 
 let loading = 0;      // the request number of the page load in flight, 0 when idle
 let observer;

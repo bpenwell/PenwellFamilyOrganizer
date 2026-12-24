@@ -547,7 +547,8 @@ NO_VIDEOS = " AND p.kind != 'video'"
 
 
 def hide_videos(params: dict, chips: list[dict]) -> bool:
-    """The Photos tab leaves videos out (they have their own tab) unless the search asks for them: a Videos
+    """The Photos tab leaves videos out (they have their own tab) unless they are asked for: any search words (the page
+    leaves `novideo` out), a Videos
     chip ("videos of Alex"), the Videos type in the sidebar, or the family turned "Show videos here too" on."""
     return bool(params.get("novideo")) and not params.get("kind") and not any(ch["type"] == "kind" for ch in chips)
 
