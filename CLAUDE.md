@@ -42,6 +42,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     nothing overwritten, hidden photos never go, resumable: `clone-files.txt` lists what the copy wrote and each file's fingerprint), then `_check_copy` reads every file
     back whole and compares; `left` names what stays behind (unticked, closed and never-scanned folders); `finish_without` accepts files that can't be read;
     `library.json` `name`/`note` greet whoever opens it (`homeNotes` in home.js); `web/clone.js`
+  * `labels.py` Manage › Family, work and private (`web/labels.js`): what each folder is, at any depth. Family = in the library
+    (`scanner.picked_folders`); work, private and unlabelled folders aren't in the catalog at all, so no reader has to leave them out. Private is
+    never offered for a scan or copy (`private_check`, `left_out`); every scan's `skip` comes from `left_out`. `leave` takes photos out with
+    their tiles and work-list lines; `clone._forget_left` keeps every word about them out of a copy
   * `lineage.py` original path/name/fingerprint of every photo the app changes (`lineage.record` before,
     `lineage.after` after); used by date writes, deletes, scan-found moves, crops, merges
   * `datefix.py` writes fixed dates into files (EXIF + file name) with backups and undo; `parse_typed_date` reads typed dates;

@@ -1,0 +1,15 @@
+/* Manage › Family, work and private (labels.js) */
+.lab-key { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 4px; color: var(--muted); }
+.lab-key b { color: var(--ink); }
+.lab-tree, .lab-tree ul { list-style: none; margin: 0; padding: 0; }
+.lab-tree ul { padding-left: 24px; }
+.lab-row { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); }
+.lab-name { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; overflow-wrap: anywhere; }
+.lab-pick { display: inline-flex; flex: none; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; }
+.lab-pick button { border: 0; border-radius: 0; margin: 0; background: transparent; color: var(--ink); padding: 5px 12px; min-width: 70px; }
+.lab-pick button + button { border-left: 1px solid var(--line); }
+.lab-pick button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.lab-pick button.on.same { background: var(--chip); color: var(--ink); } /* follows the folder it's in */
+.lab-pick button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lab-wait { margin-top: 14px; }
+@media (max-width: 640px) { .lab-row { flex-wrap: wrap; } .lab-pick { margin-left: 24px; } }

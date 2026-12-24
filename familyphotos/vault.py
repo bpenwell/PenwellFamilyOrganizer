@@ -467,10 +467,15 @@ def clean_catalog(lib: Library) -> bool:
 
 
 def _forget_previews(lib: Library, thumb: str | None, face_ids: list[int]) -> None:
+    _forget_previews_of(lib, [thumb] if thumb else [], face_ids)
+
+
+def _forget_previews_of(lib: Library, thumbs: list[str], face_ids: list[int]) -> None:
     from . import thumbcache
 
-    if thumb:
-        thumbcache.forget(lib, thumb)
+    if thumbs:
+        for thumb in thumbs:
+            thumbcache.forget(lib, thumb)
         stores = [thumbcache.drive_store(lib), thumbcache.local_store(lib), thumbcache.preview_store(lib)]
         for st in stores:
             if st is None:
@@ -480,7 +485,8 @@ def _forget_previews(lib: Library, thumb: str | None, face_ids: list[int]) -> No
                     sc = st.conn()
                     sc.execute("PRAGMA secure_delete = ON")
                     table = "previews" if isinstance(st, thumbcache.PreviewStore) else "tiles"
-                    sc.execute(f"DELETE FROM {table} WHERE key=? OR key LIKE ?", (thumb, thumb + "|%"))
+                    # a key is the preview's path, with "|" and a version after it on this computer
+                    sc.executemany(f"DELETE FROM {table} WHERE key=? OR (key>=? AND key<?)", [(t, t + "|", t + "}") for t in thumbs])
                     sc.commit()
                 except sqlite3.Error:
                     pass
