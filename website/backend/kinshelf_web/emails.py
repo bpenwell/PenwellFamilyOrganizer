@@ -27,22 +27,22 @@ TWO_DRIVES = "Don't delete from your phone until the photos open on two drives."
 
 
 def _how_to(s):
-    """The steps to use a key. During the pre-order there is nothing to unlock yet, so they are for later."""
-    presale = s.tiers.get("presale")
+    """How to unlock. During the pre-order there is nothing to unlock yet, so it is for later."""
     head = ("YOU DON'T NEED THE KEY YET\n"
             "This is a pre-order. Until the paid version comes out, everything in Hand-Down Drive is free.\n"
             f"You can start today: {_download(s)}\n\n"
             "WHEN THE PAID VERSION COMES OUT\n"
-            "  1. Open Hand-Down Drive. When it offers the new version, click Update and restart.\n") if presale else \
-        ("HOW TO USE IT\n"
-         "  1. Open Hand-Down Drive on your Windows computer. Don't have it yet? It's a free download:\n"
-         f"     {_download(s)}\n"
-         "     Put the file on your photo drive and double-click it. If Windows says \"Windows protected your PC\", click\n"
-         "     More info, then Run anyway: it does that for new programs.\n")
-    return head + ("  2. Click Manage, open More tools, and choose Product key.\n"
-                   "  3. Paste the key and click Save key. (Or type this email address there and approve the email we\n"
-                   "     send you.) You can now bring in photos from your phone,\n"
-                   "     name everyone, add stories and tags, fix dates and clean up.\n"
+            "Open Hand-Down Drive and click Update and restart.\n\n") if s.tiers.get("presale") else \
+        ("OPEN HAND-DOWN DRIVE ON YOUR WINDOWS COMPUTER\n"
+         f"Don't have it yet? It's a free download:\n{_download(s)}\n"
+         "Put the file on your photo drive and double-click it. If Windows says \"Windows protected your PC\", click\n"
+         "More info, then Run anyway. It does that for new programs.\n\n")
+    return head + ("TYPE YOUR EMAIL ADDRESS IN THE APP\n"
+                   "Click Manage, then More tools, then Product key. Type this email address and click Ask to unlock.\n\n"
+                   "THEN LOOK FOR A NEW EMAIL FROM US\n"
+                   "It comes after you click Ask to unlock. Open it and press Approve. The app unlocks by itself, and you can\n"
+                   "bring in photos from your phone, name everyone, add stories and tags, fix dates and clean up.\n\n"
+                   "Rather use the key? Choose Paste the key instead, paste it and click Save key.\n"
                    f"\n{TWO_DRIVES}\n")
 
 
@@ -68,22 +68,13 @@ LINK_NOTE = ("That link works for 7 days and is only for you. After that, the pa
 
 def _html(s, tier, key, link, title, intro, paid=True, invited_by=""):
     """The same email as the plain text beside it, as HTML."""
-    pcs = f"{tier.get('pcs', 2)} of your computers"
-    facts = [("Works on", pcs)]
-    if not invited_by:
-        facts.insert(0, ("Plan", tier["name"]))
-        if tier["invites"]:
-            facts.append(("Keys for family", f"{tier['invites']} more to send"))
-    if paid:
-        facts.append(("Left to pay", "Nothing: you paid once"))
-        facts.append(("Account or password", "None"))
     if tier["invites"] and not invited_by:
-        keys = ("Share it with family", f"You can send {tier['invites']} more keys to family members. Open your keys page and "
-                "type their email; each person gets a key of their own.", "Send keys to family")
+        keys = ("Share it with family", "Type their email address on your keys page. Each person gets a key of their own.", "Send keys to family")
     else:
         keys = ("Your keys page", "Your key is always there if you need it.", "Open your keys page")
     contact = ["reply to this email"] + ([" or write to ", (s.support_email, f"mailto:{s.support_email}")] if s.support_email else [])
-    foot = ["The key is checked on your own computer."]
+    foot = [f"Works on {tier.get('pcs', 2)} of your computers, and the key is checked there." + (
+        " You paid once: no account, no password, nothing more to pay." if paid else "")]
     if paid:
         foot.append([("Changed your mind before then? For a full refund, " if s.tiers.get("presale") else
                       "Not right for your family? You have 30 days to get a full refund: "), *contact, "."])
@@ -91,9 +82,9 @@ def _html(s, tier, key, link, title, intro, paid=True, invited_by=""):
         foot.append(f"Don't know {invited_by}? Then ignore this email; nothing happens.")
     foot.append(_sold_by().strip())
     return email_receipt.page(
-        s, title=title, intro=intro, email=licence.key_email(key) or "this email address", facts=facts, download=_download(s), keys_page=_keys_page(s, link),
+        s, title=title, intro=intro, email=licence.key_email(key) or "this email address", download=_download(s), keys_page=_keys_page(s, link),
         keys_head=keys[0], keys_text=keys[1], keys_words=keys[2], link_note=LINK_NOTE.strip(), two_drives=TWO_DRIVES, foot=foot,
-        preview="Three short steps to unlock the app with your email address.")
+        preview="Download the app, then unlock it with your email address.")
 
 
 def welcome(s, tier, key, link):
@@ -151,12 +142,10 @@ Your keys page, if you need the key again:
 {LINK_NOTE}
 Don't know {owner_email}? Then ignore this email; nothing happens.
 """, _html(s, tier, key, link, "Hand-Down Drive is ready for you", [
-        f"{owner_email} bought Hand-Down Drive for the family and sent you a key of your own. It's already paid for. You don't "
-        "need to buy anything or sign up.",
-        "Hand-Down Drive shows the photos on the family drive by year, by person and by place, with search. It runs on your own "
-        "Windows computer. Anyone can look through the photos free, without a key. With your key you can also name everyone, add "
-        "stories and tags, fix dates and clean up duplicates, on your own copy.",
-        f"The key doesn't include any photos. For those, ask {owner_email} for a copy of the family drive."],
+        f"{owner_email} bought Hand-Down Drive for the family and is sharing it with you. It's already paid for.",
+        "It shows the photos on the family drive by year, person and place. Looking is free for anyone. Your key also lets you "
+        "name everyone, add stories and tags, fix dates and clean up duplicates, on your own copy.",
+        f"The photos aren't included. Ask {owner_email} for a copy of the family drive."],
         paid=False, invited_by=owner_email))
 
 

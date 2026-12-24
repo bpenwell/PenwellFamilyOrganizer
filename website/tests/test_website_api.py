@@ -830,7 +830,7 @@ def test_the_key_emails_say_the_same_as_html(presale):
         logo = re.search(r'<img src="https://shop\.example/(assets/[^"]+)"', m["html"]).group(1)
         assert (Path(__file__).resolve().parents[1] / "site" / logo).is_file()
         assert len(m["html"]) < 100_000   # Gmail cuts off anything over 102 KB
-    assert "refund" in owner["html"] and "mailto:help@example.com" in owner["html"] and "4 more keys" in owner["html"]
+    assert "refund" in owner["html"] and "mailto:help@example.com" in owner["html"] and "Share it with family" in owner["html"]
     assert "refund" not in kid["html"] and "owner@example.com bought" in kid["html"]
 
 

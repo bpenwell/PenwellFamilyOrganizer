@@ -1,5 +1,6 @@
-"""The HTML version of the emails that carry a product key, laid out like a receipt: the email address
-that unlocks the app first, one button, three short steps. The key itself isn't shown here: "Show my key" opens the keys
+"""The HTML version of the emails that carry a product key, laid out like a receipt: one button, then
+what to do, in the order it happens. People unlock with their email address, and a second email comes only after they type
+it in the app: say so, or they go looking for something in this one. The key itself isn't shown here: "Show my key" opens the keys
 page, where it can be copied. emails.py writes the plain text that goes with it, and that one has the key.
 
 Mail programs are old browsers: tables for layout, every style inline, the logo a PNG on the website, the device's own
@@ -16,7 +17,6 @@ body { margin: 0; padding: 0; }
   .card { border-width: 0 !important; border-radius: 0 !important; }
   .pad { padding-left: 22px !important; padding-right: 22px !important; }
   .title { font-size: 26px !important; line-height: 32px !important; }
-  .email { font-size: 19px !important; line-height: 26px !important; }
   .btn a { display: block !important; }
   .btn { width: 100% !important; }
 }
@@ -45,25 +45,6 @@ def _rule():
     return _row(f'<div style="border-top:1px solid {LINE};font-size:0;line-height:0">&nbsp;</div>', 28, 0)
 
 
-def _unlock_box(email):
-    return _table(
-        f'<tr><td style="padding:18px 20px;background-color:{MILK};border:2px solid {RUST};border-radius:10px;'
-        f'font-family:{SANS}"><div style="font-size:14px;line-height:20px;font-weight:700;color:{RUST}">Unlock with your '
-        f'email address</div><div class="email" style="padding:4px 0 6px;font-size:22px;line-height:30px;font-weight:700;'
-        f'color:{WALNUT};word-break:break-word;overflow-wrap:anywhere"><a href="mailto:{escape(email)}" style="color:{WALNUT};'
-        f'text-decoration:none">{escape(email)}</a></div><div style="font-size:14px;line-height:21px;color:{SOFT}">There\'s no '
-        'long key to copy. Type this address in the app and approve the email we send you.</div></td></tr>',
-        "table-layout:fixed;border-collapse:separate")
-
-
-def _facts(facts):
-    cell = f"padding:10px 0;border-bottom:1px solid {LINE};font-family:{SANS};font-size:15px;line-height:22px"
-    return _table("".join(
-        f'<tr><td valign="top" style="{cell};color:{SOFT};padding-right:16px">{escape(k)}</td>'
-        f'<td valign="top" align="right" style="{cell};color:{WALNUT};font-weight:600">{escape(v)}</td></tr>'
-        for k, v in facts))
-
-
 def _button(url, words):
     # Outlook on Windows ignores padding on a link: mso-padding-alt gives the cell that room instead
     return _table(
@@ -74,41 +55,38 @@ def _button(url, words):
 
 
 def _steps(steps):
-    return _table("".join(
-        f'<tr><td width="30" valign="top" style="padding:8px 0;font-family:{SANS};font-size:16px;line-height:24px;'
-        f'font-weight:700;color:{RUST}">{n}.</td><td valign="top" style="padding:8px 0;font-family:{SANS};font-size:16px;'
-        f'line-height:24px;color:{WALNUT}">{step}</td></tr>' for n, step in enumerate(steps, 1)))
+    """[(what to do, how)], the first in bold on a line of its own. No numbers: they read as something to look for."""
+    return "".join(f'<p style="margin:0 0 18px"><b style="font-size:17px">{escape(head)}</b><br>{how}</p>' for head, how in steps)
 
 
-def _use_the_key(s, download, email):
-    """(button words, line under the button, heading, steps). During a pre-order it is for later."""
-    save = [
-        "Click <b>Manage</b>, open <b>More tools</b>, and choose <b>Product key</b>.",
-        f"Type <b>{escape(email)}</b> and click <b>Ask to unlock</b>. Then press <b>Approve</b> in the email we send you."
-        " You can now bring in photos from your phone, name everyone, add stories and tags, fix dates and clean up."]
+def _use_the_key(s, email):
+    """(button words, line under the button, steps). During a pre-order unlocking is for later."""
+    who = f'<b style="color:{RUST}">{escape(email)}</b>'
+    unlock = [
+        ("Type your email address in the app",
+         f"Click <b>Manage</b>, then <b>More tools</b>, then <b>Product key</b>. Type {who} and click <b>Ask to unlock</b>."),
+        ("Then look for a new email from us",
+         "It comes after you click Ask to unlock. Open it and press <b>Approve</b>. The app unlocks by itself, and you can bring "
+         "in photos from your phone, name everyone, add stories and tags, fix dates and clean up.")]
     if s.tiers.get("presale"):
         return ("Download free for Windows",
-                "You don't need to unlock anything yet. This is a pre-order: until the paid version comes out, everything in "
-                "Hand-Down Drive is free, so you can start today.",
-                "When the paid version comes out",
-                ["Open Hand-Down Drive. When it offers the new version, click <b>Update and restart</b>.", *save])
-    return ("Download for Windows", "It's a free download. Already have it? Go straight to step 2.",
-            "How to use it",
-            [f"Open Hand-Down Drive on your Windows computer. Don't have it yet? {_link(download, 'Download it')}, put the "
-             "file on your photo drive and double-click it."
-             f'<div style="padding-top:4px;font-size:14px;line-height:21px;color:{SOFT}">If Windows says "Windows '
-             'protected your PC", click <b>More info</b>, then <b>Run anyway</b>: it does that for new programs.</div>',
-             *save])
+                "This is a pre-order. Until the paid version comes out, everything is free and there is nothing to unlock.",
+                [("When the paid version comes out", "Open Hand-Down Drive and click <b>Update and restart</b>."), *unlock])
+    return ("Download for Windows", "Free download. Already have it? Just open it.",
+            [("Open Hand-Down Drive on your Windows computer",
+              "Put the download on your photo drive and double-click it."
+              f'<br><span style="font-size:14px;line-height:21px;color:{SOFT}">If Windows says "Windows protected your PC", click '
+              "<b>More info</b>, then <b>Run anyway</b>. It does that for new programs.</span>"), *unlock])
 
 
-def page(s, *, title, intro, email, facts, download, keys_page, keys_head, keys_text, keys_words, link_note, two_drives, foot,
+def page(s, *, title, intro, email, download, keys_page, keys_head, keys_text, keys_words, link_note, two_drives, foot,
          preview):
     """The whole email. `intro` and `foot` are lists of paragraphs in plain words; `foot` may hold (words, url) pairs."""
     def para(p, style):
         inner = "".join(_link(x[1], x[0]) if isinstance(x, tuple) else escape(x) for x in ([p] if isinstance(p, str) else p))
         return f'<p style="margin:0 0 10px;{style}">{inner}</p>'
 
-    button, under, how, steps = _use_the_key(s, download, email)
+    button, under, steps = _use_the_key(s, email)
     small = f"font-size:14px;line-height:21px;color:{SOFT}"
     rows = "".join([
         _row(f'<img src="{escape(s.site_url)}/assets/email-logo.png" width="256" height="48" alt="Hand-Down Drive" '
@@ -116,11 +94,10 @@ def page(s, *, title, intro, email, facts, download, keys_page, keys_head, keys_
              f'color:{WALNUT}">', 32, 28),
         _row(f'<h1 class="title" style="margin:0 0 10px;font-family:{SANS};font-size:30px;line-height:36px;font-weight:700;'
              f'color:{WALNUT}">{escape(title)}</h1>' + "".join(para(p, "") for p in intro), 0, 12),
-        _row(_unlock_box(email)),
-        _row(_button(download, button) + f'<div style="padding-top:10px;{small}">{escape(under)}</div>', 24),
-        _row(_facts(facts), 20),
-        _row(_heading(how) + _steps(steps), 28),
-        _row(f'<b>{escape(two_drives)}</b>', 12),
+        _row(_button(download, button) + f'<div style="padding-top:10px;{small}">{escape(under)}</div>', 8),
+        _rule(),
+        _row(_steps(steps), 26),
+        _row(f'<b>{escape(two_drives)}</b>'),
         _row(f'<div style="{small}">Rather use the product key? {_link(keys_page, "Show my key")}, copy it, then choose <b>Paste the key '
              'instead</b> in the app and click <b>Save key</b>.</div>', 12),
         _rule(),
