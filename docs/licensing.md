@@ -135,17 +135,17 @@ in SSM: `/handdowndrive/licence-signing-key`, `/handdowndrive/session-key`, the 
 | Deleting the settings, or the drive's key file | no key: free version |
 | Editing the saved list of taken-back keys | a time in the future or a broken list counts as never asked, so it's fetched again |
 | Staying offline | a good key keeps working (on purpose); a refunded one is found out at the next connection |
-| The admin override, or a stand-in public key | ignored by the released exe once `KEYS_REQUIRED` is on |
+| The admin override, or a stand-in public key | ignored by the released exe |
 | Sharing a key | works: computers aren't counted (see "Possible later") |
 | An older version, the source code, a patched exe, or editing the library's database | works: nothing on a person's own computer can stop this |
 
 ## Admin override
 
-So the app works today, before the website sells anything, with everything unlocked.
+For development, and for builds from before keys were needed. In a released app that needs keys it unlocks nothing.
 
 | Mode | Where it's set | Effect |
 | --- | --- | --- |
-| `auto` (default) | nothing set, or Manage › Product key, or `settings.json` `licence_override` | everything unlocked **while `KEYS_REQUIRED` is `False`**; once a release sets it, `auto` unlocks nothing |
+| `auto` (default) | nothing set, or Manage › Product key, or `settings.json` `licence_override` | unlocks nothing, because `KEYS_REQUIRED` is `True`; everything was unlocked while it was `False` |
 | `off` | the same places, or `KINSHELF_LICENCE_OVERRIDE=off` | the real thing: Viewer unless there's a key. Use it to see what a family without a key sees |
 | `on` | `KINSHELF_LICENCE_OVERRIDE=on`, **from source only** | everything unlocked always; ignored by the released exe |
 
@@ -159,10 +159,10 @@ After launch, Ben unlocks his own copies with a real key: buy one, or sign one w
 ## Going live (app)
 
 1. `python website/make_licence_key.py` once; store the private key in SSM (see `infra/README.md`) and offline.
-2. `PUBLIC_KEY_HEX` and `SITE_URL` in `familyphotos/licensing.py` are filled in (keys can be entered and are
-   checked, nothing is locked). Check the public key matches `GET <site>/api/licences/public-key`.
+2. `PUBLIC_KEY_HEX` and `SITE_URL` in `familyphotos/licensing.py` are filled in. Check the public key matches `GET <site>/api/licences/public-key`.
 3. Sign a key for yourself (`website/issue_key.py`) or buy one, and enter it in the new build before release.
-4. Set `KEYS_REQUIRED = True` and release. From that version on, computers without a key are in the Viewer.
+4. `KEYS_REQUIRED = True` is set, ahead of opening sales. From that release on, computers without a key are in the Viewer.
+   Until keys are on sale, the buy button leads to the waitlist, and testers need a key signed by hand (step 3).
 
 To try the whole loop before then, run from source against the local test site:
 `KINSHELF_LICENCE_PUBLIC_KEY=<public key printed for website/.local/licence-signing-key.txt>`
