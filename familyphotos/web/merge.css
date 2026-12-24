@@ -1,0 +1,27 @@
+/* Manage › Bring in names and tags (merge.js) */
+.merge-intro h2, .merge-intro + section h3 { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.merge-intro > p { max-width: 60em; }
+.merge-intro .ph-flow { margin: 12px 0 18px; }
+.merge-counts { display: grid; gap: 10px; }
+.merge-counts > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+.merge-counts b { font-family: var(--serif); font-size: 24px; line-height: 1.1; }
+.merge-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 28px; padding: 14px 16px; margin: 10px 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.merge-pair { display: flex; align-items: center; gap: 14px; }
+.merge-pair figure { margin: 0; display: grid; gap: 6px; justify-items: center; width: 118px; text-align: center; }
+.merge-pair figcaption { display: grid; overflow-wrap: anywhere; }
+.merge-face { width: 88px; height: 88px; border-radius: 50%; object-fit: cover; background: var(--chip); }
+.merge-face.noface { display: grid; place-items: center; font-family: var(--serif); font-size: 34px; color: var(--muted); }
+.merge-q { font-family: var(--serif); font-size: 30px; color: var(--muted); }
+.merge-say { flex: 1; min-width: 260px; }
+.merge-say p { margin: 0 0 10px; }
+.merge-newname { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.merge-newname[hidden] { display: none; }
+.merge-newname input { font: inherit; min-width: 220px; }
+.merge-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.merge-fix { margin-top: 10px; }
+.merge-actions { margin-top: 18px; align-items: center; }
+.merge-progress { display: grid; gap: 8px; }
+.merge-bad { border: 1px solid var(--warn); }
+.merge-offer { margin: 14px auto; padding: 14px 18px; max-width: 520px; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--panel); text-align: center; }
+.merge-offer[hidden] { display: none; }
+.merge-offer p { margin: 4px 0 10px; }

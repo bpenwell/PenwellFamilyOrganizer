@@ -42,6 +42,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     nothing overwritten, hidden photos never go, resumable: `clone-files.txt` lists what the copy wrote and each file's fingerprint), then `_check_copy` reads every file
     back whole and compares; `left` names what stays behind (unticked, closed and never-scanned folders); `finish_without` accepts files that can't be read;
     `library.json` `name`/`note` greet whoever opens it (`homeNotes` in home.js); `web/clone.js`
+  * `merge.py` Manage › Bring in names and tags: another drive's names, faces, tags, events, dates, stories and speech to text on the photos both have
+    (matched by fingerprint). The other drive is only read, through a copy of its catalog on this computer (`Source`); nothing set by hand here is replaced;
+    `people_plan` asks when a name may be someone else ("Dad"); every change is saved together with its undo row (`merge_undo`, goes with its photo), so it can be
+    stopped, cut off and undone. "How they're related" stays behind: that depends on whose drive it is. `web/merge.js`; an import from such a drive offers it (`mergeOffer`)
   * `labels.py` Manage › Family, work and private (`web/labels.js`): what each folder is, at any depth. Family = in the library
     (`scanner.picked_folders`); work, private and unlabelled folders aren't in the catalog at all, so no reader has to leave them out. Private is
     never offered for a scan or copy (`private_check`, `left_out`); every scan's `skip` comes from `left_out`. `leave` takes photos out with

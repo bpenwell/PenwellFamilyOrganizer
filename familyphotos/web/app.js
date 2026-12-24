@@ -744,30 +744,6 @@ function inventoryPanel() {
     } }, 'Import')), out);
 }
 
-function mergePanel() {
-  const sel = h('select', {}, h('option', { value: '' }, 'Looking for drives…'));
-  const out = h('div', { class: 'small', style: { marginTop: '8px' } });
-  api('/api/drives').then((r) => {
-    const others = r.drives.filter((d) => d.has_library && (!S.drive || d.volume_id !== S.drive.volume_id));
-    put(sel, others.length ? others.map((d) => h('option', { value: d.volume_id }, `${d.label || d.letter} (${d.letter}) · ${(d.library_info && d.library_info.name) || 'library'}`))
-      : h('option', { value: '' }, 'No other drive with a photo library is plugged in'));
-  });
-  const describe = (r) => `${plural(r.matched, 'photo')} found on both drives (${r.unmatched.toLocaleString()} only on the other drive). `
-    + `${r.dry_run ? 'Would copy' : 'Copied'} ${plural(r.tags, 'tag')}, ${plural(r.stories, 'story', 'stories')}, ${plural(r.dates, 'fixed date')}, ${plural(r.event_names, 'event name')}, ${plural(r.people, 'person', 'people')} and ${plural(r.places, 'known place')}.`;
-  const run = async (dry) => {
-    if (!sel.value) return toast('Plug in the other drive first.');
-    if (!dry && !organizeOn()) return toast('Open your photo library first.');
-    out.textContent = dry ? 'Checking…' : 'Copying…';
-    const r = await guard(() => api('/api/merge', { from_volume_id: sel.value, dry_run: dry }));
-    out.textContent = r ? describe(r) : '';
-    if (r && !dry) { S.tagsCache = null; await refreshLib(); }
-  };
-  return h('div', { class: 'panel' },
-    h('p', { class: 'muted' }, 'Moving to a bigger or master drive? Plug in both drives, open the one you want to keep, scan it, then copy the tags, stories, people, places and fixed dates over from the other one. Photos are matched by their contents, so different folder names don\'t matter. Nothing on the other drive changes, and anything already set by hand on this drive is kept.'),
-    h('div', { class: 'row' }, h('span', {}, 'Copy from'), sel, h('button', { onclick: () => run(true) }, 'Preview'), h('button', { class: 'primary', onclick: () => run(false) }, 'Copy')),
-    out);
-}
-
 // ---------------------------------------------------------------- Activity: tasks, live usage, limits, time left
 function fmtEta(s) {
   if (s == null) return '';
@@ -3034,6 +3010,9 @@ const TOOLS = [
   ['run', 'clone', '⎘', 'Hand down a copy', 'Copy your library to another drive: photos, videos, every tag and name, and the app. For someone in the family, or a second copy for you.',
     () => (typeof window.cloneCardStatus === 'function' ? window.cloneCardStatus() : ''), panelOf('clonePanel'),
     () => typeof window.clonePanel === 'function', null, true],
+  ['run', 'merge', '⇄', 'Bring in names and tags', 'From a family member\'s drive: the names, faces, tags, dates and stories they already did, added to your photos.',
+    () => (typeof window.mergeCardStatus === 'function' ? window.mergeCardStatus() : ''), panelOf('mergePanel'),
+    () => typeof window.mergePanel === 'function', null, true],
   ['run', 'scan', '⟳', 'Scan for new photos', 'Find photos and videos added to the drive.',
     () => S.lib.last_scan ? `Last scan ${fmtDate(S.lib.last_scan)}` : 'Never scanned', plain(scanPanel)],
   ['run', 'labels', '⌂', 'Family, work and private', 'Say which folders are for the family. The others stay out of the album, AI tags and copies.',
@@ -3060,7 +3039,6 @@ const TOOLS = [
     () => typeof window.licencePanel === 'function', undefined, true],
   ['more', 'diagnostics', '⚕', 'Report a problem', 'Tell us when something goes wrong, with the details that help us find it.', () => '', plain(diagnosticsPanel)],
   ['more', 'opensource', '§', 'Open-source parts', 'The free software inside Hand-Down Drive, and its licenses.', () => '', plain(openSourcePanel)],
-  ['more', 'merge', '⇄', 'Copy tags from another drive', 'Bring tags and stories over to a new drive.', () => '', plain(mergePanel)],
   ['more', 'fingerprints', '#', 'Use an earlier file list', 'Match photos with a list of files made before (inventory.csv).', () => '', plain(inventoryPanel)],
   ['more', 'drives', '⏏', 'Switch drive', 'Close this library and pick another drive.', () => (S.drive ? `${S.drive.label || 'Drive'} (${S.drive.letter})` : ''), null],
 ].map(([group, key, icon, title, blurb, status, render, available, tone, ownHead]) => ({ group, key, icon, title, blurb, status, render, available, tone, ownHead }));

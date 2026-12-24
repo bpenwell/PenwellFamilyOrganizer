@@ -75,11 +75,11 @@ def test_looking_never_needs_a_key(on_sale):
     """Pages ask these by themselves (opening Events used to open the key dialog); changing something does need one."""
     assert licensing.allowed("/api/events/regroup", {"apply": False})
     assert licensing.allowed("/api/claude/cleanup", {}) and licensing.allowed("/api/ai/cleanup", {})
-    assert licensing.allowed("/api/merge", {"dry_run": True})
+    assert licensing.allowed("/api/merge/look", {})
     assert licensing.allowed("/api/phones/wifi/stop", {})
     assert not licensing.allowed("/api/events/regroup", {"apply": True})
     assert not licensing.allowed("/api/claude/cleanup", {"apply": True})
-    assert not licensing.allowed("/api/merge", {"dry_run": False})
+    assert not licensing.allowed("/api/merge/start", {})
     assert not licensing.allowed("/api/events/regroup", ["apply"]) and not licensing.allowed("/api/events/regroup")
 
 
