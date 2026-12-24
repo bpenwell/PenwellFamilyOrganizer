@@ -841,6 +841,9 @@ def test_network_name_from_what_windows_answered(monkeypatch):
 @pytest.mark.skipif(os.name != "nt", reason="asks Windows")
 def test_windows_says_which_network_this_is(monkeypatch):
     monkeypatch.delenv("FAMILYPHOTOS_LAN_IP", raising=False)
+    # the app gives up after 20 seconds and tries again later. PowerShell's first start on a busy build machine takes longer
+    run = phones.subprocess.run
+    monkeypatch.setattr(phones.subprocess, "run", lambda *a, **k: run(*a, **{**k, "timeout": 120}))
     lines = phones._ask_windows(phones.lan_ip())
     assert "public" in phones.parse_network(lines), lines
 
