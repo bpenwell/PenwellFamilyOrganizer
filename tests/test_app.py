@@ -293,11 +293,8 @@ def test_merge_into_master(lib, tmp_path):
     shutil.copytree(os.path.join(lib.drive_root, "Pictures"), master_root / "Archive" / "Old Pics")
     master = Library.create(str(master_root), str(master_root / "_PhotoLibrary"), "Master", "M", "drive")
     scan(master)
-    preview = merge.merge_library(lib, master, dry_run=True)
-    assert preview["matched"] >= 9 and preview["stories"] == 2
-    assert master.conn().execute("SELECT COUNT(*) FROM stories").fetchone()[0] == 0
     r = merge.merge_library(lib, master)
-    assert r["tags"] >= 2
+    assert r["both"] >= 9 and r["tags"] >= 2 and r["stories"] == 2
     assert paths_of(master, "swimming") == ["Archive/Old Pics/2005 Lake Trip/DSC0002.jpg"]
     assert paths_of(master, "raft") == ["Archive/Old Pics/2005 Lake Trip/DSC0002.jpg"]
     assert paths_of(master, "1985") == ["Archive/Old Pics/Downloads 2016-03-02/scan0001.jpg"]
@@ -789,9 +786,10 @@ def test_originals_are_remembered_through_every_change(env, tmp_path):
     other = Library.create(other_root, os.path.join(other_root, drives.LIB_DIR), "Other", "vol2", "drive")
     scan(other)
     r = merge_library(lib, other)
-    assert r["origins"] == 1
+    assert r["both"] == 1
     oid = other.conn().execute("SELECT id FROM photos WHERE path='Elsewhere/Summer.jpg'").fetchone()[0]
-    assert lineage.origin(other, oid)["orig_path"] == orig
+    assert any(h["reason"] == "also in" and h["from_path"].endswith("/" + orig) for h in lineage.history(other, oid))
+    assert lineage.origin(other, oid) is None  # that drive's own first folder is still to be noted there
 
     # deleting logs where it went
     dupes.delete_files(lib, [pid])

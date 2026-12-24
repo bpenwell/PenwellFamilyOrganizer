@@ -42,7 +42,7 @@ The app enforces this on the server: every `POST` not in `licensing.FREE_POSTS` 
 answers **402** `{"error", "licence_needed": true}` when the computer isn't unlocked, and the page opens the
 "This needs a product key" dialog (and no error note beside it). `GET`s are never locked. A new endpoint is locked
 until it is added to `FREE_POSTS` on purpose, so a forgotten one fails closed. A `POST` that only looks unless asked
-to apply (`/api/events/regroup`, `/api/claude/cleanup`, a dry-run `/api/merge`) is in `LOOKS_ONLY`: free to look, locked
+to apply (`/api/events/regroup`, `/api/claude/cleanup`) is in `LOOKS_ONLY`: free to look, locked
 to change. Pages call some of those by themselves, and just opening a page must never ask for a key. Manage says once,
 at the top, that this is the free Viewer, with "Get a key" and "Enter a key". Jobs already running carry on without a
 key, and can always be paused or stopped.
