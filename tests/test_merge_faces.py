@@ -147,6 +147,29 @@ def test_a_drive_not_checked_for_faces_gets_them_without_looking_again(two, tmp_
     assert engine.calls == 0 and tagged(sis, "Sam") == tagged(mia, "Sam")
 
 
+def test_photos_only_here_get_the_names_that_were_brought_in(two, monkeypatch):
+    """Photos added before and after the names came: their faces are found here and matched with what the other drive knew."""
+    from PIL import Image
+
+    from .test_faces import CAST
+
+    mia, dad = two
+    monkeypatch.setitem(CAST, "Pictures/Only here/one.jpg", ["sam"])
+    monkeypatch.setitem(CAST, "Pictures/Only here/two.jpg", ["alex", "sam"])
+    here = os.path.join(dad.drive_root, "Dads stuff", "Only here")
+    os.makedirs(here)
+    Image.effect_noise((640, 480), 80).convert("RGB").save(os.path.join(here, "one.jpg"))
+    scan(dad)
+    run_faces(dad, Elsewhere())  # found, and nobody to call them yet
+    through_a_copy(mia, dad)
+    assert "one.jpg" in tagged(dad, "Sam")
+    Image.effect_noise((640, 480), 60).convert("RGB").save(os.path.join(here, "two.jpg"))
+    scan(dad)
+    _, engine = run_faces(dad, Elsewhere())
+    assert engine.calls == 1  # only the new photo is looked at
+    assert "two.jpg" in tagged(dad, "Sam") and "two.jpg" in tagged(dad, "Alex")
+
+
 def test_what_was_set_here_wins(two):
     mia, dad = two
     p = pid(mia, "DSC0003.jpg")

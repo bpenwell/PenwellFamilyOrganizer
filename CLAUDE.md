@@ -24,7 +24,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `ai_prompt.py` the AI tags prompt, structured-output schema, Messages API call (stdlib) and answer → tag file;
     an identical copy is `website/backend/kinshelf_web/ai_prompt.py` (a test keeps them the same)
   * `faces.py` face finding (OpenCV YuNet + SFace), look-alike groups, naming and matching; resumes after restart (`meta.faces_state`);
-    starts by itself after a scan or import, the first time too (`server._faces_after_scan`)
+    starts by itself after a scan or import, the first time too, but last: `server.AfterPhotos` compares for duplicates and look-alikes first, then blurry (the family asked for this order)
   * `people.py` one name per person: split "A and B", merge, delete, tidy-up suggestions; details (relation, known from,
     location, work/school, description), `person_links` between people, and the People map (`graph`)
   * `diag.py` error ids with stack traces, "Report a problem" details (was Copy diagnostics), watches every catalog save (who holds the
@@ -108,7 +108,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `filing.py` what happens right after an import, by itself (the family asked for no button and no optional step): the photos
     wait in the table `to_sort`, `server._settle` scans their folders (`fix_dates` gives undated pictures the phone's date,
     `date_source='phone'`), sorts them with the options of the last Sort into folders (`sort_plan`, a `Reorganizer` run that can be
-    undone) and starts faces; an interrupted import finishes when the drive opens (`_finish_imports`). A date fixed by hand moves the
+    undone) and starts the checks (`server.AfterPhotos`); an interrupted import finishes when the drive opens (`_finish_imports`). A date fixed by hand moves the
     file the same way (`follow_dates`, `server._dates_changed`, only in sorted folders); `names_again` rereads dates in names once
   * `localsend.py` receives from the free LocalSend app (its protocol v2: announce, register, prepare-upload, upload, cancel)
     inside a `WifiReceiver`, for iPhone and Android. It sends the original files, so there is no setting to check. A phone that

@@ -399,7 +399,7 @@ def start_scan(body: dict) -> dict:
                              include_documents=bool(body.get("include_documents", True)))
         STATE.scan.skip = labels.left_out(lib)
         STATE.scan.repicked = picked != before
-        STATE.scan.after = _faces_after_scan
+        STATE.scan.after = _after_photos
         STATE.scan.start()
     s = paths.settings()
     s["last_volume_id"] = d["volume_id"]
@@ -418,7 +418,10 @@ def _resume_faces(lib: Library) -> None:
         return
     if STATE.faces and STATE.faces.active:
         return
-    STATE.faces = faces.FaceJob(Library(lib.drive_root, lib.lib_dir), start_paused=wanted == "paused").start()
+    if wanted == "running":  # duplicates first, here too
+        _after_photos(lib)
+        return
+    STATE.faces = faces.FaceJob(Library(lib.drive_root, lib.lib_dir), start_paused=True).start()
 
 
 def _resume_transcribe(lib: Library) -> None:
@@ -557,7 +560,7 @@ def _scan_family(lib: Library, folders: list[str]) -> None:
         STATE.faces.ctl.halt()
     STATE.scan = ScanJob(Library(lib.drive_root, lib.lib_dir), folders)
     STATE.scan.skip = labels.left_out(lib)
-    STATE.scan.after = _faces_after_scan
+    STATE.scan.after = _after_photos
     STATE.scan.start()
 
 
@@ -999,7 +1002,7 @@ def merge_post(path: str, body: dict) -> dict:
     def after():
         job.thread.join()
         if _open_now(lib.lib_dir):
-            _faces_after_scan(STATE.lib)
+            _after_photos(STATE.lib)
 
     threading.Thread(target=after, daemon=True).start()
     return job.status()
@@ -1023,7 +1026,7 @@ def _phone_scan(folders: list[str], lib_dir: str | None = None):
         STATE.scan = ScanJob(Library(lib.drive_root, lib.lib_dir), folders)
         STATE.scan.skip = labels.left_out(lib)
         STATE.scan.before_events = filing.fix_dates
-        STATE.scan.start()  # faces are looked for once the photos are sorted (_settle)
+        STATE.scan.start()  # duplicates and faces are looked for once the photos are sorted (_settle)
         return STATE.scan
 
 
@@ -1038,8 +1041,8 @@ def _waiting_photos() -> set[str]:
 
 
 def _settle(lib_dir: str, folders: list[str], settling, scan=None, before: set[str] | None = None) -> None:
-    """Photos an import saved: read them (dates, previews, events), sort them into the family's folders, then look for
-    faces (filing.py). `settling` (phones.Settling) says how far it is. Call with `_SETTLE` held; `scan`: already
+    """Photos an import saved: read them (dates, previews, events), sort them into the family's folders, then check
+    them for duplicates, blur and faces (`_after_photos`). `settling` (phones.Settling) says how far it is. Call with `_SETTLE` held; `scan`: already
     started, with `before` waiting then (what comes in while it reads is for the next time). What can't be done now
     stays in the queue for the next import, or the next time this drive opens."""
     settling.at("")
@@ -1064,7 +1067,7 @@ def _settle(lib_dir: str, folders: list[str], settling, scan=None, before: set[s
     finally:
         lib.close()
         if _open_now(lib_dir):
-            _faces_after_scan(STATE.lib)
+            _after_photos(STATE.lib)
 
 
 def _open_now(lib_dir: str) -> bool:
@@ -1576,14 +1579,83 @@ def start_faces(redo_all: bool = False, refresh_only: bool = False) -> dict:
     return {"started": True}
 
 
-def _faces_after_scan(lib: Library) -> None:
-    """After a scan or an import, look for faces in the new photos. The first time too: nobody has to press Find faces."""
+def _after_photos(lib: Library) -> None:
+    """New photos are in the library: check them by itself, so nobody has to open Manage for it. Duplicates and look-alikes
+    first, then blurry photos, then faces (the order of the steps on Manage)."""
     try:
-        if STATE.lib and STATE.lib.lib_dir == lib.lib_dir and faces.support().get("models_ready") \
-                and (lib.meta_get("faces_enabled", "0") == "1" or _faces_first_time(lib)):
-            start_faces()
-    except (ApiError, sqlite3.Error):
+        if STATE.lib and STATE.lib.lib_dir == lib.lib_dir:
+            AfterPhotos(lib).start()
+    except sqlite3.Error:
         pass
+
+
+class AfterPhotos:
+    """One at a time: what was added last starts it again. It only waits and starts things; the work itself is in jobs
+    the family can see and stop."""
+    now: "AfterPhotos | None" = None
+
+    def __init__(self, lib: Library):
+        self.root, self.lib_dir = lib.drive_root, lib.lib_dir
+        self.at = "waiting"  # waiting, dupes, blurry, faces
+        self.thread = threading.Thread(target=self._run, name="after-photos", daemon=True)
+        if _faces_wanted(lib):  # closed before it gets to the faces: it goes on the next time this drive opens
+            lib.meta_set("faces_state", "running")
+
+    def start(self) -> "AfterPhotos":
+        AfterPhotos.now = self
+        self.thread.start()
+        return self
+
+    def _mine(self) -> bool:
+        return AfterPhotos.now is self and _open_now(self.lib_dir)
+
+    def _wait(self, going) -> bool:
+        """Wait while `going()`. False: this isn't needed any more."""
+        while self._mine():
+            if not going():
+                return True
+            time.sleep(0.3)
+        return False
+
+    @staticmethod
+    def _more_coming() -> bool:
+        """Photos are still being added: comparing now would be out of date before it's done."""
+        rx = STATE.wifi
+        return STATE.scanning() or bool(STATE.merging and STATE.merging.running()) \
+            or bool(STATE.phone_import and STATE.phone_import.running()) or bool(rx and rx.on and rx.receiving())
+
+    @staticmethod
+    def _filling(job) -> bool:
+        """Is this check still going through older photos? (Paused by the family: the rest doesn't wait for it.)"""
+        return bool(job and job.thread.is_alive() and not job.ctl.paused)
+
+    def _run(self) -> None:
+        lib = Library(self.root, self.lib_dir)
+        try:
+            if not self._wait(self._more_coming):
+                return
+            self.at = "dupes"
+            if not self._wait(lambda: self._filling(STATE.looks)):
+                return
+            _Compare.ask(lib, 0)  # kept for Manage and the Duplicates page
+            if not self._wait(lambda: lib.db_path in _Compare.running):
+                return
+            self.at = "blurry"
+            if not self._wait(lambda: self._filling(STATE.sharp)):
+                return
+            self.at = "faces"
+            if self._wait(self._more_coming) and _faces_wanted(lib):
+                start_faces()
+        except (ApiError, sqlite3.Error):
+            pass
+        except Exception as e:  # noqa: BLE001 - the pages still work these out when they are opened
+            diag.record("Checking new photos", e)
+        finally:
+            lib.close()
+
+
+def _faces_wanted(lib: Library) -> bool:
+    return bool(faces.support().get("models_ready")) and (lib.meta_get("faces_enabled", "0") == "1" or _faces_first_time(lib))
 
 
 FACES_BY_ITSELF = True  # (most tests turn it off)
