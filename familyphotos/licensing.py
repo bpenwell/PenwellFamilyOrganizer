@@ -62,6 +62,7 @@ FREE_POSTS = {
     "/api/clone/start",  # copies the drive for family: this library is only read, and copies run the free Viewer
     "/api/licence/key", "/api/licence/drive", "/api/licence/remove", "/api/licence/override", "/api/licence/refresh",
     "/api/licence/ask", "/api/licence/ask/cancel",
+    "/api/phones/pick",  # only looks what's new in folders on another drive; bringing them over is locked
     "/api/phones/wifi/stop",  # like the jobs: something running can always be stopped, key or no key
 }
 FREE_PREFIXES = ("/api/jobs/",)
