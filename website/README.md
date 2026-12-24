@@ -134,7 +134,7 @@ unlocking by email work. `python website/issue_key.py you@example.com` signs one
   * `licence.py` + `ed25519.py` licence keys; `auth.py` emails and signed page links
   * `store.py` memory / JSON file / DynamoDB
   * `numbers.py` counting visits and the owner's numbers page
-  * `mailer.py` mock outbox / Amazon SES; `emails.py` the email texts
+  * `mailer.py` mock outbox / Amazon SES; `emails.py` the email texts; `email_receipt.py` the HTML of the key emails
   * `payments.py` mock / Stripe (Checkout Sessions over plain HTTPS, `Stripe-Signature` webhook check)
 * `tools/make_og.py` copies the logo from `brand/` (repository root) into `site/assets/` and redraws `og.png` (link
   preview card), `apple-touch-icon.png`, `icon-512.png` and `site/favicon.ico`; run it by hand after a logo change

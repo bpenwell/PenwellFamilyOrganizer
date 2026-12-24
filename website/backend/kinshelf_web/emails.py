@@ -1,7 +1,9 @@
-"""The emails the site sends, as (subject, plain text). Readers aren't technical: every email says what to do
+"""The emails the site sends, as (subject, plain text), and for the ones with a key (subject, plain text, HTML):
+email_receipt.py draws those, with the key behind a link. Change the words in both. Readers aren't technical: every email says what to do
 next, in steps, with the names they'll see on screen in the app (Manage, More tools, Product key, Save key)."""
 import time
 
+from . import email_receipt, licence
 from .config import SELLER
 
 
@@ -64,6 +66,36 @@ def _family_page(s, tier, link):
 LINK_NOTE = ("That link works for 7 days and is only for you. After that, the page emails you a fresh one.\n")
 
 
+def _html(s, tier, key, link, title, intro, paid=True, invited_by=""):
+    """The same email as the plain text beside it, as HTML."""
+    pcs = f"{tier.get('pcs', 2)} of your computers"
+    facts = [("Works on", pcs)]
+    if not invited_by:
+        facts.insert(0, ("Plan", tier["name"]))
+        if tier["invites"]:
+            facts.append(("Keys for family", f"{tier['invites']} more to send"))
+    if paid:
+        facts.append(("Left to pay", "Nothing: you paid once"))
+        facts.append(("Account or password", "None"))
+    if tier["invites"] and not invited_by:
+        keys = ("Share it with family", f"You can send {tier['invites']} more keys to family members. Open your keys page and "
+                "type their email; each person gets a key of their own.", "Send keys to family")
+    else:
+        keys = ("Your keys page", "Your key is always there if you need it.", "Open your keys page")
+    contact = ["reply to this email"] + ([" or write to ", (s.support_email, f"mailto:{s.support_email}")] if s.support_email else [])
+    foot = ["The key is checked on your own computer."]
+    if paid:
+        foot.append([("Changed your mind before then? For a full refund, " if s.tiers.get("presale") else
+                      "Not right for your family? You have 30 days to get a full refund: "), *contact, "."])
+    if invited_by:
+        foot.append(f"Don't know {invited_by}? Then ignore this email; nothing happens.")
+    foot.append(_sold_by().strip())
+    return email_receipt.page(
+        s, title=title, intro=intro, email=licence.key_email(key) or "this email address", facts=facts, download=_download(s), keys_page=_keys_page(s, link),
+        keys_head=keys[0], keys_text=keys[1], keys_words=keys[2], link_note=LINK_NOTE.strip(), two_drives=TWO_DRIVES, foot=foot,
+        preview="Three short steps to unlock the app with your email address.")
+
+
 def welcome(s, tier, key, link):
     return (f"Your Hand-Down Drive {tier['name']} key", f"""Thank you for buying Hand-Down Drive {tier['name']}. Please keep this email.
 
@@ -73,7 +105,8 @@ The key works on {tier.get('pcs', 2)} of your computers. You paid once: there is
 nothing more to pay. The key is checked on your own computer.
 
 {_family_page(s, tier, link)}{LINK_NOTE}
-{_refund_line(s)}""")
+{_refund_line(s)}""", _html(s, tier, key, link, f"Your {tier['name']} plan is ready", [
+        f"Thank you for buying Hand-Down Drive {tier['name']}. Please keep this email."]))
 
 
 def given(s, tier, key, link):
@@ -84,7 +117,8 @@ def given(s, tier, key, link):
 {_how_to(s)}
 The key works on {tier.get('pcs', 2)} of your computers, and is checked on your own computer.
 
-{_family_page(s, tier, link)}{LINK_NOTE}""")
+{_family_page(s, tier, link)}{LINK_NOTE}""", _html(s, tier, key, link, f"Your {tier['name']} plan is ready", [
+        f"Here is your Hand-Down Drive {tier['name']} key. There's nothing to pay. Please keep this email."], paid=False))
 
 
 def purchase_added(s, tier, key, link):
@@ -95,10 +129,12 @@ def purchase_added(s, tier, key, link):
 All your keys are on your keys page:
 {_keys_page(s, link)}
 {LINK_NOTE}
-{_refund_line(s)}""")
+{_refund_line(s)}""", _html(s, tier, key, link, f"Your {tier['name']} plan is ready", [
+        f"Thank you! Hand-Down Drive {tier['name']} was added to this email address. Please keep this email."]))
 
 
 def invite(s, owner_email, key, link):
+    tier = {"name": "Family", "invites": 0}
     return (f"{owner_email} sent you a Hand-Down Drive key", f"""{owner_email} bought Hand-Down Drive for the family and sent you a key of your own.
 It's already paid for. You don't need to buy anything or sign up.
 
@@ -114,7 +150,14 @@ Your keys page, if you need the key again:
 {_keys_page(s, link)}
 {LINK_NOTE}
 Don't know {owner_email}? Then ignore this email; nothing happens.
-""")
+""", _html(s, tier, key, link, "Hand-Down Drive is ready for you", [
+        f"{owner_email} bought Hand-Down Drive for the family and sent you a key of your own. It's already paid for. You don't "
+        "need to buy anything or sign up.",
+        "Hand-Down Drive shows the photos on the family drive by year, by person and by place, with search. It runs on your own "
+        "Windows computer. Anyone can look through the photos free, without a key. With your key you can also name everyone, add "
+        "stories and tags, fix dates and clean up duplicates, on your own copy.",
+        f"The key doesn't include any photos. For those, ask {owner_email} for a copy of the family drive."],
+        paid=False, invited_by=owner_email))
 
 
 def unlock_request(s, who, code, link):

@@ -64,3 +64,11 @@ def read_key(public_hex, key):
         return claims if isinstance(claims, dict) and claims.get("v") == 1 else None
     except (ValueError, TypeError):
         return None
+
+
+def key_email(key):
+    """The address a key was made for, read without checking the signature (for the words of an email); "" if unreadable."""
+    try:
+        return str(json.loads(_unb64(key.split(".")[1]))["email"])
+    except (ValueError, KeyError, IndexError, TypeError):
+        return ""
