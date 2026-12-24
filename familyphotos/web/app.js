@@ -3037,7 +3037,7 @@ const TOOLS = [
   ['run', 'clone', '⎘', 'Hand down a copy', 'Copy your library to another drive: photos, videos, every tag and name, and the app. For someone in the family, or a second copy for you.',
     () => (typeof window.cloneCardStatus === 'function' ? window.cloneCardStatus() : ''), panelOf('clonePanel'),
     () => typeof window.clonePanel === 'function', null, true],
-  ['run', 'merge', '⇄', 'Bring in names and tags', 'From a family member\'s drive: the names, faces, tags, dates and stories they already did, added to your photos.',
+  ['run', 'merge', '⇄', 'Bring in names and tags', 'Add the names someone in the family already gave to the photos you both have. No photos are copied unless you ask.',
     () => (typeof window.mergeCardStatus === 'function' ? window.mergeCardStatus() : ''), panelOf('mergePanel'),
     () => typeof window.mergePanel === 'function', null, true],
   ['run', 'scan', '⟳', 'Scan for new photos', 'Find photos and videos added to the drive.',
