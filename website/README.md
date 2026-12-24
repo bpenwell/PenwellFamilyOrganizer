@@ -8,9 +8,9 @@ to its own repositories later. It does not touch the desktop app.
 
 `"sales_open"` at the top of [`backend/tiers.json`](backend/tiers.json) is the launch switch.
 
-* `false` (now): every buy and download button on the site joins the waitlist, and `POST /api/checkout` answers 403, so no
+* `false` (before December 24, 2026): every buy and download button on the site joins the waitlist, and `POST /api/checkout` answers 403, so no
   payment page can open. Prices, plans and drives still show. Anything other than `true` counts as `false`.
-* `true`: the buy, drive and download buttons come back. Change that one line, merge, and the deploy does the rest.
+* `true` (now): the buy, drive and download buttons show. Change that one line, merge, and the deploy does the rest.
 
 `python website/dev_server.py --on-sale` shows the launched site on your computer without changing the file.
 Refunds, the keys page and keys made with `issue_key.py` work either way. In `site/index.html`, parts marked `when-wait` show before
@@ -28,7 +28,7 @@ python website/dev_server.py --reset    # start over with no orders, keys or ema
 
 Python 3.10+ and nothing to install. Local test mode is fully offline:
 
-* **Payments are fake** (start with `--on-sale` to see them while the site is waitlist only). "Buy" goes to a pretend checkout page (`mock-checkout.html`) instead of Stripe.
+* **Payments are fake** (start with `--on-sale` to see them if the switch is off). "Buy" goes to a pretend checkout page (`mock-checkout.html`) instead of Stripe.
 * **Emails are fake.** They're printed in the terminal and shown at http://localhost:8080/dev-inbox.html,
   with working links.
 * **Orders and keys** are kept in `website/.local/store.json`, and keys are signed with a test key made on
