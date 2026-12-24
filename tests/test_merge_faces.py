@@ -1,12 +1,13 @@
 """Bring in names and tags: what one drive knows about its photos, added to another family member's drive."""
 import os
+import random
 import shutil
 from types import SimpleNamespace
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 
-from familyphotos import archive, datefix, dupes, faces, licensing, merge, people
+from familyphotos import archive, datefix, dupes, faces, licensing, lineage, merge, people
 from familyphotos.catalog import Library, now
 
 from . import sample_drive
@@ -452,3 +453,54 @@ def test_names_reach_the_copy_that_was_kept(two, how):
     run = job.result["run"] if "run" in job.result else merge.runs(dad)[0]["run"]
     merge.undo(dad, run)
     assert not tagged(dad, "Alex")
+
+
+def _scene(path, seed, move=0, size=(1200, 900), quality=92, taken=None):
+    """A made-up picture with enough in it to be told apart; `move`: the next shot of a burst, where somebody has moved."""
+    rnd = random.Random(seed)
+    im = Image.new("RGB", (1200, 900), tuple(rnd.randrange(60, 200) for _ in range(3)))
+    dr = ImageDraw.Draw(im)
+    for i in range(14):
+        x, y, w = rnd.randrange(1000), rnd.randrange(700), rnd.randrange(80, 300)
+        dr.ellipse((x + move * (i < 2), y, x + w + move * (i < 2), y + w), fill=tuple(rnd.randrange(256) for _ in range(3)))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    ex = Image.Exif()
+    if taken:
+        ex.get_ifd(0x8769)[0x9003] = taken
+    im.resize(size).save(path, quality=quality, exif=ex)
+
+
+def test_a_smaller_or_saved_again_copy_gets_the_names_but_a_burst_doesnt_mix(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAMILYPHOTOS_DATA", str(tmp_path / "computer"))
+    a, b = str(tmp_path / "a"), str(tmp_path / "b")
+    day = "2014:06:02 10:00:0"
+    _scene(a + "/P/dated.jpg", 1, taken=day + "0")
+    _scene(b + "/Q/dated small.jpg", 1, size=(640, 480), quality=60, taken=day + "0")
+    _scene(a + "/P/undated.jpg", 2)
+    _scene(b + "/Q/from facebook.jpg", 2, size=(800, 600), quality=70)
+    # a burst: another moment, seconds later, with somebody else walking in
+    _scene(a + "/P/burst1.jpg", 3, taken=day + "0")
+    _scene(b + "/Q/burst2.jpg", 3, move=8, taken=day + "3")
+    # the same without a time: nobody can say which one it is
+    for i, m in enumerate((0, 6)):
+        _scene(a + f"/P/either{i}.jpg", 4, move=m)
+    _scene(b + "/Q/either.jpg", 4, move=3, size=(800, 600))
+    _scene(a + "/P/one of two.jpg", 7)
+    for i, m in enumerate((0, 6)):
+        _scene(b + f"/Q/two{i}.jpg", 7, move=m, size=(800, 600))
+    _scene(a + "/P/other.jpg", 5)
+    _scene(b + "/Q/unrelated.jpg", 6)
+    there, here = library(a, "There"), library(b, "Here")
+    c, d = there.conn(), here.conn()
+    for x in (c, d):
+        lineage.ensure_schema(x)
+    pairs, n = merge.match_photos(c, d)
+    f = lambda con, i: con.execute("SELECT filename FROM photos WHERE id=?", (i,)).fetchone()[0]  # noqa: E731
+    assert {f(c, k): [(f(d, i), same) for i, same in v] for k, v in pairs.items()} == {
+        "dated.jpg": [("dated small.jpg", False)], "undated.jpg": [("from facebook.jpg", False)]}
+    assert n == {"both": 0, "resized": 2, "only_there": 5}
+    for x, who in (("dated.jpg", "Alex"), ("undated.jpg", "Sam"), ("burst1.jpg", "Jo")):
+        there.set_tag(pid(there, x), "People", who, "user")
+    c.commit()
+    merge.merge_library(there, here)
+    assert tagged(here, "Alex") == ["dated small.jpg"] and tagged(here, "Sam") == ["from facebook.jpg"] and not tagged(here, "Jo")

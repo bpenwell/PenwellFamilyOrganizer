@@ -131,15 +131,16 @@ function mergePeople(box, look, info, reload) {
     const ok = await busy(ev.currentTarget, 'Starting…', () => guard(() => api('/api/merge/start', { answers: MERGE.answers })));
     if (ok) { watchJobs(); reload(); }
   } }, 'Bring in names and tags');
-  const changed = () => { const n = open(); go.disabled = !!n || !look.both || !!info.busy; left.textContent = n ? `${plural(n, 'question')} left to answer` : info.busy || ''; };
+  const changed = () => { const n = open(); go.disabled = !!n || !(look.both + look.resized) || !!info.busy; left.textContent = n ? `${plural(n, 'question')} left to answer` : info.busy || ''; };
   changed();
   const chips = (list, tip) => h('div', { class: 'merge-chips' }, list.map((e) => h('span', { class: 'pill' }, e.name, e.here && e.here !== e.name ? ` (${e.here} here)` : '', h('span', { class: 'muted' }, ` ${e.photos.toLocaleString()}`))), tip || null);
   put(box, mergeIntro(1),
     h('div', { class: 'panel merge-counts' },
       h('div', {}, h('b', {}, look.both.toLocaleString()), h('span', {}, `${look.both === 1 ? 'photo is' : 'photos are'} on both drives, so the names can go on ${look.both === 1 ? 'it' : 'them'}`)),
+      look.resized ? h('div', { class: 'merge-resized' }, h('b', {}, look.resized.toLocaleString()), h('span', {}, `more ${look.resized === 1 ? 'is a smaller or re-saved copy of a photo' : 'are smaller or re-saved copies of photos'} you have. The names go on ${look.resized === 1 ? 'that one' : 'those'} too`), infoTip('Such as a photo someone texted or put on Facebook. Shots taken right after each other can look the same with other people in them, so when it isn\'t sure which photo it is, it leaves the names off.')) : null,
       look.only_there ? h('div', { class: 'merge-only' }, h('b', {}, look.only_there.toLocaleString()), h('span', {}, `${look.only_there === 1 ? 'is' : 'are'} only on ${look.label}. Want ${look.only_there === 1 ? 'it' : 'some of them'} here too? Import first, and the names come with the photos.`),
         h('button', { class: 'merge-import', onclick: () => { Object.assign(PH, { dismissed: true, pickNext: true, pickDrive: look.volume_id }); S.tool = 'phones'; renderView(); } }, 'Pick photos to import')) : null),
-    !look.both ? h('p', { class: 'warn' }, 'None of its photos are in this library yet, so there is nothing to put the names on. Import the photos first.') : null,
+    !(look.both + look.resized) ? h('p', { class: 'warn' }, 'None of its photos are in this library yet, so there is nothing to put the names on. Import the photos first.') : null,
     ask.length ? h('section', {}, h('h3', {}, 'Is this the same person?', infoTip('“Dad” on their drive may be someone else on yours. When the names and the faces don\'t settle it, you decide. Leave out brings nothing about that person; you can do this again later.')), ask.map((e) => mergeAsk(e, look.label, changed))) : null,
     fresh.length ? h('section', {}, h('h3', {}, `New here: ${plural(fresh.length, 'person', 'people')}`), chips(fresh)) : null,
     same.length ? h('section', {}, h('h3', {}, `Known on both: ${plural(same.length, 'person', 'people')}`, infoTip('Their faces look alike, or the same face has this name on both drives.')), chips(same),

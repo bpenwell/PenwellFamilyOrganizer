@@ -43,7 +43,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     back whole and compares; `left` names what stays behind (unticked, closed and never-scanned folders); `finish_without` accepts files that can't be read;
     `library.json` `name`/`note` greet whoever opens it (`homeNotes` in home.js); `web/clone.js`
   * `merge.py` Manage › Bring in names and tags: another drive's names, faces, tags, events, dates, stories and speech to text on the photos both have
-    (matched by fingerprint; a copy cleared out here counts as the photo it was cleared out for, `_cleared_out`). The other drive is only read, through a copy of its catalog on this computer (`Source`); nothing set by hand here is replaced;
+    (matched by fingerprint; a copy cleared out here counts as the photo it was cleared out for, `_cleared_out`; a smaller or re-saved copy by its look, never a guess between burst shots, `_resized`). The other drive is only read, through a copy of its catalog on this computer (`Source`); nothing set by hand here is replaced;
     `people_plan` asks when a name may be someone else ("Dad"); every change is saved together with its undo row (`merge_undo`, goes with its photo), so it can be
     stopped, cut off and undone. "How they're related" stays behind: that depends on whose drive it is. `web/merge.js`; an import from such a drive offers it (`mergeOffer`)
   * `labels.py` Manage › Family, work and private (`web/labels.js`): what each folder is, at any depth. Family = in the library

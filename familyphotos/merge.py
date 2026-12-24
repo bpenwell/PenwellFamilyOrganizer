@@ -24,14 +24,17 @@ import threading
 import time
 import uuid
 from collections import Counter
+from datetime import datetime
 
-from . import claude_tags, datefix, diag, faces, foldernames, jobs, lineage, paths, people, transcribe
+from . import claude_tags, datefix, diag, dupes, faces, foldernames, jobs, lineage, paths, people, transcribe
 from .catalog import Library, now
 from .metadata import UNCERTAIN_SOURCES
 
 SAME_LOOKS = 0.50       # their faces are this alike: the same person
 OTHER_LOOKS = 0.30      # less alike than this: probably somebody else with the same name
 OTHER_NAME = 0.55       # another name here, but the faces are this alike: ask
+SAME_LOOK = 0.985       # two photos are the same picture when their small pictures are this alike (of 1)
+SAME_COLOUR = 18        # and their average colours at most this far apart (red + green + blue, 0-255 each)
 SAMPLE = 60             # faces per person that are compared
 # names that mean somebody else on every drive: never kept as a nickname
 FAMILY_WORDS = {"dad", "daddy", "papa", "father", "mom", "mum", "mommy", "mama", "mother", "grandma", "grandpa", "granny",
@@ -160,10 +163,72 @@ def _cleared_out(d) -> dict[str, dict[str, list[int]]]:
     return out
 
 
+def _taken(r) -> datetime | None:
+    """When the camera says it was taken; None for a guess."""
+    try:
+        return datetime.fromisoformat(r["taken_at"][:19]) if r["date_source"] in ("exif", "xmp") and r["taken_at"] else None
+    except ValueError:
+        return None
+
+
+def _resized(s, d, left: list[int]) -> dict[int, list[int]]:
+    """Smaller or re-saved copies (texted, from Facebook): {photo there: photos here that show the same picture}, for the
+    ones there (`left`) without a match by file. Two shots of a burst look nearly the same too, and may have other people in
+    them: the camera's times must agree, and without a time it must be the only photo it can be."""
+    if faces.np is None or not left:
+        return {}
+    cols = f"SELECT id, dhash, look, width, height, taken_at, date_source FROM photos WHERE kind='photo' AND length(dhash)>=22 AND length(look)=256 AND {LIVE}"
+    want = set(left)
+    theirs, ours = [r for r in s.execute(cols) if r["id"] in want], d.execute(cols).fetchall()
+    look_s, look_d = dupes.look_vectors(theirs), dupes.look_vectors(ours)
+    bands: dict[tuple[int, int], list] = {}
+    for r in ours:
+        v = int(r["dhash"][:16], 16)
+        if r["id"] in look_d and 6 <= v.bit_count() <= 58:  # plain pictures (a black one, the sky) look like everything
+            for b in range(4):
+                bands.setdefault((b, (v >> b * 16) & 0xFFFF), []).append((v, r))
+    out: dict[int, list[int]] = {}
+    unsure: dict[int, list[int]] = {}  # photo here -> the ones there that may be it, going by looks alone
+    for r in theirs:
+        if r["id"] not in look_s:
+            continue
+        v, t, col = int(r["dhash"][:16], 16), _taken(r), dupes._colour(r["dhash"])
+        near = {o["id"]: o for b in range(4) for w, o in bands.get((b, (v >> b * 16) & 0xFFFF), ()) if (v ^ w).bit_count() <= dupes.NEAR_BITS}
+        sure, maybe = [], []
+        for o in near.values():
+            if sum(abs(x - y) for x, y in zip(col, dupes._colour(o["dhash"]))) > SAME_COLOUR or not _same_shape(r, o):
+                continue
+            if float(look_s[r["id"]] @ look_d[o["id"]]) < SAME_LOOK:
+                continue
+            u = _taken(o)
+            if not (t and u):
+                maybe.append(o)
+            elif abs((t - u).total_seconds()) <= 1:
+                sure.append(o)
+        if sure:
+            out[r["id"]] = [o["id"] for o in sure]
+        elif len(maybe) == 1 or maybe and _taken(maybe[0]) and len({_taken(o) for o in maybe}) == 1:
+            out[r["id"]] = [o["id"] for o in maybe]
+            for o in maybe:
+                unsure.setdefault(o["id"], []).append(r["id"])
+    for many in unsure.values():
+        if len(many) > 1:
+            for i in many:
+                out.pop(i, None)
+    return out
+
+
+def _same_shape(a, b) -> bool:
+    if not (a["width"] and a["height"] and b["width"] and b["height"]):
+        return False
+    x, y = a["width"] / a["height"], b["width"] / b["height"]
+    return abs(x - y) / max(x, y) <= 0.02
+
+
 def match_photos(s, d) -> tuple[dict[int, list[tuple[int, bool]]], dict]:
     """{photo there: [(photo here, is it the same picture?)]}, and counts. A cropped photo there also matches the untouched
-    one here (its first fingerprint), and a copy that was cleared out here matches the photo it was cleared out for, but then the
-    places of the faces don't."""
+    one here (its first fingerprint), a copy that was cleared out here matches the photo it was cleared out for, and a smaller or
+    re-saved copy the picture it shows (`_resized`), but then the places of the faces don't."""
     by: dict[str, dict[str, list[int]]] = {"sha1": {}, "quick_hash": {}, "content_key": {}}
     sha_of = {}
     for r in d.execute(f"SELECT id, sha1, quick_hash, content_key FROM photos WHERE {LIVE}"):
@@ -174,7 +239,8 @@ def match_photos(s, d) -> tuple[dict[int, list[tuple[int, bool]]], dict]:
     first = {r["photo_id"]: r for r in s.execute("SELECT photo_id, quick_hash, content_key FROM origins")}
     cleared = _cleared_out(d)
     out: dict[int, list[tuple[int, bool]]] = {}
-    n = {"both": 0, "only_there": 0}
+    n = {"both": 0, "resized": 0, "only_there": 0}
+    left = []
     for r in s.execute(f"SELECT id, kind, sha1, quick_hash, content_key FROM photos WHERE {LIVE}"):
         hit = by["sha1"].get(r["sha1"] or "")
         if not hit:
@@ -195,6 +261,12 @@ def match_photos(s, d) -> tuple[dict[int, list[tuple[int, bool]]], dict]:
             hit = by["quick_hash"].get(o["quick_hash"] or "") or by["content_key"].get(o["content_key"] or "")
             if hit:
                 out[r["id"]] = [(i, False) for i in hit]
+                continue
+        left.append(r["id"])
+    for i, hit in _resized(s, d, left).items():
+        out[i] = [(x, False) for x in hit]
+        n["resized"] += 1
+        n["only_there"] -= 1
     return out, n
 
 

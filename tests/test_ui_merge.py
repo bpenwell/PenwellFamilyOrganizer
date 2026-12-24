@@ -3,6 +3,8 @@ import os
 import shutil
 import threading
 
+from PIL import Image
+
 from familyphotos import drives
 from familyphotos.catalog import Library
 
@@ -19,6 +21,9 @@ def test_names_come_from_another_drive(page, env, tmp_path, monkeypatch):  # noq
     shots = os.environ.get("MERGE_SHOT_DIR", str(tmp_path))
     root = str(tmp_path / "mias")
     shutil.copytree(os.path.join(env, "Pictures"), os.path.join(root, "Pictures"))
+    os.makedirs(os.path.join(root, "Phone"))
+    with Image.open(os.path.join(env, "Pictures", "2005 Lake Trip", "DSC0004.jpg")) as im:  # the size a message sends
+        im.resize((im.width // 2, im.height // 2)).save(os.path.join(root, "Phone", "sent.jpg"), quality=70, exif=im.getexif())
     monkeypatch.setenv("FAMILYPHOTOS_ROOTS", os.pathsep.join([env, root]))
     d = next(x for x in drives.list_drives() if x["root"] == os.path.abspath(root))
     mia = Library.create(root, os.path.join(root, drives.LIB_DIR), "Mia's photos", d["volume_id"], "drive")
@@ -37,6 +42,7 @@ def test_names_come_from_another_drive(page, env, tmp_path, monkeypatch):  # noq
     page.screenshot(path=shots + "/1-pick.png")
     page.click(".merge-look")
     page.wait_for_selector(".merge-ask[data-name=Dad]", timeout=20000)
+    assert "smaller or re-saved" in page.inner_text(".merge-resized")
     assert page.is_disabled(".merge-go")
     page.wait_for_timeout(300)
     page.click(".merge-ask[data-name=Dad] button[data-as=new]")
