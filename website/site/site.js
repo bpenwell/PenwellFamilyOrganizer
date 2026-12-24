@@ -117,7 +117,7 @@ document.querySelectorAll("#faq details").forEach((d) => d.addEventListener("tog
 // Search engines read these: what Hand-Down Drive is and costs (from the same /api/tiers answer) and the questions below.
 function addStructuredData(data) {
   const offers = [];
-  if (data.viewer) offers.push({ "@type": "Offer", name: "Free Viewer (the app without a key)", price: "0", priceCurrency: data.currency.toUpperCase() });
+  if (data.viewer) offers.push({ "@type": "Offer", name: "Free version (the app without a key)", price: "0", priceCurrency: data.currency.toUpperCase() });
   for (const t of data.tiers) {
     offers.push({ "@type": "Offer", name: t.name, price: (t.price_cents / 100).toFixed(2), priceCurrency: data.currency.toUpperCase(),
       availability: data.presale ? "https://schema.org/PreOrder" : "https://schema.org/InStock" });
