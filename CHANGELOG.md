@@ -2,6 +2,16 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.30.0 — 2026-12-24
+
+You can now say which folders on the drive are for the family. Under Manage, Family, work and private lists every folder, and each one can be family, work or private, also folders inside folders. Only family folders are in the album, in search, in AI tags and in copies you hand down. The files themselves stay exactly where they are.
+
+- A private folder is never offered for a scan or a copy, and stays private when the folder around it changes.
+- A work folder can become family later, or only some of the folders inside it.
+- New folders on the drive can wait until you say they're family.
+- A copy you hand down no longer takes along previews, names or stories of photos that aren't in the album any more.
+- A small picture of a photo you just hid or took out of the album can't come back by accident, on the drive or in a copy.
+
 ## 2.29.0 — 2026-12-24
 
 Sorting a drive is now much safer, also when it holds a lifetime of work files next to the photos. Before anything moves, the app lists every file on the drive, and afterwards it checks that each one is still there. Undo works even if the power went or the drive was pulled out half way. Work and project folders are left alone, and you can pick folders that are never touched.
