@@ -27,6 +27,8 @@ def pair(page):  # noqa: F811
     open_tool(page, "phones")
     page.wait_for_selector(".ph-qr")
     rx = srv_mod.STATE.wifi
+    # photos stay where they were saved, to be counted there; a test about adding them puts it back
+    rx.adds, rx.on_quiet = rx.on_quiet, None
     ctx = page.context.browser.new_context(user_agent=IPHONE, viewport={"width": 390, "height": 844})
     phone = ctx.new_page()
     errors = []

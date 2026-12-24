@@ -26,7 +26,7 @@ import threading
 
 from PIL import Image, ImageFilter, ImageStat
 
-from . import jobs
+from . import jobs, thumbcache
 from .catalog import Library
 
 # Tuned on real family photos' previews: most that people called blurry scored 10-250 (a few only partly
@@ -184,11 +184,16 @@ class Scorer:
             self.total = len(rows)
             self.state = "working" if rows else "done"
             pending = []
-            for r in rows:
+
+            def one(x):
+                pid, data = x
+                s = sharpness(data) if data else None
+                return -1 if s is None else s, SCORE_VERSION, pid
+
+            for got in jobs.spread(one, ((r["id"], thumbcache.read_preview(self.lib, r["thumb"])) for r in rows), self.ctl):
                 if not self.ctl.checkpoint():
                     break
-                s = sharpness_of_file(os.path.join(self.lib.lib_dir, *r["thumb"].split("/")))
-                pending.append((-1 if s is None else s, SCORE_VERSION, r["id"]))
+                pending.append(got)
                 self.done += 1
                 if len(pending) >= 200:
                     c.executemany("UPDATE photos SET sharpness=?, sharp_v=? WHERE id=?", pending)

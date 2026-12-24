@@ -132,3 +132,100 @@ def test_while_photos_come_in_it_says_to_keep_localsend_open_and_stay_on_the_wif
     page.wait_for_selector(".ph-stay:visible", timeout=8000)
     assert "Wi-Fi" in page.inner_text(".ph-stay") and "LocalSend" not in page.inner_text(".ph-stay")
     assert not page.errors, page.errors
+
+
+def test_the_next_batch_doesnt_wait_for_the_library(pair, tmp_path, monkeypatch):  # noqa: F811
+    """The finish screen comes as soon as a batch is on the drive, the next one can be sent right away, and the library
+    catches up behind both."""
+    import threading
+
+    from familyphotos import filing
+    from familyphotos import server as srv_mod
+
+    page, _, rx = pair  # noqa: F811
+    rx.on_quiet = rx.adds
+    hold, real = threading.Event(), srv_mod._settle
+
+    def slow(*a, **kw):
+        assert hold.wait(60)
+        real(*a, **kw)
+
+    monkeypatch.setattr(srv_mod, "_settle", slow)
+    app = App(rx)
+    try:
+        t, out = _send(app, _photos(tmp_path, 3))
+        t.join(20)
+        page.wait_for_selector(".ph-finale", timeout=5000)
+        assert page.inner_text(".ph-done-title") == "3 photos and videos saved to your drive"
+        assert "Ready for the next batch" in page.inner_text(".ph-next") and "Hand-Down Drive" in page.inner_text(".ph-next")
+        assert "in the background" in page.inner_text(".ph-adding") and page.locator(".ph-see").is_disabled()
+        assert "until you've made a second copy" in page.inner_text(".ph-keep") and page.locator(".ph-clear").is_disabled()
+        assert "close this page" not in page.inner_text(".ph-safe")
+        assert rx.in_library == 0
+        _shot(page, "pc-batch-1-saved")
+        _, got = app.prepare(_photos(tmp_path, 4, 8300))
+        assert app.upload(got, "id0")[0] == 200
+        page.wait_for_selector(".ph-phone[data-phase=sending]", timeout=8000)
+        page.wait_for_selector(".ph-behind:has-text('in the background')", timeout=8000)
+        assert page.locator(".ph-finale").count() == 0
+        _shot(page, "pc-batch-2-sending")
+        assert [app.upload(got, f)[0] for f in ("id1", "id2", "id3")] == [200] * 3
+        page.wait_for_selector(".ph-done-title:text('7 photos and videos saved to your drive')", timeout=8000)
+        assert "2 batches so far, 4 in the last one" in page.inner_text(".ph-done-line")
+        assert rx.in_library == 0
+    finally:
+        hold.set()
+    page.wait_for_selector(".ph-see:enabled", timeout=40000)
+    page.wait_for_selector(".ph-adding", state="hidden")
+    _shot(page, "pc-batches-done")
+    assert rx.in_library == 7 and not filing.pending(srv_mod.STATE.lib)
+    assert not page.errors, page.errors
+
+
+def test_the_page_says_how_many_are_being_checked(pair, tmp_path, monkeypatch):  # noqa: F811
+    import threading
+
+    from familyphotos import phones
+
+    page, _, rx = pair
+    go, real = threading.Event(), phones.check_saved
+    monkeypatch.setattr(phones, "check_saved", lambda *a: (go.wait(30), real(*a))[1])
+    app = App(rx)
+    paths = _photos(tmp_path, 8)
+    _, got = app.prepare(paths)
+    try:
+        for i in range(5):
+            assert app.upload(got, f"id{i}")[0] == 200
+        page.wait_for_selector(".ph-phone[data-phase=sending] .ph-numbers:has-text('checking 5 on your drive')", timeout=10000)
+        assert page.inner_text(".ph-phone .ph-line") == "Receiving 6 of 8 from iPhone"
+        page.wait_for_selector("#workbar .wb-text:has-text('6 of 8')", timeout=10000)
+        assert page.inner_text(".ph-numbers").startswith("6")  # in % of the bytes, counted when they arrive
+        _shot(page, "pc-checking")
+        assert [app.upload(got, f"id{i}")[0] for i in (5, 6)] == [200, 200]
+        last = threading.Thread(target=app.upload, args=(got, "id7"))
+        last.start()
+        page.wait_for_selector(".ph-line:has-text('Everything arrived. Checking the last 8 on your drive')", timeout=10000)
+        _shot(page, "pc-checking-last")
+    finally:
+        go.set()
+    last.join(20)
+    page.wait_for_selector(".ph-finale", timeout=20000)
+    assert rx.added == 8 and not page.errors, page.errors
+
+
+def test_the_phone_page_finds_how_many_at_once_are_fastest(pair):  # noqa: F811
+    _, phone, _ = pair
+    settles = """(speed) => {
+      Object.assign(lanes, { n: 3, up: true, base: 0, trial: false, rest: 0, nap: 1, from: 0, bytes: 0 });
+      const real = [moreWorkers, queue, workers];
+      moreWorkers = () => {}; queue = [{ state: 'waiting', file: {} }];
+      const used = {};
+      for (let t = 1000; t < 200000; t += 1000) {
+        workers = lanes.n; steer(t); lanes.bytes += speed[lanes.n] * 1e6; used[lanes.n] = (used[lanes.n] || 0) + 1;
+      }
+      [moreWorkers, queue, workers] = real;
+      return Number(Object.keys(used).sort((a, b) => used[b] - used[a])[0]);
+    }"""
+    assert phone.evaluate(settles, [0, 5, 10, 15, 20, 25]) == 5
+    assert phone.evaluate(settles, [0, 20, 20, 20, 20, 20]) == 2
+    assert phone.evaluate(settles, [0, 5, 10, 20, 14, 10]) == 3

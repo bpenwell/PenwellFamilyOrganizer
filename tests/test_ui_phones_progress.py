@@ -287,7 +287,7 @@ def test_phone_shows_each_step_and_a_second_batch_has_its_own_bar(page, tmp_path
         phone.evaluate("() => { window.seen = []; }")
         with phone.expect_file_chooser() as chooser:
             phone.click("#fin-more" if go_round else "#pick")
-        assert phone.locator("#wait-step").inner_text() == "Step 2 of 5 · Pick photos"
+        assert phone.locator("#wait-step").inner_text() == "Step 2 of 4 · Pick photos"
         chooser.value.set_files(_photos(tmp_path, n, first))
         phone.wait_for_selector(f"#summary:has-text('Checking which of {n} are new')")
         assert phone.locator("#bar").get_attribute("class") == "bar wait"
@@ -298,7 +298,7 @@ def test_phone_shows_each_step_and_a_second_batch_has_its_own_bar(page, tmp_path
         gate.set()
         phone.wait_for_selector("#alldone:not(.hide)", timeout=30000)
         seen = [s for s in phone.evaluate("() => window.seen") if s[1].startswith("Sending")]
-        assert seen and all(s[0] == "Step 3 of 5 · Saving to the drive" and s[1].endswith(f"of {n}") for s in seen), seen[:3]
+        assert seen and all(s[0] == "Step 3 of 4 · Saving to the drive" and s[1].endswith(f"of {n}") for s in seen), seen[:3]
         widths = [s[3] for s in seen]
         assert widths == sorted(widths), widths
         assert re.match(r"\d+% · \S+ \S+ of \S+ \S+", seen[-1][4]), seen[-1]
@@ -343,7 +343,7 @@ def test_phone_waits_calmly_with_reduced_motion(page):  # noqa: F811
         phone.click("#pick")
     phone.evaluate("() => { pickOpened = Date.now() - 25000; waitingText(); }")
     assert phone.locator("#wait-title").inner_text() == "Getting the photos ready to send…"
-    assert phone.locator("#wait-step").inner_text() == "Step 2 of 5 · Pick photos"
+    assert phone.locator("#wait-step").inner_text() == "Step 2 of 4 · Pick photos"
     assert phone.locator("#wait-time").inner_text() == "1 second so far"
     assert phone.evaluate("() => getComputedStyle(document.querySelector('#waiting .bar'), '::after').animationName") == "none"
     page.wait_for_selector(".ph-phone[data-phase=preparing]", timeout=8000)

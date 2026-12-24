@@ -98,7 +98,7 @@ def test_the_steps_show_at_once_and_a_noticed_phone_ticks_the_first(page):
     page.route("**/api/phones", lambda r: held.append(r))
     open_tool(page, "phones")
     page.wait_for_selector(".ph-flow li.now:has-text('Connect the phone')")
-    assert page.locator(".ph-flow li").count() == 5 and page.locator(".ph-how li").count() == 3
+    assert page.locator(".ph-flow li").count() == 4 and page.locator(".ph-how li").count() == 3
     assert page.locator(".ph-qr-frame").is_visible() and page.locator(".ph-qr").count() == 0
     before = page.locator(".ph-qr-frame").bounding_box()
     held[0].continue_()
@@ -201,7 +201,7 @@ def test_an_import_under_way_takes_over_the_page(page):
 
 
 def test_every_stage_shows_the_steps_and_only_cancel(page):
-    """From the first pick to the end: the five steps and Cancel, never the setup, the options or Finish."""
+    """From the first pick to the end: the four steps and Cancel, never the setup, the options or Finish."""
     import json
 
     from familyphotos import server as srv_mod
@@ -215,7 +215,7 @@ def test_every_stage_shows_the_steps_and_only_cancel(page):
 
     def workflow(phase, step):
         page.wait_for_selector(f".ph-focus-view .ph-phone[data-phase={phase}]", timeout=10000)
-        assert page.locator(".ph-flow li").count() == 5
+        assert page.locator(".ph-flow li").count() == 4
         assert page.locator(".ph-flow li.now").inner_text().endswith(step)
         for gone in SETUP:
             assert not any(x.is_visible() for x in page.locator(gone).all()), (phase, gone)

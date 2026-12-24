@@ -193,11 +193,21 @@ main.manage-tool:has(.ph-finale) > .tool-head, .tool-body:has(.ph-finale) .ph-he
 .ph-settling { font-variant-numeric: tabular-nums; }
 .ph-finale .ph-clear { display: block; margin: 4px auto 0; }
 .ph-finale .ph-adding[hidden] { display: none; }
+/* adding to the library goes on behind the finish screen and behind the next batch: a quiet strip, never the main thing */
+.ph-finale .ph-adding:has(.bar), .ph-behind { display: block; width: 100%; max-width: 460px; box-sizing: border-box; margin: 0 auto; text-align: center; }
+.ph-behind { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); }
+.ph-behind-line { display: flex; gap: 8px; align-items: center; justify-content: center; margin: 0 0 8px; }
+.ph-adding .bar.big, .ph-behind .bar.big { height: 8px; }
+.ph-adding .ph-settling, .ph-behind .ph-settling { margin: 8px 0 0; }
+.ph-next { width: 100%; max-width: 560px; box-sizing: border-box; padding: 16px 20px; border: 2px solid var(--accent); border-radius: 10px; background: var(--panel); }
+.ph-next > b { font-size: 19px; }
+.ph-next p { margin: 6px 0 0; }
 .ph-finale .ph-errors { max-width: 60ch; }
 .ph-finale .ph-errors summary { cursor: pointer; color: var(--muted); }
 .ph-finale .ph-errors ul { text-align: left; max-height: 220px; overflow: auto; overflow-wrap: anywhere; }
 .ph-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ph-fan { display: flex; justify-content: center; height: 136px; }
+.ph-fan:empty { display: none; }
 .ph-fan img { width: 104px; height: 104px; object-fit: cover; margin: 0 -14px; padding: 6px; background: #fffdf7; border-radius: 3px; box-shadow: 0 4px 14px rgba(20, 10, 4, .3);
   transform: translateY(var(--drop)) rotate(var(--turn)); animation: ph-deal .45s ease-out both; animation-delay: calc(var(--i) * 60ms); }
 @keyframes ph-pop { from { transform: scale(.4); opacity: 0; } }

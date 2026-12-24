@@ -338,6 +338,13 @@ def test_background_work_pause_and_limit(page):
         page.wait_for_timeout(300)
         assert jobs.mem_limit() == 25
         page.wait_for_function("() => !document.querySelector('.modal .preset.on')")  # own limits: no preset lit
+        # opened again with own limits: they stay folded, and nothing is said about them or about other programs
+        page.locator(".modal button", has_text="Close").last.click()
+        page.click("#workbar .wb-more")
+        page.wait_for_function("() => / GB$/.test((document.querySelector('.modal .meter[aria-label^=Memory] .meter-now') || {}).textContent)")
+        assert page.locator(".modal .fine-tune[open]").count() == 0
+        said = page.inner_text(".modal .jobs")
+        assert "Your own limits" not in said and "whole computer is using" not in said
         jobs.set_mem_limit(jobs.DEFAULT_MEM_LIMIT)
         jobs.set_cpu_limit(jobs.DEFAULT_LIMIT)
         page.locator(".modal .job", has_text="Test task").locator("button", has_text="Stop").click()

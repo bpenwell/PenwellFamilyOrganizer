@@ -423,7 +423,7 @@ function drawFacePanel(box, v, st, compact) {
     counts ? h('p', {}, counts) : null,
     lastResult,
     step('1. Find faces in photos',
-      'Looks at each photo once and remembers the faces it finds. The first run goes through the whole library; after that it only checks photos that are new or changed, and it does that by itself after every scan. Nothing in your photos is changed. The first run may download a small free face finder (about 39 MB). Your photos never leave this computer.',
+      'Looks at each photo once and remembers the faces it finds. The first run goes through the whole library; after that it only checks photos that are new or changed, and it does all of it by itself after every scan or import. Nothing in your photos is changed. The first run may download a small free face finder (about 39 MB). Your photos never leave this computer.',
       h('div', { class: 'small' }, !sm.photos_checked ? 'Not started yet.' : sm.photos_to_check ? `${plural(sm.photos_to_check, 'photo')} not checked yet.` : `✓ Every photo has been checked (${sm.photos_checked.toLocaleString()}).`),
       findBtn ? h('div', { class: 'row' }, findBtn) : null),
     sm.faces ? step('2. Re-match using your corrections',
