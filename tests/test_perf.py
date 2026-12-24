@@ -204,3 +204,27 @@ def test_slow_answers_kept_while_a_background_job_writes(lib, monkeypatch):
     monkeypatch.setattr(srv_mod, "_busy_writing", lambda: False)
     gen[0] += 1
     assert srv_mod._cached(lib, "dupes", "/x", compute) == {"n": 4}  # no job running: always fresh
+
+
+def test_no_photo_is_an_extra_in_two_piles(lib, monkeypatch):
+    """The three numbers on Manage add up to the photos that could go: a re-saved copy that also has look-alikes was
+    counted in both piles when the other copy was the one kept."""
+    from familyphotos import dupes
+
+    c = lib.conn()
+    look = bytes(range(256))
+    ids = [r[0] for r in c.execute("SELECT id FROM photos WHERE kind='photo' AND status='ok' ORDER BY id LIMIT 4")]
+    c.execute("DELETE FROM photos WHERE id NOT IN (%s)" % ",".join(map(str, ids)))
+    for n, i in enumerate(ids):  # one scene: the first two are the same picture (the second has the better name), then two shots
+        c.execute("UPDATE photos SET dhash='0f0f33335555cc99808080', look=?, sha1=NULL, quick_hash=?, content_key=?, width=?, height=3000,"
+                  " taken_at=?, date_source='exif', sharpness=500, filename=?, folder='A', path=? WHERE id=?",
+                  (bytes((b + (n > 1) * n * 40 * (b % 3 == 0)) % 256 for b in look), f"q{n}", f"f{n}", 4000 if n < 2 else 4001,
+                   f"2020-01-01T10:00:{n:02d}", ["IMG_1 copy.jpg", "Lake.jpg", "IMG_3.jpg", "IMG_4.jpg"][n], f"A/{n}.jpg", i))
+    c.commit()
+    monkeypatch.setattr(dupes, "LOOK_MATCH", 0.1)
+    monkeypatch.setattr(dupes, "LOOK_KEEP", 0.1)
+    monkeypatch.setattr(dupes, "same_picture", lambda lib, a, b, cache: {a["id"], b["id"]} == set(ids[:2]))
+    d = dupes.find_groups(lib)
+    assert {g["kind"] for g in d["groups"]} == {"same", "similar"}
+    extras = [i["id"] for g in d["groups"] for i in g["items"][1:]]
+    assert len(extras) == len(set(extras)) == 3 == sum(t["extra_files"] for t in d["tiers"].values())

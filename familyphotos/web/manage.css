@@ -93,3 +93,13 @@ section.next-up.done { border-color: var(--line-strong); box-shadow: var(--hard)
   .manage button.step, .manage button.tile { transition: none; }
 }
 main.content.manage { max-width: 1480px; }
+
+/* a step the app is still working out: a quiet moving edge instead of a tick */
+.manage button.step.still { border-style: dashed; border-color: var(--accent); }
+.manage button.step.still .step-num { animation: next-pulse 1.4s ease-in-out infinite; }
+.manage button.step.still .tool-status { color: var(--accent-deep); }
+.manage button.step.extra { border-style: dashed; }
+.next-why { max-width: 62ch; }
+@media (prefers-reduced-motion: reduce) { .manage button.step.still .step-num { animation: none; } }
+.cmp-panel { max-width: 640px; }
+.manage button.step.idle { opacity: .75; }

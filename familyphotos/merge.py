@@ -137,9 +137,33 @@ def clean_up() -> None:
 
 
 # --------------------------------------------------------------------------- which photo is which
+def _cleared_out(d) -> dict[str, dict[str, list[int]]]:
+    """Copies the family here cleared out (deleted or archived) and kept another photo for: fingerprint -> the photo kept."""
+    out: dict[str, dict[str, list[int]]] = {"quick_hash": {}, "content_key": {}}
+    if not d.execute("SELECT 1 FROM sqlite_master WHERE name='file_changes'").fetchone():
+        return out
+    live = {r[0] for r in d.execute(f"SELECT id FROM photos WHERE {LIVE}")}
+    kept: dict[int, int] = {}
+    for pid, reason in d.execute("SELECT photo_id, reason FROM file_changes WHERE reason LIKE 'delete (kept %' OR reason LIKE 'archive (kept %' ORDER BY id"):
+        m = re.search(r"\(kept (\d+)\)$", reason)
+        if m:
+            kept[pid] = int(m.group(1))
+    for r in d.execute("SELECT photo_id, quick_hash, content_key FROM origins"):
+        pid, seen = r["photo_id"], set()
+        while pid in kept and pid not in live and pid not in seen:  # the one kept may have been cleared out for a better one later
+            seen.add(pid)
+            pid = kept[pid]
+        if seen and pid in live:
+            for k, m in out.items():
+                if r[k] and pid not in m.setdefault(r[k], []):
+                    m[r[k]].append(pid)
+    return out
+
+
 def match_photos(s, d) -> tuple[dict[int, list[tuple[int, bool]]], dict]:
     """{photo there: [(photo here, is it the same picture?)]}, and counts. A cropped photo there also matches the untouched
-    one here (its first fingerprint), but then the places of the faces don't."""
+    one here (its first fingerprint), and a copy that was cleared out here matches the photo it was cleared out for, but then the
+    places of the faces don't."""
     by: dict[str, dict[str, list[int]]] = {"sha1": {}, "quick_hash": {}, "content_key": {}}
     sha_of = {}
     for r in d.execute(f"SELECT id, sha1, quick_hash, content_key FROM photos WHERE {LIVE}"):
@@ -148,6 +172,7 @@ def match_photos(s, d) -> tuple[dict[int, list[tuple[int, bool]]], dict]:
             if r[k]:
                 m.setdefault(r[k], []).append(r["id"])
     first = {r["photo_id"]: r for r in s.execute("SELECT photo_id, quick_hash, content_key FROM origins")}
+    cleared = _cleared_out(d)
     out: dict[int, list[tuple[int, bool]]] = {}
     n = {"both": 0, "only_there": 0}
     for r in s.execute(f"SELECT id, kind, sha1, quick_hash, content_key FROM photos WHERE {LIVE}"):
@@ -157,6 +182,11 @@ def match_photos(s, d) -> tuple[dict[int, list[tuple[int, bool]]], dict]:
         hit = hit or by["content_key"].get(r["content_key"] or "")
         if hit:
             out[r["id"]] = [(i, True) for i in hit]
+            n["both"] += 1
+            continue
+        hit = cleared["quick_hash"].get(r["quick_hash"] or "") or cleared["content_key"].get(r["content_key"] or "")
+        if hit:  # an import doesn't bring it back either
+            out[r["id"]] = [(i, False) for i in hit]
             n["both"] += 1
             continue
         n["only_there"] += r["kind"] in ("photo", "video")

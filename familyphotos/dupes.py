@@ -246,7 +246,7 @@ class LookHasher:
 NEARLY_SAME = 98  # look-alikes this alike (%) are listed with the same-picture sets
 TIERS = {
     "exact": "Exact copies",                 # the same file, byte for byte
-    "same": "Same picture, different file",  # same image data, different metadata (date written, tags...),
+    "same": "Nearly identical",  # same image data, different metadata (date written, tags...),
                                              # and look-alikes NEARLY_SAME % alike or more (2.8)
     "similar": "Look-alikes",                # resized or re-saved copies, or burst shots
 }
@@ -337,8 +337,9 @@ def same_picture(lib: Library, a, b, cache: dict) -> bool:
     return sum(abs(x - y) for x, y in zip(pa, pb)) / len(pa) <= SAME_PIXELS
 
 
-def _look_alike_sets(lib: Library, by_id: dict, reps: list[int]) -> list[tuple]:
-    """("same" | "similar", similarity %, ids, is a burst) for the look-alikes among `reps`."""
+def _look_alike_sets(lib: Library, by_id: dict, reps: list[int], step=lambda part: None, keeper=lambda ids: ids[0]) -> list[tuple]:
+    """("same" | "similar", similarity %, ids, is a burst) for the look-alikes among `reps`.
+    `step(0-1)` hears how far it is, a few hundred times at most between long stretches."""
     import numpy as np
 
     hashes, colours = {}, {}
@@ -348,7 +349,9 @@ def _look_alike_sets(lib: Library, by_id: dict, reps: list[int]) -> list[tuple]:
             v = int(r["dhash"][:16], 16)
             if 6 <= v.bit_count() <= 58:  # flat pictures (all black, all sky) match everything
                 hashes[i], colours[i] = v, _colour(r["dhash"])
+    step(0.1)
     vec = look_vectors([by_id[i] for i in hashes])
+    step(0.25)
 
     def alike(a, b):
         """Correlation of the two 16x16 pictures, or None if one of them hasn't got one yet."""
@@ -375,7 +378,9 @@ def _look_alike_sets(lib: Library, by_id: dict, reps: list[int]) -> list[tuple]:
         buckets = defaultdict(list)
         for pid, v in hashes.items():
             buckets[(v >> shift) & 0xFFFF].append(pid)
-        for ids in buckets.values():
+        for nth, ids in enumerate(buckets.values()):
+            if nth % 500 == 0:
+                step(0.25 + 0.1 * (band + nth / len(buckets)))
             if len(ids) < 2 or len(ids) > 200:
                 continue
             for x in range(len(ids)):
@@ -403,6 +408,8 @@ def _look_alike_sets(lib: Library, by_id: dict, reps: list[int]) -> list[tuple]:
                 pass
     timed.sort()
     for x in range(len(timed)):
+        if x % 1000 == 0:
+            step(0.65 + 0.15 * x / len(timed))
         ta, a = timed[x]
         for y in range(x + 1, len(timed)):
             tb, b = timed[y]
@@ -423,7 +430,9 @@ def _look_alike_sets(lib: Library, by_id: dict, reps: list[int]) -> list[tuple]:
     out = []
     placed: set[int] = set()
     grey: dict = {}
-    for seed in sorted(neighbours, key=lambda i: (-len(neighbours[i]), i)):
+    for nth, seed in enumerate(sorted(neighbours, key=lambda i: (-len(neighbours[i]), i))):
+        if nth % 50 == 0:  # this part opens small pictures on the drive
+            step(0.8 + 0.2 * nth / len(neighbours))
         if seed in placed:
             continue
         members = [seed]
@@ -453,7 +462,9 @@ def _look_alike_sets(lib: Library, by_id: dict, reps: list[int]) -> list[tuple]:
         # the same photo in a file with different bytes (another folder, re-saved): that's not a look-alike
         same = [seed] + [o for o in members[1:]
                          if neighbours[seed].get(o, 0) >= 0.96 and same_picture(lib, by_id[seed], by_id[o], grey)]
-        rest = [o for o in members if o not in same[1:]]
+        # the one kept of those stands for them among the look-alikes. It used to be `seed` whichever was kept, so a
+        # photo could be an extra in both sets: counted twice, and the page's numbers added up to too many
+        rest = [keeper(same)] + [o for o in members if o not in same]
         if len(same) > 1:
             out.append(("same", 99, same, False))
         if len(rest) > 1:
@@ -470,8 +481,8 @@ def _look_alike_sets(lib: Library, by_id: dict, reps: list[int]) -> list[tuple]:
     return out
 
 
-def find_groups(lib: Library, include_similar: bool = True) -> dict:
-    """Duplicate sets in three tiers. A photo is an extra in at most one tier: exact copies are folded
+def find_groups(lib: Library, include_similar: bool = True, progress=lambda done, total: None) -> dict:
+    """Duplicate sets in three tiers. `progress(photos, of)` hears how far it is, and may raise to stop it. A photo is an extra in at most one tier: exact copies are folded
     together first, then files with the same picture data, then look-alikes among what's left."""
     c = lib.conn()
     ensure_schema(c)
@@ -482,6 +493,8 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
         " FROM photos p WHERE p.status!='missing' AND p.kind IN ('photo','video')"
     ).fetchall()
     by_id = {r["id"]: r for r in rows}
+    step = lambda part: progress(round(part * len(rows)), len(rows))  # noqa: E731
+    step(0.1)
     # family tags per photo, in one pass (a sub-query per photo was a big part of the time on a big library)
     user_tags = dict(c.execute(
         "SELECT photo_id, COUNT(*) FROM photo_tags WHERE source='user' AND status!='rejected' GROUP BY photo_id"))
@@ -559,8 +572,9 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
     # 3. look-alikes among what's left: candidates from the shape hash and from bursts, checked on the
     #    finer 16x16 picture, and every photo in a set must look like every other one
     bursts: set[str] = set()
+    step(0.25)
     if include_similar:
-        for g in _look_alike_sets(lib, by_id, reps):
+        for g in _look_alike_sets(lib, by_id, reps, lambda part: step(0.25 + 0.5 * part), keeper):
             tier, sim, ids, burst = g
             if burst:
                 bursts.add(group_key(ids))
@@ -581,7 +595,9 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
     never = reorganize.never_move(lib)
     out = []
     hidden = 0
-    for tier, sim, keep, ids in groups:
+    for nth, (tier, sim, keep, ids) in enumerate(groups):
+        if nth % 500 == 0:
+            step(0.8 + 0.2 * nth / len(groups))
         why: dict = {}
         if tier == "similar":  # the best shot, not just the most pixels (2.3)
             keep, why = bestshot.choose([by_id[i] for i in ids], face_scores, lambda r: score(r["id"]))
