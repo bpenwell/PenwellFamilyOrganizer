@@ -36,7 +36,8 @@ def _how_to(s):
          "     Put the file on your photo drive and double-click it. If Windows says \"Windows protected your PC\", click\n"
          "     More info, then Run anyway: it does that for new programs.\n")
     return head + ("  2. Click Manage, open More tools, and choose Product key.\n"
-                   "  3. Paste the key and click Save key. You can now bring in photos from your phone,\n"
+                   "  3. Paste the key and click Save key. (Or type this email address there and approve the email we\n"
+                   "     send you.) You can now bring in photos from your phone,\n"
                    "     name everyone, add stories and tags, fix dates and clean up.\n"
                    f"\n{TWO_DRIVES}\n")
 
@@ -96,6 +97,21 @@ Your keys page, if you need the key again:
 {_keys_page(s, link)}
 {LINK_NOTE}
 Don't know {owner_email}? Then ignore this email; nothing happens.
+""")
+
+
+def unlock_request(s, who, code, link):
+    asks = f"{who} asks to unlock Hand-Down Drive with a key from you." if who else \
+        "Someone typed your email to unlock Hand-Down Drive on their computer. If that's you, approve it here."
+    return (f"Unlock Hand-Down Drive? The app shows {code}", f"""{asks}
+
+The app shows this number: {code}
+
+To answer, open your keys page and press Approve or No:
+{_keys_page(s, link)}
+
+Approve only if you know who is asking and they see the same number. The request runs out after 30 minutes.
+Don't know what this is? Ignore this email: nothing is unlocked. The link is only for you, so don't forward it.
 """)
 
 

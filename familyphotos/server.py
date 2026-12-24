@@ -397,6 +397,8 @@ def _resume_transcribe(lib: Library) -> None:
         return
     if wanted not in ("running", "paused") or not transcribe.SETUP.status()["installed"]:
         return
+    if not licensing.unlocked_for(lib):  # it carries on the next time the drive opens with a key
+        return
 
     def go():
         if wanted == "running" and transcribe.script_running():
@@ -1403,6 +1405,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/licence":
             licensing.refresh_revoked(background=True)
             return self._json(licensing.status())
+        if path == "/api/licence/ask":  # waiting for the buyer's yes (licensing.ask_buyer)
+            return self._json(licensing.ask_status())
+        if path == "/api/licence/shop":
+            return self._json(licensing.shop())
         if path == "/api/ai/settings":  # AI tags (ai_tags.py): the way, the model, the masked key, the job
             return self._json(ai_tags.settings_view())
         if path == "/api/ai/preview":
@@ -1538,7 +1544,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/onthisday":
             lib = STATE.require_lib()
             return self._json(_cached(lib, "onthisday", self.path, lambda: on_this_day(lib, params)))
-        if path in ("/api/lucky", "/api/lucky/day", "/api/lucky/options"):  # I'm feeling lucky (lucky.py)
+        if path in ("/api/lucky", "/api/lucky/day", "/api/lucky/options"):  # Surprise me (lucky.py)
             from . import lucky
 
             lib = STATE.require_lib()
@@ -1670,6 +1676,10 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if path == "/api/licence/key":
                     return self._json(licensing.save_key(str(body.get("key") or "")))
+                if path == "/api/licence/ask":
+                    return self._json(licensing.ask_buyer(str(body.get("email") or ""), str(body.get("mine") or "")))
+                if path == "/api/licence/ask/cancel":
+                    return self._json(licensing.ask_cancel())
                 if path == "/api/licence/drive":
                     return self._json(licensing.keep_on_drive())
                 if path == "/api/licence/remove":

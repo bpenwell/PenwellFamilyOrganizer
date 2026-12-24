@@ -1,4 +1,4 @@
-/* lucky.js: "I'm feeling lucky" (full screen, photo first) and "A day from the past" on the search home.
+/* lucky.js: "Surprise me" (full screen, photo first) and "A day from the past" on the search home.
    Loaded after look.css so its own buttons keep their dark look. */
 .lucky { position: fixed; inset: 0; z-index: 48; background: #0c0a08; color: #f6efe3; outline: none; overflow: hidden;
 }

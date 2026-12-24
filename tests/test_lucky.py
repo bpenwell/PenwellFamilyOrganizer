@@ -1,4 +1,4 @@
-"""I'm feeling lucky (lucky.py, lucky.js): random picks, the words under them, the choices, A day from the past."""
+"""Surprise me (lucky.py, lucky.js): random picks, the words under them, the choices, A day from the past."""
 import datetime
 import json
 import os
@@ -114,7 +114,9 @@ else:
 
 
 def test_lucky_page(page):  # noqa: F811
-    page.click("header.top .lucky-btn")
+    btn = page.locator("header.top .lucky-btn")
+    assert "Surprise me" in btn.inner_text() and "random photo" in btn.get_attribute("title")
+    btn.click()
     page.wait_for_selector(".lucky .lk-img.on")
     page.wait_for_selector(".lucky .lk-date")
     first = page.get_attribute(".lucky .lk-img.on", "src")
@@ -132,7 +134,7 @@ def test_lucky_page(page):  # noqa: F811
     page.wait_for_selector(".lucky.playing")
     page.keyboard.press("p")
     page.wait_for_selector(".lucky:not(.playing)")
-    # details open the viewer on top; Escape there goes back to Lucky
+    # details open the viewer on top; Escape there goes back to Surprise me
     page.keyboard.press("i")
     page.wait_for_selector(".viewer")
     page.keyboard.press("Escape")
@@ -149,7 +151,7 @@ def test_lucky_page(page):  # noqa: F811
 
 def test_home_lucky_button_and_day(page):  # noqa: F811
     page.click("header.top .logo-btn")
-    page.wait_for_selector(".hero-lucky")
+    page.wait_for_selector(".hero-lucky:has-text('Surprise me')")
     page.wait_for_selector(".lk-dayhome .home-tile")
     assert "A day from the past" in page.inner_text(".lk-dayhome")
     page.click(".hero-lucky")

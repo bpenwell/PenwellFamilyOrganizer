@@ -25,6 +25,7 @@ def data(tmp_path, monkeypatch):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(licensing, "PUBLIC_KEY_HEX", "")
     monkeypatch.setattr(licensing, "SITE_URL", "")
+    monkeypatch.setattr(licensing, "_refreshing", False)  # another test's look at the website may still be under way
     from familyphotos import server as srv_mod
     monkeypatch.setattr(srv_mod.STATE, "lib", None)  # a drive another test left open could carry a key
     return tmp_path
@@ -112,6 +113,98 @@ def test_keys_on_sale_need_a_key(on_sale):
     assert licensing.allowed("/api/tags")
     assert paths.settings()["licence_key"].startswith("KS1.")
     assert licensing.remove_key()["level"] == "viewer"
+
+
+def test_work_the_app_starts_by_itself_needs_a_key_too(on_sale, drive, tmp_path):
+    """AI tag files are picked up when a drive opens and every few minutes, without a request the lock could see."""
+    from familyphotos import claude_tags
+    from familyphotos.catalog import Library
+
+    root = tmp_path / "photos"
+    lib = Library.create(str(root), str(root / "_PhotoLibrary"), "Test", "vol", "drive")
+    folder = root / "_PhotoLibrary" / "claude-tags"
+    folder.mkdir(exist_ok=True)
+    (folder / "one.json").write_text(json.dumps({"version": 1, "photos": []}))
+    waiting = lambda: not lib.conn().execute("SELECT COUNT(*) FROM imports").fetchone()[0]  # noqa: E731
+    out = claude_tags.refresh(lib)
+    assert "imported" not in out and "error" not in out and waiting() and not licensing.unlocked_for(lib)
+    # the key on that drive, or this computer's, lets it in
+    (root / "_PhotoLibrary" / licensing.DRIVE_FILE).write_text(json.dumps({"key": key()}))
+    lib.product_key = None
+    assert licensing.unlocked_for(lib) and claude_tags.refresh(lib)["imported"]["files"] == 1 and not waiting()
+    lib.product_key = ""
+    assert not licensing.unlocked_for(lib)
+    paths.save_settings({"licence_key": key()})
+    assert licensing.unlocked_for(lib)
+    lib.close()
+
+
+def test_settings_changed_by_hand_unlock_nothing(on_sale, monkeypatch):
+    monkeypatch.setenv("KINSHELF_SITE_URL", "https://site.invalid")
+    revoked = lambda url: {"revoked": [CLAIMS["id"]]}  # noqa: E731
+    p, pl, sig = key().split(".")
+    for made_up in ("KS1.unlocked", f"{p}.{pl}.{'A' * 86}", {"tier": "family"}, 1, site_licence.make_key("33" * 32, CLAIMS)):
+        paths.save_settings({"licence_key": made_up, "licence_override": "on", "unlocked": True, "level": "licensed"})
+        assert licensing.status()["level"] == "viewer" and not licensing.allowed("/api/tags"), made_up
+    # a refunded key can't be kept by saying the website was asked in the year 2100, or by breaking the list
+    for saved in ({"ids": [], "checked": 4102444800}, {"ids": 5, "checked": "never"}, [], "x", {"checked": True}):
+        paths.save_settings({"licence_key": key(), "licence_revoked": saved})
+        assert licensing.status()["level"] == "licensed"
+        assert licensing.refresh_revoked(fetch=revoked), saved
+        assert licensing.status()["level"] == "viewer", saved
+
+
+def test_prices_come_from_the_website(on_sale, monkeypatch):
+    from kinshelf_web.config import TIERS_FILE
+    monkeypatch.setattr(licensing, "_shop", {})
+    asked = []
+
+    def fetch(url):
+        asked.append(url)
+        return {"currency": "usd", **json.loads(TIERS_FILE.read_text("utf-8")), "sales_open": False}
+
+    monkeypatch.setenv("KINSHELF_SITE_URL", "https://site.invalid")
+    assert licensing.shop(lambda u: (_ for _ in ()).throw(OSError("offline"))) == {"open": None, "plans": []}
+    out = licensing.shop(fetch)
+    assert out["open"] is False and [p["id"] for p in out["plans"]] == ["personal", "family"]
+    assert all(p["price"].startswith("$") and not p["price"].endswith(".00") for p in out["plans"])
+    assert licensing.shop(fetch) == out and asked == ["https://site.invalid/api/tiers"]  # not asked again for an hour
+
+
+def test_the_buyers_email_unlocks_once_they_say_yes(on_sale, monkeypatch):
+    monkeypatch.setenv("KINSHELF_SITE_URL", "https://site.invalid")
+    monkeypatch.setattr(licensing, "_asking", None)
+    answer, sent = {"state": "waiting"}, []
+
+    def post(path, body):
+        sent.append((path, body))
+        return {"ask": "secret", "code": "47", "wait": 1800} if path.endswith("/ask") else answer
+
+    assert licensing.ask_status(post) == {"state": "none"} and not sent
+    out = licensing.ask_buyer(" ann@example.com ", "kid@example.com", post)
+    assert out["code"] == "47" and "ask" not in out  # the secret stays out of the page
+    assert sent[0][1] == {"email": "ann@example.com", "mine": "kid@example.com"}
+    assert licensing.ask_status(post)["state"] == "waiting" and licensing.status()["level"] == "viewer"
+    offline = lambda p, b: (_ for _ in ()).throw(ValueError("offline"))  # noqa: E731
+    assert licensing.ask_status(offline)["state"] == "waiting"
+    answer = {"state": "yes", "key": key()}
+    assert licensing.ask_status(post)["licence"]["level"] == "licensed" and licensing.allowed("/api/tags")
+    assert licensing.ask_status(post) == {"state": "none"}
+    # an answer with a made-up key unlocks nothing; no, and no answer in time, end it
+    licensing.remove_key()
+    licensing.ask_buyer("ann@example.com", "", post)
+    answer = {"state": "yes", "key": site_licence.make_key("33" * 32, CLAIMS)}
+    with pytest.raises(ValueError, match="doesn't work"):
+        licensing.ask_status(post)
+    assert licensing.status()["level"] == "viewer"
+    licensing.ask_buyer("ann@example.com", "", post)
+    answer = {"state": "no"}
+    assert licensing.ask_status(post)["state"] == "no" and licensing.ask_status(post)["state"] == "none"
+    licensing.ask_buyer("ann@example.com", "", post)
+    monkeypatch.setattr(licensing.time, "time", lambda now=licensing.time.time(): now + 3600)
+    assert licensing.ask_status(post)["state"] == "over"
+    with pytest.raises(ValueError, match="Type the email"):
+        licensing.ask_buyer(" ", "", post)
 
 
 def test_env_override(on_sale, monkeypatch):
@@ -410,8 +503,12 @@ def test_ui_viewer_buys_and_unlocks(page, monkeypatch):
     monkeypatch.setenv("KINSHELF_LICENCE_PUBLIC_KEY", PUBLIC)
     monkeypatch.setenv("KINSHELF_SITE_URL", "http://127.0.0.1:9")  # nothing there: offline
     page.reload()
-    page.click(".modal.licence-ask button:has-text('Not now')")  # asked once when the app opens
-    page.wait_for_selector(".viewer-note a[href$='/?ref=app#pricing']")
+    page.click(".modal.licence-ask button:has-text('Use the free version')")  # asked once when the app opens
+    page.click(".viewer-note button:has-text('See what a key adds')")
+    page.wait_for_selector(".unlock-page a[href$='/?ref=app#pricing']")  # offline: the page and the link, without prices
+    page.wait_for_selector(".unlock-chip:has-text('extra cop')")  # what the app found on this very drive
+    assert not page.locator(".unlock-plan").count()
+    page.evaluate("openTab('manage')")
     page.click(".place-card[data-place=events]")  # looks for mixed-up events by itself: that's not organizing
     page.wait_for_selector("button:has-text('Name it')")
     page.wait_for_timeout(500)
@@ -481,6 +578,82 @@ def test_ui_asks_for_the_key_once(page, monkeypatch, tmp_path):
     assert not dlg.count() and not page.errors
 
 
+def test_ui_key_or_free_version(page, monkeypatch):
+    """Once keys are needed the app asks for one or the free version each time it opens, whatever was pressed before
+    keys were needed, and the top bar says it's the free version until there's a key."""
+    monkeypatch.setenv("KINSHELF_LICENCE_PUBLIC_KEY", PUBLIC)
+    monkeypatch.setenv("KINSHELF_SITE_URL", "http://127.0.0.1:9")
+    page.evaluate("PREF.set('keyAsk.' + S.lib.id, true)")  # "Don't ask again" from an earlier version
+    dlg, badge = page.locator(".modal.licence-choice"), page.locator(".free-badge")
+    for _ in range(2):
+        page.reload()
+        dlg.wait_for()
+        assert not dlg.locator("button:has-text('ask again'), button:has-text('Not now')").count()
+        page.mouse.click(5, 400)  # a stray click beside it is no answer
+        assert dlg.count()
+        dlg.locator("button:has-text('Use the free version')").click()
+        dlg.wait_for(state="detached")
+        assert badge.is_visible()
+    page.reload()
+    dlg.locator("summary:has-text('Paste the key instead')").click()
+    dlg.locator("textarea").fill(site_licence.make_key("33" * 32, CLAIMS))
+    dlg.get_by_role("button", name="Save key", exact=True).click()
+    dlg.locator(".licence-says:has-text('This key doesn')").wait_for()
+    assert licensing.status()["level"] == "viewer"
+    dlg.locator("textarea").fill(key())
+    dlg.get_by_role("button", name="Save key", exact=True).click()
+    dlg.wait_for(state="detached")
+    badge.wait_for(state="hidden")
+    page.reload()
+    page.wait_for_function("LIC.status && LIC.status.level === 'licensed'")
+    page.wait_for_timeout(500)
+    assert not dlg.count() and not badge.is_visible() and not page.errors
+
+
+def test_ui_unlock_with_the_buyers_email(page, monkeypatch, tmp_path):
+    """The whole way against the real website code: a relative asks, the buyer approves on the keys page, the app unlocks."""
+    from kinshelf_web.app import App, Request
+    from kinshelf_web.config import TIERS_FILE, Settings, load_tiers
+    opened = tmp_path / "tiers.json"
+    opened.write_text(json.dumps({**json.loads(TIERS_FILE.read_text("utf-8")), "sales_open": True}), "utf-8")
+    site = App(Settings(licence_key=PRIVATE, tiers=load_tiers(opened)))
+
+    def post(path, body, token=""):
+        status, _, out = site.handle(Request("POST", path, {}, {"Authorization": "Bearer " + token}, json.dumps(body).encode()))
+        out = json.loads(out)
+        if status != 200:
+            raise ValueError(out["error"])
+        return out
+
+    order = post("/api/checkout", {"tier": "family", "email": "ann@example.com"})["session"]
+    post("/api/mock/complete", {"session": order})
+    monkeypatch.setenv("KINSHELF_LICENCE_PUBLIC_KEY", PUBLIC)
+    monkeypatch.setenv("KINSHELF_SITE_URL", "http://127.0.0.1:9")
+    monkeypatch.setattr(licensing, "_site_post", post)
+    monkeypatch.setattr(licensing, "_asking", None)
+    page.reload()
+    dlg = page.locator(".modal.licence-choice")
+    dlg.locator(".uw-buyer").fill("ann@gmial.com")
+    dlg.locator("button:has-text('Ask to unlock')").click()
+    dlg.locator(".licence-says:has-text('Did you mean ann@gmail.com')").wait_for()
+    dlg.locator(".uw-buyer").fill("ann@example.com")
+    dlg.locator(".uw-relative").check()
+    dlg.locator(".uw-mine").fill("kid@example.com")
+    dlg.locator("button:has-text('Ask to unlock')").click()
+    code = dlg.locator(".uw-code b").inner_text()
+    mail = site.mail.sent[-1]
+    assert mail["to"] == "ann@example.com" and code in mail["subject"] and "kid@example.com" in mail["text"]
+    assert licensing.status()["level"] == "viewer"
+    page.reload()  # opened again while waiting: it carries on
+    dlg.locator(f".uw-code b:has-text('{code}')").wait_for()
+    token = post("/api/session", {"link": mail["text"].split("#link=")[1].split()[0]})["token"]
+    post("/api/unlock/answer", {"yes": True, "code": code}, token)
+    dlg.wait_for(state="detached", timeout=15000)
+    st = licensing.status()
+    assert st["level"] == "licensed" and st["key"]["email"] == "kid@example.com" and st["key"]["by"] == "ann@example.com"
+    assert not page.errors
+
+
 def test_ui_the_locked_app_keeps_what_was_typed(page, monkeypatch):
     """Saying no to the key question loses nothing: a name on a group of faces, a name on a face in the photo, a birth
     date and a story are all still there, and go through once a key is pasted."""
@@ -494,7 +667,7 @@ def test_ui_the_locked_app_keeps_what_was_typed(page, monkeypatch):
     monkeypatch.setenv("KINSHELF_LICENCE_PUBLIC_KEY", PUBLIC)
     monkeypatch.setenv("KINSHELF_SITE_URL", "http://127.0.0.1:9")
     page.reload()
-    page.click(".modal.licence-ask button:has-text('Not now')")
+    page.click(".modal.licence-ask button:has-text('Use the free version')")
     dlg = page.locator(".modal.licence-needed")
 
     def not_now():
@@ -614,7 +787,7 @@ def test_ui_the_free_viewer_names_three_people(page, monkeypatch):
     run_faces(lib)
     monkeypatch.setenv("KINSHELF_LICENCE_PUBLIC_KEY", PUBLIC)
     page.reload()
-    page.click(".modal.licence-ask button:has-text('Not now')")
+    page.click(".modal.licence-ask button:has-text('Use the free version')")
     page.evaluate("openTab('people')")
     page.wait_for_selector(".free-names:has-text('name 3 people without a key')")
     group = page.locator(".facegroup").first

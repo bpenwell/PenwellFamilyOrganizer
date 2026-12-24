@@ -584,10 +584,13 @@ def refresh(lib: Library, import_first: bool = True) -> dict:
     Runs at app start, when a library opens, after a scan, after an import and every few
     minutes while the app is open. The tagging job owns the work list once it exists, so this
     never overwrites it; only the "Generate full tagging list" button does. Never raises.
+    AI tags need a product key, so without one finished files wait in their folder until there is one.
     """
+    from . import licensing
+
     out: dict = {}
     try:
-        if import_first:
+        if import_first and licensing.unlocked_for(lib):
             out["imported"] = import_pending(lib)
         if not os.path.isfile(work_list_path(lib)):
             out["worklist"] = write_work_list(lib)

@@ -2,6 +2,7 @@
 // Shows your licence keys and, for the buyer, sends and takes back family keys. No passwords anywhere.
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let asking = null;   // a request to unlock a drive, waiting for an answer
 let token = sessionStorage.getItem("handdowndrive-token");
 
 function show(id) { ["ask", "acct"].forEach((p) => $("#" + p).classList.toggle("hidden", p !== id)); }
@@ -54,6 +55,18 @@ function render(a) {
   $("#ac-who").textContent = owner
     ? `For ${a.email}.${a.plan ? ` Each key works on ${a.plan.pcs} of your computers.` : ""}`
     : `For ${a.email}. ${a.plan ? a.plan.owner + " sent you this key." : ""}`;
+  asking = a.asking || null;
+  $("#ac-asking").classList.toggle("hidden", !asking);
+  if (asking) {
+    const me = asking.who === a.email, left = (a.invites_allowed || 0) - (a.members || []).length;
+    $("#as-title").textContent = me ? "Unlock your drive?" : `Unlock Hand-Down Drive for ${asking.who}?`;
+    $("#as-text").textContent = `The app shows the number ${asking.code}. Approve only if you see it, or the person asking tells you the same number. `
+      + (me ? "Your own key goes to that drive." : asking.seat ? "They already have a key from you, so this uses no new one."
+        : left > 0 ? `This gives them one of your ${left} remaining family keys.`
+          : a.invites_allowed ? "All your family keys are in use. Take one back below first."
+            : "Your plan has no key to give. They can still look through their copy of the drive free.");
+    $("#as-yes").disabled = !me && !asking.seat && left <= 0;
+  }
   const keys = a.keys.filter((k) => !k.revoked);
   $("#ac-presale").classList.toggle("hidden", !a.presale || !keys.length);
   $("#ac-how").classList.toggle("hidden", !keys.length);
@@ -102,6 +115,19 @@ document.addEventListener("click", async (e) => {
     catch (err) { say($("#iv-msg"), err.message, "bad"); }
   }
 });
+
+let answered = false;
+async function answer(yes) {
+  if (answered || !asking) return;
+  answered = true; say($("#as-msg"), yes ? "Unlocking…" : "Saving…");
+  try {
+    render(await api("unlock/answer", { yes, code: asking.code }));
+    say($("#as-msg"), yes ? "Approved. The app unlocks by itself in a few seconds." : "OK, nothing was unlocked.", "good");
+  } catch (err) { say($("#as-msg"), err.message, "bad"); }
+  answered = false;
+}
+$("#as-yes").addEventListener("click", () => answer(true));
+$("#as-no").addEventListener("click", () => answer(false));
 
 $("#invite").addEventListener("submit", async (e) => {
   e.preventDefault();

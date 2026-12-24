@@ -204,9 +204,9 @@ def test_the_photos_land_as_prints_while_they_come_in(page, tmp_path):  # noqa: 
     page.wait_for_function("document.querySelectorAll('.ph-print').length === 5", timeout=8000)
     page.emulate_media(reduced_motion="reduce")
     assert page.evaluate("getComputedStyle(document.querySelector('.ph-print')).animationName") == "none"
-    # a small window has room for the whole header: the bottom bar shows the progress there
+    # the bottom bar is the only place besides the page that shows the progress, and a small window fits the whole header
     page.set_viewport_size({"width": 900, "height": 800})
-    assert not page.is_visible("#jobs-pill") and page.is_visible("#workbar.on")
+    assert page.is_visible("#workbar.on")
     assert page.evaluate("(() => { const e = document.querySelector('header.top'); return e.scrollWidth <= e.clientWidth; })()")
     assert not page.errors, page.errors
 

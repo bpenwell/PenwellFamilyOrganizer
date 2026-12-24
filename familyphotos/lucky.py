@@ -1,4 +1,4 @@
-"""I'm feeling lucky: one photo from anywhere in the library, picked at random, with a few words about it.
+"""Surprise me (first called "I'm feeling lucky"): one photo from anywhere in the library, picked at random, with a few words about it.
 
 Also "A day from the past" (one random day with its photos) for the search home page. Read-only: nothing here
 changes the catalog. Only live photos with a preview are picked (never archived, missing, documents or videos),
@@ -21,7 +21,7 @@ FIELDS = "p.id, p.thumb, p.filename, p.taken_at, p.kind, p.width, p.height, p.da
 
 
 def _filters(params: dict) -> tuple[list[str], list]:
-    """WHERE parts for the choices on the Lucky page: who is in it, which decade, favorites only."""
+    """WHERE parts for the choices on the Surprise me page: who is in it, which decade, favorites only."""
     where, args = [LIVE], []
     who = (params.get("who") or "").strip()
     if who:
@@ -103,7 +103,7 @@ def _years_ago(taken_at: str | None, today: _dt.date) -> int | None:
 
 
 def about(lib: Library, row, today: _dt.date | None = None) -> dict:
-    """The words under a lucky photo: when, how long ago, who (with ages), where, which event, and how many
+    """The words under a surprise photo: when, how long ago, who (with ages), where, which event, and how many
     more photos there are from that day."""
     today = today or _dt.date.today()
     c = lib.conn()
@@ -143,7 +143,7 @@ def about(lib: Library, row, today: _dt.date | None = None) -> dict:
 
 
 def pick(lib: Library, params: dict) -> dict:
-    """One random photo for the Lucky page. params: who (a person's name), decade ("1990"), fav (favorites only),
+    """One random photo for the Surprise me page. params: who (a person's name), decade ("1990"), fav (favorites only),
     skip (ids shown lately, so the same photo doesn't come straight back)."""
     c = lib.conn()
     skip = [int(x) for x in str(params.get("skip") or "").split(",") if x.strip().isdigit()][-MAX_SKIP:]
@@ -161,7 +161,7 @@ def pick(lib: Library, params: dict) -> dict:
 
 
 def options(lib: Library) -> dict:
-    """What the Lucky page can narrow to: people with a few photos, decades with sure dates, favorites."""
+    """What the Surprise me page can narrow to: people with a few photos, decades with sure dates, favorites."""
     c = lib.conn()
     people = [dict(r) for r in c.execute(
         f"SELECT t.name, COUNT(DISTINCT pt.photo_id) AS n FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
@@ -179,7 +179,7 @@ def day(lib: Library, params: dict, today: _dt.date | None = None) -> dict:
     today = today or _dt.date.today()
     c = lib.conn()
     asked = str(params.get("date") or "")
-    if asked:  # one given day, all of it (the Lucky page's "The whole day")
+    if asked:  # one given day, all of it (the Surprise me page's "The whole day")
         if not re.fullmatch(r"\d{4}-\d\d-\d\d", asked):
             raise ValueError("date must look like YYYY-MM-DD")
         nxt = (_dt.date.fromisoformat(asked) + _dt.timedelta(days=1)).isoformat()

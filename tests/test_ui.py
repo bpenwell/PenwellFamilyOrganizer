@@ -313,10 +313,10 @@ def test_background_work_pause_and_limit(page):
     t = threading.Thread(target=work, daemon=True)
     t.start()
     try:
-        page.evaluate("jobsPill()")
-        page.wait_for_selector("#jobs-pill:not([hidden])")
-        assert "Test task" in page.inner_text("#jobs-pill")
-        page.click("#jobs-pill")
+        page.evaluate("watchJobs()")
+        page.wait_for_selector("#workbar.on .wb-text:has-text('Test task')")
+        assert "Test task" not in page.inner_text("header.top")  # only the bottom bar says it
+        page.click("#workbar .wb-more")
         row = page.locator(".modal .job", has_text="Test task")
         row.locator("button", has_text="Pause").click()
         page.wait_for_function("() => document.querySelector('.modal .job.paused')")

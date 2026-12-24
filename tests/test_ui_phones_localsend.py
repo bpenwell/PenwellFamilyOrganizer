@@ -110,3 +110,24 @@ def test_a_stopped_transfer_says_how_to_go_on_in_the_app(pair, tmp_path):  # noq
     page.wait_for_selector(".ph-phone-stopped:has-text('in LocalSend again')", timeout=8000)
     assert "1 of 3 saved" in page.inner_text(".ph-phone-stopped")
     _until(lambda: rx.added == 1)
+
+
+def test_while_photos_come_in_it_says_to_keep_localsend_open_and_stay_on_the_wifi(pair, tmp_path):  # noqa: F811
+    page, _, rx = pair  # noqa: F811
+    app = App(rx)
+    _, got = app.prepare(_photos(tmp_path, 3))
+    assert app.upload(got, "id0")[0] == 200
+    page.wait_for_selector(".ph-stay:visible", timeout=8000)
+    _shot(page, "pc-localsend-sending")
+    said = page.inner_text(".ph-focus-foot")
+    at = [said.index(s) for s in ("Please keep the LocalSend app open", "off the Wi-Fi", "You can continue using Hand-Down Drive")]
+    assert at == sorted(at)
+    for fid in ("id1", "id2"):
+        assert app.upload(got, fid)[0] == 200
+    page.wait_for_selector(".ph-finale", timeout=20000)
+    assert not page.is_visible(".ph-stay")
+    # a phone that sends from its browser doesn't have LocalSend to keep open
+    rx.phone_state({"session": "web", "phase": "sending", "total": 9, "sent": 1, "bytes_total": 900, "bytes_sent": 100}, "iPhone")
+    page.wait_for_selector(".ph-stay:visible", timeout=8000)
+    assert "Wi-Fi" in page.inner_text(".ph-stay") and "LocalSend" not in page.inner_text(".ph-stay")
+    assert not page.errors, page.errors

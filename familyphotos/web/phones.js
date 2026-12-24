@@ -269,10 +269,10 @@ function phProgress(el, box) {
   const setStep = (at) => phUpdate(steps, phStepper(PH_CARD_FLOW, at + 1));
   setStep(0);
   phUpdate(bar, phBar(null));
-  jobsPill();  // the bottom bar picks it up now, not at its next look
+  watchJobs();  // the bottom bar picks it up now, not at its next look
   const card = h('div', { class: 'ph-progress' }, title, bar, line, sub,
     h('div', { class: 'row ph-card-row' }, pause, stop),
-    h('p', { class: 'small muted ph-card-note' }, 'Leave the card in. You can use the rest of Hand-Down Drive meanwhile.'));
+    h('p', { class: 'small muted ph-card-note' }, 'Leave the card in. You can continue using Hand-Down Drive while this happens in the background.'));
   put(el, h('div', { class: 'ph-steps-top' }, steps), card);
   const say = (e, text) => { if (e.textContent !== text) e.textContent = text; };
   let paused = false;
@@ -429,7 +429,7 @@ function phFinale(host, box, r) {
   el.querySelector('.ph-adding').hidden = !r.adding;
   if (!r.adding && !el.phReady) {
     el.phReady = true;
-    jobsPill();  // the bottom bar lets go of the import now, not at its next look
+    watchJobs();  // the bottom bar lets go of the import now, not at its next look
     if (S.lib && S.lib.stats) refreshLib().catch(() => {});
     phFan(el, r);
   }
@@ -670,7 +670,7 @@ function phHow(ui, w, done) {
   const list = [
     ['Put the phone on the same Wi-Fi as this computer', name ? [': ', h('b', { class: 'ph-ssid' }, `📶 ${name}`)] : '.',
       wired ? infoTip('This computer is on a network cable, so use the Wi-Fi from the same router.', 'Which Wi-Fi?') : null],
-    app ? ['Point the phone\'s camera at the code and get the free ', b('LocalSend'), ' app, made by other people. ', h('span', { class: 'muted' }, 'First time only.')]
+    app ? ['Point the phone\'s camera at the code, then open ', b('LocalSend'), ' on the phone. ', h('span', { class: 'muted' }, 'It\'s a free phone app made by other people. Not on the phone yet? The code leads you to it.')]
       : ['Point the phone\'s camera at the code and open the page.'],
     app ? ['In LocalSend, tap ', b('Send'), ' › ', b('Media'), ' and pick your photos. Then tap ', b('Hand-Down Drive'), ' under Nearby devices.']
       : ['On that page, pick your photos. Keep it open until it says Done.'],
@@ -774,9 +774,12 @@ async function phWifi(ui, body, box, info) {
     toast('Import cancelled. Nothing was copied.');
     again();
   } }, 'Cancel');
-  const roam = h('p', { class: 'small muted ph-roam' }, 'You can use the rest of Hand-Down Drive meanwhile.');
+  const keepApp = h('div', {}, 'Please keep the LocalSend app open while import is in progress.');
+  const keep = h('div', { class: 'ph-warn ph-stay', hidden: true }, keepApp,
+    h('div', {}, 'Don\'t take your phone or this computer off the Wi-Fi during the transfer.'));
+  const roam = h('p', { class: 'small muted ph-roam' }, 'You can continue using Hand-Down Drive while this happens in the background.');
   const aloud = h('div', { class: 'ph-say', role: 'status' });  // the steps without a big title of their own, for screen readers
-  const foot = h('div', { class: 'ph-focus-foot', hidden: true }, roam, cancel, aloud);
+  const foot = h('div', { class: 'ph-focus-foot', hidden: true }, keep, roam, cancel, aloud);
   const askBox = h('div', { class: 'ph-ask-box', role: 'alert' });
   let letIn = 0;  // Let it in was just pressed: the photos start a moment later, and the code doesn't flash by meanwhile
   // a phone waits in LocalSend for a yes; redrawn only when the question changes
@@ -867,14 +870,17 @@ async function phWifi(ui, body, box, info) {
     const asking = drawAsk(w, focus);
     // another step: the bottom bar follows now, not at its next look
     const step = JSON.stringify([asking, adding, over, going.map((p) => [p.session, p.phase])]);
-    if (el.dataset.step !== step) { if (el.dataset.step) jobsPill(); el.dataset.step = step; }
+    if (el.dataset.step !== step) { if (el.dataset.step) watchJobs(); el.dataset.step = step; }
     const sending = going.filter((p) => p.phase === 'sending');
     prints.phShow(w, sending.length > 0 || adding, sending.reduce((n, p) => n + p.batch_total, 0));
     ui.setup.hidden = focus || asking;
     ui.steps.hidden = over;  // the finish screen has them, all ticked
     foot.hidden = !focus || over;
     cancel.hidden = !going.length;  // once everything has arrived there's nothing left to cancel
-    roam.hidden = !adding && !going.some((p) => PH_BUSY.includes(p.phase));
+    const busyPhones = going.filter((p) => PH_BUSY.includes(p.phase));
+    keep.hidden = !busyPhones.length;  // everything has arrived: the phone isn't needed any more
+    keepApp.hidden = !busyPhones.some((p) => p.session.startsWith('localsend-'));  // not when it sends from its browser
+    roam.hidden = !adding && !busyPhones.length;
     const tell = going.map((p) => { const who = p.device || 'The phone'; return p.stale ? `${who} went quiet` : { sending: `Receiving photos from ${who}`, held: `${who} is waiting for an answer`, stopped: `${who} stopped`, picker_failed: `${who} couldn't hand over the photos` }[p.phase]; }).filter(Boolean).join('. ');
     if (aloud.textContent !== tell) aloud.textContent = tell;
     if (over) { phFinale(flow, box, phWifiResult(w)); return true; }
@@ -896,7 +902,7 @@ async function phWifi(ui, body, box, info) {
   const poll = async () => {
     if (seq !== PH.seq) return;
     // left the page: the import goes on by itself, and turns off when the phone is done (WifiReceiver._watch)
-    if (!el.isConnected) { jobsPill(); return; }
+    if (!el.isConnected) { watchJobs(); return; }
     const w = await api('/api/phones/wifi').catch(() => null);
     if (seq !== PH.seq || !el.isConnected) return;
     if (w && !draw(w)) return;

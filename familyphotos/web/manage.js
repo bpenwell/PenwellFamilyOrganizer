@@ -33,7 +33,7 @@ function infoTip(text, label = 'What is this?') {
 }
 
 const toolByKey = (k) => TOOLS.find((t) => t.key === k);
-const openToolStep = (k) => () => { S.view = 'manage'; S.tool = k; renderView(); jobsPill(); };
+const openToolStep = (k) => () => { S.view = 'manage'; S.tool = k; renderView(); watchJobs(); };
 
 // The review steps, in the order a family usually goes through them: answer the AI's questions and name
 // people first (they make search better), then clear what's not worth keeping, then the file chores.

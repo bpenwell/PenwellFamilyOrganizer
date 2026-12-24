@@ -22,7 +22,7 @@
 
   const needsKey = () => (typeof LIC !== 'undefined' && LIC.status && !LIC.status.unlocked ? ' This part needs a key.' : '');
   const HOWTOS = [
-    ['Bring in photos from my phone', () => 'Open your photo drive here and press Import from phone at the top. Point the phone\'s camera at the code and get LocalSend, a free app made by other people. '
+    ['Bring in photos from my phone', () => 'Open your photo drive here and press Import from phone at the top. Point the phone\'s camera at the code, then open LocalSend on the phone. It\'s a free phone app made by other people, and the code leads you to it if the phone doesn\'t have it yet. '
       + 'Pick your photos in it, last month\'s to start with, and send them to Hand-Down Drive. The phone and this computer need to be on the same Wi-Fi. '
       + `Nothing is deleted from the phone.${needsKey()}`],
     ['Make room on my phone', () => clearPhone()],

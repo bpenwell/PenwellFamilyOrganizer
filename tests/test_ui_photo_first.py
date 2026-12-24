@@ -1,4 +1,4 @@
-"""Photos while the scan works, what comes after the last AI suggestion, and the ⓘ notes on the Lucky pages."""
+"""Photos while the scan works, what comes after the last AI suggestion, and the ⓘ notes on the Surprise me page."""
 import json
 import os
 
@@ -89,4 +89,5 @@ def test_lucky_notes_open_on_hover(page):  # noqa: F811
     page.wait_for_selector(".lucky .lk-img.on")
     page.hover(".lucky .info-tip")
     assert page.evaluate("getComputedStyle(document.querySelector('.lucky .info-tip'), '::after').display") == "block"
+    assert "random photo" in page.get_attribute(".lucky .info-tip", "data-tip")
     assert not page.errors

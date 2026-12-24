@@ -25,4 +25,5 @@ THIRD-PARTY-NOTICES.txt
 # the home page's demo of the app: drawn sample pictures, no family photos
 !website/site/demo.jpg
 !website/site/demo.mp4
+!website/site/assets/phone-import.mp4
 !website/site/assets/*.jpg

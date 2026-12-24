@@ -206,7 +206,7 @@ def test_the_app_comes_first_with_the_right_store(page, opened, agent, stores): 
     assert [a.get_attribute("href") for a in links.all()] == stores
     assert ph.locator("#ls-get").get_attribute("href") == stores[0]
     if len(stores) == 1:
-        assert links.first.inner_text() == "Get LocalSend"
+        assert links.first.inner_text() == "No, get LocalSend"
     assert ph.locator("#ls-card h1").count() == 1 and ph.locator("#ls-card .how li").count() == 3
     card = text(ph, "#ls-card")
     for words in ("local network", "Media", "Hand-Down Drive", "Connected to the computer", "Full-size originals"):
@@ -282,3 +282,26 @@ def test_the_page_notices_the_app(rx, opened):
     shot(ph, "app-known")
     ph.click("#ls-again")
     assert ph.is_visible("#ls-get") and ph.locator(".checks li.ok").count() == 2
+
+
+def test_someone_who_has_the_app_says_so_and_isnt_sent_to_the_store(rx, opened):
+    """LocalSend can't answer while it's closed, so the page asks instead of telling everyone to get it."""
+    ph = opened()
+    assert text(ph, "#ls-ask") == "Is LocalSend on this phone already?"
+    shot(ph, "app-question")
+    ph.click("#ls-have")
+    assert text(ph, "#ls-title") == "Open LocalSend" and not ph.is_visible("#ls-stores")
+    assert ph.locator(".checks li.ok").count() == 2  # not ticked on a promise: LocalSend hasn't answered
+    shot(ph, "app-have-it")
+    ph.evaluate("""() => { const see = (v) => { Object.defineProperty(document, 'hidden', { value: v, configurable: true });
+        document.dispatchEvent(new Event('visibilitychange')); }; see(true); see(false); }""")
+    ph.wait_for_selector("#ls-note:text('Local Network')")  # opened it, came back, and it still wasn't seen
+    ph.reload()
+    assert not ph.is_visible("#ls-stores")  # asked once
+    ph.click("#ls-again")
+    assert ph.is_visible("#ls-have") and ph.is_visible("#ls-get") and text(ph, "#ls-title") == "Send your photos home"
+    ph.click("#ls-have")
+    app = App(rx)
+    app.post("register", app.info)
+    ph.wait_for_selector("#ls-title:text('LocalSend is ready')")
+    assert not ph.is_visible("#ls-again") and ph.locator(".checks li.ok").count() == 3
