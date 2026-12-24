@@ -152,7 +152,7 @@ function cloneConfirm(info, reload) {
 
 async function cloneStart(btn, volume_id, include_archive, extras) {
   const st = await busy(btn, 'Starting…', () => guard(() => api('/api/clone/start', { volume_id, include_archive, extras, confirm: true })));
-  if (st && typeof jobsPill === 'function') jobsPill();
+  if (st && typeof watchJobs === 'function') watchJobs();
   return st;
 }
 
@@ -181,7 +181,7 @@ function cloneProgress(job, reload) {
     const r = await api('/api/clone').catch(() => null);
     const st = r && r.job;
     if (st && CLONE_ACTIVE.includes(st.state)) { show(st); setTimeout(tick, 800); return; }
-    if (typeof jobsPill === 'function') jobsPill();
+    if (typeof watchJobs === 'function') watchJobs();
     if (st) toast(st.state === 'done' && !st.missing ? `The copy on ${st.label || st.target} is ready to hand down.` : st.detail || 'The copy stopped.', st.error_id ? { errorId: st.error_id } : undefined);
     reload();
   };

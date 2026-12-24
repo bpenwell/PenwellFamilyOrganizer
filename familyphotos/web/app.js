@@ -820,32 +820,24 @@ async function jobsPanel(box) {
   return box;
 }
 
-// the small "working" note in the header; opens the same panel
-let jobsPillTimer = null;
-async function jobsPill() {
-  clearTimeout(jobsPillTimer);
-  const el = $('#jobs-pill');
-  if (!el) return;
+// keeps the bottom bar up to date with the running jobs
+let jobsTimer = null;
+async function watchJobs() {
+  clearTimeout(jobsTimer);
+  if (!$('header.top')) return;  // no library open
   const st = await api('/api/jobs').catch(() => null);
-  if (!st) { jobsPillTimer = setTimeout(jobsPill, 5000); return; }  // no answer: keep what's shown, ask again
+  if (!st) { jobsTimer = setTimeout(watchJobs, 5000); return; }  // no answer: keep what's shown, ask again
   const live = st.jobs.filter((j) => ['working', 'paused', 'waiting', 'stopping'].includes(j.state) && (j.total || j.note));
-  el.hidden = !live.length;
   if (live.length) {
     const paused = live.every((j) => j.state === 'paused');
     // an import from a phone comes first: someone is holding that phone
     const main = live.find((j) => PHONE_JOBS.includes(j.key)) || live.find((j) => j.state === 'working') || live[0];
-    const pct = main.total ? Math.round((main.done / main.total) * 100) : null;
-    // the label shortens when the header is narrow; the percent always shows
-    if (paused) el.textContent = '⏸ Paused';
-    else put(el, h('span', { class: 'jp-label' }, live.length === 1 ? main.label : `${live.length} tasks`), pct != null ? h('span', {}, `\u00a0· ${pct}%`) : null);
-    el.title = live.map((j) => `${j.label}: ${JOB_STATE[j.state] || jobCounts(j)} ${j.state === 'working' ? fmtEta(j.eta_seconds) : ''}`).join('\n');
-    el.classList.toggle('paused', paused);
     WORK.job = { label: main.label, done: main.done, total: main.total, eta_seconds: main.state === 'working' ? main.eta_seconds : null, state: paused || (PHONE_JOBS.includes(main.key) && main.state === 'paused') ? 'paused' : main.state, count: live.length,
       phone: PHONE_JOBS.includes(main.key), note: main.note };
   } else WORK.job = null;
   if (typeof window.phonesWatch === 'function') window.phonesWatch(live);
   renderWorkbar();
-  jobsPillTimer = setTimeout(jobsPill, live.length ? 1500 : 5000);
+  jobsTimer = setTimeout(watchJobs, live.length ? 1500 : 5000);
 }
 function openJobs() {
   const box = h('div', { class: 'jobs' });
@@ -884,7 +876,7 @@ async function transcribePanel(box) {
       s.done >= s.videos && s.videos ? h('div', { class: 'small' }, 'Every video has been transcribed. New videos are picked up when you press Check new videos.') : null,
       h('button', { class: 'primary', onclick: async (e) => {
         const r = await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/transcribe/start', {})));
-        if (r) { if (r.imported) toast(`Brought in ${plural(r.imported, 'finished tape')} from the earlier transcription.`); again(); jobsPill(); }
+        if (r) { if (r.imported) toast(`Brought in ${plural(r.imported, 'finished tape')} from the earlier transcription.`); again(); watchJobs(); }
       } }, s.done >= s.videos && s.videos ? 'Check new videos' : label));
   } else action = jobRow(job, again);
   put(box, intro, facts, action);
@@ -1028,13 +1020,12 @@ function showLibrary() {
       h('span', { class: 'spacer' }),
       typeof window.luckyButton === 'function' ? window.luckyButton() : null,
       h('button', { class: 'phones-btn', 'data-phones': '1', title: 'Copy new photos from a phone or memory card', 'aria-label': 'Import from phone', onclick: () => typeof window.openPhones === 'function' && window.openPhones() }, '📱 Import', h('span', { class: 'ph-btn-long' }, ' from phone')),
-      h('button', { id: 'jobs-pill', class: 'jobs-pill', hidden: true, onclick: openJobs, 'aria-label': 'Activity: what Hand-Down Drive is working on' }),
       themeSwitch(),
       h('button', { class: 'icon', title: 'Help and keyboard shortcuts (?)', 'aria-label': 'Help and keyboard shortcuts', onclick: () => typeof shortcutsHelp === 'function' && shortcutsHelp() }, '?')),
     h('div', { id: 'view' }));
   applyTheme();
   renderView();
-  jobsPill();  // the bottom bar follows running jobs from the start, not only after a tab is pressed
+  watchJobs();  // the bottom bar follows running jobs from the start, not only after a tab is pressed
   if (typeof window.askForKey === 'function') window.askForKey();
 }
 
@@ -1048,7 +1039,7 @@ function openTab(k) {
   }
   S.view = k;
   renderView();
-  jobsPill();
+  watchJobs();
 }
 
 function renderView() {
