@@ -226,7 +226,7 @@ def test_every_tool_is_in_one_box_and_opens(page):
         settle(page)
         assert f"tool={tool}" in page.url, tool
         page.wait_for_selector(".manage-tool h2, .manage-tool .guide-title")
-        assert page.locator(".tool-body").inner_text().strip(), tool
+        page.wait_for_function("document.querySelector('.tool-body').innerText.trim() !== ''")  # some pages ask the drive first
         page.click("#tabs button[data-tab=manage]")
         page.wait_for_selector(".box-card")
         assert "tool=" not in page.url
