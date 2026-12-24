@@ -13,6 +13,7 @@ function videoRoute(p) {
   if (VID.order !== 'desc') p.set('order', VID.order);
 }
 function videoApplyRoute(p) {
+  VID.takenOff = null;
   VID.q = p.get('q') || '';
   VID.year = p.get('year') || null;
   VID.tape = p.get('tape') || null;
@@ -32,12 +33,26 @@ function videoQuery(extra = {}) {
 
 // typing in the header box while on this tab
 function videoSearch(text) {
-  VID.q = text.trim();
+  const q = text.trim();
+  if (q !== VID.q) {
+    // new words start a fresh search, as on the Photos tab (setWords in app.js)
+    const off = takenOff(VID.takenOff, videoFilters(), { year: VID.year, tape: VID.tape, tag: VID.tag });
+    clearVideoFilters();
+    VID.takenOff = off;
+    VID.q = q;
+  }
   renderView();
 }
+function clearVideoFilters() { VID.year = null; VID.tape = null; VID.tag = null; VID.takenOff = null; }
+// every filter that is on, as [label, its name in VID]
+const videoFilters = () => [
+  VID.year ? [`Year ${VID.year}`, 'year'] : null,
+  VID.tape != null ? [`Tape ${VID.tape}`, 'tape'] : null,
+  VID.tag ? [VID.tagName[String(VID.tag)] || 'Person', 'tag'] : null].filter(Boolean);
 // "12 videos match too" on the Photos tab: the same search here
 function openVideosFor(q, year) {
-  VID.q = q || ''; VID.year = year || null; VID.tape = null; VID.tag = null;
+  clearVideoFilters();
+  VID.q = q || ''; VID.year = year || null;
   openTab('videos');
 }
 
@@ -84,6 +99,7 @@ async function loadVideos(reset) {
 }
 
 function setVid(k, val) {
+  VID.takenOff = null;
   VID[k] = VID[k] != null && String(VID[k]) === String(val) ? null : val;
   renderView();
 }
@@ -112,17 +128,17 @@ function videoChips(r) {
   const box = $('#vchips');
   if (!box) return;
   put(box);
+  if (VID.takenOff) add(box, takenOffNote(VID.takenOff, () => { Object.assign(VID, VID.takenOff.saved, { takenOff: null }); renderView(); }));
   for (const c of r.chips) {
     const kind = c.type === 'tag' ? c.group : c.type === 'years' || c.type === 'birthday' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' ? 'look' : c.type === 'tape' ? 'tape' : c.type === 'exact' ? 'exactly' : 'words';
     add(box, h('span', { class: 'chip', title: c.type === 'tag' ? `Tagged ${c.label}, or "${c.phrase}" was said` : null }, h('b', {}, kind), c.label));
   }
-  const filterChip = (label, k) => add(box, h('span', { class: 'chip' }, h('b', {}, 'filter'), label,
-    h('button', { 'aria-label': 'Remove filter', onclick: () => { VID[k] = null; renderView(); } }, '×')));
-  if (VID.year) filterChip(`Year ${VID.year}`, 'year');
-  if (VID.tape != null) filterChip(`Tape ${VID.tape}`, 'tape');
-  if (VID.tag) filterChip(VID.tagName[String(VID.tag)] || 'Person', 'tag');
+  for (const [label, k] of videoFilters()) {
+    add(box, h('span', { class: 'chip' }, h('b', {}, 'filter'), label,
+      h('button', { 'aria-label': 'Remove filter', onclick: () => { VID.takenOff = null; VID[k] = null; renderView(); } }, '×')));
+  }
   add(box, h('span', { class: 'spacer' }), h('span', { class: 'muted small total' }, `${r.total.toLocaleString()} ${r.total === 1 ? 'video' : 'videos'}`),
-    VID.q || VID.year || VID.tape || VID.tag ? h('button', { class: 'link', onclick: () => { VID.q = ''; VID.year = null; VID.tape = null; VID.tag = null; renderView(); } }, 'Clear all') : null);
+    VID.q || VID.year || VID.tape || VID.tag ? h('button', { class: 'link', onclick: () => { VID.q = ''; clearVideoFilters(); renderView(); } }, 'Clear all') : null);
 }
 
 function openVideo(idx, ms) {
