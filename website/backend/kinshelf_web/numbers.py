@@ -281,7 +281,9 @@ class Numbers:
                 ("GET", "/api/numbers"): self.show,
                 ("POST", "/api/numbers/note"): self.note,
                 ("POST", "/api/numbers/undo"): self.undo,
-                ("POST", "/api/numbers/network"): self.network}
+                ("POST", "/api/numbers/network"): self.network,
+                ("POST", "/api/numbers/give"): self.give,
+                ("POST", "/api/numbers/buy"): self.buy}
 
     # ---- the owner's own visits ----
     def _networks(self):
@@ -408,6 +410,26 @@ class Numbers:
         self.app.store.add_note(note)
         self._cache = None
         return {"ok": True, "id": note["id"]}
+
+    def give(self, req):
+        """A free key, kept on the site's records like a bought one."""
+        self._owner(req)
+        body = req.json()
+        tier, pcs = body.get("tier"), body.get("pcs")
+        if tier not in [t["id"] for t in self.app.s.tiers["tiers"]]:
+            self._refuse(400, "Pick a plan")
+        if type(pcs) is not int or not 1 <= pcs <= 100:
+            self._refuse(400, "Type how many computers, from 1 to 100")
+        email = auth.careful_email(body.get("email"), "The key goes to this address.")
+        return {"ok": True, "email": email, "sent": self.app.give_key(email, tier, pcs)}
+
+    def buy(self, req):
+        """The owner tries a real purchase: the same payment page, webhook and emails as a buyer, also before sales open."""
+        self._owner(req)
+        body = req.json()
+        if body.get("tier") not in [t["id"] for t in self.app.s.tiers["tiers"]]:
+            self._refuse(400, "Pick a plan")
+        return self.app.start_checkout(self.app._tier(body["tier"]), None, auth.careful_email(body.get("email")), OWN, owner=True)
 
     def undo(self, req):
         self._owner(req)

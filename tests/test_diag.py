@@ -1,4 +1,5 @@
 """Error details, diagnostics and naming what held the catalog when it was locked."""
+import gc
 import json
 import os
 import sqlite3
@@ -192,3 +193,24 @@ def test_report_survives_a_save_that_finishes_while_it_looks(monkeypatch):
     rec = Rec(thread="scan", tid=-1, what="scan", since=1.0, sql=None, noted=None)
     monkeypatch.setattr(diag, "_conns", {1: rec})
     assert [h["what"] for h in diag.holders()] == ["scan"]
+
+
+def test_a_connection_cleaned_up_while_the_list_is_read_does_not_freeze_the_app():
+    """Python can clean one up on the very thread that holds the lock; it must not wait for that lock."""
+    done = threading.Event()
+
+    def reader():
+        conn = diag.watch(sqlite3.connect(":memory:", factory=diag.Conn))
+        key = id(conn)
+        with diag._conns_lock:
+            del conn
+            gc.collect()
+            assert key not in diag._conns
+        done.set()
+
+    lock, diag._conns_lock = diag._conns_lock, threading.Lock()   # so a failure here can't freeze the tests after it
+    try:
+        threading.Thread(target=reader, daemon=True).start()
+        assert done.wait(5)
+    finally:
+        diag._conns_lock = lock

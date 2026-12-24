@@ -29,6 +29,24 @@
 <div id="page" class="hidden">
   <h1>Your numbers</h1>
   <div id="now"></div>
+  <div class="row two">
+  <section class="box" id="buy"><h2>Try buying a key</h2>
+    <p class="sub">The same payment page, emails and key a buyer gets, also while sales are closed. Only you can start it, and it isn't counted as a sale.</p>
+    <form class="money" id="buy-form">
+      <label>Email<input type="email" id="buy-email" autocomplete="email" required></label>
+      <label>Plan<select id="buy-tier"><option value="family">Family</option><option value="personal">Personal</option></select></label>
+      <button class="plain" id="buy-go">Go to the payment page</button></form>
+    <p class="hint" id="buy-how"></p>
+    <p class="msg" id="buy-msg" role="status"></p></section>
+  <section class="box" id="give"><h2>Give a free key</h2>
+    <p class="sub">No payment page, for a tester or a gift. It works like a bought key and can be unlocked with the email. It isn't counted as a sale.</p>
+    <form class="money" id="give-form">
+      <label>Email<input type="email" id="give-email" autocomplete="email" required></label>
+      <label>Plan<select id="give-tier"><option value="family">Family</option><option value="personal">Personal</option></select></label>
+      <label>Computers<input type="number" id="give-pcs" min="1" max="100" value="2" required></label>
+      <button class="plain" id="give-go">Send the key</button></form>
+    <p class="msg" id="give-msg" role="status"></p></section>
+  </div>
   <div class="range" role="group" aria-label="How far back">
     <button type="button" data-days="7">Last 7 days</button><button type="button" data-days="30">Last 30 days</button><button type="button" data-days="90">Last 90 days</button>
   </div>

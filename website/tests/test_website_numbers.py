@@ -10,11 +10,11 @@ HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE / "backend"))
 sys.path.insert(0, str(HERE))
 
-from kinshelf_web import auth, numbers  # noqa: E402
+from kinshelf_web import auth, licence, numbers  # noqa: E402
 from kinshelf_web.analytics import Recorder  # noqa: E402
 from kinshelf_web.app import App, Request  # noqa: E402
 from kinshelf_web.config import Settings  # noqa: E402
-from kinshelf_web.payments import sign_stripe  # noqa: E402
+from kinshelf_web.payments import StripePayments, sign_stripe  # noqa: E402
 from kinshelf_web.store import ORDER_FACTS, WAITLIST_FACTS, FileStore, MemoryStore  # noqa: E402
 
 BROWSER = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0)", "X-Forwarded-For": "1.2.3.4"}
@@ -60,7 +60,8 @@ def test_nobody_else_gets_in(app):
                   numbers.make_link(key, "").split("=")[1], numbers.make_session("another key" * 4),
                   numbers.make_session(key, now=time.time() - 31 * 86400)):
         h = {"Authorization": "Bearer " + token}
-        for method, path in (("GET", "/api/numbers"), ("POST", "/api/numbers/note"), ("POST", "/api/numbers/undo")):
+        for method, path in (("GET", "/api/numbers"), ("POST", "/api/numbers/note"), ("POST", "/api/numbers/undo"),
+                             ("POST", "/api/numbers/give"), ("POST", "/api/numbers/buy")):
             assert call(app, method, path, {"kind": "question"}, h)[0] == 401
     assert app.store.notes() == []
 
@@ -72,6 +73,66 @@ def test_the_owners_tokens_open_no_buyers_page(app):
     assert call(app, "POST", "/api/session", {"link": link})[0] == 401
     buyer = auth.make_token(app.s.session_key, "owner", 1, "link")
     assert call(app, "POST", "/api/numbers/session", {"link": buyer})[0] == 401
+
+
+def test_give_a_free_key_that_works_like_a_bought_one(app):
+    ann, kid, h = "ann@example.com", "kid@example.com", signed_in(app)
+    def give(**kw):
+        return call(app, "POST", "/api/numbers/give", {"email": ann, "tier": "family", "pcs": 20, **kw}, h)
+    for wrong in ({"tier": "free"}, {"tier": None}, {"pcs": 0}, {"pcs": "2"}, {"pcs": True}, {"pcs": 101}, {"email": "ann"}, {"email": "ann@gmial.com"}):
+        assert give(**wrong)[0] == 400, wrong
+    assert app.store.get_user(ann) is None and app.mail.sent == []
+    assert give(email="Ann@Example.com ") == (200, {"ok": True, "email": ann, "sent": True})
+    (lic,), text = app.store.get_user(ann)["licences"], app.mail.sent[-1]["text"]
+    claims = licence.read_key(app.public_key, lic["key"])
+    assert (claims["tier"], claims["email"], claims["pcs"]) == ("family", ann, 20)
+    assert lic["key"] in text and "20 of your computers" in text and "buying" not in text and "refund" not in text
+    # the app can ask that email to unlock, and yes hands over this key
+    _, asked = call(app, "POST", "/api/unlock/ask", {"email": ann})
+    buyer = {"Authorization": "Bearer " + auth.make_token(app.s.session_key, ann, 1)}
+    assert call(app, "POST", "/api/unlock/answer", {"yes": True, "code": asked["code"]}, buyer)[0] == 200
+    assert call(app, "POST", "/api/unlock/check", {"email": ann, "ask": asked["ask"]})[1] == {"state": "yes", "key": lic["key"]}
+    # Family has keys to send; nobody with a working key gets a second one, and nothing counts as a sale
+    assert call(app, "POST", "/api/invites", {"email": kid}, buyer)[0] == 200
+    assert give()[0] == give(email=kid)[0] == 409
+    assert len(app.store.get_user(ann)["licences"]) == 1 and app.store.get_user(kid)["role"] == "member"
+    assert page(app)["sales"]["orders"] == 0 and page(app)["goal"]["first_order"] is None
+
+
+@pytest.mark.parametrize("stripe_key, live, amount", [("sk_test_x", False, 6900), ("sk_live_x", True, 0)])
+def test_the_owner_can_buy_while_sales_are_closed(app, stripe_key, live, amount):
+    asked = []
+    def stripe(method, path, params=None, idempotency_key=None):
+        asked.append(params)
+        return {"id": "cs_1", "url": "https://checkout.stripe.com/c/1"}
+    s = app.s
+    s.payments, s.stripe_secret_key, s.stripe_webhook_secret, s.tiers = "stripe", stripe_key, "whsec_x", {**s.tiers, "sales_open": False}
+    app.pay = StripePayments(s, http=stripe)
+    body = {"email": "ann@example.com", "tier": "family"}
+    assert call(app, "POST", "/api/checkout", body)[0] == 403   # still closed to everybody else
+    assert call(app, "POST", "/api/checkout", body, signed_in(app))[0] == 403
+    assert call(app, "POST", "/api/numbers/buy", {**body, "tier": "x"}, signed_in(app))[0] == 400
+    st, out = call(app, "POST", "/api/numbers/buy", body, signed_in(app))
+    assert st == 200 and out["url"].startswith("https://checkout.stripe.com/")
+    assert [x["price_data"]["unit_amount"] for x in asked[0]["line_items"]] == [amount]
+    paid = json.dumps({"type": "checkout.session.completed", "livemode": live, "data": {"object": {
+        "id": "cs_1", "mode": "payment", "payment_status": "paid" if amount else "no_payment_required", "amount_total": amount,
+        "client_reference_id": out["session"], "payment_intent": "pi_1" if amount else None, "customer_details": {"email": body["email"]}}}}).encode()
+    st, _, _ = app.handle(Request("POST", "/api/stripe/webhook", {}, {"Stripe-Signature": sign_stripe(paid, "whsec_x")}, paid))
+    assert st == 200
+    (lic,) = app.store.get_user(body["email"])["licences"]
+    assert lic["key"] in app.mail.sent[-1]["text"]
+    d = page(app)
+    assert d["sales"]["orders"] == d["totals"]["checkouts"] == 0 and d["goal"]["first_order"] is None
+    assert not [e for e in app.analytics.sent if e["event"] == "order_fulfilled"]
+
+
+def test_a_free_key_is_kept_when_its_email_fails(app):
+    app.mail.send = lambda *a: 1 / 0
+    body = {"email": "ann@example.com", "tier": "personal", "pcs": 2}
+    st, out = call(app, "POST", "/api/numbers/give", body, signed_in(app))
+    assert st == 200 and out["sent"] is False
+    assert app.store.get_user("ann@example.com")["tier"] == "personal"
 
 
 def test_an_old_link_has_run_out(app):

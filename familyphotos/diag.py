@@ -70,8 +70,9 @@ def watch(conn: sqlite3.Connection, what: str = "") -> sqlite3.Connection:
         return conn
 
     def gone(_ref, key=key):
-        with _conns_lock:
-            _conns.pop(key, None)
+        # Never take _conns_lock here: Python can clean up a connection at any moment, also on a thread that already
+        # holds the lock, which then waited for itself and froze every catalog opening. pop alone is atomic.
+        _conns.pop(key, None)
 
     try:
         rec["ref"] = weakref.ref(conn, gone)
