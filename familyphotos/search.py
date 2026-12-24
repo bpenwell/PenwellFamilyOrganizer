@@ -515,6 +515,9 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
         f = params["folder"][0]
         where.append("(p.folder = ? OR p.folder LIKE ?)")
         args.extend([f, f + "/%"])
+    if params.get("since"):  # what the last import added (its finish screen)
+        where.append("p.added_at >= ?")
+        args.append(params["since"][0])
     if params.get("event"):
         where.append("p.event_id = ?")
         args.append(int(params["event"][0]))

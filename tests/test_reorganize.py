@@ -186,7 +186,7 @@ def test_new_photos_are_filed_later_and_archived_ones_stay(base, env):  # noqa: 
     assert json.loads(call(base, "/api/manage")[1])["organize"] == 1
     info = json.loads(call(base, "/api/reorganize")[1])
     assert info["options"]["layout"] == "year" and info["waiting"] == 1
-    p2 = _preview(base, **{k: info["options"][k] for k in ("layout", "dest", "scope")})
+    p2 = _preview(base, **{k: info["options"][k] for k in ("layout", "dest")}, scope="outside")
     assert [m["to"] for m in p2["moves"]] == ["Photos/2019/IMG_2001.jpg"] and p2["considered"] == 1
 
 

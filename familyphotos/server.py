@@ -12,12 +12,13 @@ import sys
 import threading
 import time
 import traceback
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import (__version__, ai_tags, bestshot, blur, changelog, claude_tags, crop, datefix, diag, drives, dupes, faces, inventory, jobs, licensing, livephotos, merge,
+from . import (__version__, ai_tags, bestshot, blur, changelog, claude_tags, crop, datefix, diag, drives, dupes, faces, filing, inventory, jobs, licensing, livephotos, merge,
                metadata, paths, people, portable, posters, search, sharpen, snapshots, thumbcache, transcribe, updater, vault, videos)
-from .catalog import Library
+from .catalog import Library, now
 from .scanner import ScanJob
 
 
@@ -46,13 +47,15 @@ class AppState:
         self.phone_import = None       # phones.Importer
         self.phone_import_at = 0.0     # when the last import finished (listings older than this are redone)
         self.wifi = None               # phones.WifiReceiver
+        self.closing = False           # an update is about to start the new copy: begin nothing new
 
     def scanning(self) -> bool:
         return bool(self.scan and self.scan.state in ("starting", "finding", "reading", "grouping"))
 
-    def moving_files(self, scan: bool = True) -> str | None:
+    def moving_files(self, scan: bool = True, importing: bool = False) -> str | None:
         """Why files can't be moved right now (another job is moving or reading them), or None.
-        scan=False: a running scan is fine (it notices a photo that moved on the next pass)."""
+        scan=False: a running scan is fine (it notices a photo that moved on the next pass).
+        importing=True: an import asks for itself."""
         if scan and self.scanning():
             return "A scan is running. Wait for it to finish first."
         if self.reorganizing and self.reorganizing.running():
@@ -61,7 +64,7 @@ class AppState:
             return "Photos are being deleted, archived or put back. Wait for that to finish."
         if self.vault_job and self.vault_job.running():
             return "Photos are being hidden or put back. Wait for that to finish."
-        if self.phone_import and self.phone_import.running():
+        if not importing and self.phone_import and self.phone_import.running():
             return "Photos are being imported from a phone. Wait for that to finish."
         if self.cloning and self.cloning.running():
             return "The drive is being copied for family. Wait for that to finish."
@@ -252,6 +255,7 @@ def _open_library(d: dict) -> dict:
             out["scanning"] = True
     except (ApiError, OSError):
         pass
+    _finish_imports(STATE.lib)
     return out
 
 
@@ -643,6 +647,8 @@ def reorganize_post(path: str, body: dict) -> dict:
     try:
         if path == "/api/reorganize/preview":
             p = reorganize.plan(lib, body.get("options") or {}, write=reorganize.can_apply(lib) is None)
+            if not p["moves"] and p["options"]["scope"] == "all" and reorganize.can_apply(lib) is None:
+                reorganize.save_options(lib, {**p["options"], "applied": now()})  # everything fits already: imports follow it
             return {**reorganize.summary(p), "cant": reorganize.can_apply(lib)}
         if path in ("/api/reorganize/apply", "/api/reorganize/undo"):
             if body.get("confirm") is not True:
@@ -698,7 +704,7 @@ def _phone_scan(folders: list[str], lib_dir: str | None = None):
     False: no library, or another one is open now than the one (`lib_dir`) the import filled."""
     with STATE.lock:
         lib = STATE.lib
-        if lib is None or (lib_dir is not None and lib.lib_dir != lib_dir):
+        if STATE.closing or lib is None or (lib_dir is not None and lib.lib_dir != lib_dir):
             return False
         if STATE.scanning():
             return None
@@ -709,51 +715,228 @@ def _phone_scan(folders: list[str], lib_dir: str | None = None):
         if STATE.faces and STATE.faces.active:
             STATE.faces.ctl.halt()
         STATE.scan = ScanJob(Library(lib.drive_root, lib.lib_dir), folders)
-        STATE.scan.after = _faces_after_scan
-        STATE.scan.start()
+        STATE.scan.before_events = filing.fix_dates
+        STATE.scan.start()  # faces are looked for once the photos are sorted (_settle)
         return STATE.scan
 
 
-def _wifi_stopped(rx, folders: list[str]) -> None:
-    """When the Wi-Fi import stops (Finish, page closed, idle): add what came in to the catalog. `rx.adding`
-    stays on until that scan is done, so the page can hold See them / Organize these until then."""
+_SETTLE = threading.Lock()  # one import at a time is read and sorted
+
+
+def _waiting_photos() -> set[str]:
     try:
-        for _ in range(3600):
-            job = _phone_scan(folders, rx.lib.lib_dir) if folders else False
-            if job is not None:
-                t = getattr(job, "_thread", None) if job else None
-                while t is not None and t.is_alive():
-                    t.join(0.5)
-                return
+        return set(filing.pending(STATE.lib)) if STATE.lib else set()
+    except sqlite3.Error:
+        return set()
+
+
+def _settle(lib_dir: str, folders: list[str], settling, scan=None, before: set[str] | None = None) -> None:
+    """Photos an import saved: read them (dates, previews, events), sort them into the family's folders, then look for
+    faces (filing.py). `settling` (phones.Settling) says how far it is. Call with `_SETTLE` held; `scan`: already
+    started, with `before` waiting then (what comes in while it reads is for the next time). What can't be done now
+    stays in the queue for the next import, or the next time this drive opens."""
+    settling.at("")
+    while scan is None:  # another scan, or a job that moves files, is running: wait for it
+        before = _waiting_photos()
+        scan = _phone_scan(folders, lib_dir)
+        if scan is None:
             time.sleep(1.0)
+    if not scan:
+        return
+    settling.at("reading", scan=scan)
+    _follow(scan, scan._thread, settling)
+    if scan.state != "done" or not _open_now(lib_dir):
+        return
+    lib = Library(STATE.lib.drive_root, lib_dir)
+    try:
+        read = set(folders)
+        paths = [p for p in filing.pending(lib) if filing.in_library(lib, p) or (p in (before or ()) and p.rpartition("/")[0] in read)]
+        _sort_waiting(lib, paths, settling)
+    except Exception as e:  # noqa: BLE001 - the photos are saved and in the library; only the sorting didn't happen
+        diag.record("Sorting imported photos", e)
+    finally:
+        lib.close()
+        if _open_now(lib_dir):
+            _faces_after_scan(STATE.lib)
+
+
+def _open_now(lib_dir: str) -> bool:
+    return not STATE.closing and STATE.lib is not None and STATE.lib.lib_dir == lib_dir
+
+
+def _follow(job, thread, settling) -> None:
+    while thread.is_alive():
+        thread.join(0.5)
+        settling.look()
+
+
+def _sort_waiting(lib: Library, paths: list[str], settling, quiet: bool = False) -> None:
+    """Move these queued photos into the family's folders and take them off the queue (`_SETTLE` held)."""
+    from . import reorganize
+
+    job = None
+    plan = filing.sort_plan(lib, paths, quiet)
+    until = time.time() + 600
+    while plan and job is None:
+        with STATE.lock:
+            if not _open_now(lib.lib_dir):
+                return
+            busy = STATE.moving_files(importing=True) or jobs.user_waiting()
+            if not busy:
+                job = STATE.reorganizing = reorganize.Reorganizer(lib, plan["run"]).start()
+        if busy:
+            if (STATE.cloning and STATE.cloning.running()) or time.time() > until:
+                return  # they're in the library under their years; they're sorted with the next import
+            time.sleep(0.5)
+    if job is not None:
+        settling.at("sorting", sort=job)
+        _follow(job, job.thread, settling)
+        settling.moved.update(job.moved)
+        if job.stop.is_set() and (not _open_now(lib.lib_dir) or drive_gone(lib)):  # closed halfway: the rest comes next time
+            paths = [p for p in paths if p in job.moved]
+    filing.done(lib, paths)
+
+
+_DATED: set[str] = set()  # photos that got another date and wait to follow it
+
+
+def _dates_changed(lib: Library, ids: list[int]) -> int:
+    """Someone fixed the date of these photos: their files move to that date's folder, a moment later and all together
+    (dates are often fixed one after another). How many will move is a guess: some are in the right place already."""
+    paths = filing.follow_dates(lib, ids)
+    if not paths:
+        return 0
+    with STATE.lock:
+        first = not _DATED
+        _DATED.update(paths)
+
+    def go():
+        from . import phones
+
+        time.sleep(1.5)
+        with _SETTLE:
+            with STATE.lock:
+                now_, _ = list(_DATED), _DATED.clear()
+            if not _open_now(lib.lib_dir):
+                return  # they're in the queue for the next time this drive opens
+            mine = Library(lib.drive_root, lib.lib_dir)
+            try:
+                _sort_waiting(mine, now_, phones.Settling(), quiet=True)
+            except Exception as e:  # noqa: BLE001 - the date is saved; the file stays where it was
+                diag.record("Moving photos to their new date", e)
+            finally:
+                mine.close()
+
+    if first:
+        threading.Thread(target=go, daemon=True).start()
+    return len(paths)
+
+
+def _finish_imports(lib: Library) -> None:
+    """The drive was just opened: photos an import saved, or whose date was fixed, but the app was closed before they were
+    read and sorted."""
+    from . import phones
+
+    if phones.can_import(lib) or not licensing.unlocked_for(lib):
+        return
+
+    def go():
+        with _SETTLE:
+            mine = Library(lib.drive_root, lib.lib_dir)
+            try:
+                if not _open_now(lib.lib_dir):
+                    return
+                filing.names_again(mine)
+                paths = filing.pending(mine)
+                there = [p for p in paths if os.path.isfile(mine.abs_path(p))]
+                if len(there) < len(paths) and not drive_gone(mine):
+                    filing.done(mine, sorted(set(paths) - set(there)))
+                new = [p for p in there if not filing.in_library(mine, p)]
+                if there and not new:
+                    _sort_waiting(mine, there, phones.Settling())
+            except Exception as e:  # noqa: BLE001 - tried again the next time it opens
+                diag.record("Finishing an import", e)
+                return
+            finally:
+                mine.close()
+            if new:
+                _settle(lib.lib_dir, filing.folders_of(new), phones.Settling())
+
+    threading.Thread(target=go, daemon=True).start()
+
+
+def _wifi_stopped(rx, folders: list[str]) -> None:
+    """When the Wi-Fi import stops (Finish, page closed, idle): read and sort what came in. `rx.adding`
+    stays on until that is done, so the page can hold See them until then."""
+    try:
+        if folders:
+            with _SETTLE:
+                _settle(rx.lib.lib_dir, folders, rx.settling)
+                rx.library_done(0, rx.settling.moved)
     finally:
         rx.adding = False
 
 
 def _wifi_quiet(rx, folders: list[str], n: int) -> bool:
-    """The phone paused while sending over Wi-Fi: add what came in so far to the library now, so the photos
+    """The phone paused while sending over Wi-Fi: read and sort what came in so far now, so the photos
     show up without waiting for Finish. False if a scan is already running (the receiver asks again later)."""
-    job = _phone_scan(folders, rx.lib.lib_dir) if folders else False
+    if not folders or not _SETTLE.acquire(blocking=False):
+        return False
+    job = None
+    try:
+        before = _waiting_photos()
+        job = _phone_scan(folders, rx.lib.lib_dir)
+    finally:
+        if not job:
+            _SETTLE.release()
     if not job:
         return False
     rx.scanning_now = True
 
-    def wait():
+    def go():
         try:
-            t = getattr(job, "_thread", None)
-            while t is not None and t.is_alive():
-                t.join(0.5)
-            rx.library_done(n)
+            _settle(rx.lib.lib_dir, folders, rx.settling, scan=job, before=before)
+            rx.library_done(n, rx.settling.moved)
         finally:
+            _SETTLE.release()
             rx.scanning_now = False
+            rx._sync_job()
 
-    threading.Thread(target=wait, daemon=True).start()
+    rx.settling.on_change = rx._sync_job
+    threading.Thread(target=go, daemon=True).start()
     return True
+
+
+def _card_settle(lib_dir: str):
+    def settle(folders, settling):
+        with _SETTLE:
+            _settle(lib_dir, folders, settling)
+    return settle
+
+
+def phones_shown(params: dict) -> dict:
+    """The finish screen of an import: which years its photos are in. `after`: only what a Wi-Fi import received after
+    this number (its earlier photos were on a finish screen before); without it, the last memory card."""
+    lib = STATE.require_lib()
+    if "after" in params:
+        rx = STATE.wifi
+        if rx is None:
+            raise ApiError(404, "Nothing was imported yet.")
+        with rx.lock:
+            paths = [r["path"] for r in rx.received if r["i"] > int(params["after"][0]) and r["outcome"] == "added"
+                     and r["path"] and r["kind"] in ("photo", "video")]
+        since = rx.started
+    else:
+        imp = STATE.phone_import
+        if imp is None:
+            raise ApiError(404, "Nothing was imported yet.")
+        paths, since = list(imp.saved), imp.ctl.started
+    return filing.shown(lib, paths, datetime.fromtimestamp(since).isoformat(timespec="seconds"))
 
 
 def phones_info() -> dict:
     """Import from phone: memory cards found now, the options, and any import or phone session."""
-    from . import phones
+    from . import phones, reorganize
 
     lib = STATE.require_lib()
     out = []
@@ -765,7 +948,7 @@ def phones_info() -> dict:
         d["label"] = phones.phone_names(lib).get(src.device_key) or src.name
         out.append(d)
     imp = STATE.phone_import
-    return {"sources": out, "options": phones.options(lib), "cant": phones.can_import(lib), "busy": STATE.moving_files(),
+    return {"sources": out, "options": phones.options(lib), "sorts_into": reorganize.sorts_into(lib), "cant": phones.can_import(lib), "busy": STATE.moving_files(),
             "job": imp.status() if imp else None, "wifi": STATE.wifi.status() if STATE.wifi else None,
             "platform": sys.platform}
 
@@ -824,7 +1007,7 @@ def phones_post(path: str, body: dict) -> dict:
                 phones.save_options(lib, dest)
                 phones.set_phone_name(lib, lst.source.device_key, label)
                 imp = phones.Importer(lib, lst.source, items, dest, label,
-                                      scan=lambda folders: _phone_scan(folders, lib.lib_dir))
+                                      settle=_card_settle(lib.lib_dir))
                 imp.start()
                 STATE.phone_import = imp
 
@@ -1153,7 +1336,9 @@ def edit_tags(body: dict) -> dict:
     if body.get("date_from") or body.get("date"):
         datefix.remember(lib, ids, prev)  # so the fix can be written into the files later, or undone
     c.commit()
-    return {"changed": n, "split_into": split_into, "match_later": bool(people_removed) and faces.match_due(lib)}
+    moving = _dates_changed(lib, ids) if prev else 0
+    return {"changed": n, "split_into": split_into, "moving": moving,
+            "match_later": bool(people_removed) and faces.match_due(lib)}
 
 
 def date_suggestions(pid: int) -> dict:
@@ -1492,6 +1677,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(phones_info())
         if path == "/api/phones/preview":
             return self._json(phones_preview((params.get("source") or [""])[0], (params.get("refresh") or [""])[0] == "1"))
+        if path == "/api/phones/shown":
+            return self._json(phones_shown(params))
         if path == "/api/phones/job":
             return self._json(STATE.phone_import.status() if STATE.phone_import else {"state": "none"})
         if path == "/api/phones/wifi":
@@ -1521,6 +1708,10 @@ class Handler(BaseHTTPRequestHandler):
             if not data:
                 raise ApiError(404, "No preview.")
             return self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=600"})
+        if path == "/api/reorganize/check":
+            from . import reorganize
+
+            return self._json({"out_of_place": reorganize.out_of_place(STATE.require_lib())})
         if path == "/api/reorganize":
             return self._json(reorganize_info())
         if path == "/api/clone":
@@ -1886,6 +2077,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(409, str(e))
         if path == "/api/datefix/apply":
             lib = STATE.require_lib()
+            busy = STATE.moving_files(scan=False)
+            if busy:
+                raise ApiError(409, busy)
             try:
                 return self._json(datefix.apply(lib))
             except PermissionError as e:
@@ -1896,7 +2090,9 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("all"):
                 datefix.ensure_schema(lib.conn())
                 ids = [r[0] for r in lib.conn().execute("SELECT photo_id FROM date_fixes")]
-            return self._json(datefix.forget(lib, ids))
+            out = datefix.forget(lib, ids)
+            _dates_changed(lib, ids)
+            return self._json(out)
         if path == "/api/datefix/undo":
             lib = STATE.require_lib()
             try:
@@ -2609,6 +2805,7 @@ def restart_into(new_exe: str) -> None:
     srv = SERVER
     port = srv.server_address[1] if srv else 8765
     with STATE.lock:
+        STATE.closing = True
         if STATE.warmer:
             STATE.warmer.stop.set()
             STATE.warmer = None

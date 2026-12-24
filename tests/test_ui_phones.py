@@ -66,7 +66,7 @@ def page(env, tmp_path, monkeypatch):  # noqa: F811
 SETUP = (".ph-qr", ".ph-how", ".ph-lead", ".ph-found", ".ph-help", ".ph-finish")
 
 
-def test_import_from_a_card_then_organize_these(page):
+def test_import_from_a_card_sorts_them_and_shows_their_year(page):
     page.click(".tool-card[data-tool=phones]")
     page.wait_for_selector(".ph-qr")  # the phone is the way in; a card that's plugged in gets one line
     assert page.locator(".ph-found").inner_text().endswith("Found card. Import from it")
@@ -81,15 +81,11 @@ def test_import_from_a_card_then_organize_these(page):
     page.click(".ph-go")
     page.wait_for_selector(".ph-done", timeout=30000)
     assert "4 photos and videos saved to your drive" in page.locator(".ph-done-title").inner_text()
-    assert os.path.exists(os.path.join(page.drive, "From phones", "Sam's camera", "2024-07", "IMG_0001.JPG"))
-    page.click(".ph-organize")
-    page.wait_for_selector(".org-preset")
-    assert page.locator("input[name=org-scope][value=folder]").is_checked()
-    assert page.locator(".org-folder").input_value() == "From phones/Sam's camera"
-    page.click(".org-go")
-    page.wait_for_selector(".org-apply")
-    assert "From phones/Sam's camera/2024-07/IMG_0001.JPG" in page.locator(".org-moves").text_content()
-    assert "Pictures/" not in page.locator(".org-moves").text_content()
+    assert os.path.exists(os.path.join(page.drive, "Photos", "2024", "July", "IMG_0001.JPG"))
+    assert not os.path.exists(os.path.join(page.drive, "From phones", "Sam's camera"))
+    page.click(".ph-year:has-text('2024')")
+    page.wait_for_selector(".chip:has-text('Year 2024')")
+    page.wait_for_function("() => document.querySelectorAll('.cell').length >= 2")
     assert not page.errors, page.errors
 
 
@@ -167,7 +163,11 @@ def test_header_button_and_wifi_import(page, tmp_path):
     page.wait_for_selector(".ph-done")
     assert "1 photo or video saved to your drive" in page.locator(".ph-done-title").inner_text()
     assert not rx.on
-    assert os.path.exists(os.path.join(page.drive, "From phones", "iPhone", "2025-02", "IMG_7000.JPG"))
+    # sorted by itself into its year, and not left behind in From phones as well
+    page.wait_for_selector(".ph-year:has-text('2025')", timeout=20000)
+    found = [os.path.relpath(os.path.join(d, n), page.drive).replace(os.sep, "/") for d, _, names in os.walk(page.drive)
+             for n in names if "IMG_7000" in n and "_PhotoLibrary" not in d]
+    assert len(found) == 1 and "/2025/" in found[0] and not found[0].startswith("From phones/"), found
     assert not page.errors, page.errors
 
 
@@ -297,7 +297,7 @@ def test_wifi_import_goes_on_when_you_leave_the_page(page, tmp_path):
     page.click("#tabs button[data-tab=photos]")
     say(phase="done", sent=2, bytes_sent=1000)
     page.wait_for_selector("#toast.on :text('See them')", timeout=20000)
-    assert "2 photos and videos saved to the drive" in page.locator("#toast").inner_text()
+    assert "2 photos and videos from your phone or card are in your library" in page.locator("#toast").inner_text()
     page.click("#toast .toast-act")
     page.wait_for_function("() => document.querySelectorAll('.cell').length === 2", timeout=10000)
     page.wait_for_function("() => !document.querySelector('#workbar.on')", timeout=10000)

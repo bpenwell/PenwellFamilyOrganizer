@@ -497,9 +497,9 @@ def test_api_lists_previews_imports_and_scans(base):
     assert j["phase"] == "done" and j["added"] == 4, j
     assert j["folder"] == "From phones/Kids' card"
     assert j["scan"] and j["scan"]["state"] == "done"
-    paths = {r[0] for r in lib.conn().execute("SELECT path FROM photos WHERE path LIKE 'From phones/%'")}
-    assert "From phones/Kids' card/2024-07/IMG_0001.JPG" in paths  # its Live Photo clip is part of the photo
-    assert os.path.exists(os.path.join(lib.drive_root, "From phones", "Kids' card", "2024-07", "IMG_0001.MOV"))
+    paths = {r[0] for r in lib.conn().execute("SELECT path FROM photos")}
+    assert "Photos/2024/July/IMG_0001.JPG" in paths  # sorted by itself; its Live Photo clip is part of the photo
+    assert os.path.exists(os.path.join(lib.drive_root, "Photos", "2024", "July", "IMG_0001.MOV"))
     # the name is remembered, and the phone shows nothing new now
     time.sleep(0.2)
     info = _get(url, "/api/phones")
@@ -510,12 +510,6 @@ def test_api_lists_previews_imports_and_scans(base):
             break
         time.sleep(0.05)
     assert p["new"] == 0
-    # Organize folders can take just these photos
-    st, raw, _ = call(url, "/api/reorganize/preview", {"options": {"layout": "year_month", "dest": "Photos", "scope": "folder",
-                                                                   "folder": "From phones"}})
-    assert st == 200, raw
-    moves = json.loads(raw)["moves"]
-    assert moves and all(m["from"].startswith("From phones/") for m in moves)
 
 
 def test_api_wifi_start_qr_and_finish(base):

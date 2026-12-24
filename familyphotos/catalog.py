@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS photos (
     sha1 TEXT,                          -- full-file SHA1 when known (imported from a survey inventory)
     width INTEGER, height INTEGER,
     taken_at TEXT,                      -- ISO local time
-    date_source TEXT,                   -- exif|xmp|video|filename|claude|user|folder|file
+    date_source TEXT,                   -- exif|xmp|video|filename|phone|claude|user|folder|file
     camera_make TEXT, camera_model TEXT,
     lat REAL, lon REAL,
     orientation INTEGER,
