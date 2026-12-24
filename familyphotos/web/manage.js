@@ -12,6 +12,8 @@
 
 let manageSummary = {};
 let manageFetched = 0;
+let manageOf = null;      // the library manageSummary is about: another drive starts from nothing
+let manageError = null;   // the counts couldn't be asked for
 const manageSkipped = new Set();  // "Skip for now" lasts until the app is reloaded
 
 // A small ⓘ that explains something on hover, on focus (keyboard) and on tap.
@@ -22,7 +24,7 @@ function infoTip(text, label = 'What is this?') {
     const r = tip.getBoundingClientRect(), w = Math.min(304, window.innerWidth - 16);
     const x = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
     tip.style.setProperty('--tip-x', `${Math.round(x - r.left)}px`);
-    tip.classList.toggle('below', r.top < 190);
+    tip.classList.toggle('below', r.top < Math.max(190, 60 + 19 * Math.ceil(text.length / 38)));  // a long one needs more room above
   };
   tip.addEventListener('pointerenter', place);
   tip.addEventListener('focus', place);
@@ -35,40 +37,52 @@ function infoTip(text, label = 'What is this?') {
 const toolByKey = (k) => TOOLS.find((t) => t.key === k);
 const openToolStep = (k) => () => { S.view = 'manage'; S.tool = k; renderView(); watchJobs(); };
 
-// The review steps, in the order a family usually goes through them: answer the AI's questions and name
-// people first (they make search better), then clear what's not worth keeping, then the file chores.
-// left(m): what's still to do (null while counting, undefined when the step doesn't apply to this library).
+// The steps, in the order that saves the most work on a new drive (the family asked for this order): clear the
+// copies and blurry photos first, so there is less to name and check after, then the people, the AI's questions, and
+// the file chores. left(m): what's still to do (null while it isn't known, undefined when the step doesn't apply to
+// this library). A step whose count is still being worked out is never done, and says what the app is doing.
 const STEPS = [
-  { key: 'review', place: 'review', page: 'review', icon: '✓', title: 'Check AI suggestions',
-    tip: 'AI tagging adds places, occasions and things to your photos. When it isn\'t sure, the tag waits here: keep it, remove it or rename it, one photo or many at a time. Nothing changes until you answer.',
-    left: () => S.lib.stats.review || 0,
-    line: (n) => `${plural(n, 'tag')} the AI wasn't sure about`,
-    open: () => openTab('review') },
+  { key: 'dupes', tool: true, first: true, icon: '⧉', title: 'Clear duplicates',
+    why: 'Every copy you clear is one less photo to name and tag.',
+    tip: 'Extra photos are the ones beyond the one you keep of each. Every extra is in one pile only, so the piles add up. Exact copies: the very same file in more than one place. Nearly identical: the same picture, but the file differs a little, such as a new date or a copy saved by another program. Look-alikes: smaller or edited versions, and shots taken moments apart. You pick what to keep, and nothing goes without asking.',
+    left: (m) => m.dupes ?? null },
+  { key: 'blurry', tool: true, first: true, icon: '◌', title: 'Sort blurry photos',
+    why: 'Keep the ones that matter and set the rest aside.',
+    tip: 'Photos that look out of focus. Keep the ones that matter (or make a sharpened copy), and archive the rest. Marking one "it\'s fine" takes it off the list.',
+    left: (m) => m.blurry ?? null },
   // only until faces are turned on in this library; naming them is the step after it
   { key: 'faces', tool: true, optional: true, icon: '☺', title: 'Find the faces', done: '✓ Turned on',
+    why: 'It runs by itself once you start it.',
     tip: 'Looks at your photos on this computer. Nothing is uploaded. The first time, it may download a small face finder.',
     left: (m) => (m.faces_off ? 1 : 0) },
   { key: 'naming', page: 'people', icon: '☺', title: 'Name faces',
+    why: 'Type a name once, and that person is found in the rest of your photos.',
     tip: 'Faces that look alike are grouped together. Type a name once and Hand-Down Drive finds that person in the rest of your photos. Guesses are faces it thinks it knows, waiting for a yes or no.',
     left: (m) => (m.faces_groups == null ? undefined : m.faces_groups + (m.faces_guesses || 0)),
     line: (n, m) => [m.faces_groups ? plural(m.faces_groups, 'group') + ' to name' : '', m.faces_guesses ? plural(m.faces_guesses, 'guess', 'guesses') + ' to check' : ''].filter(Boolean).join(' · '),
     open: () => { S.sub = null; openTab('people'); } },
   { key: 'events', page: 'events', icon: '❖', title: 'Check event names',
+    idle: 'Nothing yet. AI tags find these.',
+    why: 'A good name makes the day easy to find again.',
     tip: 'AI tagging names groups of photos taken on the same day in the same place. When it isn\'t sure of a name or a place, the event waits for you to confirm or fix it.',
     left: (m) => (m.events_review == null ? undefined : m.events_review),
     line: (n) => `${plural(n, 'event')} to confirm`,
     open: () => { S.eventsStatus = 'review'; openTab('events'); } },
-  { key: 'dupes', tool: true, icon: '⧉', title: 'Clear duplicates',
-    tip: 'Exact copies of the same photo, and look-alikes taken a moment apart. Pick which to keep; the rest can be archived (easy to put back) or deleted for good. Nothing goes without asking.',
-    left: (m) => m.dupes },
-  { key: 'blurry', tool: true, icon: '◌', title: 'Sort blurry photos',
-    tip: 'Photos that look out of focus. Keep the ones that matter (or make a sharpened copy), and archive the rest. Marking one "it\'s fine" takes it off the list.',
-    left: (m) => m.blurry },
+  { key: 'review', place: 'review', page: 'review', icon: '✓', title: 'Check AI suggestions',
+    idle: 'Nothing yet. AI tags find these.',
+    why: 'A yes or no for each tag, one at a time or many at once.',
+    tip: 'AI tagging adds places, occasions and things to your photos. When it isn\'t sure, the tag waits here: keep it, remove it or rename it, one photo or many at a time. Nothing changes until you answer.',
+    left: () => S.lib.stats.review || 0,
+    line: (n) => `${plural(n, 'tag')} the AI wasn't sure about`,
+    open: () => openTab('review') },
   { key: 'dates', tool: true, icon: '◷', title: 'Save fixed dates in the files',
-    tip: 'Dates you fixed already sort the photos in Hand-Down Drive. Writing them into the files lets other apps see them too. A backup of every file is kept, and it can be undone.',
-    left: (m) => m.dates },
-  // these two only show up when they have something waiting
+    idle: 'Nothing yet. Dates you fix wait here.',
+    why: 'So other apps sort these photos right too.',
+    tip: 'Dates you fixed already sort the photos in Hand-Down Drive. Saving them in the files lets other apps show them too. The originals are kept, and you can undo it.',
+    left: (m) => m.dates ?? null },
+  // only when it has something waiting
   { key: 'deleted', tool: true, optional: true, icon: '⌫', title: 'Old Deleted folder',
+    why: 'Move them to the Archive, where they can be put back.',
     tip: 'Older versions of the app set files aside in a Deleted folder. Move them to the Archive, where they can be put back or deleted for good.',
     left: (m) => m.deleted },
 ];
@@ -78,16 +92,41 @@ const FINAL_STEP = { key: 'clone', icon: '⎘', title: 'Hand down a copy',
   tip: 'Copy the whole drive: every photo and video, the names, tags and stories, and the app. For someone in the family, or a second copy for you. They plug it in and look, with no key or account. Your drive is only read.' };
 const finalAvailable = () => typeof window.clonePanel === 'function';
 const stepLeft = (st, m = manageSummary) => st.left(m || {});
+// what the app is doing that this step's count waits for (server.manage_summary: `still`), if anything
+const stepStill = (st, m = manageSummary) => ((m && m.still) || []).find((x) => x.steps.includes(st.key)) || null;
+const stepFailed = (st, m = manageSummary) => ((m && m.failed) || {})[st.key] || null;
+const stepDone = (st, m = manageSummary) => stepLeft(st, m) === 0 && !stepStill(st, m) && !stepFailed(st, m);
+// nothing has ever come up for this step (AI tags were never used, no date was fixed): that isn't work somebody finished
+const seenKey = () => `manageSeen.${(S.lib && S.lib.id) || 'lib'}`;
+const stepIdle = (st, m = manageSummary) => !!st.idle && stepDone(st, m) && !PREF.get(seenKey(), []).includes(st.key);
+const STILL_WORDS = {
+  scan: ['Reading your photos', 'New photos are still coming in. The steps fill in when they are all read.'],
+  compare: ['Comparing your photos to find copies', 'Every photo is compared with the others, to find copies and look-alikes.'],
+  looks: ['Getting your photos ready to compare', 'A quick look at each photo, so copies and look-alikes can be found.'],
+  sharp: ['Checking how sharp each photo is', 'Photos that look out of focus are added here as they are found.'],
+  faces: ['Looking for faces', 'Groups of faces to name are added here as they are found.'],
+};
+const stillWhat = (x) => (STILL_WORDS[x.what] || ['Counting'])[0];
+// "45,000 of 140,000 · 32% · about 2 min left"
+function stillHow(x) {
+  if (x.paused) return 'paused';
+  if (!x.total) return x.what === 'scan' ? 'finding them first' : 'just started';
+  const pct = Math.min(99, Math.round(100 * x.done / x.total));
+  return [`${x.done.toLocaleString()} of ${plural(x.total, 'photo')}`, `${pct}%`, fmtEta(x.eta_seconds) || (pct < 90 ? 'working out how long' : 'almost done')].join(' · ');
+}
 // the steps shown in the checklist: optional ones only while they have something waiting, and the ones
 // with work left first (in their usual order), so the done ones sink to the bottom with their ✓
 const shownSteps = (m = manageSummary) => {
   const steps = STEPS.filter((st) => (!st.available || st.available())
     && stepLeft(st, m) !== undefined && (!st.optional || stepLeft(st, m) > 0));
-  return [...steps.filter((st) => stepLeft(st, m) !== 0), ...steps.filter((st) => stepLeft(st, m) === 0)];
+  return [...steps.filter((st) => !stepDone(st, m)), ...steps.filter((st) => stepDone(st, m) && !stepIdle(st, m)), ...steps.filter((st) => stepIdle(st, m))];
 };
 const stepLine = (st, m) => {
-  const n = stepLeft(st, m);
-  if (n == null) return 'Counting…';
+  const n = stepLeft(st, m), still = stepStill(st, m);
+  if (!n && still) return `${stillWhat(still)}: ${stillHow(still)}`;
+  if (!n && stepFailed(st, m)) return 'Couldn\'t be checked. Open it to try again.';
+  if (stepIdle(st, m)) return st.idle;
+  if (n == null) return manageError ? 'Not counted' : 'Counting…';
   if (st.tool) { const t = toolByKey(st.key); const s = t && t.status(m); if (s && n) return s; }
   return n ? st.line(n, m) : 'All done';
 };
@@ -99,6 +138,9 @@ function manageProgress(m) {
   const id = (S.lib && S.lib.id) || 'lib';
   const base = PREF.get(`manageBase.${id}`, {});
   const steps = shownSteps(m);
+  const seen = PREF.get(seenKey(), []);
+  const now = steps.filter((st) => st.idle && stepLeft(st, m) > 0 && !seen.includes(st.key)).map((st) => st.key);
+  if (now.length) PREF.set(seenKey(), [...seen, ...now]);
   let total = 0, left = 0;
   for (const st of steps) {
     const n = stepLeft(st, m);
@@ -106,7 +148,7 @@ function manageProgress(m) {
     if (!(base[st.key] >= n)) base[st.key] = n;
     total += base[st.key]; left += n;
   }
-  const counted = steps.every((st) => stepLeft(st, m) != null);
+  const counted = steps.every((st) => stepLeft(st, m) > 0 || stepDone(st, m));
   if (counted && !left) { for (const k of Object.keys(base)) base[k] = 0; total = 0; }
   PREF.set(`manageBase.${id}`, base);
   const done = total - left;
@@ -117,12 +159,51 @@ function manageProgress(m) {
   return { total, left, done, today: done - today.start, counted };
 }
 
-async function loadManageSummary(maxAge = 0) {
-  if (Date.now() - manageFetched < maxAge) return manageSummary;
+function sameLibrary() {
+  const id = (S.lib && S.lib.id) || null;
+  if (id !== manageOf) { manageSummary = {}; manageFetched = 0; manageError = null; manageSkipped.clear(); manageOf = id; }
+}
+async function loadManageSummary(maxAge = 0, again = false) {
+  sameLibrary();
+  if (Date.now() - manageFetched < maxAge && !manageError) return manageSummary;
   manageFetched = Date.now();
   await refreshLib();
-  manageSummary = (await api('/api/manage')) || {};
+  return askCounts(api, again);
+}
+// The app was closed since: the copies found last time show at once, while they're counted again
+function lastKnown(m) {
+  const key = `manageDupes.${manageOf || 'lib'}`;
+  if (m.dupes != null) PREF.set(key, { dupes: m.dupes, dupes_tiers: m.dupes_tiers });
+  else if (PREF.get(key, null)) return { ...m, ...PREF.get(key, null) };
+  return m;
+}
+async function askCounts(ask, again) {
+  const of = manageOf;
+  try {
+    const m = (await ask('/api/manage' + (again ? '?again=1' : ''))) || {};
+    if (of === manageOf) { manageSummary = lastKnown(m); manageError = null; }
+  } catch (e) { if (of === manageOf) manageError = e; throw e; }
   return manageSummary;
+}
+// while something is still being worked out, ask again every moment and draw what's new
+let followTimer = null;
+function followCounts(alive, draw) {
+  clearTimeout(followTimer);
+  const still = manageSummary.still || [];
+  if (!still.length) return;
+  watchJobs();  // the bottom bar says the same thing
+  const quick = still.some((x) => x.what === 'compare');
+  followTimer = setTimeout(async () => {
+    if (!alive()) return;
+    if (!document.hidden) {
+      await askCounts(apiRaw).catch(() => {});  // no answer: what's shown stays, and it's asked again
+      if (!alive()) return;
+      if (!(manageSummary.still || []).length) await refreshLib().catch(() => {});
+      if (!alive()) return;
+      draw(manageSummary);
+    }
+    followCounts(alive, draw);
+  }, quick ? 1000 : 3000);
 }
 
 function goStep(st) {
@@ -135,12 +216,43 @@ function nextStep(m, skip = manageSkipped) {
   const steps = shownSteps(m);
   const last = steps.find((st) => st.key === PREF.get(`manageLast.${(S.lib && S.lib.id) || 'lib'}`, null));
   if (last && stepLeft(last, m) > 0 && !skip.has(last.key)) return { st: last, resume: true };
-  const st = steps.find((s) => stepLeft(s, m) > 0 && !skip.has(s.key)) || steps.find((s) => stepLeft(s, m) > 0);
+  // copies and blurry photos come first even while they're still being looked for; faces take hours, so they don't hold up the rest
+  const waits = (s) => stepLeft(s, m) > 0 || (s.first && !!stepStill(s, m));
+  const st = steps.find((s) => waits(s) && !skip.has(s.key)) || steps.find((s) => stepLeft(s, m) > 0) || steps.find((s) => stepStill(s, m));
   return st ? { st, resume: false } : null;
+}
+
+// The step to do now is still being worked out: what the app is doing, how far it is and how long it takes
+function stillCard(st, still, m, redraw) {
+  const pct = still.total ? Math.min(99, Math.round(100 * still.done / still.total)) : 0;
+  const other = shownSteps(m).find((s) => s !== st && stepLeft(s, m) > 0);
+  return h('section', { class: 'next-up counting', 'aria-live': 'off' },
+    h('div', { class: 'next-kicker' }, `Next up: ${st.title}`),
+    h('div', { class: 'next-main' },
+      h('span', { class: 'next-icon', 'aria-hidden': 'true' }, st.icon),
+      h('div', { class: 'next-text' },
+        h('h3', {}, `${stillWhat(still)}…`, infoTip(st.tip)),
+        h('p', { class: 'next-left' }, stillHow(still)),
+        h('p', { class: 'muted' }, STILL_WORDS[still.what] ? STILL_WORDS[still.what][1] : ''))),
+    h('div', { class: 'next-progress' }, h('div', { class: 'bar' }, h('i', { style: { width: `${Math.max(3, pct)}%` } }))),
+    h('div', { class: 'next-actions' },
+      other ? h('button', { class: 'primary next-meanwhile', onclick: () => goStep(other) }, `Meanwhile: ${other.title} ›`)
+        : h('button', { onclick: () => { S.mode = 'gallery'; openTab('photos'); } }, 'Browse photos meanwhile'),
+      other ? h('span', { class: 'muted small' }, stepLine(other, m)) : null));
 }
 
 function nextUpCard(m, prog, redraw) {
   const nx = nextStep(m);
+  if (nx && !(stepLeft(nx.st, m) > 0)) return stillCard(nx.st, stepStill(nx.st, m), m, redraw);
+  const failed = manageError || shownSteps(m).some((st) => stepFailed(st, m));
+  if (!nx && failed) {
+    return h('section', { class: 'next-up done failed' },
+      h('div', { class: 'next-kicker' }, 'Not everything was checked'),
+      h('div', { class: 'next-main' }, h('span', { class: 'next-icon', 'aria-hidden': 'true' }, '!'),
+        h('div', { class: 'next-text' }, h('h3', {}, 'Some steps couldn\'t be counted'),
+          h('p', { class: 'muted' }, 'So there may be more to do than you see here. Your photos are fine.'))),
+      h('div', { class: 'next-actions' }, h('button', { class: 'primary next-again', onclick: (e) => busy(e.currentTarget, 'Checking…', () => redraw(true)) }, 'Check again')));
+  }
   const counting = !prog.counted && !nx;
   const bar = prog.total ? h('div', { class: 'next-progress' },
     h('div', { class: 'bar' }, h('i', { style: { width: `${Math.round(100 * prog.done / prog.total)}%` } })),
@@ -154,7 +266,7 @@ function nextUpCard(m, prog, redraw) {
         h('span', { class: 'next-icon', 'aria-hidden': 'true' }, counting ? '…' : '✓'),
         h('div', { class: 'next-text' },
           h('h3', {}, counting ? 'One moment' : 'Nothing waiting. Time to enjoy the photos!'),
-          h('p', { class: 'muted' }, counting ? 'Looking for duplicates and blurry photos.'
+          h('p', { class: 'muted' }, counting ? 'Looking for duplicates, blurry photos and faces.'
             : finalAvailable() ? 'Your library is tidy: a good moment to hand a copy to the family.'
               : 'New photos bring new steps here.'))),
       counting ? null : h('div', { class: 'next-actions' },
@@ -167,25 +279,30 @@ function nextUpCard(m, prog, redraw) {
   const { st, resume } = nx;
   const n = stepLeft(st, m);
   const others = shownSteps(m).filter((s) => s !== st && stepLeft(s, m) > 0).length;
+  // nothing done here yet: this is the start. Finding faces takes hours by itself, so it's offered beside the first steps
+  const fresh = !resume && !prog.done;
+  const faces = st.first && STEPS.find((s) => s.key === 'faces' && stepLeft(s, m) > 0 && (!s.available || s.available()));
   return h('section', { class: 'next-up' },
-    h('div', { class: 'next-kicker' }, resume ? 'Pick up where you left off' : 'Next up',
+    h('div', { class: 'next-kicker' }, resume ? 'Pick up where you left off' : fresh ? 'Start here' : 'Next up',
       others ? h('span', { class: 'muted' }, ` · then ${plural(others, 'more step')}`) : null),
     h('div', { class: 'next-main' },
       h('span', { class: 'next-icon', 'aria-hidden': 'true' }, st.icon),
       h('div', { class: 'next-text' },
         h('h3', {}, st.title, infoTip(st.tip)),
-        h('p', { class: 'next-left' }, stepLine(st, m)))),
+        h('p', { class: 'next-left' }, stepLine(st, m)),
+        h('p', { class: 'muted next-why' }, st.why))),
     h('div', { class: 'next-actions' },
       h('button', { class: 'primary next-go', onclick: () => goStep(st) }, resume ? 'Keep going ›' : `Start ›`),
-      others ? h('button', { class: 'link', onclick: () => { manageSkipped.add(st.key); PREF.set(`manageLast.${(S.lib && S.lib.id) || 'lib'}`, null); redraw(); } }, 'Skip for now') : null),
+      others ? h('button', { class: 'link', onclick: () => { manageSkipped.add(st.key); PREF.set(`manageLast.${(S.lib && S.lib.id) || 'lib'}`, null); redraw(); } }, 'Skip for now') : null,
+      faces ? h('button', { class: 'link next-faces', title: faces.tip, onclick: () => goStep(faces) }, '☺ Let it find faces while you do this') : null),
     bar);
 }
 
 function stepRow(st, m, i) {
   const n = stepLeft(st, m);
-  const done = n === 0;
+  const idle = stepIdle(st, m), done = stepDone(st, m) && !idle, still = stepStill(st, m);
   const attrs = st.tool ? { class: 'tool-card step', 'data-tool': st.key } : st.place ? { class: 'place-card step', 'data-place': st.place } : { class: 'step', 'data-step': st.key };
-  attrs.class += done ? ' done' : n ? ' waiting' : '';
+  attrs.class += done ? ' done' : n ? ' waiting' : still ? ' still' : idle ? ' idle' : '';
   attrs.onclick = () => goStep(st);
   return h('button', attrs,
     h('span', { class: 'step-num', 'aria-hidden': 'true' }, done ? '✓' : String(i + 1)),
@@ -194,6 +311,25 @@ function stepRow(st, m, i) {
       h('span', { class: 'tool-status small' + (n ? ' todo' : '') }, stepLine(st, m))),
     infoTip(st.tip),
     h('span', { class: 'step-go', 'aria-hidden': 'true' }, done ? '' : '›'));
+}
+
+// Worth doing once on a new drive, but nobody has to: never counted, and never Next up
+const EXTRA_STEPS = [
+  { key: 'tagging', tip: 'AI suggests places, occasions and things for each group of photos, so they are easy to find. You choose the way, and nothing is sent before you say yes.',
+    waiting: () => S.lib.stats.events_untagged > 0 },
+  { key: 'organize', tip: 'One tidy set of folders on the drive, by year, event, person or place. You see every move first, and it can be undone.',
+    waiting: (m) => 'organize' in m && m.organize !== 0 },
+];
+const extraSteps = (m) => EXTRA_STEPS.filter((x) => { const t = toolByKey(x.key); return t && (!t.available || t.available()) && x.waiting(m); });
+function extraRow(x, m, n) {
+  const t = toolByKey(x.key);
+  return h('button', { class: 'tool-card step extra', 'data-tool': x.key, onclick: openToolStep(x.key) },
+    h('span', { class: 'step-num', 'aria-hidden': 'true' }, String(n)),
+    h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, t.icon),
+    h('span', { class: 'tool-text' }, h('b', {}, t.title, h('span', { class: 'final-tag small' }, 'Optional')),
+      h('span', { class: 'tool-status small' }, t.status(m) || '')),
+    infoTip(x.tip),
+    h('span', { class: 'step-go', 'aria-hidden': 'true' }, '›'));
 }
 
 function finalRow(n) {
@@ -229,6 +365,7 @@ function toolTile(t, m) {
 
 function manageHub(v) {
   S.tool = null;
+  sameLibrary();
   const box = h('div', { class: 'manage-sections' });
   put(v, h('main', { class: 'content manage' },
     h('div', { class: 'manage-head' },
@@ -243,32 +380,40 @@ function manageHub(v) {
     const shown = TOOLS.filter((t) => !t.available || t.available());
     const stepKeys = new Set(steps.filter((st) => st.tool).map((st) => st.key));  // tools shown as steps
     if (finalAvailable()) stepKeys.add(FINAL_STEP.key);
+    const extras = empty ? [] : extraSteps(m);
+    extras.forEach((x) => stepKeys.add(x.key));
     const updatesWaiting = shown.find((t) => t.key === 'updates' && toolWaiting(t, m));
     const tools = shown.filter((t) => !stepKeys.has(t.key) && (t.group === 'run' || t.key === 'organize' || t === updatesWaiting));
     const more = shown.filter((t) => !stepKeys.has(t.key) && !tools.includes(t) && !(t.group === 'act' && STEPS.some((st) => st.tool && st.key === t.key && !st.optional)));
     const was = box.querySelector('.more-tools');  // opened a moment ago, before the counts came in: it stays open
     const moreBox = h('details', { class: 'more-tools', open: was ? was.open : PREF.get('moreTools', false) },
-      h('summary', {}, h('span', {}, 'More tools'), h('span', { class: 'muted small' }, ` ${more.length} · settings, updates and rarely used jobs`)),
+      h('summary', {}, h('span', {}, 'More tools'), h('span', { class: 'muted small' }, ` ${more.length} · settings, updates and rarely used tools`)),
       h('div', { class: 'tool-cards' }, more.map((t) => toolTile(t, m))));
     moreBox.addEventListener('toggle', () => PREF.set('moreTools', moreBox.open));
-    const doneCount = steps.filter((st) => stepLeft(st, m) === 0).length;
+    const doneCount = steps.filter((st) => stepDone(st, m) && !stepIdle(st, m)).length;
+    const countable = steps.filter((st) => !stepIdle(st, m)).length;
     put(box,
       typeof window.viewerNote === 'function' ? window.viewerNote() : null,
       empty ? h('section', { class: 'next-up first-up' }, h('div', { class: 'next-kicker' }, 'Start here'),
-        h('h3', {}, 'No photos on this drive yet'), window.firstPhotos()) : nextUpCard(m, prog, () => draw(manageSummary)),
+        h('h3', {}, 'No photos on this drive yet'), window.firstPhotos()) : nextUpCard(m, prog, (again) => (again ? load(true) : draw(manageSummary))),
       empty ? null : h('h3', { class: 'manage-group' }, 'Your checklist',
-        h('span', { class: 'muted small manage-count' }, `${doneCount} of ${steps.length} done`),
+        h('span', { class: 'muted small manage-count' }, `${doneCount} of ${countable} done`),
         infoTip('The steps that keep a library tidy, in a good order. Do them in any order you like; each one says what\'s left, and a ✓ means it\'s done.')),
-      empty ? null : h('div', { class: 'tool-cards steps' }, steps.map((st, i) => stepRow(st, m, i)), finalAvailable() ? finalRow(steps.length + 1) : null),
+      empty ? null : h('div', { class: 'tool-cards steps' }, steps.map((st, i) => stepRow(st, m, i)), extras.map((x, i) => extraRow(x, m, steps.length + i + 1)), finalAvailable() ? finalRow(steps.length + extras.length + 1) : null),
       h('h3', { class: 'manage-group' }, 'Library and tools'),
       h('div', { class: 'tool-cards tiles' }, LIBRARY_PLACES.map(placeTile), tools.map((t) => toolTile(t, m))),
       moreBox);
   };
   draw(manageSummary);
-  Promise.all([loadManageSummary(), typeof licenceStatus === 'function' ? licenceStatus() : null]).then(([m]) => {
-    if (S.view !== 'manage' || S.tool || !box.isConnected) return;
+  const here = () => S.view === 'manage' && !S.tool && box.isConnected;
+  // drawn again while someone reads an ⓘ or is on a button with the keyboard: that stays as it is until the next time
+  const follow = (m) => { if (!box.querySelector('.info-tip:hover, .info-tip.show, :focus-visible')) draw(m); };
+  const load = (again) => Promise.all([loadManageSummary(0, again), typeof licenceStatus === 'function' ? licenceStatus() : null]).then(([m]) => {
+    if (!here()) return;
     draw(m);
-  }).catch(() => {});
+    followCounts(here, follow);
+  }).catch(() => { if (here()) draw(manageSummary); });
+  load();
 }
 
 // the next step with something left, going round from this one
@@ -281,6 +426,7 @@ function stepAfter(st, m) {
 // The bar above a step's page: where you are in the checklist, what's left, and the next step.
 // Returns null when the page isn't one of the steps (then the caller shows its plain "‹ Manage").
 function manageGuide(key) {
+  sameLibrary();
   const st = stepOf(key);
   // until the counts are in, any step's page gets the bar; after that only the steps in the checklist
   if (!st || (Object.keys(manageSummary).length && !shownSteps().includes(st))) return null;
@@ -295,21 +441,21 @@ function manageGuide(key) {
   const fill = (m) => {
     const steps = shownSteps(m);
     const i = steps.indexOf(st);
-    put(pos, i >= 0 ? `Step ${i + 1} of ${steps.length}` : '');
+    put(pos, i >= 0 ? `Step ${i + 1} of ${Math.max(i + 1, steps.filter((s) => !stepIdle(s, m)).length)}` : '');
     const n = stepLeft(st, m);
-    put(left, n == null ? '' : n ? `· ${stepLine(st, m)}` : `· ${st.done || '✓ All done here'}`);
-    left.classList.toggle('done', n === 0);
+    put(left, stepDone(st, m) ? `· ${st.done || '✓ All done here'}` : n || stepStill(st, m) ? `· ${stepLine(st, m)}` : '');
+    left.classList.toggle('done', stepDone(st, m));
     const after = stepAfter(st, m);
     put(next, after
       ? h('button', { class: n === 0 ? 'primary guide-go' : 'guide-go', onclick: () => goStep(after), title: stepLine(after, m) }, `Next: ${after.title} ›`)
-      : n === 0 ? h('button', { class: 'primary guide-go', onclick: () => openTab('manage') }, 'All caught up ›') : null);
+      : stepDone(st, m) ? h('button', { class: 'primary guide-go', onclick: () => openTab('manage') }, steps.every((s) => stepDone(s, m)) ? 'All caught up ›' : 'Back to Manage ›') : null);
   };
   fill(manageSummary);
-  const refresh = () => loadManageSummary(4000).then((m) => { if (bar.isConnected) fill(m); }).catch(() => {});
+  const refresh = () => loadManageSummary(4000).then((m) => { if (bar.isConnected) { fill(m); followCounts(() => bar.isConnected, fill); } }).catch(() => {});
   refresh();
   window.redrawGuide = () => { if (bar.isConnected) fill(manageSummary); };  // the count changed here: nothing to ask the app
   let drawn = false;  // the page's own first load isn't news
-  window.refreshGuide = () => { if (drawn && bar.isConnected) loadManageSummary().then((m) => { if (bar.isConnected) fill(m); }).catch(() => {}); drawn = true; };
+  window.refreshGuide = () => { if (drawn && bar.isConnected) loadManageSummary().then((m) => { if (bar.isConnected) { fill(m); followCounts(() => bar.isConnected, fill); } }).catch(() => {}); drawn = true; };
   const timer = setInterval(() => { if (!bar.isConnected) clearInterval(timer); else if (!document.hidden) refresh(); }, 15000);
   return bar;
 }

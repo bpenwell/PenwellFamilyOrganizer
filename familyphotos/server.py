@@ -250,6 +250,8 @@ def _open_library(d: dict) -> dict:
         _resume_transcribe(STATE.lib)
         _resume_faces(STATE.lib)
         ai_tags.halt()  # AI tags worked on the drive that was open
+        _stop_comparing()
+        _counts.clear()
     claude_tags.refresh(STATE.lib)
     portable.note_running(STATE.lib, d)
     s = paths.settings()
@@ -279,6 +281,8 @@ def close_library() -> None:
         for job in (STATE.warmer, STATE.posters, STATE.looks, STATE.sharp, STATE.bestshot, STATE.sharpening, STATE.keeper):
             if job:
                 job.stop.set()
+        _stop_comparing()
+        _counts.clear()
         if STATE.transcribe:
             STATE.transcribe.halt()
         ai_tags.halt()
@@ -563,7 +567,7 @@ def _start_bestshot(lib: Library) -> None:
     looks, sharp = STATE.looks, STATE.sharp
     STATE.bestshot_at = time.time()
     STATE.bestshot = bestshot.Rater(lib, busy=lambda: STATE.scanning() or any(
-        getattr(j, "state", None) in ("starting", "working") for j in (looks, sharp))).start()
+        getattr(j, "state", None) in ("starting", "working") for j in (looks, sharp)), sets=_dupes).start()
 
 
 def drives_skip():
@@ -583,7 +587,7 @@ BLURRY_SHOW = {
 def _sharper_elsewhere(lib: Library) -> set[int]:
     """Blurry photos that are in a duplicate or look-alike set with a sharp photo: deleting the blurry one
     loses the least."""
-    d = _cached(lib, "dupes", "/api/duplicates?similar=1", lambda: dupes.find_groups(lib, True))
+    d = _dupes(lib)
     out: set[int] = set()
     for g in d["groups"]:
         if any(not x["blurry"] and x["blur_pct"] is not None for x in g["items"]):
@@ -591,9 +595,10 @@ def _sharper_elsewhere(lib: Library) -> set[int]:
     return out
 
 
-def blurry_list(lib: Library, params: dict) -> dict:
+def blurry_list(lib: Library, params: dict, sharper: set | None = None) -> dict:
     """Photos that look out of focus or shaken, blurriest first (or by date). ?fine=1 lists ones marked fine.
-    ?show= narrows the list (see BLURRY_SHOW); ?ids=1 answers only the ids of the whole list."""
+    ?show= narrows the list (see BLURRY_SHOW); ?ids=1 answers only the ids of the whole list.
+    `sharper`: the ones with a sharper copy, when the caller has them (or can't know them yet)."""
     c = lib.conn()
     blur.ensure_schema(c)
     dupes.ensure_schema(c)
@@ -607,7 +612,8 @@ def blurry_list(lib: Library, params: dict) -> dict:
               + (" OR EXISTS (SELECT 1 FROM faces f WHERE f.photo_id=p.id AND f.status='ok')" if have_faces else "")
               + " OR EXISTS (SELECT 1 FROM people_hint ph WHERE ph.photo_id=p.id AND ph.faces > 0)"
               + ")")
-    sharper = _sharper_elsewhere(lib) if not fine else set()
+    if sharper is None:
+        sharper = _sharper_elsewhere(lib) if not fine else set()
     shows = {
         "all": "1",
         "sharper": f"p.id IN ({','.join(str(int(i)) for i in sharper) or 'NULL'})",
@@ -661,19 +667,139 @@ def blurry_list(lib: Library, params: dict) -> dict:
             "shows": [{"key": k, "label": v, "n": counts.get(k)} for k, v in BLURRY_SHOW.items()]}
 
 
-def manage_summary(lib: Library) -> dict:
-    """Counts for the Manage tab's cards. Each one is cached until the catalog changes."""
-    out: dict = {}
+COMPARE = "Comparing your photos to find copies"
+_comparing: dict = {}  # db_path -> the jobs.Job of a comparison going on now
+_counts: dict = {}     # db_path -> what Manage's comparison last found, or the error id when it didn't work
+
+
+def _dupes(lib: Library, similar: bool = True, url: str | None = None) -> dict:
+    """The duplicate sets. Comparing 140,000 photos takes from seconds to minutes, so it is a job in the bottom bar and
+    Activity (with the time left) once it has gone on for a moment, wherever the question came from."""
+    def compare():
+        ctl = jobs.Job("compare", COMPARE, unit="photos", can_pause=False, light=True)
+        ctl.lib_dir = lib.lib_dir
+        began = time.monotonic()
+
+        def progress(done, total):
+            if ctl.stopping:
+                raise jobs.Stopped()
+            ctl.progress(done, total)
+            if time.monotonic() - began > 0.7 and jobs.get("compare") is not ctl:
+                jobs.register(ctl)
+        _comparing[lib.db_path] = ctl
+        how = "failed"
+        try:
+            out = dupes.find_groups(lib, similar, progress)
+            how = "done"
+            _counts.get(lib.db_path, {}).pop("failed", None)  # it works again
+            return out
+        except jobs.Stopped:
+            how = "stopped"
+            raise
+        finally:
+            _comparing.pop(lib.db_path, None)
+            ctl.finish(how)
+    return _cached(lib, "dupes", url or "/api/duplicates?similar=1", compare)
+
+
+def _stop_comparing() -> None:
+    for ctl in list(_comparing.values()):
+        ctl.halt()
+
+
+class _Compare:
+    """Manage asks for the duplicates without waiting for them: this works them out on its own thread."""
+    running: dict = {}  # db_path -> _Compare
+    lock = threading.Lock()
+
+    def __init__(self, lib: Library):
+        self.lib = Library(lib.drive_root, lib.lib_dir)
+        self.gen = _user_gen()  # a change the family makes from now on isn't in this answer
+        self.thread = threading.Thread(target=self._run, name="compare", daemon=True)
+
+    def _run(self) -> None:
+        path = self.lib.db_path
+        try:
+            tiers = _dupes(self.lib)["tiers"]
+            _counts[path] = {"dupes": sum(t["extra_files"] for t in tiers.values()),
+                             "dupes_tiers": {k: t["extra_files"] for k, t in tiers.items()}, "failed": False}
+        except jobs.Stopped:
+            _counts[path] = {**_counts.get(path, {}), "failed": True}
+        except Exception as e:  # noqa: BLE001 - the page says it couldn't be checked, with the details to copy
+            _counts[path] = {**_counts.get(path, {}), "failed": diag.record("Looking for duplicates", e)}
+        finally:
+            with _Compare.lock:
+                _Compare.running.pop(path, None)
+            self.lib.close()
+
+    @classmethod
+    def ask(cls, lib: Library, wait: float) -> bool:
+        """Start one (or join the one going on) and give it a moment. False: it's still going, or already out of date."""
+        until = time.monotonic() + wait
+        while True:
+            with cls.lock:
+                job = cls.running.get(lib.db_path)
+                if job is None:
+                    job = cls.running[lib.db_path] = cls(lib)
+                    job.thread.start()
+            job.thread.join(max(0.0, until - time.monotonic()))
+            if job.thread.is_alive():
+                return False
+            if job.gen == _user_gen():
+                return True
+            if time.monotonic() >= until:
+                return False
+
+
+MANAGE_WAIT = 0.8  # seconds Manage waits for the duplicates before it answers without them
+
+
+def _still_working(lib: Library) -> list[dict]:
+    """What is still being worked out about the photos, for the steps on Manage: a count that rests on it isn't final."""
+    out = []
+
+    def add(what, steps, done=0, total=0, eta=None, paused=False):
+        out.append({"what": what, "steps": steps, "done": round(done or 0), "total": round(total or 0),
+                    "eta_seconds": eta, "paused": bool(paused)})
+
+    if STATE.scanning():
+        s = STATE.scan.status()
+        add("scan", ["dupes", "blurry", "faces", "naming", "events"], s["done"], s["found"] if s["state"] != "finding" else 0,
+            s["eta_seconds"], s["paused"])
+    for job, what, steps in ((STATE.looks, "looks", ["dupes"]), (STATE.sharp, "sharp", ["blurry"])):
+        if job and job.state in ("starting", "working") and job.lib.lib_dir == lib.lib_dir and job.total:
+            st = job.ctl.status()
+            add(what, steps, job.done, job.total, st["eta_seconds"], st["state"] == "paused")
+    f = STATE.faces
+    if f and f.active and f.lib.lib_dir == lib.lib_dir:
+        s = f.status()
+        add("faces", ["naming"], s["done"], s["total"], s["eta_seconds"], s["paused"])
+    return out
+
+
+def manage_summary(lib: Library, wait: float = MANAGE_WAIT, again: bool = False) -> dict:
+    """Counts for the Manage tab's cards. It answers right away: what takes longer (comparing every photo) is in `still`
+    with how far it is, and the page asks again until it's done. `failed`: steps that couldn't be checked."""
+    out: dict = {"dupes": None, "failed": {}}
+    if not STATE.scanning():  # comparing while photos stream in would be out of date before it's done
+        failed = _counts.get(lib.db_path, {}).get("failed")
+        if failed and not again:  # not over and over by itself
+            out["failed"]["dupes"] = failed
+        elif not _Compare.ask(lib, wait):
+            ctl = _comparing.get(lib.db_path)
+            st = ctl.status() if ctl else {}
+            out["still"] = [{"what": "compare", "steps": ["dupes"], "done": round(st.get("done", 0)), "total": round(st.get("total", 0)),
+                             "eta_seconds": st.get("eta_seconds"), "paused": False}]
+        failed = _counts.get(lib.db_path, {}).get("failed")
+        if failed and "still" not in out:
+            out["failed"]["dupes"] = failed
+    out["still"] = _still_working(lib) + out.get("still", [])
+    out.update({k: v for k, v in _counts.get(lib.db_path, {}).items() if k != "failed"})
     try:
-        d = _cached(lib, "dupes", "/api/duplicates?similar=1", lambda: dupes.find_groups(lib, True))
-        out["dupes"] = sum(t["extra_files"] for t in d["tiers"].values())
-        out["dupes_tiers"] = {k: t["extra_files"] for k, t in d["tiers"].items()}
-    except Exception:
-        out["dupes"] = None
-    try:
-        out["blurry"] = _cached(lib, "blurry", "/api/blurry?limit=1", lambda: blurry_list(lib, {"limit": ["1"]}))["total"]
-    except Exception:
+        out["blurry"] = blur.count(lib)
+    except Exception as e:  # noqa: BLE001
         out["blurry"] = None
+        out["failed"]["blurry"] = diag.record("Counting blurry photos", e)
     try:
         out["archived"] = lib.conn().execute("SELECT COUNT(*) FROM photos WHERE status='archived'").fetchone()[0]
     except Exception:
@@ -1890,9 +2016,12 @@ class Handler(BaseHTTPRequestHandler):
             similar = params.get("similar", ["1"])[0] != "0"
             if similar and time.time() - STATE.bestshot_at > 300:  # new look-alikes since: rate their faces
                 _start_bestshot(lib)
-            return self._json(_cached(lib, "dupes", self.path, lambda: dupes.find_groups(lib, similar)))
+            try:
+                return self._json(_dupes(lib, similar, self.path))
+            except jobs.Stopped:
+                raise ApiError(409, "Looking for duplicates was stopped. Open this page again to start it over.")
         if path == "/api/manage":
-            return self._json(manage_summary(STATE.require_lib()))
+            return self._json(manage_summary(STATE.require_lib(), again="again" in params))
         if path == "/api/datefix":
             lib = STATE.require_lib()
             return self._json({**datefix.plan(lib), "runs": datefix.runs(lib),
@@ -1908,7 +2037,17 @@ class Handler(BaseHTTPRequestHandler):
                                "job": STATE.sharpening.status() if STATE.sharpening else None})
         if path == "/api/blurry":
             lib = STATE.require_lib()
-            return self._json(_cached(lib, "blurry", self.path, lambda: blurry_list(lib, params)))
+            # the list doesn't wait minutes for the photos to be compared: which ones have a sharper copy is added after
+            if params.get("show", [""])[0] != "sharper" and params.get("fine", [""])[0] != "1" and not _Compare.ask(lib, MANAGE_WAIT):
+                out = blurry_list(lib, params, sharper=set())
+                for x in out.get("shows", []):
+                    if x["key"] == "sharper":
+                        x["n"] = None
+                return self._json({**out, "comparing": True})
+            try:
+                return self._json(_cached(lib, "blurry", self.path, lambda: blurry_list(lib, params)))
+            except jobs.Stopped:
+                raise ApiError(409, "Comparing your photos was stopped. Open this page again to start it over.")
         if path.startswith("/api/similar/"):
             lib = STATE.require_lib()
             from . import similar
@@ -2785,10 +2924,26 @@ class _bump_after:
 SLOW_KINDS = {"dupes": 30.0, "blurry": 30.0}
 _slow_last: dict = {}
 USER_CHANGES = [0]  # bumped after every POST: the family's own change always shows at once
+_slow_locks: dict = {}  # one lock per slow answer: a second page asking waits for the first instead of doing it twice
+
+
+def _user_gen() -> tuple:
+    """Changes with everything the family did, also when a job they started (a scan, archiving...) ends."""
+    return (USER_CHANGES[0], *(getattr(getattr(j, "ctl", j), "state", None)
+                               for j in (STATE.scan, STATE.deleting, STATE.vault_job, STATE.reorganizing)))
 
 
 def _cached(lib: Library, kind: str, url: str, compute):
     """Answer repeat questions (going back to a year, the sidebar counts) from memory."""
+    if kind not in SLOW_KINDS:
+        return _cached_now(lib, kind, url, compute)
+    with _cache_lock:
+        turn = _slow_locks.setdefault((lib.db_path, kind, url), threading.Lock())
+    with turn:
+        return _cached_now(lib, kind, url, compute)
+
+
+def _cached_now(lib: Library, kind: str, url: str, compute):
     key = (lib.db_path, kind, url, _catalog_generation(lib))
     with _cache_lock:
         if key in _cache:
@@ -2796,17 +2951,17 @@ def _cached(lib: Library, kind: str, url: str, compute):
             return _cache[key]
         slow = key[:3]
         last = _slow_last.get(slow) if kind in SLOW_KINDS else None
-        if (last and last[0] == USER_CHANGES[0] and time.monotonic() - last[1] < SLOW_KINDS[kind]
-                and _busy_writing()):
+        if last and last[0] == _user_gen() and time.monotonic() - last[1] < last[3] and _busy_writing():
             return last[2]
-    user_gen = USER_CHANGES[0]
+    user_gen, began = _user_gen(), time.monotonic()
     value = compute()
     with _cache_lock:
         _cache[key] = value
         while len(_cache) > 200:
             _cache.popitem(last=False)
-        if kind in SLOW_KINDS:
-            _slow_last[key[:3]] = (user_gen, time.monotonic(), value)
+        if kind in SLOW_KINDS:  # what took a minute to work out is kept for a few
+            took = time.monotonic() - began
+            _slow_last[key[:3]] = (user_gen, time.monotonic(), value, max(SLOW_KINDS[kind], 5 * took))
             while len(_slow_last) > 50:
                 _slow_last.pop(next(iter(_slow_last)))
     return value
@@ -2835,8 +2990,10 @@ def _busy_writing() -> bool:
     if STATE.faces and STATE.faces.active:
         return True
     # background helpers that fill in previews, look hashes and sharpness scores row by row
-    return any(getattr(job, "state", None) in ("starting", "working")
-               for job in (STATE.posters, STATE.looks, STATE.sharp))
+    if any(getattr(job, "state", None) in ("starting", "working") for job in (STATE.posters, STATE.looks, STATE.sharp)):
+        return True
+    # these wait a long time before they start, and only save while they work
+    return any(getattr(job, "state", None) == "working" for job in (STATE.bestshot, STATE.transcribe, ai_tags.RUNNER))
 
 
 SUGGEST_KINDS = {"People": "Person", "Places": "Place", "Events": "Event", "Occasions": "Occasion",
@@ -3099,6 +3256,7 @@ def restart_into(new_exe: str) -> None:
         if STATE.wifi:
             STATE.wifi.stop("closed", wait=False)
         AUTO_IMPORT_STOP.set()
+        _stop_comparing()
     for t in [STATE.faces and STATE.faces._thread, STATE.scan and getattr(STATE.scan, "_thread", None),
               STATE.deleting and STATE.deleting.thread, STATE.reorganizing and STATE.reorganizing.thread,
               STATE.phone_import and STATE.phone_import.thread, STATE.vault_job and STATE.vault_job.thread,

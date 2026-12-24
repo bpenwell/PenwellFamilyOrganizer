@@ -43,7 +43,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     back whole and compares; `left` names what stays behind (unticked, closed and never-scanned folders); `finish_without` accepts files that can't be read;
     `library.json` `name`/`note` greet whoever opens it (`homeNotes` in home.js); `web/clone.js`
   * `merge.py` Manage › Bring in names and tags: another drive's names, faces, tags, events, dates, stories and speech to text on the photos both have
-    (matched by fingerprint). The other drive is only read, through a copy of its catalog on this computer (`Source`); nothing set by hand here is replaced;
+    (matched by fingerprint; a copy cleared out here counts as the photo it was cleared out for, `_cleared_out`). The other drive is only read, through a copy of its catalog on this computer (`Source`); nothing set by hand here is replaced;
     `people_plan` asks when a name may be someone else ("Dad"); every change is saved together with its undo row (`merge_undo`, goes with its photo), so it can be
     stopped, cut off and undone. "How they're related" stays behind: that depends on whose drive it is. `web/merge.js`; an import from such a drive offers it (`mergeOffer`)
   * `labels.py` Manage › Family, work and private (`web/labels.js`): what each folder is, at any depth. Family = in the library
@@ -128,6 +128,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     imports tapes the old transcribe.ps1 finished; segments in `transcript_segments`, .srt files in `_PhotoLibrary/transcripts`
   * `videos.py` the Videos tab: videos with length (transcript or MP4 header, kept in `video_info`), tape number, people,
     transcript lines that match the search; the Photos tab sends `novideo=1` (`search.hide_videos`) to leave videos out while browsing, never for a typed search; new search words take earlier filters off on both tabs (`setWords`, `videoSearch`)
+  * `web/manage.js` the Manage hub: the checklist `STEPS` (duplicates and blurry first, asked for by the family). `server.manage_summary` answers at once: comparing photos
+    runs on its own thread (`_Compare`, a job with time left), what isn't final is in `still`, what broke in `failed`; never call a step done while it is in either
   * `assets/` app icon (`kinshelf.ico`, made from `web/logo.svg` and, at 32 px and below, `web/favicon.svg` by `tools/make_icons.py`);
     the brand kit (icon, favicon, lockups, one-colour mark, share card) is `brand/` at the repo root, copied into the website by `website/tools/make_og.py`
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage hub `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),

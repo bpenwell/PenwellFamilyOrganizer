@@ -159,7 +159,8 @@ def people_in_preview(path: str, det=None) -> int | None:
 class Rater:
     """Background: rate the faces of photos in look-alike sets, and check those with no faces for people."""
 
-    def __init__(self, lib: Library, busy=lambda: False):
+    def __init__(self, lib: Library, busy=lambda: False, sets=None):
+        self.sets = sets  # the duplicate sets, from whoever has them already (the app keeps the last answer)
         self.lib = Library(lib.drive_root, lib.lib_dir)
         self.stop = threading.Event()
         self.total = self.done = 0
@@ -184,7 +185,7 @@ class Rater:
             if not self.ctl.checkpoint():  # waits while a scan or the look check runs
                 self.state = "stopped"
                 return
-            ids = sorted({x["id"] for g in dupes.find_groups(self.lib, True)["groups"] if g["tier"] == "similar"
+            ids = sorted({x["id"] for g in (self.sets or dupes.find_groups)(self.lib)["groups"] if g["tier"] == "similar"
                           for x in g["items"] if x["kind"] == "photo"})
             have_faces = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='faces'").fetchone()
             todo_faces, todo_hint = [], []
