@@ -195,10 +195,15 @@ def test_manage_answers_while_the_photos_are_still_compared(base, monkeypatch):
         while not go.wait(0.1):
             progress(63000, 140000)
         return real(lib, similar, progress)
-    srv_mod.STATE.bestshot.thread.join(30)  # it asks for the same sets when the library opens
+    # bestshot asks for the same sets when the library opens, and whatever the others still save makes the app compare again
+    for job in (srv_mod.STATE.bestshot, srv_mod.STATE.warmer, srv_mod.STATE.posters, srv_mod.STATE.looks, srv_mod.STATE.sharp):
+        if job:
+            job.thread.join(30)
     srv_mod._cache.clear()
     srv_mod._slow_last.clear()
     monkeypatch.setattr(srv_mod.dupes, "find_groups", slow)
+    lib = srv_mod.STATE.lib
+    before = srv_mod._catalog_generation(lib)
     try:
         began = time.monotonic()
         m = manage(base)
@@ -214,7 +219,9 @@ def test_manage_answers_while_the_photos_are_still_compared(base, monkeypatch):
     until = time.monotonic() + 20
     while (m := manage(base))["still"] and time.monotonic() < until:
         time.sleep(0.1)
-    assert m["dupes"] >= 1 and not m["still"] and not m["failed"] and len(runs) == 1
+    assert m["dupes"] >= 1 and not m["still"] and not m["failed"]
+    # compared again only when something was saved meanwhile
+    assert len(runs) == 1 or srv_mod._catalog_generation(lib) != before
 
 
 def test_manage_says_what_the_counts_still_wait_for(base, monkeypatch):

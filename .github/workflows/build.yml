@@ -11,10 +11,14 @@ permissions:
   contents: read
 
 # Main builds publish releases, so they run one at a time. A build still waiting is replaced by a newer one,
-# which releases both changes. Pull requests and manual runs never wait.
+# which releases both changes. Pull requests and manual runs never wait; a new push to a pull request stops the checks of
+# the push before it, which nobody needs any more.
 concurrency:
-  group: ${{ github.event_name == 'push' && 'release-main' || github.run_id }}
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'push' && 'release-main' || github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The checks run side by side (tests on Linux in parts, tests on Windows, the exe and its smoke tests), so a pull request
+# takes as long as the slowest of them. A release waits for all of them.
 
 jobs:
   # On main: moves the notes in changes/ into the next version and commits that, so pull requests never bump the
@@ -25,7 +29,26 @@ jobs:
       contents: write   # pushes the "Release x.y.z" commit, so its checkout keeps the token
     outputs:
       sha: ${{ steps.release.outputs.sha }}   # empty outside main: the other jobs then use their default commit
+      app: ${{ steps.app.outputs.changed != 'false' }}
     steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2   # the merge commit and the main it goes into
+          persist-credentials: false
+      # Files the app, its tests and its build never read. Anything not listed counts as a change to the app.
+      # The app's tests do use website/backend (keys, AI tags) and infra/cdk.json.
+      - name: Does this change the app?
+        id: app
+        if: github.event_name == 'pull_request'
+        run: |
+          files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+          echo "$files"
+          rest=$(echo "$files" | grep -vE '^(docs/|brand/|website/(site|tests|tools)/|infra/(tests/|[^/]*\.(py|md|txt)$)|(README|CLAUDE)\.md$|\.github/workflows/(website|site-health)\.yml$)' || true)
+          if [ -n "$files" ] && [ -z "$rest" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Nothing here is part of the app, so its tests and build are skipped" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/checkout@v4
         if: github.event_name == 'push'
         with:
@@ -54,8 +77,13 @@ jobs:
 
   test:
     needs: version
+    if: needs.version.outputs.app == 'true'
+    strategy:
+      fail-fast: false   # each part says what fails in it
+      matrix:
+        part: ["1/2", "2/2"]   # every test is in exactly one part (tests/leftovers.py)
     runs-on: ubuntu-latest
-    timeout-minutes: 60   # takes about 25; a test that hangs must not hold every release for hours
+    timeout-minutes: 20   # a test that hangs must not hold every release for hours
     steps:
       - uses: actions/checkout@v4
         with:
@@ -64,20 +92,27 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - run: pip install -r requirements.txt pytest playwright
+          cache: pip
+      - run: pip install -r requirements.txt pytest pytest-xdist playwright
       - run: python -m playwright install chromium
       - run: python tools/get_face_models.py
+      # the sample drive makes its video with the ffmpeg on the PATH: the one the app itself uses
+      - run: sudo ln -s "$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" /usr/local/bin/ffmpeg
       # the browser tests (filters, Back/Forward) must run here, not be skipped
       # a test stuck for 5 minutes prints where, so the log says which one it was
-      - run: python -m pytest -q -o faulthandler_timeout=300
+      - run: python -m pytest -q -n auto --dist worksteal --shard ${{ matrix.part }} --durations 15 -o faulthandler_timeout=300
         env:
           FAMILYPHOTOS_REQUIRE_UI_TESTS: "1"
 
-  windows:
-    needs: [version, test]
+  windows_tests:
+    needs: version
+    if: needs.version.outputs.app == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/2", "2/2"]
     runs-on: windows-latest
-    timeout-minutes: 60   # takes about 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -86,9 +121,28 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r requirements.txt pytest pyinstaller
+          cache: pip
+      - run: pip install -r requirements.txt pytest pytest-xdist
       - run: python tools/get_face_models.py
-      - run: python -m pytest -q -o faulthandler_timeout=300
+      - run: python -m pytest -q -n auto --dist worksteal --shard ${{ matrix.part }} --durations 15 -o faulthandler_timeout=300
+
+  # The exe. Built while the tests run: nothing is published before all of them pass
+  windows:
+    needs: version
+    if: needs.version.outputs.app == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt pyinstaller
+      - run: python tools/get_face_models.py
       # Every open-source part in the exe with its licence (docs/open-source.md). Fails when a licence is missing.
       - name: Open-source notices
         run: python tools/third_party_notices.py THIRD-PARTY-NOTICES.txt
@@ -247,10 +301,11 @@ jobs:
   # waiting in changes/; a merge without notes (the website, say) leaves the released exe alone. When a release
   # failed halfway, its version has no published exe yet, so running it again finishes it.
   publish:
-    needs: [version, smoke]
-    # !cancelled(): without it a skipped sign job would skip this one too
+    needs: [version, test, windows_tests, smoke]
+    # !cancelled(): without it a skipped sign job would skip this one too, and with it every result has to be named
     if: >-
-      !cancelled() && needs.smoke.result == 'success'
+      !cancelled() && needs.test.result == 'success' && needs.windows_tests.result == 'success'
+      && needs.smoke.result == 'success'
       && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
