@@ -6,6 +6,7 @@ import os
 from familyphotos import drives
 
 from .test_app import call, env  # noqa: F401
+from .test_filing import _until
 from .test_manage import _wait_delete, base, manage  # noqa: F401
 
 
@@ -85,8 +86,15 @@ def test_archived_copy_shows_in_duplicates_marked_and_delete_for_good(base, env)
     from .test_app import scan
 
     scan(srv_mod.STATE.lib)
-    d = json.loads(call(base, "/api/duplicates?similar=1")[1])
-    g = next(g for g in d["groups"] if copy in {i["id"] for i in g["items"]})
+    found = []
+
+    def back():  # while look-alikes are still being checked in the background, the page keeps the last answer for a moment
+        d = json.loads(call(base, "/api/duplicates?similar=1")[1])
+        found[:] = [g for g in d["groups"] if copy in {i["id"] for i in g["items"]}]
+        return found
+
+    _until(back)
+    g = found[0]
     assert g["keep"] != copy
     assert next(i for i in g["items"] if i["id"] == copy)["archived"] is True
     assert sum(1 for i in g["items"] if not i["archived"]) == 2
