@@ -218,7 +218,7 @@ function mergeResult(box, job, info, reload) {
 // ---------------------------------------------------------------- where the two drives disagree
 function mergeDiffersLine(info, reload) {
   if (!info.differs) return null;
-  return h('div', { class: 'merge-differs-line' }, h('span', {}, `In ${plural(info.differs, 'place')} the other drive says something else than you did. Yours stayed.`),
+  return h('div', { class: 'merge-differs-line' }, h('span', {}, `In ${plural(info.differs, 'place')} the other drive has a different answer. Yours stayed.`),
     h('button', { class: 'merge-compare', onclick: () => { MERGE.differs = true; reload(); } }, 'Compare them'));
 }
 
