@@ -2,6 +2,7 @@
 import os
 import random
 import shutil
+import sqlite3
 from types import SimpleNamespace
 
 import pytest
@@ -549,3 +550,38 @@ def test_only_photos_with_something_to_add_are_gone_through(two, monkeypatch):
     merge.wait(look)
     assert look.state == "ready" and look.status()["to_add"] == 0
     look.close()
+
+
+def test_the_other_library_is_copied_whole_while_it_is_being_closed(tmp_path, monkeypatch):
+    """Closing a library folds its second file into the first and removes it. Copied right then, the copy is made again."""
+    db, to = tmp_path / "catalog.sqlite", tmp_path / "copy"
+    to.mkdir()
+    c = sqlite3.connect(db, isolation_level=None)
+    c.execute("PRAGMA journal_mode=WAL")
+    c.execute("CREATE TABLE t(x)")
+    c.execute("INSERT INTO t VALUES('the newest name')")
+    copy, copied = shutil.copyfile, []
+
+    def copyfile(src, dst):
+        copy(src, dst)
+        copied.append(src)
+        if len(copied) == 1:
+            c.close()  # the first file is copied, the second one goes now
+
+    monkeypatch.setattr(merge.shutil, "copyfile", copyfile)
+    merge._copy_db(str(db), str(to))
+    assert len(copied) == 2 and not (tmp_path / "catalog.sqlite-wal").exists()
+    x = sqlite3.connect(to / "catalog.sqlite")
+    assert x.execute("SELECT x FROM t").fetchall() == [("the newest name",)]
+    x.close()
+
+
+def test_a_library_that_keeps_changing_is_not_read_halfway(tmp_path, monkeypatch):
+    db, to = tmp_path / "catalog.sqlite", tmp_path / "copy"
+    to.mkdir()
+    db.write_bytes(b"1")
+    copy = shutil.copyfile
+    monkeypatch.setattr(merge.shutil, "copyfile", lambda s, d: (copy(s, d), db.write_bytes(db.read_bytes() + b"1")))
+    monkeypatch.setattr(merge.time, "sleep", lambda s: None)
+    with pytest.raises(merge.CantMerge, match="Close Hand-Down Drive"):
+        merge._copy_db(str(db), str(to))
