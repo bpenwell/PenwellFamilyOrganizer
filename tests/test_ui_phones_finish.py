@@ -66,17 +66,17 @@ def test_wifi_finish_takes_over_by_itself(wifi):
     # note every screen the page goes through from here on
     pg.evaluate("""() => { window.seen = []; setInterval(() => {
       const vis = (s) => { const e = document.querySelector(s); return !!e && e.offsetParent !== null; };
-      const now = vis('.ph-finale') ? 'finish' : vis('[data-phase=adding]') ? 'adding' : vis('.ph-qr') ? 'qr' : vis('.ph-phone') ? 'phone' : '';
+      const now = vis('.ph-finale') ? 'finish' : vis('.ph-qr') ? 'qr' : vis('.ph-phone') ? 'phone' : '';
       if (now && seen[seen.length - 1] !== now) seen.push(now); }, 40); }""")
     ph.say("sending", total=6, bytes_total=600)
     pg.wait_for_selector(".ph-phone[data-phase=sending]")
     ph.send(1, 2, 3, 4, 5, 6)
     ph.say("done", sent=6, bytes_sent=600)
-    pg.wait_for_selector("[data-phase=adding]", timeout=5000)  # also through the quiet seconds before the scan
-    pg.wait_for_selector(".ph-finale", timeout=30000)
+    pg.wait_for_selector(".ph-finale", timeout=5000)  # at once: adding them to the library goes on behind it
+    pg.wait_for_selector(".ph-see:enabled", timeout=30000)
     assert title(pg) == "6 photos and videos saved to your drive"
     pg.wait_for_function("() => seen[seen.length - 1] === 'finish'")
-    assert pg.evaluate("seen") == ["qr", "phone", "adding", "finish"]
+    assert pg.evaluate("seen") == ["qr", "phone", "finish"]
     assert rx.on and rx.in_library == 6
     only_the_finish(pg)
     assert pg.locator(".ph-see").is_enabled() and pg.get_by_text("Sort into folders").count() == 0  # it happened by itself
