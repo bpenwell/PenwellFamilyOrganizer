@@ -982,7 +982,7 @@ class Cloner:
         out.execute(f"DELETE FROM events WHERE id IN ({empty})")
         out.execute("DROP TABLE staying_tags")
         out.execute("DROP TABLE staying")
-        out.execute("DELETE FROM meta WHERE key=?", (labels.KEY,))
+        out.execute("DELETE FROM meta WHERE key IN (?,?)", (labels.KEY, labels.CHECKED))
         picked = scanner.picked_folders(self.lib)
         said = labels.read(self.lib)
         # these came along with a folder that was ticked, and stay out of the library there too
@@ -1041,6 +1041,8 @@ class Cloner:
             try:
                 src.backup(out)
                 out.execute("PRAGMA foreign_keys = ON")
+                for t in ("merge_undo", "merge_runs"):  # what was merged into this drive is undone here, not on the copy
+                    out.execute(f"DROP TABLE IF EXISTS {t}")
                 left = [(i, path, status, ev) for i, path, status, ev in out.execute(
                     "SELECT id, path, status, event_id FROM photos") if path not in good or status == "missing"]
                 for i, path, status, ev in left:

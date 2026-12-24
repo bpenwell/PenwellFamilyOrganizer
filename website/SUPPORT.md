@@ -32,7 +32,8 @@ Signing the app is what ends this: `docs/signing.md`.
 Run `python website/orders.py resend <email>`. If `find` shows a bounce-looking typo in the address, see *Wrong email*.
 
 > I've just sent your key again. It can take a few minutes; look in spam too, for "Hand-Down Drive". You can also get it any time at
-> handdowndrive.com/account.html: type the email you bought with. Then in the app: **Manage › More tools › Product key**, paste it, **Save key**.
+> handdowndrive.com/account.html: type the email you bought with. Then in the app: **Unlock everything** at the top, and
+> type that same email. We email you a link to approve it, so there's nothing to copy. (Or press **Copy my key** on the keys page and paste it in the app.)
 
 ### Wrong email, or a new address
 
@@ -41,11 +42,18 @@ Run `python website/orders.py resend <email>`. If `find` shows a bounce-looking 
 > Done: your purchase is now under your new address, and a new key is on its way there. The old key stops working, so paste the new one on each
 > of your computers. Your photos, names and tags don't change, and your family's keys keep working.
 
+### "I have a second drive with different photos. Do I need another key?"
+
+> No. Your key isn't tied to one drive. On a computer where you've entered your key, a new drive is unlocked already. On another
+> computer, type the email your key was bought with or sent to when the app asks, then click the link we email you and press Approve.
+
+Each key is meant for 2 of that person's computers. The app doesn't count them, and never refuses a third.
+
 ### "The app says my key doesn't work"
 
 Is it whole (from `KS1` to the end, one long line)? Does `find` say TAKEN BACK (refunded, moved to another address, taken back by whoever gave it)?
 
-> Please copy the whole key, from KS1 to the very end; it's long, and it's easy to miss the last part. The copy button on
+> Please copy the whole key, from KS1 to the very end; it's long, and it's easy to miss the last part. The **Copy my key** button on
 > handdowndrive.com/account.html gets all of it.
 
 ### Refund

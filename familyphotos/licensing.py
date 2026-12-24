@@ -62,6 +62,7 @@ FREE_POSTS = {
     "/api/clone/start",  # copies the drive for family: this library is only read, and copies run the free Viewer
     "/api/licence/key", "/api/licence/drive", "/api/licence/remove", "/api/licence/override", "/api/licence/refresh",
     "/api/licence/ask", "/api/licence/ask/cancel",
+    "/api/merge/look", "/api/merge/done",  # who is who on another drive; bringing the names in is locked
     "/api/phones/pick",  # only looks what's new in folders on another drive; bringing them over is locked
     "/api/phones/wifi/stop",  # like the jobs: something running can always be stopped, key or no key
 }
@@ -72,7 +73,6 @@ LOOKS_ONLY = {
     "/api/events/regroup": lambda b: not b.get("apply"),
     "/api/claude/cleanup": lambda b: not b.get("apply"),
     "/api/ai/cleanup": lambda b: not b.get("apply"),
-    "/api/merge": lambda b: bool(b.get("dry_run", True)),
 }
 
 # The free Viewer may name this many people, so a family sees it find someone in their own photos before paying.
@@ -310,6 +310,11 @@ def current_key() -> str:
     return there if _works(there) else here or there
 
 
+def shown_key() -> dict:
+    """The key itself, for "Show my key" and "Copy my key": never part of `status`, so no page has it unless asked."""
+    return {"key": current_key()}
+
+
 def status() -> dict:
     """What this computer may do, for the page and for every POST."""
     mode, source = override()
@@ -325,7 +330,7 @@ def status() -> dict:
     if key and not ready:
         problem = "Saved. It will be checked once this version of Hand-Down Drive can read keys."
     elif key and not claims:
-        problem = "This key doesn't work. Copy it again from your email, all of it, from KS1 to the end."
+        problem = "This key doesn't work. Copy it again from your keys page, all of it, from KS1 to the end."
     elif info and info["revoked"]:
         problem = REVOKED
 
@@ -351,7 +356,8 @@ def status() -> dict:
         "keys_on_sale": required, "key": info, "has_key": bool(key), "key_problem": problem,
         "buy_url": shop_link("pricing"), "how_url": shop_link("how"),
         "keys_page": f"{site}/account.html" if site else None,
-        "revoked_checked": _revoked_list()[1] or None, "drive_open": lib is not None, "key_on_drive": on_drive, "ask": ask,
+        "revoked_checked": _revoked_list()[1] or None, "drive_open": lib is not None, "key_on_drive": on_drive,
+        "key_on_computer": _works(_computer_key()), "ask": ask,
     }
 
 
@@ -475,13 +481,13 @@ NEEDED = ("You need a product key to add or change things. Without one you can s
 def save_key(key: str) -> dict:
     key = clean_key(key)
     if not key:
-        raise ValueError("Paste your key first. It's in the email you got when you bought it.")
+        raise ValueError("Paste your key first. Your keys page on our website has it.")
     if not key.startswith(PREFIX + "."):
-        raise ValueError("That doesn't look like a product key. A key starts with KS1: copy all of it from your email.")
+        raise ValueError("That doesn't look like a product key. A key starts with KS1: copy all of it from your keys page.")
     if not _KEY.fullmatch(key):
-        raise ValueError("Part of the key is missing. Copy all of it from your email, from KS1 to the end.")
+        raise ValueError("Part of the key is missing. Copy all of it from your keys page, from KS1 to the end.")
     if public_key() and not read_key(key):
-        raise ValueError("This key doesn't work. Copy it again from your email, all of it, from KS1 to the end.")
+        raise ValueError("This key doesn't work. Copy it again from your keys page, all of it, from KS1 to the end.")
     claims = read_key(key)
     if claims and claims.get("id") in _revoked():  # never let a dead key take the place of a working one
         raise ValueError(REVOKED)
@@ -495,7 +501,7 @@ def save_key(key: str) -> dict:
 
 
 # ---- unlocking with the buyer's email: the website asks the buyer, and a yes brings the key here ----
-_asking: dict | None = None  # {email, ask, code, until}: in memory only, so closing the app forgets it
+_asking: dict | None = None  # {email, mine, ask, until}: in memory only, so closing the app forgets it
 _NO_SITE = "The website can't be reached right now. Check your internet connection, or paste the key instead."
 
 
@@ -523,15 +529,15 @@ def ask_buyer(email: str, mine: str = "", post=None) -> dict:
     global _asking
     email, mine = email.strip(), mine.strip()
     if not email:
-        raise ValueError("Type the email Hand-Down Drive was bought with.")
+        raise ValueError("Type the email your key was bought with or sent to.")
     if not site_url() or not public_key():
         raise ValueError(_NO_SITE)
     r = (post or _site_post)("/api/unlock/ask", {"email": email, **({"mine": mine} if mine else {})})
     try:
-        _asking = {"email": email, "ask": str(r["ask"]), "code": str(r["code"]), "until": time.time() + int(r["wait"])}
+        _asking = {"email": email, "mine": mine, "ask": str(r["ask"]), "until": time.time() + int(r["wait"])}
     except (KeyError, TypeError, ValueError):
         raise ValueError(_NO_SITE)
-    return {"state": "waiting", "email": email, "code": _asking["code"]}
+    return {"state": "waiting", "email": email, "mine": mine}
 
 
 def ask_status(post=None) -> dict:
@@ -540,7 +546,7 @@ def ask_status(post=None) -> dict:
     a = _asking
     if a is None:
         return {"state": "none"}
-    out = {"state": "waiting", "email": a["email"], "code": a["code"]}
+    out = {"state": "waiting", "email": a["email"], "mine": a["mine"]}
     if time.time() > a["until"]:
         _asking = None
         return {**out, "state": "over"}

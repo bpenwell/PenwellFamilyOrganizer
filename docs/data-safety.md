@@ -16,6 +16,7 @@ meaning in its folder names. These are the promises, where they are kept, and th
 | Work stays in one piece | See below | `test_photos_that_belong_to_work_stay_with_it`, `test_what_belongs_to_work`, `test_a_folder_full_of_documents_is_never_touched_until_somebody_says_so` |
 | The first folder is never forgotten | `lineage.origins` keeps the whole first path, `foldernames` makes tags of it, and the first census stays on the drive as a list of its own | `test_the_first_folder_is_never_forgotten` |
 | Hidden photos stay hidden | `safety.forget` takes them out of the lists, plans and undo files | `test_a_hidden_photo_leaves_the_lists_and_undo_files` |
+| Another drive's names never replace yours | `merge.py` only fills gaps and guesses, reads the other drive through a copy, and saves each change together with the row that undoes it | `tests/test_merge_faces.py` |
 
 `tests/file_changes_allowed.json` counts every call in the app that removes, replaces or moves a file. A new one fails the build until somebody
 has looked at it.

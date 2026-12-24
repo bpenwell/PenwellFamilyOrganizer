@@ -42,7 +42,7 @@ The app enforces this on the server: every `POST` not in `licensing.FREE_POSTS` 
 answers **402** `{"error", "licence_needed": true}` when the computer isn't unlocked, and the page opens the
 "This needs a product key" dialog (and no error note beside it). `GET`s are never locked. A new endpoint is locked
 until it is added to `FREE_POSTS` on purpose, so a forgotten one fails closed. A `POST` that only looks unless asked
-to apply (`/api/events/regroup`, `/api/claude/cleanup`, a dry-run `/api/merge`) is in `LOOKS_ONLY`: free to look, locked
+to apply (`/api/events/regroup`, `/api/claude/cleanup`) is in `LOOKS_ONLY`: free to look, locked
 to change. Pages call some of those by themselves, and just opening a page must never ask for a key. Manage says once,
 at the top, that this is the free Viewer, with "Get a key" and "Enter a key". Jobs already running carry on without a
 key, and can always be paused or stopped.
@@ -100,6 +100,11 @@ in SSM: `/handdowndrive/licence-signing-key`, `/handdowndrive/session-key`, the 
   each time the app opens. Once keys are required it's a choice, enter a key or use the free version, with what each does,
   and no "Don't ask again"; the top bar then says "Unlock everything" until there's a key. Before that it's "Not now". If only this computer has a key, it
   offers to keep it on the drive too. A copy someone was given is never asked.
+* **More than one drive:** a key isn't tied to a drive or to what's on it. A new drive opened on a computer that has the key is
+  unlocked straight away (and offered the key to keep). On another computer the same email unlocks it again: a relative with a key types
+  their own email, approves it themselves, and gets the key they already have, so no seat is used.
+* **The key isn't shown** unless asked for: `status` never carries it, only `GET /api/licence/key`, which Show my key and Copy my key
+  call. The keys page keeps it off the page the same way.
 * **Check:** `read_key` verifies the signature with `PUBLIC_KEY_HEX` (the `cryptography` package, already a
   dependency for hidden photos). `clean_key` finds the key in whatever was pasted: line breaks, `> ` quote marks,
   invisible characters and the rest of the email don't matter. A bad or taken-back key never replaces a saved one.
@@ -108,18 +113,18 @@ in SSM: `/handdowndrive/licence-signing-key`, `/handdowndrive/session-key`, the 
   stays and nothing else changes. With `SITE_URL` empty the app never goes online for keys.
 * **Levels** (`GET /api/licence`): `admin` (override), `licensed` (genuine, not revoked key), `viewer`.
 * **Page:** Manage › More tools › Product key (`web/licence.js`): the level, the key's plan and email,
-  paste/replace/remove, links to buy and to the keys page once `SITE_URL` is set, and, until keys are on sale, the admin override.
+  show/copy/replace/remove, links to buy and to the keys page once `SITE_URL` is set, and, until keys are on sale, the admin override.
 * **Unlock everything:** without a key that page is instead what the free version does next to what a key adds, what's waiting on
   this drive (faces to name, extra copies, blurry photos), and the prices, asked from `GET <site>/api/tiers` when the page is
   opened (`GET /api/licence/shop`; offline it shows none). While sales are closed it leads to the waitlist. The top bar, Manage
   and the dialog on every locked feature, which names that feature, all lead there.
 * **Unlocking with the buyer's email** (`unlockWays` in `web/licence.js`, `licensing.ask_buyer`): the app sends the buyer's email,
-  and the relative's own if they're asking, to `POST /api/unlock/ask`. The buyer gets an email with a two-digit number the app
-  shows too, and presses Approve on the keys page (`/api/unlock/answer`); opening the link is not enough. The app polls
+  and the relative's own if they're asking, to `POST /api/unlock/ask`. The buyer gets an email saying who
+  asks, and presses Approve on the keys page (`/api/unlock/answer`); opening the link is not enough. The app polls
   `/api/unlock/check` and saves the key it gets, checked offline like a pasted one. A relative gets one of the Family plan's
   keys; a Personal plan has none to give. One request a minute per buyer, gone after 30 minutes, and the site answers the
   same for an email nobody bought with. The key itself can always be pasted, with no internet.
-* **App endpoints:** `GET /api/licence`, `/api/licence/ask`, `/api/licence/shop`; `POST /api/licence/key {key}`, `/api/licence/drive` (keep it on the drive too),
+* **App endpoints:** `GET /api/licence`, `/api/licence/key`, `/api/licence/ask`, `/api/licence/shop`; `POST /api/licence/key {key}`, `/api/licence/drive` (keep it on the drive too),
   `/api/licence/remove`,
   `/api/licence/override {mode: auto|off}`, `/api/licence/refresh`.
 
