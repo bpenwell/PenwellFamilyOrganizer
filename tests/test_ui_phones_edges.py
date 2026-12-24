@@ -26,6 +26,8 @@ def pair(page):  # noqa: F811
     page.click(".tool-card[data-tool=phones]")
     page.wait_for_selector(".ph-qr")
     rx = srv_mod.STATE.wifi
+    # photos stay where they were saved, to be counted there; a test about adding them puts it back
+    rx.adds, rx.on_quiet = rx.on_quiet, None
     ctx = page.context.browser.new_context(user_agent=IPHONE, viewport={"width": 390, "height": 844})
     phone = ctx.new_page()
     errors = []
@@ -234,7 +236,6 @@ def test_an_upload_that_stands_still_is_started_again(pair, tmp_path):
 def test_stop_sending_keeps_what_arrived_and_can_send_the_rest(pair, tmp_path):
     page, phone, rx = pair  # noqa: F811
     gate = [True]
-    rx.on_quiet = None  # they stay where they were saved, to be counted there
     calls = _counting(rx)
     _hold(rx, gate)
     assert not phone.is_visible("#stop-send")
