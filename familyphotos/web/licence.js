@@ -357,9 +357,9 @@ window.needKey = needKey;
 (() => {
   const raw = window.apiRaw;
   if (typeof raw !== 'function') return;
-  window.apiRaw = async (path, body) => {
-    try { return await raw(path, body); } catch (e) {
-      if (e && e.status === 402) needKey(e.message, path);
+  window.apiRaw = async (...args) => {
+    try { return await raw(...args); } catch (e) {
+      if (e && e.status === 402) needKey(e.message, args[0]);
       throw e;
     }
   };

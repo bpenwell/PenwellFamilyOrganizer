@@ -9,9 +9,11 @@
     const p = list[idx];
     const label = `${p.filename || 'Photo'}, ${fmtDate(p.taken_at)}`;
     const r = typeof cellRatio === 'function' ? cellRatio(p) : 1;   // the photo's own shape, as in the gallery
-    return h('button', { class: 'home-tile', title: label, 'aria-label': label, style: { '--r': String(r) }, onclick: () => openViewerList(list, idx) },
+    const el = h('button', { class: 'home-tile', title: label, 'aria-label': label, style: { '--r': String(r) }, onclick: () => openTile(el) },
       h('img', { src: thumbSrc(p.id, p.thumb), alt: '', loading: 'lazy', decoding: 'async' }),
       p.kind === 'video' ? h('span', { class: 'home-play', 'aria-hidden': 'true' }, '▶') : null);
+    el._photo = p;
+    return el;
   }
 
   function seeYear(y) {
