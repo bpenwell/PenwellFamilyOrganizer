@@ -2,6 +2,12 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.28.1 — 2026-12-24
+
+Hand-Down Drive could, very rarely, freeze completely while it was open, so that pages stopped loading until you closed and reopened it. That can't happen anymore. Nothing on your drive was changed or lost by it.
+
+- The app no longer gets stuck waiting for itself when it checks whether a save is taking long.
+
 ## 2.28.0 — 2026-12-24
 
 Naming everyone, adding stories and bringing in photos from a phone now need a product key, bought once at handdowndrive.com. Without a key you can still look through your photos, search them, play home videos, find faces, name three people and copy the whole drive for family. Everything you already named, tagged and fixed stays exactly as it is. If your key is already in the app, nothing changes for you.
