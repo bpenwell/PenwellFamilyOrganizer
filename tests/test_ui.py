@@ -326,10 +326,11 @@ def test_background_work_pause_and_limit(page):
         assert not job.paused
         # live usage against the limits, refreshed while the panel is open
         page.wait_for_function("() => /%/.test(document.querySelector('.modal .meter .meter-now').textContent)")
-        assert "allowed" in page.inner_text(".modal .meters")
+        assert "no limit" not in page.inner_text(".modal").lower()
         page.locator(".modal .preset", has_text="Quiet").click()
         page.wait_for_function("() => document.querySelector('.modal .preset.on[data-preset=quiet]')")
         assert (jobs.cpu_limit(), jobs.mem_limit()) == (25, 25)
+        page.wait_for_selector(".modal .meter[aria-label$='limit 25%']")
         page.click(".modal .fine-tune summary")
         cpu = page.get_by_label("Processor limit for Hand-Down Drive")
         cpu.fill("30")
