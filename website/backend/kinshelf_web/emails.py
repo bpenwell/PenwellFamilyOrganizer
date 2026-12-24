@@ -2,6 +2,8 @@
 next, in steps, with the names they'll see on screen in the app (Manage, More tools, Product key, Save key)."""
 import time
 
+from .config import SELLER
+
 
 def _keys_page(s, link):
     return f"{s.site_url}/account.html#link={link}"
@@ -42,10 +44,14 @@ def _how_to(s):
                    f"\n{TWO_DRIVES}\n")
 
 
+def _sold_by():
+    return f"Hand-Down Drive is sold by {SELLER}.\n"
+
+
 def _refund_line(s):
     if s.tiers.get("presale"):
-        return f"Changed your mind before then? For a full refund, {_contact(s)}.\n"
-    return f"Not right for your family? You have 30 days to get a full refund: {_contact(s)}.\n"
+        return f"Changed your mind before then? For a full refund, {_contact(s)}.\n" + _sold_by()
+    return f"Not right for your family? You have 30 days to get a full refund: {_contact(s)}.\n" + _sold_by()
 
 
 def _family_page(s, tier, link):
@@ -202,7 +208,7 @@ Not right for your family? You have 30 days after it arrives to send it back:
 {s.site_url}/refunds.html#returns
 
 Order {order['id']}. Questions? To reach us, {_contact(s)}.
-""")
+{_sold_by()}""")
 
 
 def ship_by(paid_at, days=5):

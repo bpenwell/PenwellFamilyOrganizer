@@ -7,7 +7,7 @@ videos on your phone onto a hard drive you own and turns it into an album: every
 box in plain words. Copy the drive for your sister and every name and story goes with it. It runs from the drive. No
 install, no account, no monthly bill.
 
-**[handdowndrive.com](https://handdowndrive.com/?ref=github)** has prices, questions and answers, and the waitlist.
+**[handdowndrive.com](https://handdowndrive.com/?ref=github)** has prices, questions and answers, and the keys.
 
 ![Searching for "Grandpa at the lake 1994" in the app, shown with drawn sample pictures that already have their tags](website/site/demo.jpg)
 
@@ -18,8 +18,8 @@ install, no account, no monthly bill.
 | Find faces and name three people | yes | yes |
 | Bring in photos from your phone, name everyone, tag, fix dates, clean up duplicates, turn speech in videos into text | | yes |
 
-A key is a one-time purchase, $39 for you or $69 for you and 4 family members. Keys aren't on sale yet:
-[join the waitlist](https://handdowndrive.com/?ref=github) and you'll get one email, the day they are.
+A key is a one-time purchase, $39 for you or $69 for you and 4 family members. [Get a key](https://handdowndrive.com/?ref=github#pricing)
+and it arrives by email right after paying.
 
 **"Windows protected your PC"?** Windows shows that for new programs it hasn't seen much of yet. Click **More info**, then
 **Run anyway**. PCs in Windows S mode, or with Smart App Control on, don't offer that and won't open it.

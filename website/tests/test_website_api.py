@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
 from kinshelf_web import auth, lambda_entry, licence  # noqa: E402
 from kinshelf_web.app import App, Request  # noqa: E402
-from kinshelf_web.config import Settings, from_env, load_tiers, parse_prices  # noqa: E402
+from kinshelf_web.config import SELLER, Settings, from_env, load_tiers, parse_prices  # noqa: E402
 from kinshelf_web.mailer import Outbox  # noqa: E402
 from kinshelf_web.payments import sign_stripe, verify_stripe_signature  # noqa: E402
 
@@ -888,11 +888,19 @@ def test_open_sales_check(monkeypatch, capsys, tmp_path):
     assert check.main(["--if-open"]) == 0 and check.main([]) == 1   # no answer: a broken site stays fixable
 
 
+def test_the_seller_is_the_company_everywhere_a_buyer_reads_it():
+    from kinshelf_web import emails
+    contact = (Path(__file__).resolve().parents[1] / "site" / "contact.html").read_text("utf-8")
+    assert SELLER in contact and SELLER in emails._refund_line(Settings())
+    p = stripe_app().pay.session_params("o", load_tiers()["tiers"][0], "a@example.com", "https://k.example")
+    assert SELLER in p["custom_text"]["submit"]["message"]
+
+
 def test_legal_pages_cover_drives_and_say_who_sells():
     site = Path(__file__).resolve().parents[1] / "site"
     pages = {n: re.sub(r"\s+", " ", (site / f"{n}.html").read_text("utf-8")) for n in ("refunds", "terms", "privacy")}
     for text in pages.values():
-        assert "Benjamin Penwell, 7733 25th Ave NE, Seattle, WA 98115" in text and 'class="fill"' not in text
+        assert re.search(re.escape(SELLER) + r"(, [^,]+)?, 7733 25th Ave NE, Seattle, WA 98115", text) and 'class="fill"' not in text
         body = re.sub(r"<[^>]+>", " ", text[text.index("<article"):text.index("</article>")])
         assert not re.search(r"\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}", body)            # no phone number
     # what the page promises is what the shop and the emails say

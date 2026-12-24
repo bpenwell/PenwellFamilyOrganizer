@@ -7,6 +7,7 @@ from pathlib import Path
 DEFAULT_PRODUCTS = {"personal": "kinshelf_personal", "family": "kinshelf_family",  # stripe_setup.py
                     "drive-2tb": "handdown_drive_2tb"}
 TIERS_FILE = Path(__file__).resolve().parent.parent / "tiers.json"
+SELLER = "InstantlyAnalyze LLC"   # who sells it: the same name as on the terms, privacy, refunds and contact pages
 
 
 def load_tiers(path=None):
