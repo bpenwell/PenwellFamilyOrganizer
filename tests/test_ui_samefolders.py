@@ -5,6 +5,7 @@ import shutil
 from .manage_boxes import open_tool
 from .test_app import env  # noqa: F401
 from .test_ui_organize import page  # noqa: F401
+from .waiting import until
 
 
 def test_compare_two_folders_and_archive_the_copies(page):  # noqa: F811
@@ -18,7 +19,7 @@ def test_compare_two_folders_and_archive_the_copies(page):  # noqa: F811
         f.write("only here")
     n = len([x for x in os.listdir(src) if x.lower().endswith(".jpg")])
     page.evaluate("api('/api/scan', {})")
-    page.wait_for_function("async () => ['done','idle'].includes((await api('/api/scan')).state)")
+    until(page, "['done','idle'].includes((await api('/api/scan')).state)")
     open_tool(page, "samefolders")
     pair = page.locator(".same-pair", has_text="Old PC")
     pair.locator("button", has_text="Compare").click()
@@ -29,6 +30,6 @@ def test_compare_two_folders_and_archive_the_copies(page):  # noqa: F811
     side.locator("button", has_text="Take the copies out").click()
     page.wait_for_selector("text=1 other file stays where it is")
     page.locator(".modal button.primary").click()
-    page.wait_for_function("async () => (await api('/api/delete')).state === 'done'")
+    until(page, "(await api('/api/delete')).state === 'done'")
     assert os.listdir(twin) == ["notes.txt"] and len([x for x in os.listdir(src) if x.lower().endswith(".jpg")]) == n
     assert not page.errors

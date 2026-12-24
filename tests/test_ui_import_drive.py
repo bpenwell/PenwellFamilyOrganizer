@@ -7,6 +7,7 @@ from .sample_drive import _img
 from .test_app import env  # noqa: F401  (fixture)
 from .test_ui_phones import page  # noqa: F401  (fixture)
 from .manage_boxes import open_tool
+from .waiting import until
 
 SHOTS = os.environ.get("IMPORT_SHOT_DIR")
 
@@ -70,6 +71,6 @@ def test_scan_box_opens_folders(page):  # noqa: F811
     _shot(page, "scan-folders.jpg")
     page.on("dialog", lambda d: d.accept())
     page.click("text=Start scan")
-    page.wait_for_function("async () => (await api('/api/scan')).state === 'done'")
+    until(page, "(await api('/api/scan')).state === 'done'")
     assert page.evaluate("async () => (await api('/api/folders?volume_id=' + S.drive.volume_id)).picked") == {"take": [], "skip": ["Pictures/Maine"]}
     assert not page.errors

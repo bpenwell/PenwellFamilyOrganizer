@@ -51,7 +51,9 @@ def _checklist_open(monkeypatch):
 
     def new_page(self, *a, **k):
         pg = real(self, *a, **k)
-        pg.add_init_script("""if (window.name !== 'folded' && localStorage.getItem('fp.stepsOpen') === null)
-            localStorage.setItem('fp.stepsOpen', 'true');""")
+        # (a page made with set_content has no localStorage, and only asking for it is an error there)
+        pg.add_init_script("""try {
+            if (window.name !== 'folded' && localStorage.getItem('fp.stepsOpen') === null) localStorage.setItem('fp.stepsOpen', 'true');
+        } catch (e) { /* no storage */ }""")
         return pg
     monkeypatch.setattr(Browser, "new_page", new_page)
