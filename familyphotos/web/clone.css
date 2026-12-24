@@ -22,7 +22,7 @@
 /* the last step under the Manage checklist */
 .manage button.step.final { border-style: dashed; }
 .manage button.step.final .step-num { border-style: dashed; }
-.final-tag { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--chip); color: var(--muted); font-family: var(--sans, inherit); font-weight: normal; vertical-align: middle; }
+.final-tag { display: inline-block; white-space: nowrap; margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--chip); color: var(--muted); font-family: var(--sans, inherit); font-weight: normal; vertical-align: middle; }
 .clone-others { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
 .clone-others p { margin: 0; }
 .clone-opt input { flex: none; }
