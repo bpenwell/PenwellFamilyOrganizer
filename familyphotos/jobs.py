@@ -223,6 +223,10 @@ def _rss(pid: int | None = None) -> int:
             psapi = ctypes.WinDLL("psapi")
             k32.OpenProcess.restype = wintypes.HANDLE
             k32.GetCurrentProcess.restype = wintypes.HANDLE
+            # Without these, the app's own handle (-1) doesn't fit ctypes' default 32-bit argument: the call failed, the
+            # app counted as using 0 GB, and its memory limit never did anything on Windows.
+            k32.CloseHandle.argtypes = [wintypes.HANDLE]
+            psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(PMC), wintypes.DWORD]
             h = k32.GetCurrentProcess() if pid is None else k32.OpenProcess(0x1000 | 0x0010, False, pid)
             if not h:
                 return 0

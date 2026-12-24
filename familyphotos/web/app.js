@@ -903,16 +903,13 @@ async function jobsPanel(box) {
   if (mem.total) {
     const allowed = mem.total * mem.limit / 100;
     ui.mem.update(hist.memory.concat(mem.app_pct), mem.app_pct, mem.limit, [gbText(mem.app_bytes),
-      mem.limit >= 100 ? `of ${gbText(mem.total)} (no limit)` : `of ${gbText(allowed)} allowed`,
-      mem.computer_pct != null ? `The whole computer is using ${Math.round(mem.computer_pct)}% of its ${gbText(mem.total)}, counting other programs.` : '']);
+      mem.limit >= 100 ? `of ${gbText(mem.total)} (no limit)` : `of ${gbText(allowed)} allowed`]);
   }
-  ui.mem.hidden = !mem.total;
+  ui.mem.hidden = !mem.total || !mem.app_bytes;  // not known: no meter, rather than "0.0 GB"
   // presets and sliders
   const preset = SPEED_PRESETS.find(([, , c, m]) => c === st.limit && m === mem.limit);
   ui.presetButtons.forEach((b) => { const on = !!preset && b.dataset.preset === preset[0]; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
-  ui.presetNote.textContent = preset ? preset[4] : `Your own limits: ${st.limit >= 100 ? 'no processor limit' : `${st.limit}% of the processor`}, ${mem.limit >= 100 ? 'no memory limit' : `${mem.limit}% of the memory`}.`;
-  if (!preset && !ui.openedOnce) { ui.custom.open = true; }
-  ui.openedOnce = true;
+  ui.presetNote.textContent = preset ? preset[4] : '';  // own limits: "Set your own limits" shows them, when it's opened
   ui.cpuSlider.set(st.limit);
   if (mem.total) ui.memSlider.set(mem.limit);
   ui.memSlider.hidden = !mem.total;
