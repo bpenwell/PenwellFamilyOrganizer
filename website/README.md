@@ -192,7 +192,7 @@ The device then stays signed in for 30 days. To end every sign-in at once, chang
 links too; they can ask for new ones). `python website/dev_server.py --sample` shows the page with made-up numbers.
 
 * **Try buying a key** (owner only, `POST /api/numbers/buy`) opens the real payment page, also while sales are closed. In Stripe's test mode a test
-  card pays; with live keys the price is $0. The webhook, key and emails are a buyer's; the order carries the ref name `mine`, so it isn't counted.
+  card pays; with live keys the price is $0. No sales tax is worked out, so it opens before Stripe Tax is set up. The webhook, key and emails are a buyer's; the order carries the ref name `mine`, so it isn't counted.
 * **Give a free key** (owner only, `POST /api/numbers/give`) makes and emails a key without a payment. There's no order, so it never
   counts as a sale. An address with a working key is refused; `orders.py revoke-key` stops a key given by mistake.
 * **Visits** are our own totals, one database item per day: no cookies, addresses or ids. Someone who comes back is counted again.
