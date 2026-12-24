@@ -1,0 +1,383 @@
+"""Bring in names and tags: what one drive knows about its photos, added to another family member's drive."""
+import os
+import shutil
+from types import SimpleNamespace
+
+import pytest
+
+from familyphotos import datefix, faces, licensing, merge, people
+from familyphotos.catalog import Library, now
+
+from . import sample_drive
+from .test_app import scan
+from .test_faces import FakeEngine, face_ids, run_faces
+
+
+def files(root):
+    return {os.path.join(d, f): (os.stat(os.path.join(d, f)).st_mtime_ns, open(os.path.join(d, f), "rb").read())
+            for d, _, fs in os.walk(root) for f in fs}
+
+
+class Elsewhere(FakeEngine):
+    """The same people, found on a drive that keeps its photos in other folders."""
+
+    def analyze(self, img, hint=""):
+        return super().analyze(img, hint.replace("Dads stuff/", "Pictures/"))
+
+
+def library(root, name, engine=None):
+    lib = Library.create(root, os.path.join(root, "_PhotoLibrary"), name, name, "drive")
+    scan(lib)
+    if engine:
+        run_faces(lib, engine)
+    return lib
+
+
+@pytest.fixture()
+def two(tmp_path, monkeypatch):
+    """Mia's drive, with everyone named, and Dad's: the same photos in other folders, scanned, faces found, nobody named."""
+    monkeypatch.setenv("FAMILYPHOTOS_DATA", str(tmp_path / "computer"))
+    a = sample_drive.build(str(tmp_path / "mia"))
+    b = str(tmp_path / "dad")
+    shutil.copytree(os.path.join(a, "Pictures"), os.path.join(b, "Dads stuff"))
+    mia, dad = library(a, "Mia", FakeEngine()), library(b, "Dad", Elsewhere())
+    for x in (mia, dad):  # nobody is known from the files themselves in these tests
+        x.conn().execute("DELETE FROM tags WHERE grp='People'")
+        x.conn().execute("DELETE FROM people")
+        x.conn().execute("UPDATE faces SET person=NULL, person_source=NULL")
+        x.conn().commit()
+    name(mia, "DSC0002.jpg", 0, "Alex")
+    name(mia, "IMG_20090704_153012.jpg", 0, "Sam")
+    return mia, dad
+
+
+def path_of(lib, filename):
+    return lib.conn().execute("SELECT path FROM photos WHERE filename=? ORDER BY id", (filename,)).fetchone()[0]
+
+
+def pid(lib, filename):
+    return lib.conn().execute("SELECT id FROM photos WHERE filename=? ORDER BY id", (filename,)).fetchone()[0]
+
+
+def name(lib, filename, slot, who):
+    faces.name_faces(lib, [face_ids(lib, path_of(lib, filename), slot)], who)
+
+
+def tagged(lib, who):
+    return sorted(r[0] for r in lib.conn().execute("SELECT p.filename FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id JOIN photos p ON p.id=pt.photo_id"
+                                                   " WHERE t.grp='People' AND t.name=? AND pt.status='ok'", (who,)))
+
+
+def state(lib):
+    """Everything the library knows, without row numbers and times."""
+    q = lambda sql: sorted(repr(tuple(r)) for r in lib.conn().execute(sql))  # noqa: E731
+    return {
+        "tags": q("SELECT p.path, t.grp, t.name, pt.source, pt.status, pt.note FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id JOIN photos p ON p.id=pt.photo_id"),
+        "names": q("SELECT grp, name FROM tags"), "people": q("SELECT * FROM people"), "links": q("SELECT * FROM person_links"),
+        "faces": q("SELECT p.path, round(f.x,3), f.person, f.person_source, f.rejected, f.status, f.unknown FROM faces f JOIN photos p ON p.id=f.photo_id"),
+        "scans": q("SELECT p.path, s.quick_hash, s.faces FROM face_scans s JOIN photos p ON p.id=s.photo_id"),
+        "photos": q("SELECT path, taken_at, date_source, event_id, status, priority FROM photos"),
+        "events": q("SELECT id, name, place, status, source, start_at, end_at FROM events"),
+        "stories": q("SELECT target, target_key, body FROM stories"),
+        "speech": q("SELECT p.path, s.start_ms, s.text FROM transcript_segments s JOIN photos p ON p.id=s.photo_id"),
+        "fixes": q("SELECT photo_id, taken_at FROM date_fixes") if lib.conn().execute("SELECT 1 FROM sqlite_master WHERE name='date_fixes'").fetchone() else [],
+    }
+
+
+def through_a_copy(mia, dad, answers=None, stop_after=None):
+    """The way the app does it: the other drive read through a copy, as a job."""
+    look = merge.Look(dad, {"volume_id": "mia", "root": mia.drive_root, "library": mia.lib_dir, "label": "Mia's drive"}).start()
+    merge.wait(look)
+    assert look.state == "ready", look.error
+    job = merge.Merger(dad, look, answers)
+    if stop_after is not None:
+        real, n = job.ctl.checkpoint, [0]
+
+        def checkpoint():
+            n[0] += 1
+            if n[0] > stop_after:
+                job.stop.set()
+            return real()
+        job.ctl.checkpoint = checkpoint
+    job.start()
+    merge.wait(job)
+    assert not job.error, job.error
+    return look, job
+
+
+def test_names_and_faces_arrive_and_stay(two):
+    mia, dad = two
+    look, job = through_a_copy(mia, dad)
+    assert job.status()["state"] == "done" and job.result["faces"] >= 2
+    for who in ("Alex", "Sam"):
+        assert tagged(dad, who) == tagged(mia, who) != []
+    faces.match_all(dad)  # the face check that used to take the names off again
+    assert tagged(dad, "Sam") == tagged(mia, "Sam")
+    # and they're used here: a face only Dad's drive has is recognized from Mia's naming
+    assert dad.conn().execute("SELECT COUNT(*) FROM faces WHERE person='Alex' AND person_source='user'").fetchone()[0]
+
+
+def test_nothing_on_the_other_drive_changes(two, tmp_path):
+    mia, dad = two
+    mia.close()
+    # The drive as it is when it's plugged in: a copy nothing here ever had open. Mia's own library was open in this
+    # process, and its last connections may close (and tidy up their files) at any later moment.
+    root = str(tmp_path / "plugged in")
+    shutil.copytree(mia.drive_root, root)
+    plugged = SimpleNamespace(drive_root=root, lib_dir=os.path.join(root, os.path.relpath(mia.lib_dir, mia.drive_root)))
+    before = files(root)
+    photos = {p: v for p, v in files(dad.drive_root).items() if "_PhotoLibrary" not in p}
+    _, job = through_a_copy(plugged, dad)
+    assert job.result["faces"] >= 2
+    assert files(root) == before
+    assert {p: v for p, v in files(dad.drive_root).items() if "_PhotoLibrary" not in p} == photos
+    assert not os.path.isdir(merge._work_dir()) or not os.listdir(merge._work_dir())  # no copy of the names stays on the computer
+
+
+def test_a_drive_not_checked_for_faces_gets_them_without_looking_again(two, tmp_path):
+    mia, _ = two
+    root = str(tmp_path / "sister")
+    shutil.copytree(os.path.join(mia.drive_root, "Pictures"), os.path.join(root, "Old PC"))
+    sis = library(root, "Sister")
+    through_a_copy(mia, sis, {"Alex": {"as": "same"}})  # one photo there already says Alex in its own file
+    assert tagged(sis, "Sam") == tagged(mia, "Sam")
+    f = sis.conn().execute("SELECT id FROM faces WHERE person='Sam'").fetchone()[0]
+    assert faces.crop_store(sis).get(str(f))  # the little pictures came along
+    job, engine = run_faces(sis)
+    assert engine.calls == 0 and tagged(sis, "Sam") == tagged(mia, "Sam")
+
+
+def test_what_was_set_here_wins(two):
+    mia, dad = two
+    p = pid(mia, "DSC0003.jpg")
+    q = pid(dad, "DSC0003.jpg")
+    mia.set_tag(p, "Places", "USA/Maine", "user")
+    mia.set_tag(p, "Things", "canoe", "user")
+    mia.conn().execute("UPDATE photos SET taken_at='1990-01-01T00:00:00', date_source='user' WHERE id=?", (p,))
+    mia.conn().commit()
+    dad.set_tag(q, "Things", "canoe", "user", status="rejected")
+    dad.conn().execute("UPDATE photos SET taken_at='1985-05-05T00:00:00', date_source='user' WHERE id=?", (q,))
+    dad.conn().commit()
+    # Dad says the face Mia calls Sam is Robert, and that another one isn't Alex
+    name(dad, "IMG_20090704_153012.jpg", 0, "Robert")
+    not_alex = face_ids(dad, path_of(dad, "DSC0002.jpg"), 0)
+    faces.not_person(dad, [not_alex], "Alex")
+    _, job = through_a_copy(mia, dad, {"Sam": {"as": "new"}})
+    c = dad.conn()
+    assert c.execute("SELECT taken_at FROM photos WHERE id=?", (q,)).fetchone()[0].startswith("1985")
+    tags = {(t["name"], t["status"]) for t in dad.photo_tags(q)}
+    assert ("canoe", "rejected") in tags and ("USA/Maine", "ok") in tags
+    assert c.execute("SELECT person FROM faces WHERE id=?", (face_ids(dad, path_of(dad, "IMG_20090704_153012.jpg"), 0),)).fetchone()[0] == "Robert"
+    assert c.execute("SELECT person FROM faces WHERE id=?", (not_alex,)).fetchone()[0] != "Alex"
+    assert job.result["kept"] >= 3
+
+
+def plan_of(mia, dad):
+    from familyphotos import lineage, transcribe
+
+    for fn in (lineage.ensure_schema, transcribe.ensure_schema):
+        fn(mia.conn())
+    pairs, _ = merge.match_photos(mia.conn(), dad.conn())
+    return {e["name"]: e for e in merge.people_plan(mia, dad, pairs)}
+
+
+def test_the_same_name_is_not_enough(two):
+    """Mia's "Dad" is not Dad's "Dad"."""
+    mia, dad = two
+    name(mia, "old print.png", 0, "Dad")      # one face
+    name(dad, "DSC0003.jpg", 1, "Dad")        # quite another
+    e = plan_of(mia, dad)["Dad"]
+    assert e["kind"] == "ask" and e["here"] == "Dad" and e["why"]
+    assert plan_of(mia, dad)["Alex"]["kind"] == "new"
+    with pytest.raises(merge.CantMerge):
+        merge.merge_library(mia, dad)
+    assert not tagged(dad, "Alex")  # nothing was started
+    before = tagged(dad, "Dad")
+    merge.merge_library(mia, dad, {"Dad": {"as": "new"}}, label="Mia's drive")
+    assert tagged(dad, "Dad") == before and tagged(dad, "Dad (Mia's drive)") == ["old print.png"]
+    # the next time that is remembered
+    merge.merge_library(mia, dad)
+    assert tagged(dad, "Dad (Mia's drive)") == ["old print.png"]
+
+
+def test_the_same_person_is_seen_from_the_faces(two):
+    mia, dad = two
+    name(dad, "DSC0004.jpg", 0, "alex")   # the same person, on another photo
+    e = plan_of(mia, dad)["Alex"]
+    assert (e["kind"], e["here"]) == ("same", "alex")
+    name(dad, "DSC0003.jpg", 0, "Samuel")  # Mia's Sam
+    e = plan_of(mia, dad)["Sam"]
+    assert (e["kind"], e["here"]) == ("ask", "Samuel")
+    merge.merge_library(mia, dad, {"Sam": {"as": "same"}})
+    assert people.find(dad, "Sam") is None and tagged(dad, "Samuel") == tagged(mia, "Sam")
+    assert people.details(dad, "Samuel")["aliases"] == "Sam"  # still found by it
+
+
+def test_different_birth_dates_are_asked_about(two):
+    mia, dad = two
+    name(dad, "DSC0002.jpg", 0, "Alex")
+    mia.set_person("Alex", "2002-05-01", None)
+    dad.set_person("Alex", "1950", None)
+    assert plan_of(mia, dad)["Alex"]["kind"] == "ask"
+
+
+def test_left_out(two):
+    mia, dad = two
+    merge.merge_library(mia, dad, {"Sam": {"as": "skip"}})
+    assert people.find(dad, "Sam") is None and tagged(dad, "Alex")
+
+
+def rich(mia, dad):
+    """Something of every kind to bring over, and work of Dad's own."""
+    c = mia.conn()
+    p = pid(mia, "DSC0002.jpg")
+    mia.set_tag(p, "Activities", "swimming", "user")
+    mia.set_person("Alex", "2002-05-01", "Al")
+    people.save_details(mia, "Alex", {"relation": "my son", "location": "Lake"}, [{"other": "Sam", "kind": "sibling"}])
+    mia.save_story("photo", path_of(mia, "DSC0002.jpg"), "We swam to the raft.")
+    mia.save_story("person", "Alex", "Loved the water.")
+    e = c.execute("SELECT event_id FROM photos WHERE id=?", (p,)).fetchone()[0]
+    c.execute("UPDATE events SET name='Lake week', status='confirmed', source='user' WHERE id=?", (e,))
+    mia.save_story("event", str(e), "It rained once.")
+    s = pid(mia, "scan0001.jpg")
+    prev = datefix.before(mia, [s])
+    c.execute("UPDATE photos SET taken_at='1985-06-01T12:00:00', date_source='user', priority=1 WHERE id=?", (s,))
+    datefix.remember(mia, [s], prev)
+    c.commit()
+    faces.ignore(mia, [face_ids(mia, path_of(mia, "old print.png"), 0)])
+    v = c.execute("SELECT id FROM photos WHERE kind='video'").fetchone()
+    if v:
+        c.execute("INSERT INTO transcript_segments VALUES (?,0,900,'Blow out the candles')", (v[0],))
+        c.execute("INSERT INTO transcript_progress(photo_id, done_ms, state, updated_at) VALUES (?,900,'done',?)", (v[0], now()))
+        c.commit()
+    dad.set_tag(pid(dad, "DSC0004.jpg"), "Things", "tent", "user")
+    name(dad, "DSC0004.jpg", 1, "Jo")
+    datefix.ensure_schema(dad.conn())
+    dad.conn().commit()
+
+
+def test_everything_else_comes_too(two):
+    mia, dad = two
+    rich(mia, dad)
+    _, job = through_a_copy(mia, dad)
+    c = dad.conn()
+    p = pid(dad, "DSC0002.jpg")
+    ev = c.execute("SELECT * FROM events WHERE id=(SELECT event_id FROM photos WHERE id=?)", (p,)).fetchone()
+    assert (ev["name"], ev["status"]) == ("Lake week", "confirmed")
+    assert {s["body"] for s in dad.stories_for_photo(p)} >= {"We swam to the raft.", "It rained once.", "Loved the water."}
+    s = c.execute("SELECT * FROM photos WHERE filename='scan0001.jpg'").fetchone()
+    assert (s["taken_at"], s["date_source"], s["priority"]) == ("1985-06-01T12:00:00", "user", 1)
+    assert c.execute("SELECT 1 FROM date_fixes WHERE photo_id=?", (s["id"],)).fetchone()
+    d = people.details(dad, "Alex")
+    assert (d["birth_date"], d["location"], d["relation"]) == ("2002-05-01", "Lake", None)  # "my son" is only true on Mia's
+    assert [(x["other"], x["kind"]) for x in d["links"]] == [("Sam", "sibling")]
+    assert tagged(dad, "Jo") and "tent" in {t["name"] for t in dad.photo_tags(pid(dad, "DSC0004.jpg"))}
+    # the folder it was in there is known here
+    assert c.execute("SELECT COUNT(*) FROM file_changes WHERE photo_id=? AND reason='also in' AND from_path LIKE ?",
+                     (p, "%/Pictures/2005 Lake Trip/DSC0002.jpg")).fetchone()[0] == 1
+    # a second time there is nothing left to bring
+    once = state(dad)
+    _, again = through_a_copy(mia, dad)
+    assert state(dad) == once and not again.result["tags"] and not again.result["faces"] and len(merge.runs(dad)) == 1
+
+
+def test_undo_puts_everything_back(two):
+    mia, dad = two
+    rich(mia, dad)
+    before = state(dad)
+    _, job = through_a_copy(mia, dad)
+    assert state(dad) != before
+    r = merge.undo(dad, job.run)
+    assert r["whole"] and not r["kept"]
+    assert state(dad) == before
+    assert not merge.runs(dad)
+
+
+@pytest.mark.parametrize("n", [1, 4, 7])
+def test_stopped_halfway_it_can_be_undone_or_finished(two, n):
+    mia, dad = two
+    rich(mia, dad)
+    before = state(dad)
+    _, job = through_a_copy(mia, dad, stop_after=n)
+    assert job.status()["state"] == "stopped" and merge.runs(dad)[0]["state"] == "stopped"
+    merge.undo(dad, job.run)
+    assert state(dad) == before
+    through_a_copy(mia, dad, stop_after=n)
+    through_a_copy(mia, dad)
+    whole = state(dad)
+    for r in merge.runs(dad):
+        merge.undo(dad, r["run"])
+    assert state(dad) == before
+    through_a_copy(mia, dad)
+    now_ = state(dad)
+    assert now_ == whole
+
+
+def test_cut_off_at_any_step_it_can_be_undone(two, monkeypatch):
+    """The drive is pulled out or the power goes in the middle of a photo: that photo's changes and their undo are both gone or both there."""
+    mia, dad = two
+    rich(mia, dad)
+    before = state(dad)
+    real = merge._Writer.undo
+    for at in range(1, 40, 3):
+        n = [0]
+
+        def undo(self, *a, **k):
+            n[0] += 1
+            if n[0] == at:
+                raise OSError("gone")
+            return real(self, *a, **k)
+
+        monkeypatch.setattr(merge._Writer, "undo", undo)
+        try:
+            merge.merge_library(mia, dad)
+        except OSError:
+            pass
+        monkeypatch.setattr(merge._Writer, "undo", real)
+        for r in merge.runs(dad):
+            merge.undo(dad, r["run"])
+        assert state(dad) == before, at
+
+
+def test_undo_keeps_what_was_done_since(two):
+    mia, dad = two
+    _, job = through_a_copy(mia, dad)
+    sam = face_ids(dad, path_of(dad, "IMG_20090704_153012.jpg"), 0)
+    faces.name_faces(dad, [sam], "Samantha")
+    dad.save_story("person", "Samantha", "Mine.")
+    r = merge.undo(dad, job.run)
+    assert r["kept"] >= 1
+    assert dad.conn().execute("SELECT person FROM faces WHERE id=?", (sam,)).fetchone()[0] == "Samantha"
+    assert not tagged(dad, "Alex") and tagged(dad, "Samantha")
+    assert people.find(dad, "Alex") is None
+
+
+def test_a_cropped_photo_names_the_whole_one(two):
+    """Mia cropped theirs: it's another file now. The names go to Dad's whole photo, the places of the faces don't."""
+    from familyphotos import crop
+
+    mia, dad = two
+    p = pid(mia, "DSC0002.jpg")
+    crop.apply(mia, p, [0, 0, 0.8, 0.8])
+    assert mia.conn().execute("SELECT quick_hash FROM photos WHERE id=?", (p,)).fetchone()[0] != \
+        dad.conn().execute("SELECT quick_hash FROM photos WHERE id=?", (pid(dad, "DSC0002.jpg"),)).fetchone()[0]
+    _, job = through_a_copy(mia, dad)
+    assert job.result["only_there"] >= 1
+    assert "DSC0002.jpg" in tagged(dad, "Alex")
+
+
+def test_a_hidden_photo_leaves_nothing_in_the_undo_list(two):
+    from familyphotos import vault
+
+    mia, dad = two
+    through_a_copy(mia, dad)
+    p = pid(dad, "DSC0002.jpg")
+    c = dad.conn()
+    assert c.execute("SELECT COUNT(*) FROM merge_undo WHERE photo_id=?", (p,)).fetchone()[0]
+    key, _ = vault.set_up(dad, "1234 abcd")
+    vault.hide_one(dad, key, p)
+    assert not c.execute("SELECT COUNT(*) FROM merge_undo WHERE photo_id=?", (p,)).fetchone()[0]
+
+
+def test_bringing_names_in_needs_a_key_and_looking_does_not():
+    assert "/api/merge/look" in licensing.FREE_POSTS and "/api/merge/start" not in licensing.FREE_POSTS and "/api/merge/undo" not in licensing.FREE_POSTS

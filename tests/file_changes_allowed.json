@@ -30,6 +30,9 @@
   "os.remove": 4,
   "os.replace": 1
  },
+ "merge.py": {
+  "shutil.rmtree": 2
+ },
  "paths.py": {
   "os.replace": 1,
   "os.unlink": 1

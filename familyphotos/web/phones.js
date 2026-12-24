@@ -128,7 +128,8 @@ async function phSee(query) {
 // The page opened from somewhere else in the app always starts with the phone; phDraw alone keeps the card being looked at.
 window.phonesPanel = function phonesPanel(box) {
   PH.source = null;
-  PH.picking = false;
+  PH.picking = !!PH.pickNext;  // Bring in names and tags sends people here to pick folders on that drive
+  PH.pickNext = false;
   return phDraw(box);
 };
 
@@ -287,6 +288,7 @@ async function phPreview(el, sourceId, box, refresh) {
     put(el, h('div', { class: 'ph-allin' }, h('b', {}, p.removed ? ['Nothing new on ', p.label, '.'] : ['✓ Everything on ', p.label, ' is already in your library.']),
       p.removed ? h('div', { class: 'small ph-left-out' }, phLeftOut(p.removed, p.folders ? 'that drive' : 'this card')) : null,
       h('div', { class: 'muted small' }, `${plural(p.already, 'photo or video', 'photos and videos')} checked. `, again),
+      drive && p.already && typeof window.mergeOffer === 'function' ? window.mergeOffer(sourceId.slice(5)) : null,
       drive && p.already ? h('div', { class: 'row' }, h('button', { class: 'ph-names', onclick: async (e) => {
         const r = await busy(e.currentTarget, 'Adding…', () => guard(() => api('/api/phones/names', { source: sourceId })));
         if (r) toast(`${plural(r.kept, 'photo')} now ${r.kept === 1 ? 'has' : 'have'} the names of the folders they were in there.`);
@@ -419,7 +421,7 @@ function phCardResult(st) {
   const errors = st.errors || [];
   const ok = st.phase === 'done';
   return { added: st.added, already: st.dupes, removed: st.removed || 0, failed: errors.length, errors, error_id: st.error_id, ok, unsent: ok ? 0 : Math.max(0, (st.media || 0) - st.added - st.dupes - (st.removed || 0) - errors.length),
-    query: '', adding: false, card: true, again: 'Press Import again to try these. What was copied isn\'t copied twice.', all: String(PH.source).startsWith('pick:') ? 'Everything in those folders is already in your library' : 'Everything on the card is already in your library', from: String(PH.source).startsWith('pick:') ? 'the other drive' : 'the card',
+    query: '', adding: false, card: true, drive: String(PH.source).startsWith('pick:') ? String(PH.source).slice(5) : null, again: 'Press Import again to try these. What was copied isn\'t copied twice.', all: String(PH.source).startsWith('pick:') ? 'Everything in those folders is already in your library' : 'Everything on the card is already in your library', from: String(PH.source).startsWith('pick:') ? 'the other drive' : 'the card',
     pics: ok && !errors.length ? PH.sample : [], away: () => {
       PH.dismissed = true;
       PH.source = ok && !errors.length ? null : PH.source;  // something is left on it: Import more goes back to the card
@@ -535,6 +537,7 @@ function phDone(r, box) {
     r.added ? h('div', { class: 'ph-finale-row' },
       h('button', { class: 'primary big ph-see', onclick: () => { el.phAway(); phSee(r.query); } }, 'See them')) : null,
     r.added ? h('div', { class: 'ph-years', hidden: true }) : null,
+    r.drive && typeof window.mergeOffer === 'function' ? window.mergeOffer(r.drive) : null,
     // photos from a phone: what to check before deleting them there, once everything that was picked is here
     r.added && !r.card ? h('p', { class: 'ph-keep' }, 'These are on one drive. Keep them on your phone until you\'ve made a second copy.',
       ok && !r.skipped && typeof window.clearPhoneDialog === 'function' ? h('button', { class: 'link ph-clear', onclick: () => window.clearPhoneDialog() }, 'Before you clear your phone') : null) : null,

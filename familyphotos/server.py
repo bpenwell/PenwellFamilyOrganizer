@@ -40,6 +40,8 @@ class AppState:
         self.deleting = None
         self.reorganizing = None  # reorganize.Reorganizer
         self.cloning = None       # clone.Cloner
+        self.merge_look = None    # merge.Look
+        self.merging = None       # merge.Merger
         self.sharpen_setup = sharpen.Setup()
         self.transcribe: transcribe.TranscribeJob | None = None
         self.vault_job: vault.VaultJob | None = None
@@ -68,6 +70,8 @@ class AppState:
             return "Photos are being imported from a phone. Wait for that to finish."
         if self.cloning and self.cloning.running():
             return "The drive is being copied for family. Wait for that to finish."
+        if self.merging and self.merging.running():
+            return "Names and tags from another drive are being brought in. Wait for that to finish."
         return None
 
     def require_lib(self) -> Library:
@@ -286,9 +290,12 @@ def close_library() -> None:
             STATE.faces.ctl.halt()
         if STATE.scan:
             STATE.scan.cancel()
-        for job in (STATE.deleting, STATE.vault_job, STATE.reorganizing, STATE.phone_import, STATE.cloning):
+        for job in (STATE.deleting, STATE.vault_job, STATE.reorganizing, STATE.phone_import, STATE.cloning, STATE.merging):
             if job:
                 job.stop.set()
+        if STATE.merge_look:
+            STATE.merge_look.close()
+        STATE.merge_look = STATE.merging = None
         STATE.warmer = STATE.posters = STATE.transcribe = STATE.wifi = STATE.keeper = None
         STATE.phone_listers = {}
         if STATE.lib:
@@ -355,6 +362,8 @@ def start_scan(body: dict) -> dict:
             raise ApiError(409, "A scan is already running.")
         if STATE.reorganizing and STATE.reorganizing.running():
             raise ApiError(409, "Photos are being sorted into folders. Scan again when that's done.")
+        if STATE.merging and STATE.merging.running():
+            raise ApiError(409, "Names and tags from another drive are being brought in. Scan again when that's done.")
         lib_dir = d["library"]
         if not lib_dir:
             if location == "drive" and d["read_only"]:
@@ -784,6 +793,76 @@ def clone_post(path: str, body: dict) -> dict:
     raise ApiError(404, "Not found.")
 
 
+def merge_info() -> dict:
+    """Manage › Bring in names and tags: the other drives with a library, what was found on the one picked, the job and what can be undone."""
+    lib = STATE.require_lib()
+    others = [{"volume_id": d["volume_id"], "label": d.get("label") or "", "letter": d.get("letter") or "", "name": (d.get("library_info") or {}).get("name") or ""}
+              for d in drives.list_drives() if d["library"] and os.path.normcase(d["library"]) != os.path.normcase(lib.lib_dir)]
+    look, job = STATE.merge_look, STATE.merging
+    if look is not None and look.state == "ready" and not (job and job.running()) and not any(d["volume_id"] == look.volume_id for d in others):
+        look.close()  # that drive was unplugged
+        look = STATE.merge_look = None
+    going = bool(job and job.running())
+    return {"drives": others, "look": look.status() if look else None, "job": job.status() if job else None, "runs": [] if going else merge.runs(lib)[:1],
+            "busy": None if going else STATE.moving_files()}
+
+
+def merge_post(path: str, body: dict) -> dict:
+    lib = STATE.require_lib()
+    if path == "/api/merge/look":
+        d = drives.get_drive(str(body.get("volume_id") or ""))
+        if not d or not d["library"]:
+            raise ApiError(404, "That drive isn't connected any more, or Hand-Down Drive was never set up on it.")
+        if os.path.normcase(d["library"]) == os.path.normcase(lib.lib_dir):
+            raise ApiError(400, "That's the drive that is open. Pick the other one.")
+        with STATE.lock:
+            if STATE.merging and STATE.merging.running():
+                raise ApiError(409, "Names and tags are being brought in already.")
+            if STATE.merge_look:
+                STATE.merge_look.close()
+            STATE.merging = None
+            STATE.merge_look = merge.Look(lib, d).start()
+        return {"looking": True}
+    if path == "/api/merge/done":  # the result was read
+        with STATE.lock:
+            if STATE.merging and not STATE.merging.running():
+                STATE.merging = None
+        return {"ok": True}
+    if path not in ("/api/merge/start", "/api/merge/undo"):
+        raise ApiError(404, "Not found.")
+    with STATE.lock:
+        busy = STATE.moving_files()
+        if busy:
+            raise ApiError(409, busy)
+        try:
+            if path == "/api/merge/undo":
+                run = str(body.get("run") or "")
+                if not any(r["run"] == run for r in merge.runs(lib)):
+                    raise ApiError(404, "That was undone already.")
+                job = merge.Merger(lib, undo_run=run)
+            else:
+                look = STATE.merge_look
+                if look is None or look.state != "ready":
+                    raise ApiError(409, "Look at the other drive first.")
+                answers = body.get("answers")
+                job = merge.Merger(lib, look, answers if isinstance(answers, dict) else {})
+                STATE.merge_look = None
+        except merge.CantMerge as e:
+            raise ApiError(409, str(e))
+        if STATE.faces and STATE.faces.active:  # it goes on when this is done
+            STATE.faces.ctl.halt()
+            STATE.faces._thread.join(30)
+        STATE.merging = job.start()
+
+    def after():
+        job.thread.join()
+        if _open_now(lib.lib_dir):
+            _faces_after_scan(STATE.lib)
+
+    threading.Thread(target=after, daemon=True).start()
+    return job.status()
+
+
 def _phone_scan(folders: list[str], lib_dir: str | None = None):
     """Scan the folders an import just filled. None: another scan (or a job moving files) is running, ask again;
     False: no library, or another one is open now than the one (`lib_dir`) the import filled."""
@@ -794,7 +873,7 @@ def _phone_scan(folders: list[str], lib_dir: str | None = None):
         if STATE.scanning():
             return None
         # an import over Wi-Fi goes on while the family does other things: don't read folders being moved
-        if (STATE.reorganizing and STATE.reorganizing.running()) or (STATE.vault_job and STATE.vault_job.running()) or \
+        if (STATE.merging and STATE.merging.running()) or (STATE.reorganizing and STATE.reorganizing.running()) or (STATE.vault_job and STATE.vault_job.running()) or \
                 (STATE.deleting and STATE.deleting.ctl.state in ("working", "paused", "waiting", "stopping")):
             return None
         if STATE.faces and STATE.faces.active:
@@ -1348,6 +1427,8 @@ def start_faces(redo_all: bool = False, refresh_only: bool = False) -> dict:
             raise ApiError(409, "A scan is running. Faces are checked automatically when it finishes.")
         if STATE.faces and STATE.faces.active:
             return {"started": False, "running": True}
+        if STATE.merging and STATE.merging.running():
+            raise ApiError(409, "Names and tags from another drive are being brought in. Faces are checked when that's done.")
         extra = {"refresh_only": True} if refresh_only else {}
         STATE.faces = faces.FaceJob(Library(lib.drive_root, lib.lib_dir), redo_all=redo_all, **extra).start()
     return {"started": True}
@@ -1683,6 +1764,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._media(int(parts[2]))
             if path.startswith("/face/"):
                 return self._face(int(path.split("/")[2]))
+            if path.startswith("/merge-face/"):  # a face on the other drive (Bring in names and tags)
+                look = STATE.merge_look
+                data = None
+                if look is not None and look.state == "ready":
+                    try:
+                        data = look.source.crop(int(path.split("/")[2]))
+                    finally:
+                        look.source.done()
+                if data is None:
+                    raise ApiError(404, "No picture.")
+                return self._send(200, data, "image/jpeg", {"Cache-Control": "no-store"})
             if path.startswith("/vault/"):  # a hidden photo, unsealed in memory while the vault is unlocked
                 parts = path.split("/")
                 if len(parts) != 4 or parts[2] not in ("thumb", "media"):
@@ -1849,6 +1941,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"out_of_place": reorganize.out_of_place(STATE.require_lib())})
         if path == "/api/reorganize":
             return self._json(reorganize_info())
+        if path == "/api/merge":
+            return self._json(merge_info())
         if path == "/api/clone":
             return self._json(clone_info((params.get("again") or ["0"])[0] == "1"))
         if path == "/api/reorganize/job":
@@ -2418,21 +2512,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(inventory.import_inventory(lib, p))
             except ValueError as e:
                 raise ApiError(400, str(e))
-        if path == "/api/merge":
-            lib = STATE.require_lib()
-            dry = bool(body.get("dry_run", True))
-            if not dry:
-                lib = STATE.require_organize()
-            src_drive = drives.get_drive(body.get("from_volume_id", ""))
-            if not src_drive or not src_drive["library"]:
-                raise ApiError(404, "That drive isn't connected or has no photo library.")
-            if os.path.normcase(src_drive["library"]) == os.path.normcase(lib.lib_dir):
-                raise ApiError(400, "Pick a different drive than the one that's open.")
-            src = Library(src_drive["root"], src_drive["library"])
-            try:
-                return self._json(merge.merge_library(src, lib, dry_run=dry))
-            finally:
-                src.close()
+        if path.startswith("/api/merge/"):
+            return self._json(merge_post(path, body))
         if path == "/api/claude/import":
             lib = STATE.require_lib()
             result = claude_tags.import_pending(lib)
@@ -2977,6 +3058,8 @@ def restart_into(new_exe: str) -> None:
             STATE.reorganizing.stop.set()
         if STATE.cloning:  # a copy stops between pieces; starting it again picks up where it left off
             STATE.cloning.stop.set()
+        if STATE.merging:  # what it did so far is kept and can be undone; starting it again does the rest
+            STATE.merging.stop.set()
         if STATE.vault_job:  # a hide stops between photos: each one is sealed and checked before its original goes
             STATE.vault_job.stop.set()
         if STATE.phone_import:
@@ -2989,7 +3072,7 @@ def restart_into(new_exe: str) -> None:
               STATE.deleting and STATE.deleting.thread, STATE.reorganizing and STATE.reorganizing.thread,
               STATE.phone_import and STATE.phone_import.thread, STATE.vault_job and STATE.vault_job.thread,
               STATE.sharpening and STATE.sharpening.thread, ai_tags.RUNNER and ai_tags.RUNNER.thread,
-              STATE.cloning and STATE.cloning.thread, STATE.keeper and STATE.keeper.thread]:
+              STATE.cloning and STATE.cloning.thread, STATE.merging and STATE.merging.thread, STATE.keeper and STATE.keeper.thread]:
         if t is not None and t.is_alive():
             t.join(10)
     with STATE.lock:
@@ -3020,6 +3103,7 @@ def make_server(port: int = 0) -> ThreadingHTTPServer:
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     srv.daemon_threads = True
     SERVER = srv
+    merge.clean_up()
     if not os.environ.get("FAMILYPHOTOS_NO_AUTOIMPORT"):
         threading.Thread(target=_auto_import_loop, daemon=True).start()
     return srv
