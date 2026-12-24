@@ -975,7 +975,7 @@ class Merger:
             self.lib.close()  # this thread's connection
         self.stop = threading.Event()
         self.ctl = jobs.Job("merge", "Taking the names and tags back out" if undo_run else f"Bringing in names and tags from {look.source.label}", stop=self.stop,
-                            unit="changes" if undo_run else "photos")
+                            unit="changes" if undo_run else "photos on both drives")
         self.result: dict = {}
         self.error, self.error_id = "", None
         self.thread = threading.Thread(target=self._run, daemon=True)

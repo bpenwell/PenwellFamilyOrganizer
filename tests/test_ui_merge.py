@@ -1,6 +1,7 @@
 """Browser test for Manage › Bring in names and tags: pick the drive, answer who is who, bring it in, undo."""
 import os
 import shutil
+import threading
 
 from familyphotos import drives
 from familyphotos.catalog import Library
@@ -43,7 +44,14 @@ def test_names_come_from_another_drive(page, env, tmp_path, monkeypatch):  # noq
     page.screenshot(path=shots + "/2-people.png", full_page=True)
     assert page.input_value(".merge-ask[data-name=Dad] input").startswith("Dad (")
     page.fill(".merge-ask[data-name=Dad] input", "Grandpa Joe")
+    from familyphotos import merge
+    real, held = merge._Writer.photo, threading.Event()
+    monkeypatch.setattr(merge._Writer, "photo", lambda self, *a: (held.wait(20), real(self, *a))[1])
     page.click(".merge-go")
+    page.wait_for_selector("text=No photos are copied. It goes through", timeout=20000)  # a big number there isn't an import
+    page.wait_for_selector(".merge-progress >> text=photos on both drives")
+    page.screenshot(path=shots + "/7-running.png", full_page=True)
+    held.set()
     page.wait_for_selector(".merge-done", timeout=30000)
     page.screenshot(path=shots + "/3-done.png", full_page=True)
     assert tagged(lib, "Sam") == tagged(mia, "Sam") and tagged(lib, "Grandpa Joe") == ["old print.png"] and tagged(lib, "Dad") == mine

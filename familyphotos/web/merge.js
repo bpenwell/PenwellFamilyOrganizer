@@ -55,7 +55,7 @@ window.mergePanel = async function mergePanel(box) {
 function mergeIntro(step) {
   return h('div', { class: 'merge-intro' },
     h('h2', {}, 'Bring in names and tags', infoTip('Photos are matched by what is in the files, so it doesn\'t matter that the folders are different. It brings names, faces, tags, event names, fixed dates, favorites, stories and the text of home videos. Hidden photos never come along.')),
-    h('p', { class: 'muted' }, 'Someone in the family already named everyone? Plug in their drive and add their work to yours. Anything you set yourself stays the way you have it, and their drive isn\'t changed.'),
+    h('p', { class: 'muted' }, 'Someone in the family already named everyone? Plug in their drive and add their work to yours. No photos are copied. Anything you set yourself stays the way you have it, and their drive isn\'t changed.'),
     h('ol', { class: 'ph-flow', 'aria-label': 'Steps' }, MERGE_FLOW.map((s, i) => h('li', { class: i < step ? 'done' : i === step ? 'now' : '', 'aria-current': i === step ? 'step' : null },
       h('span', { class: 'ph-flow-dot', 'aria-hidden': 'true' }, i < step ? '✓' : String(i + 1)), h('span', {}, s)))));
 }
@@ -145,7 +145,7 @@ function mergePeople(box, look, info, reload) {
     same.length ? h('section', {}, h('h3', {}, `Known on both: ${plural(same.length, 'person', 'people')}`, infoTip('Their faces look alike, or the same face has this name on both drives.')), chips(same),
       h('details', { class: 'small merge-fix' }, h('summary', {}, 'One of these isn\'t the same person'), same.map((e) => mergeAsk({ ...e, why: '', answer: e.answer || { as: 'same' } }, look.label, changed)))) : null,
     h('div', { class: 'row merge-actions' }, go, h('button', { onclick: async () => { await mergeLook(look.volume_id); reload(); } }, 'Look again'), left),
-    h('p', { class: 'small muted' }, 'Tags or names you set yourself are kept. You can undo all of it afterwards.'));
+    h('p', { class: 'small muted' }, 'This copies no photos, only what they know about them. Tags or names you set yourself are kept. You can undo all of it afterwards.'));
 }
 
 // ---------------------------------------------------------------- the job and what came of it
@@ -157,6 +157,7 @@ function mergeProgress(box, job) {
     h('div', { class: 'panel merge-progress' }, h('b', { role: 'status' }, paused ? 'Paused' : job.undo ? 'Taking the names and tags out again…' : `Adding the names from ${job.from}…`),
       h('div', { class: 'bar big', role: 'progressbar', 'aria-valuenow': pct, 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('i', { style: { width: pct + '%' } })),
       h('div', { class: 'small muted' }, job.total && job.done >= job.total ? 'Checking the other faces against the new names…' : [`${pct}%`, jobCounts(job), job.state === 'working' ? fmtEta(job.eta_seconds) : ''].filter(Boolean).join(' · ')),
+      job.undo ? null : h('p', { class: 'merge-nocopy' }, h('b', {}, 'No photos are copied.'), ` It goes through the photos you both have and adds the names, faces, tags, dates and stories from ${job.from}.`),
       h('div', { class: 'row' }, h('button', { onclick: act(paused ? 'resume' : 'pause') }, paused ? 'Resume' : 'Pause'), h('button', { onclick: act('stop') }, 'Stop')),
       h('p', { class: 'small muted' }, `${job.undo ? '' : 'Leave the other drive plugged in. '}You can use Hand-Down Drive meanwhile.`)));
 }

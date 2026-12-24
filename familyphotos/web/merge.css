@@ -21,6 +21,7 @@
 .merge-fix { margin-top: 10px; }
 .merge-actions { margin-top: 18px; align-items: center; }
 .merge-progress { display: grid; gap: 8px; }
+.merge-nocopy { margin: 4px 0; }
 .merge-bad { border: 1px solid var(--warn); }
 .merge-offer { margin: 14px auto; padding: 14px 18px; max-width: 520px; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--panel); text-align: center; }
 .merge-offer[hidden] { display: none; }
