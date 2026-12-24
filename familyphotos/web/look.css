@@ -307,8 +307,8 @@ header.top button.free-badge { white-space: nowrap; padding: 4px 10px; font-size
 .version-choice .with-key { border: 2px solid var(--accent); }
 .version-choice h3 { margin: 0 0 8px; }
 .version-choice ul { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
-.version-choice li { padding-left: 22px; position: relative; }
-.version-choice li::before { content: '✓'; position: absolute; left: 0; font-weight: 700; }
+.version-choice section > ul li { padding-left: 22px; position: relative; }
+.version-choice section > ul li::before { content: '✓'; position: absolute; left: 0; font-weight: 700; }
 .version-choice .row { margin-top: 10px; }
 .version-choice .go-free { margin-top: auto; }
 .modal.licence-choice .actions { display: none; }
@@ -342,5 +342,5 @@ header.top button.free-badge { white-space: nowrap; padding: 4px 10px; font-size
 .unlock-ways .uw-check { display: flex; align-items: center; gap: 6px; font-weight: 400; }
 .unlock-ways .uw-paste { margin-top: 12px; }
 .unlock-ways .uw-paste summary { cursor: pointer; margin-bottom: 8px; }
-.unlock-ways .uw-code { display: flex; align-items: center; gap: 12px; }
-.unlock-ways .uw-code b { font-size: 30px; letter-spacing: .08em; }
+.unlock-ways .uw-waiting ol { margin: 8px 0; padding-left: 22px; }
+.unlock-ways .uw-waiting li { padding: 3px 0; }

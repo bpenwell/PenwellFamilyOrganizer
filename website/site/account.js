@@ -37,14 +37,25 @@ function niceDate(d) {
   return y && m && day ? new Date(y, m - 1, day).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }) : d;
 }
 
-// Copy a key. Browsers that refuse the clipboard still get it selected, ready for Ctrl+C.
-async function copyKey(box) {
+// The keys themselves stay off the page until "Show my key" is pressed; Copy works without showing one.
+let keys = [];
+function showKey(n, on) {
+  const box = $("#key-" + n), b = $(`[data-show="${n}"]`);
+  box.textContent = on ? keys[n].key : "";
+  box.classList.toggle("hidden", !on);
+  b.textContent = on ? "Hide my key" : "Show my key";
+  b.setAttribute("aria-expanded", String(on));
+}
+
+// Browsers that refuse the clipboard get the key shown and selected, ready for Ctrl+C.
+async function copyKey(n) {
+  try { await navigator.clipboard.writeText(keys[n].key); return true; } catch (err) { showKey(n, true); }
+  const box = $("#key-" + n);
   const range = document.createRange();
   range.selectNodeContents(box);
   const sel = getSelection();
   sel.removeAllRanges(); sel.addRange(range);
-  try { await navigator.clipboard.writeText(box.textContent); return true; }
-  catch (err) { try { return document.execCommand("copy"); } catch (e) { return false; } }
+  try { return document.execCommand("copy"); } catch (e) { return false; }
 }
 
 function render(a) {
@@ -53,29 +64,36 @@ function render(a) {
   $("#ac-plan").textContent = a.plan ? `Hand-Down Drive ${a.plan.name}` : "No key on this email";
   $("#ac-hello").textContent = owner ? "Your Hand-Down Drive keys" : "Your key from the family";
   $("#ac-who").textContent = owner
-    ? `For ${a.email}.${a.plan ? ` Each key works on ${a.plan.pcs} of your computers.` : ""}`
-    : `For ${a.email}. ${a.plan ? a.plan.owner + " sent you this key." : ""}`;
+    ? `For ${a.email}.${a.plan ? ` Each key works on ${a.plan.pcs} of your computers, and isn't tied to one drive.` : ""}`
+    : `For ${a.email}. ${a.plan ? `${a.plan.owner} sent you this key. It works on ${a.plan.pcs} of your computers, and isn't tied to one drive.` : ""}`;
   asking = a.asking || null;
+  let noSeat = false;
   $("#ac-asking").classList.toggle("hidden", !asking);
   if (asking) {
     const me = asking.who === a.email, left = (a.invites_allowed || 0) - (a.members || []).length;
-    $("#as-title").textContent = me ? "Unlock your drive?" : `Unlock Hand-Down Drive for ${asking.who}?`;
-    $("#as-text").textContent = `The app shows the number ${asking.code}. Approve only if you see it, or the person asking tells you the same number. `
-      + (me ? "Your own key goes to that drive." : asking.seat ? "They already have a key from you, so this uses no new one."
+    const when = asking.ago < 90 ? "just now" : `${Math.round(asking.ago / 60)} minutes ago`;
+    $("#as-title").textContent = me ? "Unlock Hand-Down Drive?" : `Unlock Hand-Down Drive for ${asking.who}?`;
+    $("#as-text").textContent = me ? `Someone typed ${a.email} in the app ${when}. If that was you, press Approve.`
+      : `They asked ${when}. ` + (asking.seat ? "They already have a key from you, so this uses no new one."
         : left > 0 ? `This gives them one of your ${left} remaining family keys.`
           : a.invites_allowed ? "All your family keys are in use. Take one back below first."
             : "Your plan has no key to give. They can still look through their copy of the drive free.");
-    $("#as-yes").disabled = !me && !asking.seat && left <= 0;
+    noSeat = !me && !asking.seat && left <= 0;
+    $("#as-yes").disabled = noSeat;
   }
-  const keys = a.keys.filter((k) => !k.revoked);
-  $("#ac-presale").classList.toggle("hidden", !a.presale || !keys.length);
-  $("#ac-how").classList.toggle("hidden", !keys.length);
+  keys = a.keys.filter((k) => !k.revoked);
+  $("#ac-presale").classList.toggle("hidden", !a.presale || !keys.length || !!asking);
+  $("#ac-email").textContent = a.email;
+  // one question at a time: the rest of the page comes back once it's answered
+  $("#ac-keys").classList.toggle("hidden", !!asking);
+  $("#ac-how").classList.toggle("hidden", !keys.length || !!asking);
   $("#ac-keys").innerHTML = keys.length ? keys.map((k, i) => `
       <p class="label">${esc(k.tier)} key · ${esc(niceDate(k.issued))}</p>
-      <div class="keybox" id="key-${i}" tabindex="0" role="textbox" aria-readonly="true" aria-label="Your ${esc(k.tier)} key">${esc(k.key)}</div>
-      <div class="keyrow"><button class="btn small" data-copy="key-${i}" data-track="key_copied" data-track-tier="${esc(k.tier)}">Copy key</button><span class="fine" id="copied-${i}" role="status"></span></div>`).join("")
+      <div class="keyrow"><button class="btn small ghost" data-show="${i}" aria-expanded="false" aria-controls="key-${i}">Show my key</button>
+      <button class="btn small" data-copy="${i}" data-track="key_copied" data-track-tier="${esc(k.tier)}">Copy my key</button><span class="fine" id="copied-${i}" role="status"></span></div>
+      <div class="keybox hidden" id="key-${i}" tabindex="0" role="textbox" aria-readonly="true" aria-label="Your ${esc(k.tier)} key"></div>`).join("")
     : '<p class="fine">There is no working key on this email. A refunded key stops working.</p>';
-  $("#ac-owner").classList.toggle("hidden", !owner || !a.invites_allowed);
+  $("#ac-owner").classList.toggle("hidden", !owner || !a.invites_allowed || (!!asking && !noSeat));
   if (owner && a.invites_allowed) {
     $("#ac-count").textContent = `(${a.members.length} of ${a.invites_allowed} sent)`;
     $("#ac-members").innerHTML = a.members.length ? a.members.map((m) => `
@@ -97,10 +115,12 @@ $("#ask").addEventListener("submit", async (e) => {
 });
 
 document.addEventListener("click", async (e) => {
+  const show = e.target.closest("[data-show]");
+  if (show) showKey(show.dataset.show, show.getAttribute("aria-expanded") !== "true");
   const copy = e.target.closest("[data-copy]");
   if (copy) {
-    const n = copy.dataset.copy.split("-")[1];
-    $("#copied-" + n).textContent = await copyKey($("#" + copy.dataset.copy)) ? "Copied. Now paste it into Hand-Down Drive."
+    const n = copy.dataset.copy;
+    $("#copied-" + n).textContent = await copyKey(n) ? "Copied. Now paste it into Hand-Down Drive."
       : "The key is selected. Press Ctrl and C to copy it.";
   }
   const resend = e.target.closest("[data-resend]");
@@ -121,8 +141,8 @@ async function answer(yes) {
   if (answered || !asking) return;
   answered = true; say($("#as-msg"), yes ? "Unlocking…" : "Saving…");
   try {
-    render(await api("unlock/answer", { yes, code: asking.code }));
-    say($("#as-msg"), yes ? "Approved. The app unlocks by itself in a few seconds." : "OK, nothing was unlocked.", "good");
+    render(await api("unlock/answer", { yes, at: asking.at }));
+    say($("#as-msg"), yes ? "Approved. Go back to Hand-Down Drive: it unlocks by itself in a few seconds." : "OK, nothing was unlocked.", "good");
   } catch (err) { say($("#as-msg"), err.message, "bad"); }
   answered = false;
 }
