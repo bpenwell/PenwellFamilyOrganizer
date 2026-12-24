@@ -522,6 +522,7 @@ class Library:
             "name": self.info.get("name"),
             "stored_on": self.info.get("stored_on"),
             "handed_down": bool(self.info.get("cloned_from")),  # a copy made for someone (clone.py)
+            "note": self.info.get("note") or "",  # what they wrote for whoever gets it
             "drive_root": self.drive_root,
             "lib_dir": self.lib_dir,
             "last_scan": self.meta_get("last_scan"),

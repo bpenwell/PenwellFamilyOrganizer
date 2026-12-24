@@ -29,3 +29,20 @@
 .clone-opt span { min-width: 0; overflow-wrap: anywhere; }
 .clone-missing { max-height: 320px; overflow: auto; overflow-wrap: anywhere; }
 .clone-missing li { margin-bottom: 4px; }
+
+.clone-cantgo p { margin: 0 0 4px; overflow-wrap: anywhere; }
+.clone-field { display: grid; gap: 4px; margin: 10px 0; }
+.clone-field input, .clone-field textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.clone-steps { display: flex; flex-wrap: wrap; gap: 6px 18px; list-style: none; margin: 0; padding: 0; color: var(--muted); font-size: 14px; }
+.clone-steps li { display: flex; align-items: center; gap: 6px; }
+.clone-steps li span { width: 22px; height: 22px; border-radius: 50%; border: 1px solid currentColor; display: grid; place-items: center; font-size: 12px; }
+.clone-steps li.now { color: var(--ink); font-weight: 600; }
+.clone-steps li.now span, .clone-steps li.done span { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.clone-tally { display: flex; flex-wrap: wrap; gap: 10px 32px; margin: 12px 0 4px; }
+.clone-tally div { display: grid; }
+.clone-tally b { font-family: var(--serif); font-size: 28px; line-height: 1.1; }
+.clone-tally span { color: var(--muted); font-size: 14px; }
+.home-hello { width: 100%; max-width: 760px; margin: 0 auto 18px; padding: 18px 22px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); text-align: left; box-sizing: border-box; }
+.home-hello h2 { margin: 0 0 6px; }
+.home-hello p { margin: 0 0 12px; }
+.home-hello .hello-note { font-family: var(--serif); font-size: 20px; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; }

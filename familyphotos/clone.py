@@ -29,13 +29,18 @@ Safety:
 * the catalog is copied with SQLite's backup API (a consistent snapshot, even while the app is open), without the
   photos that aren't on the copy, and ``library.json`` is written last, with a new library id, so the copy is a
   library of its own.
-* once everything is copied, every file on the copy is read back and compared by fingerprint (its size and its
-  first and last 64 KB) with the catalog, or with the file here when the catalog doesn't know it. One that
-  doesn't match is copied again once; if it still doesn't, it's taken off the copy and the family is told.
-* while any file is missing, the copy says so, keeps its in-progress marker and can be tried again.
+* once everything is copied, every file on the copy is read back from start to end and compared with what was read
+  here (`_digest`, noted while copying). One that doesn't match is copied again once; if it still doesn't, it's taken
+  off the copy and the family is told.
+* while any file is missing, the copy says so, keeps its in-progress marker and can be tried again, or finished
+  without those files when they can't be read any more (`finish_without`).
+* nothing stays behind without a word: other folders, folders that wouldn't open and folders the app never looks in
+  that hold photos (`LOUD`) are named before the copy and again when it's done (`left`).
+* a drive with files of its own is never picked by itself, and a copy somebody has used since is never picked up again.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -48,7 +53,7 @@ import uuid
 from . import diag, drives, jobs, licensing, livephotos, metadata, paths, portable
 from .catalog import Library, now
 from .reorganize import SIDECAR_EXTS
-from .scanner import MIN_PHOTO_BYTES, SKIP_DIRS, SKIP_FILES, quick_hash
+from .scanner import MIN_PHOTO_BYTES, SKIP_DIRS, SKIP_FILES
 
 ACTIVE = ("working", "paused", "waiting", "stopping")
 PART = ".hdd-part"
@@ -65,6 +70,13 @@ SYSTEM_DIRS = SKIP_DIRS | {"application data", "local settings"}
 # ...and a few more at the top of a drive (further down, "Boot" could well be photos of a boot)
 SYSTEM_TOP = SYSTEM_DIRS | {"recycler", "documents and settings", "perflogs", "$winreagent", "$sysreset", "config.msi",
                             "boot", "efi", "found.000", "inetpub"}
+# skipped by the scan and the copy, yet a family may have put photos in them ("Recovery" from a rescue program): counted and named
+LOUD = {"windows", "recovery", "thumbs", "_set aside"}
+QUIET_DOT = {".git", ".trash", ".trashes", ".spotlight-v100", ".fseventsd", ".thumbnails", ".documentrevisions-v100",
+             ".temporaryitems", ".cache", ".kinshelf-incoming"}
+# photos and videos the scan doesn't know (camera RAW on its own, camcorder and DVD files): worth a warning when they stay
+OLD_MEDIA = {".vob", ".mod", ".tod", ".dv", ".webm", ".flv", ".mpe", ".nef", ".cr2", ".cr3", ".arw", ".dng", ".orf", ".rw2",
+             ".raf", ".psd"}
 SYSTEM_FILES = SKIP_FILES | {"pagefile.sys", "hiberfil.sys", "swapfile.sys", "bootmgr", "bootnxt", "bootsect.bak",
                              "ntldr", "ntdetect.com", "boot.ini", "io.sys", "msdos.sys", "autorun.inf"}
 APP_FILES = {n.lower() for n in (portable.EXE_NAME,) + portable.OLD_NAMES}
@@ -95,6 +107,44 @@ def _app_exe() -> str | None:
     return None
 
 
+def _signature(db: str) -> list[int] | None:
+    """How much a library holds. A copy that isn't finished and has another count was used since."""
+    try:
+        c = sqlite3.connect(f"file:{db.replace(os.sep, '/').replace('?', '%3f').replace('#', '%23')}?mode=ro", uri=True, timeout=5)
+        try:
+            return [c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("photos", "photo_tags", "stories")]
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return None
+
+
+def _empty_library(d: dict) -> bool:
+    """The new drive was set up in the app first, and nothing is in that library yet: the copy may take its place."""
+    lib_dir = os.path.join(d["root"], drives.LIB_DIR)
+    if not os.path.isfile(os.path.join(lib_dir, drives.MARKER)) or os.path.exists(os.path.join(lib_dir, "Vault")):
+        return False
+    return _signature(os.path.join(lib_dir, "catalog.sqlite")) == [0, 0, 0]
+
+
+def _their_folders(root: str) -> list[str]:
+    """What a drive holds at the top already, apart from Windows' own things and this app."""
+    out = []
+    try:
+        for e in _list(root):
+            low = e.name.lower()
+            if low.startswith((".", "$")) or low == drives.LIB_DIR.lower():
+                continue
+            if _is_dir(e):
+                if low not in SYSTEM_TOP:
+                    out.append(e.name)
+            elif low not in SYSTEM_FILES and low not in APP_FILES and not is_start_here(e.path):
+                out.append(e.name)
+    except OSError:
+        pass
+    return out
+
+
 def targets(lib: Library) -> list[dict]:
     """Drives the copy could go to, with room and whether each one can be used (and why not)."""
     out = []
@@ -105,6 +155,7 @@ def targets(lib: Library) -> list[dict]:
         mark = _marker(d["root"])
         resume = _resumable(d, lib, mark)
         why = None
+        empty = not resume and d.get("library_on") != "computer" and _empty_library(d)
         if d.get("read_only"):
             why = "This drive can't be written to."
         elif _inside(d["root"], lib.drive_root) or _inside(lib.drive_root, d["root"]):
@@ -112,14 +163,18 @@ def targets(lib: Library) -> list[dict]:
         elif resume and "extras" not in mark:  # it copied the whole drive, and can't say which files it wrote
             why = ("An older version of the app started a copy here, and that copy may hold more than your photos. "
                    "Erase this drive in File Explorer, then look again.")
-        elif d.get("has_library") and not resume:
+        elif mark and mark.get("source") == lib.info.get("id") and not resume and _used(d["root"], mark):
+            why = ("The copy on this drive wasn't finished, and someone has used it since. Finishing it would lose what they "
+                   "added, so it's left as it is. Use an empty drive for a new copy.")
+        elif d.get("has_library") and not resume and not empty:
             mine = (d.get("library_info") or {}).get("cloned_from") == lib.info.get("id")
             why = ("This is a finished copy of this drive. The app can't add newer photos to a finished copy yet. "
                    "To hand down an up-to-date one, use an empty drive, or erase this one in File Explorer and look again."
                    if mine else "It already has a Hand-Down Drive library. Pick an empty drive.")
         out.append({"volume_id": d["volume_id"], "root": d["root"], "letter": d["letter"], "label": d.get("label") or "",
                     "type": d.get("type") or "", "fs": d.get("fs") or "", "total": d.get("total"), "free": d.get("free"),
-                    "small_files": _small_files(d), "resume": resume, "cant": why,
+                    "small_files": _small_files(d), "resume": resume, "cant": why, "empty_library": empty,
+                    "holds": [] if resume or why else _their_folders(d["root"]),
                     "resume_with": {"archive": bool(mark.get("include_archive")), "extras": mark.get("extras") or []}
                     if resume else None})
     return out
@@ -140,7 +195,14 @@ def _resumable(d: dict, lib: Library, mark: dict | None = None) -> bool:
         return False
     # a copy with files missing has its own catalog already; one somebody made there since is never replaced
     made = paths.read_json(os.path.join(d["root"], drives.LIB_DIR, drives.MARKER), {}) or {}
-    return not made or made.get("cloned_from") == lib.info.get("id")
+    return not made or (made.get("cloned_from") == lib.info.get("id") and not _used(d["root"], mark))
+
+
+def _used(root: str, mark: dict) -> bool:
+    """Photos, tags or stories were added to (or taken from) an unfinished copy since it was made."""
+    if not mark.get("holds"):
+        return False
+    return _signature(os.path.join(root, drives.LIB_DIR, "catalog.sqlite")) not in (None, mark["holds"])
 
 
 # ------------------------------------------------------------------ START HERE.txt
@@ -162,6 +224,10 @@ def _start_here(app: str | None) -> str:
                "  Looking, searching and playing need no key and no account.")
     return ("Hand-Down Drive: your family's photos and videos\n\n"
             f"On a Windows computer\n{windows}\n\n"
+            "If Windows says it protected your PC\n"
+            "  Click More info, then Run anyway. Windows says this about programs it hasn't seen often.\n\n"
+            "Before you unplug the drive\n"
+            "  Close the app, then click the USB icon by the clock and choose Eject.\n\n"
             "On a Mac\n"
             "  The app is for Windows. The photos and videos are ordinary files in the folders\n"
             "  on this drive, so you can open them in Finder.\n\n"
@@ -182,6 +248,8 @@ class Plan:
         self.gone: list[str] = []      # in the catalog, but not on this drive any more
         self.errors: list[tuple[str, str]] = []
         self.others: dict[str, dict] = {}
+        self.closed: list[str] = []    # folders that wouldn't open
+        self.loud: dict[str, int] = {}  # folders the app never looks in -> photos and videos inside
 
     def total(self, group: str) -> int:
         return sum(i[2] for i in self.items if i[3] == group)
@@ -339,9 +407,25 @@ def _others(p: Plan, lib: Library, seen: set, extras: set, look: bool, check) ->
         o["files"] += 1
         o["bytes"] += size
         o["big"] += size > FAT_MAX
-        o["media"] += metadata.kind_for(e.name) in ("photo", "video") and size >= MIN_PHOTO_BYTES
+        o["media"] += _is_media(e.name, size)
         if name in extras:
             p.items.append((e.path, rel.replace("/", os.sep), size, f"other:{name}"))
+
+    def loud(e, rel, top):
+        """A folder that's skipped by its name: say so if there are photos in it."""
+        low = e.name.lower()
+        if low in QUIET_DOT or low.startswith("$") or not (low in LOUD or low.startswith(".")) or (top and low == "windows"):
+            return
+        n = 0
+        for d, dirs, files in os.walk(e.path):
+            check()
+            for f in files:
+                try:
+                    n += _is_media(f, os.path.getsize(os.path.join(d, f)))
+                except OSError:
+                    pass
+        if n:
+            p.loud[rel] = n
 
     def walk(name, start):
         stack = [start]
@@ -351,6 +435,7 @@ def _others(p: Plan, lib: Library, seen: set, extras: set, look: bool, check) ->
             try:
                 entries = _list(lib.abs_path(rel_dir))
             except OSError as ex:
+                p.closed.append(rel_dir)
                 if name in extras:
                     p.errors.append((rel_dir, diag.plain(ex)))
                 continue
@@ -361,6 +446,8 @@ def _others(p: Plan, lib: Library, seen: set, extras: set, look: bool, check) ->
                         if e.name.lower() not in SYSTEM_DIRS and not e.name.startswith((".", "$")) \
                                 and not _inside(e.path, lib.lib_dir):
                             stack.append(rel)
+                        elif not _inside(e.path, lib.lib_dir):
+                            loud(e, rel, False)
                     else:
                         note(name, e, rel)
                 except OSError as ex:
@@ -373,6 +460,8 @@ def _others(p: Plan, lib: Library, seen: set, extras: set, look: bool, check) ->
         try:
             if _is_dir(e):
                 if low in SYSTEM_TOP or low.startswith((".", "$")) or (own and low == "users") or _inside(e.path, lib.lib_dir):
+                    if look and not own and not _inside(e.path, lib.lib_dir):
+                        loud(e, e.name, True)
                     continue
                 found.add(e.name)
                 if look or e.name in extras:
@@ -385,6 +474,19 @@ def _others(p: Plan, lib: Library, seen: set, extras: set, look: bool, check) ->
     lost = extras - found - {LOOSE}
     if lost:
         raise CantClone(f"“{sorted(lost)[0]}” can't be copied from this drive. Look again and check what's ticked.")
+
+
+def _is_media(name: str, size: int) -> bool:
+    return size >= MIN_PHOTO_BYTES and (metadata.kind_for(name) in ("photo", "video")
+                                        or os.path.splitext(name)[1].lower() in OLD_MEDIA)
+
+
+def _left(p: Plan, extras=()) -> dict:
+    """What stays behind, for the page: before the copy and on its finish screen."""
+    return {"others": sorted((o for o in p.others.values() if o["name"] not in extras),
+                             key=lambda o: (o["name"] == LOOSE, o["name"].lower())),
+            "closed": p.closed[:50], "closed_count": len(p.closed),
+            "loud": [{"path": k, "media": n} for k, n in sorted(p.loud.items())[:50]]}
 
 
 # ------------------------------------------------------------------ measuring, for the page
@@ -430,8 +532,7 @@ def _measured(lib: Library, p: Plan) -> dict:
     return {"files": p.kinds["photo"] + p.kinds["video"], "documents": p.kinds["document"],
             "bytes": p.total("family") + p.total("library") + p.total("app") + os.path.getsize(lib.db_path),
             "archived": p.archived, "archived_bytes": p.total("archive"), "big": big["family"],
-            "archived_big": big["archive"], "gone": len(p.gone),
-            "others": sorted(p.others.values(), key=lambda o: (o["name"] == LOOSE, o["name"].lower()))}
+            "archived_big": big["archive"], "gone": len(p.gone), **_left(p)}
 
 
 _survey: Survey | None = None
@@ -461,6 +562,7 @@ def estimate(lib: Library, again: bool = False) -> dict:
     return {"files": of("photo", "n") + of("video", "n"), "documents": of("document", "n"),
             "bytes": of("photo", "b") + of("video", "b") + of("document", "b"), "archived": of("archived", "n"),
             "archived_bytes": of("archived", "b"), "big": 0, "archived_big": 0, "gone": 0, "others": [],
+            "closed": [], "closed_count": 0, "loud": [],
             "measuring": s.state != "failed", "failed": s.state == "failed"}
 
 
@@ -477,7 +579,9 @@ THEIRS = "Another file with this name is on that drive already, and it was left 
 
 
 class Cloner:
-    def __init__(self, lib: Library, target: dict, include_archive: bool = False, extras: list[str] | tuple = ()):
+    def __init__(self, lib: Library, target: dict, include_archive: bool = False, extras: list[str] | tuple = (),
+                 name: str = "", note: str = ""):
+        self.name, self.note = name.strip()[:80], note.strip()[:600]  # for whoever gets it: the library's name, a few words
         self.lib = lib
         self.target = target
         self.root = target["root"]
@@ -486,15 +590,16 @@ class Cloner:
         self.dest_lib = os.path.join(self.root, drives.LIB_DIR)
         self.stop = threading.Event()
         self.ctl = jobs.Job("clone", f"Copying the drive to {target.get('label') or target.get('letter') or 'the new drive'}",
-                            stop=self.stop, unit="bytes")
+                            stop=self.stop, unit="bytes", light=True)
         self.resuming = False
         self.app_theirs = False
         self.wrote: dict[str, float] = {}  # files an earlier or this run put on the copy: path -> file time
+        self.digests: dict[str, str] = {}  # ...and what was read here when each was copied (_digest)
         self.result = {"target": target.get("letter") or self.root, "label": target.get("label") or "",
                        "volume_id": target.get("volume_id"), "include_archive": self.include_archive, "extras": self.extras,
                        "copied": 0, "already": 0, "skipped": [], "errors": [], "app_copied": False, "finished": False,
                        "phase": "copy", "checked": 0, "recopied": 0, "bad": [], "bad_count": 0,
-                       "missing": 0, "gone": 0, "app": None}
+                       "missing": 0, "gone": 0, "app": None, "left": None, "photos": 0, "people": 0}
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> "Cloner":
@@ -522,7 +627,8 @@ class Cloner:
     def _run(self) -> None:
         state = "done"
         try:
-            self._clone()
+            with jobs.awake():
+                self._clone()
             if self.stop.is_set():
                 state = "stopped"
         except jobs.Stopped:
@@ -538,7 +644,7 @@ class Cloner:
     def _summary(self, state: str) -> str:
         r = self.result
         where = r["label"] or r["target"]
-        if state == "done" and r["missing"]:
+        if state == "done" and r["missing"] and not r.get("without"):
             n = r["missing"]
             return f"{diag.n_of(n, 'file')} {'is' if n == 1 else 'are'} missing from the copy on {where}. Open Hand down a copy to try again."
         if state == "done":
@@ -550,9 +656,13 @@ class Cloner:
     def _clone(self) -> None:
         job = self.ctl
         job.progress(0, 0, "Measuring what to copy…")
-        plan = make_plan(self.lib, self.include_archive, self.extras, check=job.check)
+        plan = make_plan(self.lib, self.include_archive, self.extras, look=True, check=job.check)
+        self.result["left"] = _left(plan, self.extras)
         items = plan.items
         self.resuming = _resumable(self.target, self.lib)
+        if not self.resuming and _empty_library(self.target):
+            self.resuming = True  # its own (empty) library files make way
+            shutil.rmtree(os.path.join(self.dest_lib, "snapshots"), ignore_errors=True)
         if self.resuming:
             self._read_wrote()
         total = sum(i[2] for i in items)
@@ -601,7 +711,7 @@ class Cloner:
                     if not os.path.isdir(self.dest_lib):
                         raise CantClone("The drive the copy goes to was unplugged. Plug it back in and start again "
                                         "with the same drive.") from e
-                    if not os.path.isdir(self.lib.lib_dir):
+                    if not os.path.isdir(self.lib.lib_dir) or not os.path.isdir(self.lib.drive_root):
                         raise CantClone("The drive with your photos was unplugged. Plug it back in and start again "
                                         "with the same drive.") from e
                     self._miss("errors", rel, diag.plain(e))
@@ -630,8 +740,13 @@ class Cloner:
             with open(os.path.join(self.dest_lib, WROTE), encoding="utf-8") as f:
                 for line in f:
                     try:
-                        rel, at = json.loads(line)
-                        self.wrote[str(rel).replace("/", os.sep)] = float(at)
+                        rel, at, *digest = json.loads(line)
+                        rel = str(rel).replace("/", os.sep)
+                        self.wrote[rel] = float(at)
+                        if digest and digest[0]:
+                            self.digests[rel] = str(digest[0])
+                        else:
+                            self.digests.pop(rel, None)
                     except (ValueError, TypeError):  # the last line of a copy that was cut off
                         continue
         except (OSError, UnicodeDecodeError):
@@ -643,7 +758,7 @@ class Cloner:
         except OSError:
             return
         self.wrote[rel] = at
-        log.write(json.dumps([rel.replace(os.sep, "/"), at]) + "\n")
+        log.write(json.dumps([rel.replace(os.sep, "/"), at, self.digests.get(rel)]) + "\n")
         log.flush()
 
     def _ours(self, rel: str) -> bool:
@@ -678,26 +793,47 @@ class Cloner:
         """Compare every file on the copy with what it should be, and copy again the ones that don't match.
         Returns the paths (as the catalog writes them) of the files that are right."""
         good = set()
-        known = {r["path"]: (r["size"], r["quick_hash"]) for r in self.lib.conn().execute(
-            "SELECT path, size, quick_hash FROM photos WHERE quick_hash IS NOT NULL")}
+        sizes = [self._size(rel) for src, rel, mine in placed]
         self.result["phase"] = "check"
-        self.ctl.unit = "files"
-        self.ctl.progress(0, len(placed), "Checking the copy…")
+        self.result["to_check"] = len(placed)
+        self.ctl.progress(0, sum(sizes), "Checking the copy…")
+        done = 0
         for n, (src, rel, mine) in enumerate(placed, 1):
             self.ctl.check()
-            if not self._matches(src, rel, known):
+            if not self._matches(src, rel, done):
                 if not os.path.isdir(self.dest_lib):
                     raise CantClone("The drive was unplugged while the copy was being checked. Plug it back in and "
                                     "start again with the same drive.")
-                if self._fix(src, rel, mine, known):
+                if self._fix(src, rel, mine):
                     good.add(rel.replace(os.sep, "/"))
             else:
                 good.add(rel.replace(os.sep, "/"))
             self.result["checked"] = n
-            self.ctl.progress(n, detail=rel.replace(os.sep, "/"))
+            done += sizes[n - 1]
+            self.ctl.progress(done, detail=rel.replace(os.sep, "/"))
         return good
 
-    def _matches(self, src: str, rel: str, known: dict) -> bool:
+    def _size(self, rel: str) -> int:
+        try:
+            return os.path.getsize(os.path.join(self.root, rel))
+        except OSError:
+            return 0
+
+    def _digest(self, path: str, done: int | None = None, rel: str = "") -> str:
+        """A fingerprint of the whole file, read from start to end."""
+        h = hashlib.blake2b(digest_size=16)
+        with open(_long(path), "rb") as f:
+            while True:
+                buf = f.read(CHUNK)
+                if not buf:
+                    return h.hexdigest()
+                h.update(buf)
+                if done is not None:
+                    done += len(buf)
+                    self.ctl.progress(done, detail=rel.replace(os.sep, "/"))
+                self.ctl.check()
+
+    def _matches(self, src: str, rel: str, done: int | None = None) -> bool:
         dst = os.path.join(self.root, rel)
         try:
             size = os.path.getsize(dst)
@@ -705,20 +841,21 @@ class Cloner:
             return False
         if self._cache(rel):  # a snapshot of a cache: never the same bytes as the file it came from
             return size > 0
-        got = (size, quick_hash(dst, size))
-        if got[1] is None:
-            return False
-        if known.get(rel.replace(os.sep, "/")) == got:
-            return True
-        try:  # not in the catalog, or changed since the last scan: the file here decides
-            size = os.path.getsize(src)
-        except FileNotFoundError:  # moved or deleted here since it was copied: nothing to compare with
-            return True
+        try:
+            _forget_cached(dst)  # read it from the drive, not from what Windows remembers of it
+            got = self._digest(dst, done, rel)
         except OSError:
             return False
-        return got == (size, quick_hash(src, size))
+        if self.digests.get(rel) == got:
+            return True
+        try:  # there already, or changed here since it was copied: the file here decides
+            return size == os.path.getsize(src) and got == self._digest(src)
+        except FileNotFoundError:  # moved or deleted here since it was copied: nothing to compare with
+            return rel not in self.digests
+        except OSError:
+            return False
 
-    def _fix(self, src: str, rel: str, mine: bool, known: dict) -> bool:
+    def _fix(self, src: str, rel: str, mine: bool) -> bool:
         """A file on the copy that doesn't match. Only one this copy wrote may be replaced; any other could be theirs."""
         if not mine:
             self._miss("skipped", rel, THEIRS)
@@ -727,7 +864,7 @@ class Cloner:
         why = "It didn't match the original, even after copying it again."
         try:
             self._copy(src, dst, 0, rel, report=False)  # replaces our own file only once the new one is complete
-            if self._matches(src, rel, known):
+            if self._matches(src, rel):
                 self.result["recopied"] += 1
                 return True
         except OSError as e:
@@ -759,7 +896,9 @@ class Cloner:
 
     def _copy(self, src: str, dst: str, done: int, rel: str, report: bool = True) -> int:
         os.makedirs(os.path.dirname(dst), exist_ok=True)
-        part = dst + PART
+        part = _long(dst + PART)
+        dst = _long(dst)
+        digest = hashlib.blake2b(digest_size=16)
         try:
             if self._cache(rel):  # the app's caches: a consistent snapshot, even while they're in use
                 _snapshot(src, part)
@@ -768,21 +907,29 @@ class Cloner:
                 if report:
                     self.ctl.progress(done, detail=rel.replace(os.sep, "/"))
                 return done
-            with open(src, "rb") as fi, open(part, "wb") as fo:
+            with open(_long(src), "rb") as fi, open(part, "wb") as fo:
                 while True:
                     buf = fi.read(CHUNK)
                     if not buf:
                         break
                     fo.write(buf)
+                    digest.update(buf)
                     done += len(buf)
                     if report:
                         self.ctl.progress(done, detail=rel.replace(os.sep, "/"))
                     if not self.ctl.checkpoint():
                         raise jobs.Stopped()
-            shutil.copystat(src, part)
+                fo.flush()
+                if fo.tell() >= SYNC_OVER:  # really on the drive before it's read back; too slow for every small preview
+                    os.fsync(fo.fileno())
+            try:
+                shutil.copystat(_long(src), part)
+            except OSError:  # a date the other drive can't hold (before 1980): the photo itself is all there
+                pass
             if os.path.exists(dst):  # only ever one of ours
                 _remove(dst)
             os.replace(part, dst)
+            self.digests[rel] = digest.hexdigest()
         finally:
             if os.path.exists(part):
                 try:
@@ -814,6 +961,12 @@ class Cloner:
                 out.commit()
                 out.execute("PRAGMA journal_mode = DELETE")
                 out.execute("VACUUM")
+                r = self.result
+                r["photos"] = out.execute("SELECT COUNT(*) FROM photos WHERE kind!='document'").fetchone()[0]
+                r["people"] = out.execute("SELECT COUNT(DISTINCT t.id) FROM tags t JOIN photo_tags pt ON pt.tag_id=t.id"
+                                          " WHERE t.grp='People' AND pt.status!='rejected'").fetchone()[0]
+                if out.execute("PRAGMA quick_check(1)").fetchone()[0] != "ok":
+                    raise CantClone("The file with names and tags didn't copy correctly. Start again with the same drive.")
             finally:
                 out.close()
         finally:
@@ -821,16 +974,29 @@ class Cloner:
         for side in ("-wal", "-shm"):  # of a catalog an earlier run left here, opened since: never read into this one
             if os.path.exists(dst + side):
                 os.remove(dst + side)
+        with open(tmp, "rb+") as f:
+            os.fsync(f.fileno())
         os.replace(tmp, dst)
         info = dict(self.lib.info)
         info.update({"id": str(uuid.uuid4()), "stored_on": "drive", "volume_id": self.target.get("volume_id"),
                      "cloned_from": self.lib.info.get("id"), "cloned_at": now()})
+        info.pop("note", None)  # one that came with this library was for its owner
+        if self.name:
+            info["name"] = self.name
+        if self.note:
+            info["note"] = self.note
         if self.result["app"] and _app_exe() and not self.app_theirs:
             paths.write_json(os.path.join(self.dest_lib, portable.INFO),
                              {"version": portable.__version__, "file": self.result["app"]})
         paths.write_json(os.path.join(self.dest_lib, "library.json"), info)
-        if self.result["missing"]:
-            return  # not finished: the marker stays, so the same drive can be tried again
+        if self.result["missing"]:  # not finished: the marker stays, so the same drive can be tried again
+            mark = _marker(self.root)
+            mark["holds"] = _signature(dst)
+            paths.write_json(os.path.join(self.dest_lib, IN_PROGRESS), mark)
+            return
+        self._wrap_up()
+
+    def _wrap_up(self) -> None:
         note = os.path.join(self.root, START_HERE)
         try:
             with open(note, "x", encoding="utf-8", newline="\r\n") as f:  # "x": never over a file that's there
@@ -842,6 +1008,54 @@ class Cloner:
                 os.remove(os.path.join(self.dest_lib, name))
             except OSError:
                 pass
+
+    def finish_without(self) -> dict:
+        """The missing files can't be had (a worn-out spot on the old drive): the family takes the copy as it is."""
+        if self.running() or self.ctl.state != "done" or not self.result["missing"]:
+            raise CantClone("There's no copy waiting for missing files.")
+        mark = _marker(self.root)
+        if mark.get("source") != self.lib.info.get("id"):
+            raise CantClone("The drive with the copy isn't connected any more. Plug it back in and try again.")
+        self._wrap_up()
+        self.result["finished"] = self.result["without"] = True
+        self.ctl.detail = self._summary("done")
+        return self.status()
+
+
+SYNC_OVER = 1024 * 1024
+
+
+def _long(path: str) -> str:
+    """Windows stops at 260 letters in a path unless it's written this way."""
+    if sys.platform != "win32" or len(path) < 240 or path.startswith("\\\\"):
+        return path
+    return "\\\\?\\" + os.path.abspath(path)
+
+
+def _forget_cached(path: str) -> None:
+    """Windows lets go of what it holds of a file in memory when the file is opened unbuffered. Best effort."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.CreateFileW.restype = wintypes.HANDLE
+            k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                                        wintypes.DWORD, wintypes.HANDLE]
+            k32.CloseHandle.argtypes = [wintypes.HANDLE]
+            # GENERIC_READ, shared with everyone, OPEN_EXISTING, FILE_FLAG_NO_BUFFERING
+            h = k32.CreateFileW(_long(path), 0x80000000, 7, None, 3, 0x20000000, None)
+            if h and h != wintypes.HANDLE(-1).value:
+                k32.CloseHandle(h)
+        elif hasattr(os, "posix_fadvise"):
+            fd = os.open(path, os.O_RDONLY)
+            try:
+                os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+            finally:
+                os.close(fd)
+    except OSError:
+        pass
 
 
 def _remove(path: str) -> None:

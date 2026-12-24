@@ -855,7 +855,7 @@ class Reorganizer:
 
     # -- forwards
     def _apply(self) -> None:
-        from . import lineage
+        from . import foldernames, lineage
 
         lib, c = self.lib, self.lib.conn()
         p = load_plan(lib, self.run_id)
@@ -887,7 +887,7 @@ class Reorganizer:
                 # the undo line goes down first: if the power goes mid-move, the undo still knows
                 undo.write(json.dumps({"id": m["id"], "from": m["from"], "to": dst, "sidecars": cars}) + "\n")
                 undo.flush()
-                lineage.record(lib, m["id"], "reorganize", dst, commit=False)
+                first = lineage.record(lib, m["id"], "reorganize", dst, commit=False)
                 try:
                     size = os.path.getsize(lib.abs_path(m["from"]))
                     _move(lib, m["from"], dst)
@@ -905,6 +905,7 @@ class Reorganizer:
                 folder, filename = _split(dst)
                 c.execute("UPDATE photos SET path=?, folder=?, filename=? WHERE id=?", (dst, folder, filename, m["id"]))
                 c.execute("UPDATE stories SET target_key=? WHERE target='photo' AND target_key=?", (dst, m["from"]))
+                foldernames.tag(lib, m["id"], (first or {}).get("orig_folder") or _split(m["from"])[0])  # "Fargo trip" stays with it
                 c.commit()  # one file at a time: never hold the catalog's write lock across the batch
                 paths.pop(m["from"].lower(), None)
                 paths[dst.lower()] = m["id"]

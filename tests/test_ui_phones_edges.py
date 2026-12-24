@@ -124,7 +124,7 @@ def _shot(pg, name):
 def test_lost_wifi_carries_on_by_itself_from_where_it_was(pair, tmp_path):
     page, phone, rx = pair  # noqa: F811
     rx.STALLED = 0.3
-    size = 1_500_000
+    size = 30_000_000  # going offline lets go of the slow speed for a moment: a small clip could be over before the cut
     clip = _video(tmp_path, "IMG_7001.MOV", size)
     cdp = _slow(phone, 400_000)
     offsets, bodies = [], []
