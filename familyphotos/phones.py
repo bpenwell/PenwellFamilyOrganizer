@@ -1987,8 +1987,9 @@ li { margin: 4px 0; }
 .pc:empty { display:none; }
 /* the way in: the LocalSend app */
 #ls-card { padding:18px 16px; }
-#ls-get { margin-top:14px; }
-#ls-other { margin-top:10px; }
+#ls-title:focus { outline:none; }
+#ls-ask { margin:14px 0 10px; font-size:18px; font-weight:600; }
+#ls-stores .second { box-sizing:border-box; text-align:center; text-decoration:none; font-weight:600; }
 .how { list-style:none; counter-reset:how; margin:16px 0 0; padding:0; }
 .how li { counter-increment:how; position:relative; min-height:32px; margin:0; padding:12px 0 12px 44px; border-top:1px solid var(--line); }
 .how li::before { content:counter(how); position:absolute; left:0; top:9px; width:32px; height:32px; border-radius:50%; background:var(--accent); color:var(--accent-ink); font-weight:700; line-height:32px; text-align:center; }
@@ -2160,15 +2161,17 @@ body.busy > :not(.brand):not(#lost):not(#waiting):not(#progress):not(#copies):no
 </div>
 
 <div class="card" id="ls-card">
-  <h1 id="ls-title">Send your photos home</h1>
+  <h1 id="ls-title" tabindex="-1">Send your photos home</h1>
   <ul class="checks" role="list">
     <li class="ok">Connected to the computer</li>
     <li class="ok">Full-size originals <span class="muted">The app always sends them.</span></li>
     <li id="ls-check" role="status">LocalSend app <span class="muted" id="ls-note">Free, made by other people. Needed once.</span></li>
   </ul>
-  <div id="ls-stores">
-    <a class="big" id="ls-get" href="https://apps.apple.com/app/id1661733229" target="_blank" rel="noopener">Get it for iPhone or iPad</a>
-    <a class="big" id="ls-other" href="https://play.google.com/store/apps/details?id=org.localsend.localsend_app" target="_blank" rel="noopener">Get it for Android</a>
+  <div id="ls-stores" role="group" aria-labelledby="ls-ask">
+    <p id="ls-ask">Is LocalSend on this phone already?</p>
+    <button class="big" id="ls-have" type="button">Yes, I have it</button>
+    <a class="second" id="ls-get" href="https://apps.apple.com/app/id1661733229" target="_blank" rel="noopener">No, get it for iPhone or iPad</a>
+    <a class="second" id="ls-other" href="https://play.google.com/store/apps/details?id=org.localsend.localsend_app" target="_blank" rel="noopener">No, get it for Android</a>
   </div>
   <ol class="how" role="list">
     <li id="ls-open">Open <b>LocalSend</b>. <span class="muted">The first time, allow it to use your local network and your photos.</span></li>
@@ -2177,7 +2180,7 @@ body.busy > :not(.brand):not(#lost):not(#waiting):not(#progress):not(#copies):no
   </ol>
   <p class="muted">Nearly full? Send a few at a time. Live Photos arrive as still photos.</p>
   <p class="muted" id="ls-side" role="status"></p>
-  <button class="stop-send" id="ls-again" type="button" hidden>LocalSend isn't on this phone any more?</button>
+  <button class="stop-send" id="ls-again" type="button" hidden>LocalSend isn't on this phone?</button>
 </div>
 
 <details id="fallback">
@@ -2205,18 +2208,21 @@ if (ios) {
 // the store for this phone; on anything else (a computer, a browser asking for desktop pages) both stay
 if (ios || /Android/i.test(ua)) {
   if (!ios) $('ls-get').href = $('ls-other').href;
-  $('ls-get').textContent = 'Get LocalSend';
+  $('ls-get').textContent = 'No, get LocalSend';
   $('ls-other').hidden = true;
 }
 // Is LocalSend on this phone? A web page can't see that, but the computer can: LocalSend answers it as soon as it is
-// open on the same Wi-Fi. Once it has, the store button makes way for the steps, on later visits too.
+// open on the same Wi-Fi. Until then the page asks. A yes, or an answer from LocalSend, puts the question away, on later
+// visits too.
 let hasApp = false;
-let went = false;          // the store was opened from here
+let said = false;          // Yes, I have it: LocalSend hasn't answered yet
+let went = false;          // the store was opened from here, or the page was left to open LocalSend
 const remember = (v) => { try { if (v) localStorage.setItem('localsend', '1'); return localStorage.getItem('localsend') === '1'; } catch (e) { return false; } };
 function appHere(now) {
   if (now) remember(true);
   if (hasApp && !now) return;
   hasApp = now;
+  said = !now;
   $('ls-stores').hidden = true;
   $('ls-title').textContent = now ? 'LocalSend is ready' : 'Open LocalSend';
   $('ls-note').textContent = now ? 'It has found the computer.' : 'You used it here before.';
@@ -2224,11 +2230,21 @@ function appHere(now) {
   $('ls-open').classList.toggle('did', now);
   $('ls-again').hidden = now;
 }
+$('ls-have').addEventListener('click', () => {
+  remember(true);
+  appHere(false);
+  $('ls-check').className = '';  // its check mark comes once LocalSend answers
+  $('ls-note').textContent = 'Open it now, so it can find the computer.';
+  $('ls-card').scrollIntoView({ block: 'start' });
+  $('ls-title').focus({ preventScroll: true });
+});
 $('ls-again').addEventListener('click', () => {
+  said = went = false;
   try { localStorage.removeItem('localsend'); } catch (e) { /* it wasn't kept */ }
   $('ls-stores').hidden = false;
   $('ls-again').hidden = true;
   $('ls-check').className = '';
+  $('ls-title').textContent = 'Send your photos home';
   $('ls-note').textContent = 'Free, made by other people. Needed once.';
   $('ls-get').focus();
 });
@@ -2237,12 +2253,13 @@ async function lookForApp() {
   try { if ((await (await fetch('app')).json()).app) { appHere(true); return; } } catch (e) { return; }
   if (!went) return;
   $('ls-title').textContent = 'Now open LocalSend';
+  $('ls-check').className = '';
   $('ls-note').textContent = 'Not seen yet. ' + (ios ? 'Opened it already? Turn on LocalSend in Settings \u203a Privacy & Security \u203a Local Network.' : 'Open it once on this Wi-Fi and it gets its check mark here.');
 }
 if (remember()) appHere(false);
 lookForApp();
 setInterval(lookForApp, 3000);
-document.addEventListener('visibilitychange', lookForApp);
+document.addEventListener('visibilitychange', () => { if (said && document.hidden) went = true; lookForApp(); });
 ['ls-get', 'ls-other'].forEach((id) => $(id).addEventListener('click', () => { went = true; }));
 const PARALLEL = 3;        // files on their way at once: hides the wait between one file and the next
 const session = Math.random().toString(36).slice(2) + Date.now().toString(36);

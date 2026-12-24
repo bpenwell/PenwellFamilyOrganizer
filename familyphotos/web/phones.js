@@ -655,7 +655,7 @@ function phHow(ui, w, done) {
   const list = [
     ['Put the phone on the same Wi-Fi as this computer', name ? [': ', h('b', { class: 'ph-ssid' }, `📶 ${name}`)] : '.',
       wired ? infoTip('This computer is on a network cable, so use the Wi-Fi from the same router.', 'Which Wi-Fi?') : null],
-    app ? ['Point the phone\'s camera at the code and get the free ', b('LocalSend'), ' app, made by other people. ', h('span', { class: 'muted' }, 'First time only.')]
+    app ? ['Point the phone\'s camera at the code, then open ', b('LocalSend'), ' on the phone. ', h('span', { class: 'muted' }, 'It\'s a free phone app made by other people. Not on the phone yet? The code leads you to it.')]
       : ['Point the phone\'s camera at the code and open the page.'],
     app ? ['In LocalSend, tap ', b('Send'), ' › ', b('Media'), ' and pick your photos. Then tap ', b('Hand-Down Drive'), ' under Nearby devices.']
       : ['On that page, pick your photos. Keep it open until it says Done.'],
