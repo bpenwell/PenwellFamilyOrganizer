@@ -26,7 +26,7 @@ import uuid
 from collections import Counter
 from datetime import datetime
 
-from . import claude_tags, datefix, diag, dupes, faces, foldernames, jobs, lineage, paths, people, transcribe
+from . import claude_tags, datefix, diag, dupes, faces, jobs, lineage, paths, people, transcribe
 from .catalog import Library, now
 from .metadata import UNCERTAIN_SOURCES
 
@@ -429,6 +429,77 @@ TAG = ("source", "confidence", "status", "note", "updated_at")
 FACE = ("person", "person_source", "rejected", "status")
 
 
+def _other_date(s, p) -> bool:
+    return p["date_source"] == "user" and s["date_source"] == "user" and s["taken_at"] != p["taken_at"]
+
+
+def _better_date(s, p) -> bool:
+    if not s["taken_at"] or (s["taken_at"], s["date_source"]) == (p["taken_at"], p["date_source"]) or p["date_source"] == "user":
+        return False
+    guess = p["date_source"] in UNCERTAIN_SOURCES or not p["date_source"]
+    return not (s["date_source"] in UNCERTAIN_SOURCES or not s["date_source"] or (not guess and (s["date_source"] != "user" or s["taken_at"] == p["taken_at"])))
+
+
+def something_to_add(s, d, pairs, person) -> set[int]:
+    """The photos there that know something their photo here doesn't: a name, a tag, a date, a story. Only these are gone through;
+    most photos of a big drive have nothing to add. Reads each table once. `person`: their name for somebody -> the name here."""
+    out: set[int] = set()
+    here = {pid for v in pairs.values() for pid, _ in v}
+    FIELDS = "id, path, kind, taken_at, date_source, priority"
+    ours = {r["id"]: r for r in d.execute(f"SELECT {FIELDS} FROM photos WHERE {LIVE}") if r["id"] in here}
+    told: dict[str, set[str]] = {}
+    for path, body in s.execute("SELECT target_key, body FROM stories WHERE target='photo'"):
+        told.setdefault(path, set()).add(body)
+    told_here = {(r[0].lower(), r[1]) for r in d.execute("SELECT target_key, body FROM stories WHERE target='photo'")} if told else set()
+    heard = {r[0] for r in s.execute("SELECT photo_id FROM transcript_progress WHERE state='done'")}
+    heard_here = {r[0] for r in d.execute("SELECT photo_id FROM transcript_segments UNION SELECT photo_id FROM transcript_progress")} if heard else set()
+    scanned, scanned_here = ({r[0] for r in c.execute("SELECT photo_id FROM face_scans")} for c in (s, d))
+    for r in s.execute(f"SELECT {FIELDS} FROM photos"):
+        for pid, same in pairs.get(r["id"], ()):
+            p = ours.get(pid)
+            if p is not None and (any((p["path"].lower(), x) not in told_here for x in told.get(r["path"], ())) or r["priority"] == 1 and p["priority"] == 0 or _better_date(r, p) or _other_date(r, p) or same and (
+                    r["id"] in scanned and pid not in scanned_here or r["kind"] == "video" and r["id"] in heard and pid not in heard_here)):
+                out.add(r["id"])
+    tags = {(r[0], r[1], r[2].lower()): (r[3], r[4]) for r in d.execute(
+        "SELECT pt.photo_id, t.grp, t.name, pt.source, pt.status FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id") if r[0] in here}
+    for sid, grp, name, source, status, sure in s.execute(
+            "SELECT pt.photo_id, t.grp, t.name, pt.source, pt.status, pt.confidence FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"):
+        if sid in out or sid not in pairs:
+            continue
+        name = person(name) if grp == "People" else name
+        for pid, same in pairs[sid] if name else ():
+            if source == "face" and (same or sure < 1):
+                continue
+            by_hand = source in ("user", "face")
+            old = tags.get((pid, grp, name.lower()))
+            if old is None or by_hand and (old[0] != "user" or old[1] != status):
+                out.add(sid)
+    faces_here: dict[int, list] = {}
+    for f in d.execute("SELECT photo_id, x, y, w, h, person, person_source, status, rejected FROM faces"):
+        if f["photo_id"] in here:
+            faces_here.setdefault(f["photo_id"], []).append(f)
+    for f in s.execute("SELECT photo_id, x, y, w, h, person, person_source, status, rejected FROM faces"
+                       " WHERE person_source='user' OR status!='ok' OR rejected IS NOT NULL"):
+        sid = f["photo_id"]
+        if sid in out or sid not in pairs:
+            continue
+        name = person(f["person"]) if f["person"] and f["person_source"] == "user" and f["status"] == "ok" else None
+        no = {x.lower() for x in (person(x) for x in (f["rejected"] or "").split("\n") if x) if x}
+        for pid, same in pairs[sid]:
+            if not same:
+                continue
+            old = faces._same_spot(faces_here.get(pid, []), _box(f))
+            if old is None:
+                add = bool(name)
+            elif old["person_source"] == "user" or old["status"] != "ok":
+                add = bool(name) and (old["person"] or "").lower() != name.lower()
+            else:
+                add = bool(name) or f["status"] == "ignored" or bool(no - faces._rejected(old))
+            if add:
+                out.add(sid)
+    return out
+
+
 class _Writer:
     """Makes the changes and notes how to take each one back. The caller commits, so both are saved or neither."""
 
@@ -476,7 +547,6 @@ class _Writer:
             self.d.execute("UPDATE photos SET priority=1 WHERE id=?", (pid,))
             self.undo("favorite", pid)
             self.n["favorites"] += 1
-        self._folder(sid, s, pid)
         for st in self.s.execute("SELECT * FROM stories WHERE target='photo' AND target_key=?", (s["path"],)).fetchall():
             self.story(st, "photo", p["path"], pid)
         if s["kind"] == "video" and same:
@@ -584,11 +654,8 @@ class _Writer:
             self.undo("scan", pid)
 
     def _date(self, s, p) -> None:
-        if not s["taken_at"] or (s["taken_at"], s["date_source"]) == (p["taken_at"], p["date_source"]) or p["date_source"] == "user":
-            self.n["kept"] += p["date_source"] == "user" and s["date_source"] == "user" and s["taken_at"] != p["taken_at"]
-            return
-        guess = p["date_source"] in UNCERTAIN_SOURCES or not p["date_source"]
-        if s["date_source"] in UNCERTAIN_SOURCES or not s["date_source"] or (not guess and (s["date_source"] != "user" or s["taken_at"] == p["taken_at"])):
+        if not _better_date(s, p):
+            self.n["kept"] += _other_date(s, p)
             return
         old = [p["taken_at"], p["date_source"]]
         self.d.execute("UPDATE photos SET taken_at=?, date_source=? WHERE id=?", (s["taken_at"], s["date_source"], p["id"]))
@@ -600,23 +667,6 @@ class _Writer:
 
             _event_span(self.d, p["event_id"])
         self.n["dates"] += 1
-
-    def _folder(self, sid: int, s, pid: int) -> None:
-        """The folder it was in on the other drive, as Import photos keeps it (foldernames.also_in)."""
-        from . import phones
-
-        o = self.s.execute("SELECT orig_path FROM origins WHERE photo_id=?", (sid,)).fetchone()
-        old = f"{phones.DRIVE_DEST}/{phones.device_folder(self.label)}/{(o and o[0]) or s['path']}"
-        if self.d.execute("SELECT 1 FROM file_changes WHERE photo_id=? AND reason='also in' AND from_path=?", (pid, old)).fetchone():
-            return
-        here = self.d.execute("SELECT path FROM photos WHERE id=?", (pid,)).fetchone()[0]
-        fid = self.d.execute("INSERT INTO file_changes(photo_id, reason, from_path, to_path, at) VALUES (?,'also in',?,?,?)",
-                             (pid, old, here, now())).lastrowid
-        self.undo("also_in", pid, change=fid)
-        for i, name in enumerate(foldernames.names(old.rpartition("/")[0])):
-            if not self.d.execute("SELECT 1 FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE pt.photo_id=? AND t.name=? COLLATE NOCASE",
-                                  (pid, name)).fetchone():
-                self.set_tag(pid, "Keywords" if i else "Events", name.replace("/", " "), "file", 1.0, "ok", "folder name")
 
     def _speech(self, sid: int, pid: int) -> None:
         if self.d.execute("SELECT 1 FROM transcript_segments WHERE photo_id=? UNION SELECT 1 FROM transcript_progress WHERE photo_id=?", (pid, pid)).fetchone():
@@ -771,7 +821,10 @@ def _bring(src: Library, dst: Library, pairs, who, label: str, run: str, job: jo
     w = _Writer(src, dst, who, label, run, crop)
     whole = True
     try:
-        for i, (sid, here) in enumerate(pairs.items(), 1):
+        todo = something_to_add(src.conn(), d, pairs, w.person)
+        if job is not None:
+            job.total = len(todo)
+        for i, (sid, here) in enumerate(((k, v) for k, v in pairs.items() if k in todo), 1):
             if job is not None and not job.checkpoint():
                 whole = False
                 break
@@ -781,7 +834,7 @@ def _bring(src: Library, dst: Library, pairs, who, label: str, run: str, job: jo
             if len(w.crops) >= 100:
                 w.settle()
             if job is not None:
-                job.progress(i, len(pairs))
+                job.progress(i, len(todo))
         if whole:
             w.events(pairs)
             w.people()
@@ -1002,6 +1055,8 @@ class Look:
             s, d = self.source.lib.conn(), self.lib.conn()
             self.pairs, self.counts = match_photos(s, d)
             self.plan = people_plan(self.source.lib, self.lib, self.pairs)
+            here = {e["name"].lower(): e["here"] for e in self.plan if e["kind"] == "same"}
+            self.counts["to_add"] = len(something_to_add(s, d, self.pairs, lambda n: here.get(n.lower(), n)))
             before = recall(self.lib, self.source.id)
             for e in self.plan:
                 e["new_name"] = free_name(self.lib, e["name"], self.source.label) if people.find(self.lib, e["name"]) else e["name"]
@@ -1047,7 +1102,7 @@ class Merger:
             self.lib.close()  # this thread's connection
         self.stop = threading.Event()
         self.ctl = jobs.Job("merge", "Taking the names and tags back out" if undo_run else f"Bringing in names and tags from {look.source.label}", stop=self.stop,
-                            unit="changes" if undo_run else "photos on both drives")
+                            unit="changes" if undo_run else "photos")
         self.result: dict = {}
         self.error, self.error_id = "", None
         self.thread = threading.Thread(target=self._run, daemon=True)

@@ -40,9 +40,13 @@ def test_names_come_from_another_drive(page, env, tmp_path, monkeypatch):  # noq
     page.click(".tool-card[data-tool=merge]")
     page.wait_for_selector(".merge-drive")
     page.screenshot(path=shots + "/1-pick.png")
+    page.check(".merge-what[data-photos=true] input")
+    assert page.inner_text(".merge-look") == "Pick folders to copy"
+    page.check(".merge-what[data-photos=false] input")
     page.click(".merge-look")
     page.wait_for_selector(".merge-ask[data-name=Dad]", timeout=20000)
-    assert "smaller or re-saved" in page.inner_text(".merge-resized")
+    gets = int(page.inner_text(".merge-toadd b"))
+    assert 0 < gets < 20 and "51 photos are on both drives" in page.inner_text(".merge-both")  # the rest has nothing new
     assert page.is_disabled(".merge-go")
     page.wait_for_timeout(300)
     page.click(".merge-ask[data-name=Dad] button[data-as=new]")
@@ -54,8 +58,11 @@ def test_names_come_from_another_drive(page, env, tmp_path, monkeypatch):  # noq
     real, held = merge._Writer.photo, threading.Event()
     monkeypatch.setattr(merge._Writer, "photo", lambda self, *a: (held.wait(20), real(self, *a))[1])
     page.click(".merge-go")
-    page.wait_for_selector("text=No photos are copied. It goes through", timeout=20000)  # a big number there isn't an import
-    page.wait_for_selector(".merge-progress >> text=photos on both drives")
+    page.wait_for_selector(".merge-progress >> text=No photos are copied.", timeout=20000)
+    page.wait_for_selector(f".merge-far:has-text('of {gets} photos')")
+    page.evaluate("document.querySelector('.ph-flow li.done').dataset.mine = '1'")
+    page.wait_for_timeout(1800)  # the page looks at the task every 0.7 seconds
+    assert page.locator(".ph-flow li.done[data-mine]").count() == 1, "drawn again: the check marks would pulse"
     page.screenshot(path=shots + "/7-running.png", full_page=True)
     held.set()
     page.wait_for_selector(".merge-done", timeout=30000)
@@ -90,8 +97,8 @@ def test_folders_at_any_depth_come_in_and_their_names_follow(page, env, tmp_path
     name(mia, "four.jpg", 0, "Sam")
     mia.close()
     page.click(".tool-card[data-tool=merge]")
+    page.check(".merge-what[data-photos=true] input")
     page.click(".merge-look")
-    page.click(".merge-import", timeout=20000)
     page.click("[aria-label='Folders in Photos']")
     page.click("[aria-label='Folders in Trips']")
     page.check(".tree input[value='Photos/Trips/Lake']")

@@ -780,7 +780,7 @@ def test_originals_are_remembered_through_every_change(env, tmp_path):
     assert lineage.find_by_original(lib, content_key=key)[0]["id"] == pid
     assert lineage.find_by_original(lib, filename="IMG_20090704_153012.jpg")[0]["id"] == pid
 
-    # a copy of the polished drive's catalog merged elsewhere still knows the original
+    # the same photo on another drive is found by what's in it, under another name and in another folder
     other_root = str(tmp_path / "other")
     shutil.copytree(os.path.join(env, "Polished"), os.path.join(other_root, "Elsewhere"))
     other = Library.create(other_root, os.path.join(other_root, drives.LIB_DIR), "Other", "vol2", "drive")
@@ -788,7 +788,6 @@ def test_originals_are_remembered_through_every_change(env, tmp_path):
     r = merge_library(lib, other)
     assert r["both"] == 1
     oid = other.conn().execute("SELECT id FROM photos WHERE path='Elsewhere/Summer.jpg'").fetchone()[0]
-    assert any(h["reason"] == "also in" and h["from_path"].endswith("/" + orig) for h in lineage.history(other, oid))
     assert lineage.origin(other, oid) is None  # that drive's own first folder is still to be noted there
 
     # deleting logs where it went

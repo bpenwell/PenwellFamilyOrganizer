@@ -274,9 +274,6 @@ def test_everything_else_comes_too(two):
     assert (d["birth_date"], d["location"], d["relation"]) == ("2002-05-01", "Lake", None)  # "my son" is only true on Mia's
     assert [(x["other"], x["kind"]) for x in d["links"]] == [("Sam", "sibling")]
     assert tagged(dad, "Jo") and "tent" in {t["name"] for t in dad.photo_tags(pid(dad, "DSC0004.jpg"))}
-    # the folder it was in there is known here
-    assert c.execute("SELECT COUNT(*) FROM file_changes WHERE photo_id=? AND reason='also in' AND from_path LIKE ?",
-                     (p, "%/Pictures/2005 Lake Trip/DSC0002.jpg")).fetchone()[0] == 1
     # a second time there is nothing left to bring
     once = state(dad)
     _, again = through_a_copy(mia, dad)
@@ -295,7 +292,7 @@ def test_undo_puts_everything_back(two):
     assert not merge.runs(dad)
 
 
-@pytest.mark.parametrize("n", [1, 4, 7])
+@pytest.mark.parametrize("n", [1, 2, 3])
 def test_stopped_halfway_it_can_be_undone_or_finished(two, n):
     mia, dad = two
     rich(mia, dad)
@@ -504,3 +501,28 @@ def test_a_smaller_or_saved_again_copy_gets_the_names_but_a_burst_doesnt_mix(tmp
     c.commit()
     merge.merge_library(there, here)
     assert tagged(here, "Alex") == ["dated small.jpg"] and tagged(here, "Sam") == ["from facebook.jpg"] and not tagged(here, "Jo")
+
+
+def test_only_photos_with_something_to_add_are_gone_through(two, monkeypatch):
+    """Skipping the rest changes nothing about the result, and a second time nothing is left."""
+    mia, dad = two
+    rich(mia, dad)
+    twin = str(dad.drive_root) + " twin"
+    dad.close()
+    shutil.copytree(dad.drive_root, twin)
+    other = Library(twin, os.path.join(twin, os.path.relpath(dad.lib_dir, dad.drive_root)))
+    seen = []
+    real = merge._Writer.photo
+    monkeypatch.setattr(merge._Writer, "photo", lambda self, sid, pid, same: (seen.append(sid), real(self, sid, pid, same))[1])
+    r = merge.merge_library(mia, dad)
+    some, seen[:] = set(seen), []
+    monkeypatch.setattr(merge, "something_to_add", lambda s, d, pairs, person: set(pairs))
+    merge.merge_library(mia, other)
+    assert state(other) == state(dad)
+    assert 0 < len(some) < len(set(seen)) == r["both"]
+    monkeypatch.undo()
+    monkeypatch.setenv("FAMILYPHOTOS_DATA", twin + " app")
+    look = merge.Look(dad, {"volume_id": "mia", "root": mia.drive_root, "library": mia.lib_dir, "label": "Mia's drive"}).start()
+    merge.wait(look)
+    assert look.state == "ready" and look.status()["to_add"] == 0
+    look.close()
