@@ -8,7 +8,7 @@ tests failed in the full run and passed alone.
 import os
 import sys
 import threading
-from time import monotonic  # its own name: some tests put another clock in the time module
+from time import monotonic, sleep  # their own names: some tests put another clock in the time module
 
 import pytest
 
@@ -63,4 +63,8 @@ def nothing_left_running(monkeypatch):
     end = monotonic() + 5
     for t in set(threading.enumerate()) - before:
         if t.name not in QUIET:
+            while not t.is_alive() and t in threading.enumerate() and monotonic() < end:
+                sleep(0.01)  # just being started: it can't be waited for yet
+            if not t.is_alive():
+                continue
             t.join(max(0, end - monotonic()))
