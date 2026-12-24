@@ -35,7 +35,7 @@ const LOAD_WORDS = [[/^\/api\/photos/, 'Loading photos'], [/^\/api\/facets/, 'Lo
   [/^\/api\/blurry/, 'Loading blurry photos'], [/^\/api\/events/, 'Loading events'], [/^\/api\/(people|faces)/, 'Loading people'],
   [/^\/api\/review/, 'Loading things to review'], [/^\/api\/search|^\/api\/suggest/, 'Searching'], [/^\/api\/similar/, 'Finding similar photos'],
   [/^\/api\/photo\//, 'Loading photo details'], [/^\/api\/manage/, 'Loading']];
-const QUIET = /^\/api\/(jobs|delete|sharpen|scan|status|transcribe|update|vault\/job|reorganize\/job|phones|phones\/preview|phones\/job|phones\/wifi)(\?|$)/; // polling: never flashes the strip
+const QUIET = /^\/api\/(jobs|delete|sharpen|scan|status|transcribe|update|vault\/job|reorganize\/job|phones|phones\/preview|phones\/job|phones\/shown|phones\/wifi)(\?|$)/; // polling: never flashes the strip
 const WORK = { pending: new Map(), seq: 0, job: null, timer: null };
 function loadWords(path, body) {
   if (path === '/api/open') return 'Opening your photos';
@@ -359,7 +359,7 @@ function fmtDate(iso, withTime) {
 const SOURCE_LABEL = {
   exif: 'camera', xmp: 'details saved in the photo', video: 'details saved in the video', filename: 'file name',
   claude: 'estimated by AI', user: 'set by family', folder: 'folder name (approximate)', suspect: 'camera, but it looks wrong (its clock was off, or it\'s the day a print was scanned)',
-  file: 'file date (approximate, often the download date)',
+  phone: 'the phone', file: 'file date (approximate, often the download date)',
 };
 const GROUPS = ['People', 'Places', 'Events', 'Occasions', 'Activities', 'Things', 'Setting', 'Keywords'];
 const UNCERTAIN = new Set(['folder', 'suspect', 'file']);
@@ -368,7 +368,7 @@ const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = se
 // ---------------------------------------------------------------- state
 const S = {
   lib: null, drive: null, view: 'photos', q: '', mode: 'search', tool: null,
-  f: { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null, priority: null },
+  f: { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null, since: null, priority: null },
   order: 'desc', seed: 1, items: [], total: 0, tagNames: {}, selected: new Set(), lastClicked: null, tagsCache: null, facetsOpen: {},
 };
 const app = () => $('#app');
@@ -377,7 +377,7 @@ function queryString(extra = {}) {
   const p = new URLSearchParams();
   if (S.q) p.set('q', S.q);
   for (const t of S.f.tag) p.append('tag', t);
-  for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'priority']) if (S.f[k] != null) p.set(k, S.f[k]);
+  for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority']) if (S.f[k] != null) p.set(k, S.f[k]);
   for (const k of ['uncertain', 'untagged', 'gps', 'dupes', 'blurry']) if (S.f[k]) p.set(k, '1');
   p.set('order', S.order);
   if (S.order === 'shuffle') p.set('seed', S.seed);
@@ -589,6 +589,57 @@ function dragByTitle(box) {
   });
 }
 
+// Folders of a drive to tick, each one opening to the folders inside (asked for when it's opened). A folder follows the one it's
+// in until it's ticked or unticked itself. picked(): { take: ['' for the whole drive, or folders], skip: folders inside those }.
+function folderTree(volumeId, { first, picked, all } = {}) {
+  const own = new Map();  // path -> ticked, where that was said
+  const p0 = picked || {};
+  own.set('', !(p0.take || []).length && picked !== null);
+  (p0.take || []).forEach((p) => own.set(p, true));
+  (p0.skip || []).forEach((p) => own.set(p, false));
+  const up = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+  const on = (p) => (own.has(p) ? own.get(p) : on(up(p)));
+  const under = (p, q) => p === '' || q.startsWith(p + '/');
+  const mixed = (p) => [...own].some(([q, v]) => q !== p && under(p, q) && v !== on(p));
+  const rows = [];
+  const draw = () => rows.forEach(({ box, path }) => { const m = mixed(path); box.checked = on(path) && !m; box.indeterminate = m; });
+  const set = (path, v) => {
+    [...own.keys()].forEach((q) => { if (q !== '' && under(path, q)) own.delete(q); });
+    if (path !== '' && on(up(path)) === v) own.delete(path); else own.set(path, v);
+    const top = (first || []).map((f) => f.path);
+    if (v && !own.get('') && top.length && top.every(on)) { own.set('', true); top.forEach((q) => own.delete(q)); }  // every folder is the whole drive
+    draw();
+    if (api_.onchange) api_.onchange();
+  };
+  const row = (f) => {
+    const box = h('input', { type: 'checkbox', value: f.path, onchange: () => set(f.path, box.checked) });
+    rows.push({ box, path: f.path });
+    const kids = h('ul', { hidden: true });
+    const turn = f.more ? h('button', { type: 'button', class: 'tree-turn', 'aria-expanded': 'false', 'aria-label': `Folders in ${f.name}`, onclick: () => open() }, '▸') : h('span', { class: 'tree-turn' });
+    const open = async () => {
+      if (!kids.children.length) {
+        const r = await busy(turn, '…', () => guard(() => api(`/api/folders?volume_id=${encodeURIComponent(volumeId)}&path=${encodeURIComponent(f.path)}`)));
+        if (!r) return;
+        add(kids, ...r.folders.map(row));
+        draw();
+      }
+      kids.hidden = !kids.hidden;
+      turn.textContent = kids.hidden ? '▸' : '▾';
+      turn.setAttribute('aria-expanded', String(!kids.hidden));
+    };
+    return h('li', {}, h('div', { class: 'tree-row' }, turn, h('label', {}, box, h('span', {}, f.name),
+      f.closed ? h('span', { class: 'small warn' }, 'won\'t open') : f.media ? h('span', { class: 'small muted' }, plural(f.media, 'photo or video', 'photos and videos')) : null)), kids);
+  };
+  const root = h('input', { type: 'checkbox', value: '', onchange: () => set('', root.checked) });
+  rows.push({ box: root, path: '' });
+  const api_ = { onchange: null,
+    el: h('div', { class: 'folders tree' }, h('label', { class: 'tree-all' }, root, h('b', {}, all || 'The whole drive')), h('ul', {}, (first || []).map(row))),
+    picked: () => ({ take: [...own].filter(([q, v]) => v && (q === '' || !on(up(q)))).map(([q]) => q).sort(),
+      skip: [...own].filter(([q, v]) => !v && q !== '' && on(up(q))).map(([q]) => q).sort() }) };
+  draw();
+  return api_;
+}
+
 async function scanDialog(d, rescan = false) {
   const folders = await guard(() => api('/api/folders?volume_id=' + encodeURIComponent(d.volume_id)));
   if (!folders) return;
@@ -596,11 +647,8 @@ async function scanDialog(d, rescan = false) {
   const onDrive = h('input', { type: 'radio', name: 'store', value: 'drive', checked: !d.read_only, disabled: d.read_only });
   const onPc = h('input', { type: 'radio', name: 'store', value: 'computer', checked: d.read_only });
   const docs = h('input', { type: 'checkbox', checked: true });
-  const all = h('input', { type: 'checkbox', checked: true });
-  const boxes = folders.folders.map((f) => h('input', { type: 'checkbox', value: f.name, checked: true }));
-  all.addEventListener('change', () => boxes.forEach((b) => { b.checked = all.checked; }));
-  // "Everything" stays ticked only while every folder is ticked, so the dialog never says two things at once
-  boxes.forEach((b) => b.addEventListener('change', () => { all.checked = boxes.every((x) => x.checked); }));
+  const tree = folderTree(d.volume_id, { first: folders.folders, picked: folders.picked, all: 'Everything on the drive' });
+  const was = JSON.stringify(tree.picked());
   const body = h('div', {},
     rescan ? null : h('p', {}, 'The app reads each photo once, to make a small preview and note its date and place. Browsing and searching are fast after that.'),
     h('p', { class: 'muted' }, 'The scan only reads your photos and videos. It never moves, renames or changes them.'),
@@ -611,17 +659,18 @@ async function scanDialog(d, rescan = false) {
       h('label', { style: { fontWeight: 400 } }, onPc, ' On this computer only (nothing is added to the drive)'),
     ],
     h('label', {}, 'Folders to scan'),
-    h('div', { class: 'folders' },
-      h('label', {}, all, h('b', {}, 'Everything on the drive')),
-      folders.folders.map((f, i) => h('label', {}, boxes[i], f.name))),
+    tree.el,
+    h('p', { class: 'small muted' }, 'Open a folder to leave out or pick the ones inside. Later scans keep to what you pick here.'),
     h('label', { style: { fontWeight: 400 } }, docs, ' Include documents (PDF, Word, text files)'),
     h('p', { class: 'small muted' }, 'A big drive can take a while the first time. Later scans only look at new or changed files.'));
   modal(rescan ? `Rescan ${d.label || d.letter}` : `Scan ${d.label || d.letter}`, body, (close) => [
     h('button', { onclick: close }, 'Cancel'),
     h('button', { class: 'primary', onclick: async () => {
-      const chosen = all.checked ? [] : boxes.filter((b) => b.checked).map((b) => b.value);
-      if (!all.checked && !chosen.length) return toast('Pick at least one folder.');
-      const r = await guard(() => api('/api/scan', { volume_id: d.volume_id, name: nameIn.value, store: onPc.checked ? 'computer' : 'drive', folders: chosen, include_documents: docs.checked }));
+      const p = tree.picked();
+      if (!p.take.length) return toast('Pick at least one folder.');
+      const gone = rescan && p.skip.length + (p.take[0] ? 1 : 0) && JSON.stringify(p) !== was;
+      if (gone && !confirm('Photos in folders you left out won\'t show in your library any more. The files stay where they are, and they come back when you tick the folder again. Go on?')) return;
+      const r = await guard(() => api('/api/scan', { volume_id: d.volume_id, name: nameIn.value, store: onPc.checked ? 'computer' : 'drive', folders: p.take.length === 1 && !p.take[0] ? [] : p.take, skip: p.skip, include_documents: docs.checked }));
       if (r) { close(); showScan(d, rescan ? null : nameIn.value); }
     } }, 'Start scan')]);
 }
@@ -1128,7 +1177,7 @@ function showLibrary() {
       h('span', { class: 'spacer' }),
       typeof window.freeBadge === 'function' ? window.freeBadge() : null,
       typeof window.luckyButton === 'function' ? window.luckyButton() : null,
-      h('button', { class: 'phones-btn', 'data-phones': '1', title: 'Copy new photos from a phone or memory card', 'aria-label': 'Import from phone', onclick: () => typeof window.openPhones === 'function' && window.openPhones() }, '📱 Import', h('span', { class: 'ph-btn-long' }, ' from phone')),
+      h('button', { class: 'phones-btn', 'data-phones': '1', title: 'Bring in photos from a phone, another drive or a memory card', 'aria-label': 'Import photos', onclick: () => typeof window.openPhones === 'function' && window.openPhones() }, '📱 Import', h('span', { class: 'ph-btn-long' }, ' photos')),
       themeSwitch(),
       h('button', { class: 'icon', title: 'Help and keyboard shortcuts (?)', 'aria-label': 'Help and keyboard shortcuts', onclick: () => typeof shortcutsHelp === 'function' && shortcutsHelp() }, '?')),
     h('div', { id: 'view' }));
@@ -1205,11 +1254,12 @@ function activeFilters() {
     if (S.f[k]) list.push([label, () => { S.f[k] = false; }]);
   }
   one('event', 'One event');
+  one('since', 'Just imported');
   one('folder', `Folder: ${S.f.folder}`);
   return list;
 }
 function activeFilterCount() {
-  return S.f.tag.length + ['year', 'kind', 'camera', 'event', 'folder', 'priority', 'uncertain', 'untagged', 'gps', 'dupes', 'blurry'].filter((k) => S.f[k]).length;
+  return S.f.tag.length + ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'uncertain', 'untagged', 'gps', 'dupes', 'blurry'].filter((k) => S.f[k]).length;
 }
 
 function rememberSearch(q) {
@@ -1455,7 +1505,7 @@ const PHOTO_SORTS = [
 ];
 const SORT_HEAD = { shuffle: 'Shuffled', favorites: 'Favorites first', season: 'Around this time of year', people: 'Most people first' };
 const newSeed = () => 1 + Math.floor(Math.random() * 2000000000);
-function resetFilterOnly() { S.takenOff = null; S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null, priority: null }; }
+function resetFilterOnly() { S.takenOff = null; S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null, since: null, priority: null }; }
 
 let loading = 0;      // the request number of the page load in flight, 0 when idle
 let observer;
@@ -2964,12 +3014,12 @@ const TOOLS = [
     (m) => m.blurry == null ? 'Loading…' : m.blurry ? `${plural(m.blurry, 'looks', 'look')} blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
   ['act', 'dates', '◷', 'Write fixed dates into files', 'So other apps see the dates you fixed.',
     (m) => m.dates == null ? '' : m.dates ? `${m.dates.toLocaleString()} ready to write` : 'Nothing waiting', plain(dateFixPanel), null, 'warn'],
-  ['act', 'organize', '▦', 'Sort into folders', 'Put photos and videos into one tidy set of folders, by year, event, person or place. New photos join the same folders.',
+  ['act', 'organize', '▦', 'Sort into folders', 'Put photos and videos into one tidy set of folders, by year, event, person or place. Photos from a phone are sorted the same way by themselves.',
     (m) => (typeof window.organizeCardStatus === 'function' ? window.organizeCardStatus(m) : ''), panelOf('organizePanel'),
     () => typeof window.organizePanel === 'function', 'warn'],
   ['act', 'deleted', '⌫', 'Old Deleted folder', 'Files older versions set aside: move them to the Archive.',
     (m) => m.deleted == null ? '' : m.deleted ? `${plural(m.deleted, 'file')} waiting` : 'Empty', plain(deletedPanel), null, 'warn'],
-  ['run', 'phones', '📱', 'Import from phone', 'Bring over the new photos and videos from an iPhone, an Android phone or a memory card.',
+  ['run', 'phones', '📱', 'Import photos', 'Bring over the new photos and videos from a phone, another drive or a memory card.',
     () => (typeof window.phonesCardStatus === 'function' ? window.phonesCardStatus() : ''), panelOf('phonesPanel'),
     () => typeof window.phonesPanel === 'function', null, true],
   ['run', 'clone', '⎘', 'Hand down a copy', 'Copy your library to another drive: photos, videos, every tag and name, and the app. For someone in the family, or a second copy for you.',
@@ -3051,6 +3101,19 @@ async function viewManage(v) {
 }
 
 // ---------------------------------------------------------------- dates, duplicates, deleting
+// The file follows its new date a moment later: the open photo then shows the folder it's in now
+async function showMoved(id) {
+  const open = () => $('.viewer') && (vItems()[viewerIdx] || {}).id === id;
+  const was = await api(`/api/photo/${id}`).catch(() => null);
+  for (let i = 0; was && i < 15 && open(); i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const d = await api(`/api/photo/${id}`).catch(() => null);
+    if (!d || d.folder === was.folder) continue;
+    if (open() && !$('.modal')) renderViewer();
+    return;
+  }
+}
+
 async function fixDateDialog(ids, after) {
   const sug = await guard(() => api(`/api/date-suggestions/${ids[0]}`));
   if (!sug) return;
@@ -3093,7 +3156,8 @@ async function fixDateDialog(ids, after) {
     if (!r) return;
     closeIt();
     if (after) after();
-    toastAction(ids.length > 1 ? `Date fixed for ${plural(ids.length, 'photo')}.` : 'Date fixed. The photo now sorts with the right ones.', 'Undo', async () => {
+    if (r.moving && ids.length === 1) showMoved(ids[0]);
+    toastAction((ids.length > 1 ? `Date fixed for ${plural(ids.length, 'photo')}.` : 'Date fixed. The photo now sorts with the right ones.') + (r.moving ? ` ${ids.length > 1 ? 'They move' : 'It moves'} to the right folder by ${ids.length > 1 ? 'themselves' : 'itself'}.` : ''), 'Undo', async () => {
       const u = await guard(() => api('/api/datefix/forget', { ids }));
       if (u) { toast('Put the old date back.'); if (after) after(); }
     });
@@ -4031,7 +4095,7 @@ async function applyRoute() {
         resetFilterOnly();
         S.q = p.get('q') || '';
         S.f.tag = p.getAll('tag');
-        for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'priority']) if (p.has(k)) S.f[k] = p.get(k);
+        for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority']) if (p.has(k)) S.f[k] = p.get(k);
         for (const k of ['uncertain', 'untagged', 'gps', 'dupes', 'blurry']) S.f[k] = p.get(k) === '1';
         S.order = PHOTO_SORTS.some(([v]) => v === p.get('order')) ? p.get('order') : 'desc';
         S.seed = Number(p.get('seed')) || newSeed();

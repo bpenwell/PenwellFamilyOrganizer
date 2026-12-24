@@ -82,6 +82,23 @@ def _done_words(found: int, new: int, updated: int) -> str:
     return f"All done: {' and '.join(parts)}."
 
 
+def picked_folders(lib: Library) -> dict:
+    """Which folders of the drive belong to the library: {"take": [] (all of it) or folders, "skip": folders inside those}."""
+    import json
+
+    try:
+        p = json.loads(lib.meta_get("scan_folders") or "{}")
+        return {"take": [str(x) for x in p.get("take") or []], "skip": [str(x) for x in p.get("skip") or []]}
+    except (ValueError, TypeError, AttributeError):
+        return {"take": [], "skip": []}
+
+
+def pick_folders(lib: Library, take: list[str], skip: list[str]) -> None:
+    import json
+
+    lib.meta_set("scan_folders", json.dumps({"take": take, "skip": skip}))
+
+
 class ScanJob:
     """Runs one scan in a background thread and reports progress."""
 
@@ -89,6 +106,8 @@ class ScanJob:
         self.lib = lib
         self.include_documents = include_documents
         self.folders = folders or [""]
+        self.skip: set[str] = set()  # folders the family left out, lower case (`picked_folders`)
+        self.repicked = False  # the folders were just picked again: photos outside them leave the library (files untouched)
         self.state = "starting"
         self.found = 0
         self.done = 0
@@ -108,6 +127,7 @@ class ScanJob:
         self._thread = threading.Thread(target=self._work, daemon=True)
         self.live_paths: set[str] = set()  # photos with an iPhone Live clip beside them (livephotos.py)
         self.clip_paths: set[str] = set()  # those clips: part of their photo, not videos of their own
+        self.before_events = None  # called with the library once everything is read (dates an import knows better)
         self.after = None  # called with the library when a scan finishes well (the app checks new photos for faces)
 
     def start(self) -> "ScanJob":
@@ -157,7 +177,7 @@ class ScanJob:
                 rel = f"{rel_dir}/{e.name}" if rel_dir else e.name
                 try:
                     if e.is_dir(follow_symlinks=False):
-                        if name_l in SKIP_DIRS or name_l.startswith("."):
+                        if name_l in SKIP_DIRS or name_l.startswith(".") or rel.lower() in self.skip:
                             continue
                         stack.append(rel)
                     elif e.is_file(follow_symlinks=False):
@@ -193,8 +213,12 @@ class ScanJob:
         try:
             self.state = "finding"
             files = []
+            walked: set[str] = set()  # a folder and one inside it can both be asked for
             for folder in self.folders:
                 for item in self._walk(folder.strip("/")):
+                    if item[0] in walked:
+                        continue
+                    walked.add(item[0])
                     files.append(item)
                     self.found = len(files)
             if self._cancel.is_set():
@@ -297,7 +321,8 @@ class ScanJob:
                 return
             self._live_photos(known, seen)
             # files that disappeared since the last scan are marked, never deleted from the catalog
-            scanned_prefixes = tuple(f.strip("/") + "/" for f in self.folders if f.strip("/"))
+            whole = self.repicked or any(not f.strip("/") for f in self.folders)
+            scanned_prefixes = () if whole else tuple(f.strip("/") + "/" for f in self.folders)
             shut = tuple(f"{f}/" if f else "" for f in self.closed)
             for path in known:
                 if path not in seen and (not scanned_prefixes or path.startswith(scanned_prefixes)) \
@@ -305,6 +330,8 @@ class ScanJob:
                     c.execute("UPDATE photos SET status='missing' WHERE path=?", (path,))
             c.commit()
             self.state = "grouping"
+            if self.before_events:
+                self.before_events(lib)
             build_events(lib)
             lib.meta_set("last_scan", now())
             from .inventory import auto_import
@@ -459,10 +486,10 @@ class ScanJob:
                 info["kind"] == "photo" and info["thumb"] and info.get("content_key")
                 and row["content_key"] == info["content_key"] and row["orientation"] == info["orientation"]) else 0
             if row["date_source"] == "user" or (
-                row["date_source"] == "claude" and info["date_source"] in metadata.UNCERTAIN_SOURCES
+                row["date_source"] in ("claude", "phone") and info["date_source"] in metadata.UNCERTAIN_SOURCES
             ):
                 vals.pop("taken_at")
-                vals.pop("date_source")  # keep a date someone fixed by hand or Claude estimated
+                vals.pop("date_source")  # keep a date someone fixed by hand or Claude estimated, or the one from the phone
             sets = ", ".join(f"{k}=?" for k in vals if k != "path")
             c.execute(f"UPDATE photos SET {sets} WHERE id=?", [v for k, v in vals.items() if k != "path"] + [pid])
             self.updated += 1
