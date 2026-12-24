@@ -43,6 +43,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import sys
@@ -50,8 +51,8 @@ import threading
 import time
 import uuid
 
-from . import diag, drives, jobs, licensing, livephotos, metadata, paths, portable
-from .catalog import Library, now
+from . import archive, diag, drives, jobs, labels, licensing, livephotos, metadata, paths, portable, scanner, vault
+from .catalog import Library, now, story_rows
 from .reorganize import SIDECAR_EXTS
 from .scanner import MIN_PHOTO_BYTES, SKIP_DIRS, SKIP_FILES
 
@@ -249,6 +250,8 @@ class Plan:
         self.errors: list[tuple[str, str]] = []
         self.others: dict[str, dict] = {}
         self.closed: list[str] = []    # folders that wouldn't open
+        self.stay_ids: set[int] = set()  # photos of the catalog that aren't for the copy: gone from the drive, left out or private
+        self.private: list[str] = []   # folders that stay here: private ones, and work inside another folder (labels.py)
         self.loud: dict[str, int] = {}  # folders the app never looks in -> photos and videos inside
 
     def total(self, group: str) -> int:
@@ -274,8 +277,17 @@ def make_plan(lib: Library, include_archive: bool = False, extras: list[str] | t
     c = lib.conn()
     folders: dict[str, list] = {}
     catalogued, seen = set(), set()  # seen: planned already, or never offered as another file
-    for r in c.execute("SELECT path, folder, filename, kind, status FROM photos ORDER BY path"):
-        if r["status"] == "missing":  # not family files any more as far as the app knows; offered if they're back
+    is_private = labels.private_check(lib)
+    archive.ensure_schema(c)
+    stays: set[str] = set()  # what the app made of photos that stay here: previews, by path
+    for r in c.execute("SELECT id, path, folder, filename, kind, status, thumb, archived_from FROM photos ORDER BY path"):
+        # missing: not family files any more as far as the app knows; offered if they're back (never the private ones)
+        if r["status"] == "missing" or is_private(r["path"]) or (r["archived_from"] and is_private(r["archived_from"])):
+            p.stay_ids.add(r["id"])
+            if r["thumb"]:
+                stays.add(norm(f"{drives.LIB_DIR}/{r['thumb']}"))
+            if r["status"] == "archived":
+                seen.add(norm(r["path"]))
             continue
         catalogued.add(norm(r["path"]))
         if r["status"] == "archived":
@@ -364,7 +376,10 @@ def make_plan(lib: Library, include_archive: bool = False, extras: list[str] | t
                     low == portable.INFO and exe == _app_exe() and exe)):  # it says which version is on this drive
                 continue
             rel = f"{drives.LIB_DIR}/{f}" if top else f"{drives.LIB_DIR}/{inside}/{f}"
-            if norm(rel) in seen:
+            if norm(rel) in seen or norm(rel) in stays or low == "stories.json" and top:  # the copy gets its own (Cloner._catalog)
+                continue
+            of = _made_for(inside, f)
+            if of is not None and of in p.stay_ids:
                 continue
             try:
                 add(os.path.join(d, f), rel, os.path.getsize(os.path.join(d, f)), group)
@@ -373,10 +388,16 @@ def make_plan(lib: Library, include_archive: bool = False, extras: list[str] | t
 
     # 4. everything else on the drive: only what the person picked, or measured for the page
     if look or extras:
-        _others(p, lib, seen, set(extras), look, check)
+        _others(p, lib, seen, set(extras), look, check, is_private)
     if not os.path.isdir(root) or not os.path.isdir(lib.lib_dir):  # unplugged: "not there" would mean nothing
         raise CantClone("The drive with your photos isn't connected any more. Plug it back in and try again.")
     return p
+
+
+def _made_for(inside: str, name: str) -> int | None:
+    """The photo a transcript ("Beach [12].srt") or a Live Photo's cached clip ("12-3456-789.mp4") was made for."""
+    m = re.search(r"\[(\d+)\]\.srt$", name) if inside == "transcripts" else re.match(r"(\d+)-", name) if inside == "live" else None
+    return int(m.group(1)) if m else None
 
 
 def _app_for_copy(lib: Library) -> tuple[str | None, str]:
@@ -388,8 +409,9 @@ def _app_for_copy(lib: Library) -> tuple[str | None, str]:
     return on, os.path.basename(on) if on else portable.EXE_NAME
 
 
-def _others(p: Plan, lib: Library, seen: set, extras: set, look: bool, check) -> None:
+def _others(p: Plan, lib: Library, seen: set, extras: set, look: bool, check, is_private) -> None:
     root = lib.drive_root
+    said = labels.read(lib)
     own = portable.is_system_drive(root) and sys.platform == "win32"
     family = {i[1].split(os.sep)[0] if os.sep in i[1] else LOOSE for i in p.items if i[3] == "family"}
 
@@ -403,7 +425,7 @@ def _others(p: Plan, lib: Library, seen: set, extras: set, look: bool, check) ->
             return
         size = e.stat().st_size
         o = p.others.setdefault(name, {"name": name, "files": 0, "bytes": 0, "media": 0, "big": 0,
-                                       "in_library": name in family})
+                                       "in_library": name in family, "work": said.get(name) == "work"})
         o["files"] += 1
         o["bytes"] += size
         o["big"] += size > FAT_MAX
@@ -432,6 +454,9 @@ def _others(p: Plan, lib: Library, seen: set, extras: set, look: bool, check) ->
         while stack:
             check()
             rel_dir = stack.pop()
+            if is_private(rel_dir) or (rel_dir != start and said.get(rel_dir) == "work"):  # never part of a folder that was ticked
+                p.private.append(rel_dir)
+                continue
             try:
                 entries = _list(lib.abs_path(rel_dir))
             except OSError as ex:
@@ -463,6 +488,9 @@ def _others(p: Plan, lib: Library, seen: set, extras: set, look: bool, check) ->
                     if look and not own and not _inside(e.path, lib.lib_dir):
                         loud(e, e.name, True)
                     continue
+                if is_private(e.name):
+                    p.private.append(e.name)
+                    continue
                 found.add(e.name)
                 if look or e.name in extras:
                     walk(e.name, e.name)
@@ -485,7 +513,7 @@ def _left(p: Plan, extras=()) -> dict:
     """What stays behind, for the page: before the copy and on its finish screen."""
     return {"others": sorted((o for o in p.others.values() if o["name"] not in extras),
                              key=lambda o: (o["name"] == LOOSE, o["name"].lower())),
-            "closed": p.closed[:50], "closed_count": len(p.closed),
+            "private": sorted(p.private, key=str.lower)[:50], "closed": p.closed[:50], "closed_count": len(p.closed),
             "loud": [{"path": k, "media": n} for k, n in sorted(p.loud.items())[:50]]}
 
 
@@ -562,7 +590,7 @@ def estimate(lib: Library, again: bool = False) -> dict:
     return {"files": of("photo", "n") + of("video", "n"), "documents": of("document", "n"),
             "bytes": of("photo", "b") + of("video", "b") + of("document", "b"), "archived": of("archived", "n"),
             "archived_bytes": of("archived", "b"), "big": 0, "archived_big": 0, "gone": 0, "others": [],
-            "closed": [], "closed_count": 0, "loud": [],
+            "private": [], "closed": [], "closed_count": 0, "loud": [],
             "measuring": s.state != "failed", "failed": s.state == "failed"}
 
 
@@ -938,6 +966,46 @@ class Cloner:
                     pass
         return done
 
+    def _forget_left(self, out: sqlite3.Connection, left: list) -> None:
+        """The photos that stay here leave the copy's catalog, with what is only about them: words, tags, their events' names,
+        where they were, and which folders of this drive were left out."""
+        out.execute("CREATE TEMP TABLE staying (id INTEGER PRIMARY KEY, path TEXT, ev INTEGER)")
+        out.executemany("INSERT INTO staying VALUES (?,?,?)", [(i, path, ev) for i, path, status, ev in left])
+        out.execute("CREATE TEMP TABLE staying_tags AS SELECT DISTINCT tag_id FROM photo_tags WHERE photo_id IN (SELECT id FROM staying)")
+        for t in vault._photo_tables(out):
+            out.execute(f'DELETE FROM "{t}" WHERE photo_id IN (SELECT id FROM staying)')
+        out.execute("DELETE FROM stories WHERE target='photo' AND target_key IN (SELECT path FROM staying)")
+        out.execute("DELETE FROM photos WHERE id IN (SELECT id FROM staying)")
+        out.execute("DELETE FROM tags WHERE id IN (SELECT tag_id FROM staying_tags) AND id NOT IN (SELECT tag_id FROM photo_tags)")
+        empty = "SELECT ev FROM staying WHERE ev IS NOT NULL AND ev NOT IN (SELECT event_id FROM photos WHERE event_id IS NOT NULL)"
+        out.execute(f"DELETE FROM stories WHERE target='event' AND CAST(target_key AS INTEGER) IN ({empty})")
+        out.execute(f"DELETE FROM events WHERE id IN ({empty})")
+        out.execute("DROP TABLE staying_tags")
+        out.execute("DROP TABLE staying")
+        out.execute("DELETE FROM meta WHERE key=?", (labels.KEY,))
+        picked = scanner.picked_folders(self.lib)
+        said = labels.read(self.lib)
+        # these came along with a folder that was ticked, and stay out of the library there too
+        skip = [s for s in picked["skip"] if s.split("/")[0] in self.extras and (s not in said or "/" not in s and said[s] == "work")]
+        out.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('scan_folders', ?)", (json.dumps({"take": picked["take"], "skip": skip}),))
+        row = out.execute("SELECT value FROM meta WHERE key='reorganize'").fetchone()
+        try:
+            o = json.loads(row[0]) if row else None
+            if isinstance(o, dict) and (o.get("keep") or o.get("loose")):
+                out.execute("UPDATE meta SET value=? WHERE key='reorganize'", (json.dumps({**o, "keep": [], "loose": []}),))
+        except (ValueError, TypeError):
+            pass
+
+    def _stories(self, out: sqlite3.Connection) -> None:
+        """The plain copy of the stories, of the ones that go along."""
+        out.row_factory = sqlite3.Row
+        try:
+            rows = story_rows(out)
+        finally:
+            out.row_factory = None
+        if rows:
+            paths.write_json(os.path.join(self.dest_lib, "stories.json"), {"version": 1, "stories": rows})
+
     def _catalog(self, good: set[str], plan: Plan) -> None:
         """A consistent snapshot of the catalog, trimmed to what the copy holds, then library.json last."""
         dst = os.path.join(self.dest_lib, "catalog.sqlite")
@@ -953,12 +1021,13 @@ class Cloner:
                 left = [(i, path, status, ev) for i, path, status, ev in out.execute(
                     "SELECT id, path, status, event_id FROM photos") if path not in good or status == "missing"]
                 for i, path, status, ev in left:
-                    if path not in plan.known and status not in ("missing", "archived"):
+                    if path not in plan.known and i not in plan.stay_ids and status not in ("missing", "archived"):
                         self._miss("errors", path, "It was added or moved here while the copy was being made.")
-                out.executemany("DELETE FROM photos WHERE id=?", [(x[0],) for x in left])
+                self._forget_left(out, left)
                 out.executemany("UPDATE events SET photo_count=(SELECT COUNT(*) FROM photos WHERE event_id=?"
                                 " AND status!='archived') WHERE id=?", [(e, e) for e in {x[3] for x in left if x[3]}])
                 out.commit()
+                self._stories(out)
                 out.execute("PRAGMA journal_mode = DELETE")
                 out.execute("VACUUM")
                 r = self.result

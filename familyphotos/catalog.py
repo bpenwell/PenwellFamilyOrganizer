@@ -174,6 +174,19 @@ def now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
+def story_rows(c: sqlite3.Connection) -> list[dict]:
+    """Every story, as it's written to stories.json: readable without the catalog."""
+    rows = []
+    for r in c.execute("SELECT * FROM stories ORDER BY created_at"):
+        d = dict(r)
+        if d["target"] == "event":
+            ev = c.execute("SELECT name, folder, start_at FROM events WHERE id=?", (d["target_key"],)).fetchone()
+            if ev:
+                d["event"] = dict(ev)
+        rows.append(d)
+    return rows
+
+
 class Library:
     """An opened photo library for one drive."""
 
@@ -483,16 +496,7 @@ class Library:
 
     def export_stories(self) -> None:
         """Keep a plain, human-readable copy of every story next to the catalog."""
-        c = self.conn()
-        rows = []
-        for r in c.execute("SELECT * FROM stories ORDER BY created_at"):
-            d = dict(r)
-            if d["target"] == "event":
-                ev = c.execute("SELECT name, folder, start_at FROM events WHERE id=?", (d["target_key"],)).fetchone()
-                if ev:
-                    d["event"] = dict(ev)
-            rows.append(d)
-        paths.write_json(os.path.join(self.lib_dir, "stories.json"), {"version": 1, "stories": rows})
+        paths.write_json(os.path.join(self.lib_dir, "stories.json"), {"version": 1, "stories": story_rows(self.conn())})
 
     # ---- summary
     def stats(self) -> dict:
