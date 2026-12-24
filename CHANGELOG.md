@@ -2,6 +2,16 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.28.0 — 2026-12-24
+
+Naming everyone, adding stories and bringing in photos from a phone now need a product key, bought once at handdowndrive.com. Without a key you can still look through your photos, search them, play home videos, find faces, name three people and copy the whole drive for family. Everything you already named, tagged and fixed stays exactly as it is. If your key is already in the app, nothing changes for you.
+
+- Keys aren't on sale yet. The app shows where to leave your email, and you'll get one email the day they are.
+- You also need a key to add tags, fix dates and clear out duplicates and blurry photos.
+- Opening a drive without a key gives you a choice: unlock it, or use the free version.
+- Someone in your family bought it? Type their email address, and they press Approve in the email they get. You can also paste the key.
+- Your key is kept on your drive, so you put it in once. Copies you hand down for family don't carry it.
+
 ## 2.27.2 — 2026-12-24
 
 Typing a new search now starts fresh. Before, a filter you had picked earlier, such as the year 2004, quietly stayed on and hid photos from the new search. Now earlier filters come off as soon as the search words change, and one click puts them back. Filters you pick after searching still narrow the results, as before. A search now also shows matching videos right among the photos, marked "▶ video", instead of only a link to them.
