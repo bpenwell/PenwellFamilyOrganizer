@@ -512,6 +512,8 @@ def folder_labels(path: str) -> dict:
     labels.tidy(lib)
     found = folders_in(STATE.drive["volume_id"], path)
     said = labels.states(lib, [f["path"] for f in found])
+    for f in found:
+        f["to_check"] = len(labels.to_check(lib, f["path"])) if f["more"] and said[f["path"]]["label"] != "private" else 0
     return {"folders": [{**f, **said[f["path"]]} for f in found], "wait": labels.new_folders_wait(lib),
             "busy": STATE.moving_files()}
 
@@ -524,21 +526,34 @@ def label_folder(body: dict) -> dict:
             raise ApiError(409, busy)
         if "wait" in body:
             return {"wait": labels.new_folders_wait(lib, bool(body["wait"]))}
+        if "scan" in body:  # gone through a folder: read the ones that are family now, together
+            picks = labels.Picks(picked_folders(lib))
+            rels = [r for r in (_inside_drive(str(x)) for x in body["scan"] or []) if r and picks.on(r)]
+            if rels:
+                _scan_family(lib, rels)
+            return {"scan": rels}
         rel = _inside_drive(str(body.get("path") or ""))
         if not rel or not os.path.isdir(lib.abs_path(rel)):
             raise ApiError(404, "That folder isn't on the drive any more.")
+        if body.get("hold_back"):
+            return labels.hold_back(lib, rel)
         try:
             out = labels.set_label(lib, rel, str(body.get("label") or ""))
         except ValueError as e:
             raise ApiError(400, str(e))
-        if out["scan"]:
-            if STATE.faces and STATE.faces.active:
-                STATE.faces.ctl.halt()
-            STATE.scan = ScanJob(Library(lib.drive_root, lib.lib_dir), [out["scan"]])
-            STATE.scan.skip = labels.left_out(lib)
-            STATE.scan.after = _faces_after_scan
-            STATE.scan.start()
+        if out["scan"] and not body.get("later"):
+            _scan_family(lib, [out["scan"]])
     return out
+
+
+def _scan_family(lib: Library, folders: list[str]) -> None:
+    """Read folders that just became family. The caller holds the lock and knows that nothing else is moving or reading files."""
+    if STATE.faces and STATE.faces.active:
+        STATE.faces.ctl.halt()
+    STATE.scan = ScanJob(Library(lib.drive_root, lib.lib_dir), folders)
+    STATE.scan.skip = labels.left_out(lib)
+    STATE.scan.after = _faces_after_scan
+    STATE.scan.start()
 
 
 def _start_bestshot(lib: Library) -> None:
@@ -1986,6 +2001,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"folders": found, "picked": picked})
         if path == "/api/folder-labels":  # Manage › Family, work and private (labels.py)
             return self._json(folder_labels(params.get("path", [""])[0]))
+        if path == "/api/folder-labels/check":  # the folders in one that still need an answer
+            return self._json({"folders": labels.to_check(STATE.require_lib(), _inside_drive(params.get("path", [""])[0]))})
+        if path == "/api/folder-labels/look":
+            rel = _inside_drive(params.get("path", [""])[0])
+            lib = STATE.require_lib()
+            if not rel or labels.private_check(lib)(rel) or not os.path.isdir(lib.abs_path(rel)):
+                raise ApiError(404, "That folder can't be shown.")
+            return self._json(labels.peek(lib, rel))
+        if path == "/api/folder-labels/picture":
+            data = labels.picture(STATE.require_lib(), _inside_drive(params.get("path", [""])[0]))
+            if data is None:
+                raise ApiError(404, "That picture can't be shown.")
+            return self._send(200, data, "image/jpeg", {"Cache-Control": "no-store"})
         if path == "/api/scan":
             return self._json(STATE.scan.status() if STATE.scan else {"state": "idle"})
         if path == "/api/onthisday":

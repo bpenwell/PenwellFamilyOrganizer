@@ -61,6 +61,7 @@ window.labelsPanel = async function labelsPanel(box) {
       put(line, turn,
         h('span', { class: 'lab-name' }, h('b', {}, f.name),
           h('span', { class: 'small muted' }, f.closed ? 'won\'t open' : holds, inside.length ? `${holds ? ' · ' : ''}some inside are ${inside.join(' and ')}` : null)),
+        f.to_check && !f.closed ? h('button', { type: 'button', class: 'lab-go small', onclick: () => goThrough(f, () => window.labelsPanel(box)) }, `Check the ${plural(f.to_check, 'folder')} inside`) : null,
         h('span', { class: 'lab-pick', role: 'radiogroup', 'aria-label': `What is ${f.name}?` },
           LABELS.map(([key, name, tip]) => h('button', { type: 'button', role: 'radio', class: `lab-${key}${f.label === key ? ' on' : ''}${f.own ? '' : ' same'}`,
             'aria-checked': String(f.label === key), title: tip, onclick: () => say(f, key) }, name))));
@@ -81,6 +82,100 @@ window.labelsPanel = async function labelsPanel(box) {
       first.folders.length ? put(tree, first.folders.map(row)) : h('p', { class: 'muted' }, 'There are no folders on this drive yet.'),
       h('label', { class: 'check-line lab-wait' }, wait, h('span', {}, 'New folders at the top of the drive wait until I say they\'re family'))));
 };
+
+// Go through the folders inside one, one at a time: what's in it, and is it for the family? Each answer is saved at once, so it can be
+// stopped at any point; the folders without an answer wait. The ones that are family now are read together at the end.
+async function goThrough(parent, done) {
+  const r = await guard(() => api('/api/folder-labels/check?path=' + encodeURIComponent(parent.path)));
+  if (!r || !r.folders.length) return;
+  if (parent.label === 'family') {
+    const how = await askHold(parent, r.folders.length);
+    if (!how || (how === 'out' && !await guard(() => api('/api/folder-labels', { path: parent.path, hold_back: true })))) return;
+  }
+  const list = r.folders, answers = new Map();
+  let at = 0, shown = 0;
+  const bg = h('div', { class: 'lab-check', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Check the folders in ${parent.name}`, tabindex: '-1' });
+  const looks = new Map();  // the next folder is looked at while this one is on screen
+  const look = (p) => { if (p && !looks.has(p)) looks.set(p, api('/api/folder-labels/look?path=' + encodeURIComponent(p)).catch(() => null)); return looks.get(p); };
+  const finish = async () => {
+    document.removeEventListener('keydown', keys, true);
+    bg.remove();
+    const yes = [...answers].filter(([, a]) => a === 'family').map(([p]) => p);
+    refreshLib();
+    if (yes.length) { const s = await guard(() => api('/api/folder-labels', { scan: yes })); if (s && s.scan.length) { showScan(S.drive, S.lib.name); return; } }
+    done();
+  };
+  let saving = false;
+  const answer = async (label) => {
+    if (saving || at >= list.length) return;
+    if (label) {
+      saving = true;
+      const ok = await guard(() => api('/api/folder-labels', { path: list[at], label, later: true }));
+      saving = false;
+      if (!ok) return;
+      answers.set(list[at], label);
+    }
+    at += 1;
+    draw();
+  };
+  const back = () => { if (at > 0 && !saving) { at -= 1; draw(); } };
+  const keys = (e) => {
+    if (!bg.isConnected || document.querySelector('.modal-bg')) return;
+    const k = e.key.toLowerCase();
+    const act = { f: () => answer('family'), w: () => answer('work'), p: () => answer('private'), arrowright: () => answer(null), arrowleft: back, escape: finish }[k];
+    if (!act || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault(); e.stopPropagation(); act();
+  };
+  const draw = async () => {
+    const path = list[at], turn = ++shown;
+    const head = h('div', { class: 'lab-check-head' },
+      h('span', { class: 'muted' }, path ? `${parent.name} · folder ${at + 1} of ${list.length}` : `${parent.name} · all gone through`),
+      h('button', { type: 'button', onclick: finish }, path ? 'Stop for now' : 'Done'));
+    const bar = h('div', { class: 'bar progress' }, h('i', { style: { width: `${Math.round(100 * at / list.length)}%` } }));
+    if (!path) {
+      const n = (k) => [...answers.values()].filter((a) => a === k).length;
+      const left = list.length - answers.size;
+      put(bg, h('div', { class: 'lab-check-in' }, head, bar, h('div', { class: 'lab-check-end' }, h('h2', {}, 'That was the last one'),
+        h('p', {}, `${n('family')} family, ${n('work')} work, ${n('private')} private${left ? `, and ${left} without an answer` : ''}.`),
+        n('family') ? h('p', { class: 'muted' }, 'Next, the family folders are read, so their photos show up in the album.') : null,
+        h('div', { class: 'row' }, h('button', { onclick: back }, 'Back'), h('button', { class: 'primary', onclick: finish }, n('family') ? 'Add them to the album' : 'Done')))));
+      bg.focus();
+      return;
+    }
+    const name = path.split('/').pop(), was = answers.get(path);
+    const body = h('div', { class: 'lab-check-body' }, h('p', { class: 'muted' }, 'Looking inside…'));
+    put(bg, h('div', { class: 'lab-check-in' }, head, bar, h('h2', {}, name), body,
+      h('div', { class: 'lab-check-ask' }, h('b', {}, 'Is this for the family?'),
+        h('div', { class: 'row' }, LABELS.map(([key, label, tip]) => h('button', { class: `lab-a-${key}${was === key ? ' on' : ''}`, title: tip, onclick: () => answer(key) },
+          key === 'family' ? 'Yes, family' : `No, ${label.toLowerCase()}`, h('kbd', {}, label[0])))),
+        h('div', { class: 'row lab-check-move' }, h('button', { class: 'link', disabled: !at, onclick: back }, '‹ Back'), h('button', { class: 'link', onclick: () => answer(null) }, 'Not sure, ask me later ›')))));
+    bg.focus();
+    const x = await look(path);
+    if (turn !== shown) return;
+    look(list[at + 1]);
+    if (!x) { put(body, h('p', { class: 'warn' }, 'This folder couldn\'t be opened.')); return; }
+    const c = x.counts, some = [c.photo && plural(c.photo, 'photo'), c.video && plural(c.video, 'video'), c.document && plural(c.document, 'document'), c.other && plural(c.other, 'other file')].filter(Boolean);
+    put(body,
+      h('p', {}, some.length ? `${x.more ? 'More than ' : ''}${some.join(', ')} · ${fmtBytes(x.size)}` : 'This folder is empty.',
+        x.years.length ? h('span', { class: 'muted' }, ` · files from ${x.years[0]}${x.years[1] !== x.years[0] ? ` to ${x.years[1]}` : ''}`) : null),
+      x.pictures.length ? h('div', { class: 'lab-shots' }, x.pictures.map((p) => h('img', { src: '/api/folder-labels/picture?path=' + encodeURIComponent(p), alt: '', title: p.slice(path.length + 1).replace(/\//g, ' › '), onerror: (e) => e.target.remove() }))) : null,
+      x.names.length ? h('div', { class: 'lab-names small' }, h('span', { class: 'muted' }, 'Also in here: '), x.names.join(' · ')) : null);
+  };
+  add(document.body, bg);
+  document.addEventListener('keydown', keys, true);
+  draw();
+}
+
+function askHold(parent, n) {
+  return new Promise((done) => {
+    let said = null;
+    modal(`Check the folders in “${parent.name}”`, h('div', {},
+      h('p', {}, `${plural(n, 'folder')} in here ${n === 1 ? 'is' : 'are'} in the album already. Should ${n === 1 ? 'it' : 'they'} leave until you've answered?`),
+      h('p', { class: 'muted' }, 'Leaving them out is safer when there may be private papers among them. No file moves.')),
+    (close) => [h('button', { onclick: () => { said = 'in'; close(); } }, 'Keep them in for now'),
+      h('button', { class: 'primary', onclick: () => { said = 'out'; close(); } }, 'Leave them out until I answer')], '', () => done(said));
+  });
+}
 
 function labelSure(f, label) {
   return new Promise((done) => {
