@@ -16,6 +16,7 @@ from familyphotos import ai_prompt, ai_tags, claude_tags, drives, licensing, pat
 from familyphotos.catalog import Library
 
 from .sample_drive import build
+from .manage_boxes import open_tool
 from .test_app import scan
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -445,9 +446,7 @@ def test_ui_three_ways_consent_and_a_run(lib, monkeypatch):
             errors = []
             pg.on("pageerror", lambda e: errors.append(str(e)))
             pg.goto(url + "#/manage")
-            pg.wait_for_selector(".tool-card[data-tool=tagging]")
-            assert "AI tags" in pg.inner_text(".tool-card[data-tool=tagging]")
-            pg.click(".tool-card[data-tool=tagging]")
+            open_tool(pg, "tagging")
             pg.wait_for_selector(".ait-way")
             assert pg.locator(".ait-way").count() == 3
             assert pg.is_checked(".ait-way[data-way=cloud] input")

@@ -281,10 +281,10 @@ def test_manage_says_what_is_next_and_keeps_the_place(page):
     assert "Clear duplicates" in page.locator(".next-up h3").inner_text()
     assert page.locator(".next-up .next-progress").count() == 1
     steps = page.locator(".tool-cards.steps .step").evaluate_all("cs => cs.map(c => c.dataset.tool || c.dataset.place || c.dataset.step)")
-    assert steps[:2] == ["dupes", "blurry"] and "review" in steps  # the ones with work first, done ones after
+    assert steps == ["dupes", "blurry", "events", "review", "dates"]
     review = page.locator(".step[data-place=review]")  # AI tags were never used: nothing somebody finished
     assert "idle" in review.get_attribute("class") and "Nothing yet" in review.inner_text()
-    assert "0 of 2 done" in page.inner_text(".manage-count")
+    assert page.inner_text(".manage-count") == "0 done · 2 to do · 3 nothing yet"  # every box is counted
     assert page.locator(".step[data-tool=dupes] .info-tip").get_attribute("data-tip")
     # the explanations of tools sit behind ⓘ, and every tool shows up once
     tools = page.locator(".step.tool-card").evaluate_all("cs => cs.map(c => c.dataset.tool)")
@@ -308,7 +308,7 @@ def test_manage_says_what_is_next_and_keeps_the_place(page):
     assert "Clear duplicates" in page.locator(".next-up h3").inner_text()
     # the Review page gets the guide bar too
     page.click(".step[data-place=review]")
-    page.wait_for_selector(".manage-guide .guide-left.done")
+    page.wait_for_selector(".manage-guide .guide-left:has-text('Nothing yet')")
     assert page.locator(".crumb .back").count() == 1
     assert not page.errors
 
@@ -339,7 +339,7 @@ def test_never_all_caught_up_while_photos_are_still_compared(page, monkeypatch):
     with srv_mod.STATE.require_lib().conn() as c:  # nothing else to do: only the copies aren't known yet
         c.execute("UPDATE photos SET blur_ok=1")
     page.wait_for_selector(".next-up .next-go")
-    page.evaluate("localStorage.clear(); manageOf = null")  # a drive it never counted before
+    page.evaluate("localStorage.clear(); PREF.set('stepsOpen', true); manageOf = null")  # a drive it never counted before
     go = _slow_compare(srv_mod, monkeypatch)
     try:
         page.evaluate("""() => { window.seen = []; new MutationObserver(() => window.seen.push(document.body.innerText))
@@ -432,4 +432,44 @@ def test_duplicates_page_says_how_long_and_blurry_doesnt_wait(page, monkeypatch)
         go.set()
     page.wait_for_selector(".dup")
     assert page.locator(".cmp-panel").count() == 0
+    assert not page.errors
+
+
+def test_checklist_starts_folded_and_stays_as_left(page):
+    page.wait_for_selector(".next-up .next-go")
+    page.evaluate("window.name = 'folded'; localStorage.removeItem('fp.stepsOpen')")
+    page.reload()
+    page.wait_for_selector(".next-up:not(.counting) .next-go")
+    assert not page.is_visible(".step[data-tool=dupes]")
+    assert "2 to do" in page.inner_text(".checklist .manage-count")
+    assert "2. Sort blurry photos" in page.inner_text(".next-then")  # what else waits is there without opening it
+    page.click(".checklist > summary .info-tip")  # reading the explanation doesn't open the list
+    assert not page.is_visible(".step[data-tool=dupes]")
+    page.click(".checklist > summary > span >> nth=0")
+    page.wait_for_selector(".step[data-tool=dupes]")
+    page.reload()
+    page.wait_for_selector(".step[data-tool=dupes]")
+    assert not page.errors
+
+
+def test_steps_keep_their_place_and_number_and_get_one_tick(page):
+    from familyphotos import server as srv_mod
+
+    look = """() => [...document.querySelectorAll('.steps .step')].map((c) => [c.dataset.tool || c.dataset.place || c.dataset.step,
+        c.querySelector('.step-num').textContent, (c.innerText.match(/✓/g) || []).length])"""
+    page.wait_for_selector(".next-up:not(.counting) .next-go")
+    before = page.evaluate(look)
+    assert [n for _, n, _ in before] == ["1", "2", "3", "4", "5"] and not any(t for *_, t in before)
+    assert "step 1 of 5" in page.inner_text(".next-kicker").lower()
+    keys = page.evaluate("fetch('/api/duplicates?similar=1').then((r) => r.json()).then((d) => d.groups.map((g) => g.key))")
+    srv_mod.dupes.keep_all(srv_mod.STATE.require_lib(), keys)
+    page.reload()
+    page.wait_for_selector(".step.done[data-tool=dupes]")
+    page.wait_for_selector(".next-up:not(.counting) h3:has-text('Sort blurry photos')")
+    after = page.evaluate(look)
+    assert [k for k, *_ in after] == [k for k, *_ in before]
+    assert [n for _, n, _ in after] == ["✓", "2", "3", "4", "5"]
+    assert [t for *_, t in after] == [1, 0, 0, 0, 0]
+    assert "step 2 of 5" in page.inner_text(".next-kicker").lower()
+    assert page.inner_text(".manage-count") == "1 done · 1 to do · 3 nothing yet"
     assert not page.errors

@@ -7,6 +7,7 @@ import pytest
 from familyphotos import drives
 from familyphotos.catalog import Library
 
+from .manage_boxes import open_tool
 from .test_app import env, scan  # noqa: F401  (fixture and helpers)
 
 if os.environ.get("FAMILYPHOTOS_REQUIRE_UI_TESTS"):
@@ -51,7 +52,8 @@ def page(env, monkeypatch):  # noqa: F811
 
 
 def test_organize_preview_move_and_undo(page, env):  # noqa: F811
-    card = page.locator(".tool-card[data-tool=organize]")
+    page.click(".box-card[data-box=clean]")
+    card = page.locator(".box-row[data-tool=organize]")
     card.wait_for()
     assert "Sort into folders" in card.inner_text()
     assert "Pick how folders look" in card.inner_text()
@@ -86,7 +88,7 @@ def test_organize_preview_move_and_undo(page, env):  # noqa: F811
 
 
 def test_organize_examples_follow_month_style_and_decades(page):
-    page.click(".tool-card[data-tool=organize]")
+    open_tool(page, "organize")
     page.wait_for_selector(".org-layout")
     ex = page.locator(".org-layout[data-layout=year_month] .org-example")
     ev = page.locator(".org-layout[data-layout=year_event] .org-example")

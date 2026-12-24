@@ -5,6 +5,7 @@
 
 const openTool = (k) => { S.view = 'manage'; S.tool = k; renderView(); watchJobs(); };
 const boxKey = (k) => `box-${k}`;
+const art = (key, icon) => (STEP_ART[key] ? stepArt(key) : icon);  // the checklist's picture where there is one
 
 // A choice is a tool or a place (by its key), with its own title or line where the box says it better.
 const BOXES = [
@@ -54,7 +55,7 @@ function boxCards(m) {
   return h('div', { class: 'box-cards' }, BOXES.map((b) => {
     const st = b.status ? b.status(m) : '';
     return h('button', { class: 'tool-card box-card' + (b.key === 'settings' && updateReady() ? ' shine' : ''), 'data-box': b.key, onclick: () => openTool(boxKey(b.key)) },
-      h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, b.icon),
+      h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, art({ clean: 'dupes', people: 'naming', share: 'clone' }[b.key], b.icon)),
       h('span', { class: 'tool-text' }, h('b', {}, b.title), h('span', { class: 'muted' }, b.blurb),
         st ? h('span', { class: 'tool-status small todo' }, st) : null));
   }));
@@ -71,7 +72,7 @@ function boxRow(i, m) {
   const attrs = { class: (place ? 'place-card' : 'tool-card') + ' box-row' + (i.tool === 'updates' && updateReady() ? ' shine' : ''), onclick: open };
   attrs[place ? 'data-place' : 'data-tool'] = i.id || i.place || i.tool;
   return h('button', attrs,
-    h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, i.icon || icon),
+    h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, i.icon || art(i.place === 'people' ? 'naming' : i.tool || i.place, icon)),
     h('span', { class: 'tool-text' }, h('b', {}, i.title || title), h('span', { class: 'muted' }, i.line || line)),
     status ? h('span', { class: 'tool-status small' + (todo ? ' todo' : '') }, status) : null,
     h('span', { class: 'step-go', 'aria-hidden': 'true' }, '›'));
