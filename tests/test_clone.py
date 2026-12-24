@@ -575,3 +575,35 @@ def test_a_folder_that_wont_open_does_not_lose_its_photos(lib, env, monkeypatch)
     job = scan(lib)
     assert lib.conn().execute("SELECT status FROM photos WHERE path=?", (rel,)).fetchone()[0] == "ok"
     assert job is None or "wouldn't open" in job.message
+
+
+def test_an_unchanged_cache_is_not_copied_again(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    """Closing the snapshot's source tidies that file up, which makes it look newer than the snapshot just made of it."""
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    rel = os.path.join(drives.LIB_DIR, "small.sqlite")
+    src = os.path.join(lib.lib_dir, "small.sqlite")
+    c = sqlite3.connect(src)
+    c.execute("PRAGMA journal_mode = WAL")
+    c.execute("CREATE TABLE t(x)")
+    c.commit()
+    c.close()
+    t = next(x for x in clone.targets(lib) if x["root"] == os.path.abspath(gift))
+    cl = clone.Cloner(lib, t)
+    cl.resuming = True
+    real = clone._snapshot
+
+    def slow(a, b):
+        out = real(a, b)
+        later = os.path.getmtime(b) + 1  # what a slower drive or Windows does to its time
+        os.utime(a, (later, later))
+        return out
+
+    monkeypatch.setattr(clone, "_snapshot", slow)
+    cl._copy(src, os.path.join(gift, rel), 0, rel)
+    assert cl._already(src, rel, 0)
+    c = sqlite3.connect(src)  # changed since: copied again
+    c.execute("INSERT INTO t VALUES (1)")
+    c.commit()
+    c.close()
+    os.utime(src, (os.path.getmtime(src) + 5,) * 2)
+    assert not cl._already(src, rel, 0)
