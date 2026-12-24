@@ -8,11 +8,12 @@ import pytest
 
 from familyphotos import clone, drives, labels
 from familyphotos.catalog import Library
-from familyphotos.scanner import pick_folders, picked_folders
+from familyphotos.scanner import ScanJob, pick_folders, picked_folders
 
 from . import messy_drive
 from .test_app import call, scan
 from .test_clone import _files, _run
+from .sample_drive import _img
 from .test_import_drive import _until
 
 A = "Archive 2020"
@@ -264,3 +265,26 @@ def test_picks_follow_the_folder_around_them(seed):
         want = {q: p.on(q) for q in all_}
         p = labels.Picks(p.picked())
         assert {q: p.on(q) for q in all_} == want
+
+
+def _read(job):
+    job.start()
+    job._thread.join(60)
+    assert job.state == "done", job.message
+
+
+def test_imported_photos_stay_when_only_some_folders_are_ticked_and_nothing_was_ever_sorted(lib):
+    """An import is sorted into "Photos" without anyone picking a layout. The next scan of the ticked folders keeps them."""
+    pick_folders(lib, [A], [])
+    for rel in ("Photos/2014/June/one.jpg", "From other drives/Mia/Lake/two.jpg"):  # sorted, and not sorted yet
+        _img(os.path.join(lib.drive_root, *rel.split("/")), (10, 20, len(rel) * 5), exif_date="2014:06:02 10:00:00")
+        _read(ScanJob(lib, [rel.rpartition("/")[0]]))
+    take = labels.tidy(lib)["take"]  # what the scan box shows ticked
+    assert labels.states(lib, ["Photos", "From other drives"]) == {f: {"label": "family", "own": True, "inside": []} for f in ("Photos", "From other drives")}
+    j = ScanJob(lib, take)
+    j.skip, j.repicked = labels.left_out(lib), True
+    _read(j)
+    assert {r[0]: r[1] for r in lib.conn().execute("SELECT filename, status FROM photos WHERE filename IN ('one.jpg','two.jpg')")} == {"one.jpg": "ok", "two.jpg": "ok"}
+    labels.set_label(lib, "Photos", "work")  # and the family's own word still counts
+    labels.tidy(lib)
+    assert labels.states(lib, ["Photos"])["Photos"]["label"] == "work"
