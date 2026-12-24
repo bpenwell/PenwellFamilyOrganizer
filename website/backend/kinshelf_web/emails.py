@@ -35,22 +35,23 @@ TWO_DRIVES = "Don't delete from your phone until the photos open on two drives."
 
 def _how_to(s):
     """The steps to use a key. During the pre-order there is nothing to unlock yet, so they are for later."""
-    presale = s.tiers.get("presale")
-    head = ("YOU DON'T NEED THE KEY YET\n"
-            "This is a pre-order. Until the paid version comes out, everything in Hand-Down Drive is free.\n"
-            f"You can start today: {_download(s)}\n\n"
-            "WHEN THE PAID VERSION COMES OUT\n"
-            "  1. Open Hand-Down Drive. When it offers the new version, click Update and restart.\n") if presale else \
-        ("HOW TO USE IT\n"
-         "  1. Open Hand-Down Drive on your Windows computer. Don't have it yet? It's a free download:\n"
-         f"     {_download(s)}\n"
-         "     Put the file on your photo drive and double-click it. If Windows says \"Windows protected your PC\", click\n"
-         "     More info, then Run anyway: it does that for new programs.\n")
-    return head + ("  2. Click Manage, open More tools, and choose Product key.\n"
-                   "  3. Type this email address there and click Ask to unlock. We email you; press Approve, and you're in.\n"
-                   "     You can now bring in photos from your phone, name everyone, add stories and tags, fix dates\n"
-                   "     and clean up.\n"
-                   f"\n{TWO_DRIVES}\n")
+    unlock = ("IN HAND-DOWN DRIVE\n"
+              "Click Manage, then More tools, then Product key. Type the email address this email came to, and\n"
+              "click Ask to unlock.\n\n"
+              "THEN IN YOUR EMAIL\n"
+              "We send you a new email, \"Unlock Hand-Down Drive?\". Open it, follow its link and press\n"
+              f"Approve. That's it: the app unlocks by itself.\n\n{TWO_DRIVES}\n")
+    if s.tiers.get("presale"):
+        return ("YOU DON'T NEED THE KEY YET\n"
+                "This is a pre-order. Until the paid version comes out, everything in Hand-Down Drive is free.\n"
+                f"You can start today: {_download(s)}\n\n"
+                "WHEN THE PAID VERSION COMES OUT\n"
+                "Open Hand-Down Drive. When it offers the new version, click Update and restart.\n\n") + unlock
+    return ("ON YOUR WINDOWS COMPUTER\n"
+            "Open Hand-Down Drive. Don't have it yet? It's a free download:\n"
+            f"{_download(s)}\n"
+            "Put the file on your photo drive and double-click it. If Windows says \"Windows protected your PC\", click\n"
+            "More info, then Run anyway: it does that for new programs.\n\n") + unlock
 
 
 def _sold_by():
@@ -149,9 +150,8 @@ Don't know {owner_email}? Then ignore this email; nothing happens.
         s, subject, "Someone in your family sent you a key.",
         fam.plain(f"<b>{owner}</b> bought Hand-Down Drive for the family and sent you a key of your own. It's already paid for. "
                   "You don't need to buy anything or sign up.",
-                  "Hand-Down Drive shows the photos on the family drive by year, by person and by place, with search. It runs on "
-                  "your own Windows computer. Anyone can look through the photos free, without a key. With your key you can also "
-                  "name everyone, add stories and tags, fix dates and clean up duplicates, on your own copy."),
+                  "Anyone can look through the family photos free. With your key you can also name everyone, add stories and tags, "
+                  "fix dates and clean up duplicates, on your own copy."),
         _keys_page(s, link), _download(s), fam.strip(fam.plain(
             f"<b>The key doesn't include any photos.</b> For those, ask {owner} for a copy of the family drive."))
         + fam.footer(s, f"<b>Don't know {owner}?</b> Then ignore this email; nothing happens."))

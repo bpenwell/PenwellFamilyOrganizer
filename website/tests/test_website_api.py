@@ -1110,12 +1110,12 @@ def test_formatted_key_emails_say_what_the_plain_text_says(kind, presale):
     flat = " ".join(text.split())
     facts = ["Please keep this email"] if kind != "invite" else ["It's already paid for", "The key doesn't include any photos"]
     facts += ["Don't delete from your phone until the photos open on two drives.", "More tools", "Product key",
-              "Ask to unlock", "Approve", "works for 7 days and is only for you"]
+              "Ask to unlock", "Open it, follow its link and press Approve", "works for 7 days and is only for you"]
     facts += ["This is a pre-order", "Update and restart"] if presale else ["Windows protected your PC", "Run anyway"]
     if kind in ("welcome", "personal"):
         facts += ["2 of your computers", "no account, no password and nothing more to pay", "checked on your own computer"]
     if kind in ("welcome", "given"):
-        facts += ["4 more keys", "each person gets a key of their own"]
+        assert "4 more keys" in flat and "Send a key to family" in seen
     if kind in ("welcome", "personal", "added"):
         facts += ["For a full refund" if presale else "You have 30 days to get a full refund", "help@example.com", SELLER]
     for fact in facts:

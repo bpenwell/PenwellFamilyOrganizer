@@ -44,44 +44,37 @@ def _picture(s, name, alt, height, bg):
             f'line-height:1.5;color:{WALNUT};text-align:center"></td></tr>')
 
 
-def _key_box(keys_url):
-    """No key in sight: the app needs only this email address. Whoever wants the key opens it on the keys page."""
-    return _row(
-        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">'
-        f'<tr><td bgcolor="#ffffff" style="padding:20px 20px 8px;background-color:#ffffff;border:2px dashed {RUST};border-radius:14px">'
-        + _h("Your email address is your way in", 20, 6)
-        + _p("Type it in Hand-Down Drive, press Approve in the email we send you, and everything unlocks. Nothing to copy.", gap=10)
-        + _p(f"Rather paste a key? {_a(keys_url, 'Show my key')}. {LINK_NOTE}", 14, SOFT) + "</td></tr></table>", pad="4px 36px 20px")
-
-
 def _steps(steps):
+    """What to do, in order, each under a coloured label that says where: people looked in their inbox too early."""
     rows = ""
-    for i, (title, body) in enumerate(steps):
-        rows += (f'<tr><td width="52" valign="top" style="width:52px;padding:0 0 12px"><table role="presentation" cellpadding="0" '
-                 f'cellspacing="0" border="0"><tr><td width="38" height="38" align="center" valign="middle" '
-                 f'bgcolor="{(SUN, BLUSH, MINT)[i % 3]}" style="width:38px;height:38px;border-radius:19px;font-family:{SLAB};'
-                 f'font-size:19px;font-weight:bold;color:{WALNUT}">{i + 1}</td></tr></table></td>'
-                 f'<td valign="top" style="padding:6px 0 12px">{_p(f"<b>{title}</b>", 17, gap=4)}{body}</td></tr>')
+    for i, (where, body) in enumerate(steps):
+        rows += (f'<tr><td style="padding:0 0 8px"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>'
+                 f'<td bgcolor="{(SUN, BLUSH, MINT)[i % 3]}" style="padding:5px 14px;border-radius:14px;font-family:{SANS};'
+                 f'font-size:15px;line-height:1.3;font-weight:bold;color:{WALNUT}">{where}</td></tr></table></td></tr>'
+                 f'<tr><td style="padding:0 0 14px">{body}</td></tr>')
     return f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">{rows}</table>'
 
 
-def _how_to(s, download):
-    """The same steps as emails._how_to, with the names they'll see on screen."""
-    windows = ('If Windows says &ldquo;Windows protected your PC&rdquo;, click <b>More info</b>, then <b>Run anyway</b>: '
-               'it does that for new programs.')
-    enter = ('Type this email address', _p(
-        'Click <b>Ask to unlock</b>. We email you; press <b>Approve</b>, and you&rsquo;re in.', gap=8) + _p(
-        'You can now bring in photos from your phone, name everyone, add stories and tags, fix dates and clean up.'))
-    find = ('Find the Product key page', _p('Click <b>Manage</b>, open <b>More tools</b>, and choose <b>Product key</b>.'))
+def _how_to(s, keys_url, download):
+    """The same steps as emails._how_to, with the names they'll see on screen. The key itself isn't in sight: the app
+    needs only the email address, and whoever wants the key opens it on the keys page."""
+    get = _button(download, "Download Hand-Down Drive")
+    unlock = [("In Hand-Down Drive", _p(
+        "Click <b>Manage</b>, then <b>More tools</b>, then <b>Product key</b>. Type the email address this email came to, "
+        "and click <b>Ask to unlock</b>.")),
+        ("Then in your email", _p("We send you a new email, &ldquo;Unlock Hand-Down Drive?&rdquo;. Open it, follow its link and press "
+                                  "<b>Approve</b>. That&rsquo;s it: the app unlocks by itself."))]
+    paste = _p(f"Rather paste a key? {_a(keys_url, 'Show my key')}. {LINK_NOTE}", 14, SOFT)
     if s.tiers.get("presale"):
         return _row(_h("You don&rsquo;t need the key yet") + _p(
             "This is a pre-order. Until the paid version comes out, everything in Hand-Down Drive is free. You can start today.")
-            + _button(download, "Download Hand-Down Drive") + _h("When the paid version comes out", 20) + _steps([
-                ("Update Hand-Down Drive", _p("Open it. When it offers the new version, click <b>Update and restart</b>.")), find, enter]))
-    return _row(_h("Three steps, and you&rsquo;re in", gap=16) + _steps([
-        ("Open Hand-Down Drive on your Windows computer",
-         _p("Don&rsquo;t have it yet? It&rsquo;s a free download.", gap=10) + _button(download, "Download Hand-Down Drive")
-         + _p(f"Put the file on your photo drive and double-click it. {windows}", 15, SOFT)), find, enter]))
+            + get + _h("When the paid version comes out", 20) + _p(
+                "Open Hand-Down Drive. When it offers the new version, click <b>Update and restart</b>.") + _steps(unlock) + paste,
+            pad="8px 36px 14px")
+    return _row(_h("How to unlock it", gap=14) + _steps([("On your Windows computer", _p(
+        "Open Hand-Down Drive. Don&rsquo;t have it yet? It&rsquo;s a free download.", gap=10) + get + _p(
+        "Put the file on your photo drive and double-click it. If Windows says &ldquo;Windows protected your PC&rdquo;, click "
+        "<b>More info</b>, then <b>Run anyway</b>: it does that for new programs.", 14, SOFT, 6)), *unlock]) + paste, pad="8px 36px 14px")
 
 
 def page(s, subject, title, intro, keys_url, download, after):
@@ -94,7 +87,7 @@ def page(s, subject, title, intro, keys_url, download, after):
         + _picture(s, "hero", "Drawn family photos: the beach, a birthday cake, first steps", 250, SUN)
         + _row(f'<h1 class="big" style="margin:0 0 12px;font-family:{SLAB};font-size:32px;line-height:1.2;font-weight:bold;'
                f'color:{WALNUT}">{esc(title)}</h1>{intro}', pad="30px 36px 10px")
-        + _key_box(keys_url) + _how_to(s, download)
+        + _how_to(s, keys_url, download)
         + _row(f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="{SUN}" '
                f'style="padding:16px 20px;background-color:{SUN};border-radius:12px">'
                + _p("<b>Don&rsquo;t delete from your phone until the photos open on two drives.</b>", gap=0)
@@ -107,7 +100,7 @@ def page(s, subject, title, intro, keys_url, download, after):
         '<style>:root{color-scheme:light}@media (max-width:480px){.pad{padding-left:20px!important;padding-right:20px!important}'
         '.big{font-size:27px!important}}</style></head>\n'
         f'<body style="margin:0;padding:0;background-color:{PAPER}">'
-        '<div style="display:none;max-height:0;overflow:hidden;mso-hide:all">Three steps to start, and nothing to copy. Please keep this email.'
+        '<div style="display:none;max-height:0;overflow:hidden;mso-hide:all">How to unlock Hand-Down Drive. Please keep this email.'
         + "&#847;&zwnj;&nbsp;" * 40 + '</div>'
         f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="{PAPER}" style="background-color:{PAPER}">'
         '<tr><td align="center" style="padding:0">'
@@ -122,20 +115,18 @@ LINK_NOTE = "That link works for 7 days and is only for you. After that, the pag
 
 def computers(n, paid):
     """Where the key works; `paid` adds that there is nothing more to pay."""
-    more = ("You paid once: there is no account, no password and nothing more to pay. " if paid else "")
-    return _row(_h(f"It works on {n} of your computers", 20, 6)
-                + _p(f"{more}The key is checked on your own computer."), pad="0 36px 12px")
+    more = "You paid once: there is no account, no password and nothing more to pay. " if paid else ""
+    return _row(_p(f"{more}The key works on {n} of your computers, and is checked on your own computer.", 14, SOFT), pad="0 36px 12px")
 
 
 def family(s, invites, keys_url):
-    """The keys to give away, for a plan that has them."""
+    """The keys to give away, for a plan that has them. The keys page says how many are left."""
     if not invites:
         return ""
-    n = f"{invites} more key{'' if invites == 1 else 's'}"
     return (_picture(s, "sofa", "A drawn grandmother and two children looking at photos together", 200, SKY)
-            + _row(_h("Share it with family") + _p(
-                f"You can send <b>{n}</b> to family members. Open your keys page and type their email; each person gets a "
-                "key of their own.") + _button(keys_url, "Send a key to family"), "#c6e8f2"))
+            + _row(_h("Share it with family") + _p("Your family can have keys of their own. Type their email on your keys "
+                                                   "page, and we send them one.")
+                   + _button(keys_url, "Send a key to family"), "#c6e8f2"))
 
 
 def footer(s, first=""):
