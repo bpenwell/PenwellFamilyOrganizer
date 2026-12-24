@@ -643,4 +643,6 @@ html:has(body > .viewer), html:has(body > .lucky), html:has(body > .sw-bg) { ove
 #grid .cell { scroll-margin: 110px 0 24px; }
 
 .viewer .vcant { max-width: 420px; padding: 0 24px; text-align: center; line-height: 1.5; }
+.viewer .vsharp { position: absolute; bottom: 64px; left: 50%; transform: translateX(-50%); z-index: 2; padding: 5px 14px; border-radius: 99px; background: rgba(28,18,10,.72); color: #fff; font-size: 13px; white-space: nowrap; }
+.viewer .vsharp .link { color: #8fd3bd; padding: 0; }
 .viewer .info .bad { color: #ff9d85; }

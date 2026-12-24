@@ -25,6 +25,57 @@ Names from another drive now also reach photos you kept when you cleared out dup
 
 - Works for copies you deleted and for ones you archived.
 
+If the same folder is on your drive twice, Manage › Folders you have twice now finds it. It reads both folders from start to end, documents too, and lists what is the same, what differs and what is only in one of them. You can then archive or delete the copies from one folder. Only photos and videos that are exactly the same can go, and everything else stays where it is.
+
+- Comparing never changes a file, and every photo is compared once more just before its copy is deleted.
+- The folder you took the copies out of still opens under Original folders.
+
+Bring in names and tags now asks first what you want: names and tags only, or photos too. With names and tags only, no photos are copied, and every step says so. It also skips every photo that has nothing new, so a big drive takes a small part of the time it did.
+
+- Smaller and re-saved copies, such as a photo someone texted, are matched too. The names go on the version you have.
+- Shots taken right after each other can look the same with other people in them. When the app isn't sure which photo it is, it leaves the names off.
+- Before you start, the page says how many of your photos get something new.
+- Folder names from the other drive are no longer added here. They come along when you import the photos.
+- The check marks at the top of the page stay still while it works.
+
+Sending thousands of photos from a phone goes much faster now. As soon as a batch is saved to your drive you can send the next one from LocalSend. The app adds the earlier ones to your library in the background and shows how far it is. After an import it also checks the new photos by itself, so you don't have to open Manage to start it: duplicates and look-alikes first, then blurry photos, then faces.
+
+- The import page says "Ready for the next batch" the moment everything has arrived, and counts your batches.
+- If a few photos of a batch didn't make it, the phone can send again right away instead of being told to wait.
+- The import stays ready for ten minutes after a batch while you use the rest of the app.
+- If you close the app while photos are still being added, it finishes them the next time you open your drive.
+- In a library where faces were never looked for, that starts the next time you open it, after the duplicates. You can pause or stop it under Details at the bottom.
+
+Every folder can now be opened by the name it had, even after its photos were sorted into others. Under Manage, Original folders shows your folders as they were, with their photos together and in the same order. You can look for a folder by name, or go there from a photo. It only looks: nothing moves.
+
+- A photo that was deleted as a copy is stood in for by the one you kept, so the old folder still looks complete.
+- The Original line in a photo's details opens the folder it came from.
+
+Photos open quickly on very big drives, also while the app is still working through them. Background work now rests while a photo is on its way to the screen, and looking for similar photos no longer holds it up; before, a photo could stay blurry for half a minute. Hand-Down Drive also uses much less memory: it kept an old copy of its duplicates list every time something was saved, and could grow to several gigabytes. The time left counts all the waiting now, so it no longer stands still at 1%.
+
+- Activity shows how much memory Hand-Down Drive uses again. On Windows it always said 0 GB, and the memory limit you set did nothing; now it works.
+- Activity is tidier: "Set your own limits" stays closed until you open it, and two messages that didn't help are gone.
+- The photo you opened and its details load first, and the photos around it after that.
+- A photo that takes a while says "Loading the sharp photo…", and one that didn't come is asked for again by itself.
+- Finding duplicates and look-alikes is about four times as fast on a drive with 140,000 photos.
+- The look-alike, blur and best-shot checks work on several photos at once. For the fastest setting, press Details in the bottom bar and pick Fast.
+- The checks of a drive run one after the other, so a hard disk isn't pulled in every direction.
+
+Photos from your phone come in faster, most of all onto a USB drive. The app used to keep the phone waiting while it checked each photo on your drive. Now it checks them while the next ones are already on their way, and it works out by itself how many your drive can check at once. Your phone still says "Finished" only when every photo is safely on the drive.
+
+- The import page shows how many photos have arrived and are being checked.
+- Sending from the phone's browser also finds out how many photos at once are fastest on your Wi-Fi.
+- iPhone photos are saved faster in very large libraries.
+- If a photo doesn't save correctly, pick the same photos again and only the missing ones are sent.
+
+The checklist in Manage is easier to follow. Every step now keeps its place and its number, and the box at the top shows the same number. The checklist starts folded, so your next step is what stands out; open it any time to see every step. A finished step has one check mark, and a step where nothing has come up yet, such as Check AI suggestions, has none.
+
+- The count covers every box in the list, such as "1 done · 2 to do · 3 nothing yet".
+- Hand down a copy has its own place below the checklist, because it is never really finished.
+- The box at the top also lists the other steps that are waiting, one click away.
+- Bigger words and clearer pictures for every step.
+- Sort into folders and AI tags are back under Library and tools.
+
 ## 2.32.0 — 2026-12-24
 
 A folder with a bit of everything in it can now be gone through one folder at a time. The app shows a few pictures and file names from each folder inside, and you say family, work or private. Each answer is saved at once, so you can stop and carry on another day. The folders you said yes to join the album together at the end.

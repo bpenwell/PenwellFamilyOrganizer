@@ -21,15 +21,16 @@ from __future__ import annotations
 
 import io
 import math
-import os
 import threading
+import time
 
 from PIL import Image
 
-from . import jobs, metadata  # noqa: F401  (metadata lets Pillow open HEIC photos)
+from . import jobs, metadata, thumbcache  # noqa: F401  (metadata lets Pillow open HEIC photos)
 from .catalog import Library, now
 
 VERSION = 1
+SAVE_EVERY = 2.0   # seconds between saves: each one makes the page's kept answers old
 EYE_LOW, EYE_SPAN = 0.1, 1.0  # eye contrast range seen on the family's face crops (open eyes 0.3-1.1)
 HINT_SCORE = 0.6   # detector score for "there is someone in this photo" (the face finder uses a higher one)
 
@@ -127,7 +128,7 @@ def rate_face(crop: bytes, det=None) -> dict | None:
             "facing": None if facing is None else round(facing, 3), "quality": round(quality, 3)}
 
 
-def people_in_preview(path: str, det=None) -> int | None:
+def people_in_preview(jpeg: bytes, det=None) -> int | None:
     """How many faces show on the preview, upright or on their side, at a lower bar than the face finder."""
     import numpy as np
 
@@ -136,7 +137,7 @@ def people_in_preview(path: str, det=None) -> int | None:
     try:
         import cv2
 
-        with Image.open(path) as im:
+        with Image.open(io.BytesIO(jpeg)) as im:
             rgb = np.asarray(im.convert("RGB"))
     except Exception:
         return None
@@ -177,7 +178,7 @@ class Rater:
         return {"state": self.state, "total": self.total, "done": self.done}
 
     def _run(self) -> None:
-        from . import dupes, faces
+        from . import dupes
 
         try:
             c = self.lib.conn()
@@ -185,6 +186,7 @@ class Rater:
             if not self.ctl.checkpoint():  # waits while a scan or the look check runs
                 self.state = "stopped"
                 return
+            self.ctl.note = "finding the look-alikes"
             ids = sorted({x["id"] for g in (self.sets or dupes.find_groups)(self.lib)["groups"] if g["tier"] == "similar"
                           for x in g["items"] if x["kind"] == "photo"})
             have_faces = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='faces'").fetchone()
@@ -205,34 +207,9 @@ class Rater:
                 todo_hint += [i for i in part if i not in found and i not in hinted]
             self.total = len(todo_faces) + len(todo_hint)
             self.state = "working" if self.total else "done"
-            det = _detector(160)
-            for fid, pid in todo_faces:
-                if not self.ctl.checkpoint():
-                    break
-                crop = faces.read_crop(self.lib, fid)
-                r = rate_face(crop, det) if crop else None
-                if r:
-                    c.execute("INSERT OR REPLACE INTO face_quality (face_id, photo_id, sharp, eyes, facing, quality, v)"
-                              " VALUES (?,?,?,?,?,?,?)", (fid, pid, r["sharp"], r["eyes"], r["facing"], r["quality"], VERSION))
-                    c.commit()
-                self.done += 1
-                if self.done % 20 == 0:
-                    self.ctl.progress(self.done, self.total)
-            big = _detector(320) if todo_hint else None
-            for pid in todo_hint:
-                if big is None or not self.ctl.checkpoint():
-                    break
-                row = c.execute("SELECT thumb FROM photos WHERE id=?", (pid,)).fetchone()
-                n = None
-                if row and row["thumb"]:
-                    n = people_in_preview(os.path.join(self.lib.lib_dir, *row["thumb"].split("/")), big)
-                if n is not None:
-                    c.execute("INSERT OR REPLACE INTO people_hint (photo_id, faces, checked_at) VALUES (?,?,?)",
-                              (pid, n, now()))
-                    c.commit()
-                self.done += 1
-                if self.done % 20 == 0:
-                    self.ctl.progress(self.done, self.total)
+            self.ctl.note = ""
+            self.ctl.progress(0, self.total)
+            self._rate_all(c, todo_faces, todo_hint)
             if self.state == "working":
                 self.state = "stopped" if self.stop.is_set() else "done"
         except Exception:
@@ -240,6 +217,70 @@ class Rater:
         finally:
             self.ctl.finish(self.state if self.state in ("done", "stopped", "failed") else "done")
             self.lib.close()
+
+    def _rate_all(self, c, todo_faces: list, todo_hint: list) -> None:
+        """Rate the faces and look for people, on as many cores as the limit allows, saving every `SAVE_EVERY` seconds."""
+        from . import faces
+
+        tl = threading.local()  # a detector can't be shared between threads
+
+        def detector(size: int):
+            if not hasattr(tl, f"d{size}"):
+                setattr(tl, f"d{size}", _detector(size))
+            return getattr(tl, f"d{size}")
+
+        if todo_hint and _detector(320) is None:  # no face models: nothing can be said about these
+            self.total -= len(todo_hint)
+            todo_hint = []
+        try:  # the photos are spread over the cores already
+            import cv2
+
+            cv2.setNumThreads(1)
+        except Exception:  # noqa: BLE001 - without OpenCV only sharpness is rated
+            pass
+        # the two kinds take very different times: mixed evenly, the time left is right from the start
+        work = sorted([((k + 0.5) / len(todo_faces), 0, fid, pid) for k, (fid, pid) in enumerate(todo_faces)]
+                      + [((k + 0.5) / len(todo_hint), 1, 0, pid) for k, pid in enumerate(todo_hint)])
+
+        def read():
+            for _, hint, fid, pid in work:
+                if hint:
+                    row = c.execute("SELECT thumb FROM photos WHERE id=?", (pid,)).fetchone()
+                    yield hint, fid, pid, thumbcache.read_preview(self.lib, row["thumb"]) if row and row["thumb"] else None
+                else:
+                    yield hint, fid, pid, faces.read_crop(self.lib, fid)
+
+        def rate(item):
+            hint, fid, pid, data = item
+            if not data:
+                return hint, fid, pid, None
+            return hint, fid, pid, people_in_preview(data, detector(320)) if hint else rate_face(data, detector(160))
+
+        rated, hinted, saved = [], [], time.monotonic()
+
+        def save() -> None:
+            c.executemany("INSERT OR REPLACE INTO face_quality (face_id, photo_id, sharp, eyes, facing, quality, v)"
+                          " VALUES (?,?,?,?,?,?,?)", rated)
+            c.executemany("INSERT OR REPLACE INTO people_hint (photo_id, faces, checked_at) VALUES (?,?,?)", hinted)
+            c.commit()
+            rated.clear()
+            hinted.clear()
+
+        try:
+            for hint, fid, pid, r in jobs.spread(rate, read(), self.ctl):
+                if r is not None and hint:
+                    hinted.append((pid, r, now()))
+                elif r is not None:
+                    rated.append((fid, pid, r["sharp"], r["eyes"], r["facing"], r["quality"], VERSION))
+                self.done += 1
+                self.ctl.progress(self.done, self.total)
+                if time.monotonic() - saved >= SAVE_EVERY:
+                    save()
+                    saved = time.monotonic()
+                if not self.ctl.checkpoint():
+                    break
+        finally:
+            save()
 
 
 # ------------------------------------------------------------------ choosing the keeper

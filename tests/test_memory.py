@@ -1,5 +1,7 @@
 """Memory: work that reads ahead stays bounded, and long jobs back off when memory is tight."""
 import json
+import subprocess
+import sys
 import threading
 import time
 
@@ -150,3 +152,17 @@ def test_limits_api(server, monkeypatch):
     assert "whole_app" in st
     assert _json(server, "/api/jobs/mem-limit", {"limit": 30})["limit"] == 30
     assert _json(server, "/api/jobs")["memory"]["limit"] == 30
+
+
+def test_the_app_knows_how_much_memory_it_uses():
+    """Always 0 on Windows once: Activity said "0.0 GB" and the memory limit never did anything."""
+    assert jobs._rss() > 10 * 1024 ** 2
+    child = subprocess.Popen([sys.executable, "-c", "import time; print(1, flush=True); time.sleep(30)"], stdout=subprocess.PIPE)
+    try:
+        child.stdout.readline()
+        assert jobs._rss(child.pid) > 1024 ** 2
+    finally:
+        child.kill()
+        child.wait()
+    st = jobs.memory_status()
+    assert st["app_bytes"] > 0 and st["app_pct"] is not None

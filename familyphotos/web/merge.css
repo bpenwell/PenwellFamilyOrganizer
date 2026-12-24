@@ -3,6 +3,8 @@
 .merge-intro > p { max-width: 60em; }
 .merge-intro .ph-flow { margin: 12px 0 18px; }
 .merge-counts { display: grid; gap: 10px; }
+.merge-both, .merge-only { align-items: center; }
+.merge-intro .ph-flow li.done .ph-flow-dot { animation: none; }
 .merge-counts > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
 .merge-counts b { font-family: var(--serif); font-size: 24px; line-height: 1.1; }
 .merge-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 28px; padding: 14px 16px; margin: 10px 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
@@ -21,6 +23,7 @@
 .merge-fix { margin-top: 10px; }
 .merge-actions { margin-top: 18px; align-items: center; }
 .merge-progress { display: grid; gap: 8px; }
+.merge-nocopy { margin: 4px 0; }
 .merge-bad { border: 1px solid var(--warn); }
 .merge-offer { margin: 14px auto; padding: 14px 18px; max-width: 520px; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--panel); text-align: center; }
 .merge-offer[hidden] { display: none; }

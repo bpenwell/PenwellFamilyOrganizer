@@ -44,9 +44,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     back whole and compares; `left` names what stays behind (unticked, closed and never-scanned folders); `finish_without` accepts files that can't be read;
     `library.json` `name`/`note` greet whoever opens it (`homeNotes` in home.js); `web/clone.js`
   * `merge.py` Manage › Bring in names and tags: another drive's names, faces, tags, events, dates, stories and speech to text on the photos both have
-    (matched by fingerprint; a copy cleared out here counts as the photo it was cleared out for, `_cleared_out`). The other drive is only read, through a copy of its catalog on this computer (`Source`); nothing set by hand here is replaced;
+    (matched by fingerprint; a copy cleared out here counts as the photo it was cleared out for, `_cleared_out`; a smaller or re-saved copy by its look, never a guess between burst shots, `_resized`). The other drive is only read, through a copy of its catalog on this computer (`Source`); nothing set by hand here is replaced;
     `people_plan` asks when a name may be someone else ("Dad"); every change is saved together with its undo row (`merge_undo`, goes with its photo), so it can be
-    stopped, cut off and undone. "How they're related" stays behind: that depends on whose drive it is. `web/merge.js`; an import from such a drive offers it (`mergeOffer`)
+    stopped, cut off and undone. Only photos `something_to_add` finds are gone through (keep it in step with what `_Writer.photo` brings). "How they're related" stays behind: that depends on whose drive it is. `web/merge.js`; an import from such a drive offers it (`mergeOffer`)
   * `labels.py` Manage › Family, work and private (`web/labels.js`): what each folder is, at any depth. Family = in the library
     (`scanner.picked_folders`); work, private and unlabelled folders aren't in the catalog at all, so no reader has to leave them out. Private is
     never offered for a scan or copy (`private_check`, `left_out`); every scan's `skip` comes from `left_out`. `leave` takes photos out with
@@ -203,7 +203,12 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   changes: `faces.*(match=False)` saves it with its photos' tags and answers `match_later`, and the page asks for
   `/api/faces/match` once after the last one (`matchFaces`), which gives way to a newer change (`superseded`).
 * A click opens its dialog straight away: show it, then fill in what has to be loaded, or wrap it in `openOnce`.
+* Opening a photo comes first: requests for what is on screen run inside `jobs.viewing()` (`server.LOOKING_AT`), jobs rest at their next
+  `checkpoint()` and long sums over many photos call `jobs.breathe()` every few hundred photos. The checks of a drive take turns (`server._after`).
 * Work that reads files ahead of a slower step uses `jobs.prefetch`, not `ThreadPoolExecutor.map`.
+* Sums over every photo go through `jobs.spread` (as many cores as the limit allows, files read one after the other). Never hold a
+  Python object per photo of the whole library: flat numpy arrays (`dupes._Looks`), and whole rows only for the photos that need them.
+  `server._cached` keeps one answer per question. `tools/bench_viewing.py` times opening a photo on a made-up 140,000-photo drive.
 * Background jobs commit after every item (never hold the catalog's write lock across a batch, a pause or a
   memory slowdown); the family's own changes run inside `jobs.user_action()` and come first.
 * Every word the family or a customer reads follows docs/wording.md (who reads it, one sentence then an ⓘ, the word list). It

@@ -409,11 +409,11 @@ def forget(lib: Library, rel: str | None = None) -> None:
 class Warmer:
     """Background: make missing tiles on the drive and copy all tiles to this computer, newest first."""
 
-    def __init__(self, lib: Library):
+    def __init__(self, lib: Library, busy=lambda: False):
         self.lib = Library(lib.drive_root, lib.lib_dir)
         self.stop = threading.Event()
         self.done = 0
-        self.ctl = jobs.Job("tiles", "Making photo thumbnails", stop=self.stop)
+        self.ctl = jobs.Job("tiles", "Making photo thumbnails", stop=self.stop, busy=busy)
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> "Warmer":
