@@ -165,7 +165,7 @@ def test_a_cut_file_can_be_sent_again_and_cancel_says_what_is_left(wifi, tmp_pat
     s.close()
     _until(lambda: not rx.active and not rx.localsend.session["busy"])
     assert rx.added == 0
-    assert app.upload(got, "id0") == (200, None) and rx.added == 1
+    assert app.upload(got, "id0") == (200, None) and _until(lambda: rx.added == 1)
     assert app.post(f"cancel?sessionId={got['sessionId']}")[0] == 200
     p = rx.status()["phones"][0]
     assert (p["phase"], p["sent"], p["unsent"]) == ("stopped", 1, 2) and rx.localsend.session is None
@@ -192,3 +192,56 @@ def test_it_shows_itself_on_the_home_network_and_stops_with_the_import(wifi, mon
     rx.stop("closed")
     with pytest.raises(OSError):
         App(rx).post("register", INFO)
+
+
+def test_a_batch_is_added_while_the_next_one_comes_in(wifi, tmp_path):  # noqa: F811
+    _, rx = wifi
+    rx.QUIET_ADD = 600  # only the end of a batch counts here
+    calls, free = [], [False]
+    rx.on_quiet = lambda folders, n: (calls.append((n, len(rx.active))), free[0])[1]
+    app = App(rx)
+    _say(rx)
+    _, got = app.prepare(_photos(tmp_path, 3))
+    assert app.upload(got, "id0")[0] == 200
+    time.sleep(2.5)
+    assert not calls and not rx.batch_waits  # halfway through a batch it waits
+    assert [app.upload(got, f)[0] for f in ("id1", "id2")] == [200, 200]
+    _until(lambda: calls)
+    # the batch before that one is still being added: this one keeps its place, and the phone goes on at once
+    assert rx.status()["batch_waits"] and rx.unscanned == 3
+    _, got = app.prepare(_photos(tmp_path, 2, 8200))
+    assert got and app.upload(got, "id0")[0] == 200
+    rx.active["slow"] = {"key": "x", "name": "x", "size": 9, "done": 1, "device": "iPhone", "at": time.time(), "over": False}
+    free[0] = True
+    try:
+        _until(lambda: not rx.batch_waits)
+        assert calls[-1] == (4, 1) and rx.unscanned == 0  # with a file still on its way
+    finally:
+        rx.active.pop("slow")
+    assert app.upload(got, "id1")[0] == 200
+    _until(lambda: calls[-1][0] == 1)
+
+
+def test_the_next_batch_comes_in_after_one_that_partly_failed(wifi, tmp_path):  # noqa: F811
+    _, rx = wifi
+    app = App(rx)
+    _say(rx)
+    _, got = app.prepare(_photos(tmp_path, 2))
+    assert app.upload(got, "id0")[0] == 200  # and the phone gives up on the other one without a word
+    st, got = app.prepare(_photos(tmp_path, 1, 8200))
+    assert st == 200 and app.upload(got, "id0")[0] == 200
+    assert [p["phase"] for p in rx.status()["phones"]] == ["finished", "stopped"]
+    rx.localsend.allowed.add("192.168.1.9")
+    st, got = app.prepare(_photos(tmp_path, 1, 8300))
+    rx.localsend.session["ip"] = "192.168.1.9"
+    assert app.prepare(_photos(tmp_path, 1, 8400))[0] == 409  # another phone's batch is never pushed aside
+
+
+def test_many_batches_are_remembered_and_it_waits_for_the_next_with_the_page_closed(wifi):  # noqa: F811
+    _, rx = wifi
+    rx.phone_seen = time.time()
+    for i in range(35):
+        rx.phone_state({"session": f"localsend-{i}", "phase": "finished", "total": 999, "sent": 999}, "iPhone")
+    assert len(rx.status()["phones"]) == 35
+    t = time.time()
+    assert not rx._background_over(t + 5 * 60) and rx._background_over(t + rx.BACKGROUND_IDLE + 5)

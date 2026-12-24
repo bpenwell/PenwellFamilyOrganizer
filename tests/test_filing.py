@@ -268,3 +268,13 @@ def test_photos_already_under_date_unknown_come_out_after_the_update(base):  # n
     _until(lambda: _photo(lib, "a.jpg")["path"] == "Photos/1994/July/a.jpg")
     assert _photo(lib, "a.jpg")["taken_at"][:10] == "1994-07-04"
     assert not os.path.exists(os.path.join(root, "Photos", "Date unknown", "July 4 1994"))
+
+
+def test_faces_start_by_themselves_after_the_first_import(base, tmp_path, monkeypatch):  # noqa: F811
+    from .test_faces import _by_itself
+
+    _, started = _by_itself(monkeypatch)
+    rx = _start(base[0])
+    _send(rx, tmp_path, "IMG_7101.JPG", (10, 20, 200), exif="2014:06:02 10:00:00")
+    _until(lambda: rx.in_library == 1 and not rx.scanning_now)
+    _until(lambda: started)  # duplicates first, then faces

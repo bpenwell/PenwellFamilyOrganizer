@@ -46,6 +46,7 @@ from PIL import Image
 
 from . import diag, filing, jobs, lineage, metadata, originals, reorganize
 from .catalog import Library, now
+from .finishing import Finisher
 from .safety import move_new
 
 DEFAULT_DEST = "From phones"
@@ -683,6 +684,8 @@ class Placer:
         self.hashes: dict[str, str] = {}              # fingerprints added by this import -> where they are
         self.folders: set[str] = set()
         self.known: Known | None = None
+        self.jpgs: set[str] = set()                   # names of the library's JPGs, without ending or " (2)" ...
+        self.jpgs_to = 0                              # ... up to this photo id
         self.lock = threading.Lock()
 
     def _seen(self, qh: str | None, size: int) -> tuple[str | None, str | None]:
@@ -718,6 +721,8 @@ class Placer:
         stem, ext = os.path.splitext(name)
         if ext.lower() not in (".heic", ".heif"):
             return None
+        if not self._jpg_named(stem):
+            return None
         like = stem.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         rows = [r for r in self.lib.conn().execute(
             "SELECT path, filename FROM photos WHERE lower(filename) LIKE ? ESCAPE '\\' AND lower(ext) IN ('.jpg','.jpeg')"
@@ -738,6 +743,16 @@ class Placer:
         except Exception:  # noqa: BLE001 - can't tell, so it comes in as a new photo
             pass
         return None
+
+    def _jpg_named(self, stem: str) -> bool:
+        """Is there any JPG of that name? Asked for every HEIC, and the search itself reads the whole catalog."""
+        c = self.lib.conn()
+        top = c.execute("SELECT MAX(id) FROM photos").fetchone()[0] or 0
+        if top > self.jpgs_to:
+            for r in c.execute("SELECT filename FROM photos WHERE id > ? AND id <= ? AND lower(ext) IN ('.jpg','.jpeg')", (self.jpgs_to, top)):
+                self.jpgs.add(re.sub(r" \(\d+\)$", "", os.path.splitext(r[0])[0]).lower())
+            self.jpgs_to = top
+        return re.sub(r" \(\d+\)$", "", stem).lower() in self.jpgs
 
     def _date(self, staged: str, name: str, fallback: str | None) -> str | None:
         if metadata.kind_for(name) in ("photo", "video"):
@@ -1325,6 +1340,7 @@ class WifiReceiver:
     LAST_FILE = 20       # Finish waits for files on their way, as long as they got something in the last seconds
     SILENT = 120         # an upload that got nothing for this long lets go of its thread
     STALLED = 3          # a file sent again takes over from a connection that has been silent this long
+    MANY = 200           # batches remembered: LocalSend's are one each, and 30,000 photos take over 30 of them
     PHONE_STALE = 25     # a phone that was sending and hasn't said anything for this long has probably gone to sleep
 
     def __init__(self, lib: Library, dest_rel: str, port: int = 0, ip: str | None = None):
@@ -1362,6 +1378,7 @@ class WifiReceiver:
         self._place_lock = threading.Lock()   # two phones with the same photo: one after the other
         self._look_lock = threading.Lock()    # one small preview at a time (`arrived`)
         self._hashes: dict[str, str] = {}
+        self.finishing = Finisher()           # files from LocalSend that arrived: checked and put in place beside the receiving
         self._sums: dict[str, tuple[int, object]] = {}  # half-sent files: bytes so far and their running fingerprint
         self.stopped_reason = ""
         self.closing = False     # Finish pressed: taking no new files, finishing the ones on their way
@@ -1372,6 +1389,7 @@ class WifiReceiver:
         self.on_stop = None  # called with the folders that got photos, once it stops (the app scans them)
         self.on_quiet = None  # called with the folders that got photos when the phone pauses (the app scans them)
         self.unscanned = 0    # photos placed since the last add to the library
+        self.batch_waits = False  # a whole batch is in: added next, also while the phone sends another one
         self.in_library = 0   # photos already added to the library while the import was open
         self.last_upload = 0.0
         self.lock = threading.Lock()
@@ -1430,6 +1448,7 @@ class WifiReceiver:
         with self.lock:
             self.stopped_reason = reason
         self.stop_event.set()
+        self.finishing.close()
         self._say_goodbye()
         try:
             self.server.shutdown()
@@ -1438,6 +1457,7 @@ class WifiReceiver:
             pass
         if self.localsend is not None:
             self.localsend.stop()
+        self.finishing.wait(5)  # (whatever still waits there gives up at once)
         clean_staging(self.staging)  # half-sent files: the phone still has them
         with self.lock:  # the finished line in Activity: how many came in all together
             self.ctl.unit, self.ctl.note = "files", ""
@@ -1499,13 +1519,16 @@ class WifiReceiver:
             t = time.time()
             if self.trouble:
                 self._drive_stuck()  # plugged back in, or room made?
-            if self.active or self.closing:
+            if self.closing:
                 continue
-            if self.unscanned and t - self.last_upload > self.QUIET_ADD and self.on_quiet is not None:
+            quiet = not self.active and t - self.last_upload > self.QUIET_ADD
+            if self.unscanned and (quiet or self.batch_waits) and self.on_quiet is not None:
                 if os.path.isdir(self.lib.lib_dir):
                     self._add_now()
                 else:
                     self._drive_stuck()  # pulled out: say so, and add them once it's back
+            if self.active:
+                continue
             if t - self.last_phone > self.IDLE_STOP:
                 self.stop("idle")
             elif t - self.last_pc > self.PAGE_GONE and self._background_over(t):
@@ -1529,10 +1552,17 @@ class WifiReceiver:
             busy = self._busy_phones(t)
         if busy:
             return False  # IDLE_STOP ends it if that phone never comes back
-        if phones and all(p["phase"] == "finished" for p in phones):
+        # LocalSend says "finished" after every batch, and the next one may be being picked: only the phone page's Done is one
+        if phones and all(p["phase"] == "finished" and not p["session"].startswith("localsend-") for p in phones):
             return True
         last = max([self.phone_seen, self.last_upload] + [p["since"] for p in phones])
         return t - last > self.BACKGROUND_IDLE
+
+    def receiving(self) -> bool:
+        """Is a phone sending, or are photos it sent still waiting to be added?"""
+        with self.lock:
+            return bool(self.active or self.scanning_now or self._busy_phones(time.time())
+                        or (self.unscanned and self.on_quiet is not None and not self.trouble))
 
     def _busy_phones(self, t: float) -> list[dict]:
         """Phones in the middle of something (call with the lock held)."""
@@ -1610,6 +1640,7 @@ class WifiReceiver:
         with self.lock:
             busy = self._busy_phones(t)
             active = len(self.active)
+            here = {p["session"]: sum(a.get("saving", False) and a["device"] == p["device"] for a in self.active.values()) for p in busy}
             silent = {p["session"]: self._silent(p, t) for p in busy}
             left = [self._secs_left(p, t) for p in busy if p["phase"] == "sending"]
             stuck = [p for p in self.phones.values() if p["phase"] in self.STUCK and not self._replaced(p, t)]
@@ -1626,7 +1657,7 @@ class WifiReceiver:
             total = sum(b[k] for b in batches)
             done = sum(max(b[k + 1], round(b[k] * p.get("_part", 0.0))) for b, p in zip(batches, sending))
             quiet = all(silent[p["session"]] > self.PHONE_STALE for p in sending)
-            note = f"{who} went quiet, unlock it to carry on" if quiet else f"{min(files, sent + 1):,} of {files:,}"
+            note = f"{who} went quiet, unlock it to carry on" if quiet else f"{min(files, sent + sum(here[p['session']] for p in sending) + 1):,} of {files:,}"
         elif busy:
             phases = {p["phase"] for p in busy}
             note = ("waiting for an answer on the phone (originals or copies)" if "held" in phases else
@@ -1665,13 +1696,15 @@ class WifiReceiver:
         """The phone paused: add what came in to the library now, so it shows up without pressing Finish."""
         with self.lock:
             n, self.unscanned = self.unscanned, 0
+            waited, self.batch_waits = self.batch_waits, False
         try:
             started = self.on_quiet(self.folders(), n)
         except Exception:  # noqa: BLE001 - Finish adds them anyway
             started = False
         if not started:
             with self.lock:
-                self.unscanned += n  # another scan is running: try again on the next quiet moment
+                self.unscanned += n  # another scan is running (or the batch before): try again in a moment
+                self.batch_waits = self.batch_waits or waited
 
     def library_done(self, n: int, moved: dict[str, str] | None = None) -> None:
         """Called by the app when an add to the library (started by `on_quiet`) is finished. `moved`: where sorting
@@ -1699,7 +1732,7 @@ class WifiReceiver:
         with self.lock:
             cur = self.phones.get(sid)
             if cur is None:
-                if len(self.phones) >= 20:  # forget the oldest
+                if len(self.phones) >= self.MANY:  # forget the oldest
                     self.phones.pop(min(self.phones, key=lambda k: self.phones[k]["at"]), None)
                 # (a page that is only open says no phase: nothing was picked on it)
                 cur = self.phones[sid] = {"session": sid, "device": device, "phase": "cancelled", "since": t,
@@ -1708,6 +1741,7 @@ class WifiReceiver:
             if phase in self.PHASES and phase != cur["phase"]:
                 cur["phase"], cur["since"] = phase, t
                 cur["_part"], cur["_left"], cur["_seen"], cur["_b"] = 0.0, None, 0.0, None  # a new batch, its own bar
+                self.batch_waits = self.batch_waits or (phase in ("done", "finished", "stopped") and self.unscanned > 0)
             for k in self.NUMS:
                 if k in data:
                     try:
@@ -1760,8 +1794,9 @@ class WifiReceiver:
     def placer_for(self, device: str) -> Placer:
         p = self.placers.get(device)
         if p is None:
-            p = self.placers[device] = Placer(self.lib, self.dest_rel, device)
+            p = Placer(self.lib, self.dest_rel, device)
             p.lock, p.hashes = self._place_lock, self._hashes  # the same photo from two phones is added once
+            p = self.placers.setdefault(device, p)  # (two files of one phone may get here together)
         return p
 
     def folders(self) -> list[str]:
@@ -1789,7 +1824,7 @@ class WifiReceiver:
         t = time.time()
         ips = lan_ips()
         with self.lock:
-            active = [dict(v) for v in self.active.values()]
+            active = sorted((dict(v) for v in self.active.values()), key=lambda a: a.get("saving", False))  # arriving ones first
         folder = next(iter(self.placers.values())).base_rel if len(self.placers) == 1 else self.dest_rel
         return {"on": self.on, "url": self.url, "ip": self.ip, "port": self.port, "added": self.added,
                 "dupes": self.dupes, "removed": self.removed, "errors": self.errors[-20:], "received": self.received[-40:][::-1],
@@ -1799,7 +1834,7 @@ class WifiReceiver:
                 "private": _private(self.ip), "stopped_reason": self.stopped_reason, "closing": self.closing and self.on,
                 "adding": self.adding, "ips": ips, "net": self.net_state(ips), "network": NET.get(self.ip),
                 "folders": self.folders(), "folder": folder, "phones": self._phones_public(),
-                "in_library": self.in_library, "scanning": self.scanning_now, "settling": self.settling.status(), "trouble": self.trouble,
+                "in_library": self.in_library, "scanning": self.scanning_now, "batch_waits": self.batch_waits, "settling": self.settling.status(), "trouble": self.trouble,
                 "localsend": self.localsend.status() if self.localsend else None,
                 "idle_minutes_left": max(0, round((self.IDLE_STOP - (t - self.last_phone)) / 60))}
 
@@ -1843,7 +1878,10 @@ class WifiReceiver:
         h = hashlib.sha1(key.encode("utf-8")).hexdigest()[:16]
         return os.path.join(self.staging, f"{h}-{name}.part")
 
-    def receive(self, rfile, length: int, name: str, size: int, offset: int, modified, device: str) -> dict:
+    def receive(self, rfile, length: int, name: str, size: int, offset: int, modified, device: str, later=None, arrived=None) -> dict | None:
+        """One file: saved, read back and put in its folder. With `later` that last part is done beside the receiving:
+        `arrived()` is called and this returns None once the whole file is here, and `later(None)` or `later(the _Reply)` is called when it is
+        really saved (or isn't)."""
         name = clean_name(name)
         if not wanted(name):
             raise _Reply(415, {"error": "Only photos and videos can be sent."})
@@ -1858,11 +1896,12 @@ class WifiReceiver:
         key = self._key(name, size, modified)
         part = self._part(key, name)
         self._take_over(key)
+        self._wait_saved(key)
         busy = {"error": "This file is already being sent.", "busy": True}
         with self.lock:
             if any(a["key"] == key for a in self.active.values()):
                 raise _Reply(409, busy)
-        have = os.path.getsize(part) if os.path.isfile(part) else 0
+        have = os.path.getsize(part) if later is None and os.path.isfile(part) else 0  # (LocalSend starts at the beginning)
         if have != offset:
             raise _Reply(409, {"error": "Start again from here.", "offset": have})
         try:
@@ -1880,7 +1919,10 @@ class WifiReceiver:
             if any(a["key"] == key for a in self.active.values()):
                 raise _Reply(409, busy)
             entry = self.active[token] = {"key": key, "name": name, "size": size, "done": offset, "device": device,
-                                          "at": time.time(), "over": False}
+                                          "at": time.time(), "over": False, "saving": False}
+            if later is not None:
+                _rm(part)  # half of it from a try before; under the lock, so it's never one that somebody else is writing
+        handed = False
         try:
             left = length
             try:
@@ -1912,8 +1954,10 @@ class WifiReceiver:
                     out.flush()
                     if left:
                         self._sums[key] = (size - left, h)
-                    else:
+                    elif later is None:
                         os.fsync(out.fileno())
+                    else:
+                        fd = os.dup(out.fileno())  # written out later. Not opened again: a virus scanner may hold a new file
             except OSError as e:  # the drive
                 if _is_full(e):
                     _rm(part)  # half a file helps nobody on a full drive; the phone still has it
@@ -1922,44 +1966,93 @@ class WifiReceiver:
                 raise _Reply(503, {"error": "The computer has stopped receiving. Scan the code again to send more."})
             if left > 0:
                 raise _Reply(400, {"error": "The connection dropped.", "offset": size - left})
-            staged = part[:-5]
-            # each file on its own: a phone's browser may call every photo "image.jpg", so a shared name
-            # says nothing about Live Photo pairs here
-            it = Item(key, name, size, _iso(modified), folder=f"wifi-{token}")
-            placer = self.placer_for(device)
+            if later is None:
+                return self._save(token, entry, part, h.digest(), modified)
 
-            def alive():  # reading a long video back takes a while: the phone isn't quiet meanwhile
-                self.last_phone = self.last_upload = entry["at"] = time.time()
-                return not self.stop_event.is_set()
+            def work():
+                failed = None
+                try:
+                    try:
+                        os.fsync(fd)
+                    finally:
+                        os.close(fd)
+                    self._save(token, entry, part, h.digest(), modified)
+                except _Reply as e:
+                    failed = e
+                except Exception as e:  # noqa: BLE001
+                    _rm(part)
+                    failed = self._cant_save(e, name)
+                finally:
+                    self._let_go(token)
+                    later(failed)
 
-            try:
-                os.replace(part, staged)
-                check_saved(staged, name, size, h.digest(), alive)
-                r = placer.place(staged, it, expect_size=size)
-            except Exception as e:  # noqa: BLE001 - said in plain words, details kept (`_cant_save`)
-                _rm(staged)
-                raise self._cant_save(e, name) from None
-            self.trouble = None
-            media = it.kind in ("photo", "video")
-            _remember(self.lib, f"wifi:{device}", it, r.get("path"), r["outcome"])
-            with self.lock:
-                if r.get("removed"):
-                    self.removed += media
-                elif r["outcome"] == "dupe":
-                    self.dupes += media
-                else:
-                    self.added += media
-                    self.unscanned += 1
-                self.received.append({"name": name, "outcome": r["outcome"], "path": r.get("path"), "size": size,
-                                      "i": len(self.received), "kind": it.kind})
-                self.ctl.detail = name
-            self.last_upload = time.time()
-            return r
+            entry["saving"] = handed = True
+            if arrived:
+                arrived()
+            if not self.finishing.put(size, work):
+                handed = False
+                os.close(fd)
+                raise _Reply(503, {"error": "The computer has stopped receiving. Scan the code again to send more."})
+            return None
         finally:
+            if not handed:
+                self._let_go(token)
+
+    def _let_go(self, token: str) -> None:
+        with self.lock:
+            self.active.pop(token, None)
+        self.lib.close()
+        self._sync_job()
+
+    def _save(self, token: str, entry: dict, part: str, digest: bytes, modified) -> dict:
+        """All of it arrived and was written out: read it back, then put it in its folder."""
+        key, name, size, device = entry["key"], entry["name"], entry["size"], entry["device"]
+        staged = part[:-5]
+        # each file on its own: a phone's browser may call every photo "image.jpg", so a shared name
+        # says nothing about Live Photo pairs here
+        it = Item(key, name, size, _iso(modified), folder=f"wifi-{token}")
+
+        def alive():  # reading a long video back takes a while: the phone isn't quiet meanwhile
+            t = self.last_phone = self.last_upload = entry["at"] = time.time()
             with self.lock:
-                self.active.pop(token, None)
-            self.lib.close()
-            self._sync_job()
+                for a in self.active.values():  # the ones waiting their turn aren't stuck either
+                    if a.get("saving"):
+                        a["at"] = t
+            return not self.stop_event.is_set()
+
+        try:
+            placer = self.placer_for(device)
+            os.replace(part, staged)
+            check_saved(staged, name, size, digest, alive)
+            r = placer.place(staged, it, expect_size=size)
+        except Exception as e:  # noqa: BLE001 - said in plain words, details kept (`_cant_save`)
+            _rm(staged)
+            raise self._cant_save(e, name) from None
+        self.trouble = None
+        media = it.kind in ("photo", "video")
+        _remember(self.lib, f"wifi:{device}", it, r.get("path"), r["outcome"])
+        with self.lock:
+            if r.get("removed"):
+                self.removed += media
+            elif r["outcome"] == "dupe":
+                self.dupes += media
+            else:
+                self.added += media
+                self.unscanned += 1
+            self.received.append({"name": name, "outcome": r["outcome"], "path": r.get("path"), "size": size,
+                                  "i": len(self.received), "kind": it.kind})
+            self.ctl.detail = name
+        self.last_upload = time.time()
+        return r
+
+    def _wait_saved(self, key: str) -> None:
+        """The very same file arrived a moment ago and is being checked: this one waits for it (then it's a copy)."""
+        end = time.time() + 60
+        while time.time() < end and not self.stop_event.is_set():
+            with self.lock:
+                if not any(a["key"] == key and a.get("saving") for a in self.active.values()):
+                    return
+            time.sleep(0.05)
 
     def _take_over(self, key: str) -> None:
         """The phone sends a file again after losing the connection, while this side still waits on the old one
@@ -2516,7 +2609,11 @@ lookForApp();
 setInterval(lookForApp, 3000);
 document.addEventListener('visibilitychange', () => { if (said && document.hidden) went = true; lookForApp(); });
 ['ls-get', 'ls-other'].forEach((id) => $(id).addEventListener('click', () => { went = true; }));
-const PARALLEL = 3;        // files on their way at once: hides the wait between one file and the next
+// files on their way at once: hides the wait between one file and the next. How many is best depends on the Wi-Fi, the
+// phone and the drive, so it is measured (`steer`). A browser has six connections, and `state` needs one
+const LANES_LEAST = 2, LANES_MOST = 5;
+const lanes = { n: 3, up: true, base: 0, trial: false, rest: 0, nap: 1, from: 0, bytes: 0 };
+let steerMs = 4000;        // one measurement
 const session = Math.random().toString(36).slice(2) + Date.now().toString(36);
 let queue = [];
 let workers = 0;
@@ -2547,7 +2644,7 @@ function timeLeft(s) {
   if (s < 60) return 'less than a minute left';
   return m < 60 ? `about ${m} min left` : m % 60 ? `about ${Math.floor(m / 60)} h ${m % 60} min left` : `about ${m / 60} h left`;
 }
-const STEPS = ['Connect the phone', 'Pick photos', 'Saving to the drive', 'Adding to your library', 'Done'];
+const STEPS = ['Connect the phone', 'Pick photos', 'Saving to the drive', 'Done'];
 const stepText = (i) => `Step ${i + 1} of ${STEPS.length} · ${STEPS[i]}`;
 const say = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };  // read out only when it changes
 
@@ -2920,11 +3017,13 @@ function send(f) {
   return new Promise((resolve) => {
     const x = new XMLHttpRequest();
     f.x = x; f.moved = Date.now(); f.allOut = false;
+    let out = 0;
     const q = new URLSearchParams({ name: f.file.name, size: String(f.file.size), offset: String(f.offset || 0), modified: String(f.file.lastModified || ''), page: '1' });
     x.open('POST', 'upload?' + q.toString());
     x.setRequestHeader('Content-Type', 'application/octet-stream');
     x.upload.onprogress = (e) => {
       f.moved = Date.now(); f.allOut = e.loaded >= e.total;
+      lanes.bytes += e.loaded - out; out = e.loaded;
       if (f.state !== 'sending' || f.x !== x) return;
       f.sent = (f.offset || 0) + e.loaded; setRow(f, Math.round((f.sent / f.file.size) * 100) + '%'); draw(); report();
     };
@@ -2934,12 +3033,34 @@ function send(f) {
     x.send(f.offset ? f.file.slice(f.offset) : f.file);
   });
 }
+// one more at once, or one fewer: kept when that is faster, taken back when it isn't, and then left alone for longer
+function steer(t) {
+  if (offline || workers < lanes.n || !queue.some((f) => f.state === 'waiting')) { lanes.from = 0; return; }  // says nothing about the Wi-Fi
+  if (!lanes.from) { lanes.from = t; lanes.bytes = 0; return; }
+  if (t - lanes.from < steerMs) return;
+  const rate = lanes.bytes / (t - lanes.from);
+  lanes.from = t; lanes.bytes = 0;
+  if (lanes.trial) {
+    lanes.trial = false;
+    if (rate > lanes.base * (lanes.up ? 1.08 : 0.97)) lanes.nap = 1;
+    else {
+      lanes.n += lanes.up ? -1 : 1; lanes.up = !lanes.up;
+      lanes.rest = lanes.nap; lanes.nap = Math.min(16, lanes.nap * 2);
+      moreWorkers(); return;
+    }
+  } else if (lanes.rest) { lanes.rest--; return; }
+  const next = () => lanes.n + (lanes.up ? 1 : -1);
+  if (next() < LANES_LEAST || next() > LANES_MOST) lanes.up = !lanes.up;
+  lanes.base = rate; lanes.trial = true; lanes.n = next();
+  moreWorkers();
+}
 // an upload that stands still: the phone's side of a dead connection may never say so
 let ticked = Date.now();
 setInterval(() => {
   const t = Date.now();
   const slept = t - ticked > 10000;  // the phone was asleep: give what was under way a moment first
   ticked = t;
+  if (slept) lanes.from = 0; else steer(t);
   queue.forEach((f) => {
     if (!f.x) return;
     const limit = f.allOut ? stallLimit * 6 : stallLimit;  // all sent: the computer is filing it
@@ -3113,7 +3234,7 @@ function next() {
 async function worker() {
   workers++;
   try {
-    for (;;) {
+    while (workers <= lanes.n) {
       const f = next();
       if (!f) {
         const soon = queue.filter((q) => q.state === 'waiting' && q.after > Date.now()).map((q) => q.after);
@@ -3131,13 +3252,16 @@ async function worker() {
     draw();
   }
 }
+function moreWorkers() {
+  const want = Math.min(lanes.n, queue.filter((f) => f.state === 'waiting').length);
+  for (let i = workers; i < want; i++) worker();  // (one with nothing to do ends at once)
+}
 function pump() {
   if (stopped) leaveRest(true);
   newBatch();
   const waiting = queue.filter((f) => f.state === 'waiting').length;
   if (waiting) setPhase('sending'); else if (!workers) setPhase(settled());
-  const want = Math.min(PARALLEL, waiting);
-  for (let i = workers; i < want; i++) worker();  // (one with nothing to do ends at once)
+  moreWorkers();
   if (workers) keepAwake(true);
 }
 // keep the screen on where the browser allows it (not over plain http on most phones, so nothing here promises it)
