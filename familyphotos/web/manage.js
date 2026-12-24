@@ -160,7 +160,7 @@ function nextUpCard(m, prog, redraw) {
       counting ? null : h('div', { class: 'next-actions' },
         finalAvailable() ? h('button', { class: 'primary next-final', onclick: openToolStep('clone') }, `${FINAL_STEP.title} ›`) : null,
         h('button', { class: finalAvailable() ? '' : 'primary', onclick: () => { S.mode = 'gallery'; openTab('photos'); } }, 'Browse photos'),
-        h('button', { onclick: openToolStep('scan') }, 'Scan for new photos'),
+        h('button', { onclick: openToolStep('scan') }, 'Look for new photos'),
         typeof window.openPhones === 'function' ? h('button', { onclick: () => window.openPhones() }, 'Import photos') : null),
       bar);
   }

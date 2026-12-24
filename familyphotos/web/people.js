@@ -440,7 +440,7 @@ function drawFacePanel(box, v, st, compact) {
 // Re-match from anywhere on the People page: start it, wait, say what changed, redraw the page in place.
 async function rematchNow(btn, v) {
   if (!organizeOn()) return toast('Open your photo library first.');
-  await busy(btn, 'Re-matching…', async () => {
+  await busy(btn, 'Checking…', async () => {
     if (!await guard(() => api('/api/faces/scan', { refresh_only: true }))) return;
     for (;;) {
       await new Promise((r) => setTimeout(r, 1000));
