@@ -96,6 +96,7 @@ class ScanJob:
         self.updated = 0
         self.errors = 0
         self.moved = 0
+        self.closed: list[str] = []  # folders that wouldn't open
         self.current = ""
         self.recent: deque = deque(maxlen=8)  # the last photos read, for the scan page to show (newest last)
         self.started = time.time()
@@ -136,6 +137,8 @@ class ScanJob:
             try:
                 entries = list(os.scandir(abs_dir))
             except OSError:
+                if os.path.isdir(abs_dir):  # there, but it won't open (another computer's permissions, a worn-out spot)
+                    self.closed.append(rel_dir)
                 continue
             names = []
             for e in entries:
@@ -295,8 +298,10 @@ class ScanJob:
             self._live_photos(known, seen)
             # files that disappeared since the last scan are marked, never deleted from the catalog
             scanned_prefixes = tuple(f.strip("/") + "/" for f in self.folders if f.strip("/"))
+            shut = tuple(f"{f}/" if f else "" for f in self.closed)
             for path in known:
-                if path not in seen and (not scanned_prefixes or path.startswith(scanned_prefixes)):
+                if path not in seen and (not scanned_prefixes or path.startswith(scanned_prefixes)) \
+                        and not (shut and path.startswith(shut)):  # their folder wouldn't open: nobody knows
                     c.execute("UPDATE photos SET status='missing' WHERE path=?", (path,))
             c.commit()
             self.state = "grouping"
@@ -312,6 +317,10 @@ class ScanJob:
             self.message = _done_words(self.found, self.new, self.updated)
             if self.moved:
                 self.message += f" {self.moved:,} moved or renamed (their tags and stories came along)."
+            if self.closed:
+                n = len(self.closed)
+                self.message += (f" {diag.n_of(n, 'folder')} wouldn't open, so what's in {'it' if n == 1 else 'them'} isn't here: "
+                                 f"{', '.join(self.closed[:3])}{' and more' if n > 3 else ''}.")
             if inv:
                 self.message += f" Matched {diag.n_of(inv['matched'], 'file')} to your earlier file list."
         except Exception as e:  # report, don't crash the app

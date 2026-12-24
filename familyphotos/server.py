@@ -688,8 +688,16 @@ def clone_post(path: str, body: dict) -> dict:
             if busy:
                 raise ApiError(409, busy)
             STATE.cloning = clone.Cloner(lib, t, include_archive=bool(body.get("include_archive")),
-                                         extras=[str(x) for x in body.get("extras") or []]).start()
+                                         extras=[str(x) for x in body.get("extras") or []],
+                                         name=str(body.get("name") or ""), note=str(body.get("note") or "")).start()
         return STATE.cloning.status()
+    if path == "/api/clone/finish":  # the files that are missing can't be read any more: take the copy as it is
+        if not STATE.cloning:
+            raise ApiError(409, "There's no copy waiting for missing files.")
+        try:
+            return STATE.cloning.finish_without()
+        except clone.CantClone as e:
+            raise ApiError(409, str(e))
     raise ApiError(404, "Not found.")
 
 

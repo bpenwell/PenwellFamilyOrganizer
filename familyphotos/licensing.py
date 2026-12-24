@@ -58,6 +58,7 @@ FREE_POSTS = {
     "/api/other-copies/close", "/api/focus", "/api/update/install",
     "/api/scan", "/api/scan/cancel", "/api/faces/scan", "/api/faces/cancel", "/api/view-turn",
     "/api/vault/unlock", "/api/vault/lock",
+    "/api/clone/finish",
     "/api/clone/start",  # copies the drive for family: this library is only read, and copies run the free Viewer
     "/api/licence/key", "/api/licence/drive", "/api/licence/remove", "/api/licence/override", "/api/licence/refresh",
     "/api/licence/ask", "/api/licence/ask/cancel",

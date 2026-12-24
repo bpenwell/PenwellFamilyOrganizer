@@ -421,6 +421,29 @@ def threads_for_program() -> int:
     return max(1, min(CPUS, round(CPUS * cpu_limit() / 100)))
 
 
+class awake:
+    """Around hours of copying: the computer doesn't go to sleep by itself (the screen may still turn off).
+    Windows remembers it per thread, so it's used in the job's own thread."""
+
+    @staticmethod
+    def _tell(flags: int) -> None:
+        if sys.platform == "win32":
+            try:
+                import ctypes
+
+                ctypes.windll.kernel32.SetThreadExecutionState(ctypes.c_uint(flags))
+            except Exception:  # noqa: BLE001 - a copy without it is better than none
+                pass
+
+    def __enter__(self):
+        self._tell(0x80000001)  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+        return self
+
+    def __exit__(self, *exc):
+        self._tell(0x80000000)
+        return False
+
+
 # ------------------------------------------------------------------ one job
 class Stopped(Exception):
     """Raised inside a job's work when the family pressed Stop."""
@@ -428,7 +451,8 @@ class Stopped(Exception):
 
 class Job:
     def __init__(self, key: str, label: str, stop: threading.Event | None = None, threads: int = 1,
-                 unit: str = "items", busy=lambda: False, can_pause: bool = True):
+                 unit: str = "items", busy=lambda: False, can_pause: bool = True, light: bool = False):
+        self.light = light  # only moves bytes: hardly any processor or memory, so the limits on those don't slow it
         self.key, self.label, self.unit = key, label, unit
         self.stop = stop or threading.Event()
         self.threads = threads
@@ -503,14 +527,15 @@ class Job:
         """Between two pieces of work: honour pause, the processor limit and stop."""
         now = time.monotonic()
         worked = now - getattr(self._tl, "last", now)
-        share = share_for(self.threads)
+        share = 1.0 if self.light else share_for(self.threads)
         if share < 1.0 and worked > 0:
             nap = min(2.0, worked * (1 / share - 1))
             if nap > 0.0005:
                 self.stop.wait(nap)
         ok = self.wait_while_paused()
         if ok:
-            self.ease_memory()
+            if not self.light:
+                self.ease_memory()
             deadline = time.monotonic() + 5  # never stall a job for long, even if a request hangs
             while user_waiting() and not self.stop.is_set() and time.monotonic() < deadline:
                 self.stop.wait(0.05)

@@ -436,6 +436,7 @@ async function showPicker(fromRoute) {
     return h('div', { class: 'drive lib' + (last || home ? ' last' : '') },
       home ? homeBadge()
         : last ? h('div', {}, h('span', { class: 'badge ok' }, '✓ Opened last time')) : null,
+      d.library_info && d.library_info.cloned_from ? h('div', {}, h('span', { class: 'badge copy-badge' }, `A copy${d.library_info.cloned_at ? `, made ${fmtDate(d.library_info.cloned_at)}` : ''}`)) : null,
       h('div', { class: 'libname' }, libName),
       h('div', { class: 'small muted' }, `On ${d.label || 'drive'} (${d.letter})${d.library_on === 'computer' ? ' · tags kept on this computer' : ''}`),
       h('div', { class: 'row' }, h('button', { class: 'primary', onclick: (e) => openDrive(d, e.currentTarget) }, 'Open')));
