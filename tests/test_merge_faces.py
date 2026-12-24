@@ -1,6 +1,7 @@
 """Bring in names and tags: what one drive knows about its photos, added to another family member's drive."""
 import os
 import shutil
+from types import SimpleNamespace
 
 import pytest
 
@@ -116,16 +117,19 @@ def test_names_and_faces_arrive_and_stay(two):
     assert dad.conn().execute("SELECT COUNT(*) FROM faces WHERE person='Alex' AND person_source='user'").fetchone()[0]
 
 
-def test_nothing_on_the_other_drive_changes(two):
+def test_nothing_on_the_other_drive_changes(two, tmp_path):
     mia, dad = two
     mia.close()
-    from familyphotos.thumbcache import _store
-
-    _store(os.path.join(mia.lib_dir, "faces.sqlite")).close_thread()
-    before = files(mia.drive_root)
+    # The drive as it is when it's plugged in: a copy nothing here ever had open. Mia's own library was open in this
+    # process, and its last connections may close (and tidy up their files) at any later moment.
+    root = str(tmp_path / "plugged in")
+    shutil.copytree(mia.drive_root, root)
+    plugged = SimpleNamespace(drive_root=root, lib_dir=os.path.join(root, os.path.relpath(mia.lib_dir, mia.drive_root)))
+    before = files(root)
     photos = {p: v for p, v in files(dad.drive_root).items() if "_PhotoLibrary" not in p}
-    through_a_copy(mia, dad)
-    assert files(mia.drive_root) == before
+    _, job = through_a_copy(plugged, dad)
+    assert job.result["faces"] >= 2
+    assert files(root) == before
     assert {p: v for p, v in files(dad.drive_root).items() if "_PhotoLibrary" not in p} == photos
     assert not os.path.isdir(merge._work_dir()) or not os.listdir(merge._work_dir())  # no copy of the names stays on the computer
 
