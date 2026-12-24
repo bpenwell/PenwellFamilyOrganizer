@@ -50,28 +50,32 @@ const refreshPeople = (v) => keepScroll(async () => {
 
 // Open the photo a face is in. From a dialog, the photo opens on top of it (Esc or ✕ comes back to the dialog,
 // with everything you picked still picked), and the face is outlined.
-let viewerFaceFocus = null;
-async function openFacePhoto(pid, faceId) {
+// `faces` is the list of faces it was opened from, in the order on screen: next and previous go through their photos.
+async function openFacePhoto(pid, faceId, faces) {
   const d = await guard(() => api(`/api/photo/${pid}`));
   if (!d) return;
-  viewerFaceFocus = faceId || null;
   const overDialog = !!$('.modal-bg');
-  openViewerList([{ id: d.id, kind: d.kind, thumb: d.thumb, filename: d.filename, taken_at: d.taken_at, width: d.width, height: d.height }], 0);
+  const seen = new Map();
+  for (const f of faces || []) if (!seen.has(f.photo_id)) seen.set(f.photo_id, { id: f.photo_id, face_id: f.id, lookup: true });
+  const it = { id: d.id, face_id: faceId || null, kind: d.kind, thumb: d.thumb, filename: d.filename, taken_at: d.taken_at, width: d.width, height: d.height, view_turns: d.view_turns };
+  seen.set(d.id, it);
+  const list = [...seen.values()];
+  openViewerList(list, list.indexOf(it));
   const v = $('.viewer');
   if (v) v.classList.toggle('over', overDialog);
 }
 const openPhotoById = (pid) => openFacePhoto(pid);
 
 // A face on a group card: click marks it as not belonging (it stays visible, with a red ring).
-function faceTile(f, marked) {
+function faceTile(f, marked, list) {
   const tip = [faceDate(f), f.path, f.match != null ? `${pct(f.match)} alike` : null].filter(Boolean).join('\n');
   const el = h('button', { class: 'face' + (marked.has(f.id) ? ' off' : ''), title: tip + '\nClick to mark as not belonging. Double-click to open the photo.' },
     h('img', { src: `/face/${f.id}`, alt: '', loading: 'lazy' }));
   el.addEventListener('click', () => { if (marked.has(f.id)) marked.delete(f.id); else marked.add(f.id); el.classList.toggle('off', marked.has(f.id)); });
-  el.addEventListener('dblclick', () => openFacePhoto(f.photo_id, f.id));
+  el.addEventListener('dblclick', () => openFacePhoto(f.photo_id, f.id, list));
   return el;
 }
-function faceGrid(list, marked) { return h('div', { class: 'faces' }, list.map((f) => faceTile(f, marked))); }
+function faceGrid(list, marked) { return h('div', { class: 'faces' }, list.map((f) => faceTile(f, marked, list))); }
 
 // "These are <name>": name every face in the list except the marked ones; marked ones leave the group.
 async function nameFaces(ids, marked, name) {
@@ -128,7 +132,7 @@ function sorterBody(opts) {
     f.fit != null ? h('div', { class: 'small muted' }, `${pct(Math.max(0, f.fit))} like the rest of this list`) : null,
     f.tagged && f.tagged.length ? h('div', { class: 'small' }, `This photo is tagged ${f.tagged.join(', ')}`) : null,
     h('div', { class: 'small muted path' }, f.path),
-    h('button', { class: 'link', onclick: () => openFacePhoto(f.photo_id, f.id) }, 'Open the photo'),
+    h('button', { class: 'link', onclick: () => openFacePhoto(f.photo_id, f.id, list) }, 'Open the photo'),
     f.alike ? [' · ', h('button', { class: 'link', onclick: () => openAlike(f) }, `See all ${(f.alike + 1).toLocaleString()} look-alikes`)] : null);
   // the ×96 on a face: every unnamed face that looks like it, in a sorter of its own, to check and name them
   const openAlike = (f) => faceSorter(`Faces that look like this one (${(f.alike + 1).toLocaleString()})`,
@@ -174,7 +178,7 @@ function sorterBody(opts) {
       last = f.id; toggle(f);
       if (alikeBtn) alikeBtn.disabled = false;
     });
-    el.addEventListener('dblclick', () => openFacePhoto(f.photo_id, f.id));
+    el.addEventListener('dblclick', () => openFacePhoto(f.photo_id, f.id, list));
     el.addEventListener('mouseenter', () => preview(f));
     el.addEventListener('focus', () => preview(f));
     tiles.set(f.id, el);
@@ -980,7 +984,7 @@ function viewerFaces(it, d, info, media) {
     };
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
     input.addEventListener('change', save);
-    const el = h('div', { class: 'vface' + (viewerFaceFocus === f.id ? ' focus' : '') },
+    const el = h('div', { class: 'vface' + (it.face_id === f.id ? ' focus' : '') },
       h('img', { src: `/face/${f.id}`, alt: '' }),
       h('div', { class: 'vface-who' },
         h('div', {}, f.person ? h('b', {}, f.person) : h('span', { class: 'muted' }, f.unknown ? 'Don\'t know yet' : 'Not named'),
@@ -997,10 +1001,9 @@ function viewerFaces(it, d, info, media) {
   const sec = h('div', { class: 'viewer-faces' }, h('div', { class: 'small muted' }, `Faces (${list.length})`), list.map(row));
   const stories = info.querySelector('.vstories');
   if (stories) info.insertBefore(sec, stories); else add(info, sec);
-  const focus = list.find((f) => f.id === viewerFaceFocus);
+  const focus = list.find((f) => f.id === it.face_id);
   if (focus) {
     const outline = () => showBox(focus, true);
     if (media.complete) setTimeout(outline, 50); else media.addEventListener('load', outline, { once: true });
   }
-  viewerFaceFocus = null;
 }
