@@ -28,3 +28,9 @@
 .merge-offer { margin: 14px auto; padding: 14px 18px; max-width: 520px; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--panel); text-align: center; }
 .merge-offer[hidden] { display: none; }
 .merge-offer p { margin: 4px 0 10px; }
+.merge-differs-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 10px 0; }
+.merge-differ-list { display: grid; gap: 12px; margin: 14px 0; }
+.merge-differ { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 20px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.merge-differ-photo { padding: 0; border: 0; background: none; line-height: 0; }
+.merge-differ-photo img { width: 168px; height: 126px; object-fit: cover; border-radius: 6px; }
+.merge-differ-say { flex: 1; min-width: 240px; display: grid; gap: 10px; }

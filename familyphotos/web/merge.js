@@ -33,6 +33,7 @@ window.mergePanel = async function mergePanel(box) {
   if (!info) { couldntLoad(box, () => window.mergePanel(box)); return; }
   const reload = () => window.mergePanel(box);
   const later = (ms) => { MERGE.timer = setTimeout(() => { if (box.isConnected && MERGE.token === token) reload(); }, ms); };
+  if (MERGE.differs && !(info.job && MERGE_ACTIVE.includes(info.job.state))) { mergeDiffers(box, reload); return; }
   const { look, job } = info;
   if (job && MERGE_ACTIVE.includes(job.state)) { mergeProgress(box, job); later(700); return; }
   if (job) { mergeResult(box, job, info, reload); return; }
@@ -86,6 +87,7 @@ function mergePick(box, info, look, reload) {
       what(true, 'Photos too', 'Pick the folders to copy to this drive first. Then add the names to them.'))] : null,
     h('div', { class: 'row' }, go, h('button', { onclick: reload }, 'Look again')),
     info.busy ? h('p', { class: 'small warn' }, info.busy) : null,
+    mergeDiffersLine(info, reload),
     mergeUndoLine(info, reload));
 }
 
@@ -203,11 +205,50 @@ function mergeResult(box, job, info, reload) {
   const tally = [[r.people_named, 'person', 'people'], [r.faces, 'face', 'faces'], [r.tags, 'tag', 'tags'], [r.event_names, 'event name', 'event names'], [r.dates, 'fixed date', 'fixed dates'],
     [r.stories, 'story', 'stories'], [r.favorites, 'favorite', 'favorites'], [r.transcripts, 'video with its text', 'videos with their text']].filter(([n]) => n);
   put(box, mergeIntro(whole ? 4 : 2), h('div', { class: 'panel clone-done merge-done' },
-    h('div', { class: 'clone-done-head' }, h('span', { class: 'clone-check', 'aria-hidden': 'true' }, whole ? '✓' : '!'), h('b', {}, !whole ? 'Stopped. What was added so far is kept.' : none ? `You already have everything from ${job.from}` : `The names from ${job.from} are on your photos. No photos were copied`)),
+    h('div', { class: 'clone-done-head' }, h('span', { class: 'clone-check', 'aria-hidden': 'true' }, whole ? '✓' : '!'), h('b', {}, !whole ? 'Stopped. What was added so far is kept.' : none ? (info.differs ? `There's nothing new to add from ${job.from}` : `You already have everything from ${job.from}`) : `The names from ${job.from} are on your photos. No photos were copied`)),
     none ? null : h('div', { class: 'clone-tally' }, tally.map(([n, one, many]) => h('div', {}, h('b', {}, n.toLocaleString()), h('span', {}, n === 1 ? one : many)))),
-    r.kept ? h('p', { class: 'small' }, `In ${plural(r.kept, 'place')} you had set something else yourself. Yours stayed.`) : null,
+    r.kept && !info.differs ? h('p', { class: 'small' }, `In ${plural(r.kept, 'place')} you had set something else yourself. Yours stayed.`) : null,
+    mergeDiffersLine(info, reload),
     r.only_there ? h('p', { class: 'small muted' }, `${plural(r.only_there, 'photo')} on ${job.from} ${r.only_there === 1 ? 'isn\'t' : 'aren\'t'} here. Import ${r.only_there === 1 ? 'it' : 'them'} any time, then do this again: it only adds what's missing.`) : null,
     h('div', { class: 'row' }, whole ? h('button', { class: 'primary merge-see', onclick: () => leave(() => { S.sub = null; openTab('people'); }) }, 'See the people') : h('button', { class: 'primary', onclick: () => leave(reload) }, 'Carry on'),
       whole ? h('button', { onclick: () => leave(reload) }, 'Another drive') : null),
     mergeUndoLine(info, reload)));
+}
+
+// ---------------------------------------------------------------- where the two drives disagree
+function mergeDiffersLine(info, reload) {
+  if (!info.differs) return null;
+  return h('div', { class: 'merge-differs-line' }, h('span', {}, `In ${plural(info.differs, 'place')} the other drive says something else than you did. Yours stayed.`),
+    h('button', { class: 'merge-compare', onclick: () => { MERGE.differs = true; reload(); } }, 'Compare them'));
+}
+
+async function mergeDiffers(box, reload) {
+  const token = MERGE.token;
+  const back = () => { MERGE.differs = false; reload(); };
+  const r = await guard(() => api('/api/merge/differences'));
+  if (MERGE.token !== token) return;
+  if (!r) { couldntLoad(box, reload); return; }
+  const say = (e, v) => (e.kind === 'date' ? fmtDate(v) : v);
+  const settle = (ids, take) => {
+    ids.forEach((i) => { const el = box.querySelector(`.merge-differ[data-id="${i}"]`); if (el) el.remove(); });
+    if (box.querySelector('.merge-differ')) count(-ids.length);
+    else put(box.querySelector('.merge-differ-list'), h('p', { class: 'muted' }, 'Saving…'));
+    saveInTurn('Saving your choice', () => api('/api/merge/settle', { ids, take }), { key: 'merge-differs', run: () => { S.tagsCache = null; if (box.isConnected && MERGE.differs) return window.mergePanel(box); return null; } });
+  };
+  let total = r.total;
+  const head = h('p', { class: 'muted', role: 'status' });
+  const count = (by) => { total += by; head.textContent = total ? `${plural(total, 'place')} to compare. Yours stays unless you pick the other one.` : ''; };
+  count(0);
+  put(box, h('h2', {}, 'Where the two drives disagree'), head,
+    h('div', { class: 'merge-differ-list' }, r.items.length ? r.items.map((e) => h('div', { class: 'merge-differ', 'data-id': e.id, 'data-kind': e.kind },
+      h('button', { class: 'merge-differ-photo', 'aria-label': `See the whole photo ${e.filename}`, onclick: () => openViewerList(r.items.map((x) => ({ id: x.photo_id, thumb: x.thumb, kind: x.file_kind, filename: x.filename, taken_at: x.taken_at })), r.items.indexOf(e)) },
+        h('img', { src: thumbSrc(e.photo_id, e.thumb), alt: '' })),
+      e.face ? mergeFace(`/face/${e.face}`, e.mine) : null,
+      h('div', { class: 'merge-differ-say' }, h('b', {}, e.kind === 'face' ? 'Who is this?' : e.kind === 'date' ? 'When was this?' : 'Is this tag right?'),
+        h('div', { class: 'row' },
+          h('button', { class: 'merge-mine', onclick: () => settle([e.id], false) }, `Keep “${say(e, e.mine)}”`),
+          h('button', { class: 'merge-theirs', onclick: () => settle([e.id], true) }, `Use “${say(e, e.theirs)}” from ${e.from}`)))))
+      : h('p', {}, '✓ Nothing left to compare.')),
+    h('div', { class: 'row merge-actions' }, h('button', { class: r.items.length ? '' : 'primary', onclick: back }, r.items.length ? 'Back' : 'Done'),
+      r.items.length > 1 ? h('button', { class: 'merge-keep-all', onclick: () => settle(r.items.map((e) => e.id), false) }, r.total > r.items.length ? `Keep mine for these ${r.items.length}` : 'Keep mine for all') : null));
 }
