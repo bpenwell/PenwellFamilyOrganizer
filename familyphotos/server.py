@@ -228,16 +228,18 @@ def _open_library(d: dict) -> dict:
             pass
         if STATE.warmer:
             STATE.warmer.stop.set()
-        STATE.warmer = thumbcache.Warmer(STATE.lib).start()
+        # One after the other: they all read the same drive, and a hard disk that has to jump between them is slower at
+        # everything. The small pictures come first: the page shows them, and the look-alike check reads them.
+        STATE.warmer = thumbcache.Warmer(STATE.lib, busy=STATE.scanning).start()
         if STATE.posters:
             STATE.posters.stop.set()
         STATE.posters = posters.Posters(STATE.lib, busy=STATE.scanning).start()
         if STATE.looks:
             STATE.looks.stop.set()
-        STATE.looks = dupes.LookHasher(STATE.lib, busy=STATE.scanning).start()
+        STATE.looks = dupes.LookHasher(STATE.lib, busy=_after("warmer")).start()
         if STATE.sharp:
             STATE.sharp.stop.set()
-        STATE.sharp = blur.Scorer(STATE.lib, busy=STATE.scanning).start()
+        STATE.sharp = blur.Scorer(STATE.lib, busy=_after("warmer", "looks")).start()
         _start_bestshot(STATE.lib)
         _start_keeper(STATE.lib)
         if STATE.transcribe:
@@ -532,20 +534,27 @@ def label_folder(body: dict) -> dict:
     return out
 
 
-def _finding_faces() -> bool:
-    """Faces are being found right now (not paused): what rates them waits for them."""
-    job = STATE.faces
-    return bool(job and job.active and not job.ctl.paused)
+def _after(*names: str):
+    """For a job's `busy`: true while a scan or one of these jobs is at work (one that was paused isn't waited for)."""
+    def busy() -> bool:
+        if STATE.scanning():
+            return True
+        for name in names:
+            job = getattr(STATE, name)
+            going = job is not None and (job.active if name == "faces" else job.thread.is_alive())
+            if going and not job.ctl.paused:
+                return True
+        return False
+
+    return busy
 
 
 def _start_bestshot(lib: Library) -> None:
     """Rate the faces in look-alike sets (best shot) once the scan and the look check are out of the way."""
     if STATE.bestshot and STATE.bestshot.state in ("starting", "working"):
         return
-    looks, sharp = STATE.looks, STATE.sharp
     STATE.bestshot_at = time.time()
-    STATE.bestshot = bestshot.Rater(lib, busy=lambda: STATE.scanning() or any(
-        getattr(j, "state", None) in ("starting", "working") for j in (looks, sharp)) or _finding_faces(), groups=duplicate_sets).start()
+    STATE.bestshot = bestshot.Rater(lib, busy=_after("looks", "sharp", "faces"), groups=duplicate_sets).start()
 
 
 def drives_skip():
@@ -1583,6 +1592,10 @@ def update_event(body: dict) -> dict:
 # --------------------------------------------------------------------------- HTTP
 
 
+# what the family is looking at right now (jobs.viewing)
+LOOKING_AT = re.compile(r"/(thumb|media|face)/|/api/(photo/|photos$|similar/)")
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "FamilyPhotos/" + __version__
     protocol_version = "HTTP/1.1"
@@ -1637,6 +1650,7 @@ class Handler(BaseHTTPRequestHandler):
         self._dispatch("POST")
 
     def _dispatch(self, method: str):
+        looking = None
         try:
             if not self._host_ok():
                 raise ApiError(403, "Forbidden host.")
@@ -1683,6 +1697,8 @@ class Handler(BaseHTTPRequestHandler):
                             eid = diag.record(f"Saving ({path})", e2)
                             return self._json({"error": "This wasn't saved, because your library was busy. "
                                                         + diag.explain_lock(), "error_id": eid}, 503)
+            if LOOKING_AT.match(path):  # a photo on its way to the screen: background work waits for it
+                looking = self._looking = jobs.viewing().__enter__()
             if path.startswith("/api/"):
                 return self._get_api(path, params)
             if path.startswith("/thumb/"):
@@ -1721,6 +1737,8 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             # each request runs on its own short-lived thread: close its database handles now
             # instead of leaving them for the garbage collector
+            if looking:
+                looking.over()
             lib = STATE.lib
             if lib is not None:
                 lib.close()
@@ -1816,7 +1834,7 @@ class Handler(BaseHTTPRequestHandler):
 
             pid = int(path.rsplit("/", 1)[1])
             n = max(1, min(20, int((params.get("n") or ["10"])[0])))
-            return self._json({"items": similar.similar(lib, pid, n, _catalog_generation(lib))})
+            return self._json({"items": similar.similar(lib, pid, n, _looks_generation(lib))})
         if path == "/api/delete":
             return self._json(STATE.deleting.status() if STATE.deleting else {"state": "none"})
         if path == "/api/phones":
@@ -2515,6 +2533,8 @@ class Handler(BaseHTTPRequestHandler):
         r = lib.conn().execute("SELECT path, ext, kind, view_turns FROM photos WHERE id=?", (pid,)).fetchone()
         if not r:
             raise ApiError(404, "Not found.")
+        if r["kind"] != "photo":  # a video is read for as long as it plays: background work goes on meanwhile
+            self._looking.over()
         p = lib.abs_path(r["path"])
         if not os.path.isfile(p):
             raise ApiError(404, "The file isn't on this drive any more.")
@@ -2672,6 +2692,20 @@ def _catalog_generation(lib: Library) -> tuple:
         except OSError:
             pass
     return tuple(out)
+
+
+_looks_gen: list = [None, None, 0.0]
+
+
+def _looks_generation(lib: Library) -> tuple:
+    """For the Similar photos index, which reads every photo's fingerprint: while background jobs save every few
+    seconds, the last index is used for a few minutes instead of being made again for each photo that is opened."""
+    who = (lib.db_path, USER_CHANGES[0])
+    if _looks_gen[0] == who and time.monotonic() - _looks_gen[2] < 180 and _busy_writing():
+        return _looks_gen[1]
+    gen = _catalog_generation(lib)
+    _looks_gen[:] = [who, gen, time.monotonic()]
+    return gen
 
 
 class _bump_after:
@@ -3059,6 +3093,8 @@ def make_server(port: int = 0) -> ThreadingHTTPServer:
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     srv.daemon_threads = True
     SERVER = srv
+    # threads take turns every 1 ms instead of 5: a photo needs a few dozen turns while long sums go on in the background
+    sys.setswitchinterval(0.001)
     if not os.environ.get("FAMILYPHOTOS_NO_AUTOIMPORT"):
         threading.Thread(target=_auto_import_loop, daemon=True).start()
     return srv

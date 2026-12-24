@@ -379,6 +379,8 @@ class _Looks:
                 self.has[k] = True
             self.at[r["id"]] = k
             k += 1
+            if k % 500 == 0:
+                jobs.breathe()
         for name in ("ids", "shape", "colour", "wide", "time", "look", "has"):
             setattr(self, name, getattr(self, name)[:k])
         return self
@@ -679,6 +681,7 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
         if group_key(ids) in kept_all:
             hidden += 1
             continue
+        jobs.breathe()
         members = [by_id[i] for i in sorted(ids, key=score, reverse=True)]
         members.sort(key=lambda m: m["id"] != keep)
         dates = {(m["taken_at"] or "")[:10] for m in members}

@@ -129,9 +129,11 @@ def views(port: int, n: int, shot: str | None, settle: float, go) -> list[dict]:
                 if (!(T.full && T.details) && performance.now() < end) requestAnimationFrame(look); else T.over = true;
               };
               openViewer(i); requestAnimationFrame(look); }""", i * 4)
-            if shot and i == 1:
+            if shot:  # the last photo that wasn't sharp after a second, or else the last photo
                 time.sleep(1.0)
-                pg.screenshot(path=shot)
+                if i == n - 1 or not pg.evaluate("T.full"):
+                    pg.screenshot(path=shot, type="jpeg", quality=80)
+                    shot = shot if pg.evaluate("T.full") else None
             pg.wait_for_function("T.over", timeout=70000)
             out.append(pg.evaluate("T"))
             pg.evaluate("closeViewer()")
@@ -147,7 +149,7 @@ def main() -> None:
     ap.add_argument("--keep", help="build into / reuse this folder")
     ap.add_argument("--job", default="bestshot", choices=["bestshot", "dupes", "none"])
     ap.add_argument("--settle", type=float, default=3.0, help="seconds the check has been going before the first photo opens")
-    ap.add_argument("--shot", help="save a picture of the second photo one second after it was opened")
+    ap.add_argument("--shot", help="save a picture of a photo that is still blurry a second after it was opened (or of the last one)")
     ap.add_argument("--serve", help=argparse.SUPPRESS)
     a = ap.parse_args()
     if a.serve:

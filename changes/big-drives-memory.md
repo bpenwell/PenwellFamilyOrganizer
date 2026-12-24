@@ -1,7 +1,9 @@
 patch
 
-Hand-Down Drive uses much less memory on very big drives. Checking for duplicates kept an old copy of its list every time something was saved, so the app could grow to several gigabytes; now it keeps one. The best-shot check for look-alikes no longer stalls at 1% when the computer's memory is nearly full. The time left now counts the waiting too, so it goes up when things are slow instead of standing still.
+Photos open quickly on very big drives, also while the app is still working through them. Background work now rests while a photo is on its way to the screen; before, a photo could stay blurry for half a minute. Hand-Down Drive also uses much less memory: it kept an old copy of its duplicates list every time something was saved, and could grow to several gigabytes. The time left counts all the waiting now, so it no longer stands still at 1%.
 
+- The photo you opened and its details load first, and the photos around it after that.
+- A photo that takes a while says "Loading the sharp photo…", and one that didn't come is asked for again by itself.
 - Finding duplicates and look-alikes is about four times as fast on a drive with 140,000 photos.
 - The look-alike, blur and best-shot checks work on several photos at once. For the fastest setting, press Details in the bottom bar and pick Fast.
-- The best-shot check keeps to the processor limit you picked, which leaves room for the page.
+- The checks of a drive run one after the other, so a hard disk isn't pulled in every direction.

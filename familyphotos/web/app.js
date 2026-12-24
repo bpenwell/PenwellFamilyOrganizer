@@ -1977,7 +1977,7 @@ async function prefetchNeighbours(settled) {
   dropPictures([...viewerPrefetch].filter(([src]) => !want.includes(src)).map(([, im]) => im));
   viewerPrefetch = new Map(want.map((src) => {
     let im = viewerPrefetch.get(src);
-    if (!im) { im = new Image(); im.src = src; }
+    if (!im) { im = new Image(); im.fetchPriority = 'low'; im.src = src; }
     return [src, im];
   }));
   if (list === S.items && list.length < S.total && at > list.length - 40) { await loadPhotos(false); viewerFrame(); }
@@ -2060,14 +2060,31 @@ async function renderViewer(quick) {
       media.addEventListener('load', () => { media.style.background = ''; }, { once: true });
     }
   }
-  const showFull = () => {
-    const full = new Image();
-    full.src = mediaSrc(it.id, it.thumb);
-    viewerFull = full;
-    const swap = () => { media.src = full.src; };
-    full.onerror = () => { if (!it.thumb || !media.naturalWidth) cantShow('This photo can\'t be shown. The file may be damaged, or the drive isn\'t connected.'); };
-    (full.decode ? full.decode() : Promise.reject()).then(swap, () => { if (viewerFull !== full) return; full.onload = swap; if (full.complete && full.naturalWidth) swap(); });
-  };
+  // The sharp photo. When it takes a while (a busy drive) the stage says so, and when it doesn't come it is asked for
+  // again a few times: a photo never just stays blurry. Resolves once it shows, or once there's nothing more to wait for.
+  const showFull = () => new Promise((done) => {
+    const note = h('div', { class: 'vsharp', role: 'status' });
+    const slow = setTimeout(() => { if (still() && media.isConnected && media.naturalWidth) { put(note, 'Loading the sharp photo…'); v._stage.append(note); } }, 900);
+    const over = () => { clearTimeout(slow); note.remove(); done(); };
+    const ask = (tries) => {
+      const full = new Image();
+      full.fetchPriority = 'high';
+      viewerFull = full;
+      let shown = false;
+      const swap = () => { if (shown) return; shown = true; media.src = full.src; over(); };
+      full.onload = () => (full.decode ? full.decode() : Promise.resolve()).then(swap, swap);
+      full.onerror = () => {
+        if (!still() || !media.isConnected || viewerFull !== full) return over();
+        if (!it.thumb || (tries >= 3 && !media.naturalWidth)) { cantShow('This photo can\'t be shown. The file may be damaged, or the drive isn\'t connected.'); return over(); }
+        if (tries < 3) { setTimeout(() => { if (still() && media.isConnected && viewerFull === full) ask(tries + 1); else over(); }, 500 * 3 ** tries); return; }
+        over();
+        put(note, 'This is the small copy. The full photo couldn\'t be loaded. ', h('button', { class: 'link', onclick: () => { note.remove(); showFull(); } }, 'Try again'));
+        v._stage.append(note);
+      };
+      full.src = mediaSrc(it.id, it.thumb);
+    };
+    ask(0);
+  });
   dropPictures([viewerFull]);
   viewerFull = null;
   const closeX = () => h('button', { class: 'vclose', onclick: closeViewer, 'aria-label': 'Close', title: 'Close (Esc)' }, '✕');
@@ -2083,9 +2100,15 @@ async function renderViewer(quick) {
     await new Promise((r) => setTimeout(r, 160));
     if (!still() || !media.isConnected) return;
   }
-  if (it.kind === 'photo') showFull();
-  prefetchNeighbours(true);
-  const d = await guard(() => api(`/api/photo/${it.id}`));
+  // this photo first: its details, then the sharp photo, and only then the ones around it (the browser asks for six
+  // things at a time, so on a busy drive the neighbours used to stand in the way of the photo on screen)
+  const asked = guard(() => api(`/api/photo/${it.id}`));
+  const sharp = it.kind === 'photo' ? showFull() : Promise.resolve();
+  let settled = false;
+  const small = () => { if (!settled && still() && media.isConnected) prefetchNeighbours(false); };
+  if (it.kind !== 'photo' || media.complete) small(); else media.addEventListener('load', small, { once: true });
+  sharp.then(() => { settled = true; if (still() && v._stage === stage) prefetchNeighbours(true); });
+  const d = await asked;
   if (!still() || !info.isConnected) return;
   if (!d) {  // the drive is unplugged, or the photo is gone: don't stay on "Loading…"
     put(info, h('div', { class: 'vhead' }, h('div', {}, 'The details couldn\'t be loaded.'), closeX()),

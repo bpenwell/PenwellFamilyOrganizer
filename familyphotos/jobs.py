@@ -101,9 +101,49 @@ def user_waiting() -> bool:
     return _user_actions > 0
 
 
+# Opening a photo comes before all background work: while one is on its way to the screen, and for a moment after
+# (the next one usually follows), jobs rest at their next checkpoint and long sums at their next `breathe`.
+LOOK_QUIET = 0.3   # seconds after the last picture before background work goes on
+LOOK_LONGEST = 2.0 # ...but it rests at most this long at a time, so it still gets there while somebody browses for hours
+# what somebody started by hand and is waiting for doesn't stop for pictures
+HANDS_ON = {"phone_import", "phone_wifi", "delete", "vault", "reorganize", "clone"}
+_looking = 0
+_looked_at = -1e9
+
+
+class viewing:
+    """Around sending something the family is looking at (a photo, its preview or its details). `over()` ends it early,
+    for a video that plays for an hour."""
+
+    def __enter__(self):
+        global _looking
+        self.on = True
+        with _user_lock:
+            _looking += 1
+        return self
+
+    def over(self) -> None:
+        global _looking, _looked_at
+        with _user_lock:
+            if self.on:
+                self.on = False
+                _looking -= 1
+                _looked_at = time.monotonic()
+
+    def __exit__(self, *exc):
+        self.over()
+        return False
+
+
+def family_looking() -> bool:
+    return _looking > 0 or time.monotonic() - _looked_at < LOOK_QUIET
+
+
 def breathe() -> None:
-    """Called often inside long sums that hold the processor (finding duplicates): lets the other threads in."""
-    time.sleep(0)
+    """Called often inside long sums that hold the processor (finding duplicates): lets a photo that is being opened by."""
+    deadline = time.monotonic() + LOOK_LONGEST
+    while family_looking() and time.monotonic() < deadline:
+        time.sleep(0.02)
 
 
 # ------------------------------------------------------------------ memory
@@ -579,6 +619,9 @@ class Job:
             deadline = time.monotonic() + 5  # never stall a job for long, even if a request hangs
             while user_waiting() and not self.stop.is_set() and time.monotonic() < deadline:
                 self.stop.wait(0.05)
+            deadline = time.monotonic() + LOOK_LONGEST
+            while self.key not in HANDS_ON and family_looking() and not self.stop.is_set() and time.monotonic() < deadline:
+                self.stop.wait(0.02)
         self._tl.last = time.monotonic()
         return ok
 
