@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 
-from . import lineage, phones
+from . import lineage, metadata, phones
 from .catalog import Library, now
 
 _MONTH = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
@@ -33,6 +33,8 @@ def clean(name: str) -> str | None:
     """What a folder's name says, without a date in front; None when it says nothing about the photos."""
     s = _DATE.sub("", name.strip()).strip(" -_,.")
     s = re.sub(r"\s+", " ", s.replace("_", " ")).strip()
+    if metadata.WRAPPER.search(name):
+        return None  # "2020-3-9 PC Data" names a copied computer, not anything in its photos
     if len(s) < 2 or _ONLY_DATE.match(s) or _PLAIN.match(s) or _CAMERA.match(s) or not re.search(r"[^\W\d_]", s):
         return None
     return s[:80]

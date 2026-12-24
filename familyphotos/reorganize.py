@@ -9,7 +9,8 @@ and `folder`; `months` (MONTH_STYLES: "name" 2009/July, "number" 2009/07, "legac
 options saved before month styles existed come back as, so new photos join the old folders); `decades` (1990s/1994/...);
 `undated` ("folder": Date unknown/<old folder>, "stay": left where they are); `videos` ("together": photos and
 videos share folders, and "Lake trip videos" or "Videos" in an old folder name is merged with "Lake trip";
-"separate": a Videos folder of their own); `names` ("keep", or "date" to start file names with the date).
+"separate": a Videos folder of their own); `names` ("keep", or "date" to start file names with the date); `work` ("stay": photos in a folder that also holds documents, a web
+page or a program belong to it and stay with it; "move": sort those too); `keep` and `loose`: folders never touched, see `never_move`.
 
 Photos from Import from phone are sorted by themselves right after the import, with the options picked here (filing.py):
 the same plan, moves and undo, without the preview.
@@ -30,6 +31,8 @@ Safety:
   library folder stay where they are.
 * Sidecar files that belong to a photo (IMG_1.xmp, IMG_1.jpg.xmp, IMG_1.aae, MVI_1.thm, a RAW file shot with
   the JPEG) move with it.
+* Before the first move, every file on the drive is listed in `plans/before-<run>.jsonl.gz`, and after the last one each is
+  looked for again, documents too (safety.py). The undo lines are on the drive before the move they describe.
 * The catalog row keeps its id, so tags, faces, people, events and duplicates stay linked; stories (keyed by
   path) follow the new path. Folders left empty by the move are removed (the undo makes them again).
 * Libraries that keep their catalog on this computer never write to the drive, so they can't reorganize.
@@ -42,7 +45,7 @@ import re
 import threading
 from datetime import datetime
 
-from . import diag, jobs, livephotos, metadata
+from . import diag, jobs, livephotos, metadata, safety
 from .catalog import Library, now
 
 PLAN_PREFIX = "reorganize-"
@@ -92,7 +95,8 @@ GUESSED_DATES = {"folder", "suspect", "file"}
 # files shot alongside a JPEG (Hand-Down Drive doesn't list RAW files, so they would be left behind), and an iPhone Live
 # Photo's clip (IMG_1.MOV beside IMG_1.HEIC; livephotos.py keeps it out of the catalog, while a real video of the
 # same name is in the catalog and so never taken for a sidecar)
-SIDECAR_EXTS = (".xmp", ".aae", ".thm", ".cr2", ".cr3", ".nef", ".arw", ".dng", ".orf", ".rw2", ".raf", ".mov", ".mp4")
+SIDECAR_EXTS = (".xmp", ".aae", ".thm", ".cr2", ".cr3", ".nef", ".arw", ".dng", ".orf", ".rw2", ".raf", ".nrw", ".crw", ".sr2", ".srw", ".pef",
+                ".mov", ".mp4")
 _BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
 _SKIP_TOP = {"system volume information", "$recycle.bin", "recycler", "found.000"}
@@ -213,7 +217,26 @@ def _folder_leaf(folder: str, together: bool) -> str:
 # ------------------------------------------------------------------ options
 def default_options() -> dict:
     return {"layout": "year_month", "dest": DEFAULT_DEST, "scope": "all", "folder": "",
-            "videos": "together", "names": "keep", "months": "name", "decades": False, "undated": "folder"}
+            "videos": "together", "names": "keep", "months": "name", "decades": False, "undated": "folder",
+            "work": "stay", "keep": [], "loose": []}
+
+
+ARCHIVE_DOCS = 100  # a top folder with this many documents is somebody's filing system, not a photo folder
+
+
+def never_move(lib: Library, o: dict | None = None) -> list[str]:
+    """Folders nothing is ever moved out of: the ones the family picked (`keep`), and top folders full of documents until
+    somebody says otherwise (`loose`). Kept to by every sort, also the ones that run by themselves."""
+    o = o if o is not None else (saved_options(lib) or {})
+    loose = {str(f).lower() for f in o.get("loose") or []}
+    own = {str(o.get("dest") or DEFAULT_DEST).lower(), (_lib_rel(lib) or "").lower()}
+    n: dict[str, list] = {}
+    for (folder,) in lib.conn().execute("SELECT folder FROM photos WHERE kind='document' AND status NOT IN ('missing','archived') AND folder!=''"):
+        top = folder.split("/")[0]
+        n.setdefault(top.lower(), [top, 0])[1] += 1
+    auto = [top for low, (top, k) in n.items() if k >= ARCHIVE_DOCS and low not in loose and low not in own]
+    keep = [str(f).strip("/") for f in o.get("keep") or [] if str(f).strip("/")]
+    return sorted({f.lower(): f for f in auto + keep}.values(), key=str.lower)
 
 
 def check_options(lib: Library, opts: dict | None) -> dict:
@@ -230,6 +253,10 @@ def check_options(lib: Library, opts: dict | None) -> dict:
         o["months"] = "name"
     if o["undated"] not in UNDATED:
         o["undated"] = "folder"
+    if o["work"] not in ("stay", "move"):
+        o["work"] = "stay"
+    for k in ("keep", "loose"):
+        o[k] = ["/".join(p for p in re.split(r"[\\/]+", str(f)) if p.strip()) for f in (o[k] if isinstance(o[k], list) else [])][:500]
     o["decades"] = o["decades"] is True or str(o["decades"]).lower() in ("1", "true", "yes", "on")
     o["dest"] = clean_dest(lib, o["dest"])
     o["folder"] = "/".join(p for p in re.split(r"[\\/]+", str(o.get("folder") or "")) if p.strip())
@@ -294,9 +321,11 @@ class _Facts:
         self.places: dict[int, list[str]] = {}
         self.events: dict[int, dict] = {}
         self.orig_folder: dict[int, str] = {}
+        self.sorted_to: dict[int, str] = {}  # where the app's own last sort put each photo
         self.undated_name: dict[int, tuple[str, str]] = {}  # photos this put a date in front of: (that name, before)
         try:
             for r in c.execute("SELECT photo_id, from_path, to_path FROM file_changes WHERE reason='reorganize' ORDER BY id"):
+                self.sorted_to[r[0]] = r[2]
                 was, now_ = _split(r[1])[1], _split(r[2])[1]
                 if _OUR_DATE.match(now_) and not _OUR_DATE.match(was):
                     self.undated_name[r[0]] = (now_, was)
@@ -429,6 +458,7 @@ class _Disk:
     def __init__(self, lib: Library):
         self.lib = lib
         self._seen: dict[str, dict[str, str]] = {}
+        self._shut: set[str] = set()
 
     def names(self, folder_rel: str) -> dict[str, str]:
         k = folder_rel.lower()
@@ -436,9 +466,17 @@ class _Disk:
             try:
                 self._seen[k] = {n.lower(): n for n in os.listdir(self.lib.abs_path(folder_rel) if folder_rel
                                                                     else self.lib.drive_root)}
+            except FileNotFoundError:
+                self._seen[k] = {}
             except OSError:
                 self._seen[k] = {}
+                self._shut.add(k)
         return self._seen[k]
+
+    def shut(self, folder_rel: str) -> bool:
+        """The folder is there, but it won't open."""
+        self.names(folder_rel)
+        return folder_rel.lower() in self._shut
 
     def exists(self, rel: str) -> bool:
         folder, name = _split(rel)
@@ -504,6 +542,11 @@ def plan(lib: Library, options: dict | None = None, write: bool = True, ids: set
     taken: set[str] = set()       # lower-cased paths claimed by this plan (photos and sidecars)
     sidecar_src: set[str] = set()  # sidecars already given to a photo
     moves, skipped, unchanged, renamed, sidecar_n, size, left_undated = [], [], 0, 0, 0, 0, 0
+    work = safety.WorkFolders(lambda folder: None if disk.shut(folder) else disk.names(folder).values())
+    left_work: dict[str, int] = {}
+    kept, left_kept = never_move(lib, o), 0
+    # where an earlier sort put them: a document dropped in there later doesn't pin the photos down
+    ours = facts.sorted_to
     root_len = len(os.path.abspath(lib.drive_root).rstrip("\\/")) + 1
 
     def free(rel: str, me: int) -> bool:
@@ -518,6 +561,14 @@ def plan(lib: Library, options: dict | None = None, write: bool = True, ids: set
     for r in rows:
         if o["undated"] == "stay" and not _when(r, facts):
             left_undated += 1  # no sure date: left where it is
+            taken.add(r["path"].lower())
+            continue
+        if kept and safety.under(r["path"], kept):
+            left_kept += 1
+            taken.add(r["path"].lower())
+            continue
+        if r["path"] != ours.get(r["id"]) and (safety.in_set(r["folder"] or "") or (o["work"] == "stay" and work.belongs(r["folder"] or ""))):
+            left_work[r["folder"]] = left_work.get(r["folder"], 0) + 1  # part of somebody's work: left with it
             taken.add(r["path"].lower())
             continue
         sub = target_folder(r, o, facts)
@@ -562,7 +613,10 @@ def plan(lib: Library, options: dict | None = None, write: bool = True, ids: set
     run = datetime.now().strftime("%Y%m%d-%H%M%S-%f")[:-3]
     out = {"run": run, "made": now(), "kind": "reorganize", "options": o, "considered": len(rows),
            "moves": moves, "unchanged": unchanged, "skipped": skipped, "renamed": renamed,
-           "sidecars": sidecar_n, "bytes": size, "left_undated": left_undated, "auto": ids is not None, "quiet": quiet}
+           "sidecars": sidecar_n, "bytes": size, "left_undated": left_undated,
+           "kept": kept, "left_kept": left_kept,
+           "left_work": sum(left_work.values()), "work_folders": sorted(left_work, key=lambda f: (-left_work[f], f))[:200],
+           "auto": ids is not None, "quiet": quiet}
     if write and (moves or ids is None):
         d = os.path.join(lib.lib_dir, "plans")
         os.makedirs(d, exist_ok=True)
@@ -640,7 +694,9 @@ def summary(p: dict, limit: int = 300) -> dict:
     return {"run": p["run"], "made": p["made"], "options": p["options"], "considered": p["considered"],
             "count": len(p["moves"]), "unchanged": p["unchanged"], "skipped": p["skipped"][:50],
             "skipped_count": len(p["skipped"]), "renamed": p["renamed"], "sidecars": p["sidecars"],
-            "left_undated": p.get("left_undated", 0),
+            "left_undated": p.get("left_undated", 0), "left_work": p.get("left_work", 0),
+            "kept": p.get("kept", []), "left_kept": p.get("left_kept", 0),
+            "work_folders": p.get("work_folders", [])[:20],
             "bytes": p["bytes"], "folders": len(folders), "tree": tree_list,
             "moves": [{k: m[k] for k in ("id", "from", "to", "kind", "thumb", "taken_at")} for m in p["moves"][:limit]]}
 
@@ -670,24 +726,34 @@ def _save_plan(lib: Library, p: dict) -> None:
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(p, f, indent=0)
+        safety.to_disk(f)
     os.replace(tmp, path)
 
 
 def _undo_lines(lib: Library, run: str) -> list[dict]:
-    path = os.path.join(_plans_dir(lib), f"{UNDO_PREFIX}{run}.jsonl")
-    out = []
+    """The moves of a run, without the line at the top that says where the run sorted to."""
+    return [x for x in _journal(lib, run) if x.get("id")]
+
+
+def _journal(lib: Library, run: str) -> list[dict]:
+    return safety.read_journal(os.path.join(_plans_dir(lib), f"{UNDO_PREFIX}{_check_run(run)}.jsonl"))
+
+
+def _plan_of_run(lib: Library, run: str) -> dict:
+    """The plan of a run that moved files. When that file is lost or damaged, the undo file knows enough to go back."""
     try:
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if line:
-                    try:
-                        out.append(json.loads(line))
-                    except ValueError:
-                        continue  # a line cut short by a power cut
-    except OSError:
+        p = load_plan(lib, run)
+        if isinstance(p, dict) and isinstance(p.get("options"), dict):
+            return p
+    except CantReorganize:
         pass
-    return out
+    lines = _journal(lib, run)
+    if not any(x.get("id") for x in lines):
+        raise CantReorganize("Nothing was moved that time, so there's nothing to put back.")
+    head = next((x for x in lines if x.get("run")), {})
+    return {"run": run, "made": head.get("made"), "applied": head.get("made"), "moves": [], "auto": head.get("auto", False),
+            "quiet": head.get("quiet", False),
+            "options": {**default_options(), **{k: head[k] for k in ("layout", "dest") if head.get(k)}}}
 
 
 def runs(lib: Library) -> list[dict]:
@@ -701,12 +767,12 @@ def runs(lib: Library) -> list[dict]:
             continue
         run = n[len(UNDO_PREFIX):-6]
         try:
-            p = load_plan(lib, run)
+            p = _plan_of_run(lib, run)
         except CantReorganize:
             continue
         if p.get("quiet"):
             continue
-        moved = sum(1 for x in _undo_lines(lib, run) if x.get("id"))
+        moved = len(_undo_lines(lib, run))
         out.append({"run": run, "made": p.get("applied") or p.get("made"), "moved": moved,
                     "layout": LAYOUTS.get(p["options"]["layout"], {}).get("title", ""), "dest": p["options"]["dest"],
                     "undone": p.get("undone"), "result": p.get("result")})
@@ -750,7 +816,10 @@ def _move(lib: Library, src: str, dst: str) -> None:
         raise FileExistsError("Another file already has that name.")
     with GATE:
         os.makedirs(os.path.dirname(d), exist_ok=True)
-        os.rename(s, d)
+        if os.path.normcase(os.path.abspath(s)) == os.path.normcase(os.path.abspath(d)):
+            os.rename(s, d)  # only upper and lower case differ: the same file
+        else:
+            safety.move_new(s, d)
 
 
 def _catalog_paths(c) -> dict[str, int]:
@@ -785,7 +854,7 @@ class Reorganizer:
         self.lib = Library(lib.drive_root, lib.lib_dir)
         self.run_id = _check_run(run)
         self.undo = undo
-        self.plan = load_plan(lib, run)
+        self.plan = _plan_of_run(lib, run) if undo else load_plan(lib, run)
         if undo:
             if self.plan.get("undone"):
                 raise CantReorganize("That was already undone.")
@@ -802,7 +871,8 @@ class Reorganizer:
                             else "Sorting the new photos into your folders" if self.plan.get("auto") else "Sorting into folders",
                             stop=self.stop, unit="files")
         self.ctl.total = len(self.items)
-        self.result = {"run": self.run_id, "undo": undo, "moved": 0, "errors": [], "changed": 0}
+        self.result = {"run": self.run_id, "undo": undo, "moved": 0, "errors": [], "changed": 0,
+                       "checked": 0, "lost": []}
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def _undo_path(self) -> str:
@@ -839,9 +909,9 @@ class Reorganizer:
         finally:
             res = {"moved": self.result["moved"], "errors": len(self.result["errors"]), "state": state, "at": now()}
             try:
-                p = load_plan(self.lib, self.run_id)
+                p = _plan_of_run(self.lib, self.run_id)
                 if self.undo:
-                    if state == "done":
+                    if state == "done" and not self.result["errors"]:  # with some left, it can be tried again
                         p["undone"] = now()
                     p["undo_result"] = res
                 else:
@@ -859,6 +929,12 @@ class Reorganizer:
 
         lib, c = self.lib, self.lib.conn()
         p = load_plan(lib, self.run_id)
+        census = None if p.get("auto") else self._census_path()
+        if census:  # every file on the drive, listed before the first one moves
+            self.ctl.progress(0, detail="Making a list of everything on the drive")
+            if safety.take_census(lib.drive_root, lib.lib_dir, census, self.ctl.checkpoint) is None:
+                return  # stopped: nothing has moved, and the preview can still be used
+            safety.prune_censuses(_plans_dir(lib))
         p["applied"] = now()
         _save_plan(lib, p)
         if not p.get("auto"):  # sorting an import follows what the family picked, and never changes it
@@ -867,7 +943,9 @@ class Reorganizer:
             save_options(lib, opts)
         stop_at = {"", p["options"]["dest"].lower()}
         paths = _catalog_paths(c)
-        with open(self._undo_path(), "a", encoding="utf-8") as undo:
+        with safety.Journal(self._undo_path()) as undo:
+            undo.write({"run": self.run_id, "made": p["applied"], "layout": p["options"]["layout"], "dest": p["options"]["dest"],
+                        "auto": bool(p.get("auto")), "quiet": bool(p.get("quiet"))})
             for i, m in enumerate(self.items):
                 if not self.ctl.checkpoint():
                     break
@@ -885,8 +963,8 @@ class Reorganizer:
                         for s, _d in m.get("sidecars") or [] if os.path.isfile(lib.abs_path(s))]
                 cars = [[s, d] for s, d in cars if not os.path.lexists(lib.abs_path(d))]
                 # the undo line goes down first: if the power goes mid-move, the undo still knows
-                undo.write(json.dumps({"id": m["id"], "from": m["from"], "to": dst, "sidecars": cars}) + "\n")
-                undo.flush()
+                undo.write({"id": m["id"], "from": m["from"], "to": dst, "sidecars": cars,
+                            "size": os.path.getsize(lib.abs_path(m["from"]))})
                 first = lineage.record(lib, m["id"], "reorganize", dst, commit=False)
                 try:
                     size = os.path.getsize(lib.abs_path(m["from"]))
@@ -900,6 +978,7 @@ class Reorganizer:
                 for s, d in cars:
                     try:
                         _move(lib, s, d)
+                        self.moved[s] = d
                     except OSError as e:
                         self._fail(s, f"Its editing file stayed behind. {diag.plain(e)}")
                 folder, filename = _split(dst)
@@ -914,6 +993,24 @@ class Reorganizer:
                 _rmdirs_up(lib, _split(m["from"])[0], stop_at)
             else:
                 self.ctl.progress(len(self.items))
+        if census:
+            self._check(census)
+
+    def _census_path(self) -> str:
+        return os.path.join(_plans_dir(self.lib), f"before-{self.run_id}.jsonl.gz")
+
+    def _check(self, census: str) -> None:
+        """Every file that was on the drive before is still there, documents and all."""
+        lib = self.lib
+        if not os.path.isdir(lib.lib_dir):
+            return  # the drive was unplugged: nothing to compare with
+        seen = safety.check_census(lib.drive_root, lib.lib_dir, census, self.moved)
+        self.result["checked"] = seen["files"]
+        self.result["lost"] = seen["lost"][:200]
+        if seen["lost"]:
+            self.result["error_id"] = diag.record("Sorting into folders", RuntimeError(f"{len(seen['lost'])} files not found after the sort"))
+            self._fail("", f"{diag.n_of(len(seen['lost']), 'file')} that {'was' if len(seen['lost']) == 1 else 'were'} on the drive before "
+                           "can't be found where expected. If nobody else moved or changed files meanwhile, undo this sort.")
 
     # -- backwards
     def _put_back(self) -> None:
@@ -927,12 +1024,25 @@ class Reorganizer:
                 break
             self.ctl.progress(i, detail=_split(m["to"])[1])
             r = c.execute("SELECT path FROM photos WHERE id=?", (m["id"],)).fetchone()
+            if not r or r["path"] not in (m["from"], m["to"]):
+                # a library made anew numbers its photos again, or doesn't have this one yet. The undo line knows both places
+                # and the size, which is enough to put the file back
+                here = c.execute("SELECT id, path FROM photos WHERE path IN (?,?)", (m["to"], m["from"])).fetchone()
+                on_disk = lib.abs_path(m["to"])
+                if (here or not r) and os.path.isfile(on_disk) and m.get("size") in (None, os.path.getsize(on_disk)):
+                    m = {**m, "id": here["id"] if here else 0}
+                    r = here or {"path": m["to"]}
             if not os.path.isfile(lib.abs_path(m["to"])):
                 if os.path.isfile(lib.abs_path(m["from"])) and r and r["path"] == m["from"]:
                     continue  # never moved (the app stopped between the undo line and the move)
+                if os.path.isfile(lib.abs_path(m["from"])) and r and r["path"] == m["to"]:
+                    self._note_back(c, m, paths)  # an undo that was cut off had put the file back, not yet noted it
+                    continue
                 self._fail(m["to"], "The file isn't where Sort into folders put it any more.")
                 continue
-            if not r or r["path"] != m["to"]:
+            # still the old path in the catalog: the app stopped after the move, before it could note it
+            cut_off = bool(r) and r["path"] == m["from"] and not os.path.lexists(lib.abs_path(m["from"]))
+            if not r or (r["path"] != m["to"] and not cut_off):
                 self._fail(m["to"], "It was moved again since, so it was left where it is.")
                 continue
             if os.path.lexists(lib.abs_path(m["from"])) or paths.get(m["from"].lower(), m["id"]) != m["id"]:
@@ -945,25 +1055,30 @@ class Reorganizer:
                 c.rollback()
                 self._fail(m["to"], diag.plain(e))
                 continue
-            for s, d in m.get("sidecars") or []:
-                try:
-                    if os.path.isfile(lib.abs_path(d)):
-                        _move(lib, d, s)
-                except OSError as e:
-                    self._fail(d, f"Its editing file stayed behind. {diag.plain(e)}")
-            folder, filename = _split(m["from"])
-            c.execute("UPDATE photos SET path=?, folder=?, filename=? WHERE id=?", (m["from"], folder, filename, m["id"]))
-            c.execute("UPDATE stories SET target_key=? WHERE target='photo' AND target_key=?", (m["from"], m["to"]))
-            c.commit()
-            paths.pop(m["to"].lower(), None)
-            paths[m["from"].lower()] = m["id"]
-            self.result["moved"] += 1
+            self._note_back(c, m, paths)
             _rmdirs_up(lib, _split(m["to"])[0], stop_at)
         else:
             self.ctl.progress(len(self.items))
-        if self.result["moved"] and not self.stop.is_set():
+        if self.result["moved"] and not self.stop.is_set() and not self.result["errors"]:
             o = saved_options(lib) or {}
             others = [r for r in runs(lib) if r["run"] != self.run_id and not r["undone"]]
             if o.get("applied") and not others:
                 o.pop("applied", None)  # back to before: no "new photos to file" count until it's used again
                 save_options(lib, o)
+
+    def _note_back(self, c, m: dict, paths: dict[str, int]) -> None:
+        """The photo is back in its old place: its sidecars follow and the catalog hears of it."""
+        lib = self.lib
+        for s, d in m.get("sidecars") or []:
+            try:
+                if os.path.isfile(lib.abs_path(d)):
+                    _move(lib, d, s)
+            except OSError as e:
+                self._fail(d, f"Its editing file stayed behind. {diag.plain(e)}")
+        folder, filename = _split(m["from"])
+        c.execute("UPDATE photos SET path=?, folder=?, filename=? WHERE id=?", (m["from"], folder, filename, m["id"]))
+        c.execute("UPDATE stories SET target_key=? WHERE target='photo' AND target_key=?", (m["from"], m["to"]))
+        c.commit()
+        paths.pop(m["to"].lower(), None)
+        paths[m["from"].lower()] = m["id"]
+        self.result["moved"] += 1

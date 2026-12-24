@@ -168,9 +168,18 @@ def _iso_day(y: int, m: int | None, d: int | None) -> str:
     return datetime(y, m or 1, d or 1).isoformat(timespec="seconds")
 
 
+# "2020-3-9 PC Data": the day a computer was copied, not the day of any photo in it
+WRAPPER = re.compile(r"(?i)\b(?:pc|computer|laptop|desktop|drive|disk|hdd|ssd|usb|data)\b[\s\-_]*(?:data|files?|backup|copy|dump|contents?)\b|\bback[\s-]?ups?\b")
+_DOUBT = re.compile(r"(?i)\b(?:maybe|perhaps|circa|or so|approx\w*)\b|\?")
+
+
 def folder_date(rel_folder: str) -> tuple[int, int | None, int | None] | None:
     """The date the nearest folder with one says a photo is from. None too when that folder is about a download or scan."""
     for part in reversed([p for p in re.split(r"[\\/]", rel_folder) if p]):
+        if WRAPPER.search(part):
+            return None
+        if _DOUBT.search(part) and _FOLDER_YEAR.search(part):
+            return None  # "2008 - Maybe - Tahoe": they weren't sure, so the app isn't either
         d = named_date(part)
         if d:
             return d
@@ -186,6 +195,8 @@ def date_from_folder(rel_folder: str) -> str | None:
         return _iso_day(*d)
     parts = [p for p in re.split(r"[\\/]", rel_folder) if p]
     for part in reversed(parts):
+        if WRAPPER.search(part):
+            break
         m = _FILENAME_DT.search(part)
         if m:
             try:

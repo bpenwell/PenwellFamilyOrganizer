@@ -26,6 +26,7 @@ import sys
 import threading
 import time
 
+from . import safety
 from .catalog import Library
 
 STILL_EXTS = {".heic", ".heif", ".jpg", ".jpeg"}
@@ -196,7 +197,7 @@ def move_with(lib: Library, comps: list[str], old_rel: str, new_rel: str) -> lis
             continue
         try:
             os.makedirs(os.path.dirname(dst_abs), exist_ok=True)
-            os.replace(src_abs, dst_abs)
+            safety.move_new(src_abs, dst_abs)
         except OSError:
             continue
         done.append([p, dst])
@@ -209,7 +210,7 @@ def move_back(lib: Library, moved: list[list[str]]) -> None:
         if os.path.exists(a) and not os.path.exists(b):
             try:
                 os.makedirs(os.path.dirname(b), exist_ok=True)
-                os.replace(a, b)
+                safety.move_new(a, b)
             except OSError:
                 pass
 

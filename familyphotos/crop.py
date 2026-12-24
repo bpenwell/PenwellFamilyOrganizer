@@ -24,7 +24,7 @@ from datetime import datetime
 
 from PIL import Image, ImageOps
 
-from . import diag, metadata  # noqa: F401  (lets Pillow open HEIC photos from iPhones)
+from . import diag, metadata, safety  # noqa: F401  (lets Pillow open HEIC photos from iPhones)
 from .catalog import Library, now
 
 try:  # where each photo came from, for matching an edited photo to its untouched master copy (lineage.py)
@@ -205,7 +205,7 @@ def apply(lib: Library, pid: int, box) -> dict:
     backup = os.path.join(lib.lib_dir, "backups", f"crop-{run}", *r["path"].split("/"))
     tmp = src + ".cropping" + os.path.splitext(src)[1]
     os.makedirs(os.path.dirname(backup), exist_ok=True)
-    shutil.copy2(src, backup)
+    safety.copy_checked(src, backup)
     orig_sha1 = _sha1(backup)
     orig_size = os.path.getsize(backup)
     try:
@@ -318,7 +318,7 @@ def rotate(lib: Library, pid: int, turns: int) -> dict:
     backup = os.path.join(lib.lib_dir, "backups", f"rotate-{run}", *r["path"].split("/"))
     tmp = src + ".rotating" + os.path.splitext(src)[1]
     os.makedirs(os.path.dirname(backup), exist_ok=True)
-    shutil.copy2(src, backup)
+    safety.copy_checked(src, backup)
     orig_sha1 = _sha1(backup)
     orig_size = os.path.getsize(backup)
     try:
@@ -496,7 +496,7 @@ def undo(lib: Library, pid: int) -> dict:
     else:
         if lineage:
             lineage.record(lib, pid, "restore")
-        shutil.copy2(backup, lib.abs_path(r["path"]))
+        safety.put_back(backup, lib.abs_path(r["path"]))
     c.execute("UPDATE crops SET undone=1 WHERE id=?", (cr["id"],))
     c.commit()
     refresh_row(lib, r, orientation=_orientation(lib.abs_path(r["path"])))

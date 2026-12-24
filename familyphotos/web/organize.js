@@ -109,6 +109,15 @@ window.organizePanel = async function organizePanel(box) {
     h('div', { class: 'org-inline' },
       orgRadio('org-undated', 'folder', o.undated !== 'stay', 'Put them in "Date unknown"'),
       orgRadio('org-undated', 'stay', o.undated === 'stay', 'Leave them where they are')));
+  const work = orgCheck('org-work', o.work !== 'move', 'Leave work and project folders alone',
+    'Photos in a folder that also holds documents, a web page or a program stay where they are, so nothing gets pulled out of a project. Untick to sort those photos too.');
+  const never = new Set((info.never_move || []).map((f) => f.toLowerCase()));
+  const deep = (info.never_move || []).filter((f) => !info.folders.some((x) => x.toLowerCase() === f.toLowerCase()));
+  const keepBoxes = [...info.folders, ...deep].map((f) => h('label', { class: 'check-line org-keep' },
+    h('input', { type: 'checkbox', value: f, checked: never.has(f.toLowerCase()) }), h('span', {}, f)));
+  const keep = keepBoxes.length ? h('details', { class: 'org-opt org-keep-row', open: never.size > 0 },
+    h('summary', {}, 'Folders that are never touched', infoTip('Nothing is ever moved out of these, and the app never ticks copies in them for removal. You can still see and search their photos. A folder full of documents is ticked by itself.')),
+    h('div', { class: 'org-keeps' }, keepBoxes)) : null;
   const names = orgCheck('org-names', o.names === 'date', 'Start file names with the date',
     'Adds the day the photo was taken in front of its name: 2009-07-04 IMG_1234.jpg. Handy when photos from several cameras end up in one folder.');
   const dest = h('input', { type: 'text', class: 'org-dest', value: o.dest, spellcheck: 'false', 'aria-label': 'Folder to put them in' });
@@ -138,6 +147,9 @@ window.organizePanel = async function organizePanel(box) {
     months: val('org-months', 'name'),
     decades: box.querySelector('.org-decades').checked,
     undated: val('org-undated', 'folder'),
+    keep: keepBoxes.map((l) => l.firstChild).filter((i) => i.checked).map((i) => i.value),
+    loose: keepBoxes.map((l) => l.firstChild).filter((i) => !i.checked).map((i) => i.value),
+    work: box.querySelector('.org-work').checked ? 'stay' : 'move',
   });
   const drawExamples = () => {
     const op = options();
@@ -173,7 +185,7 @@ window.organizePanel = async function organizePanel(box) {
     info.busy ? h('p', { class: 'org-cant' }, info.busy) : null,
     old,
     step(1, 'How should your folders look?', layoutCards),
-    step(2, 'Fine-tune', h('div', { class: 'org-opts' }, monthRow, decades, together, undated, more)),
+    step(2, 'Fine-tune', h('div', { class: 'org-opts' }, monthRow, decades, together, keep, work, undated, more)),
     step(3, 'Check the moves', h('div', { class: 'row' }, previewBtn, h('span', { class: 'small muted' }, 'Nothing moves until you say so.')), out),
     runsBox);
   drawExamples();
@@ -229,7 +241,10 @@ function orgFolders(p) {
 
 function showPreview(out, p, reload) {
   if (!p.count) {
-    put(out, h('p', { class: 'org-none' }, p.considered
+    put(out, h('p', { class: 'org-none' }, p.left_work
+      ? `Nothing to move. ${plural(p.left_work, 'photo')} stay with the documents or programs in the same folder.`
+      : p.left_kept ? `Nothing to move. ${plural(p.left_kept, 'file')} stay in the folders that are never touched.`
+      : p.considered
       ? `All ${plural(p.considered, 'photo')} are where these folders put them already. Nothing to move.`
       : 'No photos to move with these options.'));
     return;
@@ -243,6 +258,9 @@ function showPreview(out, p, reload) {
   const one = (n, a, b) => (n === 1 ? a : b);
   const notes = [
     p.left_undated ? h('li', {}, `${plural(p.left_undated, 'photo')} without a sure date stay${one(p.left_undated, 's', '')} where ${one(p.left_undated, 'it is', 'they are')}.`) : null,
+    p.left_kept ? h('li', { class: 'org-left-kept' }, `${plural(p.left_kept, 'file')} stay${one(p.left_kept, 's', '')} in the folders that are never touched: ${p.kept.slice(0, 5).join(', ')}${p.kept.length > 5 ? ' and more' : ''}.`) : null,
+    p.left_work ? h('li', { class: 'org-left-work' }, `${plural(p.left_work, 'photo')} stay${one(p.left_work, 's', '')} with the documents, web pages or programs in the same folder, so work and projects aren't pulled apart. `,
+      p.work_folders.length ? h('details', {}, h('summary', {}, 'See the folders'), h('ul', {}, p.work_folders.map((f) => h('li', {}, f || 'Top of the drive')))) : null) : null,
     p.renamed ? h('li', {}, `${plural(p.renamed, 'file')} would land on a name that's taken, so ${one(p.renamed, 'it gets', 'they get')} " (2)" added. Nothing is ever overwritten.`) : null,
     p.sidecars ? h('li', {}, `${plural(p.sidecars, 'editing file')} move${one(p.sidecars, 's', '')} along with ${one(p.sidecars, 'its photo', 'their photos')}.`) : null,
     p.skipped_count ? h('li', {}, `${plural(p.skipped_count, 'file')} stay${one(p.skipped_count, 's', '')} where ${one(p.skipped_count, 'it is', 'they are')}: ${p.skipped[0].why}`) : null,
@@ -312,8 +330,16 @@ function orgProgress(undo, after) {
       return;
     }
     close();
+    if (st.lost && st.lost.length) {
+      modal('Some files need a look', h('div', {},
+        h('p', {}, `${plural(st.lost.length, 'file')} that ${st.lost.length === 1 ? 'was' : 'were'} on the drive before can't be found where expected. If nobody else moved or changed files meanwhile, use Undo on this page.`),
+        h('ul', { class: 'small org-lost' }, st.lost.slice(0, 50).map((f) => h('li', {}, f)))), (x) => [h('button', { onclick: x }, 'Close')]);
+      if (after) after(st);
+      return;
+    }
     toast(`${undo ? 'Put back' : 'Moved'} ${plural(st.moved, 'file')}.`
       + (st.errors.length ? ` ${plural(st.errors.length, 'file')} stayed where ${st.errors.length === 1 ? 'it was' : 'they were'}: ${st.errors[0].error}` : '')
+      + (st.checked && st.state === 'done' ? ` All ${plural(st.checked, 'file')} on the drive checked: nothing is missing.` : '')
       + (st.state === 'stopped' ? ' Stopped before the end; Undo still puts back what was moved.' : ''), st.error_id ? { errorId: st.error_id } : undefined);
     if (S.lib && S.lib.stats) refreshLib().catch(() => {});
     if (after) after(st);

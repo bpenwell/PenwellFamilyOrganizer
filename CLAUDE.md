@@ -66,6 +66,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     place), `plan` writes `plans/reorganize-<run>.json` (preview, nothing moves), `Reorganizer` job applies it
     (undo line in `plans/undo-reorganize-<run>.jsonl` before each move, `lineage.record`, sidecars along, never
     over another file) or undoes it; `meta.reorganize` keeps the options so new photos are counted on the Manage card; options `months` (name/number/legacy), `decades`, `undated`, `videos` (together merges split photo/video folders)
+  * `safety.py` what every file change leans on (docs/data-safety.md): `move_new` (never over a file), `Journal` (on the drive before the step),
+    the census of every file before and after a sort, `copy_checked`, `WorkFolders`/`in_set` (what belongs to work or to another program), `forget` for hidden photos
   * `livephotos.py` iPhone Live Photos: IMG_1.HEIC/JPG + a short IMG_1.MOV (and IMG_1.AAE) are one photo. The scan
     leaves the clip out of the catalog and sets `photos.live`; `companions()` finds the clip and edit files, and every
     move, archive, put back, delete, hide and date rename takes them along (only with the last copy when HEIC and JPG
@@ -168,6 +170,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   the next version (`tools/next_release.py`); they become the GitHub release text and the app's What's new.
 * Any code that rewrites, renames or moves a family file must call `lineage.record(lib, photo_id, reason, new_path)`
   first, so each photo can be linked back to its untouched original on the master drive.
+* Family files are only renamed with `safety.move_new`; what is needed to undo a change is written with `safety.Journal` before it. A new `os.remove`,
+  `os.replace`, `shutil.rmtree` ... fails `tests/test_drive_safety.py` until it was looked at and counted in `tests/file_changes_allowed.json`. A new way
+  to change files gets a `*_cut_off_at_any_step_*` test there.
 * Any new long-running job uses a `jobs.Job` (call `checkpoint()` between pieces, `progress()` for time left) so the
   family can pause or stop it and the processor limit applies.
 * Changes the family makes quickly one after another (naming faces) go through `saveInTurn(label, fn, refresh)` in

@@ -220,6 +220,9 @@ def _open_library(d: dict) -> dict:
         STATE.drive = d
         try:  # a hide the app was closed in the middle of: wipe what it didn't get to
             vault.finish_wipes(STATE.lib)
+            from . import archive
+
+            archive.finish_moves(STATE.lib)  # ... or of archiving: the photo is found where it went
             snapshots.tidy(STATE.lib)
         except (OSError, sqlite3.Error):
             pass
@@ -668,7 +671,7 @@ def reorganize_info() -> dict:
             "month_styles": [{"key": k, **v} for k, v in reorganize.MONTH_STYLES.items()],
             "options": {**reorganize.default_options(), **(saved or {})}, "first_time": not (saved or {}).get("applied"),
             "waiting": reorganize.waiting(lib), "cant": reorganize.can_apply(lib), "runs": reorganize.runs(lib)[:10],
-            "folders": folders[:200], "busy": STATE.moving_files(),
+            "folders": folders[:200], "never_move": reorganize.never_move(lib), "busy": STATE.moving_files(),
             "job": STATE.reorganizing.status() if STATE.reorganizing else None}
 
 

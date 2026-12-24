@@ -11,13 +11,14 @@ is written to _PhotoLibrary/plans/. `undo(run)` puts every file back.
 """
 from __future__ import annotations
 
+import filecmp
 import json
 import os
 import re
 import shutil
 from datetime import datetime
 
-from . import diag
+from . import diag, paths, safety
 from .catalog import Library, now
 
 EXIF_TYPES = {".jpg", ".jpeg", ".jpe", ".webp"}
@@ -259,8 +260,37 @@ def _write_exif(path: str, taken_at: str, orig: dict | None = None) -> None:
     piexif.insert(blob, path)
 
 
+def _date_file(path: str, taken_at: str, orig: dict | None) -> None:
+    """Write the date into a copy, check that the picture in it is the same, and only then let it take the file's place."""
+    from .dupes import content_key
+
+    tmp = path + ".dating" + os.path.splitext(path)[1]
+    try:
+        shutil.copy2(path, tmp)
+        _write_exif(tmp, taken_at, orig)
+        if content_key(tmp) != content_key(path):
+            raise OSError("The picture didn't come out the same, so the file was left alone.")
+        with open(tmp, "r+b") as f:
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+_RUNNING = ""  # the run being written now: not one to pick up
+
+
 def apply(lib: Library) -> dict:
     """Write every pending fix. Returns the run id (for undo) and what happened."""
+    global _RUNNING
+    try:
+        return _apply(lib)
+    finally:
+        _RUNNING = ""
+
+
+def _apply(lib: Library) -> dict:
     if (lib.info or {}).get("stored_on") == "computer":
         raise PermissionError("This drive was set up so nothing on it is ever changed.")
     p = plan(lib)
@@ -269,6 +299,13 @@ def apply(lib: Library) -> dict:
     backup_root = os.path.join(lib.lib_dir, "backups", f"dates-{run}")
     undo = {"run": run, "kind": "date-fix", "made": now(), "files": []}
     done, errors = 0, []
+    plans = os.path.join(lib.lib_dir, "plans")
+    journal = os.path.join(plans, f"undo-dates-{run}.jsonl")
+    if not p["items"]:
+        return {"run": run, "done": 0, "errors": [], "backup_folder": os.path.relpath(backup_root, lib.drive_root)}
+    global _RUNNING
+    _RUNNING = run
+    log = safety.Journal(journal)  # if the app stops half way, `runs` still finds what to undo
     for it in p["items"]:
         src = lib.abs_path(it["path"])
         if not os.path.isfile(src):
@@ -277,29 +314,31 @@ def apply(lib: Library) -> dict:
         backup = os.path.join(backup_root, *it["path"].split("/"))
         try:
             os.makedirs(os.path.dirname(backup), exist_ok=True)
-            shutil.copy2(src, backup)
-            from . import lineage
+            safety.copy_checked(src, backup)
+            from . import lineage, livephotos
+
+            folder = it["path"].rsplit("/", 1)[0] if "/" in it["path"] else ""
+            new_rel = "/".join(x for x in (folder, it["new_filename"] or it["path"].rsplit("/", 1)[-1]) if x)
+            comps = livephotos.companions(lib, it["path"], c) if it["new_filename"] else []  # a Live Photo's clip is renamed with it
+            entry = {"id": it["id"], "old_path": it["path"], "new_path": new_rel, "prev_taken_at": it["prev_taken_at"],
+                     "prev_source": it["prev_source"], "backup": os.path.relpath(backup, lib.lib_dir).replace(os.sep, "/"),
+                     "companions": [[x, livephotos.new_name(x, it["path"], new_rel)] for x in comps]}
+            log.write(entry)
 
             reason = "date-write" + ("+rename" if it["new_filename"] else "")
             orig = lineage.record(lib, it["id"], reason, commit=False)
             if it["write_date"]:
-                _write_exif(src, it["taken_at"], orig)
-            new_rel = it["path"]
+                _date_file(src, it["taken_at"], orig)
             comps_moved = []
             if it["new_filename"]:
-                from . import livephotos
-
-                folder = it["path"].rsplit("/", 1)[0] if "/" in it["path"] else ""
-                new_rel = f"{folder}/{it['new_filename']}" if folder else it["new_filename"]
-                comps = livephotos.companions(lib, it["path"], c)  # a Live Photo's clip is renamed with it
-                os.replace(src, lib.abs_path(new_rel))
+                safety.move_new(src, lib.abs_path(new_rel))
                 comps_moved = livephotos.move_with(lib, comps, it["path"], new_rel)
         except Exception as e:
             c.rollback()  # forget the half-done record for this file
             # put this one back as it was
             try:
-                if os.path.exists(backup):
-                    shutil.copy2(backup, src)
+                if os.path.exists(backup) and os.path.exists(src) and not filecmp.cmp(backup, src, shallow=False):
+                    safety.put_back(backup, src)
             except OSError:
                 pass
             errors.append({"path": it["path"], "error": diag.plain(e)})
@@ -320,20 +359,28 @@ def apply(lib: Library) -> dict:
         lineage.after(lib, it["id"], commit=False)
         c.execute("DELETE FROM date_fixes WHERE photo_id=?", (it["id"],))
         c.commit()
-        undo["files"].append({"id": it["id"], "old_path": it["path"], "new_path": new_rel,
-                              "prev_taken_at": it["prev_taken_at"], "prev_source": it["prev_source"],
-                              "backup": os.path.relpath(backup, lib.lib_dir).replace(os.sep, "/"),
-                              "companions": comps_moved})
+        undo["files"].append({**entry, "companions": comps_moved})
         done += 1
-    plans = os.path.join(lib.lib_dir, "plans")
-    os.makedirs(plans, exist_ok=True)
-    with open(os.path.join(plans, f"undo-dates-{run}.json"), "w", encoding="utf-8") as f:
-        json.dump(undo, f, indent=1)
+    log.close()
+    paths.write_json(os.path.join(plans, f"undo-dates-{run}.json"), undo)
+    os.remove(journal)
     return {"run": run, "done": done, "errors": errors, "backup_folder": os.path.relpath(backup_root, lib.drive_root)}
+
+
+def _adopt(d: str) -> None:
+    """A run the app didn't get to finish (closed, or the power went): its journal becomes an undo file like any other."""
+    for n in os.listdir(d):
+        if n.startswith("undo-dates-") and n.endswith(".jsonl") and not os.path.exists(os.path.join(d, n[:-1])):
+            run = n[len("undo-dates-"):-len(".jsonl")]
+            files = [x for x in safety.read_journal(os.path.join(d, n)) if x.get("id") and x.get("backup")]
+            if files and run != _RUNNING:
+                paths.write_json(os.path.join(d, n[:-1]), {"run": run, "kind": "date-fix", "made": now(), "cut_off": True, "files": files})
 
 
 def runs(lib: Library) -> list[dict]:
     d = os.path.join(lib.lib_dir, "plans")
+    if os.path.isdir(d):
+        _adopt(d)
     out = []
     if os.path.isdir(d):
         for n in sorted(os.listdir(d), reverse=True):
@@ -364,12 +411,14 @@ def undo(lib: Library, run: str) -> dict:
         backup = os.path.join(lib.lib_dir, *f["backup"].split("/"))
         cur, old = lib.abs_path(f["new_path"]), lib.abs_path(f["old_path"])
         try:
-            if f["new_path"] != f["old_path"] and os.path.exists(old):
+            row = c.execute("SELECT path FROM photos WHERE id=?", (f["id"],)).fetchone()
+            # an app that stopped before the rename left the photo itself under its old name
+            if f["new_path"] != f["old_path"] and os.path.exists(old) and (os.path.exists(cur) or not row or row[0] != f["old_path"]):
                 raise FileExistsError("Another file now has the original name.")
             from . import lineage
 
             lineage.record(lib, f["id"], "undo-date-write", f["old_path"], commit=False)
-            shutil.copy2(backup, old)
+            safety.put_back(backup, old)
             if f["new_path"] != f["old_path"] and os.path.exists(cur):
                 os.remove(cur)
             if f.get("companions"):
@@ -395,6 +444,5 @@ def undo(lib: Library, run: str) -> dict:
         c.commit()
         done += 1
     u["undone"] = now()
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(u, fh, indent=1)
+    paths.write_json(path, u)
     return {"restored": done, "errors": errors}

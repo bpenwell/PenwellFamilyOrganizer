@@ -341,12 +341,14 @@ _usage_thread: list = []
 
 
 def _sample_usage() -> None:
-    while time.monotonic() - _usage_seen[0] < 60:
-        c, m = cpu_status(), memory_status()
-        _usage.append((c["app_pct"], m["app_pct"]))
-        time.sleep(USAGE_EVERY)
-    with _lock:
-        _usage_thread.clear()
+    try:
+        while time.monotonic() - _usage_seen[0] < 60:
+            c, m = cpu_status(), memory_status()
+            _usage.append((c.get("app_pct"), m.get("app_pct")))
+            time.sleep(USAGE_EVERY)
+    finally:  # also after a reading that went wrong: the next look at the panel starts a new reader
+        with _lock:
+            _usage_thread.clear()
 
 
 def usage_history() -> dict:
