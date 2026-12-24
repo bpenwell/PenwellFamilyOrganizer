@@ -17,11 +17,13 @@ import threading
 
 import numpy as np
 
+from . import jobs
 from .catalog import Library
 
 MAX_DISTANCE = 22.0
 _lock = threading.Lock()
 _index: dict = {}  # db path -> (generation, ids, shape hashes, colours, events)
+_building = threading.Lock()
 
 
 def _build(lib: Library):
@@ -40,19 +42,29 @@ def _build(lib: Library):
         shape[i] = np.uint64(int(h[:16], 16))
         colour[i] = (int(h[16:18], 16), int(h[18:20], 16), int(h[20:22], 16))
         events[i] = r["event_id"] or -1
+        if i % 500 == 0:
+            jobs.breathe()
     return ids, shape, colour, events
 
 
 def index(lib: Library, generation) -> tuple:
-    with _lock:
-        got = _index.get(lib.db_path)
-        if got and got[0] == generation:
-            return got[1]
-    built = _build(lib)
-    with _lock:
-        _index.clear()  # one library at a time
-        _index[lib.db_path] = (generation, built)
-    return built
+    """Made by one request at a time. (Every photo opened meanwhile used to start its own, each slowing down the others:
+    on a very big drive nothing else got through for half a minute.)"""
+    def kept():
+        with _lock:
+            got = _index.get(lib.db_path)
+        return got[1] if got and got[0] == generation else None
+
+    got = kept()
+    if got is None:
+        with _building:
+            got = kept()
+            if got is None:
+                got = _build(lib)
+                with _lock:
+                    _index.clear()  # one library at a time
+                    _index[lib.db_path] = (generation, got)
+    return got
 
 
 def _popcount(x: np.ndarray) -> np.ndarray:

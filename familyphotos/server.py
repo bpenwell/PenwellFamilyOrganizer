@@ -233,16 +233,18 @@ def _open_library(d: dict) -> dict:
             pass
         if STATE.warmer:
             STATE.warmer.stop.set()
-        STATE.warmer = thumbcache.Warmer(STATE.lib).start()
+        # One after the other: they all read the same drive, and a hard disk that has to jump between them is slower at
+        # everything. The small pictures come first: the page shows them, and the look-alike check reads them.
+        STATE.warmer = thumbcache.Warmer(STATE.lib, busy=STATE.scanning).start()
         if STATE.posters:
             STATE.posters.stop.set()
         STATE.posters = posters.Posters(STATE.lib, busy=STATE.scanning).start()
         if STATE.looks:
             STATE.looks.stop.set()
-        STATE.looks = dupes.LookHasher(STATE.lib, busy=STATE.scanning).start()
+        STATE.looks = dupes.LookHasher(STATE.lib, busy=_after("warmer")).start()
         if STATE.sharp:
             STATE.sharp.stop.set()
-        STATE.sharp = blur.Scorer(STATE.lib, busy=STATE.scanning).start()
+        STATE.sharp = blur.Scorer(STATE.lib, busy=_after("warmer", "looks")).start()
         _start_bestshot(STATE.lib)
         _start_keeper(STATE.lib)
         if STATE.transcribe:
@@ -557,6 +559,21 @@ def label_folder(body: dict) -> dict:
     return out
 
 
+def _after(*names: str):
+    """For a job's `busy`: true while a scan or one of these jobs is at work (one that was paused isn't waited for)."""
+    def busy() -> bool:
+        if STATE.scanning():
+            return True
+        for name in names:
+            job = getattr(STATE, name)
+            going = job is not None and (job.active if name == "faces" else job.thread.is_alive())
+            if going and not job.ctl.paused:
+                return True
+        return False
+
+    return busy
+
+
 def _scan_family(lib: Library, folders: list[str]) -> None:
     """Read folders that just became family. The caller holds the lock and knows that nothing else is moving or reading files."""
     if STATE.faces and STATE.faces.active:
@@ -571,10 +588,8 @@ def _start_bestshot(lib: Library) -> None:
     """Rate the faces in look-alike sets (best shot) once the scan and the look check are out of the way."""
     if STATE.bestshot and STATE.bestshot.state in ("starting", "working"):
         return
-    looks, sharp = STATE.looks, STATE.sharp
     STATE.bestshot_at = time.time()
-    STATE.bestshot = bestshot.Rater(lib, busy=lambda: STATE.scanning() or any(
-        getattr(j, "state", None) in ("starting", "working") for j in (looks, sharp)), sets=_dupes).start()
+    STATE.bestshot = bestshot.Rater(lib, busy=_after("looks", "sharp", "faces"), sets=_dupes).start()
 
 
 def drives_skip():
@@ -1880,6 +1895,10 @@ def update_event(body: dict) -> dict:
 # --------------------------------------------------------------------------- HTTP
 
 
+# what the family is looking at right now (jobs.viewing)
+LOOKING_AT = re.compile(r"/(thumb|media|face)/|/api/(photo/|photos$)")
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "FamilyPhotos/" + __version__
     protocol_version = "HTTP/1.1"
@@ -1934,6 +1953,7 @@ class Handler(BaseHTTPRequestHandler):
         self._dispatch("POST")
 
     def _dispatch(self, method: str):
+        looking = None
         try:
             if not self._host_ok():
                 raise ApiError(403, "Forbidden host.")
@@ -1980,6 +2000,8 @@ class Handler(BaseHTTPRequestHandler):
                             eid = diag.record(f"Saving ({path})", e2)
                             return self._json({"error": "This wasn't saved, because your library was busy. "
                                                         + diag.explain_lock(), "error_id": eid}, 503)
+            if LOOKING_AT.match(path):  # a photo on its way to the screen: background work waits for it
+                looking = self._looking = jobs.viewing().__enter__()
             if path.startswith("/api/"):
                 return self._get_api(path, params)
             if path.startswith("/thumb/"):
@@ -2029,6 +2051,8 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             # each request runs on its own short-lived thread: close its database handles now
             # instead of leaving them for the garbage collector
+            if looking:
+                looking.over()
             lib = STATE.lib
             if lib is not None:
                 lib.close()
@@ -2140,7 +2164,7 @@ class Handler(BaseHTTPRequestHandler):
 
             pid = int(path.rsplit("/", 1)[1])
             n = max(1, min(20, int((params.get("n") or ["10"])[0])))
-            return self._json({"items": similar.similar(lib, pid, n, _catalog_generation(lib))})
+            return self._json({"items": similar.similar(lib, pid, n, _looks_generation(lib))})
         if path == "/api/delete":
             return self._json(STATE.deleting.status() if STATE.deleting else {"state": "none"})
         if path == "/api/phones":
@@ -2875,6 +2899,8 @@ class Handler(BaseHTTPRequestHandler):
         r = lib.conn().execute("SELECT path, ext, kind, view_turns FROM photos WHERE id=?", (pid,)).fetchone()
         if not r:
             raise ApiError(404, "Not found.")
+        if r["kind"] != "photo":  # a video is read for as long as it plays: background work goes on meanwhile
+            self._looking.over()
         p = lib.abs_path(r["path"])
         if not os.path.isfile(p):
             raise ApiError(404, "The file isn't on this drive any more.")
@@ -3005,8 +3031,13 @@ class Handler(BaseHTTPRequestHandler):
                    {"Cache-Control": "no-cache"})
 
 
-_cache: "OrderedDict[tuple, object]" = OrderedDict()
+# (catalog, kind, question) -> (the catalog's generation, the answer). One answer per question: a new one takes the old
+# one's place. (Kept under its generation too, every save of a background job left another copy behind; the duplicates of
+# a big drive are 50 MB a piece, so the app grew to gigabytes.)
+_cache: "OrderedDict[tuple, tuple]" = OrderedDict()
+KEPT_ANSWERS = 100
 _cache_lock = threading.Lock()
+_working_out: dict = {}  # question -> [lock, how many wait]: the same slow question is worked out once, the others wait for it
 
 
 def _catalog_generation(lib: Library) -> tuple:
@@ -3029,6 +3060,20 @@ def _catalog_generation(lib: Library) -> tuple:
     return tuple(out)
 
 
+_looks_gen: list = [None, None, 0.0]
+
+
+def _looks_generation(lib: Library) -> tuple:
+    """For the Similar photos index, which reads every photo's fingerprint: while background jobs save every few
+    seconds, the last index is used for a few minutes instead of being made again for each photo that is opened."""
+    who = (lib.db_path, USER_CHANGES[0])
+    if _looks_gen[0] == who and time.monotonic() - _looks_gen[2] < 180 and _busy_writing():
+        return _looks_gen[1]
+    gen = _catalog_generation(lib)
+    _looks_gen[:] = [who, gen, time.monotonic()]
+    return gen
+
+
 class _bump_after:
     def __enter__(self):
         return self
@@ -3044,7 +3089,6 @@ class _bump_after:
 SLOW_KINDS = {"dupes": 30.0, "blurry": 30.0}
 _slow_last: dict = {}
 USER_CHANGES = [0]  # bumped after every POST: the family's own change always shows at once
-_slow_locks: dict = {}  # one lock per slow answer: a second page asking waits for the first instead of doing it twice
 
 
 def _user_gen() -> tuple:
@@ -3053,38 +3097,65 @@ def _user_gen() -> tuple:
                                for j in (STATE.scan, STATE.deleting, STATE.vault_job, STATE.reorganizing)))
 
 
+def _photos_there(lib: Library) -> tuple | None:
+    """Which photos the library holds, in two numbers per status. None while a scan is adding them one by one."""
+    scan = STATE.scan
+    if scan and scan.state in ("starting", "finding", "reading", "grouping"):
+        return None
+    return tuple(tuple(r) for r in lib.conn().execute(
+        "SELECT status, COUNT(*), MAX(id) FROM photos GROUP BY status ORDER BY status"))
+
+
 def _cached(lib: Library, kind: str, url: str, compute):
     """Answer repeat questions (going back to a year, the sidebar counts) from memory."""
-    if kind not in SLOW_KINDS:
-        return _cached_now(lib, kind, url, compute)
-    with _cache_lock:
-        turn = _slow_locks.setdefault((lib.db_path, kind, url), threading.Lock())
-    with turn:
-        return _cached_now(lib, kind, url, compute)
+    key = (lib.db_path, kind, url)
 
+    def kept(gen):
+        with _cache_lock:
+            hit = _cache.get(key)
+            if hit and hit[0] == gen:
+                _cache.move_to_end(key)
+                return (hit[1],)
+            last = _slow_last.get(key) if kind in SLOW_KINDS else None
+        # an answer that took long to work out is kept for longer, so a job that saves all day isn't slowed by it all day
+        if (last and last[0] == _user_gen() and time.monotonic() - last[1] < max(SLOW_KINDS[kind], 20 * last[3])
+                and _busy_writing()):
+            # a scan that has finished brought or missed photos: the list from before it is wrong, not just a bit old
+            there = _photos_there(lib)
+            if there is None or there == last[4]:
+                return (last[2],)
+        return None
 
-def _cached_now(lib: Library, kind: str, url: str, compute):
-    key = (lib.db_path, kind, url, _catalog_generation(lib))
+    hit = kept(_catalog_generation(lib))
+    if hit:
+        return hit[0]
     with _cache_lock:
-        if key in _cache:
-            _cache.move_to_end(key)
-            return _cache[key]
-        slow = key[:3]
-        last = _slow_last.get(slow) if kind in SLOW_KINDS else None
-        if last and last[0] == _user_gen() and time.monotonic() - last[1] < last[3] and _busy_writing():
-            return last[2]
-    user_gen, began = _user_gen(), time.monotonic()
-    value = compute()
-    with _cache_lock:
-        _cache[key] = value
-        while len(_cache) > 200:
-            _cache.popitem(last=False)
-        if kind in SLOW_KINDS:  # what took a minute to work out is kept for a few
-            took = time.monotonic() - began
-            _slow_last[key[:3]] = (user_gen, time.monotonic(), value, max(SLOW_KINDS[kind], 5 * took))
-            while len(_slow_last) > 50:
-                _slow_last.pop(next(iter(_slow_last)))
-    return value
+        turn = _working_out.setdefault(key, [threading.Lock(), 0])
+        turn[1] += 1
+    try:
+        with turn[0]:
+            gen, user_gen = _catalog_generation(lib), _user_gen()
+            hit = kept(gen)  # worked out while this one waited its turn
+            if hit:
+                return hit[0]
+            began = time.monotonic()
+            there = _photos_there(lib) if kind in SLOW_KINDS else None
+            value = compute()
+            with _cache_lock:
+                _cache[key] = (gen, value)
+                _cache.move_to_end(key)
+                while len(_cache) > KEPT_ANSWERS:
+                    _cache.popitem(last=False)
+                if kind in SLOW_KINDS:
+                    _slow_last[key] = (user_gen, time.monotonic(), value, time.monotonic() - began, there)
+                    while len(_slow_last) > 20:
+                        _slow_last.pop(next(iter(_slow_last)))
+            return value
+    finally:
+        with _cache_lock:
+            turn[1] -= 1
+            if not turn[1]:
+                _working_out.pop(key, None)
 
 
 _summary_last: dict = {}
@@ -3096,10 +3167,11 @@ def library_summary(lib: Library) -> dict:
     worked out again at most every few seconds instead of on every poll."""
     gen = _catalog_generation(lib)
     last = _summary_last.get(lib.db_path)
-    if last and (last[0] == gen or (time.monotonic() - last[1] < 3 and _busy_writing())):
+    user = USER_CHANGES[0]  # the family's own change shows at once
+    if last and (last[0] == gen or (last[3] == user and time.monotonic() - last[1] < 3 and _busy_writing())):
         return last[2]
     value = lib.describe()
-    _summary_last[lib.db_path] = (gen, time.monotonic(), value)
+    _summary_last[lib.db_path] = (gen, time.monotonic(), value, user)
     return value
 
 
@@ -3109,11 +3181,10 @@ def _busy_writing() -> bool:
         return True
     if STATE.faces and STATE.faces.active:
         return True
-    # background helpers that fill in previews, look hashes and sharpness scores row by row
-    if any(getattr(job, "state", None) in ("starting", "working") for job in (STATE.posters, STATE.looks, STATE.sharp)):
-        return True
-    # these wait a long time before they start, and only save while they work
-    return any(getattr(job, "state", None) == "working" for job in (STATE.bestshot, STATE.transcribe, ai_tags.RUNNER))
+    # background helpers that fill in previews, look hashes and sharpness scores row by row ("starting" ones only read,
+    # or wait for the one before them)
+    return any(getattr(job, "state", None) == "working" for job in (
+        STATE.posters, STATE.looks, STATE.sharp, STATE.bestshot, STATE.transcribe, ai_tags.RUNNER))
 
 
 SUGGEST_KINDS = {"People": "Person", "Places": "Place", "Events": "Event", "Occasions": "Occasion",
@@ -3415,6 +3486,8 @@ def make_server(port: int = 0) -> ThreadingHTTPServer:
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     srv.daemon_threads = True
     SERVER = srv
+    # threads take turns every 1 ms instead of 5: a photo needs a few dozen turns while long sums go on in the background
+    sys.setswitchinterval(0.001)
     merge.clean_up()
     if not os.environ.get("FAMILYPHOTOS_NO_AUTOIMPORT"):
         threading.Thread(target=_auto_import_loop, daemon=True).start()
