@@ -234,7 +234,7 @@ class LookHasher:
 NEARLY_SAME = 98  # look-alikes this alike (%) are listed with the same-picture sets
 TIERS = {
     "exact": "Exact copies",                 # the same file, byte for byte
-    "same": "Same picture, different file",  # same image data, different metadata (date written, tags...),
+    "same": "Nearly identical",  # same image data, different metadata (date written, tags...),
                                              # and look-alikes NEARLY_SAME % alike or more (2.8)
     "similar": "Look-alikes",                # resized or re-saved copies, or burst shots
 }
@@ -435,7 +435,7 @@ PAIRS_AT_ONCE = 8192  # pairs compared on their finer pictures in one go (about 
 BURST_AHEAD = 400     # a photo is compared with at most this many taken after it within BURST_SECONDS
 
 
-def _candidates(s: _Looks):
+def _candidates(s: _Looks, step=lambda part: None):
     """Places (x, y) in the arrays of photos that may look alike, in batches: never more in memory than one batch."""
     import numpy as np
 
@@ -449,11 +449,14 @@ def _candidates(s: _Looks):
         sizes = np.diff(np.r_[starts, n])
         sizes[sizes > 200] = 0
         left = np.repeat(sizes, np.diff(np.r_[starts, n])) - (np.arange(n) - np.repeat(starts, np.diff(np.r_[starts, n])))
-        for step in range(1, 200):
-            at = np.flatnonzero(left > step)
+        most = int(sizes.max()) if n else 0
+        for ahead in range(1, 200):
+            at = np.flatnonzero(left > ahead)
             if not len(at):
                 break
-            x, y = order[at], order[at + step]
+            if ahead % 10 == 1:
+                step((band + ahead / most) / 5)
+            x, y = order[at], order[at + ahead]
             near = s.far(x, y) <= NEAR_BITS
             x, y = x[near], y[near]
             plain = (s.colour[x, 0] < 0) | (s.colour[y, 0] < 0)
@@ -463,26 +466,28 @@ def _candidates(s: _Looks):
     #    guessed is shared by a whole event)
     timed = np.flatnonzero(~np.isnan(s.time) & s.has)
     timed = timed[np.lexsort((s.ids[timed], s.time[timed]))]
-    for step in range(1, min(BURST_AHEAD, len(timed))):
-        close = s.time[timed[step:]] - s.time[timed[:-step]] <= BURST_SECONDS
+    step(0.8)
+    for ahead in range(1, min(BURST_AHEAD, len(timed))):
+        close = s.time[timed[ahead:]] - s.time[timed[:-ahead]] <= BURST_SECONDS
         if not close.any():
             break
-        x, y = timed[:-step][close], timed[step:][close]
+        x, y = timed[:-ahead][close], timed[ahead:][close]
         ok = s.far(x, y) <= BURST_BITS
         yield x[ok], y[ok]
 
 
-def _look_alike_sets(lib: Library, by_id: dict, reps: list[int], looks: "_Looks | None" = None, load=None) -> list[tuple]:
+def _look_alike_sets(lib: Library, by_id: dict, reps: list[int], looks: "_Looks | None" = None, load=None,
+                     step=lambda part: None, keeper=lambda ids: ids[0]) -> list[tuple]:
     """("same" | "similar", similarity %, ids, is a burst) for the look-alikes among `reps`.
 
     `looks` holds the fingerprints of `reps` (made from `by_id` when it isn't given); `load(ids)` puts the whole rows
-    of the few photos that have a look-alike in `by_id`."""
+    of the few photos that have a look-alike in `by_id`; `step(0-1)` hears how far it is."""
     import numpy as np
 
     s = looks if looks is not None else _Looks(len(reps)).fill(by_id[i] for i in reps)
     alike = s.alike
     neighbours: dict = defaultdict(dict)  # id -> {id: how alike, 0-1}
-    for x, y in _candidates(s):
+    for x, y in _candidates(s, lambda part: step(0.6 * part)):
         for k in range(0, len(x), PAIRS_AT_ONCE):
             jobs.breathe()
             a, b = x[k:k + PAIRS_AT_ONCE], y[k:k + PAIRS_AT_ONCE]
@@ -501,7 +506,9 @@ def _look_alike_sets(lib: Library, by_id: dict, reps: list[int], looks: "_Looks 
     out = []
     placed: set[int] = set()
     grey: dict = {}
-    for seed in sorted(neighbours, key=lambda i: (-len(neighbours[i]), i)):
+    for nth, seed in enumerate(sorted(neighbours, key=lambda i: (-len(neighbours[i]), i))):
+        if nth % 50 == 0:  # this part opens small pictures on the drive
+            step(0.6 + 0.4 * nth / len(neighbours))
         if seed in placed:
             continue
         jobs.breathe()
@@ -533,7 +540,9 @@ def _look_alike_sets(lib: Library, by_id: dict, reps: list[int], looks: "_Looks 
         # the same photo in a file with different bytes (another folder, re-saved): that's not a look-alike
         same = [seed] + [o for o in members[1:]
                          if neighbours[seed].get(o, 0) >= 0.96 and same_picture(lib, by_id[seed], by_id[o], grey)]
-        rest = [o for o in members if o not in same[1:]]
+        # the one kept of those stands for them among the look-alikes. It used to be `seed` whichever was kept, so a
+        # photo could be an extra in both sets: counted twice, and the page's numbers added up to too many
+        rest = [keeper(same)] + [o for o in members if o not in same]
         if len(same) > 1:
             out.append(("same", 99, same, False))
         if len(rest) > 1:
@@ -550,11 +559,14 @@ def _look_alike_sets(lib: Library, by_id: dict, reps: list[int], looks: "_Looks 
     return out
 
 
-def find_groups(lib: Library, include_similar: bool = True) -> dict:
-    """Duplicate sets in three tiers. A photo is an extra in at most one tier: exact copies are folded
+def find_groups(lib: Library, include_similar: bool = True, progress=lambda done, total: None) -> dict:
+    """Duplicate sets in three tiers. `progress(photos, of)` hears how far it is, and may raise to stop it. A photo is an extra in at most one tier: exact copies are folded
     together first, then files with the same picture data, then look-alikes among what's left."""
     c = lib.conn()
     ensure_schema(c)
+    total = c.execute("SELECT COUNT(*) FROM photos WHERE status!='missing' AND kind IN ('photo','video')").fetchone()[0]
+    step = lambda part: progress(round(part * total), total)  # noqa: E731
+    step(0.02)
     by_id: dict = {}  # whole rows, only of photos that have a copy or a look-alike (never of the whole library)
 
     def load(ids) -> None:
@@ -645,13 +657,15 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
     # 3. look-alikes among what's left: candidates from the shape hash and from bursts, checked on the
     #    finer 16x16 picture, and every photo in a set must look like every other one
     bursts: set[str] = set()
+    step(0.1)
     if include_similar:
         extra = shared.difference(reps)  # copies already in a set of their own
         hashed = f"FROM photos WHERE {live} AND kind='photo' AND dhash IS NOT NULL AND dhash!=''"
         room = c.execute(f"SELECT COUNT(*) {hashed}").fetchone()[0]
         looks = _Looks(room).fill(r for r in c.execute(
             f"SELECT id, kind, dhash, look, width, height, taken_at, date_source {hashed} ORDER BY id") if r["id"] not in extra)
-        for g in _look_alike_sets(lib, by_id, reps, looks, load):
+        step(0.4)
+        for g in _look_alike_sets(lib, by_id, reps, looks, load, lambda part: step(0.4 + 0.4 * part), keeper):
             tier, sim, ids, burst = g
             if burst:
                 bursts.add(group_key(ids))
@@ -672,7 +686,9 @@ def find_groups(lib: Library, include_similar: bool = True) -> dict:
     never = reorganize.never_move(lib)
     out = []
     hidden = 0
-    for tier, sim, keep, ids in groups:
+    for nth, (tier, sim, keep, ids) in enumerate(groups):
+        if nth % 500 == 0:
+            step(0.8 + 0.2 * nth / len(groups))
         why: dict = {}
         if tier == "similar":  # the best shot, not just the most pixels (2.3)
             keep, why = bestshot.choose([by_id[i] for i in ids], face_scores, lambda r: score(r["id"]))

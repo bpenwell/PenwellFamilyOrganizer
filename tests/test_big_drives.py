@@ -29,7 +29,7 @@ def test_an_answer_replaces_the_old_one(lib):
     """Every save of a background job used to leave another copy of the whole duplicates list in memory."""
     for i in range(8):
         lib.meta_set("bench", i)  # what a background job does all the time
-        srv_mod.duplicate_sets(lib)
+        srv_mod._dupes(lib)
     for kept in (srv_mod._cache, srv_mod._slow_last):  # (a check of the test before may still be finishing its own library)
         assert len([k for k in list(kept) if k[0] == lib.db_path]) == 1
 
@@ -58,13 +58,13 @@ def test_a_slow_answer_is_worked_out_once_for_everyone(lib, monkeypatch):
 def test_photos_a_scan_brought_show_in_the_duplicates_at_once(env, lib, monkeypatch):  # noqa: F811
     """The checks after a scan keep saving for hours; the list from before the scan must not stand in for the new one."""
     monkeypatch.setattr(srv_mod, "_busy_writing", lambda: True)
-    before = srv_mod.duplicate_sets(lib)
+    before = srv_mod._dupes(lib)
     lib.meta_set("bench", 1)
-    assert srv_mod.duplicate_sets(lib) is before  # a job that saves doesn't start it over
+    assert srv_mod._dupes(lib) is before  # a job that saves doesn't start it over
     shutil.copy(os.path.join(env, "Pictures", "Maine", "IMG_1001.jpg"), os.path.join(env, "Pictures", "IMG_1001 (2).jpg"))
     scan(lib)
     new = {r["id"] for r in lib.conn().execute("SELECT id FROM photos WHERE path LIKE '%IMG_1001 (2).jpg'")}
-    assert new and new <= {i["id"] for g in srv_mod.duplicate_sets(lib)["groups"] for i in g["items"]}
+    assert new and new <= {i["id"] for g in srv_mod._dupes(lib)["groups"] for i in g["items"]}
 
 
 def test_a_question_that_fails_does_not_lock_out_the_next(lib):
@@ -135,13 +135,15 @@ def test_only_photos_with_a_copy_are_read_whole(lib, monkeypatch):
     whole = []
     real = dupes._look_alike_sets
 
-    def spy(lib_, by_id, reps, looks=None, load=None):
-        out = real(lib_, by_id, reps, looks, load)
+    def spy(lib_, by_id, reps, looks=None, load=None, *more):
+        out = real(lib_, by_id, reps, looks, load, *more)
         whole.append((len(by_id), len(looks.ids)))
         return out
 
     monkeypatch.setattr(dupes, "_look_alike_sets", spy)
-    dupes.find_groups(lib)
+    heard = []
+    dupes.find_groups(lib, progress=lambda done, total: heard.append(done / total))
+    assert heard == sorted(heard) and heard[-1] >= 0.8  # how far it is only ever goes up
     n = lib.conn().execute("SELECT COUNT(*) FROM photos WHERE status!='missing' AND kind IN ('photo','video')").fetchone()[0]
     assert 0 < whole[0][0] < n
 
@@ -155,7 +157,7 @@ def test_the_best_shot_check_rates_every_face(lib, monkeypatch):
             c.execute("INSERT INTO faces(photo_id, x, y, w, h, score, status) VALUES (?,?,0.2,0.3,0.3,0.9,'ok')", (pid, 0.1 * k))
     c.commit()
     sets = {"groups": [{"tier": "similar", "items": [{"id": p, "kind": "photo"} for p in pids]}]}
-    r = bestshot.Rater(lib, groups=lambda _lib: sets).start()
+    r = bestshot.Rater(lib, sets=lambda _lib: sets).start()
     r.thread.join(60)
     assert r.state == "done" and r.done == r.total == 12
     assert c.execute("SELECT COUNT(*) FROM face_quality").fetchone()[0] == 12

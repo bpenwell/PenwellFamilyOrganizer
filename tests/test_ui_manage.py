@@ -253,16 +253,17 @@ def test_swipe_review_blurry_one_at_a_time(page):
     assert not page.errors
 
 
-def test_find_the_faces_comes_first_until_its_on(page, monkeypatch):
+def test_copies_and_blurry_come_before_faces_which_can_run_meanwhile(page, monkeypatch):
     from familyphotos import server as srv_mod
 
     monkeypatch.setattr(srv_mod.faces, "support", lambda: {"ok": True, "models_ready": True})
     page.reload()
-    page.wait_for_selector(".next-up h3:has-text('Find the faces')")
-    assert "name each child once" in page.inner_text(".next-left")
+    page.wait_for_selector(".next-up .next-faces")
+    assert "Clear duplicates" in page.inner_text(".next-up h3")
+    assert "start here" in page.inner_text(".next-kicker").lower()
     tools = page.locator(".tool-card").evaluate_all("cs => cs.map(c => c.dataset.tool)")
-    assert tools.count("faces") == 1 and tools.index("faces") < tools.index("dupes")
-    page.click(".next-go")
+    assert tools.count("faces") == 1 and tools[:3] == ["dupes", "blurry", "faces"]
+    page.click(".next-faces")
     page.wait_for_selector(".manage-guide .guide-title:has-text('Find the faces')")
     page.wait_for_selector(".face-tool button")
     srv_mod.STATE.require_lib().meta_set("faces_enabled", "1")
@@ -280,11 +281,17 @@ def test_manage_says_what_is_next_and_keeps_the_place(page):
     assert page.locator(".next-up .next-progress").count() == 1
     steps = page.locator(".tool-cards.steps .step").evaluate_all("cs => cs.map(c => c.dataset.tool || c.dataset.place || c.dataset.step)")
     assert steps[:2] == ["dupes", "blurry"] and "review" in steps  # the ones with work first, done ones after
-    assert "done" in page.locator(".step[data-place=review]").get_attribute("class")
+    review = page.locator(".step[data-place=review]")  # AI tags were never used: nothing somebody finished
+    assert "idle" in review.get_attribute("class") and "Nothing yet" in review.inner_text()
+    assert "0 of 2 done" in page.inner_text(".manage-count")
     assert page.locator(".step[data-tool=dupes] .info-tip").get_attribute("data-tip")
     # the explanations of tools sit behind ⓘ, and every tool shows up once
     tools = page.locator(".tool-card").evaluate_all("cs => cs.map(c => c.dataset.tool)")
     assert len(tools) == len(set(tools))
+    words = page.evaluate("dupesSummary({ dupes: 6, dupes_tiers: { exact: 1, same: 2, similar: 3 } })")
+    assert words == "6 extra photos: 1 exact copy + 2 nearly identical + 3 look-alikes"
+    tip = page.locator(".next-up h3 .info-tip").get_attribute("data-tip")
+    assert "Exact copies:" in tip and "Nearly identical:" in tip and "Look-alikes:" in tip
     page.click(".next-go")
     page.wait_for_selector(".manage-guide .guide-title:has-text('Clear duplicates')")
     assert "Step 1 of" in page.locator(".manage-guide .guide-pos").inner_text()
@@ -302,4 +309,126 @@ def test_manage_says_what_is_next_and_keeps_the_place(page):
     page.click(".step[data-place=review]")
     page.wait_for_selector(".manage-guide .guide-left.done")
     assert page.locator(".crumb .back").count() == 1
+    assert not page.errors
+
+
+def _slow_compare(srv_mod, monkeypatch):
+    """Comparing the photos takes until the returned event is set, as on a drive with 140,000 of them."""
+    go, real = threading.Event(), srv_mod.dupes.find_groups
+
+    def slow(lib, similar=True, progress=lambda done, total: None):
+        n = 0
+        while not go.wait(0.2):
+            n += 1
+            progress(1000 * n, 140000)
+        return real(lib, similar, progress)
+    srv_mod.STATE.bestshot.thread.join(30)  # it asks for the same sets when the library opens
+    monkeypatch.setattr(srv_mod.dupes, "find_groups", slow)
+    srv_mod._cache.clear()
+    srv_mod._slow_last.clear()
+    srv_mod._counts.clear()
+    srv_mod.USER_CHANGES[0] += 1
+    return go
+
+
+def test_never_all_caught_up_while_photos_are_still_compared(page, monkeypatch):
+    """A new drive with 140,000 photos said "All caught up" while it was still looking for copies."""
+    from familyphotos import server as srv_mod
+
+    with srv_mod.STATE.require_lib().conn() as c:  # nothing else to do: only the copies aren't known yet
+        c.execute("UPDATE photos SET blur_ok=1")
+    page.wait_for_selector(".next-up .next-go")
+    page.evaluate("localStorage.clear(); manageOf = null")  # a drive it never counted before
+    go = _slow_compare(srv_mod, monkeypatch)
+    try:
+        page.evaluate("""() => { window.seen = []; new MutationObserver(() => window.seen.push(document.body.innerText))
+            .observe(document.body, { childList: true, subtree: true }); }""")
+        page.evaluate("document.querySelector('#tabs button[data-tab=photos]').click()")
+        page.wait_for_selector(".cell, .home, main")
+        page.evaluate("document.querySelector('#tabs button[data-tab=manage]').click()")
+        page.wait_for_selector(".next-up.counting h3:has-text('Comparing your photos to find copies')")
+        page.wait_for_selector(".step.still[data-tool=dupes]")  # on the page the whole time, not hidden while it counts
+        page.wait_for_selector(".next-left:has-text('of 140,000 photos'):has-text('left')", timeout=20000)  # and how long it takes
+        page.wait_for_selector("#workbar.on .wb-text:has-text('Comparing your photos to find copies')")
+        assert not page.evaluate("window.seen.some((t) => /all caught up|nothing waiting\\. time/i.test(t))")
+        assert not page.evaluate("window.seen.some((t) => /(^|\\n)\\s*Loading…/.test(t))")
+    finally:
+        go.set()
+    page.wait_for_selector(".next-up .next-go")
+    assert "Clear duplicates" in page.inner_text(".next-up h3")
+    assert not page.errors
+
+
+def test_all_caught_up_once_everything_was_checked(page):
+    from familyphotos import server as srv_mod
+
+    page.wait_for_selector(".next-up .next-go")
+    keys = page.evaluate("fetch('/api/duplicates?similar=1').then((r) => r.json()).then((d) => d.groups.map((g) => g.key))")
+    lib = srv_mod.STATE.require_lib()
+    srv_mod.dupes.keep_all(lib, keys)
+    with lib.conn() as c:
+        c.execute("UPDATE photos SET blur_ok=1")
+    page.reload()
+    page.wait_for_selector(".next-up.done .next-kicker:has-text('All caught up')")
+    assert not page.errors
+
+
+def test_a_check_that_fails_is_said_and_can_be_tried_again(page, monkeypatch):
+    from familyphotos import server as srv_mod
+
+    with srv_mod.STATE.require_lib().conn() as c:
+        c.execute("UPDATE photos SET blur_ok=1")
+    real = srv_mod.dupes.find_groups
+
+    def broken(*a, **k):
+        raise RuntimeError("no such thing")
+    monkeypatch.setattr(srv_mod.dupes, "find_groups", broken)
+    page.wait_for_selector(".next-up .next-go")
+    page.evaluate("localStorage.clear()")
+    srv_mod._cache.clear()
+    srv_mod._slow_last.clear()
+    srv_mod._counts.clear()
+    page.reload()
+    page.wait_for_selector(".next-up.failed .next-again")
+    assert "Couldn't be checked" in page.inner_text(".step[data-tool=dupes]")
+    monkeypatch.setattr(srv_mod.dupes, "find_groups", real)
+    page.click(".next-again")
+    page.wait_for_selector(".next-up .next-go")
+    assert "Clear duplicates" in page.inner_text(".next-up h3")
+    assert not page.errors
+
+
+def test_the_last_count_shows_at_once_after_the_app_was_closed(page, monkeypatch):
+    from familyphotos import server as srv_mod
+
+    page.wait_for_selector(".next-up .next-go")
+    go = _slow_compare(srv_mod, monkeypatch)
+    try:
+        page.reload()
+        page.wait_for_selector(".next-up .next-go")
+        assert "exact cop" in page.inner_text(".next-left")
+    finally:
+        go.set()
+    assert not page.errors
+
+
+def test_duplicates_page_says_how_long_and_blurry_doesnt_wait(page, monkeypatch):
+    from familyphotos import server as srv_mod
+
+    page.wait_for_selector(".next-up .next-go")
+    go = _slow_compare(srv_mod, monkeypatch)
+    try:
+        page.click(".tool-card[data-tool=dupes]")
+        page.wait_for_selector(".cmp-panel .cmp-how:has-text('of 140,000 photos'):has-text('left')", timeout=20000)
+        page.click(".manage-guide .back")
+        page.click(".tool-card[data-tool=blurry]")
+        page.wait_for_selector(".blur-tile")
+        assert not go.is_set()
+        page.click(".manage-guide .back")
+        page.click(".tool-card[data-tool=dupes]")
+        page.wait_for_selector(".cmp-panel")
+    finally:
+        go.set()
+    page.wait_for_selector(".dup")
+    assert page.locator(".cmp-panel").count() == 0
     assert not page.errors

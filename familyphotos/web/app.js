@@ -34,14 +34,17 @@ function add(el, ...kids) { el.append(...norm(kids)); return el; }
 const LOAD_WORDS = [[/^\/api\/photos/, 'Loading photos'], [/^\/api\/facets/, 'Loading filters'], [/^\/api\/duplicates/, 'Looking for duplicates'],
   [/^\/api\/blurry/, 'Loading blurry photos'], [/^\/api\/events/, 'Loading events'], [/^\/api\/(people|faces)/, 'Loading people'],
   [/^\/api\/review/, 'Loading things to review'], [/^\/api\/search|^\/api\/suggest/, 'Searching'], [/^\/api\/similar/, 'Finding similar photos'],
-  [/^\/api\/photo\//, 'Loading photo details'], [/^\/api\/manage/, 'Loading']];
+  [/^\/api\/photo\//, 'Loading photo details'], [/^\/api\/manage/, 'Counting what there is to tidy'],
+  [/^\/api\/videos/, 'Loading videos'], [/^\/api\/archive/, 'Opening the Archive'], [/^\/api\/places/, 'Loading places'], [/^\/api\/(growing|lucky|onthisday)/, 'Picking photos'],
+  [/^\/api\/(folders|labels|reorganize)/, 'Reading the folders'], [/^\/api\/clone/, 'Measuring your library'], [/^\/api\/drives/, 'Looking for drives'], [/^\/api\/date/, 'Looking up dates'],
+  [/^\/api\/transcript/, 'Loading what was said'], [/^\/api\/(licence|ai)/, 'Checking your settings'], [/^\/api\/(diagnostics|notices|changelog|plans)/, 'Opening the list']];
 const QUIET = /^\/api\/(jobs|delete|sharpen|scan|status|transcribe|update|vault\/job|reorganize\/job|phones|phones\/preview|phones\/job|phones\/shown|phones\/wifi)(\?|$)/; // polling: never flashes the strip
 const WORK = { pending: new Map(), seq: 0, job: null, timer: null };
 function loadWords(path, body) {
   if (path === '/api/open') return 'Opening your photos';
   if (body !== undefined) return 'Saving';
   const hit = LOAD_WORDS.find(([re]) => re.test(path));
-  return hit ? hit[1] : 'Loading';
+  return hit ? hit[1] : 'Getting this page ready';
 }
 function loadStart(path, body) {
   if (QUIET.test(path) && body === undefined) return null;
@@ -178,6 +181,7 @@ function renderWorkbar() {
   const saves = SAVES.total, saving = savesOn(), left = savesWaiting(), failed = SAVES.failed;
   const loading = saving ? [] : [...WORK.pending.values()];  // the count already covers what they load and save
   const j = WORK.job;
+  if (j && j.key === 'compare' && loading.at(-1) === 'Looking for duplicates') loading.length = 0;  // the same thing, with the time left
   const parts = [];
   if (j) {
     const pct = j.total ? Math.min(100, Math.round((j.done / j.total) * 100)) : null;
@@ -716,7 +720,11 @@ function showScan(d, libName) {
       const st = await api('/api/status');
       if (st.library) { S.lib = st.library; S.drive = st.drive; }
       // a new, empty drive: the first screen says what to do next, so no "nothing was found" over it
-      if (!(s.state === 'done' && st.library && emptyLibrary())) toast(s.message || 'Scan finished.');
+      if (!(s.state === 'done' && st.library && emptyLibrary())) {
+        // the next step isn't easy to find for someone who has just seen their photos for the first time
+        if (s.state === 'done' && s.new) toastAction(s.message || 'Scan finished.', 'Tidy up: start with the copies ›', () => openTab('manage'));
+        else toast(s.message || 'Scan finished.');
+      }
       if (st.library) { resetFilters(); return showLibrary(); }
       return showPicker();
     }
@@ -941,8 +949,8 @@ async function watchJobs() {
   if (live.length) {
     const paused = live.every((j) => j.state === 'paused');
     // an import from a phone comes first: someone is holding that phone
-    const main = live.find((j) => PHONE_JOBS.includes(j.key)) || live.find((j) => j.state === 'working') || live[0];
-    WORK.job = { label: main.label, done: main.done, total: main.total, eta_seconds: main.state === 'working' ? main.eta_seconds : null, state: paused || (PHONE_JOBS.includes(main.key) && main.state === 'paused') ? 'paused' : main.state, count: live.length,
+    const main = live.find((j) => PHONE_JOBS.includes(j.key)) || live.find((j) => j.key === 'compare' && j.state === 'working') || live.find((j) => j.state === 'working') || live[0];
+    WORK.job = { key: main.key, label: main.label, done: main.done, total: main.total, eta_seconds: main.state === 'working' ? main.eta_seconds : null, state: paused || (PHONE_JOBS.includes(main.key) && main.state === 'paused') ? 'paused' : main.state, count: live.length,
       phone: PHONE_JOBS.includes(main.key), note: main.note };
   } else WORK.job = null;
   if (typeof window.phonesWatch === 'function') window.phonesWatch(live);
@@ -3012,9 +3020,9 @@ const panelOf = (name, cls = 'panel') => (el) => { const f = window[name]; if (t
 const n0 = (x) => (x || 0).toLocaleString();
 const TOOLS = [
   ['act', 'dupes', '⧉', 'Duplicates', 'Copies of the same photo, and look-alikes to check.',
-    (m) => m.dupes == null ? 'Loading…' : m.dupes ? dupesSummary(m) : 'None found', (el) => viewDuplicates(el), null, 'warn', true],
+    (m) => m.dupes == null ? 'Comparing your photos…' : m.dupes ? dupesSummary(m) : 'None found', (el) => viewDuplicates(el), null, 'warn', true],
   ['act', 'blurry', '◌', 'Blurry photos', 'Out-of-focus photos, with AI-sharpened copies.',
-    (m) => m.blurry == null ? 'Loading…' : m.blurry ? `${plural(m.blurry, 'looks', 'look')} blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
+    (m) => m.blurry == null ? 'Checking how sharp each photo is…' : m.blurry ? `${plural(m.blurry, 'looks', 'look')} blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
   ['act', 'dates', '◷', 'Write fixed dates into files', 'So other apps see the dates you fixed.',
     (m) => m.dates == null ? '' : m.dates ? `${m.dates.toLocaleString()} ready to write` : 'Nothing waiting', plain(dateFixPanel), null, 'warn'],
   ['act', 'organize', '▦', 'Sort into folders', 'Put photos and videos into one tidy set of folders, by year, event, person or place. Photos from a phone are sorted the same way by themselves.',
@@ -3300,13 +3308,15 @@ function stackBottom() {
 const bottomSizes = new ResizeObserver(stackBottom);
 bottomSizes.observe($('#update-bar'));
 
-// "3 exact copies · 12 same photo · 2,588 look-alikes": never call look-alikes copies
+// "2,603 extra photos: 3 exact copies + 12 nearly identical + 2,588 look-alikes": never call look-alikes copies
 function dupesSummary(m) {
   const t = m.dupes_tiers;
   if (!t) return `${m.dupes.toLocaleString()} to check`;
-  return [t.exact ? `${t.exact.toLocaleString()} exact ${t.exact === 1 ? 'copy' : 'copies'}` : '',
-    t.same ? `${t.same.toLocaleString()} ${t.same === 1 ? 'photo' : 'photos'} saved again` : '',
-    t.similar ? `${t.similar.toLocaleString()} look-alike${t.similar === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
+  const parts = [t.exact ? `${t.exact.toLocaleString()} exact ${t.exact === 1 ? 'copy' : 'copies'}` : '',
+    t.same ? `${t.same.toLocaleString()} nearly identical` : '',
+    t.similar ? `${t.similar.toLocaleString()} look-alike${t.similar === 1 ? '' : 's'}` : ''].filter(Boolean);
+  // separate piles: no photo is in two of them, so they add up
+  return parts.length < 2 ? parts.join('') : `${plural(m.dupes, 'extra photo')}: ${parts.join(' + ')}`;
 }
 const mp = (x) => (x.width && x.height ? x.width * x.height / 1e6 : 0);
 // Picture size for the Duplicates and Blurry photos pages (2.8): the pictures fill the width at this size or
@@ -3322,7 +3332,7 @@ function reviewSizer() {
 // Duplicates sets and Blurry photos for Swipe review (swipe.js)
 function swipeDupes(groups, keep, after) {
   swipeReview(groups.map((g) => ({ key: g.key, items: g.items, suggest: keep[g.key],
-    label: [g.kind === 'exact' ? 'Exact copies' : g.kind === 'same' ? 'Same photo, different files' : `Look-alikes, ${g.similarity}% alike`,
+    label: [g.kind === 'exact' ? 'Exact copies' : g.kind === 'same' ? 'Nearly identical' : `Look-alikes, ${g.similarity}% alike`,
       g.people ? 'people in it' : '', g.burst ? 'burst' : ''].filter(Boolean).join(' · ') })), { onDone: after });
 }
 
@@ -3332,8 +3342,8 @@ const DUP_PER = 60;
 const DUP = { tier: 'exact', show: 'all', picked: new Set(), skipped: new Set(), page: 0 };
 const TIER_HELP = {
   exact: 'The very same file in more than one place. Removing the extras loses nothing.',
-  same: 'The same photo in files that aren\'t exactly the same, for example a copy in another folder that was re-saved, or had a date written into it, and look-alikes that are 98% alike or more. Check the look-alikes before removing any.',
-  similar: 'Resized or re-saved copies, and shots taken moments apart (bursts). Every photo in a set looks like every other one. Check these before removing any.',
+  same: 'The same picture in files that differ a little: a copy that got a new date or tags, or that another program saved again. Look-alikes that match 98% or more are here too, and those can be two shots taken a moment apart, so look before you remove any.',
+  similar: 'Smaller or edited versions of a photo, and shots taken moments apart (bursts). Every photo in a set looks like every other one. Check these before removing any.',
 };
 const KEEP_HELP = {
   exact: 'The app suggests keeping the copy with the best file name and folder. You can pick another.',
@@ -3343,8 +3353,31 @@ const KEEP_HELP = {
 const DUP_SHOW = [['all', 'All'], ['people', 'With people'], ['nopeople', 'No people'], ['blurry', 'All of them blurry']];
 // photos that would go from a set: everything but the one kept and ones already archived
 const dupExtras = (g, keep) => g.items.filter((x) => x.id !== keep && !x.archived).map((x) => x.id);
+// While the photos are compared (minutes on a drive with many), the page that waits for it says how far it is and how
+// long it still takes. `el` is replaced by the page itself when the answer is in.
+function comparingPanel(title) {
+  const how = h('p', { class: 'next-left cmp-how' }, 'Just started');
+  const bar = h('i', { style: { width: '3%' } });
+  const el = h('section', { class: 'panel cmp-panel' }, h('h3', {}, title), how, h('div', { class: 'bar big' }, bar),
+    h('p', { class: 'muted' }, 'Every photo is compared with the others, to find copies and look-alikes. Nothing on the drive is changed. You can do something else meanwhile; it carries on.'));
+  let last = 0;
+  const tick = async () => {
+    if (!el.isConnected) return;
+    const st = await api('/api/jobs').catch(() => null);
+    const j = st && st.jobs.find((x) => x.key === 'compare' && x.state === 'working');
+    if (j && j.total) {
+      last = Math.max(last, Math.min(99, Math.round(100 * j.done / j.total)));
+      bar.style.width = `${Math.max(3, last)}%`;
+      how.textContent = stillHow({ what: 'compare', done: j.done, total: j.total, eta_seconds: j.eta_seconds });
+    } else if (last) { bar.style.width = '99%'; how.textContent = 'Almost done: putting the list together'; }
+    setTimeout(tick, 1000);
+  };
+  setTimeout(tick, 900);
+  watchJobs();
+  return el;
+}
 async function viewDuplicates(v, again) {
-  if (!again) { DUP.skipped.clear(); DUP.picked.clear(); DUP.page = 0; put(v, h('main', { class: 'content' }, h('div', { class: 'muted' }, 'Looking for duplicates…'))); }
+  if (!again) { DUP.skipped.clear(); DUP.picked.clear(); DUP.page = 0; put(v, h('main', { class: 'content' }, comparingPanel('Looking for duplicates…'))); }
   const r = await guard(() => api('/api/duplicates?similar=1'));
   if (!r) { if (!again) couldntLoad(v, () => viewDuplicates(v)); return; }
   const st = await api('/api/status').catch(() => ({}));
@@ -3442,7 +3475,7 @@ function dupCard(g, keepMap, onPick, reload) {
     put(card,
       h('div', { class: 'row' },
         h('label', { class: 'pick-label' }, tick, ' Pick'),
-        h('span', { class: 'badge' + (g.kind === 'similar' ? '' : ' ok') }, g.kind === 'exact' ? 'Exact copies' : g.kind === 'same' ? 'Same photo, different files' : `Look-alikes, ${g.similarity}% alike`),
+        h('span', { class: 'badge' + (g.kind === 'similar' ? '' : ' ok') }, g.kind === 'exact' ? 'Exact copies' : g.kind === 'same' ? 'Nearly identical' : `Look-alikes, ${g.similarity}% alike`),
         g.burst ? h('span', { class: 'badge grey', title: 'Taken moments apart' }, 'Burst') : null,
         g.people ? h('span', { class: 'badge warnb', title: 'Faces or People tags were found. Check these by hand.' }, 'People in it') : null,
         g.all_blurry ? h('span', { class: 'badge grey' }, 'All blurry') : null,
@@ -3490,7 +3523,7 @@ function dupCard(g, keepMap, onPick, reload) {
 
 const BL = { sort: 'blur', year: '', fine: false, show: 'all', page: 0, per: Number(PREF.get('blurPer2', 60)) || 60, picked: new Set(), last: null };
 async function viewBlurry(v, again) {
-  if (!again) { BL.picked.clear(); put(v, h('main', { class: 'content' }, h('div', { class: 'muted' }, 'Looking for blurry photos…'))); }
+  if (!again) { BL.picked.clear(); put(v, h('main', { class: 'content' }, BL.show === 'sharper' ? comparingPanel('Looking for blurry photos with a sharper copy…') : h('div', { class: 'muted' }, 'Looking for blurry photos…'))); }
   const qs = new URLSearchParams({ sort: BL.sort, limit: String(BL.per), offset: String(BL.page * BL.per), show: BL.show });
   if (BL.year) qs.set('year', BL.year);
   if (BL.fine) qs.set('fine', '1');
