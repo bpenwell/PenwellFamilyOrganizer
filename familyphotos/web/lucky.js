@@ -334,10 +334,13 @@
           h('span', {}, `${longDate(d.date)}${d.ago != null && d.ago > 0 ? ` · ${agoText(d.ago).toLowerCase()}` : ''}${d.event ? ` · ${d.event}` : ''}`),
           d.count > items.length ? h('span', { class: 'muted' }, `${items.length} of ${d.count}`) : null,
           h('button', { class: 'link small', title: 'Another day, picked at random', onclick: load }, '🎲 Another day')),
-        h('div', { class: 'home-row lk-dayrow' }, items.map((p, k) =>
-          h('button', { class: 'home-tile', title: `${p.filename}, ${longDate(p.taken_at)}`, 'aria-label': p.filename,
-            onclick: () => openViewerList(items, k) },
-          h('img', { src: thumbSrc(p.id, p.thumb), alt: '', loading: 'lazy', decoding: 'async' })))));
+        h('div', { class: 'home-row lk-dayrow' }, items.map((p) => {
+          const el = h('button', { class: 'home-tile', title: `${p.filename}, ${longDate(p.taken_at)}`, 'aria-label': p.filename,
+            onclick: () => openTile(el) },
+          h('img', { src: thumbSrc(p.id, p.thumb), alt: '', loading: 'lazy', decoding: 'async' }));
+          el._photo = p;
+          return el;
+        })));
     }
     await load();
   };

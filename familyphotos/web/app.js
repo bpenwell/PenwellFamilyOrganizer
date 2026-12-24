@@ -1337,8 +1337,13 @@ function resetFilterOnly() { S.f = { tag: [], year: null, kind: null, camera: nu
 let loading = 0;      // the request number of the page load in flight, 0 when idle
 let observer;
 let photoSeq = 0;
-async function loadPhotos(reset, attempt = 0) {
-  if (loading && !reset) return;
+let pageLoad = null;  // the page load in flight: asking for more while one is on its way waits for that one
+function loadPhotos(reset, attempt = 0) {
+  if (loading && !reset) return pageLoad;
+  pageLoad = fetchPhotos(reset, attempt);
+  return pageLoad;
+}
+async function fetchPhotos(reset, attempt) {
   const seq = ++photoSeq;
   loading = seq;
   if (reset) { syncRoute(); shownKey = routeKey(location.hash); }
@@ -1569,18 +1574,50 @@ function thisIsDialog(ids, after) {
 // ---------------------------------------------------------------- viewer
 let viewerIdx = 0;
 let viewerSeek = null; // { id, ms }: open a video at this moment (a transcript line picked in the Videos tab)
+// Next and previous go through the photos that were on the screen when one was opened, in the same order:
+// the gallery or search results (viewerGrid, which grows as more of them load), or the list given to
+// openViewerList (a day on the home page, someone's faces, a set of duplicates...).
 let viewerList = null; // photos shown from somewhere other than the main grid (e.g. Review)
+let viewerGrid = null; // the grid's photos as they were on opening: a search that runs meanwhile doesn't swap them
+let viewerFrom = 0;    // where it was opened, to know on closing if they moved on
+let viewerBack = null; // looking through Similar photos: the list and place to go back to
 let viewerOnClose = null;
-const vItems = () => viewerList || S.items;
+const vItems = () => viewerList || viewerGrid || S.items;
+const vTotal = () => (vItems() === S.items ? Math.max(S.total, S.items.length) : vItems().length);
 let viewerReview = null; // 'blurry' when stepping through the Blurry list: marked-fine photos drop out
 function openViewerList(list, idx, onClose, review) {
-  viewerList = list.slice(); viewerOnClose = onClose || null; viewerReview = review || null;
+  viewerList = list.slice(); viewerOnClose = onClose || null; viewerReview = review || null; viewerBack = null;
   openViewer(idx, true);
+}
+// A picture tile on a page made of rows (the home page, Growing up): the viewer goes through every tile on the
+// page, row after row. Each tile carries its photo in _photo.
+function openTile(el) {
+  const list = [];
+  ($('#view') || document).querySelectorAll('.home-tile').forEach((t) => { if (t._photo && !list.some((x) => x.id === t._photo.id)) list.push(t._photo); });
+  openViewerList(list, Math.max(0, list.findIndex((x) => x.id === el._photo.id)));
+}
+// Similar photos are a side trip: the button by the count goes back to the photo they were opened from
+function openSimilar(it, list, k) {
+  const back = viewerBack || { list: viewerList, idx: viewerIdx, review: viewerReview };
+  openViewerList([it, ...list], k + 1, viewerOnClose, null);
+  viewerBack = back;
+  viewerFrame();
+}
+function leaveSimilar() {
+  if (!viewerBack) return;
+  ({ list: viewerList, idx: viewerIdx, review: viewerReview } = viewerBack);
+  viewerBack = null;
+  renderViewer();
 }
 // A photo was dealt with (marked fine, deleted): take it out of the list being stepped through and show the
 // next one, so arrowing through never lands on it again.
 function viewerDrop(id) {
   if (!viewerList) return false;
+  if (viewerBack && viewerBack.list) {
+    const at = viewerBack.list.findIndex((x) => x.id === id);
+    if (at >= 0) { viewerBack.list.splice(at, 1); if (viewerBack.idx > at || viewerBack.idx >= viewerBack.list.length) viewerBack.idx -= 1; }
+    if (!viewerBack.list.length) viewerBack = null;
+  }
   const i = viewerList.findIndex((x) => x.id === id);
   if (i < 0) return false;
   viewerList.splice(i, 1);
@@ -1609,7 +1646,7 @@ function viewerRestore(it) {
   });
 }
 function openViewer(idx, keepList) {
-  if (!keepList) { viewerList = null; viewerOnClose = null; viewerReview = null; }
+  if (!keepList) { viewerList = null; viewerOnClose = null; viewerReview = null; viewerBack = null; viewerGrid = S.items; viewerFrom = idx; }
   viewerIdx = idx;
   let v = $('.viewer');
   if (!v) {
@@ -1627,8 +1664,7 @@ document.addEventListener('keydown', (e) => {
   if (lastModal && ($('.viewer').compareDocumentPosition(lastModal) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
   if (e.key === 'Escape') closeViewer();
-  if (e.key === 'ArrowRight') step(1);
-  if (e.key === 'ArrowLeft') step(-1);
+  if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1); }
   const it = vItems()[viewerIdx];
   if (it && viewerReview === 'blurry' && (e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopPropagation(); viewerMarkFine(it); }
   if (it && viewerReview && e.key === 'Delete') { e.preventDefault(); viewerDelete(it, viewerReview === 'archive'); }
@@ -1650,28 +1686,119 @@ function toggleViewerInfo() {
   PREF.set('vinfo', on);
   v.classList.toggle('info-off', !on);
 }
+// Back in the gallery after moving through photos: land on the last one looked at, not the one first opened
+function viewerLand() {
+  const at = viewerBack && !viewerBack.list ? viewerBack.idx : viewerList ? -1 : viewerIdx;
+  if (at < 0 || viewerGrid !== S.items || at === viewerFrom) return;
+  const c = $(`#grid .cell[data-idx="${at}"]`);
+  if (!c) return;
+  const show = () => { if (c.isConnected && !$('.viewer')) { c.scrollIntoView({ block: 'nearest' }); c.focus({ preventScroll: true }); } };
+  show();
+  addEventListener('popstate', () => setTimeout(show, 0), { once: true }); // Back puts the old scroll place back
+}
+function viewerForget() {
+  viewerList = null; viewerGrid = null; viewerBack = null; viewerOnClose = null; viewerReview = null;
+  dropPictures([...viewerPrefetch.values(), viewerFull]);
+  viewerPrefetch = new Map(); viewerFull = null;
+}
 function closeViewer() {
   const v = $('.viewer');
   if (v) { v.remove(); if (v._opener && v._opener.isConnected && v._opener.focus) v._opener.focus({ preventScroll: true }); }
+  viewerLand();
   const cb = viewerOnClose;
-  viewerList = null; viewerOnClose = null; viewerReview = null;
+  viewerForget();
   if (viewerPushed) { viewerPushed = false; routing = true; history.back(); setTimeout(() => { routing = false; }, 0); }
   else syncRoute('replace');
   if (cb) cb();
 }
+let viewerStepped = 0;  // when the last step was made
 async function step(d) {
   const n = viewerIdx + d;
-  if (n < 0) return;
-  if (!viewerList && n >= S.items.length) { if (S.items.length < S.total) await loadPhotos(false); else return; }
-  if (n < vItems().length) { viewerIdx = n; renderViewer(); }
+  if (!$('.viewer') || n < 0 || n >= vTotal()) return;
+  const list = vItems(), from = viewerIdx;
+  if (n >= list.length) {  // the last photo loaded so far: the next ones are on their way
+    await loadPhotos(false);
+    if (!$('.viewer') || vItems() !== list || viewerIdx !== from || n >= list.length) return;
+  }
+  const quick = performance.now() - viewerStepped < 250;
+  viewerStepped = performance.now();
+  viewerIdx = n;
+  renderViewer(quick);
+}
+// the parts of the viewer that stay put while the photos change: the arrows, and which photo this is
+function viewerFrame() {
+  const v = $('.viewer');
+  if (!v || !v._count) return;
+  const total = vTotal();
+  v._prev.disabled = viewerIdx <= 0;
+  v._next.disabled = viewerIdx >= total - 1;
+  put(v._count, viewerBack ? h('button', { onclick: leaveSimilar, title: 'Back to the photo you came from' }, '‹ Back') : null,
+    total > 1 ? h('span', {}, `${viewerBack ? 'Similar photos · ' : ''}${(viewerIdx + 1).toLocaleString()} of ${total.toLocaleString()}`) : null);
+}
+// One flick is one photo, on a touch screen (addSwipe) or sideways with two fingers on a touchpad.
+const wheelSwipe = { at: 0, sum: 0, done: false };
+const sideways = (e) => !e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY) * 1.5;
+function swipeWheel(dx) {
+  const now = performance.now();
+  if (now - wheelSwipe.at > 180) { wheelSwipe.sum = 0; wheelSwipe.done = false; }
+  wheelSwipe.at = now;
+  if (wheelSwipe.done) return;  // the rest of the same flick, still gliding
+  wheelSwipe.sum += dx;
+  if (Math.abs(wheelSwipe.sum) >= 60) { wheelSwipe.done = true; step(wheelSwipe.sum > 0 ? 1 : -1); }
+}
+function addSwipe(stage) {
+  let t0 = null;
+  stage.addEventListener('touchstart', (e) => {
+    const t = e.touches[0];
+    const onControls = e.target.closest('button, .rotate-tools') || (e.target.tagName === 'VIDEO' && t.clientY > e.target.getBoundingClientRect().bottom - 80);
+    t0 = e.touches.length === 1 && !onControls && !stage.classList.contains('zoomed') && !(window.visualViewport && visualViewport.scale > 1.05) ? { x: t.clientX, y: t.clientY } : null;
+  }, { passive: true });
+  stage.addEventListener('touchend', (e) => {
+    if (!t0) return;
+    const t = e.changedTouches[0], dx = t.clientX - t0.x, dy = t.clientY - t0.y;
+    t0 = null;
+    if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
+  });
+  stage.addEventListener('touchcancel', () => { t0 = null; });
+  stage.addEventListener('wheel', (e) => {
+    if (stage.classList.contains('zoomed') || !sideways(e)) return;
+    e.preventDefault();
+    swipeWheel(e.deltaX);
+  }, { passive: false });
 }
 
-// Warm the previous and next photos so arrow keys show them at once (the browser keeps them cached).
-let viewerPrefetch = [];
-function prefetchNeighbours() {
-  const list = vItems();
-  viewerPrefetch = [viewerIdx + 1, viewerIdx - 1].map((i) => list[i]).filter((n) => n && n.kind === 'photo' && n.thumb)
-    .flatMap((n) => [thumbSrc(n.id, n.thumb, true), mediaSrc(n.id, n.thumb)].map((src) => { const im = new Image(); im.src = src; return im; }));
+// Warm the photos around this one so the next step shows at once (the browser keeps them cached). The previews
+// come first, three each way; the full photos of the two neighbours only once they've stopped on a photo.
+// Whatever isn't near any more stops loading, so flicking through quickly never waits behind big files.
+let viewerPrefetch = new Map(); // address -> picture
+let viewerFull = null;          // the full photo on its way for the one on screen
+function dropPictures(list) {
+  for (const im of list) if (im && !im.complete) { im.onload = null; im.onerror = null; im.src = ''; }
+}
+async function prefetchNeighbours(settled) {
+  const list = vItems(), at = viewerIdx;
+  const near = [1, -1, 2, -2, 3, -3].map((d) => list[at + d]).filter(Boolean);
+  if (near.some((n) => n.lookup)) await Promise.all(near.map((n) => knowPhoto(n)));
+  if (!$('.viewer') || vItems() !== list || viewerIdx !== at) return;
+  const photos = near.filter((n) => n.kind === 'photo' && n.thumb);
+  const want = photos.map((n) => thumbSrc(n.id, n.thumb, true));
+  if (settled) for (const n of [list[at + 1], list[at - 1]]) if (photos.includes(n)) want.push(mediaSrc(n.id, n.thumb));
+  dropPictures([...viewerPrefetch].filter(([src]) => !want.includes(src)).map(([, im]) => im));
+  viewerPrefetch = new Map(want.map((src) => {
+    let im = viewerPrefetch.get(src);
+    if (!im) { im = new Image(); im.src = src; }
+    return [src, im];
+  }));
+  if (list === S.items && list.length < S.total && at > list.length - 40) { await loadPhotos(false); viewerFrame(); }
+}
+// A list of faces only knows which photo each face is in: the rest is asked for when the photo is near.
+async function knowPhoto(it) {
+  if (!it.lookup) return true;
+  it.asking = it.asking || api(`/api/photo/${it.id}`).then((d) => {
+    for (const k of ['kind', 'thumb', 'filename', 'taken_at', 'width', 'height', 'view_turns']) it[k] = d[k];
+    it.lookup = false;
+  });
+  try { await it.asking; return true; } catch (e) { it.asking = null; return false; }
 }
 
 // iPhone Live Photos: the short clip saved with the photo plays over it, then the photo shows again
@@ -1694,11 +1821,27 @@ function addLivePlay(v, it, still) {
   v.livePlay = play;
 }
 
-async function renderViewer() {
+async function renderViewer(quick) {
   const v = $('.viewer');
   const it = vItems()[viewerIdx];
   if (!v || !it) return;
-  v.livePlay = null;
+  const still = () => v.isConnected && vItems()[viewerIdx] === it;
+  v.livePlay = null; v._turn = null;
+  // the arrows stay where they are while the photo between them changes
+  if (!v._main) {
+    v._prev = h('button', { class: 'nav prev', onclick: () => step(-1), 'aria-label': 'Previous' }, '‹');
+    v._next = h('button', { class: 'nav next', onclick: () => step(1), 'aria-label': 'Next' }, '›');
+    v._count = h('div', { class: 'vcount', 'aria-live': 'polite' });
+    v._stage = h('div', { class: 'stage' });
+    v._main = h('div', { class: 'vmain' }, v._stage, v._prev, v._next, v._count,
+      h('button', { class: 'close m-only', onclick: closeViewer, 'aria-label': 'Close' }, '✕'),
+      h('button', { class: 'vinfo-toggle', onclick: toggleViewerInfo, 'aria-label': 'Show or hide the details', title: 'Show or hide the details (key I). Hidden, the photo gets the whole screen.' }, 'ⓘ'));
+    v._info = h('div', { class: 'info' });
+    put(v, v._main, v._info);
+  }
+  viewerFrame();
+  if (it.lookup && !await knowPhoto(it) && still()) toast('This photo couldn\'t be opened.');
+  if (!still()) return;
   if (/[?&]photo=/.test(location.hash)) syncRoute('replace'); // arrows change the photo without adding Back steps
   const media = it.kind === 'document'
     ? (/\.(pdf|txt|md)$/i.test(it.filename)
@@ -1708,6 +1851,7 @@ async function renderViewer() {
     : it.kind === 'video'
     ? h('video', { src: `/media/${it.id}`, controls: true, autoplay: true, poster: it.thumb ? thumbSrc(it.id, it.thumb, true) : null })
     : h('img', { src: it.thumb ? thumbSrc(it.id, it.thumb, true) : '', alt: it.filename });
+  if (it.kind === 'photo') media.decoding = 'sync';  // no empty moment between two photos
   // a file that can't be opened says so, instead of a broken picture or a player that never starts
   const cantShow = (msg) => { if (media.isConnected) media.replaceWith(h('p', { class: 'vcant' }, msg)); };
   if (it.kind === 'video') {
@@ -1719,26 +1863,39 @@ async function renderViewer() {
     // a photo turned for viewing comes from the server already turned: its width and height swap
     const [pw, ph] = (it.view_turns || 0) % 2 ? [it.height, it.width] : [it.width, it.height];
     if (pw && ph) { media.classList.add('sized'); media.style.setProperty('--w', `${pw}px`); media.style.setProperty('--h', `${ph}px`); }
+    // until the preview is there, the small picture from the page behind stands in for it
+    if (it.thumb && !media.complete) {
+      media.style.background = `url("${thumbSrc(it.id, it.thumb)}") center / contain no-repeat`;
+      media.addEventListener('load', () => { media.style.background = ''; }, { once: true });
+    }
+  }
+  const showFull = () => {
     const full = new Image();
     full.src = mediaSrc(it.id, it.thumb);
+    viewerFull = full;
     const swap = () => { media.src = full.src; };
     full.onerror = () => { if (!it.thumb || !media.naturalWidth) cantShow('This photo can\'t be shown. The file may be damaged, or the drive isn\'t connected.'); };
-    (full.decode ? full.decode() : Promise.reject()).then(swap, () => { full.onload = swap; if (full.complete && full.naturalWidth) swap(); });
-  }
-  prefetchNeighbours();
+    (full.decode ? full.decode() : Promise.reject()).then(swap, () => { if (viewerFull !== full) return; full.onload = swap; if (full.complete && full.naturalWidth) swap(); });
+  };
+  dropPictures([viewerFull]);
+  viewerFull = null;
   const closeX = () => h('button', { class: 'vclose', onclick: closeViewer, 'aria-label': 'Close', title: 'Close (Esc)' }, '✕');
   const info = h('div', { class: 'info' }, h('div', { class: 'vhead' }, h('div', { class: 'muted' }, 'Loading…'), closeX()));
-  put(v, 
-    h('div', { class: 'stage' }, media,
-      h('button', { class: 'nav prev', onclick: () => step(-1), 'aria-label': 'Previous' }, '‹'),
-      h('button', { class: 'nav next', onclick: () => step(1), 'aria-label': 'Next' }, '›'),
-      h('button', { class: 'close m-only', onclick: closeViewer, 'aria-label': 'Close' }, '✕'),
-      h('button', { class: 'vinfo-toggle', onclick: toggleViewerInfo, 'aria-label': 'Show or hide the details', title: 'Show or hide the details (key I). Hidden, the photo gets the whole screen.' }, 'ⓘ')),
-    info);
+  const stage = h('div', { class: 'stage' }, media);
+  v._stage.replaceWith(stage); v._stage = stage;
+  v._info.replaceWith(info); v._info = info;
   v.classList.toggle('info-off', !PREF.get('vinfo', true));
-  if (it.kind === 'photo') addZoom(v.querySelector('.stage'), media);
+  if (it.kind === 'photo') addZoom(stage, media);
+  addSwipe(stage);
+  if (quick === true) {  // flicking through: the preview now, the rest once they stop on one
+    prefetchNeighbours(false);
+    await new Promise((r) => setTimeout(r, 160));
+    if (!still() || !media.isConnected) return;
+  }
+  if (it.kind === 'photo') showFull();
+  prefetchNeighbours(true);
   const d = await guard(() => api(`/api/photo/${it.id}`));
-  if (vItems()[viewerIdx] !== it) return;
+  if (!still() || !info.isConnected) return;
   if (!d) {  // the drive is unplugged, or the photo is gone: don't stay on "Loading…"
     put(info, h('div', { class: 'vhead' }, h('div', {}, 'The details couldn\'t be loaded.'), closeX()),
       h('button', { onclick: () => renderViewer() }, 'Try again'));
@@ -1832,7 +1989,7 @@ async function similarPanel(it, info) {
   put(box, h('div', { class: 'small muted' }, 'Similar photos'),
     h('div', { class: 'similar-grid' }, list.map((x, k) => h('button', {
       class: 'similar-tile', title: `${x.filename} · ${fmtDate(x.taken_at)} · ${x.closeness}% alike`,
-      onclick: () => openViewerList([it, ...list], k + 1, viewerOnClose, null),
+      onclick: () => openSimilar(it, list, k),
     }, x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: x.filename, loading: 'lazy' }) : h('span', {}, x.filename),
     x.archived ? h('span', { class: 'similar-archived', title: 'In the Archive' }, 'Archived') : null,
     h('span', { class: 'similar-pct' }, `${x.closeness}%`)))));
@@ -1933,6 +2090,7 @@ function addZoom(stage, media) {
   stage.addEventListener('wheel', (e) => {
     if (e.target.closest('button, .rotate-tools, .crop-box, video')) return;
     e.preventDefault();
+    if (s === 1 && sideways(e)) return;  // a swipe to the next photo (addSwipe)
     const px = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
     // a mouse notch (about 100) is a 25% step; a trackpad's small steps and pinch (Ctrl) zoom smoothly
     zoomTo(s * Math.exp(-Math.max(-100, Math.min(100, px)) * (e.ctrlKey ? 0.01 : 0.00223)), e.clientX, e.clientY);
@@ -3562,6 +3720,8 @@ function quickLook(list, idx, opts) {
     put(cap, opts.caption ? opts.caption(it) : '');
     put(acts, opts.actions ? opts.actions(it, done) : null);
     count.textContent = `${i + 1} of ${list.length}`;
+    $('.ql-nav.prev', bg).disabled = i === 0;
+    $('.ql-nav.next', bg).disabled = i === list.length - 1;
     if (panel) quickLookPanel(panel, opts.edit(it), () => bg.isConnected && list[i] === it);
   };
   const go = (d) => { const n = i + d; if (n >= 0 && n < list.length) { i = n; show(); } };
@@ -3758,8 +3918,9 @@ function closeViewerQuiet() {
   const v = $('.viewer');
   if (!v) return;
   v.remove();
+  viewerLand();
   const cb = viewerOnClose;
-  viewerList = null; viewerOnClose = null; viewerReview = null; viewerPushed = false;
+  viewerForget(); viewerPushed = false;
   if (cb) cb();
 }
 window.addEventListener('popstate', () => { applyRoute(); });
