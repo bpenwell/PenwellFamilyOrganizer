@@ -1,6 +1,7 @@
 """Nobody's drive may be harmed. These tests compare every byte of a messy made-up drive before and after what the app does to it,
 cut the power at every single step of a sort, an undo, an archive and a date write, and check that everything can be put back."""
 import ast
+import gc
 import json
 import os
 import shutil
@@ -160,8 +161,9 @@ def every_cut(copies, prepare, act, check):
                     through = False
                 finally:
                     lib.close()  # what wasn't saved is gone, as with a real power cut
+            gc.collect()  # the app is gone, and so is every file it had open
             check(root, ctx, f"cut {'after' if after else 'before'} step {at}")
-            shutil.rmtree(root)
+            shutil.rmtree(root, ignore_errors=True)  # only to save room: Windows keeps a catalog that's still open
             if through:
                 assert at > 5
                 break
