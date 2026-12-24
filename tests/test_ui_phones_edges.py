@@ -2,6 +2,7 @@
 files the phone can't read. Both screens say what happened, nothing is lost and nothing comes in twice."""
 import os
 import socket
+import threading
 import time
 from collections import namedtuple
 
@@ -81,6 +82,29 @@ def _cut(bodies):
             pass  # over already
 
 
+class _Breaks:
+    """An upload that stops coming after `keep` bytes and breaks off when `cut` is set. Cutting the socket alone isn't
+    enough: what the computer had already taken in would still be read, sometimes the whole file."""
+
+    def __init__(self, body, keep, cut):
+        self.body, self.keep, self.cut = body, keep, cut
+
+    def wait(self, secs):
+        if self.keep > 0:
+            return self.body.wait(secs)
+        if self.cut.wait(secs):
+            raise ConnectionResetError("cut")
+        return False
+
+    def read1(self, n):
+        buf = self.body.read1(min(n, self.keep))
+        self.keep -= len(buf)
+        return buf
+
+    def __getattr__(self, k):
+        return getattr(self.body, k)
+
+
 def _hold(rx, gate):
     """The computer takes uploads only while gate is open: a send that can be caught in the middle."""
     orig = rx.receive
@@ -127,13 +151,15 @@ def test_lost_wifi_carries_on_by_itself_from_where_it_was(pair, tmp_path):
     size = 1_500_000
     clip = _video(tmp_path, "IMG_7001.MOV", size)
     cdp = _slow(phone, 400_000)
-    offsets, bodies = [], []
+    offsets, bodies, cut = [], [], threading.Event()
     orig = rx.receive
 
     def note(rfile, length, name, size_, offset, *a, **k):
         if name.endswith(".MOV"):
             offsets.append(offset)
         bodies.append(rfile)
+        if name.endswith(".MOV") and len(offsets) == 1:
+            rfile = _Breaks(rfile, 350_000, cut)
         return orig(rfile, length, name, size_, offset, *a, **k)
 
     rx.receive = note
@@ -142,6 +168,7 @@ def test_lost_wifi_carries_on_by_itself_from_where_it_was(pair, tmp_path):
     phone.context.set_offline(True)
     cdp.send("Network.emulateNetworkConditions", {"offline": True, "latency": 0, "downloadThroughput": -1, "uploadThroughput": -1})
     _cut(bodies)
+    cut.set()
     phone.wait_for_function("() => offline === true", timeout=8000)
     phone.wait_for_timeout(2500)  # longer than the tries of a real error would last
     assert phone.evaluate("counts().failed") == 0 and phone.evaluate("queue.every((f) => (f.tries || 0) <= 1)")

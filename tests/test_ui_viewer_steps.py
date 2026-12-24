@@ -178,9 +178,10 @@ def test_swipe_and_touchpad(page):  # noqa: F811
     assert pg.evaluate(CUR) == ids[0]
     at = pg.evaluate("S.items.findIndex((x) => x.kind === 'photo')")
     pg.evaluate(f"openViewer({at})")
-    pg.mouse.move(400, 400)
-    for _ in range(6):  # one flick on a touchpad is many small steps, and one photo
-        pg.mouse.wheel(40, 0)
+    # one flick on a touchpad is many small steps, and one photo. Sent in one go: a pause between two steps, as on a
+    # busy computer, starts a new flick
+    pg.evaluate("""() => { const s = document.querySelector('.viewer .stage');
+      for (let i = 0; i < 6; i++) s.dispatchEvent(new WheelEvent('wheel', { deltaX: 40, clientX: 400, clientY: 400, bubbles: true, cancelable: true })); }""")
     pg.wait_for_function(f"{CUR} === {ids[at + 1]}")
     pg.wait_for_timeout(300)
     assert pg.evaluate(CUR) == ids[at + 1]
