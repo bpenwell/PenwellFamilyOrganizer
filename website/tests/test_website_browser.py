@@ -100,6 +100,25 @@ def test_the_keys_page_shows_a_key_only_when_asked(shop):
     page.wait_for_function("getSelection().toString().startsWith('KS1.')")
 
 
+def test_a_third_computer_replaces_one(shop):
+    app, page, url = shop
+    app.give_key("ann@example.com", "personal")
+    lic, pc = app.store.get_user("ann@example.com")["licences"][0], ["a" * 32, "b" * 32, "c" * 32]
+    assert app._use(lic, pc[0]) and app._use(lic, pc[1])
+    page.goto(url)
+    page.evaluate("""(pc) => fetch('/api/unlock/ask', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({email: 'ann@example.com', computer: pc})}).then((r) => r.json())""", pc[2])
+    page.goto(f"{url}/account.html#link={app._link(app.store.get_user('ann@example.com'))}")
+    page.wait_for_selector("text=already on 2 computers")
+    assert not page.is_visible("#as-yes")
+    page.click(f"[data-replace='{pc[0]}']")
+    page.wait_for_selector("#as-msg:has-text('Approved')")
+    assert [c["id"] for c in app.store.get_seats(lic["id"])["computers"]] == pc[1:] and "2 of 2 computers" in page.inner_text("#ac-keys")
+    page.on("dialog", lambda d: d.accept())
+    page.click(f"[data-off='{pc[1]}']")
+    page.wait_for_selector("text=Used on 1 of 2 computers")
+
+
 def test_the_buyer_approves_a_relative_on_the_keys_page(shop):
     app, page, url = shop
     page.goto(url)

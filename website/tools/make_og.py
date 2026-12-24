@@ -6,6 +6,7 @@ Writes into site/ (or the folder given as the first argument, with an assets/ fo
   favicon.ico                 16, 32 and 48 px, for browsers and crawlers that ask for /favicon.ico
   assets/apple-touch-icon.png 180 px, full-bleed (iOS rounds the corners itself)
   assets/icon-512.png         square logo for search engines and app stores
+  assets/email/logo.png       icon and name for the key emails: a PNG on white, twice the size it's shown at (256x48)
   assets/og.png               1200x630 link preview card
 
 Run after a logo change and commit the results:  python website/tools/make_og.py
@@ -48,16 +49,21 @@ def render(jobs: list[tuple[str, int, int]]) -> list[Image.Image]:
 
 def main() -> None:
     assets = SITE / "assets"
-    assets.mkdir(parents=True, exist_ok=True)
+    (assets / "email").mkdir(parents=True, exist_ok=True)
     shutil.copyfile(BRAND / "icon.svg", assets / "logo.svg")
     shutil.copyfile(BRAND / "favicon.svg", assets / "favicon.svg")
-    f16, f32, i48, touch, i512, og = render([
+    f16, f32, i48, touch, i512, og, i96, word = render([
         ("favicon.svg", 16, 16), ("favicon.svg", 32, 32), ("icon.svg", 48, 48),
         ("icon-maskable.svg", 180, 180), ("icon.svg", 512, 512), ("og-card.svg", 1200, 630),
+        ("icon.svg", 96, 96), ("wordmark-light.svg", 396, 62),
     ])
     i48.save(SITE / "favicon.ico", format="ICO", sizes=[(16, 16), (32, 32), (48, 48)], append_images=[f16, f32])
     touch.convert("RGB").save(assets / "apple-touch-icon.png", optimize=True)
     i512.save(assets / "icon-512.png", optimize=True)
+    mail = Image.new("RGBA", (512, 96), "white")   # solid: a see-through dark name would vanish in dark mode
+    mail.alpha_composite(i96)
+    mail.alpha_composite(word, (112, 20))
+    mail.convert("RGB").save(assets / "email" / "logo.png", optimize=True)
     og.convert("RGB").save(assets / "og.png", optimize=True)
     print("wrote", SITE, file=sys.stderr)
 

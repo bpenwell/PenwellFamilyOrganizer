@@ -2,6 +2,19 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.32.0 — 2026-12-24
+
+A folder with a bit of everything in it can now be gone through one folder at a time. The app shows a few pictures and file names from each folder inside, and you say family, work or private. Each answer is saved at once, so you can stop and carry on another day. The folders you said yes to join the album together at the end.
+
+- While you're going through a folder, the ones without an answer can stay out of the album.
+- "Not sure" leaves a folder for later, and Back changes an answer.
+- The keys F, W and P answer, and the arrow keys go back and forth.
+
+A product key now covers 2 of your computers, with any drives and any photos on them. If you use it on a third, the app tells you, and the link we email you lets you pick which computer it replaces. Looking through a drive on any computer stays free and is never counted, and nothing locks while you're offline.
+
+- To count computers, the app sends your key and a random number it made up for the computer. It sends no name, photo or other details.
+- Your keys page on our website shows when each computer was first and last used, and can take one off.
+
 ## 2.31.0 — 2026-12-24
 
 Bring in the names and tags from a family member's drive. If one of you already named everyone, plug that drive in next to yours and go to Manage › Bring in names and tags: the faces, names, tags, event names, fixed dates and stories go on your photos. Anything you set yourself stays the way you have it, the other drive isn't changed, and you can undo all of it. When "Dad" on their drive might be someone else on yours, the app shows both faces and asks.

@@ -24,6 +24,7 @@ import base64
 import json
 import os
 import re
+import secrets
 import sys
 import threading
 import time
@@ -289,7 +290,76 @@ def _computer_key() -> str:
 
 def _works(key: str) -> bool:
     claims = read_key(key) if key else None
-    return bool(claims) and claims.get("id") not in _revoked()
+    return bool(claims) and claims.get("id") not in _revoked() and not _full(claims)
+
+
+# ---- a key is for so many computers (`pcs`); drives and photos aren't counted. The website keeps the list ----
+COUNT_EVERY = 7 * 24 * 3600
+COUNT_RETRY = 600  # offline, or a full key someone may be making room on right now
+_counting: dict = {}  # key id -> when the website was last asked, in this run
+
+
+def computer_id() -> str:
+    """A made-up number for this computer, the only thing the website learns about it."""
+    with _lock:
+        s = paths.settings()
+        cid = s.get("computer_id")
+        if not isinstance(cid, str) or not re.fullmatch(r"[0-9a-f]{32}", cid):
+            cid = s["computer_id"] = secrets.token_hex(16)
+            paths.save_settings(s)
+        return cid
+
+
+def _counted(claims: dict) -> dict:
+    saved = paths.settings().get("licence_counted")
+    row = saved.get(str(claims.get("id"))) if isinstance(saved, dict) else None
+    return row if isinstance(row, dict) else {}
+
+
+def _full(claims: dict) -> bool:
+    """The website said this key is already on all its computers, and this isn't one of them."""
+    return _counted(claims).get("full") is True
+
+
+def _full_words(claims: dict) -> str:
+    n = claims.get("pcs") or 2
+    return (f"Your key is already used on {n} computer{'' if n == 1 else 's'}. To use it here, type your email "
+            "and pick the computer it should replace.")
+
+
+def count_computer(key: str, post=None) -> bool | None:
+    """Tell the website this computer uses the key. None: no answer (offline), and nothing changes."""
+    claims = read_key(key)
+    if not claims or not site_url():
+        return None
+    lid = str(claims.get("id"))
+    _counting[lid] = time.time()
+    try:
+        ok = (post or _site_post)("/api/licences/use", {"key": clean_key(key), "computer": computer_id()}).get("ok")
+    except ValueError:
+        return None
+    if not isinstance(ok, bool):
+        return None
+    with _lock:
+        s = paths.settings()
+        saved = s.get("licence_counted")
+        s["licence_counted"] = {**(saved if isinstance(saved, dict) else {}), lid: {"full": not ok, "checked": int(time.time())}}
+        paths.save_settings(s)
+    return ok
+
+
+def _count_when_due(key: str) -> None:
+    """In the background, once a week; sooner while the key is full, so making room for this computer is noticed."""
+    claims = read_key(key) if key and site_url() else None
+    if not claims:
+        return
+    row, now = _counted(claims), time.time()
+    at = row.get("checked")
+    at = at if isinstance(at, (int, float)) and at <= now + 60 else 0
+    if now - at < (COUNT_RETRY if row.get("full") else COUNT_EVERY) or now - _counting.get(str(claims.get("id")), 0) < COUNT_RETRY:
+        return
+    _counting[str(claims.get("id"))] = now
+    threading.Thread(target=count_computer, args=(key,), name="licence-count", daemon=True).start()
 
 
 def unlocked_for(lib) -> bool:
@@ -299,6 +369,14 @@ def unlocked_for(lib) -> bool:
     if mode == "on" or (mode == "auto" and not keys_required()):
         return True
     return _works(_computer_key()) or _works(drive_key(lib))
+
+
+def recount_full() -> None:
+    """A page that says the key is full asks again now and then."""
+    key = current_key()
+    claims = read_key(key) if key else None
+    if claims and _full(claims):
+        _count_when_due(key)
 
 
 def current_key() -> str:
@@ -333,10 +411,13 @@ def status() -> dict:
         problem = "This key doesn't work. Copy it again from your keys page, all of it, from KS1 to the end."
     elif info and info["revoked"]:
         problem = REVOKED
+    elif info and _full(claims):
+        problem = _full_words(claims)
+        info["full"] = True
 
     if mode == "on":
         level, why = "admin", "Everything is unlocked (admin override, from source)."
-    elif info and not info["revoked"]:
+    elif info and not problem:
         level, why = "licensed", f"Hand-Down Drive {str(info['tier']).title()} key for {info['email']}."
     elif mode == "auto" and not required:
         level, why = "admin", "Everything is unlocked: this version works without a product key."
@@ -466,7 +547,10 @@ def allowed(path: str, body: dict | None = None) -> bool:
     looks = LOOKS_ONLY.get(path)
     if looks and isinstance(body, dict) and looks(body):
         return True
-    if status()["unlocked"]:
+    st = status()
+    if st["unlocked"]:
+        if st["level"] == "licensed":  # changing something is what counts: a drive only looked at takes no place
+            _count_when_due(current_key())
         return True
     if not isinstance(body, dict):
         return False
@@ -491,6 +575,8 @@ def save_key(key: str) -> dict:
     claims = read_key(key)
     if claims and claims.get("id") in _revoked():  # never let a dead key take the place of a working one
         raise ValueError(REVOKED)
+    if claims and count_computer(key) is False:
+        raise ValueError(_full_words(claims))
     with _lock:
         s = paths.settings()
         s["licence_key"] = key
@@ -532,7 +618,8 @@ def ask_buyer(email: str, mine: str = "", post=None) -> dict:
         raise ValueError("Type the email your key was bought with or sent to.")
     if not site_url() or not public_key():
         raise ValueError(_NO_SITE)
-    r = (post or _site_post)("/api/unlock/ask", {"email": email, **({"mine": mine} if mine else {})})
+    r = (post or _site_post)("/api/unlock/ask", {"email": email, "computer": computer_id(),
+                                                  **({"mine": mine} if mine else {})})
     try:
         _asking = {"email": email, "mine": mine, "ask": str(r["ask"]), "until": time.time() + int(r["wait"])}
     except (KeyError, TypeError, ValueError):
