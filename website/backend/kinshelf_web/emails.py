@@ -1,7 +1,9 @@
-"""The emails the site sends, as (subject, plain text). Readers aren't technical: every email says what to do
+"""The emails the site sends, as (subject, plain text), and the ones with a key as (subject, plain text, HTML). Readers aren't technical: every email says what to do
 next, in steps, with the names they'll see on screen in the app (Manage, More tools, Product key, Save key)."""
 import time
+from html import escape
 
+from . import email_guide
 from .config import SELLER
 
 
@@ -27,21 +29,40 @@ TWO_DRIVES = "Don't delete from your phone until the photos open on two drives."
 def _how_to(s):
     """The steps to use a key. During the pre-order there is nothing to unlock yet, so they are for later."""
     presale = s.tiers.get("presale")
-    head = ("YOU DON'T NEED THE KEY YET\n"
-            "This is a pre-order. Until the paid version comes out, everything in Hand-Down Drive is free.\n"
-            f"You can start today: {_download(s)}\n\n"
-            "WHEN THE PAID VERSION COMES OUT\n"
-            "  1. Open Hand-Down Drive. When it offers the new version, click Update and restart.\n") if presale else \
-        ("HOW TO USE IT\n"
-         "  1. Open Hand-Down Drive on your Windows computer. Don't have it yet? It's a free download:\n"
-         f"     {_download(s)}\n"
-         "     Put the file on your photo drive and double-click it. If Windows says \"Windows protected your PC\", click\n"
-         "     More info, then Run anyway: it does that for new programs.\n")
-    return head + ("  2. Click Manage, open More tools, and choose Product key.\n"
-                   "  3. Paste the key and click Save key. (Or type this email address there and approve the email we\n"
-                   "     send you.) You can now bring in photos from your phone,\n"
-                   "     name everyone, add stories and tags, fix dates and clean up.\n"
-                   f"\n{TWO_DRIVES}\n")
+    if presale:
+        return ("YOU DON'T NEED THE KEY YET\n"
+                "This is a pre-order. Until the paid version comes out, everything in Hand-Down Drive is free.\n"
+                f"You can start today: {_download(s)}\n\n"
+                "WHEN THE PAID VERSION COMES OUT\n"
+                "  1. Open Hand-Down Drive. When it offers the new version, click Update and restart.\n"
+                "  2. Click Manage, open More tools, and choose Product key.\n"
+                "  3. Paste the key and click Save key. (Or type this email address there and approve the email we\n"
+                "     send you.) You can now bring in photos from your phone,\n"
+                "     name everyone, add stories and tags, fix dates and clean up.\n"
+                f"\n{TWO_DRIVES}\n")
+    return ("FIRST, GET THE APP\n"
+            "On your Windows computer, download Hand-Down Drive. It's free:\n"
+            f"{_download(s)}\n"
+            "Put the file on your photo drive and double-click it. If Windows says \"Windows protected your PC\", click\n"
+            "More info, then Run anyway: it does that for new programs.\n\n"
+            "NEXT, IN THE APP\n"
+            "The app asks \"Do you have a product key?\". Type the email address this email came to, and click\n"
+            "Email me a link. Don't see the question? Click Unlock everything at the top.\n\n"
+            "LAST, IN YOUR INBOX\n"
+            f"We send you a new email, not this one. Look for \"{email_guide.UNLOCK_SUBJECT}\". Open it, click the link and press\n"
+            "Approve. Then go back to the app. It unlocks by itself. Can't find the email? Look in your spam folder.\n\n"
+            "You can now bring in photos from your phone, name everyone, add stories and tags, fix dates and clean up.\n"
+            f"\n{TWO_DRIVES}\n")
+
+
+def _key_first(s, key):
+    return _key_block(key) + "\n" if s.tiers.get("presale") else ""
+
+
+def _key_last(s, key):
+    """The key is rarely needed (the email address unlocks), so it comes at the end, for whoever would rather paste it."""
+    return "" if s.tiers.get("presale") else (
+        "\nRATHER PASTE A PRODUCT KEY?\nIn the app, click Paste the key instead, paste it and click Save key. " + _key_block(key))
 
 
 def _sold_by():
@@ -64,41 +85,51 @@ def _family_page(s, tier, link):
 LINK_NOTE = ("That link works for 7 days and is only for you. After that, the page emails you a fresh one.\n")
 
 
+def _guide(s, tier, link, title, intro, **more):
+    """The HTML of a key email. None during a pre-order: its steps are for later, so that email stays plain text."""
+    if s.tiers.get("presale"):
+        return None
+    return email_guide.key_email(s, tier, _keys_page(s, link), _download(s), title, intro, **more)
+
+
 def welcome(s, tier, key, link):
     return (f"Your Hand-Down Drive {tier['name']} key", f"""Thank you for buying Hand-Down Drive {tier['name']}. Please keep this email.
 
-{_key_block(key)}
-{_how_to(s)}
+{_key_first(s, key)}{_how_to(s)}
 The key works on {tier.get('pcs', 2)} of your computers. You paid once: there is no account, no password and
 nothing more to pay. The key is checked on your own computer.
 
 {_family_page(s, tier, link)}{LINK_NOTE}
-{_refund_line(s)}""")
+{_refund_line(s)}{_key_last(s, key)}""", _guide(s, tier, link, "Thank you! Let's get you started.",
+                 [f"You bought <b>Hand-Down Drive {escape(tier['name'])}</b>. Please keep this email."]))
 
 
 def given(s, tier, key, link):
     """A key given away on the numbers page: nobody paid, so no thanks for buying and no refund line."""
     return (f"Your Hand-Down Drive {tier['name']} key", f"""Here is your Hand-Down Drive {tier['name']} key. There's nothing to pay. Please keep this email.
 
-{_key_block(key)}
-{_how_to(s)}
+{_key_first(s, key)}{_how_to(s)}
 The key works on {tier.get('pcs', 2)} of your computers, and is checked on your own computer.
 
-{_family_page(s, tier, link)}{LINK_NOTE}""")
+{_family_page(s, tier, link)}{LINK_NOTE}{_key_last(s, key)}""", _guide(
+        s, tier, link, "Hand-Down Drive is yours.",
+        [f"It's for <b>Hand-Down Drive {escape(tier['name'])}</b>. There's nothing to pay. Please keep this email."], paid=False))
 
 
 def purchase_added(s, tier, key, link):
     return (f"Your Hand-Down Drive {tier['name']} key", f"""Thank you! Hand-Down Drive {tier['name']} was added to this email address. Please keep this email.
 
-{_key_block(key)}
-{_how_to(s)}
+{_key_first(s, key)}{_how_to(s)}
 All your keys are on your keys page:
 {_keys_page(s, link)}
 {LINK_NOTE}
-{_refund_line(s)}""")
+{_refund_line(s)}{_key_last(s, key)}""", _guide(s, tier, link, "Thank you! It's been added.",
+                 [f"<b>Hand-Down Drive {escape(tier['name'])}</b> was added to this email address. Please keep this email. "
+                  f"All your keys are on {email_guide._a(_keys_page(s, link), 'your keys page')}."]))
 
 
 def invite(s, owner_email, key, link):
+    who = escape(owner_email)
     return (f"{owner_email} sent you a Hand-Down Drive key", f"""{owner_email} bought Hand-Down Drive for the family and sent you a key of your own.
 It's already paid for. You don't need to buy anything or sign up.
 
@@ -108,19 +139,25 @@ you can also name everyone, add stories and tags, fix dates and clean up duplica
 
 The key doesn't include any photos. For those, ask {owner_email} for a copy of the family drive.
 
-{_key_block(key)}
-{_how_to(s)}
+{_key_first(s, key)}{_how_to(s)}
 Your keys page, if you need the key again:
 {_keys_page(s, link)}
 {LINK_NOTE}
 Don't know {owner_email}? Then ignore this email; nothing happens.
-""")
+{_key_last(s, key)}""", _guide(s, {"invites": 0}, link, "You've been given a key.", [
+        f"<b>{who}</b> bought Hand-Down Drive for the family and sent you a key of your own. "
+        "It's already paid for. You don't need to buy anything or sign up.",
+        "Hand-Down Drive shows the photos on the family drive by year, by person and by place, with search. It runs on your own "
+        "Windows computer. Anyone can look through the photos free, without a key. With your key you can also name everyone, add "
+        "stories and tags, fix dates and clean up duplicates, on your own copy.",
+        f"The key doesn't include any photos. For those, ask {who} for a copy of the family drive."],
+        paid=False, last=f"Don't know {who}? Then ignore this email; nothing happens."))
 
 
 def unlock_request(s, who, link):
     head = f"{who} wants to unlock Hand-Down Drive with a key from you." if who else \
         "You asked to unlock Hand-Down Drive on a computer."
-    return ("Unlock Hand-Down Drive?", f"""{head}
+    return (email_guide.UNLOCK_SUBJECT, f"""{head}
 
 Click this link, then press Approve:
 {_keys_page(s, link)}

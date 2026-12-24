@@ -680,6 +680,9 @@ def test_ses_mail_carries_a_reply_address(monkeypatch):
     mailer.Ses("Shop <hello@example.com>", "help@example.com").send("a@example.com", "Hi", "text")
     mailer.Ses("Shop <hello@example.com>").send("a@example.com", "Hi", "text")
     assert sent[0]["ReplyToAddresses"] == ["help@example.com"] and "ReplyToAddresses" not in sent[1]
+    assert set(sent[1]["Content"]["Simple"]["Body"]) == {"Text"}
+    mailer.Ses("Shop <hello@example.com>").send("a@example.com", "Hi", "text", "<p>Hi</p>")
+    assert sent[2]["Content"]["Simple"]["Body"]["Html"]["Data"] == "<p>Hi</p>"
 
 
 # ---- emails that can't be sent, refunds before and after shipping, junk input ----
@@ -690,10 +693,10 @@ class FlakyMail(Outbox):
         super().__init__()
         self.broken = broken
 
-    def send(self, to, subject, text):
+    def send(self, to, subject, text, html=None):
         if self.broken(to):
             raise RuntimeError("MessageRejected")
-        super().send(to, subject, text)
+        super().send(to, subject, text, html)
 
 
 def test_a_key_email_that_fails_is_sent_when_stripe_tries_again():
@@ -798,12 +801,54 @@ def test_key_emails_name_the_real_screens_and_match_the_sale(presale):
     screens = (web / "app.js").read_text("utf-8") + (web / "licence.js").read_text("utf-8")
     for to in ("owner@example.com", "kid@example.com"):
         text = last_mail(app, to)["text"]
-        for name in ("Manage", "More tools", "Product key", "Save key"):
+        for name in ("Manage", "More tools", "Product key", "Save key") if presale else ("Email me a link", "Unlock everything", "Save key"):
             assert name in text and name in screens
         assert s.tiers["viewer"]["download_url"] in text
         assert ("pre-order" in text) is presale
     assert "refund" in last_mail(app, "owner@example.com")["text"] and "help@example.com" in last_mail(app, "owner@example.com")["text"]
     assert "refund" not in last_mail(app, "kid@example.com")["text"]   # they didn't pay
+
+
+def test_key_emails_have_a_picture_version_that_says_the_same():
+    from html import unescape
+    from kinshelf_web import email_guide
+    s = Settings(licence_key=KEY, support_email="help@example.com", site_url="https://shop.example")
+    app = App(s)
+    buy(app)
+    tok, _ = session(app, "owner@example.com")
+    call(app, "POST", "/api/invites", {"email": "o'kid@example.com"}, tok)
+    web = Path(__file__).resolve().parents[2] / "familyphotos" / "web"
+    screens = (web / "app.js").read_text("utf-8") + (web / "licence.js").read_text("utf-8")
+    site = Path(__file__).resolve().parents[1] / "site"
+    for m in [x for x in app.mail.sent if "KS1." in x["text"]]:
+        html, words = m["html"], unescape(re.sub(r"<[^>]+>", "", m["html"]))
+        assert "KS1." not in html and ">Show my key</a>" in html   # the key itself is on the keys page and in the plain text
+        assert re.search(r"https://shop\.example/account\.html#link=\S+", m["text"]).group(0) in unescape(html)
+        assert s.tiers["viewer"]["download_url"] in html
+        for name in ("Do you have a product key?", "Email me a link", "Unlock everything", "Paste the key instead", "Save key"):
+            assert name in words and name in m["text"] and name in screens
+        for say in ("Windows protected your PC", "More info", "Run anyway", email_guide.UNLOCK_SUBJECT, "until the photos open on two drives", "2 of your computers", SELLER):
+            assert say in words
+        pictures = re.findall(r'<img src="https://shop\.example/([^"]+)"[^>]* alt="[^"]+"', html)
+        assert len(pictures) == html.count("<img") == 4 and all((site / p).is_file() for p in pictures)
+        assert len(html.encode()) < 90_000   # Gmail cuts an email off at 102 KB
+    mine, theirs = last_mail(app, "owner@example.com")["html"], last_mail(app, "o'kid@example.com")["html"]
+    assert "4 more keys" in mine and "30 days to get a full refund" in mine and "help@example.com" in mine
+    assert "refund" not in theirs and "paid once" not in theirs and "<b>owner@example.com</b>" in theirs
+
+
+def test_key_emails_escape_what_people_typed():
+    from kinshelf_web import emails
+    html = emails.invite(Settings(), 'a&"<b>x@example.com', "KS1.a.b", "tok")[2]
+    assert "<b>x@" not in html and "a&amp;&quot;&lt;b&gt;x@example.com" in html
+
+
+def test_a_preorder_key_email_stays_plain_text():
+    s = Settings(licence_key=KEY)
+    s.tiers["presale"] = True
+    app = App(s)
+    buy(app)
+    assert "html" not in last_mail(app, "owner@example.com")
 
 
 def test_replies_go_to_a_real_mailbox(monkeypatch):
