@@ -94,7 +94,7 @@ def test_where_the_drives_disagree_each_one_is_compared(page, env, tmp_path, mon
         name(mia, f, 0, there)
         name(lib, f, 0, here)
     mia.close()
-    page.click(".tool-card[data-tool=merge]")
+    open_tool(page, "merge")
     page.click(".merge-look")
     page.wait_for_selector(".merge-go", timeout=20000)
     for b in page.query_selector_all(".merge-ask:visible button[data-as=new]"):
