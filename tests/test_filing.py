@@ -277,4 +277,4 @@ def test_faces_start_by_themselves_after_the_first_import(base, tmp_path, monkey
     rx = _start(base[0])
     _send(rx, tmp_path, "IMG_7101.JPG", (10, 20, 200), exif="2014:06:02 10:00:00")
     _until(lambda: rx.in_library == 1 and not rx.scanning_now)
-    assert started
+    _until(lambda: started)  # duplicates first, then faces

@@ -24,7 +24,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `ai_prompt.py` the AI tags prompt, structured-output schema, Messages API call (stdlib) and answer → tag file;
     an identical copy is `website/backend/kinshelf_web/ai_prompt.py` (a test keeps them the same)
   * `faces.py` face finding (OpenCV YuNet + SFace), look-alike groups, naming and matching; resumes after restart (`meta.faces_state`);
-    starts by itself after a scan or import, the first time too (`server._faces_after_scan`)
+    starts by itself after a scan or import, the first time too, but last: `server.AfterPhotos` compares for duplicates and look-alikes first, then blurry (the family asked for this order)
   * `people.py` one name per person: split "A and B", merge, delete, tidy-up suggestions; details (relation, known from,
     location, work/school, description), `person_links` between people, and the People map (`graph`)
   * `diag.py` error ids with stack traces, "Report a problem" details (was Copy diagnostics), watches every catalog save (who holds the
@@ -108,7 +108,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `filing.py` what happens right after an import, by itself (the family asked for no button and no optional step): the photos
     wait in the table `to_sort`, `server._settle` scans their folders (`fix_dates` gives undated pictures the phone's date,
     `date_source='phone'`), sorts them with the options of the last Sort into folders (`sort_plan`, a `Reorganizer` run that can be
-    undone) and starts faces; an interrupted import finishes when the drive opens (`_finish_imports`). A date fixed by hand moves the
+    undone) and starts the checks (`server.AfterPhotos`); an interrupted import finishes when the drive opens (`_finish_imports`). A date fixed by hand moves the
     file the same way (`follow_dates`, `server._dates_changed`, only in sorted folders); `names_again` rereads dates in names once
   * `localsend.py` receives from the free LocalSend app (its protocol v2: announce, register, prepare-upload, upload, cancel)
     inside a `WifiReceiver`, for iPhone and Android. It sends the original files, so there is no setting to check. A phone that
@@ -130,6 +130,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     imports tapes the old transcribe.ps1 finished; segments in `transcript_segments`, .srt files in `_PhotoLibrary/transcripts`
   * `videos.py` the Videos tab: videos with length (transcript or MP4 header, kept in `video_info`), tape number, people,
     transcript lines that match the search; the Photos tab sends `novideo=1` (`search.hide_videos`) to leave videos out while browsing, never for a typed search; new search words take earlier filters off on both tabs (`setWords`, `videoSearch`)
+  * `web/manage.js` the Manage hub: the checklist `STEPS` (duplicates and blurry first, asked for by the family). `server.manage_summary` answers at once: comparing photos
+    runs on its own thread (`_Compare`, a job with time left), what isn't final is in `still`, what broke in `failed`; never call a step done while it is in either
   * `assets/` app icon (`kinshelf.ico`, made from `web/logo.svg` and, at 32 px and below, `web/favicon.svg` by `tools/make_icons.py`);
     the brand kit (icon, favicon, lockups, one-colour mark, share card) is `brand/` at the repo root, copied into the website by `website/tools/make_og.py`
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage hub `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),

@@ -1558,6 +1558,12 @@ class WifiReceiver:
         last = max([self.phone_seen, self.last_upload] + [p["since"] for p in phones])
         return t - last > self.BACKGROUND_IDLE
 
+    def receiving(self) -> bool:
+        """Is a phone sending, or are photos it sent still waiting to be added?"""
+        with self.lock:
+            return bool(self.active or self.scanning_now or self._busy_phones(time.time())
+                        or (self.unscanned and self.on_quiet is not None and not self.trouble))
+
     def _busy_phones(self, t: float) -> list[dict]:
         """Phones in the middle of something (call with the lock held)."""
         out = []
