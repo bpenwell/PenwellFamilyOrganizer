@@ -1,7 +1,7 @@
 # Launch day: from waitlist to a real sale
 
 Do the steps in order. The app already needs a key: every computer without one is the free Viewer, including your own and your
-family's, so sign keys for those first (step 5).
+family's, so give those a key first (step 5).
 
 Commands run from the repository folder, signed in to AWS as an administrator (CloudShell works; the region is us-east-2). `SITE` is
 `https://handdowndrive.com`, or the `*.cloudfront.net` address until the domain is on.
@@ -85,13 +85,8 @@ button leads to the waitlist.
 *Check:* on a computer with the newest version and no key, browsing works and three people can be named, and the fourth asks for a
 key; with a key, everyone can be named.
 
-Sign keys for yourself and your testers now. `KINSHELF_LICENCE_SIGNING_KEY` is the private key; don't leave it in the shell history:
-
-```
-read -rs KINSHELF_LICENCE_SIGNING_KEY && export KINSHELF_LICENCE_SIGNING_KEY
-python website/issue_key.py you@example.com
-unset KINSHELF_LICENCE_SIGNING_KEY
-```
+Give yourself and your testers a key now: open `SITE/numbers.html`, sign in, and use **Give a free key**. It arrives by email, and
+unlocking by email works with it. **Try buying a key** on the same page goes through the payment page as a buyer would.
 
 ### 6. Prepare the website change, don't merge it yet (day)
 

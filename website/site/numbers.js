@@ -239,6 +239,7 @@ async function load() {
   $("#slice").classList.remove("stale");
 }
 function draw() {
+  $("#buy-how").textContent = data.payments === "live" ? "You pay $0." : "Payments are in test mode, so no money moves. Pay with card 4242 4242 4242 4242, any later date and any 3 digits.";
   drawNow(data); drawSlice(data);
   $("#ask").classList.add("hidden"); $("#page").classList.remove("hidden"); $("#out").classList.remove("hidden");
 }
@@ -249,6 +250,27 @@ $("#ask-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   try { await api("numbers/link", { email: $("#ask-email").value }); say("#ask-msg", "If that's the owner's address, a link is on its way. It works for an hour."); }
   catch (err) { say("#ask-msg", err.message, true); }
+});
+$("#buy-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("#buy-go").disabled = true;
+  say("#buy-msg", "Opening the payment page…");
+  try { location.href = (await api("numbers/buy", { email: $("#buy-email").value, tier: $("#buy-tier").value })).url; }
+  catch (err) { say("#buy-msg", err.message, true); $("#buy-go").disabled = false; }
+});
+addEventListener("pageshow", () => { $("#buy-go").disabled = false; say("#buy-msg", ""); });   // back from the payment page
+$("#give-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const go = $("#give-go");
+  go.disabled = true;
+  say("#give-msg", "Making the key…");
+  try {
+    const r = await api("numbers/give", { email: $("#give-email").value, tier: $("#give-tier").value, pcs: Number($("#give-pcs").value) });
+    say("#give-msg", r.sent ? `Done. The key is on its way to ${r.email}.`
+      : `The key is made, but the email to ${r.email} didn't go out. Ask for a link on the keys page to see the key.`, !r.sent);
+    $("#give-email").value = "";
+  } catch (err) { say("#give-msg", err.message, true); }
+  go.disabled = false;
 });
 let width = innerWidth;
 addEventListener("resize", () => { if (data && Math.abs(innerWidth - width) > 40) { width = innerWidth; draw(); } });
