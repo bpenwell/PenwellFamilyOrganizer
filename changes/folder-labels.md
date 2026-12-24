@@ -6,3 +6,4 @@ You can now say which folders on the drive are for the family. Under Manage, Fam
 - A work folder can become family later, or only some of the folders inside it.
 - New folders on the drive can wait until you say they're family.
 - A copy you hand down no longer takes along previews, names or stories of photos that aren't in the album any more.
+- A small picture of a photo you just hid or took out of the album can't come back by accident, on the drive or in a copy.

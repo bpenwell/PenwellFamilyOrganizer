@@ -139,6 +139,7 @@ CREATE INDEX IF NOT EXISTS ix_photos_event_taken ON photos(event_id, taken_at);
 CREATE INDEX IF NOT EXISTS ix_pt_tag_status ON photo_tags(tag_id, status, photo_id);
 CREATE INDEX IF NOT EXISTS ix_pt_photo_status ON photo_tags(photo_id, status, tag_id);
 CREATE INDEX IF NOT EXISTS ix_pt_review ON photo_tags(tag_id) WHERE status='review';
+CREATE INDEX IF NOT EXISTS ix_photos_thumb ON photos(thumb);
 CREATE INDEX IF NOT EXISTS ix_people_nocase ON people(name COLLATE NOCASE);
 DROP INDEX IF EXISTS ix_photos_hash;
 DROP INDEX IF EXISTS ix_photos_event;

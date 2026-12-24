@@ -1006,6 +1006,29 @@ class Cloner:
         if rows:
             paths.write_json(os.path.join(self.dest_lib, "stories.json"), {"version": 1, "stories": rows})
 
+    def _trim_pictures(self, catalog: str) -> None:
+        """The small pictures travel as one file each for photos and faces: only the ones of photos in the copy's catalog may be in it."""
+        for name, mine in (("tiles.sqlite", "SELECT thumb FROM c.photos WHERE thumb IS NOT NULL"), ("faces.sqlite", "SELECT CAST(id AS TEXT) FROM c.faces")):
+            p = os.path.join(self.dest_lib, name)
+            if not os.path.isfile(p):
+                continue
+            store = sqlite3.connect(p, isolation_level=None)
+            try:
+                store.execute("ATTACH ? AS c", (catalog,))
+                if name == "faces.sqlite" and not store.execute("SELECT 1 FROM c.sqlite_master WHERE name='faces'").fetchone():
+                    mine = "SELECT NULL WHERE 0"
+                gone = store.execute(f"DELETE FROM main.tiles WHERE key NOT IN ({mine})").rowcount
+                store.execute("DETACH c")
+                if gone:
+                    store.execute("VACUUM")  # and out of the file's unused space
+                fine = True
+            except sqlite3.DatabaseError:
+                fine = False
+            finally:
+                store.close()
+            if not fine:  # damaged, so nobody can say what's in it. The app makes these files again by itself
+                _remove(p)
+
     def _catalog(self, good: set[str], plan: Plan) -> None:
         """A consistent snapshot of the catalog, trimmed to what the copy holds, then library.json last."""
         dst = os.path.join(self.dest_lib, "catalog.sqlite")
@@ -1045,6 +1068,7 @@ class Cloner:
                 os.remove(dst + side)
         with open(tmp, "rb+") as f:
             os.fsync(f.fileno())
+        self._trim_pictures(tmp)
         os.replace(tmp, dst)
         info = dict(self.lib.info)
         info.update({"id": str(uuid.uuid4()), "stored_on": "drive", "volume_id": self.target.get("volume_id"),

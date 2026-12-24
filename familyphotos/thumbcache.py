@@ -120,6 +120,18 @@ def configure_memory(max_bytes: int) -> MemCache:
     return MEM
 
 
+def _still(lib: Library, items: list[tuple[str, bytes]]) -> list[tuple[str, bytes]]:
+    """The ones whose photo is still in the library. A picture read a moment ago may be of a photo that was hidden or taken out of the
+    library since, and must not come back: whoever takes it out saves that first and clears the store after, both looked at under
+    the store's lock."""
+    rels = list({k.partition("|")[0] for k, _ in items})
+    c, there = lib.conn(), set()
+    for n in range(0, len(rels), 500):
+        part = rels[n:n + 500]
+        there |= {r[0] for r in c.execute(f"SELECT thumb FROM photos WHERE status!='missing' AND thumb IN ({','.join('?' * len(part))})", part)}
+    return [x for x in items if x[0].partition("|")[0] in there]
+
+
 class TileStore:
     def __init__(self, path: str):
         self.path = path
@@ -160,19 +172,21 @@ class TileStore:
         except sqlite3.Error:
             return False
 
-    def put_many(self, items: list[tuple[str, bytes]]) -> None:
+    def put_many(self, items: list[tuple[str, bytes]], lib: Library | None = None) -> None:
+        """With `lib`: only pictures of photos that are still in it (see `_still`)."""
         if not items:
             return
         with self.lock:
             try:
+                items = _still(lib, items) if lib else items
                 c = self.conn()
                 c.executemany("INSERT OR REPLACE INTO tiles(key, data) VALUES (?, ?)", items)
                 c.commit()
             except sqlite3.Error:
                 pass
 
-    def put(self, key: str, data: bytes) -> None:
-        self.put_many([(key, data)])
+    def put(self, key: str, data: bytes, lib: Library | None = None) -> None:
+        self.put_many([(key, data)], lib)
 
     def keys(self) -> set[str]:
         try:
@@ -213,11 +227,13 @@ class PreviewStore(TileStore):
                 self._total = 0
         return self._total
 
-    def put(self, key: str, data: bytes) -> None:
+    def put(self, key: str, data: bytes, lib: Library | None = None) -> None:
         if len(data) > self.max_bytes:
             return
         with self.lock:
             try:
+                if lib and not _still(lib, [(key, data)]):
+                    return
                 c = self.conn()
                 total = self.total()
                 old = c.execute("SELECT size FROM previews WHERE key=?", (key,)).fetchone()
@@ -242,9 +258,9 @@ class PreviewStore(TileStore):
             except sqlite3.Error:
                 self._total = None
 
-    def put_many(self, items: list[tuple[str, bytes]]) -> None:
+    def put_many(self, items: list[tuple[str, bytes]], lib: Library | None = None) -> None:
         for k, d in items:
-            self.put(k, d)
+            self.put(k, d, lib)
 
     def has(self, key: str) -> bool:
         return self.get(key) is not None
@@ -340,9 +356,9 @@ def read_tile(lib: Library, rel: str) -> bytes | None:
         if big is None:
             return None
         data = make_tile(big) or big
-        pack.put(rel, data)
+        pack.put(rel, data, lib)
     if local:
-        local.put(rel, data)
+        local.put(rel, data, lib)
     return data
 
 
@@ -377,7 +393,7 @@ def cached_preview(lib: Library, rel: str, version=None) -> bytes | None:
         if data is None:
             return None
         if local is not None and _room(os.path.dirname(local.path)):
-            local.put(vkey, data)
+            local.put(vkey, data, lib)
     MEM.put(key, data)
     return data
 
@@ -409,6 +425,7 @@ class Warmer:
         try:
             self._work()
         finally:
+            self.lib.close()
             self.ctl.finish("stopped" if self.stop.is_set() else "done")
 
     def _work(self) -> None:
@@ -442,9 +459,9 @@ class Warmer:
                 pending_local.append((rel, data))
             self.done += 1
             if len(pending_pack) >= 100 or len(pending_local) >= 300:
-                pack.put_many(pending_pack)
+                pack.put_many(pending_pack, self.lib)
                 if local is not None:
-                    local.put_many(pending_local)
+                    local.put_many(pending_local, self.lib)
                 pending_pack, pending_local = [], []
                 if local is not None and i % 3000 == 0 and not _room(os.path.dirname(local.path)):
                     break
@@ -452,9 +469,9 @@ class Warmer:
                 self.ctl.progress(i, len(rows))
             if not self.ctl.checkpoint():
                 break
-        pack.put_many(pending_pack)
+        pack.put_many(pending_pack, self.lib)
         if local is not None:
-            local.put_many(pending_local)
+            local.put_many(pending_local, self.lib)
 
 
 def close_thread() -> None:

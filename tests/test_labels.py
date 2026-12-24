@@ -194,6 +194,38 @@ def test_a_copy_holds_family_folders_only(lib):
     assert family_files(lib.drive_root) == files
 
 
+def test_a_picture_read_before_its_photo_left_never_comes_back(lib):
+    """The background job that makes the small pictures reads some ahead: one of a photo that just left must not be saved after."""
+    from familyphotos import thumbcache
+
+    r = lib.conn().execute("SELECT id, thumb FROM photos WHERE path=?", (f"{A}/Kids/For the calendar/best.jpg",)).fetchone()
+    late = [(r["thumb"], b"tile of a private photo")]
+    stores = [s for s in (thumbcache.drive_store(lib), thumbcache.local_store(lib), thumbcache.preview_store(lib)) if s]
+    say(lib, f"{A}/Kids", "private")
+    for s in stores:
+        s.put_many(late, lib)
+        s.put(r["thumb"] + "|12", b"x", lib)
+        assert not [k for k in s.keys() if k.startswith(r["thumb"])]
+    keep = lib.conn().execute("SELECT thumb FROM photos WHERE status='ok' AND thumb IS NOT NULL").fetchone()[0]
+    for s in stores:
+        s.put_many([(keep, b"tile")], lib)
+        assert keep in s.keys()
+
+
+def test_pictures_nobody_should_see_never_reach_a_copy(lib):
+    """Whatever older versions left in the files with small pictures, the copy gets the ones of its own photos only."""
+    from familyphotos import faces, thumbcache
+
+    thumbcache.drive_store(lib).put("thumbs/00/left-behind.jpg", b"Zebratile" * 50)
+    faces.crop_store(lib).put("987654", b"Zebraface" * 50)
+    st = _run(lib, lib.gift)
+    assert st.ctl.state == "done", st.result
+    for name in ("tiles.sqlite", "faces.sqlite"):
+        data = open(os.path.join(lib.gift, drives.LIB_DIR, name), "rb").read()
+        assert b"Zebra" not in data
+    assert "thumbs/00/left-behind.jpg" in thumbcache.drive_store(lib).keys()  # this drive is only read
+
+
 def test_a_private_folder_cant_be_asked_for(lib):
     say(lib, A, "private")
     est = clone._measured(lib, clone.make_plan(lib, look=True))
