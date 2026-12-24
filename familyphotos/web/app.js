@@ -2754,6 +2754,19 @@ async function viewManage(v) {
 }
 
 // ---------------------------------------------------------------- dates, duplicates, deleting
+// The file follows its new date a moment later: the open photo then shows the folder it's in now
+async function showMoved(id) {
+  const open = () => $('.viewer') && (vItems()[viewerIdx] || {}).id === id;
+  const was = await api(`/api/photo/${id}`).catch(() => null);
+  for (let i = 0; was && i < 15 && open(); i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const d = await api(`/api/photo/${id}`).catch(() => null);
+    if (!d || d.folder === was.folder) continue;
+    if (open() && !$('.modal')) renderViewer();
+    return;
+  }
+}
+
 async function fixDateDialog(ids, after) {
   const sug = await guard(() => api(`/api/date-suggestions/${ids[0]}`));
   if (!sug) return;
@@ -2796,6 +2809,7 @@ async function fixDateDialog(ids, after) {
     if (!r) return;
     closeIt();
     if (after) after();
+    if (r.moving && ids.length === 1) showMoved(ids[0]);
     toastAction((ids.length > 1 ? `Date fixed for ${plural(ids.length, 'photo')}.` : 'Date fixed. The photo now sorts with the right ones.') + (r.moving ? ` ${ids.length > 1 ? 'They move' : 'It moves'} to the right folder by ${ids.length > 1 ? 'themselves' : 'itself'}.` : ''), 'Undo', async () => {
       const u = await guard(() => api('/api/datefix/forget', { ids }));
       if (u) { toast('Put the old date back.'); if (after) after(); }

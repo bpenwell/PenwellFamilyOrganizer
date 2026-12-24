@@ -219,3 +219,4 @@ main.manage-tool:has(.ph-finale) > .tool-head, .tool-body:has(.ph-finale) .ph-he
 
 /* a photo drive that can't take more, or a computer that lost its network: shown whatever else is */
 .ph-banners .ph-warn { margin: 0 0 14px; }
+.ph-phone[data-phase=adding] .ph-shimmer { display: none; }  /* it has a bar that knows how far it is */
