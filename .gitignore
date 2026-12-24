@@ -21,6 +21,7 @@ familyphotos/models/
 !tests/heic/*.heic
 # the website's own logo pictures (made by website/tools/make_og.py) are not photos
 !website/site/assets/*.png
+!website/site/assets/email/*.png
 THIRD-PARTY-NOTICES.txt
 # the home page's demo of the app: drawn sample pictures, no family photos
 !website/site/demo.jpg

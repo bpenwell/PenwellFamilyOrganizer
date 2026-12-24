@@ -183,7 +183,7 @@ def test_the_buyers_email_unlocks_once_they_say_yes(on_sale, monkeypatch):
     assert licensing.ask_status(post) == {"state": "none"} and not sent
     out = licensing.ask_buyer(" ann@example.com ", "kid@example.com", post)
     assert out["email"] and "ask" not in out  # the secret stays out of the page
-    assert sent[0][1] == {"email": "ann@example.com", "mine": "kid@example.com"}
+    assert sent[0][1] == {"email": "ann@example.com", "mine": "kid@example.com", "computer": licensing.computer_id()}
     assert licensing.ask_status(post)["state"] == "waiting" and licensing.status()["level"] == "viewer"
     offline = lambda p, b: (_ for _ in ()).throw(ValueError("offline"))  # noqa: E731
     assert licensing.ask_status(offline)["state"] == "waiting"
@@ -209,7 +209,8 @@ def test_the_buyers_email_unlocks_once_they_say_yes(on_sale, monkeypatch):
 
 def test_one_key_for_every_drive(on_sale, monkeypatch, tmp_path):
     """A relative with a key, and a new drive with other photos: unlocked already on their computer; on another
-    computer their own email brings the same key, however many times, and never uses up another family key."""
+    computer their own email brings the same key and never uses up another family key. A third computer replaces one
+    of the two, which goes back to the free version when it next asks."""
     from familyphotos.catalog import Library
     from kinshelf_web.app import App, Request
     from kinshelf_web.config import TIERS_FILE, Settings, load_tiers
@@ -238,6 +239,8 @@ def test_one_key_for_every_drive(on_sale, monkeypatch, tmp_path):
     dads = site.store.get_user("dad@example.com")["licences"][0]["key"]
     monkeypatch.setenv("KINSHELF_SITE_URL", "http://127.0.0.1:9")
     monkeypatch.setattr(licensing, "_asking", None)
+    monkeypatch.setattr(licensing, "_site_post", post)
+    computers = []
     for n in range(3):
         other_computer()
         drive(f"drive{n}")
@@ -245,15 +248,54 @@ def test_one_key_for_every_drive(on_sale, monkeypatch, tmp_path):
         licensing.ask_buyer("dad@example.com", post=post)
         at = site.store.get_user("dad@example.com")["unlock"]["at"]
         assert site.mail.sent[-1]["to"] == "dad@example.com"
-        post("/api/unlock/answer", {"yes": True, "at": at}, signed_in("dad@example.com"))
+        me = signed_in("dad@example.com")
+        full = post_account(site, me)["asking"].get("full")
+        assert [c["id"] for c in full or []] == (computers if n == 2 else [])
+        post("/api/unlock/answer", {"yes": True, "at": at, **({"replace": computers[0]} if full else {})}, me)
         assert licensing.ask_status(post=post)["state"] == "yes"
         st = licensing.status()
         assert st["level"] == "licensed" and st["key_on_drive"] and st["key_on_computer"] and licensing.shown_key()["key"] == dads
         assert "KS1." not in json.dumps(st)
+        computers.append(licensing.computer_id())
     drive("one more on the same computer")
     st = licensing.status()
     assert st["level"] == "licensed" and not st["key_on_drive"] and st["ask"] == "drive"
     assert site.store.get_user("ann@example.com")["members"] == ["dad@example.com"]
+    # the first computer was replaced. Offline it carries on; once it hears back it's the free version, and says why
+    paths.save_settings({"licence_key": dads, "computer_id": computers[0]})
+    offline = lambda p, b: (_ for _ in ()).throw(ValueError("offline"))  # noqa: E731
+    assert licensing.count_computer(dads, offline) is None and licensing.status()["level"] == "licensed"
+    assert licensing.count_computer(dads) is False
+    st = licensing.status()
+    assert st["level"] == "viewer" and "already used on 2 computers" in st["key_problem"] and not licensing.allowed("/api/tags")
+    with pytest.raises(ValueError, match="already used on 2 computers"):
+        licensing.save_key(dads)
+    # room made on the keys page: noticed without doing anything here
+    post("/api/computers/remove", {"key": site.store.get_user("dad@example.com")["licences"][0]["id"], "computer": computers[1]},
+         signed_in("dad@example.com"))
+    assert licensing.count_computer(dads) is True and licensing.allowed("/api/tags")
+
+
+def post_account(site, token):
+    from kinshelf_web.app import Request
+    return json.loads(site.handle(Request("GET", "/api/account", {}, {"Authorization": "Bearer " + token}, b""))[2])
+
+
+def test_only_changing_something_counts_a_computer(on_sale, monkeypatch):
+    monkeypatch.setenv("KINSHELF_SITE_URL", "https://site.invalid")
+    paths.save_settings({"licence_key": key()})
+    asked, done = [], threading.Event()
+
+    def post(path, body):
+        asked.append((path, body))
+        done.set()
+        return {"ok": True}
+    monkeypatch.setattr(licensing, "_site_post", post)
+    monkeypatch.setattr(licensing, "_counting", {})
+    assert licensing.allowed("/api/scan") and licensing.status()["unlocked"] and not asked
+    assert licensing.allowed("/api/tags") and done.wait(5)
+    assert asked == [("/api/licences/use", {"key": key(), "computer": licensing.computer_id()})]
+    assert licensing.allowed("/api/tags") and len(asked) == 1  # once a week is enough
 
 
 def test_env_override(on_sale, monkeypatch):

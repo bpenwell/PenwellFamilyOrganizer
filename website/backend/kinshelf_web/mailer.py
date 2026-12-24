@@ -12,8 +12,8 @@ class Outbox:
         self.folder = Path(folder) if folder else None
         self.sent = []
 
-    def send(self, to, subject, text):
-        msg = {"to": to, "subject": subject, "text": text, "at": int(time.time())}
+    def send(self, to, subject, text, html=None):
+        msg = {"to": to, "subject": subject, "text": text, "at": int(time.time()), **({"html": html} if html else {})}
         self.sent.append(msg)
         if self.folder:
             self.folder.mkdir(parents=True, exist_ok=True)
@@ -48,13 +48,14 @@ class Ses:
             self._access = (time.time(), ok)
         return self._access[1]
 
-    def send(self, to, subject, text):
+    def send(self, to, subject, text, html=None):
         self.client.send_email(
             FromEmailAddress=self.sender,
             Destination={"ToAddresses": [to]},
             **({"ReplyToAddresses": [self.reply_to]} if self.reply_to else {}),
             Content={"Simple": {"Subject": {"Data": subject, "Charset": "UTF-8"},
-                                "Body": {"Text": {"Data": text, "Charset": "UTF-8"}}}})
+                                "Body": {"Text": {"Data": text, "Charset": "UTF-8"},
+                                         **({"Html": {"Data": html, "Charset": "UTF-8"}} if html else {})}}})
 
 
 def make_mailer(settings):
