@@ -380,11 +380,12 @@ def test_keys_work_before_they_are_needed(drive, monkeypatch):
     assert st["level"] == "admin" and "no longer works" in st["key_problem"]
 
 
-def test_released_app_checks_keys_and_locks_nothing_yet(monkeypatch, tmp_path):
+def test_released_app_needs_a_key(monkeypatch, tmp_path):
     monkeypatch.setenv("FAMILYPHOTOS_DATA", str(tmp_path / "appdata"))
     monkeypatch.setattr(licensing.sys, "frozen", True, raising=False)
     st = licensing.status()
-    assert st["unlocked"] and st["level"] == "admin" and not st["keys_on_sale"] and len(licensing.public_key()) == 64
+    assert st["level"] == "viewer" and not st["unlocked"] and st["keys_on_sale"] and len(licensing.public_key()) == 64
+    assert not licensing.allowed("/api/tags") and licensing.allowed("/api/clone/start")
 
 
 # ---- over HTTP ----
