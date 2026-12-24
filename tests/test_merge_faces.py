@@ -197,6 +197,49 @@ def test_what_was_set_here_wins(two):
     assert c.execute("SELECT person FROM faces WHERE id=?", (not_alex,)).fetchone()[0] != "Alex"
     assert job.result["kept"] >= 3
 
+    # each one can be looked at, and settled either way
+    d = merge.differences(dad)
+    by = {(e["kind"], e["theirs"]): e for e in d["items"]}
+    face, date, tag, no = by["face", "Sam"], by["date", "1990-01-01T00:00:00"], by["tag", "canoe"], by["face", "Alex"]
+    assert (face["mine"], date["mine"][:4], tag["mine"], no["mine"]) == ("Robert", "1985", "Not canoe", "Not Alex")
+    assert d["total"] == job.result["kept"] and {e["from"] for e in d["items"]} == {"Mia's drive"}
+    assert merge.settle_difference(dad, [face["id"], no["id"]], False) == []
+    assert "IMG_20090704_153012.jpg" in tagged(dad, "Robert")
+    assert merge.settle_difference(dad, [date["id"], tag["id"]], True) == [q]
+    assert c.execute("SELECT taken_at, date_source FROM photos WHERE id=?", (q,)).fetchone()[:] == ("1990-01-01T00:00:00", "user")
+    assert c.execute("SELECT 1 FROM date_fixes WHERE photo_id=?", (q,)).fetchone()
+    assert ("canoe", "ok") in {(t["name"], t["status"]) for t in dad.photo_tags(q)}
+    assert merge.differences(dad)["total"] == d["total"] - 4
+    through_a_copy(mia, dad)  # bringing it in again doesn't ask the same again
+    assert merge.differences(dad)["total"] == d["total"] - 4
+
+
+def test_their_name_for_a_face_is_taken_and_undo_leaves_it(two):
+    mia, dad = two
+    name(dad, "IMG_20090704_153012.jpg", 0, "Robert")
+    _, job = through_a_copy(mia, dad, {"Sam": {"as": "new"}})
+    e = next(e for e in merge.differences(dad)["items"] if e["mine"] == "Robert")
+    merge.settle_difference(dad, [e["id"]], True)
+    f = "SELECT person, person_source FROM faces WHERE id=?"
+    assert dad.conn().execute(f, (e["face"],)).fetchone()[:] == ("Sam", "user")
+    merge.undo(dad, job.run)
+    assert dad.conn().execute(f, (e["face"],)).fetchone()[:] == ("Sam", "user")  # picked by hand: theirs now
+    assert not merge.differences(dad)["total"]
+
+
+def test_a_difference_goes_with_its_photo_and_with_its_run(two):
+    mia, dad = two
+    name(dad, "IMG_20090704_153012.jpg", 0, "Robert")
+    _, job = through_a_copy(mia, dad, {"Sam": {"as": "new"}})
+    c = dad.conn()
+    assert c.execute("SELECT COUNT(*) FROM merge_differs").fetchone()[0]
+    merge.undo(dad, job.run)
+    assert not c.execute("SELECT COUNT(*) FROM merge_differs").fetchone()[0]
+    through_a_copy(mia, dad, {"Sam": {"as": "new"}})
+    c.execute("DELETE FROM photos WHERE id=?", (pid(dad, "IMG_20090704_153012.jpg"),))
+    c.commit()
+    assert not c.execute("SELECT COUNT(*) FROM merge_differs").fetchone()[0]
+
 
 def plan_of(mia, dad):
     from familyphotos import lineage, transcribe
