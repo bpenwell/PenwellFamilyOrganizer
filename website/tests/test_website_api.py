@@ -720,6 +720,9 @@ def test_ses_mail_carries_a_reply_address(monkeypatch):
     mailer.Ses("Shop <hello@example.com>", "help@example.com").send("a@example.com", "Hi", "text")
     mailer.Ses("Shop <hello@example.com>").send("a@example.com", "Hi", "text")
     assert sent[0]["ReplyToAddresses"] == ["help@example.com"] and "ReplyToAddresses" not in sent[1]
+    mailer.Ses("Shop <hello@example.com>").send("a@example.com", "Hi", "text", "<p>text</p>")
+    bodies = [m["Content"]["Simple"]["Body"] for m in sent]
+    assert "Html" not in bodies[0] and bodies[2]["Html"]["Data"] == "<p>text</p>" and bodies[2]["Text"]["Data"] == "text"
 
 
 # ---- emails that can't be sent, refunds before and after shipping, junk input ----
@@ -730,10 +733,10 @@ class FlakyMail(Outbox):
         super().__init__()
         self.broken = broken
 
-    def send(self, to, subject, text):
+    def send(self, to, subject, text, html=None):
         if self.broken(to):
             raise RuntimeError("MessageRejected")
-        super().send(to, subject, text)
+        super().send(to, subject, text, html)
 
 
 def test_a_key_email_that_fails_is_sent_when_stripe_tries_again():
@@ -838,12 +841,51 @@ def test_key_emails_name_the_real_screens_and_match_the_sale(presale):
     screens = (web / "app.js").read_text("utf-8") + (web / "licence.js").read_text("utf-8")
     for to in ("owner@example.com", "kid@example.com"):
         text = last_mail(app, to)["text"]
-        for name in ("Manage", "More tools", "Product key", "Save key"):
+        for name in ("Unlock everything", "Paste the key instead", "Save key"):
             assert name in text and name in screens
         assert s.tiers["viewer"]["download_url"] in text
         assert ("pre-order" in text) is presale
     assert "refund" in last_mail(app, "owner@example.com")["text"] and "help@example.com" in last_mail(app, "owner@example.com")["text"]
     assert "refund" not in last_mail(app, "kid@example.com")["text"]   # they didn't pay
+
+
+@pytest.mark.parametrize("presale", [True, False])
+def test_the_key_emails_say_the_same_as_html(presale):
+    import html
+    s = Settings(licence_key=KEY, support_email="help@example.com", site_url="https://shop.example")
+    s.tiers["presale"] = presale
+    app = App(s)
+    buy(app)
+    tok, _ = session(app, "owner@example.com")
+    call(app, "POST", "/api/invites", {"email": "kid@example.com"}, tok)
+    owner = next(m for m in app.mail.sent if m["to"] == "owner@example.com" and "KS1." in m["text"])
+    kid = last_mail(app, "kid@example.com")
+    screen = (Path(__file__).resolve().parents[2] / "familyphotos" / "web" / "licence.js").read_text("utf-8")
+    account = (Path(__file__).resolve().parents[1] / "site" / "account.js").read_text("utf-8")
+    assert "'Email me a link'" in screen and "Copy my key" in account
+    assert "'Paste the key instead'" in screen and "'Save key'" in screen   # what the email tells people to click
+    for m in (owner, kid):
+        words = html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"(?s)<style>.*?</style>", "", m["html"])))
+        links = [html.unescape(u) for u in re.findall(r'href="([^"]+)"', m["html"])]
+        assert "KS1." in m["text"] and "KS1." not in m["html"]   # the key is behind "Get my key"
+        assert m["to"] in words and any("account.html#link=" in u for u in links) and "Get my key" in words
+        for url in re.findall(r"https?://\S+", m["text"]):
+            assert url in links
+        for said in ("Unlock everything", "Email me a link", "Unlock Hand-Down Drive?", "Paste the key instead", "Save key", "Approve", "2 of your computers", "7 days", "two drives", SELLER):
+            assert said in words
+        assert ("pre-order" in words) is presale and ("Run anyway" in words) is not presale
+        pictures = re.findall(r'<img src="https://shop\.example/(assets/[^"]+)"', m["html"])
+        assert len(pictures) == (1 if presale else 3) == m["html"].count("<img")
+        assert all((Path(__file__).resolve().parents[1] / "site" / f).is_file() for f in pictures)
+        assert len(m["html"]) < 100_000   # Gmail cuts off anything over 102 KB
+    assert "refund" in owner["html"] and "mailto:help@example.com" in owner["html"] and "Share it with family" in owner["html"]
+    assert "refund" not in kid["html"] and "owner@example.com bought" in kid["html"]
+
+
+def test_names_in_an_html_email_cant_add_markup():
+    from kinshelf_web import emails
+    page = emails.invite(Settings(), '"<img src=x>"@example.com', "KS1.a.b", "link")[2]
+    assert "<img src=x>" not in page and "&lt;img src=x&gt;" in page
 
 
 def test_replies_go_to_a_real_mailbox(monkeypatch):
