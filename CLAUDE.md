@@ -186,6 +186,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   `/api/faces/match` once after the last one (`matchFaces`), which gives way to a newer change (`superseded`).
 * A click opens its dialog straight away: show it, then fill in what has to be loaded, or wrap it in `openOnce`.
 * Work that reads files ahead of a slower step uses `jobs.prefetch`, not `ThreadPoolExecutor.map`.
+* Sums over every photo go through `jobs.spread` (as many cores as the limit allows, files read one after the other). Never hold a
+  Python object per photo of the whole library: flat numpy arrays (`dupes._Looks`), and whole rows only for the photos that need them.
+  `server._cached` keeps one answer per question. `tools/bench_viewing.py` times opening a photo on a made-up 140,000-photo drive.
 * Background jobs commit after every item (never hold the catalog's write lock across a batch, a pause or a
   memory slowdown); the family's own changes run inside `jobs.user_action()` and come first.
 * Everything the family reads (pages, buttons, messages, release notes) is in everyday words: no GitHub, checksum,

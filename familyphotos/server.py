@@ -532,6 +532,12 @@ def label_folder(body: dict) -> dict:
     return out
 
 
+def _finding_faces() -> bool:
+    """Faces are being found right now (not paused): what rates them waits for them."""
+    job = STATE.faces
+    return bool(job and job.active and not job.ctl.paused)
+
+
 def _start_bestshot(lib: Library) -> None:
     """Rate the faces in look-alike sets (best shot) once the scan and the look check are out of the way."""
     if STATE.bestshot and STATE.bestshot.state in ("starting", "working"):
@@ -539,7 +545,7 @@ def _start_bestshot(lib: Library) -> None:
     looks, sharp = STATE.looks, STATE.sharp
     STATE.bestshot_at = time.time()
     STATE.bestshot = bestshot.Rater(lib, busy=lambda: STATE.scanning() or any(
-        getattr(j, "state", None) in ("starting", "working") for j in (looks, sharp))).start()
+        getattr(j, "state", None) in ("starting", "working") for j in (looks, sharp)) or _finding_faces(), groups=duplicate_sets).start()
 
 
 def drives_skip():
@@ -556,10 +562,15 @@ BLURRY_SHOW = {
 }
 
 
+def duplicate_sets(lib: Library) -> dict:
+    """Every duplicate and look-alike set, worked out once for the pages and the best-shot check."""
+    return _cached(lib, "dupes", "/api/duplicates?similar=1", lambda: dupes.find_groups(lib, True))
+
+
 def _sharper_elsewhere(lib: Library) -> set[int]:
     """Blurry photos that are in a duplicate or look-alike set with a sharp photo: deleting the blurry one
     loses the least."""
-    d = _cached(lib, "dupes", "/api/duplicates?similar=1", lambda: dupes.find_groups(lib, True))
+    d = duplicate_sets(lib)
     out: set[int] = set()
     for g in d["groups"]:
         if any(not x["blurry"] and x["blur_pct"] is not None for x in g["items"]):
@@ -641,7 +652,7 @@ def manage_summary(lib: Library) -> dict:
     """Counts for the Manage tab's cards. Each one is cached until the catalog changes."""
     out: dict = {}
     try:
-        d = _cached(lib, "dupes", "/api/duplicates?similar=1", lambda: dupes.find_groups(lib, True))
+        d = duplicate_sets(lib)
         out["dupes"] = sum(t["extra_files"] for t in d["tiers"].values())
         out["dupes_tiers"] = {k: t["extra_files"] for k, t in d["tiers"].items()}
     except Exception:
@@ -2634,8 +2645,13 @@ class Handler(BaseHTTPRequestHandler):
                    {"Cache-Control": "no-cache"})
 
 
-_cache: "OrderedDict[tuple, object]" = OrderedDict()
+# (catalog, kind, question) -> (the catalog's generation, the answer). One answer per question: a new one takes the old
+# one's place. (Kept under its generation too, every save of a background job left another copy behind; the duplicates of
+# a big drive are 50 MB a piece, so the app grew to gigabytes.)
+_cache: "OrderedDict[tuple, tuple]" = OrderedDict()
+KEPT_ANSWERS = 100
 _cache_lock = threading.Lock()
+_working_out: dict = {}  # question -> [lock, how many wait]: the same slow question is worked out once, the others wait for it
 
 
 def _catalog_generation(lib: Library) -> tuple:
@@ -2677,27 +2693,50 @@ USER_CHANGES = [0]  # bumped after every POST: the family's own change always sh
 
 def _cached(lib: Library, kind: str, url: str, compute):
     """Answer repeat questions (going back to a year, the sidebar counts) from memory."""
-    key = (lib.db_path, kind, url, _catalog_generation(lib))
-    with _cache_lock:
-        if key in _cache:
-            _cache.move_to_end(key)
-            return _cache[key]
-        slow = key[:3]
-        last = _slow_last.get(slow) if kind in SLOW_KINDS else None
-        if (last and last[0] == USER_CHANGES[0] and time.monotonic() - last[1] < SLOW_KINDS[kind]
+    key = (lib.db_path, kind, url)
+
+    def kept(gen):
+        with _cache_lock:
+            hit = _cache.get(key)
+            if hit and hit[0] == gen:
+                _cache.move_to_end(key)
+                return (hit[1],)
+            last = _slow_last.get(key) if kind in SLOW_KINDS else None
+        # an answer that took long to work out is kept for longer, so a job that saves all day isn't slowed by it all day
+        if (last and last[0] == USER_CHANGES[0] and time.monotonic() - last[1] < max(SLOW_KINDS[kind], 20 * last[3])
                 and _busy_writing()):
-            return last[2]
-    user_gen = USER_CHANGES[0]
-    value = compute()
+            return (last[2],)
+        return None
+
+    hit = kept(_catalog_generation(lib))
+    if hit:
+        return hit[0]
     with _cache_lock:
-        _cache[key] = value
-        while len(_cache) > 200:
-            _cache.popitem(last=False)
-        if kind in SLOW_KINDS:
-            _slow_last[key[:3]] = (user_gen, time.monotonic(), value)
-            while len(_slow_last) > 50:
-                _slow_last.pop(next(iter(_slow_last)))
-    return value
+        turn = _working_out.setdefault(key, [threading.Lock(), 0])
+        turn[1] += 1
+    try:
+        with turn[0]:
+            gen, user_gen = _catalog_generation(lib), USER_CHANGES[0]
+            hit = kept(gen)  # worked out while this one waited its turn
+            if hit:
+                return hit[0]
+            began = time.monotonic()
+            value = compute()
+            with _cache_lock:
+                _cache[key] = (gen, value)
+                _cache.move_to_end(key)
+                while len(_cache) > KEPT_ANSWERS:
+                    _cache.popitem(last=False)
+                if kind in SLOW_KINDS:
+                    _slow_last[key] = (user_gen, time.monotonic(), value, time.monotonic() - began)
+                    while len(_slow_last) > 20:
+                        _slow_last.pop(next(iter(_slow_last)))
+            return value
+    finally:
+        with _cache_lock:
+            turn[1] -= 1
+            if not turn[1]:
+                _working_out.pop(key, None)
 
 
 _summary_last: dict = {}
@@ -2724,7 +2763,7 @@ def _busy_writing() -> bool:
         return True
     # background helpers that fill in previews, look hashes and sharpness scores row by row
     return any(getattr(job, "state", None) in ("starting", "working")
-               for job in (STATE.posters, STATE.looks, STATE.sharp))
+               for job in (STATE.posters, STATE.looks, STATE.sharp, STATE.bestshot))
 
 
 SUGGEST_KINDS = {"People": "Person", "Places": "Place", "Events": "Event", "Occasions": "Occasion",

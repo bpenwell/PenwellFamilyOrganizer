@@ -101,10 +101,16 @@ def user_waiting() -> bool:
     return _user_actions > 0
 
 
+def breathe() -> None:
+    """Called often inside long sums that hold the processor (finding duplicates): lets the other threads in."""
+    time.sleep(0)
+
+
 # ------------------------------------------------------------------ memory
 MEM_HIGH = 88           # percent of this computer's memory in use: background work slows down above this
 DEFAULT_MEM_LIMIT = 40  # the whole app (with whisper/ffmpeg) aims to use at most this % of this computer's memory
-MEM_WAIT = 1.5          # seconds to wait for memory to free up between two pieces of work when it is tight
+MEM_WAIT = 1.5          # seconds to wait for memory to free up when it is tight...
+MEM_WAIT_EVERY = 10.0   # ...once in this many seconds, not between every two pieces of work (thousands of faces at 1.5 s each)
 _mem_limit: int | None = None
 _mem_cache: dict = {}
 _mem_listeners: list = []  # called with no arguments when memory is tight (caches empty themselves)
@@ -379,14 +385,45 @@ def slowdown_reason(cpu: dict | None = None, mem: dict | None = None) -> str:
     return ""
 
 
-def prefetch(fn, items, job: "Job | None" = None, workers: int = 2, ahead: int | None = None):
-    """Like ``pool.map(fn, items)`` (same order), but with at most ``ahead`` results waiting to be used.
+MAX_WORKERS = 8
+
+
+def workers() -> int:
+    """How many pieces of one task may be worked on side by side: what the processor limit leaves room for, with at
+    least one core kept free for the page. Follows the limit at once (Fast uses all cores but one)."""
+    return max(1, min(MAX_WORKERS, CPUS - 1, int(CPUS * cpu_limit() / 100)))
+
+
+def spread(fn, items, job: "Job | None" = None):
+    """`fn` over `items`, in order, on as many cores as the limit allows right now (`workers`). `items` is read on the
+    calling thread, one after the other: put the reading of files there (a hard disk is fastest that way) and only
+    the sums in `fn`. Only a couple more items than `workers()` are in memory."""
+    gate, running = threading.Condition(), [0]  # the limit can change while the work is going on
+
+    def one(item):
+        with gate:
+            while running[0] >= workers():
+                gate.wait(0.5)
+            running[0] += 1
+        try:
+            return fn(item)
+        finally:
+            with gate:
+                running[0] -= 1
+                gate.notify()
+
+    return prefetch(one, items, job, workers=max(1, min(MAX_WORKERS, CPUS - 1)), ahead=lambda: workers() + 2)
+
+
+def prefetch(fn, items, job: "Job | None" = None, workers: int = 2, ahead=None):
+    """Like ``pool.map(fn, items)`` (same order), but with at most ``ahead`` results waiting to be used
+    (a number, or a function that is asked each time).
 
     While memory is tight, nothing is read ahead: each item is started only when the one before is used.
     """
     from concurrent.futures import ThreadPoolExecutor
 
-    ahead = max(1, ahead if ahead is not None else workers + 1)  # results read and not yet used, at most
+    most = ahead if callable(ahead) else lambda n=max(1, ahead if ahead is not None else workers + 1): n
     it = iter(items)
     queue: collections.deque = collections.deque()
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
@@ -399,7 +436,7 @@ def prefetch(fn, items, job: "Job | None" = None, workers: int = 2, ahead: int |
                 queue.append(pool.submit(fn, item))
 
         try:
-            fill(1 if memory_tight() else ahead)
+            fill(1 if memory_tight() else most())
             while True:
                 if not queue:
                     fill(1)
@@ -409,8 +446,8 @@ def prefetch(fn, items, job: "Job | None" = None, workers: int = 2, ahead: int |
                 if job is not None and job.stopping:
                     yield result
                     return
-                # `ahead` counts the result being used too; while memory is tight nothing is read ahead
-                fill(0 if memory_tight() else ahead - 1)
+                # `most()` counts the result being used too; while memory is tight nothing is read ahead
+                fill(0 if memory_tight() else most() - 1)
                 yield result
                 del result
         finally:
@@ -473,6 +510,7 @@ class Job:
         self._mark = time.monotonic()  # start of the current running stretch
         self._held = False
         self._samples: collections.deque = collections.deque(maxlen=60)
+        self._eased = -1e9             # when it last waited for memory
         self._tl = threading.local()  # each worker thread paces itself
         self.waiting_for = ""
         self.memory_note = ""          # shown while memory is tight
@@ -545,21 +583,24 @@ class Job:
         return ok
 
     def ease_memory(self) -> None:
-        """When this computer's memory is nearly full: free caches and go slower for a moment."""
+        """When this computer's memory is nearly full: free caches and rest for a moment, now and then. Emptying the
+        caches stops the whole app for as long as it takes, so doing it between every two pieces of work made photos hang."""
         st = memory_status()
         if not st["tight"]:
             self.memory_note = ""
             return
         self.memory_note = st["note"]
+        if time.monotonic() - self._eased < MEM_WAIT_EVERY:
+            return
         free_memory()
         _mem_cache.clear()  # measure again after freeing
-        self._hold()
+        # this wait is part of how long the work takes: it counts for the time left
         deadline = time.monotonic() + MEM_WAIT
         while time.monotonic() < deadline and not self.stop.is_set():
             self.stop.wait(0.25)
             if not memory_tight():
                 break
-        self._release()
+        self._eased = time.monotonic()
 
     def check(self) -> None:
         """Like checkpoint(), but raises Stopped."""
@@ -586,6 +627,7 @@ class Job:
             return None
         t0, d0 = s[0]
         t1, d1 = s[-1]
+        t1 = max(t1, self.active_seconds())  # nothing finished since: the time left goes up instead of standing still
         if t1 - t0 < 3 or d1 <= d0:
             return None
         return (d1 - d0) / (t1 - t0)
