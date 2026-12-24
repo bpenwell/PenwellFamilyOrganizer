@@ -382,8 +382,8 @@ def test_a_check_that_fails_is_said_and_can_be_tried_again(page, monkeypatch):
 
     def broken(*a, **k):
         raise RuntimeError("no such thing")
+    page.wait_for_selector(".next-up .next-go")  # the first comparison is over: broken any earlier, it could be that one that fails
     monkeypatch.setattr(srv_mod.dupes, "find_groups", broken)
-    page.wait_for_selector(".next-up .next-go")
     page.evaluate("localStorage.clear()")
     srv_mod._cache.clear()
     srv_mod._slow_last.clear()
