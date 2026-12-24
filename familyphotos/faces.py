@@ -392,14 +392,36 @@ def _scores(cands: "np.ndarray", refs: dict[str, "np.ndarray"]) -> tuple[list[st
 
 
 # --------------------------------------------------------------------------- matching
-def match_all(lib: Library) -> dict:
-    """Compare every face nobody named by hand with each person's confirmed faces."""
+MATCH_DUE = "faces_match_due"  # the family changed a face and the others haven't been checked again since
+SAME_MATCH = 0.005             # a match that moved less than this isn't written again
+_edit_marks: dict[str, int] = {}
+_edit_lock = threading.Lock()
+
+
+def _edited(lib: Library) -> None:
+    """Note a change to who is who, so a check of all the faces that started before it knows it is out of date."""
+    with _edit_lock:
+        _edit_marks[lib.db_path] = _edit_marks.get(lib.db_path, 0) + 1
+
+
+def match_due(lib: Library) -> bool:
+    return lib.meta_get(MATCH_DUE, "0") == "1"
+
+
+def match_all(lib: Library, give_way: bool = False) -> dict:
+    """Compare every face nobody named by hand with each person's confirmed faces.
+
+    It takes seconds on a big library, so the page saves each change first (``match=False`` below) and asks for
+    this once after the last one. The family can change more faces meanwhile: with ``give_way`` it then stops
+    before writing anything (``superseded``), and a face they changed is never written over either way."""
+    nothing = {"auto": 0, "suggested": 0, "new_auto": 0, "new_suggested": 0, "dropped": 0, "from_tags": 0}
     if np is None:
-        return {"auto": 0, "suggested": 0, "new_auto": 0, "new_suggested": 0, "dropped": 0, "from_tags": 0}
+        return nothing
     c = lib.conn()
+    mark = _edit_marks.get(lib.db_path, 0)
     refs = _person_refs(lib)
     rows, M = _stream(
-        c, "SELECT id, photo_id, person, person_source, rejected, embedding FROM faces"
+        c, "SELECT id, photo_id, person, person_source, match, rejected, embedding FROM faces"
         " WHERE status='ok' AND embedding IS NOT NULL AND (person_source IS NULL OR person_source!='user')"
     )
     # a People tag the family removed from a photo counts as "not this person" for its faces
@@ -452,9 +474,16 @@ def match_all(lib: Library) -> dict:
             new = (name, src, round(s, 4))
         else:
             new = (None, None, None)
-        if (r["person"], r["person_source"]) != new[:2] or d:
-            updates.append(new + (now(), r["id"]))
-    c.executemany("UPDATE faces SET person=?, person_source=?, match=?, updated_at=? WHERE id=?", updates)
+        # nearly every face matches just as it did before: writing those again would rewrite the whole catalog
+        if (r["person"], r["person_source"]) != new[:2] or d and abs((r["match"] or 0) - new[2]) >= SAME_MATCH:
+            updates.append(new + (now(), r["id"], r["person"], r["person_source"], r["rejected"]))
+    c.commit()
+    c.execute("BEGIN IMMEDIATE")
+    if give_way and _edit_marks.get(lib.db_path, 0) != mark:
+        c.rollback()
+        return {**nothing, "superseded": True}
+    c.executemany("UPDATE faces SET person=?, person_source=?, match=?, updated_at=? WHERE id=?"
+                  " AND status='ok' AND person IS ? AND person_source IS ? AND rejected IS ?", updates)
     c.commit()
     counts["from_tags"] = resolve_from_tags(lib, refs)
     counts["auto"] += counts["from_tags"]
@@ -473,6 +502,8 @@ def match_all(lib: Library) -> dict:
     c.execute("UPDATE faces SET cluster_id=NULL WHERE person_source IN ('user','auto') AND cluster_id IS NOT NULL")
     c.commit()
     sync_tags(lib)
+    if _edit_marks.get(lib.db_path, 0) == mark:
+        lib.meta_set(MATCH_DUE, 0)
     return counts
 
 
@@ -532,7 +563,8 @@ def resolve_from_tags(lib: Library, refs: dict | None = None) -> int:
             if sim < FROM_TAG_MIN:
                 continue
         c.execute("UPDATE faces SET person=?, person_source='auto', match=?, cluster_id=NULL, unknown=0, updated_at=?"
-                  " WHERE id=?", (who, round(max(sim, 0.0), 4), now(), f["id"]))
+                  " WHERE id=? AND status='ok' AND person IS ? AND person_source IS ? AND rejected IS ?",
+                  (who, round(max(sim, 0.0), 4), now(), f["id"], f["person"], f["person_source"], f["rejected"]))
         n += 1
     c.commit()
     return n
@@ -544,43 +576,53 @@ def several_names(name: str) -> bool:
     return bool(several_people(name))
 
 
-def sync_tags(lib: Library) -> dict:
-    """Make People tags from faces match the faces: add new ones, drop ones no face supports."""
+def sync_tags(lib: Library, photo_ids=None) -> dict:
+    """Make People tags from faces match the faces: add new ones, drop ones no face supports.
+    With ``photo_ids`` only for those photos (quick, right after the family changed a face in them)."""
     c = lib.conn()
+    if photo_ids is None:
+        parts = [("", "", [])]
+    else:
+        pids = sorted({int(p) for p in photo_ids})
+        parts = [(f" AND photo_id IN ({_in(x)})", f" AND pt.photo_id IN ({_in(x)})", x)
+                 for x in (pids[s:s + 500] for s in range(0, len(pids), 500))]
     want: dict[tuple, float] = {}
-    for r in c.execute(
-        "SELECT photo_id, person, person_source, match FROM faces"
-        " WHERE status='ok' AND person IS NOT NULL AND person_source IN ('user','auto')"
-    ):
-        conf = 1.0 if r["person_source"] == "user" else float(r["match"] or 0)
-        k = (r["photo_id"], r["person"])
-        want[k] = max(want.get(k, 0.0), conf)
-    have: dict[tuple, tuple] = {}  # (photo, name) -> (tag id, source) for every People tag
-    for r in c.execute(
-        "SELECT pt.photo_id, pt.tag_id, pt.source, t.name FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
-        " WHERE t.grp='People'"
-    ):
-        have[(r["photo_id"], r["name"].lower())] = (r["tag_id"], r["source"])
+    have: dict[tuple, tuple] = {}  # (photo, name) -> (tag id, source, status, confidence, note) for every People tag
+    for in_faces, in_tags, args in parts:
+        for r in c.execute(
+            "SELECT photo_id, person, person_source, match FROM faces"
+            " WHERE status='ok' AND person IS NOT NULL AND person_source IN ('user','auto')" + in_faces, args
+        ):
+            conf = 1.0 if r["person_source"] == "user" else float(r["match"] or 0)
+            k = (r["photo_id"], r["person"])
+            want[k] = max(want.get(k, 0.0), conf)
+        for r in c.execute(
+            "SELECT pt.photo_id, pt.tag_id, pt.source, pt.status, pt.confidence, pt.note, t.name"
+            " FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE t.grp='People'" + in_tags, args
+        ):
+            have[(r["photo_id"], r["name"].lower())] = (r["tag_id"], r["source"], r["status"], r["confidence"], r["note"])
     added = removed = 0
     want_l = {(pid, name.lower()) for pid, name in want}
-    for k, (tid, src) in have.items():
-        if src == "face" and k not in want_l:
-            c.execute("DELETE FROM photo_tags WHERE photo_id=? AND tag_id=? AND source='face'", (k[0], tid))
+    for k, old in have.items():
+        if old[1] == "face" and k not in want_l:
+            c.execute("DELETE FROM photo_tags WHERE photo_id=? AND tag_id=? AND source='face'", (k[0], old[0]))
             removed += 1
     tag_ids: dict[str, int] = {}
     for (pid, name), conf in want.items():
         old = have.get((pid, name.lower()))
         if old and old[1] != "face":
             continue  # the file, Claude or the family already tagged this person here: leave theirs
+        new = ("ok", round(min(conf, 1.0), 3), "Recognized face" if conf < 1 else "Face named by family")
+        if old and old[2:] == new:
+            continue  # already right: on a big library that is nearly all of them
         if name not in tag_ids:
             tag_ids[name] = lib.tag_id("People", name)
         if not old:
             added += 1
         c.execute(
             "INSERT OR REPLACE INTO photo_tags(photo_id, tag_id, source, confidence, status, note, updated_at)"
-            " VALUES (?,?,'face',?,'ok',?,?)",
-            (pid, tag_ids[name], round(min(conf, 1.0), 3),
-             "Recognized face" if conf < 1 else "Face named by family", now()),
+            " VALUES (?,?,'face',?,?,?,?)",
+            (pid, tag_ids[name], new[1], new[0], new[2], now()),
         )
     c.commit()
     return {"added": added, "removed": removed}
@@ -938,6 +980,21 @@ def _note_edits(lib: Library, n: int) -> None:
         pass
 
 
+def _saved(lib: Library, ids: list[int], n: int) -> None:
+    """The family's change is in the catalog: their photos' tags follow at once, the other faces are due a check."""
+    c = lib.conn()
+    photos = [r[0] for s in range(0, len(ids), 500)
+              for r in c.execute(f"SELECT photo_id FROM faces WHERE id IN ({_in(ids[s:s + 500])})", ids[s:s + 500])]
+    sync_tags(lib, photos)
+    _note_edits(lib, n)
+    lib.meta_set(MATCH_DUE, 1)
+    _edited(lib)
+
+
+def _learned(m: dict) -> dict:
+    return {k: m[k] for k in ("auto", "suggested", "new_auto", "new_suggested", "dropped")}
+
+
 def _ids(face_ids) -> list[int]:
     return [int(i) for i in face_ids]
 
@@ -946,8 +1003,9 @@ def _in(ids: list[int]) -> str:
     return ",".join("?" * len(ids))
 
 
-def name_faces(lib: Library, face_ids, name: str) -> dict:
-    """"These faces are <name>." Confirms them, then looks for that person everywhere else."""
+def name_faces(lib: Library, face_ids, name: str, match: bool = True) -> dict:
+    """"These faces are <name>." Confirms them, then looks for that person everywhere else
+    (``match=False`` leaves that for later: see ``match_all``)."""
     ids = _ids(face_ids)
     name = (name or "").strip()
     if not ids or not name:
@@ -956,6 +1014,7 @@ def name_faces(lib: Library, face_ids, name: str) -> dict:
 
     if several_people(name):
         raise ValueError(f'"{name}" looks like several people. A face is one person: type one name.')
+    _edited(lib)
     c = lib.conn()
     existing = c.execute("SELECT name FROM tags WHERE grp='People' AND name=? COLLATE NOCASE", (name,)).fetchone()
     if existing:
@@ -984,18 +1043,17 @@ def name_faces(lib: Library, face_ids, name: str) -> dict:
         [lib.tag_id("People", name)] + ids,
     )
     c.commit()
-    _note_edits(lib, len(ids))
-    m = match_all(lib)
-    return {"name": name, "named": len(ids), "auto": m["auto"], "suggested": m["suggested"],
-            "new_auto": m["new_auto"], "new_suggested": m["new_suggested"], "dropped": m["dropped"],
-            "photos": person_photo_count(lib, name)}
+    _saved(lib, ids, len(ids))
+    learned = _learned(match_all(lib)) if match else {}
+    return {"name": name, "named": len(ids), **learned, "photos": person_photo_count(lib, name)}
 
 
-def not_person(lib: Library, face_ids, name: str | None = None) -> dict:
+def not_person(lib: Library, face_ids, name: str | None = None, match: bool = True) -> dict:
     """"These faces aren't <name>" (or, for an unnamed group, "these don't belong here")."""
     ids = _ids(face_ids)
     if not ids:
         raise ValueError("Pick some faces first.")
+    _edited(lib)
     c = lib.conn()
     for fid in ids:
         r = c.execute("SELECT person, rejected FROM faces WHERE id=?", (fid,)).fetchone()
@@ -1014,30 +1072,28 @@ def not_person(lib: Library, face_ids, name: str | None = None) -> dict:
         else:
             c.execute("UPDATE faces SET cluster_id=NULL, solo=1, updated_at=? WHERE id=?", (now(), fid))
     c.commit()
-    _note_edits(lib, len(ids))
-    m = match_all(lib)
-    return {"changed": len(ids), "auto": m["auto"], "suggested": m["suggested"],
-            "new_auto": m["new_auto"], "new_suggested": m["new_suggested"], "dropped": m["dropped"]}
+    _saved(lib, ids, len(ids))
+    return {"changed": len(ids), **(_learned(match_all(lib)) if match else {})}
 
 
-def confirm(lib: Library, face_ids) -> dict:
+def confirm(lib: Library, face_ids, match: bool = True) -> dict:
     """"Yes, that's them": turn suggestions or automatic matches into confirmed faces."""
     ids = _ids(face_ids)
+    _edited(lib)
     c = lib.conn()
     c.execute(
         f"UPDATE faces SET person_source='user', match=NULL, updated_at=? WHERE person IS NOT NULL AND id IN ({_in(ids)})",
         [now()] + ids,
     )
     c.commit()
-    _note_edits(lib, len(ids))
-    m = match_all(lib)
-    return {"confirmed": len(ids), "auto": m["auto"], "suggested": m["suggested"],
-            "new_auto": m["new_auto"], "new_suggested": m["new_suggested"], "dropped": m["dropped"]}
+    _saved(lib, ids, len(ids))
+    return {"confirmed": len(ids), **(_learned(match_all(lib)) if match else {})}
 
 
 def ignore(lib: Library, face_ids) -> dict:
     """Not a face, or someone the family doesn't care to name (a stranger in the background)."""
     ids = _ids(face_ids)
+    _edited(lib)
     c = lib.conn()
     c.execute(
         f"UPDATE faces SET status='ignored', person=NULL, person_source=NULL, match=NULL, cluster_id=NULL,"
@@ -1045,8 +1101,7 @@ def ignore(lib: Library, face_ids) -> dict:
         [now()] + ids,
     )
     c.commit()
-    _note_edits(lib, len(ids))
-    sync_tags(lib)
+    _saved(lib, ids, len(ids))
     return {"ignored": len(ids)}
 
 
@@ -1056,6 +1111,7 @@ def set_unknown(lib: Library, face_ids) -> dict:
     ids = _ids(face_ids)
     if not ids:
         raise ValueError("Pick some faces first.")
+    _edited(lib)
     c = lib.conn()
     c.execute(
         f"UPDATE faces SET unknown=1, cluster_id=NULL, solo=1, person=CASE WHEN person_source='suggested' THEN NULL"
@@ -1065,10 +1121,11 @@ def set_unknown(lib: Library, face_ids) -> dict:
     )
     c.commit()
     _note_edits(lib, len(ids))
+    _edited(lib)
     return {"unknown": len(ids)}
 
 
-def tag_removed(lib: Library, photo_ids, name: str) -> int:
+def tag_removed(lib: Library, photo_ids, name: str, match: bool = True) -> int:
     """The family took People/<name> off these photos: the faces named <name> there aren't them either.
     They go back to the unsorted pile, remember "not <name>", and matching runs again so the faces that were
     recognized from them are checked again too. Returns how many faces changed."""
@@ -1081,7 +1138,7 @@ def tag_removed(lib: Library, photo_ids, name: str) -> int:
     ).fetchall()
     if not rows:
         return 0
-    not_person(lib, [r["id"] for r in rows], name)
+    not_person(lib, [r["id"] for r in rows], name, match)
     return len(rows)
 
 
@@ -1096,6 +1153,7 @@ def refresh(lib: Library) -> dict:
 
 def rename_person(lib: Library, old: str, new: str) -> None:
     c = lib.conn()
+    _edited(lib)
     c.execute("UPDATE faces SET person=? WHERE person=? COLLATE NOCASE", (new, old))
     for r in c.execute("SELECT id, rejected FROM faces WHERE rejected IS NOT NULL").fetchall():
         parts = [new if x.lower() == old.lower() else x for x in r["rejected"].split("\n") if x]

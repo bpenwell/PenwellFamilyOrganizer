@@ -25,8 +25,10 @@ async function ensurePeopleList() {
 const faceDate = (f) => f.taken_at ? fmtDate(f.taken_at) : 'Unknown date';
 const pct = (x) => `${Math.round(x * 100)}%`;
 const SOURCE_WORD = { user: 'Confirmed', auto: 'Recognized', suggested: 'A guess' };
-// Every name or correction is matched against all the other faces straight away: say what that changed,
-// so it's plain that the app learns from it.
+// one change to who is who, saved in turn (saveInTurn): it gives up rather than hold up the ones behind it
+const saveFaces = (path, body) => api(path, body, SAVE_WAIT);
+// After the last name or correction every other face is matched against them (matchFaces in app.js): say what
+// that changed, so it's plain that the app learns from it.
 function learnedNote(r) {
   if (!r) return '';
   let out = '';
@@ -35,7 +37,7 @@ function learnedNote(r) {
   if (r.dropped) out += ` ${plural(r.dropped, 'match', 'matches')} that no longer fit came off.`;
   return out;
 }
-const namedMessage = (r) => `Named ${plural(r.named, 'face')} ${r.name}. ${r.name} is now in ${plural(r.photos, 'photo')}.${learnedNote(r)}`;
+const namedMessage = (r) => `Named ${plural(r.named, 'face')} ${r.name}. ${r.name} is now in ${plural(r.photos, 'photo')}.`;
 // The People page keeps its place when it redraws after a change: how many groups were shown, which lists were open.
 // `saving`: groups already named or set aside, waiting for their turn to be saved.
 const PEOPLE_UI = { shown: 0, piles: new Map(), saving: new Set(), everyone: false, drafts: new Map() };
@@ -79,11 +81,11 @@ async function nameFaces(ids, marked, name) {
   const keep = ids.filter((i) => !marked.has(i));
   const out = [...marked].filter((i) => ids.includes(i));
   // the clicked-away faces aren't this person: remember that so matching never puts them back
-  if (out.length) await guard(() => api('/api/faces/not', { face_ids: out, name }));
+  if (out.length) await saveFaces('/api/faces/not', { face_ids: out, name });
   if (!keep.length) { toast('Every face was marked as not belonging.'); return true; }
-  const r = await guard(() => api('/api/faces/name', { face_ids: keep, name }));
-  if (r) { toast(namedMessage(r)); S.tagsCache = null; peopleNamesAt = 0; }
-  return !!r;
+  toast(namedMessage(await saveFaces('/api/faces/name', { face_ids: keep, name })));
+  S.tagsCache = null; peopleNamesAt = 0;
+  return true;
 }
 
 // ---------------------------------------------------------------- the face sorter
@@ -214,9 +216,14 @@ function sorterBody(opts) {
       p.ids.forEach((i) => { picked.delete(i); saving.add(i); const t = tiles.get(i); if (t) { t.classList.remove('picked'); t.classList.add('saving'); } });
       refreshPicked();
       await saveInTurn(p.say, async () => {
-        const msg = await guard(p.run);
-        p.ids.forEach((i) => saved.add(i));
-        if (msg) { toast(msg); S.tagsCache = null; peopleNamesAt = 0; } else wasPicked.forEach((i) => picked.add(i));  // not saved: still selected
+        try {
+          toast(await p.run());
+          wasPicked.forEach((i) => picked.delete(i));
+          S.tagsCache = null; peopleNamesAt = 0;
+        } catch (e) {
+          wasPicked.forEach((i) => picked.add(i));  // not saved: still selected
+          throw e;
+        } finally { p.ids.forEach((i) => saved.add(i)); }
       }, refresh);
     } }, label);
     if (needPick) { b.dataset.label = label; b.disabled = true; pickBtns.push(b); }
@@ -228,12 +235,12 @@ function sorterBody(opts) {
     return n;
   };
   const nameIds = (ids, name) => ({ ids, say: `Naming ${plural(ids.length, 'face')} ${name}`,
-    run: async () => namedMessage(await api('/api/faces/name', { face_ids: ids, name })) });
+    run: async () => namedMessage(await saveFaces('/api/faces/name', { face_ids: ids, name })) });
   const nameTyped = () => { const n = typed(); return n ? nameIds(pickedIds(), n) : null; };
   const simple = (url, extra, say, word) => () => {
     const ids = pickedIds();
     return { ids, say: say(plural(ids.length, 'face')),
-      run: async () => { const r = await api(url, Object.assign({ face_ids: ids }, extra || {})); return word(ids.length) + learnedNote(r); } };
+      run: async () => { await saveFaces(url, Object.assign({ face_ids: ids }, extra || {})); return word(ids.length); } };
   };
   const nameSelected = act('Name selected', nameTyped, true, 'primary');
   const notFace = act('Not a face', () => {
@@ -251,7 +258,7 @@ function sorterBody(opts) {
       if (!keep.length) { toast('Every face is selected. Use "Name selected" instead.'); return null; }
       const p = nameIds(keep, n);
       return { ids: [...keep, ...out], say: p.say, run: async () => {
-        if (out.length) await api('/api/faces/not', { face_ids: out, name: n });
+        if (out.length) await saveFaces('/api/faces/not', { face_ids: out, name: n });
         return p.run();
       } };
     }, false, '', 'Names every face in this group except the selected ones, which leave the group');
@@ -464,7 +471,7 @@ function groupCard(g, v) {
   const send = async (say, run) => {
     PEOPLE_UI.saving.add(g.id);
     card.classList.add('saving');
-    await saveInTurn(say, () => guard(run).finally(() => PEOPLE_UI.saving.delete(g.id)), { key: 'people', run: () => refreshPeople(v) });
+    await saveInTurn(say, () => run().finally(() => PEOPLE_UI.saving.delete(g.id)), { key: 'people', run: () => refreshPeople(v) });
   };
   const allIds = async () => ((await guard(() => api(`/api/faces/group/${g.id}`))) || { faces: [] }).faces.map((f) => f.id);
   const dates = g.first ? (g.first.slice(0, 4) === (g.last || '').slice(0, 4) ? g.first.slice(0, 4) : `${g.first.slice(0, 4)}–${(g.last || '').slice(0, 4)}`) : '';
@@ -963,7 +970,8 @@ function viewerFaces(it, d, info, media) {
     if (!box.isConnected && !media.classList.contains('turned') && !media.style.transform) stage.append(box);
   };
   // only this photo: if they've moved on to the next one, a name half typed there stays
-  const redraw = { key: `viewer:${it.id}`, run: () => { S.tagsCache = null; peopleNamesAt = 0; return $('.viewer') && (vItems()[viewerIdx] || {}).id === it.id ? renderViewer() : null; } };
+  const typingFace = () => { const a = document.activeElement; return !!a && a.matches('.vface input') && !a.disabled && !!a.value.trim(); };  // saving that name draws it again
+  const redraw = { key: `viewer:${it.id}`, run: () => { S.tagsCache = null; peopleNamesAt = 0; return $('.viewer') && !typingFace() && (vItems()[viewerIdx] || {}).id === it.id ? renderViewer() : null; } };
   const row = (f) => {
     const named = f.person && f.person_source !== 'suggested';
     const input = h('input', { type: 'text', list: 'peoplelist', placeholder: named ? 'Someone else? Type a name' : 'Who is this?', 'aria-label': 'Name for this face', disabled: !org, value: faceDrafts.get(f.id) || '' });
@@ -973,9 +981,11 @@ function viewerFaces(it, d, info, media) {
       faceDrafts.delete(f.id);
       input.disabled = true;  // Enter and leaving the box both save: only once
       await saveInTurn(`Naming a face ${n}`, async () => {
-        const r = await guard(() => api('/api/faces/name', { face_ids: [f.id], name: n }));
-        if (r) toast(f.person && named ? `Moved from ${f.person} to ${r.name}. The photo's tags follow.` : `Named ${r.name}.`);
-        else { input.disabled = false; faceDrafts.set(f.id, n); }
+        try {
+          const r = await saveFaces('/api/faces/name', { face_ids: [f.id], name: n });
+          faceDrafts.delete(f.id);
+          toast(f.person && named ? `Moved from ${f.person} to ${r.name}. The photo's tags follow.` : `Named ${r.name}.`);
+        } catch (e) { input.disabled = false; faceDrafts.set(f.id, n); throw e; }
       }, redraw);
     };
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
@@ -986,10 +996,15 @@ function viewerFaces(it, d, info, media) {
         h('div', {}, f.person ? h('b', {}, f.person) : h('span', { class: 'muted' }, f.unknown ? 'Don\'t know yet' : 'Not named'),
           f.person ? h('span', { class: 'small muted' }, ` · ${f.person_source === 'user' ? 'confirmed' : f.person_source === 'auto' ? `recognized${f.match != null ? ' ' + pct(f.match) : ''}` : 'a guess'}`) : null),
         org ? h('div', { class: 'row' }, input,
-          f.person && f.person_source !== 'user' ? h('button', { class: 'link', title: `Yes, this is ${f.person}`, onclick: () => saveInTurn(`Confirming ${f.person}`, () => guard(() => api('/api/faces/confirm', { face_ids: [f.id] })), redraw) }, '✓') : null,
-          f.person ? h('button', { class: 'link', title: `This isn't ${f.person}: take the name off this face and the photo`, onclick: () => saveInTurn(`Taking ${f.person} off a face`, async () => {
-            if (await guard(() => api('/api/faces/not', { face_ids: [f.id], name: f.person }))) toast(`Took ${f.person} off this face.`);
-          }, redraw) }, `Not ${f.person.split(' ')[0]}`) : null) : null));
+          f.person && f.person_source !== 'user' ? h('button', { class: 'link', title: `Yes, this is ${f.person}`, onclick: () => saveInTurn(`Confirming ${f.person}`, () => saveFaces('/api/faces/confirm', { face_ids: [f.id] }), redraw) }, '✓') : null,
+          f.person ? h('button', { class: 'link', title: `This isn't ${f.person}: take the name off this face and the photo`, onclick: (e) => {
+            e.currentTarget.disabled = true;  // pressed once is enough: the row says it's on its way
+            el.classList.add('saving');
+            saveInTurn(`Taking ${f.person} off a face`, async () => {
+              try { await saveFaces('/api/faces/not', { face_ids: [f.id], name: f.person }); } catch (err) { el.classList.remove('saving'); el.querySelectorAll('button').forEach((b) => { b.disabled = false; }); throw err; }
+              toast(`Took ${f.person} off this face.`);
+            }, redraw);
+          } }, `Not ${f.person.split(' ')[0]}`) : null) : null));
     el.addEventListener('mouseenter', () => showBox(f, true));
     el.addEventListener('mouseleave', () => showBox(f, false));
     return el;
@@ -1004,3 +1019,9 @@ function viewerFaces(it, d, info, media) {
   }
   viewerFaceFocus = null;
 }
+
+// these load something before they show: pressing again meanwhile doesn't open a second one
+groupDialog = openOnce(groupDialog);
+personDialog = openOnce(personDialog);
+personDetailsDialog = openOnce(personDetailsDialog);
+openFacePhoto = openOnce(openFacePhoto);

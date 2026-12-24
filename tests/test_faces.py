@@ -221,7 +221,8 @@ def test_faces_http(server, env, monkeypatch):
     assert status == 200 and img[:2] == b"\xff\xd8"
     ids = [f["id"] for f in json.loads(call(server, f"/api/faces/group/{top['id']}")[1])["faces"]]
     r = json.loads(call(server, "/api/faces/name", {"face_ids": ids[1:], "name": "Alex"})[1])
-    assert r["named"] == len(ids) - 1
+    assert r["named"] == len(ids) - 1 and r["match_later"]  # saved; the page asks for the rest after its last change
+    call(server, "/api/faces/match", {})
     assert json.loads(call(server, "/api/photos?q=Alex")[1])["total"] == 5
     people = json.loads(call(server, "/api/people")[1])["people"]
     alex = next(p for p in people if p["name"] == "Alex")

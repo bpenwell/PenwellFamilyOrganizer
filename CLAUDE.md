@@ -159,6 +159,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   family can pause or stop it and the processor limit applies.
 * Changes the family makes quickly one after another (naming faces) go through `saveInTurn(label, fn, refresh)` in
   app.js: saved in order, counted in the bottom bar ("1/2 · …"), and the page redraws once after the last.
+  `fn` throws when it didn't save: the bar then keeps it with Try again. Never re-check every face inside one of these
+  changes: `faces.*(match=False)` saves it with its photos' tags and answers `match_later`, and the page asks for
+  `/api/faces/match` once after the last one (`matchFaces`), which gives way to a newer change (`superseded`).
+* A click opens its dialog straight away: show it, then fill in what has to be loaded, or wrap it in `openOnce`.
 * Work that reads files ahead of a slower step uses `jobs.prefetch`, not `ThreadPoolExecutor.map`.
 * Background jobs commit after every item (never hold the catalog's write lock across a batch, a pause or a
   memory slowdown); the family's own changes run inside `jobs.user_action()` and come first.
