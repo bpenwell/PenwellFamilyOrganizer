@@ -796,7 +796,7 @@ def test_key_emails_name_the_real_screens_and_match_the_sale(presale):
     screens = (web / "app.js").read_text("utf-8") + (web / "licence.js").read_text("utf-8")
     for to in ("owner@example.com", "kid@example.com"):
         text = last_mail(app, to)["text"]
-        for name in ("Manage", "More tools", "Product key", "Save key"):
+        for name in ("Unlock everything", "Paste the key instead", "Save key"):
             assert name in text and name in screens
         assert s.tiers["viewer"]["download_url"] in text
         assert ("pre-order" in text) is presale
@@ -816,15 +816,15 @@ def test_the_key_emails_say_the_same_as_html(presale):
     owner = next(m for m in app.mail.sent if m["to"] == "owner@example.com" and "KS1." in m["text"])
     kid = last_mail(app, "kid@example.com")
     screen = (Path(__file__).resolve().parents[2] / "familyphotos" / "web" / "licence.js").read_text("utf-8")
-    assert "'Ask to unlock'" in screen and "'Paste the key instead'" in screen   # what the steps tell people to click
+    assert "'Paste the key instead'" in screen and "'Save key'" in screen   # what the email tells people to click
     for m in (owner, kid):
         words = html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"(?s)<style>.*?</style>", "", m["html"])))
         links = [html.unescape(u) for u in re.findall(r'href="([^"]+)"', m["html"])]
-        assert "KS1." in m["text"] and "KS1." not in m["html"]   # the key is behind "Show my key"
-        assert m["to"] in words and any("account.html#link=" in u for u in links) and "Show my key" in words
+        assert "KS1." in m["text"] and "KS1." not in m["html"]   # the key is behind "Get my key"
+        assert m["to"] in words and any("account.html#link=" in u for u in links) and "Get my key" in words
         for url in re.findall(r"https?://\S+", m["text"]):
             assert url in links
-        for said in ("Manage", "More tools", "Product key", "Save key", "Ask to unlock", "Paste the key instead", "Approve", "2 of your computers", "7 days", "two drives", SELLER):
+        for said in ("Unlock everything", "Email me a link", "Unlock Hand-Down Drive?", "Paste the key instead", "Save key", "Approve", "2 of your computers", "7 days", "two drives", SELLER):
             assert said in words
         assert ("pre-order" in words) is presale and ("Run anyway" in words) is not presale
         logo = re.search(r'<img src="https://shop\.example/(assets/[^"]+)"', m["html"]).group(1)

@@ -1,6 +1,6 @@
 """The emails the site sends, as (subject, plain text), and for the ones with a key (subject, plain text, HTML):
 email_receipt.py draws those, with the key behind a link. Change the words in both. Readers aren't technical: every email says what to do
-next, in steps, with the names they'll see on screen in the app (Manage, More tools, Product key, Save key)."""
+next, in order, with the names they'll see on screen in the app (Unlock everything, Email me a link, Save key)."""
 import time
 
 from . import email_receipt, licence
@@ -38,10 +38,12 @@ def _how_to(s):
          "Put the file on your photo drive and double-click it. If Windows says \"Windows protected your PC\", click\n"
          "More info, then Run anyway. It does that for new programs.\n\n")
     return head + ("TYPE YOUR EMAIL ADDRESS IN THE APP\n"
-                   "Click Manage, then More tools, then Product key. Type this email address and click Ask to unlock.\n\n"
-                   "THEN LOOK FOR A NEW EMAIL FROM US\n"
-                   "It comes after you click Ask to unlock. Open it and press Approve. The app unlocks by itself, and you can\n"
-                   "bring in photos from your phone, name everyone, add stories and tags, fix dates and clean up.\n\n"
+                   "When it asks for a key, type this email address and click Email me a link. If it doesn't ask, click\n"
+                   "Unlock everything at the top.\n\n"
+                   "THEN CHECK YOUR EMAIL\n"
+                   "We'll have sent you a new one, called \"Unlock Hand-Down Drive?\" Click the link in it, then Approve. The app\n"
+                   "unlocks by itself, and you can bring in photos from your phone, name everyone, add stories\n"
+                   "and tags, fix dates and clean up.\n\n"
                    "Rather use the key? Choose Paste the key instead, paste it and click Save key.\n"
                    f"\n{TWO_DRIVES}\n")
 

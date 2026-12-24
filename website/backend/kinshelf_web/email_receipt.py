@@ -1,6 +1,6 @@
 """The HTML version of the emails that carry a product key, laid out like a receipt: one button, then
 what to do, in the order it happens. People unlock with their email address, and a second email comes only after they type
-it in the app: say so, or they go looking for something in this one. The key itself isn't shown here: "Show my key" opens the keys
+it in the app: say so, or they go looking for something in this one. The key itself isn't shown here: "Get my key" opens the keys
 page, where it can be copied. emails.py writes the plain text that goes with it, and that one has the key.
 
 Mail programs are old browsers: tables for layout, every style inline, the logo a PNG on the website, the device's own
@@ -64,10 +64,12 @@ def _use_the_key(s, email):
     who = f'<b style="color:{RUST}">{escape(email)}</b>'
     unlock = [
         ("Type your email address in the app",
-         f"Click <b>Manage</b>, then <b>More tools</b>, then <b>Product key</b>. Type {who} and click <b>Ask to unlock</b>."),
-        ("Then look for a new email from us",
-         "It comes after you click Ask to unlock. Open it and press <b>Approve</b>. The app unlocks by itself, and you can bring "
-         "in photos from your phone, name everyone, add stories and tags, fix dates and clean up.")]
+         f"When it asks for a key, type {who} and click <b>Email me a link</b>."
+         f'<br><span style="font-size:14px;line-height:21px;color:{SOFT}">If it doesn\'t ask, click <b>Unlock everything</b> at '
+         "the top.</span>"),
+        ("Then check your email",
+         "We'll have sent you a new one, called <b>Unlock Hand-Down Drive?</b> Click the link in it, then <b>Approve</b>. The app "
+         "unlocks by itself, and you can bring in photos from your phone, name everyone, add stories and tags, fix dates and clean up.")]
     if s.tiers.get("presale"):
         return ("Download free for Windows",
                 "This is a pre-order. Until the paid version comes out, everything is free and there is nothing to unlock.",
@@ -98,8 +100,8 @@ def page(s, *, title, intro, email, download, keys_page, keys_head, keys_text, k
         _rule(),
         _row(_steps(steps), 26),
         _row(f'<b>{escape(two_drives)}</b>'),
-        _row(f'<div style="{small}">Rather use the product key? {_link(keys_page, "Show my key")}, copy it, then choose <b>Paste the key '
-             'instead</b> in the app and click <b>Save key</b>.</div>', 12),
+        _row(f'<div style="{small}">Rather use the product key? {_link(keys_page, "Get my key")}: click <b>Copy my key</b> there, '
+             'then choose <b>Paste the key instead</b> in the app and click <b>Save key</b>.</div>', 12),
         _rule(),
         _row(_heading(keys_head) + para(keys_text, "") + para([(keys_words, keys_page)], "font-weight:700")
              + para(link_note, small), 24),
