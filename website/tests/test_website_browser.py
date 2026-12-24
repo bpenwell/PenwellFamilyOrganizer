@@ -1,4 +1,5 @@
 """Buying in a real browser: leaving the payment page and coming back. Skipped where there is no Playwright browser."""
+import os
 import sys
 import threading
 from http.server import ThreadingHTTPServer
@@ -74,6 +75,24 @@ def test_a_refunded_buyers_keys_page_has_no_null(shop):
     page.wait_for_selector("#acct:not(.hidden)")
     text = page.inner_text("#acct").lower()
     assert "null" not in text and "no working key" in text and "each key works" not in text
+
+
+def test_the_buyer_approves_a_relative_on_the_keys_page(shop):
+    app, page, url = shop
+    page.goto(url)
+    pay_page(page, '#tiers [data-tier="family"]')
+    page.click("#mc-pay")
+    page.wait_for_url("**/thanks.html*")
+    r = page.evaluate("""fetch('/api/unlock/ask', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({email: 'ann@example.com', mine: 'kid@example.com'})}).then((r) => r.json())""")
+    page.goto(f"{url}/account.html#link={app._link(app.store.get_user('ann@example.com'))}")
+    page.wait_for_selector("#ac-asking:not(.hidden)")
+    says = page.inner_text("#ac-asking")
+    assert "kid@example.com" in says and r["code"] in says and "one of your 4" in says
+    page.click("#as-yes")
+    page.wait_for_selector("#as-msg:has-text('Approved')")
+    assert not page.is_visible("#ac-asking") and "kid@example.com" in page.inner_text("#ac-members")
+    assert app.store.get_user("ann@example.com")["unlock"]["state"] == "yes"
 
 
 def test_the_waitlist_box_asks_which_device(shop):

@@ -299,3 +299,49 @@ button.tool-card.shine { border: 2px solid var(--accent); }
 /* checking AI suggestions: nothing left */
 .rv-done h3 { font-size: 24px; margin: 0 0 6px; color: var(--ink); }
 .rv-done-go { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 16px; }
+
+/* the free version (licence.js): the note in the top bar, and the choice when a drive without a key opens */
+header.top button.free-badge { white-space: nowrap; padding: 4px 10px; font-size: 12.5px; border-radius: 99px; border: 1px solid var(--accent); }
+.modal.licence-choice { width: min(780px, 94vw); }
+.version-choice { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; margin-top: 14px; }
+.version-choice section { display: flex; flex-direction: column; align-items: stretch; border: 1px solid var(--line-strong); border-radius: 4px; padding: 14px 16px; }
+.version-choice .with-key { border: 2px solid var(--accent); }
+.version-choice h3 { margin: 0 0 8px; }
+.version-choice ul { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
+.version-choice li { padding-left: 22px; position: relative; }
+.version-choice li::before { content: '✓'; position: absolute; left: 0; font-weight: 700; }
+.version-choice .row { margin-top: 10px; }
+.version-choice .go-free { margin-top: auto; }
+.modal.licence-choice .actions { display: none; }
+@media (max-width: 640px) { .version-choice { grid-template-columns: 1fr; } }
+@media (max-width: 1100px) { header.top button.free-badge { display: none; } }  /* no room: Manage says it at the top */
+
+/* Unlock everything: Manage › Product key while there's no key (licence.js) */
+.unlock-page h2 { font-size: 30px; margin: 4px 0 6px; }
+.unlock-lead { font-size: 16px; max-width: 65ch; }
+.unlock-waiting { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0; }
+.unlock-waiting[hidden] { display: none; }
+.unlock-chip { border: 1px solid var(--accent); border-radius: 99px; padding: 4px 12px; background: var(--card); }
+.unlock-cols { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; align-items: start; }
+.unlock-cols .panel { margin: 0; }
+.unlock-side { display: grid; gap: 16px; }
+.unlock-side h3 { margin: 0 0 8px; }
+.unlock-table { width: 100%; border-collapse: collapse; }
+.unlock-table th, .unlock-table td { padding: 9px 8px; border-bottom: 1px solid var(--line); text-align: center; }
+.unlock-table th[scope=row] { text-align: left; font-weight: 500; }
+.unlock-table td:last-child { font-weight: 700; }
+.unlock-plan { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.unlock-plan .price { font-weight: 700; font-size: 18px; }
+.unlock-plan .small { grid-column: 1 / -1; }
+.unlock-buy { margin: 12px 0; }
+.unlock-buy p { margin: 0; }
+@media (max-width: 820px) { .unlock-cols { grid-template-columns: 1fr; } }
+
+/* unlocking with the buyer's email, or the key itself (unlockWays in licence.js) */
+.unlock-ways input[type=email] { width: 100%; box-sizing: border-box; padding: 8px 10px; }
+.unlock-ways label { display: block; margin: 8px 0 4px; font-weight: 500; }
+.unlock-ways .uw-check { display: flex; align-items: center; gap: 6px; font-weight: 400; }
+.unlock-ways .uw-paste { margin-top: 12px; }
+.unlock-ways .uw-paste summary { cursor: pointer; margin-bottom: 8px; }
+.unlock-ways .uw-code { display: flex; align-items: center; gap: 12px; }
+.unlock-ways .uw-code b { font-size: 30px; letter-spacing: .08em; }
