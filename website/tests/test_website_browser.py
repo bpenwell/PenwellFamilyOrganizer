@@ -77,21 +77,45 @@ def test_a_refunded_buyers_keys_page_has_no_null(shop):
     assert "null" not in text and "no working key" in text and "each key works" not in text
 
 
+def test_the_keys_page_shows_a_key_only_when_asked(shop):
+    app, page, url = shop
+    page.goto(url)
+    pay_page(page, '#tiers [data-tier="personal"]')
+    page.click("#mc-pay")
+    page.wait_for_url("**/thanks.html*")
+    user = app.store.get_user("ann@example.com")
+    page.goto(f"{url}/account.html#link={app._link(user)}")
+    page.wait_for_selector("#acct:not(.hidden)")
+    assert "KS1." not in page.content() and "ann@example.com" in page.inner_text("#ac-how")
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    page.click("text=Copy my key")
+    page.wait_for_selector("text=Copied")
+    assert page.evaluate("navigator.clipboard.readText()") == user["licences"][0]["key"] and "KS1." not in page.content()
+    page.click("text=Show my key")
+    assert page.inner_text("#key-0") == user["licences"][0]["key"]
+    page.click("text=Hide my key")
+    assert "KS1." not in page.content()
+    page.evaluate("() => { navigator.clipboard.writeText = () => Promise.reject(new Error('no')); }")   # refused: shown and selected
+    page.click("text=Copy my key")
+    page.wait_for_function("getSelection().toString().startsWith('KS1.')")
+
+
 def test_the_buyer_approves_a_relative_on_the_keys_page(shop):
     app, page, url = shop
     page.goto(url)
     pay_page(page, '#tiers [data-tier="family"]')
     page.click("#mc-pay")
     page.wait_for_url("**/thanks.html*")
-    r = page.evaluate("""fetch('/api/unlock/ask', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    page.evaluate("""fetch('/api/unlock/ask', {method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({email: 'ann@example.com', mine: 'kid@example.com'})}).then((r) => r.json())""")
     page.goto(f"{url}/account.html#link={app._link(app.store.get_user('ann@example.com'))}")
     page.wait_for_selector("#ac-asking:not(.hidden)")
     says = page.inner_text("#ac-asking")
-    assert "kid@example.com" in says and r["code"] in says and "one of your 4" in says
+    assert "kid@example.com" in says and "just now" in says and "one of your 4" in says
+    assert not page.is_visible("#ac-keys") and not page.is_visible("#ac-how")   # one question at a time
     page.click("#as-yes")
     page.wait_for_selector("#as-msg:has-text('Approved')")
-    assert not page.is_visible("#ac-asking") and "kid@example.com" in page.inner_text("#ac-members")
+    assert not page.is_visible("#ac-asking") and page.is_visible("#ac-keys") and "kid@example.com" in page.inner_text("#ac-members")
     assert app.store.get_user("ann@example.com")["unlock"]["state"] == "yes"
 
 

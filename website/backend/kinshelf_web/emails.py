@@ -157,18 +157,18 @@ Don't know {owner_email}? Then ignore this email; nothing happens.
         + fam.footer(s, f"<b>Don't know {owner}?</b> Then ignore this email; nothing happens."))
 
 
-def unlock_request(s, who, code, link):
-    asks = f"{who} asks to unlock Hand-Down Drive with a key from you." if who else \
-        "Someone typed your email to unlock Hand-Down Drive on their computer. If that's you, approve it here."
-    return (f"Unlock Hand-Down Drive? The app shows {code}", f"""{asks}
+def unlock_request(s, who, link):
+    head = f"{who} wants to unlock Hand-Down Drive with a key from you." if who else \
+        "You asked to unlock Hand-Down Drive on a computer."
+    return ("Unlock Hand-Down Drive?", f"""{head}
 
-The app shows this number: {code}
-
-To answer, open your keys page and press Approve or No:
+Click this link, then press Approve:
 {_keys_page(s, link)}
 
-Approve only if you know who is asking and they see the same number. The request runs out after 30 minutes.
-Don't know what this is? Ignore this email: nothing is unlocked. The link is only for you, so don't forward it.
+The app then unlocks by itself. There's nothing to copy or type.
+
+The request lasts 30 minutes. {f"Don't know {who}?" if who else "Wasn't it you?"} Ignore this email and nothing happens.
+The link is only for you, so don't forward it.
 """)
 
 
