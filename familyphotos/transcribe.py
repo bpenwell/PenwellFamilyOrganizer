@@ -587,7 +587,7 @@ class TranscribeJob(jobs.Job):
                 write_srt(lib, pid)
                 self.videos_left -= 1
             self.current = ""
-            self.message = "Every video has been transcribed."
+            self.message = "Every video is done."
             _set_wanted(self.db_path, "done")
             self.finish("done", "")
         except jobs.Stopped:

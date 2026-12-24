@@ -447,8 +447,8 @@ def start_transcribe() -> dict:
             STATE.transcribe.resume()
             return transcribe_status()
     if transcribe.script_running():
-        raise ApiError(409, "The transcription window from before is still running. Close that window first "
-                            "(finished tapes are kept), then press Start here: the app carries on from them.")
+        raise ApiError(409, "The older speech-to-text window is still open. Close it, then press Start here. "
+                            "Finished tapes are kept.")
     imported = transcribe.import_script(lib)
     with STATE.lock:
         STATE.transcribe = transcribe.TranscribeJob(lib, busy=STATE.scanning).start()

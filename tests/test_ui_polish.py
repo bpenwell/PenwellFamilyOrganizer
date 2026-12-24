@@ -386,7 +386,7 @@ def test_people_changes_save_by_themselves(page):
     row.locator("input[aria-label^='Birth date']").fill("1984-02-03")
     row.locator("input[aria-label^='Birth date']").press("Tab")  # on to the nicknames box, which keeps focus
     row.locator(".save-state", has_text="Saved").wait_for()
-    assert page.evaluate("document.activeElement.placeholder") == "nicknames, comma separated"
+    assert page.evaluate("document.activeElement.placeholder") == "Nana, Grandma Jo"
     page.keyboard.type("Cas")
     page.click("h2, .content", position={"x": 5, "y": 5})  # click away
     page.wait_for_function("""() => fetch('/api/people').then(r => r.json()).then(d =>

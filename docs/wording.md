@@ -1,0 +1,96 @@
+# Wording guide
+
+Hand-Down Drive should sound like a kind relative sitting next to you: plain, short and calm. Every word in the app, on the
+website and in our emails follows this page.
+
+## Who is reading
+
+Write one sentence that works for both of these people. If it only works for one of them, it isn't done.
+
+* **A parent of 32**, on the sofa, with ten minutes. They skim. They want the next button.
+* **A grandparent of 74**, on their own, a little worried about breaking something. They read every word. They want to know
+  that the photos are safe.
+
+## The rules
+
+1. **Say what happens, in a whole sentence.** Who does it, and to what. "Then name each child once, and it looks for them in
+   the rest" leaves out who, what and the rest of what.
+2. **One idea on the page, the rest behind an ⓘ.** The visible line is one sentence, about 15 words at most. How it works, the exceptions and the
+   shortcuts go in the ⓘ. Anything that can lose a photo, cost money or send something away stays visible.
+3. **Use the words people already say.** Photo, name, folder, drive, copy. If you would have to explain a word to
+   a grandparent, pick another one.
+4. **One name for one thing.** Use the word list below everywhere: button, page title, help and email.
+5. **Talk about people, not only children.** The library holds grandparents, friends and the dog too.
+6. **Say "you" for the person and "Hand-Down Drive" or "the app" for the app.** Never a bare "it" that could be either.
+7. **Be honest.** The app looks for a person and gets some wrong. Say "looks for", never "finds every photo".
+8. **No hurry, no hype, no scolding.** No exclamation marks in errors. No "simply", "just" or "easy".
+
+## The pieces of a page
+
+| Piece | How to write it | Example |
+|---|---|---|
+| Title | What you do here, two to four words | Name faces |
+| Line under a title | One sentence: what you get | Put a name to a face, and the app looks for that person in your other photos. |
+| Status | A fact, with the number first | 12 groups to name |
+| Button | A verb and its thing. It says what happens next | Look for faces |
+| ⓘ hover | Two or three sentences. Starts with the answer, never repeats the line beside it | Faces are found on this computer. Nothing is uploaded. |
+| Progress | What is happening, how far, what you may do meanwhile | Looking for faces: 1,200 of 8,000 photos. You can keep using the app. |
+| Finished | What you have now, then the next step | 240 photos saved to your drive. |
+| Error | What didn't work, what is safe, what to do | The drive didn't answer. Your photos are fine. Check that it's plugged in, then try again. |
+| Are you sure? | Name the thing and the number. Say if it can be undone. The button repeats the verb | Delete 3 photos for good? This can't be undone. |
+| Nothing here | Why it's empty and how it fills up | No places yet. Pick some photos and press "This is…" to name one. |
+
+## Word list
+
+| Say | Not |
+|---|---|
+| look for new photos | scan, rescan (people scan paper photos) |
+| look for faces, check the other faces again | detect, re-match, run |
+| name a face | tag a person, identify |
+| faces without a name | unsorted, unmatched faces |
+| AI tags; tags the AI suggested | tagging run, batch |
+| pick photos or faces; tick a box | select, mark, check |
+| photos that look alike | near-duplicates |
+| what was said in your videos | transcript, transcribed |
+| hidden photos, locked | vault, encrypted (fine inside an ⓘ) |
+| archive: set aside, easy to put back | move to archive status |
+| delete for good | permanently remove, purge |
+| save the date in the file | write to the file, metadata |
+| put back, undo | restore, revert |
+| task | job, process, run |
+| a second copy | clone, backup of the library |
+| product key, or key | licence, activation |
+| free version | Viewer, trial |
+| the photo's own page | viewer |
+
+"Hand-Down Drive" is the app. "Your drive" is the thing you plug in. "Your library" is the photos in the app.
+
+## Small things
+
+* Sentence case everywhere: "Name faces", not "Name Faces". No full stop on titles, buttons and statuses.
+* Numbers as digits, with commas: 1,240 photos. "1 photo", never "1 photo(s)".
+* Contractions are good: "can't", "you're", "it's".
+* No em dashes, arrow chains, "etc." or "e.g." Write "for example" or "such as".
+* Paths to a page use ›: Manage › Archive.
+* Keyboard shortcuts go in the ⓘ or a hover, never in the main line.
+* People in examples are Sam, Theo, Alex and Grandma Jo. Never a real family name.
+
+## Before and after
+
+| Before | After | Rule |
+|---|---|---|
+| Then name each child once, and it looks for them in the rest | Finds the faces in your photos, so you can put names to them | 1, 5, 6 |
+| Re-match using my corrections | Check the other faces again | 3 |
+| Write fixed dates into files | Save fixed dates in the files | 3 |
+| Lock it away in the hidden vault, out of every copy of this drive | Lock this photo so only you can open it | 2, 3 |
+| Scan for new photos | Look for new photos | 4 |
+| 340 transcribed, 12 part way | 340 videos done, 12 part way | 3 |
+| Couldn't follow the job here. Activity at the top shows how it went. | This page lost track of the task. Open Activity at the top to see how it went. | 1 |
+
+## Before you ship a line
+
+Read it out loud to someone who has never seen the app. Then ask:
+
+1. Do they know what will happen when they press the button?
+2. Do they know their photos are safe?
+3. Can you take out five more words?

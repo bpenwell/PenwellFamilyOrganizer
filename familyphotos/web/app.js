@@ -775,9 +775,9 @@ function jobRow(j, after) {
 }
 // presets for the two limits: processor % and memory % of this computer
 const SPEED_PRESETS = [
-  ['quiet', 'Quiet', 25, 25, 'Fans stay quiet and the computer stays quick for other things. Long tasks take longer.'],
-  ['balanced', 'Balanced', 50, 40, 'The usual setting: steady progress without getting in the way.'],
-  ['fast', 'Fast', 100, 70, 'Finish as soon as possible. Best when nobody else needs the computer.'],
+  ['quiet', 'Quiet', 25, 25, 'Fans stay quiet and the computer stays quick for other things. Tasks take longer.'],
+  ['balanced', 'Balanced', 50, 40, 'The usual setting. Tasks get done without slowing you down.'],
+  ['fast', 'Fast', 100, 70, 'Tasks finish sooner. Best when nobody else needs the computer.'],
 ];
 const gbText = (b) => `${(b / 1024 ** 3).toFixed(1)} GB`;
 function sparkline(canvas, values, limit) {
@@ -860,10 +860,10 @@ function buildActivity(box) {
     h('h3', {}, 'Tasks'), ui.allBtn, ui.tasks,
     h('details', { class: 'small muted why-slow' }, h('summary', {}, 'When does Hand-Down Drive slow down?'),
       h('ul', {},
-        h('li', {}, 'When it reaches the processor limit, long tasks rest between pieces of work so the fans stay quiet. Its helpers (speech to text, video previews) keep to the limit too.'),
-        h('li', {}, 'When it reaches the memory limit, or the whole computer’s memory is nearly full (88%), tasks slow down instead of freezing the computer.'),
-        h('li', {}, 'While a scan runs, some tasks wait for it to finish, because they need what it finds.'),
-        h('li', {}, 'Pausing keeps a task where it is. Stopping keeps what is finished, and starting again carries on from there.'))));
+        h('li', {}, 'When it uses as much of the processor as you allow, long tasks take short rests. That keeps the fans quiet.'),
+        h('li', {}, 'When it reaches the memory limit, or the whole computer’s memory is nearly full (88%), tasks slow down so the computer doesn\'t freeze.'),
+        h('li', {}, 'While the app looks for new photos, some tasks wait, because they need what it finds.'),
+        h('li', {}, 'Pause and Stop are both safe. What is finished is kept, and the task carries on from there next time.'))));
   box._ui = ui;
   return ui;
 }
@@ -881,7 +881,7 @@ async function jobsPanel(box) {
   const [cls, text] = st.slowdown ? ['warn', st.slowdown]
     : working.length ? ['ok', `Working on ${working.length === 1 ? working[0].label.toLowerCase() : `${working.length} tasks`}, within the limits below.`]
     : live.length ? ['idle', live.every((j) => j.state === 'paused') ? 'Everything is paused.' : 'Waiting to carry on.']
-    : ['idle', 'Resting. Nothing is running in the background.'];
+    : ['idle', 'Nothing is running. The app is resting.'];
   ui.status.className = 'activity-status ' + cls;
   ui.status.textContent = text;
   // another copy of the app saving to the same catalog (often one left behind by an update)
@@ -889,7 +889,7 @@ async function jobsPanel(box) {
   if (!box._copies) { box._copies = h('div'); box.prepend(box._copies); }
   put(box._copies, copies.length ? h('div', { class: 'other-copies warn-box' },
     h('b', {}, copies.length === 1 ? 'Another copy of Hand-Down Drive is running' : `${copies.length} other copies of Hand-Down Drive are running`),
-    h('div', { class: 'small' }, 'Usually one left open after an update. Two copies saving to the same library get in each other\'s way, so saving can be slow or not work.'),
+    h('div', { class: 'small' }, 'One was probably left open after an update. Two copies get in each other\'s way, and your changes may not save.'),
     h('button', { class: 'primary', onclick: async (e) => {
       const r = await busy(e.currentTarget, 'Closing…', () => guard(() => api('/api/other-copies/close', {})));
       if (r) { toast(r.other_copies.length ? 'Some copies could not be closed. Restart the computer to be sure.' : 'Closed the other copy.'); refresh(); }
@@ -925,7 +925,7 @@ async function jobsPanel(box) {
     h('summary', { class: 'small muted' }, `Finished since Hand-Down Drive opened (${finished.length})`),
     finished.map((j) => h('div', { class: 'small done-task' }, h('span', {}, j.label),
       h('span', { class: 'muted' }, [JOB_STATE[j.state], jobCounts(j)].filter(Boolean).join(' · '))))) : null;
-  put(ui.tasks, live.length ? live.map((j) => jobRow(j, refresh)) : h('div', { class: 'muted small' }, 'Nothing is running right now. Scans, previews, face finding and speech to text show up here while they run.'),
+  put(ui.tasks, live.length ? live.map((j) => jobRow(j, refresh)) : h('div', { class: 'muted small' }, 'Nothing is running right now. Long tasks, like looking for new photos or faces, show up here.'),
     ui.doneList);
   clearTimeout(box._t);
   box._t = setTimeout(() => { if (box.isConnected) jobsPanel(box); }, 2000);
@@ -965,12 +965,12 @@ async function transcribePanel(box) {
   const s = st.summary, setup = st.setup, job = st.job;
   const again = () => transcribePanel(box);
   const live = job && ['working', 'paused', 'waiting', 'stopping'].includes(job.state);
-  const intro = h('p', { class: 'muted' }, 'Turns what is said in your videos into text, on this computer (nothing is uploaded), so you can search for "happy birthday" and jump to that moment. The videos themselves are never changed. It can take many hours for old tapes, so pause or stop it any time: what is finished is kept, and it carries on from there next time, even after the app is closed.');
+  const intro = h('p', { class: 'muted' }, 'Writes down what people say in your videos. Then you can search for "happy birthday" and go to that moment. ', infoTip('It all happens on this computer. Nothing is uploaded, and the videos never change. Old tapes can take many hours. You can pause, stop or close the app at any time: what is finished is kept, and it carries on from there.'));
   const facts = h('div', { class: 'small', style: { margin: '6px 0' } },
     `${s.done.toLocaleString()} of ${plural(s.videos, 'video')} done`,
     s.partial ? `, ${s.partial} part way` : '', s.hours_done ? ` · ${s.hours_done} hours of video so far` : '',
     s.lines ? ` · ${s.lines.toLocaleString()} lines of speech` : '',
-    s.failed ? ` · ${s.failed} without sound` : '');
+    s.failed ? ` · ${s.failed} had no sound` : '');
   let action = null;
   if (!setup.supported) action = h('div', { class: 'muted small' }, 'Speech to text works on Windows computers.');
   else if (!setup.installed) {
@@ -982,13 +982,13 @@ async function transcribePanel(box) {
   } else if (!live) {
     const label = s.done || s.partial || s.script_done ? 'Continue' : 'Start';
     action = h('div', {},
-      s.script_found && s.script_done && !s.done ? h('p', { class: 'small muted' }, `Found ${s.script_done} tapes the earlier transcription window already finished. They are brought in when you press ${label}, not done again. Close that window first if it is still open.`) : null,
-      setup.uses_script_copy ? h('p', { class: 'small muted' }, 'Nothing to download: the earlier transcription window already did.') : null,
+      s.script_found && s.script_done && !s.done ? h('p', { class: 'small muted' }, `The older speech-to-text window already finished ${plural(s.script_done, 'tape')}. Close it if it's still open, then press ${label}, and those tapes are added here without doing them again.`) : null,
+      setup.uses_script_copy ? h('p', { class: 'small muted' }, 'There is nothing to download. The older speech-to-text window already did that.') : null,
       job && job.message ? h('div', { class: job.state === 'failed' ? 'bad small' : 'small muted' }, job.message) : null,
-      s.done >= s.videos && s.videos ? h('div', { class: 'small' }, 'Every video has been transcribed. New videos are picked up when you press Check new videos.') : null,
+      s.done >= s.videos && s.videos ? h('div', { class: 'small' }, 'Every video is done. Added new ones? Press Check new videos.') : null,
       h('button', { class: 'primary', onclick: async (e) => {
         const r = await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/transcribe/start', {})));
-        if (r) { if (r.imported) toast(`Brought in ${plural(r.imported, 'finished tape')} from the earlier transcription.`); again(); watchJobs(); }
+        if (r) { if (r.imported) toast(`Brought in ${plural(r.imported, 'finished tape')} from the older speech-to-text window.`); again(); watchJobs(); }
       } }, s.done >= s.videos && s.videos ? 'Check new videos' : label));
   } else action = jobRow(job, again);
   put(box, intro, facts, action);
@@ -1029,7 +1029,7 @@ async function transcriptBox(it, video) {
   const p = r.progress;
   put(box, h('div', { class: 'small muted' }, 'What was said',
     p && p.state !== 'done' && p.duration_ms ? ` (first ${fmtHours(p.done_ms / 1000)} of ${fmtHours(p.duration_ms / 1000)} so far)` : '',
-    p && p.state === 'failed' ? ' (this video has no sound track)' : ''),
+    p && p.state === 'failed' ? ' (this video has no sound)' : ''),
   r.segments.length > 8 ? filter : null, list);
   if (video) {
     // follow along: mark the line being spoken
@@ -1653,7 +1653,7 @@ function renderActionBar() {
   const ids = [...S.selected];
   const needOrg = (fn) => () => organizeOn() ? fn() : toast('Open your photo library first.');
   add(document.body, h('div', { class: 'actionbar' },
-    h('b', {}, `${ids.length} selected`),
+    h('b', {}, `${ids.length} picked`),
     h('button', { onclick: needOrg(() => thisIsDialog(ids)) }, 'This is…'),
     h('button', { onclick: needOrg(() => addTagDialog(ids)) }, 'Add tag'),
     h('button', { onclick: needOrg(() => fixDateDialog(ids, () => refreshPhotos())) }, 'Fix date'),
@@ -1666,7 +1666,7 @@ function renderActionBar() {
     h('button', { class: 'danger', title: 'Move the picked photos to the Archive, or delete them for good', onclick: () => deleteFlow([{ ids, keep_id: null }], () => {
       S.selected.clear(); refreshSelection(); refreshPhotos();
     }) }, 'Archive or delete…'),
-    h('button', { onclick: () => { S.items.forEach((i) => S.selected.add(i.id)); refreshSelection(); } }, 'Select all loaded'),
+    h('button', { onclick: () => { S.items.forEach((i) => S.selected.add(i.id)); refreshSelection(); } }, 'Pick all shown'),
     h('button', { class: 'link', onclick: () => { S.selected.clear(); refreshSelection(); } }, 'Clear')));
   bottomSizes.observe($('.actionbar'));
   stackBottom();
@@ -2595,23 +2595,23 @@ async function viewReview(v) {
       card.classList.toggle('rv-picking', k > 0);
       const what = isEvent ? `"${g.name}"` : `"${short}"`;
       const sel = (label, fn, cls, title) => h('button', { class: cls || 'link small', title, onclick: (e) => fn(e.currentTarget) }, label);
-      const renameBtn = sel(k ? `Rename for the ${k.toLocaleString()} selected…` : 'Rename…', () => renameDialog(), 'small',
-        `Change the suggestion ${what} to another name or kind of tag, on ${k ? 'the selected photos' : 'every photo it\'s waiting on'}`);
+      const renameBtn = sel(k ? `Rename for the ${k.toLocaleString()} picked…` : 'Rename…', () => renameDialog(), 'small',
+        `Change the suggestion ${what} to another name or kind of tag, on ${k ? 'the picked photos' : 'every photo it\'s waiting on'}`);
       if (!shown.length) { put(selBar); return; }
       if (k) {
         followUp = null;
         put(selBar,
-          h('b', { class: 'rv-selcount', 'aria-live': 'polite' }, `${k.toLocaleString()} of ${shown.length.toLocaleString()} selected`),
-          sel(isEvent ? '✓ Selected belong' : '✓ Keep selected', (b) => batch(true, b, picked()), 'rv-yes small',
-            isEvent ? `Keep the selected photos in "${g.name}"` : `Keep "${short}" on the selected photos`),
-          sel(isEvent ? '✕ Selected don\'t belong' : '✕ Remove selected', (b) => batch(false, b, picked()), 'rv-no small',
-            isEvent ? `Take the selected photos out of "${g.name}" (Delete key)` : `Remove "${short}" from the selected photos (Delete key)`),
+          h('b', { class: 'rv-selcount', 'aria-live': 'polite' }, `${k.toLocaleString()} of ${shown.length.toLocaleString()} picked`),
+          sel(isEvent ? '✓ Picked ones belong' : '✓ Keep picked', (b) => batch(true, b, picked()), 'rv-yes small',
+            isEvent ? `Keep the picked photos in "${g.name}"` : `Keep "${short}" on the picked photos`),
+          sel(isEvent ? '✕ Picked ones don\'t belong' : '✕ Remove picked', (b) => batch(false, b, picked()), 'rv-no small',
+            isEvent ? `Take the picked photos out of "${g.name}" (Delete key)` : `Remove "${short}" from the picked photos (Delete key)`),
           renameBtn,
           h('span', { class: 'spacer' }),
-          sel('Select all', () => { shown.forEach((x) => selected.add(x)); syncSel(); }, null, 'Select every photo on this card (Ctrl+A)'),
-          sel('Invert', () => { shown.forEach((x) => (selected.has(x) ? selected.delete(x) : selected.add(x))); syncSel(); }, null,
-            'Select the ones that aren\'t selected, and the other way round'),
-          sel('Clear', () => { selected.clear(); syncSel(); }, null, 'Select none (Esc)'));
+          sel('Pick all', () => { shown.forEach((x) => selected.add(x)); syncSel(); }, null, 'Pick every photo on this card (Ctrl+A)'),
+          sel('Pick the others instead', () => { shown.forEach((x) => (selected.has(x) ? selected.delete(x) : selected.add(x))); syncSel(); }, null,
+            'Pick the ones that aren\'t picked, and the other way round'),
+          sel('Unpick all', () => { selected.clear(); syncSel(); }, null, 'Unpick them all (Esc)'));
         return;
       }
       if (followUp) {
@@ -2628,9 +2628,9 @@ async function viewReview(v) {
         return;
       }
       put(selBar,
-        h('span', { class: 'small muted' }, 'Some right, some wrong? Tick the wrong ones (Shift-click picks a range), then Remove selected.'),
+        h('span', { class: 'small muted' }, 'Some right, some wrong? Tick the wrong ones, then press Remove picked.'),
         h('span', { class: 'spacer' }),
-        sel('Select all', () => { shown.forEach((x) => selected.add(x)); syncSel(); }, null, 'Select every photo on this card (Ctrl+A)'),
+        sel('Pick all', () => { shown.forEach((x) => selected.add(x)); syncSel(); }, null, 'Pick every photo on this card (Ctrl+A)'),
         renameBtn);
     };
     // Shift picks every photo between the last one picked and this one
@@ -2723,8 +2723,8 @@ async function viewReview(v) {
       const box = h('input', { type: 'checkbox', 'aria-label': `Select ${it.path.split('/').pop()}` });
       box.addEventListener('click', (e) => pick(it, box.checked, e.shiftKey));
       add(el,
-        h('label', { class: 'rv-pick', title: 'Select (Shift-click picks a range)' }, box),
-        h('button', { class: 'rv-img', title: 'See it bigger (then K keeps, X removes, arrows move on). While photos are selected, a click selects.',
+        h('label', { class: 'rv-pick', title: 'Pick this photo (hold Shift to pick a row of them)' }, box),
+        h('button', { class: 'rv-img', title: 'See it bigger (then K keeps, X removes, arrows move on). While photos are picked, a click picks more.',
           onclick: (e) => {
             // once picking has started, a click on a photo picks it (the ⤢ corner still shows it bigger)
             if (selected.size && !e.target.closest('.rv-zoom')) pick(it, !selected.has(it), e.shiftKey);
@@ -2785,7 +2785,7 @@ async function viewReview(v) {
         ? h('div', { class: 'rv-scope' },
           h('label', {}, onlyPicked, ` Only the ${plural(pickedNow.length, 'selected photo')}`),
           h('label', {}, everyOne, ` All ${plural(left, 'photo')} waiting with "${short}"`))
-        : h('p', { class: 'small' }, `This changes it on all ${plural(left, 'photo')} still waiting with "${short}". To change only some, close this, select them on the card and choose Rename again.`);
+        : h('p', { class: 'small' }, `This changes it on all ${plural(left, 'photo')} still waiting with "${short}". To change only some, close this, pick them on the card and choose Rename again.`);
       const go = async (btn, close) => {
         const typed = name.value.trim();
         if (!typed) { toast('Type the new name.'); name.focus(); return; }
@@ -2864,9 +2864,9 @@ async function viewReview(v) {
 
   put(v, h('main', { class: 'content' },
     h('div', { class: 'row' }, h('h2', { style: { margin: 0 } }, 'Check AI suggestions'),
-      infoTip('Keep and Remove are about the tag in each card\'s title, and the buttons at the top of a card act only on the photos it shows. Some right, some wrong? Tick the wrong ones (Shift-click picks a range, Ctrl+A picks the whole card), choose Remove selected, then Keep on the other ones with one more click. Every choice can be undone. Rename… changes a wrong suggestion ("Beach" is really "Lake Tahoe") on the selected photos or on all of them, and can move it to another kind of tag. Click a photo to see it bigger (K keeps, X removes, arrows move on). Your photos are never changed.'),
+      infoTip('Each card is one tag, with the photos the AI put it on. Keep the tag if it\'s right, or remove it if it\'s wrong. If only some are wrong, tick those and press Remove, then keep the rest. Rename… is for a tag that is nearly right, like "Beach" for "Lake Tahoe". Every choice can be undone, and the photos themselves never change.'),
       h('span', { class: 'spacer' }), h('span', { class: 'muted small' }, 'Show'), filter),
-    r.total ? h('p', { class: 'muted' }, 'The AI tags most photos by itself. It wasn\'t sure about ', counter, r.total === 1 ? ' tag: is it right?' : ' tags: are they right?') : null,
+    r.total ? h('p', { class: 'muted' }, 'The AI wasn\'t sure about ', counter, r.total === 1 ? ' tag: is it right?' : ' tags: are they right?') : null,
     r.groups.length ? add(cards, r.groups.map(groupCard)) : reviewDone(r, () => { reviewFilter = ''; syncRoute(); viewReview(v); })));
 }
 
@@ -2895,13 +2895,13 @@ async function viewPlaces(v, sub) {
   if (!r) return;
   put(v, h('main', { class: 'content', style: { maxWidth: '900px' } },
     sub,
-    h('h2', {}, 'Known places'),
-    h('p', { class: 'muted' }, 'Places your family has named. To add one, select photos and choose "This is…". AI tags use the list to recognize the same place in other photos, and it stays on the drive.'),
-    !r.places.length ? h('div', { class: 'empty' }, 'No places yet.') : null,
+    h('h2', {}, 'Known places ', infoTip('AI tags use this list to look for the same place in your other photos. The list is kept on your drive.')),
+    h('p', { class: 'muted' }, 'Places your family has named, like Grandma\'s lake cabin.'),
+    !r.places.length ? h('div', { class: 'empty' }, 'No places yet. Pick some photos and press "This is…" to name one.') : null,
     r.places.map((p) => h('div', { class: 'panel' },
       h('div', { class: 'row' }, h('b', {}, p.name), p.location ? h('span', { class: 'muted' }, p.location.split('/').join(' › ')) : null, h('span', { class: 'spacer' }),
         h('span', { class: 'small muted' }, p.years && p.years.length ? p.years.join('–') : ''),
-        h('button', { class: 'link', onclick: () => { resetFilterOnly(); S.q = p.name; S.view = 'photos'; showLibrary(); } }, `${(p.confirmed_photos || []).length} confirmed photos`)),
+        h('button', { class: 'link', onclick: () => { resetFilterOnly(); S.q = p.name; S.view = 'photos'; showLibrary(); } }, `${(p.confirmed_photos || []).length} photos`)),
       p.visual_cues ? h('div', { class: 'small' }, 'Looks like: ', p.visual_cues) : null))));
 }
 
@@ -2956,7 +2956,7 @@ function libraryPanel() {
       stat('Approximate dates', (s.uncertain || 0).toLocaleString()), stat('With a map location', (s.gps || 0).toLocaleString()),
       stat('Tagged', (s.tagged || 0).toLocaleString()), stat('Events', `${s.events} (${s.events_untagged} not tagged yet)`),
       s.damaged ? stat('Damaged files', s.damaged) : null, s.missing ? stat('Missing since last scan', s.missing) : null,
-      stat('Last scan', S.lib.last_scan ? fmtDate(S.lib.last_scan, true) : 'never'))),
+      stat('Last looked for new photos', S.lib.last_scan ? fmtDate(S.lib.last_scan, true) : 'never'))),
     h('h3', {}, 'Plans'), plansBox);
 }
 
@@ -2969,13 +2969,13 @@ function scanPanel() {
 
 function videoPanel() {
   const p = S.posters;
-  const line = !p ? 'Video previews are made during each scan.'
+  const line = !p ? 'Video previews are made when the app looks for new photos.'
     : p.state === 'no-ffmpeg' ? 'This copy of the app can\'t make video previews.'
       : p.state === 'working' ? `Making previews for older videos: ${p.done.toLocaleString()} of ${p.total.toLocaleString()} done.`
-        : `${plural(p.done || 0, 'preview')} made${p.failed ? `, ${plural(p.failed, 'video')} couldn't be read` : ''}. New videos get one at each scan.`;
+        : `${plural(p.done || 0, 'preview')} made${p.failed ? `, ${plural(p.failed, 'video')} couldn't be read` : ''}. New videos get one by themselves.`;
   return h('div', { class: 'panel' }, h('p', {}, line),
     p && p.state === 'working' && p.total ? h('div', { class: 'bar' }, h('i', { style: { width: `${Math.round(100 * p.done / p.total)}%` } })) : null,
-    h('p', { class: 'muted small' }, 'Previews are the still pictures shown for videos in the grid. They are made in the background on this computer and never change the videos.'));
+    h('p', { class: 'muted small' }, 'A preview is the still picture you see before you play a video. The app makes them on this computer while you do other things, and never changes the videos.'));
 }
 
 const plain = (fn) => (el) => put(el, fn());
@@ -2985,66 +2985,66 @@ const panelOf = (name, cls = 'panel') => (el) => { const f = window[name]; if (t
 // you start when you want to, 'more' tools sit in the folded "More tools" list.
 const n0 = (x) => (x || 0).toLocaleString();
 const TOOLS = [
-  ['act', 'dupes', '⧉', 'Duplicates', 'Copies of the same photo, and look-alikes to check.',
+  ['act', 'dupes', '⧉', 'Duplicates', 'Finds extra copies of the same photo, and photos that look alike. You choose which to keep.',
     (m) => m.dupes == null ? 'Loading…' : m.dupes ? dupesSummary(m) : 'None found', (el) => viewDuplicates(el), null, 'warn', true],
-  ['act', 'blurry', '◌', 'Blurry photos', 'Out-of-focus photos, with AI-sharpened copies.',
+  ['act', 'blurry', '◌', 'Blurry photos', 'Finds photos that look out of focus. Keep them, set them aside, or make a sharper copy.',
     (m) => m.blurry == null ? 'Loading…' : m.blurry ? `${plural(m.blurry, 'looks', 'look')} blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
-  ['act', 'dates', '◷', 'Write fixed dates into files', 'So other apps see the dates you fixed.',
-    (m) => m.dates == null ? '' : m.dates ? `${m.dates.toLocaleString()} ready to write` : 'Nothing waiting', plain(dateFixPanel), null, 'warn'],
-  ['act', 'organize', '▦', 'Sort into folders', 'Put photos and videos into one tidy set of folders, by year, event, person or place. Photos from a phone are sorted the same way by themselves.',
+  ['act', 'dates', '◷', 'Write fixed dates into files', 'Other apps, such as Windows Photos, then show the dates you fixed too.',
+    (m) => m.dates == null ? '' : m.dates ? `${plural(m.dates, 'date')} ready to save` : 'No dates waiting', plain(dateFixPanel), null, 'warn'],
+  ['act', 'organize', '▦', 'Sort into folders', 'Puts your photos and videos into tidy folders, by year, event, person or place. You see every move first, and you can undo it.',
     (m) => (typeof window.organizeCardStatus === 'function' ? window.organizeCardStatus(m) : ''), panelOf('organizePanel'),
     () => typeof window.organizePanel === 'function', 'warn'],
-  ['act', 'deleted', '⌫', 'Old Deleted folder', 'Files older versions set aside: move them to the Archive.',
+  ['act', 'deleted', '⌫', 'Old Deleted folder', 'Photos that older versions of the app set aside. Move them to the Archive, where you can put them back.',
     (m) => m.deleted == null ? '' : m.deleted ? `${plural(m.deleted, 'file')} waiting` : 'Empty', plain(deletedPanel), null, 'warn'],
-  ['run', 'phones', '📱', 'Import photos', 'Bring over the new photos and videos from a phone, another drive or a memory card.',
+  ['run', 'phones', '📱', 'Import photos', 'Copies new photos and videos from a phone, another drive or a memory card. Nothing is deleted from them.',
     () => (typeof window.phonesCardStatus === 'function' ? window.phonesCardStatus() : ''), panelOf('phonesPanel'),
     () => typeof window.phonesPanel === 'function', null, true],
-  ['run', 'clone', '⎘', 'Hand down a copy', 'Copy your library to another drive: photos, videos, every tag and name, and the app. For someone in the family, or a second copy for you.',
+  ['run', 'clone', '⎘', 'Hand down a copy', 'Copies your photos, videos, names and stories to another drive, for someone in the family or as a second copy for you.',
     () => (typeof window.cloneCardStatus === 'function' ? window.cloneCardStatus() : ''), panelOf('clonePanel'),
     () => typeof window.clonePanel === 'function', null, true],
-  ['run', 'merge', '⇄', 'Bring in names and tags', 'From a family member\'s drive: the names, faces, tags, dates and stories they already did, added to your photos.',
+  ['run', 'merge', '⇄', 'Bring in names and tags', 'Someone in the family already named the photos on their drive? This adds their names, tags, dates and stories to yours.',
     () => (typeof window.mergeCardStatus === 'function' ? window.mergeCardStatus() : ''), panelOf('mergePanel'),
     () => typeof window.mergePanel === 'function', null, true],
   ['run', 'scan', '⟳', 'Scan for new photos', 'Find photos and videos added to the drive.',
     () => S.lib.last_scan ? `Last scan ${fmtDate(S.lib.last_scan)}` : 'Never scanned', plain(scanPanel)],
-  ['run', 'labels', '⌂', 'Family, work and private', 'Say which folders are for the family. The others stay out of the album, AI tags and copies.',
+  ['run', 'labels', '⌂', 'Family, work and private', 'You choose which folders are for the family. The others stay out of your library, AI tags and copies.',
     () => '', panelOf('labelsPanel'), () => typeof window.labelsPanel === 'function'],
-  ['run', 'tagging', '✦', 'AI tags', 'Suggest places, occasions and things for each event, so photos are easy to find.',
-    () => S.lib.stats.events_untagged ? `${plural(S.lib.stats.events_untagged, 'event')} waiting` : 'All events tagged', panelOf('aiTagsPanel'),
+  ['run', 'tagging', '✦', 'AI tags', 'AI suggests places, occasions and things for your photos, so you can find them by searching.',
+    () => S.lib.stats.events_untagged ? `${plural(S.lib.stats.events_untagged, 'event')} without tags` : 'Every event has tags', panelOf('aiTagsPanel'),
     () => typeof window.aiTagsPanel === 'function'],
-  ['run', 'faces', '☺', 'Find faces', 'Find faces in new photos, or re-match them using the names you gave and corrected.',
-    (m) => (m.faces_off ? 'Then name each child once, and it looks for them in the rest' : 'Naming happens on the People page'), panelOf('facesToolPanel', 'face-tool'), () => typeof window.facesToolPanel === 'function'],
-  ['run', 'transcribe', '♪', 'Speech to text', 'Turn speech in home videos into searchable text.',
+  ['run', 'faces', '☺', 'Find faces', 'Finds the faces in your photos, so you can put a name to each person. It all happens on this computer.',
+    (m) => (m.faces_off ? 'Not started yet' : 'Name them on the People page'), panelOf('facesToolPanel', 'face-tool'), () => typeof window.facesToolPanel === 'function'],
+  ['run', 'transcribe', '♪', 'Speech to text', 'Writes down what people say in your home videos, so you can search for it.',
     (m) => m.transcribe || '', panelOf('transcribePanel'), () => typeof window.transcribePanel === 'function'],
-  ['more', 'jobs', '≡', 'Activity', 'What Hand-Down Drive is working on, and how hard it may work.',
+  ['more', 'jobs', '≡', 'Activity', 'See what the app is working on, pause it, or make it go slower or faster.',
     (m) => m.jobs || '', panelOf('jobsPanel', 'panel jobs'), () => typeof window.jobsPanel === 'function'],
-  ['more', 'videos', '▶', 'Video previews', 'Still pictures for videos in the grid.',
+  ['more', 'videos', '▶', 'Video previews', 'The still picture you see for each video before you play it.',
     () => !S.posters ? '' : S.posters.state === 'working' ? `${S.posters.done.toLocaleString()} of ${S.posters.total.toLocaleString()} made` : S.posters.state === 'no-ffmpeg' ? 'Not available' : 'Up to date', plain(videoPanel)],
-  ['more', 'tidy', '✎', 'Tidy older AI tags', 'Clean up tags left by early AI tagging runs.', () => '', plain(cleanupPanel)],
-  ['more', 'library', 'ℹ', 'Library details', 'How many photos you have, their size and the last scan.', () => fmtBytes(S.lib.stats.bytes), plain(libraryPanel)],
+  ['more', 'tidy', '✎', 'Tidy older AI tags', 'Tidies tags that earlier versions of AI tags added. Your own tags stay as they are.', () => '', plain(cleanupPanel)],
+  ['more', 'library', 'ℹ', 'Library details', 'How many photos you have, how much room they take, and when the app last looked for new ones.', () => fmtBytes(S.lib.stats.bytes), plain(libraryPanel)],
   ['more', 'carry', '⛁', 'App on this drive', 'Put Hand-Down Drive on the drive, so it opens on any Windows computer.',
     () => '', plain(carryPanel)],
-  ['more', 'updates', '↑', 'App updates', 'Get the newest version and see what\'s new.',
+  ['more', 'updates', '↑', 'App updates', 'Get the newest version, and see what has changed.',
     () => (UPD.status && UPD.status.available ? 'A new version is ready' : UPD.status ? `Version ${UPD.status.current}` : ''), plain(updatesPanel)],
   ['more', 'licence', '⚿', 'Product key', 'Your key and what it unlocks.',
     () => (typeof window.licenceCardStatus === 'function' ? window.licenceCardStatus() : ''), panelOf('licencePanel'),
     () => typeof window.licencePanel === 'function', undefined, true],
-  ['more', 'diagnostics', '⚕', 'Report a problem', 'Tell us when something goes wrong, with the details that help us find it.', () => '', plain(diagnosticsPanel)],
-  ['more', 'opensource', '§', 'Open-source parts', 'The free software inside Hand-Down Drive, and its licenses.', () => '', plain(openSourcePanel)],
-  ['more', 'fingerprints', '#', 'Use an earlier file list', 'Match photos with a list of files made before (inventory.csv).', () => '', plain(inventoryPanel)],
-  ['more', 'drives', '⏏', 'Switch drive', 'Close this library and pick another drive.', () => (S.drive ? `${S.drive.label || 'Drive'} (${S.drive.letter})` : ''), null],
+  ['more', 'diagnostics', '⚕', 'Report a problem', 'Something went wrong? Tell us, and send the details that help us fix it.', () => '', plain(diagnosticsPanel)],
+  ['more', 'opensource', '§', 'Open-source parts', 'The free software that Hand-Down Drive is built with, and its licenses.', () => '', plain(openSourcePanel)],
+  ['more', 'fingerprints', '#', 'Use an earlier file list', 'Only if you once made a list of your files with a survey tool (inventory.csv).', () => '', plain(inventoryPanel)],
+  ['more', 'drives', '⏏', 'Switch drive', 'Close this drive\'s photos and open another drive.', () => (S.drive ? `${S.drive.label || 'Drive'} (${S.drive.letter})` : ''), null],
 ].map(([group, key, icon, title, blurb, status, render, available, tone, ownHead]) => ({ group, key, icon, title, blurb, status, render, available, tone, ownHead }));
 
 // the pages that used to be tabs, as the first row of Manage
 const PLACES = [
-  ['events', '❖', 'Events', 'Photos grouped by day and place, named by AI.',
-    () => `${n0(S.lib.stats.events)} events${S.lib.stats.events_untagged ? ` · ${n0(S.lib.stats.events_untagged)} not named yet` : ''}`, () => 0],
-  ['people', '☺', 'People', 'Name faces, birth dates and nicknames; places too.', () => 'Faces and places', () => 0],
-  ['review', '✓', 'Check AI suggestions', 'Tags the AI wasn\'t sure about. Keep, remove or rename them, many at a time.',
+  ['events', '❖', 'Events', 'Photos taken around the same time, grouped together. You name them, or AI suggests a name.',
+    () => `${n0(S.lib.stats.events)} events${S.lib.stats.events_untagged ? ` · ${n0(S.lib.stats.events_untagged)} without a name` : ''}`, () => 0],
+  ['people', '☺', 'People', 'Name the people in your photos, and add birth dates and nicknames. Your places are here too.', () => 'Names, faces and places', () => 0],
+  ['review', '✓', 'Check AI suggestions', 'The AI wasn\'t sure about these tags. Say which are right, one photo or many at a time.',
     () => S.lib.stats.review ? `${n0(S.lib.stats.review)} to check` : 'Nothing to check', () => S.lib.stats.review || 0],
-  ['archive', '▤', 'Archive', 'Photos set aside: put them back or delete them for good.',
+  ['archive', '▤', 'Archive', 'Photos you set aside. Put them back, or delete them for good.',
     () => S.lib.stats.archived ? `${n0(S.lib.stats.archived)} archived` : 'Nothing archived', () => 0],
-  ['vault', '🔒', 'Hidden photos', 'Kept to yourself: locked, and out of every copy of this drive.',
+  ['vault', '🔒', 'Hidden photos', 'Photos only you can open, with a passcode. They never go into a copy of the drive.',
     () => (typeof window.vaultCardStatus === 'function' ? window.vaultCardStatus() : ''), () => 0],
 ];
 
@@ -3856,9 +3856,9 @@ function cleanupPanel() {
     const r = await api('/api/claude/cleanup', {}).catch((e) => { put(box, h('p', { class: 'bad' }, e.message)); return null; });
     if (!r) return;
     const total = r.note_keywords + r.settings_split + r.event_names;
-    if (!total) { put(box, h('p', { class: 'muted' }, 'Nothing to tidy. The AI\'s tags all follow the current rules.')); return; }
+    if (!total) { put(box, h('p', { class: 'muted' }, 'Nothing to tidy. All your AI tags are up to date.')); return; }
     put(box,
-      h('p', {}, 'Early AI tagging runs used older rules. This fixes what they left behind. Tags you or the family added are never touched.'),
+      h('p', {}, 'Earlier versions of AI tags left some untidy ones behind. This puts them right. Tags your family added are never touched.'),
       h('ul', {},
         r.note_keywords ? h('li', {}, `Remove ${r.note_keywords.toLocaleString()} remarks used as tags, such as "low value", "blurry" or "near-duplicate of…". They describe the picture rather than what's in it.`) : null,
         r.settings_split ? h('li', {}, `Split ${r.settings_split.toLocaleString()} joined tags such as "home; school" into separate tags, for you to check.`) : null,

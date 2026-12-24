@@ -890,7 +890,7 @@ class FaceJob:
             self.state = "done"
             lib.meta_set(EDITS_KEY, 0)
             self.message = (f"Checked {diag.n_of(self.done, 'photo')} and found {diag.n_of(self.faces, 'new face')}. "
-                            f"{diag.n_of(m['auto'], 'face')} matched to people you've named, {diag.n_of(g, 'group')} to name.")
+                            f"{diag.n_of(m['auto'], 'face')} look like people you've named, {diag.n_of(g, 'group')} to name.")
         except Exception as e:
             self.state = "error"
             self.error_id = diag.record("Face finding", e)
@@ -940,15 +940,15 @@ def rematch_message(m: dict, groups_before: int, groups: int) -> str:
     parts = []
     if m["new_auto"]:
         tagged = m.get("from_tags", 0)
-        extra = f" ({tagged:,} from the photos' People tags)" if tagged else ""
-        parts.append(f"{m['new_auto']:,} more faces now recognized{extra}")
+        extra = f" ({tagged:,} from names already on the photos)" if tagged else ""
+        parts.append(f"{m['new_auto']:,} more faces recognized{extra}")
     if m["new_suggested"]:
         parts.append(f"{m['new_suggested']:,} new guesses to check")
     if m["dropped"]:
-        parts.append(f"{m['dropped']:,} matches taken back because of your corrections")
-    head = "Re-matched with your corrections: " + ("; ".join(parts) + "." if parts else "no faces changed name.")
+        parts.append(f"{m['dropped']:,} faces that no longer fit lost the name")
+    head = "Checked the other faces again: " + (", ".join(parts) + "." if parts else "no names changed.")
     if groups != groups_before:
-        head += f" Groups to name went from {groups_before:,} to {groups:,}."
+        head += f" {groups:,} groups left to name, from {groups_before:,} before."
     else:
         head += f" {groups:,} groups to name."
     return f"{head} {m['auto']:,} faces are recognized in all."
