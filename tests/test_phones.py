@@ -834,6 +834,7 @@ def test_network_name_from_what_windows_answered(monkeypatch):
     n = phones.parse_network(['noise', '\ufeff{"name":"Sample Wi-Fi","category":"Public","wifi":true}'])
     assert n == {"name": "Sample Wi-Fi", "wifi": True, "public": True}
     assert phones.parse_network(['{"name":"Cable","category":"Private","wifi":false}'])["public"] is False
+    assert phones.parse_network(['{"name":"","category":"","wifi":true}']) == {"name": "", "wifi": True, "public": False}
     assert phones.parse_network(["Get-NetIPAddress : not found"]) == {}
 
 
