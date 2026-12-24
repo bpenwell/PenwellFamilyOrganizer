@@ -180,7 +180,7 @@ function photoEditPanel(it, d, after) {
   const ev = d.event;
   return h('div', { class: 'pe-panel' },
     h('div', { class: 'pe-head' },
-      h('b', {}, fmtDate(d.taken_at, true)),
+      h('b', {}, d.date_said ? d.date_said.when : fmtDate(d.taken_at, true)),
       canEdit ? h('button', { class: 'link', onclick: () => fixDateDialog([it.id], after) }, 'Wrong date?') : null,
       h('div', { class: 'small muted pe-file', title: d.path }, d.filename)),
     h('div', { class: 'pe-sec' },

@@ -1465,6 +1465,9 @@ def photo_detail(pid: int) -> dict:
     from . import lineage
 
     out["origin"] = lineage.origin(lib, pid)
+    # "1970-1980" or "2008 - Maybe - Lake" isn't January 1st: the page says what the folder said
+    vague = metadata.vague_folder((out["origin"] or {}).get("orig_folder") or r["folder"] or "") if r["date_source"] == "folder" else None
+    out["date_said"] = {"when": vague[0], "folder": vague[1]} if vague else None
     out["faces"] = faces.photo_faces(lib, pid)
     return out
 

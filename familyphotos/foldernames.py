@@ -29,8 +29,17 @@ _PLAIN = re.compile(
 _CAMERA = re.compile(r"^\d{3}[a-z_\d]{3,5}$|^[a-z]{0,4}[_-]?\d+$", re.I)
 
 
+def whole_name(name: str) -> bool:
+    """"2008 - Maybe - Lake" and "1970-1980 Farm" stay as they were written: without the years, or the doubt about them, they'd say
+    something else."""
+    said = metadata.vague_date(name)
+    return bool(said) and not re.fullmatch(r"\d{4}'?s", said, re.I)
+
+
 def clean(name: str) -> str | None:
     """What a folder's name says, without a date in front; None when it says nothing about the photos."""
+    if whole_name(name):
+        return re.sub(r"\s+", " ", name.replace("_", " ")).strip()[:80]
     s = _DATE.sub("", name.strip()).strip(" -_,.")
     s = re.sub(r"\s+", " ", s.replace("_", " ")).strip()
     if metadata.WRAPPER.search(name):
@@ -60,12 +69,15 @@ def tag(lib: Library, photo_id: int, folder: str) -> int:
     """Put the names in `folder` on this photo (the caller commits). One it has already, in any state, stays as it is."""
     c = lib.conn()
     n = 0
-    for i, name in enumerate(names(folder)):
+    event = True
+    for name in names(folder):
         # the family may have it already as a person, a place or an occasion: once is enough
         if c.execute("SELECT 1 FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE pt.photo_id=? AND t.name=? COLLATE NOCASE",
                      (photo_id, name)).fetchone():
             continue
-        tid = lib.tag_id("Events" if i == 0 else "Keywords", name.replace("/", " "))
+        years = bool(_ONLY_DATE.match(name))  # "1970-1980" says when, not what
+        tid = lib.tag_id("Events" if event and not years else "Keywords", name.replace("/", " "))
+        event = event and years
         n += c.execute("INSERT OR IGNORE INTO photo_tags(photo_id, tag_id, source, confidence, status, note, updated_at)"
                        " VALUES (?,?,'file',1.0,'ok','folder name',?)", (photo_id, tid, now())).rowcount
     return n

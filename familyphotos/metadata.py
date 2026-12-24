@@ -170,7 +170,36 @@ def _iso_day(y: int, m: int | None, d: int | None) -> str:
 
 # "2020-3-9 PC Data": the day a computer was copied, not the day of any photo in it
 WRAPPER = re.compile(r"(?i)\b(?:pc|computer|laptop|desktop|drive|disk|hdd|ssd|usb|data)\b[\s\-_]*(?:data|files?|backup|copy|dump|contents?)\b|\bback[\s-]?ups?\b")
-_DOUBT = re.compile(r"(?i)\b(?:maybe|perhaps|circa|or so|approx\w*)\b|\?")
+_DECADE = re.compile(r"(?<!\d)(?:19|20)\d0'?s\b", re.I)
+_DOUBT = re.compile(r"(?i)(?<![a-z])(?:maybe|perhaps|circa|or so|approx[a-z]*)(?![a-z])|\?")
+
+
+def vague_date(name: str) -> str | None:
+    """What a folder's name says about when, when that isn't one date: "1970-1980" as it was written, "Maybe 2008" for
+    "2008 - Maybe - Lake", "1970s". None: it says a date, or nothing."""
+    if WRAPPER.search(name) or (_NOT_TAKEN.search(name) and not _YEARS.search(name)):
+        return None  # (nobody scans for ten years: "Scans 1970-1980" is about the photos)
+    m = _YEARS.search(name)
+    said = m.group(0) if m else None
+    if not said:
+        m = _DECADE.search(name)
+        said = m.group(0) if m else None
+    if _DOUBT.search(name):
+        m = None if said else _FOLDER_YEAR.search(name)
+        said = said or (m.group(1) if m else None)
+        return f"Maybe {said}" if said else None
+    return said
+
+
+def vague_folder(rel_folder: str) -> tuple[str, str] | None:
+    """(what it says, the folder's name) of the nearest folder that says when, if that isn't one date."""
+    for part in reversed([p for p in re.split(r"[\\/]", rel_folder) if p]):
+        said = vague_date(part)
+        if said:
+            return said, part
+        if WRAPPER.search(part) or _FOLDER_YEAR.search(part):
+            return None
+    return None
 
 
 def folder_date(rel_folder: str) -> tuple[int, int | None, int | None] | None:
@@ -179,7 +208,7 @@ def folder_date(rel_folder: str) -> tuple[int, int | None, int | None] | None:
         if WRAPPER.search(part):
             return None
         if _DOUBT.search(part) and _FOLDER_YEAR.search(part):
-            return None  # "2008 - Maybe - Tahoe": they weren't sure, so the app isn't either
+            return None  # "2008 - Maybe - Lake": they weren't sure, so the app isn't either
         d = named_date(part)
         if d:
             return d
