@@ -2,6 +2,27 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.26.0 — 2026-12-24
+
+There is a new page that shows everything a product key adds, next to what stays free, with what's waiting on your own drive. Once keys are needed, opening a drive without one gives you a clear choice: unlock it, or use the free version. You'll be able to unlock with the email it was bought with, instead of pasting a long key: the buyer gets an email and presses Approve. Nothing is locked yet in this version, and everything you've named, tagged and fixed stays exactly as it is.
+
+- If someone in your family bought it, type your own email too, and they can give you one of the keys on their Family plan.
+- The app and the email show the same number, so the buyer knows it's really you asking. Nothing unlocks until they approve.
+- Pasting the key still works, with or without the internet.
+- When something needs a key, the app says which feature it is and shows where to see the rest.
+- A key that was refunded stops working as soon as the app is online.
+- Once keys are needed, tags from your own AI agent and speech to text wait until there's a key.
+
+While photos come in from a phone, the import page now reminds you to keep the LocalSend app open and to leave the phone and the computer on the Wi-Fi. What Hand-Down Drive is working on now shows in one place only, the bar at the bottom of the window. The words in the search box no longer run under the ⓘ button.
+
+- The reminder goes away once everything has arrived.
+- The note at the top right, next to Import from phone, is gone. Details in the bottom bar opens the same list.
+
+The random-photo button is now called "Surprise me" instead of "Lucky" or "I'm feeling lucky". It does the same thing: it opens a photo from anywhere in your library, picked at random. Hold the mouse over the button for a short note that says so.
+
+- The new name is used in the top bar, on the search page, after the last AI suggestion and in the list of keyboard shortcuts.
+- L still opens it from anywhere.
+
 ## 2.25.1 — 2026-12-24
 
 Import from phone no longer tells you to get LocalSend when it's already on your phone. The page on the phone now asks if you have it: say yes and it goes straight to what to do next. The computer's page now says that LocalSend is an app for the phone, and that you only need the code to get it if the phone doesn't have it yet.
