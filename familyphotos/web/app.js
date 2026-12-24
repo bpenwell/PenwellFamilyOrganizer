@@ -589,6 +589,57 @@ function dragByTitle(box) {
   });
 }
 
+// Folders of a drive to tick, each one opening to the folders inside (asked for when it's opened). A folder follows the one it's
+// in until it's ticked or unticked itself. picked(): { take: ['' for the whole drive, or folders], skip: folders inside those }.
+function folderTree(volumeId, { first, picked, all } = {}) {
+  const own = new Map();  // path -> ticked, where that was said
+  const p0 = picked || {};
+  own.set('', !(p0.take || []).length && picked !== null);
+  (p0.take || []).forEach((p) => own.set(p, true));
+  (p0.skip || []).forEach((p) => own.set(p, false));
+  const up = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+  const on = (p) => (own.has(p) ? own.get(p) : on(up(p)));
+  const under = (p, q) => p === '' || q.startsWith(p + '/');
+  const mixed = (p) => [...own].some(([q, v]) => q !== p && under(p, q) && v !== on(p));
+  const rows = [];
+  const draw = () => rows.forEach(({ box, path }) => { const m = mixed(path); box.checked = on(path) && !m; box.indeterminate = m; });
+  const set = (path, v) => {
+    [...own.keys()].forEach((q) => { if (q !== '' && under(path, q)) own.delete(q); });
+    if (path !== '' && on(up(path)) === v) own.delete(path); else own.set(path, v);
+    const top = (first || []).map((f) => f.path);
+    if (v && !own.get('') && top.length && top.every(on)) { own.set('', true); top.forEach((q) => own.delete(q)); }  // every folder is the whole drive
+    draw();
+    if (api_.onchange) api_.onchange();
+  };
+  const row = (f) => {
+    const box = h('input', { type: 'checkbox', value: f.path, onchange: () => set(f.path, box.checked) });
+    rows.push({ box, path: f.path });
+    const kids = h('ul', { hidden: true });
+    const turn = f.more ? h('button', { type: 'button', class: 'tree-turn', 'aria-expanded': 'false', 'aria-label': `Folders in ${f.name}`, onclick: () => open() }, '▸') : h('span', { class: 'tree-turn' });
+    const open = async () => {
+      if (!kids.children.length) {
+        const r = await busy(turn, '…', () => guard(() => api(`/api/folders?volume_id=${encodeURIComponent(volumeId)}&path=${encodeURIComponent(f.path)}`)));
+        if (!r) return;
+        add(kids, ...r.folders.map(row));
+        draw();
+      }
+      kids.hidden = !kids.hidden;
+      turn.textContent = kids.hidden ? '▸' : '▾';
+      turn.setAttribute('aria-expanded', String(!kids.hidden));
+    };
+    return h('li', {}, h('div', { class: 'tree-row' }, turn, h('label', {}, box, h('span', {}, f.name),
+      f.closed ? h('span', { class: 'small warn' }, 'won\'t open') : f.media ? h('span', { class: 'small muted' }, plural(f.media, 'photo or video', 'photos and videos')) : null)), kids);
+  };
+  const root = h('input', { type: 'checkbox', value: '', onchange: () => set('', root.checked) });
+  rows.push({ box: root, path: '' });
+  const api_ = { onchange: null,
+    el: h('div', { class: 'folders tree' }, h('label', { class: 'tree-all' }, root, h('b', {}, all || 'The whole drive')), h('ul', {}, (first || []).map(row))),
+    picked: () => ({ take: [...own].filter(([q, v]) => v && (q === '' || !on(up(q)))).map(([q]) => q).sort(),
+      skip: [...own].filter(([q, v]) => !v && q !== '' && on(up(q))).map(([q]) => q).sort() }) };
+  draw();
+  return api_;
+}
+
 async function scanDialog(d, rescan = false) {
   const folders = await guard(() => api('/api/folders?volume_id=' + encodeURIComponent(d.volume_id)));
   if (!folders) return;
@@ -596,11 +647,8 @@ async function scanDialog(d, rescan = false) {
   const onDrive = h('input', { type: 'radio', name: 'store', value: 'drive', checked: !d.read_only, disabled: d.read_only });
   const onPc = h('input', { type: 'radio', name: 'store', value: 'computer', checked: d.read_only });
   const docs = h('input', { type: 'checkbox', checked: true });
-  const all = h('input', { type: 'checkbox', checked: true });
-  const boxes = folders.folders.map((f) => h('input', { type: 'checkbox', value: f.name, checked: true }));
-  all.addEventListener('change', () => boxes.forEach((b) => { b.checked = all.checked; }));
-  // "Everything" stays ticked only while every folder is ticked, so the dialog never says two things at once
-  boxes.forEach((b) => b.addEventListener('change', () => { all.checked = boxes.every((x) => x.checked); }));
+  const tree = folderTree(d.volume_id, { first: folders.folders, picked: folders.picked, all: 'Everything on the drive' });
+  const was = JSON.stringify(tree.picked());
   const body = h('div', {},
     rescan ? null : h('p', {}, 'The app reads each photo once, to make a small preview and note its date and place. Browsing and searching are fast after that.'),
     h('p', { class: 'muted' }, 'The scan only reads your photos and videos. It never moves, renames or changes them.'),
@@ -611,17 +659,18 @@ async function scanDialog(d, rescan = false) {
       h('label', { style: { fontWeight: 400 } }, onPc, ' On this computer only (nothing is added to the drive)'),
     ],
     h('label', {}, 'Folders to scan'),
-    h('div', { class: 'folders' },
-      h('label', {}, all, h('b', {}, 'Everything on the drive')),
-      folders.folders.map((f, i) => h('label', {}, boxes[i], f.name))),
+    tree.el,
+    h('p', { class: 'small muted' }, 'Open a folder to leave out or pick the ones inside. Later scans keep to what you pick here.'),
     h('label', { style: { fontWeight: 400 } }, docs, ' Include documents (PDF, Word, text files)'),
     h('p', { class: 'small muted' }, 'A big drive can take a while the first time. Later scans only look at new or changed files.'));
   modal(rescan ? `Rescan ${d.label || d.letter}` : `Scan ${d.label || d.letter}`, body, (close) => [
     h('button', { onclick: close }, 'Cancel'),
     h('button', { class: 'primary', onclick: async () => {
-      const chosen = all.checked ? [] : boxes.filter((b) => b.checked).map((b) => b.value);
-      if (!all.checked && !chosen.length) return toast('Pick at least one folder.');
-      const r = await guard(() => api('/api/scan', { volume_id: d.volume_id, name: nameIn.value, store: onPc.checked ? 'computer' : 'drive', folders: chosen, include_documents: docs.checked }));
+      const p = tree.picked();
+      if (!p.take.length) return toast('Pick at least one folder.');
+      const gone = rescan && p.skip.length + (p.take[0] ? 1 : 0) && JSON.stringify(p) !== was;
+      if (gone && !confirm('Photos in folders you left out won\'t show in your library any more. The files stay where they are, and they come back when you tick the folder again. Go on?')) return;
+      const r = await guard(() => api('/api/scan', { volume_id: d.volume_id, name: nameIn.value, store: onPc.checked ? 'computer' : 'drive', folders: p.take.length === 1 && !p.take[0] ? [] : p.take, skip: p.skip, include_documents: docs.checked }));
       if (r) { close(); showScan(d, rescan ? null : nameIn.value); }
     } }, 'Start scan')]);
 }
@@ -1106,7 +1155,7 @@ function showLibrary() {
       h('span', { class: 'spacer' }),
       typeof window.freeBadge === 'function' ? window.freeBadge() : null,
       typeof window.luckyButton === 'function' ? window.luckyButton() : null,
-      h('button', { class: 'phones-btn', 'data-phones': '1', title: 'Copy new photos from a phone or memory card', 'aria-label': 'Import from phone', onclick: () => typeof window.openPhones === 'function' && window.openPhones() }, '📱 Import', h('span', { class: 'ph-btn-long' }, ' from phone')),
+      h('button', { class: 'phones-btn', 'data-phones': '1', title: 'Bring in photos from a phone, another drive or a memory card', 'aria-label': 'Import photos', onclick: () => typeof window.openPhones === 'function' && window.openPhones() }, '📱 Import', h('span', { class: 'ph-btn-long' }, ' photos')),
       themeSwitch(),
       h('button', { class: 'icon', title: 'Help and keyboard shortcuts (?)', 'aria-label': 'Help and keyboard shortcuts', onclick: () => typeof shortcutsHelp === 'function' && shortcutsHelp() }, '?')),
     h('div', { id: 'view' }));
@@ -2933,7 +2982,7 @@ const TOOLS = [
     () => typeof window.organizePanel === 'function', 'warn'],
   ['act', 'deleted', '⌫', 'Old Deleted folder', 'Files older versions set aside: move them to the Archive.',
     (m) => m.deleted == null ? '' : m.deleted ? `${plural(m.deleted, 'file')} waiting` : 'Empty', plain(deletedPanel), null, 'warn'],
-  ['run', 'phones', '📱', 'Import from phone', 'Bring over the new photos and videos from an iPhone, an Android phone or a memory card.',
+  ['run', 'phones', '📱', 'Import photos', 'Bring over the new photos and videos from a phone, another drive or a memory card.',
     () => (typeof window.phonesCardStatus === 'function' ? window.phonesCardStatus() : ''), panelOf('phonesPanel'),
     () => typeof window.phonesPanel === 'function', null, true],
   ['run', 'clone', '⎘', 'Hand down a copy', 'Copy your library to another drive: photos, videos, every tag and name, and the app. For someone in the family, or a second copy for you.',

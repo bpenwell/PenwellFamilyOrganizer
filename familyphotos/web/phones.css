@@ -220,3 +220,19 @@ main.manage-tool:has(.ph-finale) > .tool-head, .tool-body:has(.ph-finale) .ph-he
 /* a photo drive that can't take more, or a computer that lost its network: shown whatever else is */
 .ph-banners .ph-warn { margin: 0 0 14px; }
 .ph-phone[data-phase=adding] .ph-shimmer { display: none; }  /* it has a bar that knows how far it is */
+
+/* another drive: pick it, then its folders (folderTree in app.js) */
+.tree { max-height: 340px; }
+.tree ul { list-style: none; margin: 0; padding: 0 0 0 20px; }
+.tree > ul { padding-left: 0; }
+.tree-row { display: flex; align-items: center; gap: 2px; }
+.tree-row label, .tree .tree-all { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; padding: 3px 0; margin: 0; font-weight: 400; overflow-wrap: anywhere; }
+.tree .tree-all { padding-left: 30px; }
+.tree-turn { flex: none; width: 28px; height: 28px; padding: 0; border: 0; background: none; box-shadow: none; color: inherit; font-size: 15px; line-height: 1; cursor: pointer; }
+.ph-other { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; margin-top: 16px; padding: 14px 20px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); text-align: left; }
+.ph-drives { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.ph-drive { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; font-weight: 400; }
+.ph-drive:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.ph-drive span { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.ph-pick-tree h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+.ph-pick-tree .row { margin: 14px 0 6px; align-items: center; }

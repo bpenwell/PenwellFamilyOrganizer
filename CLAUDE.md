@@ -12,7 +12,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * `familyphotos/` Python package (stdlib HTTP server + Pillow). No web framework, no JS build step.
   * `drives.py` drive listing (Windows via ctypes; `FAMILYPHOTOS_ROOTS` for tests)
   * `catalog.py` library folder, SQLite schema, tag helpers
-  * `scanner.py` read-only scan, thumbnails, event grouping; `move_to_event` moves photos the family picked to another or a new event (confirmed, never renamed by the AI)
+  * `scanner.py` read-only scan, thumbnails, event grouping; `picked_folders` (meta `scan_folders`: folders to take and to skip) is kept to by later scans; `move_to_event` moves photos the family picked to another or a new event (confirmed, never renamed by the AI)
   * `metadata.py` EXIF / XMP / MP4 dates, GPS, existing keywords
   * `search.py` plain-English query → chips → SQL; "quoted words" are an exact phrase (`catalog.has_phrase`, whole words)
   * `claude_tags.py` work list out, tag files in, known places, review queue (live photos only; `tag_undo` lets a removal be put back; `rename_suggestion` renames a suggestion for many photos, undone with `rename_undo`)
@@ -71,7 +71,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     move, archive, put back, delete, hide and date rename takes them along (only with the last copy when HEIC and JPG
     twins share a clip); `/media/<id>/live` plays it as H.264 cached in `_PhotoLibrary/live/`
   * `aimark.py` the "Edited with AI" corner label and EXIF note for AI-changed pictures
-  * `phones.py` Import from phone: one way in for every phone, the LocalSend app (`localsend.py`) over the home Wi-Fi; no cable
+  * `foldernames.py` old folder names ("Fargo trip") stay on photos as tags (closest folder Events, outer ones Keywords, source `file`) when they're first sorted or come
+    from another drive; `also_in` keeps the folder a photo that was here already had there (`file_changes` reason `also in`); `catch_up` once for older sorting
+  * `phones.py` Import photos (was Import from phone). Another drive: `DriveSource`, folders ticked in the tree (`folderTree` in app.js, `/api/folders?path=`,
+    `/api/phones/pick`), kept as they were under `From other drives/<drive>/` until they're sorted. A phone: one way in for every phone, the LocalSend app (`localsend.py`) over the home Wi-Fi; no cable
     and no shortcut (the family asked for both to go). A camera or memory card with a drive letter (`FolderSource`, DCIM) is
     offered in one line only while it is plugged in.
     Every file is written into its month folder as it arrives and read back whole first (`check_saved`); sorting is only suggested. "Already here" needs the
@@ -133,8 +136,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   `photos.date_source = 'user'`) must never be overwritten by a scan or by Claude.
 * File moves/renames are never done by the app directly: write a plan to `_PhotoLibrary/plans/`
   and apply it with a script that asks first and writes an undo file.
-  The exceptions (asked for by the family): Import from phone (`phones.py`: only adds new files under the chosen
-  folder, never overwrites or deletes anything, never touches the phone), Manage › Sort into folders (`reorganize.py`: the plan file is the
+  The exceptions (asked for by the family): Import photos (`phones.py`: only adds new files under the chosen
+  folder, never overwrites or deletes anything, never touches the phone or the other drive), Manage › Sort into folders (`reorganize.py`: the plan file is the
   preview, the family confirms, an undo file is written as it goes and each run can be undone; it always covers
   every photo, so a new style leaves no old folders behind), the same sorting without a preview for photos just imported and photos whose date was fixed (`filing.py`), archiving from the app (moves into `_PhotoLibrary/Archive` and
   back, after a confirmation, with `lineage.record` first) and deleting from the app. Only photos the family picked are

@@ -16,10 +16,10 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import (__version__, ai_tags, bestshot, blur, changelog, claude_tags, crop, datefix, diag, drives, dupes, faces, filing, inventory, jobs, licensing, livephotos, merge,
+from . import (__version__, ai_tags, bestshot, blur, changelog, claude_tags, crop, datefix, diag, drives, dupes, faces, filing, foldernames, inventory, jobs, licensing, livephotos, merge,
                metadata, paths, people, portable, posters, search, sharpen, snapshots, thumbcache, transcribe, updater, vault, videos)
 from .catalog import Library, now
-from .scanner import ScanJob
+from .scanner import ScanJob, pick_folders, picked_folders
 
 
 class AppState:
@@ -366,12 +366,19 @@ def start_scan(body: dict) -> dict:
         STATE.lib, STATE.drive = lib.hold(), d
         if not STATE.keeper or STATE.keeper.lib.lib_dir != lib_dir:  # a new library is never "opened"
             _start_keeper(lib)
-        folders = [f for f in (body.get("folders") or []) if isinstance(f, str)]
+        folders = [_inside_drive(f) for f in (body.get("folders") or []) if isinstance(f, str)]
+        before = picked_folders(lib)
+        if "skip" in body:  # picked in the scan box: later scans keep to it
+            pick_folders(lib, folders, [_inside_drive(f) for f in body["skip"] or [] if isinstance(f, str)])
+        picked = picked_folders(lib)
+        folders = folders or picked["take"]
         if STATE.faces and STATE.faces.active:  # one writer at a time; faces pick up again after the scan
             STATE.faces.ctl.halt()  # not Stop: face finding carries on after the scan
         # the scan thread gets its own Library so it has its own database connection
         STATE.scan = ScanJob(Library(d["root"], lib_dir), folders or None,
                              include_documents=bool(body.get("include_documents", True)))
+        STATE.scan.skip = {f.lower() for f in picked["skip"]}
+        STATE.scan.repicked = picked != before
         STATE.scan.after = _faces_after_scan
         STATE.scan.start()
     s = paths.settings()
@@ -441,15 +448,40 @@ def transcribe_status() -> dict:
             "job": job.status() if job else None}
 
 
-def top_folders(volume_id: str) -> list[dict]:
+def _inside_drive(path: str) -> str:
+    """A folder on a drive as the page writes it ("Trips/PEI"), never one outside it."""
+    parts = [p for p in path.replace("\\", "/").split("/") if p]
+    if any(p in (".", "..") or ":" in p for p in parts):
+        raise ApiError(400, "That folder isn't on the drive.")
+    return "/".join(parts)
+
+
+def folders_in(volume_id: str, path: str = "") -> list[dict]:
+    """The folders in a drive's folder, for picking: how many photos and videos are right in each, and if it has folders too."""
     d = drives.get_drive(volume_id)
     if not d:
         raise ApiError(404, "Drive not found.")
+    path = _inside_drive(path)
+
+    def ok(e):
+        return e.is_dir(follow_symlinks=False) and e.name.lower() not in drives_skip() and not e.name.startswith((".", "$"))
+
     out = []
     try:
-        for e in sorted(os.scandir(d["root"]), key=lambda e: e.name.lower()):
-            if e.is_dir() and e.name.lower() not in drives_skip() and not e.name.startswith((".", "$")):
-                out.append({"name": e.name})
+        for e in sorted(os.scandir(os.path.join(d["root"], *path.split("/")) if path else d["root"]), key=lambda e: e.name.lower()):
+            if not ok(e):
+                continue
+            f = {"name": e.name, "path": f"{path}/{e.name}" if path else e.name, "media": 0, "more": False}
+            try:
+                with os.scandir(e.path) as inside:
+                    for x in inside:
+                        if metadata.kind_for(x.name) in ("photo", "video"):
+                            f["media"] += 1
+                        elif not f["more"] and ok(x):
+                            f["more"] = True
+            except OSError:
+                f["closed"] = True
+            out.append(f)
     except OSError as ex:
         raise ApiError(500, "Couldn't read the drive. " + diag.plain(ex))
     return out
@@ -723,6 +755,7 @@ def _phone_scan(folders: list[str], lib_dir: str | None = None):
         if STATE.faces and STATE.faces.active:
             STATE.faces.ctl.halt()
         STATE.scan = ScanJob(Library(lib.drive_root, lib.lib_dir), folders)
+        STATE.scan.skip = {f.lower() for f in picked_folders(lib)["skip"]}
         STATE.scan.before_events = filing.fix_dates
         STATE.scan.start()  # faces are looked for once the photos are sorted (_settle)
         return STATE.scan
@@ -855,6 +888,7 @@ def _finish_imports(lib: Library) -> None:
                 if not _open_now(lib.lib_dir):
                     return
                 filing.names_again(mine)
+                foldernames.catch_up(mine)
                 paths = filing.pending(mine)
                 there = [p for p in paths if os.path.isfile(mine.abs_path(p))]
                 if len(there) < len(paths) and not drive_gone(mine):
@@ -955,6 +989,9 @@ def phones_info() -> dict:
             d["new"], d["already"] = lst.summary.get("new"), lst.summary.get("already")
         d["label"] = phones.phone_names(lib).get(src.device_key) or src.name
         out.append(d)
+    for lst in list(STATE.phone_listers.values()):  # folders picked on another drive, while that's plugged in
+        if lst.source.keep_folders and lst.lib.lib_dir == lib.lib_dir and not lst.source.gone():
+            out.append({**lst.source.public(), "label": lst.source.name})
     imp = STATE.phone_import
     return {"sources": out, "options": phones.options(lib), "sorts_into": reorganize.sorts_into(lib), "cant": phones.can_import(lib), "busy": STATE.moving_files(),
             "job": imp.status() if imp else None, "wifi": STATE.wifi.status() if STATE.wifi else None,
@@ -985,7 +1022,19 @@ def phones_preview(source_id: str, refresh: bool = False) -> dict:
             lst = STATE.phone_listers[source_id] = phones.Lister(lib, src).start()
     st = lst.status()
     st["label"] = phones.phone_names(lib).get(lst.source.device_key) or lst.source.name
+    if lst.source.keep_folders:
+        st["label"], st["dest"] = lst.source.name, phones.DRIVE_DEST
+        st["folders"] = _biggest_folders(lst)
     return st
+
+
+def _biggest_folders(lst) -> list[dict]:
+    """The folders the new photos are in, for a look before they're brought over."""
+    n: dict[str, int] = {}
+    for i in lst.items if lst.state == "ready" else ():
+        if i.status == "new" and i.kind in ("photo", "video"):
+            n[i.folder] = n.get(i.folder, 0) + 1
+    return [{"path": k, "count": v} for k, v in sorted(n.items(), key=lambda x: (-x[1], x[0]))[:200]]
 
 
 def phones_post(path: str, body: dict) -> dict:
@@ -993,6 +1042,31 @@ def phones_post(path: str, body: dict) -> dict:
 
     lib = STATE.require_lib()
     try:
+        if path == "/api/phones/pick":  # folders on another drive: look what's new in them
+            why = phones.can_import(lib)
+            if why:
+                raise ApiError(409, why)
+            d = drives.get_drive(str(body.get("volume_id") or ""))
+            if not d:
+                raise ApiError(404, "That drive isn't connected any more. Plug it in and try again.")
+            if os.path.normcase(os.path.abspath(d["root"])) == os.path.normcase(os.path.abspath(lib.drive_root)):
+                raise ApiError(409, "These photos are on your library's own drive. Use Scan for new photos instead.")
+            take = [_inside_drive(str(x)) for x in body.get("take") or []]
+            if not take:
+                raise ApiError(400, "Pick at least one folder.")
+            src = phones.DriveSource(d["root"], d.get("label") or "", d["volume_id"], take,
+                                     [_inside_drive(str(x)) for x in body.get("skip") or []])
+            with STATE.lock:
+                if STATE.phone_import and STATE.phone_import.running():
+                    raise ApiError(409, "An import is already running.")
+                STATE.phone_listers[src.id] = phones.Lister(lib, src).start()
+            return {"source": src.id}
+        if path == "/api/phones/names":  # everything picked is here already: only their folders' names are kept
+            lst = STATE.phone_listers.get(str(body.get("source") or ""))
+            if lst is None or lst.state != "ready" or not lst.source.keep_folders:
+                raise ApiError(409, "Look through the folders again first.")
+            base = f"{phones.DRIVE_DEST}/{phones.device_folder(lst.source.name)}"
+            return {"kept": phones.keep_context(lib, lst.source, base, lst.items)}
         if path == "/api/phones/import":
             why = phones.can_import(lib)
             if why:
@@ -1006,21 +1080,29 @@ def phones_post(path: str, body: dict) -> dict:
                 lst = STATE.phone_listers.get(str(body.get("source") or ""))
                 if lst is None or lst.state != "ready":
                     raise ApiError(409, "The card is still being read. Try again in a moment.")
-                dest = phones.clean_dest(lib, body.get("dest"))
-                label = str(body.get("name") or "").strip() or phones.phone_names(lib).get(lst.source.device_key) or lst.source.name
+                drive = lst.source.keep_folders
+                dest = phones.DRIVE_DEST if drive else phones.clean_dest(lib, body.get("dest"))
+                label = lst.source.name if drive else str(body.get("name") or "").strip() or phones.phone_names(lib).get(lst.source.device_key) or lst.source.name
                 label = phones.device_folder(label)
                 items = [i for i in lst.items if i.status == "new"]
                 if not items:
                     raise ApiError(409, "Everything on it is in your library already.")
-                phones.save_options(lib, dest)
-                phones.set_phone_name(lib, lst.source.device_key, label)
+                if not drive:
+                    phones.save_options(lib, dest)
+                    phones.set_phone_name(lib, lst.source.device_key, label)
                 imp = phones.Importer(lib, lst.source, items, dest, label,
                                       settle=_card_settle(lib.lib_dir))
                 imp.start()
                 STATE.phone_import = imp
 
-                def mark_done(imp=imp):
+                def mark_done(imp=imp, lst=lst):
                     imp.thread.join()
+                    if drive:  # the ones that weren't copied because they're here: also two copies on that drive itself
+                        mine = Library(lib.drive_root, lib.lib_dir)
+                        try:
+                            phones.keep_context(mine, lst.source, imp.placer.base_rel, lst.items, imp.settling.moved)
+                        finally:
+                            mine.close()
                     STATE.phone_import_at = time.time()
 
                 threading.Thread(target=mark_done, daemon=True).start()
@@ -1052,7 +1134,7 @@ def phones_post(path: str, body: dict) -> dict:
         if path == "/api/phones/wifi/answer":  # a phone with LocalSend asks to send: let it in or not
             rx = STATE.wifi
             if rx is None or not rx.on or rx.localsend is None:
-                raise ApiError(409, "Import from phone isn't on any more. Open it again.")
+                raise ApiError(409, "The import isn't on any more. Open it again.")
             rx.localsend.answer(str(body.get("id") or ""), body.get("yes") is True)
             rx._sync_job()  # the bottom bar stops asking
             return rx.status()
@@ -1750,7 +1832,12 @@ class Handler(BaseHTTPRequestHandler):
             lib = STATE.require_lib()
             return self._json(portable.status(lib, STATE.drive))
         if path == "/api/folders":
-            return self._json({"folders": top_folders(params.get("volume_id", [""])[0])})
+            vid = params.get("volume_id", [""])[0]
+            d = drives.get_drive(vid)
+            picked = {"take": [], "skip": []}
+            if STATE.lib and d and d["library"] == STATE.lib.lib_dir:
+                picked = picked_folders(STATE.lib)
+            return self._json({"folders": folders_in(vid, params.get("path", [""])[0]), "picked": picked})
         if path == "/api/scan":
             return self._json(STATE.scan.status() if STATE.scan else {"state": "idle"})
         if path == "/api/onthisday":
