@@ -821,6 +821,8 @@ def test_the_key_emails_say_the_same_as_html(presale):
     owner = next(m for m in app.mail.sent if m["to"] == "owner@example.com" and "KS1." in m["text"])
     kid = last_mail(app, "kid@example.com")
     screen = (Path(__file__).resolve().parents[2] / "familyphotos" / "web" / "licence.js").read_text("utf-8")
+    account = (Path(__file__).resolve().parents[1] / "site" / "account.js").read_text("utf-8")
+    assert "'Email me a link'" in screen and "Copy my key" in account
     assert "'Paste the key instead'" in screen and "'Save key'" in screen   # what the email tells people to click
     for m in (owner, kid):
         words = html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"(?s)<style>.*?</style>", "", m["html"])))
