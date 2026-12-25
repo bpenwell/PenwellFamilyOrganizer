@@ -599,14 +599,14 @@ def build_events(lib: Library) -> None:
     c.commit()
 
 
-EVENT_LEVEL_GROUPS = ("Events", "Places", "Occasions", "Setting")
+EVENT_LEVEL_GROUPS = ("Events", "Places", "Setting")
 
 
 def regroup_events(lib: Library, apply: bool = False) -> dict:
     """Split existing events that mix years, or mix dated photos with undated ones.
 
     The biggest part keeps the event, its name and anything confirmed. Photos that move to a new
-    event lose the tags Claude gave the *whole old event* (its name, place, occasion, setting), since
+    event lose the tags Claude gave the *whole old event* (its name, place, setting), since
     those described the old grouping; the new events go back to Claude. Tags the family added, tags
     from the files, and Claude's per-photo tags (bonfire, boat...) all stay. Confirmed events are
     never touched. With apply=False nothing changes; it only reports what would happen.

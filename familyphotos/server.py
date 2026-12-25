@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, diag, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
-               metadata, paths, people, portable, posters, safety, secondcheck, search, sharpen, snapshots, thumbcache, transcribe, updater, vault, videos)
+               metadata, paths, people, portable, posters, safety, secondcheck, search, sharpen, snapshots, tagkinds, thumbcache, transcribe, updater, vault, videos)
 from .catalog import Library, now
 from .scanner import ScanJob, pick_folders, picked_folders
 
@@ -1808,7 +1808,7 @@ def edit_tags(body: dict) -> dict:
     split_into: list[str] = []
     added: set[int] = set()
     for t in body.get("add", []):
-        grp, name = t.get("group"), (t.get("name") or "").strip()
+        grp, name = tagkinds.kind(t.get("group") or ""), (t.get("name") or "").strip()
         if grp not in claude_tags.GROUPS or not name:
             raise ApiError(400, "Pick a kind of tag and type a name.")
         names = [name]
@@ -3290,7 +3290,7 @@ def _busy_writing() -> bool:
         STATE.posters, STATE.looks, STATE.sharp, STATE.bestshot, STATE.transcribe, ai_tags.RUNNER))
 
 
-SUGGEST_KINDS = {"People": "Person", "Places": "Place", "Events": "Event", "Occasions": "Occasion",
+SUGGEST_KINDS = {"People": "Person", "Places": "Place", "Events": "Event",
                  "Activities": "Activity", "Things": "Thing", "Setting": "Setting"}
 
 

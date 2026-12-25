@@ -90,7 +90,7 @@ const STEPS = [
   { key: 'review', place: 'review', page: 'review', title: 'Check AI suggestions',
     idle: 'Nothing yet. AI tags find these.',
     why: 'A yes or no for each tag, one at a time or many at once.',
-    tip: 'AI tagging adds places, occasions and things to your photos. When it isn\'t sure, the tag waits here: keep it, remove it or rename it, one photo or many at a time. Nothing changes until you answer.',
+    tip: 'AI tagging adds places, events and things to your photos. When it isn\'t sure, the tag waits here: keep it, remove it or rename it, one photo or many at a time. Nothing changes until you answer.',
     left: () => S.lib.stats.review || 0,
     line: (n) => `${plural(n, 'tag')} the AI wasn't sure about`,
     open: () => openTab('review') },

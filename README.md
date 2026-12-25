@@ -41,7 +41,7 @@ and it arrives by email right after paying.
   search box show how it was understood.
   Double quotes find exactly those words, in that order: `"lake house" 1994`.
   Dates and folder names work after the first scan, people once you've named them, and places and things once photos are tagged.
-* **AI tags, if you want them.** They suggest places, occasions, activities and things for you to check. They're optional, send small
+* **AI tags, if you want them.** They suggest places, events, activities and things for you to check. They're optional, send small
   previews to Anthropic after you agree, and need your own paid account there. See [docs/ai-tags.md](docs/ai-tags.md).
 * **Stories.** Add your own words to a photo, a whole event, a person or a place ("We flew out to
   see Grandma and stayed a week"). Stories are saved on the drive (also as plain `stories.json`) and

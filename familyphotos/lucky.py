@@ -111,7 +111,7 @@ def about(lib: Library, row, today: _dt.date | None = None) -> dict:
     sure = p.get("date_source") not in UNCERTAIN_SOURCES and bool(p.get("taken_at"))
     tags = c.execute(
         "SELECT t.grp, t.name FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
-        " WHERE pt.photo_id=? AND pt.status!='rejected' AND t.grp IN ('People','Places','Events','Occasions')"
+        " WHERE pt.photo_id=? AND pt.status!='rejected' AND t.grp IN ('People','Places','Events')"
         " ORDER BY t.grp, t.name", (p["id"],)).fetchall()
     people = []
     for t in tags:
@@ -121,7 +121,7 @@ def about(lib: Library, row, today: _dt.date | None = None) -> dict:
         age = _age_on(b["birth_date"], p["taken_at"]) if sure and b and b["birth_date"] else None
         people.append({"name": t["name"], "age": age})
     place = next((t["name"].split("/")[-1] for t in tags if t["grp"] == "Places"), None)
-    occasion = next((t["name"].split("/")[-1] for t in tags if t["grp"] in ("Occasions", "Events")), None)
+    occasion = next((t["name"].split("/")[-1] for t in tags if t["grp"] == "Events"), None)
     event = None
     if p.get("event_id"):
         ev = c.execute("SELECT id, name, place FROM events WHERE id=?", (p["event_id"],)).fetchone()

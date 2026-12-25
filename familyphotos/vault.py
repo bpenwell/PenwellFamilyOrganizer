@@ -46,7 +46,7 @@ import uuid
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from . import crop, diag, jobs, livephotos, paths, safety
+from . import crop, diag, jobs, livephotos, paths, safety, tagkinds
 from .catalog import Library, now
 
 FOLDER = "Vault"
@@ -750,7 +750,8 @@ def put_back(lib: Library, key: bytes, entry: str) -> dict:
         row = {k: v for k, v in p.items() if k in cols}
         new_id = c.execute(f'INSERT INTO photos ({",".join(row)}) VALUES ({",".join("?" * len(row))})',
                            list(row.values())).lastrowid
-        for t in m.get("tags", []):
+        # the family's own first: two tags may be one since it was hidden (tagkinds.py)
+        for t in sorted(m.get("tags", []), key=tagkinds.rank, reverse=True):
             tid = lib.tag_id(t["grp"], t["name"])
             c.execute("INSERT OR IGNORE INTO photo_tags(photo_id, tag_id, source, confidence, status, note, updated_at)"
                       " VALUES (?,?,?,?,?,?,?)", (new_id, tid, t["source"], t["confidence"], t["status"], t["note"], t["updated_at"]))

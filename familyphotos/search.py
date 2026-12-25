@@ -1,6 +1,6 @@
 """Turn a plain-English search into filters, and run filters against the catalog.
 
-"Alex and Sam Christmas family reunion" -> person:Alex, person:Sam, occasion:Christmas, text:family reunion
+"Alex and Sam Christmas family reunion" -> person:Alex, person:Sam, event:Christmas, text:family reunion
 "bonfire in Maine"                       -> thing:bonfire, place:Maine
 "Alex when he was 10"                    -> person:Alex + age 10 (from Alex's birth date)
 "Theo's birthday", "Theo's 2nd birthday" -> birthday:Theo (photos of Theo within three days of it, from the birth date)
@@ -42,7 +42,7 @@ YEAR_RANGE_RX = re.compile(r"\b(18[5-9]\d|19\d\d|20[0-4]\d)\s*(?:-|to|through|un
 QUOTES = '"\u201c\u201d\u201e\u201f'
 QUOTED_RX = re.compile(f"[{QUOTES}]([^{QUOTES}]*)[{QUOTES}]")
 GROUP_LABEL = {
-    "People": "person", "Places": "place", "Events": "event", "Occasions": "occasion",
+    "People": "person", "Places": "place", "Events": "event",
     "Activities": "activity", "Things": "thing", "Setting": "setting", "Keywords": "keyword",
 }
 

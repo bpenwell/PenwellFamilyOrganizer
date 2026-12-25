@@ -372,7 +372,9 @@ const SOURCE_LABEL = {
   claude: 'estimated by AI', user: 'set by family', folder: 'folder name (approximate)', suspect: 'camera, but it looks wrong (its clock was off, or it\'s the day a paper photo was scanned)',
   phone: 'the phone', file: 'file date (approximate, often the download date)',
 };
-const GROUPS = ['People', 'Places', 'Events', 'Occasions', 'Activities', 'Things', 'Setting', 'Keywords'];
+const GROUPS = ['People', 'Places', 'Events', 'Activities', 'Things', 'Setting', 'Keywords'];
+// the two kinds that are easy to mix up, wherever a kind of tag is shown or picked
+const GROUP_HINTS = { Events: 'What was going on: a birthday, Christmas, a trip', Activities: 'What people are doing: swimming, opening presents' };
 const UNCERTAIN = new Set(['folder', 'suspect', 'file']);
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
@@ -1321,7 +1323,7 @@ async function searchHome(v) {
   api('/api/facets?order=desc').then((f) => {
     if (S.view !== 'photos' || !onSearchHome()) return;
     const pick = (g, n) => (f.tags[g] || []).slice(0, n).map((t) => t.name.split('/').pop());
-    const ideas = [...pick('People', 5), ...pick('Places', 3), ...pick('Occasions', 3), ...pick('Events', 2)];
+    const ideas = [...pick('People', 5), ...pick('Places', 3), ...pick('Events', 5)];
     const decades = [...new Set(f.years.map((y) => `${String(y.y).slice(0, 3)}0s`))].filter((d) => /^\d{4}s$/.test(d)).slice(0, 4);
     if (ideas.length || decades.length) put(tries, h('span', { class: 'muted small' }, 'Try'), [...ideas, ...decades].map((q) => h('button', { class: 'pill', onclick: () => go(q) }, q)));
   }).catch(() => {});
@@ -1368,7 +1370,7 @@ async function loadFacets(attempt = 0) {
   };
   const section = (title, rows, key, max = 8) => {
     if (!rows.length) return;
-    add(side, h('h3', {}, title));
+    add(side, h('h3', { title: GROUP_HINTS[key] }, title));
     const open = S.facetsOpen[key];
     rows.slice(0, open ? rows.length : max).forEach((r) => add(side, r));
     if (rows.length > max) add(side, h('button', { class: 'link more', onclick: () => { S.facetsOpen[key] = !open; loadFacets(); } }, open ? 'Show less' : `Show all ${rows.length}`));
@@ -1722,7 +1724,16 @@ scanDialog = openOnce(scanDialog);
 fixDateDialog = openOnce(fixDateDialog);
 sharpenFlow = openOnce(sharpenFlow);
 function groupSelect(value = 'People') {
-  return h('select', {}, GROUPS.map((g) => h('option', { value: g, selected: g === value }, g)));
+  return h('select', {}, GROUPS.map((g) => h('option', { value: g, selected: g === value, title: GROUP_HINTS[g] }, g)));
+}
+
+// One line under the picker while Events or Activities is picked: what belongs there.
+function kindHint(grp) {
+  const line = h('p', { class: 'small muted', style: { margin: '4px 0 0' } });
+  const show = () => { const t = GROUP_HINTS[grp.value]; line.textContent = t ? `${t}.` : ''; line.hidden = !t; };
+  grp.addEventListener('change', show); grp.addEventListener('kind', show);  // 'kind': set by the page, not picked
+  show();
+  return line;
 }
 
 // Opens at once: the tags to pick from arrive a moment later when they aren't known yet.
@@ -1736,7 +1747,7 @@ function addTagDialog(ids, after) {
   const known = tagOptions().then((t) => { tags = t; fill(); }).catch(() => null);  // without the list a tag can still be typed
   const name = h('input', { type: 'text', list: 'taglist', placeholder: 'Such as Grandma Jo, baseball, Christmas, USA/Maine/Bar Harbor' });
   modal(`Add a tag to ${ids.length} ${ids.length === 1 ? 'photo' : 'photos'}`,
-    h('div', {}, h('label', {}, 'Kind of tag'), grp, h('label', {}, 'Tag'), name, dl,
+    h('div', {}, h('label', {}, 'Kind of tag'), grp, kindHint(grp), h('label', {}, 'Tag'), name, dl,
       h('p', { class: 'small muted' }, 'For a place, put a / between country, state and town. Then "Maine" also finds USA/Maine/Bar Harbor.')),
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: (e) => busy(e.currentTarget, 'Adding…', async () => {
       let typed = name.value.trim();
@@ -2154,7 +2165,7 @@ async function renderViewer(quick) {
       d.width ? [h('dt', {}, 'Size'), h('dd', {}, `${d.width} × ${d.height} · ${fmtBytes(d.size)}`)] : [h('dt', {}, 'Size'), h('dd', {}, fmtBytes(d.size))],
       d.lat != null ? [h('dt', {}, 'Map location'), h('dd', {}, `${d.lat.toFixed(5)}, ${d.lon.toFixed(5)}`)] : null,
       d.status !== 'ok' && d.status !== 'archived' ? [h('dt', {}, 'Problem'), h('dd', { class: 'bad' }, d.status === 'damaged' ? 'The file is damaged, so it can\'t be shown.' : 'The file isn\'t where it was on the drive.')] : null),
-    GROUPS.filter((g) => byGroup[g]).map((g) => h('div', { style: { margin: '8px 0' } }, h('div', { class: 'small muted' }, g), byGroup[g].map(tagEl))),
+    GROUPS.filter((g) => byGroup[g]).map((g) => h('div', { style: { margin: '8px 0' } }, h('div', { class: 'small muted', title: GROUP_HINTS[g] }, g), byGroup[g].map(tagEl))),
     !d.tags.length ? h('div', { class: 'muted small' }, 'No tags yet.') : null,
     org ? h('div', { class: 'row', style: { marginTop: '12px' } },
       h('button', { onclick: () => addTagDialog([it.id], renderViewer) }, 'Add tag'),
@@ -2519,7 +2530,7 @@ function regroupPanel() {
     r.applied ? `${plural(r.photos_moved, 'photo')} moved into ${plural(r.new_events, 'new event')}, which the AI can name next.` : '',
     !r.applied ? h('p', { class: 'small' },
       `This moves ${plural(r.photos_moved, 'photo')} into ${plural(r.new_events, 'new event')}. The biggest part of each event keeps its name. `
-      + (r.claude_tags_removed ? 'The photos that move lose the name, place and occasion the AI suggested. ' : '')
+      + (r.claude_tags_removed ? 'The photos that move lose the name, place and event tags the AI suggested. ' : '')
       + 'Your own tags stay, and events you named don\'t change.') : null,
     !r.applied && r.examples.length ? h('ul', { class: 'small' }, r.examples.map((e) => h('li', {}, `${e.event}: keeps ${e.keeps}; splits off ${e.split_off.join(' and ')}`))) : null,
     !r.applied ? h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async () => {
@@ -2571,7 +2582,7 @@ function eventCard(e, reload) {
 }
 
 // ---------------------------------------------------------------- review
-const GROUP_WORDS = { People: 'Person', Places: 'Place', Events: 'Event', Occasions: 'Occasion', Activities: 'Activity', Things: 'Thing', Setting: 'Setting', Keywords: 'Keyword' };
+const GROUP_WORDS = { People: 'Person', Places: 'Place', Events: 'Event', Activities: 'Activity', Things: 'Thing', Setting: 'Setting', Keywords: 'Keyword' };
 let reviewFilter = '';
 
 function setReviewCount(n) {
@@ -2879,7 +2890,7 @@ async function viewReview(v) {
       const closeIt = modal(isEvent ? `Rename the event "${g.name}"` : `Rename "${short}"`,
         h('div', {},
           h('p', { class: 'small muted' }, `What is it really? The new name is saved as your family's own tag, so the AI won't change it, and "${short}" won't be suggested again on those photos.`),
-          h('label', {}, 'Kind of tag'), grp, h('label', {}, 'New name'), name, dl,
+          h('label', {}, 'Kind of tag'), grp, kindHint(grp), h('label', {}, 'New name'), name, dl,
           h('p', { class: 'small muted' }, 'For a place, put a / between country, state and town, like USA/California/Lake Tahoe.'),
           scope),
         (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: (e) => go(e.currentTarget, close) }, 'Rename')]);
@@ -2912,7 +2923,7 @@ async function viewReview(v) {
     add(card,
       h('div', { class: 'rv-head' },
         h('div', {},
-          h('div', { class: 'small muted' }, isEvent ? 'The AI grouped these photos into the event' : `${GROUP_WORDS[g.grp] || g.grp} the AI suggested`),
+          h('div', { class: 'small muted' }, isEvent ? 'The AI thinks these photos belong to the event' : `${GROUP_WORDS[g.grp] || g.grp} the AI suggested`),
           h('div', { class: 'rv-title' }, g.name.split('/').join(' › ')),
           countEl),
         h('div', { class: 'row' }, yesAll, noAll, everyBtn)),
@@ -3077,7 +3088,7 @@ const TOOLS = [
      () => '', panelOf('sameFoldersPanel'), () => typeof window.sameFoldersPanel === 'function'],
   ['run', 'labels', '⌂', 'Family, work and private', 'You choose which folders are for the family. The others stay out of your library, AI tags and copies.',
     () => '', panelOf('labelsPanel'), () => typeof window.labelsPanel === 'function'],
-  ['run', 'tagging', '✦', 'AI tags', 'AI suggests places, occasions and things for your photos, so you can find them by searching.',
+  ['run', 'tagging', '✦', 'AI tags', 'AI suggests places, events and things for your photos, so you can find them by searching.',
     () => S.lib.stats.events_untagged ? `${plural(S.lib.stats.events_untagged, 'event')} without tags` : 'Every event has tags', panelOf('aiTagsPanel'),
     () => typeof window.aiTagsPanel === 'function'],
   ['run', 'faces', '☺', 'Find faces', 'Finds the faces in your photos, so you can put a name to each person. It all happens on this computer.',
@@ -4207,7 +4218,7 @@ async function applyRoute() {
         S.order = PHOTO_SORTS.some(([v]) => v === p.get('order')) ? p.get('order') : 'desc';
         S.seed = Number(p.get('seed')) || newSeed();
       }
-      if (S.view === 'review') reviewFilter = p.get('grp') || '';
+      if (S.view === 'review') reviewFilter = (p.get('grp') || '').replace('Occasions', 'Events');  // an address from before the two became one
       if (S.view === 'videos' && typeof videoApplyRoute === 'function') videoApplyRoute(p);
       if (!$('#view')) showLibrary(); else { const q = $('header.top input[type=search]'); if (q) q.value = S.q; renderView(); }
     }

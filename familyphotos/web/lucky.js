@@ -128,7 +128,7 @@
     const bits = [];
     if (r.place) bits.push(h('span', { class: 'lk-bit', title: 'Where it was taken' }, '📍 ', r.place));
     const what = (r.event && r.event.name) || r.occasion;
-    if (what) bits.push(h('span', { class: 'lk-bit', title: 'The event or occasion' }, '✦ ', what));
+    if (what) bits.push(h('span', { class: 'lk-bit', title: 'The event' }, '✦ ', what));
     put($('.lk-cap', L.el),
       h('div', { class: 'lk-ago' }, r.sure ? agoText(r.ago) : 'The date is a guess'),
       h('div', { class: 'lk-date' }, when),
