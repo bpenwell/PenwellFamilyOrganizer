@@ -507,13 +507,15 @@ def _forget_previews_of(lib: Library, thumbs: list[str], face_ids: list[int]) ->
 # --------------------------------------------------------------------------- hide
 def hide_one(lib: Library, key: bytes, pid: int) -> dict:
     """Seal one photo into the vault and take it out of the library. Returns {"entry", "path", "size"}."""
-    from . import lineage, snapshots
+    from . import labels, lineage, snapshots
 
     c = lib.conn()
     ensure_schema(c)
     r = c.execute("SELECT * FROM photos WHERE id=?", (pid,)).fetchone()
     if not r:
         raise VaultError("That photo isn't in your library any more.")
+    if r["status"] != "archived" and labels.outside(lib)(r["path"]):
+        raise VaultError(labels.OUTSIDE)
     src = lib.abs_path(r["path"])
     if not os.path.isfile(src):
         raise VaultError("The file isn't on the drive any more.")
@@ -597,6 +599,7 @@ def hide_one(lib: Library, key: bytes, pid: int) -> dict:
     for t in tables:
         c.execute(f'DELETE FROM "{t}" WHERE photo_id=?', (pid,))
     c.execute("DELETE FROM stories WHERE target='photo' AND target_key=?", (r["path"],))
+    labels.forget_path(c, r["path"])
     c.execute("DELETE FROM photos WHERE id=?", (pid,))
     if r["event_id"]:
         c.execute("UPDATE events SET photo_count=(SELECT COUNT(*) FROM photos WHERE event_id=?"

@@ -88,6 +88,16 @@ def read_journal(path: str) -> list[dict]:
 
 
 # ------------------------------------------------------------------ every file on the drive
+def real_folder(path: str) -> bool:
+    """Not a link to a folder somewhere else: a symbolic link, or a Windows junction (which `follow_symlinks=False` doesn't stop at)."""
+    return not os.path.islink(path) and not getattr(os.path, "isjunction", lambda _p: False)(path)
+
+
+def is_folder(e: os.DirEntry) -> bool:
+    """The same for what `os.scandir` found: a folder that is really here."""
+    return e.is_dir(follow_symlinks=False) and not getattr(e, "is_junction", lambda: False)()
+
+
 def _walk(root: str, leave_out: str, step=None):
     """(path from the root, size) of every file, outside `leave_out` (the library folder) and Windows' own folders.
     Links are listed, never followed. `closed` folders come as (path, None)."""

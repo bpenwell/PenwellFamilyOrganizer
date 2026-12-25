@@ -15,7 +15,7 @@ import time
 from collections import deque
 from datetime import datetime
 
-from . import ahead, diag, jobs, livephotos, metadata
+from . import ahead, diag, jobs, livephotos, metadata, safety
 from .catalog import Library, now
 
 SKIP_DIRS = {
@@ -148,6 +148,7 @@ class ScanJob:
         self.include_documents = include_documents
         self.folders = folders or [""]
         self.skip: set[str] = set()  # folders the family left out, lower case (`picked_folders`)
+        self.kept_out: set[str] = set()  # files that were in a folder before photos were sorted into it, lower case (`labels.kept_out`)
         self.repicked = False  # the folders were just picked again: photos outside them leave the library (files untouched)
         self.state = "starting"
         self.found = 0
@@ -192,6 +193,9 @@ class ScanJob:
     def _walk(self, start_rel: str):
         root = self.lib.drive_root
         stack = [start_rel]
+        parts = [p for p in start_rel.split("/") if p]
+        if not all(safety.real_folder(os.path.join(root, *parts[:n + 1])) for n in range(len(parts))):
+            return  # a link: its photos are somewhere else, and changing them here would change them there
         while stack:
             rel_dir = stack.pop()
             abs_dir = os.path.join(root, *[p for p in rel_dir.split("/") if p])
@@ -218,11 +222,11 @@ class ScanJob:
                 rel = f"{rel_dir}/{e.name}" if rel_dir else e.name
                 try:
                     if e.is_dir(follow_symlinks=False):
-                        if name_l in SKIP_DIRS or name_l.startswith(".") or rel.lower() in self.skip:
+                        if name_l in SKIP_DIRS or name_l.startswith(".") or rel.lower() in self.skip or not safety.is_folder(e):
                             continue
                         stack.append(rel)
                     elif e.is_file(follow_symlinks=False):
-                        if name_l in SKIP_FILES or name_l.startswith("._"):
+                        if name_l in SKIP_FILES or name_l.startswith("._") or rel.lower() in self.kept_out:
                             continue
                         if not rel_dir and name_l == "start here.txt":  # the note on a handed-down copy
                             from .clone import is_start_here
@@ -252,7 +256,11 @@ class ScanJob:
         lib = self.lib
         c = lib.conn()
         try:
+            from . import labels
+
             self.state = "finding"
+            left_n = labels.clear_out(lib)  # first, so stopping this scan can't leave them listed
+            self.kept_out = labels.kept_out(lib)
             files = []
             walked: set[str] = set()  # a folder and one inside it can both be asked for
             for folder in self.folders:
@@ -336,8 +344,6 @@ class ScanJob:
                     left.append(path)
             c.commit()
             if self.repicked and left:
-                from . import labels
-
                 labels.leave(lib, [c.execute("SELECT id, path, folder, thumb FROM photos WHERE path=?", (p,)).fetchone() for p in left])
             self.state = "grouping"
             if self.before_events:
@@ -353,6 +359,8 @@ class ScanJob:
             words = _done_words(self.found, self.new, self.updated)
             if self.moved:
                 words += f" {self.moved:,} moved or renamed (their tags and stories came along)."
+            if left_n and not self.repicked:  # (somebody who just unticked a folder knows)
+                words += f" {diag.n_of(left_n, 'file')} left your library, because {'its folder isn' if left_n == 1 else 'their folders aren'}'t ticked. Nothing on the drive changed."
             if self.closed:
                 n = len(self.closed)
                 words += (f" {diag.n_of(n, 'folder')} wouldn't open, so what's in {'it' if n == 1 else 'them'} isn't here: "

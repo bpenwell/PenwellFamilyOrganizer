@@ -122,3 +122,30 @@ def test_organize_examples_follow_month_style_and_decades(page):
     o = sent["options"]
     assert o["months"] == "legacy" and o["decades"] is True and o["videos"] == "together" and o["undated"] == "folder"
     assert not page.errors, page.errors
+
+
+def test_a_folder_that_was_there_already_is_named_before_files_move_into_it(page, env):  # noqa: F811
+    from familyphotos import server as srv_mod
+    from familyphotos.scanner import pick_folders
+
+    from .sample_drive import _img
+
+    lib = srv_mod.STATE.lib
+    root = lib.drive_root
+    _img(os.path.join(root, "Album", "theirs.jpg"), (9, 90, 9), size=(320, 240))
+    tops = sorted({r[0].split("/")[0] for r in lib.conn().execute("SELECT path FROM photos WHERE path LIKE '%/%' AND status='ok'")})
+    pick_folders(lib, tops, [])
+    open_tool(page, "organize")
+    page.wait_for_selector(".org-go")
+    page.evaluate("document.querySelector('.org-more').open = true")
+    page.fill(".org-dest", "Album")
+    page.click(".org-go")
+    page.wait_for_selector(".org-apply")
+    assert "The files come from" in page.inner_text(".org-sources")
+    assert "Album already holds 1 file that isn't in your library. It stays as it is" in page.inner_text(".org-preview .org-joins")
+    page.click(".org-apply")
+    page.wait_for_selector(".modal .org-joins")
+    page.click(".modal button.primary")
+    page.wait_for_function("() => fetch('/api/reorganize').then(r => r.json()).then(r => r.job && r.job.state === 'done')")
+    assert os.path.exists(os.path.join(root, "Album", "theirs.jpg"))
+    assert not page.errors

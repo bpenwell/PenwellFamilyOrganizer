@@ -63,6 +63,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     (`scanner.picked_folders`); work, private and unlabelled folders aren't in the catalog at all, so no reader has to leave them out. Private is
     never offered for a scan or copy (`private_check`, `left_out`); every scan's `skip` comes from `left_out`. `leave` takes photos out with
     their tiles and work-list lines; `clone._forget_left` keeps every word about them out of a copy.
+    `outside(lib)` is asked by everything that changes a file; `open_for_sorting` ticks a folder the app sorts into and keeps what was there out (`kept_out`).
     `goThrough` (labels.js) asks folder by folder (`to_check`, `peek` read the drive, `hold_back` first takes the unanswered ones out); the yeses are scanned together at the end
   * `oldfolders.py` Manage › Original folders (`web/original.js`): every folder as it was first seen, from `lineage.origins`, with the kept photo
     standing in for a deleted copy and `also in` folders of other drives; read-only, cached per catalog change

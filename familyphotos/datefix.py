@@ -203,8 +203,11 @@ def _exif_date(path: str) -> str | None:
 
 
 def plan(lib: Library) -> dict:
+    from . import labels
+
     c = lib.conn()
     ensure_schema(c)
+    is_outside = labels.outside(lib)
     rows = c.execute(
         "SELECT f.photo_id, f.taken_at, f.prev_taken_at, f.prev_source, p.path, p.folder, p.filename, p.ext, p.kind,"
         " p.thumb FROM date_fixes f"
@@ -213,6 +216,8 @@ def plan(lib: Library) -> dict:
     items = []
     taken = set()
     for r in rows:
+        if is_outside(r["path"]):
+            continue  # its folder isn't in the library: the date is remembered, the file isn't touched
         exif = r["ext"] in EXIF_TYPES
         nm = new_name(r["filename"], r["taken_at"])
         if nm:

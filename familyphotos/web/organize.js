@@ -256,7 +256,13 @@ function showPreview(out, p, reload) {
       h('div', { class: 'small muted org-from', title: m.from }, m.from),
       h('div', { class: 'org-to', title: m.to }, '→ ', m.to)))));
   const one = (n, a, b) => (n === 1 ? a : b);
+  const from = p.sources || [];
+  const joins = p.joins || [];
   const notes = [
+    from.length ? h('li', { class: 'org-sources' }, `The files come from ${from.slice(0, 4).map((s) => `${s.folder || 'the top of the drive'} (${s.count.toLocaleString()})`).join(', ')}${from.length > 4 ? '. ' : '.'}`,
+      from.length > 4 ? h('details', {}, h('summary', {}, `See all ${from.length} folders`), h('ul', {}, from.map((s) => h('li', {}, `${s.folder || 'Top of the drive'}: ${plural(s.count, 'file')}`)))) : null) : null,
+    joins.map((j) => h('li', { class: 'org-joins' }, orgJoins(j))),
+    p.left_outside ? h('li', { class: 'org-left-outside' }, `${plural(p.left_outside, 'file')} stay${one(p.left_outside, 's', '')} in folders that aren't part of your library.`) : null,
     p.left_undated ? h('li', {}, `${plural(p.left_undated, 'photo')} without a sure date stay${one(p.left_undated, 's', '')} where ${one(p.left_undated, 'it is', 'they are')}.`) : null,
     p.left_kept ? h('li', { class: 'org-left-kept' }, `${plural(p.left_kept, 'file')} stay${one(p.left_kept, 's', '')} in the folders that are never touched: ${p.kept.slice(0, 5).join(', ')}${p.kept.length > 5 ? ' and more' : ''}.`) : null,
     p.left_work ? h('li', { class: 'org-left-work' }, `${plural(p.left_work, 'photo')} stay${one(p.left_work, 's', '')} with the documents or programs in the same folder. `,
@@ -264,7 +270,7 @@ function showPreview(out, p, reload) {
     p.renamed ? h('li', {}, `${plural(p.renamed, 'file')} would land on a name that's taken, so ${one(p.renamed, 'it gets', 'they get')} " (2)" added. Nothing is ever overwritten.`) : null,
     p.sidecars ? h('li', {}, `${plural(p.sidecars, 'editing file')} move${one(p.sidecars, 's', '')} along with ${one(p.sidecars, 'its photo', 'their photos')}.`) : null,
     p.skipped_count ? h('li', {}, `${plural(p.skipped_count, 'file')} stay${one(p.skipped_count, 's', '')} where ${one(p.skipped_count, 'it is', 'they are')}: ${p.skipped[0].why}`) : null,
-  ].filter(Boolean);
+  ].flat().filter(Boolean);
   const action = p.cant ? h('p', { class: 'org-cant' }, p.cant) : h('div', { class: 'row org-actions' },
     h('button', { class: 'primary org-apply', onclick: () => confirmMoves(p, reload) }, `Move ${plural(p.count, 'file')}…`),
     h('span', { class: 'small muted' }, 'You can undo it here afterwards.'));
@@ -281,12 +287,18 @@ function showPreview(out, p, reload) {
       h('button', { class: 'primary', onclick: () => confirmMoves(p, reload) }, `Move ${plural(p.count, 'file')}…`)) : null);
 }
 
+// a folder photos go into that was there already, and isn't one of the library's folders
+const orgJoins = (j) => `${j.folder} already holds ${plural(j.files, 'file')} that ${j.files === 1 ? 'isn\'t' : 'aren\'t'} in your library. ${j.files === 1 ? 'It stays' : 'They stay'} as ${j.files === 1 ? 'it is' : 'they are'}, and out of your library.`;
+
 function confirmMoves(p, reload) {
+  const joins = p.joins || [];
   modal(`Move ${plural(p.count, 'file')}?`, h('div', {},
     h('p', {}, `The files move into ${p.options.dest} on this drive, as shown in the preview. Nothing is deleted.`),
+    joins.map((j) => h('p', { class: 'org-joins' }, orgJoins(j))),
+    joins.length ? h('p', { class: 'small' }, 'To use another folder, press Cancel and change Main folder under More options.') : null,
     h('p', { class: 'small muted' }, 'You can pause or stop at any time. Undo on this page puts each file back where it was.')),
   (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
-    const st = await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/reorganize/apply', { run: p.run, confirm: true })));
+    const st = await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/reorganize/apply', { run: p.run, confirm: true, into_unticked: joins.length > 0 })));
     if (!st) return;
     close();
     ORG.preview = null;
