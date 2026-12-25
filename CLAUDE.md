@@ -87,7 +87,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     move, archive, put back, delete, hide and date rename takes them along (only with the last copy when HEIC and JPG
     twins share a clip); `/media/<id>/live` plays it as H.264 cached in `_PhotoLibrary/live/`
   * `aimark.py` the "Edited with AI" corner label and EXIF note for AI-changed pictures
-  * `foldernames.py` old folder names ("Fargo trip") stay on photos as tags (closest folder Events, outer ones Keywords, source `file`) when they're first sorted or come
+  * `foldernames.py` (a doubt or a range in one, "1970-1980 Farm", stays as written: `metadata.vague_date`, shown by the viewer as `date_said`) old folder names ("Fargo trip") stay on photos as tags (closest folder Events, outer ones Keywords, source `file`) when they're first sorted or come
     from another drive; `also_in` keeps the folder a photo that was here already had there (`file_changes` reason `also in`); `catch_up` once for older sorting
   * `phones.py` Import photos (was Import from phone). Another drive: `DriveSource`, folders ticked in the tree (`folderTree` in app.js, `/api/folders?path=`,
     `/api/phones/pick`), kept as they were under `From other drives/<drive>/` until they're sorted. A phone: one way in for every phone, the LocalSend app (`localsend.py`) over the home Wi-Fi; no cable

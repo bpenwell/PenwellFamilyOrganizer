@@ -80,3 +80,25 @@ def test_a_long_folder_comes_in_pages(copies):  # noqa: F811
     t = oldfolders.tree(lib)
     a, b = oldfolders.page(lib, t, PARTY, 0, 2), oldfolders.page(lib, t, PARTY, 2, 2)
     assert [i["first_name"] for i in a["items"] + b["items"]] == ["DSC0001.jpg", "DSC0002.jpg", "DSC0003.jpg"] and a["own"] == 3
+
+
+def test_the_photo_says_what_its_folder_said_also_after_a_sort(copies):  # noqa: F811
+    from familyphotos import server
+
+    from .sample_drive import _img
+    from .test_app import scan
+
+    root = copies()
+    for n, f in enumerate(("1970-1980", "2008 - Maybe - Lake", "2008 Lake")):
+        _img(f"{root}/Prints/{f}/print {n}.jpg", (200, 20 * n, 90), size=(320, 240))
+    lib = open_lib(root)  # noqa: F811
+    scan(lib)
+    sort(lib, layout="year")
+    server.STATE.__init__()
+    server.STATE.lib = lib
+    try:
+        ids = {p.rpartition("/")[2]: i for i, p in paths_in(lib).items()}
+        said = [server.photo_detail(ids[f"print {n}.jpg"])["date_said"] for n in range(3)]
+    finally:
+        server.STATE.__init__()
+    assert said == [{"when": "1970-1980", "folder": "1970-1980"}, {"when": "Maybe 2008", "folder": "2008 - Maybe - Lake"}, None]

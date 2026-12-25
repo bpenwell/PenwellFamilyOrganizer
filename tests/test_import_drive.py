@@ -4,7 +4,7 @@ import shutil
 
 import pytest
 
-from familyphotos import drives, foldernames, phones
+from familyphotos import drives, foldernames, metadata, phones
 from familyphotos.catalog import Library
 
 from .sample_drive import _img
@@ -135,3 +135,29 @@ def test_a_name_the_family_took_off_stays_off(base):  # noqa: F811
     assert foldernames.tag(lib, pid, "Trips/Fargo trip") == 2
     c.execute("UPDATE photo_tags SET status='rejected', source='user' WHERE photo_id=? AND note='folder name'", (pid,))
     assert foldernames.tag(lib, pid, "Trips/Fargo trip") == 0
+
+
+@pytest.mark.parametrize("name,when,tag", [
+    ("1970-1980", "1970-1980", "1970-1980"), ("1970-1980 Farm", "1970-1980", "1970-1980 Farm"),
+    ("2008 - Maybe - Lake", "Maybe 2008", "2008 - Maybe - Lake"), ("2009_maybe_Lake", "Maybe 2009", "2009 maybe Lake"),
+    ("Scans 1994 to 1996", "1994 to 1996", "Scans 1994 to 1996"), ("1970s", "1970s", None), ("Maybe 1970s", "Maybe 1970s", "Maybe 1970s"),
+    ("2008 Lake", None, "Lake"), ("2014-07 Trip", None, "Trip"), ("Who is this?", None, "Who is this?"),
+    ("Scanned 2016", None, None), ("2020-3-9 PC Data", None, None), ("Maybelle 2008", None, "Maybelle 2008"),
+])
+def test_a_doubt_or_a_range_of_years_stays_as_it_was_written(name, when, tag):
+    assert metadata.vague_date(name) == when
+    assert foldernames.clean(name) == tag
+
+
+def test_the_nearest_folder_that_says_when_counts():
+    assert metadata.vague_folder("1970-1980/Farm") == ("1970-1980", "1970-1980")
+    assert metadata.vague_folder("1970-1980/1975 Farm") is None
+    assert metadata.vague_folder("1970s/2020-3-9 PC Data") is None
+
+
+def test_a_range_of_years_is_a_keyword_and_the_folder_around_it_the_event(base):  # noqa: F811
+    _, lib = base
+    pid = _photo(lib, "DSC0001.jpg")["id"]
+    foldernames.tag(lib, pid, "Farm/1970-1980")
+    got = {(t["grp"], t["name"]) for t in lib.photo_tags(pid)}
+    assert {("Keywords", "1970-1980"), ("Events", "Farm")} <= got
