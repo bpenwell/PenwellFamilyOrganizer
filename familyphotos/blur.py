@@ -78,17 +78,14 @@ def _crispness(g: Image.Image) -> float | None:
     b1 = np.asarray(g.filter(ImageFilter.GaussianBlur(1)), dtype=np.float32)
     b3 = np.asarray(g.filter(ImageFilter.GaussianBlur(3)), dtype=np.float32)
     b9 = np.asarray(g.filter(ImageFilter.GaussianBlur(9)), dtype=np.float32)
-    fine, coarse, broad = (a - b1) ** 2, (b1 - b3) ** 2, (b3 - b9) ** 2
     h, w = a.shape
-    ratios, shapes = [], 0
-    for i in range(FINE_GRID):
-        for j in range(FINE_GRID):
-            sl = (slice(h * i // FINE_GRID, h * (i + 1) // FINE_GRID), slice(w * j // FINE_GRID, w * (j + 1) // FINE_GRID))
-            e2 = float(coarse[sl].mean())
-            if float(broad[sl].mean()) > 4:
-                shapes += 1
-            if e2 > 4:
-                ratios.append(float(fine[sl].mean()) / e2)
+    ys, xs = ([n * i // FINE_GRID for i in range(FINE_GRID + 1)] for n in (h, w))
+    size = np.outer(np.diff(ys), np.diff(xs))
+    # the mean of each square, all of them in one go: this runs for every photo of a first scan
+    fine, coarse, broad = (np.add.reduceat(np.add.reduceat((x - y) ** 2, ys[:-1], axis=0, dtype=np.float64), xs[:-1], axis=1) / size
+                           for x, y in ((a, b1), (b1, b3), (b3, b9)))
+    shapes = int((broad > 4).sum())
+    ratios = (fine[coarse > 4] / coarse[coarse > 4]).tolist()
     if len(ratios) < MIN_STRUCTURED:
         # no fine detail anywhere: a plain sky (nothing to focus on, can't tell), or shapes so smeared that
         # only their broad outline is left (very blurry: no crispness bonus)

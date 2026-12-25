@@ -1,6 +1,7 @@
 """HEIC photos and iPhone Live Photos (livephotos.py): the HEIC and its short .MOV are one photo everywhere."""
 import json
 import os
+import shutil
 import subprocess
 
 import pytest
@@ -325,7 +326,7 @@ def test_clip_cataloged_by_an_older_version_is_folded_into_its_photo(phone, monk
     d = drives.list_drives()[0]
     lib = Library.create(d["root"], os.path.join(d["root"], drives.LIB_DIR), "Test", d["volume_id"], "drive")
     with monkeypatch.context() as m:  # how older versions scanned: every .MOV a video
-        m.setattr(livephotos, "pair_folder", lambda names, abs_dir: (set(), set()))
+        m.setattr(livephotos, "maybe_pairs", lambda names: {})
         scan(lib)
     c = lib.conn()
     clip_id = c.execute("SELECT id FROM photos WHERE path='iPhone/IMG_0001.MOV'").fetchone()[0]
@@ -370,3 +371,44 @@ def test_organize_folders_moves_the_clip_with_its_photo_and_leaves_real_videos(b
 
 def _rows_all():
     return [dict(r) for r in _lib().conn().execute("SELECT * FROM photos")]
+
+
+def test_clips_are_looked_into_after_the_photos_and_only_once(phone, monkeypatch):
+    from familyphotos import scanner
+
+    d = drives.list_drives()[0]
+    lib = Library.create(d["root"], os.path.join(d["root"], drives.LIB_DIR), "Test", d["volume_id"], "drive")
+    did, clip, read = [], livephotos.is_clip, scanner.read_file
+    monkeypatch.setattr(livephotos, "is_clip", lambda p, size=None: did.append("clip") or clip(p, size))
+    monkeypatch.setattr(scanner, "read_file", lambda lib, rel, *a: did.append(rel) or read(lib, rel, *a))
+    monkeypatch.setattr(scanner.os, "cpu_count", lambda: 2)
+    scan(lib)
+    first = did.index("clip")
+    assert [x for x in did[:first] if x != "clip"] and not [x for x in did[first + 3:] if x.lower().endswith((".heic", ".jpg"))]
+    live = lib.conn().execute("SELECT COUNT(*) FROM photos WHERE live=1").fetchone()[0]
+    assert live
+    did.clear()
+    scan(lib)  # Refresh: the drive isn't asked again
+    assert not [x for x in did if x != "clip"] and len(did) <= 1  # (a real video with a photo's name is)
+    assert lib.conn().execute("SELECT COUNT(*) FROM photos WHERE live=1").fetchone()[0] == live
+
+
+def test_a_real_video_named_like_a_photo_keeps_its_tags_when_both_are_moved(phone):
+    d = drives.list_drives()[0]
+    lib = Library.create(d["root"], os.path.join(d["root"], drives.LIB_DIR), "Test", d["volume_id"], "drive")
+    P = os.path.join(phone, "iPhone")
+    long = os.path.join(P, "IMG_0003.MOV")
+    shutil.copy(os.path.join(P, "IMG_0001.HEIC"), os.path.join(P, "IMG_0003.HEIC"))
+    with open(os.path.join(P, "IMG_0003.HEIC"), "ab") as f:
+        f.write(b"another")
+    scan(lib)
+    c = lib.conn()
+    vid = c.execute("SELECT id FROM photos WHERE path='iPhone/IMG_0003.MOV'").fetchone()[0]
+    lib.set_tag(vid, "People", "Alex", "user")
+    c.commit()
+    os.makedirs(os.path.join(phone, "Moved"))
+    for n in ("IMG_0003.MOV", "IMG_0003.HEIC"):
+        os.rename(os.path.join(P, n), os.path.join(phone, "Moved", n))
+    assert not os.path.exists(long)
+    scan(lib)
+    assert c.execute("SELECT path FROM photos WHERE id=?", (vid,)).fetchone()[0] == "Moved/IMG_0003.MOV"
