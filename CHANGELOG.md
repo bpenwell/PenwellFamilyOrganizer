@@ -2,6 +2,14 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.39.0 — 2026-12-25
+
+The app now notices when another drive you plugged in looks like a copy of this one. If that copy was never checked, or a check found files missing, the app says so before it sorts, saves dates, archives many photos or deletes. Going on then takes a ticked box, and deleting takes typing DELETE. A copy that was checked and has everything brings up no question.
+
+- When you open a drive that is the second copy of another, the app tells you before you change it.
+- If you chose to go on without a copy earlier, the app asks once more when it finds out something new.
+- When two drives are exact copies of each other, bit by bit, the app asks you to unplug one, so it never changes the wrong one.
+
 ## 2.38.2 — 2026-12-25
 
 Extra copies of a photo can be deleted again when they're inside an Apple photo library or a saved web page. The app used to refuse, even when you kept another copy. Deleting the last copy of a photo now takes a tick of its own, so it can't happen by accident. Phone backups, DVDs and programs still keep all their files, because they stop working when one is taken out.
