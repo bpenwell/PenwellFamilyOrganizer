@@ -1,4 +1,4 @@
-"""Manage › Organize folders: a preview that changes nothing, moves that keep the catalog in step, collisions,
+"""Manage › Folders: a preview that changes nothing, moves that keep the catalog in step, collisions,
 sidecars, archived photos left alone, new photos filed later, and Undo."""
 import json
 import os

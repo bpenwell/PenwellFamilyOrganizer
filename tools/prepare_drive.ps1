@@ -60,7 +60,7 @@ HAND-DOWN DRIVE: START HERE
 
 3. Put your photos on the drive:
    - New to Hand-Down Drive? Copy your photo folders onto this drive as they are, in File Explorer.
-   - Already use it on another drive? Open that one, click Manage, then Hand down a copy, and choose this
+   - Already use it on another drive? Open that one, click Manage, Share and back up, then Hand down, and choose this
      drive. Every name, tag and story comes along.
 
 4. Keep your originals until you've looked through the copy. One copy is never enough: drives can fail.

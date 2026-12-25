@@ -1,4 +1,4 @@
-/* Manage › Folders you have twice (samefolders.js) */
+/* Manage › Duplicate folders (samefolders.js) */
 .same-list { display: grid; gap: 12px; }
 .same-pair { display: grid; grid-template-columns: 1fr 1fr auto; gap: 16px; padding: 14px; border: 1px solid var(--line); border-radius: 6px; }
 .same-pair.same-two { grid-template-columns: 1fr 1fr; margin-top: 14px; }

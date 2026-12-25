@@ -1265,7 +1265,7 @@ EDITS_KEY = "faces_edits_since_rematch"
 
 
 def _note_edits(lib: Library, n: int) -> None:
-    """Count the faces the family named or corrected since the last full re-match (shown on Find faces)."""
+    """Count the faces the family named or corrected since the last full re-match (shown on the People page)."""
     try:
         lib.meta_set(EDITS_KEY, int(lib.meta_get(EDITS_KEY, "0") or 0) + n)
     except (ValueError, sqlite3.Error):

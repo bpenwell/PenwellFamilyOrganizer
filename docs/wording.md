@@ -29,8 +29,8 @@ Write one sentence that works for both of these people. If it only works for one
 
 | Piece | How to write it | Example |
 |---|---|---|
-| Title | What you do here, two to four words | Name faces |
-| Line under a title | One sentence: what you get | Put a name to a face, and the app looks for that person in your other photos. |
+| Name of a page | One or two words, the same in the menu, on the checklist, on the page and in every path | People |
+| Line under a name | One sentence: what you do or get there, so a short name can't be misread | Put a name to a face, and the app looks for that person in your other photos. |
 | Status | A fact, with the number first | 12 groups to name |
 | Button | A verb and its thing. It says what happens next | Look for faces |
 | ⓘ hover | Two or three sentences. Starts with the answer, never repeats the line beside it | Faces are found on this computer. Nothing is uploaded. |
@@ -44,7 +44,8 @@ Write one sentence that works for both of these people. If it only works for one
 
 | Say | Not |
 |---|---|
-| look for new photos | scan, rescan (people scan paper photos) |
+| Refresh (the page and its button); looking for new photos (while it runs) | scan, rescan (people scan paper photos) |
+| People (the page); look for faces (its button) | a page or step called Name faces, Find faces or Look for faces |
 | look for faces, check the other faces again | detect, re-match, run |
 | name a face | tag a person, identify |
 | event: what was going on (a birthday, Christmas, a trip) | occasion |
@@ -68,23 +69,43 @@ Write one sentence that works for both of these people. If it only works for one
 
 "Hand-Down Drive" is the app. "Your drive" is the thing you plug in. "Your library" is the photos in the app, never "the album".
 
+## Names of pages
+
+One or two words, and the same everywhere: the menu, the checklist, the heading and every path in a text. The line under the name says what it does.
+
+| Box | Pages |
+|---|---|
+| Import | From phone, From drive, Names and tags, Refresh |
+| Clean up | Duplicates, Blurry, Duplicate folders, Folders, Original folders, Dates, Archive, Deleted folder |
+| People and tags | People, Events, AI tags, AI suggestions, Speech |
+| Share and back up | Copy drive, Check copy, App on drive, Hidden photos, Family folders |
+| Settings and help | Help, Updates, Product key, Switch drive, Desktop icon, Activity, Report problem, Library details, Video thumbnails, Old AI tags, File list, Open-source parts |
+
+A button keeps its verb: "Look for faces", "Save dates". A sentence can still say "name faces" or "make a second copy", as long as it isn't the name of a page.
+
+## Counting photos
+
+A count says "photos", also when videos are in it: "292 photos", never "292 photos and videos". Documents are counted apart: "3 photos and 2 documents".
+Say both words where there is no count ("Pick the photos and videos on the phone"), and where files leave the drive for good, so nobody is surprised that videos go too.
+A count of videos alone says "videos".
+
 ## Counting an import
 
 One line, the same on every screen (`phTally` in `phones.js`, `tally` in `phones.py`): the total first, then how many were new.
 
-* Some new: "292 photos and videos checked, 180 new ones saved to your drive"
-* All new: "180 photos and videos saved to your drive"
-* Nothing new: "112 photos and videos checked, all already on your drive"
+* Some new: "292 photos checked, 180 new ones saved to your drive"
+* All new: "180 photos saved to your drive"
+* Nothing new: "112 photos checked, all already on your drive"
 * Some failed: add ", 3 didn't copy". The total is saved, already there and failed together.
 * Still going: say "so far", never a total that can still change.
 
 ## Small things
 
-* Sentence case everywhere: "Name faces", not "Name Faces". No full stop on titles, buttons and statuses.
+* Sentence case everywhere: "Copy drive", not "Copy Drive". No full stop on titles, buttons and statuses.
 * Numbers as digits, with commas: 1,240 photos. "1 photo", never "1 photo(s)".
 * Contractions are good: "can't", "you're", "it's".
 * No em dashes, arrow chains, "etc." or "e.g." Write "for example" or "such as".
-* Paths to a page use ›: Manage › Archive.
+* Paths to a page use ›: Manage › Clean up › Archive.
 * Keyboard shortcuts go in the ⓘ or a hover, never in the main line.
 * People in examples are Sam, Theo, Alex and Grandma Jo. Never a real family name.
 
@@ -96,7 +117,9 @@ One line, the same on every screen (`phTally` in `phones.js`, `tally` in `phones
 | Re-match using my corrections | Check the other faces again | 3 |
 | Write fixed dates into files | Save fixed dates in the files | 3 |
 | Lock it away in the hidden vault, out of every copy of this drive | Lock this photo so only you can open it | 2, 3 |
-| Scan for new photos | Look for new photos | 4 |
+| Scan for new photos | Refresh, with the line "Find photos you put on the drive yourself." | 3, 4 |
+| Look for faces, then Name faces (two steps) | People (one step) | 4 |
+| 292 photos and videos checked | 292 photos checked | 3 |
 | 340 transcribed, 12 part way | 340 videos done, 12 part way | 3 |
 | Couldn't follow the job here. Activity at the top shows how it went. | This page lost track of the task. Open Activity at the top to see how it went. | 1 |
 

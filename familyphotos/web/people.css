@@ -79,10 +79,12 @@
 .map-node .label { font-size: 12px; fill: var(--fg, currentColor); paint-order: stroke; stroke: var(--panel); stroke-width: 3px; }
 .map-node .initial { font-size: 16px; font-weight: 700; fill: var(--muted); }
 .modal .sorter-bar select { width: auto; }
-/* Manage › Find faces: three plainly separate steps; the tip above the unsorted faces */
+/* Options at the top of the People page; the tip above the unsorted faces */
 .face-step { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
 .face-step h3 { margin: 0 0 4px; font-size: 1em; }
 .face-step p { margin: 0 0 6px; }
+.face-options { margin-top: 10px; }
+.face-options > summary { cursor: pointer; }
 .face-status .ok { color: var(--accent); }
 .face-tip { border-left: 3px solid var(--accent); padding: 6px 10px; margin: 6px 0 10px; background: var(--chip); font-size: 13px; }
 .sorter-face .fit-open { cursor: pointer; text-decoration: underline; }

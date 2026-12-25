@@ -1,4 +1,4 @@
-"""Bring in names and tags: what one drive knows about its photos, added to another family member's drive."""
+"""Names and tags: what one drive knows about its photos, added to another family member's drive."""
 import os
 import random
 import shutil

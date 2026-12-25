@@ -157,7 +157,7 @@ def test_people_details_links_and_map(lib):
 
 def test_corrections_are_learned_and_counted(lib):
     """Naming faces matches the others straight away and says how many more it found; a re-match says what
-    changed and resets the "corrections since" count shown on Find faces."""
+    changed and resets the "corrections since" count shown on the People page."""
     run_faces(lib)
     gid = group_of(lib, face_ids(lib, LAKE2, 0))
     members = [f["id"] for f in faces.group_faces(lib, gid)]

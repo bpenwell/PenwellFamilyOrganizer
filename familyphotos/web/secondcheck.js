@@ -1,5 +1,5 @@
 'use strict';
-/* Manage › Check a second copy (secondcheck.py): pick the drive (or the folder on it) with the copy, every file is read on both drives,
+/* Manage › Check copy (secondcheck.py): pick the drive (or the folder on it) with the copy, every file is read on both drives,
    then either "it has everything" or lists of what is missing, different or couldn't be read. Missing files can be copied over. */
 
 const SC = { job: null, pick: null, folders: {} };
@@ -24,7 +24,7 @@ window.secondCheckWatch = (all) => {
 
 window.secondCheckPanel = async function secondCheckPanel(box) {
   const here = () => box.isConnected && S.tool === 'secondcheck';
-  const intro = () => h('div', {}, h('h2', {}, 'Check a second copy', infoTip('Every file is read from start to end on both drives, documents too. A file that was renamed or moved on the copy counts as there. Windows\' own files and the app\'s own folder are left out. Checking is free.')),
+  const intro = () => h('div', {}, h('h2', {}, 'Check copy', infoTip('Every file is read from start to end on both drives, documents too. A file that was renamed or moved on the copy counts as there. Windows\' own files and the app\'s own folder are left out. Checking is free.')),
     h('p', { class: 'muted' }, 'Find out if a copy of this drive has everything. Both drives are only read.'));
 
   const load = async () => {

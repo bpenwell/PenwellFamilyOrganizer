@@ -1,4 +1,4 @@
-"""Manage › Family, work and private folders: what each folder on the drive is, at any depth.
+"""Manage › Family folders: what each folder on the drive is, at any depth.
 
 * family: its photos are in the library (the folders ticked under Folders to scan, `scanner.picked_folders`).
 * work: left out of the library, so it's in no album, search, AI tag or handed-down copy. Can become family later.

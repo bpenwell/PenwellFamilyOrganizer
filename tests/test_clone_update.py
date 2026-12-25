@@ -1,4 +1,4 @@
-"""Hand down a copy, for a copy made earlier: only what's new goes onto it, and what they did there stays."""
+"""Copy drive, for a copy made earlier: only what's new goes onto it, and what they did there stays."""
 import json
 import os
 import shutil

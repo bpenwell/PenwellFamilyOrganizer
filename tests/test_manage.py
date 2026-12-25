@@ -162,7 +162,7 @@ def test_manage_counts_the_guided_steps(base):
 
     m = manage(base)
     assert m["events_review"] == 0
-    assert m["faces_groups"] is None  # faces never turned on: no "Name faces" step
+    assert m["faces_groups"] is None  # faces never turned on: no People step
     lib = srv_mod.STATE.require_lib()
     with lib.conn() as c:
         c.execute("UPDATE events SET status='review' WHERE id=(SELECT MIN(id) FROM events)")

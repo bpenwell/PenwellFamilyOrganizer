@@ -1,4 +1,4 @@
-"""Reorganize: move photos and videos into a new folder layout, from Manage › Organize folders.
+"""Reorganize: move photos and videos into a new folder layout, from Manage › Folders.
 
 The family asked for this (2.7): when the drive is first set up, and again whenever new photos are copied
 onto it, Hand-Down Drive can file everything into one tidy folder layout. It works like every other change to
@@ -1151,7 +1151,7 @@ class Reorganizer:
                 if os.path.isfile(lib.abs_path(m["from"])) and r and r["path"] == m["to"]:
                     self._note_back(c, m, paths)  # an undo that was cut off had put the file back, not yet noted it
                     continue
-                self._fail(m["to"], "The file isn't where Sort into folders put it any more.")
+                self._fail(m["to"], "The file isn't where the app put it any more.")
                 continue
             # still the old path in the catalog: the app stopped after the move, before it could note it
             cut_off = bool(r) and r["path"] == m["from"] and not os.path.lexists(lib.abs_path(m["from"]))

@@ -40,7 +40,7 @@ window.aiTagsPanel = async (box) => {
     h('p', {}, s.events_untagged
       ? `${n0(s.events_untagged)} of ${n0(s.events)} events still need tags.`
       : 'Every event has tags.'),
-    h('p', { class: 'muted small' }, 'AI suggests event names, and tags such as "beach" or "birthday", so you can search for them. ', infoTip('When the AI isn\'t sure, it asks you first, under Check AI suggestions. Tags you set yourself are never changed.')),
+    h('p', { class: 'muted small' }, 'AI suggests event names, and tags such as "beach" or "birthday", so you can search for them. ', infoTip('When the AI isn\'t sure, it asks you first, under AI suggestions. Tags you set yourself are never changed.')),
     choices,
     h('div', { class: 'ait-detail' }, st.provider === 'files' ? filesPart() : runPart(st, redraw)),
     job ? h('div', { class: 'ait-job' }, jobRow(job, redraw)) : null,
@@ -100,7 +100,7 @@ function filesPart() {
         if (!confirm('Replace the agent\'s to-do list with every event that still needs tags? Finished work is kept.')) return;
         out.textContent = 'Writing…';
         const r = await guard(() => api('/api/ai/worklist', {}));
-        out.textContent = r ? `New to-do list: ${n0(r.events)} events (${n0(r.photos)} photos and videos).` : '';
+        out.textContent = r ? `New to-do list: ${n0(r.events)} events (${n0(r.photos)} photos).` : '';
       } }, 'Make a new to-do list'),
       h('button', { class: 'primary', onclick: async (e) => {
         const r = await busy(e.currentTarget, 'Looking…', () => guard(() => api('/api/ai/import', {})));

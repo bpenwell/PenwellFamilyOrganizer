@@ -115,12 +115,12 @@
     const rows = d.rows;
     const empty = !d.birth_date ? askBirth(d, v)
       : !d.tagged ? h('div', { class: 'panel' }, h('p', {}, `No photos have ${d.name}'s name on them yet. Name their face in a few, and they show up here by age.`),
-        h('button', { class: 'primary', onclick: () => namePeople() }, 'Name faces'))
+        h('button', { class: 'primary', onclick: () => namePeople() }, 'Go to People'))
       : !rows.length ? h('div', { class: 'panel' }, h('p', {}, `None of ${d.name}'s photos has a sure date after they were born.`)) : null;
     put(v, h('main', { class: 'content growing' },
       h('header', { class: 'grow-top' },
         h('div', {}, h('h1', {}, `${d.name}, growing up`),
-          rows.length ? h('p', { class: 'muted' }, `${plural(d.shown, 'photo and video', 'photos and videos')}, ${span({ from: rows[0].from, to: rows[rows.length - 1].to })}`) : null),
+          rows.length ? h('p', { class: 'muted' }, `${plural(d.shown, 'photo')}, ${span({ from: rows[0].from, to: rows[rows.length - 1].to })}`) : null),
         rows.length ? h('button', { onclick: () => seePhotos(d.name) }, `All of ${d.name}'s photos`) : null),
       empty,
       d.pairs.length ? pairSection(d) : null,

@@ -1,4 +1,4 @@
-"""The folders of a drive for the pages that pick some (Look for new photos, Import from another drive), read ahead.
+"""The folders of a drive for the pages that pick some (Refresh, Import › From drive), read ahead.
 
 Opening a folder in the list used to wait for the drive. Now a thread goes through every folder while the list is open: the
 ones on screen first, then everything inside those, then the rest, so what's inside is known before somebody clicks. A

@@ -14,7 +14,7 @@
       [['g', 'd'], 'Go to Documents'],
       [['g', 'e'], 'Go to Events'],
       [['g', 'o'], 'Go to People'],
-      [['g', 'r'], 'Go to Check AI suggestions'],
+      [['g', 'r'], 'Go to AI suggestions'],
       [['g', 'm'], 'Go to Manage'],
       [['g', 'a'], 'Go to Archive'],
       [['1'], '…', '4', 'Go to a tab, in the order of the top bar'],
@@ -38,7 +38,7 @@
       [['Space'], 'Pick the highlighted photo'],
       [['Esc'], 'Unpick all photos'],
     ]],
-    ['Check AI suggestions (a card)', [
+    ['AI suggestions (a card)', [
       [['Space'], 'Pick the highlighted photo'],
       [['Shift', 'click'], 'Pick every photo in between'],
       [['Ctrl', 'a'], 'Pick every photo on the card'],
@@ -46,7 +46,7 @@
       [['Esc'], 'Unpick them all'],
       [['k'], 'Bigger view: keep the suggestion (x removes it)'],
     ]],
-    ['Swipe review (Duplicates, Blurry photos)', [
+    ['Swipe review (Duplicates, Blurry)', [
       [['1'], '…', '9', 'Keep that photo, archive or delete the rest of the set'],
       [['Enter'], 'Keep the suggested photo (★), archive or delete the rest'],
       [['m'], 'Switch between archiving and deleting the rest'],
@@ -67,8 +67,8 @@
       [['-'], 'Zoom out'],
       [['0'], 'Fit the photo to the screen again'],
       [['l'], 'Play a Live Photo (iPhone photos marked LIVE)'],
-      [['f'], 'Blurry photos: it\'s fine, take it off the list'],
-      [['Delete'], 'Blurry photos and duplicates: delete the photo (asks first)'],
+      [['f'], 'Blurry: it\'s fine, take it off the list'],
+      [['Delete'], 'Duplicates and Blurry: delete the photo (asks first)'],
     ]],
   ];
   // Rows like [['1'], '…', '5', label] show a range; others are [keys, label] where keys pressed together or in turn.

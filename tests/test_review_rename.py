@@ -171,7 +171,7 @@ def test_ui_select_remove_then_keep_the_rest_and_rename(lib, monkeypatch):
             pg.goto(f"http://127.0.0.1:{srv.server_address[1]}/#/review")
             card = pg.locator(".rv-group", has_text="dog").first
             card.locator(".rv-tile").first.wait_for()
-            assert pg.locator("h2", has_text="Check AI suggestions").count() == 1
+            assert pg.locator("h2", has_text="AI suggestions").count() == 1
             n = card.locator(".rv-tile").count()
             assert n == len(pids)
             boxes = card.locator(".rv-pick input")

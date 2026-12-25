@@ -1,4 +1,4 @@
-"""Browser test for Manage › Folders you have twice."""
+"""Browser test for Manage › Duplicate folders."""
 import os
 import shutil
 

@@ -43,8 +43,8 @@
         step(1, 'Open the drive\'s folder', 'It opens in a window of its own. Leave what\'s already there: that\'s the app.',
           h('button', { onclick: (e) => busy(e.currentTarget, 'Opening…', () => guard(() => api('/api/drive-folder', {}))) }, 'Open the folder')),
         step(2, 'Copy your photos in', 'Drag your photo folders into that window, and wait until they\'re all copied.'),
-        step(3, 'Look for new photos', 'The app makes a thumbnail of each one. Then you can browse.',
-          h('button', { onclick: async () => { if (await guard(() => api('/api/scan', {}))) showScan(S.drive, S.lib.name); } }, 'Look for new photos'))));
+        step(3, 'Press Refresh', 'The app finds your photos and makes a thumbnail of each one. Then you can browse.',
+          h('button', { onclick: async () => { if (await guard(() => api('/api/scan', {}))) showScan(S.drive, S.lib.name); } }, 'Refresh'))));
   };
 
   // ---- one-line notes over the search box: a damaged library, and a drive that was handed down

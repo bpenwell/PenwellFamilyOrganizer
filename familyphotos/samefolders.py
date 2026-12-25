@@ -1,4 +1,4 @@
-"""Manage › Folders you have twice: two folders that hold the same photos, read next to each other from the first byte to the last.
+"""Manage › Duplicate folders: two folders that hold the same photos, read next to each other from the first byte to the last.
 
 Nothing here changes a file. `pairs` finds folders that look the same in the catalog (the same files under the same names inside them),
 `Compare` reads both on the drive, documents and everything else in them included, and says what is the same, what differs and what is only in
@@ -79,7 +79,7 @@ def check_pair(lib: Library, a: str, b: str) -> str | None:
     if private(a) or private(b):
         return "Private folders are never opened here."
     if not os.path.isdir(lib.abs_path(a)) or not os.path.isdir(lib.abs_path(b)):
-        return "One of these folders isn't on the drive any more. Look for new photos, then compare them again."
+        return "One of these folders isn't on the drive any more. Press Import, then Refresh, and compare them again."
     return None
 
 

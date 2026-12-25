@@ -675,7 +675,7 @@ def test_a_drive_on_its_own_ships_and_makes_no_key():   # not sold today (needs_
     assert call(app, "POST", "/api/mock/complete", {"session": d["session"]})[0] == 200
     assert app.store.get_order(d["session"])["ship_status"] == "to_set_up"
     mail = last_mail(app, "gift@example.com")
-    assert "being set up" in mail["subject"] and "KS1." not in mail["text"] and "Hand down a copy" in mail["text"]
+    assert "being set up" in mail["subject"] and "KS1." not in mail["text"] and "then Copy drive, and" in mail["text"]
     assert "Don't delete from your phone until the photos open on two drives." in mail["text"]
     assert "Drive order to ship" in last_mail(app, "ship@example.com")["subject"]
     assert app.store.get_user("gift@example.com") is None  # no key, no keys page

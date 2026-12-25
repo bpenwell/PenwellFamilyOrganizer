@@ -1,5 +1,5 @@
 'use strict';
-/* Manage › Bring in names and tags (merge.py): what a family member did on their drive, added to the library that is open.
+/* Manage › Names and tags (merge.py): what a family member did on their drive, added to the library that is open.
    Pick the drive, answer about the people who may not be the same, bring it in, undo it if it isn't right. The other
    drive is only read, and nothing anybody set by hand here is replaced. */
 
@@ -55,7 +55,7 @@ window.mergePanel = async function mergePanel(box) {
 
 function mergeIntro(step) {
   return h('div', { class: 'merge-intro' },
-    h('h2', {}, 'Bring in names and tags', infoTip('Also adds tags, event names, fixed dates, favorites, stories and what was said in home videos. Photos are matched by the picture, so folders and file names don\'t matter. Hidden photos never come along, and the other drive isn\'t changed.')),
+    h('h2', {}, 'Names and tags', infoTip('Also adds tags, event names, fixed dates, favorites, stories and what was said in home videos. Photos are matched by the picture, so folders and file names don\'t matter. Hidden photos never come along, and the other drive isn\'t changed.')),
     h('p', { class: 'muted' }, 'Add the names someone in the family already gave to the photos you both have.'),
     h('ol', { class: 'ph-flow', 'aria-label': 'Steps' }, MERGE_FLOW.map((s, i) => h('li', { class: i < step ? 'done' : i === step ? 'now' : '', 'aria-current': i === step ? 'step' : null },
       h('span', { class: 'ph-flow-dot', 'aria-hidden': 'true' }, i < step ? '✓' : String(i + 1)), h('span', {}, s)))));
@@ -173,7 +173,7 @@ function mergeProgress(box, job) {
       job.undo ? null : h('p', { class: 'merge-nocopy' }, h('b', {}, 'No photos are copied.')),
       h('div', { class: 'row' }, h('button', { onclick: act(paused ? 'resume' : 'pause') }, paused ? 'Resume' : 'Pause'), h('button', { onclick: act('stop') }, 'Stop')),
       h('p', { class: 'small muted' }, `${job.undo ? '' : 'Leave the other drive plugged in.'}`));
-    put(box, job.undo ? h('h2', {}, 'Bring in names and tags') : mergeIntro(2), ui);
+    put(box, job.undo ? h('h2', {}, 'Names and tags') : mergeIntro(2), ui);
   }
   // only the numbers change from here on: drawing the page again would play the check marks again every time
   const pct = job.total ? Math.min(100, Math.round((100 * job.done) / job.total)) : 0;
@@ -189,12 +189,12 @@ function mergeResult(box, job, info, reload) {
   S.tagsCache = null;
   refreshLib().catch(() => {});
   if (job.state === 'failed') {
-    put(box, h('h2', {}, 'Bring in names and tags'), h('div', { class: 'panel merge-bad' }, h('b', {}, 'Something went wrong'), h('p', {}, job.error || ''),
+    put(box, h('h2', {}, 'Names and tags'), h('div', { class: 'panel merge-bad' }, h('b', {}, 'Something went wrong'), h('p', {}, job.error || ''),
       h('p', { class: 'small muted' }, 'What was done is safe and can be undone. Starting again does only the rest.'), h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => leave(reload) }, 'Back'), copyDetailsButton(job.error_id || null)), mergeUndoLine(info, reload)));
     return;
   }
   if (job.undo) {
-    put(box, h('h2', {}, 'Bring in names and tags'), h('div', { class: 'panel' }, h('b', {}, r.whole ? '✓ Your library is as it was before' : 'Stopped before all of it was taken out'),
+    put(box, h('h2', {}, 'Names and tags'), h('div', { class: 'panel' }, h('b', {}, r.whole ? '✓ Your library is as it was before' : 'Stopped before all of it was taken out'),
       r.kept ? h('p', { class: 'small' }, `${plural(r.kept, 'thing')} you changed since then stayed the way you made ${r.kept === 1 ? 'it' : 'them'}.`) : null,
       h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => leave(reload) }, 'OK')), mergeUndoLine(info, reload)));
     return;

@@ -70,7 +70,7 @@ def test_background_list_and_choice(page):  # noqa: F811
     page.evaluate("S.view = 'people'; S.sub = null; renderView()")
     page.click("summary:has-text('In the background (1)')")
     page.wait_for_selector(".pile .sorter-face")
-    page.evaluate("facesToolPanel(document.querySelector('main'))")
+    page.click(".face-options > summary")
     page.locator(".show-background").check()
     page.wait_for_function("(async () => (await (await fetch('/api/faces/status')).json()).summary.show_background)()")
     for _ in range(100):

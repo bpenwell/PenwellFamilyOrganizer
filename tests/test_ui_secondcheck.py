@@ -1,4 +1,4 @@
-"""Browser test for Manage › Check a second copy: pick the drive, the lists, copying missing files over, a passed check."""
+"""Browser test for Manage › Check copy: pick the drive, the lists, copying missing files over, a passed check."""
 import os
 import shutil
 import threading

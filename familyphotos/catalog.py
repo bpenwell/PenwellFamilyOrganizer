@@ -177,7 +177,7 @@ def look_again(open_it, db_path: str):
 
     Believed at once, such an answer stops the job that asked and offers the family to start their library over. A file
     that is really damaged reads the same every time, so a new connection looks again first. When that works, what the
-    file looked like both times goes into Report a problem: it says whether the file or only the reading was wrong.
+    file looked like both times goes into Report problem: it says whether the file or only the reading was wrong.
     (Made after a test on Windows found a damaged catalog. That one really was damaged, by the test run: pytest.ini.)"""
     from .snapshots import is_damage
 

@@ -113,7 +113,7 @@ def test_a_new_drive_from_nothing_to_photos(web, tmp_path, monkeypatch):
     pg.click("#tabs button[data-tab=manage]")
     pg.wait_for_selector(".first-steps")
     shutil.copytree(made, drive, dirs_exist_ok=True)
-    pg.click(".first-steps button:has-text('Look for new photos')")
+    pg.click(".first-steps button:has-text('Refresh')")
     pg.wait_for_selector(".hero-box", timeout=60000)
     assert not pg.locator(".first-steps").count()
     pg.click("[data-tab=manage]")

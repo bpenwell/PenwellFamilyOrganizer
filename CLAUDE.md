@@ -51,7 +51,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     itself, so hiding and copies take them along; `web/pets.js`
   * `people.py` one name per person: split "A and B", merge, delete, tidy-up suggestions; details (relation, known from,
     location, work/school, description), `person_links` between people, and the People map (`graph`)
-  * `diag.py` error ids with stack traces, "Report a problem" details (was Copy diagnostics), watches every catalog save (who holds the
+  * `diag.py` error ids with stack traces, "Report problem" details (was Copy diagnostics), watches every catalog save (who holds the
     write lock, saves over 2 s logged), finds other copies of the app still running
   * `licensing.py` product keys (docs/licensing.md): offline Ed25519 check of website keys, key in settings.json and on
     the drive (`_PhotoLibrary/product-key.json`, left out of handed-down copies), asked for when the app opens, the free Viewer
@@ -60,13 +60,13 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     drive), taken before the app starts and in `_open_library`; a second start brings the first forward (`first_copy`)
   * `updater.py` in-app updates from GitHub releases (download, verify, swap exe, restart)
   * `portable.py` the app carried on the photo drive (docs/run-from-drive.md): `home_drive` (the exe's own drive, opened
-    at start by `server.open_home_drive`), Manage › App on this drive (`copy_to_drive`, `_PhotoLibrary/app.json`),
+    at start by `server.open_home_drive`), Manage › App on drive (`copy_to_drive`, `_PhotoLibrary/app.json`),
     `preload` (a copy on a USB drive imports everything at start); `server.drive_gone`/`reconnect_drive` reopen a
     library whose drive came back under another letter
-  * `desktopicon.py` Manage › App on your desktop, also offered under the list of drives (`desktopOffer` in app.js) until it's there or "No thanks": an icon on this
+  * `desktopicon.py` Manage › Desktop icon, also offered under the list of drives (`desktopOffer` in app.js) until it's there or "No thanks": an icon on this
     computer's desktop, for a copy of the app in `%LOCALAPPDATA%\Programs` when it runs from a USB drive or Downloads. No setup program, on purpose (docs/run-from-drive.md)
   * `posters.py` background video previews for videos scanned without ffmpeg
-  * `clone.py` Manage › Hand down a copy: the library on another drive for family: what the catalog knows (`make_plan`), its
+  * `clone.py` Manage › Copy drive: the library on another drive for family: what the catalog knows (`make_plan`), its
     sidecars and the app; other folders are measured (`Survey`) and go only when ticked, system folders never (this drive only read,
     nothing overwritten, hidden photos never go, resumable: `clone-files.txt` lists what the copy wrote and each file's fingerprint), then `_check_copy` reads every file
     back whole and compares; `left` names what stays behind (unticked, closed and never-scanned folders); `finish_without` accepts files that can't be read;
@@ -74,30 +74,30 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `clone_update.py` the same page, for a copy made earlier: what's new since goes onto it (`whats_new`, `Updater`, a `clone.Cloner`), and what they did there
     stays (`carry` compares here, there and the day of the copy). Only adds files; folders private here or left out there stay out; a folder that joined here since
     joins there for the new photos only. `library.json` `updated_at` moves on when nothing is missing
-  * `merge.py` Manage › Bring in names and tags: another drive's names, faces, tags, events, dates, stories and speech to text on the photos both have
+  * `merge.py` Manage › Names and tags: another drive's names, faces, tags, events, dates, stories and speech to text on the photos both have
     (matched by fingerprint; a copy cleared out here counts as the photo it was cleared out for, `_cleared_out`; a smaller or re-saved copy by its look, never a guess between burst shots, `_resized`). The other drive is only read, through a copy of its catalog on this computer (`Source`); nothing set by hand here is replaced;
     `people_plan` asks when a name may be someone else ("Dad"); every change is saved together with its undo row (`merge_undo`, goes with its photo), so it can be
     stopped, cut off and undone. Where both said something else by hand, this drive's stays and `merge_differs` keeps the other for "Compare them" (`differences`, `settle_difference`). Only photos `something_to_add` finds are gone through (keep it in step with what `_Writer.photo` brings). "How they're related" stays behind: that depends on whose drive it is. `web/merge.js`; an import from such a drive offers it (`mergeOffer`)
-  * `labels.py` Manage › Family, work and private (`web/labels.js`): what each folder is, at any depth. Family = in the library
+  * `labels.py` Manage › Family folders (`web/labels.js`): what each folder is, at any depth. Family = in the library
     (`scanner.picked_folders`); work, private and unlabelled folders aren't in the catalog at all, so no reader has to leave them out. Private is
     never offered for a scan or copy (`private_check`, `left_out`); every scan's `skip` comes from `left_out`. `leave` takes photos out with
     their tiles and work-list lines; `clone._forget_left` keeps every word about them out of a copy.
     `outside(lib)` is asked by everything that changes a file; `open_for_sorting` ticks a folder the app sorts into and keeps what was there out (`kept_out`).
     `goThrough` (labels.js) asks folder by folder (`to_check`, `peek` read the drive, `hold_back` first takes the unanswered ones out); the yeses are scanned together at the end
-  * `foldertree.py` the folder list of Look for new photos and Import from another drive (`folderTree` in app.js), read ahead by a thread while the list is open
-    (folders on screen first, `/api/folders/ahead`); a folder's count is everything in it, however deep. In Look for new photos a folder with photos in the
-    library is ticked and locked: nothing leaves the library there, only in Family, work and private (the family asked for this)
+  * `foldertree.py` the folder list of Refresh and Import › From drive (`folderTree` in app.js), read ahead by a thread while the list is open
+    (folders on screen first, `/api/folders/ahead`); a folder's count is everything in it, however deep. In Refresh a folder with photos in the
+    library is ticked and locked: nothing leaves the library there, only in Family folders (the family asked for this)
   * `oldfolders.py` Manage › Original folders (`web/original.js`): every folder as it was first seen, from `lineage.origins`, with the kept photo
     standing in for a deleted copy and `also in` folders of other drives; read-only, cached per catalog change
   * `folderlist.py` the first folders as web pages on the drive (`_PhotoLibrary/Original folders/`), for a computer without the app: made when asked, again after each sort (`refresh`),
     wiped when a photo is hidden or leaves the library (`drop`), never in a handed-down copy
-  * `samefolders.py` Manage › Folders you have twice (`web/samefolders.js`): pairs guessed from the catalog, then `Compare` reads both whole (documents
+  * `samefolders.py` Manage › Duplicate folders (`web/samefolders.js`): pairs guessed from the catalog, then `Compare` reads both whole (documents
     too, read-only); only photos and videos that are the same can go, through `deleteFlow`; other files are never taken out
   * `copycheck.py` "Make a second copy first?" (`web/copycheck.js`): `guard` asks before a sort, date writes, a whole tab of Duplicates and emptying the Deleted folder (never for photos picked by hand: the family asked for this), unless a copy that was read
     back whole holds the photos (`copy_checks`, `copy_covers`, written by `clone._wrap_up` and by a check); `hold` keeps older photos the app would move by itself waiting. Every POST address is in
     `GUARDED` or in `tests/copy_question_not_asked.json` with a reason. `_news` turns the question into a stop (a ticked box; for a delete the DELETE typed for it is enough)
   * `relatives.py` hints that another drive is a copy of this one, or this one of it (same library, handed down, same places, same photos, a pair kept in the app data folder); never proof
-  * `secondcheck.py` Manage › Check a second copy (`web/secondcheck.js`): every file on this drive read whole and looked for on another drive or a folder on it (same place first, then
+  * `secondcheck.py` Manage › Check copy (`web/secondcheck.js`): every file on this drive read whole and looked for on another drive or a folder on it (same place first, then
     anywhere by size and fingerprint); a row per file in `_PhotoLibrary/checks/check.sqlite`, so it goes on after a stop and "again" reads only what changed; both drives only read, apart
     from `how="fill"` (copies missing files over, new files only, read back). Private and hidden files are only ever a number; `forget` when a photo is hidden
   * `lineage.py` original path/name/fingerprint of every photo the app changes (`lineage.record` before,
@@ -122,7 +122,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `snapshots.py` spare copies of the catalog: `Keeper` makes one about daily (backup API, checked, 3 in `_PhotoLibrary/snapshots`,
     the newest also in the app data folder); every hide changes `meta.snapshots_mark` and wipes them all; `probe` is the quick
     damage check on open, `restore`/`start_over` set the damaged file aside (`POST /api/library/repair`, page `damagedDialog`)
-  * `reorganize.py` Manage › Sort into folders (was Organize folders): layouts (year/month, year/event, year + old folder name, year, person,
+  * `reorganize.py` Manage › Folders (was Organize folders, then Sort into folders): layouts (year/month, year/event, year + old folder name, year, person,
     place), `plan` writes `plans/reorganize-<run>.json` (preview, nothing moves), `Reorganizer` job applies it
     (undo line in `plans/undo-reorganize-<run>.jsonl` before each move, `lineage.record`, sidecars along, never
     over another file) or undoes it; `meta.reorganize` keeps the options so new photos are counted on the Manage card; folders never touched, at any depth: `never_moves` (nothing out, nothing in; saved on the tick by `set_never`); options `months` (name/number/legacy), `decades`, `undated`, `videos` (together merges split photo/video folders)
@@ -135,7 +135,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `aimark.py` the "Edited with AI" corner label and EXIF note for AI-changed pictures
   * `foldernames.py` (a doubt or a range in one, "1970-1980 Farm", stays as written: `metadata.vague_date`, shown by the viewer as `date_said`) old folder names ("Fargo trip") stay on photos as tags (closest folder Events, outer ones Keywords, source `file`) when they're first sorted or come
     from another drive; `also_in` keeps the folder a photo that was here already had there (`file_changes` reason `also in`); `catch_up` once for older sorting
-  * `phones.py` Import photos (was Import from phone). Another drive: `DriveSource`, folders ticked in the tree (`folderTree` in app.js, `/api/folders?path=`,
+  * `phones.py` Import (was Import from phone, then Import photos). Another drive: `DriveSource`, folders ticked in the tree (`folderTree` in app.js, `/api/folders?path=`,
     `/api/phones/pick`), kept as they were under `From other drives/<drive>/` until they're sorted. A phone: one way in for every phone, the LocalSend app (`localsend.py`) over the home Wi-Fi; no cable
     and no shortcut (the family asked for both to go). A camera or memory card with a drive letter (`FolderSource`, DCIM) is
     offered in one line only while it is plugged in.
@@ -157,7 +157,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `NET` looks up the network's name for the page in the background, `net_state` says when this computer left the network its code was made for
   * `filing.py` what happens right after an import, by itself (the family asked for no button and no optional step): the photos
     wait in the table `to_sort`, `server._settle` scans their folders (`fix_dates` gives undated pictures the phone's date,
-    `date_source='phone'`), sorts them with the options of the last Sort into folders (`sort_plan`, a `Reorganizer` run that can be
+    `date_source='phone'`), sorts them with the options of the last sort in Folders (`sort_plan`, a `Reorganizer` run that can be
     undone) and starts the checks (`server.AfterPhotos`); an interrupted import finishes when the drive opens (`_finish_imports`). A date fixed by hand moves the
     file the same way (`follow_dates`, `server._dates_changed`, only in sorted folders); `names_again` rereads dates in names once
   * `localsend.py` receives from the free LocalSend app (its protocol v2: announce, register, prepare-upload, upload, cancel)
@@ -173,7 +173,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     others still arrive; the scan takes them (`take`) if the file is still the same. Nothing goes into the catalog from there; videos are left to the scan
   * `importclock.py` where the time of a LocalSend batch goes: every moment is given to what the import was waiting for (phone, Wi-Fi, a step at the drive),
     never thread time added up. `begin`/`step`/`end` do nothing outside an import. The last 10 in `import-times.json` (app data folder, counts and seconds
-    only), on the finish screen (`phTimes`) and in Report a problem
+    only), on the finish screen (`phTimes`) and in Report problem
   * `originals.py` for the browser fallback: did the iPhone send originals or the picker's smaller copies? Judged from the file (JPG/H.264 signed by an
     iPhone that saves HEIC/HEVC); the phone page asks (`looks` route) before sending and holds the batch (phase `held`), always with
     "Send these anyway" (Most Compatible cameras save JPG). Never put `image/heic` in the iPhone `accept` list (Safari converts JPGs)
@@ -182,7 +182,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     when/ages/place, the Surprise me page's options, and A day from the past; read-only apart from the page's favorite heart
   * `growing.py` Growing up: one person's pictures with a sure date, a row for every age (from the birth date) and then-and-now
     pairs, best shots first; read-only; `web/growing.js` the page (`openGrowing`), its row on the search home (`growingHome`)
-  * `blur.py` sharpness score from each preview, Manage › Blurry photos and filter; "it's fine" marks (`photos.blur_ok`)
+  * `blur.py` sharpness score from each preview, Manage › Blurry and filter; "it's fine" marks (`photos.blur_ok`)
   * `jobs.py` pause / resume / stop, processor limit and time left for every long job; `jobs.run` runs programs
     (whisper, ffmpeg) under a Windows job object CPU cap and suspends them on pause; `jobs.prefetch` reads a few
     items ahead (never `pool.map`, which reads everything at once); memory limit and whole-app CPU cap
@@ -208,7 +208,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     the brand kit (icon, favicon, lockups, one-colour mark, share card) is `brand/` at the repo root, copied into the website by `website/tools/make_og.py`
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage tools `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),
     `people.js` the People page (face sorter, faces in the viewer, People details and map), `photoedit.js` editing tags, place, event and stories in the viewer and in quick look (`photoEditPanel`),
-    `suggest.js` search suggestions, `organize.js` Sort into folders page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import from phone page, `vault.js` Hidden photos page and the hide/unlock dialogs, `home.js` On this day, `lucky.js` Surprise me (full-screen random photo, shuffle play) and A day from the past, `aitags.js` Manage › AI tags, `keys.js` shortcuts, `help.js` Help and Email us (address: `diag.SUPPORT_EMAIL`), `gallery.js` tile size, `videos.js` Videos tab
+    `suggest.js` search suggestions, `organize.js` Folders page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import page, `vault.js` Hidden photos page and the hide/unlock dialogs, `home.js` On this day, `lucky.js` Surprise me (full-screen random photo, shuffle play) and A day from the past, `aitags.js` Manage › AI tags, `keys.js` shortcuts, `help.js` Help and Email us (address: `diag.SUPPORT_EMAIL`), `gallery.js` tile size, `videos.js` Videos tab
 * `tools/third_party_notices.py` THIRD-PARTY-NOTICES.txt at build time (docs/open-source.md), shown by Manage › Open-source parts;
   a new bundled part that isn't a Python package needs an entry in `parts()` and its licence in `tools/licences/`.
 * `docs/claude-tags-format.md` the tag file contract for any AI agent (and the built-in AI tags); `docs/ai-tags.md` the three ways.
@@ -223,8 +223,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   `photos.date_source = 'user'`) must never be overwritten by a scan or by Claude.
 * File moves/renames are never done by the app directly: write a plan to `_PhotoLibrary/plans/`
   and apply it with a script that asks first and writes an undo file.
-  The exceptions (asked for by the family): Import photos (`phones.py`: only adds new files under the chosen
-  folder, never overwrites or deletes anything, never touches the phone or the other drive), Manage › Sort into folders (`reorganize.py`: the plan file is the
+  The exceptions (asked for by the family): Import (`phones.py`: only adds new files under the chosen
+  folder, never overwrites or deletes anything, never touches the phone or the other drive), Manage › Folders (`reorganize.py`: the plan file is the
   preview, the family confirms, an undo file is written as it goes and each run can be undone; it always covers
   every photo, so a new style leaves no old folders behind), the same sorting without a preview for photos just imported and photos whose date was fixed (`filing.py`), archiving from the app (moves into `_PhotoLibrary/Archive` and
   back, after a confirmation, with `lineage.record` first) and deleting from the app. Only photos the family picked are
@@ -241,7 +241,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   wiped only after its sealed copy reads back the same. Never store the passcode, the recovery code or the key on disk.
   `photos.priority` (1 favorite, 0 normal, -1 low) only orders searches (`search.ranked`); it never hides anything.
 * Fixed dates are saved in the catalog (`date_source = 'user'`) and queued in `date_fixes`. They reach the files
-  only through Library › Write fixed dates (`datefix.py`): preview, confirmation, backups in `_PhotoLibrary/backups/`,
+  only through Manage › Dates (`datefix.py`): preview, confirmation, backups in `_PhotoLibrary/backups/`,
   undo file in `_PhotoLibrary/plans/`. Duplicates match on `content_key` (the JPEG image data), which those writes,
   renames and moves don't change.
 * Cropping and rotating (`crop.py`) are done by hand in the viewer, never automatically. It replaces the photo file only after the

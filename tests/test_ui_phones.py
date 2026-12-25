@@ -74,14 +74,14 @@ def test_import_from_a_card_sorts_them_and_shows_their_year(page):
     page.click(".ph-found button")
     page.wait_for_selector(".ph-go", timeout=15000)
     assert "4 new" in page.locator(".ph-summary").inner_text()
-    assert "5 photos and videos checked, 4 new" in page.locator(".ph-summary").inner_text()
+    assert "5 photos checked, 4 new" in page.locator(".ph-summary").inner_text()
     assert page.locator(".ph-tile img").count() >= 2
     page.click(".ph-where-box summary")
     page.fill(".ph-name", "Sam's camera")
     assert "Sam's camera" in page.locator(".ph-where").inner_text()
     page.click(".ph-go")
     page.wait_for_selector(".ph-done", timeout=30000)
-    assert "4 photos and videos saved to your drive" in page.locator(".ph-done-title").inner_text()
+    assert "4 photos saved to your drive" in page.locator(".ph-done-title").inner_text()
     assert os.path.exists(os.path.join(page.drive, "Photos", "2024", "July", "IMG_0001.JPG"))
     assert not os.path.exists(os.path.join(page.drive, "From phones", "Sam's camera"))
     page.click(".ph-year:has-text('2024')")
@@ -162,7 +162,7 @@ def test_header_button_and_wifi_import(page, tmp_path):
     assert "iPhone is here!" in page.locator(".ph-wifi-status").inner_text()
     page.click(".ph-finish")
     page.wait_for_selector(".ph-done")
-    assert "1 photo or video saved to your drive" in page.locator(".ph-done-title").inner_text()
+    assert "1 photo saved to your drive" in page.locator(".ph-done-title").inner_text()
     assert not rx.on
     # sorted by itself into its year, and not left behind in From phones as well
     page.wait_for_selector(".ph-year:has-text('2025')", timeout=20000)
@@ -298,7 +298,7 @@ def test_wifi_import_goes_on_when_you_leave_the_page(page, tmp_path):
     page.click("#tabs button[data-tab=photos]")
     say(phase="done", sent=2, bytes_sent=1000)
     page.wait_for_selector("#toast.on :text('See them')", timeout=20000)
-    assert "2 photos and videos saved to your drive" in page.locator("#toast").inner_text()
+    assert "2 photos saved to your drive" in page.locator("#toast").inner_text()
     page.click("#toast .toast-act")
     page.wait_for_function("() => document.querySelectorAll('.cell').length === 2", timeout=10000)
     page.wait_for_function("() => !document.querySelector('#workbar.on')", timeout=10000)
@@ -342,13 +342,13 @@ def test_phone_page_sends_many_with_progress_on_both_sides(page, tmp_path):
     assert "choosing photos" in page.locator(".ph-phone").inner_text()
     chooser.value.set_files(files)
     phone.wait_for_selector("#alldone:not(.hide)", timeout=60000)
-    assert phone.locator("#fin-title").inner_text() == "40 photos and videos saved to the drive"
+    assert phone.locator("#fin-title").inner_text() == "40 photos saved to the drive"
     assert max(seen_parallel) >= 2  # more than one file on its way at once
     # the computer's side reaches the phone, and the photos reach the library while the import is still open
     phone.wait_for_function("() => /In the photo library/.test(document.getElementById('fin-line').textContent)", timeout=30000)
     # the computer's page turns into the finish screen by itself
     page.wait_for_selector(".ph-finale", timeout=10000)
-    assert page.locator(".ph-done-title").inner_text() == "40 photos and videos saved to your drive"
+    assert page.locator(".ph-done-title").inner_text() == "40 photos saved to your drive"
     assert rx.on and rx.in_library == 40
     # nothing else on the phone: no list of 40 "Sent" rows, no bar, just the two next steps
     for gone in ("#list", "#progress", "#pick", "h1", "#retry", "#tips-again"):
@@ -359,7 +359,7 @@ def test_phone_page_sends_many_with_progress_on_both_sides(page, tmp_path):
     assert "can remove its copies (about" in phone.locator("#fin-line").inner_text()
     assert not phone.is_visible("#pick") and not phone.is_visible("#progress") and not phone.is_visible("#fin-more")
     page.wait_for_timeout(2000)
-    assert page.locator(".ph-done-title").inner_text() == "40 photos and videos saved to your drive"
+    assert page.locator(".ph-done-title").inner_text() == "40 photos saved to your drive"
     assert not errors, errors
     assert not page.errors, page.errors
     ctx.close()
