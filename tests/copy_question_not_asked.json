@@ -104,6 +104,7 @@
   "/api/open",
   "/api/close",
   "/api/focus",
+  "/api/desktop-icon",
   "/api/settings",
   "/api/drive-folder",
   "/api/documents/open",

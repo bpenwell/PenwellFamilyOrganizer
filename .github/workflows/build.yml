@@ -252,6 +252,31 @@ jobs:
           $n = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8799/api/notices
           if (($n.Content | ConvertFrom-Json).text -notmatch "libheif") { throw "The open-source notices are not in the exe" }
           Stop-Process -Id $p.Id
+      - name: Smoke test the icon on the desktop (made by the app, opens the app)
+        shell: pwsh
+        run: |
+          $env:FAMILYPHOTOS_NO_BROWSER = "1"
+          $env:FAMILYPHOTOS_NO_UPDATE_CHECK = "1"
+          $env:FAMILYPHOTOS_DATA = "$env:RUNNER_TEMP\fp-icon"
+          $p = Start-Process -FilePath "dist/HandDownDrive.exe" -ArgumentList "--port","8796" -PassThru
+          curl.exe -fsS -o NUL --retry 45 --retry-delay 2 --retry-connrefused http://127.0.0.1:8796/api/status
+          if ($LASTEXITCODE) { throw "the app never answered" }
+          $ask = @{ Uri = "http://127.0.0.1:8796/api/desktop-icon"; Headers = @{ "X-Family-Photos" = "1" }; ContentType = "application/json"; Method = "Post" }
+          $r = Invoke-RestMethod @ask -Body '{"do":"add"}'
+          $r | ConvertTo-Json
+          if (-not $r.on_desktop) { throw "the app says there is no icon on the desktop" }
+          $link = Join-Path ([Environment]::GetFolderPath("Desktop")) "Hand-Down Drive.lnk"
+          $target = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
+          Write-Output "The icon opens $target"
+          if ((Get-FileHash $target).Hash -ne (Get-FileHash "dist/HandDownDrive.exe").Hash) { throw "the icon doesn't open this app" }
+          taskkill /PID $p.Id /T /F
+          Start-Sleep -Seconds 3
+          Start-Process -FilePath $link
+          curl.exe -fsS -o NUL --retry 45 --retry-delay 2 --retry-connrefused http://127.0.0.1:8765/api/status
+          if ($LASTEXITCODE) { throw "the icon didn't open the app" }
+          $running = Get-Process HandDownDrive | Where-Object { $_.Path -eq $target }
+          if (-not $running) { throw "another copy answered" }
+          $running | Stop-Process -Force
       - name: Smoke test the desktop window (no console, WebView2)
         shell: pwsh
         run: |
