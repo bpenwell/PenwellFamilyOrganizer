@@ -194,7 +194,7 @@ def test_the_thank_you_page_says_two_drives_before_deleting(shop):
 
 def test_an_ad_opens_the_page_with_its_own_words(shop):
     app, page, url = shop
-    plain = "Your phone is full. Keep your photos on a drive you own."
+    plain = "Your phone is full. Keep your photos on a hard drive you own."
     for ref, head, tapes_line in (("", plain, True), ("ad-full", plain, True), ("ad-tapesx", plain, True),
                                   ("ad-tapes-2", "You paid to digitize them. Now watch them.", False),
                                   ("ad-bill", "Your photos shouldn't come with a monthly bill.", True),
