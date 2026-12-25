@@ -804,11 +804,11 @@ class FaceJob:
                 m = match_all(lib)
                 self.state = "grouping"
                 g = cluster_all(lib, self._cancel)
-                self.state = "done"
                 lib.meta_set(EDITS_KEY, 0)
                 self.result = {"new_auto": m["new_auto"], "new_suggested": m["new_suggested"], "dropped": m["dropped"],
                                "auto": m["auto"], "groups_before": groups_before, "groups": g}
                 self.message = rematch_message(m, groups_before, g)
+                self.state = "done"  # last: a page that sees it stops asking, so the result has to be there
                 return
             if self.engine_factory is Engine and not all(find_model(k) for k in MODELS):
                 self.state = "downloading"
@@ -887,14 +887,14 @@ class FaceJob:
             m = match_all(lib)
             self.state = "grouping"
             g = cluster_all(lib, self._cancel)
-            self.state = "done"
             lib.meta_set(EDITS_KEY, 0)
             self.message = (f"Checked {diag.n_of(self.done, 'photo')} and found {diag.n_of(self.faces, 'new face')}. "
                             f"{diag.n_of(m['auto'], 'face')} matched to people you've named, {diag.n_of(g, 'group')} to name.")
+            self.state = "done"  # after its message, see above
         except Exception as e:
-            self.state = "error"
             self.error_id = diag.record("Face finding", e)
             self.message = f"Stopped. {diag.plain(e)}"
+            self.state = "error"
         finally:
             if self.state == "done" and not self.refresh_only:
                 _set_wanted(self.lib.db_path, "done")

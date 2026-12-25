@@ -488,3 +488,22 @@ def test_faces_are_checked_again_after_names_from_another_drive(server, env, mon
     Merger.done.set()
     _wait_for(lambda: len(started) == n + 1)
     srv_mod.STATE.merging = None
+
+
+@pytest.mark.parametrize("refresh_only", [True, False])
+def test_done_is_only_said_once_the_result_is_there(lib, monkeypatch, refresh_only):
+    """The page stops asking at "done": said before the result was written, the page never showed it."""
+    run_faces(lib)
+    seen = []
+    job = FaceJob(Library(lib.drive_root, lib.lib_dir), engine_factory=FakeEngine, refresh_only=refresh_only)
+    real = Library.meta_set
+
+    def slow_save(self, key, value):  # what the page would get while the drive is still saving
+        if key == faces.EDITS_KEY:
+            seen.append(job.status())
+        return real(self, key, value)
+    monkeypatch.setattr(Library, "meta_set", slow_save)
+    job.start()
+    job._thread.join(60)
+    assert seen and all(s["state"] in FaceJob.ACTIVE or s["message"] for s in seen)
+    assert job.state == "done" and job.message
