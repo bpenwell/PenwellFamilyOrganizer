@@ -2,6 +2,10 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.47.1 — 2026-12-25
+
+What's new is now short and says what changed for you, in everyday words.
+
 ## 2.47.0 — 2026-12-25
 
 Reading a big drive for the first time should be faster on drives with a spinning disk, which most big backup drives have.
