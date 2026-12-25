@@ -21,6 +21,7 @@ import re
 import sqlite3
 import sys
 import threading
+import time
 import unicodedata
 import uuid
 from datetime import datetime
@@ -167,6 +168,57 @@ def mapped_reads(path: str) -> int:
         return 0
 
 
+LOOKS = (0.1, 0.4, 1.0)  # seconds to wait before each new look at a catalog that was read as damaged
+
+
+def look_again(open_it, db_path: str):
+    """`open_it()`, asked again before one bad answer makes the catalog a damaged one.
+
+    On Windows a connection that was just opened once answered "file is not a database", in a test that had read the same
+    file a moment before. The cause was never found (thousands of tries didn't bring it back). Believed at once, such an
+    answer stops the job that asked and offers the family to start their library over. A file that is really damaged reads
+    the same every time, so a new connection looks again first. When that works, what the file looked like both times
+    goes into Report a problem: it says whether the file or only the reading was wrong."""
+    from .snapshots import is_damage
+
+    first, saw = None, ""
+    for wait in (*LOOKS, None):
+        try:
+            got = open_it()
+        except sqlite3.DatabaseError as e:
+            if not is_damage(e):
+                raise
+            if first is None:
+                first, saw = e, _file_facts(db_path)
+            if wait is None:
+                raise first
+            time.sleep(wait)
+            continue
+        if first is not None:
+            diag.record("Opening the library's file", first,
+                        message=f"{first}, but it opened when tried again. Then: {saw}. Now: {_file_facts(db_path)}")
+        return got
+
+
+def _file_facts(db_path: str) -> str:
+    """Sizes, and whether the file starts the way a catalog does (nothing of what's in it)."""
+    out = []
+    for suffix in ("", "-wal", "-shm"):
+        try:
+            out.append(f"{suffix or 'file'} {os.path.getsize(db_path + suffix)}")
+        except OSError:
+            out.append(f"{suffix or 'file'} none")
+    if sys.platform != "win32":  # elsewhere, closing a file here lets go of the locks SQLite holds on it in this process
+        return ", ".join(out)
+    try:
+        with open(db_path, "rb") as f:
+            head = f.read(100)
+        out.append("start " + ("right" if head.startswith(b"SQLite format 3\0") else "empty" if not head.strip(b"\0") else "wrong"))
+    except OSError as e:
+        out.append(f"start unreadable ({e.errno})")
+    return ", ".join(out)
+
+
 _schema_lock = threading.Lock()
 _indexed: set[str] = set()  # catalogs whose indexes were checked by this process
 
@@ -232,10 +284,9 @@ class Library:
         lib.conn()  # creates the schema
         return lib
 
-    def conn(self) -> sqlite3.Connection:
-        c = getattr(self._local, "conn", None)
-        if c is None:
-            c = sqlite3.connect(self.db_path, timeout=30, factory=diag.Conn)
+    def _open(self) -> sqlite3.Connection:
+        c = sqlite3.connect(self.db_path, timeout=30, factory=diag.Conn)
+        try:
             diag.watch(c)  # notes who is saving, so a "database is locked" can say what held the catalog
             c.row_factory = sqlite3.Row
             c.create_function("has_phrase", 2, has_phrase, deterministic=True)
@@ -245,6 +296,15 @@ class Library:
             c.execute(f"PRAGMA mmap_size = {mapped_reads(self.db_path)}")
             c.execute("PRAGMA temp_store = MEMORY")
             c.execute("PRAGMA secure_delete = ON")  # text that is replaced or deleted is zeroed: a hidden photo leaves no old path
+            return c
+        except BaseException:
+            c.close()  # not left to the garbage collector: Windows keeps the file in use until then
+            raise
+
+    def conn(self) -> sqlite3.Connection:
+        c = getattr(self._local, "conn", None)
+        if c is None:
+            c = look_again(self._open, self.db_path)
             try:
                 # in WAL mode, NORMAL skips a disk flush on every commit and still can't corrupt the catalog
                 # (a power cut can lose only the last moments). It lets background jobs commit after every

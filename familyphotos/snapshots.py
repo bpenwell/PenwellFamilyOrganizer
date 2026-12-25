@@ -34,7 +34,7 @@ import time
 import uuid
 
 from . import diag, jobs, paths
-from .catalog import Library, now
+from .catalog import Library, look_again, now
 
 DIR = "snapshots"
 STATE = "state.json"  # on the drive: the mark, and what the catalog looked like when the newest copy was made
@@ -402,6 +402,15 @@ def probe(lib_dir: str) -> sqlite3.Connection | None:
         if _in(drive_dir(lib_dir)):  # gone, though there was one: opening would quietly start an empty library
             raise sqlite3.DatabaseError("database disk image is malformed: the file is missing or empty")
         return None
+    try:
+        return look_again(lambda: _first_reads(db), db)
+    except sqlite3.DatabaseError as e:
+        if is_damage(e):
+            SUSPECT.add(lib_dir)
+        raise
+
+
+def _first_reads(db: str) -> sqlite3.Connection:
     c = sqlite3.connect(db, timeout=30)
     try:
         c.execute("PRAGMA query_only = ON")
@@ -413,10 +422,8 @@ def probe(lib_dir: str) -> sqlite3.Connection | None:
         if "photos" in have:
             c.execute("SELECT COUNT(*) FROM photos").fetchone()
         return c
-    except BaseException as e:
+    except BaseException:
         c.close()
-        if isinstance(e, sqlite3.DatabaseError) and is_damage(e):
-            SUSPECT.add(lib_dir)
         raise
 
 

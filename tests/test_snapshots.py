@@ -280,6 +280,38 @@ def test_use_a_copy(lib, web, how, monkeypatch):  # noqa: F811
     assert len(_on_drive(lib)) == 1  # the copy stays
 
 
+def _misread(monkeypatch, tmp_path, db, times):
+    """The next `times` connections to the library's file read something else, as Windows did once."""
+    wrong, real, left = str(tmp_path / "wrong.sqlite"), sqlite3.connect, [times]
+    with open(wrong, "wb") as f:
+        f.write(b"\x99" * 60_000)
+
+    def connect(path, *a, **k):
+        if path == db and left[0]:
+            left[0] -= 1
+            path = wrong
+        return real(path, *a, **k)
+
+    monkeypatch.setattr(sqlite3, "connect", connect)
+    return left
+
+
+def test_one_wrong_read_does_not_stop_a_hide_or_call_the_library_damaged(lib, web, monkeypatch, tmp_path):  # noqa: F811
+    srv_mod, url = web
+    vid = drives.list_drives()[0]["volume_id"]
+    left = _misread(monkeypatch, tmp_path, lib.db_path, 1)
+    st, r = _post(url, "/api/open", {"volume_id": vid})
+    assert st == 200 and r["opened"] and not left[0]
+    pid = lib.conn().execute("SELECT id FROM photos WHERE path='Pictures/2005 Lake Trip/DSC0002.jpg'").fetchone()[0]
+    key = vault.set_up(lib, "correct horse")[0]
+    job = vault.VaultJob(lib, key, [pid], "hide")
+    left = _misread(monkeypatch, tmp_path, lib.db_path, 2)
+    job._run()
+    assert job.result["done"] == 1 and not job.result["errors"] and not left[0]
+    assert lib.lib_dir not in snapshots.SUSPECT
+    assert "opened when tried again" in diag.errors()[-1]["message"]  # kept for Report a problem
+
+
 def test_the_copy_on_this_computer_is_enough(lib, web):  # noqa: F811
     _, url = web
     lib.set_person("Robin", None, "")
