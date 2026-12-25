@@ -189,7 +189,8 @@ def test_help_and_report_a_problem(web, tmp_path, monkeypatch):
     pg.click(".help-dialog .actions button")
     pg.click(".drive button:text-is('Open')")
     pg.wait_for_selector(".hero-box")
-    pg.click("header.top button.icon")
+    pg.evaluate("document.activeElement.blur()")  # not into the search box
+    pg.keyboard.press("?")
     pg.click(".keys-help .open-help")
     pg.wait_for_selector(".help-dialog")
     assert not pg.locator(".keys-help").count()

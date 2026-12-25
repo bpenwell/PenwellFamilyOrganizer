@@ -88,7 +88,6 @@ header.top .search input::placeholder { color: var(--wood-muted); }
 header.top .search input:focus { background: var(--print); color: #2a1c12; border-color: var(--accent); }
 header.top button { background: transparent; color: var(--wood-ink); border-color: color-mix(in srgb, var(--wood-ink) 25%, transparent); }
 header.top button:hover { color: #fff; border-color: var(--accent); }
-header.top button.icon { width: 32px; height: 32px; font-weight: 700; font-family: var(--serif); }
 nav.tabs { gap: 4px; padding: 3px; background: rgba(0,0,0,.28); border-radius: 7px; box-shadow: inset 0 1px 3px rgba(0,0,0,.4); }
 nav.tabs button { border: none; color: var(--wood-muted); font-family: var(--serif); font-size: 15px; font-weight: 700; letter-spacing: .02em;
   padding: 5px 16px; border-radius: 5px; display: inline-flex; align-items: center; gap: 7px; }
@@ -210,18 +209,12 @@ button.tool-card.waiting:hover { box-shadow: 5px 5px 0 var(--accent); }
 .viewer .stage img.sized.turned { width: min(100vh - 32px, var(--w) * 2); height: min(100vw - 412px, var(--h) * 2); }
 .viewer.info-off .stage img.sized.turned { height: min(100vw - 32px, var(--h) * 2); }
 @media (max-width: 800px) { .viewer .stage img.sized.turned { height: min(100vw - 32px, var(--h) * 2); } }
-/* details panel hidden (ⓘ or the I key): the photo gets the whole screen */
+/* details panel hidden (the I key): the photo gets the whole screen */
 .viewer.info-off { grid-template-columns: 1fr; }
 .viewer.info-off .info { display: none; }
-.viewer .vinfo-toggle { position: absolute; top: 12px; right: 12px; z-index: 3; width: 38px; height: 38px; padding: 0; border-radius: 50%;
-  font-size: 19px; line-height: 1; background: rgba(28,18,10,.55); border: 1px solid rgba(246,233,210,.35); color: #f6e9d2; opacity: .85; }
-.viewer .vinfo-toggle:hover { opacity: 1; background: var(--accent); border-color: var(--accent); color: #fff7ea; }
-.viewer:not(.info-off) .vinfo-toggle { background: rgba(228,123,68,.35); }
 .viewer.info-off .close.m-only { display: block; width: 38px; height: 38px; padding: 0; border-radius: 50%; background: rgba(246,233,210,.1);
   border: 1px solid rgba(246,233,210,.2); color: #f6e9d2; }
 .viewer.info-off .close.m-only:hover { background: var(--accent); border-color: var(--accent); }
-.viewer.info-off .vinfo-toggle { right: 58px; }
-@media (max-width: 800px) { .viewer .vinfo-toggle { display: none; } }
 .viewer .nav { width: 46px; height: 46px; border-radius: 50%; font-size: 26px; line-height: 1; background: rgba(28,18,10,.55); border: 1px solid rgba(246,233,210,.35);
   color: #f6e9d2; opacity: .85; }  /* dark, so the arrows show on a white page or a bright photo too */
 .viewer .nav:hover { opacity: 1; background: var(--accent); border-color: var(--accent); color: #fff7ea; }

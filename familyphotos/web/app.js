@@ -1367,8 +1367,7 @@ function showLibrary() {
       typeof window.freeBadge === 'function' ? window.freeBadge() : null,
       typeof window.luckyButton === 'function' ? window.luckyButton() : null,
       h('button', { class: 'phones-btn', 'data-phones': '1', title: 'Bring in photos, names and tags from a phone or another drive', 'aria-label': 'Import', onclick: () => window.openImport() }, '📱 Import'),
-      themeSwitch(),
-      h('button', { class: 'icon', title: 'Help and keyboard shortcuts (?)', 'aria-label': 'Help and keyboard shortcuts', onclick: () => typeof shortcutsHelp === 'function' && shortcutsHelp() }, '?')),
+      themeSwitch()),
     h('div', { id: 'arriving', role: 'status', hidden: true }),
     h('div', { id: 'view' }));
   applyTheme();
@@ -2106,13 +2105,11 @@ document.addEventListener('keydown', (e) => {
   }
   if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && $('.viewer')._turn) { e.preventDefault(); $('.viewer')._turn(e.shiftKey ? -1 : 1); }
 });
-// the details panel beside the photo: hidden, the photo gets the whole screen (remembered on this computer)
+// The I key hides the details beside the photo, until the photo is closed. Never remembered: no button brings them back.
 function toggleViewerInfo() {
   const v = $('.viewer');
   if (!v) return;
-  const on = v.classList.contains('info-off');
-  PREF.set('vinfo', on);
-  v.classList.toggle('info-off', !on);
+  v.classList.toggle('info-off');
 }
 // Back in the gallery after moving through photos: land on the last one looked at, not the one first opened
 function viewerLand() {
@@ -2263,8 +2260,7 @@ async function renderViewer(quick) {
     v._count = h('div', { class: 'vcount', 'aria-live': 'polite' });
     v._stage = h('div', { class: 'stage' });
     v._main = h('div', { class: 'vmain' }, v._stage, v._prev, v._next, v._count,
-      h('button', { class: 'close m-only', onclick: closeViewer, 'aria-label': 'Close' }, '✕'),
-      h('button', { class: 'vinfo-toggle', onclick: toggleViewerInfo, 'aria-label': 'Show or hide the details', title: 'Show or hide the details (key I). Hidden, the photo gets the whole screen.' }, 'ⓘ'));
+      h('button', { class: 'close m-only', onclick: closeViewer, 'aria-label': 'Close' }, '✕'));
     v._info = h('div', { class: 'info' });
     put(v, v._main, v._info);
   }
@@ -2331,7 +2327,6 @@ async function renderViewer(quick) {
   v._stage.replaceWith(stage); v._stage = stage;
   if (it.kind === 'video') videoSlider(stage, media);
   v._info.replaceWith(info); v._info = info;
-  v.classList.toggle('info-off', !PREF.get('vinfo', true));
   if (it.kind === 'photo') addZoom(stage, media);
   addSwipe(stage);
   if (quick === true) {  // flicking through: the preview now, the rest once they stop on one
@@ -3313,6 +3308,8 @@ const TOOLS = [
   ['more', 'library', 'ℹ', 'Library details', 'How many photos you have, how much room they take, and when the app last looked for new ones.', () => fmtBytes(S.lib.stats.bytes), plain(libraryPanel)],
   ['more', 'carry', '⛁', 'App on this drive', 'Put Hand-Down Drive on the drive, so it opens on any Windows computer.',
     () => '', plain(carryPanel)],
+  ['more', 'help', '?', 'Help', 'Short answers to common questions, keyboard shortcuts, and how to reach us.', () => '', panelOf('helpPanel'),
+    () => typeof window.helpPanel === 'function'],
   ['more', 'desktop', '▣', 'App on your desktop', 'Open Hand-Down Drive from an icon on this computer\'s desktop.',
     () => '', plain(desktopPanel)],
   ['more', 'updates', '↑', 'App updates', 'Get the newest version, and see what has changed.',
