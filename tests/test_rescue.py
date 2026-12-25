@@ -178,6 +178,7 @@ def test_a_library_that_was_already_started_over_gets_the_old_one_back(lib, web,
     job = scanner.ScanJob(Library(d["root"], lib.lib_dir), ["Pictures"])
     job.start()
     job._thread.join(60)
+    job.lib.close()  # what making the job opened in this thread; the app does that in a thread that ends
     some = len(_paths(lib))
     fresh.close()
     reads.clear()
