@@ -2,6 +2,20 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.46.0 — 2026-12-25
+
+You can now pick any folder, however deep, that sorting never touches. Under Manage, Sort into folders, open "Folders that are never touched" and tick it: nothing is taken out of it or sorted into it. Original folders can also put a list on your drive that opens in any web browser. It shows your folders as they were before sorting, on a computer without the app too.
+
+- A tick is saved right away, and photos you import later follow it.
+- Open a never-touched folder and untick one inside it to let that one be sorted.
+- The list is written again after every sort. A photo you hide is taken out of it.
+- A copy you hand down doesn't get the list.
+
+While photos are being deleted or archived, the app no longer compares all your photos again in the background. This could still happen when one of its own checks started at the same moment.
+
+- Photos sent from a phone right after you opened your drive now show up on the screen at the end of the import. Before, it could say that none were added, although they were saved.
+- A new memory limit counts right away.
+
 ## 2.45.0 — 2026-12-25
 
 You no longer have to wait until a whole drive has been read. Once the first couple of hundred photos are in, press Start looking around: you can browse, search and open them while the rest keep coming in. A line at the top says how far the app is, so a photo that isn't there yet isn't taken for lost.
