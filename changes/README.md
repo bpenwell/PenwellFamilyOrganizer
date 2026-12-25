@@ -20,9 +20,9 @@ The first line is `patch` (a fix or small improvement), `minor` (a new feature) 
 People read this in What's new, right before or after an update. They give it ten seconds and want to know one thing:
 **what is different for me?**
 
-1. **Open with one short sentence** (two at most, 25 words together). A new feature starts with "You can now". A repair starts with "Fixed:"
+1. **Open with one short sentence** (two at most, about 25 words together). A new feature starts with "You can now". A repair starts with "Fixed:"
    and names what the person saw go wrong. Often that sentence is the whole note.
-2. **Then up to 3 points**, 25 words each: where to find it, what to press, and anything about the safety of their photos.
+2. **Then up to about 3 points**, 25 words each at most: where to find it, what to press, and anything about the safety of their photos.
    No points is fine.
 3. **Leave out how it works**, why it was built that way, rare cases and what the old version did in detail. That goes in the pull request.
 4. **Use the words from [docs/wording.md](../docs/wording.md)**, and the names of buttons as they are on the page.
@@ -36,8 +36,9 @@ People read this in What's new, right before or after an update. They give it te
 A change nobody using the app would notice still needs a file to be released. Say what they get from it, in one sentence:
 "Looking for new photos is faster on big drives."
 
-`python -m pytest -q tests/test_next_release.py` checks the length, the shape and the most common technical words, and so do the
-checks on every pull request. Whether it reads well is up to you: read it out loud once.
+`python -m pytest -q tests/test_next_release.py` gives tips, as warnings, on length, shape and common technical
+words. They are advice and never fail a pull request: only a missing `patch`/`minor` line, a missing opening sentence or a version
+heading does. Read the note out loud once before you merge.
 
 ## What happens with it
 

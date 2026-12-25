@@ -240,7 +240,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   and always carries `aimark.stamp` (visible "Edited with AI" label, bottom right) and `aimark.mark_exif`.
 * Never edit `__version__` or CHANGELOG.md in a pull request, and leave version numbers out of its title. A change to
   the app adds one new file, `changes/<name>.md`: `patch` or `minor` on the first line, then one short sentence on what
-  the person using the app can do now or what was fixed, then up to 3 short `-` points (`changes/README.md` has the style; a test refuses long notes). The build on main turns the waiting files into
+  the person using the app can do now or what was fixed, then up to 3 short `-` points (`changes/README.md` has the style; the tests give tips as warnings). The build on main turns the waiting files into
   the next version (`tools/next_release.py`); they become the GitHub release text and the app's What's new.
 * Any code that rewrites, renames or moves a family file must call `lineage.record(lib, photo_id, reason, new_path)`
   first, so each photo can be linked back to its untouched original on the master drive.

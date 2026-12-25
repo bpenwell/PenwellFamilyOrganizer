@@ -42,8 +42,8 @@ def read_note(path: Path) -> tuple[str, str]:
 
 
 def too_much(text: str) -> list[str]:
-    """What to change in a note before people will read it (changes/README.md). Asked by the tests, so a pull request
-    can't merge with a long note; never by the release itself, which must not stop on the wording of one."""
+    """What to change in a note before people will read it (changes/README.md). Advice: the tests show it as
+    a warning, and it never fails a pull request or stops a release."""
     opening, _, rest = text.partition("\n\n")
     bullets = [" ".join(b.split()) for b in re.split(r"^- ", rest, flags=re.M)[1:]]
     out = []

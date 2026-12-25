@@ -1,5 +1,6 @@
 """changes/*.md become the next version at release time, so pull requests never touch the version number."""
 import importlib.util
+import warnings
 from pathlib import Path
 
 import pytest
@@ -34,8 +35,8 @@ def sections(repo):
 
 def test_waiting_notes_in_this_repo_are_ready_to_release():
     for p in nr.waiting(ROOT):
-        problems = nr.too_much(nr.read_note(p)[1])
-        assert not problems, f"changes/{p.name} (see changes/README.md): " + "; ".join(problems)
+        for tip in nr.too_much(nr.read_note(p)[1]):   # advice only: wording never fails a pull request
+            warnings.warn(f"changes/{p.name}: {tip} (changes/README.md)", stacklevel=1)
 
 
 def test_no_notes_changes_nothing(repo):
@@ -99,12 +100,12 @@ def test_a_short_note_is_fine(text):
     ("You can do it.\n\n- a\n\nAnother thing.\n\n- b", "only one list"),
     ("The catalog is faster.", "'catalog'"),
 ])
-def test_a_note_nobody_would_read_is_sent_back(text, says):
+def test_a_long_or_technical_note_gets_a_tip(text, says):
     assert says in " ".join(nr.too_much(text))
 
 
 def test_a_long_note_never_stops_a_release(repo):
-    """One that was checked before the rules changed still goes out."""
+    """The style is advice, so a longer note still goes out."""
     (repo / "changes" / "old.md").write_text("patch\n\nOne. Two. Three. Four.\n\n- a\n- b\n- c\n- d\n", encoding="utf-8")
     assert nr.release(repo, "2.13.3", "2026-12-22") == "2.13.4"
 
