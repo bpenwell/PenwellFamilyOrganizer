@@ -554,7 +554,7 @@ def transcribe_status() -> dict:
 
 
 def speech_offer() -> dict:
-    """The home page and the Videos tab ask whether to mention speech to text. While lengths are still being read they ask again."""
+    """The Videos tab asks whether to mention speech to text. While lengths are still being read it asks again."""
     lib = STATE.require_lib()
     lib_dir = lib.lib_dir
     if STATE.scanning() or speechoffer.measure(lib, alive=lambda: _open_now(lib_dir), busy=STATE.scanning):

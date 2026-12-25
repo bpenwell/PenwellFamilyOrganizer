@@ -1,5 +1,5 @@
 'use strict';
-/* speech.js: offers speech to text once, on the home page and the Videos tab, when the drive has hours of home videos
+/* speech.js: offers speech to text once, on the Videos tab (never on the home page: the family asked for this), when the drive has hours of home videos
    (speechoffer.py). Without a key it only says what a key adds. "Not now" is remembered on this computer for each library,
    and an answer given without a key doesn't count once there is one. Uses app.js's helpers. */
 (function () {

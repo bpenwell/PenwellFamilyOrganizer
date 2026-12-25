@@ -22,10 +22,9 @@
 .vidnote { margin: -4px 0 8px; }
 .vcard:hover { box-shadow: var(--shadow-lift, var(--shadow, none)); }
 .vtitle { font-family: var(--serif, inherit); }
-/* speech to text, offered once (speech.js), here and over the search box on the home page */
+/* speech to text, offered once (speech.js) */
 .speech-offer-box:empty { display: none; }
 .speech-offer { text-align: left; padding: 16px 20px; margin: 0 0 14px; background: var(--panel); color: var(--ink); border: 1px solid var(--line-strong); border-radius: 6px; }
 .speech-offer h2 { margin: 0 0 6px; font-family: var(--serif, inherit); font-size: 21px; }
 .speech-offer p { margin: 0 0 8px; }
 .speech-offer .row { margin-top: 12px; }
-.home-notes .speech-offer { margin: 0; }

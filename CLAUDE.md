@@ -188,7 +188,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     imports tapes the old transcribe.ps1 finished; segments in `transcript_segments`, .srt files in `_PhotoLibrary/transcripts`
   * `playable.py` videos a browser can't open (camcorder, DVD, .avi, .wmv, an old .mov): ffmpeg makes them playable while they play (`/media/<id>/play?t=`), nothing is
     written; the page starts a new stream for another place and shows its own slider (`playVideo`, `videoSlider` in videos.js). `metadata.not_a_video` keeps DVD menus and other `.mod` files out
-  * `speechoffer.py` "Search what people say in your home videos" on the home page and the Videos tab (`web/speech.js`): offered once, when there's an hour or more of
+  * `speechoffer.py` "Search what people say in your home videos" on the Videos tab only (`web/speech.js`; the family asked for it to stay off the home page): offered once, when there's an hour or more of
     videos over 10 minutes and nobody has started speech to text; without a key it only says what a key adds. The biggest files are measured in the background first
   * `videos.py` the Videos tab: videos with length (transcript or MP4 header, kept in `video_info`), tape number, people,
     transcript lines that match the search; the Photos tab sends `novideo=1` (`search.hide_kinds`) to leave videos out while browsing, never for a typed search; new search words take earlier filters off on both tabs (`setWords`, `videoSearch`)

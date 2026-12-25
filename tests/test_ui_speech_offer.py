@@ -15,9 +15,10 @@ def shot(pg, name):
         pg.screenshot(path=os.path.join(folder, name + ".png"))
 
 
-def home(pg, url):
-    pg.goto(url + "#/photos")
+def videos_tab(pg, url):
+    pg.goto(url + "#/videos")
     pg.reload()
+    pg.wait_for_selector(".vcard")
 
 
 def test_not_now_is_remembered(page, app_url, monkeypatch):  # noqa: F811
@@ -27,13 +28,15 @@ def test_not_now_is_remembered(page, app_url, monkeypatch):  # noqa: F811
     monkeypatch.setattr(transcribe.SETUP, "status", lambda: {**real(), "installed": False, "download_mb": 476})
     for i in range(6):
         tape(srv.STATE.lib, f"Tape {i + 1}.avi", 2 * HOUR)
-    home(page, app_url)
-    page.wait_for_selector(".home-notes .speech-offer")
-    words = page.inner_text(".speech-offer")
-    assert "6 long videos, about 12 hours in all" in words and "on this computer" in words and "476 MB" in words and "hours, and you can pause it" in words
-    shot(page, "home-light")
+    page.goto(app_url + "#/photos")
+    page.reload()
+    page.wait_for_selector(".home-tile")
+    page.wait_for_load_state("networkidle")
+    assert page.locator(".speech-offer").count() == 0, "not on the home page"
     page.click("#tabs button[data-tab=videos]")
     page.wait_for_selector(".videos-page .speech-offer")
+    words = page.inner_text(".speech-offer")
+    assert "6 long videos, about 12 hours in all" in words and "on this computer" in words and "476 MB" in words and "hours, and you can pause it" in words
     shot(page, "videos-light")
     page.fill("header.top input[type=search]", "garden party")  # looking for something: it stays out of the way
     page.wait_for_selector("#vchips .chip")
@@ -45,10 +48,6 @@ def test_not_now_is_remembered(page, app_url, monkeypatch):  # noqa: F811
     page.wait_for_selector(".vcard")
     page.wait_for_load_state("networkidle")
     assert page.locator(".speech-offer").count() == 0
-    home(page, app_url)
-    page.wait_for_selector(".hero-input")
-    page.wait_for_load_state("networkidle")
-    assert page.locator(".speech-offer").count() == 0
     assert not page.errors, page.errors
 
 
@@ -57,10 +56,10 @@ def test_the_button_opens_speech_to_text(page, app_url):  # noqa: F811
 
     tape(srv.STATE.lib, "Tape 1.avi", 2 * HOUR)
     page.evaluate("localStorage.setItem('fp.theme', '\"dark\"')")
-    home(page, app_url)
+    videos_tab(page, app_url)
     page.wait_for_selector(".speech-offer")
     assert "downloads" not in page.inner_text(".speech-offer"), "the tool is here already"
-    shot(page, "home-dark")
+    shot(page, "videos-dark")
     page.click(".speech-go")
     page.wait_for_selector("button:text-is('Start')")
     assert srv.STATE.transcribe is None, "nothing starts before they press Start"
@@ -75,18 +74,17 @@ def test_without_a_key_it_says_what_a_key_adds(page, app_url, monkeypatch):  # n
     monkeypatch.setattr(licensing, "unlocked_for", lambda *a, **k: st["unlocked"])
     tape(srv.STATE.lib, "Tape 1.avi", 3 * HOUR)
     page.set_viewport_size({"width": 390, "height": 844})
-    home(page, app_url)
+    videos_tab(page, app_url)
     page.wait_for_selector(".speech-offer")
     assert "With a key" in page.inner_text(".speech-offer") and page.locator(".speech-go").count() == 0
-    shot(page, "home-free-phone")
+    shot(page, "videos-free-phone")
     page.click(".speech-key")
     page.wait_for_selector(".unlock-chip")
     assert "3 hours of home videos to search by what people say" in page.inner_text(".unlock-waiting")
-    home(page, app_url)
-    page.wait_for_selector(".hero-input")
+    videos_tab(page, app_url)
     page.wait_for_load_state("networkidle")
     assert page.locator(".speech-offer").count() == 0, "answered"
     st["unlocked"] = True  # they bought a key: now it's something they can use
-    home(page, app_url)
+    videos_tab(page, app_url)
     page.wait_for_selector(".speech-go")
     assert not page.errors, page.errors
