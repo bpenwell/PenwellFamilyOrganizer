@@ -357,6 +357,38 @@ def test_background_work_pause_and_limit(page):
     assert not page.errors
 
 
+def test_activity_fills_in_after_an_answer_that_failed(page):
+    """One failed answer used to leave the window empty until it was closed."""
+    page.evaluate("clearTimeout(jobsTimer)")
+    asked = []
+
+    def once(route):
+        asked.append(1)
+        route.fulfill(status=500, body="{}") if len(asked) == 1 else route.continue_()
+
+    page.route("**/api/jobs", once)
+    page.evaluate("openJobs()")
+    page.wait_for_selector(".modal .jobs-late")
+    assert "Still trying" in page.inner_text(".modal .jobs-late")
+    page.wait_for_selector(".modal .presets")
+    assert page.locator(".modal .jobs-late, .modal .jobs-loading").count() == 0
+    page.unroute("**/api/jobs")
+
+
+def test_activity_says_what_it_waits_for(page):
+    held = []
+    page.evaluate("clearTimeout(jobsTimer); WORK.job = {key: 'compare', label: 'Looking for duplicates', done: 12, total: 100, eta_seconds: null, state: 'working', count: 1}")
+    page.route("**/api/jobs", lambda route: held.append(route))
+    page.evaluate("openJobs()")
+    page.wait_for_selector(".modal .jobs-loading")
+    said = page.inner_text(".modal .jobs")
+    assert "Checking what's running" in said and "Looking for duplicates · 12%" in said
+    page.wait_for_selector(".modal .jobs-late")
+    page.unroute("**/api/jobs")  # lets the held one go
+    page.wait_for_selector(".modal .presets")
+    assert page.locator(".modal .jobs-late, .modal .jobs-loading").count() == 0
+
+
 def test_activity_explains_the_tasks_it_starts_by_itself(page):
     """The ⓘ beside such a task says what it is for, and stays open while the list is redrawn."""
     import threading

@@ -260,7 +260,7 @@ def set_mem_limit(pct: int) -> int:
     global _mem_limit
     pct = max(10, min(100, int(pct)))
     _mem_limit = pct
-    _mem_cache.clear()
+    _measure_again()
     try:
         s = paths.settings()
         s["mem_limit"] = pct
@@ -272,9 +272,11 @@ def set_mem_limit(pct: int) -> int:
 
 def memory_status() -> dict:
     """How full this computer's memory is and how much the app uses, checked at most once a second."""
+    global _mem_cache
     t = time.monotonic()
-    if _mem_cache and t - _mem_cache.get("_t", 0) < 1.0:
-        return _mem_cache
+    got = _mem_cache  # a reading that was handed out is never changed: another thread may be in the middle of it
+    if got and t - got.get("_t", 0) < 1.0:
+        return got
     out: dict = {"_t": t, "total": 0, "computer_pct": None, "app_bytes": 0, "app_pct": None,
                  "limit": mem_limit(), "tight": False, "note": ""}
     try:
@@ -296,9 +298,14 @@ def memory_status() -> dict:
                                "so tasks are going slower.")
     except Exception:
         pass
-    _mem_cache.clear()
-    _mem_cache.update(out)
-    return _mem_cache
+    _mem_cache = out
+    return out
+
+
+def _measure_again() -> None:
+    """The next look at the memory takes a new reading."""
+    global _mem_cache
+    _mem_cache = {}
 
 
 def memory_percent() -> float | None:
@@ -367,15 +374,15 @@ def cpu_status() -> dict:
     The first look has nothing to compare with, so it gives None. A program that finished between two looks
     takes its time with it; that look counts as 0 rather than going below zero.
     """
-    now = time.monotonic()
-    if _cpu_cache and now - _cpu_cache["_t"] < 1.0:
-        return _cpu_cache
+    global _cpu_cache
+    now, last = time.monotonic(), _cpu_cache
+    if last and now - last["_t"] < 1.0:
+        return last
     used = app_cpu_seconds()
     pct = None
-    if _cpu_cache:
-        wall = now - _cpu_cache["_t"]
-        pct = round(max(0.0, min(100.0, 100.0 * (used - _cpu_cache["_used"]) / wall / CPUS)), 1)
-    _cpu_cache.update({"_t": now, "_used": used, "app_pct": pct, "limit": cpu_limit()})
+    if last:
+        pct = round(max(0.0, min(100.0, 100.0 * (used - last["_used"]) / (now - last["_t"]) / CPUS)), 1)
+    _cpu_cache = {"_t": now, "_used": used, "app_pct": pct, "limit": cpu_limit()}  # a new one: a reading that was handed out never changes
     return _cpu_cache
 
 
@@ -639,7 +646,7 @@ class Job:
         if time.monotonic() - self._eased < MEM_WAIT_EVERY:
             return
         free_memory()
-        _mem_cache.clear()  # measure again after freeing
+        _measure_again()  # after freeing
         # this wait is part of how long the work takes: it counts for the time left
         deadline = time.monotonic() + MEM_WAIT
         while time.monotonic() < deadline and not self.stop.is_set():

@@ -2166,7 +2166,7 @@ class Handler(BaseHTTPRequestHandler):
             m = jobs.memory_status()
             c = jobs.cpu_status()
             return self._json({"limit": jobs.cpu_limit(), "cpus": jobs.CPUS, "jobs": jobs.all_status(),
-                               "whole_app": jobs.whole_app_limited(), "other_copies": diag.other_copies(), "cpu_pct": c["app_pct"],
+                               "whole_app": jobs.whole_app_limited(), "other_copies": diag.other_copies_lately(), "cpu_pct": c["app_pct"],
                                "slowdown": jobs.slowdown_reason(c, m), "history": jobs.usage_history(),
                                "memory": {"limit": jobs.mem_limit(), "total": m["total"], "app_bytes": m["app_bytes"],
                                           "app_pct": m["app_pct"], "computer_pct": m["computer_pct"], "note": m["note"]}})
@@ -2491,7 +2491,9 @@ class Handler(BaseHTTPRequestHandler):
             except portable.CantCopy as e:
                 raise ApiError(409, str(e))
         if path == "/api/other-copies/close":
-            return self._json({"closed": diag.close_other_copies(), "other_copies": diag.other_copies()})
+            closed = diag.close_other_copies()
+            diag.look_for_copies_again()
+            return self._json({"closed": closed, "other_copies": diag.other_copies()})
         if path == "/api/focus":
             from . import desktop
 

@@ -221,6 +221,24 @@ def other_copies() -> list[dict]:
     return copies
 
 
+_copies_seen: tuple[float, list] | None = None
+
+
+def look_for_copies_again() -> None:
+    """One was just closed: don't go on naming it for 10 seconds."""
+    global _copies_seen
+    _copies_seen = None
+
+
+def other_copies_lately() -> list[dict]:
+    """The same, looked up at most every 10 seconds: the Activity window asks all the time, and listing every program is slow on a busy computer."""
+    global _copies_seen
+    seen, t = _copies_seen, time.monotonic()
+    if seen is None or t - seen[0] > 10:
+        seen = _copies_seen = (t, other_copies())
+    return seen[1]
+
+
 def close_other_copies() -> int:
     """End the other copies (the family asked for it on screen). Returns how many processes were ended."""
     if sys.platform != "win32":
