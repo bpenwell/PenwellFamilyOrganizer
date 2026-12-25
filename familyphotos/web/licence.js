@@ -309,7 +309,7 @@ const FEATURE_OF = [
   [/^\/api\/(faces|people)/, 'Name everyone in your photos'],
   [/^\/api\/stories/, 'Write down the stories'],
   [/^\/api\/(ai|claude|review)/, 'Let AI help with tags'],
-  [/^\/api\/(delete|duplicates|archive|blurry)/, 'Clear out the extras'],
+  [/^\/api\/(delete|duplicates|archive|blurry|screenshots)/, 'Clear out the extras'],
   [/^\/api\/transcribe/, 'Search what people say in videos'],
   [/^\/api\/vault/, 'Hide private photos'],
   [/^\/api\/reorganize/, 'Sort photos into folders'],

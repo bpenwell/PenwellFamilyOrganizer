@@ -487,10 +487,11 @@ def read_metadata(abs_path: str, rel_path: str) -> dict:
         "lon": None,
         "orientation": None,
         "tags": [],
+        "shot_note": None,  # the phone says it's a screenshot (screenshots.py)
         "error": None,
     }
     candidates: dict[str, str] = {}
-    xmp = None
+    xmp = comment = None
 
     if kind == "photo":
         try:
@@ -504,6 +505,7 @@ def read_metadata(abs_path: str, rel_path: str) -> dict:
                     if info["orientation"] in (5, 6, 7, 8):
                         info["width"], info["height"] = info["height"], info["width"]
                     sub = exif.get_ifd(0x8769)
+                    comment = sub.get(37510)
                     dt = parse_exif_datetime(sub.get(36867) or sub.get(36868) or exif.get(306))
                     software = str(exif.get(305) or "")
                     if dt:
@@ -531,6 +533,10 @@ def read_metadata(abs_path: str, rel_path: str) -> dict:
                     xmp = find_xmp(f.read(2_000_000))
             except OSError:
                 pass
+        if not info["error"]:
+            from .screenshots import note_in
+
+            info["shot_note"] = int(note_in(comment, xmp))
     elif kind == "video":
         dt = mp4_creation_time(abs_path) if abs_path.lower().endswith((".mp4", ".m4v", ".mov", ".3gp")) else None
         if dt:

@@ -110,7 +110,8 @@ def test_scan_box_with_very_many_folders(page):  # noqa: F811
     page.wait_for_selector(".tree input[value='Many/F000']")
     assert page.locator(".tree input[value^='Many/F']").count() == 200
     for n in (250, 50):
-        page.locator(".tree-rest", has_text=f"{n} more folders").scroll_into_view_if_needed()
+        # in one step: the row goes as soon as it's on screen, and scroll_into_view_if_needed waits for it to stand still first
+        page.locator(".tree-rest", has_text=f"{n} more folders").evaluate("(row) => row.scrollIntoView()")
         page.wait_for_function(f"document.querySelectorAll(\".tree input[value^='Many/F']\").length > {450 - n}")
     page.wait_for_function("document.querySelectorAll('.tree-rest').length === 0")
     last = page.locator(".tree-row", has=page.locator("input[value='Many/F449']"))

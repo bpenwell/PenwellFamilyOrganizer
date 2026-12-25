@@ -176,6 +176,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `growing.py` Growing up: one person's pictures with a sure date, a row for every age (from the birth date) and then-and-now
     pairs, best shots first; read-only; `web/growing.js` the page (`openGrowing`), its row on the search home (`growingHome`)
   * `blur.py` sharpness score from each preview, Manage › Blurry photos and filter; "it's fine" marks (`photos.blur_ok`)
+  * `screenshots.py` Manage › Clear screenshots (`web/screenshots.js`): `judge` lists a picture only for a reason the page shows (`shot` 2 surely: the phone's note
+    in the file, its name or its first folder, no camera; 1 maybe: a PNG the size of a phone screen in `SCREENS`). `RULES` up = everything is judged again from the catalog;
+    the note is read once per file (`shot_note`, `Finder`); `shot_ok` is what somebody kept. "Archive all" is `archivable`: sure ones nobody did anything with
   * `jobs.py` pause / resume / stop, processor limit and time left for every long job; `jobs.run` runs programs
     (whisper, ffmpeg) under a Windows job object CPU cap and suspends them on pause; `jobs.prefetch` reads a few
     items ahead (never `pool.map`, which reads everything at once); memory limit and whole-app CPU cap
@@ -187,7 +190,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     index `ix_photos_documents` (write `kind='document'` as a literal or it isn't used); the Photos tab always sends `nodocs=1` (`search.hide_kinds`) and a search says how many match. `open_here` opens one in this
     computer's program, by id only. Documents are in no event, and their names never go to AI tags.
     An import from another drive brings them only when "Include documents" is ticked (`phones.new_documents`, body `documents: true`), into `phones.DOC_DEST`, never beside photos: a folder with documents keeps its photos from being sorted
-  * `web/manage.js` the Manage hub: the checklist `STEPS` (duplicates and blurry first, asked for by the family; folded at the start, fixed order and numbers, every box counted). `server.manage_summary` answers at once: comparing photos
+  * `web/manage.js` the Manage hub: the checklist `STEPS` (screenshots, duplicates and blurry first, asked for by the family; folded at the start, fixed order and numbers, every box counted). `server.manage_summary` answers at once: comparing photos
     runs on its own thread (`_Compare`, a job with time left), what isn't final is in `still`, what broke in `failed`; never call a step done while it is in either
   * `web/arriving.js` "Start looking around" on the scan page once 200 photos are in, and the note under the top bar that says more are coming; new photos show only when asked for.
     The scan reads the folders with the latest dates in their names first (`scanner.newest_first`)
