@@ -824,9 +824,10 @@ function fewHidden(r) {
     && !(p.faces && p.faces.suggested) && !PEOPLE_KEEP.has(p.name.toLowerCase()));
 }
 async function viewPeople(v) {
-  const sub = subTabs([['', 'People'], ['map', 'People map'], ['places', 'Places']], S.sub || '', (k) => { S.sub = k || null; renderView(); });
+  const sub = subTabs([['', 'People'], ['pets', 'Pets'], ['map', 'People map'], ['places', 'Places']], S.sub || '', (k) => { S.sub = k || null; renderView(); });
   if (S.sub === 'places') return viewPlaces(v, sub);
   if (S.sub === 'map') return viewPeopleMap(v, sub);
+  if (S.sub === 'pets') return window.viewPets(v, sub);
   const r = await guard(() => api('/api/people'));
   if (!r) return;
   setPeopleList(r.people.map((p) => p.name));

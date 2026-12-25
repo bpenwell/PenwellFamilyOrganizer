@@ -154,15 +154,18 @@ def test_a_card_is_sorted_with_its_live_clip(base):  # noqa: F811
 
 
 def test_an_import_the_app_was_closed_in_is_finished_at_the_next_start(base, tmp_path):  # noqa: F811
+    from familyphotos import server as srv_mod
+
     url, lib = base
     st = _state()
     rx = _start(url)
     rx.on_quiet = rx.on_stop = None  # the app went away before it read them
-    path = _send(rx, tmp_path, "IMG_7001.JPG", (10, 20, 200), exif="2014:06:02 10:00:00")
-    rx.stop("closed")
-    assert _photo(lib, "IMG_7001.JPG") is None and filing.pending(lib) == [path]
-    vid = st.drive["volume_id"]
-    st.__init__()
+    with srv_mod._SETTLE:  # opening the drive looks for earlier imports in the background: not while this one comes in
+        path = _send(rx, tmp_path, "IMG_7001.JPG", (10, 20, 200), exif="2014:06:02 10:00:00")
+        rx.stop("closed")
+        assert _photo(lib, "IMG_7001.JPG") is None and filing.pending(lib) == [path]
+        vid = st.drive["volume_id"]
+        st.__init__()
     call(url, "/api/open", {"volume_id": vid})
     _until(lambda: not filing.pending(lib))
     assert _photo(lib, "IMG_7001.JPG")["path"] == "Photos/2014/June/IMG_7001.JPG"
