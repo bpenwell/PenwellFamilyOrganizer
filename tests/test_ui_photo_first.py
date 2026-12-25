@@ -75,7 +75,7 @@ def test_last_suggestion_leads_to_the_next_step(page):  # noqa: F811
 
 
 def test_one_kind_done_offers_the_others(page):  # noqa: F811
-    suggest(("Things", "beach"), ("Occasions", "Birthday"))
+    suggest(("Things", "beach"), ("Events", "Birthday"))
     open_review(page, "?grp=Things")
     assert page.locator(".rv-group").count() == 1
     page.locator(".rv-group .rv-head .rv-no").first.click()

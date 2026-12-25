@@ -27,6 +27,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `scanner.py` read-only scan, thumbnails, event grouping; `picked_folders` (meta `scan_folders`: folders to take and to skip) is kept to by later scans; `"Include documents" is off until it's ticked (`wants_documents`; the family asked for this), and documents already in the library stay; `move_to_event` moves photos the family picked to another or a new event (confirmed, never renamed by the AI)
   * `metadata.py` EXIF / XMP / MP4 dates, GPS, existing keywords
   * `search.py` plain-English query → chips → SQL; "quoted words" are an exact phrase (`catalog.has_phrase`, whole words)
+  * `tagkinds.py` the kinds of tag (`KINDS`): Events is what was going on, Activities what people are doing. Occasions became Events: `kind()` renames it on every way in
+    (`Library.tag_id`), `fold_old_kinds` joins old ones each time a catalog is opened (an older app on the same drive can add them again). Never write a kind that isn't in `KINDS`
   * `claude_tags.py` work list out, tag files in, known places, review queue (live photos only; `tag_undo` lets a removal be put back; `rename_suggestion` renames a suggestion for many photos, undone with `rename_undo`)
   * `ai_tags.py` Manage › AI tags (docs/ai-tags.md): the way in settings.json `ai_tags` (`cloud` Hand-Down Drive cloud via
     the website's `POST /api/tag` with the product key, `own_key` a pasted Anthropic API key (never on the drive), `files`
@@ -55,6 +57,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     nothing overwritten, hidden photos never go, resumable: `clone-files.txt` lists what the copy wrote and each file's fingerprint), then `_check_copy` reads every file
     back whole and compares; `left` names what stays behind (unticked, closed and never-scanned folders); `finish_without` accepts files that can't be read;
     `library.json` `name`/`note` greet whoever opens it (`homeNotes` in home.js); `web/clone.js`
+  * `clone_update.py` the same page, for a copy made earlier: what's new since goes onto it (`whats_new`, `Updater`, a `clone.Cloner`), and what they did there
+    stays (`carry` compares here, there and the day of the copy). Only adds files; folders private here or left out there stay out; a folder that joined here since
+    joins there for the new photos only. `library.json` `updated_at` moves on when nothing is missing
   * `merge.py` Manage › Bring in names and tags: another drive's names, faces, tags, events, dates, stories and speech to text on the photos both have
     (matched by fingerprint; a copy cleared out here counts as the photo it was cleared out for, `_cleared_out`; a smaller or re-saved copy by its look, never a guess between burst shots, `_resized`). The other drive is only read, through a copy of its catalog on this computer (`Source`); nothing set by hand here is replaced;
     `people_plan` asks when a name may be someone else ("Dad"); every change is saved together with its undo row (`merge_undo`, goes with its photo), so it can be
@@ -85,7 +90,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `date_fixes.prev_*` keeps the date a fix replaced so `forget` can undo it before it's written
   * `changelog.py` reads CHANGELOG.md for the in-app What's new
   * `dupes.py` exact and look-alike duplicates; keeper choice (resolution, then file name); the `Deleter` job
-    that deletes for good, archives or puts back (`action`)
+    that deletes for good, archives or puts back (`action`), one confirmed `_Batch` after the other: what is confirmed meanwhile is added (`add`).
+    The page hides photos at once (`archiveJob`, `GOING` in app.js) and never waits. `server._after_removals` takes what went out of the last list
+    (`as_it_is_now`) instead of comparing every photo again. `web/dupesall.js` archives or deletes a whole tab: asked twice, `still_so` checks every set once more
   * `archive.py` archived photos: moved to `_PhotoLibrary/Archive/<old path>`, `photos.status='archived'`,
     `archived_from`/`archived_at`; listing, put back, old Deleted folder moved in
   * `crop.py` hand crop and rotate from the viewer: confirm, backup, replace the file, undo (JPEG rotate is lossless);

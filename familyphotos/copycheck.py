@@ -62,6 +62,25 @@ def record_copy(lib: Library, target: dict, held: set[str], missing: int = 0) ->
     return record(lib, target, rows, missing, "handed down")
 
 
+def add_to_copy(lib: Library, target: dict, held: set[str]) -> int:
+    """A finished copy got new files, and those were read back. What was found on it before still counts."""
+    from . import lineage
+
+    c = lib.conn()
+    ensure_schema(c)
+    lineage.ensure_schema(c)
+    args = ((lib.info or {}).get("id"), _drive(lib), str(target.get("volume_id") or ""))
+    was = c.execute("SELECT id FROM copy_checks WHERE library_id IS ? AND drive=? AND other_drive=? ORDER BY id DESC LIMIT 1", args).fetchone()
+    if not was:
+        return record_copy(lib, target, held) if held else 0
+    rows = [(r["id"], was[0], r["size"], r["quick_hash"]) for r in c.execute("SELECT id, path, size, quick_hash FROM photos WHERE status!='missing'")
+            if r["path"] in held]
+    c.executemany("INSERT OR REPLACE INTO copy_covers (photo_id, check_id, size, quick_hash) VALUES (?,?,?,?)", rows)
+    c.execute("UPDATE copy_checks SET files=(SELECT COUNT(*) FROM copy_covers WHERE check_id=?) WHERE id=?", (was[0], was[0]))
+    c.commit()
+    return len(rows)
+
+
 def record(lib: Library, target: dict, rows: list[tuple], missing: int, how: str) -> int:
     """`rows`: (photo id, size, quick_hash) of the photos that were found whole on the drive `target`."""
     from . import lineage
@@ -213,14 +232,8 @@ def _delete(lib: Library, body: dict):
     return action, [int(i) for s in body.get("sets") or [] for i in s.get("ids") or [] if i != s.get("keep_id")], 0
 
 
-def _tier(lib: Library, body: dict):
-    from . import dupes
-
-    tier = body.get("tier")
-    if tier not in dupes.TIERS:
-        return None
-    return "delete", [i["id"] for g in dupes.find_groups(lib, include_similar=tier == "similar")["groups"] if g["kind"] == tier
-                      for i in g["items"] if i["id"] != g["keep"]], 0
+def _whole_tab(lib: Library, body: dict):  # the typed word comes first: without it nothing would go
+    return None if body.get("action") == "delete" and body.get("typed") != "DELETE" else _delete(lib, body)
 
 
 def _deleted_folder(lib: Library, body: dict):
@@ -247,7 +260,7 @@ GUARDED = {
     "/api/reorganize/apply": _sort,
     "/api/delete": _delete,
     "/api/duplicates/delete": lambda lib, body: ("delete", [int(i) for i in body.get("ids") or []], 0),
-    "/api/duplicates/delete-tier": _tier,
+    "/api/duplicates/all": _whole_tab,
     "/api/deleted/empty": _deleted_folder,
     "/api/datefix/apply": _dates,
     "/api/sharpen": _sharpen,

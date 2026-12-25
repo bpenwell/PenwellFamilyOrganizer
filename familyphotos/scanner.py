@@ -155,8 +155,10 @@ def wants_documents(lib: Library) -> bool:
 class ScanJob:
     """Runs one scan in a background thread and reports progress."""
 
-    def __init__(self, lib: Library, folders: list[str] | None = None, include_documents: bool | None = None):
+    def __init__(self, lib: Library, folders: list[str] | None = None, include_documents: bool | None = None,
+                 only: list[str] | None = None):
         self.lib = lib
+        self.only = only  # just these files (new ones on a handed-down copy): nothing else is looked at or marked missing
         # off unless it was ticked in the scan box; off: no new ones, and those in the library already stay in it
         self.include_documents = wants_documents(lib) if include_documents is None else include_documents
         self.known_docs: dict[str, int] = {}  # path -> size of the documents in the library
@@ -205,7 +207,7 @@ class ScanJob:
         }
 
     # ---- walking
-    def _walk(self, start_rel: str):
+    def _walk(self, start_rel: str, deep: bool = True):
         root = self.lib.drive_root
         stack = [start_rel]
         parts = [p for p in start_rel.split("/") if p]
@@ -239,7 +241,8 @@ class ScanJob:
                     if e.is_dir(follow_symlinks=False):
                         if name_l in SKIP_DIRS or name_l.startswith(".") or rel.lower() in self.skip or not safety.is_folder(e):
                             continue
-                        stack.append(rel)
+                        if deep:
+                            stack.append(rel)
                     elif e.is_file(follow_symlinks=False):
                         if name_l in SKIP_FILES or name_l.startswith("._") or rel.lower() in self.kept_out:
                             continue
@@ -265,6 +268,16 @@ class ScanJob:
                 except OSError:
                     continue
 
+    def _named(self):
+        """The files in `only`, with their Live Photo clips known."""
+        want = set(self.only)
+        for folder in sorted({p.rpartition("/")[0] for p in want}):
+            for item in self._walk(folder, deep=False):
+                if item[0] in want:
+                    yield item
+        self.live_paths &= want
+        self.clip_paths &= want
+
     def _work(self) -> None:
         try:
             self._run()
@@ -278,13 +291,15 @@ class ScanJob:
             from . import labels
 
             self.state = "finding"
-            left_n = labels.clear_out(lib)  # first, so stopping this scan can't leave them listed
-            self.kept_out = labels.kept_out(lib)
-            self.known_docs = {r["path"]: r["size"] for r in c.execute("SELECT path, size FROM photos WHERE kind='document' AND status!='archived'")}
+            left_n = 0
+            if self.only is None:
+                left_n = labels.clear_out(lib)  # first, so stopping this scan can't leave them listed
+                self.kept_out = labels.kept_out(lib)
+                self.known_docs = {r["path"]: r["size"] for r in c.execute("SELECT path, size FROM photos WHERE kind='document' AND status!='archived'")}
             files = []
             walked: set[str] = set()  # a folder and one inside it can both be asked for
-            for folder in self.folders:
-                for item in self._walk(folder.strip("/")):
+            for walk in ([self._named()] if self.only is not None else [self._walk(f.strip("/")) for f in self.folders]):
+                for item in walk:
                     if item[0] in walked:
                         continue
                     walked.add(item[0])
@@ -312,8 +327,9 @@ class ScanJob:
                     continue
                 todo.append((rel, abs_path, size, mtime))
             seen.update(p for p in self.clip_paths if p in known)  # not gone: absorbed into their photo below
-            todo = self._follow_moves(todo, known, seen)
-            self._follow_moves(self.passed_by, known, seen)  # a document that was moved stays; the others aren't asked for
+            if self.only is None:
+                todo = self._follow_moves(todo, known, seen)
+                self._follow_moves(self.passed_by, known, seen)  # a document that was moved stays; the others aren't asked for
 
             def work(item):
                 rel, abs_path, size, mtime = item
@@ -358,7 +374,7 @@ class ScanJob:
             scanned_prefixes = () if whole else tuple(f.strip("/") + "/" for f in self.folders)
             shut = tuple(f"{f}/" if f else "" for f in self.closed)
             left = []
-            for path in known:
+            for path in known if self.only is None else ():
                 if path not in seen and (not scanned_prefixes or path.startswith(scanned_prefixes)) \
                         and not (shut and path.startswith(shut)):  # their folder wouldn't open: nobody knows
                     c.execute("UPDATE photos SET status='missing' WHERE path=?", (path,))
@@ -620,14 +636,14 @@ def build_events(lib: Library) -> None:
     c.commit()
 
 
-EVENT_LEVEL_GROUPS = ("Events", "Places", "Occasions", "Setting")
+EVENT_LEVEL_GROUPS = ("Events", "Places", "Setting")
 
 
 def regroup_events(lib: Library, apply: bool = False) -> dict:
     """Split existing events that mix years, or mix dated photos with undated ones.
 
     The biggest part keeps the event, its name and anything confirmed. Photos that move to a new
-    event lose the tags Claude gave the *whole old event* (its name, place, occasion, setting), since
+    event lose the tags Claude gave the *whole old event* (its name, place, setting), since
     those described the old grouping; the new events go back to Claude. Tags the family added, tags
     from the files, and Claude's per-photo tags (bonfire, boat...) all stay. Confirmed events are
     never touched. With apply=False nothing changes; it only reports what would happen.

@@ -617,7 +617,9 @@ def test_cleanup_of_old_claude_tags(lib):
     lib.set_tag(a, "Keywords", "near-duplicate of IMG_1.jpg", "claude", 0.6, "review")
     lib.set_tag(a, "Keywords", "private document", "claude", 0.9, "ok")
     lib.set_tag(b, "Setting", "home; school", "claude", 0.7, "review")
+    c.execute("UPDATE events SET name='2005 family snapshots' WHERE id=(SELECT event_id FROM photos WHERE id=?)", (b,))
     lib.set_tag(b, "Events", "2005 family snapshots", "claude", 0.6, "review")
+    lib.set_tag(b, "Events", "birthday", "claude", 0.6, "review")  # not the event's name: still to be checked
     lib.set_tag(d, "Events", "Lake weekend", "claude", 0.9, "ok")
     lib.set_tag(d, "Keywords", "blurry", "user", 1.0, "ok")  # a family member's own tag stays
     c.commit()
@@ -628,7 +630,7 @@ def test_cleanup_of_old_claude_tags(lib):
     names = lambda pid: {(t["grp"], t["name"]) for t in lib.photo_tags(pid)}
     assert ("Keywords", "low value") not in names(a) and ("Keywords", "private document") in names(a)
     assert {("Setting", "home"), ("Setting", "school")} <= names(b) and ("Setting", "home; school") not in names(b)
-    assert ("Events", "2005 family snapshots") not in names(b)
+    assert ("Events", "2005 family snapshots") not in names(b) and ("Events", "birthday") in names(b)
     assert ("Events", "Lake weekend") in names(d) and ("Keywords", "blurry") in names(d)
     assert claude_tags.cleanup_legacy(lib)["note_keywords"] == 0
 
@@ -818,8 +820,11 @@ def test_bulk_delete_a_tier_keeps_one_of_each(env):
     c.commit()
     before = dupes.find_groups(lib)["tiers"]["exact"]["extra_files"]
     assert before >= 2
-    r = dupes.delete_tier(lib, "exact")
-    assert r["moved"] == before and not r["errors"]
+    sets = [([i["id"] for i in g["items"] if i["id"] != g["keep"]], g["keep"]) for g in dupes.find_groups(lib)["groups"] if g["tier"] == "exact"]
+    job = dupes.Deleter(lib, sets, check=lambda own, s: dupes.still_so(dupes.find_groups(own), "exact", s), tier="exact").start()
+    job.thread.join(60)
+    r = job.status()
+    assert r["deleted"] == before and not r["errors"]
     assert not os.path.exists(os.path.join(env, "Phone dump", "2016-08", "IMG_1001.jpg"))
     assert dupes.find_groups(lib)["tiers"]["exact"]["sets"] == 0
     # the one in Backup/ had a family tag, so it is the one kept, and nothing else was lost

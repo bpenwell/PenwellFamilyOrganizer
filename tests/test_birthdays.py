@@ -116,7 +116,7 @@ def test_one_birthday(lib, album, q):  # noqa: F811
     lib.set_person("Theo", BORN, "Teddy")
     album("2022-03-12", "Theo")
     two = album("2023-03-13", "Theo")
-    album("2024-03-12", "Theo", tags=[("Occasions", "Birthday")])
+    album("2024-03-12", "Theo", tags=[("Events", "Birthday")])
     assert paths_of(lib, q) == [two]
     assert chip(lib, q)["label"] == "Theo's 2nd birthday"
 
@@ -166,8 +166,8 @@ def test_archived_photos_stay_out(lib, album):  # noqa: F811
 def test_a_birthday_tag_counts_too(lib, album):  # noqa: F811
     lib.set_person("Theo", BORN, "")
     day = album("2023-03-12", "Theo")
-    party = album("2023-03-25", "Theo", source="folder", tags=[("Occasions", "Birthday")])
-    album("2023-06-02", "Sam", tags=[("Occasions", "Birthday")])
+    party = album("2023-03-25", "Theo", source="folder", tags=[("Events", "Birthday")])
+    album("2023-06-02", "Sam", tags=[("Events", "Birthday")])
     assert paths_of(lib, "Theo's birthday") == sorted([day, party])
     assert paths_of(lib, "Theo's 2nd birthday") == [day]
 
@@ -189,7 +189,7 @@ def test_without_a_full_birth_date(lib, album, birth):  # noqa: F811
     assert chip(lib, "Theo's birthday")["label"] == "Theo's birthday (add birth date)"
     assert chip(lib, "Theo's birthday")["missing_birth_date"]
     assert paths_of(lib, "Theo's birthday") == paths_of(lib, "Theo's 2nd birthday") == both
-    tagged = album("2023-08-01", "Theo", tags=[("Occasions", "Birthday")])  # the tag narrows it, as it always has
+    tagged = album("2023-08-01", "Theo", tags=[("Events", "Birthday")])  # the tag narrows it, as it always has
     assert paths_of(lib, "Theo birthday") == [tagged]
 
 
@@ -210,7 +210,7 @@ def test_two_people(lib, album):  # noqa: F811
 def test_quotes_and_plain_birthday_are_unchanged(lib, album):  # noqa: F811
     lib.set_person("Theo", BORN, "")
     album("2023-03-12", "Theo")
-    party = album("2023-06-02", tags=[("Occasions", "Birthday")])
+    party = album("2023-06-02", tags=[("Events", "Birthday")])
     assert [ch["type"] for ch in search.parse_query(lib, '"Theo\'s birthday"')] == ["exact"]
     assert paths_of(lib, '"Theo\'s birthday"') == []
     assert [ch["type"] for ch in search.parse_query(lib, "birthday")] == ["tag"]

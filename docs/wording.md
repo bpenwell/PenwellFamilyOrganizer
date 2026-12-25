@@ -47,6 +47,8 @@ Write one sentence that works for both of these people. If it only works for one
 | look for new photos | scan, rescan (people scan paper photos) |
 | look for faces, check the other faces again | detect, re-match, run |
 | name a face | tag a person, identify |
+| event: what was going on (a birthday, Christmas, a trip) | occasion |
+| activity: what people are doing (swimming, opening presents) | event, for something people do |
 | faces without a name | unsorted, unmatched faces |
 | AI tags; tags the AI suggested | tagging run, batch |
 | pick photos or faces; tick a box | select, mark, check |

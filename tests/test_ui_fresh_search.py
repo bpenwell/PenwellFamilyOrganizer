@@ -17,7 +17,7 @@ def search(pg, text):
 
 
 def filters_on(pg):
-    return pg.locator("#chips .chip button, #vchips .chip button").count()
+    return pg.locator("#chips [aria-label='Remove filter'], #vchips [aria-label='Remove filter']").count()
 
 
 def test_new_words_take_the_old_filter_off(page):  # noqa: F811
@@ -110,4 +110,48 @@ def test_a_search_shows_matching_videos_among_the_photos(page):  # noqa: F811
     page.click("#chips >> text=Clear all")
     settle(page)
     assert page.locator(".cell .vid").count() == 0
+    assert not page.errors
+
+
+def test_a_searched_word_can_be_removed(page):  # noqa: F811
+    everything = total(page)
+    assert page.locator(".counts-note").count() == 0
+    search(page, "birthday 2005")
+    assert "birthday 2005" in page.inner_text("#side .counts-note")
+    page.locator("#chips .chip.word", has_text="2005").locator("button").click()
+    settle(page)
+    assert page.input_value(BOX) == "birthday" and "q=birthday" in page.url and "2005" not in page.url
+    assert page.locator("#chips .chip.word").count() == 1
+    # the last word, from the keyboard: every photo is back, and so are the numbers beside the years
+    page.locator("#chips .chip.word button").press("Backspace")
+    settle(page)
+    assert page.input_value(BOX) == "" and "q=" not in page.url
+    assert total(page) == everything and page.locator(".counts-note").count() == 0
+    assert not page.errors
+
+
+def test_show_all_photos_from_the_numbers(page):  # noqa: F811
+    everything = total(page)
+    search(page, "birthday")
+    facet = page.locator("#side .facet").first  # the newest year with a birthday in it
+    year = facet.locator("span").first.inner_text().split()[0]
+    facet.click()
+    settle(page)
+    assert f"Year {year}" in page.inner_text(".counts-note")
+    page.click(".counts-note button")
+    settle(page)
+    assert total(page) == everything and page.input_value(BOX) == ""
+    assert not page.errors
+
+
+@needs_video
+def test_a_searched_word_can_be_removed_from_videos(page):  # noqa: F811
+    page.click("#tabs [data-tab=videos]")
+    page.wait_for_selector("#vside .facet")
+    search(page, "zebra")
+    assert "zebra" in page.inner_text("#vside .counts-note")
+    page.locator("#vchips .chip.word button").click()
+    settle(page)
+    assert page.input_value(BOX) == "" and page.locator("#vchips .chip").count() == 0
+    assert page.locator(".counts-note").count() == 0
     assert not page.errors

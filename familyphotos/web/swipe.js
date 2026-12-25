@@ -253,7 +253,7 @@
       return out;
     }
 
-    // Done: say what will happen, then run the archive job and after it the delete job
+    // Done: say what will happen, then archive and delete in the background
     function finish() {
       const arc = plan('archive'), del = plan('delete');
       const na = arc.reduce((a, s) => a + s.ids.length, 0), nd = del.reduce((a, s) => a + s.ids.length, 0);
@@ -262,10 +262,12 @@
       const go = h('button', { class: nd ? 'danger' : 'primary', onclick: async (e) => {
         const btn = e.currentTarget;
         const ok = last && last.lastOk();
-        const runDelete = () => (nd ? archiveJob('delete', del, nd, () => opts.onDone && opts.onDone(), null, ok) : (opts.onDone && opts.onDone()));
-        const started = na ? await archiveJob('archive', arc, na, runDelete, btn)
-          : await archiveJob('delete', del, nd, () => opts.onDone && opts.onDone(), btn, ok);
-        if (started) { closeIt(); close(); }
+        // both go on in the background, the archiving first
+        if (na && !await archiveJob('archive', arc, na, null, btn)) return;
+        if (nd && !await archiveJob('delete', del, nd, null, btn, ok) && !na) return;
+        closeIt();
+        close();
+        if (opts.onDone) opts.onDone();
       } }, [na ? `Archive ${na.toLocaleString()}` : '', nd ? `delete ${nd.toLocaleString()} for good` : ''].filter(Boolean).join(' and ').replace(/^d/, 'D'));
       const last = nd ? lastCopyCheck(del, go) : null;
       let closeIt;

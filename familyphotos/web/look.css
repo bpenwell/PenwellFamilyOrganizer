@@ -144,6 +144,12 @@ aside.side h3 { font-family: var(--type); color: var(--accent-deep); letter-spac
 .facet.on { background: var(--accent); }
 .chip { background: var(--card); border: 1px solid var(--line-strong); box-shadow: 1px 1px 0 var(--line-strong); }
 .chip b { font-family: var(--type); color: var(--accent); }
+/* what you searched for stands out, so a word left in the search box isn't missed */
+.chip.word { background: var(--accent); color: var(--accent-ink); border-color: var(--accent-deep); font-weight: 650; }
+.chip.word b, .chip.word button { color: inherit; }
+.chip button { min-width: 24px; min-height: 24px; margin: -3px -7px -3px -2px; font-size: 17px; line-height: 1; box-shadow: none; }
+.counts-note { border: 1px solid var(--accent); border-left-width: 4px; border-radius: 4px; background: var(--card); padding: 8px 10px; margin-bottom: 8px; overflow-wrap: anywhere; }
+.counts-note button { margin-top: 6px; }
 .actionbar { background: var(--wood); color: var(--wood-ink); border: none; border-top: 3px solid var(--accent); border-radius: 8px; box-shadow: 0 14px 34px -8px rgba(20,10,4,.6); }
 .actionbar button { background: transparent; color: var(--wood-ink); border-color: color-mix(in srgb, var(--wood-ink) 30%, transparent); }
 .actionbar button.primary { background: var(--accent); color: var(--accent-ink); }

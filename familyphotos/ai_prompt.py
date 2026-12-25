@@ -33,7 +33,8 @@ MAX_PHOTOS = 400                # photo entries in one request's context
 FALLBACK_MODELS = {"claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5-2"}
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
-PHOTO_GROUPS = ["Places", "Events", "Occasions", "Activities", "Things", "Setting", "Keywords"]
+PHOTO_GROUPS = ["Places", "Events", "Activities", "Things", "Setting", "Keywords"]
+OLD_GROUPS = {"Occasions": "Events"}  # kinds of tag that are gone, and what they are now
 
 SYSTEM = """You help a family tag their photo library so they can find pictures by searching in plain words.
 You see small previews from one event (photos taken close together, usually in one folder) with what the
@@ -47,9 +48,13 @@ Rules:
   settings separated by ';'.
 - The event name is short and warm, the way the family would say it: "Lake Tahoe trip 2005",
   "Emma's 6th birthday", "Christmas morning 1998". Leave it empty when nothing tells you what happened.
-- Occasions are things like birthday, Christmas, wedding, graduation, vacation, first day of school.
-- Photo tags are words a family member would type into a search, in the groups Activities, Things,
-  Setting, Keywords, Occasions, Places, Events. Never put remarks about the picture itself (blurry, dark,
+- Events are what was going on: birthday, Christmas, wedding, graduation, vacation, recital, first day of
+  school. Activities are what people are doing in the photo: swimming, opening presents, playing baseball.
+  Never use both for the same thing: if it would go on a calendar it is an event, otherwise an activity.
+- occasions lists the plain, general words for the event, the way people search for it. The name can be
+  "Emma's 6th birthday"; the occasion is "birthday". They are saved as Events tags too.
+- Photo tags are words a family member would type into a search, in the groups Events, Activities,
+  Things, Setting, Keywords, Places. Never put remarks about the picture itself (blurry, dark,
   rotated, duplicate, low value, test shot) in tags; put those in note, or leave them out.
 - Never guess who someone is from their face. Names come only from the existing tags and the family's
   stories. Do not add People tags.
@@ -58,7 +63,7 @@ Rules:
 - Dates: a date_source of folder, suspect or file means the date is only a guess. Then you may estimate a
   year (and month) from the pictures: clothes, cars, photo style, the ages of people whose birth dates you
   know. Use 0 when you cannot tell. Never estimate when date_source is exif or user.
-- The family's stories are strong evidence for places, occasions and dates.
+- The family's stories are strong evidence for places, events and dates.
 - When a photo looks like one of the known places (its visual cues, years, neighbouring photos), use that
   place's tag path: confidence 0.8 or more for a strong match, lower for a possible one.
 - Tag only the photos you are shown, by their number. Answer in the JSON format you are given."""
@@ -282,9 +287,12 @@ def to_tag_file(answer, ctx, written_by="ai"):
             continue
         tags = []
         for t in ph.get("tags") or []:
-            if not isinstance(t, dict) or t.get("group") not in PHOTO_GROUPS or not _text(t.get("name"), 120):
+            if not isinstance(t, dict) or not _text(t.get("name"), 120):
                 continue
-            tag = {"group": t["group"], "name": _text(t.get("name"), 120), "confidence": _conf(t.get("confidence"), 0.7)}
+            group = OLD_GROUPS.get(t.get("group"), t.get("group"))
+            if group not in PHOTO_GROUPS:
+                continue
+            tag = {"group": group, "name": _text(t.get("name"), 120), "confidence": _conf(t.get("confidence"), 0.7)}
             if _text(t.get("note")):
                 tag["note"] = _text(t.get("note"))
             tags.append(tag)

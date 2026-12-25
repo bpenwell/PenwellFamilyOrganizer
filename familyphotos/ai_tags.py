@@ -1,4 +1,4 @@
-"""AI tags: places, occasions and things for each event, three ways (docs/ai-tags.md).
+"""AI tags: places, events, activities and things, three ways (docs/ai-tags.md).
 
 * ``cloud``   Hand-Down Drive cloud tagging: the app sends each event's small previews and its folder/date
               context to the website (POST <site>/api/tag), authorized by the product key. Recommended.
