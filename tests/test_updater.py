@@ -225,7 +225,8 @@ def test_macs_never_hold_back_a_release_and_get_only_what_was_tested():
     assert "needs: [mac_tests, mac_app]" in jobs["mac_publish"] and "secrets." not in jobs["mac_tests"] + jobs["mac_publish"]
     assert "github.event_name != 'pull_request' && vars.MAC_SIGNING == 'on'" in jobs["mac_app"]
     assert {j for j, t in jobs.items() if "contents: write" in t} == {"mac_publish"}
-    assert sorted(re.findall(r'part: "(\d/\d)"', jobs["mac_tests"])) == ["1/2", "2/2"]
+    assert 'part: ["1/2", "2/2"]' in jobs["mac_tests"]
+    assert "!contains(needs.*.result, 'failure')" in jobs["mac_again"]  # a test that failed isn't tried until it passes
 
 
 @pytest.mark.parametrize("system, machine, want", [

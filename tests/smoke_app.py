@@ -80,7 +80,9 @@ def works(program: str, work: str) -> None:
     p = subprocess.Popen([program, "--port", str(PORT)], env=env)
     try:
         st = wait_for(lambda: call("/api/status"), 90, "the app")
-        print(f"answers after {time.time() - t:.1f} s: version {st['version']} on {st['os']}")
+        took = time.time() - t
+        print(f"answers after {took:.1f} s: version {st['version']} on {st['os']}")
+        assert took < 25, "nobody waits that long for an app to open"
         assert st["os"] == ("mac" if MAC else "linux") and st["ffmpeg"], st
         assert call("/api/faces/support")["models_ready"], "the face models aren't in the app"
         assert "libheif" in call("/api/notices")["text"], "the open-source notices aren't in the app"

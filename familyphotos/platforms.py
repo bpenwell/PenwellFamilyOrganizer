@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import ctypes
 import functools
+import http.server
 import os
 import platform
 import plistlib
 import subprocess
+import socketserver
 import sys
 
 MAC, LINUX, WINDOWS = "mac", "linux", "windows"
@@ -250,3 +252,12 @@ def mac_memory() -> tuple[int, int] | None:
     total = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
     out = subprocess.run(["/usr/bin/vm_stat"], capture_output=True, text=True, timeout=10, check=True).stdout
     return total, min(total, parse_vm_stat(out))
+
+
+class WebServer(http.server.ThreadingHTTPServer):
+    """Python's own asks the network for this computer's name before it starts, which nothing here uses. On a Mac that took up to 40
+    seconds, and made the Mac ask whether the app may look for devices on the network the moment it was opened."""
+
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
