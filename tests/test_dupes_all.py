@@ -147,10 +147,11 @@ def test_a_new_date_or_a_new_photo_has_everything_compared(tabs, monkeypatch):
     first = all_of(tabs, "exact")[0]
     ran, real = [], server.dupes.find_groups
     monkeypatch.setattr(server.dupes, "find_groups", lambda own, *a, **kw: (own.db_path == server.STATE.lib.db_path and ran.append(1)) or real(own, *a, **kw))
-    call(tabs, "/api/delete", {"sets": [first], "confirm": True})
-    _wait_delete(tabs)
+    assert call(tabs, "/api/delete", {"sets": [first], "confirm": True})[0] == 200
+    ran.clear()  # the checks the app does by itself may have compared before the delete, because one of them had saved something
+    done = _wait_delete(tabs)
     groups(tabs)
-    assert not ran
+    assert not ran and done["deleted"] == len(first["ids"]), (ran, done)
     call(tabs, "/api/tags", {"ids": [first["keep_id"]], "date": "1987-07-04"})
     groups(tabs)
     assert ran
@@ -187,6 +188,27 @@ def test_asking_in_the_middle_of_a_delete_compares_nothing_again(tabs, monkeypat
     finally:
         go.set()
     _wait_delete(tabs)
+
+
+def test_a_check_that_waited_while_a_delete_began_compares_nothing_again(tabs, held, monkeypatch):
+    """The app's own checks ask too: one that saw no delete yet, and gets its turn when the first photo is gone."""
+    from familyphotos import server
+
+    first, lib = all_of(tabs, "exact")[0], server.STATE.lib
+    real = server._cached
+
+    def late(own, kind, url, compute):
+        assert call(tabs, "/api/delete", {"sets": [first], "confirm": True})[0] == 200
+        held.set()
+        _wait_delete(tabs)
+        return real(own, kind, url, compute)
+
+    def again(*a, **kw):
+        raise AssertionError("the photos were compared again")
+    with monkeypatch.context() as m:
+        m.setattr(server, "_cached", late)
+        m.setattr(server.dupes, "find_groups", again)
+        assert first["keep_id"] not in {g["keep"] for g in server._dupes(lib)["groups"] if g["tier"] == "exact"}
 
 
 def test_a_copy_on_its_way_out_is_no_copy_to_count_on(tabs, held):

@@ -749,6 +749,9 @@ def _dupes(lib: Library, similar: bool = True, url: str | None = None) -> dict:
     """The duplicate sets. Comparing 140,000 photos takes from seconds to minutes, so it is a job in the bottom bar and
     Activity (with the time left) once it has gone on for a moment, wherever the question came from."""
     def compare():
+        out = _after_removals(lib, key)  # a delete may have begun, or ended, while this waited for its turn
+        if out is not None:
+            return out
         ctl = jobs.Job("compare", COMPARE, unit="photos", can_pause=False, light=True)
         ctl.lib_dir = lib.lib_dir
         began = time.monotonic()
@@ -2756,7 +2759,8 @@ class Handler(BaseHTTPRequestHandler):
                             job.thread.join(5)  # it is finishing, or was stopped between two files
                         if job and job.running:
                             raise ApiError(409, "The app is still stopping what you did before. Try again in a moment.")
-                        STATE.deleting = job = dupes.Deleter(lib, plan, action, check, tier).start()
+                        STATE.deleting = job = dupes.Deleter(lib, plan, action, check, tier)
+                        job.start()  # known before its first photo goes, so that nobody compares everything because of it
                         number = job.batches[0].number
                 except dupes.CantDelete as e:
                     raise ApiError(409, str(e))
