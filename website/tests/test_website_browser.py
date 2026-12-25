@@ -197,6 +197,7 @@ def test_an_ad_opens_the_page_with_its_own_words(shop):
     plain = "Your phone is full. Keep your photos on a hard drive you own."
     for ref, head, tapes_line in (("", plain, True), ("ad-full", plain, True), ("ad-tapesx", plain, True),
                                   ("ad-tapes-2", "You paid to digitize them. Now watch them.", False),
+                                  ("ad-story", "My dad had 40,000 photos of us. I'd never gone through them.", True),
                                   ("ad-bill", "Your photos shouldn't come with a monthly bill.", True),
                                   ("ad-names", "Name the faces once. Hand down the whole story.", True)):
         page.goto(f"{url}/?ref={ref}")
@@ -205,7 +206,7 @@ def test_an_ad_opens_the_page_with_its_own_words(shop):
         assert page.is_visible("#hero-key")
         main = page.locator(".hero .cta [data-second]")
         assert (main.inner_text(), main.get_attribute("href")) == (
-            ("Download it free", "download") if ref == "ad-tapes-2" else ("See the drive and prices", "#prices"))
+            ("Download it free", "download") if ref in ("ad-tapes-2", "ad-story") else ("See the drive and prices", "#prices"))
 
 
 PHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 [FBAN/FBIOS;FBAV/540]"

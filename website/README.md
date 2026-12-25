@@ -212,8 +212,8 @@ links too; they can ask for new ones). `python website/dev_server.py --sample` s
 * **Links you post** can end in `?ref=name` (small letters, digits and dashes, up to 20). The name is kept with a sign-up and an order,
   so the page can say which link sold something. The first 40 names a day are kept apart. Each step is counted under the link's name too
   (`ref:<name>:<event>`), and a visit also as `on-windows`, `on-phone`, `on-mac` or `on-other`, told from the browser's User-Agent.
-* **Ads** use the names `ad-full`, `ad-tapes`, `ad-bill` and `ad-names`, with `-2`, `-3`… for a later round. `site/hero.js` then opens the home page
-  with that ad's words and picture (for `ad-tapes` the main button is "Download it free", because those files are on a computer already). The ads' own pictures are in `site/assets/ads/`, where Meta fetches them from (no page links to them). There is no advertising pixel on the site: ads are judged from these counts.
+* **Ads** use the names `ad-full`, `ad-tapes`, `ad-story`, `ad-bill` and `ad-names`, with `-2`, `-3`… for a later round. `site/hero.js` then opens the home page
+  with that ad's words and picture (for `ad-tapes` and `ad-story` the main button is "Download it free", because their files are on a computer already). The ads' own pictures are in `site/assets/ads/`, where Meta fetches them from (no page links to them). There is no advertising pixel on the site: ads are judged from these counts.
 * **Money** counts live, paid orders only, without sales tax. Test cards and refunds never count; a refund takes off Stripe's fee.
   Part refunds made in Stripe aren't seen. Costs are in [`backend/costs.json`](backend/costs.json), which the margin test reads too.
 * **The log** (questions, phone imports that worked or failed, ad money, the AWS bill) is what you type in: the app reports nothing back.
