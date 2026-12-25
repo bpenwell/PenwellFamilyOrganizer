@@ -78,14 +78,14 @@ CREATE INDEX IF NOT EXISTS ix_photos_folder ON photos(folder);
 
 CREATE TABLE IF NOT EXISTS tags (
     id INTEGER PRIMARY KEY,
-    grp TEXT NOT NULL,                  -- People, Places, Events, Occasions, Activities, Things, Setting, Keywords
+    grp TEXT NOT NULL,                  -- People, Pets, Places, Events, Occasions, Activities, Things, Setting, Keywords
     name TEXT NOT NULL,                 -- Places use a path: USA/Maine/Bar Harbor
     UNIQUE (grp, name)
 );
 CREATE TABLE IF NOT EXISTS photo_tags (
     photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
     tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
-    source TEXT NOT NULL,               -- file | claude | user | face
+    source TEXT NOT NULL,               -- file | claude | user | face | pet
     confidence REAL NOT NULL DEFAULT 1.0,
     status TEXT NOT NULL DEFAULT 'ok',  -- ok | review | rejected
     note TEXT,
@@ -337,6 +337,10 @@ class Library:
                 elif "unknown" not in {r[1] for r in c.execute("PRAGMA table_info(faces)")}:  # v2.3
                     c.execute("ALTER TABLE faces ADD COLUMN unknown INTEGER NOT NULL DEFAULT 0")
                     c.commit()
+                if not {"pets", "pet_scans"} <= have:
+                    from .pets import ensure_schema as _pets_schema
+
+                    _pets_schema(c)
                 from .people import ensure_schema as _people_schema  # details and relationships (v2.3)
 
                 _people_schema(c)

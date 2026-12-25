@@ -133,7 +133,7 @@ def test_every_address_that_can_change_files_asks_or_says_why_not():
 
     with open(server.__file__, encoding="utf-8") as f:
         tree = ast.parse(f.read())
-    found = {c.value for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and (n.name.endswith("post") or n.name == "faces_action")
+    found = {c.value for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and (n.name.endswith("post") or n.name in ("faces_action", "pets_action"))
              for c in ast.walk(n) if isinstance(c, ast.Constant) and isinstance(c.value, str) and re.fullmatch(r"/api/[a-z/_-]*[a-z]", c.value)}
     with open(os.path.join(HERE, "copy_question_not_asked.json"), encoding="utf-8") as f:
         listed = [p for paths in json.load(f).values() for p in paths]

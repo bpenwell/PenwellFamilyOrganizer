@@ -467,6 +467,7 @@ def leave(lib: Library, rows: list, for_good: bool = False) -> None:
     c.executemany("UPDATE photos SET status='missing' WHERE id=?", [(r["id"],) for r in rows])
     if for_good:
         c.executemany("UPDATE photos SET thumb=NULL WHERE id=?", [(r["id"],) for r in rows])
+    c.executemany("UPDATE pets SET crop=NULL WHERE photo_id=?", [(r["id"],) for r in rows])  # cut out of the preview again when the folder is back
     c.commit()
     scanner.build_events(lib)
     faces: dict[int, list[int]] = {}

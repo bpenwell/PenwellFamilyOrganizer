@@ -18,7 +18,7 @@ from . import paths
 from .catalog import Library, now
 
 AUTO_APPLY = 0.8  # at or above: applied; below: sent to Review
-GROUPS = {"People", "Places", "Events", "Occasions", "Activities", "Things", "Setting", "Keywords"}
+GROUPS = {"People", "Pets", "Places", "Events", "Occasions", "Activities", "Things", "Setting", "Keywords"}
 
 
 # ------------------------------------------------------------------ import
