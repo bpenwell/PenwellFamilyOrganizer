@@ -77,6 +77,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `goThrough` (labels.js) asks folder by folder (`to_check`, `peek` read the drive, `hold_back` first takes the unanswered ones out); the yeses are scanned together at the end
   * `oldfolders.py` Manage › Original folders (`web/original.js`): every folder as it was first seen, from `lineage.origins`, with the kept photo
     standing in for a deleted copy and `also in` folders of other drives; read-only, cached per catalog change
+  * `folderlist.py` the first folders as web pages on the drive (`_PhotoLibrary/Original folders/`), for a computer without the app: made when asked, again after each sort (`refresh`),
+    wiped when a photo is hidden or leaves the library (`drop`), never in a handed-down copy
   * `samefolders.py` Manage › Folders you have twice (`web/samefolders.js`): pairs guessed from the catalog, then `Compare` reads both whole (documents
     too, read-only); only photos and videos that are the same can go, through `deleteFlow`; other files are never taken out
   * `copycheck.py` "Make a second copy first?" (`web/copycheck.js`): `guard` asks before a sort, date writes, archiving over 20 and every delete for good, unless a copy that was read
@@ -111,7 +113,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `reorganize.py` Manage › Sort into folders (was Organize folders): layouts (year/month, year/event, year + old folder name, year, person,
     place), `plan` writes `plans/reorganize-<run>.json` (preview, nothing moves), `Reorganizer` job applies it
     (undo line in `plans/undo-reorganize-<run>.jsonl` before each move, `lineage.record`, sidecars along, never
-    over another file) or undoes it; `meta.reorganize` keeps the options so new photos are counted on the Manage card; options `months` (name/number/legacy), `decades`, `undated`, `videos` (together merges split photo/video folders)
+    over another file) or undoes it; `meta.reorganize` keeps the options so new photos are counted on the Manage card; folders never touched, at any depth: `never_moves` (nothing out, nothing in; saved on the tick by `set_never`); options `months` (name/number/legacy), `decades`, `undated`, `videos` (together merges split photo/video folders)
   * `safety.py` what every file change leans on (docs/data-safety.md): `move_new` (never over a file), `Journal` (on the drive before the step),
     the census of every file before and after a sort, `copy_checked`, `WorkFolders`/`in_set` (what belongs to work or to another program), `forget` for hidden photos
   * `livephotos.py` iPhone Live Photos: IMG_1.HEIC/JPG + a short IMG_1.MOV (and IMG_1.AAE) are one photo. The scan

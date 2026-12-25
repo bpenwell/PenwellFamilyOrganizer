@@ -102,6 +102,8 @@
   "/api/settings",
   "/api/drive-folder",
   "/api/documents/open",
+  "/api/original-folders/list",
+  "/api/reorganize/never",
   "/api/library/repair",
   "/api/other-copies/close",
   "/api/update/install",

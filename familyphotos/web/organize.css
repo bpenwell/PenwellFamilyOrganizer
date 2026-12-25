@@ -105,5 +105,8 @@
 }
 @media (max-width: 420px) { .org-layouts, .org-folders { grid-template-columns: 1fr; } }
 .org-keep-row { display: block; }
-.org-keeps { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 6px; max-height: 260px; overflow: auto; }
+.org-keeps { margin-top: 6px; }
 .org-notes ul { margin: 4px 0; }
+.org-keeps .tree { max-height: 320px; overflow: auto; }
+.orig-list { margin-top: 26px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.orig-list p { margin: 4px 0 10px; }

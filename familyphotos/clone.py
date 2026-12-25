@@ -84,7 +84,8 @@ SYSTEM_FILES = SKIP_FILES | {"pagefile.sys", "hiberfil.sys", "swapfile.sys", "bo
                              "ntldr", "ntdetect.com", "boot.ini", "io.sys", "msdos.sys", "autorun.inf"}
 APP_FILES = {n.lower() for n in (portable.EXE_NAME,) + portable.OLD_NAMES}
 # inside _PhotoLibrary: what stays behind
-LIB_SKIP = {"vault", "backups", "deleted", "plans", "archive", "claude-work", "snapshots", "checks"}
+LIB_SKIP = {"vault", "backups", "deleted", "plans", "archive", "claude-work", "snapshots", "checks",
+            "original folders"}  # the readable list of this drive's folders (folderlist.py)
 CATALOG_FILES = {"catalog.sqlite", "catalog.sqlite-wal", "catalog.sqlite-shm", "library.json", IN_PROGRESS, WROTE,
                  licensing.DRIVE_FILE, licensing.DRIVE_FILE + ".tmp",  # the product key is the owner's, not the copy's
                  "inventory.csv"}  # a survey's list of every file on the drive, family or not
