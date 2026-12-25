@@ -32,6 +32,8 @@
       + 'Import at the top, then New photos already on this drive. The app reads your photos where they are; it doesn\'t move them.'],
     ['Find a photo', 'Type what you remember in the search box: a name, a place, a year, or all of them, like Alex Maine 1996. Put "double quotes" around words to find exactly those words. '
       + 'Photos › Gallery shows everything month by month.'],
+    ['Find a letter or a PDF', 'Open Documents at the top. Pick a kind of file or a year, or type part of the name in the search box. '
+      + 'No Documents at the top? Press Import, then New photos already on this drive, and tick Include documents.'],
     ['Tell the app who is who', 'Go to Manage › Name faces, type a name under a group of faces, and that person is found in your other photos too.'],
     ['See the drive on another computer', 'Close the app, unplug the drive, and plug it into any Windows computer. Open the drive and double-click HandDownDrive.'],
     ['Give someone a copy', 'Plug in a second drive and go to Manage › Share and back up › Hand down a copy. They get every photo, name and story. Without a key, they can look, search, play videos and copy the drive. It can be a second copy for you, too.'],

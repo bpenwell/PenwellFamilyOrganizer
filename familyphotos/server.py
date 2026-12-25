@@ -14,9 +14,9 @@ import time
 import traceback
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, diag, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
+from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, diag, documents, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
                metadata, paths, people, portable, posters, safety, secondcheck, search, sharpen, snapshots, tagkinds, thumbcache, transcribe, updater, vault, videos)
 from .catalog import Library, now
 from .scanner import ScanJob, pick_folders, picked_folders
@@ -367,6 +367,22 @@ def open_drive_folder() -> dict:
     except OSError as e:
         diag.record("Opening the drive's folder", e)
         raise ApiError(409, "Couldn't open the drive for you. Open it from the Files window on this computer.")
+    return {"ok": True}
+
+
+def open_document(body: dict) -> dict:
+    """A document in this computer's own program (Word, Excel...), or its folder. By its number in the library, never by a path."""
+    lib = STATE.require_lib()
+    pid, how = body.get("id"), body.get("how", "program")
+    if type(pid) is not int or how not in ("program", "folder"):
+        raise ApiError(400, "Pick a document to open.")
+    try:
+        documents.open_here(lib, pid, how)
+    except documents.CantOpen as e:
+        raise ApiError(404, str(e))
+    except OSError as e:
+        diag.record("Opening a document", e)
+        raise ApiError(409, "This computer couldn't open the document. It may not have a program for this kind of file. The document is fine.")
     return {"ok": True}
 
 
@@ -2393,6 +2409,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/videos":
             lib = STATE.require_lib()
             return self._json(_cached(lib, "videos", self.path, lambda: videos.find_videos(lib, params)))
+        if path == "/api/documents":  # the Documents tab (documents.py)
+            lib = STATE.require_lib()
+            return self._json(_cached(lib, "documents", self.path, lambda: documents.find(lib, params)))
         if path == "/api/photos":
             lib = STATE.require_lib()
             return self._json(_cached(lib, "photos", self.path, lambda: search.find_photos(lib, params)))
@@ -2491,6 +2510,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(repair_library(body))
         if path == "/api/drive-folder":
             return self._json(open_drive_folder())
+        if path == "/api/documents/open":
+            return self._json(open_document(body))
         if path == "/api/portable/copy":
             lib = STATE.require_lib()
             try:
@@ -3017,12 +3038,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=3600"})
         ctype = mimetypes.guess_type(p)[0] or "application/octet-stream"
         if r["kind"] == "document":
-            if r["ext"] in (".txt", ".md"):
-                ctype = "text/plain; charset=utf-8"
-            elif r["ext"] != ".pdf":
-                # Word/Excel files: hand them to the computer's own app
-                name = os.path.basename(p).replace('"', "")
-                return self._send_file_range(p, ctype, {"Content-Disposition": f'attachment; filename="{name}"'})
+            if r["ext"] in (".txt", ".md"):  # only ever words: nothing in the file is run or loaded
+                return self._send_file_range(p, documents.text_type(p), {"Content-Security-Policy": "sandbox; default-src 'none'"})
+            if r["ext"] != ".pdf":  # Word, Excel and the like can't be shown on a page
+                name = quote(os.path.basename(p), safe="")
+                return self._send_file_range(p, "application/octet-stream", {"Content-Disposition": f"attachment; filename*=UTF-8''{name}"})
+            ctype = "application/pdf"  # (Windows can map .pdf to something else)
         if r["ext"] == ".mov":
             ctype = "video/mp4"  # most phone .mov files play fine this way in Chrome/Edge
         self._send_file_range(p, ctype)
@@ -3097,6 +3118,7 @@ class Handler(BaseHTTPRequestHandler):
         length = end - start + 1
         self.send_response(status)
         self.send_header("Content-Type", ctype)
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(length))
         extra = dict(extra or {})
