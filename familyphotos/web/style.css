@@ -640,3 +640,8 @@ html:has(body > .viewer), html:has(body > .lucky), html:has(body > .sw-bg) { ove
 .viewer .vsharp { position: absolute; bottom: 64px; left: 50%; transform: translateX(-50%); z-index: 2; padding: 5px 14px; border-radius: 99px; background: rgba(28,18,10,.72); color: #fff; font-size: 13px; white-space: nowrap; }
 .viewer .vsharp .link { color: #8fd3bd; padding: 0; }
 .viewer .info .bad { color: #ff9d85; }
+
+/* ---- photos still coming in while they look around (arriving.js) */
+.scan-around { margin: 18px 0 6px; }
+.scan-around p { margin: 8px 0 0; }
+#arriving:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 14px; }
