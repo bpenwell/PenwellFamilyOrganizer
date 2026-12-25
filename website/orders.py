@@ -260,7 +260,7 @@ The key sent to the old address no longer unlocks organizing. Nothing on your dr
 
 {keys}
 On each of your computers:
-  1. Open Hand-Down Drive and click Manage, open More tools, and choose Product key.
+  1. Open Hand-Down Drive and click Manage, open Settings and help, and choose Product key.
   2. Paste the new key and click Save key.
 {family}
 Your keys page, if you need the key again (this link works for 7 days and is only for you):
