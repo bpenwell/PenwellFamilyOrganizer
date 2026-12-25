@@ -27,7 +27,8 @@ PHOTO_EXTS = {
     ".heic", ".heif",
 }
 VIDEO_EXTS = {
-    ".mp4", ".m4v", ".mov", ".avi", ".mpg", ".mpeg", ".wmv", ".3gp", ".mts", ".m2ts", ".mkv",
+    ".mp4", ".m4v", ".mov", ".avi", ".mpg", ".mpeg", ".wmv", ".3gp", ".3g2", ".mts", ".m2ts", ".mkv", ".webm", ".flv",
+    ".vob", ".mod", ".tod", ".dv", ".m2t", ".mpe",  # DVDs and camcorders
 }
 DOC_EXTS = {
     ".pdf", ".txt", ".rtf", ".doc", ".docx", ".odt", ".xls", ".xlsx", ".ppt", ".pptx", ".md",
@@ -36,6 +37,39 @@ DOC_EXTS = {
 BROWSER_DOC_EXTS = {".pdf", ".txt", ".md"}
 BROWSER_IMAGE_EXTS = {".jpg", ".jpeg", ".jpe", ".png", ".gif", ".webp", ".bmp"}
 BROWSER_VIDEO_EXTS = {".mp4", ".m4v", ".mov", ".webm"}
+
+# the menus of a DVD, and .mod files that are music or a programmer's: named like videos, but nothing anyone filmed
+DVD_MENU = re.compile(r"^(video_ts|vts_\d\d_0)\.vob$", re.I)
+
+
+def not_a_video(abs_path: str) -> bool:
+    name = os.path.basename(abs_path)
+    if DVD_MENU.match(name):
+        return True
+    if not name.lower().endswith((".mod", ".tod")):
+        return False
+    with open(abs_path, "rb") as f:
+        head = f.read(4)
+    return head != b"\x00\x00\x01\xba" and head[:1] != b"\x47"  # how every camcorder's MPEG file starts
+
+
+def moi_date(abs_path: str) -> str | None:
+    """When a .MOD or .TOD was filmed: the camcorder wrote it in a small .MOI file of the same name."""
+    stem = os.path.splitext(abs_path)[0]
+    for ext in (".MOI", ".moi"):
+        try:
+            with open(stem + ext, "rb") as f:
+                b = f.read(14)
+        except OSError:
+            continue
+        if len(b) < 12 or b[:2] != b"V6":
+            return None
+        try:
+            return datetime(int.from_bytes(b[6:8], "big"), b[8], b[9], b[10], b[11]).isoformat(timespec="seconds")
+        except ValueError:
+            return None
+    return None
+
 
 # Where a date came from, best first. Anything at or after "folder" is uncertain.
 # "suspect" = a camera date we don't trust: a clock-reset default (1980-01-01) or the date a print was
@@ -532,7 +566,11 @@ def read_metadata(abs_path: str, rel_path: str) -> dict:
             except OSError:
                 pass
     elif kind == "video":
-        dt = mp4_creation_time(abs_path) if abs_path.lower().endswith((".mp4", ".m4v", ".mov", ".3gp")) else None
+        dt = mp4_creation_time(abs_path) if abs_path.lower().endswith((".mp4", ".m4v", ".mov", ".3gp", ".3g2")) else None
+        if abs_path.lower().endswith((".mod", ".tod")):
+            dt = moi_date(abs_path)
+            if dt and is_camera_default(dt):  # its clock was never set
+                candidates["suspect"], dt = dt, None
         if dt:
             candidates["video"] = dt
 

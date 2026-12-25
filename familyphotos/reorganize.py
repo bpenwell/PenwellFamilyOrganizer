@@ -97,7 +97,7 @@ GUESSED_DATES = {"folder", "suspect", "file"}
 # files shot alongside a JPEG (Hand-Down Drive doesn't list RAW files, so they would be left behind), and an iPhone Live
 # Photo's clip (IMG_1.MOV beside IMG_1.HEIC; livephotos.py keeps it out of the catalog, while a real video of the
 # same name is in the catalog and so never taken for a sidecar)
-SIDECAR_EXTS = (".xmp", ".aae", ".thm", ".cr2", ".cr3", ".nef", ".arw", ".dng", ".orf", ".rw2", ".raf", ".nrw", ".crw", ".sr2", ".srw", ".pef",
+SIDECAR_EXTS = (".xmp", ".aae", ".thm", ".moi", ".cr2", ".cr3", ".nef", ".arw", ".dng", ".orf", ".rw2", ".raf", ".nrw", ".crw", ".sr2", ".srw", ".pef",
                 ".mov", ".mp4")
 _BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}

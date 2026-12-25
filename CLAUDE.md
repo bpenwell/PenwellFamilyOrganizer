@@ -176,6 +176,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     items ahead (never `pool.map`, which reads everything at once); memory limit and whole-app CPU cap
   * `transcribe.py` speech to text for videos (whisper.cpp on this computer, 5-minute pieces, resumable),
     imports tapes the old transcribe.ps1 finished; segments in `transcript_segments`, .srt files in `_PhotoLibrary/transcripts`
+  * `playable.py` videos a browser can't open (camcorder, DVD, .avi, .wmv, an old .mov): ffmpeg makes them playable while they play (`/media/<id>/play?t=`), nothing is
+    written; the page starts a new stream for another place and shows its own slider (`playVideo`, `videoSlider` in videos.js). `metadata.not_a_video` keeps DVD menus and other `.mod` files out
   * `videos.py` the Videos tab: videos with length (transcript or MP4 header, kept in `video_info`), tape number, people,
     transcript lines that match the search; the Photos tab sends `novideo=1` (`search.hide_kinds`) to leave videos out while browsing, never for a typed search; new search words take earlier filters off on both tabs (`setWords`, `videoSearch`)
   * `documents.py` the Documents tab (`web/documents.js`, shown once the library has a document): `kind='document'` rows by name, folder, kind of file and year, answered from the

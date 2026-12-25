@@ -53,7 +53,7 @@ import threading
 import time
 import uuid
 
-from . import archive, copycheck, diag, drives, jobs, labels, licensing, livephotos, metadata, paths, portable, scanner, vault
+from . import archive, copycheck, diag, drives, jobs, labels, licensing, livephotos, metadata, paths, portable, safety, scanner, vault
 from .catalog import Library, now, story_rows
 from .reorganize import SIDECAR_EXTS
 from .scanner import MIN_PHOTO_BYTES, SKIP_DIRS, SKIP_FILES
@@ -349,6 +349,8 @@ def make_plan(lib: Library, include_archive: bool = False, extras: list[str] | t
                 names.add(livephotos._orig_stem(stem).lower() + ".aae")
             for n in names:
                 want[n] = "family" if "family" in (group, want.get(n)) else group
+        if safety.breaks(folder) == "a DVD" and any(r["kind"] == "video" for r in rows):  # its menus and lists too, or it plays nowhere
+            want.update({n.lower(): want.get(n.lower(), "family") for n in (e.name for e in here.values())})
         for e in here.values():
             rel = f"{folder}/{e.name}" if folder else e.name
             if e.name.lower() not in want or norm(rel) in catalogued or not e.is_file(follow_symlinks=False):

@@ -1091,7 +1091,7 @@ async function transcriptBox(it, video) {
   const list = h('div', { class: 'tlines' });
   const lines = r.segments.map((s) => {
     const hit = words.some((w) => s.text.toLowerCase().includes(w)) || exact.some((rx) => rx.test(s.text.replace(/[‘’ʼ]/g, "'")));
-    const el = h('button', { class: 'tline' + (hit ? ' hit' : ''), onclick: () => { if (video) { video.currentTime = s.start_ms / 1000; video.play(); } } },
+    const el = h('button', { class: 'tline' + (hit ? ' hit' : ''), onclick: () => { if (video) { video.goTo(s.start_ms / 1000); video.play().catch(() => {}); } } },
       h('span', { class: 'tt' }, fmtClock(s.start_ms)), ' ', s.text);
     el._s = s;
     return el;
@@ -1111,16 +1111,13 @@ async function transcriptBox(it, video) {
     // follow along: mark the line being spoken
     let last = null;
     video.addEventListener('timeupdate', () => {
-      const t = video.currentTime * 1000;
+      const t = video.placeNow() * 1000;
       const cur = lines.find((l) => l._s.start_ms <= t && t < l._s.end_ms + 500);
       if (cur !== last) { if (last) last.classList.remove('now'); if (cur) { cur.classList.add('now'); if (!filter.value) cur.scrollIntoView({ block: 'nearest' }); } last = cur; }
     });
     const first = lines.find((l) => l.classList.contains('hit'));
     const at = seek != null ? seek : first ? first._s.start_ms : null;
-    if (at != null) {
-      if (video.readyState >= 1) video.currentTime = at / 1000;
-      else video.addEventListener('loadedmetadata', () => { video.currentTime = at / 1000; }, { once: true });
-    }
+    if (at != null) video.goTo(at / 1000);
   }
   return box;
 }
@@ -2131,13 +2128,13 @@ async function renderViewer(quick) {
   const media = it.kind === 'document'
     ? documentStage(it)  // documents.js
     : it.kind === 'video'
-    ? h('video', { src: `/media/${it.id}`, controls: true, autoplay: true, poster: it.thumb ? thumbSrc(it.id, it.thumb, true) : null })
+    ? h('video', { controls: true, autoplay: true, poster: it.thumb ? thumbSrc(it.id, it.thumb, true) : null })
     : h('img', { src: it.thumb ? thumbSrc(it.id, it.thumb, true) : '', alt: it.filename });
   if (it.kind === 'photo') media.decoding = 'sync';  // no empty moment between two photos
   // a file that can't be opened says so, instead of a broken picture or a player that never starts
   const cantShow = (msg) => { if (media.isConnected) media.replaceWith(h('p', { class: 'vcant' }, msg)); };
   if (it.kind === 'video') {
-    media.addEventListener('error', () => cantShow('This video can\'t play here. Try opening it from its folder on the drive.'));
+    playVideo(it, media, () => cantShow('This video can\'t play here. The file may be damaged. You can try opening it from its folder on the drive.'));  // videos.js
   }
   if (it.kind === 'photo') {
     // The 512 px preview shows at once, already at the size the full photo will have (the catalog knows its
@@ -2182,7 +2179,10 @@ async function renderViewer(quick) {
   const closeX = () => h('button', { class: 'vclose', onclick: closeViewer, 'aria-label': 'Close', title: 'Close (Esc)' }, '✕');
   const info = h('div', { class: 'info' }, h('div', { class: 'vhead' }, h('div', { class: 'muted' }, 'Loading…'), closeX()));
   const stage = h('div', { class: 'stage' }, media);
+  const left = v._stage.querySelector('video');
+  if (left) { left.removeAttribute('src'); left.load(); }  // a video they left stops loading, and its file is let go
   v._stage.replaceWith(stage); v._stage = stage;
+  if (it.kind === 'video') videoSlider(stage, media);
   v._info.replaceWith(info); v._info = info;
   v.classList.toggle('info-off', !PREF.get('vinfo', true));
   if (it.kind === 'photo') addZoom(stage, media);
@@ -2275,8 +2275,7 @@ async function renderViewer(quick) {
           } }, 'Delete')) : null))
         : h('div', { class: 'small muted' }, 'No stories yet.'),
       org ? h('button', { style: { marginTop: '6px' }, onclick: () => storyDialog(d, renderViewer) }, 'Add a story') : null),
-    d.dupes.length ? h('div', { style: { marginTop: '14px' } }, h('div', { class: 'small muted' }, 'Same file also at'), d.dupes.map((x) => h('div', { class: 'small' }, x.path))) : null,
-    !d.browser_can_show && d.kind === 'video' ? h('p', { class: 'small warn' }, 'This kind of video may not play here. If it doesn\'t, open it from its folder on the drive.') : null);
+    d.dupes.length ? h('div', { style: { marginTop: '14px' } }, h('div', { class: 'small muted' }, 'Same file also at'), d.dupes.map((x) => h('div', { class: 'small' }, x.path))) : null);
   if (it.kind === 'photo' && org && !d.archived && d.status !== 'damaged') addRotate(v, it, media, d);
   if (typeof viewerFaces === 'function' && it.kind === 'photo') viewerFaces(it, d, info, media);
   if (it.kind === 'photo') sharp.then(() => { if (still() && info.isConnected) similarPanel(it, info); });
@@ -2817,7 +2816,7 @@ async function viewReview(v) {
       sync();
     };
     const short = g.name.split('/').pop();
-    const asItem = (x) => ({ id: x.photo_id, filename: x.path.split('/').pop(), kind: x.kind || (/\.(mp4|m4v|mov|avi|mpg|mpeg|wmv|3gp|mts|m2ts|mkv)$/i.test(x.path) ? 'video' : /\.(pdf|txt|md|docx?|rtf|odt|xlsx?|pptx?)$/i.test(x.path) ? 'document' : 'photo'), thumb: x.thumb, taken_at: x.taken_at, date_source: x.date_source, view_turns: x.view_turns });
+    const asItem = (x) => ({ id: x.photo_id, filename: x.path.split('/').pop(), kind: x.kind || (/\.(mp4|m4v|mov|avi|mpg|mpeg|mpe|wmv|3gp|3g2|mts|m2ts|m2t|mkv|webm|vob|mod|tod|dv|flv)$/i.test(x.path) ? 'video' : /\.(pdf|txt|md|docx?|rtf|odt|xlsx?|pptx?)$/i.test(x.path) ? 'document' : 'photo'), thumb: x.thumb, taken_at: x.taken_at, date_source: x.date_source, view_turns: x.view_turns });
     const tileOf = new Map();
     // Keep / Remove are about the tag this card is for (its title), never the small tags under the photo
     const act = async (it, accept) => {

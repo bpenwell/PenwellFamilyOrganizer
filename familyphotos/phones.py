@@ -55,7 +55,7 @@ DOC_DEST = "Imported documents"  # their documents, when somebody ticked "Includ
 #                                  documents is somebody's filing, and the photos in it would stay unsorted (safety.WorkFolders)
 DRIVE_DEST = "From other drives"  # photos from folders picked on another drive, in the folders they had there
 STAGING = ".kinshelf-incoming"   # hidden folder inside the destination, on the same drive (renames, not copies)
-SIDECARS = {".aae", ".xmp"}      # iPhone edit notes and edit sidecars: copied with their photo
+SIDECARS = {".aae", ".xmp", ".moi"}  # iPhone edit notes, edit sidecars and a camcorder's note of the date: copied with their photo
 SPARE_BYTES = 300 * 1024 * 1024  # leave this much free on the drive
 NO_ROOM = 20 * 1024 * 1024       # less than this and nothing at all fits any more
 SAME_LOOK = 8                    # mean colour difference (0-255) up to which a JPG is the same picture as the HEIC
@@ -514,7 +514,7 @@ class DriveSource(FolderSource):
                     if not e.is_file(follow_symlinks=False) or e.name.startswith("._"):
                         continue
                     doc = worth_bringing(e.name, program) and not in_set(rel)
-                    if not doc and not wanted(e.name):
+                    if not doc and (not wanted(e.name) or metadata.kind_for(e.name) == "video" and metadata.not_a_video(e.path)):
                         continue
                     st = e.stat()
                 except OSError:

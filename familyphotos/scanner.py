@@ -255,6 +255,8 @@ class ScanJob:
                         kind = metadata.kind_for(e.name)
                         if not kind or (kind == "document" and not self.include_documents):
                             continue
+                        if kind == "video" and metadata.not_a_video(e.path):
+                            continue
                         st = e.stat()
                         if kind == "photo" and st.st_size < MIN_PHOTO_BYTES:
                             continue
