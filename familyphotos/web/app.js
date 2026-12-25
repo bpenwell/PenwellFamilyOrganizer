@@ -894,10 +894,31 @@ function buildActivity(box) {
   box._ui = ui;
   return ui;
 }
+// Asks what is running and draws it, again and again while it's on the page. An answer that is late or doesn't come leaves
+// what is there and is asked for again, so a busy app never leaves an empty window.
+const JOBS_LATE = 4000, JOBS_GIVE_UP = 15000;
 async function jobsPanel(box) {
   box = box || h('div', { class: 'panel jobs' });
-  const st = await api('/api/jobs').catch(() => null);
-  if (!st) return box;
+  if (box._asking) { box._again = true; return box; }  // one request at a time; what changed meanwhile is asked for right after
+  clearTimeout(box._t);
+  box._asking = true;
+  const j = WORK.job;
+  if (!box._ui) {
+    put(box, h('p', { class: 'jobs-loading' }, 'Checking what\'s running…'),
+      j ? h('p', { class: 'small muted' }, [j.label, j.total ? `${Math.min(100, Math.round((100 * j.done) / j.total))}%` : '', j.eta_seconds ? fmtEta(j.eta_seconds) : ''].filter(Boolean).join(' · ')) : null);
+  }
+  box._late = box._late || h('p', { class: 'small muted jobs-late', role: 'status' }, 'Hand-Down Drive is busy. Still trying…');
+  const late = setTimeout(() => box.prepend(box._late), JOBS_LATE);
+  const st = await api('/api/jobs', undefined, JOBS_GIVE_UP).catch(() => null);
+  clearTimeout(late);
+  box._asking = false;
+  if (st) box._late.remove(); else box.prepend(box._late);
+  box._t = setTimeout(() => { if (box.isConnected) jobsPanel(box); }, box._again ? 0 : 2000);
+  box._again = false;
+  if (st) drawJobs(box, st);
+  return box;
+}
+function drawJobs(box, st) {
   const ui = box._ui || buildActivity(box);
   ui.st = st;
   const refresh = () => jobsPanel(box);
@@ -942,9 +963,6 @@ async function jobsPanel(box) {
   // someone is reading an ⓘ: leave the list alone, or its bubble would close every two seconds
   if (!ui.tasks.querySelector('.info-tip:hover, .info-tip.show, .info-tip:focus-visible')) put(ui.tasks, live.length ? live.map((j) => jobRow(j, refresh)) : h('div', { class: 'muted small' }, 'Nothing is running right now. Long tasks, like looking for new photos or faces, show up here.'),
     ui.doneList);
-  clearTimeout(box._t);
-  box._t = setTimeout(() => { if (box.isConnected) jobsPanel(box); }, 2000);
-  return box;
 }
 
 // keeps the bottom bar up to date with the running jobs

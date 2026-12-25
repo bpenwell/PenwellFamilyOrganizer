@@ -166,3 +166,21 @@ def test_the_app_knows_how_much_memory_it_uses():
         child.wait()
     st = jobs.memory_status()
     assert st["app_bytes"] > 0 and st["app_pct"] is not None
+
+
+def test_a_reading_stays_whole_while_another_thread_measures_again(monkeypatch):
+    """`/api/jobs` failed now and then when a job emptied the reading it was in the middle of (the Activity window stayed empty)."""
+    monkeypatch.setattr(jobs, "MEM_WAIT", 0.0)
+    monkeypatch.setattr(jobs, "MEM_WAIT_EVERY", 0.0)
+    monkeypatch.setattr(jobs, "MEM_HIGH", 0)  # always tight
+    monkeypatch.setattr(jobs, "free_memory", lambda: None)
+    held, cpu = jobs.memory_status(), jobs.cpu_status()
+    was, cpu_was = dict(held), dict(cpu)
+    ctl = jobs.Job("t", "t")
+    t = threading.Thread(target=lambda: [ctl.ease_memory() for _ in range(20)])
+    t.start()
+    t.join(20)
+    time.sleep(1.1)
+    jobs.cpu_status()
+    assert held == was and cpu == cpu_was
+    assert jobs.memory_status() is not held
