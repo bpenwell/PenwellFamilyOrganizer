@@ -2,6 +2,16 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.50.2 — 2026-12-25
+
+The processor and memory graphs in Activity now show how far back they go: from 2 minutes ago to now.
+
+Deleting a few photos now takes one question instead of up to three.
+
+- A second question only comes for a whole page or more than 20 photos.
+- You are still told when it's the last copy on the drive.
+- It asks about your other drive only when you delete a whole tab of duplicates, and says that nothing on that drive is touched.
+
 ## 2.50.1 — 2026-12-25
 
 Fixed: checking a second copy could look stuck. Now it counts the files and shows its progress at the bottom.
