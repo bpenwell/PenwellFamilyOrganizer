@@ -332,7 +332,8 @@ function waitingFor(m) {
   const n = (v) => Number(v || 0).toLocaleString();
   return [[m.faces_groups, `${n(m.faces_groups)} ${m.faces_groups === 1 ? 'face' : 'faces'} to name`],
     [m.dupes, `${n(m.dupes)} extra ${m.dupes === 1 ? 'copy' : 'copies'} to clear out`],
-    [m.blurry, `${n(m.blurry)} blurry ${m.blurry === 1 ? 'photo' : 'photos'} to check`]].filter(([c]) => c > 0).map(([, t]) => t);
+    [m.blurry, `${n(m.blurry)} blurry ${m.blurry === 1 ? 'photo' : 'photos'} to check`],
+    [m.speech && m.speech.videos, `${m.speech ? window.speechHours(m.speech.hours) : ''} of home videos to search by what people say`]].filter(([c]) => c > 0).map(([, t]) => t);
 }
 function unlockPage(box, st) {
   const waiting = h('div', { class: 'unlock-waiting', hidden: true });

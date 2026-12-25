@@ -66,6 +66,7 @@
           h('button', { onclick: () => { PREF.set(seen, true); card.remove(); } }, 'Got it')));
       add(box, card);
     }
+    if (typeof window.speechOffer === 'function') add(box, window.speechOffer());
     const off = `handedNote.${S.lib.id}`;
     if (S.lib.handed_down && !PREF.get(off, false) && typeof licenceStatus === 'function') {
       licenceStatus().then((st) => {
