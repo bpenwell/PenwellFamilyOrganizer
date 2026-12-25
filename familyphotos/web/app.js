@@ -256,7 +256,7 @@ async function api(path, body, wait, signal) {
   try { return await apiRaw(path, body, wait, signal); } catch (x) { e = x; } finally { if (tok) loadEnd(tok); }
   if (!e.secondCopy || body.without_copy) throw e;
   // no second copy of these files is known: somebody answers first (copycheck.js)
-  const said = await askSecondCopy(e.secondCopy);
+  const said = await askSecondCopy(e.secondCopy, path);
   if (!said) throw Object.assign(e, { quiet: true });
   return api(path, { ...body, ...said, without_copy: true }, wait, signal);
 }
@@ -3427,8 +3427,10 @@ async function fixDateDialog(ids, after) {
 
 // Every review offers two ways out (the family asked for this in 2.1): Archive moves the photos into
 // _PhotoLibrary\Archive, out of searches and the Photos views but easy to put back; Delete removes them
-// for good after a second, clear confirmation. Both go on in the background (archiveJob), and the page stays where it was. opts.archived: they're archived already, so only
+// for good. That dialog is the only question for a few photos; a whole page (opts.page) or more than MANY_AT_ONCE gets a second one before
+// they're deleted (the family asked for this). Both go on in the background (archiveJob), and the page stays where it was. opts.archived: they're archived already, so only
 // deleting for good is offered.
+const MANY_AT_ONCE = 20;
 function deleteFlow(sets, after, opts = {}) {
   sets = sets.filter((s) => s.ids.length);
   const n = sets.reduce((a, s) => a + s.ids.length, 0);
@@ -3436,39 +3438,46 @@ function deleteFlow(sets, after, opts = {}) {
   if (opts.archived) { deleteForGood(sets, n, after, opts); return; }
   const kept = sets.some((s) => s.keep_id);
   const files = plural(n, 'file');
+  const many = !!opts.page || n > MANY_AT_ONCE;
+  let shut;
+  const del = h('button', { class: 'danger', onclick: async (e) => {
+    if (many) { shut(); deleteForGood(sets, n, after, opts); return; }
+    if (await archiveJob('delete', sets, n, after, e.currentTarget, last.lastOk(), { done: opts.done })) shut();
+  } }, many ? 'Delete for good…' : 'Delete for good');
+  const last = many ? null : lastCopyCheck(sets, del, false);
   modal(`Archive or delete ${files}?`, h('div', { class: 'archive-choice' },
     opts.intro ? h('p', {}, opts.intro) : null,
     h('p', {}, h('b', {}, 'Archive'), n === 1 ? ' sets it aside. It stays on this drive, and you can put it back any time from Manage › Clean up › Archive.'
       : ' sets them aside. They stay on this drive, and you can put them back any time from Manage › Clean up › Archive.'),
     h('p', {}, h('b', {}, 'Delete for good'), ` removes ${n === 1 ? 'it' : 'them'} from the drive. That can't be undone.`),
-    copyLine(sets.flatMap((s) => s.ids)),
+    last || copyLine(sets.flatMap((s) => s.ids)),
     kept ? h('p', { class: 'small muted' }, 'Either way, their tags, stories and best date go to the photo you keep.') : null),
-  (close) => [h('button', { onclick: close }, 'Cancel'),
-    h('button', { class: 'danger', onclick: () => { close(); deleteForGood(sets, n, after, opts); } }, 'Delete for good…'),
-    h('button', { class: 'primary', onclick: async (e) => {
+  (close) => { shut = close; return [h('button', { onclick: close }, 'Cancel'), del, h('button', { class: 'primary', onclick: async (e) => {
       if (await archiveJob('archive', sets, n, after, e.currentTarget, false, { done: opts.done })) close();
-    } }, n === 1 ? 'Archive it' : `Archive ${n.toLocaleString()} files`)]);
+    } }, n === 1 ? 'Archive it' : `Archive ${n.toLocaleString()} files`)]; });
 }
-// Deleting the last copy of a photo takes a tick of its own. The button waits for the answer, then for the tick.
-// Returns the lines for the dialog; `el.lastOk()` is true once somebody ticked it.
-function lastCopyCheck(sets, btn) {
+// Says when the last copy of a photo on this drive would go. The button waits for that answer and, for many photos (`tick`), for a tick.
+// Returns the lines for the dialog; `el.lastOk()` is true once somebody was told (or ticked it).
+function lastCopyCheck(sets, btn, tick = true) {
   const el = h('div', { class: 'last-copy', hidden: true });
   const box = h('input', { type: 'checkbox' });
-  el.lastOk = () => box.checked;
+  let told = false;
+  el.lastOk = () => (tick ? box.checked : told);
   btn.disabled = true;
   api('/api/delete/look', { sets }).then((r) => {
     const own = r.last === 1;
     if (r.last) {
       box.addEventListener('change', () => { btn.disabled = !box.checked; });
-      add(el, h('p', {}, h('b', {}, `No copy of ${own ? 'this photo' : `${r.last.toLocaleString()} of these photos`} will be left on this drive.`)),
-        h('label', { class: 'pick-label' }, box, own ? ' Delete the last copy too' : ' Delete the last copies too'));
+      add(el, h('p', {}, h('b', {}, `If you delete ${own ? 'it' : 'them'}, no copy of ${own ? 'this photo' : `${r.last.toLocaleString()} of these photos`} will be left on this drive.`)),
+        tick ? h('label', { class: 'pick-label' }, box, own ? ' Delete the last copy too' : ' Delete the last copies too') : null);
+      told = true;
     }
     if (r.apple) {
       add(el, h('p', { class: 'small muted' }, `${plural(r.apple, 'file')} ${r.apple === 1 ? 'is' : 'are'} inside an Apple photo library.`,
         infoTip('The other photos in it keep working. If you open that library on a Mac again, it will say these photos are missing.')));
     }
     el.hidden = !r.last && !r.apple;
-    btn.disabled = !!r.last;
+    btn.disabled = tick && !!r.last;
   }).catch(() => { btn.disabled = false; });  // the app checks again before it deletes
   return el;
 }
@@ -3476,7 +3485,7 @@ function deleteForGood(sets, n, after, opts = {}) {
   const go = h('button', { class: 'danger', onclick: async (e) => {
     if (await archiveJob('delete', sets, n, after, e.currentTarget, last.lastOk(), { done: opts.done })) closeIt();
   } }, n === 1 ? 'Delete file' : `Delete ${n.toLocaleString()} files`);
-  const last = lastCopyCheck(sets, go);
+  const last = lastCopyCheck(sets, go, !!opts.page || n > MANY_AT_ONCE);
   let closeIt;
   const kept = sets.some((s) => s.keep_id);
   modal(`Delete ${plural(n, 'file')} for good?`, h('div', {},
@@ -3499,7 +3508,7 @@ const BATCHES = new Map();  // what this page asked for: number -> { action, set
 const JOB_ON = ['working', 'paused', 'waiting', 'stopping'];
 async function archiveJob(action, sets, n, after, btn, lastOk = false, opts = {}) {
   const body = { action, confirm: true, sets: sets.map((s) => ({ ids: s.ids, keep_id: s.keep_id || null })) };
-  if (lastOk) body.last_ok = true;  // somebody ticked that the last copy may go (lastCopyCheck)
+  if (lastOk) body.last_ok = true;  // somebody was told that the last copy goes (lastCopyCheck)
   if (opts.tier) Object.assign(body, { tier: opts.tier, typed: action === 'delete' ? 'DELETE' : '' });
   const go = () => guard(() => api(opts.tier ? '/api/duplicates/all' : '/api/delete', body));
   const st = btn ? await busy(btn, 'Starting…', go) : await go();
@@ -3749,7 +3758,7 @@ async function viewDuplicates(v, again) {
       groups.length ? h('button', { class: 'primary swipe-go', title: 'Go through the sets one at a time, on the whole screen',
         onclick: () => swipeDupes(groups.slice(DUP.page * DUP_PER), keep, reload) }, 'Swipe review') : null,
       h('button', { class: 'danger', disabled: !files, onclick: () => deleteFlow(picked.map((g) => ({ ids: dupExtras(g, keep[g.key]), keep_id: keep[g.key] })), reload,
-        { intro: 'In each set you ticked, the photo marked Keep stays. Only the others go.' }) },
+        { intro: 'In each set you ticked, the photo marked Keep stays. Only the others go.', page: picked.length > 1 && picked.length === onPage.length }) },
       files ? `Archive or delete ${plural(files, 'photo')}` : 'Archive or delete…'));
   };
   const syncTicks = () => {

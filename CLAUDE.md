@@ -91,9 +91,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     wiped when a photo is hidden or leaves the library (`drop`), never in a handed-down copy
   * `samefolders.py` Manage › Folders you have twice (`web/samefolders.js`): pairs guessed from the catalog, then `Compare` reads both whole (documents
     too, read-only); only photos and videos that are the same can go, through `deleteFlow`; other files are never taken out
-  * `copycheck.py` "Make a second copy first?" (`web/copycheck.js`): `guard` asks before a sort, date writes, archiving over 20 and every delete for good, unless a copy that was read
+  * `copycheck.py` "Make a second copy first?" (`web/copycheck.js`): `guard` asks before a sort, date writes, a whole tab of Duplicates and emptying the Deleted folder (never for photos picked by hand: the family asked for this), unless a copy that was read
     back whole holds the photos (`copy_checks`, `copy_covers`, written by `clone._wrap_up` and by a check); `hold` keeps older photos the app would move by itself waiting. Every POST address is in
-    `GUARDED` or in `tests/copy_question_not_asked.json` with a reason. `_news` turns the question into a stop (a ticked box, or DELETE typed)
+    `GUARDED` or in `tests/copy_question_not_asked.json` with a reason. `_news` turns the question into a stop (a ticked box; for a delete the DELETE typed for it is enough)
   * `relatives.py` hints that another drive is a copy of this one, or this one of it (same library, handed down, same places, same photos, a pair kept in the app data folder); never proof
   * `secondcheck.py` Manage › Check a second copy (`web/secondcheck.js`): every file on this drive read whole and looked for on another drive or a folder on it (same place first, then
     anywhere by size and fingerprint); a row per file in `_PhotoLibrary/checks/check.sqlite`, so it goes on after a stop and "again" reads only what changed; both drives only read, apart
@@ -233,7 +233,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * Archived photos (`photos.status='archived'`) are left out of everything a "live photos" query covers: use
   `status NOT IN ('missing','archived')`, never just `!='missing'`. They stay in only on purpose: Similar
   photos, Duplicates (marked, never the suggested keeper) and the Archive page under Manage. The scan leaves them alone.
-  Every review that removes photos goes through `deleteFlow` in app.js, which offers Archive or Delete for good.
+  Every review that removes photos goes through `deleteFlow` in app.js, which offers Archive or Delete for good: one question for a few photos, a second one only for a whole page or more than 20 (the family asked for this).
 * Hidden photos (`vault.py`) must leave nothing readable on the drive: the file, preview, catalog rows (with
   `secure_delete`), tile and face caches, stories.json and Claude's work files lose every trace, and the original is
   wiped only after its sealed copy reads back the same. Never store the passcode, the recovery code or the key on disk.
