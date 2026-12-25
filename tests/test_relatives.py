@@ -8,7 +8,7 @@ import pytest
 from familyphotos import copycheck, drives, relatives, secondcheck
 
 from .test_app import call
-from .test_copycheck import copy_to_gift, post, preview, some
+from .test_copycheck import copy_to_gift, post, preview, some, whole_tab
 from .test_labels import lib  # noqa: F401  (fixture)
 from .test_secondcheck import copy_by_hand
 
@@ -85,14 +85,15 @@ def test_an_unchecked_copy_takes_a_tick_and_not_just_a_click(lib):  # noqa: F811
     lib.state.reorganizing.thread.join(60)
 
 
-def test_deleting_then_takes_the_word_every_time(lib):  # noqa: F811
+def test_deleting_a_tab_beside_an_unchecked_copy_asks_every_time_and_the_word_is_typed_once(lib):  # noqa: F811
     by_hand(lib, app=False)
-    body = {"sets": [{"ids": some(lib, 1), "keep_id": None}], "action": "delete", "confirm": True, "last_ok": True}
-    assert post(lib, "/api/delete", {**body, "without_copy": True, "understood": True})[0] == 409
-    assert post(lib, "/api/delete", {**body, "without_copy": True, "typed": "DELETE"})[0] == 200
+    ids = some(lib, 1)
+    for _ in range(2):
+        st, r = post(lib, "/api/duplicates/all", whole_tab(ids))
+        assert st == 409 and r["second_copy"]["stop"]["why"] == "unchecked"
+    assert post(lib, "/api/duplicates/all", whole_tab(ids, without_copy=True, typed=""))[0] == 400
+    assert post(lib, "/api/duplicates/all", whole_tab(ids, without_copy=True))[0] == 200
     lib.state.deleting.thread.join(60)
-    body["sets"][0]["ids"] = some(lib, 1)
-    assert post(lib, "/api/delete", body)[0] == 409
 
 
 def test_an_answer_holds_until_there_is_something_new(lib):  # noqa: F811

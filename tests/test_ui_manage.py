@@ -97,11 +97,9 @@ def test_duplicates_select_all_and_delete_with_progress(page, env):  # noqa: F81
     page.locator(".dup", has_text="IMG_1001 copy.jpg").locator(".pick").check()
     page.wait_for_selector(".sticky-bar b:has-text('1 photo picked to remove')")
     page.click(".sticky-bar button.danger")
-    # first: archive or delete; then a second, clear question before anything is deleted for good
+    # one question for a few photos: archive or delete
     page.wait_for_selector(".modal:has-text('Archive or delete 1 file?')")
-    page.click(".modal button.danger:has-text('Delete for good')")
-    page.wait_for_selector(".modal:has-text('Delete 1 file for good?')")
-    page.click(".modal:has-text('Delete 1 file for good?') button.danger")
+    page.click(".modal button.danger:text-is('Delete for good')")
     page.wait_for_selector("#toast:has-text('Deleted 1 file')")
     assert not os.path.exists(os.path.join(env, "Copies", "IMG_1001 copy.jpg"))
     assert os.path.exists(os.path.join(env, "Pictures", "Maine", "IMG_1001.jpg"))
@@ -481,19 +479,16 @@ def test_steps_keep_their_place_and_number_and_get_one_tick(page):
     assert not page.errors
 
 
-def test_the_last_copy_takes_a_tick(page, env):  # noqa: F811
+def test_the_last_copy_is_said_and_takes_one_press(page, env):  # noqa: F811
     path = page.evaluate("""async () => {
       for (const x of (await api('/api/photos?limit=500')).items) {
         const sets = [{ ids: [x.id], keep_id: null }];
         if ((await api('/api/delete/look', { sets })).last) { deleteFlow(sets); return x.path; }
       }
     }""")
-    page.click(".modal button.danger:has-text('Delete for good')")
-    page.wait_for_selector(".last-copy:has-text('No copy of this photo will be left on this drive.')")
-    go = page.locator(".modal button.danger:text-is('Delete file')")
-    assert go.is_disabled()
-    page.check(".last-copy input")
-    go.click()
+    page.wait_for_selector(".last-copy:has-text('no copy of this photo will be left on this drive.')")
+    assert page.locator(".last-copy input").count() == 0  # one photo: being told is enough
+    page.click(".modal button.danger:text-is('Delete for good')")
     page.wait_for_selector("#toast:has-text('Deleted 1 file')")
     assert not os.path.exists(os.path.join(env, *path.split("/")))
     assert not page.errors

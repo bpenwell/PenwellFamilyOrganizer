@@ -45,8 +45,7 @@ def test_a_set_leaves_at_once_and_the_next_can_go_meanwhile(page, env, monkeypat
     n = page.locator(".dup").count()
     for k in (1, 2):
         page.locator(".dup", has_text="Old phone").first.locator("button.danger:has-text('Archive or delete the other')").click()
-        page.click(".modal button.danger:has-text('Delete for good')")
-        page.click(".modal:has-text('for good?') button.danger")
+        page.click(".modal button.danger:text-is('Delete for good')")  # the only question
         page.wait_for_function(f"document.querySelectorAll('.dup').length === {n - k}")
         page.wait_for_selector(".modal", state="detached")
     assert copies(env) == SETS and not asked  # gone from the page only, and the list wasn't asked for again
@@ -106,3 +105,38 @@ def test_only_what_is_shown_goes(page):
     page.click(".dup-all")
     assert f"{fewer} photos go" in page.locator(".modal").inner_text()
     assert not page.errors
+
+
+def test_the_other_drive_is_only_asked_about_for_a_whole_tab(page, env, monkeypatch):  # noqa: F811
+    from familyphotos import copycheck, relatives
+
+    monkeypatch.setattr(copycheck, "ASK", True)
+    monkeypatch.setattr(relatives, "related", lambda lib, drive: [{"volume_id": "V", "name": "Backup", "letter": "F:", "folder": "", "how": "same places"}])
+    n = page.locator(".dup").count()
+    page.locator(".dup", has_text="Old phone").first.locator("button.danger:has-text('Archive or delete the other')").click()
+    page.click(".modal button.danger:text-is('Delete for good')")
+    page.wait_for_selector("#toast:has-text('Deleted 1 file')")  # one set: one question, and nothing about Backup
+    assert copies(env) == SETS - 1 and page.locator(".dup").count() == n - 1
+    page.click(".dup-all")
+    page.click(".modal button.danger")
+    page.fill(".modal input", "DELETE")
+    page.click(".modal .actions button.danger")
+    page.wait_for_selector(".copy-ask")
+    said, here = page.inner_text(".copy-ask"), copycheck.open_drive()["label"]
+    assert f"Photos are only deleted from {here}" in said and "Nothing on Backup (F:) is touched." in said and "one photo of each set stays" in said
+    assert page.locator(".copy-ask input").count() == 0 and page.is_visible("button:text-is('Check Backup first')")  # DELETE was typed one step before
+    assert copies(env) == SETS - 1
+    page.click("button:text-is('Delete without checking')")
+    page.wait_for_selector(".dup-all-panel:has-text('Deleted')")
+    assert copies(env) == 0 and not page.errors
+
+
+def test_a_whole_page_takes_a_second_question(page, env):  # noqa: F811
+    page.click("button:text-is('Pick this page')")
+    page.click(".sticky-bar button.danger:has-text('Archive or delete')")
+    page.click(".modal button.danger:text-is('Delete for good…')")
+    page.wait_for_selector(".modal:has-text('for good?')")
+    assert copies(env) == SETS
+    page.click(".modal:has-text('for good?') button.danger")
+    page.wait_for_selector("#toast:has-text('Deleted')")
+    assert copies(env) == 0 and not page.errors

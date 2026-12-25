@@ -61,7 +61,8 @@ def test_sorting_asks_once_and_undo_never(lib):  # noqa: F811
     before = files_only(fingerprint(lib.drive_root))
     p = preview(lib)
     st, r = post(lib, "/api/reorganize/apply", {"run": p["run"], "confirm": True})
-    assert st == 409 and r["second_copy"] == {"action": "sort", "remembered": True, "files": p["count"], "uncovered": p["count"], "copy": None, "stop": None}
+    assert st == 409 and r["second_copy"] == {"action": "sort", "remembered": True, "files": p["count"], "uncovered": p["count"], "copy": None, "stop": None,
+                                                 "here": copycheck._here()}
     assert files_only(fingerprint(lib.drive_root)) == before
     st, r = post(lib, "/api/reorganize/apply", {"run": p["run"], "confirm": True, "without_copy": True})
     assert st == 200, r
@@ -78,18 +79,27 @@ def test_sorting_asks_once_and_undo_never(lib):  # noqa: F811
     assert post(lib, "/api/reorganize/apply", {"run": p["run"], "confirm": True})[0] == 409
 
 
-def test_deleting_asks_every_time(lib):  # noqa: F811
-    a, b = some(lib, 2)
-    body = lambda i: {"action": "delete", "confirm": True, "last_ok": True, "sets": [{"ids": [i], "keep_id": None}]}  # noqa: E731
+def whole_tab(ids, **more):
+    """What "Archive or delete all" on a tab of Duplicates sends."""
+    return {"tier": "exact", "action": "delete", "typed": "DELETE", "confirm": True, "sets": [{"ids": ids, "keep_id": None}], **more}
+
+
+def test_deleting_a_whole_tab_asks_every_time_and_picked_photos_never(lib):  # noqa: F811
+    a, b, c = some(lib, 3)
     before = files_only(fingerprint(lib.drive_root))
-    st, r = post(lib, "/api/delete", body(a))
-    assert st == 409 and r["second_copy"]["action"] == "delete" and not r["second_copy"]["remembered"]
-    assert post(lib, "/api/duplicates/delete", {"ids": [a]})[0] == 409
+    for _ in range(2):
+        st, r = post(lib, "/api/duplicates/all", whole_tab([a, b]))
+        assert st == 409 and r["second_copy"]["action"] == "delete" and not r["second_copy"]["remembered"]
+        assert r["second_copy"]["here"]["name"] == lib.state.drive["label"]  # the question says which drive changes
+    picked = {"action": "delete", "confirm": True, "sets": [{"ids": [a], "keep_id": None}]}
+    st, r = post(lib, "/api/delete", picked)
+    assert st == 400 and "second_copy" not in r  # the last copy on this drive is still refused until the page has said so
+    assert post(lib, "/api/duplicates/delete", {"ids": [c]})[0] == 400
     assert files_only(fingerprint(lib.drive_root)) == before
-    assert post(lib, "/api/delete", {**body(a), "without_copy": True})[0] == 200
+    assert post(lib, "/api/delete", {**picked, "last_ok": True})[0] == 200
     _until(lambda: lib.state.deleting.ctl.state == "done")
     assert lib.state.deleting.result["deleted"] == 1
-    assert post(lib, "/api/delete", body(b))[0] == 409
+    assert post(lib, "/api/duplicates/all", whole_tab([b], without_copy=True))[0] == 200
 
 
 def test_the_old_deleted_folder_asks_too(lib, monkeypatch):  # noqa: F811
@@ -101,14 +111,13 @@ def test_the_old_deleted_folder_asks_too(lib, monkeypatch):  # noqa: F811
     assert post(lib, "/api/deleted/empty", {"confirm": "no"})[0] == 400
 
 
-def test_archiving_a_few_is_fine_and_many_asks(lib, monkeypatch):  # noqa: F811
+def test_archiving_picked_photos_is_fine_and_a_big_tab_asks(lib, monkeypatch):  # noqa: F811
     monkeypatch.setattr(copycheck, "MANY", 2)
-    body = {"action": "archive", "confirm": True}
-    assert post(lib, "/api/delete", {**body, "sets": [{"ids": some(lib, 3), "keep_id": None}]})[0] == 409
-    few = some(lib, 2)
-    assert post(lib, "/api/delete", {**body, "sets": [{"ids": few, "keep_id": None}]})[0] == 200
+    ids = some(lib, 3)
+    assert post(lib, "/api/duplicates/all", whole_tab(ids, action="archive"))[0] == 409
+    assert post(lib, "/api/delete", {"action": "archive", "confirm": True, "sets": [{"ids": ids, "keep_id": None}]})[0] == 200
     _until(lambda: lib.state.deleting.ctl.state == "done")
-    assert post(lib, "/api/delete", {"action": "restore", "confirm": True, "sets": [{"ids": few}]})[0] == 200
+    assert post(lib, "/api/delete", {"action": "restore", "confirm": True, "sets": [{"ids": ids}]})[0] == 200
     _until(lambda: lib.state.deleting.ctl.state == "done")
 
 
@@ -165,7 +174,7 @@ def test_after_a_copy_there_is_no_question_but_for_new_photos(lib):  # noqa: F81
     c.commit()
     new = c.execute("SELECT id FROM photos WHERE path='n.jpg'").fetchone()[0]
     assert copycheck.look(lib.state.lib, all_ | {new})["uncovered"] == 2
-    st, r = post(lib, "/api/delete", {"action": "delete", "confirm": True, "last_ok": True, "sets": [{"ids": [pid, new]}]})
+    st, r = post(lib, "/api/duplicates/all", whole_tab([pid, new]))
     assert st == 409 and (r["second_copy"]["files"], r["second_copy"]["uncovered"]) == (2, 1)
 
 

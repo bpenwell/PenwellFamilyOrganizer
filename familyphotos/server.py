@@ -3573,7 +3573,7 @@ def _looks_generation(lib: Library) -> tuple:
     return gen
 
 
-LAST_COPY = "This would delete the last copy of a photo. Nothing was deleted. Tick the box about the last copy first, then try again."
+LAST_COPY = "This would delete the last copy of a photo on this drive. Nothing was deleted. Try again, and the app tells you so before you delete."
 
 
 def _being_deleted() -> set[int]:

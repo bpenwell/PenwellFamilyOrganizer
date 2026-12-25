@@ -269,7 +269,7 @@
         close();
         if (opts.onDone) opts.onDone();
       } }, [na ? `Archive ${na.toLocaleString()}` : '', nd ? `delete ${nd.toLocaleString()} for good` : ''].filter(Boolean).join(' and ').replace(/^d/, 'D'));
-      const last = nd ? lastCopyCheck(del, go) : null;
+      const last = nd ? lastCopyCheck(del, go, nd > MANY_AT_ONCE) : null;
       let closeIt;
       modal('Go ahead with your choices?', h('div', {},
         na ? h('p', {}, h('b', {}, `Archive ${plural(na, 'photo')}.`), ' They stay on this drive, and Manage › Clean up › Archive can put them back.') : null,

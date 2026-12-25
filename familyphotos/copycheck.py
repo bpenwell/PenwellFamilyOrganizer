@@ -1,4 +1,4 @@
-"""Is there a second copy? Asked before the app sorts photos, saves dates in the files, archives many or deletes for good.
+"""Is there a second copy? Asked before the app sorts photos, saves dates in the files, or archives or deletes a whole tab of Duplicates.
 
 The app can't know that a copy made by hand is complete, or that there isn't one in a drawer. So it asks the other way round: a
 photo counts as safe only when a copy was made or checked with every file read back, and everything else counts as "no second copy".
@@ -10,10 +10,13 @@ photo counts as safe only when a copy was made or checked with every file read b
   `clone._catalog` leaves them out of a handed-down copy.
 
 `guard(lib, action, ids, go_on)` is the one rule. When another drive looks like a copy nobody checked (`relatives.py`), or a check found files missing,
-going on also takes a ticked box, or typing DELETE before a delete (`_news`). `server._post` asks it for every address in `GUARDED` and answers 409 with what the
+going on also takes a ticked box, or the DELETE that was typed for the delete itself (`_news`). `server._post` asks it for every address in `GUARDED` and answers 409 with what the
 page needs for its question; the page sends the same request again with `without_copy` when somebody goes on. That answer is remembered for sorting,
 dates and archiving (`GO_ON`), and never for deleting. `tests/test_copycheck.py` fails when a new address that changes files isn't
 in `GUARDED` and isn't on the list with a reason (`tests/copy_question_not_asked.json`).
+
+Deleting or archiving photos somebody picked (one set, one page: `/api/delete`) doesn't ask (the family asked for this): only the photos they
+picked go, and the page says when that is the last copy on this drive (`dupes.last_copies`).
 
 What the app starts by itself can't ask: `hold` keeps older photos where they are until somebody answered.
 """
@@ -195,9 +198,15 @@ def look(lib: Library, ids, extra: int = 0) -> dict:
     return {"files": len(ids) + extra, "uncovered": left, "copy": last_check(lib)}
 
 
+def _here() -> dict:
+    """The drive that is about to change, so the question can say it's this one and not the other."""
+    d = open_drive() or {}
+    return {"name": d.get("label") or d.get("letter") or "", "letter": d.get("letter") or ""}
+
+
 def guard(lib: Library, action: str, ids, go_on: bool = False, extra: int = 0, sure: bool = False) -> None:
     """Raises NoSecondCopy when somebody has to answer before `action` ("sort", "dates", "archive", "delete") is done to these photos.
-    `sure`: they ticked the box (or typed DELETE), which going on takes when there is `_news`."""
+    `sure`: they ticked the box (or typed DELETE for the delete itself), which going on takes when there is `_news`."""
     if _never(lib) or (action == "archive" and len(ids) <= MANY):
         return
     seen = look(lib, ids, extra)
@@ -207,7 +216,7 @@ def guard(lib: Library, action: str, ids, go_on: bool = False, extra: int = 0, s
     if action in _said(lib):
         return
     if not go_on or (news and not sure):
-        raise NoSecondCopy({"action": action, "remembered": action in REMEMBERED, "stop": news, **seen})
+        raise NoSecondCopy({"action": action, "remembered": action in REMEMBERED, "stop": news, "here": _here(), **seen})
     if action in REMEMBERED:
         knew = sorted({*_knew(lib), *([news["key"]] if news else [])}) if _said(lib) else [news["key"]] if news else []
         lib.meta_set(GO_ON, json.dumps({**_said(lib), "drive": _drive(lib), action: now(), "knew": knew}))
@@ -258,8 +267,6 @@ def _sharpen(lib: Library, body: dict):  # the originals go to the Archive
 
 GUARDED = {
     "/api/reorganize/apply": _sort,
-    "/api/delete": _delete,
-    "/api/duplicates/delete": lambda lib, body: ("delete", [int(i) for i in body.get("ids") or []], 0),
     "/api/duplicates/all": _whole_tab,
     "/api/deleted/empty": _deleted_folder,
     "/api/datefix/apply": _dates,
@@ -275,7 +282,7 @@ def ask(lib: Library | None, path: str, body: dict) -> None:
         return
     about = which(lib, body)
     if about and (about[1] or about[2]):
-        sure = body.get("typed") == "DELETE" if about[0] == "delete" else body.get("understood") is True
+        sure = "DELETE" in (body.get("typed"), body.get("confirm")) if about[0] == "delete" else body.get("understood") is True
         guard(lib, about[0], about[1], go_on=body.get("without_copy") is True, extra=about[2], sure=sure)
 
 

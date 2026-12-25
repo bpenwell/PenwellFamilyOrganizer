@@ -1,4 +1,8 @@
 {
+ "Only the photos somebody picked, on one page: the page says when it is the last copy on this drive (the family asked for no other question)": [
+  "/api/delete",
+  "/api/duplicates/delete"
+ ],
  "Puts things back where they were: undo never asks": [
   "/api/reorganize/undo",
   "/api/datefix/undo",
