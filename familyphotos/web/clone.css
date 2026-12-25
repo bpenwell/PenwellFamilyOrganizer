@@ -42,3 +42,4 @@
 .home-hello h2 { margin: 0 0 6px; }
 .home-hello p { margin: 0 0 12px; }
 .home-hello .hello-note { font-family: var(--serif); font-size: 20px; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; }
+.clone-news p { margin: 0; }
