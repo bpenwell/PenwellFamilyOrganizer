@@ -135,7 +135,7 @@ Prices from May 2026: check usps.com before the first parcel, and look for holid
 >
 > Bought a key too? It's in your email. Paste it under **Manage › More tools › Product key**.
 >
-> Help, or want to send it back? 30 days, any reason: **handdowndrive.com/refunds.html**, or reply to your order email.
+> Help, or want to send it back? 30 days, any reason: **handdowndrive.com/refunds**, or reply to your order email.
 
 ### Late, lost and returned
 

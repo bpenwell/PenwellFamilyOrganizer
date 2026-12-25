@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import threading
+import time
 
 import pytest
 
@@ -47,10 +48,17 @@ def base(env, monkeypatch):  # noqa: F811
     _stop(srv_mod, srv)
 
 
-def manage(base):
-    st, body, _ = call(base, "/api/manage")
-    assert st == 200
-    return json.loads(body)
+def manage(base, follow=True):
+    """Manage's answer once the photos are compared: on a slow computer it answers without the duplicates first, and the page asks again."""
+    until = time.monotonic() + 60
+    while True:
+        st, body, _ = call(base, "/api/manage")
+        assert st == 200
+        m = json.loads(body)
+        if not follow or not any(s["what"] == "compare" for s in m["still"]):
+            return m
+        assert time.monotonic() < until, "still comparing after a minute"
+        time.sleep(0.05)
 
 
 def test_manage_needs_an_open_library(env):  # noqa: F811
@@ -206,11 +214,11 @@ def test_manage_answers_while_the_photos_are_still_compared(base, monkeypatch):
     before = srv_mod._catalog_generation(lib)
     try:
         began = time.monotonic()
-        m = manage(base)
+        m = manage(base, follow=False)
         assert time.monotonic() - began < 5
         assert m["dupes"] is None and m["blurry"] >= 2
         assert [(s["what"], s["steps"], s["done"], s["total"]) for s in m["still"]] == [("compare", ["dupes"], 63000, 140000)]
-        manage(base)
+        manage(base, follow=False)
         assert len(runs) == 1
         time.sleep(0.3)
         assert "compare" in [j["key"] for j in json.loads(call(base, "/api/jobs")[1])["jobs"]]  # the bottom bar shows it

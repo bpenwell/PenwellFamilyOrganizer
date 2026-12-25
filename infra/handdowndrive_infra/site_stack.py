@@ -33,6 +33,7 @@ from aws_cdk import (
     aws_s3 as s3,
     aws_s3_deployment as s3deploy,
     aws_ses as ses,
+    aws_ses_actions as ses_actions,
     aws_sns as sns,
     aws_ssm as ssm,
     custom_resources as cr,
@@ -59,6 +60,24 @@ VIEWER_IP_JS = """function handler(event) {
   return request;
 }
 """
+# Page addresses go without .html: /contact shows contact.html, and the old /contact.html leads there for good, so links in
+# emails, search engines and other sites keep working (a browser carries the part after # along by itself).
+PAGE_ADDRESS_JS = """function handler(event) {
+  var request = event.request, uri = request.uri, q = [];
+  var to = /\\.html$/.test(uri) ? uri.replace(/(\\/index)?\\.html$/, '') : uri.length > 1 && /\\/$/.test(uri) ? uri.replace(/\\/+$/, '') : null;
+  if (to !== null) {
+    for (var k in request.querystring) {
+      var v = request.querystring[k];
+      (v.multiValue || [v]).forEach(function (one) { q.push(one.value === '' ? k : k + '=' + one.value); });
+    }
+    to = '/' + to.replace(/^[\\/\\\\]+/, '');
+    return { statusCode: 301, statusDescription: 'Moved Permanently',
+             headers: { location: { value: to + (q.length ? '?' + q.join('&') : '') } } };
+  }
+  if (uri !== '/' && uri.split('/').pop().indexOf('.') < 0) request.uri = uri + '.html';
+  return request;
+}
+"""
 
 
 def sales_open():
@@ -80,7 +99,7 @@ def page_with_site_url(text, site_url, on_sale=False):
 
 def sitemap(site_url):
     pages = PUBLIC_PAGES + (["download.html"] if sales_open() else [])   # before that it only says "not out yet"
-    urls = "".join(f"  <url><loc>{site_url}/{p}</loc></url>\n" for p in pages)
+    urls = "".join(f"  <url><loc>{site_url}/{p.removesuffix('.html')}</loc></url>\n" for p in pages)
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls + "</urlset>\n")
 
@@ -235,6 +254,10 @@ class HandDownDriveSiteStack(cdk.Stack):
                 cache_policy=cf.CachePolicy.CACHING_OPTIMIZED,
                 response_headers_policy=cf.ResponseHeadersPolicy.SECURITY_HEADERS,
                 compress=True,
+                function_associations=[cf.FunctionAssociation(
+                    event_type=cf.FunctionEventType.VIEWER_REQUEST,
+                    function=cf.Function(self, "PageAddress", code=cf.FunctionCode.from_inline(PAGE_ADDRESS_JS),
+                                         runtime=cf.FunctionRuntime.JS_2_0))],
             ),
             additional_behaviors={"/api/*": api},
             error_responses=[cf.ErrorResponse(http_status=404, response_http_status=404,
@@ -295,6 +318,8 @@ class HandDownDriveSiteStack(cdk.Stack):
                 identity.node.add_dependency(grant)
             if ours:
                 self._dmarc(zone, domain)
+                if ctx("mailbox") and ctx("forwardTo"):
+                    self._mailbox(zone, domain, ctx("mailbox"), ctx("forwardTo"), bounces, alerts)
 
         # ---- cost alarm (AWS Budgets: the first two budgets are free) ----
         if alert_email:
@@ -364,6 +389,40 @@ class HandDownDriveSiteStack(cdk.Stack):
                 sns_destination=ses.CfnConfigurationSetEventDestination.SnsDestinationProperty(topic_arn=topic.topic_arn)))
         dest.node.add_dependency(may_publish.policy_dependable)   # SES tries the topic when it's set up
         return cs
+
+    def _mailbox(self, zone, domain, names, forward_to, bounces, alerts):
+        """Mail to <name>@domain, sent on to the owner's own inbox (mailbox/forward.py). Copies are deleted after two weeks."""
+        if forward_to.lower().endswith("@" + domain):
+            raise ValueError("forwardTo has to be an inbox somewhere else, or the mail would go round in circles")
+        code = lambda_.Code.from_asset(str(Path(__file__).resolve().parent / "mailbox"), exclude=["__pycache__", "*.pyc"])
+        runs = {"runtime": lambda_.Runtime.PYTHON_3_13, "architecture": lambda_.Architecture.ARM_64, "code": code}
+        kept = s3.Bucket(self, "Mail", block_public_access=s3.BlockPublicAccess.BLOCK_ALL, enforce_ssl=True,
+                         encryption=s3.BucketEncryption.S3_MANAGED, removal_policy=cdk.RemovalPolicy.DESTROY,
+                         auto_delete_objects=True, lifecycle_rules=[s3.LifecycleRule(expiration=cdk.Duration.days(14))])
+        log = logs.LogGroup(self, "MailLogs", retention=logs.RetentionDays.ONE_MONTH, removal_policy=cdk.RemovalPolicy.DESTROY)
+        forward = lambda_.Function(self, "MailForward", **runs, handler="forward.handler", memory_size=512, log_group=log,
+                                   timeout=cdk.Duration.seconds(60),
+                                   environment={"BUCKET": kept.bucket_name, "FORWARD_TO": forward_to})
+        kept.grant_read(forward)
+        sets = [self.format_arn(service="ses", resource="configuration-set",
+                                resource_name=bounces.configuration_set_name)] if bounces else []
+        forward.add_to_role_policy(iam.PolicyStatement(
+            actions=["ses:SendEmail", "ses:SendRawEmail"],
+            resources=[self.format_arn(service="ses", resource="identity", resource_name="*"), *sets]))
+        if alerts:   # the same count the site's own trouble alarm watches
+            logs.MetricFilter(self, "TroubleInMailLog", log_group=log, metric_namespace="HandDownDrive", metric_name="Trouble",
+                              metric_value="1", filter_pattern=logs.FilterPattern.any_term(*TROUBLE))
+        rules = ses.ReceiptRuleSet(self, "MailRules")
+        rule = rules.add_rule("ToOwner", recipients=[f"{n}@{domain}" for n in names], scan_enabled=True, actions=[
+            ses_actions.S3(bucket=kept), ses_actions.Lambda(function=forward)])
+        turn_on = lambda_.Function(self, "MailTurnOn", **runs, handler="turn_on.handler", timeout=cdk.Duration.seconds(30))
+        turn_on.add_to_role_policy(iam.PolicyStatement(
+            actions=["ses:DescribeActiveReceiptRuleSet", "ses:SetActiveReceiptRuleSet"], resources=["*"]))
+        active = cdk.CustomResource(self, "MailOn", service_token=cr.Provider(self, "MailOnProvider", on_event_handler=turn_on).service_token,
+                                    properties={"RuleSet": rules.receipt_rule_set_name})
+        active.node.add_dependency(rule)
+        r53.MxRecord(self, "MailMx", zone=zone, values=[r53.MxRecordValue(
+            priority=10, host_name=f"inbound-smtp.{self.region}.amazonaws.com")]).node.add_dependency(active)
 
     def _dmarc(self, zone, domain):
         """_dmarc TXT p=none (Gmail and Yahoo ask for one), only when the domain has none. A plain record set would stop

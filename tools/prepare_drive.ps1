@@ -70,7 +70,7 @@ an email of its own. Paste it under Manage, Settings and help, Product key.
 
 Before you unplug the drive: close Hand-Down Drive, then click the "Safely remove" icon near the clock.
 
-Help, returns and refunds: https://handdowndrive.com/refunds.html, or reply to your order email.
+Help, returns and refunds: https://handdowndrive.com/refunds, or reply to your order email.
 '@
 
 function Get-Refusal($Disk) {

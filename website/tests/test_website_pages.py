@@ -55,7 +55,11 @@ def local_files():
                 continue
             base = SITE if path.startswith("/") else f.parent
             target = (base / path.lstrip("/")).resolve()
-            yield f.name, (target / "index.html" if path.endswith("/") else target).relative_to(SITE).as_posix()
+            target = target / "index.html" if path.endswith("/") else target
+            assert target.suffix != ".html" or target.name in ("index.html", "dev-inbox.html"), f"{f.name}: {path} without .html"
+            if not target.suffix:
+                target = target.with_name(target.name + ".html")   # addresses go without it (site_stack.PAGE_ADDRESS_JS)
+            yield f.name, target.relative_to(SITE).as_posix()
 
 
 def test_every_file_a_page_uses_is_there_and_in_git():
@@ -103,7 +107,7 @@ def test_the_home_page_says_which_pcs_cant_open_the_app_before_people_pay():
     for words in (hint.group(), warning.group()):
         assert "S mode" in words and "Smart App Control" in words
     order = page[page.index('<dialog id="buy"'):page.index('<dialog id="wait"')]
-    assert 'href="download.html"' in hint.group() and 'href="download.html"' in order
+    assert 'href="download"' in hint.group() and 'href="download"' in order
 
 
 @pytest.mark.parametrize("page", ["index.html", "download.html", "thanks.html", "account.html", "404.html"])
@@ -114,7 +118,7 @@ def test_help_is_on_the_page(page):
 
 @pytest.mark.parametrize("page", [p for p in PAGES if p not in ("dev-inbox.html", "mock-checkout.html", "numbers.html")])
 def test_footers_link_the_policies(page):
-    assert all(p in text(page) for p in ("terms.html", "privacy.html", "refunds.html"))
+    assert all(re.search(f'href="/?{p}"', text(page)) for p in ("terms", "privacy", "refunds"))
 
 
 def test_readme_prices_match():
@@ -149,16 +153,16 @@ def sitemap_guides():
 
 def test_every_guide_is_in_the_sitemap_and_on_the_home_page():
     assert len(GUIDES) >= 4 and sorted(sitemap_guides()) == GUIDES
-    assert all(f'<li><a href="{g}">' in text("index.html") for g in GUIDES)
+    assert all(f'<li><a href="{g[:-5]}">' in text("index.html") for g in GUIDES)
 
 
 @pytest.mark.parametrize("page", GUIDES)
 def test_guides_keep_their_address_and_say_who_wrote_them(page):
-    html = text(page)
-    assert re.findall(r'<link rel="canonical" href="([^"]+)">', html) == [ADDRESS + page]
-    assert f'<meta property="og:url" content="{ADDRESS}{page}">' in html
+    html, address = text(page), ADDRESS + page.removesuffix(".html")
+    assert re.findall(r'<link rel="canonical" href="([^"]+)">', html) == [address]
+    assert f'<meta property="og:url" content="{address}">' in html
     article, crumbs = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)[1])["@graph"]
-    assert article["url"] == article["mainEntityOfPage"] == crumbs["itemListElement"][-1]["item"] == ADDRESS + page
+    assert article["url"] == article["mainEntityOfPage"] == crumbs["itemListElement"][-1]["item"] == address
     assert article["author"]["@type"] == "Organization"
     assert "Hand-Down Drive is made by one person" in html and "drafted with AI help" in html
     # prices live in tiers.json, and these pages don't load it: they link to the prices and don't say whether it's on sale
@@ -175,6 +179,7 @@ def test_links_to_our_own_pages_land_somewhere(page):
         path, _, part = url.partition("#")
         path = path.split("?")[0].lstrip("/")
         target = path or ("index.html" if url.startswith("/") else page)
+        target += "" if "." in target else ".html"
         assert (SITE / target).is_file(), url
         if part:
             assert f'id="{part}"' in text(target), url

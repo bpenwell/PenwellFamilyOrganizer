@@ -116,7 +116,7 @@ def network_id(session_key, ip):
 
 
 def make_link(session_key, site_url, now=None):
-    return f"{site_url}/numbers.html#link=" + auth.make_token(_owner_key(session_key), "owner", 1, "owner-link",
+    return f"{site_url}/numbers#link=" + auth.make_token(_owner_key(session_key), "owner", 1, "owner-link",
                                                               now=now, seconds=LINK_HOURS * 3600)
 
 

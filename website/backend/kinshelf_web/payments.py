@@ -114,7 +114,7 @@ class StripePayments:
                                     "description": f"Hand-Down Drive {what}",
                                     # card statements read "HANDDOWN* DRIVE" (account short descriptor HANDDOWN)
                                     "statement_descriptor_suffix": "DRIVE"},
-            "success_url": f"{site_url}/thanks.html?session={urllib.parse.quote(order_id)}",
+            "success_url": f"{site_url}/thanks?session={urllib.parse.quote(order_id)}",
             "cancel_url": f"{site_url}/#{'drives' if drive else 'pricing'}",
             "submit_type": "pay",
             # the top of the payment page: our name and look, whatever the Stripe account itself is called
@@ -130,7 +130,7 @@ class StripePayments:
                 + "For now we sell to buyers in the United States only. "
                 + ("We email you when your drive ships. " if drive else "")
                 + f"Sold by {SELLER}. By paying you agree to the terms "
-                f"({site_url}/terms.html) and the refund policy ({site_url}/refunds.html).")}},
+                f"({site_url}/terms) and the refund policy ({site_url}/refunds).")}},
         }
         if drive:
             p["shipping_address_collection"] = {"allowed_countries": list(shop.get("ship_to") or ["US"])}
@@ -153,7 +153,7 @@ class StripePayments:
     def checkout(self, order_id, tier, email, site_url, drive=None, owner=False):
         params = self.session_params(order_id, tier, email, site_url, drive=drive)
         if owner:
-            params["cancel_url"] = f"{site_url}/numbers.html"
+            params["cancel_url"] = f"{site_url}/numbers"
             params.pop("automatic_tax", None)   # nothing is sold; Stripe refuses the page where Stripe Tax isn't set up (test mode)
             if self.s.stripe_live:   # the owner pays nothing; in test mode a test card pays the full price, as a buyer would
                 for line in params["line_items"]:

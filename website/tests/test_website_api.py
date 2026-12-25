@@ -387,7 +387,7 @@ def test_stripe_checkout_session_is_built_from_tiers_json():
                                                "unit_amount": family["price_cents"]}, "quantity": 1}]
     assert p["mode"] == "payment" and p["customer_email"] == "o@example.com"
     assert p["client_reference_id"] == d["session"] and p["metadata"]["order"] == d["session"]
-    assert p["success_url"].endswith("/thanks.html?session=" + d["session"])
+    assert p["success_url"].endswith("/thanks?session=" + d["session"])
     assert "automatic_tax" not in p
     assert app.store.get_order(d["session"])["stripe_session"] == "cs_test_1"
 
@@ -889,7 +889,7 @@ def test_the_key_emails_say_the_same_as_html(presale):
         words = html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"(?s)<style>.*?</style>", "", m["html"])))
         links = [html.unescape(u) for u in re.findall(r'href="([^"]+)"', m["html"])]
         assert "KS1." in m["text"] and "KS1." not in m["html"]   # the key is behind "Get my key"
-        assert m["to"] in words and any("account.html#link=" in u for u in links) and "Get my key" in words
+        assert m["to"] in words and any("/account#link=" in u for u in links) and "Get my key" in words
         for url in re.findall(r"https?://\S+", m["text"]):
             assert url in links
         for said in ("Unlock everything", "Email me a link", "Unlock Hand-Down Drive?", "Paste the key instead", "Save key", "Approve", "2 of your computers", "7 days", "two drives", SELLER):
@@ -1016,7 +1016,7 @@ def test_legal_pages_cover_drives_and_say_who_sells():
     assert shop["ships_in"].replace("Ships in", "").strip() in pages["refunds"] and shop["ship_to"] == ["US"]
     assert "Shipping is free" in pages["refunds"] and shop["shipping_cents"] == 0
     for anchor in ("shipping", "returns"):
-        assert f'id="{anchor}"' in pages["refunds"] and f"refunds.html#{anchor}" in pages["terms"]
+        assert f'id="{anchor}"' in pages["refunds"] and f"refunds#{anchor}" in pages["terms"]
 
 
 # ---- orders that go wrong halfway ----
@@ -1166,7 +1166,7 @@ def test_a_refund_of_the_second_payment_says_the_other_key_still_works(app):
     twice = buy(app)
     call(app, "POST", "/api/mock/refund", {"session": twice})
     text = last_mail(app, "owner@example.com")["text"]
-    assert "another key that does" in text and "/account.html#link=" in text and "still give 4 family keys" in text
+    assert "another key that does" in text and "/account#link=" in text and "still give 4 family keys" in text
     assert "neither do the family keys" not in text and app.store.get_user("kid@example.com")["licences"][0].get("revoked") is None
 
 

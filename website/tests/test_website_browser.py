@@ -58,7 +58,7 @@ def test_someone_who_paid_is_not_asked_to_pay_again(shop):
     app, page, url = shop
     page.goto(url)
     pay_page(page, '#tiers [data-tier="personal"]')
-    page.goto(f"{url}/thanks.html?session={next(iter(app.store.orders))}")   # paid, but Stripe's news isn't here yet
+    page.goto(f"{url}/thanks?session={next(iter(app.store.orders))}")   # paid, but Stripe's news isn't here yet
     page.click("text=Prices")
     page.wait_for_selector("#tiers [data-order]")
     assert not page.is_visible("#unfinished")
@@ -69,9 +69,9 @@ def test_a_refunded_buyers_keys_page_has_no_null(shop):
     page.goto(url)
     pay_page(page, '#tiers [data-tier="personal"]')
     page.click("#mc-pay")
-    page.wait_for_url("**/thanks.html*")
+    page.wait_for_url("**/thanks*")
     app.take_back_order(app.store.get_order(next(iter(app.store.orders))), "refunded")
-    page.goto(f"{url}/account.html#link={app._link(app.store.get_user('ann@example.com'))}")
+    page.goto(f"{url}/account#link={app._link(app.store.get_user('ann@example.com'))}")
     page.wait_for_selector("#acct:not(.hidden)")
     text = page.inner_text("#acct").lower()
     assert "null" not in text and "no working key" in text and "each key works" not in text
@@ -82,9 +82,9 @@ def test_the_keys_page_shows_a_key_only_when_asked(shop):
     page.goto(url)
     pay_page(page, '#tiers [data-tier="personal"]')
     page.click("#mc-pay")
-    page.wait_for_url("**/thanks.html*")
+    page.wait_for_url("**/thanks*")
     user = app.store.get_user("ann@example.com")
-    page.goto(f"{url}/account.html#link={app._link(user)}")
+    page.goto(f"{url}/account#link={app._link(user)}")
     page.wait_for_selector("#acct:not(.hidden)")
     assert "KS1." not in page.content() and "ann@example.com" in page.inner_text("#ac-how")
     page.context.grant_permissions(["clipboard-read", "clipboard-write"])
@@ -108,7 +108,7 @@ def test_a_third_computer_replaces_one(shop):
     page.goto(url)
     page.evaluate("""(pc) => fetch('/api/unlock/ask', {method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({email: 'ann@example.com', computer: pc})}).then((r) => r.json())""", pc[2])
-    page.goto(f"{url}/account.html#link={app._link(app.store.get_user('ann@example.com'))}")
+    page.goto(f"{url}/account#link={app._link(app.store.get_user('ann@example.com'))}")
     page.wait_for_selector("text=already on 2 computers")
     assert not page.is_visible("#as-yes")
     page.click(f"[data-replace='{pc[0]}']")
@@ -124,10 +124,10 @@ def test_the_buyer_approves_a_relative_on_the_keys_page(shop):
     page.goto(url)
     pay_page(page, '#tiers [data-tier="family"]')
     page.click("#mc-pay")
-    page.wait_for_url("**/thanks.html*")
+    page.wait_for_url("**/thanks*")
     page.evaluate("""fetch('/api/unlock/ask', {method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({email: 'ann@example.com', mine: 'kid@example.com'})}).then((r) => r.json())""")
-    page.goto(f"{url}/account.html#link={app._link(app.store.get_user('ann@example.com'))}")
+    page.goto(f"{url}/account#link={app._link(app.store.get_user('ann@example.com'))}")
     page.wait_for_selector("#ac-asking:not(.hidden)")
     says = page.inner_text("#ac-asking")
     assert "kid@example.com" in says and "just now" in says and "one of your 4" in says
@@ -183,7 +183,7 @@ def test_once_on_sale_the_box_offers_no_windows_list(shop):
 
 def test_the_thank_you_page_says_two_drives_before_deleting(shop):
     app, page, url = shop
-    page.goto(url + "/thanks.html")
+    page.goto(url + "/thanks")
     assert not page.is_visible("#th-safe")
     page.goto(url)
     pay_page(page, '#tiers [data-tier="personal"]')

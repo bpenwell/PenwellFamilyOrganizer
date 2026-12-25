@@ -25,7 +25,7 @@ def problems():
             out.append(f"site/{page}: fill in {', '.join(sorted(set(fills)))} (python3 infra/deploy.py setup)")
     for page in ("index.html", "thanks.html", "account.html", "404.html"):
         text = (HERE / "site" / page).read_text("utf-8")
-        missing = [p for p in ("terms.html", "privacy.html", "refunds.html") if p not in text]
+        missing = [p for p in ("terms.html", "privacy.html", "refunds.html") if f'href="{p[:-5]}"' not in text and f'href="/{p[:-5]}"' not in text]
         if missing:
             out.append(f"site/{page}: footer has no link to {', '.join(missing)}")
     ctx = json.loads((ROOT / "infra" / "cdk.json").read_text("utf-8"))["context"]

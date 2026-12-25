@@ -32,7 +32,7 @@ Signing the app is what ends this: `docs/signing.md`.
 Run `python website/orders.py resend <email>`. If `find` shows a bounce-looking typo in the address, see *Wrong email*.
 
 > I've just sent your key again. It can take a few minutes; look in spam too, for "Hand-Down Drive". You can also get it any time at
-> handdowndrive.com/account.html: type the email you bought with. Then in the app: **Unlock everything** at the top, and
+> handdowndrive.com/account: type the email you bought with. Then in the app: **Unlock everything** at the top, and
 > type that same email. We email you a link to approve it, so there's nothing to copy. (Or press **Copy my key** on the keys page and paste it in the app.)
 
 ### Wrong email, or a new address
@@ -61,7 +61,7 @@ shows the key id). Looking at a drive never counts, only changing something, and
 Is it whole (from `KS1` to the end, one long line)? Does `find` say TAKEN BACK (refunded, moved to another address, taken back by whoever gave it)?
 
 > Please copy the whole key, from KS1 to the very end; it's long, and it's easy to miss the last part. The **Copy my key** button on
-> handdowndrive.com/account.html gets all of it.
+> handdowndrive.com/account gets all of it.
 
 ### Refund
 

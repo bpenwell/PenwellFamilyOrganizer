@@ -182,7 +182,7 @@ needs to call `App.fulfill(order_id)`, which sends `order_fulfilled`; keep `chec
 
 ### Your numbers
 
-`/numbers.html` is a private page for the owner: visits, where they came from, the waitlist, orders, drives to ship, and what is left
+`/numbers` is a private page for the owner: visits, where they came from, the waitlist, orders, drives to ship, and what is left
 after costs against the two margin rules. Nothing links to it and search engines are asked to skip it. To open it:
 
 * `python3 infra/deploy.py numbers` in CloudShell prints a link that works for an hour (also before email is approved), or
