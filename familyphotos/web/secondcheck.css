@@ -1,4 +1,4 @@
-/* Manage › Check a second copy (secondcheck.js) */
+/* Manage › Check copy (secondcheck.js) */
 .sc-drives { display: grid; gap: 10px; margin: 10px 0 14px; }
 .sc-drive { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 6px; }
 .sc-drive.off { opacity: .7; }

@@ -106,7 +106,7 @@ function phBackground(w, what = 'them') {
 // before and `failed` didn't copy; neither is part of `saved`. `going`: it isn't over, so the numbers still grow.
 function phTally(saved, there, failed = 0, { going = false, docs = 0 } = {}) {
   const all = saved + there + failed;
-  const some = (n) => going ? n.toLocaleString() : plural(n, 'photo or video', 'photos and videos');
+  const some = (n) => going ? n.toLocaleString() : plural(n, 'photo');
   const soFar = going ? ' so far' : '';
   const papers = docs ? plural(docs, 'document') : '';
   if (all === saved) return `${[saved || !docs ? some(saved) : '', papers].filter(Boolean).join(' and ')} saved to your drive${soFar}`;
@@ -152,7 +152,7 @@ async function phSee(query) {
 // The page opened from somewhere else in the app always starts with the phone; phDraw alone keeps the card being looked at.
 window.phonesPanel = function phonesPanel(box) {
   PH.source = null;
-  PH.picking = !!PH.pickNext;  // Bring in names and tags sends people here to pick folders on that drive
+  PH.picking = !!PH.pickNext;  // Names and tags sends people here to pick folders on that drive
   PH.pickNext = false;
   return phDraw(box);
 };
@@ -163,7 +163,7 @@ async function phDraw(box) {
   // everything that's known without asking is there at once; the code and the network's name fill in a moment later
   const ui = phSetup();
   const body = h('div', { class: 'ph-body' }, PH.source || PH.running.size ? null : ui.el);
-  put(box, h('div', { class: 'ph-head' }, h('h2', { tabindex: '-1' }, 'Import photos')), body);
+  put(box, h('div', { class: 'ph-head' }, h('h2', { tabindex: '-1' }, 'Import')), body);
   const info = await guard(() => api('/api/phones'));
   if (seq !== PH.seq || !body.isConnected) return;
   if (!info) {
@@ -323,7 +323,7 @@ async function phPreview(el, sourceId, box, refresh) {
   const dest = h('input', { type: 'text', class: 'ph-dest', value: (PH.info.options || {}).dest || 'From phones', spellcheck: 'false', 'aria-label': 'Folder on the drive' });
   const name = h('input', { type: 'text', class: 'ph-name', value: p.label, spellcheck: 'false', 'aria-label': 'Folder for this card' });
   const sayGo = () => {
-    const what = [p.new ? plural(p.new, 'photo or video', 'photos and videos') : '', docs && docs.checked ? plural(p.documents, 'document') : ''].filter(Boolean);
+    const what = [p.new ? plural(p.new, 'photo') : '', docs && docs.checked ? plural(p.documents, 'document') : ''].filter(Boolean);
     go.textContent = `Import ${what.join(' and ')}`;
     go.hidden = !what.length;
   };
@@ -354,7 +354,7 @@ async function phPreview(el, sourceId, box, refresh) {
       : h('span', { class: 'ph-tile-name' }, s.kind === 'video' ? '▶ ' : '', s.name))));
   put(el,
     h('div', { class: 'ph-summary' },
-      h('div', { class: 'ph-big' }, h('b', {}, p.already ? `${plural(p.new + p.already, 'photo or video', 'photos and videos')} checked, ${p.new.toLocaleString()} new` : plural(p.new, 'new photo or video', 'new photos and videos')),
+      h('div', { class: 'ph-big' }, h('b', {}, p.already ? `${plural(p.new + p.already, 'photo')} checked, ${p.new.toLocaleString()} new` : plural(p.new, 'new photo')),
         h('span', { class: 'muted' }, ` · ${fmtBytes(p.bytes)}`)),
       h('div', { class: 'muted' }, again),
       p.removed ? h('div', { class: 'small muted ph-left-out' }, phLeftOut(p.removed, p.folders ? 'that drive' : 'this card')) : null),
@@ -970,7 +970,7 @@ async function phWifi(ui, body, box, info) {
     };
     const known = a ? a.total - (a.other || 0) - a.new - a.removed : 0;
     put(askBox, a ? h('div', { class: 'ph-ask' },
-      h('div', { class: 'ph-ask-title' }, `${a.device} "${a.who}" wants to send ${a.total > (a.other || 0) ? plural(a.total - (a.other || 0), 'photo or video', 'photos and videos') : plural(a.total, 'file')}`),
+      h('div', { class: 'ph-ask-title' }, `${a.device} "${a.who}" wants to send ${a.total > (a.other || 0) ? plural(a.total - (a.other || 0), 'photo') : plural(a.total, 'file')}`),
       h('div', { class: 'muted' }, a.total === a.other || a.new === a.total - (a.other || 0) ? '' : !a.new && !a.removed ? `${known === 1 ? 'It\'s' : 'All'} already on your drive.`
         : [`${a.new ? a.new.toLocaleString() : 'None'} new`, known ? `${known.toLocaleString()} already on your drive` : '', a.removed ? `${a.removed.toLocaleString()} deleted or hidden before` : ''].filter(Boolean).join(', ') + '.',
         a.other ? ` ${plural(a.other, 'file')} ${a.other === 1 ? 'isn\'t a photo or video and stays' : 'aren\'t photos or videos and stay'} on the phone.` : ''),

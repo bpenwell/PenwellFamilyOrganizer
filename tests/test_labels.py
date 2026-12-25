@@ -1,4 +1,4 @@
-"""Manage › Family, work and private: only family folders are in the library and in what leaves the drive."""
+"""Manage › Family folders: only family folders are in the library and in what leaves the drive."""
 import hashlib
 import json
 import os

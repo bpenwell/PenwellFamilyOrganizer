@@ -1,5 +1,5 @@
 'use strict';
-/* Manage › Family, work and private (labels.py): what each folder on the drive is, at any depth. Only family folders are in the
+/* Manage › Family folders (labels.py): what each folder on the drive is, at any depth. Only family folders are in the
    library, so work and private ones are in no album, search, AI tag or copy. The files are never touched. */
 
 const LABELS = [
@@ -56,7 +56,7 @@ window.labelsPanel = async function labelsPanel(box) {
     } }, '▸') : h('span', { class: 'tree-turn' });
     const show = (now) => {
       f = now;
-      const holds = [f.media ? plural(f.media, 'photo or video', 'photos and videos') : '', f.docs ? plural(f.docs, 'document') : ''].filter(Boolean).join(', ');
+      const holds = [f.media ? plural(f.media, 'photo') : '', f.docs ? plural(f.docs, 'document') : ''].filter(Boolean).join(', ');
       const inside = (f.inside || []).filter((x) => x !== 'none');
       put(line, turn,
         h('span', { class: 'lab-name' }, h('b', {}, f.name),

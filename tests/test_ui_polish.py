@@ -212,7 +212,7 @@ def open_people(pg):
 
 
 def test_every_tool_is_in_one_box_and_opens(page, monkeypatch):
-    # App updates looks for a release: a real one that came out just now would put its bar over the boxes
+    # Updates looks for a release: a real one that came out just now would put its bar over the boxes
     monkeypatch.setenv("FAMILYPHOTOS_UPDATE_URL", "http://127.0.0.1:9/")
     open_manage(page)
     assert "#/manage" in page.url
@@ -239,7 +239,7 @@ def test_import_asks_what_to_bring_in(page):
     """One Import, at the top and on Manage, then a choice: phone, another drive, names and tags, or this drive."""
     page.click("header.top .phones-btn")
     rows = page.wait_for_selector(".box-list").eval_on_selector_all(".box-row b", "bs => bs.map(b => b.textContent)")
-    assert rows == ["Photos from your phone", "Photos from another drive", "Names and tags from another drive", "New photos already on this drive"]
+    assert rows == ["From phone", "From drive", "Names and tags", "Refresh"]
     page.click(".box-row[data-tool=drive]")
     page.wait_for_selector(".ph-pick")  # straight to picking the drive
     page.click("text=‹ Import")
@@ -264,7 +264,7 @@ def test_manage_tool_survives_reload_and_back(page):
 
 @pytest.mark.parametrize("old, tab, sel", [
     ("dupes", "manage", "h2:has-text('Duplicates')"),
-    ("blurry", "manage", "h2:has-text('Blurry photos')"),
+    ("blurry", "manage", "h2:has-text('Blurry')"),
     ("library", "manage", "h2:has-text('Library details')"),
     ("places", "manage", "h2:has-text('Known places')"),
 ])

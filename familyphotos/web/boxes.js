@@ -11,11 +11,11 @@ const art = (key, icon) => (STEP_ART[key] ? stepArt(key) : icon);  // the checkl
 const BOXES = [
   { key: 'import', icon: '⇣', title: 'Import', blurb: 'From a phone, a memory card or another drive.',
     items: [
-      { tool: 'phones', title: 'Photos from your phone', line: 'Send new photos and videos over your home Wi-Fi.' },
-      { tool: 'phones', id: 'drive', icon: '⛁', title: 'Photos from another drive', line: 'Pick the folders you want. The other drive stays as it is.',
+      { tool: 'phones', title: 'From phone', line: 'Send new photos and videos over your home Wi-Fi.' },
+      { tool: 'phones', id: 'drive', icon: '⛁', title: 'From drive', line: 'Copy photos from another drive. Pick the folders you want. That drive stays as it is.',
         open: () => { Object.assign(PH, { dismissed: true, pickNext: true }); openTool('phones'); } },
-      { tool: 'merge', title: 'Names and tags from another drive', line: 'Add the names, tags and stories someone in the family already did.' },
-      { tool: 'scan', title: 'New photos already on this drive', line: 'Look for photos you put on the drive yourself.', status: true },
+      { tool: 'merge', line: 'Add the names, tags and stories from a family member\'s drive.' },
+      { tool: 'scan', line: 'Find photos you put on the drive yourself.', status: true },
     ] },
   { key: 'clean', icon: '⧉', title: 'Clean up', blurb: 'Copies, blurry photos, folders and dates.',
     items: [{ tool: 'dupes' }, { tool: 'blurry' }, { tool: 'samefolders' }, { tool: 'organize', line: 'Put everything into one tidy set of folders, by year, event, person or place.', status: true },
@@ -23,7 +23,7 @@ const BOXES = [
     status: (m) => [m.dupes ? plural(m.dupes, 'extra photo') : '', m.blurry ? `${m.blurry.toLocaleString()} blurry` : '',
       m.dates ? `${plural(m.dates, 'date')} to save` : ''].filter(Boolean).join(' · ') },
   { key: 'people', icon: '☺', title: 'People and tags', blurb: 'Name faces and events. Let AI suggest tags.',
-    items: [{ place: 'people', line: 'Name faces and pets, and add birthdays and nicknames.' }, { tool: 'faces', line: 'Look for faces in new photos.' }, { place: 'events' }, { tool: 'tagging' }, { place: 'review', when: () => S.lib.stats.review > 0 }, { tool: 'transcribe' }],
+    items: [{ place: 'people', line: 'Name faces and pets, and add birthdays and nicknames.' }, { place: 'events' }, { tool: 'tagging' }, { place: 'review', when: () => S.lib.stats.review > 0 }, { tool: 'transcribe' }],
     status: (m) => (m.faces_off ? 'Faces aren\'t turned on yet'
       : [m.faces_groups ? `${plural(m.faces_groups, 'group')} to name` : '', S.lib.stats.review ? `${plural(S.lib.stats.review, 'tag')} to check` : ''].filter(Boolean).join(' · ')) },
   { key: 'share', icon: '⎘', title: 'Share and back up', blurb: 'A copy for the family, or a second copy for you.',

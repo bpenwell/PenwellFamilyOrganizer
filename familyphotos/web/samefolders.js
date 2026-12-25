@@ -1,5 +1,5 @@
 'use strict';
-/* Manage › Folders you have twice (samefolders.py): pick a pair, both are read whole, then the photos that are the same can go from one of them. */
+/* Manage › Duplicate folders (samefolders.py): pick a pair, both are read whole, then the photos that are the same can go from one of them. */
 
 window.sameFoldersPanel = async function sameFoldersPanel(box) {
   const here = () => box.isConnected && S.tool === 'samefolders';
@@ -14,8 +14,8 @@ window.sameFoldersPanel = async function sameFoldersPanel(box) {
     put(box, h('p', { class: 'org-lead' }, lead, infoTip('Both folders are read from start to end first, documents too.')),
       r.pairs.length ? null : h('p', { class: 'muted' }, 'No two folders hold the same photos.'),
       h('div', { class: 'same-list' }, r.pairs.map((p) => h('div', { class: 'same-pair' },
-        h('div', { class: 'same-side' }, name(p.a), where(p.a), h('span', { class: 'small' }, plural(p.a_count, 'photo or video', 'photos and videos'))),
-        h('div', { class: 'same-side' }, name(p.b), where(p.b), h('span', { class: 'small' }, plural(p.b_count, 'photo or video', 'photos and videos'))),
+        h('div', { class: 'same-side' }, name(p.a), where(p.a), h('span', { class: 'small' }, plural(p.a_count, 'photo'))),
+        h('div', { class: 'same-side' }, name(p.b), where(p.b), h('span', { class: 'small' }, plural(p.b_count, 'photo'))),
         h('div', { class: 'same-go' }, h('span', { class: 'small muted' }, `${p.same.toLocaleString()} look the same`),
           h('button', { class: 'primary', onclick: (e) => busy(e.currentTarget, 'Starting…', () => compare(p.a, p.b)) }, 'Compare'))))),
       r.total > r.pairs.length ? h('p', { class: 'small muted' }, `The ${r.pairs.length} biggest of ${r.total.toLocaleString()} are shown.`) : null);
@@ -68,7 +68,7 @@ window.sameFoldersPanel = async function sameFoldersPanel(box) {
               + 'Do this only when you have a second copy of the whole drive that was checked.' });
         } }, 'Take the copies out of this one…')) : null);
     };
-    put(box, h('button', { class: 'link', onclick: list }, '‹ All folders you have twice'),
+    put(box, h('button', { class: 'link', onclick: list }, '‹ Duplicate folders'),
       h('h3', {}, allSame ? 'These two folders are exactly the same' : `${plural(r.same, 'file is', 'files are')} exactly the same`),
       h('p', {}, n ? `You can take out one copy of ${plural(n, 'photo or video', 'photos and videos')} (${fmtBytes(r.bytes)}).` : 'There\'s nothing to take out.'),
       names(r.differ, r.differ_names, `${plural(r.differ, 'file has', 'files have')} the same name but ${r.differ === 1 ? 'isn\'t' : 'aren\'t'} the same. Both stay`),

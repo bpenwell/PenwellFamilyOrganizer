@@ -53,7 +53,7 @@ def test_a_check_gives_way_to_a_change_made_meanwhile(lib, monkeypatch):  # noqa
     monkeypatch.setattr(faces, "_scores", slow)
     assert faces.match_all(lib, give_way=True)["superseded"]
     assert faces.match_due(lib) and _face(lib, auto)["person"] is None
-    # a check that doesn't give way (Find faces) leaves that face alone as well
+    # a check that doesn't give way (Look for faces) leaves that face alone as well
     monkeypatch.setattr(faces, "_scores", slow)
     faces.match_all(lib)
     assert _face(lib, auto)["person"] is None and faces.match_due(lib)

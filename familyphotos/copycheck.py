@@ -3,7 +3,7 @@
 The app can't know that a copy made by hand is complete, or that there isn't one in a drawer. So it asks the other way round: a
 photo counts as safe only when a copy was made or checked with every file read back, and everything else counts as "no second copy".
 
-* `copy_checks`: one row per copy that was read back whole: made by Hand down a copy (`record_copy`) or checked (`secondcheck.py`).
+* `copy_checks`: one row per copy that was read back whole: made by Hand down (`record_copy`) or checked (`secondcheck.py`).
 * `copy_covers`: which photos it holds, by the fingerprint they had then. A photo the app moved or gave a date since still counts:
   its untouched original (`lineage.origins`) is on the copy. A photo that came in later doesn't.
 * A drive copied by hand takes these tables along. They only count on the drive the check was made for (`_drive`), and

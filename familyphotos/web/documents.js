@@ -101,7 +101,7 @@ async function loadDocuments(reset) {
   if (!DOC.items.length) {
     put(list, h('div', { class: 'empty' }, DOC.q || documentFilters().length
       ? 'No documents match that. Try fewer words, or clear the filters.'
-      : 'No documents yet. To add PDF, Word and text files, tick "Include documents" when you look for new photos on this drive.'));
+      : 'No documents yet. To add PDF, Word and text files, press Import, then Refresh, and tick "Include documents".'));
   }
   for (let i = from; i < DOC.items.length; i++) add(list, documentRow(DOC.items[i], i));
   put($('#dmore'), DOC.items.length < DOC.total

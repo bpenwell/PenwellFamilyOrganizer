@@ -284,7 +284,7 @@ def test_crop_by_hand_needs_the_check(page, env):  # noqa: F811
 def test_blurry_tab_opens(page):
     page.click("nav.tabs button:has-text('Manage')")
     open_tool(page, "blurry")
-    page.wait_for_selector("h2:has-text('Blurry photos')")
+    page.wait_for_selector("h2:has-text('Blurry')")
     page.get_by_label("Show ones marked fine").check()
     page.wait_for_selector("text=marked as fine")
     assert not page.errors
@@ -437,7 +437,7 @@ def test_activity_explains_the_tasks_it_starts_by_itself(page):
 def test_manage_shows_speech_to_text(page):
     page.click("#tabs button:has-text('Manage')")
     open_tool(page, "transcribe")
-    page.wait_for_selector("h2:has-text('Speech to text')")
+    page.wait_for_selector("h2:has-text('Speech')")
     page.click("text=‹ People and tags")
     page.click("text=‹ Manage")
     open_tool(page, "jobs")

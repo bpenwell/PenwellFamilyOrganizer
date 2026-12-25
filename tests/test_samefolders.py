@@ -1,4 +1,4 @@
-"""Manage › Folders you have twice: found by what's in them, read whole before anything can go, and only photos that are the same go."""
+"""Manage › Duplicate folders: found by what's in them, read whole before anything can go, and only photos that are the same go."""
 import os
 import shutil
 

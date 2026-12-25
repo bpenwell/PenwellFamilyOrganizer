@@ -254,7 +254,7 @@ button.tool-card.waiting:hover { box-shadow: 5px 5px 0 var(--accent); }
 /* links in the viewer's side panel carry their colour inline: rust instead of teal here */
 .viewer .info button.link, .viewer .info a { color: #f19a68 !important; }
 
-/* a new version is ready: the Manage tab, the App updates card and "Update and restart" shine */
+/* a new version is ready: the Manage tab, the Updates card and "Update and restart" shine */
 @keyframes update-glow { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
   50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 0%, transparent), 0 0 18px 2px color-mix(in srgb, var(--accent) 45%, transparent); } }
 @keyframes update-sweep { 0%, 55% { transform: translateX(-120%) skewX(-20deg); } 100% { transform: translateX(260%) skewX(-20deg); } }

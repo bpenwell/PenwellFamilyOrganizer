@@ -156,19 +156,23 @@ def test_unsorted_faces_stay_open_after_a_change(page):
     assert not page.errors
 
 
-def test_find_faces_page_updates_in_place(page, monkeypatch):
+def test_looking_for_faces_updates_in_place(page, monkeypatch):
     from familyphotos import server as srv_mod
 
     monkeypatch.setattr(faces, "support", lambda: {"ok": True, "models_ready": True, "reason": ""})
     run_faces(srv_mod.STATE.lib)
     page.click("nav.tabs button:has-text('Manage')")
-    open_tool(page, "faces")
-    page.wait_for_selector(".face-status h3:has-text('Check the other faces again')")
+    open_tool(page, "people")
+    page.wait_for_selector(".face-status button:has-text('Check the other faces again')")
+    page.click(".face-options > summary")  # what the page of its own offered is all here
+    assert page.locator(".face-options button:has-text('Look again in every photo')").is_visible() and page.locator(".face-options .show-background").is_visible()
     assert "Every photo has been checked" in page.locator(".face-status").inner_text()
     page.evaluate("document.querySelector('.face-status')._mark = 1")
     page.click(".face-status button:has-text('Check the other faces again')")
     page.wait_for_selector(".face-status :text('Checked the other faces again')")
     assert page.evaluate("document.querySelector('.face-status')._mark === 1")  # never redrawn from scratch
+    page.wait_for_timeout(500)  # the page around it is drawn again with the new groups: it stays the same panel, options still open
+    assert page.evaluate("document.querySelector('.face-status')._mark === 1 && document.querySelector('.face-options').open")
     assert not page.errors
 
 
@@ -185,7 +189,8 @@ def test_the_result_of_a_rematch_shows_when_saving_it_takes_a_while(page, monkey
             time.sleep(2.5)  # longer than the page waits between two questions
         return real(self, key, value)
     monkeypatch.setattr(Library, "meta_set", slow)
-    page.goto(page.url.split("#")[0] + "#/manage?tool=faces")
+    page.goto(page.url.split("#")[0] + "#/manage?tool=faces")  # the address it had when it was a page of its own
+    page.wait_for_function("location.hash === '#/people'")
     page.click(".face-status button:has-text('Check the other faces again')")
     page.wait_for_selector(".face-status :text('Checked the other faces again')")
     assert not page.errors

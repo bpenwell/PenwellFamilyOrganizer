@@ -1,5 +1,5 @@
 'use strict';
-/* Manage › Sort into folders (reorganize.py; the internal key stays `organize`): pick how the folders should look,
+/* Manage › Folders (reorganize.py; the internal key stays `organize`): pick how the folders should look,
    fine-tune, preview every move with the photos in front, then move the files as a job with a progress bar.
    Nothing is copied or deleted, names never overwrite each other, and each run can be undone from this page. */
 
@@ -194,7 +194,7 @@ window.organizePanel = async function organizePanel(box) {
   if (!info.first_time && !info.cant) {
     api('/api/reorganize/check').then((r) => {
       if (!r.out_of_place) return;
-      put(old, h('b', {}, `${plural(r.out_of_place, 'photo or video', 'photos and videos')}`), ` ${r.out_of_place === 1 ? 'isn\'t' : 'aren\'t'} in the folders you picked last. Preview to make them all match.`);
+      put(old, h('b', {}, `${plural(r.out_of_place, 'photo')}`), ` ${r.out_of_place === 1 ? 'isn\'t' : 'aren\'t'} in the folders you picked last. Preview to make them all match.`);
       old.hidden = false;
     }).catch(() => {});
   }

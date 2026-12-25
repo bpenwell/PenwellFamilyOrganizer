@@ -71,7 +71,7 @@ def drop(lib: Library) -> None:
 
 
 def _count(n: int) -> str:
-    return "1 photo or video" if n == 1 else f"{n:,} photos and videos"
+    return "1 photo" if n == 1 else f"{n:,} photos"
 
 
 def make(lib: Library) -> dict:

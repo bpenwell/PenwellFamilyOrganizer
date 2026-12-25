@@ -6,7 +6,7 @@ sorted into the family's folders, without anyone pressing anything (the family a
 
 1. a scan of just those folders: dates, previews, events. `fix_dates` runs before the events are made: a picture without
    a date of its own (a screenshot, a saved message) gets the date the phone had for it, instead of 1 January;
-2. `sort_plan`: the same plan file as Manage › Sort into folders, for these photos only, with the layout picked there
+2. `sort_plan`: the same plan file as Manage › Folders, for these photos only, with the layout picked there
    (or its first choice: year, then month). `reorganize.Reorganizer` applies it, with its undo file, so an import can be
    put back from that page like any other sorting;
 3. `done`: the photos leave the queue, and faces are looked for.

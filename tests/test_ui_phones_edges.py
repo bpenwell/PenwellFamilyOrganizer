@@ -199,7 +199,7 @@ def test_lost_for_too_long_stops_with_try_again(pair, tmp_path):
     gate[0] = True
     phone.click("#retry")
     phone.wait_for_function("() => counts().sent === 5", timeout=15000)
-    phone.wait_for_selector("#fin-title:text('5 photos and videos saved to the drive')", timeout=5000)
+    phone.wait_for_selector("#fin-title:text('5 photos saved to the drive')", timeout=5000)
     assert len(_on_drive(page)) == 5
 
 
@@ -264,7 +264,7 @@ def test_stop_sending_keeps_what_arrived_and_can_send_the_rest(pair, tmp_path):
     assert len(calls) <= n + 3 and phone.evaluate("workers") == 0  # nothing starts again by itself
     phone.click("#retry")
     phone.wait_for_function("() => counts().sent === 12", timeout=15000)
-    phone.wait_for_selector("#fin-title:text('12 photos and videos saved to the drive')", timeout=5000)
+    phone.wait_for_selector("#fin-title:text('12 photos saved to the drive')", timeout=5000)
     assert len(_on_drive(page)) == 12 and rx.added == 12
 
 
@@ -314,7 +314,7 @@ def test_the_computer_stops_receiving(pair, tmp_path, left):
     assert _wait(lambda: rx.ctl.finished_at is not None)
     assert not os.path.exists(os.path.join(page.drive, "From phones", phones.STAGING))
     page.wait_for_selector(".ph-finale", timeout=8000)
-    assert page.locator(".ph-done-title").inner_text() == ("Stopped: " if left else "") + "2 photos and videos saved to your drive"
+    assert page.locator(".ph-done-title").inner_text() == ("Stopped: " if left else "") + "2 photos saved to your drive"
 
 
 def test_a_full_drive_stops_the_batch_at_once(pair, tmp_path, monkeypatch):
@@ -410,7 +410,7 @@ def test_a_photo_the_phone_never_hands_over_does_not_hold_up_the_rest(pair, tmp_
     phone.evaluate(SILENT_FILES, ["IMG_7300.MOV"])
     phone.set_input_files("#file", [clip, *_photos(tmp_path, 5)])
     phone.wait_for_selector("body.over #fin-title", timeout=20000)
-    assert phone.inner_text("#fin-title") == "6 photos and videos checked, 5 new ones saved to the drive, 1 didn't copy"
+    assert phone.inner_text("#fin-title") == "6 photos checked, 5 new ones saved to the drive, 1 didn't copy"
     assert "can't read it" in phone.inner_text("#alldone") and rx.added == 5
 
 
@@ -433,4 +433,4 @@ def test_a_big_batch_gets_through(pair, tmp_path):
             f.write(base + b"%06d" % i)
     phone.set_input_files("#file", paths)
     phone.wait_for_selector("body.over #fin-title", timeout=120000)
-    assert phone.inner_text("#fin-title") == "1,200 photos and videos saved to the drive" and rx.added == 1200
+    assert phone.inner_text("#fin-title") == "1,200 photos saved to the drive" and rx.added == 1200

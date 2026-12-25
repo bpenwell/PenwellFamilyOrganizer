@@ -259,17 +259,23 @@ def test_copies_and_blurry_come_before_faces_which_can_run_meanwhile(page, monke
     monkeypatch.setattr(srv_mod.faces, "support", lambda: {"ok": True, "models_ready": True})
     page.reload()
     page.wait_for_selector(".next-up .next-faces")
-    assert "Clear duplicates" in page.inner_text(".next-up h3")
+    assert "Duplicates" in page.inner_text(".next-up h3")
     assert "start here" in page.inner_text(".next-kicker").lower()
     tools = page.locator(".step.tool-card").evaluate_all("cs => cs.map(c => c.dataset.tool)")
-    assert tools.count("faces") == 1 and tools[:3] == ["dupes", "blurry", "faces"]
+    assert tools[:2] == ["dupes", "blurry"] and "faces" not in tools
+    steps = page.locator(".step").evaluate_all("cs => cs.map(c => c.dataset.tool || c.dataset.place || c.dataset.step)")
+    assert steps[:3] == ["dupes", "blurry", "naming"] and steps.count("naming") == 1  # one People step, not two
+    step = page.locator(".step[data-step=naming]")
+    assert "People" in step.text_content() and "Faces aren't turned on yet" in step.text_content()
     page.click(".next-faces")
-    page.wait_for_selector(".manage-guide .guide-title:has-text('Look for faces')")
-    page.wait_for_selector(".face-tool button")
+    page.wait_for_selector(".manage-guide .guide-title:text-is('People')")
+    page.wait_for_selector(".face-status button:text-is('Look for faces')")  # the People page starts it
+    assert "#/people" in page.url
     srv_mod.STATE.require_lib().meta_set("faces_enabled", "1")
     page.click(".manage-guide .back")
-    page.wait_for_selector(".next-up:not(.counting) h3:has-text('Clear duplicates')")
+    page.wait_for_selector(".next-up:not(.counting) h3:has-text('Duplicates')")
     assert page.locator(".step[data-tool=faces]").count() == 0 and page.locator(".step[data-step=naming]").count() == 1
+    assert "Faces aren't turned on yet" not in page.locator(".step[data-step=naming]").text_content()
     assert not page.errors
 
 
@@ -277,7 +283,7 @@ def test_manage_says_what_is_next_and_keeps_the_place(page):
     """Manage is one guided list: Next up, a checklist with ⓘ explanations, and a guide bar in each step
     with what's left and a Next button. Coming back offers to pick up where you left off."""
     page.wait_for_selector(".next-up:not(.counting) .next-go")
-    assert "Clear duplicates" in page.locator(".next-up h3").inner_text()
+    assert "Duplicates" in page.locator(".next-up h3").inner_text()
     assert page.locator(".next-up .next-progress").count() == 1
     steps = page.locator(".tool-cards.steps .step").evaluate_all("cs => cs.map(c => c.dataset.tool || c.dataset.place || c.dataset.step)")
     assert steps == ["dupes", "blurry", "events", "review", "dates"]
@@ -293,18 +299,18 @@ def test_manage_says_what_is_next_and_keeps_the_place(page):
     tip = page.locator(".next-up h3 .info-tip").get_attribute("data-tip")
     assert "Exact copies:" in tip and "Nearly identical:" in tip and "Look-alikes:" in tip
     page.click(".next-go")
-    page.wait_for_selector(".manage-guide .guide-title:has-text('Clear duplicates')")
+    page.wait_for_selector(".manage-guide .guide-title:has-text('Duplicates')")
     assert "Step 1 of" in page.locator(".manage-guide .guide-pos").inner_text()
     assert "exact copies" in page.locator(".manage-guide .guide-left").inner_text()
-    page.click(".manage-guide .guide-go:has-text('Sort blurry photos')")
+    page.click(".manage-guide .guide-go:has-text('Blurry')")
     page.wait_for_selector(".blur-tile")
     assert "tool=blurry" in page.url
     page.click(".manage-guide .back")
     page.wait_for_selector(".next-up:not(.counting) .next-go")
     assert "pick up where you left off" in page.locator(".next-kicker").inner_text().lower()
-    assert "Sort blurry photos" in page.locator(".next-up h3").inner_text()
+    assert "Blurry" in page.locator(".next-up h3").inner_text()
     page.click(".next-up button:has-text('Skip for now')")
-    assert "Clear duplicates" in page.locator(".next-up h3").inner_text()
+    assert "Duplicates" in page.locator(".next-up h3").inner_text()
     # the Review page gets the guide bar too
     page.click(".step[data-place=review]")
     page.wait_for_selector(".manage-guide .guide-left:has-text('Nothing yet')")
@@ -355,7 +361,7 @@ def test_never_all_caught_up_while_photos_are_still_compared(page, monkeypatch):
     finally:
         go.set()
     page.wait_for_selector(".next-up .next-go")
-    assert "Clear duplicates" in page.inner_text(".next-up h3")
+    assert "Duplicates" in page.inner_text(".next-up h3")
     assert not page.errors
 
 
@@ -398,7 +404,7 @@ def test_a_check_that_fails_is_said_and_can_be_tried_again(page, monkeypatch):
     monkeypatch.setattr(srv_mod.dupes, "find_groups", slow)
     page.click(".next-again")
     page.wait_for_selector(".next-up .next-go")
-    assert "Clear duplicates" in page.inner_text(".next-up h3")
+    assert "Duplicates" in page.inner_text(".next-up h3")
     assert not page.errors
 
 
@@ -445,7 +451,7 @@ def test_checklist_starts_folded_and_stays_as_left(page):
     page.wait_for_selector(".next-up:not(.counting) .next-go")
     assert not page.is_visible(".step[data-tool=dupes]")
     assert "2 to do" in page.inner_text(".checklist .manage-count")
-    assert "2. Sort blurry photos" in page.inner_text(".next-then")  # what else waits is there without opening it
+    assert "2. Blurry" in page.inner_text(".next-then")  # what else waits is there without opening it
     page.click(".checklist > summary .info-tip")  # reading the explanation doesn't open the list
     assert not page.is_visible(".step[data-tool=dupes]")
     page.click(".checklist > summary > span >> nth=0")
@@ -469,7 +475,7 @@ def test_steps_keep_their_place_and_number_and_get_one_tick(page):
     srv_mod.dupes.keep_all(srv_mod.STATE.require_lib(), keys)
     page.reload()
     page.wait_for_selector(".step.done[data-tool=dupes]")
-    page.wait_for_selector(".next-up:not(.counting) h3:has-text('Sort blurry photos')")
+    page.wait_for_selector(".next-up:not(.counting) h3:has-text('Blurry')")
     after = page.evaluate(look)
     assert [k for k, *_ in after] == [k for k, *_ in before]
     assert [n for _, n, _ in after] == ["✓", "2", "3", "4", "5"]

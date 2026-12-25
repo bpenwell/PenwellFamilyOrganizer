@@ -41,7 +41,7 @@ const namedMessage = (r) => `Named ${plural(r.named, 'face')} ${r.name}, now in 
 // The People page keeps its place when it redraws after a change: how many groups were shown, which lists were open.
 // `saving`: groups already named or set aside, waiting for their turn to be saved.
 const GROUPS_AT_ONCE = 8;  // the biggest ones: naming those is what helps most
-const PEOPLE_UI = { shown: 0, piles: new Map(), saving: new Set(), everyone: false, drafts: new Map() };
+const PEOPLE_UI = { shown: 0, piles: new Map(), saving: new Set(), everyone: false, options: false, drafts: new Map() };
 // `drafts`: a name typed on a group card but not saved yet, with the faces clicked away and the ones seen, so a redraw keeps it.
 // The draft of a group: the same faces, or most of them (a face can join or leave after a change), or it isn't that group.
 function draftOf(g) {
@@ -369,19 +369,22 @@ async function personDialog(p, v) {
 // ---------------------------------------------------------------- face finding
 // Three separate things, said plainly: finding faces (once for the whole library, then only new photos, also
 // by itself after each scan), re-matching (uses everything you've named and corrected; no photo is opened
-// again) and starting over. The panel updates itself in place while a job runs, so nothing around it redraws.
+// again) and starting over. One panel at the top of the People page: how far it is, the buttons, and Options (people in
+// the background, look again in every photo). It updates itself in place while a job runs, so nothing around it redraws,
+// and it stays the same panel when the page around it is drawn again.
 // Without a key (licensing.py, FREE_NAMES): how many people can still be named
 const freeNamesLine = (free) => (!free ? null : h('div', { class: 'small free-names' }, free.left
   ? `You can name ${free.left < free.limit ? `${free.left} more ${free.left === 1 ? 'person' : 'people'}` : plural(free.limit, 'person', 'people')} without a key. A key lets you name everyone.`
   : 'You\'ve named three people. A key lets you name everyone else, add their stories and bring in your phone photos.'));
 
 const FACE_RUNNING = ['starting', 'downloading', 'finding', 'matching', 'grouping'];
-function facePanel(v, st, compact) {
-  const box = h('div', { class: 'panel face-status' });
-  if (st) drawFacePanel(box, v, st, compact);
+const FACE_TIP = 'This happens on this computer. Your photos are never uploaded or changed. The first time, it may download a free face finder (about 39 MB). After that, new photos are checked by themselves.';
+function facePanel(v, st) {
+  const box = v.querySelector('.face-status') || h('div', { class: 'panel face-status' });
+  if (st) drawFacePanel(box, v, st);
   return box;
 }
-function drawFacePanel(box, v, st, compact) {
+function drawFacePanel(box, v, st) {
   clearTimeout(facePoll);
   if (!st.support.ok) return put(box, h('div', { class: 'muted' }, st.support.reason));
   const sm = st.summary, job = st.job;
@@ -391,14 +394,16 @@ function drawFacePanel(box, v, st, compact) {
     const s2 = await api('/api/faces/status').catch(() => null);
     if (!s2 || !box.isConnected) return;
     const stillRunning = !!(s2.job && FACE_RUNNING.includes(s2.job.state));
-    drawFacePanel(box, v, s2, compact);
+    drawFacePanel(box, v, s2);
     // the groups and names below changed: show them once, keeping the place on the page
-    if (running && !stillRunning && compact && v) refreshPeople(v);
+    if (running && !stillRunning) refreshPeople(v);
   };
   const start = (body, label, cls, title) => h('button', { class: cls || '', title: title || '', onclick: async (e) => {
     if (!organizeOn() && body.refresh_only) return toast('Open your photo library first.');
     const r = await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/faces/scan', body)));
-    if (r) poll();
+    if (!r) return;
+    poll();
+    loadManageSummary().then(() => { if (window.redrawGuide) window.redrawGuide(); }).catch(() => {});  // the bar above says so too
   } }, label);
   const edits = sm.edits_since_rematch || 0;
   const lastResult = job && job.message && ['done', 'error', 'cancelled'].includes(job.state)
@@ -422,47 +427,35 @@ function drawFacePanel(box, v, st, compact) {
     return box;
   }
 
-  const counts = sm.faces ? `${plural(sm.faces, 'face')}: ${sm.confirmed.toLocaleString()} named by you, ${sm.auto.toLocaleString()} recognized by the app${compact || !sm.groups ? '' : `, ${plural(sm.groups, 'group')} to name`}` : '';
+  const counts = sm.faces ? `${plural(sm.faces, 'face')}: ${sm.confirmed.toLocaleString()} named by you, ${sm.auto.toLocaleString()} recognized by the app` : '';
   const findBtn = sm.photos_to_check || !sm.photos_checked
     ? start({}, sm.photos_checked ? `Check ${plural(sm.photos_to_check, 'new photo')}` : 'Look for faces', 'primary') : null;
   const rematchBtn = sm.faces ? start({ refresh_only: true }, 'Check the other faces again', edits ? 'primary' : '',
-    'Looks for the people you\'ve named in all the other faces. It takes a minute or less.') : null;
+    'Looks for the people you\'ve named in all the other faces. The app learns from every name and correction you give. It takes a minute or less.') : null;
   const editsLine = sm.faces && edits ? h('div', { class: 'small muted' }, `${plural(edits, 'face')} named or corrected since the last check`) : null;
 
-  if (compact) {  // the People page: one short line, the same actions
-    return put(box, h('div', {},
-      counts ? h('div', {}, counts) : h('div', {}, 'Put a name to a face, and the app looks for that person in your other photos.'),
-      editsLine, lastResult, freeNamesLine(st.free_names),
-      h('div', { class: 'row', style: { marginTop: '8px' } }, findBtn, rematchBtn)));
-  }
-
-  // Manage › Look for faces
-  const step = (title, text, ...rest) => h('div', { class: 'face-step' }, h('h3', {}, title), h('p', { class: 'small muted' }, text), ...rest);
-  return put(box, h('div', {},
-    counts ? h('p', {}, counts) : null,
-    lastResult,
-    step('1. Look for faces',
-      ['The app looks through your photos and puts faces that look alike together. ', infoTip('This happens on this computer. Your photos are never uploaded or changed. The first time, it may download a free face finder (about 39 MB). After that, new photos are checked by themselves.')],
-      findBtn ? null : h('div', { class: 'small' }, `✓ Every photo has been checked (${sm.photos_checked.toLocaleString()})`),
-      findBtn ? h('div', { class: 'row' }, findBtn) : null),
-    sm.faces ? step('2. Check the other faces again',
-      ['Named a few people? The app can now recognize them in more photos. ', infoTip('The app learns from every name and correction you give, so there are fewer groups left to name. It takes a minute or less.')],
-      editsLine, h('div', { class: 'row' }, rematchBtn)) : null,
-    sm.faces ? step('People in the background',
-      ['The app leaves out people who are only in the background of a photo. ', infoTip('Their faces are much smaller than the biggest one, or small and unclear or near the edge. You can name them on the People page, under In the background. If the app knows someone well, they still get their name.')],
+  const part = (title, text, ...rest) => h('div', { class: 'face-step' }, h('h3', {}, title), h('p', { class: 'small muted' }, text), ...rest);
+  const options = !sm.photos_checked && !sm.faces ? null : h('details', { class: 'face-options small', open: PEOPLE_UI.options, ontoggle: (e) => { PEOPLE_UI.options = e.currentTarget.open; } },
+    h('summary', {}, 'Options'),
+    findBtn ? null : h('p', {}, `✓ Every photo has been checked (${sm.photos_checked.toLocaleString()})`),
+    sm.faces ? part('People in the background',
+      ['The app leaves out people who are only in the background of a photo. ', infoTip('Their faces are much smaller than the biggest one, or small and unclear or near the edge. You can name them on this page, under In the background. If the app knows someone well, they still get their name.')],
       h('label', { class: 'row small' }, h('input', { type: 'checkbox', class: 'show-background', checked: sm.show_background, onchange: async (e) => {
         const box = e.currentTarget, on = box.checked;
         box.disabled = true;
         if (await guard(() => api('/api/faces/background', { show: on }))) return poll();
         box.checked = !on; box.disabled = false;
       } }), 'Suggest names for them too')) : null,
-    sm.photos_checked ? h('details', { class: 'face-step small' }, h('summary', {}, 'Start over'),
-      h('p', { class: 'small muted' }, 'Only needed when an update gets better at finding faces.'),
+    sm.photos_checked ? part('Start over', 'Only needed when an update gets better at finding faces.',
       h('button', { onclick: async (e) => {
         if (!confirm('Look for faces again in every photo? The names you gave are kept. This takes as long as the first time.')) return;
         if (await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/faces/scan', { redo_all: true })))) poll();
-      } }, 'Look again in every photo')) : null,
-    h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'link', onclick: () => { S.view = 'people'; S.sub = null; S.tool = null; showLibrary(); } }, 'Go to People to name faces'))));
+      } }, 'Look again in every photo')) : null);
+  return put(box, h('div', {},
+    h('div', {}, counts || 'Put a name to a face, and the app looks for that person in your other photos.', ' ', infoTip(FACE_TIP)),
+    editsLine, lastResult, freeNamesLine(st.free_names),
+    h('div', { class: 'row', style: { marginTop: '8px' } }, findBtn, rematchBtn),
+    options));
 }
 // Re-match from anywhere on the People page: start it, wait, say what changed, redraw the page in place.
 async function rematchNow(btn, v) {
@@ -480,13 +473,6 @@ async function rematchNow(btn, v) {
   });
   if (v) refreshPeople(v);
 }
-// Manage › Look for faces: the face job on its own (the People page has the same line at the top).
-function facesToolPanel(el) {
-  const box = h('div', {}, h('div', { class: 'muted small' }, 'Loading…'));
-  put(el, box);
-  api('/api/faces/status').then((st) => { if (box.isConnected) put(box, facePanel(null, st, false)); }).catch((e) => put(box, h('div', { class: 'bad' }, e.message)));
-}
-
 // One group of look-alikes. Naming all of it is the one big button; the faces are there to look through (a page at a
 // time), and a click on a wrong one leaves it out.
 function groupCard(g, v) {
@@ -902,7 +888,7 @@ async function viewPeople(v) {
   setPeopleList(r.people.map((p) => p.name));
   const org = organizeOn();
   const st = await api('/api/faces/status').catch(() => null);
-  const panel = facePanel(v, st, true);
+  const panel = facePanel(v, st);
   const groups = await api(`/api/faces/groups?limit=${GROUPS_AT_ONCE}`).catch(() => ({ total: 0, groups: [] }));
   if (S.view !== 'people' || S.sub || !v.isConnected) return;
   const sm = st ? st.summary : {};

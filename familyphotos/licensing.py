@@ -8,7 +8,7 @@ importing, moving, hiding) needs a product key. A key is the website's Ed25519-s
 (website/backend/kinshelf_web/licence.py makes them). The app checks it offline with the public key below,
 so a key keeps working with no network and even if the website goes away. The key is kept in this
 computer's settings.json and in the open drive's library folder (``DRIVE_FILE``), so it's entered once and known
-wherever the drive is plugged in. Hand down a copy leaves it out: a copy carries the photos, not the key.
+wherever the drive is plugged in. Hand down leaves it out: a copy carries the photos, not the key.
 
 Admin override ("auto", the default): while keys aren't required (``KEYS_REQUIRED``, the launch switch)
 everything is unlocked, key or no key. A build that requires keys stops unlocking by itself. Turning the override off ("off", in Manage › Product key, settings.json

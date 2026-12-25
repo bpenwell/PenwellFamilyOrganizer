@@ -68,7 +68,7 @@ def test_an_unknown_phone_is_let_in_at_the_computer(page, tmp_path):  # noqa: F8
     rx = _open(page)
     t, out = _send(App(rx), _photos(tmp_path, 2))
     page.wait_for_selector(".ph-ask")
-    assert "wants to send 2 photos and videos" in page.inner_text(".ph-ask")
+    assert "wants to send 2 photos" in page.inner_text(".ph-ask")
     _shot(page, "pc-localsend-ask")
     page.wait_for_selector("#workbar.on .wb-text:has-text('let it in')", timeout=12000)
     page.click(".ph-let-in")
@@ -156,7 +156,7 @@ def test_the_next_batch_doesnt_wait_for_the_library(pair, tmp_path, monkeypatch)
         t, out = _send(app, _photos(tmp_path, 3))
         t.join(20)
         page.wait_for_selector(".ph-finale", timeout=5000)
-        assert page.inner_text(".ph-done-title") == "3 photos and videos saved to your drive"
+        assert page.inner_text(".ph-done-title") == "3 photos saved to your drive"
         assert "Ready for the next batch" in page.inner_text(".ph-next") and "Hand-Down Drive" in page.inner_text(".ph-next")
         assert "in the background" in page.inner_text(".ph-adding") and page.locator(".ph-see").is_disabled()
         assert "until you've made a second copy" in page.inner_text(".ph-keep") and page.locator(".ph-clear").is_disabled()
@@ -170,7 +170,7 @@ def test_the_next_batch_doesnt_wait_for_the_library(pair, tmp_path, monkeypatch)
         assert page.locator(".ph-finale").count() == 0
         _shot(page, "pc-batch-2-sending")
         assert [app.upload(got, f)[0] for f in ("id1", "id2", "id3")] == [200] * 3
-        page.wait_for_selector(".ph-done-title:text('7 photos and videos saved to your drive')", timeout=8000)
+        page.wait_for_selector(".ph-done-title:text('7 photos saved to your drive')", timeout=8000)
         assert "4 in the last batch" in page.inner_text(".ph-done-line")
         assert rx.in_library == 0
     finally:

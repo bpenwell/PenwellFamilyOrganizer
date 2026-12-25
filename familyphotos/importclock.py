@@ -216,7 +216,7 @@ def words(rec: dict | None) -> dict | None:
 
 
 def report_lines() -> list[str]:
-    """For Report a problem."""
+    """For Report problem."""
     out = []
     for r in reversed(last()):
         parts = ", ".join(f"{k} {v:g}" for k, v in sorted(r.get("share", {}).items(), key=lambda x: -x[1]) if v >= 0.1)
