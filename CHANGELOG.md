@@ -2,6 +2,14 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.53.2 — 2026-12-25
+
+Fixed: an import from your phone could seem stuck when you paused the search for photos on the drive.
+
+- Photos from your phone now go into your library first, and the drive waits its turn.
+- The app uses much less memory while it reads videos, so your computer has less to cope with.
+- If the drive has trouble, the app stops reading it and tells you to check the cable. Your photos are not changed.
+
 ## 2.53.1 — 2026-12-25
 
 The first photos show up sooner when Hand-Down Drive reads a drive with iPhone photos, and Refresh is much quicker there.
