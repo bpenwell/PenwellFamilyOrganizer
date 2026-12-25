@@ -6,9 +6,9 @@
   "shutil.rmtree": 1
  },
  "crop.py": {
-  "os.remove": 6,
+  "os.remove": 9,
   "os.rename": 1,
-  "os.replace": 1,
+  "os.replace": 2,
   "os.rmdir": 1
  },
  "datefix.py": {
@@ -52,7 +52,7 @@
   "os.replace": 1
  },
  "reorganize.py": {
-  "os.remove": 2,
+  "os.remove": 3,
   "os.rename": 1,
   "os.replace": 1,
   "os.rmdir": 1

@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sys
 
 from . import diag, livephotos, safety
 from .catalog import Library, now
@@ -69,6 +70,20 @@ def _free_slot(lib: Library, rel: str) -> str:
     return f"{stem} ({n}){ext}"
 
 
+MAX_PATH = 259 if sys.platform == "win32" else 4000  # longer ones fail on Windows, with a message about a missing file
+
+
+def _place(lib: Library, base: str, r) -> str | None:
+    """Where this photo goes in the Archive: under the folders it was in, or, when that gets too long for Windows, in a short
+    folder of its own (`archived_from` knows where it belongs). None: even that is too long."""
+    room = MAX_PATH - len(os.path.abspath(lib.drive_root).rstrip("\\/")) - 1
+    for rel in (r["path"], f"Long names/{r['id']}/{r['filename']}"):
+        dst = _free_slot(lib, f"{base}/{rel}")
+        if len(dst) <= room:
+            return dst
+    return None
+
+
 def _split(rel: str) -> tuple[str, str]:
     return tuple(rel.rsplit("/", 1)) if "/" in rel else ("", rel)  # type: ignore[return-value]
 
@@ -100,7 +115,12 @@ def archive_files(lib: Library, ids: list[int], keep_id: int | None = None, job=
             if job is not None:
                 job.progress(job.done + 1)
             continue
-        dst = _free_slot(lib, f"{base}/{r['path']}")
+        dst = _place(lib, base, r)
+        if dst is None:
+            errors.append({"path": r["path"], "error": "Its name is too long for the Archive on this drive. Give the file a shorter name first."})
+            if job is not None:
+                job.progress(job.done + 1)
+            continue
         src_abs, dst_abs = lib.abs_path(r["path"]), lib.abs_path(dst)
         if not os.path.exists(src_abs):
             errors.append({"path": r["path"], "error": "The file isn't on the drive any more."})

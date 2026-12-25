@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import shutil
+import threading
 from datetime import datetime
 
 from PIL import Image, ImageOps
@@ -98,12 +99,10 @@ def _swap_in(lib: Library, c, r, tmp: str, new_rel: str):
 
     old_rel = r["path"]
     old_abs, new_abs = lib.abs_path(old_rel), lib.abs_path(new_rel)
-    folder, filename = _split(new_rel)
     comps = livephotos.companions(lib, old_rel, c)
     try:
         # the catalog goes first: when it is busy, that shows before any file has changed
-        c.execute("UPDATE photos SET path=?, folder=?, filename=?, ext=? WHERE id=?",
-                  (new_rel, folder, filename, os.path.splitext(filename)[1].lower(), r["id"]))
+        _name_row(c, r["id"], new_rel)
         c.execute("UPDATE stories SET target_key=? WHERE target='photo' AND target_key=?", (new_rel, old_rel))
         if os.path.exists(new_abs):
             raise CantCrop("Another file with that name just appeared. Try again.")
@@ -122,10 +121,9 @@ def _swap_in(lib: Library, c, r, tmp: str, new_rel: str):
     return c.execute("SELECT * FROM photos WHERE id=?", (r["id"],)).fetchone()
 
 
-def _put_in_place(lib: Library, c, r, tmp: str, reason: str, orig_sha1: str):
+def _put_in_place(lib: Library, c, r, tmp: str, reason: str, orig_sha1: str, new_rel: str):
     """Replace the photo with its changed picture. Returns the photo's row afterwards."""
     src = lib.abs_path(r["path"])
-    new_rel = _new_path(lib, c, r)
     if new_rel != r["path"] and _sha1(src) != orig_sha1:  # the backup is about to be the only original
         raise CantCrop("The backup of the original didn't come out right, so nothing was changed. Try again.")
     if lineage:  # while the catalog row still describes the original
@@ -205,39 +203,175 @@ def apply(lib: Library, pid: int, box) -> dict:
     src = lib.abs_path(r["path"])
     if not os.path.isfile(src):
         raise CantCrop("The file isn't on this drive any more.")
-    run = datetime.now().strftime("%Y%m%d-%H%M%S-%f") + f"-{pid}"
-    backup = os.path.join(lib.lib_dir, "backups", f"crop-{run}", *r["path"].split("/"))
-    tmp = src + ".cropping" + os.path.splitext(src)[1]
-    os.makedirs(os.path.dirname(backup), exist_ok=True)
-    safety.copy_checked(src, backup)
-    orig_sha1 = _sha1(backup)
-    orig_size = os.path.getsize(backup)
-    try:
-        width, height = _save_cropped(src, tmp, box)
-        after = _put_in_place(lib, c, r, tmp, "crop", orig_sha1)
-    except CantCrop:
-        _discard(tmp, backup, src)
-        raise
-    except Exception as e:
-        _discard(tmp, backup, src)
-        raise CantCrop("The photo couldn't be cropped. " + diag.plain(e, "Try again. If it keeps happening, the file may be damaged."))
-    backup_rel = os.path.relpath(backup, lib.lib_dir).replace(os.sep, "/")
-    refresh_row(lib, after, width, height)
-    if lineage:
-        lineage.after(lib, pid)
-    c.execute("INSERT INTO crops (photo_id, run, path, backup, box, made, orig_filename, orig_size, orig_sha1,"
-              " orig_content_key, new_path) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-              (pid, run, r["path"], backup_rel, json.dumps([float(v) for v in box]), now(), r["filename"],
-               orig_size, orig_sha1, r["content_key"], after["path"]))
-    c.commit()
-    plans = os.path.join(lib.lib_dir, "plans")
-    os.makedirs(plans, exist_ok=True)
-    with open(os.path.join(plans, f"undo-crop-{run}.json"), "w", encoding="utf-8") as f:
-        json.dump({"run": run, "kind": "crop", "made": now(), "files": [
-            {"id": pid, "path": r["path"], "new_path": after["path"], "backup": backup_rel, "orig_sha1": orig_sha1,
-             "orig_content_key": r["content_key"]}]}, f, indent=1)
+    after, width, height, backup_rel, _thumb = _change(lib, c, r, src, "crop", [float(v) for v in box],
+                                                       lambda tmp: (*_save_cropped(src, tmp, box), 1))
     return {"cropped": True, "width": width, "height": height, "backup": backup_rel,
             "path": after["path"], "filename": after["filename"]}
+
+
+# ------------------------------------------------------------------ the change itself, written down before it's made
+_changing = threading.RLock()  # one at a time, and never while `finish_changes` looks at what was left
+_FAILED = {"crop": "The photo couldn't be cropped. ", "rotate": "The photo couldn't be rotated. "}
+
+
+def _change(*args):
+    with _changing:
+        return _change_now(*args)
+
+
+def _change_now(lib: Library, c, r, src: str, kind: str, box, save):
+    """Back the photo up, make the changed picture beside it (`save`), write down what is about to happen, swap them, and note
+    it. Cut off anywhere, `finish_changes` works out how far it got. Returns (the photo's row, width, height, backup, thumb)."""
+    pid = r["id"]
+    run = datetime.now().strftime("%Y%m%d-%H%M%S-%f") + f"-{pid}"
+    backup = os.path.join(lib.lib_dir, "backups", f"{kind}-{run}", *r["path"].split("/"))
+    tmp = src + (".cropping" if kind == "crop" else ".rotating") + os.path.splitext(src)[1]
+    os.makedirs(os.path.dirname(backup), exist_ok=True)
+    safety.copy_checked(src, backup)
+    note = None
+    try:
+        orig_sha1 = _sha1(backup)
+        new_rel = _new_path(lib, c, r)
+        note = {"run": run, "kind": kind, "made": now(), "state": "started", "files": [
+            {"id": pid, "path": r["path"], "new_path": new_rel, "backup": os.path.relpath(backup, lib.lib_dir).replace(os.sep, "/"),
+             "orig_sha1": orig_sha1, "orig_size": os.path.getsize(backup), "orig_content_key": r["content_key"],
+             "new_sha1": None, "box": box, "orientation": 1}]}
+        _write_note(lib, note)  # first without the picture, so a half-made one isn't left beside the photo for good
+        width, height, orientation = save(tmp)
+        with open(tmp, "r+b") as f:
+            safety.to_disk(f)
+        note["files"][0].update(new_sha1=_sha1(tmp), orientation=orientation)
+        _write_note(lib, note)
+        after = _put_in_place(lib, c, r, tmp, kind, orig_sha1, new_rel)
+    except Exception as e:
+        _discard(tmp, backup, src)
+        if note and os.path.isfile(src):
+            _drop_note(lib, note)
+        if isinstance(e, CantCrop):
+            raise
+        raise CantCrop(_FAILED[kind] + diag.plain(e, "Try again. If it keeps happening, the file may be damaged."))
+    thumb = _note_change(lib, c, after, note, width, height)
+    return after, width, height, note["files"][0]["backup"], thumb
+
+
+def _note_change(lib: Library, c, r, note: dict, width: int | None = None, height: int | None = None) -> str | None:
+    """The file is changed: the catalog hears of it, and "Put the original back" shows. Returns the new preview's name."""
+    n = note["files"][0]
+    refresh_row(lib, r, width, height, n["orientation"])
+    if lineage:
+        lineage.after(lib, r["id"])
+    c.execute("INSERT INTO crops (photo_id, run, path, backup, box, made, orig_filename, orig_size, orig_sha1,"
+              " orig_content_key, new_path) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+              (r["id"], note["run"], n["path"], n["backup"], json.dumps(n["box"]), note["made"], _split(n["path"])[1],
+               n["orig_size"], n["orig_sha1"], n["orig_content_key"], n["new_path"]))
+    c.commit()
+    note.pop("state", None)
+    _write_note(lib, note)
+    row = c.execute("SELECT thumb FROM photos WHERE id=?", (r["id"],)).fetchone()
+    return row and row["thumb"]
+
+
+def _note_path(lib: Library, note: dict) -> str:
+    return os.path.join(lib.lib_dir, "plans", f"undo-{note['kind']}-{note['run']}.json")
+
+
+def _write_note(lib: Library, note: dict) -> None:
+    """On the drive itself, whole or not at all."""
+    path = _note_path(lib, note)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(note, f, indent=1)
+        safety.to_disk(f)
+    os.replace(path + ".tmp", path)
+
+
+def _drop_note(lib: Library, note: dict) -> None:
+    try:
+        os.remove(_note_path(lib, note))
+    except OSError:
+        pass
+
+
+def finish_changes(lib: Library) -> int:
+    """The app stopped in the middle of a crop, a turn, or putting an iPhone photo back: the note made first says what was going
+    on, and the files say how far it got. Either it is finished here, or it never happened. Runs when a library opens."""
+    plans = os.path.join(lib.lib_dir, "plans")
+    try:
+        names = sorted(n for n in os.listdir(plans) if n.startswith(("undo-crop-", "undo-rotate-", "undo-restore-")) and n.endswith(".json"))
+    except OSError:
+        return 0
+    done = 0
+    for name in names:
+        try:
+            with open(os.path.join(plans, name), encoding="utf-8") as f:
+                text = f.read()
+            if '"state"' not in text:
+                continue
+            note = json.loads(text)
+            if note.get("state") != "started" or not note.get("files"):
+                continue
+            with _changing:
+                done += _finish_one(lib, note)
+        except Exception as e:  # noqa: BLE001 - one that can't be finished mustn't keep the library shut; it's tried again next time
+            diag.record("Finishing a crop or a turn", e)
+            lib.conn().rollback()
+    return done
+
+
+def _finish_one(lib: Library, note: dict) -> bool:
+    from . import livephotos
+
+    c = lib.conn()
+    ensure_schema(c)
+    n = note["files"][0]
+    old, new, restore = n["path"], n["new_path"], note["kind"] == "restore"
+    old_abs, new_abs = lib.abs_path(old), lib.abs_path(new)
+    r = c.execute("SELECT * FROM photos WHERE id=?", (n["id"],)).fetchone()
+    if not r or r["path"] not in (old, new):  # hidden, deleted or moved since: nothing here to finish
+        _drop_note(lib, note)
+        return False
+    if not restore and c.execute("SELECT 1 FROM crops WHERE run=?", (note["run"],)).fetchone():  # all but the note itself
+        note.pop("state")
+        _write_note(lib, note)
+        return False
+    leftovers = [old_abs + end + os.path.splitext(new if restore else old)[1] for end in (".cropping", ".rotating", ".restoring")]
+    if old != new:
+        both = os.path.isfile(old_abs) and os.path.isfile(new_abs)
+        if both and _sha1(new_abs) == n["new_sha1"]:
+            os.remove(new_abs)  # the changed copy was there, the first file not yet gone: as it was
+        changed = not os.path.isfile(old_abs) and os.path.isfile(new_abs)
+    else:
+        changed = os.path.isfile(old_abs) and _sha1(old_abs) == n["new_sha1"]
+    if not changed:
+        if old != new and r["path"] == new and os.path.isfile(old_abs):
+            _name_row(c, r["id"], old)
+            c.execute("UPDATE stories SET target_key=? WHERE target='photo' AND target_key=?", (old, new))
+            c.commit()
+        for p in leftovers:
+            if os.path.isfile(p):
+                os.remove(p)
+        if not restore and os.path.isfile(old_abs) and _sha1(old_abs) == n["orig_sha1"]:
+            _discard(old_abs + ".none", os.path.join(lib.lib_dir, *n["backup"].split("/")), old_abs)
+        _drop_note(lib, note)
+        return False
+    if old != new:
+        livephotos.move_with(lib, livephotos.companions(lib, old, c), old, new)
+        _name_row(c, r["id"], new)
+        c.execute("UPDATE stories SET target_key=? WHERE target='photo' AND target_key=?", (new, old))
+        c.execute("UPDATE photos SET live=? WHERE id=?", (1 if livephotos.clip_of(lib, new, c) else 0, r["id"]))
+        c.commit()
+        r = c.execute("SELECT * FROM photos WHERE id=?", (n["id"],)).fetchone()
+    if restore:
+        _note_restored(lib, c, r, n["crop_id"])
+        _drop_note(lib, note)
+    else:
+        _note_change(lib, c, r, note)
+    return True
+
+
+def _name_row(c, pid: int, rel: str) -> None:
+    folder, filename = _split(rel)
+    c.execute("UPDATE photos SET path=?, folder=?, filename=?, ext=? WHERE id=?", (rel, folder, filename, os.path.splitext(filename)[1].lower(), pid))
 
 
 # ------------------------------------------------------------------ rotating
@@ -322,39 +456,9 @@ def rotate(lib: Library, pid: int, turns: int) -> dict:
     src = lib.abs_path(r["path"])
     if not os.path.isfile(src):
         raise CantCrop("The file isn't on this drive any more.")
-    run = datetime.now().strftime("%Y%m%d-%H%M%S-%f") + f"-{pid}"
-    backup = os.path.join(lib.lib_dir, "backups", f"rotate-{run}", *r["path"].split("/"))
-    tmp = src + ".rotating" + os.path.splitext(src)[1]
-    os.makedirs(os.path.dirname(backup), exist_ok=True)
-    safety.copy_checked(src, backup)
-    orig_sha1 = _sha1(backup)
-    orig_size = os.path.getsize(backup)
-    try:
-        width, height, orientation = _save_rotated(src, tmp, int(turns))
-        after = _put_in_place(lib, c, r, tmp, "rotate", orig_sha1)
-    except CantCrop:
-        _discard(tmp, backup, src)
-        raise
-    except Exception as e:
-        _discard(tmp, backup, src)
-        raise CantCrop("The photo couldn't be rotated. " + diag.plain(e, "Try again. If it keeps happening, the file may be damaged."))
-    backup_rel = os.path.relpath(backup, lib.lib_dir).replace(os.sep, "/")
-    refresh_row(lib, after, width, height, orientation)
-    if lineage:
-        lineage.after(lib, pid)
-    c.execute("INSERT INTO crops (photo_id, run, path, backup, box, made, orig_filename, orig_size, orig_sha1,"
-              " orig_content_key, new_path) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-              (pid, run, r["path"], backup_rel, json.dumps({"rotate": int(turns) % 4}), now(), r["filename"],
-               orig_size, orig_sha1, r["content_key"], after["path"]))
-    c.commit()
-    plans = os.path.join(lib.lib_dir, "plans")
-    os.makedirs(plans, exist_ok=True)
-    with open(os.path.join(plans, f"undo-rotate-{run}.json"), "w", encoding="utf-8") as f:
-        json.dump({"run": run, "kind": "rotate", "made": now(), "files": [
-            {"id": pid, "path": r["path"], "new_path": after["path"], "backup": backup_rel, "orig_sha1": orig_sha1,
-             "orig_content_key": r["content_key"]}]}, f, indent=1)
-    thumb = c.execute("SELECT thumb FROM photos WHERE id=?", (pid,)).fetchone()
-    return {"rotated": True, "width": width, "height": height, "backup": backup_rel, "thumb": thumb and thumb["thumb"],
+    after, width, height, backup_rel, thumb = _change(lib, c, r, src, "rotate", {"rotate": int(turns) % 4},
+                                                      lambda tmp: _save_rotated(src, tmp, int(turns)))
+    return {"rotated": True, "width": width, "height": height, "backup": backup_rel, "thumb": thumb,
             "path": after["path"], "filename": after["filename"]}
 
 
@@ -487,6 +591,11 @@ def last_crop(lib: Library, pid: int) -> dict | None:
 
 def undo(lib: Library, pid: int) -> dict:
     """Put the photo back exactly as it was before its last crop."""
+    with _changing:
+        return _undo(lib, pid)
+
+
+def _undo(lib: Library, pid: int) -> dict:
     c = lib.conn()
     ensure_schema(c)
     cr = c.execute("SELECT * FROM crops WHERE photo_id=? AND undone=0 ORDER BY id DESC LIMIT 1", (pid,)).fetchone()
@@ -499,18 +608,25 @@ def undo(lib: Library, pid: int) -> dict:
     folder, name = _split(r["path"])
     stem, ext = os.path.splitext(name)
     orig_ext = os.path.splitext(backup)[1]
+    note = None
     if orig_ext.lower() in TO_JPG and ext.lower() not in TO_JPG:  # a JPG made from an iPhone photo: the HEIC comes back
-        r = _restore_heic(lib, c, r, cr, backup, folder, stem, orig_ext)
+        r, note = _restore_heic(lib, c, r, cr, backup, folder, stem, orig_ext)
     else:
         if lineage:
             lineage.record(lib, pid, "restore")
-        safety.put_back(backup, lib.abs_path(r["path"]))
-    c.execute("UPDATE crops SET undone=1 WHERE id=?", (cr["id"],))
-    c.commit()
+        safety.put_back(backup, lib.abs_path(r["path"]))  # cut off after this, the button is still there and does it again
+    _note_restored(lib, c, r, cr["id"])
+    if note:
+        _drop_note(lib, note)
+    return {"restored": True, "path": r["path"], "filename": r["filename"]}
+
+
+def _note_restored(lib: Library, c, r, crop_id: int) -> None:
     refresh_row(lib, r, orientation=_orientation(lib.abs_path(r["path"])))
     if lineage:
-        lineage.after(lib, pid)
-    return {"restored": True, "path": r["path"], "filename": r["filename"]}
+        lineage.after(lib, r["id"])
+    c.execute("UPDATE crops SET undone=1 WHERE id=?", (crop_id,))  # last: until then the button is there to do it again
+    c.commit()
 
 
 def _restore_heic(lib: Library, c, r, cr, backup: str, folder: str, stem: str, orig_ext: str):
@@ -521,14 +637,24 @@ def _restore_heic(lib: Library, c, r, cr, backup: str, folder: str, stem: str, o
         stem = os.path.splitext(cr["orig_filename"])[0]
     target = _free_path(lib, c, folder, stem, orig_ext)
     tmp = lib.abs_path(r["path"]) + ".restoring" + orig_ext
+    note = None
     try:
+        note = {"run": cr["run"], "kind": "restore", "made": now(), "state": "started", "files": [
+            {"id": r["id"], "path": r["path"], "new_path": target, "backup": cr["backup"], "new_sha1": cr["orig_sha1"], "crop_id": cr["id"]}]}
+        _write_note(lib, note)
         shutil.copy2(backup, tmp)
+        with open(tmp, "r+b") as f:
+            safety.to_disk(f)
         if _sha1(tmp) != cr["orig_sha1"]:
             raise CantCrop("The backup of the original can't be read any more, so nothing was changed.")
         if lineage:
             lineage.record(lib, r["id"], "restore", target)
-        return _swap_in(lib, c, r, tmp, target)
-    except OSError as e:
+        return _swap_in(lib, c, r, tmp, target), note
+    except (OSError, CantCrop) as e:
+        if note and os.path.isfile(lib.abs_path(r["path"])):
+            _drop_note(lib, note)
+        if isinstance(e, CantCrop):
+            raise
         raise CantCrop("The original couldn't be put back. " + diag.plain(e, "Try again."))
     finally:
         if os.path.exists(tmp):

@@ -107,7 +107,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     (`as_it_is_now`) instead of comparing every photo again. `web/dupesall.js` archives or deletes a whole tab: asked twice, `still_so` checks every set once more
   * `archive.py` archived photos: moved to `_PhotoLibrary/Archive/<old path>`, `photos.status='archived'`,
     `archived_from`/`archived_at`; listing, put back, old Deleted folder moved in
-  * `crop.py` hand crop and rotate from the viewer: confirm, backup, replace the file, undo (JPEG rotate is lossless);
+  * `crop.py` hand crop and rotate from the viewer: confirm, backup, a note on the drive (`state` started), replace the file, undo (JPEG rotate is lossless); `finish_changes` settles one that was cut off when the library opens;
     HEIC can be read, not written (`pi-heif`, never `pillow-heif`: docs/open-source.md), so it becomes a JPG beside where it was;
     `set_view_turns` remembers a turn for viewing only (`photos.view_turns`, turned preview, `/media` served turned), file untouched
   * `similar.py` Similar photos in the viewer, ranked from the dupes look fingerprints (numpy, cached per catalog change)

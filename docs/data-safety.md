@@ -13,6 +13,8 @@ meaning in its folder names. These are the promises, where they are kept, and th
 | No file is overwritten | Every rename goes through `safety.move_new` | `test_a_move_never_replaces_a_file` |
 | Every sort can be undone | One line per move in `plans/undo-reorganize-<run>.jsonl`, on the drive itself before the move. It is enough on its own: without the plan, and with a new catalog | `test_undo_works_without_the_plan_and_with_a_line_cut_short`, `test_undo_works_with_a_library_made_anew` |
 | The power may go at any moment | Journal first, then the move, then the catalog; each side can be worked out from the others | the `*_cut_off_at_any_step_*` tests stop a sort, an undo, archiving and date writes before and after every single step |
+| A crop or a turn can always be undone | What is about to happen is on the drive first (`plans/undo-crop-….json`, `"state": "started"`), then the picture changes. `crop.finish_changes` finishes or drops one that was cut off when the library opens | `test_a_crop_or_turn_cut_off_at_any_step_can_be_undone` |
+| Nothing is lost by an undo | The same list of every file, made before an undo and checked after it | `test_a_file_that_vanishes_during_an_undo_is_reported` |
 | Backups are real | `copy_checked` reads the backup back before the original changes; a date is written into a copy that has to hold the same picture | `test_a_bad_backup_stops_the_change` |
 | The last copy takes a second yes | `dupes.last_copies` counts pictures that would have no copy left; the page has a tick for them and `POST /api/delete` refuses without `last_ok` | `tests/test_last_copy.py` |
 | A copy is deleted only when it is one | `dupes.delete_problem` compares every byte of files said to be the same, and keeps a Live Photo's only clip | `test_a_copy_damaged_in_the_middle_never_costs_the_good_one`, `test_a_live_photos_only_clip_is_not_deleted_with_a_copy` |
@@ -47,7 +49,5 @@ has looked at it.
 
 ## Known gaps
 
-* Crop and rotate make a checked backup first, but a power cut between saving the picture and noting it leaves the backup without an Undo button.
-* After an undo there is no second look at the whole drive; each file is reported by itself.
 * The check after a sort compares places and sizes, not contents. A rename doesn't rewrite contents.
 * Links from other programs (Lightroom catalogs, shortcuts, media linked in a presentation) aren't followed: put such folders on the never-touched list.
