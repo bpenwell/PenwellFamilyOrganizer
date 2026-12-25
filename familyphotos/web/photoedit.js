@@ -52,7 +52,7 @@ function tagNameInput(grp, value) {
   name.addEventListener('input', () => {
     if (picked) return;  // the family chose the kind by hand: keep it
     const hit = tags.find((t) => t.name.toLowerCase() === name.value.trim().toLowerCase());
-    if (hit) grp.value = hit.grp;
+    if (hit) { grp.value = hit.grp; grp.dispatchEvent(new Event('kind')); }
   });
   const resolve = () => {  // the existing spelling when only the capitals differ
     const typed = name.value.trim();
@@ -67,7 +67,7 @@ async function editTagDialog(it, t, after) {
   const grp = groupSelect(t.grp);
   const box = tagNameInput(grp, t.name);
   modal(`Change “${t.name.split('/').pop()}” on this photo`,
-    h('div', {}, h('label', {}, 'Kind of tag'), grp, h('label', {}, 'Tag'), box.name, box.dl,
+    h('div', {}, h('label', {}, 'Kind of tag'), grp, kindHint(grp), h('label', {}, 'Tag'), box.name, box.dl,
       h('p', { class: 'small muted' }, 'Only this photo changes. The AI won\'t change it back.')),
     (close) => [
       h('button', { class: 'danger', onclick: async () => {
@@ -191,7 +191,7 @@ function photoEditPanel(it, d, after) {
       canEdit ? h('button', { class: 'link', onclick: () => changeEventDialog([it.id], d, after) }, ev ? 'Change event…' : 'Add to an event…') : null),
     h('div', { class: 'pe-sec' },
       h('div', { class: 'small muted' }, 'Tags', canEdit && d.tags.length ? h('span', {}, ' · click one to rename it') : null),
-      GROUPS.filter((g) => byGroup[g]).map((g) => h('div', { class: 'pe-grp' }, h('span', { class: 'small muted pe-glabel' }, g), byGroup[g].map((t) => photoTagChip(it, t, after, canEdit)))),
+      GROUPS.filter((g) => byGroup[g]).map((g) => h('div', { class: 'pe-grp' }, h('span', { class: 'small muted pe-glabel', title: GROUP_HINTS[g] }, g), byGroup[g].map((t) => photoTagChip(it, t, after, canEdit)))),
       Object.keys(byGroup).length ? null : h('div', { class: 'small muted' }, 'No tags yet.'),
       canEdit ? addRow : null,
       canEdit ? h('div', { class: 'row pe-btns' },

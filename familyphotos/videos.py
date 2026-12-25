@@ -48,7 +48,7 @@ SAID = "p.id IN (SELECT photo_id FROM transcript_segments WHERE text LIKE ? ESCA
 
 
 def _where(lib: Library, params: dict) -> tuple[str, list, list[dict], list[str]]:
-    """Videos only. A tag the search understood ("birthday" as an occasion) also matches a video where the
+    """Videos only. A tag the search understood ("birthday" as an event) also matches a video where the
     word was said, so tapes nobody has tagged still turn up. Returns the phrases to show from transcripts."""
     q = _without_tape((params.get("q") or [""])[0])
     chips = [ch for ch in search.parse_query(lib, q) if ch["type"] != "kind"]

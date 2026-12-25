@@ -26,7 +26,7 @@ import unicodedata
 import uuid
 from datetime import datetime
 
-from . import diag, paths
+from . import diag, paths, tagkinds
 
 SCHEMA_VERSION = 1
 
@@ -78,7 +78,7 @@ CREATE INDEX IF NOT EXISTS ix_photos_folder ON photos(folder);
 
 CREATE TABLE IF NOT EXISTS tags (
     id INTEGER PRIMARY KEY,
-    grp TEXT NOT NULL,                  -- People, Places, Events, Occasions, Activities, Things, Setting, Keywords
+    grp TEXT NOT NULL,                  -- one of tagkinds.KINDS
     name TEXT NOT NULL,                 -- Places use a path: USA/Maine/Bar Harbor
     UNIQUE (grp, name)
 );
@@ -373,6 +373,7 @@ class Library:
                     from .archive import ensure_schema as _archive_schema
 
                     _archive_schema(c)
+                tagkinds.fold_old_kinds(c)  # Occasions became Events; also after an older version of the app used this drive
                 c.execute("CREATE TABLE IF NOT EXISTS enhanced (id INTEGER PRIMARY KEY, photo_id INTEGER UNIQUE,"
                           " source_id INTEGER, kind TEXT, model TEXT, made TEXT)")  # AI copies (sharpen.py)
                 if self.db_path not in _indexed:
@@ -424,7 +425,7 @@ class Library:
     # ---- tags
     def tag_id(self, grp: str, name: str, create: bool = True) -> int | None:
         c = self.conn()
-        name = name.strip().strip("/")
+        grp, name = tagkinds.kind(grp), name.strip().strip("/")
         r = c.execute("SELECT id FROM tags WHERE grp=? AND name=? COLLATE NOCASE", (grp, name)).fetchone()
         if r:
             return r[0]

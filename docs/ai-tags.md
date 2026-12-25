@@ -1,6 +1,6 @@
 # AI tags
 
-Manage › **AI tags** suggests a name and a place for each event, and occasions, activities and things for each
+Manage › **AI tags** suggests a name and a place for each event, and events (birthday, Christmas), activities (swimming) and things for each
 photo, so the family can find pictures by searching in plain words. Confident suggestions (0.8 or more) are applied;
 the rest wait in Review. Anything a family member set or confirmed is never changed.
 

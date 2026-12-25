@@ -27,6 +27,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `scanner.py` read-only scan, thumbnails, event grouping; `picked_folders` (meta `scan_folders`: folders to take and to skip) is kept to by later scans; `move_to_event` moves photos the family picked to another or a new event (confirmed, never renamed by the AI)
   * `metadata.py` EXIF / XMP / MP4 dates, GPS, existing keywords
   * `search.py` plain-English query → chips → SQL; "quoted words" are an exact phrase (`catalog.has_phrase`, whole words)
+  * `tagkinds.py` the kinds of tag (`KINDS`): Events is what was going on, Activities what people are doing. Occasions became Events: `kind()` renames it on every way in
+    (`Library.tag_id`), `fold_old_kinds` joins old ones each time a catalog is opened (an older app on the same drive can add them again). Never write a kind that isn't in `KINDS`
   * `claude_tags.py` work list out, tag files in, known places, review queue (live photos only; `tag_undo` lets a removal be put back; `rename_suggestion` renames a suggestion for many photos, undone with `rename_undo`)
   * `ai_tags.py` Manage › AI tags (docs/ai-tags.md): the way in settings.json `ai_tags` (`cloud` Hand-Down Drive cloud via
     the website's `POST /api/tag` with the product key, `own_key` a pasted Anthropic API key (never on the drive), `files`
