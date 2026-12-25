@@ -401,8 +401,8 @@ def test_nothing_is_taken_out_of_an_apple_library_even_when_sorting_into_the_fol
     lib = open_lib(copies())
     p = reorganize.plan(lib, {"dest": "Archive 2020", "work": "move"})
     assert p["moves"] and not any(".photolibrary" in m["from"] for m in p["moves"])
-    pid = next(i for i, x in paths_in(lib).items() if ".photolibrary" in x)
-    assert "Apple photo library" in archive.archive_files(lib, [pid])["errors"][0]["error"]
+    pid = next(i for i, x in paths_in(lib).items() if "VIDEO_TS" in x)
+    assert "A DVD stops working" in archive.archive_files(lib, [pid])["errors"][0]["error"]
     assert dupes.delete_files(lib, [pid])["deleted"] == 0
 
 

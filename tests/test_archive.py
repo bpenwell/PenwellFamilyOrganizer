@@ -16,7 +16,7 @@ def _ids(base):  # noqa: F811
 
 
 def _run(base, action, sets):  # noqa: F811
-    st, body, _ = call(base, "/api/delete", {"sets": sets, "action": action, "confirm": True})
+    st, body, _ = call(base, "/api/delete", {"sets": sets, "action": action, "confirm": True, "last_ok": True})
     assert st == 200, body
     done = _wait_delete(base)
     assert done["state"] == "done" and not done["errors"], done
