@@ -62,6 +62,7 @@ window.sameFoldersPanel = async function sameFoldersPanel(box) {
         n ? h('div', { class: 'row' }, h('button', { onclick: () => {
           const at = k === 'a' ? 0 : 1;
           deleteFlow(r.sets.map((s) => ({ ids: [s[at]], keep_id: s[1 - at] })), () => { if (here()) list(); }, {
+            done: () => { if (here()) list(); },
             intro: `The photos and videos in ${path.replace(/\//g, ' › ')} go, and the ones in ${j[other].replace(/\//g, ' › ')} stay. `
               + (stay ? `${plural(stay, 'other file stays', 'other files stay')} where ${stay === 1 ? 'it is' : 'they are'}. ` : '')
               + 'Do this only when you have a second copy of the whole drive that was checked.' });

@@ -232,14 +232,8 @@ def _delete(lib: Library, body: dict):
     return action, [int(i) for s in body.get("sets") or [] for i in s.get("ids") or [] if i != s.get("keep_id")], 0
 
 
-def _tier(lib: Library, body: dict):
-    from . import dupes
-
-    tier = body.get("tier")
-    if tier not in dupes.TIERS:
-        return None
-    return "delete", [i["id"] for g in dupes.find_groups(lib, include_similar=tier == "similar")["groups"] if g["kind"] == tier
-                      for i in g["items"] if i["id"] != g["keep"]], 0
+def _whole_tab(lib: Library, body: dict):  # the typed word comes first: without it nothing would go
+    return None if body.get("action") == "delete" and body.get("typed") != "DELETE" else _delete(lib, body)
 
 
 def _deleted_folder(lib: Library, body: dict):
@@ -266,7 +260,7 @@ GUARDED = {
     "/api/reorganize/apply": _sort,
     "/api/delete": _delete,
     "/api/duplicates/delete": lambda lib, body: ("delete", [int(i) for i in body.get("ids") or []], 0),
-    "/api/duplicates/delete-tier": _tier,
+    "/api/duplicates/all": _whole_tab,
     "/api/deleted/empty": _deleted_folder,
     "/api/datefix/apply": _dates,
     "/api/sharpen": _sharpen,
