@@ -18,6 +18,7 @@
   "/api/archive/adopt-deleted"
  ],
  "Only adds new files, or makes a second copy itself": [
+  "/api/second-copy/check",
   "/api/phones/import",
   "/api/phones/names",
   "/api/phones/pick",

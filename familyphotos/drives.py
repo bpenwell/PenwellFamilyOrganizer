@@ -91,6 +91,30 @@ def _posix_drives() -> list[dict]:
     return out
 
 
+def disk_number(root: str) -> tuple | None:
+    """Which disk in the computer a drive letter is on: two letters can be parts of one disk. None when Windows doesn't say."""
+    if sys.platform != "win32" or os.environ.get("FAMILYPHOTOS_ROOTS"):
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateFileW.restype = wintypes.HANDLE
+    k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    k32.DeviceIoControl.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                                    ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    h = k32.CreateFileW(f"\\\\.\\{os.path.splitdrive(os.path.abspath(root))[0]}", 0, 3, None, 3, 0, None)
+    if not h or h == wintypes.HANDLE(-1).value:
+        return None
+    try:
+        out, got = (wintypes.DWORD * 3)(), wintypes.DWORD()
+        ok = k32.DeviceIoControl(h, 0x2D1080, None, 0, out, ctypes.sizeof(out), ctypes.byref(got), None)  # IOCTL_STORAGE_GET_DEVICE_NUMBER
+        return (out[0], out[1]) if ok else None  # kind of device, its number
+    finally:
+        k32.CloseHandle(h)
+
+
 _MAKERS = {"seagate", "toshiba", "sandisk", "samsung", "wd", "western", "lacie", "kingston", "lexar", "crucial", "maxtor",
            "hitachi", "hgst", "verbatim", "adata", "pny", "transcend", "intenso", "buffalo", "silicon", "corsair"}
 _PLAIN = {"handdown", "handdowndrive", "hdd", "newvolume", "untitled", "noname", "volume", "drive", "disk", "data", "usb",
