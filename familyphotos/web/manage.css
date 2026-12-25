@@ -35,10 +35,9 @@ section.next-up.done { border-color: var(--line-strong); box-shadow: var(--hard)
 .next-actions .primary { font-size: 17px; padding: 10px 26px; }
 .next-progress { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .next-progress .bar { flex: 1 1 240px; height: 10px; border-radius: 5px; }
-.next-progress .bar > i { transition: width .4s; }
 .next-progress .small { font-family: var(--type); display: inline-flex; align-items: center; }
 .next-today { color: var(--accent-deep); white-space: pre; }
-.next-up.counting .next-icon { animation: next-pulse 1.4s ease-in-out infinite; }
+.next-up.counting .next-icon { animation: next-pulse 1.6s steps(6) infinite; }
 @keyframes next-pulse { 50% { opacity: .45; } }
 
 /* the checklist: folded, so the box above is what stands out */
@@ -100,7 +99,7 @@ main.content.manage { max-width: 1480px; }
 
 /* a step the app is still working out: a quiet moving edge instead of a tick */
 .manage button.step.still { border-style: dashed; border-color: var(--accent); }
-.manage button.step.still .step-num { animation: next-pulse 1.4s ease-in-out infinite; }
+.manage button.step.still .step-num { animation: next-pulse 1.6s steps(6) infinite; }
 .manage button.step.still .tool-status { color: var(--accent-deep); }
 .next-why { max-width: 62ch; }
 @media (prefers-reduced-motion: reduce) { .manage button.step.still .step-num { animation: none; } }

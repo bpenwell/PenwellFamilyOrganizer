@@ -2,6 +2,12 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.50.3 — 2026-12-25
+
+Fixed: the progress bar and the Activity window kept the graphics card busy while the app worked.
+
+- The page behind a window is now darkened instead of blurred.
+
 ## 2.50.2 — 2026-12-25
 
 The processor and memory graphs in Activity now show how far back they go: from 2 minutes ago to now.
