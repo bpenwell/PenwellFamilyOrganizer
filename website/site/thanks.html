@@ -62,7 +62,7 @@
             kTrack("purchase_completed", { tier: o.tier, drive: o.drive || null, revenue: (o.amount || 0) / 100, currency: (o.currency || "usd").toUpperCase() });
           }
           document.getElementById("th-kicker").textContent = o.presale && !o.drive ? "Pre-order confirmed" : "Order confirmed";
-          const ship = "We're setting up your drive now and will email the tracking number when it ships.";
+          const ship = "Your drive ships within about a week. We'll email you the tracking number when it does.";
           const key = (o.emailed ? `We emailed your product key to ${o.email}, with the steps to use it.`
             : `Your product key is on its way to ${o.email}. It can take a little while.`)
             + (o.family_keys ? " Your keys page is where you send keys to family." : "");

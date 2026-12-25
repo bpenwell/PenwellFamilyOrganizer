@@ -117,7 +117,7 @@ function drawNow(d) {
     hint(d.sales_open ? "The site is on sale, taking real money." : `The site only takes waitlist sign-ups. Payments are ${d.payments === "live" ? "set up for real money" : "in test mode"}.`));
   $("#now").replaceChildren(goal, el("div", { class: "row" },
     tile("On the waitlist", d.waitlist.readable ? num(d.waitlist.total) : "Can't read it", hint(d.waitlist.lists.filter((l) => l.count).map((l) => `${l.name} ${num(l.count)}`).join(" · ") || "Nobody yet")),
-    tile("Drives to ship", num(d.to_ship.count), d.to_ship.count ? state(!late && !soon, `Oldest: ${plural(d.to_ship.oldest, "business day")}. ${late ? "Late: email the buyer" : soon ? "Send it now" : "On time"}`) : null, hint(`Promised in 3 to ${d.to_ship.promise} business days`)),
+    tile("Drives to ship", num(d.to_ship.count), d.to_ship.count ? state(!late && !soon, `Oldest: ${plural(d.to_ship.oldest, "business day")}. ${late ? "Late: email the buyer" : soon ? "Send it now" : "On time"}`) : null, hint(`Promised within about a week (${d.to_ship.promise} business days)`)),
     tile("Family keys in use", num(d.family_keys), hint("Sent by Family buyers")),
     tile("AWS this month", d.aws.cents === null ? "Not entered" : usd(d.aws.cents), d.aws.cents === null ? hint(`Limit ${usd(d.aws.limit)}. Type it in below`) : state(d.aws.cents <= d.aws.limit, `${d.aws.cents <= d.aws.limit ? "Under" : "Over"} the ${usd(d.aws.limit)} limit`))));
 }
@@ -144,11 +144,11 @@ function drawSlice(d) {
   out[out.length - 1].querySelector("summary").textContent = "Show every day as a table";
   out.push(el("section", { class: "box wide" }, el("h2", {}, "Where people came from"),
     el("p", { class: "sub" }, "The ?ref= name in each link you post, and how far people from it got. The app needs Windows, so compare links on the Windows columns. A phone visitor may still have a PC at home."),
-    d.refs.length ? table(["Link", "#Visits", "#On Windows", "#On a phone", "#Watched a video", "#Opened the box", "#Joined", "#Joined for Windows", "#Orders", "#Money in"],
-      d.refs.map((r) => [r.ref || "No name in the link", num(r.visits), num(r.windows), num(r.phone), num(r.video), num(r.opened), num(r.waitlist), num(r.waitlist_windows), num(r.orders), usd(r.revenue)])) : hint("Nobody yet."),
-    hint("\"The box\" is the waitlist or order box. Devices, videos and boxes are counted by link from December 24, 2026.")));
+    d.refs.length ? table(["Link", "#Visits", "#On Windows", "#On a phone", "#Sent to a PC", "#Watched a video", "#Opened the box", "#Joined", "#Joined for Windows", "#Orders", "#Money in"],
+      d.refs.map((r) => [r.ref || "No name in the link", num(r.visits), num(r.windows), num(r.phone), num(r.sent), num(r.video), num(r.opened), num(r.waitlist), num(r.waitlist_windows), num(r.orders), usd(r.revenue)])) : hint("Nobody yet."),
+    hint("\"The box\" is the waitlist or order box. Devices, videos and boxes are counted by link from December 24, 2026, and \"Send the link to my PC\" from December 25. When they open it there, that is one more visit from the same link.")));
   out.push(el("div", { class: "row two" },
-    box("What visitors were on", "Each visit counts once.", table(["Device", "#Visits"], [["Windows computer", num(t["on-windows"])], ["Phone or tablet", num(t["on-phone"])], ["Mac or iPad", num(t["on-mac"])], ["Something else", num(t["on-other"])], ["Watched a video for 10 seconds", num(t.video)]])),
+    box("What visitors were on", "Each visit counts once.", table(["Device", "#Visits"], [["Windows computer", num(t["on-windows"])], ["Phone or tablet", num(t["on-phone"])], ["Mac or iPad", num(t["on-mac"])], ["Something else", num(t["on-other"])], ["Watched a video for 10 seconds", num(t.video)], ["Used \"Send the link to my PC\" on a phone", num(t.sent)]])),
     box("What the waitlist wants", "Everyone waiting, whenever they joined. One person can pick several.", d.waitlist.wants.length ? table(["Picked", "#People"], d.waitlist.wants.map((w) => [w.name, num(w.count)])) : hint("Nobody has picked anything yet."))));
 
   // money: the 20% floor each drive has to keep, and the 30% rule once ads are paid for

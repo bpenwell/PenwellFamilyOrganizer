@@ -66,6 +66,11 @@ h3 { font-size: 24px; }
 .hero p.lead { font-size: 20px; color: var(--ink-soft); max-width: 34em; }
 .hero .cta { display: flex; gap: 16px; flex-wrap: wrap; margin: 24px 0 14px; }
 .fine { font: 15px/1.5 var(--body); color: var(--ink-soft); }
+/* on a phone: send the page to the PC the app runs on (topc.js) */
+html:not(.on-phone) .phone-only { display: none !important; }
+.topc { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 12px 16px; margin: 0 0 8px; }
+.topc p { flex-basis: 100%; margin: 0; }
+.topc p:empty { display: none; }
 
 .facts { list-style: none; padding: 0; margin: 18px 0 0; display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 17px; }
 .facts li::before { content: "✦ "; color: var(--rust); }

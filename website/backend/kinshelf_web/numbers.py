@@ -41,10 +41,10 @@ LINK_GAP = 10 * 60             # at most one emailed sign-in link per 10 minutes
 CACHE_SECONDS = 60
 RANGES = (7, 30, 90)
 FEW = 100                      # fewer visits than this say nothing about a rate
-SHIP_DAYS = 5                  # tiers.json "ships_in": 3 to 5 business days
+SHIP_DAYS = 5                  # tiers.json "ships_in": about a week, counted in business days
 REFS_A_DAY = 40                # different ?ref= names counted per day; the rest count without their name
 
-HITS = ("visit", "pricing", "buy", "waitbox", "download", "video")   # what the pages may send
+HITS = ("visit", "pricing", "buy", "waitbox", "download", "video", "sent")   # what the pages may send
 DEVICES = ("windows", "phone", "mac", "other")   # what a visit was on, told from the browser's User-Agent and counted as on-<device>
 NOTES = ("question", "import_ok", "import_failed", "windows_blocked", "refund_ask", "other", "ads", "aws")
 MONEY_NOTES = ("ads", "aws")
@@ -162,10 +162,10 @@ def summarize(raw, settings, costs, days, now):
     refs, wants, lists = {}, {}, {k: 0 for k in PLATFORMS}
 
     def ref_row(name):
-        return refs.setdefault(clean_ref(name), {"visits": 0, "windows": 0, "phone": 0, "video": 0, "opened": 0, "waitlist": 0,
+        return refs.setdefault(clean_ref(name), {"visits": 0, "windows": 0, "phone": 0, "sent": 0, "video": 0, "opened": 0, "waitlist": 0,
                                                  "waitlist_windows": 0, "orders": 0, "revenue": 0})
 
-    steps = {"": "visits", "on-windows": "windows", "on-phone": "phone", "video": "video", "waitbox": "opened", "buy": "opened"}
+    steps = {"": "visits", "on-windows": "windows", "on-phone": "phone", "sent": "sent", "video": "video", "waitbox": "opened", "buy": "opened"}
 
     for day, counts in raw["stats"].items():
         if day not in series:
@@ -178,7 +178,7 @@ def summarize(raw, settings, costs, days, now):
             elif k in series[day]:
                 series[day][k] += n
     # what came without a name is the day's total less the named; days before a step was counted by link land here too
-    totals = {"visits": ("visit",), "windows": ("on-windows",), "phone": ("on-phone",), "video": ("video",), "opened": ("waitbox", "buy")}
+    totals = {"visits": ("visit",), "windows": ("on-windows",), "phone": ("on-phone",), "sent": ("sent",), "video": ("video",), "opened": ("waitbox", "buy")}
     unnamed = {k: sum(d[e] for d in series.values() for e in events) - sum(r[k] for r in refs.values()) for k, events in totals.items()}
     ref_row("").update({k: max(0, n) for k, n in unnamed.items()})
 

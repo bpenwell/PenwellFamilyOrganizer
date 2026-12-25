@@ -1013,7 +1013,7 @@ def test_legal_pages_cover_drives_and_say_who_sells():
         assert not re.search(r"\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}", body)            # no phone number
     # what the page promises is what the shop and the emails say
     shop = load_tiers()["drives"]
-    assert shop["ships_in"].replace("Ships in", "").strip() in pages["refunds"] and shop["ship_to"] == ["US"]
+    assert shop["ships_in"].replace("Ships", "ships") in pages["refunds"] and shop["ship_to"] == ["US"]
     assert "Shipping is free" in pages["refunds"] and shop["shipping_cents"] == 0
     for anchor in ("shipping", "returns"):
         assert f'id="{anchor}"' in pages["refunds"] and f"refunds#{anchor}" in pages["terms"]

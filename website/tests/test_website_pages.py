@@ -93,7 +93,7 @@ def test_downloads_go_through_the_download_page_only_when_on_sale():
         if f.name not in ("download.html", "numbers.js"):   # the owner's page counts downloads
             assert "download_url" not in f.read_text("utf-8"), f.name
     page = text("download.html")
-    assert '<a class="btn" id="dl" data-track="download_clicked"' in page   # no address until /api/tiers says sales are open
+    assert '<a class="btn" id="dl" data-second data-track="download_clicked"' in page   # no address until /api/tiers says sales are open
     assert re.search(r"if \(data\.sales_open === true[^\n]*\n\s*document\.getElementById\(\"dl\"\)\.href", page)
     for words in ("Run anyway", "S mode", "Smart App Control", "MB"):
         assert words in page

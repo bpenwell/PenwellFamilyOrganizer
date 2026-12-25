@@ -84,7 +84,7 @@ Before selling drives:
    tax code "General - Tangible Goods").
 3. **Set who ships**: the SSM parameter `/handdowndrive/orders-email` (or `support-email`, used when it's missing;
    see LAUNCH-DAY.md). Without either, a paid drive order tells nobody.
-4. **Shipping and returns**, as `site/refunds.html` promises them: US only, free, out within 3 to 5 business days,
+4. **Shipping and returns**, as `site/refunds.html` promises them: US only, free, out within about a week (5 business days),
    30-day returns (the buyer pays the postage if they just changed their mind, the seller if the drive is broken or wrong),
    a new drive or a refund if it's lost or damaged. Sales tax on goods shipped to a state usually applies there: tell the
    accountant drives are part of it.

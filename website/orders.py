@@ -36,7 +36,7 @@ from kinshelf_web.app import ApiError, App  # noqa: E402
 from kinshelf_web.config import Settings, from_env  # noqa: E402
 from kinshelf_web.store import DynamoStore, FileStore  # noqa: E402
 
-SHIP_DAYS = 5   # business days, as the site promises (tiers.json "ships_in", refunds.html)
+SHIP_DAYS = 5   # business days: the "about a week" the site promises (tiers.json "ships_in", refunds.html)
 CARRIERS = {    # lower case, letters only -> (name, tracking page)
     "usps": ("USPS", "https://tools.usps.com/go/TrackConfirmAction?tLabels={}"),
     "ups": ("UPS", "https://www.ups.com/track?tracknum={}"),

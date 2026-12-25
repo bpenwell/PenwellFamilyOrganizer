@@ -168,6 +168,7 @@ send nothing. Page addresses lose their `#fragment` and every query value except
 | `download_clicked` | free Viewer links | `where` |
 | `pricing_viewed` | price section scrolled into view (once a page view) | `presale`, `waitlist` |
 | `video_watched` | a demo video played for 10 seconds (once a page view) | `video` |
+| `sent_to_pc` | on a phone, "Send the link to my PC" was used (`site/topc.js`, once a page view) | `how` (`share`, `email`, `copy`), `where` |
 | `faq_opened` | a question opened | `question` |
 | `checkout_opened` | an order button (email box opens) | `tier`, `drive`, `value`, `currency` |
 | `checkout_started` | the order is made and payment opens | `tier`, `value`, `currency`, `payments` |
@@ -212,7 +213,7 @@ links too; they can ask for new ones). `python website/dev_server.py --sample` s
   so the page can say which link sold something. The first 40 names a day are kept apart. Each step is counted under the link's name too
   (`ref:<name>:<event>`), and a visit also as `on-windows`, `on-phone`, `on-mac` or `on-other`, told from the browser's User-Agent.
 * **Ads** use the names `ad-full`, `ad-tapes`, `ad-bill` and `ad-names`, with `-2`, `-3`… for a later round. `site/hero.js` then opens the home page
-  with that ad's words and picture. There is no advertising pixel on the site: ads are judged from these counts.
+  with that ad's words and picture. The ads' own pictures are in `site/assets/ads/`, where Meta fetches them from (no page links to them). There is no advertising pixel on the site: ads are judged from these counts.
 * **Money** counts live, paid orders only, without sales tax. Test cards and refunds never count; a refund takes off Stripe's fee.
   Part refunds made in Stripe aren't seen. Costs are in [`backend/costs.json`](backend/costs.json), which the margin test reads too.
 * **The log** (questions, phone imports that worked or failed, ad money, the AWS bill) is what you type in: the app reports nothing back.

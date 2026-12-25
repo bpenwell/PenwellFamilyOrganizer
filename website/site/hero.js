@@ -6,14 +6,14 @@
     tapes: {
       kicker: "For tapes and prints you had digitized",
       head: ["You paid to digitize them.", "Now watch them."],
-      lead: "Put the files on a drive and open them on your Windows PC. Search for \"happy birthday\" and go to the moment everyone sang it. Name a face once, and it looks for that person in your other photos and videos.",
+      lead: "Put the files on a hard drive and open them on your Windows PC. Search for \"happy birthday\" and go to the moment everyone sang it. Name a face once, and it looks for that person in your other photos and videos.",
       needs: "Turning speech into text works in English and needs a key,",
       alt: "A drawn computer screen playing a home video from 1989 of a girl on a tricycle, with two tapes beside it and a mother and daughter watching.",
     },
     bill: {
       kicker: "One payment, no subscription",
       head: ["Your photos shouldn't come with", "a monthly bill."],
-      lead: "Keep them on a drive you own, in an album on your Windows PC. Look through them by year, and find people by name. You copy the photos yourself, and a second drive holds your spare copy.",
+      lead: "Keep them on a hard drive you own, in an album on your Windows PC. Look through them by year, and find people by name. You copy the photos yourself, and a second drive holds your spare copy.",
       needs: "It's free to look through your photos. Bringing in phone photos and naming everyone needs a key,",
       alt: "A drawn monthly bill for photo storage that two children have covered with crayon drawings of a house, a sun and their family.",
     },
