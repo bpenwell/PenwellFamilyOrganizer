@@ -98,7 +98,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `datefix.py` writes fixed dates into files (EXIF + file name) with backups and undo; `parse_typed_date` reads typed dates;
     `date_fixes.prev_*` keeps the date a fix replaced so `forget` can undo it before it's written
   * `changelog.py` reads CHANGELOG.md for the in-app What's new
-  * `dupes.py` exact and look-alike duplicates; keeper choice (resolution, then file name); the `Deleter` job
+  * `dupes.py` exact and look-alike duplicates; keeper choice (resolution, then the folder with a telling name, then file name); the `Deleter` job
     that deletes for good, archives or puts back (`action`), one confirmed `_Batch` after the other: what is confirmed meanwhile is added (`add`).
     The page hides photos at once (`archiveJob`, `GOING` in app.js) and never waits. `server._after_removals` takes what went out of the last list
     (`as_it_is_now`) instead of comparing every photo again. `web/dupesall.js` archives or deletes a whole tab: asked twice, `still_so` checks every set once more

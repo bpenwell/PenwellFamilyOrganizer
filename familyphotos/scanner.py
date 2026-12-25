@@ -514,7 +514,8 @@ class ScanJob:
                 cands = by_ck.get(content_key(abs_path) or "")
                 reread = bool(cands)  # its metadata changed too, so read it again after moving the row
             # a scan of a few folders hasn't seen the rest of the drive: a photo that is still where it was didn't move
-            while cands and os.path.exists(self.lib.abs_path(cands[0])):
+            # and one that was already followed to a new place (its fingerprint and its picture are both listed) is used once
+            while cands and (cands[0] not in known or os.path.exists(self.lib.abs_path(cands[0]))):
                 cands.pop(0)
             if not cands:
                 remaining.append(item)

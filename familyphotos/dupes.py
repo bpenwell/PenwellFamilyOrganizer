@@ -19,6 +19,7 @@ copies, and smaller resized copies of a photo with no people in it); the family 
 """
 from __future__ import annotations
 
+import functools
 import io
 import json
 import os
@@ -252,13 +253,26 @@ def _name_score(filename: str) -> int:
     return 2
 
 
+@functools.lru_cache(maxsize=4096)
+def _folder_score(folder: str) -> int:
+    """How telling the folder is that a copy is in: 2 when its own name says something ("Lake trip"), 1 when only a folder
+    around it does ("Lake trip/New folder"), 0 when none does ("New folder", "DCIM", "2005/07", "Old")."""
+    from . import foldernames  # only when needed: it brings in the whole phone import
+
+    telling = [n for n in foldernames.names(folder) if not BACKUPISH.search(n)]
+    if not telling:
+        return 0
+    return 2 if foldernames.clean(folder.rpartition("/")[2]) == telling[0] else 1
+
+
 def _keeper_score(r, user_tags: int | None = None) -> tuple:
     """Which copy to keep: the most pixels first (the sharpest scan wins, whatever its file size), then
-    the better file name, a real camera date, family tags, not in a backup/downloads folder, the most
-    bytes, then the shortest path. The kept copy gets the others' tags, stories and best date anyway."""
+    the folder with the more telling name ("Lake trip" over "New folder"), the better file name, a real camera date, family
+    tags, not in a backup/downloads folder, the most bytes, then the shortest path. The kept copy gets the others' tags, stories and best date anyway."""
     reliable = r["date_source"] not in UNCERTAIN_SOURCES and r["date_source"] is not None
     return (
         (r["width"] or 0) * (r["height"] or 0),
+        _folder_score(r["folder"] or ""),
         _name_score(r["filename"]),
         reliable,
         (r["user_tags"] if user_tags is None else user_tags) or 0,
