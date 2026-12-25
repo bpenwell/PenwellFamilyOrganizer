@@ -32,8 +32,8 @@ def test_import_button_only_in_header_not_on_search_home(page):  # noqa: F811
     assert not page.errors
 
 
-def test_rescan_everything_follows_the_folder_ticks(page):  # noqa: F811
-    page.evaluate("scanDialog(S.drive, true)")
+def test_scan_everything_follows_the_folder_ticks(page):  # noqa: F811
+    page.evaluate("scanDialog(S.drive)")  # (looking for new photos keeps the folders in the library: test_ui_import_drive.py)
     page.wait_for_selector(".folders input[type=checkbox]")
     boxes = page.locator(".folders input[type=checkbox]")
     everything, folders = boxes.nth(0), [boxes.nth(i) for i in range(1, boxes.count())]
