@@ -2,6 +2,12 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.52.1 — 2026-12-25
+
+Fixed: the app could take over half a minute to open on some Macs.
+
+- A Mac now asks about your home network only when you bring in photos from your phone.
+
 ## 2.52.0 — 2026-12-25
 
 You can now use Hand-Down Drive on a Mac and on Linux, not only on Windows.
