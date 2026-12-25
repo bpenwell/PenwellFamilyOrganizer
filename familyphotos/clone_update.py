@@ -229,7 +229,7 @@ class Updater(clone.Cloner):
             c = copy.conn()
             c.executemany("DELETE FROM kept_out WHERE path=?", [(i[1].replace(os.sep, "/"),) for i in self.items])
             c.commit()
-        scan = ScanJob(copy, only=rels)
+        scan = ScanJob(copy, only=rels, include_documents=True)
         scan._cancel, scan.ctl = self.stop, _Step(self.ctl)
         scan._run()
         self.ctl.check()

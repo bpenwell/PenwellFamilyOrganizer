@@ -118,7 +118,7 @@ window.organizePanel = async function organizePanel(box) {
   const drawKeep = async () => {
     if (keepBox.children.length) return;
     put(keepBox, h('p', { class: 'small muted' }, 'Opening your folders…'));
-    const r = S.drive ? await guard(() => api('/api/folders?volume_id=' + encodeURIComponent(S.drive.volume_id))) : null;
+    const r = S.drive ? await guard(() => api('/api/folders/quick?volume_id=' + encodeURIComponent(S.drive.volume_id))) : null;
     if (!r) { put(keepBox); keep.open = false; return; }
     const tree = folderTree(S.drive.volume_id, { first: r.folders, picked: { take: marks.keep, skip: marks.loose.filter((f) => f.includes('/')) }, all: false });
     tree.onchange = () => {
