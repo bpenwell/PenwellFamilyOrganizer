@@ -357,6 +357,28 @@ def test_background_work_pause_and_limit(page):
     assert not page.errors
 
 
+def test_activity_graph_says_how_far_back_it_goes(page):
+    """A time under the graph, readings drawn where they belong in time, and no line across a time nothing was read."""
+    drawn = page.evaluate("""() => {
+      const canvas = h('canvas', { class: 'usage-graph', style: { width: '240px', height: '125px' } });
+      document.body.append(canvas);
+      const g = canvas.getContext('2d'), words = [], lines = [];
+      g.fillText = (t, x) => words.push([t, x]);
+      let path = [];
+      g.beginPath = () => { path = []; };
+      g.moveTo = g.lineTo = (x) => path.push(x);
+      g.stroke = () => { if (g.lineWidth === 1.5) lines.push(path.slice()); };
+      usageGraph(canvas, [90, 10, 20, null, 30, 40], [300, 120, 118, 116, 2, 0], 100);
+      canvas.remove();
+      return { words, lines };
+    }""")
+    times = {t: x for t, x in drawn["words"] if "%" not in t}
+    assert list(times) == ["2 min ago", "1 min ago", "now"]
+    old, new = drawn["lines"]  # two pieces: nothing was read in between, and the reading of 5 minutes ago is left out
+    assert len(old) == len(new) == 2
+    assert old[0] == pytest.approx(times["2 min ago"]) and new[1] == pytest.approx(times["now"])
+
+
 def test_activity_fills_in_after_an_answer_that_failed(page):
     """One failed answer used to leave the window empty until it was closed."""
     page.evaluate("clearTimeout(jobsTimer)")

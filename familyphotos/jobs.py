@@ -398,7 +398,7 @@ def _sample_usage() -> None:
     try:
         while time.monotonic() - _usage_seen[0] < 60:
             c, m = cpu_status(), memory_status()
-            _usage.append((c.get("app_pct"), m.get("app_pct")))
+            _usage.append((time.monotonic(), c.get("app_pct"), m.get("app_pct")))
             time.sleep(USAGE_EVERY)
     finally:  # also after a reading that went wrong: the next look at the panel starts a new reader
         with _lock:
@@ -409,7 +409,8 @@ def usage_history() -> dict:
     """The last two minutes of the app's processor and memory use (percent of this computer), oldest first.
 
     Readings are taken every two seconds while someone looks at the Activity panel (and a minute after),
-    so the charts are full when it opens again and nothing runs when nobody is looking.
+    so the charts are full when it opens again and nothing runs when nobody is looking. `ago` is how many seconds old
+    each reading is: after such a stop the readings aren't evenly spaced, and the chart has a time axis.
     """
     _usage_seen[0] = time.monotonic()
     with _lock:
@@ -417,8 +418,9 @@ def usage_history() -> dict:
             t = threading.Thread(target=_sample_usage, name="usage", daemon=True)
             _usage_thread.append(t)
             t.start()
-    pts = list(_usage)
-    return {"every": USAGE_EVERY, "cpu": [p[0] for p in pts], "memory": [p[1] for p in pts]}
+    pts, now = list(_usage), time.monotonic()
+    return {"every": USAGE_EVERY, "ago": [round(max(0.0, now - p[0]), 1) for p in pts],
+            "cpu": [p[1] for p in pts], "memory": [p[2] for p in pts]}
 
 
 def slowdown_reason(cpu: dict | None = None, mem: dict | None = None) -> str:

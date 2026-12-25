@@ -331,10 +331,11 @@ def test_usage_history_is_kept_while_looked_at(monkeypatch):
     monkeypatch.setattr(jobs, "USAGE_EVERY", 0.01)
     jobs._usage.clear()
     first = jobs.usage_history()
-    assert set(first) == {"every", "cpu", "memory"}
+    assert set(first) == {"every", "ago", "cpu", "memory"}
     time.sleep(0.3)
     h = jobs.usage_history()
-    assert 1 <= len(h["cpu"]) <= jobs.USAGE_POINTS and len(h["cpu"]) == len(h["memory"])
+    assert 1 <= len(h["cpu"]) <= jobs.USAGE_POINTS and len(h["cpu"]) == len(h["memory"]) == len(h["ago"])
+    assert h["ago"] == sorted(h["ago"], reverse=True) and 0 <= h["ago"][-1] <= h["ago"][0] < 30, "how old each reading is, oldest first"
     assert len(jobs._usage_thread) == 1, "one reader, however often the panel asks"
     jobs._usage_seen[0] = float("-inf")  # nobody looking: the reader stops
     time.sleep(0.2)
