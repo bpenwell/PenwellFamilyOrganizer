@@ -799,7 +799,9 @@ function phWifiHelp(w, onCheck, onAddress) {
       item('iPhone', 'open Settings › Privacy & Security › Local Network and turn on LocalSend.'),
       item('LocalSend', 'close it and open it again. Keep this page open too.'),
       item('Guest Wi-Fi or a VPN', 'both keep devices apart. Use the main Wi-Fi, and turn the VPN off on the phone and here.'),
-      item('Windows Firewall', 'if you pressed Cancel when it asked about Hand-Down Drive, open Start, type "Allow an app through Windows Firewall", press Change settings and tick Hand-Down Drive under Private.'),
+      S.os === 'mac' ? item('This Mac', 'open System Settings › Privacy & Security › Local Network and turn on Hand-Down Drive. If the Mac\'s firewall is on, allow Hand-Down Drive there too.')
+        : S.os === 'linux' ? item('Firewall', 'if this computer has one turned on, let ports 53317 and 8766 to 8768 through for your home network.')
+        : item('Windows Firewall', 'if you pressed Cancel when it asked about Hand-Down Drive, open Start, type "Allow an app through Windows Firewall", press Change settings and tick Hand-Down Drive under Private.'),
       item('No Wi-Fi around', 'turn on the phone\'s hotspot, connect this computer to it, then press Check again.'),
       others.length ? h('li', { class: 'ph-ips' }, h('b', {}, 'Another address: '), 'this computer has more than one. ', others.map((ip) => h('button', { class: 'link', 'data-ip': ip, onclick: (e) => onAddress(e, ip) }, `Try ${ip}`))) : null,
       item('Can\'t use the app', 'the page the code opens can send photos too.')),

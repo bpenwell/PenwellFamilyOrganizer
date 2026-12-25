@@ -2,14 +2,15 @@
 
 The app is called **Hand-Down Drive** (it was *Kinshelf* in 2.0 to 2.8 and *Family Photos* up to 1.9). Keep the internal names (`familyphotos`
 package, `kinshelf_web`, `KINSHELF_*`, the licence and vault key labels, `FAMILYPHOTOS_*`, `%LOCALAPPDATA%\FamilyPhotos`, the `FamilyPhotos/` server header) so old installs keep working.
-Releases must carry exactly one `.exe`, `HandDownDrive.exe` (copies from before a rename take the first one they find).
+Releases must carry exactly one `.exe`, `HandDownDrive.exe` (copies from before a rename take the first one they find), beside `HandDownDrive-linux.AppImage`,
+`HandDownDrive-mac-apple.dmg` and `HandDownDrive-mac-intel.dmg`; each copy of the app takes its own (`updater.pick_asset`).
 
 This repo is public. Never commit photos, catalogs, thumbnails, real family names, birth dates or
 place names from the family's library. Test data comes from `tests/sample_drive.py` only.
 
 ## Start here
 
-* **What it is:** a Windows app that turns the drive with a family's photos into an album (the free Viewer; a one-time key to add and change things),
+* **What it is:** an app for Windows, Mac and Linux that turns the drive with a family's photos into an album (the free Viewer; a one-time key to add and change things),
   sold at handdowndrive.com. Sales have been open since December 24, 2026.
 * **What comes first now:** orders on the website. When choosing between tasks, take the one that helps a visitor get to a paid, working key.
   [docs/business.md](docs/business.md) has the path from visit to key, what each step is counted by, and which file changes it. Read it before any
@@ -22,7 +23,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 ## Layout
 
 * `familyphotos/` Python package (stdlib HTTP server + Pillow). No web framework, no JS build step.
-  * `drives.py` drive listing (Windows via ctypes; `FAMILYPHOTOS_ROOTS` for tests)
+  * `platforms.py` what differs between Windows, Mac and Linux: which download is ours (`app_file`, `asset_ending`), what's running (`running_app`: the exe,
+    the .app or the AppImage), a drive's id and disk, `to_drive` instead of `os.fsync`. Ask it, never `sys.platform` for something new; words that differ by system too (`status.os` on the page)
+  * `drives.py` drive listing (Windows via ctypes, /Volumes on a Mac, /media, /run/media and /mnt on Linux, and the home folder; `FAMILYPHOTOS_ROOTS` for tests)
+  * `desktop.py` the app's window: WebView2 on Windows, WKWebView on a Mac, on Linux a Chrome-like browser as an app window or else a tab (`IN_BROWSER`, then Manage offers Quit)
   * `catalog.py` library folder, SQLite schema, tag helpers
   * `scanner.py` read-only scan, thumbnails, event grouping; a scan cut short is kept in meta `scan_unfinished` and goes on when the drive opens
     (`server.carry_on_looking`), unless somebody pressed Stop (then the list of years offers "Read the rest"); `picked_folders` (meta `scan_folders`: folders to take and to skip) is kept to by later scans; `"Include documents" is off until it's ticked (`wants_documents`; the family asked for this), and documents already in the library stay; `move_to_event` moves photos the family picked to another or a new event (confirmed, never renamed by the AI)
@@ -209,6 +213,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage tools `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),
     `people.js` the People page (face sorter, faces in the viewer, People details and map), `photoedit.js` editing tags, place, event and stories in the viewer and in quick look (`photoEditPanel`),
     `suggest.js` search suggestions, `organize.js` Folders page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import page, `vault.js` Hidden photos page and the hide/unlock dialogs, `home.js` On this day, `lucky.js` Surprise me (full-screen random photo, shuffle play) and A day from the past, `aitags.js` Manage › AI tags, `keys.js` shortcuts, `help.js` Help and Email us (address: `diag.SUPPORT_EMAIL`), `gallery.js` tile size, `videos.js` Videos tab
+* `.github/workflows/build.yml` tests, builds and releases for Windows and Linux; `mac.yml` does the same for Macs beside it and adds the .dmg files to the release
+  when they pass, because GitHub's Macs can keep a job waiting. `tools/build_app.py` makes the Mac and Linux downloads; `tests/smoke_app.py` and
+  `tests/smoke_update.py` open and update the finished download. Something new that depends on the system gets a check there.
 * `tools/third_party_notices.py` THIRD-PARTY-NOTICES.txt at build time (docs/open-source.md), shown by Manage › Open-source parts;
   a new bundled part that isn't a Python package needs an entry in `parts()` and its licence in `tools/licences/`.
 * `docs/claude-tags-format.md` the tag file contract for any AI agent (and the built-in AI tags); `docs/ai-tags.md` the three ways.

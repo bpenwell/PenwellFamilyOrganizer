@@ -16,8 +16,10 @@ import os
 import shutil
 import sys
 
+from . import platforms
+
 SYSTEM_FILES = {"thumbs.db", "desktop.ini", ".ds_store"}  # Windows and Macs make these by themselves, again and again
-SYSTEM_DIRS = {"system volume information", "$recycle.bin", "recycler", "found.000"}
+SYSTEM_DIRS = {"system volume information", "$recycle.bin", "recycler", "found.000", "lost+found"}
 
 
 def move_new(src: str, dst: str) -> None:
@@ -39,7 +41,7 @@ def move_new(src: str, dst: str) -> None:
 def to_disk(f) -> None:
     """Have what was written to `f` on the drive itself before going on."""
     f.flush()
-    os.fsync(f.fileno())
+    platforms.to_drive(f.fileno())
 
 
 class Journal:
@@ -186,7 +188,7 @@ def copy_checked(src: str, dst: str) -> None:
     For backups: the original is about to be changed, so the backup has to be right."""
     shutil.copy2(src, dst)
     with open(dst, "r+b") as f:
-        os.fsync(f.fileno())
+        platforms.to_drive(f.fileno())
     if not filecmp.cmp(src, dst, shallow=False):
         raise OSError("The backup didn't come out the same as the file.")
 

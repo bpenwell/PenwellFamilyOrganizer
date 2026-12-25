@@ -18,7 +18,7 @@ import re
 import shutil
 from datetime import datetime
 
-from . import diag, paths, safety
+from . import diag, paths, safety, platforms
 from .catalog import Library, now
 
 EXIF_TYPES = {".jpg", ".jpeg", ".jpe", ".webp"}
@@ -276,7 +276,7 @@ def _date_file(path: str, taken_at: str, orig: dict | None) -> None:
         if content_key(tmp) != content_key(path):
             raise OSError("The picture didn't come out the same, so the file was left alone.")
         with open(tmp, "r+b") as f:
-            os.fsync(f.fileno())
+            platforms.to_drive(f.fileno())
         os.replace(tmp, path)
     finally:
         if os.path.exists(tmp):

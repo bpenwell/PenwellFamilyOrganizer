@@ -120,7 +120,7 @@ function cloneDraw(box, info, draw, reload) {
           o.media ? h('span', { class: 'small warn' }, ` · ${plural(o.media, 'photo')} not in your library yet`) : null))) : null,
       (est.private || []).length ? h('p', { class: 'small muted clone-private' }, `🔒 Marked private or work, so ${est.private.length === 1 ? 'this folder stays' : 'these folders stay'} on this drive: ${cloneNames(est.private.map((p) => p.replace(/\//g, ' › ')))}.`) : null,
       cloneCantGo(est),
-      h('p', { class: 'small muted' }, 'Hidden photos never go into a copy. Backups and Windows\' own files stay on this drive too.')),
+      h('p', { class: 'small muted' }, 'Hidden photos never go into a copy. Backups and the computer\'s own files stay on this drive too.')),
     h('h3', {}, 'Copy to', infoTip('An empty drive is best. Files already on a drive stay, and nothing on it is ever overwritten. A drive with another Hand-Down Drive library can\'t be picked.')),
     info.targets.length ? h('div', { class: 'clone-drives' }, driveCards)
       : h('div', { class: 'empty clone-none' },
@@ -188,6 +188,11 @@ function cloneConfirmUpdate(t, reload) {
     } }, 'Update the copy')]);
 }
 
+const CLONE_ONLY_ON = {  // the drive's format decides (platforms.only_on)
+  'not-mac': 'This drive opens on Windows and Linux, but not on a Mac. For somebody with a Mac, use a drive formatted as exFAT.',
+  mac: 'This drive opens only on a Mac. For somebody with another computer, use a drive formatted as exFAT.',
+  linux: 'This drive opens only on Linux. For somebody with another computer, use a drive formatted as exFAT.',
+};
 const cloneFat = (n) => `This drive can't hold files over 4 GB, so ${plural(n, 'big file')} would be left out. Use another drive, or have this one formatted as exFAT first (that erases it).`;
 
 function cloneIntro() {
@@ -210,6 +215,7 @@ function cloneConfirm(info, reload) {
     stay.length ? h('p', { class: 'small warn clone-stay' }, `Staying here, not on the copy: ${cloneNames(stay.map(cloneFolder))}.`) : null,
     (t.holds || []).length ? h('p', { class: 'small warn' }, `That drive isn't empty. Your folders will sit next to ${cloneNames(t.holds)}, and the photos already there won't show in the app until you open that drive and look for photos on it.`) : null,
     t.small_files && sum.big ? h('p', { class: 'small warn' }, cloneFat(sum.big)) : null,
+    t.only_on ? h('p', { class: 'small muted' }, CLONE_ONLY_ON[t.only_on]) : null,
     h('label', { class: 'clone-field' }, h('span', {}, 'What the copy is called'), name),
     h('label', { class: 'clone-field' }, h('span', {}, 'A note for them, shown when they first open it (optional)'), note),
     t.resume ? h('p', { class: 'small muted' }, 'What\'s there already is kept, and what doesn\'t belong to the copy any more is taken off that drive again. Names and tags on the copy become the same as here.') : null,

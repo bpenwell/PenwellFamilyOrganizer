@@ -209,7 +209,7 @@ window.viewVault = async function viewVault(v) {
   const about = h('details', { class: 'vault-about' }, h('summary', {}, 'How hiding keeps photos out of copies of the drive'),
     h('ul', { class: 'small' },
       h('li', {}, 'A hidden photo is locked on this drive with strong encryption (AES-256). Its preview, name, date, tags and stories are locked with it.'),
-      h('li', {}, 'A copy made with Windows holds only the locked version. It can\'t be opened without the passcode or the recovery code.'),
+      h('li', {}, 'A copy you make without the app holds only the locked version. It can\'t be opened without the passcode or the recovery code.'),
       h('li', {}, 'Copies you made before you hid a photo still have it.'),
       h('li', {}, 'Someone looking through the drive\'s files can see that there are hidden photos, but not what they are.'),
       h('li', {}, 'Forget the passcode and lose the recovery code, and the hidden photos are gone for good.')));

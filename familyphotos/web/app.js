@@ -432,6 +432,7 @@ const photoQuery = (extra = {}) => queryString({ nodocs: '1', ...(withVideos() |
 async function boot() {
   const st = await api('/api/status');
   S.support = st.support_email;
+  S.os = st.os; S.inBrowser = st.in_browser;
   if (st.match_later) matchFacesSoon();  // the app was closed before that was done
   if (st.scan && ['starting', 'finding', 'reading', 'grouping'].includes(st.scan.state)) {
     if (!(st.library && window.lookingAround())) return showScan(st.drive, st.library && st.library.name);
@@ -458,7 +459,8 @@ async function showPicker(fromRoute) {
     brand(),
     h('div', { id: 'drives' }, h('div', { class: 'muted' }, 'Looking for drives…')),
     desktopOffer(),
-    typeof window.helpDialog === 'function' ? h('p', { class: 'picker-help' }, h('button', { class: 'link', onclick: () => window.helpDialog() }, 'Need help?')) : null);
+    typeof window.helpDialog === 'function' ? h('p', { class: 'picker-help' }, h('button', { class: 'link', onclick: () => window.helpDialog() }, 'Need help?'),
+      S.inBrowser ? [' ', h('button', { class: 'link', onclick: quitApp }, 'Close the app')] : null) : null);
   put(app(), root);
   const data = await guard(() => api('/api/drives'));
   if (!data) return;
@@ -525,7 +527,7 @@ async function showPicker(fromRoute) {
 }
 
 // The icon on this computer's desktop (desktopicon.py): offered under the drives until it's there or somebody says no thanks
-const desktopTip = (st) => infoTip((st.copies ? `This saves a copy of the app${st.size ? ` (${fmtBytes(st.size)})` : ''} on this computer and puts an icon for it on your desktop. ` : 'This puts an icon for the app on your desktop. ')
+const desktopTip = (st) => infoTip((st.copies ? `This saves a copy of the app${st.size ? ` (${fmtBytes(st.size)})` : ''} on this computer and ${st.menu ? 'adds it to your list of apps' : 'puts an icon for it on your desktop'}. ` : st.menu ? 'This adds the app to your list of apps. ' : 'This puts an icon for the app on your desktop. ')
   + 'Your photos stay on the drive, so plug it in first. You can take the icon off again under Settings and help.');
 const desktopIcon = (what, btn, wait) => busy(btn, wait, () => guard(() => api('/api/desktop-icon', { do: what })));
 function desktopOffer() {
@@ -533,11 +535,11 @@ function desktopOffer() {
   const show = (st) => {
     if (!st || !st.offer) return;
     box.hidden = false;
-    put(box, h('span', {}, 'Want to open Hand-Down Drive from your desktop next time? ', desktopTip(st)),
+    put(box, h('span', {}, `Want to open Hand-Down Drive from your ${st.menu ? 'list of apps' : 'desktop'} next time? `, desktopTip(st)),
       h('span', { class: 'row' },
         h('button', { class: 'desktop-add', onclick: async (e) => {
-          if (await desktopIcon('add', e.currentTarget, 'Adding…')) put(box, h('span', { role: 'status' }, '✓ Hand-Down Drive is on your desktop. Next time, plug in your drive and open the app there.'));
-        } }, 'Put it on my desktop'),
+          if (await desktopIcon('add', e.currentTarget, 'Adding…')) put(box, h('span', { role: 'status' }, `✓ Hand-Down Drive is ${st.menu ? 'in your list of apps' : 'on your desktop'}. Next time, plug in your drive and open the app there.`));
+        } }, st.menu ? 'Add it to my apps' : 'Put it on my desktop'),
         h('button', { class: 'link', onclick: async (e) => { if (await desktopIcon('no', e.currentTarget, 'No thanks')) box.remove(); } }, 'No thanks')));
   };
   api('/api/desktop-icon').then(show, () => {});  // only an offer: without an answer there is none
@@ -909,7 +911,7 @@ function showScan(d, libName) {
 }
 
 function inventoryPanel() {
-  const p = h('input', { type: 'text', style: { flex: 1, minWidth: '300px' }, placeholder: 'Such as C:\\Users\\you\\Documents\\PhotoCatalog\\survey-output\\inventory.csv' });
+  const p = h('input', { type: 'text', style: { flex: 1, minWidth: '300px' }, placeholder: 'The full path to inventory.csv' });
   const out = h('div', { class: 'small', style: { marginTop: '8px' } });
   return h('div', { class: 'panel' },
     h('p', { class: 'muted' }, 'Most families never need this. If you once listed this drive\'s files with a survey tool, give its inventory.csv file here, and copies on other drives can be matched exactly.'),
@@ -1187,7 +1189,7 @@ async function transcribePanel(box) {
     s.partial ? `, ${s.partial} part way` : '', s.hours_done ? ` · ${s.hours_done} hours of video so far` : '',
     s.failed ? ` · ${s.failed} had no sound` : '');
   let action = null;
-  if (!setup.supported) action = h('div', { class: 'muted small' }, 'Speech to text works on Windows computers.');
+  if (!setup.supported) action = h('div', { class: 'muted small' }, 'This copy of the app came without speech to text. Get the app again at handdowndrive.com.');
   else if (!setup.installed) {
     action = setup.state === 'downloading'
       ? h('div', {}, h('div', { class: 'small' }, `Downloading ${setup.step}… ${Math.round(setup.progress * 100)}%`), h('div', { class: 'bar' }, h('i', { style: { width: Math.round(setup.progress * 100) + '%' } })))
@@ -1274,8 +1276,8 @@ const PREF = {
   get(k, d) { try { const v = localStorage.getItem('fp.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('fp.' + k, JSON.stringify(v)); } catch (e) { /* private mode */ } },
 };
-// The look: a three-way switch in the top bar, light on the left, Match Windows in the middle, dark on the right
-const THEMES = [['light', 'Light'], ['auto', 'Match Windows'], ['dark', 'Dark']];
+// The look: a three-way switch in the top bar, light on the left, Match this computer in the middle, dark on the right
+const THEMES = [['light', 'Light'], ['auto', 'Match this computer'], ['dark', 'Dark']];
 const ICON = {
   light: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>',
   auto: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16v4"/></svg>',
@@ -3266,7 +3268,7 @@ const TOOLS = [
     (m) => m.dupes == null ? 'Comparing your photos…' : m.dupes ? dupesSummary(m) : 'None found', (el) => viewDuplicates(el), null, 'warn', true],
   ['act', 'blurry', '◌', 'Blurry', 'Finds photos that look out of focus. Keep them, set them aside, or make a sharper copy.',
     (m) => m.blurry == null ? 'Looking for blurry photos…' : m.blurry ? `${plural(m.blurry, 'looks', 'look')} blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
-  ['act', 'dates', '◷', 'Dates', 'Saves your fixed dates in the photo files, so other apps, such as Windows Photos, show them too.',
+  ['act', 'dates', '◷', 'Dates', 'Saves your fixed dates in the photo files, so other photo apps show them too.',
     (m) => m.dates == null ? '' : m.dates ? `${plural(m.dates, 'date')} ready to save` : 'No dates waiting', plain(dateFixPanel), null, 'warn'],
   ['act', 'organize', '▦', 'Folders', 'Sorts your photos and videos into tidy folders, by year, event, person or place. You see every move first, and you can undo it.',
     (m) => (typeof window.organizeCardStatus === 'function' ? window.organizeCardStatus(m) : ''), panelOf('organizePanel'),
@@ -3304,12 +3306,14 @@ const TOOLS = [
     () => !S.posters ? '' : S.posters.state === 'working' ? `${S.posters.done.toLocaleString()} of ${S.posters.total.toLocaleString()} made` : S.posters.state === 'no-ffmpeg' ? 'Not available' : 'Up to date', plain(videoPanel)],
   ['more', 'tidy', '✎', 'Old AI tags', 'Tidies tags that earlier versions of AI tags added. Your own tags stay as they are.', () => '', plain(cleanupPanel)],
   ['more', 'library', 'ℹ', 'Library details', 'How many photos you have, how much room they take, and when the app last looked for new ones.', () => fmtBytes(S.lib.stats.bytes), plain(libraryPanel)],
-  ['more', 'carry', '⛁', 'App on drive', 'Put Hand-Down Drive on the drive, so it opens on any Windows computer.',
+  ['more', 'carry', '⛁', 'App on drive', 'Put Hand-Down Drive on the drive, so it opens on another computer too.',
     () => '', plain(carryPanel)],
   ['more', 'help', '?', 'Help', 'Short answers to common questions, keyboard shortcuts, and how to reach us.', () => '', panelOf('helpPanel'),
     () => typeof window.helpPanel === 'function'],
-  ['more', 'desktop', '▣', 'Desktop icon', 'Open Hand-Down Drive from an icon on this computer\'s desktop.',
+  ['more', 'desktop', '▣', 'Desktop icon', 'Open Hand-Down Drive from an icon, without looking for the file.',
     () => '', plain(desktopPanel)],
+  ['more', 'quit', '⏻', 'Close app', 'Closing this browser tab doesn\'t end the app. Close it before you unplug your drive.',
+    () => '', plain(quitPanel), () => S.inBrowser],
   ['more', 'updates', '↑', 'Updates', 'Get the newest version of the app, and see what has changed.',
     () => (UPD.status && UPD.status.available ? 'A new version is ready' : UPD.status ? `Version ${UPD.status.current}` : ''), plain(updatesPanel)],
   ['more', 'licence', '⚿', 'Product key', 'Your key and what it unlocks.',
@@ -3505,7 +3509,7 @@ function deleteForGood(sets, n, after, opts = {}) {
   let closeIt;
   modal(`Delete ${plural(n, 'file')} for good?`, h('div', {},
     opts.intro ? h('p', {}, opts.intro) : null,
-    h('p', {}, n === 1 ? 'It\'s removed from the drive and won\'t be in the Recycle Bin. This can\'t be undone.' : 'They\'re removed from the drive and won\'t be in the Recycle Bin. This can\'t be undone.'),
+    h('p', {}, n === 1 ? 'It\'s removed from the drive and won\'t be in the Recycle Bin or Trash. This can\'t be undone.' : 'They\'re removed from the drive and won\'t be in the Recycle Bin or Trash. This can\'t be undone.'),
     last,
     copyLine(sets.flatMap((s) => s.ids))),
   (close) => { closeIt = close; return [h('button', { onclick: close }, 'Cancel'), go]; });
@@ -4141,7 +4145,7 @@ async function sharpenFlow(ids, after) {
   const st = await guard(() => api('/api/sharpen'));
   if (!st) return;
   if (st.job && st.job.state === 'working') { toast('Sharper copies are already being made. Wait for those to finish.'); return; }
-  if (!st.setup.supported) { toast('AI sharpening works on Windows computers.'); return; }
+  if (!st.setup.supported) { toast('AI sharpening doesn\'t work on this computer.'); return; }
   const keepOnly = h('input', { type: 'checkbox', checked: true });
   const go = async () => {
     const j = await guard(() => api('/api/sharpen', { ids, archive_original: keepOnly.checked }));
@@ -4391,7 +4395,7 @@ function deletedPanel() {
 
 function emptyDeleted(files, after) {
   // first question
-  modal('Empty the Deleted folder?', h('p', {}, `This removes ${plural(files.length, 'file')} for good. They won't be in the Recycle Bin, and the app can't bring them back.`),
+  modal('Empty the Deleted folder?', h('p', {}, `This removes ${plural(files.length, 'file')} for good. They won't be in the Recycle Bin or Trash, and the app can't bring them back.`),
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'danger', onclick: () => {
       close();
       // second question: type DELETE
@@ -4646,7 +4650,7 @@ async function installUpdate() {
     }
   }
 }
-// Manage › App on drive: a copy of the app at the top of the drive, so the drive opens on any Windows computer
+// Manage › App on drive: a copy of the app at the top of the drive, so the drive opens on other computers of the same kind
 function carryPanel() {
   const out = h('div', { class: 'small', style: { marginTop: '8px' } });
   const box = h('div', { class: 'panel' }, h('div', { class: 'muted' }, 'Checking the drive…'));
@@ -4668,7 +4672,7 @@ function carryPanel() {
     } }, st.on_drive ? (st.up_to_date ? 'Copy it again' : 'Update the copy on the drive') : 'Put the app on this drive');
     put(box,
       h('p', {}, what),
-      h('p', { class: 'muted' }, 'On any Windows computer, open the drive and double-click ', h('b', {}, 'HandDownDrive.exe'), '. Close the app before you unplug the drive. ',
+      st.for === 'Mac' ? null : h('p', { class: 'muted' }, `On any ${st.for} computer, open the drive and double-click `, h('b', {}, st.file), '. Close the app before you unplug the drive. ',
         infoTip('Nothing is installed on that computer. A copy you hand down doesn\'t carry your product key, so it opens in the free version until someone enters a key.')),
       !st.here && st.can_copy ? h('div', { class: 'row' }, copy, st.size ? h('span', { class: 'muted small' }, `${fmtBytes(st.size)} on the drive`) : null) : null,
       !st.here && !st.can_copy && st.blocker ? h('p', { class: 'muted small' }, st.blocker) : null,
@@ -4688,14 +4692,24 @@ function desktopPanel() {
       if (r) { toast(said); show(r); }
     } }, label);
     put(box, st.itself ? h('p', {}, 'You opened Hand-Down Drive from your desktop, so it\'s there already.')
-      : st.on_desktop ? [h('p', {}, 'Hand-Down Drive is on this computer\'s desktop.'),
-        h('div', { class: 'row' }, act('remove', 'Take it off the desktop', 'Taking it off…', 'Hand-Down Drive is off your desktop. Your photos are as they were.', ''))]
-        : st.can ? [h('p', {}, 'Put an icon on this computer\'s desktop, so you don\'t have to look for the app. ', desktopTip(st)),
-          h('div', { class: 'row' }, act('add', 'Put it on my desktop', 'Adding…', 'Hand-Down Drive is on your desktop.', 'primary'))]
+      : st.on_desktop ? [h('p', {}, `Hand-Down Drive is ${st.menu ? 'in this computer\'s list of apps' : 'on this computer\'s desktop'}.`),
+        h('div', { class: 'row' }, act('remove', st.menu ? 'Take it off the list' : 'Take it off the desktop', 'Taking it off…', `Hand-Down Drive is off your ${st.menu ? 'list of apps' : 'desktop'}. Your photos are as they were.`, ''))]
+        : st.can ? [h('p', {}, st.menu ? 'Add the app to this computer\'s list of apps, so you don\'t have to look for it. ' : 'Put an icon on this computer\'s desktop, so you don\'t have to look for the app. ', desktopTip(st)),
+          h('div', { class: 'row' }, act('add', st.menu ? 'Add it to my apps' : 'Put it on my desktop', 'Adding…', `Hand-Down Drive is ${st.menu ? 'in your list of apps' : 'on your desktop'}.`, 'primary'))]
           : h('p', { class: 'muted' }, st.blocker));
   };
   guard(() => api('/api/desktop-icon')).then(show);
   return box;
+}
+
+// Only when the app is in a browser tab: a window of its own ends the app when it's closed (desktop.py)
+async function quitApp(e) {
+  if (!await busy(e.currentTarget, 'Closing…', () => guard(() => api('/api/quit', {})))) return;
+  put(document.body, h('div', { class: 'picker', role: 'status' }, brand(), h('p', {}, 'Hand-Down Drive is closed. You can close this tab.')));
+}
+function quitPanel() {
+  return h('div', { class: 'panel' }, h('p', {}, 'Anything the app is working on stops, and goes on the next time you open it.'),
+    h('div', { class: 'row' }, h('button', { class: 'primary', onclick: quitApp }, 'Close Hand-Down Drive')));
 }
 
 function updatesPanel() {

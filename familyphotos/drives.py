@@ -8,7 +8,7 @@ import shutil
 import struct
 import sys
 
-from . import paths
+from . import paths, platforms
 
 LIB_DIR = "_PhotoLibrary"
 MARKER = "library.json"
@@ -55,36 +55,57 @@ def _windows_drives() -> list[dict]:
     return out
 
 
+HOME = os.path.expanduser("~")
+
+
+def _plugged_in() -> list[str]:
+    """Where a Mac or a Linux computer puts the drives that are plugged in."""
+    user = os.path.basename(HOME)
+    bases = ("/Volumes",) if platforms.system() == platforms.MAC else ("/media", f"/media/{user}", f"/run/media/{user}", "/mnt")
+    out = []
+    for base in bases:
+        try:
+            names = sorted(os.listdir(base))
+        except OSError:
+            continue
+        for name in names:
+            p = os.path.join(base, name)
+            if name.startswith((".", "com.apple.")) or os.path.islink(p) or not os.path.ismount(p):
+                continue
+            out.append(p)
+    return out
+
+
 def _posix_drives() -> list[dict]:
     roots: list[str] = []
     extra = os.environ.get("FAMILYPHOTOS_ROOTS")
     if extra:
         roots.extend(p for p in extra.split(os.pathsep) if p)
     else:
-        for base in ("/Volumes", "/media", "/mnt", f"/media/{os.environ.get('USER', '')}"):
-            if os.path.isdir(base):
-                for name in sorted(os.listdir(base)):
-                    p = os.path.join(base, name)
-                    if os.path.isdir(p) and os.path.ismount(p):
-                        roots.append(p)
-        roots.append(os.path.expanduser("~"))
+        roots.extend(_plugged_in())
+        roots.append(HOME)
     out = []
     for r in roots:
         r = os.path.abspath(r)
         if not os.path.isdir(r):
             continue
+        home = not extra and r == os.path.abspath(HOME)
+        said = {} if extra or home else platforms.disk(r)
+        if said.get("image") and not said.get("writable"):
+            continue  # a downloaded installer that is open, this app's own for one
         try:
             st = os.stat(r)
-            vid = hashlib.sha1(f"{st.st_dev}:{r}".encode()).hexdigest()[:8].upper()
+            # the drive's own number, the same in every computer. Without one: a number that stays the same while it's plugged in
+            vid = said.get("id") or hashlib.sha1(f"{'home' if home else st.st_dev}:{r}".encode()).hexdigest()[:8].upper()
         except OSError:
             continue
         out.append(
             {
                 "root": r,
                 "letter": r,
-                "label": os.path.basename(r.rstrip("/")) or r,
-                "type": "Folder",
-                "fs": "",
+                "label": "Home folder" if home else os.path.basename(r.rstrip("/")) or r,
+                "type": "Folder" if extra or home else "Removable" if said.get("removable") else "Fixed",
+                "fs": said.get("fs") or "",
                 "volume_id": vid,
                 "read_only": not os.access(r, os.W_OK),
             }
@@ -117,13 +138,18 @@ def _ask(root: str, code: int, question: bytes | None, answer: int) -> bytes | N
 
 
 def disk_number(root: str) -> tuple | None:
-    """Which disk in the computer a drive letter is on: two letters can be parts of one disk. None when Windows doesn't say."""
+    """Which disk in the computer a drive letter is on: two letters can be parts of one disk. None when the computer doesn't say."""
+    if sys.platform != "win32" and not os.environ.get("FAMILYPHOTOS_ROOTS"):
+        on = platforms.disk(root).get("disk")
+        return (on,) if on else None
     out = _ask(root, 0x2D1080, None, 12)  # IOCTL_STORAGE_GET_DEVICE_NUMBER
     return struct.unpack("<II", out[:8]) if out else None  # kind of device, its number
 
 
 def spins(root: str) -> bool | None:
     """Is it a disk that spins, so that reading in two places at once is slow? None when the drive doesn't say (many USB ones)."""
+    if sys.platform != "win32" and not os.environ.get("FAMILYPHOTOS_ROOTS"):
+        return platforms.disk(root).get("spins")
     # IOCTL_STORAGE_QUERY_PROPERTY, StorageDeviceSeekPenaltyProperty: version, size, "incurs seek penalty"
     out = _ask(root, 0x2D1400, struct.pack("<III", 7, 0, 0), 12)
     return bool(out[8]) if out else None
@@ -131,7 +157,7 @@ def spins(root: str) -> bool | None:
 
 _MAKERS = {"seagate", "toshiba", "sandisk", "samsung", "wd", "western", "lacie", "kingston", "lexar", "crucial", "maxtor",
            "hitachi", "hgst", "verbatim", "adata", "pny", "transcend", "intenso", "buffalo", "silicon", "corsair"}
-_PLAIN = {"handdown", "handdowndrive", "hdd", "newvolume", "untitled", "noname", "volume", "drive", "disk", "data", "usb",
+_PLAIN = {"homefolder", "handdown", "handdowndrive", "hdd", "newvolume", "untitled", "noname", "volume", "drive", "disk", "data", "usb",
           "usbdrive", "usbdisk", "usbstick", "removabledisk", "localdisk", "external", "externaldrive", "externalhdd",
           "elements", "easystore", "mypassport", "mybook", "expansion", "expansiondrive", "backupplus", "onetouch",
           "extremessd", "extremepro", "cruzer", "portablessd", "ssd", "t5", "t7", "t9", "backup", "storage"}

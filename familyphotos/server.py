@@ -17,8 +17,8 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktopicon, diag, documents, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
-               metadata, onecopy, paths, people, pets, playable, portable, posters, safety, secondcheck, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, transcribe, updater, vault, videos)
+from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, documents, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
+               metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, safety, secondcheck, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, transcribe, updater, vault, videos)
 from . import foldertree
 from .catalog import Library, now
 from .scanner import ScanJob, pick_folders, picked_folders, unfinished, wants_documents
@@ -215,6 +215,9 @@ def open_library(volume_id: str, anyway: bool = False) -> dict:
     if not d["library"]:
         return {"needs_scan": True, "drive": d}
     if d["read_only"] and (d.get("library_info") or {}).get("stored_on") != "computer":
+        if platforms.system() == platforms.MAC and platforms.not_for_a_mac(d.get("fs")):
+            raise ApiError(409, "This drive was set up for Windows, and a Mac can't save anything on it, so the app can't open it here. "
+                                "Open it on a Windows computer. There you can hand down a copy to a drive formatted as exFAT, which works on both.")
         raise ApiError(409, "This drive is locked against changes, so your library can't open. "
                             "Turn off the small lock switch on the drive or its adapter, plug the drive in again, then press Open.")
     probe = None
@@ -413,7 +416,7 @@ def open_drive_folder() -> dict:
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError as e:
         diag.record("Opening the drive's folder", e)
-        raise ApiError(409, "Couldn't open the drive. Open it in File Explorer instead.")
+        raise ApiError(409, "Couldn't open the drive. Open it in your file manager instead.")
     return {"ok": True}
 
 
@@ -1458,6 +1461,9 @@ def _finish_imports(lib: Library) -> None:
             rx = STATE.wifi
             if settling.moved and rx is not None and rx.lib.lib_dir == lib.lib_dir:  # a phone began meanwhile: its photos went along
                 rx.library_done(0, settling.moved)
+            imp = STATE.phone_import
+            if settling.moved and imp is not None and imp.lib.lib_dir == lib.lib_dir:  # or a memory card
+                imp.settling.moved.update(settling.moved)
 
     threading.Thread(target=go, daemon=True).start()
 
@@ -2430,6 +2436,8 @@ class Handler(BaseHTTPRequestHandler):
                 "drive_gone": gone,
                 "version": __version__,
                 "pid": os.getpid(),
+                "os": platforms.system(),
+                "in_browser": bool(desktop.IN_BROWSER["url"]),  # then the page has a button that closes the app
                 "ffmpeg": _ffmpeg_name(),
                 "video_previews": STATE.posters.status() if STATE.posters and STATE.lib else None,
                 "look_hashes": STATE.looks.status() if STATE.looks and STATE.lib else None,
@@ -2825,9 +2833,12 @@ class Handler(BaseHTTPRequestHandler):
             closed = diag.close_other_copies()
             diag.look_for_copies_again()
             return self._json({"closed": closed, "other_copies": diag.other_copies()})
+        if path == "/api/quit":  # only from a browser tab: a window has its own way to close
+            if not desktop.IN_BROWSER["url"]:
+                raise ApiError(409, "Close the window to close the app.")
+            threading.Timer(0.5, close_app).start()
+            return self._json({"closing": True})
         if path == "/api/focus":
-            from . import desktop
-
             return self._json({"focused": desktop.bring_to_front()})
         if path == "/api/update/install":
             with STATE.lock:
@@ -4007,6 +4018,12 @@ def restart_into(new_exe: str) -> None:
         t = threading.Timer(8.0, lambda: os._exit(0))
         t.daemon = True
         t.start()
+
+
+def close_app() -> None:
+    """The Close button in a browser tab: everything stops the way it does when a window is closed."""
+    if SERVER:
+        SERVER.shutdown()
 
 
 def make_server(port: int = 0) -> ThreadingHTTPServer:

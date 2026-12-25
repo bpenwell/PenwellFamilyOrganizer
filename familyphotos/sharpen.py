@@ -1,6 +1,6 @@
 """Sharper copies of blurry photos, made with a free AI model that runs on this computer.
 
-The model is Real-ESRGAN (x4plus, for real photos) in its portable ncnn/Vulkan build: one small Windows
+The model is Real-ESRGAN (x4plus, for real photos) in its portable ncnn/Vulkan build: one small
 program plus model files, which works on any graphics card with Vulkan (Intel, AMD, NVIDIA). Nothing is
 uploaded anywhere. The app downloads it once from the project's GitHub release, on request, checks its
 SHA-256 and keeps only the files it needs in the app's data folder on this computer.
@@ -28,17 +28,20 @@ import zipfile
 
 from PIL import Image, ImageOps
 
-from . import aimark, diag, metadata, paths  # noqa: F401  (metadata lets Pillow open HEIC photos)
+from . import aimark, diag, metadata, paths, platforms  # noqa: F401  (metadata lets Pillow open HEIC photos)
 from .catalog import Library, now
 
 log = logging.getLogger("familyphotos")
 
-TOOL_URL = ("https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/"
-            "realesrgan-ncnn-vulkan-20220424-windows.zip")
-TOOL_SHA256 = "abc02804e17982a3be33675e4d471e91ea374e65b70167abc09e31acb412802d"
-TOOL_SIZE = 45474481
-TOOL_FILES = ("realesrgan-ncnn-vulkan.exe", "vcomp140.dll", "models/realesrgan-x4plus.param",
-              "models/realesrgan-x4plus.bin")
+_ZIP = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-%s.zip"
+_TOOLS = {  # (download, its SHA-256, its size, the program and what it needs)
+    "windows": (_ZIP % "windows", "abc02804e17982a3be33675e4d471e91ea374e65b70167abc09e31acb412802d", 45474481,
+                ("realesrgan-ncnn-vulkan.exe", "vcomp140.dll")),
+    "mac": (_ZIP % "macos", "e0ad05580abfeb25f8d8fb55aaf7bedf552c375b5b4d9bd3c8d59764d2cc333a", 51817124, ("realesrgan-ncnn-vulkan",)),
+    "linux": (_ZIP % "ubuntu", "e5aa6eb131234b87c0c51f82b89390f5e3e642b7b70f2b9bbe95b6a285a40c96", 46931474, ("realesrgan-ncnn-vulkan",)),
+}
+TOOL_URL, TOOL_SHA256, TOOL_SIZE, _PROGRAM = _TOOLS[platforms.system()]
+TOOL_FILES = _PROGRAM + ("models/realesrgan-x4plus.param", "models/realesrgan-x4plus.bin")
 MODEL = "realesrgan-x4plus"
 SCALE = 4
 WORK_SIDE = 1600  # bigger photos are sharpened at this size, then scaled back up to their own size
@@ -54,13 +57,13 @@ def tool_dir() -> str:
 
 
 def tool_exe() -> str | None:
-    exe = os.path.join(tool_dir(), "realesrgan-ncnn-vulkan.exe")
+    exe = os.path.join(tool_dir(), _PROGRAM[0])
     ok = all(os.path.isfile(os.path.join(tool_dir(), *f.split("/"))) for f in TOOL_FILES)
     return exe if ok else None
 
 
 def supported() -> bool:
-    return sys.platform == "win32"
+    return True
 
 
 class Setup:
@@ -81,7 +84,7 @@ class Setup:
             if self.state == "downloading":
                 return self.status()
             if not supported():
-                raise CantSharpen("AI sharpening works on Windows computers.")
+                raise CantSharpen("AI sharpening doesn't work on this computer.")
             self.state, self.progress, self.error = "downloading", 0.0, None
             self.thread = threading.Thread(target=self._run, daemon=True)
             self.thread.start()
@@ -125,6 +128,8 @@ def install(progress=lambda p: None, url: str = TOOL_URL, sha256: str = TOOL_SHA
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
                 with z.open(src) as a, open(dst, "wb") as b:
                     shutil.copyfileobj(a, b)
+        if sys.platform != "win32":
+            os.chmod(os.path.join(staging, _PROGRAM[0]), 0o755)
         if os.path.isdir(tool_dir()):
             shutil.rmtree(tool_dir(), ignore_errors=True)
         os.replace(staging, tool_dir())

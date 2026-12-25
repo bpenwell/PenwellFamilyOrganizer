@@ -32,7 +32,7 @@ import time
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlparse
 
-from . import importclock
+from . import importclock, platforms
 
 GROUP, PORT = "224.0.0.167", 53317  # where LocalSend listens for announcements
 HTTP_PORT = 53318                    # ours, so LocalSend can be open on this computer too (the announcement names it)
@@ -85,7 +85,7 @@ class LocalSend:
         self.server.server_close()
 
     def info(self) -> dict:
-        return {"alias": ALIAS, "version": "2.1", "deviceModel": "Windows", "deviceType": "desktop",
+        return {"alias": ALIAS, "version": "2.1", "deviceModel": platforms.name(), "deviceType": "desktop",
                 "fingerprint": self.fingerprint, "port": self.port, "protocol": "http", "download": False}
 
     def _announce(self) -> None:

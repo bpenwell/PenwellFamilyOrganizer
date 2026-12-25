@@ -308,7 +308,7 @@ def plain(e: BaseException, fallback: str = "Something unexpected went wrong. Tr
         if isinstance(e, FileNotFoundError):
             return "The file or folder isn't there any more. Is the drive still plugged in?"
         if isinstance(e, PermissionError) or code == errno.EROFS:
-            return "Windows wouldn't allow it. The file may be open in another program, or the drive may be locked."
+            return "This computer wouldn't allow it. The file may be open in another program, or the drive may be locked."
         return "The drive had trouble with this file. Check that it's plugged in, then try again."
     return fallback
 

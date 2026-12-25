@@ -271,7 +271,7 @@
       let closeIt;
       modal('Go ahead with your choices?', h('div', {},
         na ? h('p', {}, h('b', {}, `Archive ${plural(na, 'photo')}.`), ' They stay on this drive, and you can put them back from Manage › Clean up › Archive.') : null,
-        nd ? h('p', {}, h('b', {}, `Delete ${plural(nd, 'photo')} for good.`), ' They won\'t be in the Recycle Bin. This can\'t be undone.') : null,
+        nd ? h('p', {}, h('b', {}, `Delete ${plural(nd, 'photo')} for good.`), ' They won\'t be in the Recycle Bin or Trash. This can\'t be undone.') : null,
         last,
         [...arc, ...del].some((x) => x.keep_id) ? h('p', { class: 'small muted' }, 'Their tags, stories and best date go to the photo you keep.') : null),
       (closeModal) => { closeIt = closeModal; return [

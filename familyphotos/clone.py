@@ -53,7 +53,7 @@ import threading
 import time
 import uuid
 
-from . import archive, copycheck, diag, drives, jobs, labels, licensing, livephotos, metadata, paths, portable, safety, scanner, vault
+from . import archive, copycheck, diag, drives, jobs, labels, licensing, livephotos, metadata, paths, portable, safety, scanner, vault, platforms
 from .catalog import Library, now, story_rows
 from .reorganize import SIDECAR_EXTS
 from .scanner import MIN_PHOTO_BYTES, SKIP_DIRS, SKIP_FILES
@@ -82,7 +82,7 @@ OLD_MEDIA = {".vob", ".mod", ".tod", ".dv", ".webm", ".flv", ".mpe", ".nef", ".c
              ".raf", ".psd"}
 SYSTEM_FILES = SKIP_FILES | {"pagefile.sys", "hiberfil.sys", "swapfile.sys", "bootmgr", "bootnxt", "bootsect.bak",
                              "ntldr", "ntdetect.com", "boot.ini", "io.sys", "msdos.sys", "autorun.inf"}
-APP_FILES = {n.lower() for n in (portable.EXE_NAME,) + portable.OLD_NAMES}
+APP_FILES = {n.lower() for n in portable.APP_NAMES}
 # inside _PhotoLibrary: what stays behind
 LIB_SKIP = {"vault", "backups", "deleted", "plans", "archive", "claude-work", "snapshots", "checks",
             "original folders"}  # the readable list of this drive's folders (folderlist.py)
@@ -106,9 +106,8 @@ def _inside(child: str, parent: str) -> bool:
 
 def _app_exe() -> str | None:
     """The running app, when it's a built exe (so the copy can be opened with a double-click)."""
-    if getattr(sys, "frozen", False) and os.path.isfile(sys.executable):
-        return sys.executable
-    return None
+    exe = platforms.running_app()
+    return exe if exe and os.path.isfile(exe) else None  # a Mac's app is a folder, which only a Mac's own disks can hold
 
 
 def _signature(db: str) -> list[int] | None:
@@ -178,7 +177,7 @@ def targets(lib: Library) -> list[dict]:
                 why = "It already has a Hand-Down Drive library. Pick an empty drive."
         out.append({"volume_id": d["volume_id"], "root": d["root"], "letter": d["letter"], "label": d.get("label") or "",
                     "type": d.get("type") or "", "fs": d.get("fs") or "", "total": d.get("total"), "free": d.get("free"),
-                    "small_files": _small_files(d), "resume": resume, "cant": why, "empty_library": empty, "update": update,
+                    "small_files": _small_files(d), "only_on": platforms.only_on(d.get("fs")), "resume": resume, "cant": why, "empty_library": empty, "update": update,
                     "holds": [] if resume or why or update else _their_folders(d["root"]),
                     "resume_with": {"archive": bool(mark.get("include_archive")), "extras": mark.get("extras") or []}
                     if resume else None})
@@ -187,7 +186,7 @@ def targets(lib: Library) -> list[dict]:
 
 def _small_files(d: dict) -> bool:
     """FAT32 can't hold a file of 4 GB or more."""
-    return (d.get("fs") or "").upper() in ("FAT", "FAT32")
+    return (d.get("fs") or "").upper() in ("FAT", "FAT32", "VFAT", "MSDOS")  # as Windows, Linux and a Mac call it
 
 
 def _marker(root: str) -> dict:
@@ -222,20 +221,24 @@ def is_start_here(path: str) -> bool:
         return False
 
 
-def _start_here(app: str | None) -> str:
-    windows = (f"  Double-click {app} next to this file. Looking, searching and playing\n"
-               "  need no key and no account." if app else
-               "  Get the Hand-Down Drive app at handdowndrive.com, then open this drive with it.\n"
-               "  Looking, searching and playing need no key and no account.")
+def _start_here(there: list[str], no_mac: bool = False) -> str:
+    """`there`: the apps at the top of the copy. `no_mac`: the drive is in a format a Mac can't change (platforms.not_for_a_mac)."""
+    get = "  Get the Hand-Down Drive app at handdowndrive.com, then open this drive with it.\n"
+    free = "  Looking, searching and playing need no key and no account."
+    mac = "  The app can't open this drive on a Mac, because a Mac can't change it. You can still look at the photos in the folders.\n"
+    exe = next((n for n in there if n.lower().endswith(".exe")), None)
+    windows = (f"  Double-click {exe} next to this file.\n" if exe else get) + free
+    linux = (f"  Double-click {platforms.LINUX_FILE} next to this file.\n" if platforms.LINUX_FILE in there else get)
     return ("Hand-Down Drive: your family's photos and videos\n\n"
             f"On a Windows computer\n{windows}\n\n"
             "If Windows says it protected your PC\n"
             "  Click More info, then Run anyway. Windows says this about programs it hasn't seen often.\n\n"
             "Before you unplug the drive\n"
             "  Close the app, then click the USB icon by the clock and choose Eject.\n\n"
-            "On a Mac\n"
-            "  The app is for Windows. The photos and videos are ordinary files in the folders\n"
-            "  on this drive, so you can open them in Finder.\n\n"
+            f"On a Mac\n{mac if no_mac else get}\n"
+            f"On a Linux computer\n{linux}\n"
+            "Without the app\n"
+            "  The photos and videos are ordinary files in the folders on this drive.\n\n"
             "Please keep the folder called _PhotoLibrary: it holds the names, tags and stories.\n\n"
             "Help: handdowndrive.com\n")
 
@@ -365,8 +368,8 @@ def make_plan(lib: Library, include_archive: bool = False, extras: list[str] | t
         return p
 
     # 2. the app, at the top of the copy
-    exe, name = _app_for_copy(lib)
-    if exe:
+    apps = _apps_for_copy(lib)
+    for exe, name in apps:
         try:
             p.items.append((exe, name, os.path.getsize(exe), "app"))
         except OSError as ex:
@@ -386,7 +389,7 @@ def make_plan(lib: Library, include_archive: bool = False, extras: list[str] | t
             if low in SKIP_FILES or low.endswith((PART, ".sqlite-wal", ".sqlite-shm")):
                 continue
             if top and (low in CATALOG_FILES or low.startswith(("catalog.sqlite", ".tmp-")) or (
-                    low == portable.INFO and exe == _app_exe() and exe)):  # it says which version is on this drive
+                    low == portable.INFO and _app_exe())):  # it says which version is on this drive
                 continue
             rel = f"{drives.LIB_DIR}/{f}" if top else f"{drives.LIB_DIR}/{inside}/{f}"
             if norm(rel) in seen or norm(rel) in stays or low == "stories.json" and top:  # the copy gets its own (Cloner._catalog)
@@ -417,13 +420,15 @@ def _made_for(inside: str, name: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def _app_for_copy(lib: Library) -> tuple[str | None, str]:
-    """The app file for the top of the copy, and its name there: this running app, or the one on this drive."""
+def _apps_for_copy(lib: Library) -> list[tuple[str, str]]:
+    """The app files for the top of the copy, and their names there: the ones on this drive (for other kinds of computers too)
+    and this running app, last."""
+    own = portable.exe_name()
+    out = [(on, os.path.basename(on)) for on in portable.apps_on(lib.drive_root)]
     exe = _app_exe()
     if exe:
-        return exe, portable.EXE_NAME
-    on = portable._exe_on({"root": lib.drive_root})
-    return on, os.path.basename(on) if on else portable.EXE_NAME
+        out = [x for x in out if portable.kind_of(x[1]) != portable.kind_of(own)] + [(exe, own)]
+    return out
 
 
 def _others(p: Plan, lib: Library, seen: set, extras: set, look: bool, check, is_private) -> None:
@@ -976,7 +981,7 @@ class Cloner:
                         raise jobs.Stopped()
                 fo.flush()
                 if fo.tell() >= SYNC_OVER:  # really on the drive before it's read back; too slow for every small preview
-                    os.fsync(fo.fileno())
+                    platforms.to_drive(fo.fileno())
             try:
                 shutil.copystat(_long(src), part)
             except OSError:  # a date the other drive can't hold (before 1980): the photo itself is all there
@@ -1102,7 +1107,7 @@ class Cloner:
             if os.path.exists(dst + side):
                 os.remove(dst + side)
         with open(tmp, "rb+") as f:
-            os.fsync(f.fileno())
+            platforms.to_drive(f.fileno())
         self._trim_pictures(tmp)
         os.replace(tmp, dst)
         info = dict(self.lib.info)
@@ -1134,7 +1139,8 @@ class Cloner:
         note = os.path.join(self.root, START_HERE)
         try:
             with open(note, "x", encoding="utf-8", newline="\r\n") as f:  # "x": never over a file that's there
-                f.write(_start_here(self.result["app"]))
+                f.write(_start_here([os.path.basename(p) for p in portable.apps_on(self.root)],
+                                    platforms.not_for_a_mac(self.target.get("fs"))))
         except OSError:
             pass
         for name in (WROTE, IN_PROGRESS):
@@ -1182,6 +1188,8 @@ def _forget_cached(path: str) -> None:
             h = k32.CreateFileW(_long(path), 0x80000000, 7, None, 3, 0x20000000, None)
             if h and h != wintypes.HANDLE(-1).value:
                 k32.CloseHandle(h)
+        elif sys.platform == "darwin":
+            platforms.forget_cached(path)
         elif hasattr(os, "posix_fadvise"):
             fd = os.open(path, os.O_RDONLY)
             try:

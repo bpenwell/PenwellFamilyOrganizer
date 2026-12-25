@@ -2,7 +2,7 @@
 
 Should the app live on the hard drive with the photos instead of being installed on each computer?
 
-**Yes, on Windows.** The same `HandDownDrive.exe` works both ways, and putting it at the top of the drive is what
+**Yes, on Windows and Linux.** (On a Mac the app goes into Applications; see "Known limits".) The same `HandDownDrive.exe` works both ways, and putting it at the top of the drive is what
 makes a drive a thing you can hand down: plug it into any Windows computer, open the drive, double-click
 `HandDownDrive.exe`, and the library is there. Nothing is installed on that computer unless somebody asks for the desktop icon. The catalog
 (`_PhotoLibrary/`) already lives on the drive and stores every path relative to the drive root, so the drive
@@ -30,7 +30,7 @@ Taking the icon off removes that copy too (unless it's the one that is open).
 ## What stays per computer (on purpose)
 
 Settings, the log, the fast tile cache and downloaded tools (whisper, sharpening) stay in
-`%LOCALAPPDATA%\FamilyPhotos` on each computer. That keeps the drive free of anything private and keeps browsing
+`%LOCALAPPDATA%\FamilyPhotos` on each computer (`~/Library/Application Support/FamilyPhotos` on a Mac, `~/.local/share/FamilyPhotos` on Linux). That keeps the drive free of anything private and keeps browsing
 fast. The face models are inside the exe, so face finding works on a new computer without a download.
 
 The product key is kept on the drive as well (`_PhotoLibrary/product-key.json`), so it's entered once and known on
@@ -39,12 +39,14 @@ searches and plays for free, and adds their own key to organize. Anyone holding 
 
 ## Known limits
 
-* **Windows only.** The exe doesn't run on a Mac. A drive formatted NTFS is read-only on a Mac; exFAT works on
-  both, so Mac owners can at least see and copy the photos. A Mac version would be a separate build that needs
-  Apple signing and notarization.
-* **File system.** Never FAT32 (4 GB file limit cuts long videos). NTFS is the safer choice for Windows-only
+* **One app for each system.** `HandDownDrive.exe` for Windows and `HandDownDrive.AppImage` for Linux can lie side by side at the
+  top of the drive, and Hand down a copy takes along every one that is there. The Mac app isn't carried on the drive: macOS wants
+  apps from elsewhere allowed on each Mac, and an .app is a folder of many small files. `START HERE.txt` on a copy says where Mac owners get it.
+* **NTFS on a Mac.** A Mac only reads an NTFS drive, so the library on it doesn't open there. The app says so, and Hand down
+  a copy says so before it copies to such a drive. exFAT works on all three.
+* **File system.** Never FAT32 (4 GB file limit cuts long videos). NTFS is the safer choice for families with only Windows
   families because it journals, which matters when someone pulls the drive out. exFAT if the family also has a Mac.
-* **Unplugging.** Windows can't safely eject a drive while a program on it is running. Close the app first
+* **Unplugging.** No system can safely eject a drive while a program on it is running. Close the app first
   (the App on drive page says so).
 * **Start-up time.** The one-file exe unpacks itself to the computer's temp folder at every start. From a USB 3
   drive that's a few seconds; from USB 2 it's slower. A one-folder build would be worse on USB (thousands of

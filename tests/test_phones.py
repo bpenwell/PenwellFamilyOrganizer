@@ -573,6 +573,11 @@ def test_home_network_address_comes_first(monkeypatch):
     monkeypatch.delenv("FAMILYPHOTOS_LAN_IP", raising=False)
     monkeypatch.setattr(phones.socket, "gethostbyname_ex",
                         lambda h: (h, [], ["172.20.1.5", "10.8.0.2", "169.254.3.3", "192.168.56.1", "192.168.1.20"]))
+
+    class NoRoute(phones.socket.socket):  # the test computer's own address stays out of it
+        def connect(self, to):
+            raise OSError("no route")
+    monkeypatch.setattr(phones.socket, "socket", NoRoute)
     ips = phones.lan_ips()
     assert ips[0] == "192.168.1.20" and ips.index("10.8.0.2") < ips.index("172.20.1.5")
     assert "169.254.3.3" not in ips and ips.index("192.168.56.1") > ips.index("10.8.0.2")

@@ -2,10 +2,9 @@
 
 # Hand-Down Drive
 
-**Your phone is full. Keep your photos on a drive you own.** Hand-Down Drive is a Windows app that brings the photos and
+**Your phone is full. Keep your photos on a drive you own.** Hand-Down Drive is an app for Windows, Mac and Linux that brings the photos and
 videos on your phone onto a hard drive you own and turns it into an album: every year, every face, every trip, and a search
-box in plain words. Copy the drive for your sister and every name and story goes with it. It runs from the drive. No
-install, no account, no monthly bill.
+box in plain words. Copy the drive for your sister and every name and story goes with it. No account, no monthly bill.
 
 **[handdowndrive.com](https://handdowndrive.com/?ref=github)** has prices, questions and answers, and the keys.
 
@@ -21,8 +20,12 @@ install, no account, no monthly bill.
 A key is a one-time purchase, $39 for you or $69 for you and 4 family members. [Get a key](https://handdowndrive.com/?ref=github#pricing)
 and it arrives by email right after paying.
 
-**"Windows protected your PC"?** Windows shows that for new programs it hasn't seen much of yet. Click **More info**, then
-**Run anyway**. PCs in Windows S mode, or with Smart App Control on, don't offer that and won't open it.
+**A warning the first time you open it?** Computers show one for new programs they haven't seen much of yet.
+
+* **Windows** ("Windows protected your PC"): click **More info**, then **Run anyway**. PCs in S mode, or with Smart App Control on,
+  don't offer that and won't open it.
+* **Mac** ("Apple could not verify..."): click **Done**, open **System Settings › Privacy & Security**, scroll down and click
+  **Open Anyway**. It asks once.
 
 **Need help?** Write to [ben@handdowndrive.com](mailto:ben@handdowndrive.com), or
 [open an issue](../../issues) if it's a bug (please don't attach family photos: issues are public).
@@ -33,7 +36,7 @@ and it arrives by email right after paying.
   you used is offered first.
 * **The library travels with the drive.** Tags, people, events and previews are stored in a
   `_PhotoLibrary` folder on the drive with paths relative to the drive root, so copying the whole
-  drive to a new one keeps everything, whatever letter Windows gives it.
+  drive to a new one keeps everything, whatever computer it's plugged into.
 * **Never changes your photos.** Scanning only reads files. For an original you never want touched,
   choose *Keep the catalog on this computer* and the drive is not written to at all.
 * **Search in plain words.** `bonfire in Maine`, `Alex and Sam Christmas reunion`,
@@ -58,22 +61,32 @@ and it arrives by email right after paying.
 
 ## Using it
 
-1. Download `HandDownDrive.exe` from the latest [release](../../releases) and copy it to the top of the drive.
-2. Double-click it. The app opens in its own window; closing it quits the app.
+1. Download the app for your computer from the latest [release](../../releases):
+
+   | Your computer | Download | Then |
+   | --- | --- | --- |
+   | Windows 10 or 11 | `HandDownDrive.exe` | Double-click it. It can live at the top of the photo drive. |
+   | Mac with an Apple chip (macOS 15 or newer) | `HandDownDrive-mac-apple.dmg` | Open it and drag Hand-Down Drive onto Applications. |
+   | Mac with an Intel chip (macOS 15 or newer) | `HandDownDrive-mac-intel.dmg` | The same. |
+   | Linux, 64-bit Intel or AMD | `HandDownDrive-linux.AppImage` | Right-click it, allow it to run as a program, then double-click it. It can live on the photo drive too. |
+
+   The Mac downloads can join a new release a little later than the others.
+2. Open it. The app has its own window, and closing that quits the app. On Linux the window needs Chrome, Chromium, Edge or Brave;
+   without one the app opens in your browser, and Manage › Settings and help › Close app ends it.
 3. Pick the drive. The first time, choose **Look for photos here**. Big drives take a while; later looks only
    look at new or changed files.
 
-Video previews are made with the ffmpeg that ships inside `HandDownDrive.exe`. Videos scanned by an older version get their previews in the background the next time a library is opened.
+Video previews are made with the ffmpeg that ships inside the app. Videos scanned by an older version get their previews in the background the next time a library is opened.
 
 **Duplicates:** Manage › Duplicates lists exact copies and look-alikes (resized or re-saved copies). Pick the one to keep; its copies' tags and stories go to it. Then choose for the others: **Archive** moves them out of the way on the same drive, and Manage › Archive can put them back. **Delete for good** removes them, and that can't be undone.
 
 **Wrong dates:** "Wrong date?" in the photo viewer offers the dates of the same photo's copies and its neighbours in the folder, or a typed date. Fixes are saved in the catalog straight away. Manage › Clean up › Dates puts them into the files too (the EXIF date of JPEGs and any date in the file name), after a preview, with backups and an undo.
 
-**Speech to text:** Manage › People and tags › Speech turns what is said in every video into timed text with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), on this computer. It is set up once on request (the program from whisper.cpp's GitHub release, checked against GitHub's SHA-256, and the `small.en` speech model, checked against whisper.cpp's published SHA-1), or reuses a copy in `Documents\PhotoCatalog\tools\whisper`. Videos are done in 5-minute pieces, so it can be stopped and continued any time; the words become searchable and show in the viewer.
+**Speech to text:** Manage › People and tags › Speech turns what is said in every video into timed text with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), on this computer. It is set up once on request (on Windows the program from whisper.cpp's GitHub release, checked against GitHub's SHA-256; on Mac and Linux it comes with the app; and the `small.en` speech model, checked against whisper.cpp's published SHA-1), or reuses a copy in `Documents\PhotoCatalog\tools\whisper`. Videos are done in 5-minute pieces, so it can be stopped and continued any time; the words become searchable and show in the viewer.
 
 **Activity:** long tasks (scan, previews, faces, speech to text) can be paused, resumed and stopped from Manage › Activity or the bar at the bottom, and show time left. The panel shows Hand-Down Drive's live processor and memory use against its limits, with Quiet, Balanced and Fast presets. A processor limit (default 50%) caps them; on Windows, programs like whisper run in a job object with a hard CPU cap, the same mechanism Opera GX's limiter uses.
 
-**Updates:** the app checks GitHub for a new release when it starts and every hour. "Update and restart" downloads the new exe, checks its SHA-256 against GitHub, swaps it in next to the running one (the old one is kept as `.old` until the new one starts) and restarts on the same address. The browser tab reloads itself.
+**Updates:** the app checks GitHub for a new release when it starts and every hour. "Update and restart" downloads the new version for your computer, checks its SHA-256 against GitHub, puts it in the place of the running one (the old one is kept until the new one starts) and restarts on the same address.
 A copy installed before the rename keeps its file name (`Family Photos.exe`) when it updates, so shortcuts keep
 working; rename it to `HandDownDrive.exe` any time the app is closed. Settings and the catalog are untouched either way.
 
@@ -105,8 +118,10 @@ FAMILYPHOTOS_ROOTS=/tmp/sample python -m familyphotos
 `FAMILYPHOTOS_ROOTS` (path list) replaces drive detection for testing; `FAMILYPHOTOS_DATA` moves the
 app's own settings folder.
 
-Every push to `main` builds `HandDownDrive.exe` on GitHub Actions, runs the tests on Windows, and publishes it
-as the release for the version in `familyphotos/__init__.py`. The version and
+Every push to `main` runs the tests on Windows and Linux, builds `HandDownDrive.exe` and `HandDownDrive-linux.AppImage`, opens and
+updates both the way a person would, and publishes them as the release for the version in `familyphotos/__init__.py`
+(`.github/workflows/build.yml`). The same is done beside it on two kinds of Mac, and the `.dmg` files join that release when they pass
+(`.github/workflows/mac.yml`). `python tools/build_app.py` makes the download for the Mac or Linux computer it runs on. The version and
 `CHANGELOG.md` are updated by that build from the notes in `changes/`, so a pull request adds a note there and never
 bumps the version itself (see `changes/README.md`).
 

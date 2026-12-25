@@ -87,8 +87,8 @@ def test_release_text_ends_with_the_download_lines_and_the_app_leaves_them_out()
     out = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "release_notes.py"), latest["version"]], cwd=ROOT,
                          env=dict(os.environ, PYTHONPATH=ROOT), capture_output=True, encoding="utf-8", check=True).stdout
     lines = [x for x in out.splitlines() if x]
-    assert lines[-2:] == list(changelog.DOWNLOAD_FOOTER) and latest["summary"] in out
-    assert "handdowndrive.com/?ref=github" in lines[-2] and "Run anyway" in lines[-1]
+    assert lines[-3:] == list(changelog.DOWNLOAD_FOOTER) and latest["summary"] in out
+    assert "handdowndrive.com/?ref=github" in lines[-3] and ".dmg" in lines[-2] and "Run anyway" in lines[-1]
     shown = updater.without_footer(out)
     assert latest["summary"] in shown and "Run anyway" not in shown and "ref=github" not in shown
     assert updater.without_footer("Older notes") == "Older notes"

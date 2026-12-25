@@ -1,14 +1,17 @@
 """Update Hand-Down Drive from its GitHub releases, from inside the app.
 
-How an update works (Windows, 'HandDownDrive.exe' only; copies from before the renames are 'Kinshelf.exe' or 'Family Photos.exe'):
+How an update works on Windows and Linux (the exe is 'HandDownDrive.exe', or the '.AppImage' on Linux; copies from before the renames
+are 'Kinshelf.exe' or 'Family Photos.exe'):
   1. download the new exe next to the running one as '<name>.exe.download'
-  2. check it: size matches, SHA-256 matches GitHub's digest when GitHub gives one, starts with 'MZ'
+  2. check it: size matches, SHA-256 matches GitHub's digest when GitHub gives one, starts like a program
   3. rename the running exe to '<name>.exe.old' (Windows allows renaming a running program)
      and the download to '<name>.exe'
   4. start the new exe with --restart (it waits for this one to free the port and opens no new tab)
   5. this one shuts down; the browser page reloads itself when the new version answers.
 If anything fails before step 4 finishes, the old exe is put back.
 The '.old' file is deleted the next time the app starts.
+On a Mac the same steps are taken with 'Hand-Down Drive.app', a folder: `unpack_mac` takes the new one out of the downloaded .dmg and
+checks its signature first. When the running app is signed by a known maker, the new one must be signed by the same.
 
 The new exe always takes the running file's name, so a copy installed as 'Kinshelf.exe' or 'Family Photos.exe' keeps
 that name (and any shortcut to it) after updating to Hand-Down Drive. Releases carry exactly one .exe: copies
@@ -20,14 +23,17 @@ import hashlib
 import json
 import logging
 import os
+import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
 import urllib.request
 
-from . import __version__, diag
+from . import __version__, diag, platforms
 from .changelog import without_footer
 
 log = logging.getLogger("familyphotos")
@@ -67,9 +73,11 @@ def exe_path() -> str | None:
     FAMILYPHOTOS_EXE lets tests point at a stand-in file."""
     if os.environ.get("FAMILYPHOTOS_EXE"):
         return os.environ["FAMILYPHOTOS_EXE"]
-    if getattr(sys, "frozen", False):
-        return sys.executable
-    return None
+    return platforms.running_app()
+
+
+def _for_mac(exe: str) -> bool:
+    return exe.endswith(".app")
 
 
 def _busy_jobs() -> list[str]:
@@ -87,11 +95,11 @@ def install_blocker() -> str | None:
     exe = exe_path()
     if not exe:
         return "This is a developer copy of the app, so it doesn't update itself."
-    if sys.platform != "win32" and not os.environ.get("FAMILYPHOTOS_EXE"):
-        return "The app can only update itself on Windows."
+    if _for_mac(exe) and ("/AppTranslocation/" in exe or exe.startswith("/Volumes/")):
+        return "Move Hand-Down Drive to your Applications folder first, then open it from there. After that it can update itself."
     folder = os.path.dirname(os.path.abspath(exe))
     if not os.access(folder, os.W_OK):
-        return "Windows doesn't let the app update itself here. Download the new version and open that instead."
+        return "This computer doesn't let the app update itself here. Download the new version and open that instead."
     return None
 
 
@@ -105,6 +113,11 @@ def _http_json(url: str, timeout: int = 15) -> dict:
 
 
 def pick_asset(release: dict) -> dict | None:
+    """The download for this computer in a release."""
+    ending = platforms.asset_ending()
+    exe = exe_path() or ""
+    if ending != ".exe" and not exe.lower().endswith(".exe"):
+        return next((a for a in release.get("assets") or [] if str(a.get("name", "")).lower().endswith(ending)), None)
     exes = [a for a in release.get("assets") or [] if str(a.get("name", "")).lower().endswith(".exe")]
     if not exes:
         return None
@@ -254,6 +267,15 @@ class Updater:
         try:
             download(asset, dl, self._set_progress)
             self.state = "installing"
+            if _for_mac(exe):
+                unpack_mac(dl, exe)
+                from . import portable
+
+                portable.preload()  # the rest of this version's code, while it's still where it was
+            else:
+                from . import portable
+
+                portable.copy_mode(exe, dl)
             swap_in(exe, dl, old)
             try:
                 on_ready(exe)
@@ -265,8 +287,7 @@ class Updater:
             diag.record("Updating the app", e)
             self.error = diag.plain(e, "Something went wrong while updating. Try again in a moment.")
             try:
-                if os.path.exists(dl):
-                    os.remove(dl)
+                _clear(dl)
             except OSError:
                 pass
             self.state = "failed"  # last: whoever sees it can read the error too
@@ -293,21 +314,82 @@ def download(asset: dict, dest: str, progress=lambda p: None) -> None:
             got += len(chunk)
             if size:
                 progress(min(got / size, 1.0))
-    with open(dest, "rb") as f:
-        head = f.read(2)
+    head = _starts_like(dest)
     if size and got != size:
         raise DownloadProblem("The download stopped partway. Check the internet connection and try again.",
                               f"{got} of {size} bytes")
     if want_sha and sha.hexdigest() != want_sha:
         raise DownloadProblem("The download got damaged on the way, so it wasn't used. Try again.", "SHA-256 mismatch")
-    if head != b"MZ":
-        raise DownloadProblem("The download didn't come through right, so it wasn't used. Try again.", "no MZ header")
+    if head != kind_of_file(str(asset.get("name") or "")):
+        raise DownloadProblem("The download didn't come through right, so it wasn't used. Try again.", f"starts like {head or 'nothing known'}")
     progress(1.0)
 
 
+def kind_of_file(name: str) -> str:
+    low = name.lower()
+    return "dmg" if low.endswith(".dmg") else "linux" if low.endswith(".appimage") else "windows"
+
+
+def _starts_like(path: str) -> str:
+    with open(path, "rb") as f:
+        head = f.read(4)
+        if head[:2] == b"MZ":
+            return "windows"
+        if head == b"\x7fELF":
+            return "linux"
+        f.seek(0, os.SEEK_END)
+        if f.tell() < 512:
+            return ""
+        f.seek(-512, os.SEEK_END)  # a .dmg says what it is at its end
+        return "dmg" if f.read(4) == b"koly" else ""
+
+
+def _clear(path: str) -> None:
+    """An app file of ours that is done with (on a Mac it's a folder)."""
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path)
+    elif os.path.lexists(path):
+        os.remove(path)
+
+
+def _signed_by(app: str) -> str | None:
+    """The maker's number in a Mac app's signature; None when it was signed without one."""
+    out = subprocess.run(["/usr/bin/codesign", "-dv", app], capture_output=True, text=True, timeout=60).stderr
+    m = re.search(r"^TeamIdentifier=(\w+)$", out, re.M)
+    return m.group(1) if m else None
+
+
+def unpack_mac(dl: str, exe: str) -> None:
+    """Take the app out of the downloaded .dmg and put it in the download's place, once its signature is right."""
+    at = tempfile.mkdtemp(prefix="handdowndrive-")
+    fresh = dl + ".app"
+    try:
+        subprocess.run(["/usr/bin/hdiutil", "attach", dl, "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", at],
+                       capture_output=True, check=True, timeout=300, stdin=subprocess.DEVNULL)
+        try:
+            _clear(fresh)
+            subprocess.run(["/usr/bin/ditto", os.path.join(at, platforms.MAC_APP), fresh], capture_output=True, check=True, timeout=600)
+        finally:
+            subprocess.run(["/usr/bin/hdiutil", "detach", at, "-force"], capture_output=True, timeout=120)
+        subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", fresh], capture_output=True, check=True, timeout=300)
+        maker = _signed_by(exe)
+        if maker and _signed_by(fresh) != maker:
+            raise DownloadProblem("The download didn't come through right, so it wasn't used. Try again.", "signed by somebody else")
+        os.remove(dl)
+        os.rename(fresh, dl)
+    except subprocess.SubprocessError as e:
+        said = getattr(e, "stderr", b"") or b""
+        raise DownloadProblem("The download didn't come through right, so it wasn't used. Try again.", f"{e} {said.decode('utf-8', 'replace')}") from e
+    finally:
+        try:
+            _clear(fresh)
+            os.rmdir(at)
+        except OSError:
+            pass
+
+
 def swap_in(exe: str, new: str, old: str) -> None:
-    if os.path.exists(old):
-        os.remove(old)
+    _clear(old)
     os.replace(exe, old)
     try:
         os.replace(new, exe)
@@ -319,6 +401,8 @@ def swap_in(exe: str, new: str, old: str) -> None:
 def roll_back(exe: str, old: str) -> None:
     try:
         if os.path.exists(old):
+            if os.path.isdir(exe):  # a folder can't be replaced in one step
+                _clear(exe)
             os.replace(old, exe)
     except OSError:
         pass
@@ -334,7 +418,7 @@ def clean_old() -> None:
         if not os.path.exists(old):
             return
         try:
-            os.remove(old)
+            _clear(old)
             return
         except OSError:
             time.sleep(2)
@@ -342,9 +426,13 @@ def clean_old() -> None:
 
 def launch(exe: str, port: int) -> None:
     """Start the new copy. It waits for this one to let go of the port, then opens its window."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("_PYI", "_MEIPASS"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("_PYI", "_MEIPASS")) and k not in ("APPIMAGE", "APPDIR", "ARGV0", "OWD")}
     env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"  # a fresh copy, not a child of this one
     args = [exe, "--restart", "--port", str(port)]
+    if _for_mac(exe):  # opened the way Finder does it, so the new version is its own app to the Mac
+        ours = [x for k, v in env.items() if k.startswith("FAMILYPHOTOS_") for x in ("--env", f"{k}={v}")]
+        subprocess.run(["/usr/bin/open", "-n", *ours, exe, "--args", *args[1:]], check=True, timeout=60, env=env)
+        return
     flags = 0
     if sys.platform == "win32":
         # the exe is windowed (no console); DETACHED keeps it from inheriting anything of ours

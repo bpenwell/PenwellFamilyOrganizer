@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from familyphotos import __version__, updater
+from familyphotos import __version__, platforms, updater
 
 
 def _serve(files: dict):
@@ -158,7 +158,8 @@ def _pick_before_rename(release):
     return exes[0]
 
 
-def test_old_copies_pick_the_renamed_exe():
+def test_old_copies_pick_the_renamed_exe(monkeypatch):
+    monkeypatch.setattr(platforms, "system", lambda: "windows")
     rel = {"assets": [{"name": "HandDownDrive.exe"}]}
     assert _pick_before_rename(rel)["name"] == "HandDownDrive.exe"
     assert updater.pick_asset(rel)["name"] == "HandDownDrive.exe"
@@ -180,7 +181,8 @@ def _pick_kinshelf_era(release):
     return exes[0]
 
 
-def test_kinshelf_copies_pick_the_renamed_exe():
+def test_kinshelf_copies_pick_the_renamed_exe(monkeypatch):
+    monkeypatch.setattr(platforms, "system", lambda: "windows")
     rel = {"assets": [{"name": "HandDownDrive.exe"}]}
     assert _pick_kinshelf_era(rel)["name"] == "HandDownDrive.exe"
     assert updater.pick_asset({"assets": [{"name": "Kinshelf.exe"}, {"name": "HandDownDrive.exe"}]})["name"] \
@@ -195,8 +197,8 @@ def test_kinshelf_copies_are_seen_as_other_copies():
 
 def test_release_workflow_publishes_one_exe():
     wf = open(os.path.join(os.path.dirname(__file__), "..", ".github", "workflows", "build.yml"), encoding="utf-8").read()
-    files = [ln.split(":", 1)[1].strip() for ln in wf.splitlines() if ln.strip().startswith("files:")]
-    assert files == ["dist/HandDownDrive.exe"]
+    files = re.search(r"^          files: \|\n((?:            \S+\n)+)", wf, re.M).group(1).split()
+    assert files == ["dist/HandDownDrive.exe", "dist/HandDownDrive-linux.AppImage"]
     assert '--icon "assets/kinshelf.ico"' in wf
 
 
@@ -213,6 +215,31 @@ def test_release_workflow_signs_before_testing_and_only_on_main():
     assert all(jobs["sign"].count(x) == 1 == wf.count(x) for x in ("azure/login@", "azure/artifact-signing-action@"))
     assert "needs.sign.result == 'success' || needs.sign.result == 'skipped'" in jobs["smoke"]
     assert "needs.smoke.result == 'success'" in jobs["publish"]
+
+
+def test_macs_never_hold_back_a_release_and_get_only_what_was_tested():
+    here = os.path.join(os.path.dirname(__file__), "..", ".github", "workflows")
+    build, mac = (open(os.path.join(here, f), encoding="utf-8").read() for f in ("build.yml", "mac.yml"))
+    assert "runs-on: macos" not in build and "gh workflow run mac.yml" in _jobs(build)["version"]
+    jobs = _jobs(mac)
+    assert "needs: [mac_tests, mac_app]" in jobs["mac_publish"] and "secrets." not in jobs["mac_tests"] + jobs["mac_publish"]
+    assert "github.event_name != 'pull_request' && vars.MAC_SIGNING == 'on'" in jobs["mac_app"]
+    assert {j for j, t in jobs.items() if "contents: write" in t} == {"mac_publish"}
+    assert sorted(re.findall(r'part: "(\d/\d)"', jobs["mac_tests"])) == ["1/2", "2/2"]
+
+
+@pytest.mark.parametrize("system, machine, want", [
+    ("windows", "AMD64", "HandDownDrive.exe"), ("linux", "x86_64", "HandDownDrive-linux.AppImage"),
+    ("mac", "arm64", "HandDownDrive-mac-apple.dmg"), ("mac", "x86_64", "HandDownDrive-mac-intel.dmg")])
+def test_each_computer_gets_its_own_download(monkeypatch, system, machine, want):
+    monkeypatch.delenv("FAMILYPHOTOS_EXE", raising=False)
+    monkeypatch.setattr(platforms, "system", lambda: system)
+    monkeypatch.setattr(platforms.platform, "machine", lambda: machine)
+    names = ["HandDownDrive-linux.AppImage", "HandDownDrive-mac-apple.dmg", "HandDownDrive-mac-intel.dmg", "HandDownDrive.exe"]
+    assert updater.pick_asset({"assets": [{"name": n} for n in names]})["name"] == want
+    # a release whose Mac downloads aren't there yet: nothing to offer, and never another system's file
+    rest = [{"name": n} for n in names if n != want]
+    assert updater.pick_asset({"assets": rest}) is None
 
 
 def _jobs(wf):
@@ -235,7 +262,7 @@ def test_release_waits_for_every_check():
     wf = open(os.path.join(os.path.dirname(__file__), "..", ".github", "workflows", "build.yml"), encoding="utf-8").read()
     jobs = _jobs(wf)
     testing = {j for j, t in jobs.items() if "-m pytest" in t or "smoke_update.py" in t}
-    assert testing == {"test", "windows_tests", "smoke"}
+    assert testing == {"test", "windows_tests", "smoke", "linux_smoke"}
     needs = re.search(r"needs: \[(.*)\]", jobs["publish"]).group(1).split(", ")
     assert testing <= set(needs)
     assert all(f"needs.{j}.result == 'success'" in jobs["publish"] for j in testing)

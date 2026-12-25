@@ -1,7 +1,7 @@
 # Open-source parts and their licences
 
-`HandDownDrive.exe` carries other people's work. The build makes `THIRD-PARTY-NOTICES.txt` (every part with its
-version, licence, source address and licence text), puts it in the exe, and Manage › Open-source parts shows it.
+The app carries other people's work. The build makes `THIRD-PARTY-NOTICES.txt` (every part with its
+version, licence, source address and licence text), puts it in the app, and Manage › Open-source parts shows it.
 
 * `tools/third_party_notices.py` makes the file before PyInstaller runs. Python packages come from `requirements.txt`
   and what those need; other parts (ffmpeg, libheif, the face models, tools downloaded later) are written by hand in
