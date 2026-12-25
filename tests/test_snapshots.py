@@ -281,7 +281,7 @@ def test_use_a_copy(lib, web, how, monkeypatch):  # noqa: F811
 
 
 def _misread(monkeypatch, tmp_path, db, times):
-    """The next `times` connections to the library's file read something else, as Windows did once."""
+    """The next `times` connections to the library's file read something else."""
     wrong, real, left = str(tmp_path / "wrong.sqlite"), sqlite3.connect, [times]
     with open(wrong, "wb") as f:
         f.write(b"\x99" * 60_000)
@@ -446,3 +446,8 @@ def test_gps_is_in_the_consent_list(lib):  # noqa: F811
     from familyphotos import ai_tags
 
     assert any("GPS" in x for x in ai_tags.preview(lib)["sends"])
+
+
+def test_opencv_cannot_write_into_a_tests_files(request):
+    """pytest.ini says why. Its usual way of catching messages damaged catalogs on Windows."""
+    assert request.config.getoption("capture") != "fd"

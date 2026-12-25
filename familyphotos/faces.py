@@ -12,12 +12,18 @@ How it works
 4. **Spread.** Every other face in the library is compared with each person's confirmed faces.
    Close matches are named automatically and tagged ``People/<name>`` (``photo_tags.source =
    'face'``), so search finds them. Near misses become suggestions to confirm on the People tab.
+5. **Subjects first.** People who are only in the background of a photo (``background_flags``: much smaller than
+   the biggest face, or small and at the edge or unclear) are left out of the groups and get no guesses. They wait
+   under "In the background" on the People page and folded away in the viewer; naming one works as for any face,
+   and a sure match still gets its name. ``set_show_background`` treats everyone alike instead.
 
 Rules kept here
 
 * A face the family named (``person_source = 'user'``) is never renamed by matching.
 * "Not this person" is remembered per face (``rejected``), and removing a People tag from a photo
-  by hand stops faces in that photo from being matched to that person again.
+  by hand stops faces in that photo from being matched to that person again. A face that looks more like one the
+  family said isn't them than like the person's own faces isn't matched to them either (``_ruled_out``), and a face
+  somebody said no to only gets another name when it is a close match, never a string of guesses.
 * People tags from faces never replace a tag the family set (``Library.set_tag`` keeps 'user').
 * Everything is written inside the library folder; the face models live on this computer.
 """
@@ -65,6 +71,14 @@ UNNAMED = "(f.person IS NULL OR f.person_source='suggested')"  # still to be nam
 # a face on a live photo: archived and missing photos keep their faces (for putting back), but the sorter and the
 # People counts leave them out like every other live-photos list
 LIVE = "NOT EXISTS (SELECT 1 FROM photos lp WHERE lp.id=f.photo_id AND lp.status IN ('missing','archived'))"
+# in the background: sizes are the side of the face box as a share of the photo's shorter side
+BG_RULE = "1"               # raise when the numbers below change: every face is then looked at again
+BG_MUCH_SMALLER = 0.35      # this small beside the biggest face in the photo: background
+BG_SMALLER = 0.50           # this small, and at the edge or unclear: background too
+BG_EDGE = 0.15              # the middle of the face is this close to the left, right or bottom edge
+BG_UNCLEAR = 0.88           # detector confidence below this is a turned, blurred or half hidden face
+BG_TINY = 0.045             # a face this small is hard to make out whoever else is there
+NO_AGAIN_SIM = 0.50         # at least this alike a face somebody said isn't them to be ruled out with it
 SAMPLE = 12                 # faces shown on each group card
 
 MODELS = {
@@ -97,7 +111,8 @@ CREATE TABLE IF NOT EXISTS faces (
     solo INTEGER NOT NULL DEFAULT 0,    -- taken out of a group by hand; not regrouped
     status TEXT NOT NULL DEFAULT 'ok',  -- ok | ignored (not a face)
     unknown INTEGER NOT NULL DEFAULT 0, -- "don't know them" yet: out of the groups, still nameable later
-    updated_at TEXT
+    updated_at TEXT,
+    background INTEGER NOT NULL DEFAULT 0 -- only in the background of the photo: no groups, no guesses
 );
 CREATE INDEX IF NOT EXISTS ix_faces_photo ON faces(photo_id);
 CREATE INDEX IF NOT EXISTS ix_faces_cluster ON faces(cluster_id);
@@ -117,6 +132,8 @@ def ensure_schema(c) -> None:
     cols = {r[1] for r in c.execute("PRAGMA table_info(faces)")}
     if "unknown" not in cols:  # "Don't know them" pile (v2.3)
         c.execute("ALTER TABLE faces ADD COLUMN unknown INTEGER NOT NULL DEFAULT 0")
+    if "background" not in cols:
+        c.execute("ALTER TABLE faces ADD COLUMN background INTEGER NOT NULL DEFAULT 0")
     c.commit()
 
 
@@ -376,19 +393,108 @@ def _person_refs(lib: Library) -> dict[str, "np.ndarray"]:
     return out
 
 
-def _scores(cands: "np.ndarray", refs: dict[str, "np.ndarray"]) -> tuple[list[str], "np.ndarray"]:
-    """cands x people: mean similarity to each person's TOP_K closest confirmed faces."""
+def _scores(cands: "np.ndarray", refs: dict[str, "np.ndarray"], tick=None) -> tuple[list[str], "np.ndarray"]:
+    """cands x people: mean similarity to each person's TOP_K closest confirmed faces. Where not even the closest one
+    is SUGGEST_SIM alike, it is that closest one's: too little to be anybody either way, and much quicker.
+    ``tick`` is called between people."""
     names = sorted(refs)
     out = np.full((len(cands), len(names)), -1.0, dtype=np.float32)
     for j, name in enumerate(names):
+        if tick:
+            tick()
         R = refs[name]
         k = min(TOP_K, len(R))
         for s in range(0, len(cands), 20000):
             sims = cands[s:s + 20000] @ R.T
-            if k < sims.shape[1]:
-                sims = np.partition(sims, -k, axis=1)[:, -k:]
-            out[s:s + 20000, j] = sims.mean(axis=1)
+            top = sims.max(axis=1)
+            near = np.flatnonzero(top >= SUGGEST_SIM)
+            if len(near):
+                sims = sims[near]
+                if k < sims.shape[1]:
+                    sims = np.partition(sims, -k, axis=1)[:, -k:]
+                top[near] = sims.mean(axis=1)
+            out[s:s + 20000, j] = top
     return names, out
+
+
+# --------------------------------------------------------------------------- subjects and background
+SHOW_BG = "faces_show_background"  # the family wants guesses for people in the background too
+BG_DONE = "faces_background_rule"  # the rule (and choice) the faces in the catalog were last checked with
+
+
+def background_flags(boxes, width=None, height=None) -> list[bool]:
+    """Which of a photo's faces are only in the background. ``boxes``: (x, y, w, h, score) as shares of the photo.
+
+    What counts is a face's size beside the biggest one in the same photo, so a big group standing far away stays
+    a group of subjects, and someone alone in a landscape does too unless they are tiny and at its edge."""
+    W, H = (width or 4), (height or 3)
+    shape = (W * H) ** 0.5 / min(W, H)
+    sizes = [max(0.0, (b[2] or 0) * (b[3] or 0)) ** 0.5 * shape for b in boxes]
+    biggest = max(sizes, default=0) or 1
+    out = []
+    for (x, y, w, h, score), size in zip(boxes, sizes):
+        cx, bottom = (x or 0) + (w or 0) / 2, (y or 0) + (h or 0) / 2
+        edge = cx < BG_EDGE or cx > 1 - BG_EDGE or bottom > 1 - BG_EDGE
+        unclear = score is not None and score < BG_UNCLEAR
+        rel = size / biggest
+        out.append(rel < BG_MUCH_SMALLER or rel < BG_SMALLER and (edge or unclear)
+                   or size < BG_TINY and (unclear or edge and len(boxes) <= 2))
+    return out
+
+
+def show_background(lib: Library) -> bool:
+    return lib.meta_get(SHOW_BG, "0") == "1"
+
+
+def set_show_background(lib: Library, on: bool) -> None:
+    """Treat people in the background like everyone else, or leave them out again. The next check applies it."""
+    _edited(lib)
+    lib.meta_set(SHOW_BG, 1 if on else 0)
+
+
+def _bg_wanted(lib: Library) -> str:
+    return BG_RULE + ("+all" if show_background(lib) else "")
+
+
+def mark_background(lib: Library, photo_ids=None) -> int:
+    """Work out who is in the background: every face once after the rule or the choice changed (otherwise there is
+    nothing to do), or the faces of ``photo_ids`` now. Only faces whose answer changed are written."""
+    c = lib.conn()
+    want = _bg_wanted(lib)
+    if photo_ids is None:
+        if lib.meta_get(BG_DONE, "") == want:
+            return 0
+        parts = [("", [])]
+    else:
+        pids = sorted({int(p) for p in photo_ids})
+        parts = [(f" WHERE f.photo_id IN ({_in(x)})", x) for x in (pids[s:s + 500] for s in range(0, len(pids), 500))]
+    everyone = want.endswith("+all")
+    updates = []
+    for where, args in parts:
+        by_photo: dict[int, list] = {}
+        for r in c.execute("SELECT f.photo_id, f.id, f.x, f.y, f.w, f.h, f.score, f.background, f.status, p.width, p.height"
+                           " FROM faces f JOIN photos p ON p.id=f.photo_id" + where, args):
+            by_photo.setdefault(r[0], []).append(tuple(r)[1:])
+        for rows in by_photo.values():
+            rows = [r for r in rows if r[7] == "ok"]  # a pattern that isn't a face says nothing about the others
+            flags = [False] * len(rows) if everyone else background_flags([r[1:6] for r in rows], *(rows[0][8:] if rows else ()))
+            updates += [(int(b), r[0]) for r, b in zip(rows, flags) if int(b) != r[6]]
+    c.commit()
+    if updates:
+        c.executemany("UPDATE faces SET background=? WHERE id=?", updates)
+        c.execute(f"UPDATE faces AS f SET cluster_id=NULL WHERE cluster_id IS NOT NULL AND background=1 AND {UNNAMED}")
+        # a group is at least two faces: the one left behind goes to the faces without a name
+        c.execute("UPDATE faces SET cluster_id=NULL WHERE cluster_id IN (SELECT cluster_id FROM faces"
+                  " WHERE cluster_id IS NOT NULL GROUP BY cluster_id HAVING COUNT(*)=1)")
+    if photo_ids is None:
+        c.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?,?)", (BG_DONE, want))
+    c.commit()
+    return len(updates)
+
+
+def _background_due(lib: Library) -> bool:
+    return (np is not None and lib.meta_get(BG_DONE, "") != _bg_wanted(lib)
+            and lib.conn().execute("SELECT 1 FROM faces LIMIT 1").fetchone() is not None)
 
 
 # --------------------------------------------------------------------------- matching
@@ -405,7 +511,58 @@ def _edited(lib: Library) -> None:
 
 
 def match_due(lib: Library) -> bool:
-    return lib.meta_get(MATCH_DUE, "0") == "1"
+    return lib.meta_get(MATCH_DUE, "0") == "1" or _background_due(lib)
+
+
+def _tagged_people(c, faces_where: str) -> dict[int, set[str]]:
+    """The people on each photo by its own tags (the family, the file or the AI put them there, not a face), for
+    photos with a face that fits ``faces_where``."""
+    tagged: dict[int, set[str]] = {}
+    for r in c.execute(
+        "SELECT pt.photo_id, t.name FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
+        " WHERE t.grp='People' AND pt.status='ok' AND pt.source!='face'"
+        " AND pt.photo_id IN (SELECT photo_id FROM faces WHERE status='ok'"
+        f" AND {faces_where})"
+    ):
+        tagged.setdefault(r["photo_id"], set()).add(r["name"])
+    return tagged
+
+
+def _from_tag(sc: "np.ndarray", mine: list[int], s1: float) -> int | None:
+    """The face looks somewhat like someone whose name is on the photo already: then it's them, without asking.
+    ``mine``: the columns of the people tagged. Not when it looks clearly more like someone else, or when it
+    could as well be another person tagged there."""
+    mine = sorted((j for j in mine if sc[j] >= SUGGEST_SIM), key=lambda j: -sc[j])
+    if not mine or s1 - sc[mine[0]] >= AUTO_MARGIN or len(mine) > 1 and sc[mine[0]] - sc[mine[1]] < AUTO_MARGIN:
+        return None
+    return mine[0]
+
+
+class _Superseded(Exception):
+    """The family changed another face while all of them were being checked."""
+
+
+def _ruled_out(lib: Library, cands: "np.ndarray", refs: dict[str, "np.ndarray"], names: list[str], S: "np.ndarray") -> None:
+    """Take a person out of the running (-1 in ``S``) for faces that look more like one the family said isn't them
+    than like the person's own faces: a "no" counts for the same stranger in the next photo too. A close match
+    needs a clearly closer "no"."""
+    col = {n.lower(): j for j, n in enumerate(names)}
+    no: dict[int, list] = {}
+    for r in lib.conn().execute("SELECT rejected, embedding FROM faces WHERE rejected IS NOT NULL AND rejected!=''"
+                                " AND status='ok' AND embedding IS NOT NULL ORDER BY updated_at DESC"):
+        for who in _rejected(r):
+            j = col.get(who)
+            if j is not None and len(no.setdefault(j, [])) < MAX_REFS:
+                no[j].append(r)
+    for j, rows in no.items():
+        near = np.flatnonzero(S[:, j] >= SUGGEST_SIM)
+        R = _matrix(rows)
+        for s in range(0, len(near), 20000):
+            part = near[s:s + 20000]
+            yes = (cands[part] @ refs[names[j]].T).max(axis=1)
+            closest = (cands[part] @ R.T).max(axis=1)
+            bar = np.where(S[part, j] >= AUTO_SIM, yes + 0.10, yes)
+            S[part[closest >= np.maximum(bar, NO_AGAIN_SIM)], j] = -1.0
 
 
 def match_all(lib: Library, give_way: bool = False) -> dict:
@@ -414,14 +571,29 @@ def match_all(lib: Library, give_way: bool = False) -> dict:
     It takes seconds on a big library, so the page saves each change first (``match=False`` below) and asks for
     this once after the last one. The family can change more faces meanwhile: with ``give_way`` it then stops
     before writing anything (``superseded``), and a face they changed is never written over either way."""
+    try:
+        return _match_all(lib, give_way)
+    except _Superseded:
+        lib.conn().rollback()
+        return {"auto": 0, "suggested": 0, "new_auto": 0, "new_suggested": 0, "dropped": 0, "from_tags": 0, "superseded": True}
+
+
+def _match_all(lib: Library, give_way: bool) -> dict:
     nothing = {"auto": 0, "suggested": 0, "new_auto": 0, "new_suggested": 0, "dropped": 0, "from_tags": 0}
     if np is None:
         return nothing
     c = lib.conn()
     mark = _edit_marks.get(lib.db_path, 0)
+
+    def tick() -> None:  # stops here, not at the end: the page is waiting to show the newer change
+        if give_way and _edit_marks.get(lib.db_path, 0) != mark:
+            raise _Superseded
+        jobs.breathe()
+
+    mark_background(lib)
     refs = _person_refs(lib)
     rows, M = _stream(
-        c, "SELECT id, photo_id, person, person_source, match, rejected, embedding FROM faces"
+        c, "SELECT id, photo_id, person, person_source, match, rejected, background, embedding FROM faces"
         " WHERE status='ok' AND embedding IS NOT NULL AND (person_source IS NULL OR person_source!='user')"
     )
     # a People tag the family removed from a photo counts as "not this person" for its faces
@@ -438,21 +610,36 @@ def match_all(lib: Library, give_way: bool = False) -> dict:
 
     decided: dict[int, tuple] = {}
     if refs and rows:
-        names, S = _scores(M, refs)
-        lower = [n.lower() for n in names]
+        names, S = _scores(M, refs, tick)
+        _ruled_out(lib, M, refs, names, S)
+        col = {n.lower(): j for j, n in enumerate(names)}
+        said_no = np.zeros(len(rows), dtype=bool)
         for i, r in enumerate(rows):
-            no = _rejected(r) | removed.get(r["photo_id"], set()) | confirmed_in.get(r["photo_id"], set())
-            sc = S[i].copy()
-            for j, n in enumerate(lower):
-                if n in no:
-                    sc[j] = -1.0
-            order = np.argsort(-sc)
-            best = int(order[0])
-            s1 = float(sc[best])
-            s2 = float(sc[order[1]]) if len(order) > 1 else -1.0
+            no = _rejected(r) if r["rejected"] else ()
+            said_no[i] = bool(no)
+            for n in (*no, *removed.get(r["photo_id"], ()), *confirmed_in.get(r["photo_id"], ())):
+                if n in col:
+                    S[i, col[n]] = -1.0
+        tick()
+        at = np.arange(len(rows))
+        firsts = S.argmax(axis=1)
+        top = S[at, firsts]
+        S[at, firsts] = -1.0
+        second = S.max(axis=1)
+        tagged = _tagged_people(c, "(person_source IS NULL OR person_source!='user')")
+        for i in np.flatnonzero(top >= SUGGEST_SIM):
+            r, best, s1, s2 = rows[i], int(firsts[i]), float(top[i]), float(second[i])
             if s1 >= AUTO_SIM and s1 - s2 >= AUTO_MARGIN:
                 decided[r["id"]] = (names[best], "auto", s1, r["photo_id"])
-            elif s1 >= SUGGEST_SIM:
+                continue
+            mine = [col[n.lower()] for n in tagged.get(r["photo_id"], ()) if n.lower() in col]
+            if mine:
+                S[i, best] = top[i]
+                j = _from_tag(S[i], mine, s1)
+                if j is not None:
+                    decided[r["id"]] = (names[j], "auto", float(S[i, j]), r["photo_id"])
+                    continue
+            if s1 >= (AUTO_SIM if said_no[i] else SUGGEST_SIM) and not r["background"]:
                 decided[r["id"]] = (names[best], "suggested", s1, r["photo_id"])
     # one person per photo: the closest face keeps the name, the others become suggestions
     best_in_photo: dict[tuple, tuple] = {}
@@ -466,10 +653,10 @@ def match_all(lib: Library, give_way: bool = False) -> dict:
     updates = []
     for r in rows:
         d = decided.get(r["id"])
+        if d and d[1] == "auto" and best_in_photo[(d[3], d[0])][0] != r["id"]:
+            d = None if r["background"] else (d[0], "suggested", *d[2:])
         if d:
             name, src, s, pid = d
-            if src == "auto" and best_in_photo[(pid, name)][0] != r["id"]:
-                src = "suggested"
             counts[src] += 1
             new = (name, src, round(s, 4))
         else:
@@ -521,14 +708,7 @@ def resolve_from_tags(lib: Library, refs: dict | None = None) -> int:
         return 0
     c = lib.conn()
     refs = refs if refs is not None else _person_refs(lib)
-    tagged: dict[int, set[str]] = {}
-    for r in c.execute(
-        "SELECT pt.photo_id, t.name FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
-        " WHERE t.grp='People' AND pt.status='ok' AND pt.source!='face'"
-        " AND pt.photo_id IN (SELECT photo_id FROM faces WHERE status='ok'"
-        " AND (person IS NULL OR person_source='suggested'))"
-    ):
-        tagged.setdefault(r["photo_id"], set()).add(r["name"])
+    tagged = _tagged_people(c, "(person IS NULL OR person_source='suggested')")
     if not tagged:
         return 0
     named: dict[int, set[str]] = {}
@@ -537,7 +717,7 @@ def resolve_from_tags(lib: Library, refs: dict | None = None) -> int:
     for s in range(0, len(pids), 500):
         part = pids[s:s + 500]
         for r in c.execute(
-            "SELECT id, photo_id, person, person_source, rejected, embedding FROM faces"
+            "SELECT id, photo_id, person, person_source, rejected, background, embedding FROM faces"
             f" WHERE status='ok' AND photo_id IN ({_in(part)})", part
         ):
             if r["person"] and r["person_source"] in ("user", "auto"):
@@ -549,6 +729,7 @@ def resolve_from_tags(lib: Library, refs: dict | None = None) -> int:
     for pid, names in tagged.items():
         left = [x for x in names if x.lower() not in named.get(pid, set())]
         faces_left = loose.get(pid, [])
+        faces_left = [f for f in faces_left if not f["background"]] or faces_left  # strangers behind them don't count
         if len(left) != 1 or len(faces_left) != 1:
             continue
         who, f = left[0], faces_left[0]
@@ -633,9 +814,10 @@ def cluster_all(lib: Library, cancel: threading.Event | None = None) -> int:
     """Group unnamed faces by look. Best-quality faces seed the groups. Returns the group count."""
     if np is None:
         return 0
+    mark_background(lib)
     c = lib.conn()
     rows, X = _stream(
-        c, f"SELECT id, embedding FROM faces f WHERE status='ok' AND {UNNAMED} AND solo=0 AND unknown=0"
+        c, f"SELECT id, embedding FROM faces f WHERE status='ok' AND {UNNAMED} AND solo=0 AND unknown=0 AND background=0"
         " AND embedding IS NOT NULL ORDER BY score DESC, id"
     )
     if not rows:
@@ -818,6 +1000,7 @@ class FaceJob:
                     self.current = f"{got // 1_000_000} of {max(total, 1) // 1_000_000} MB"
 
                 download_models(progress=prog)
+            mark_background(lib)
             self.state = "finding"
             self.message = ""
             if self.redo_all:
@@ -916,17 +1099,20 @@ class FaceJob:
             keep = _same_spot(old, f.box)
             fid = c.execute(
                 "INSERT INTO faces(photo_id, x, y, w, h, score, embedding, person, person_source, rejected, status,"
-                " updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                " unknown, solo, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (r["id"], *f.box, f.score, f.embedding.astype(np.float32).tobytes(),
                  keep["person"] if keep and keep["person_source"] == "user" else None,
                  "user" if keep and keep["person_source"] == "user" else None,
-                 keep["rejected"] if keep else None, keep["status"] if keep else "ok", now()),
+                 keep["rejected"] if keep else None, keep["status"] if keep else "ok",
+                 keep["unknown"] if keep else 0, keep["solo"] if keep else 0, now()),
             ).lastrowid
             out.append((str(fid), f.crop))
         c.execute(
             "INSERT OR REPLACE INTO face_scans(photo_id, quick_hash, faces, source, scanned_at) VALUES (?,?,?,?,?)",
             (r["id"], r["quick_hash"], len(found), src, now()),
         )
+        if found:
+            mark_background(self.lib, [r["id"]])
         return out
 
 
@@ -1101,6 +1287,9 @@ def ignore(lib: Library, face_ids) -> dict:
         [now()] + ids,
     )
     c.commit()
+    # the others in the photo may have looked small only beside this one
+    mark_background(lib, [r[0] for s in range(0, len(ids), 500) for r in c.execute(
+        f"SELECT photo_id FROM faces WHERE id IN ({_in(ids[s:s + 500])})", ids[s:s + 500])])
     _saved(lib, ids, len(ids))
     return {"ignored": len(ids)}
 
@@ -1174,8 +1363,8 @@ def summary(lib: Library) -> dict:
     r = c.execute(
         "SELECT COUNT(*) faces, SUM(person_source='user') confirmed, SUM(person_source='auto') auto,"
         f" SUM(person_source='suggested') suggested, SUM({UNNAMED} AND cluster_id IS NOT NULL) grouped,"
-        f" COUNT(DISTINCT cluster_id) groups, SUM({UNNAMED} AND cluster_id IS NULL AND unknown=0) unsorted,"
-        f" SUM({UNNAMED} AND unknown=1) unknown"
+        f" COUNT(DISTINCT cluster_id) groups, SUM({UNNAMED} AND cluster_id IS NULL AND unknown=0 AND background=0) unsorted,"
+        f" SUM({UNNAMED} AND unknown=1) unknown, SUM({UNNAMED} AND unknown=0 AND background=1) background"
         f" FROM faces f WHERE status='ok' AND {LIVE}"
     ).fetchone()
     out = {k: (r[k] or 0) for k in r.keys()}
@@ -1185,6 +1374,7 @@ def summary(lib: Library) -> dict:
         " WHERE p.status='ok' AND (p.kind='photo' OR (p.kind='video' AND p.thumb IS NOT NULL))"
         " AND (s.photo_id IS NULL OR COALESCE(s.quick_hash,'') != COALESCE(p.quick_hash,''))"
     ).fetchone()[0]
+    out["show_background"] = show_background(lib)
     out["enabled"] = lib.meta_get("faces_enabled", "0") == "1"
     try:
         out["edits_since_rematch"] = int(lib.meta_get(EDITS_KEY, "0") or 0)
@@ -1284,12 +1474,14 @@ def _tag_hints(c, photo_ids) -> dict[int, list[str]]:
     return out
 
 
-def unsorted_faces(lib: Library, offset: int = 0, limit: int = 200, unknown: bool = False) -> dict:
+def unsorted_faces(lib: Library, offset: int = 0, limit: int = 200, unknown: bool = False,
+                   background: bool = False) -> dict:
     """Faces that belong to no group and no name yet, the ones with the most look-alikes first (the people
-    who turn up most often), then the clearest. ``unknown`` lists the "Don't know yet" pile instead."""
+    who turn up most often), then the clearest. ``unknown`` lists the "Don't know yet" pile instead, ``background`` the people in the background."""
     c = lib.conn()
     where = (f"f.status='ok' AND {UNNAMED} AND f.unknown=1 AND {LIVE}" if unknown
-             else f"f.status='ok' AND {UNNAMED} AND f.cluster_id IS NULL AND f.unknown=0 AND {LIVE}")
+             else f"f.status='ok' AND {UNNAMED} AND f.cluster_id IS NULL AND f.unknown=0"
+             f" AND f.background={int(background)} AND {LIVE}")
     rows, M = _stream(
         c, f"SELECT f.id, f.photo_id, f.person, f.person_source, f.match, f.score, p.taken_at, p.path, f.embedding"
         f" FROM faces f JOIN photos p ON p.id=f.photo_id WHERE {where} AND f.embedding IS NOT NULL"
@@ -1317,11 +1509,12 @@ def alike(lib: Library, face_id: int, limit: int = 300) -> list[int]:
     if np is None:
         return []
     c = lib.conn()
-    me = c.execute("SELECT embedding FROM faces WHERE id=?", (int(face_id),)).fetchone()
+    me = c.execute("SELECT embedding, background FROM faces WHERE id=?", (int(face_id),)).fetchone()
     if not me or me["embedding"] is None:
         return []
     rows, M = _stream(c, f"SELECT f.id, f.embedding FROM faces f WHERE f.status='ok' AND {UNNAMED}"
-                         f" AND f.cluster_id IS NULL AND f.embedding IS NOT NULL AND {LIVE}")
+                         f" AND f.cluster_id IS NULL AND f.embedding IS NOT NULL"
+                         f" AND (f.background=0 OR f.background={int(me['background'])}) AND {LIVE}")
     if not rows:
         return []
     sims = M @ _vec(me["embedding"])
@@ -1401,7 +1594,7 @@ def people_faces(lib: Library) -> dict[str, dict]:
 
 def photo_faces(lib: Library, photo_id: int) -> list[dict]:
     rows = lib.conn().execute(
-        "SELECT id, x, y, w, h, person, person_source, match, unknown FROM faces WHERE photo_id=? AND status='ok'"
+        "SELECT id, x, y, w, h, person, person_source, match, unknown, background FROM faces WHERE photo_id=? AND status='ok'"
         " ORDER BY x",
         (photo_id,),
     ).fetchall()

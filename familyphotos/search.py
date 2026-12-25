@@ -590,14 +590,17 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
     return " AND ".join(where), args
 
 
-NO_VIDEOS = " AND p.kind != 'video'"
+def hide_kinds(params: dict, chips: list[dict]) -> tuple[str, ...]:
+    """The Photos tab leaves videos and documents out (they have their own tabs) unless they are asked for. Videos: any search
+    words (the page leaves `novideo` out), a Videos chip ("videos of Alex"), the Videos type in the sidebar, or the family
+    turned "Show videos here too" on. Documents (`nodocs`): only the type, and the page says how many match."""
+    if params.get("kind") or any(ch["type"] == "kind" for ch in chips):
+        return ()
+    return tuple(k for flag, k in (("novideo", "video"), ("nodocs", "document")) if params.get(flag))
 
 
-def hide_videos(params: dict, chips: list[dict]) -> bool:
-    """The Photos tab leaves videos out (they have their own tab) unless they are asked for: any search words (the page
-    leaves `novideo` out), a Videos
-    chip ("videos of Alex"), the Videos type in the sidebar, or the family turned "Show videos here too" on."""
-    return bool(params.get("novideo")) and not params.get("kind") and not any(ch["type"] == "kind" for ch in chips)
+def without(kinds: tuple[str, ...]) -> str:
+    return "".join(f" AND p.kind != '{k}'" for k in kinds)
 
 
 def _narrow(c, where: str, args: list) -> tuple[str, list]:
@@ -627,8 +630,7 @@ def find_photos(lib: Library, params: dict) -> dict:
     offset = max(0, int((params.get("offset") or ["0"])[0]))
     c = lib.conn()
     where, args = _narrow(c, where, args)
-    if hide_videos(params, chips):
-        where += NO_VIDEOS
+    where += without(hide_kinds(params, chips))
     total = c.execute(f"SELECT COUNT(*) FROM photos p WHERE {where}", args).fetchone()[0]
     rows = c.execute(
         f"SELECT p.id, p.path, p.filename, p.kind, p.taken_at, p.date_source, p.width, p.height, p.thumb,"
@@ -721,16 +723,14 @@ def _people_some(lib: Library, params: dict, chips: list[dict], persons: list[di
     c = lib.conn()
     rest = [ch for ch in chips if ch not in persons]
     where, args = build_where(lib, params, rest)
-    if hide_videos(params, rest):
-        where += NO_VIDEOS
+    where += without(hide_kinds(params, rest))
     ignored: list[str] = []
     if any(ch["type"] == "text" for ch in rest) and \
             not c.execute(f"SELECT 1 FROM photos p WHERE {where} LIMIT 1", args).fetchone():
         ignored = [ch["text"] for ch in rest if ch["type"] == "text"]
         rest = [ch for ch in rest if ch["type"] != "text"]
         where, args = build_where(lib, params, rest)
-        if hide_videos(params, rest):
-            where += NO_VIDEOS
+        where += without(hide_kinds(params, rest))
     hits, hargs = _person_hits(persons)
     counts = {int(k): n for k, n in c.execute(
         f"SELECT {hits} k, COUNT(*) FROM photos p WHERE {where} AND {hits} > 0 GROUP BY k",
@@ -743,8 +743,7 @@ def _people_some(lib: Library, params: dict, chips: list[dict], persons: list[di
 def _people_ranked(lib, params, rest, persons, some, limit, offset, order) -> dict:
     c = lib.conn()
     where, args = build_where(lib, params, rest)
-    if hide_videos(params, rest):
-        where += NO_VIDEOS
+    where += without(hide_kinds(params, rest))
     hits, hargs = _person_hits(persons)
     rows = c.execute(
         f"SELECT p.id, p.path, p.filename, p.kind, p.taken_at, p.date_source, p.width, p.height, p.thumb, p.status,"
@@ -762,8 +761,7 @@ def suggest(lib: Library, params: dict, q: str) -> dict | None:
     if not swaps:
         return None
     where, args = build_where(lib, params, fixed)
-    if hide_videos(params, fixed):
-        where += NO_VIDEOS
+    where += without(hide_kinds(params, fixed))
     n = lib.conn().execute(f"SELECT COUNT(*) FROM photos p WHERE {where}", args).fetchone()[0]
     if not n:
         return None
@@ -780,23 +778,22 @@ def facets(lib: Library, params: dict) -> dict:
     where, args = build_where(lib, params, chips)
     c = lib.conn()
     where, args = _narrow(c, where, args)
-    # the Type counts are worked out before videos are left out, so the sidebar can say how many there are
+    # the Type counts are worked out before videos and documents are left out, so the page can say how many there are
     kinds = c.execute(f"SELECT p.kind, COUNT(*) n FROM photos p WHERE {where} GROUP BY p.kind", args).fetchall()
-    videos_hidden = hide_videos(params, chips)
-    if videos_hidden:
-        where += NO_VIDEOS
+    hidden = hide_kinds(params, chips)
+    where += without(hidden)
     years = c.execute(
         f"SELECT substr(p.taken_at,1,4) y, COUNT(*) n, SUM(p.date_source IN ('folder','suspect','file')) unsure"
         f" FROM photos p WHERE {where} AND p.taken_at IS NOT NULL GROUP BY y ORDER BY y DESC",
         args,
     ).fetchall()
-    if where in (LIVE, LIVE + NO_VIDEOS) and not args:
+    if where == LIVE + without(hidden) and not args:
         # nothing picked (the usual sidebar): count each tag straight from its index, leaving out the
         # few missing files, instead of looking up every tagged photo (about 2.5x faster on 100k photos)
         tags = c.execute(
             "SELECT t.id, t.grp, t.name, COUNT(*) n FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
             " WHERE pt.status!='rejected' AND pt.photo_id NOT IN (SELECT id FROM photos WHERE status IN ('missing','archived')"
-            + (" OR kind='video')" if videos_hidden else ")") +
+            + "".join(f" OR kind='{k}'" for k in hidden) + ")"
             " GROUP BY t.id ORDER BY t.grp, n DESC, t.id"
         ).fetchall()
     else:
@@ -821,6 +818,7 @@ def facets(lib: Library, params: dict) -> dict:
         "cameras": [dict(r) for r in cameras],
         "kinds": [dict(r) for r in kinds],
         "priority": {"favorite": prio.get(1, 0), "low": prio.get(-1, 0)},
-        "videos_hidden": videos_hidden,
+        "videos_hidden": "video" in hidden,
+        "documents_hidden": "document" in hidden,
         "chips": chips,
     }

@@ -31,6 +31,7 @@ VIDEO_EXTS = {
 }
 DOC_EXTS = {
     ".pdf", ".txt", ".rtf", ".doc", ".docx", ".odt", ".xls", ".xlsx", ".ppt", ".pptx", ".md",
+    ".ods", ".odp", ".wpd", ".wps", ".pages", ".numbers",
 }
 BROWSER_DOC_EXTS = {".pdf", ".txt", ".md"}
 BROWSER_IMAGE_EXTS = {".jpg", ".jpeg", ".jpe", ".png", ".gif", ".webp", ".bmp"}

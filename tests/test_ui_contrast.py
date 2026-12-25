@@ -25,6 +25,7 @@ ROUTES = [
     ("#/photos?mode=gallery", ("fill", "header.top input[type=search]", "Al")),
     ("#/photos?mode=gallery&photo=2", ("click", "text=Add tag")),
     ("#/videos", None),
+    ("#/documents", None),
     ("#/manage", None),
     ("#/manage?tool=dupes", None),
     ("#/manage?tool=phones", None),

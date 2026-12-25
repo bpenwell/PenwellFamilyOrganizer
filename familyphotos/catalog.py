@@ -141,6 +141,7 @@ CREATE INDEX IF NOT EXISTS ix_pt_tag_status ON photo_tags(tag_id, status, photo_
 CREATE INDEX IF NOT EXISTS ix_pt_photo_status ON photo_tags(photo_id, status, tag_id);
 CREATE INDEX IF NOT EXISTS ix_pt_review ON photo_tags(tag_id) WHERE status='review';
 CREATE INDEX IF NOT EXISTS ix_photos_thumb ON photos(thumb);
+CREATE INDEX IF NOT EXISTS ix_photos_documents ON photos(folder, filename, status, ext, size, taken_at) WHERE kind='document';
 CREATE INDEX IF NOT EXISTS ix_people_nocase ON people(name COLLATE NOCASE);
 DROP INDEX IF EXISTS ix_photos_hash;
 DROP INDEX IF EXISTS ix_photos_event;
@@ -174,11 +175,10 @@ LOOKS = (0.1, 0.4, 1.0)  # seconds to wait before each new look at a catalog tha
 def look_again(open_it, db_path: str):
     """`open_it()`, asked again before one bad answer makes the catalog a damaged one.
 
-    On Windows a connection that was just opened once answered "file is not a database", in a test that had read the same
-    file a moment before. The cause was never found (thousands of tries didn't bring it back). Believed at once, such an
-    answer stops the job that asked and offers the family to start their library over. A file that is really damaged reads
-    the same every time, so a new connection looks again first. When that works, what the file looked like both times
-    goes into Report a problem: it says whether the file or only the reading was wrong."""
+    Believed at once, such an answer stops the job that asked and offers the family to start their library over. A file
+    that is really damaged reads the same every time, so a new connection looks again first. When that works, what the
+    file looked like both times goes into Report a problem: it says whether the file or only the reading was wrong.
+    (Made after a test on Windows found a damaged catalog. That one really was damaged, by the test run: pytest.ini.)"""
     from .snapshots import is_damage
 
     first, saw = None, ""
@@ -334,9 +334,10 @@ class Library:
                     from .faces import ensure_schema
 
                     ensure_schema(c)
-                elif "unknown" not in {r[1] for r in c.execute("PRAGMA table_info(faces)")}:  # v2.3
-                    c.execute("ALTER TABLE faces ADD COLUMN unknown INTEGER NOT NULL DEFAULT 0")
-                    c.commit()
+                elif not {"unknown", "background"} <= {r[1] for r in c.execute("PRAGMA table_info(faces)")}:
+                    from .faces import ensure_schema  # catalogs made before "don't know yet" and "in the background"
+
+                    ensure_schema(c)
                 from .people import ensure_schema as _people_schema  # details and relationships (v2.3)
 
                 _people_schema(c)
