@@ -2,6 +2,10 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.48.1 — 2026-12-25
+
+Fixed: double-clicking the app again while it was starting could open it twice, with both working on the same photos.
+
 ## 2.48.0 — 2026-12-25
 
 You can now watch old camcorder, DVD and AVI videos in the app. Many of them were missing before, or stayed black.
