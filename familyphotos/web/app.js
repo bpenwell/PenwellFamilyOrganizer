@@ -3249,21 +3249,48 @@ function deleteFlow(sets, after, opts = {}) {
       if (await archiveJob('archive', sets, n, after, e.currentTarget)) close();
     } }, n === 1 ? 'Archive it' : `Archive ${n.toLocaleString()} files`)]);
 }
+// Deleting the last copy of a photo takes a tick of its own. The button waits for the answer, then for the tick.
+// Returns the lines for the dialog; `el.lastOk()` is true once somebody ticked it.
+function lastCopyCheck(sets, btn) {
+  const el = h('div', { class: 'last-copy', hidden: true });
+  const box = h('input', { type: 'checkbox' });
+  el.lastOk = () => box.checked;
+  btn.disabled = true;
+  api('/api/delete/look', { sets }).then((r) => {
+    const own = r.last === 1;
+    if (r.last) {
+      box.addEventListener('change', () => { btn.disabled = !box.checked; });
+      add(el, h('p', {}, h('b', {}, `No copy of ${own ? 'this photo' : `${r.last.toLocaleString()} of these photos`} will be left on this drive.`)),
+        h('label', { class: 'pick-label' }, box, own ? ' Delete the last copy too' : ' Delete the last copies too'));
+    }
+    if (r.apple) {
+      add(el, h('p', { class: 'small muted' }, `${plural(r.apple, 'file')} ${r.apple === 1 ? 'is' : 'are'} inside an Apple photo library.`,
+        infoTip('The other photos in it keep working. If you open that library on a Mac again, it will say these photos are missing.')));
+    }
+    el.hidden = !r.last && !r.apple;
+    btn.disabled = !!r.last;
+  }).catch(() => { btn.disabled = false; });  // the app checks again before it deletes
+  return el;
+}
 function deleteForGood(sets, n, after, opts = {}) {
+  const go = h('button', { class: 'danger', onclick: async (e) => {
+    if (await archiveJob('delete', sets, n, after, e.currentTarget, last.lastOk())) closeIt();
+  } }, n === 1 ? 'Delete file' : `Delete ${n.toLocaleString()} files`);
+  const last = lastCopyCheck(sets, go);
+  let closeIt;
   const kept = sets.some((s) => s.keep_id);
   modal(`Delete ${plural(n, 'file')} for good?`, h('div', {},
     opts.intro ? h('p', {}, opts.intro) : null,
     h('p', {}, n === 1 ? 'It\'s removed from the drive and won\'t be in the Recycle Bin. This can\'t be undone.' : 'They\'re removed from the drive and won\'t be in the Recycle Bin. This can\'t be undone.'),
     opts.archived ? null : h('p', { class: 'small muted' }, `Not sure? Archive ${n === 1 ? 'it' : 'them'} instead.`),
     kept ? h('p', { class: 'small muted' }, 'Their tags, stories and best date go to the photo you keep.') : null,
+    last,
     copyLine(sets.flatMap((s) => s.ids))),
-  (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'danger', onclick: async (e) => {
-    if (await archiveJob('delete', sets, n, after, e.currentTarget)) close();
-  } }, n === 1 ? 'Delete file' : `Delete ${n.toLocaleString()} files`)]);
+  (close) => { closeIt = close; return [h('button', { onclick: close }, 'Cancel'), go]; });
 }
 // Start a delete, archive or put-back job and follow it with a progress bar. Returns false if it didn't start.
-async function archiveJob(action, sets, n, after, btn) {
-  const go = () => guard(() => api('/api/delete', { action, confirm: true,
+async function archiveJob(action, sets, n, after, btn, lastOk = false) {
+  const go = () => guard(() => api('/api/delete', { action, confirm: true, last_ok: lastOk,
     sets: sets.map((s) => ({ ids: s.ids, keep_id: s.keep_id || null })) }));
   const st = btn ? await busy(btn, 'Starting…', go) : await go();
   if (!st) return false;
@@ -3272,8 +3299,23 @@ async function archiveJob(action, sets, n, after, btn) {
 }
 const JOB_WORDS = { delete: ['Deleting', 'Deleted', 'deleted'], archive: ['Archiving', 'Archived', 'archived'],
   restore: ['Putting back', 'Put back', 'put back'] };
+// What happened, in words: how many went, and for the ones that stayed each reason once, with how many
+function deleteDone(st, action) {
+  const [, did, done] = JOB_WORDS[action] || JOB_WORDS.delete;
+  const count = { delete: st.deleted, archive: st.archived, restore: st.restored }[action] || 0;
+  const why = new Map();
+  for (const e of st.errors) why.set(e.error, (why.get(e.error) || 0) + 1);
+  const reasons = [...why].sort((a, b) => b[1] - a[1]);
+  const left = st.errors.length;
+  return (count || !left ? `${did} ${plural(count, 'file')}` : `Nothing was ${done}`)
+    + (action === 'delete' && st.freed ? `, freed ${fmtBytes(st.freed)}` : '')
+    + (action === 'archive' && count ? `. ${count === 1 ? 'It\'s' : 'They\'re'} in Manage › Clean up › Archive` : '') + '.'
+    + (left ? ` ${plural(left, 'file')} stayed where ${left === 1 ? 'it was' : 'they were'}. ` : '')
+    + reasons.slice(0, 2).map(([text, k]) => (reasons.length > 1 ? `${k.toLocaleString()}: ` : '') + text).join(' ')
+    + (st.state === 'stopped' ? ' Stopped before the end.' : '');
+}
 function deleteProgress(n, after, action = 'delete') {
-  const [doing, did, done] = JOB_WORDS[action] || JOB_WORDS.delete;
+  const [doing] = JOB_WORDS[action] || JOB_WORDS.delete;
   const bar = h('i', { style: { width: '0%' } });
   const line = h('div', { class: 'small muted' }, 'Starting…');
   let stop;
@@ -3300,12 +3342,8 @@ function deleteProgress(n, after, action = 'delete') {
       return;
     }
     close();
-    const count = { delete: st.deleted, archive: st.archived, restore: st.restored }[action] || 0;
-    toast(`${did} ${plural(count, 'file')}`
-      + (action === 'delete' && st.freed ? `, freed ${fmtBytes(st.freed)}` : '')
-      + (action === 'archive' && count ? `. ${count === 1 ? 'It\'s' : 'They\'re'} in Manage › Clean up › Archive` : '') + '.'
-      + (st.errors.length ? ` ${st.errors.length} couldn't be ${done}: ${st.errors[0].error}` : '')
-      + (st.state === 'stopped' ? ' Stopped before the end.' : ''));
+    toast(deleteDone(st, action));
+    if (st.errors.length) { clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').classList.remove('on'), 15000); }  // time to read why
     if (S.lib && S.lib.stats) refreshLib().catch(() => {});
     if (after) after(st);
   };

@@ -2561,6 +2561,8 @@ class Handler(BaseHTTPRequestHandler):
             keep = int(body["keep_id"]) if body.get("keep_id") else None
             if not ids:
                 raise ApiError(400, "Pick at least one file.")
+            if body.get("last_ok") is not True and dupes.last_copies(lib, [(ids, keep)])["last"]:
+                raise ApiError(400, LAST_COPY)
             try:
                 return self._json(dupes.delete_files(lib, ids, keep))
             except dupes.CantDelete as e:
@@ -2644,6 +2646,8 @@ class Handler(BaseHTTPRequestHandler):
             c.executemany("UPDATE photos SET priority=? WHERE id=?", [(search.PRIORITY[level], i) for i in ids])
             c.commit()
             return self._json({"ok": True, "level": level, "count": len(ids)})
+        if path == "/api/delete/look":  # before the question: would the last copy of a picture go?
+            return self._json(dupes.last_copies(STATE.require_lib(), _sets(body)))
         if path == "/api/delete":
             # what the family picked and confirmed: [{"ids": [...], "keep_id": n or null}, ...]
             # action: "delete" (for good), "archive" (into _PhotoLibrary/Archive) or "restore" (out of it)
@@ -2651,13 +2655,13 @@ class Handler(BaseHTTPRequestHandler):
             action = str(body.get("action") or "delete")
             if action not in dupes.ACTIONS:
                 raise ApiError(400, "Unknown action.")
-            plan = [([int(i) for i in (x.get("ids") or [])], int(x["keep_id"]) if x.get("keep_id") else None)
-                    for x in body.get("sets") or []]
-            plan = [p for p in plan if p[0]]
+            plan = [p for p in _sets(body) if p[0]]
             if not plan:
                 raise ApiError(400, "Pick at least one file.")
             if body.get("confirm") is not True:
                 raise ApiError(400, "Confirm the delete first." if action == "delete" else "Confirm it first.")
+            if action == "delete" and body.get("last_ok") is not True and dupes.last_copies(lib, plan)["last"]:
+                raise ApiError(400, LAST_COPY)
             with STATE.lock:
                 if STATE.deleting and STATE.deleting.ctl.state in ("working", "paused", "waiting", "stopping"):
                     raise ApiError(409, "Photos are already being deleted, archived or put back. Wait for that to finish.")
@@ -3170,6 +3174,14 @@ def _looks_generation(lib: Library) -> tuple:
     gen = _catalog_generation(lib)
     _looks_gen[:] = [who, gen, time.monotonic()]
     return gen
+
+
+LAST_COPY = "This would delete the last copy of a photo. Nothing was deleted. Tick the box about the last copy first, then try again."
+
+
+def _sets(body: dict) -> list[tuple[list[int], int | None]]:
+    """What the page wants gone: [([photo ids], the one to keep or None), ...]"""
+    return [([int(i) for i in (x.get("ids") or [])], int(x["keep_id"]) if x.get("keep_id") else None) for x in body.get("sets") or []]
 
 
 class _bump_after:

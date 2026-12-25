@@ -2,6 +2,13 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.38.1 — 2026-12-25
+
+The Activity window no longer stays empty when the app is busy. It says what the app is working on straight away, and keeps asking until the full list is there. One slow or failed answer used to leave it blank until you closed it and opened it again.
+
+- A rare error when the computer's memory was nearly full is fixed. It could cause that empty window.
+- The window asks less of a busy computer while it's open.
+
 ## 2.38.0 — 2026-12-25
 
 You can now check if a second copy of your drive is complete, also when you made it yourself. Open Manage › Share and back up › Check a second copy, and pick the drive or the folder with the copy. The app reads every file on both drives and lists what is missing, different or couldn't be read. It can then copy the missing files over, without changing anything that's already there.
