@@ -10,7 +10,16 @@ const scBad = (r) => r.missing + r.differ + r.unread + r.changed;
 
 window.secondCheckStatus = () => {
   const j = SC.job;
-  return j && SC_ACTIVE.includes(j.state) ? `Checking · ${j.total ? Math.round((100 * j.done) / j.total) : 0}%` : '';
+  return j && SC_ACTIVE.includes(j.state) ? (j.total ? `Checking · ${Math.round((100 * j.done) / j.total)}%` : 'Checking') : '';
+};
+
+// It ends hours later, when somebody is on another page: say so there
+window.secondCheckWatch = (all) => {
+  const j = all.find((x) => x.key === 'secondcheck'), on = !!j && ['working', 'paused', 'waiting'].includes(j.state);
+  if (SC.going && !on && !(j && ['stopping', 'stopped'].includes(j.state)) && !(S.view === 'manage' && S.tool === 'secondcheck')) {
+    toastAction(j ? j.detail : 'The check of your second copy ended early.', 'Open', () => openTool('secondcheck'));
+  }
+  SC.going = on;
 };
 
 window.secondCheckPanel = async function secondCheckPanel(box) {
@@ -36,17 +45,24 @@ window.secondCheckPanel = async function secondCheckPanel(box) {
 
   // ---- while it runs
   const follow = (job) => {
-    const head = h('b', {}), bar = h('i', { style: { width: '0%' } }), line = h('div', { class: 'small muted' }), file = h('div', { class: 'small muted clone-file' });
+    const head = h('b', {}), bar = h('i', { style: { width: '0%' } }), track = h('div', { class: 'bar big' }, bar), line = h('div', { class: 'small muted' }), file = h('div', { class: 'small muted clone-file' });
     const pause = h('button', { onclick: () => api(`/api/jobs/secondcheck/${pause.dataset.paused ? 'resume' : 'pause'}`, {}).catch(() => {}) }, 'Pause');
-    const stop = h('button', { onclick: () => { stop.disabled = true; api('/api/jobs/secondcheck/stop', {}).catch(() => {}); } }, 'Stop');
-    put(box, intro(), h('div', { class: 'panel sc-progress' }, head, h('div', { class: 'bar big' }, bar), line, file, h('div', { class: 'row' }, pause, stop),
+    const stop = h('button', { onclick: async () => {
+      if (!await busy(stop, 'Stopping…', () => guard(() => api('/api/jobs/secondcheck/stop', {})))) return;
+      SC.going = false;
+      SC.job = null;
+      if (here()) openTool(boxKey(boxOf('secondcheck').key));  // the page this one opens from
+      toast('The check is stopped. What was checked stays checked.');
+    } }, 'Stop');
+    put(box, intro(), h('div', { class: 'panel sc-progress' }, head, track, line, file, h('div', { class: 'row' }, pause, stop),
       h('p', { class: 'small muted' }, 'You can stop and go on later. What was checked stays checked.')));
     const show = (j) => {
       const pct = j.total ? Math.min(100, Math.round((j.done / j.total) * 100)) : 0;
-      head.textContent = j.phase === 'list' ? 'Listing the files on both drives' : j.phase === 'fill' ? `Copying the missing files to ${j.name}` : `Checking your second copy on ${j.name}`;
+      head.textContent = j.phase === 'fill' ? `Copying the missing files to ${j.name}` : `Checking your second copy on ${j.name}`;
+      track.classList.toggle('moving', !j.total && j.state === 'working');
       bar.style.width = `${pct}%`;
-      line.textContent = j.phase === 'list' ? 'Nothing is changed on either drive.'
-        : [`${j.files.toLocaleString()} of ${plural(j.of, 'file')}`, `${pct}%`, j.state === 'working' ? fmtEta(j.eta_seconds) : JOB_STATE[j.state]].filter(Boolean).join(' · ');
+      line.textContent = j.note || !j.total ? [j.note, j.state === 'working' ? '' : jobState(j)].filter(Boolean).join(' · ')
+        : [`${j.files.toLocaleString()} of ${plural(j.of, 'file')}`, jobCounts(j), `${pct}%`, j.state === 'working' ? fmtEta(j.eta_seconds) : jobState(j)].filter(Boolean).join(' · ');
       file.textContent = j.phase === 'list' ? '' : scPath(j.detail || '');
       if (j.state === 'paused') { pause.textContent = 'Resume'; pause.dataset.paused = '1'; } else { pause.textContent = 'Pause'; delete pause.dataset.paused; }
     };

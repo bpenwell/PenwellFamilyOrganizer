@@ -105,6 +105,42 @@ def test_the_checks_of_a_drive_take_turns(monkeypatch):
     assert not busy()
 
 
+def test_a_task_that_waits_names_the_one_at_the_front_of_the_line(monkeypatch):
+    """"Waiting for new photos" was said whatever it waited for, also long after the app was done looking for photos."""
+    class At:
+        def __init__(self, label, busy=lambda: False):
+            self.ctl = jobs.Job(label, label, busy=busy)
+            self.alive, self.thread = True, self
+
+        def is_alive(self):
+            return self.alive
+
+    monkeypatch.setattr(srv_mod.STATE, "scan", None)
+    warmer = At("Thumbnails")
+    looks = At("Look-alikes", srv_mod._after("warmer"))
+    monkeypatch.setattr(srv_mod.STATE, "warmer", warmer)
+    monkeypatch.setattr(srv_mod.STATE, "looks", looks)
+    best = jobs.Job("best", "Best shot", busy=srv_mod._after("looks"))
+    threads = [threading.Thread(target=j.checkpoint, daemon=True) for j in (looks.ctl, best)]
+    for t in threads:
+        t.start()
+
+    def says(words):
+        until = time.monotonic() + 5
+        while best.status()["waiting_for"] != words and time.monotonic() < until:
+            time.sleep(0.02)
+        return best.status()["waiting_for"] == words
+
+    assert says("Thumbnails") and best.status()["state"] == "waiting"
+    warmer.alive = False
+    assert says("Look-alikes")
+    looks.alive = False
+    assert says("") and best.status()["state"] == "working"
+    for t in threads:
+        t.join(5)
+        assert not t.is_alive()
+
+
 def test_long_sums_really_let_the_page_have_a_turn(monkeypatch):
     naps = []
     real = time.sleep

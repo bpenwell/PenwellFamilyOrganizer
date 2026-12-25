@@ -561,7 +561,7 @@ class Job:
         self._samples: collections.deque = collections.deque(maxlen=60)
         self._eased = -1e9             # when it last waited for memory
         self._tl = threading.local()  # each worker thread paces itself
-        self.waiting_for = ""
+        self.waiting_for = ""          # the task this one waits for, by its label
         self.memory_note = ""          # shown while memory is tight
 
     # -- control
@@ -604,10 +604,14 @@ class Job:
 
     def wait_while_paused(self) -> bool:
         """Block while paused or while something more important runs. False if the job should stop."""
-        while not self.stop.is_set() and (not self._go.is_set() or self.busy()):
+        while not self.stop.is_set():
+            paused = not self._go.is_set()
+            why = "" if paused else self.busy()  # a job's label, or only True
+            if not paused and not why:
+                break
             self._hold()
-            self.waiting_for = "" if not self._go.is_set() else "another task"
-            self._go.wait(1.0) if not self._go.is_set() else self.stop.wait(2.0)
+            self.waiting_for = "" if paused else why if isinstance(why, str) else "another task"
+            self._go.wait(1.0) if paused else self.stop.wait(0.5)
         self.waiting_for = ""
         self._release()
         return not self.stop.is_set()
@@ -712,7 +716,7 @@ class Job:
                 "waiting" if self.waiting_for else "working"
         return {"key": self.key, "label": self.label, "state": state, "done": round(self.done, 1),
                 "total": round(self.total, 1), "unit": self.unit, "detail": self.detail, "note": self.note,
-                "memory_note": self.memory_note,
+                "memory_note": self.memory_note, "waiting_for": self.waiting_for if state == "waiting" else "",
                 "eta_seconds": None if eta is None else round(eta), "can_pause": self.can_pause,
                 "elapsed": round(self.active_seconds())}
 

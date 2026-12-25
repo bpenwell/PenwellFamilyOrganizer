@@ -269,10 +269,10 @@ def _open_library(d: dict) -> dict:
             STATE.warmer.stop.set()
         # One after the other: they all read the same drive, and a hard disk that has to jump between them is slower at
         # everything. The small pictures come first: the page shows them, and the look-alike check reads them.
-        STATE.warmer = thumbcache.Warmer(STATE.lib, busy=STATE.scanning).start()
+        STATE.warmer = thumbcache.Warmer(STATE.lib, busy=_after()).start()
         if STATE.posters:
             STATE.posters.stop.set()
-        STATE.posters = posters.Posters(STATE.lib, busy=STATE.scanning).start()
+        STATE.posters = posters.Posters(STATE.lib, busy=_after()).start()
         if STATE.looks:
             STATE.looks.stop.set()
         STATE.looks = dupes.LookHasher(STATE.lib, busy=_after("warmer")).start()
@@ -521,7 +521,7 @@ def _resume_transcribe(lib: Library) -> None:
             return  # the old script is still going; the family starts the app's run when it's done
         with STATE.lock:
             if STATE.lib is not None and STATE.lib.lib_dir == lib.lib_dir and not STATE.transcribe:
-                STATE.transcribe = transcribe.TranscribeJob(lib, busy=STATE.scanning,
+                STATE.transcribe = transcribe.TranscribeJob(lib, busy=_after(),
                                                             start_paused=wanted == "paused").start()
 
     threading.Thread(target=go, daemon=True).start()
@@ -540,7 +540,7 @@ def start_transcribe() -> dict:
                             "Finished tapes are kept.")
     imported = transcribe.import_script(lib)
     with STATE.lock:
-        STATE.transcribe = transcribe.TranscribeJob(lib, busy=STATE.scanning).start()
+        STATE.transcribe = transcribe.TranscribeJob(lib, busy=_after()).start()
     out = transcribe_status()
     out["imported"] = imported
     return out
@@ -694,16 +694,17 @@ def label_folder(body: dict) -> dict:
 
 
 def _after(*names: str):
-    """For a job's `busy`: true while a scan or one of these jobs is at work (one that was paused isn't waited for)."""
-    def busy() -> bool:
+    """For a job's `busy`: what it waits for, by its label, while a scan or one of these jobs is at work (one that was paused
+    isn't waited for). "" when it can go on. A job that is waiting itself names the one at the front of the line."""
+    def busy() -> str:
         if STATE.scanning():
-            return True
+            return STATE.scan.ctl.label
         for name in names:
             job = getattr(STATE, name)
             going = job is not None and (job.active if name == "faces" else job.thread.is_alive())
             if going and not job.ctl.paused:
-                return True
-        return False
+                return job.ctl.waiting_for or job.ctl.label
+        return ""
 
     return busy
 
@@ -2017,9 +2018,9 @@ def faces_action(path: str, body: dict) -> dict:
 
 
 # --------------------------------------------------------------------------- pets
-def _pets_wait() -> bool:
+def _pets_wait() -> str | bool:
     """Pets are looked for last: every other check goes first, and nothing is read while files move."""
-    return bool(STATE.moving_files()) or _after("faces", "looks", "sharp", "warmer")()
+    return _after("faces", "looks", "sharp", "warmer")() or bool(STATE.moving_files())
 
 
 def start_pets(redo_all: bool = False, **extra) -> dict:
@@ -3294,7 +3295,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/ai/run":
             lib = STATE.require_lib()
             try:
-                return self._json(ai_tags.start(lib, busy=lambda: STATE.scanning() or bool(
+                return self._json(ai_tags.start(lib, busy=lambda: _after()() or bool(
                     STATE.vault_job and STATE.vault_job.running())))
             except ai_tags.CantRun as e:
                 raise ApiError(409, str(e))

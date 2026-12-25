@@ -172,6 +172,7 @@ class Check:
         self.stop = threading.Event()
         self.ctl = jobs.Job("secondcheck", "Checking your second copy", stop=self.stop, unit="bytes", light=True)
         self.phase = "list"
+        self.ctl.note = "Starting"  # without a total yet, this is what puts it in the bottom bar
         self.files = self.of = self.copied = 0
         self.failed: list[dict] = []
         self.error_id = None
@@ -250,15 +251,19 @@ class Check:
     # ---- what is on both drives
     def _list_both(self) -> None:
         self.phase = "list"
-        self.ctl.progress(0, 0, "Listing the files on both drives…")
+        self.ctl.progress(0, 0, "")
         c = self.c
         run = (_meta(c, "run") or 0) + 1
         _set(c, "run", run)
         self.private = labels.private_check(self.lib)
         for table, root, own in (("here", self.lib.drive_root, self.lib.lib_dir), ("there", self.root, os.path.join(self.root, drives.LIB_DIR))):
-            batch, n = [], 0
+            batch, n, said = [], 0, 0.0
+            where = "the drive with your photos" if table == "here" else self.name
             for row in self._walk(root, own):
                 n += 1
+                if time.monotonic() - said > 0.3:
+                    self.ctl.note = f"Listing the files on {where}: {n:,} so far"
+                    said = time.monotonic()
                 batch.append((*row, run))
                 if len(batch) >= 2000:
                     self._put(table, batch)
@@ -269,6 +274,7 @@ class Check:
                 raise CantCheck("There are no files in that folder." if self.folder else "There are no files on that drive.")
             c.execute(f"DELETE FROM {table} WHERE run!=?", (run,))
             c.commit()
+        self.ctl.note = "Getting ready to compare"
         # what was fine stays fine as long as the file it was found in is still the same
         c.execute("UPDATE here SET state=NULL, twin=NULL, why=NULL WHERE state IS NOT NULL AND (state NOT IN ('ok','dates') OR NOT EXISTS"
                   " (SELECT 1 FROM there t WHERE t.id=here.twin AND t.digest IS NOT NULL))")
@@ -400,6 +406,7 @@ class Check:
         self.ctl.progress(0, sum(c.execute(q).fetchone()[0] for q in (
             "SELECT COALESCE(SUM(size),0) FROM here WHERE state IS NULL",
             f"SELECT COALESCE(SUM(size),0) FROM there WHERE digest IS NULL AND size IN {rest}")), "")
+        self.ctl.note = ""
         # first at the same place on both drives, reading both at once
         again = 0  # differed at the same place: maybe it's somewhere else on the copy
         for r in self._pending(twin):
@@ -472,6 +479,7 @@ class Check:
     # ---- what came out
     def _wrap_up(self) -> None:
         c = self.c
+        self.ctl.note = "Almost done: writing down what was found"
         res = _count(c)
         res.update(at=now(), started=_meta(c, "started"), same_disk_unknown=bool(self.target.get("same_disk_unknown")))
         _set(c, "result", res)
@@ -507,6 +515,7 @@ class Check:
         if need + clone.HEADROOM > free:
             raise CantCheck(f"The missing files need {clone._gb(need + clone.HEADROOM)} and {self.name} has {clone._gb(free)} free.")
         self.of, self.done, done = len(rows), 0, 0
+        self.ctl.note = ""
         self.ctl.progress(0, need, "")
         for r in rows:
             self.ctl.check()

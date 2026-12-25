@@ -366,6 +366,7 @@ class ScanJob:
                     walked.add(item[0])
                     files.append(item)
                     self.found = len(files)
+                    self.ctl.note = f"{diag.n_of(self.found, 'file')} found so far"
             if self._cancel.is_set():
                 self.state, self.message = "cancelled", "Stopped looking for photos."
                 return
@@ -375,6 +376,7 @@ class ScanJob:
                 for r in c.execute("SELECT id, path, size, mtime, thumb, status, kind, error FROM photos WHERE status!='archived'")
             }
             self.state = "reading"
+            self.ctl.note = ""
             ffmpeg = find_ffmpeg()
             seen: set[str] = set()
             todo = []
@@ -450,6 +452,7 @@ class ScanJob:
             if self.repicked and left:
                 labels.leave(lib, [c.execute("SELECT id, path, folder, thumb FROM photos WHERE path=?", (p,)).fetchone() for p in left])
             self.state = "grouping"
+            self.ctl.note = "Almost done: putting the photos into events"
             if self.before_events:
                 self.before_events(lib)
             build_events(lib)

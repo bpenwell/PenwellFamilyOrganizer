@@ -1,10 +1,12 @@
 """Browser test for Manage › Check a second copy: pick the drive, the lists, copying missing files over, a passed check."""
 import os
 import shutil
+import threading
+import time
 
 import pytest
 
-from familyphotos import copycheck, drives
+from familyphotos import copycheck, drives, jobs
 
 from .manage_boxes import open_tool
 from .test_app import env  # noqa: F401  (fixture)
@@ -48,3 +50,87 @@ def test_check_fill_and_pass(page, copy, monkeypatch):  # noqa: F811
     page.wait_for_selector(".copy-state")
     assert "are also on Backup, checked" in page.inner_text(".copy-state")
     assert not page.errors
+
+
+SHOTS = os.environ.get("KINSHELF_SHOTS")
+
+
+def shot(page, name):  # noqa: F811
+    if SHOTS:
+        page.screenshot(path=os.path.join(SHOTS, f"{name}.png"))
+
+
+def test_listing_shows_in_the_bottom_bar_and_stop_goes_back(page, copy, monkeypatch):  # noqa: F811
+    from familyphotos import safety, secondcheck, server
+
+    real, go = safety.walk, threading.Event()
+
+    def slow(root, leave, step=None):
+        for n, row in enumerate(real(root, leave, step)):
+            while n >= 5 and not go.is_set():  # a drive with very many files
+                if step:
+                    step()
+                time.sleep(0.05)
+            time.sleep(0.1)
+            yield row
+    monkeypatch.setattr(secondcheck.safety, "walk", slow)
+    info = server.second_copy_info
+
+    def late():  # a busy drive: the page's own questions must not take over the bottom bar
+        time.sleep(0.6)
+        return info()
+    monkeypatch.setattr(server, "second_copy_info", late)
+    page.goto(page.url.split("#")[0] + "#/manage")
+    open_tool(page, "secondcheck")
+    page.click(".sc-go")
+    page.wait_for_selector(".sc-progress .bar.moving")
+    page.wait_for_function("() => /so far/.test(document.querySelector('.sc-progress').innerText)")
+    page.wait_for_function("() => /Checking your second copy · Listing the files on .*so far/.test(document.querySelector('#workbar.on .wb-text').innerText)")
+    assert page.is_visible("#workbar .wb-more")
+    page.evaluate("""() => { window.seen = []; const bar = document.getElementById('workbar');
+      new MutationObserver(() => window.seen.push([bar.classList.contains('on'), bar.querySelector('.wb-text').textContent]))
+        .observe(bar, { attributes: true, childList: true, subtree: true }); }""")
+    page.wait_for_timeout(2500)
+    assert page.evaluate("() => window.seen.filter(([on, words]) => !on || /Getting this page/.test(words))") == []
+    box = page.locator("#workbar").bounding_box()
+    assert box["y"] + box["height"] <= page.viewport_size["height"]
+    shot(page, "check-listing")
+    page.click("#workbar .wb-more")
+    page.wait_for_selector(".modal .job")
+    assert "Listing the files on" in page.inner_text(".modal .job:has-text('Checking your second copy')")
+    shot(page, "check-details")
+    page.click(".modal .actions button")
+    page.click(".sc-progress button:has-text('Stop')")
+    page.wait_for_selector(".box-row[data-tool=secondcheck]")
+    assert not page.locator(".sc-progress").count()
+    assert "Checking" not in page.inner_text(".box-row[data-tool=secondcheck]")
+    page.wait_for_selector("#toast.on:has-text('The check is stopped')")
+    shot(page, "check-stopped")
+    go.set()
+    page.wait_for_function("() => !document.querySelector('#workbar.on')", timeout=15000)
+    assert not page.errors
+
+
+def test_a_waiting_task_says_what_it_waits_for(page):  # noqa: F811
+    faces = jobs.register(jobs.Job("faces", "Finding faces", unit="photos"))
+    faces.progress(1000, 1000)
+    faces.note = "Almost done: putting faces that look alike together"
+    going = [True]
+    best = jobs.register(jobs.Job("bestshot", "Finding the best shot of each group", busy=lambda: going[0] and faces.label))
+    best.progress(1, 1000)
+    t = threading.Thread(target=best.checkpoint, daemon=True)
+    t.start()
+    try:
+        page.evaluate("() => openJobs()")
+        row = page.locator(".modal .job:has-text('best shot')")
+        row.get_by_text("Waiting for another task to finish: Finding faces").wait_for()
+        assert "putting faces that look alike together" in page.inner_text(".modal .tasks")
+        shot(page, "waiting-for-faces")
+        going[0] = False
+        page.wait_for_function("() => ![...document.querySelectorAll('.modal .job')].some((x) => /Waiting/.test(x.innerText))")
+    finally:
+        going[0] = False
+        t.join(5)
+        for j in (faces, best):
+            j.finish("done")
+            jobs.forget(j.key)
