@@ -2,6 +2,16 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.38.0 — 2026-12-25
+
+You can now check if a second copy of your drive is complete, also when you made it yourself. Open Manage › Share and back up › Check a second copy, and pick the drive or the folder with the copy. The app reads every file on both drives and lists what is missing, different or couldn't be read. It can then copy the missing files over, without changing anything that's already there.
+
+- A check can be stopped and goes on where it was, also after a restart or when a drive was unplugged.
+- Files you renamed or moved on the copy count as there.
+- After a check that finds everything, the app doesn't ask about a second copy for those photos any more.
+- Files that are different are shown to you and never changed, because either one can be the damaged one.
+- Checking is free, and works without a product key.
+
 ## 2.37.0 — 2026-12-25
 
 Before the app sorts your photos, saves dates in the files, archives more than 20 photos or deletes any for good, it now asks if you want a second copy first. A second copy on another drive is the only way back if this drive breaks. When Hand down a copy has made one, the app knows which photos are on it and doesn't ask about those. You can always go on without a copy.

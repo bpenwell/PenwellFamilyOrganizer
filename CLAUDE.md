@@ -70,8 +70,11 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `samefolders.py` Manage › Folders you have twice (`web/samefolders.js`): pairs guessed from the catalog, then `Compare` reads both whole (documents
     too, read-only); only photos and videos that are the same can go, through `deleteFlow`; other files are never taken out
   * `copycheck.py` "Make a second copy first?" (`web/copycheck.js`): `guard` asks before a sort, date writes, archiving over 20 and every delete for good, unless a copy that was read
-    back whole holds the photos (`copy_checks`, `copy_covers`, written by `clone._wrap_up`); `hold` keeps older photos the app would move by itself waiting. Every POST address is in
+    back whole holds the photos (`copy_checks`, `copy_covers`, written by `clone._wrap_up` and by a check); `hold` keeps older photos the app would move by itself waiting. Every POST address is in
     `GUARDED` or in `tests/copy_question_not_asked.json` with a reason
+  * `secondcheck.py` Manage › Check a second copy (`web/secondcheck.js`): every file on this drive read whole and looked for on another drive or a folder on it (same place first, then
+    anywhere by size and fingerprint); a row per file in `_PhotoLibrary/checks/check.sqlite`, so it goes on after a stop and "again" reads only what changed; both drives only read, apart
+    from `how="fill"` (copies missing files over, new files only, read back). Private and hidden files are only ever a number; `forget` when a photo is hidden
   * `lineage.py` original path/name/fingerprint of every photo the app changes (`lineage.record` before,
     `lineage.after` after); used by date writes, deletes, scan-found moves, crops, merges
   * `datefix.py` writes fixed dates into files (EXIF + file name) with backups and undo; `parse_typed_date` reads typed dates;
