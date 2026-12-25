@@ -9,7 +9,8 @@ photo counts as safe only when a copy was made or checked with every file read b
 * A drive copied by hand takes these tables along. They only count on the drive the check was made for (`_drive`), and
   `clone._catalog` leaves them out of a handed-down copy.
 
-`guard(lib, action, ids, go_on)` is the one rule. `server._post` asks it for every address in `GUARDED` and answers 409 with what the
+`guard(lib, action, ids, go_on)` is the one rule. When another drive looks like a copy nobody checked (`relatives.py`), or a check found files missing,
+going on also takes a ticked box, or typing DELETE before a delete (`_news`). `server._post` asks it for every address in `GUARDED` and answers 409 with what the
 page needs for its question; the page sends the same request again with `without_copy` when somebody goes on. That answer is remembered for sorting,
 dates and archiving (`GO_ON`), and never for deleting. `tests/test_copycheck.py` fails when a new address that changes files isn't
 in `GUARDED` and isn't on the list with a reason (`tests/copy_question_not_asked.json`).
@@ -20,6 +21,7 @@ from __future__ import annotations
 
 import json
 
+from . import relatives
 from .catalog import Library, now
 
 ASK = True  # off in tests that aren't about this
@@ -60,6 +62,25 @@ def record_copy(lib: Library, target: dict, held: set[str], missing: int = 0) ->
     return record(lib, target, rows, missing, "handed down")
 
 
+def add_to_copy(lib: Library, target: dict, held: set[str]) -> int:
+    """A finished copy got new files, and those were read back. What was found on it before still counts."""
+    from . import lineage
+
+    c = lib.conn()
+    ensure_schema(c)
+    lineage.ensure_schema(c)
+    args = ((lib.info or {}).get("id"), _drive(lib), str(target.get("volume_id") or ""))
+    was = c.execute("SELECT id FROM copy_checks WHERE library_id IS ? AND drive=? AND other_drive=? ORDER BY id DESC LIMIT 1", args).fetchone()
+    if not was:
+        return record_copy(lib, target, held) if held else 0
+    rows = [(r["id"], was[0], r["size"], r["quick_hash"]) for r in c.execute("SELECT id, path, size, quick_hash FROM photos WHERE status!='missing'")
+            if r["path"] in held]
+    c.executemany("INSERT OR REPLACE INTO copy_covers (photo_id, check_id, size, quick_hash) VALUES (?,?,?,?)", rows)
+    c.execute("UPDATE copy_checks SET files=(SELECT COUNT(*) FROM copy_covers WHERE check_id=?) WHERE id=?", (was[0], was[0]))
+    c.commit()
+    return len(rows)
+
+
 def record(lib: Library, target: dict, rows: list[tuple], missing: int, how: str) -> int:
     """`rows`: (photo id, size, quick_hash) of the photos that were found whole on the drive `target`."""
     from . import lineage
@@ -76,6 +97,7 @@ def record(lib: Library, target: dict, rows: list[tuple], missing: int, how: str
                     ((lib.info or {}).get("id"), _drive(lib), other, name, how, now(), len(rows), missing)).lastrowid
     c.executemany("INSERT OR REPLACE INTO copy_covers (photo_id, check_id, size, quick_hash) VALUES (?,?,?,?)", [(i, cid, s, q) for i, s, q in rows])
     c.commit()
+    relatives.remember(lib, _drive(lib), target)
     return len(rows)
 
 
@@ -102,7 +124,7 @@ def last_check(lib: Library) -> dict | None:
     c = lib.conn()
     if not c.execute("SELECT 1 FROM sqlite_master WHERE name='copy_checks'").fetchone():
         return None
-    r = c.execute("SELECT other_name name, at, how FROM copy_checks WHERE library_id IS ? AND drive=? ORDER BY id DESC LIMIT 1",
+    r = c.execute("SELECT id, other_name name, at, how, missing FROM copy_checks WHERE library_id IS ? AND drive=? ORDER BY id DESC LIMIT 1",
                   ((lib.info or {}).get("id"), _drive(lib))).fetchone()
     return dict(r) if r else None
 
@@ -114,6 +136,48 @@ def _said(lib: Library) -> dict:
         return {k: str(d[k]) for k in REMEMBERED if d.get(k)} if d.get("drive") == _drive(lib) else {}
     except (ValueError, TypeError, AttributeError):
         return {}
+
+
+def _news(lib: Library) -> dict | None:
+    """What makes the question a stop: another drive looks like a copy nobody checked, this drive is itself a second copy, or the last
+    check found files that aren't on it. `key` names it, so an answer holds until there is something new."""
+    drive = _drive(lib)
+    known = set()
+    c = lib.conn()
+    if c.execute("SELECT 1 FROM sqlite_master WHERE name='copy_checks'").fetchone():
+        known = {r[0] for r in c.execute("SELECT other_drive FROM copy_checks WHERE library_id IS ? AND drive=?", ((lib.info or {}).get("id"), drive))}
+    me = relatives.copy_of(drive)
+    found = [{"why": "is a copy", "key": f"of {me['volume_id']}", **me}] if me else []
+    found += [{"why": "unchecked", "key": f"drive {d['volume_id']}", **d} for d in relatives.related(lib, drive)
+              if d["volume_id"] not in known and not (me and d["volume_id"] == me["volume_id"])]
+    last = last_check(lib)
+    if last and last["missing"]:
+        found.append({"why": "problems", "key": f"check {last['id']}", "name": last["name"], "how": last["how"]})
+    knew = _knew(lib)
+    return next((x for x in found if x["key"] not in knew), found[0] if found else None)
+
+
+def notice(lib: Library) -> dict | None:
+    """The app may know more than when somebody chose to go on: then that answer doesn't hold any more, for what moves by itself either."""
+    if _never(lib):
+        return None
+    news = _news(lib)
+    if news and _said(lib) and news["key"] not in _knew(lib):
+        ask_again(lib)
+    return news
+
+
+def notice_if_said(lib: Library) -> None:
+    """When a drive opens. The other drives are only looked at when there is an answer that could be out of date."""
+    if _said(lib):
+        notice(lib)
+
+
+def _knew(lib: Library) -> list[str]:
+    try:
+        return [str(x) for x in json.loads(lib.meta_get(GO_ON) or "{}").get("knew") or []]
+    except (ValueError, TypeError, AttributeError):
+        return []
 
 
 def ask_again(lib: Library) -> None:
@@ -131,17 +195,22 @@ def look(lib: Library, ids, extra: int = 0) -> dict:
     return {"files": len(ids) + extra, "uncovered": left, "copy": last_check(lib)}
 
 
-def guard(lib: Library, action: str, ids, go_on: bool = False, extra: int = 0) -> None:
-    """Raises NoSecondCopy when somebody has to answer before `action` ("sort", "dates", "archive", "delete") is done to these photos."""
-    if _never(lib) or (action == "archive" and len(ids) <= MANY) or action in _said(lib):
+def guard(lib: Library, action: str, ids, go_on: bool = False, extra: int = 0, sure: bool = False) -> None:
+    """Raises NoSecondCopy when somebody has to answer before `action` ("sort", "dates", "archive", "delete") is done to these photos.
+    `sure`: they ticked the box (or typed DELETE), which going on takes when there is `_news`."""
+    if _never(lib) or (action == "archive" and len(ids) <= MANY):
         return
     seen = look(lib, ids, extra)
     if not seen["uncovered"]:
         return
-    if not go_on:
-        raise NoSecondCopy({"action": action, "remembered": action in REMEMBERED, **seen})
+    news = notice(lib)
+    if action in _said(lib):
+        return
+    if not go_on or (news and not sure):
+        raise NoSecondCopy({"action": action, "remembered": action in REMEMBERED, "stop": news, **seen})
     if action in REMEMBERED:
-        lib.meta_set(GO_ON, json.dumps({**_said(lib), "drive": _drive(lib), action: now()}))
+        knew = sorted({*_knew(lib), *([news["key"]] if news else [])}) if _said(lib) else [news["key"]] if news else []
+        lib.meta_set(GO_ON, json.dumps({**_said(lib), "drive": _drive(lib), action: now(), "knew": knew}))
 
 
 # ------------------------------------------------------------------ which addresses ask, and about which photos
@@ -163,14 +232,8 @@ def _delete(lib: Library, body: dict):
     return action, [int(i) for s in body.get("sets") or [] for i in s.get("ids") or [] if i != s.get("keep_id")], 0
 
 
-def _tier(lib: Library, body: dict):
-    from . import dupes
-
-    tier = body.get("tier")
-    if tier not in dupes.TIERS:
-        return None
-    return "delete", [i["id"] for g in dupes.find_groups(lib, include_similar=tier == "similar")["groups"] if g["kind"] == tier
-                      for i in g["items"] if i["id"] != g["keep"]], 0
+def _whole_tab(lib: Library, body: dict):  # the typed word comes first: without it nothing would go
+    return None if body.get("action") == "delete" and body.get("typed") != "DELETE" else _delete(lib, body)
 
 
 def _deleted_folder(lib: Library, body: dict):
@@ -197,7 +260,7 @@ GUARDED = {
     "/api/reorganize/apply": _sort,
     "/api/delete": _delete,
     "/api/duplicates/delete": lambda lib, body: ("delete", [int(i) for i in body.get("ids") or []], 0),
-    "/api/duplicates/delete-tier": _tier,
+    "/api/duplicates/all": _whole_tab,
     "/api/deleted/empty": _deleted_folder,
     "/api/datefix/apply": _dates,
     "/api/sharpen": _sharpen,
@@ -212,7 +275,8 @@ def ask(lib: Library | None, path: str, body: dict) -> None:
         return
     about = which(lib, body)
     if about and (about[1] or about[2]):
-        guard(lib, about[0], about[1], go_on=body.get("without_copy") is True, extra=about[2])
+        sure = body.get("typed") == "DELETE" if about[0] == "delete" else body.get("understood") is True
+        guard(lib, about[0], about[1], go_on=body.get("without_copy") is True, extra=about[2], sure=sure)
 
 
 # ------------------------------------------------------------------ what the app moves by itself

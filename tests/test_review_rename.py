@@ -64,25 +64,25 @@ def test_rename_only_picked_into_existing_tag_and_group(lib):
     for pid in pids:
         lib.set_tag(pid, "Things", "party", "claude", 0.6, "review")
     # an existing tag in another group: one photo already has it from the family, one has it as a suggestion
-    lib.set_tag(pids[1], "Occasions", "Birthday", "user", 1.0, "ok")
-    lib.set_tag(pids[2], "Occasions", "Birthday", "claude", 0.5, "review")
+    lib.set_tag(pids[1], "Events", "Birthday", "user", 1.0, "ok")
+    lib.set_tag(pids[2], "Events", "Birthday", "claude", 0.5, "review")
     c.commit()
     tag_id = lib.tag_id("Things", "party")
     picked = pids[:3]
-    r = claude_tags.rename_suggestion(lib, tag_id, "Occasions", "birthday", photo_ids=picked + [999999])
+    r = claude_tags.rename_suggestion(lib, tag_id, "Events", "birthday", photo_ids=picked + [999999])
     assert r["renamed"] == 3 and r["name"] == "Birthday"  # reuses the existing spelling
     for pid in picked:
-        assert tuple(_row(c, pid, "Occasions", "Birthday")) == ("user", "ok")
+        assert tuple(_row(c, pid, "Events", "Birthday")) == ("user", "ok")
     for pid in pids[3:]:  # not picked: still waiting as it was
         assert tuple(_row(c, pid, "Things", "party")) == ("claude", "review")
     # a stale page asking again changes nothing: they are no longer waiting
-    assert claude_tags.rename_suggestion(lib, tag_id, "Occasions", "Birthday", photo_ids=picked)["renamed"] == 0
+    assert claude_tags.rename_suggestion(lib, tag_id, "Events", "Birthday", photo_ids=picked)["renamed"] == 0
     claude_tags.rename_undo(lib, r["run"])
-    assert tuple(_row(c, pids[1], "Occasions", "Birthday")) == ("user", "ok")  # the family's own, as before
-    assert tuple(_row(c, pids[2], "Occasions", "Birthday")) == ("claude", "review")  # back to a suggestion
-    assert _row(c, pids[0], "Occasions", "Birthday") is None
+    assert tuple(_row(c, pids[1], "Events", "Birthday")) == ("user", "ok")  # the family's own, as before
+    assert tuple(_row(c, pids[2], "Events", "Birthday")) == ("claude", "review")  # back to a suggestion
+    assert _row(c, pids[0], "Events", "Birthday") is None
     assert all(tuple(_row(c, pid, "Things", "party")) == ("claude", "review") for pid in pids)
-    assert c.execute("SELECT COUNT(*) FROM tags WHERE grp='Occasions' AND name='Birthday'").fetchone()[0] == 1
+    assert c.execute("SELECT COUNT(*) FROM tags WHERE grp='Events' AND name='Birthday'").fetchone()[0] == 1
 
 
 def test_rename_says_what_is_wrong(lib):

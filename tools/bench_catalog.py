@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from familyphotos.catalog import Library  # noqa: E402
 
-GROUPS = {"People": 60, "Places": 300, "Events": 150, "Occasions": 30, "Activities": 80, "Things": 250,
+GROUPS = {"People": 60, "Places": 300, "Events": 180, "Activities": 80, "Things": 250,
           "Setting": 40, "Keywords": 200}
 
 

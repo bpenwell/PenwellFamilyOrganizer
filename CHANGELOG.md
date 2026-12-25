@@ -2,6 +2,41 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.40.0 — 2026-12-25
+
+Events and occasions are now one kind of tag, called Events. An event is what was going on, like a birthday, Christmas or a trip. An activity is what people are doing in the photo, like swimming. Every occasion you or the AI added is kept: it becomes an event tag by itself, the first time you open your drive in this version.
+
+- If a photo had the same word as an event and as an occasion, it now has it once. What you said yourself comes first.
+- Occasions from another family drive, older tag files, hidden photos and older versions of the app become events too.
+- The filters, the list of suggestions to check and "Kind of tag" show Events and Activities, with a short explanation.
+- AI tags now know the difference, so the same thing isn't suggested as both.
+
+A copy you handed down can now be brought up to date. Plug the drive in again, open Hand down a copy, and the app shows how many photos are new since you made it. Update the copy adds those photos, along with the names, tags, dates and stories you've added or changed since. Whatever your family did on their copy stays: names, stories, their own photos, and what they put away.
+
+- Every new file is checked after copying, and you can pause or stop. Starting again finishes the job.
+- No file already on the copy is changed or removed. A photo you've hidden, deleted or cropped since then stays on their drive as it was.
+- Photos they deleted or archived on their copy don't come back.
+- If you and they both changed the same tag, date or story, theirs is kept.
+- It works for copies you've already made. If you've started your library again since, make a new copy instead.
+- Photos in a folder you marked private stay here, and so do photos for a folder they left out of their library.
+
+## 2.39.0 — 2026-12-25
+
+The app now notices when another drive you plugged in looks like a copy of this one. If that copy was never checked, or a check found files missing, the app says so before it sorts, saves dates, archives many photos or deletes. Going on then takes a ticked box, and deleting takes typing DELETE. A copy that was checked and has everything brings up no question.
+
+- When you open a drive that is the second copy of another, the app tells you before you change it.
+- If you chose to go on without a copy earlier, the app asks once more when it finds out something new.
+- When two drives are exact copies of each other, bit by bit, the app asks you to unplug one, so it never changes the wrong one.
+
+## 2.38.2 — 2026-12-25
+
+Extra copies of a photo can be deleted again when they're inside an Apple photo library or a saved web page. The app used to refuse, even when you kept another copy. Deleting the last copy of a photo now takes a tick of its own, so it can't happen by accident. Phone backups, DVDs and programs still keep all their files, because they stop working when one is taken out.
+
+- When you have copies in both places, the app now suggests keeping the one in your own folder, not the one inside the Apple photo library.
+- When some files stay, the message says how many and why, and it stays on screen long enough to read.
+- Copies in an Apple photo library are now ticked along with the others by "Pick the ones without people".
+- The question before a delete says when photos are inside an Apple photo library.
+
 ## 2.38.1 — 2026-12-25
 
 The Activity window no longer stays empty when the app is busy. It says what the app is working on straight away, and keeps asking until the full list is there. One slow or failed answer used to leave it blank until you closed it and opened it again.

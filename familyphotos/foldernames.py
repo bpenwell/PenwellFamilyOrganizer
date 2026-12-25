@@ -71,7 +71,7 @@ def tag(lib: Library, photo_id: int, folder: str) -> int:
     n = 0
     event = True
     for name in names(folder):
-        # the family may have it already as a person, a place or an occasion: once is enough
+        # the family may have it already as a person, a place or an event: once is enough
         if c.execute("SELECT 1 FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE pt.photo_id=? AND t.name=? COLLATE NOCASE",
                      (photo_id, name)).fetchone():
             continue

@@ -37,6 +37,8 @@ Safety:
 * nothing stays behind without a word: other folders, folders that wouldn't open and folders the app never looks in
   that hold photos (`LOUD`) are named before the copy and again when it's done (`left`).
 * a drive with files of its own is never picked by itself, and a copy somebody has used since is never picked up again.
+
+A finished copy of this library can be brought up to date later: see clone_update.py.
 """
 from __future__ import annotations
 
@@ -155,7 +157,7 @@ def targets(lib: Library) -> list[dict]:
             continue
         mark = _marker(d["root"])
         resume = _resumable(d, lib, mark)
-        why = None
+        why = update = None  # update: a copy made earlier, which what's new since can go onto
         empty = not resume and d.get("library_on") != "computer" and _empty_library(d)
         if d.get("read_only"):
             why = "This drive can't be written to."
@@ -168,14 +170,15 @@ def targets(lib: Library) -> list[dict]:
             why = ("The copy on this drive wasn't finished, and someone has used it since. Finishing it would lose what they "
                    "added, so it's left as it is. Use an empty drive for a new copy.")
         elif d.get("has_library") and not resume and not empty:
-            mine = (d.get("library_info") or {}).get("cloned_from") == lib.info.get("id")
-            why = ("This is a finished copy of this drive. The app can't add newer photos to a finished copy yet. "
-                   "To hand down an up-to-date one, use an empty drive, or erase this one in File Explorer and look again."
-                   if mine else "It already has a Hand-Down Drive library. Pick an empty drive.")
+            info = d.get("library_info") or {}
+            if info.get("cloned_from") == lib.info.get("id") and info.get("cloned_at") and d.get("library_on") == "drive":
+                update = {"made": info["cloned_at"], "updated": info.get("updated_at")}
+            else:
+                why = "It already has a Hand-Down Drive library. Pick an empty drive."
         out.append({"volume_id": d["volume_id"], "root": d["root"], "letter": d["letter"], "label": d.get("label") or "",
                     "type": d.get("type") or "", "fs": d.get("fs") or "", "total": d.get("total"), "free": d.get("free"),
-                    "small_files": _small_files(d), "resume": resume, "cant": why, "empty_library": empty,
-                    "holds": [] if resume or why else _their_folders(d["root"]),
+                    "small_files": _small_files(d), "resume": resume, "cant": why, "empty_library": empty, "update": update,
+                    "holds": [] if resume or why or update else _their_folders(d["root"]),
                     "resume_with": {"archive": bool(mark.get("include_archive")), "extras": mark.get("extras") or []}
                     if resume else None})
     return out
@@ -269,8 +272,9 @@ def _is_dir(e: os.DirEntry) -> bool:
 
 
 def make_plan(lib: Library, include_archive: bool = False, extras: list[str] | tuple = (), look: bool = False,
-              check=lambda: None) -> Plan:
-    """What the copy will hold. look=True also measures everything else on the drive, for the page to offer."""
+              check=lambda: None, only: set[str] | None = None) -> Plan:
+    """What the copy will hold. look=True also measures everything else on the drive, for the page to offer.
+    only: just these photos and the files that belong to them (an update, clone_update.py)."""
     p = Plan()
     root = lib.drive_root
     norm = os.path.normcase
@@ -294,6 +298,8 @@ def make_plan(lib: Library, include_archive: bool = False, extras: list[str] | t
             seen.add(norm(r["path"]))
             if not include_archive:
                 continue
+        if only is not None and r["path"] not in only:
+            continue
         folders.setdefault(r["folder"], []).append(r)
 
     def add(e, rel, size, group):
@@ -351,6 +357,10 @@ def make_plan(lib: Library, include_archive: bool = False, extras: list[str] | t
             except OSError as ex:
                 p.errors.append((rel, diag.plain(ex)))
 
+    if only is not None:
+        _still_here(lib)
+        return p
+
     # 2. the app, at the top of the copy
     exe, name = _app_for_copy(lib)
     if exe:
@@ -389,9 +399,13 @@ def make_plan(lib: Library, include_archive: bool = False, extras: list[str] | t
     # 4. everything else on the drive: only what the person picked, or measured for the page
     if look or extras:
         _others(p, lib, seen, set(extras), look, check, is_private)
-    if not os.path.isdir(root) or not os.path.isdir(lib.lib_dir):  # unplugged: "not there" would mean nothing
-        raise CantClone("The drive with your photos isn't connected any more. Plug it back in and try again.")
+    _still_here(lib)
     return p
+
+
+def _still_here(lib: Library) -> None:
+    if not os.path.isdir(lib.drive_root) or not os.path.isdir(lib.lib_dir):  # unplugged: "not there" would mean nothing
+        raise CantClone("The drive with your photos isn't connected any more. Plug it back in and try again.")
 
 
 def _made_for(inside: str, name: str) -> int | None:
@@ -709,9 +723,20 @@ class Cloner:
         if not plan.errors:  # only when everything here could be read: "not in the plan" is then sure
             self._take_off({rel for src, rel, s, g in items})
         job.progress(0, total, "Copying photos and videos…")
+        good = self._check_copy(self._copy_all(items))
+        job.check()
+        job.progress(job.done, detail="Copying names, tags and stories…")
+        self.good = good
+        self._catalog(good, plan)
+        self.result["finished"] = not self.result["missing"]
+
+    def _copy_all(self, items: list) -> list[tuple[str, str, bool]]:
+        """Copy the files that aren't there yet. Returns (source, path on the copy, ours to replace) for every file
+        the check reads back."""
+        job = self.ctl
         done = 0
-        placed = []  # (source, path on the copy, ours to replace) for every file the check reads back
-        with open(os.path.join(self.dest_lib, WROTE), "a", encoding="utf-8") as log:
+        placed = []
+        with self._wrote_log() as log:
             for src, rel, size, group in items:
                 job.check()
                 dst = os.path.join(self.root, rel)
@@ -752,12 +777,10 @@ class Cloner:
                 placed.append((src, rel, True))
                 self._has_app(group, rel)
                 self.result["app_copied"] = self.result["app_copied"] or group == "app"
-        good = self._check_copy(placed)
-        job.check()
-        job.progress(job.done, detail="Copying names, tags and stories…")
-        self.good = good
-        self._catalog(good, plan)
-        self.result["finished"] = not self.result["missing"]
+        return placed
+
+    def _wrote_log(self):
+        return open(os.path.join(self.dest_lib, WROTE), "a", encoding="utf-8")
 
     def _has_app(self, group: str, rel: str) -> None:
         if group == "app":
@@ -1041,6 +1064,7 @@ class Cloner:
         tmp = dst + PART
         if os.path.exists(tmp):
             os.remove(tmp)
+        at = now()  # before the snapshot: a name added while it's being tidied up counts as new for the next update
         src = sqlite3.connect(self.lib.db_path, timeout=30)
         try:
             out = sqlite3.connect(tmp)
@@ -1080,7 +1104,8 @@ class Cloner:
         os.replace(tmp, dst)
         info = dict(self.lib.info)
         info.update({"id": str(uuid.uuid4()), "stored_on": "drive", "volume_id": self.target.get("volume_id"),
-                     "cloned_from": self.lib.info.get("id"), "cloned_at": now()})
+                     "cloned_from": self.lib.info.get("id"), "cloned_at": at})
+        info.pop("updated_at", None)  # when this library is a copy itself
         info.pop("note", None)  # one that came with this library was for its owner
         if self.name:
             info["name"] = self.name

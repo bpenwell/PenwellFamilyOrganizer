@@ -339,6 +339,20 @@ button.busy::after { content: ""; display: inline-block; width: 10px; height: 10
 .tier { text-align: left; padding: 10px 12px; border-radius: 10px; }
 .tier.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .tier-bar { display: flex; gap: 12px; align-items: center; }
+.tier-side { display: grid; gap: 8px; justify-items: end; }
+/* everything on one tab at once (dupesall.js) */
+.dup-all-ask p, .dup-all-sure p { margin: 0 0 10px; }
+.dup-all-docs { display: block; margin: 0 0 10px; }
+.dup-all-sure label { display: grid; gap: 4px; }
+.dup-all-sample { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; margin: 0 0 12px; }
+.dup-all-set { display: flex; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 6px; min-width: 0; }
+.dup-all-set figure { margin: 0; flex: 0 1 100px; min-width: 0; text-align: center; opacity: .75; }
+.dup-all-set figure.stays { opacity: 1; font-weight: 600; }
+.dup-all-set img, .dup-all-set .fd-noimg { width: 100%; height: 76px; object-fit: cover; border-radius: 5px; border: 2px solid transparent; }
+.dup-all-set .stays img { border-color: var(--accent); }
+.dup-all-panel { margin: 10px 0; }
+.dup-all-panel .bar { margin: 8px 0 6px; }
+.dup-all-panel ul { margin: 4px 0 0; }
 
 /* search home: one big box, like a search engine */
 main.hero { margin: 0 auto; padding: 12vh 24px 60px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }

@@ -4,10 +4,10 @@
    `api()` in app.js calls askSecondCopy when the server wants an answer, so every page that changes files gets it. */
 
 const COPY_DO = {
-  sort: { start: (n) => `You're about to move ${plural(n, 'file')}`, go: 'Move without a copy', what: 'sorting' },
-  dates: { start: (n) => `You're about to change ${plural(n, 'file')}`, go: 'Save without a copy', what: 'saving dates' },
-  archive: { start: (n) => `You're about to archive ${plural(n, 'file')}`, go: 'Archive without a copy', what: 'archiving' },
-  delete: { start: (n) => `You're about to delete ${plural(n, 'file')}`, go: 'Delete without a copy' },
+  sort: { start: (n) => `You're about to move ${plural(n, 'file')}`, go: 'Move without a copy', verb: 'move', what: 'sorting' },
+  dates: { start: (n) => `You're about to change ${plural(n, 'file')}`, go: 'Save without a copy', verb: 'change', what: 'saving dates' },
+  archive: { start: (n) => `You're about to archive ${plural(n, 'file')}`, go: 'Archive without a copy', verb: 'archive', what: 'archiving' },
+  delete: { start: (n) => `You're about to delete ${plural(n, 'file')}`, go: 'Delete without a copy', verb: 'delete' },
 };
 const COPY_TIP = 'A second copy on another drive is the only way back if this drive breaks. Hand down a copy makes one, reads every file back, and changes nothing here. '
   + 'If you copied the drive yourself, the app can check if that copy is complete.';
@@ -18,23 +18,39 @@ function copyGoTo(tool) {
   openTool(tool);
 }
 
-// Resolves to true to go on without a copy, false to leave everything as it is.
+// What the app knows more than "no second copy" (copycheck.py, _news): the title, the line and the main button
+function copyStop(q, d) {
+  const x = q.stop, drive = x.letter && x.letter !== x.name ? `${x.name} (${x.letter})` : x.name;
+  const files = plural(q.files, 'file');
+  if (x.why === 'unchecked') return { title: 'This drive has a copy that isn\'t checked', line: `${drive} looks like a copy of this drive. Check that it has everything before you ${d.verb} ${files}.`, go: 'Check the second copy' };
+  if (x.why === 'is a copy') return { title: 'This drive is a second copy', line: `It's the second copy of ${x.name}. If you ${d.verb} ${files} here, the two drives aren't the same any more.`, go: '' };
+  const n = plural(q.uncovered, 'file');
+  return { title: `${n} ${q.uncovered === 1 ? 'isn\'t' : 'aren\'t'} on your second copy`,
+    line: `If something goes wrong here, ${q.uncovered === 1 ? 'that file' : `those ${n}`} can't be brought back from ${x.name}.`, go: x.how === 'checked' ? 'See what is missing' : 'Check the second copy' };
+}
+
+// Resolves to what goes along with the request to go on without a copy, or to null to leave everything as it is.
 window.askSecondCopy = (q) => new Promise((resolve) => {
-  const d = COPY_DO[q.action];
-  const one = q.files === 1;
-  let answer = false;
-  const line = q.uncovered < q.files
+  const d = COPY_DO[q.action], stop = q.stop ? copyStop(q, d) : null, del = q.action === 'delete';
+  let answer = null;
+  const line = stop ? stop.line : q.uncovered < q.files
     ? `${q.uncovered.toLocaleString()} of these ${plural(q.files, 'file')} ${q.uncovered === 1 ? 'isn\'t' : 'aren\'t'} on your second copy.`
-    : `${d.start(q.files)}, and the app hasn't seen a second copy of ${one ? 'it' : 'them'}.`;
-  modal('Make a second copy first?', h('div', { class: 'copy-ask' },
+    : `${d.start(q.files)}, and the app hasn't seen a second copy of ${q.files === 1 ? 'it' : 'them'}.`;
+  const go = h('button', { class: `copy-go-on${del ? ' danger' : ''}`, disabled: !!stop, onclick: () => { answer = !stop ? {} : del ? { typed: 'DELETE' } : { understood: true }; close_(); } }, d.go);
+  const word = h('input', { type: 'text', placeholder: 'DELETE', autocomplete: 'off', class: 'copy-word', oninput: () => { go.disabled = word.value.trim() !== 'DELETE'; } });
+  const box = h('input', { type: 'checkbox', class: 'copy-sure', onchange: () => { go.disabled = !box.checked; } });
+  let close_;
+  modal(stop ? stop.title : 'Make a second copy first?', h('div', { class: 'copy-ask' },
     h('p', {}, line, infoTip(COPY_TIP)),
-    q.action === 'delete' ? h('p', {}, h('b', {}, 'Deleted photos can\'t be brought back.')) : null,
-    q.remembered ? h('p', { class: 'small muted' }, `If you go on, the app won't ask again before ${d.what} on this drive. You can change that in Manage.`) : null),
-  (close) => [
-    h('button', { onclick: close }, 'Cancel'),
-    h('button', { class: `copy-go-on${q.action === 'delete' ? ' danger' : ''}`, onclick: () => { answer = true; close(); } }, d.go),
-    h('button', { class: 'copy-check', onclick: () => { close(); copyGoTo('secondcheck'); } }, 'Check a copy I have'),
-    h('button', { class: 'primary copy-make', onclick: () => { close(); copyGoTo('clone'); } }, 'Make a second copy')], '', () => resolve(answer));
+    del ? h('p', {}, h('b', {}, 'Deleted photos can\'t be brought back.')) : null,
+    stop ? h('label', { class: 'copy-risk' }, del ? ['To go on without a check, type DELETE', word] : [box, ' I understand that these files may be nowhere else']) : null,
+    q.remembered ? h('p', { class: 'small muted' }, `If you go on, the app won't ask again before ${d.what} on this drive${stop ? ', unless it finds out something new' : ''}. You can change that in Manage.`) : null),
+  (close) => {
+    close_ = close;
+    const to = (tool, label, cls) => h('button', { class: cls, onclick: () => { close(); copyGoTo(tool); } }, label);
+    return [h('button', { onclick: close }, 'Cancel'), go,
+      ...(stop ? (stop.go ? [to('secondcheck', stop.go, 'primary copy-check')] : []) : [to('secondcheck', 'Check a copy I have', 'copy-check'), to('clone', 'Make a second copy', 'primary copy-make')])];
+  }, '', () => resolve(answer));
 });
 
 // One line for a dialog that doesn't ask by itself: is this photo safe somewhere else?

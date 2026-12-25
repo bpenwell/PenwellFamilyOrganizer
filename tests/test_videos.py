@@ -80,7 +80,7 @@ def test_videos_list_tapes_lengths_and_said(lib):  # noqa: F811
     assert r["items"][0]["hits"]["lines"] == [{"start_ms": 120000, "text": "Blow out the candles"}]
 
     # a word that is also a tag still finds a tape where it was said
-    lib.tag_id("Occasions", "Birthday")
+    lib.tag_id("Events", "Birthday")
     lib.conn().commit()
     r = videos.find_videos(lib, {"q": ["birthday"]})
     assert pid in [i["id"] for i in r["items"]]

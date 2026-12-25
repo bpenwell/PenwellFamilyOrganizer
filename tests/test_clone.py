@@ -68,9 +68,9 @@ def test_copy_has_everything_but_hidden_backups_and_archived(lib, env, tmp_path,
     live = c.execute("SELECT COUNT(*) FROM photos WHERE status NOT IN ('missing','archived')").fetchone()[0]
     assert copy.conn().execute("SELECT COUNT(*) FROM photos").fetchone()[0] == live
     assert copy.conn().execute("SELECT COUNT(*) FROM photos WHERE id=?", (archived["id"],)).fetchone()[0] == 0
-    # the copy shows up as a library of its own, and can't be picked again
+    # the copy shows up as a library of its own, which can be updated (test_clone_update.py)
     t = next(x for x in clone.targets(lib) if x["root"] == os.path.abspath(gift))
-    assert t["cant"] and "finished copy of this drive" in t["cant"] and "empty drive" in t["cant"]
+    assert not t["cant"] and not t["resume"] and t["update"]["made"] == info["cloned_at"]
 
 
 def test_archived_photos_go_when_asked(lib, env, tmp_path, monkeypatch):  # noqa: F811
