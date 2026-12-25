@@ -333,9 +333,10 @@ class Library:
                     from .faces import ensure_schema
 
                     ensure_schema(c)
-                elif "unknown" not in {r[1] for r in c.execute("PRAGMA table_info(faces)")}:  # v2.3
-                    c.execute("ALTER TABLE faces ADD COLUMN unknown INTEGER NOT NULL DEFAULT 0")
-                    c.commit()
+                elif not {"unknown", "background"} <= {r[1] for r in c.execute("PRAGMA table_info(faces)")}:
+                    from .faces import ensure_schema  # catalogs made before "don't know yet" and "in the background"
+
+                    ensure_schema(c)
                 from .people import ensure_schema as _people_schema  # details and relationships (v2.3)
 
                 _people_schema(c)

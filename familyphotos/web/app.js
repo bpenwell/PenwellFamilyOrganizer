@@ -116,6 +116,7 @@ function retrySaves() {
 // big library, so once for all of them) and draw it again if that changed anything. Changes made meanwhile don't
 // wait for this: they are saved at once, and it starts over when they are in.
 async function savesRedraw() {
+  if (SAVES.redrawing && SAVES.wake) SAVES.wake();
   if (SAVES.redrawing || savesWaiting()) return;
   SAVES.redrawing = true;
   savesClock();
@@ -134,7 +135,21 @@ async function savesRedraw() {
     } else {
       await new Promise((r) => setTimeout(r, 400));  // more changes often follow
       if (savesWaiting() || SAVES.after.size) continue;
-      if (await matchFaces()) await draw(drawn.values());
+      // a change made while they are checked is drawn as soon as it is saved, not after the check
+      let found = null;
+      const check = matchFaces().then((r) => { found = { r }; if (SAVES.wake) SAVES.wake(); });
+      while (!found) {
+        await new Promise((r) => { SAVES.wake = r; });
+        SAVES.wake = null;
+        if (found || savesWaiting() || !SAVES.after.size) continue;
+        const now = [...SAVES.after];
+        SAVES.after.clear();
+        now.forEach(([k, r]) => drawn.set(k, r));
+        await draw(now.map(([, r]) => r));
+        if (!found) savesNow('Checking the other faces');
+      }
+      await check;
+      if (found.r) await draw(drawn.values());
     }
   }
   SAVES.redrawing = false;
@@ -219,6 +234,14 @@ async function busy(btn, label, fn) {
   const old = btn ? btn.textContent : '';
   if (btn) { btn.disabled = true; btn.classList.add('busy'); if (label) btn.textContent = label; }
   try { return await fn(); } finally { if (btn) { btn.disabled = false; btn.classList.remove('busy'); btn.textContent = old; } }
+}
+
+// a small button that saves something: a spinner stands in its place until `fn` is done
+async function spinning(btn, fn) {
+  const spin = h('span', { class: 'spin', role: 'status', 'aria-label': 'Saving' });
+  spin.style.width = `${Math.max(16, btn.offsetWidth)}px`;
+  btn.replaceWith(spin);
+  try { return await fn(); } finally { if (spin.isConnected) spin.replaceWith(btn); }
 }
 
 // for small edits shown on screen at once: no loading bar, an error toast (and false) if it didn't save
