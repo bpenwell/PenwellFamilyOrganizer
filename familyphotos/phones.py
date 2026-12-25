@@ -40,7 +40,7 @@ import threading
 import time
 import uuid
 from datetime import datetime
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, unquote, urlparse
 
 from PIL import Image
@@ -1396,7 +1396,7 @@ def device_from_agent(ua: str) -> str:
     return "Phone"
 
 
-class _PhoneServer(ThreadingHTTPServer):
+class _PhoneServer(platforms.WebServer):
     daemon_threads = True
     # On Windows "reuse" lets two servers share one port, and the phone could reach the wrong one (another copy of
     # the app, or a receiver still closing). Without it a taken port is refused and the next one is tried.

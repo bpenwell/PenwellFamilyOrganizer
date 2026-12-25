@@ -14,7 +14,7 @@ import threading
 import time
 import traceback
 from datetime import datetime
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, documents, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
@@ -3963,7 +3963,7 @@ def _ffmpeg_name() -> str | None:
     return _FFMPEG[0]
 
 
-SERVER: ThreadingHTTPServer | None = None
+SERVER: platforms.WebServer | None = None
 ON_SHUTDOWN: list = []  # e.g. close the desktop window
 
 
@@ -4050,9 +4050,9 @@ def close_app() -> None:
         SERVER.shutdown()
 
 
-def make_server(port: int = 0) -> ThreadingHTTPServer:
+def make_server(port: int = 0) -> platforms.WebServer:
     global SERVER
-    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    srv = platforms.WebServer(("127.0.0.1", port), Handler)
     srv.daemon_threads = True
     SERVER = srv
     # threads take turns every 1 ms instead of 5: a photo needs a few dozen turns while long sums go on in the background
