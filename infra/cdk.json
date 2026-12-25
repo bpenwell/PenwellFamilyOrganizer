@@ -4,7 +4,7 @@
     "ssmPrefix": "/handdowndrive",
     "mailFrom": "",
     "mailDomain": "",
-    "supportEmail": "benpenwell@gmail.com",
+    "supportEmail": "ben@handdowndrive.com",
     "mailbox": ["ben", "hello"],
     "forwardTo": "benpenwell@gmail.com",
     "numbersEmail": "benpenwell@gmail.com",
