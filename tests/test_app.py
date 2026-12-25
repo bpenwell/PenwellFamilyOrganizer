@@ -22,7 +22,7 @@ def env(tmp_path, monkeypatch):
 
 
 def scan(lib):
-    job = ScanJob(Library(lib.drive_root, lib.lib_dir)).start()
+    job = ScanJob(Library(lib.drive_root, lib.lib_dir), include_documents=True).start()
     job._thread.join(120)
     if job._thread.is_alive():
         job.cancel()
