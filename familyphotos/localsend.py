@@ -115,7 +115,7 @@ class LocalSend:
         with self.lock:
             a = self.ask
             return {"port": self.port, "nearby": time.time() - self.seen < 15,
-                    "ask": {k: a[k] for k in ("id", "who", "device", "total", "new", "removed")} if a and a["answer"] is None else None}
+                    "ask": {**{k: a[k] for k in ("id", "who", "device", "total", "new", "removed")}, "other": a.get("other", 0)} if a and a["answer"] is None else None}
 
     def answer(self, ask_id: str, yes: bool) -> bool:
         with self.lock:
@@ -184,6 +184,7 @@ class LocalSend:
             raise
         want = [f for f, s in zip(listed, seen) if s["ok"] and not s["have"]]
         with self.lock:
+            ask["other"] = sum(not x["ok"] for x in seen)  # not a photo or video: it stays on the phone, and nobody says it's here
             ask["new"], ask["removed"] = len(want), sum(1 for x in seen if x["ok"] and x["have"] and x["removed"])
             if ip in self.allowed and ask["answer"] is None:
                 ask["answer"] = True

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import codecs
 import os
+import re
 import subprocess
 import sys
 
@@ -29,7 +30,17 @@ ORDERS = {
     "name": "p.filename COLLATE NOCASE, p.id",
 }
 MAX_FOLDERS = 200
+# text files that came with a program, not from somebody
+_NOT_OURS = re.compile(r"(?:read ?me|license|licence|eula|change ?log|notices?|third[ -]party[ -]notices|requirements|thumbs|release ?notes)\b", re.I)
 SNIFF_BYTES = 1 << 20
+
+
+def worth_bringing(name: str, beside_program: bool = False) -> bool:
+    """A document somebody would miss, for an import from another drive: not what a program put there, or Word's lock files."""
+    stem, ext = os.path.splitext(name)
+    if ext.lower() not in metadata.DOC_EXTS or ext.lower() == ".md" or name.startswith(("~$", ".")):
+        return False
+    return not _NOT_OURS.match(stem.replace("_", " ")) and not (beside_program and ext.lower() in (".txt", ".rtf"))
 
 
 def _one(params: dict, key: str) -> str:

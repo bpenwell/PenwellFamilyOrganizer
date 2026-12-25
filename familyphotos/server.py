@@ -1184,7 +1184,10 @@ def _phone_scan(folders: list[str], lib_dir: str | None = None):
             return None
         if STATE.faces and STATE.faces.active:
             STATE.faces.ctl.halt()
-        STATE.scan = ScanJob(Library(lib.drive_root, lib.lib_dir), folders)
+        from . import phones
+
+        docs = any(safety.under(f, [phones.DOC_DEST]) for f in folders)  # they were asked for in the import itself
+        STATE.scan = ScanJob(Library(lib.drive_root, lib.lib_dir), folders, include_documents=docs)
         STATE.scan.skip = labels.left_out(lib)
         STATE.scan.before_events = filing.fix_dates
         STATE.scan.start()  # duplicates and faces are looked for once the photos are sorted (_settle)
@@ -1329,6 +1332,7 @@ def _finish_imports(lib: Library) -> None:
                 if len(there) < len(paths) and not drive_gone(mine):
                     filing.done(mine, sorted(set(paths) - set(there)))
                 new = [p for p in there if not filing.in_library(mine, p)]
+                docs = phones.unlisted_documents(mine)
                 if there and not new:
                     _sort_waiting(mine, there, phones.Settling())
             except Exception as e:  # noqa: BLE001 - tried again the next time it opens
@@ -1336,8 +1340,8 @@ def _finish_imports(lib: Library) -> None:
                 return
             finally:
                 mine.close()
-            if new:
-                _settle(lib.lib_dir, filing.folders_of(new), phones.Settling())
+            if new or docs:
+                _settle(lib.lib_dir, filing.folders_of(new) + docs, phones.Settling())
 
     threading.Thread(target=go, daemon=True).start()
 
@@ -1521,7 +1525,7 @@ def phones_post(path: str, body: dict) -> dict:
                 dest = phones.DRIVE_DEST if drive else phones.clean_dest(lib, body.get("dest"))
                 label = lst.source.name if drive else str(body.get("name") or "").strip() or phones.phone_names(lib).get(lst.source.device_key) or lst.source.name
                 label = phones.device_folder(label)
-                items = [i for i in lst.items if i.status == "new"]
+                items = [i for i in lst.items if i.status == "new"] + (lst.docs if body.get("documents") is True else [])
                 if not items:
                     raise ApiError(409, "Everything on it is in your library already.")
                 if not drive:
