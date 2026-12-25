@@ -357,6 +357,19 @@ def repair_library(body: dict) -> dict:
         raise ApiError(409, str(e))
 
 
+def folder_list() -> dict:
+    """Original folders › the list that opens without the app: write it on the drive."""
+    from . import folderlist, reorganize
+
+    lib = STATE.require_lib()
+    if reorganize.can_apply(lib):
+        raise ApiError(409, "Your library is kept on this computer, so nothing is written on the drive.")
+    try:
+        return folderlist.make(lib)
+    except OSError as e:
+        raise ApiError(409, "Couldn't write the list. " + diag.plain(e))
+
+
 def open_drive_folder() -> dict:
     """Show the open drive in this computer's own file window, to copy photos in."""
     lib = STATE.require_lib()
@@ -1019,6 +1032,8 @@ def reorganize_post(path: str, body: dict) -> dict:
 
     lib = STATE.require_lib()
     try:
+        if path == "/api/reorganize/never":
+            return {"never_move": reorganize.set_never(lib, body.get("keep"), body.get("loose"))}
         if path == "/api/reorganize/preview":
             p = reorganize.plan(lib, body.get("options") or {}, write=reorganize.can_apply(lib) is None)
             if not p["moves"] and p["options"]["scope"] == "all" and reorganize.can_apply(lib) is None:
@@ -1861,6 +1876,9 @@ class AfterPhotos:
             _Compare.ask(lib, 0)  # kept for Manage and the Duplicates page
             if not self._wait(lambda: lib.db_path in _Compare.running):
                 return
+            from . import folderlist
+
+            folderlist.refresh(lib)
             rx = STATE.wifi
             if rx is not None and rx.lib.lib_dir == self.lib_dir:
                 importclock.later(rx.timed, checking=time.monotonic() - t)
@@ -2555,7 +2573,9 @@ class Handler(BaseHTTPRequestHandler):
             out = oldfolders.page(lib, t, params.get("path", [""])[0], max(0, int(params.get("start", ["0"])[0] or 0)))
             if out is None:
                 raise ApiError(404, "There's no folder with that name.")
-            return self._json(out)
+            from . import folderlist
+
+            return self._json({**out, "list": folderlist.status(lib)})
         if path == "/api/same-folders":  # Manage › Folders you have twice (samefolders.py)
             from . import samefolders
 
@@ -2923,6 +2943,8 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("on", True) is False:
                 OTHER_CHANGES[0] += 1
             return self._json(dupes.keep_all(lib, keys, body.get("on", True) is not False))
+        if path == "/api/original-folders/list":
+            return self._json(folder_list())
         if path.startswith("/api/reorganize/"):
             return self._json(reorganize_post(path, body))
         if path.startswith("/api/clone/"):
