@@ -37,8 +37,8 @@ const LOAD_WORDS = [[/^\/api\/photos/, 'Loading photos'], [/^\/api\/facets/, 'Lo
   [/^\/api\/photo\//, 'Loading photo details'], [/^\/api\/manage/, 'Counting what there is to tidy'],
   [/^\/api\/videos/, 'Loading videos'], [/^\/api\/archive/, 'Opening the Archive'], [/^\/api\/places/, 'Loading places'], [/^\/api\/(growing|lucky|onthisday)/, 'Picking photos'],
   [/^\/api\/(folders|labels|reorganize)/, 'Reading the folders'], [/^\/api\/clone/, 'Measuring your library'], [/^\/api\/drives/, 'Looking for drives'], [/^\/api\/date/, 'Looking up dates'],
-  [/^\/api\/transcript/, 'Loading what was said'], [/^\/api\/(licence|ai)/, 'Checking your settings'], [/^\/api\/(diagnostics|notices|changelog|plans)/, 'Opening the list']];
-const QUIET = /^\/api\/(jobs|delete|sharpen|scan|status|transcribe|update|vault\/job|reorganize\/job|phones|phones\/preview|phones\/job|phones\/shown|phones\/wifi)(\?|$)/; // polling: never flashes the strip
+  [/^\/api\/transcript/, 'Loading what was said'], [/^\/api\/(licence|ai)/, 'Checking your settings'], [/^\/api\/(diagnostics|notices|changelog|plans)/, 'Opening the list'], [/^\/api\/second-copy/, 'Looking at your second copy']];
+const QUIET = /^\/api\/(jobs|delete|sharpen|scan|status|transcribe|update|vault\/job|reorganize\/job|phones|phones\/preview|phones\/job|phones\/shown|phones\/wifi|second-copy)(\?|$)/; // polling: never flashes the strip
 const WORK = { pending: new Map(), seq: 0, job: null, timer: null };
 function loadWords(path, body) {
   if (path === '/api/open') return 'Opening your photos';
@@ -185,6 +185,7 @@ async function matchFaces() {
 }
 // changes still waiting their turn, or not saved, would be lost if the window closed now: the browser asks first
 window.addEventListener('beforeunload', (e) => { if (savesWaiting() || SAVES.failed.length) e.preventDefault(); });
+const lower1 = (s) => s.charAt(0).toLowerCase() + s.slice(1);
 function renderWorkbar() {
   let bar = document.getElementById('workbar');
   if (!bar) {
@@ -201,7 +202,7 @@ function renderWorkbar() {
   if (j) {
     const pct = j.total ? Math.min(100, Math.round((j.done / j.total) * 100)) : null;
     // an import from a phone says where it is in words too; at 100% it's still adding them to the library
-    parts.push(j.state === 'paused' ? `Paused: ${j.label}` : [j.phone ? j.label : `Working: ${j.label}`, j.note, pct != null && !(j.phone && pct >= 100) ? `${pct}%` : '', j.count > 1 ? `${j.count} tasks` : '', fmtEta(j.eta_seconds)].filter(Boolean).join(' · '));
+    parts.push(j.state === 'paused' ? `Paused: ${j.label}` : j.state === 'waiting' ? `${j.label}: ${lower1(jobState(j))}` : [j.phone ? j.label : `Working: ${j.label}`, j.note, pct != null && !(j.phone && pct >= 100) ? `${pct}%` : '', j.count > 1 ? `${j.count} tasks` : '', fmtEta(j.eta_seconds)].filter(Boolean).join(' · '));
   }
   if (loading.length) parts.unshift(`${loading[loading.length - 1]}…`);
   if (saving) parts.unshift(saves > 1 ? (left ? `${SAVES.done + 1}/${saves} · ${SAVES.now}` : `${failed.length ? '' : `All ${saves} saved · `}${SAVES.now}`) : SAVES.now);
@@ -913,7 +914,9 @@ function fmtHours(sec) {
   const m = Math.round(sec / 60);
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
 }
-const JOB_STATE = { paused: 'Paused', waiting: 'Waiting until the app has looked for new photos', stopping: 'Stopping…', stopped: 'Stopped', done: 'Done', failed: 'Stopped with a problem' };
+const JOB_STATE = { paused: 'Paused', waiting: 'Waiting for another task to finish', stopping: 'Stopping…', stopped: 'Stopped', done: 'Done', failed: 'Stopped with a problem' };
+// how a task stands, in words; one that waits says for which other task
+const jobState = (j) => (j.state === 'waiting' && j.waiting_for && j.waiting_for !== 'another task' ? `Waiting for another task to finish: ${j.waiting_for}` : JOB_STATE[j.state]);
 function jobCounts(j) {
   if (!j.total) return '';
   if (j.unit === 'seconds') return `${fmtHours(j.done)} of ${fmtHours(j.total)} of video`;
@@ -937,7 +940,7 @@ function jobRow(j, after) {
   const act = (what) => async (e) => { await busy(e.currentTarget, '…', () => guard(() => api(`/api/jobs/${j.key}/${what}`, {}))); after && after(); };
   return h('div', { class: 'job' + (j.state === 'paused' ? ' paused' : '') },
     h('div', { class: 'job-top' }, h('b', {}, j.label, JOB_TIPS[j.key] ? ' ' : null, JOB_TIPS[j.key] ? infoTip(JOB_TIPS[j.key]) : null),
-      h('span', { class: 'small muted' }, [JOB_STATE[j.state], jobCounts(j), j.state === 'working' ? fmtEta(j.eta_seconds) : ''].filter(Boolean).join(' · '))),
+      h('span', { class: 'small muted' }, [jobState(j), jobCounts(j), j.state === 'working' ? fmtEta(j.eta_seconds) : ''].filter(Boolean).join(' · '))),
     j.total ? h('div', { class: 'bar' }, h('i', { style: { width: pct + '%' } })) : null,
     j.memory_note && live ? h('div', { class: 'small warn memory-note' }, j.memory_note) : null,
     j.note && live ? h('div', { class: 'small' }, j.note) : null,
@@ -1124,12 +1127,13 @@ async function watchJobs() {
   const live = st.jobs.filter((j) => ['working', 'paused', 'waiting', 'stopping'].includes(j.state) && (j.total || j.note));
   if (live.length) {
     const paused = live.every((j) => j.state === 'paused');
-    // an import from a phone comes first: someone is holding that phone
-    const main = live.find((j) => PHONE_JOBS.includes(j.key)) || live.find((j) => j.key === 'compare' && j.state === 'working') || live.find((j) => j.state === 'working') || live[0];
+    // an import from a phone comes first: someone is holding that phone. Then a check of a second copy, which somebody started by hand
+    const main = live.find((j) => PHONE_JOBS.includes(j.key)) || live.find((j) => j.key === 'secondcheck' && j.state === 'working') || live.find((j) => j.key === 'compare' && j.state === 'working') || live.find((j) => j.state === 'working') || live[0];
     WORK.job = { key: main.key, label: main.label, done: main.done, total: main.total, eta_seconds: main.state === 'working' ? main.eta_seconds : null, state: paused || (PHONE_JOBS.includes(main.key) && main.state === 'paused') ? 'paused' : main.state, count: live.length,
-      phone: PHONE_JOBS.includes(main.key), note: main.note };
+      phone: PHONE_JOBS.includes(main.key), note: main.note, waiting_for: main.waiting_for };
   } else WORK.job = null;
   if (typeof window.phonesWatch === 'function') window.phonesWatch(live);
+  if (typeof window.secondCheckWatch === 'function') window.secondCheckWatch(st.jobs);
   renderWorkbar();
   jobsTimer = setTimeout(watchJobs, live.length ? 1500 : 5000);
 }

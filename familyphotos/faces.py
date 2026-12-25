@@ -995,6 +995,11 @@ def _set_wanted(db_path: str, value: str) -> None:
         pass
 
 
+# after the last photo there is still a while to go, with hardly any processor use on a computer with many cores: said in words
+MATCHING = "Almost done: looking for people you named"
+GROUPING = "Almost done: putting faces that look alike together"
+
+
 class _FaceCtl(jobs.Job):
     def __init__(self, db_path: str, stop):
         super().__init__("faces", "Finding faces", stop=stop, unit="photos")
@@ -1088,8 +1093,10 @@ class FaceJob:
             if self.refresh_only:  # names and groups again, without opening a single photo
                 groups_before = _group_count(c)
                 self.state = "matching"
+                self.ctl.note = MATCHING
                 m = match_all(lib)
                 self.state = "grouping"
+                self.ctl.note = GROUPING
                 g = cluster_all(lib, self._cancel)
                 lib.meta_set(EDITS_KEY, 0)
                 self.result = {"new_auto": m["new_auto"], "new_suggested": m["new_suggested"], "dropped": m["dropped"],
@@ -1100,6 +1107,7 @@ class FaceJob:
             if self.engine_factory is Engine and not all(find_model(k) for k in MODELS):
                 self.state = "downloading"
                 self.message = "Downloading the face finder (about 39 MB, once)…"
+                self.ctl.note = "Downloading the face finder (about 39 MB, once)"
 
                 def prog(name, got, total):
                     self.current = f"{got // 1_000_000} of {max(total, 1) // 1_000_000} MB"
@@ -1107,7 +1115,7 @@ class FaceJob:
                 download_models(progress=prog)
             mark_background(lib)
             self.state = "finding"
-            self.message = ""
+            self.message = self.ctl.note = ""
             if self.redo_all:
                 c.execute("DELETE FROM face_scans")
                 c.commit()
@@ -1172,8 +1180,10 @@ class FaceJob:
                 return
             self.current = ""
             self.state = "matching"
+            self.ctl.note = MATCHING
             m = match_all(lib)
             self.state = "grouping"
+            self.ctl.note = GROUPING
             g = cluster_all(lib, self._cancel)
             lib.meta_set(EDITS_KEY, 0)
             self.message = (f"Checked {diag.n_of(self.done, 'photo')} and found {diag.n_of(self.faces, 'new face')}. "
