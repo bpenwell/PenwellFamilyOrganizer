@@ -140,6 +140,34 @@ def pick_folders(lib: Library, take: list[str], skip: list[str]) -> None:
     lib.meta_set("scan_folders", json.dumps({"take": take, "skip": skip}))
 
 
+def unfinished(lib: Library) -> dict | None:
+    """What a scan that was cut short (the app closed or updated, the drive unplugged) still had to look through:
+    {"folders", "documents", "stopped": somebody pressed Stop}. None: nothing."""
+    import json
+
+    try:
+        u = json.loads(lib.meta_get("scan_unfinished") or "null")
+        if isinstance(u, dict):
+            return {"folders": [str(f) for f in u["folders"]] or [""], "documents": bool(u.get("documents", True)), "stopped": bool(u.get("stopped"))}
+    except (ValueError, TypeError, KeyError):
+        pass
+    if lib.meta_get("last_scan"):
+        return None
+    # versions up to 2.38 didn't write it down: there are photos, and no scan ever got to its end
+    c = lib.conn()
+    if not c.execute("SELECT 1 FROM photos WHERE kind!='document' LIMIT 1").fetchone():
+        return None
+    if c.execute("SELECT 1 FROM sqlite_master WHERE name='phone_imports'").fetchone() and c.execute("SELECT 1 FROM phone_imports LIMIT 1").fetchone():
+        return None  # they came with an import, which finishes by itself (`filing`)
+    return {"folders": picked_folders(lib)["take"] or [""], "documents": True, "stopped": False}
+
+
+def _set_unfinished(lib: Library, what: dict | None) -> None:
+    import json
+
+    lib.meta_set("scan_unfinished", json.dumps(what) if what else "")
+
+
 class ScanJob:
     """Runs one scan in a background thread and reports progress."""
 
@@ -171,6 +199,8 @@ class ScanJob:
         self._thread = threading.Thread(target=self._work, daemon=True)
         self.live_paths: set[str] = set()  # photos with an iPhone Live clip beside them (livephotos.py)
         self.clip_paths: set[str] = set()  # those clips: part of their photo, not videos of their own
+        self.carry_on = False  # cut short, it goes on the next time the drive opens (an import has its own queue for that)
+        self.by_hand = False  # somebody pressed Stop: it doesn't go on by itself
         self.before_events = None  # called with the library once everything is read (dates an import knows better)
         self.after = None  # called with the library when a scan finishes well (the app checks new photos for faces)
 
@@ -268,10 +298,17 @@ class ScanJob:
     def _run(self) -> None:
         lib = self.lib
         c = lib.conn()
+        rest = None  # what an earlier scan of other folders still had to do
         try:
             from . import labels
 
             self.state = "finding"
+            if self.carry_on:
+                rest = unfinished(lib)
+                if rest and ("" in self.folders or set(rest["folders"]) <= set(self.folders)):
+                    rest = None
+                _set_unfinished(lib, {"folders": sorted({*self.folders, *(rest["folders"] if rest else [])}),
+                                      "documents": self.include_documents, "stopped": False})
             left_n = 0
             if self.only is None:
                 left_n = labels.clear_out(lib)  # first, so stopping this scan can't leave them listed
@@ -366,6 +403,8 @@ class ScanJob:
                 self.before_events(lib)
             build_events(lib)
             lib.meta_set("last_scan", now())
+            if self.carry_on:
+                _set_unfinished(lib, rest)
             from .inventory import auto_import
 
             inv = auto_import(lib)
@@ -389,6 +428,11 @@ class ScanJob:
             self.message = f"The app stopped looking for photos. {diag.plain(e)}"
             self.state = "error"
         finally:
+            if self.carry_on and self.by_hand and self.state == "cancelled":
+                try:
+                    _set_unfinished(lib, {**(unfinished(lib) or {"folders": self.folders, "documents": self.include_documents}), "stopped": True})
+                except sqlite3.Error:
+                    pass
             self.current = ""
             self.finished = time.time()
             self.ctl.finish({"done": "done", "cancelled": "stopped"}.get(self.state, "failed"))

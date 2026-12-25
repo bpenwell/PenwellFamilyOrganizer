@@ -24,7 +24,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * `familyphotos/` Python package (stdlib HTTP server + Pillow). No web framework, no JS build step.
   * `drives.py` drive listing (Windows via ctypes; `FAMILYPHOTOS_ROOTS` for tests)
   * `catalog.py` library folder, SQLite schema, tag helpers
-  * `scanner.py` read-only scan, thumbnails, event grouping; `picked_folders` (meta `scan_folders`: folders to take and to skip) is kept to by later scans; `move_to_event` moves photos the family picked to another or a new event (confirmed, never renamed by the AI)
+  * `scanner.py` read-only scan, thumbnails, event grouping; a scan cut short is kept in meta `scan_unfinished` and goes on when the drive opens (`server.carry_on_looking`),
+    unless somebody pressed Stop; the list of years says how far it is (`_still_reading`); `picked_folders` (meta `scan_folders`: folders to take and to skip) is kept to by later scans; `move_to_event` moves photos the family picked to another or a new event (confirmed, never renamed by the AI)
   * `metadata.py` EXIF / XMP / MP4 dates, GPS, existing keywords
   * `search.py` plain-English query → chips → SQL; "quoted words" are an exact phrase (`catalog.has_phrase`, whole words)
   * `tagkinds.py` the kinds of tag (`KINDS`): Events is what was going on, Activities what people are doing. Occasions became Events: `kind()` renames it on every way in

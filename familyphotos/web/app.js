@@ -511,6 +511,7 @@ function opened(d, r) {
   S.lib = r.library; S.drive = r.drive;
   resetFilters();
   showLibrary();
+  if (r.carrying_on) toast('Not all your photos were read last time. The app is reading the rest now.');
 }
 
 // The file with the names, tags and stories is damaged (snapshots.py): use a spare copy of it, or scan again
@@ -1380,6 +1381,7 @@ async function loadFacets(attempt = 0) {
   const note = countsNote(S.q, activeFilters(), 'photos', () => { S.q = ''; resetFilterOnly(); S.mode = 'gallery'; S.selected.clear(); renderView(); });
   if (note) add(side, note);
   const toggle = (k, val) => { S.f[k] = String(S.f[k]) === String(val) ? null : val; refreshPhotos(); };
+  readingNote(side, f.reading, seq);
   section('Years', f.years.map((y) => facet(y.y + (y.unsure === y.n ? ' ~' : ''), y.n, () => String(S.f.year) === String(y.y), () => toggle('year', y.y),
     y.unsure ? `${y.unsure} of these have approximate dates` : null)), 'years', 12);
   const kinds = Object.fromEntries(f.kinds.map((k) => [k.kind, k.n]));
@@ -1413,6 +1415,22 @@ async function loadFacets(attempt = 0) {
     flag('gps', 'Has a map location'),
     flag('dupes', 'Possible duplicates', 'Photos that look the same'),
     flag('blurry', 'Blurry', 'Photos that look out of focus or shaken. See Manage › Blurry photos to sort them out.')], 'check');
+}
+
+// Over the years: the app hasn't read every photo yet, so the counts below aren't complete. Looks again by itself while it reads.
+let wasReading = false;
+function readingNote(side, r, seq) {
+  const going = !!r && r.state !== 'stopped';
+  if (wasReading && !going && !S.items.length) loadPhotos(true);  // nothing was here yet: show what came in
+  wasReading = going;
+  if (!r) return;
+  const again = () => { if (seq === facetSeq && side.isConnected) loadFacets(); };
+  if (going) setTimeout(again, 15000);
+  add(side, h('div', { class: 'counts-note small', id: 'reading-note' },
+    going ? [r.paused ? 'Reading your photos is paused: ' : 'Still reading your photos: ', r.state === 'reading' ? `${r.done.toLocaleString()} of ${r.found.toLocaleString()}.` : `${r.found.toLocaleString()} found so far.`,
+      ' The years below aren\'t complete yet.']
+      : ['The app hasn\'t read all your photos yet, so some years are missing. ',
+        h('button', { class: 'link', onclick: (e) => busy(e.currentTarget, 'Starting…', async () => { if (await guard(() => api('/api/scan/carry-on', {}))) loadFacets(); }) }, 'Read the rest')]));
 }
 
 // Videos among a search's results, or left out while browsing: say how many, with a way to see them in the Videos tab

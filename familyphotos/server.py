@@ -19,7 +19,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, diag, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
                metadata, paths, people, portable, posters, safety, secondcheck, search, sharpen, snapshots, tagkinds, thumbcache, transcribe, updater, vault, videos)
 from .catalog import Library, now
-from .scanner import ScanJob, pick_folders, picked_folders
+from .scanner import ScanJob, pick_folders, picked_folders, unfinished
 
 
 class AppState:
@@ -185,6 +185,24 @@ def look_for_first_photos(lib: Library) -> bool:
         limit.cancel()
 
 
+def carry_on_looking(lib: Library, asked: bool = False) -> bool:
+    """A scan was cut short (the app was closed, the drive unplugged): go on where it was, so the photos it didn't get to aren't
+    missing without anybody knowing. One that somebody stopped waits until it's `asked` for."""
+    left = unfinished(lib)
+    if not left or (left["stopped"] and not asked) or STATE.scanning():
+        return False
+    start_scan({"folders": left["folders"], "include_documents": left["documents"]})
+    return True
+
+
+def _still_reading(lib: Library) -> dict | None:
+    """For the list of years: not every photo is in the library yet, so it can't be complete."""
+    scan = STATE.scan
+    if STATE.scanning() and scan.lib.lib_dir == lib.lib_dir:
+        return {"state": scan.state, "done": scan.done, "found": scan.found, "paused": scan.ctl.paused}
+    return {"state": "stopped"} if unfinished(lib) else None
+
+
 def open_library(volume_id: str, anyway: bool = False) -> dict:
     """Open a drive's library. `anyway`: a part of its file is damaged, but it opens (snapshots.SUSPECT)."""
     d = drives.get_drive(volume_id)
@@ -270,7 +288,9 @@ def _open_library(d: dict) -> dict:
         if look_for_first_photos(STATE.lib):
             start_scan({})
             out["scanning"] = True
-    except (ApiError, OSError):
+        elif carry_on_looking(STATE.lib):
+            out["carrying_on"] = True
+    except (ApiError, OSError, sqlite3.Error):
         pass
     try:  # before anything older is moved by itself: does an earlier "go on without a copy" still hold?
         copycheck.notice_if_said(STATE.lib)
@@ -414,6 +434,7 @@ def start_scan(body: dict) -> dict:
                              include_documents=bool(body.get("include_documents", True)))
         STATE.scan.skip = labels.left_out(lib)
         STATE.scan.repicked = picked != before
+        STATE.scan.carry_on = True
         STATE.scan.after = _after_photos
         STATE.scan.start()
     s = paths.settings()
@@ -590,6 +611,7 @@ def _scan_family(lib: Library, folders: list[str]) -> None:
         STATE.faces.ctl.halt()
     STATE.scan = ScanJob(Library(lib.drive_root, lib.lib_dir), folders)
     STATE.scan.skip = labels.left_out(lib)
+    STATE.scan.carry_on = True
     STATE.scan.after = _after_photos
     STATE.scan.start()
 
@@ -2470,7 +2492,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(_cached(lib, "photos", self.path, lambda: search.find_photos(lib, params)))
         if path == "/api/facets":
             lib = STATE.require_lib()
-            return self._json(_cached(lib, "facets", self.path, lambda: search.facets(lib, params)))
+            return self._json({**_cached(lib, "facets", self.path, lambda: search.facets(lib, params)), "reading": _still_reading(lib)})
         if path == "/api/parse":
             return self._json({"chips": search.parse_query(STATE.require_lib(), params.get("q", [""])[0])})
         if path == "/api/suggest":  # search-box autocomplete
@@ -2610,6 +2632,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"limit": jobs.set_cpu_limit(int(body.get("limit", jobs.DEFAULT_LIMIT)))})
         m = re.match(r"^/api/jobs/([a-z_]+)/(pause|resume|stop)$", path)
         if m:
+            if m.groups() == ("scan", "stop") and STATE.scan:
+                STATE.scan.by_hand = True
             try:
                 return self._json(jobs.action(m.group(1), m.group(2)))
             except KeyError:
@@ -2848,8 +2872,11 @@ class Handler(BaseHTTPRequestHandler):
                     raise ApiError(409, busy)
                 STATE.comparing = samefolders.Compare(lib, a, b).start()
             return self._json(STATE.comparing.status())
+        if path == "/api/scan/carry-on":
+            return self._json({"started": carry_on_looking(STATE.require_lib(), asked=True)})
         if path == "/api/scan/cancel":
             if STATE.scan:
+                STATE.scan.by_hand = True
                 STATE.scan.cancel()
             return self._json({"ok": True})
         if path == "/api/settings":
