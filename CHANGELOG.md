@@ -2,6 +2,12 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.51.1 — 2026-12-25
+
+Fixed: opening Activity or a photo made the graphics card work harder than it needed to.
+
+- Windows open at once instead of growing into place.
+
 ## 2.51.0 — 2026-12-25
 
 You can now put Hand-Down Drive on your desktop, so you don't have to look for the app.
