@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, diag, documents, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
-               metadata, paths, people, pets, playable, portable, posters, safety, secondcheck, search, sharpen, snapshots, tagkinds, thumbcache, transcribe, updater, vault, videos)
+               metadata, onecopy, paths, people, pets, playable, portable, posters, safety, secondcheck, search, sharpen, snapshots, tagkinds, thumbcache, transcribe, updater, vault, videos)
 from . import foldertree
 from .catalog import Library, now
 from .scanner import ScanJob, pick_folders, picked_folders, unfinished, wants_documents
@@ -28,6 +28,7 @@ class AppState:
     def __init__(self):
         self.lock = threading.RLock()
         self.lib: Library | None = None
+        self.claimed: str | None = None  # the open library's name in onecopy.py
         self.drive: dict | None = None
         self.scan: ScanJob | None = None
         self.faces: faces.FaceJob | None = None
@@ -236,10 +237,19 @@ def open_library(volume_id: str, anyway: bool = False) -> dict:
             probe.close()
 
 
+LET_GO_WAIT = 8  # seconds: a copy that was just closed still finishes the photo it was at
+
+
 def _open_library(d: dict) -> dict:
     with STATE.lock:
         if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
             raise ApiError(409, "The app is looking for new photos. Wait until it's done, or stop it first.")
+        name = onecopy.library_name(d["library"])
+        if not onecopy.claim(name, wait=LET_GO_WAIT):
+            raise ApiError(409, "This drive is already open in another copy of Hand-Down Drive on this computer. Use that one, or "
+                                "close it and press Open again. If you can't find it, restart the computer.")
+        onecopy.let_go(STATE.claimed)
+        STATE.claimed = name
         _stop_imports_for(d["library"])
         if STATE.lib:
             STATE.lib.release()
@@ -342,6 +352,8 @@ def close_library() -> None:
         if STATE.lib:
             STATE.lib.release()
         STATE.lib = STATE.drive = None
+        onecopy.let_go(STATE.claimed)
+        STATE.claimed = None
         vault.SESSION.lock_all()
 
 
@@ -3479,6 +3491,30 @@ _cache_lock = threading.Lock()
 _working_out: dict = {}  # question -> [lock, how many wait]: the same slow question is worked out once, the others wait for it
 
 
+_shm_open: dict[str, tuple] = {}  # path -> (which file, its descriptor)
+
+
+def _wal_index_head(path: str) -> bytes | None:
+    """The first bytes of the shared-memory index: change counter, last frame, salts.
+
+    Outside Windows the file stays open here: closing it would let go of every lock SQLite holds on it in this process, and
+    another program opening the catalog then starts the index over while we read it, which ends the app ("Bus error")."""
+    try:
+        if sys.platform == "win32":
+            with open(path, "rb") as f:
+                return f.read(48)
+        with _cache_lock:
+            st = os.stat(path)
+            which, have = (st.st_dev, st.st_ino), _shm_open.get(path)
+            if have is None or have[0] != which:
+                if have:
+                    os.close(have[1])  # that file is gone: nobody has locks on it any more
+                have = _shm_open[path] = (which, os.open(path, os.O_RDONLY))
+            return os.pread(have[1], 48, 0)
+    except OSError:
+        return None
+
+
 def _catalog_generation(lib: Library) -> tuple:
     """Changes whenever anything writes to the catalog: the WAL file is touched on every commit, and the
     shared-memory index next to it counts transactions (that catches commits a coarse FAT/exFAT
@@ -3491,11 +3527,9 @@ def _catalog_generation(lib: Library) -> tuple:
         except OSError:
             out.append(None)
     if out[1] is not None:  # only a WAL with something in it has news the database file doesn't
-        try:
-            with open(lib.db_path + "-shm", "rb") as f:
-                out.append(f.read(48))  # wal-index header: change counter, last frame, salts
-        except OSError:
-            pass
+        head = _wal_index_head(lib.db_path + "-shm")
+        if head is not None:
+            out.append(head)
     return tuple(out)
 
 
@@ -3918,6 +3952,7 @@ def restart_into(new_exe: str) -> None:
     with STATE.lock:
         if STATE.lib:
             STATE.lib.release()
+    onecopy.let_go_of_everything()
     updater.launch(new_exe, port)
     def stop():
         if srv:

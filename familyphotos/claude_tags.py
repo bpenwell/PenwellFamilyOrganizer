@@ -616,16 +616,20 @@ def refresh(lib: Library, import_first: bool = True) -> dict:
 
 def refresh_all_connected() -> None:
     """At app start: refresh every connected drive that has a library."""
-    from . import drives
+    from . import drives, onecopy
 
     for d in drives.list_drives():
         if not d.get("library"):
+            continue
+        name = onecopy.library_name(d["library"])
+        if not onecopy.claim(name):  # open in another copy of the app: that one does it
             continue
         lib = Library(d["root"], d["library"])
         try:
             refresh(lib)
         finally:
             lib.close()
+            onecopy.let_go(name)
 
 
 # ------------------------------------------------------------------ tidy up tags from older runs

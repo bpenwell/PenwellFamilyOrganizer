@@ -98,7 +98,14 @@ def main(argv=None) -> int:
         log.info("already running: brought the open window forward")
         return 0
 
-    from . import jobs, portable
+    from . import jobs, onecopy, portable
+
+    # the port alone doesn't tell: a copy that is still starting has none yet, and people double-click again meanwhile
+    if not onecopy.claim(onecopy.app_name(), wait=30 if args.restart else 0):
+        if not args.restart and onecopy.first_copy(_already_running):
+            log.info("another copy was already starting: brought its window forward")
+            return 0
+        log.warning("another copy of the app has been running without answering")
 
     if portable.runs_from_removable():
         # the app's code is read from the exe; load it all while the drive the exe is on is still plugged in
@@ -125,6 +132,7 @@ def main(argv=None) -> int:
     if args.restart:
         threading.Thread(target=_end_old_copy, daemon=True).start()
     srv = make_server(port)
+    onecopy.answers_at(port)
     from . import server as _server
 
     if _server.open_home_drive():  # started from a photo drive: open its library straight away
@@ -154,6 +162,7 @@ def main(argv=None) -> int:
         if not no_window:
             srv.shutdown()  # the window was closed: stop serving (returns at once if already stopped)
         srv.server_close()
+        onecopy.let_go(onecopy.app_name())  # opening the app again needn't wait for the last bits of work to end
         log.info("Hand-Down Drive stopped")
     return 0
 
