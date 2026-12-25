@@ -16,7 +16,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, crop, datefix, diag, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
+from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, diag, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
                metadata, paths, people, portable, posters, safety, search, sharpen, snapshots, thumbcache, transcribe, updater, vault, videos)
 from .catalog import Library, now
 from .scanner import ScanJob, pick_folders, picked_folders
@@ -98,6 +98,7 @@ class ApiError(Exception):
 STATE = AppState()
 # shop links from a drive someone was given say so (licensing.shop_link)
 licensing.handed_down = lambda: bool(STATE.lib and STATE.lib.info.get("cloned_from"))
+copycheck.open_drive = lambda: STATE.drive if STATE.lib else None
 licensing.open_library = lambda: STATE.lib  # its drive can carry the product key
 
 
@@ -838,6 +839,11 @@ def manage_summary(lib: Library, wait: float = MANAGE_WAIT, again: bool = False)
     except Exception:
         out["dates"] = None
     try:
+        out["second_copy"] = copycheck.summary(lib) if licensing.unlocked_for(lib) else None
+    except Exception as e:  # noqa: BLE001
+        out["second_copy"] = None
+        diag.record("Looking for a second copy", e)
+    try:
         from . import reorganize
 
         out["organize"] = reorganize.waiting(lib)
@@ -1114,6 +1120,9 @@ def _sort_waiting(lib: Library, paths: list[str], settling, quiet: bool = False)
     from . import reorganize
 
     job = None
+    paths, wait = copycheck.hold(lib, paths)
+    if wait:  # older photos stay where they are until somebody answered about a second copy (Manage says so)
+        filing.done(lib, sorted(set(wait) - filing.would_move(lib, wait)))
     plan = filing.sort_plan(lib, paths, quiet)
     until = time.time() + 600
     while plan and job is None:
@@ -1139,12 +1148,14 @@ def _sort_waiting(lib: Library, paths: list[str], settling, quiet: bool = False)
 _DATED: set[str] = set()  # photos that got another date and wait to follow it
 
 
-def _dates_changed(lib: Library, ids: list[int]) -> int:
+def _dates_changed(lib: Library, ids: list[int]) -> tuple[int, int]:
     """Someone fixed the date of these photos: their files move to that date's folder, a moment later and all together
-    (dates are often fixed one after another). How many will move is a guess: some are in the right place already."""
+    (dates are often fixed one after another). Returns how many will move, and how many wait for an answer about a second copy.
+    Both are a guess: some are in the right place already."""
     paths = filing.follow_dates(lib, ids)
     if not paths:
-        return 0
+        return 0, 0
+    waits = len(copycheck.hold(lib, paths)[1])
     with STATE.lock:
         first = not _DATED
         _DATED.update(paths)
@@ -1168,7 +1179,7 @@ def _dates_changed(lib: Library, ids: list[int]) -> int:
 
     if first:
         threading.Thread(target=go, daemon=True).start()
-    return len(paths)
+    return len(paths) - waits, waits
 
 
 def _finish_imports(lib: Library) -> None:
@@ -1814,8 +1825,8 @@ def edit_tags(body: dict) -> dict:
     if body.get("date_from") or body.get("date"):
         datefix.remember(lib, ids, prev)  # so the fix can be written into the files later, or undone
     c.commit()
-    moving = _dates_changed(lib, ids) if prev else 0
-    return {"changed": n, "split_into": split_into, "moving": moving,
+    moving, waits = _dates_changed(lib, ids) if prev else (0, 0)
+    return {"changed": n, "split_into": split_into, "moving": moving, "waits": waits,
             "match_later": bool(people_removed) and faces.match_due(lib)}
 
 
@@ -2409,8 +2420,23 @@ class Handler(BaseHTTPRequestHandler):
     # -- POST API
     def _post(self, path: str, body: dict):
         path = AI_ALIASES.get(path, path)
+        try:
+            copycheck.ask(STATE.lib, path, body)
+        except copycheck.NoSecondCopy as e:  # the page asks (web/copycheck.js)
+            return self._json({"error": str(e), "second_copy": e.question}, 409)
         if path.startswith("/api/ai/"):
             return self._ai_post(path, body)
+        if path == "/api/second-copy/look":  # the line in a dialog: are these photos on a second copy?
+            lib = STATE.require_lib()
+            return self._json(copycheck.look(lib, body.get("ids") or []) if copycheck.ASK else {"files": 0, "uncovered": 0, "copy": None})
+        if path == "/api/second-copy/ask-again":
+            copycheck.ask_again(STATE.require_lib())
+            return self._json({"ok": True})
+        if path == "/api/second-copy/move":  # photos that waited for an answer go to the folder of their date
+            lib = STATE.require_lib()
+            n = len(filing.pending(lib))
+            _finish_imports(lib)
+            return self._json({"moving": n})
         if path == "/api/open":
             return self._json(open_library(body.get("volume_id", ""), anyway=body.get("anyway") is True))
         if path == "/api/library/repair":

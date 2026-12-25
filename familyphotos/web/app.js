@@ -228,7 +228,12 @@ async function apiQuiet(path, body) {
 
 async function api(path, body, wait, signal) {
   const tok = loadStart(path, body);
-  try { return await apiRaw(path, body, wait, signal); } finally { if (tok) loadEnd(tok); }
+  let e;
+  try { return await apiRaw(path, body, wait, signal); } catch (x) { e = x; } finally { if (tok) loadEnd(tok); }
+  if (!e.secondCopy || body.without_copy) throw e;
+  // no second copy of these files is known: somebody answers first (copycheck.js)
+  if (!await askSecondCopy(e.secondCopy)) throw Object.assign(e, { quiet: true });
+  return api(path, { ...body, without_copy: true }, wait, signal);
 }
 // `wait`: give up after this many milliseconds (e.timedOut), for a change that holds up others behind it
 async function apiRaw(path, body, wait, signal) {
@@ -251,6 +256,7 @@ async function apiRaw(path, body, wait, signal) {
     const e = new Error(data.error || 'Hand-Down Drive didn\'t answer the way it should. Try again.');
     e.errorId = data.error_id || null;
     e.status = r.status;
+    e.secondCopy = data.second_copy || null;
     throw e;
   }
   if (data.match_later && path !== '/api/status') matchFacesSoon();
@@ -314,7 +320,7 @@ function couldntLoad(el, again) {
   put(el, h('div', { class: 'panel couldnt-load' }, h('p', {}, 'This page couldn\'t load.'), h('div', { class: 'row' }, h('button', { onclick: again }, 'Try again'))));
 }
 async function guard(fn) {
-  try { return await fn(); } catch (e) { toast(e.message, e); if (e.status !== 402) console.error(e); }
+  try { return await fn(); } catch (e) { if (e.quiet) return; toast(e.message, e); if (e.status !== 402) console.error(e); }
 }
 
 // Everything needed to find a problem (stack trace, version, jobs, what held the catalog, the log), copied
@@ -2239,7 +2245,7 @@ function addRotate(v, it, media, d) {
   const save = (btn, t) => {
     if (!d.crop_makes_jpg) { saveNow(btn, t); return; }
     modal('Save the turned photo as a JPG?', h('div', {}, h('p', {}, JPG_NOTE),
-      h('p', { class: 'small muted' }, 'The original is kept. You can undo this with "Put the original back" beside the photo.')),
+      h('p', { class: 'small muted' }, 'The original is kept. You can undo this with "Put the original back" beside the photo.'), copyLine([it.id])),
     (close) => [h('button', { onclick: close }, 'Cancel'),
       h('button', { class: 'primary', onclick: async (e) => { await saveNow(e.currentTarget, t); close(); } }, 'Save as a JPG')]);
   };
@@ -2406,6 +2412,7 @@ function confirmCrop(it, d, img, box) {
     h('p', {}, 'This changes the photo on the drive. Copies you hand down from now on have the cropped photo.'),
     d.crop_makes_jpg ? h('p', { class: 'crop-jpg' }, JPG_NOTE) : null,
     h('p', { class: 'small muted' }, 'The original is kept. You can undo this with "Put the original back" beside the photo.'),
+    copyLine([it.id]),
     h('label', { class: 'crop-sure' }, sure, ' The new picture looks right')),
   (close) => [h('button', { onclick: () => { close(); cropDialog(it, d, box); } }, 'Back'),
     go = h('button', { class: 'primary', disabled: true, onclick: async () => {
@@ -3168,7 +3175,8 @@ async function fixDateDialog(ids, after) {
     closeIt();
     if (after) after();
     if (r.moving && ids.length === 1) showMoved(ids[0]);
-    toastAction((ids.length > 1 ? `Date fixed for ${plural(ids.length, 'photo')}.` : 'Date fixed. The photo now sorts with the right ones.') + (r.moving ? ` ${ids.length > 1 ? 'They move' : 'It moves'} to the right folder by ${ids.length > 1 ? 'themselves' : 'itself'}.` : ''), 'Undo', async () => {
+    toastAction((ids.length > 1 ? `Date fixed for ${plural(ids.length, 'photo')}.` : 'Date fixed. The photo now sorts with the right ones.') + (r.moving ? ` ${ids.length > 1 ? 'They move' : 'It moves'} to the right folder by ${ids.length > 1 ? 'themselves' : 'itself'}.` : '')
+      + (r.waits ? ` ${ids.length > 1 ? 'The files stay in their folders' : 'The file stays in its folder'} until you answer a question in Manage.` : ''), 'Undo', async () => {
       const u = await guard(() => api('/api/datefix/forget', { ids }));
       if (u) { toast('Put the old date back.'); if (after) after(); }
     });
@@ -3211,6 +3219,7 @@ function deleteFlow(sets, after, opts = {}) {
     h('p', {}, h('b', {}, 'Archive'), n === 1 ? ' sets it aside. It stays on this drive, and you can put it back any time from Manage › Clean up › Archive.'
       : ' sets them aside. They stay on this drive, and you can put them back any time from Manage › Clean up › Archive.'),
     h('p', {}, h('b', {}, 'Delete for good'), ` removes ${n === 1 ? 'it' : 'them'} from the drive. That can't be undone.`),
+    copyLine(sets.flatMap((s) => s.ids)),
     kept ? h('p', { class: 'small muted' }, 'Either way, their tags, stories and best date go to the photo you keep.') : null),
   (close) => [h('button', { onclick: close }, 'Cancel'),
     h('button', { class: 'danger', onclick: () => { close(); deleteForGood(sets, n, after, opts); } }, 'Delete for good…'),
@@ -3224,7 +3233,8 @@ function deleteForGood(sets, n, after, opts = {}) {
     opts.intro ? h('p', {}, opts.intro) : null,
     h('p', {}, n === 1 ? 'It\'s removed from the drive and won\'t be in the Recycle Bin. This can\'t be undone.' : 'They\'re removed from the drive and won\'t be in the Recycle Bin. This can\'t be undone.'),
     opts.archived ? null : h('p', { class: 'small muted' }, `Not sure? Archive ${n === 1 ? 'it' : 'them'} instead.`),
-    kept ? h('p', { class: 'small muted' }, 'Their tags, stories and best date go to the photo you keep.') : null),
+    kept ? h('p', { class: 'small muted' }, 'Their tags, stories and best date go to the photo you keep.') : null,
+    copyLine(sets.flatMap((s) => s.ids))),
   (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'danger', onclick: async (e) => {
     if (await archiveJob('delete', sets, n, after, e.currentTarget)) close();
   } }, n === 1 ? 'Delete file' : `Delete ${n.toLocaleString()} files`)]);
@@ -3776,7 +3786,8 @@ function dateFixPanel() {
             h('div', { class: 'fd-confirm' }, items.slice(0, 60).map((x) => h('figure', {},
               x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: '', loading: 'lazy' }) : h('span', { class: 'fd-noimg' }),
               h('figcaption', { class: 'small' }, fmtDate(x.taken_at))))),
-            items.length > 60 ? h('p', { class: 'small muted' }, `…and ${(items.length - 60).toLocaleString()} more.`) : null),
+            items.length > 60 ? h('p', { class: 'small muted' }, `…and ${(items.length - 60).toLocaleString()} more.`) : null,
+            copyLine(items.map((x) => x.id))),
           (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
             const x = await busy(e.currentTarget, 'Saving the dates…', () => guard(() => api('/api/datefix/apply', {})));
             if (!x) return;
@@ -3808,7 +3819,7 @@ async function sharpenFlow(ids, after) {
     modal(ids.length === 1 ? 'Make a sharper copy?' : `Make ${ids.length} sharper copies?`, h('div', {},
       h('p', {}, 'AI makes a sharper copy and saves it next to the original. The original doesn\'t change.'),
       h('label', { class: 'check-line' }, keepOnly, ' Then archive the originals, so you only see the sharper copies'),
-      h('p', { class: 'small muted' }, 'Each copy says "Edited with AI" in the corner. It takes up to a minute for each photo.')),
+      h('p', { class: 'small muted' }, 'Each copy says "Edited with AI" in the corner. It takes up to a minute for each photo.'), copyLine(ids)),
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: () => { close(); go(); } }, ids.length === 1 ? 'Make the copy' : 'Make the copies')]);
     return;
   }

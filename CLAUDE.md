@@ -69,6 +69,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     standing in for a deleted copy and `also in` folders of other drives; read-only, cached per catalog change
   * `samefolders.py` Manage › Folders you have twice (`web/samefolders.js`): pairs guessed from the catalog, then `Compare` reads both whole (documents
     too, read-only); only photos and videos that are the same can go, through `deleteFlow`; other files are never taken out
+  * `copycheck.py` "Make a second copy first?" (`web/copycheck.js`): `guard` asks before a sort, date writes, archiving over 20 and every delete for good, unless a copy that was read
+    back whole holds the photos (`copy_checks`, `copy_covers`, written by `clone._wrap_up`); `hold` keeps older photos the app would move by itself waiting. Every POST address is in
+    `GUARDED` or in `tests/copy_question_not_asked.json` with a reason
   * `lineage.py` original path/name/fingerprint of every photo the app changes (`lineage.record` before,
     `lineage.after` after); used by date writes, deletes, scan-found moves, crops, merges
   * `datefix.py` writes fixed dates into files (EXIF + file name) with backups and undo; `parse_typed_date` reads typed dates;
