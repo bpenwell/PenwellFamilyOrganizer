@@ -18,8 +18,9 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, diag, documents, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
                metadata, paths, people, pets, portable, posters, safety, screenshots, secondcheck, search, sharpen, snapshots, tagkinds, thumbcache, transcribe, updater, vault, videos)
+from . import foldertree
 from .catalog import Library, now
-from .scanner import ScanJob, pick_folders, picked_folders
+from .scanner import ScanJob, pick_folders, picked_folders, wants_documents
 
 
 class AppState:
@@ -446,8 +447,9 @@ def start_scan(body: dict) -> dict:
         if STATE.faces and STATE.faces.active:  # one writer at a time; faces pick up again after the scan
             STATE.faces.ctl.halt()  # not Stop: face finding carries on after the scan
         # the scan thread gets its own Library so it has its own database connection
-        STATE.scan = ScanJob(Library(d["root"], lib_dir), folders or None,
-                             include_documents=bool(body.get("include_documents", True)))
+        if "include_documents" in body:
+            lib.meta_set("include_documents", "1" if body["include_documents"] else "")
+        STATE.scan = ScanJob(Library(d["root"], lib_dir), folders or None)
         STATE.scan.skip = labels.left_out(lib)
         STATE.scan.repicked = picked != before
         STATE.scan.after = _after_photos
@@ -537,31 +539,76 @@ def folders_in(volume_id: str, path: str = "") -> list[dict]:
     if not d:
         raise ApiError(404, "Drive not found.")
     path = _inside_drive(path)
-
-    def ok(e):
-        return safety.is_folder(e) and e.name.lower() not in drives_skip() and not e.name.startswith((".", "$"))
-
+    here = os.path.join(d["root"], *path.split("/")) if path else d["root"]
     out = []
     try:
-        for e in sorted(os.scandir(os.path.join(d["root"], *path.split("/")) if path else d["root"]), key=lambda e: e.name.lower()):
-            if not ok(e):
-                continue
-            f = {"name": e.name, "path": f"{path}/{e.name}" if path else e.name, "media": 0, "docs": 0, "more": False}
+        for name in foldertree.look(here)[0]:
+            f = {"name": name, "path": f"{path}/{name}" if path else name, "media": 0, "docs": 0, "more": False}
             try:
-                with os.scandir(e.path) as inside:
-                    for x in inside:
-                        kind = metadata.kind_for(x.name)
-                        if kind in ("photo", "video"):
-                            f["media"] += not x.name.startswith("._")
-                        elif kind:
-                            f["docs"] += not x.name.startswith("._")
-                        elif not f["more"] and ok(x):
-                            f["more"] = True
+                inside, f["media"], f["docs"] = foldertree.look(os.path.join(here, name))
+                f["more"] = bool(inside)
             except OSError:
                 f["closed"] = True
             out.append(f)
     except OSError as ex:
         raise ApiError(500, "Couldn't read the drive. " + diag.plain(ex))
+    return out
+
+
+def _with_labels(d: dict | None, folders: list[dict]) -> list[dict]:
+    """The folders of a list with what was said of them, when they're on the drive of the open library."""
+    lib = STATE.lib
+    if folders and lib and d and d["library"] == lib.lib_dir:
+        said = labels.states(lib, [f["path"] for f in folders])
+        for f in folders:
+            f["label"] = said[f["path"]]["label"]
+            f["here"] = _in_library(lib, f["path"])
+    return folders
+
+
+def _in_library(lib: Library, folder: str) -> bool:
+    """Photos in this folder, or in one inside it, are in the library now."""
+    where, args = ("path > ? AND path < ? AND ", (folder + "/", folder + "0")) if folder else ("", ())  # "0" comes right after "/"
+    return lib.conn().execute(f"SELECT 1 FROM photos WHERE {where}status NOT IN ('missing','archived') LIMIT 1", args).fetchone() is not None
+
+
+def folders_quick(volume_id: str, path: str) -> dict:
+    """The folders in a drive's folder without waiting for what's in them. "" opens the list: the reading ahead starts."""
+    path = _inside_drive(path)
+    t = foldertree.of(volume_id) if path else None
+    if t is None:
+        d = drives.get_drive(volume_id)
+        if not d:
+            raise ApiError(404, "Drive not found.")
+        t = foldertree.tree(d)
+    picked, here, docs = {"take": [], "skip": []}, False, False
+    if not path and STATE.lib and t.drive["library"] == STATE.lib.lib_dir:
+        picked, here, docs = labels.tidy(STATE.lib), _in_library(STATE.lib, ""), wants_documents(STATE.lib)
+    try:
+        node = t.folder(path) if path else t.open()
+    except OSError as ex:
+        raise ApiError(500, "Couldn't read the drive. " + diag.plain(ex))
+    if node is None:
+        raise ApiError(404, "That folder isn't on the drive any more.")
+    if node.closed:
+        raise ApiError(500, "That folder won't open.")
+    return {"folders": _with_labels(t.drive, foldertree.listing(node, path)), "picked": picked, "here": here, "documents": docs}
+
+
+def folders_ahead(volume_id: str, paths: list[str], counts: list[str]) -> dict:
+    """What was read by now of the folders on the page's screen."""
+    t = foldertree.of(volume_id)
+    if t is None:  # the app was started again since the list was opened
+        d = drives.get_drive(volume_id)
+        if not d:
+            raise ApiError(404, "Drive not found.")
+        t = foldertree.tree(d)
+        t.open()
+    try:
+        out = t.ahead([_inside_drive(p) for p in paths], [_inside_drive(p) for p in counts])
+    except OSError as ex:
+        raise ApiError(404, "Couldn't read the drive. " + diag.plain(ex))
+    _with_labels(t.drive, [f for o in out["folders"] for f in [o, *o.get("inside", [])]])
     return out
 
 
@@ -636,11 +683,6 @@ def _start_bestshot(lib: Library) -> None:
         return
     STATE.bestshot_at = time.time()
     STATE.bestshot = bestshot.Rater(lib, busy=_after("looks", "sharp", "faces"), sets=_dupes).start()
-
-
-def drives_skip():
-    from .scanner import SKIP_DIRS
-    return SKIP_DIRS
 
 
 BLURRY_SHOW = {
@@ -2537,11 +2579,11 @@ class Handler(BaseHTTPRequestHandler):
             if STATE.lib and d and d["library"] == STATE.lib.lib_dir:
                 picked = labels.tidy(STATE.lib)
             found = folders_in(vid, params.get("path", [""])[0])
-            if STATE.lib and d and d["library"] == STATE.lib.lib_dir:
-                said = labels.states(STATE.lib, [f["path"] for f in found])
-                for f in found:
-                    f["label"] = said[f["path"]]["label"]
-            return self._json({"folders": found, "picked": picked})
+            return self._json({"folders": _with_labels(d, found), "picked": picked})
+        if path == "/api/folders/quick":  # the same at once, with the counts following from /api/folders/ahead (foldertree.py)
+            return self._json(folders_quick(params.get("volume_id", [""])[0], params.get("path", [""])[0]))
+        if path == "/api/folders/ahead":
+            return self._json(folders_ahead(params.get("volume_id", [""])[0], params.get("path", []), params.get("count", [])))
         if path == "/api/folder-labels":  # Manage › Family, work and private (labels.py)
             return self._json(folder_labels(params.get("path", [""])[0]))
         if path == "/api/original-folders":  # Manage › Original folders (oldfolders.py)
