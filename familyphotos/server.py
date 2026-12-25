@@ -785,6 +785,9 @@ def _dupes(lib: Library, similar: bool = True, url: str | None = None) -> dict:
     """The duplicate sets. Comparing 140,000 photos takes from seconds to minutes, so it is a job in the bottom bar and
     Activity (with the time left) once it has gone on for a moment, wherever the question came from."""
     def compare():
+        out = _after_removals(lib, key)  # a delete may have begun, or ended, while this waited for its turn
+        if out is not None:
+            return out
         ctl = jobs.Job("compare", COMPARE, unit="photos", can_pause=False, light=True)
         ctl.lib_dir = lib.lib_dir
         began = time.monotonic()
@@ -1350,7 +1353,7 @@ def _finish_imports(lib: Library) -> None:
 
     def go():
         with _SETTLE:
-            mine = Library(lib.drive_root, lib.lib_dir)
+            mine, settling = Library(lib.drive_root, lib.lib_dir), phones.Settling()
             try:
                 if not _open_now(lib.lib_dir):
                     return
@@ -1363,14 +1366,17 @@ def _finish_imports(lib: Library) -> None:
                 new = [p for p in there if not filing.in_library(mine, p)]
                 docs = phones.unlisted_documents(mine)
                 if there and not new:
-                    _sort_waiting(mine, there, phones.Settling())
+                    _sort_waiting(mine, there, settling)
             except Exception as e:  # noqa: BLE001 - tried again the next time it opens
                 diag.record("Finishing an import", e)
                 return
             finally:
                 mine.close()
             if new or docs:
-                _settle(lib.lib_dir, filing.folders_of(new) + docs, phones.Settling())
+                _settle(lib.lib_dir, filing.folders_of(new) + docs, settling)
+            rx = STATE.wifi
+            if settling.moved and rx is not None and rx.lib.lib_dir == lib.lib_dir:  # a phone began meanwhile: its photos went along
+                rx.library_done(0, settling.moved)
 
     threading.Thread(target=go, daemon=True).start()
 
@@ -2912,7 +2918,8 @@ class Handler(BaseHTTPRequestHandler):
                             job.thread.join(5)  # it is finishing, or was stopped between two files
                         if job and job.running:
                             raise ApiError(409, "The app is still stopping what you did before. Try again in a moment.")
-                        STATE.deleting = job = dupes.Deleter(lib, plan, action, check, tier).start()
+                        STATE.deleting = job = dupes.Deleter(lib, plan, action, check, tier)
+                        job.start()  # known before its first photo goes, so that nobody compares everything because of it
                         number = job.batches[0].number
                 except dupes.CantDelete as e:
                     raise ApiError(409, str(e))

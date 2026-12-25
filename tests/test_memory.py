@@ -119,6 +119,24 @@ def test_memory_status_and_app_limit(monkeypatch):
     assert st["tight"] and "94% full" in st["note"]
 
 
+def test_a_reading_from_before_a_new_limit_isnt_kept(monkeypatch):
+    """A job was measuring while somebody picked another limit: the next look goes by the new one."""
+    GB = 1024 ** 3
+    monkeypatch.setattr(jobs, "_rss", lambda pid=None: 2 * GB)
+
+    def meanwhile():
+        monkeypatch.setattr(jobs, "_read_system_memory", lambda: (16 * GB, 10 * GB))
+        jobs.set_mem_limit(10)
+        return 16 * GB, 10 * GB
+    monkeypatch.setattr(jobs, "_read_system_memory", meanwhile)
+    jobs._measure_again()
+    try:
+        assert not jobs.memory_status()["tight"]
+        assert jobs.memory_status()["tight"]
+    finally:
+        jobs.set_mem_limit(100)
+
+
 def test_tight_memory_frees_caches_and_shows_a_note(monkeypatch):
     monkeypatch.setattr(jobs, "MEM_WAIT", 0.3)
     tight = {"on": True}
