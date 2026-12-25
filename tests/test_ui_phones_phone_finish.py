@@ -171,7 +171,7 @@ def test_some_failed_try_again(opened, tmp_path):
     shot(ph, "failed-320")
     bad[0] = False
     ph.click("#retry")
-    ph.wait_for_function("() => /^5 photos/.test(document.getElementById('fin-title').textContent)", timeout=15000)
+    ph.wait_for_function("() => /^5 photos and videos saved/.test(document.getElementById('fin-title').textContent)", timeout=15000)
     finish_only(ph)
     assert not ph.locator("#alldone .files li:visible").count()
     assert ph.locator("#alldone button:visible").all_inner_texts() == ["Done", "Send more"]
