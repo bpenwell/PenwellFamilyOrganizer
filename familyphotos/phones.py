@@ -750,7 +750,9 @@ class Placer:
             self.known = Known(self.lib)
         seen, path = self.known.by_hash(qh)
         if seen != Known.HERE:
-            before = self._placed_before(qh, size)
+            from .scanner import not_read_yet
+
+            before = self._placed_before(qh, size) or not_read_yet(self.lib, qh, size)
             if before:
                 return Known.HERE, before
         return seen, path
