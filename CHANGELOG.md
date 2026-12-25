@@ -2,6 +2,19 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.49.0 — 2026-12-25
+
+You can now name a whole group of faces at once, with the biggest groups first.
+
+- Open People and type one name for the group. Someone else in it? Click their face to leave it out, and the app remembers.
+- The app learns from every name and every face you leave out.
+- Beside a photo, a guess is now a question: press Yes or No.
+
+Fixed: if the power went out while you cropped or turned a photo, you couldn't always get the original back.
+
+- Undoing a sort now ends with a check that no file on the drive is missing.
+- Photos in folders with very long names can be archived too.
+
 ## 2.48.1 — 2026-12-25
 
 Fixed: double-clicking the app again while it was starting could open it twice, with both working on the same photos.
