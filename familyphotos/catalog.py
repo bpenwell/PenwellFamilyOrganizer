@@ -174,11 +174,10 @@ LOOKS = (0.1, 0.4, 1.0)  # seconds to wait before each new look at a catalog tha
 def look_again(open_it, db_path: str):
     """`open_it()`, asked again before one bad answer makes the catalog a damaged one.
 
-    On Windows a connection that was just opened once answered "file is not a database", in a test that had read the same
-    file a moment before. The cause was never found (thousands of tries didn't bring it back). Believed at once, such an
-    answer stops the job that asked and offers the family to start their library over. A file that is really damaged reads
-    the same every time, so a new connection looks again first. When that works, what the file looked like both times
-    goes into Report a problem: it says whether the file or only the reading was wrong."""
+    Believed at once, such an answer stops the job that asked and offers the family to start their library over. A file
+    that is really damaged reads the same every time, so a new connection looks again first. When that works, what the
+    file looked like both times goes into Report a problem: it says whether the file or only the reading was wrong.
+    (Made after a test on Windows found a damaged catalog. That one really was damaged, by the test run: pytest.ini.)"""
     from .snapshots import is_damage
 
     first, saw = None, ""
