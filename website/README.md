@@ -168,6 +168,7 @@ send nothing. Page addresses lose their `#fragment` and every query value except
 | `download_clicked` | free Viewer links | `where` |
 | `pricing_viewed` | price section scrolled into view (once a page view) | `presale`, `waitlist` |
 | `video_watched` | a demo video played for 10 seconds (once a page view) | `video` |
+| `sent_to_pc` | on a phone, "Send the link to my PC" was used (`site/topc.js`, once a page view) | `how` (`share`, `email`, `copy`), `where` |
 | `faq_opened` | a question opened | `question` |
 | `checkout_opened` | an order button (email box opens) | `tier`, `drive`, `value`, `currency` |
 | `checkout_started` | the order is made and payment opens | `tier`, `value`, `currency`, `payments` |

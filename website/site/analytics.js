@@ -21,7 +21,7 @@
   if (nav.webdriver || /HandDownDrive-\S*check/i.test(nav.userAgent)) mine = true;   // a browser run by a program
 
   // Our own totals for the numbers page (backend numbers.py): "one more visit today", and the ?ref= name of the link.
-  const COUNTED = { pricing_viewed: "pricing", checkout_opened: "buy", waitlist_opened: "waitbox", download_clicked: "download", video_watched: "video" };
+  const COUNTED = { pricing_viewed: "pricing", checkout_opened: "buy", waitlist_opened: "waitbox", download_clicked: "download", video_watched: "video", sent_to_pc: "sent" };
   window.kRef = () => {
     if (mine) return "mine";   // goes with a sign-up or an order, so the numbers page can leave it out
     if (asked) return "";

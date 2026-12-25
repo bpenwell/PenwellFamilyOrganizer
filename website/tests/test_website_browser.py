@@ -203,3 +203,56 @@ def test_an_ad_opens_the_page_with_its_own_words(shop):
         page.wait_for_function("(i => i.complete && i.naturalWidth)(document.querySelector('.heropic img'))")   # its picture is there
         assert " ".join(page.inner_text(".hero h1").split()) == head and page.locator("#hero-tapes").count() == tapes_line
         assert page.is_visible("#hero-key")
+
+
+PHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 [FBAN/FBIOS;FBAV/540]"
+SEND = '[data-topc]:visible'
+
+
+def on_a_phone(page, share):
+    """A customer's phone, whose share menu does what `share` says (a program's browser would be counted as ours)."""
+    phone = page.context.browser.new_page(user_agent=PHONE, viewport={"width": 390, "height": 844})
+    phone.add_init_script("Object.defineProperty(Navigator.prototype, 'webdriver', {get: () => false});"
+                          f"Object.defineProperty(navigator, 'share', {{value: {share}, configurable: true}});")
+    return phone
+
+
+def sent_count(app):
+    return sum(day.get("sent", 0) for day in app.store.stats("2000-01-01").values())
+
+
+@pytest.mark.parametrize("path", ["/", "/download"])
+def test_a_phone_sends_the_download_page_to_the_pc(shop, path):
+    app, page, url = shop
+    phone = on_a_phone(page, "async (what) => { window.shared = what; }")
+    phone.goto(url + path + "?ref=ad-tapes")
+    with phone.expect_response("**/api/hit"):
+        phone.click(SEND)
+    assert phone.evaluate("shared.url") == url + "/download?ref=ad-tapes"
+    assert sent_count(app) == 1 and not phone.query_selector("#topc")
+    assert phone.evaluate("document.documentElement.scrollWidth") == 390
+
+
+def test_closing_the_share_menu_counts_nothing(shop):
+    app, page, url = shop
+    phone = on_a_phone(page, "async () => { throw new DOMException('closed', 'AbortError'); }")
+    phone.goto(url)
+    phone.click(SEND)
+    phone.wait_for_timeout(300)
+    assert sent_count(app) == 0 and not phone.query_selector("#topc")
+
+
+def test_a_phone_browser_without_a_share_menu_offers_email_and_the_address(shop):
+    app, page, url = shop
+    phone = on_a_phone(page, "undefined")
+    phone.goto(url + "/?ref=ad-full")
+    phone.click(SEND)
+    assert "ref%3Dad-full" in phone.get_attribute("#topc a", "href") and phone.is_visible("#topc >> text=/download")
+    assert phone.evaluate("document.documentElement.scrollWidth") == 390
+
+
+def test_a_computer_has_no_send_button(shop):
+    _, page, url = shop
+    page.goto(url)
+    page.wait_for_selector("text=See the drive and prices")
+    assert not page.query_selector(SEND)

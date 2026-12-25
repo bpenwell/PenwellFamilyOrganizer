@@ -21,6 +21,7 @@ Prices live only in [`website/backend/tiers.json`](../website/backend/tiers.json
 | --- | --- | --- |
 | Visit | `$pageview`, `visit` | links with `?ref=name`; the guides `site/guide-*.html`; `site/hero.js` matches the page to an ad |
 | Looks at the prices | `pricing_viewed` | `site/index.html` |
+| Carries on at the PC | `sent_to_pc` | `site/topc.js`: on a phone the main button sends the download page to the PC, with the link's `ref` |
 | Tries it free | `download_clicked` | `site/download.html`, then the app's first run |
 | Opens an order | `checkout_opened` | plan and drive cards in `site/index.html`, `site/site.js` |
 | Goes to pay | `checkout_started` | `backend/kinshelf_web/app.py`, `payments.py` |
