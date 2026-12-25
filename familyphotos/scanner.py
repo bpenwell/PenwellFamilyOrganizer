@@ -140,6 +140,19 @@ def pick_folders(lib: Library, take: list[str], skip: list[str]) -> None:
     lib.meta_set("scan_folders", json.dumps({"take": take, "skip": skip}))
 
 
+def newest_first(files: list) -> list:
+    """The folders whose names say the latest dates first, so the first photos to look at are ones people know. The others keep
+    their order after them, and each folder stays together, which is quickest on a hard disk."""
+    folders: dict[str, list] = {}
+    for f in files:
+        folders.setdefault(f[0].rpartition("/")[0], []).append(f)
+    today = now()
+    says = {x: metadata.date_from_folder(x) for x in folders}
+    dated = sorted((x for x in folders if says[x] and says[x] <= today), key=lambda x: says[x], reverse=True)
+    first = set(dated)
+    return [f for x in (*dated, *(x for x in folders if x not in first)) for f in folders[x]]
+
+
 class ScanJob:
     """Runs one scan in a background thread and reports progress."""
 
@@ -309,6 +322,7 @@ class ScanJob:
             seen.update(p for p in self.clip_paths if p in known)  # not gone: absorbed into their photo below
             if self.only is None:
                 todo = self._follow_moves(todo, known, seen)
+            todo = newest_first(todo)
 
             def work(item):
                 rel, abs_path, size, mtime = item
