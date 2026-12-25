@@ -110,8 +110,10 @@ def test_scan_box_with_very_many_folders(page):  # noqa: F811
     page.wait_for_selector(".tree input[value='Many/F000']")
     assert page.locator(".tree input[value^='Many/F']").count() == 200
     for n in (250, 50):
-        page.locator(".tree-rest", has_text=f"{n} more folders").scroll_into_view_if_needed()
-        page.wait_for_function(f"document.querySelectorAll(\".tree input[value^='Many/F']\").length > {450 - n}")
+        page.locator(".tree-rest", has_text=f"{n} more folders").wait_for()
+        # scrolled to in one step: the button is a new one each time an answer about the folder comes in, and goes once it's reached
+        page.wait_for_function("""n => { const rest = document.querySelector(".tree-rest"); if (rest) rest.scrollIntoView();
+                                         return document.querySelectorAll(".tree input[value^='Many/F']").length > n; }""", arg=450 - n)
     page.wait_for_function("document.querySelectorAll('.tree-rest').length === 0")
     last = page.locator(".tree-row", has=page.locator("input[value='Many/F449']"))
     last.scroll_into_view_if_needed()  # the ones on screen are asked for, wherever they are
