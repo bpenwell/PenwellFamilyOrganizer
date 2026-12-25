@@ -2,6 +2,16 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.36.1 — 2026-12-25
+
+If your library's file can't be read properly for a moment, Hand-Down Drive now looks again before it says the file is damaged. Before, one bad read could stop a job such as hiding photos, and offer to put a library right that may have had nothing wrong with it. A file that really is damaged is still found, and you are still offered a spare copy.
+
+- When it happens, Report a problem says so, which helps us find out why.
+
+Help now has its own address: ben@handdowndrive.com. Manage › Help and Report a problem write there, and it reaches the same person as before. The old address still works, so nothing you sent is lost.
+
+- The address is also in the list of open-source parts that comes with the app.
+
 ## 2.36.0 — 2026-12-25
 
 Photos from your phone show up in your library much sooner. Hand-Down Drive now makes their previews while the rest of the photos are still arriving, instead of waiting for the last one. It also no longer holds itself back: until now it used at most half of your computer's processor unless you changed that, and now it has no limit unless you set one. When an import is finished, the page says what took the most time, so you know if it was the Wi-Fi, the phone or the drive.
