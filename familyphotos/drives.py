@@ -1,6 +1,7 @@
 """List the drives connected to this computer."""
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import re
@@ -221,3 +222,13 @@ def get_drive(volume_id: str) -> dict | None:
         if d["volume_id"] == volume_id:
             return d
     return None
+
+
+# no such device, not ready, a damaged spot, a sharing driver that gave up, the device is gone or doesn't answer (Windows' numbers)
+_TROUBLE_WIN = {21, 23, 31, 55, 121, 433, 483, 1006, 1110, 1117, 1167}
+_TROUBLE = {errno.EIO, errno.ENXIO, errno.ENODEV, errno.ETIMEDOUT}
+
+
+def is_trouble(e: BaseException | None) -> bool:
+    """Is it the drive (a loose cable, a worn-out spot, unplugged) and not the file?"""
+    return isinstance(e, OSError) and (getattr(e, "winerror", None) in _TROUBLE_WIN or e.errno in _TROUBLE)

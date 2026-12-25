@@ -120,6 +120,10 @@ def main(argv=None) -> int:
     if jobs.limit_whole_app():
         log.info("whole app capped at %s%% of the processor", jobs.cpu_limit())
 
+    from . import crashwatch
+
+    crashwatch.start()
+
     from .claude_tags import refresh_all_connected
 
     # bring in Claude's overnight results and queue the next batch for every connected library
@@ -172,6 +176,7 @@ def main(argv=None) -> int:
             srv.shutdown()  # the window was closed: stop serving (returns at once if already stopped)
         srv.server_close()
         onecopy.let_go(onecopy.app_name())  # opening the app again needn't wait for the last bits of work to end
+        crashwatch.end()
         log.info("Hand-Down Drive stopped")
     return 0
 

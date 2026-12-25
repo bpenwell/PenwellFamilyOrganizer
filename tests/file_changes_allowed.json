@@ -5,6 +5,9 @@
   "os.rmdir": 1,
   "shutil.rmtree": 1
  },
+ "crashwatch.py": {
+  "os.remove": 1
+ },
  "crop.py": {
   "os.remove": 9,
   "os.rename": 1,

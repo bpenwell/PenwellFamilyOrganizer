@@ -5,17 +5,17 @@ The scan only reads media files. The only writes are inside the library folder
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import shutil
-import subprocess
 import sys
 import threading
 import time
 from collections import deque
 from datetime import datetime
 
-from . import ahead, diag, jobs, livephotos, metadata, reading, safety
+from . import ahead, diag, drives, jobs, livephotos, metadata, reading, safety
 from .catalog import Library, now
 
 SKIP_DIRS = {
@@ -57,14 +57,11 @@ def find_ffmpeg() -> str | None:
 
 def video_thumbnail(ffmpeg: str, src: str, out: str, size: int = 512) -> bool:
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    flags = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
     for ss in ("3", "0"):
         try:
-            subprocess.run(
-                [ffmpeg, "-v", "error", "-y", "-ss", ss, "-i", src, "-frames:v", "1",
-                 "-vf", f"scale='min({size},iw)':-2", out],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, creationflags=flags,
-            )
+            # two threads: left alone it takes one for every core, and memory for each
+            jobs.run_small([ffmpeg, "-v", "error", "-y", "-threads", "2", "-ss", ss, "-i", src, "-frames:v", "1",
+                            "-vf", f"scale='min({size},iw)':-2", out], timeout=60)
         except Exception:
             return False
         if os.path.isfile(out) and os.path.getsize(out) > 0:
@@ -212,11 +209,28 @@ def not_read_yet(lib: Library, qh: str, size: int) -> str | None:
     return next((p for p in list(_on_drive.get(lib.lib_dir, {}).get(size, ())) if quick_hash(lib.abs_path(p), size) == qh), None)
 
 
+class DriveTrouble(Exception):
+    """Reading was stopped because the drive fails time after time. The message is for the family."""
+
+
+def _cant_read(path: str, size: int) -> Exception | None:
+    """Why `quick_hash` got nothing."""
+    try:
+        with open(path, "rb") as f:
+            f.read(65536)
+            if size > 131072:
+                f.seek(-65536, os.SEEK_END)
+                f.read(65536)
+    except OSError as e:
+        return e
+    return None
+
+
 class ScanJob:
     """Runs one scan in a background thread and reports progress."""
 
     def __init__(self, lib: Library, folders: list[str] | None = None, include_documents: bool | None = None,
-                 only: list[str] | None = None):
+                 only: list[str] | None = None, beside: bool = False):
         self.lib = lib
         self.only = only  # just these files (new ones on a handed-down copy): nothing else is looked at or marked missing
         # off unless it was ticked in the scan box; off: no new ones, and those in the library already stay in it
@@ -242,8 +256,12 @@ class ScanJob:
         self.finished: float | None = None
         self.message = ""
         self._cancel = threading.Event()
-        self.workers = max(2, min(16, (os.cpu_count() or 4)))
-        self.ctl = jobs.Job("scan", "Looking for photos on the drive", stop=self._cancel, threads=self.workers, unit="files")
+        self.workers = jobs.lanes(max(2, min(16, (os.cpu_count() or 4))))
+        # beside: what a phone sent, while another scan goes through the drive
+        self.ctl = jobs.Job("phone_scan" if beside else "scan", "Adding photos from the phone" if beside else "Looking for photos on the drive",
+                            stop=self._cancel, threads=self.workers, unit="files", can_pause=not beside)
+        self.later: list = []  # files the drive had trouble with, or that memory ran out on: tried once more at the end
+        self._in_a_row = 0
         self._thread = threading.Thread(target=self._work, daemon=True)
         self.live_paths: set[str] = set()  # photos with an iPhone Live clip beside them (livephotos.py)
         self.clip_paths: set[str] = set()  # those clips: part of their photo, not videos of their own
@@ -260,6 +278,9 @@ class ScanJob:
 
     def cancel(self) -> None:
         self.ctl.cancel()
+
+    def running(self) -> bool:
+        return self.state in ("starting", "finding", "reading", "grouping")
 
     def status(self) -> dict:
         return {
@@ -449,8 +470,7 @@ class ScanJob:
                     return item, {"clip": True}
                 info = ahead.take(lib, rel, size, mtime)
                 if info is None:
-                    read(abs_path, size, self._cancel)
-                    info = read_file(lib, rel, abs_path, size, ffmpeg)
+                    info = self._read(read, item, ffmpeg)
                 return item, info
 
             workers = self.workers
@@ -460,9 +480,20 @@ class ScanJob:
             tiles = drive_store(lib)
             tile_batch: list = []
             # results are read at most a few ahead of saving (see jobs.prefetch)
-            for item, info in jobs.prefetch(work, todo, self.ctl, workers=workers, ahead=workers * 2):
+            for item, info, last_try in self._both_times(work, todo, workers):
                 if self._cancel.is_set() or info is None:
                     break
+                if isinstance(info, Exception):
+                    if last_try and isinstance(info, MemoryError):
+                        self.errors += 1  # the next scan tries it again
+                        continue
+                    if last_try and os.path.isdir(lib.drive_root):
+                        info = read_file(lib, item[0], item[1], item[2], ffmpeg)  # as it is: listed as damaged, with its reason
+                    else:
+                        self._put_off(item, info)
+                        continue
+                else:
+                    self._in_a_row = 0
                 rel, abs_path, size, mtime = item
                 self.current = rel
                 if info.get("clip"):
@@ -499,6 +530,8 @@ class ScanJob:
             for path in known if self.only is None else ():
                 if path not in seen and (not scanned_prefixes or path.startswith(scanned_prefixes)) \
                         and not (shut and path.startswith(shut)):  # their folder wouldn't open: nobody knows
+                    if path in self._just_imported() and os.path.exists(lib.abs_path(path)):
+                        continue  # a phone sent it after its folder was looked through
                     c.execute("UPDATE photos SET status='missing' WHERE path=?", (path,))
                     left.append(path)
             c.commit()
@@ -532,7 +565,7 @@ class ScanJob:
             self.message, self.state = words, "done"  # last: a page that hears "done" asks no more
         except Exception as e:  # report, don't crash the app
             self.error_id = diag.record("Scan", e)
-            self.message = f"The app stopped looking for photos. {diag.plain(e)}"
+            self.message = str(e) if isinstance(e, DriveTrouble) else f"The app stopped looking for photos. {diag.plain(e)}"
             self.state = "error"
         finally:
             if self.carry_on and self.by_hand and self.state == "cancelled":
@@ -550,6 +583,59 @@ class ScanJob:
                 self.after(lib)
             except Exception:
                 pass
+
+    # ---- a drive that has trouble
+    TROUBLE_IN_A_ROW = 5
+    TRY_AGAIN = (1.0, 4.0)  # seconds before a file is read again: a drive that is busy with itself gets time to recover
+
+    def _both_times(self, work, todo: list, workers: int):
+        """Every file, a few ahead of saving; then those put off (`later`) once more, one at a time."""
+        for item, info in jobs.prefetch(work, todo, self.ctl, workers=workers, ahead=workers * 2):
+            yield item, info, False
+        again, self.later = self.later, []
+        for item, info in jobs.prefetch(work, again, self.ctl, workers=1, ahead=1):
+            yield item, info, True
+
+    def _read(self, read, item, ffmpeg):
+        """What `read_file` says, or the exception when that says nothing about the file: the drive didn't give it, or memory
+        ran out. (A photo saved as damaged is never read again.)"""
+        rel, abs_path, size, _ = item
+        for wait in (*self.TRY_AGAIN, None):
+            e = read(abs_path, size, self._cancel)
+            info = None
+            if not drives.is_trouble(e):
+                info = read_file(self.lib, rel, abs_path, size, ffmpeg)
+                if (info["error"] or "").startswith("MemoryError"):
+                    jobs.free_memory()
+                    return MemoryError(info["error"])
+                e = _cant_read(abs_path, size) if info["quick_hash"] is None else None
+                if e is not None and not os.path.isdir(self.lib.drive_root):
+                    return OSError(errno.ENODEV, "the drive is gone")
+            if not drives.is_trouble(e):
+                return info
+            if wait is None or self._cancel.wait(wait):
+                return e
+
+    def _put_off(self, item, e: Exception) -> None:
+        """Try this file again at the end. When one file after the other fails it's the drive: going on would only make that worse."""
+        self.later.append(item)
+        if isinstance(e, MemoryError):
+            return
+        self._in_a_row += 1
+        diag.record("Reading a file on the drive", e)
+        if self._in_a_row >= self.TROUBLE_IN_A_ROW or not os.path.isdir(self.lib.drive_root):
+            raise DriveTrouble("The drive keeps having trouble, so the app stopped reading it to be safe. Your photos are not changed. "
+                               "Check the cable or try another USB port, then open the drive again to carry on.")
+
+    def _just_imported(self) -> set[str]:
+        """Photos an import saved that aren't sorted yet."""
+        if self._imported is None:
+            c = self.lib.conn()
+            there = c.execute("SELECT 1 FROM sqlite_master WHERE name='to_sort'").fetchone()
+            self._imported = {r[0] for r in c.execute("SELECT path FROM to_sort")} if there else set()
+        return self._imported
+
+    _imported: set[str] | None = None
 
     def _live_photos(self, known: dict, seen: set) -> None:
         """Mark photos that have a Live clip, and fold clips an older scan cataloged as videos into their photo
@@ -673,6 +759,8 @@ class ScanJob:
             view_turns=0,  # a new or changed file: its fresh preview isn't turned
             sharp_v=info.get("sharp_v"), look=info.get("look"),
         )
+        # an import that was read beside this scan may have added it since
+        existed = existed or c.execute("SELECT 1 FROM photos WHERE path=?", (rel,)).fetchone() is not None
         if existed:
             row = c.execute("SELECT id, date_source, view_turns, content_key, orientation FROM photos WHERE path=?",
                             (rel,)).fetchone()
@@ -753,6 +841,14 @@ def build_events(lib: Library) -> None:
 
     Existing events are left alone (see regroup_events to fix older groupings). Documents have their own tab and aren't in events.
     """
+    with _grouping:  # two scans that end together would each make an event for the same photos
+        _build_events(lib)
+
+
+_grouping = threading.Lock()
+
+
+def _build_events(lib: Library) -> None:
     c = lib.conn()
     rows = c.execute(
         "SELECT id, folder, taken_at, date_source FROM photos WHERE status NOT IN ('missing','archived') AND event_id IS NULL AND kind!='document'"

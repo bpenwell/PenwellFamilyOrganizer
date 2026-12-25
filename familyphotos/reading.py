@@ -32,10 +32,10 @@ class Reading:
         self.line: collections.deque = collections.deque()  # first come, first served: that's the order on the drive
         self.busy = 0
 
-    def __call__(self, path: str, size: int, stop=None) -> None:
-        """Wait for a turn, then read the file. A video isn't read here: only bits of it are wanted later."""
+    def __call__(self, path: str, size: int, stop=None) -> OSError | None:
+        """Wait for a turn, then read the file; the error, if the drive gave one. A video isn't read here: only bits of it are wanted later."""
         if size > WHOLE or metadata.kind_for(path) != "photo":
-            return
+            return None
         me = object()
         with self.cond:
             self.line.append(me)
@@ -44,7 +44,7 @@ class Reading:
                 if stop is not None and stop.is_set():
                     self.line.remove(me)
                     self.cond.notify_all()
-                    return
+                    return None
             self.line.popleft()
             self.busy += 1
             self.cond.notify_all()
@@ -53,8 +53,8 @@ class Reading:
             with open(path, "rb", buffering=0) as f:
                 while n := len(f.read(PIECE)):
                     got += n
-        except OSError:
-            pass  # read_file says what's wrong with it
+        except OSError as e:
+            return e
         finally:
             with self.cond:
                 self.busy -= 1
@@ -63,3 +63,4 @@ class Reading:
                 else:
                     self.lanes.idle()  # the drive waits for the computer: this says nothing about the drive
                 self.cond.notify_all()
+        return None

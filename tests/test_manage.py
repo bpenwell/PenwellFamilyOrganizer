@@ -236,6 +236,9 @@ def test_manage_says_what_the_counts_still_wait_for(base, monkeypatch):
     from familyphotos import server as srv_mod
 
     class Scan:
+        def running(self):
+            return self.state in ("starting", "finding", "reading", "grouping")
+
         state = "reading"
 
         def status(self):
