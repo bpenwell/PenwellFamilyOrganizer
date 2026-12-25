@@ -2,6 +2,12 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.53.1 — 2026-12-25
+
+The first photos show up sooner when Hand-Down Drive reads a drive with iPhone photos, and Refresh is much quicker there.
+
+- Your photos are read first. The short clips that belong to iPhone Live Photos come after them.
+
 ## 2.53.0 — 2026-12-25
 
 After a drive was unplugged or repaired, Hand-Down Drive now brings your library back instead of reading every photo again.
