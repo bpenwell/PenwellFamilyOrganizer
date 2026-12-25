@@ -2,6 +2,12 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.35.2 — 2026-12-25
+
+When you press "Re-match using my corrections", the page now always says what changed. Before, it could finish without a word if the drive was busy at that moment. The same goes for finding faces and for a scan.
+
+- Nothing changes in how faces are matched or photos are scanned.
+
 ## 2.35.1 — 2026-12-25
 
 A folder called "1970-1980" or "2008 - Maybe - Lake" now keeps those words on its photos. Before, sorting left the years or the doubt out of the tag, and the photo's page showed January 1 as its date. Now the page shows "1970-1980" or "Maybe 2008", and says which folder that came from. You can still set the right date with Wrong date?
