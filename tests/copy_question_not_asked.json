@@ -93,6 +93,7 @@
   "/api/focus",
   "/api/settings",
   "/api/drive-folder",
+  "/api/documents/open",
   "/api/library/repair",
   "/api/other-copies/close",
   "/api/update/install",
