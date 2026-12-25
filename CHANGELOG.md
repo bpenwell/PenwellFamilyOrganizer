@@ -2,6 +2,40 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.41.0 — 2026-12-25
+
+Deleting and archiving now happen in the background. What you confirm leaves the page right away, and you can go straight on to the next set while the app works, without waiting for it to compare all your photos again. Each tab in Duplicates also has a new button that archives or deletes all of its extra photos at once. It shows you what goes and what stays, asks a second time, and always keeps one photo of every set.
+
+- Deleting a whole tab for good needs the word DELETE typed in. Archiving a whole tab has an Undo that puts everything back.
+- The button only takes what the page shows. Pick "No people" under Show, for example, and the sets with people stay.
+- Photos in folders the app leaves alone always stay. Photos beside documents stay unless you tick a box.
+- The top of Duplicates shows how far a whole tab is and how long it still takes, with Pause and Stop.
+- Your choice of which photo to keep now holds when you go to another page or tab of Duplicates.
+- Deleting many photos from one big folder is much faster.
+
+Every word you search for now has an × beside it, under the search box. Press it and that word is taken out of the search, and the photos and numbers follow straight away. The words also stand out more, so one left over from an earlier search is hard to miss. While a search or filter is on, the list of years says that its numbers only count the photos that match, with a button to show all photos again.
+
+- The same × and note are in the Videos tab.
+- "Clear all" now sits right beside the words and filters it clears.
+
+## 2.40.0 — 2026-12-25
+
+Events and occasions are now one kind of tag, called Events. An event is what was going on, like a birthday, Christmas or a trip. An activity is what people are doing in the photo, like swimming. Every occasion you or the AI added is kept: it becomes an event tag by itself, the first time you open your drive in this version.
+
+- If a photo had the same word as an event and as an occasion, it now has it once. What you said yourself comes first.
+- Occasions from another family drive, older tag files, hidden photos and older versions of the app become events too.
+- The filters, the list of suggestions to check and "Kind of tag" show Events and Activities, with a short explanation.
+- AI tags now know the difference, so the same thing isn't suggested as both.
+
+A copy you handed down can now be brought up to date. Plug the drive in again, open Hand down a copy, and the app shows how many photos are new since you made it. Update the copy adds those photos, along with the names, tags, dates and stories you've added or changed since. Whatever your family did on their copy stays: names, stories, their own photos, and what they put away.
+
+- Every new file is checked after copying, and you can pause or stop. Starting again finishes the job.
+- No file already on the copy is changed or removed. A photo you've hidden, deleted or cropped since then stays on their drive as it was.
+- Photos they deleted or archived on their copy don't come back.
+- If you and they both changed the same tag, date or story, theirs is kept.
+- It works for copies you've already made. If you've started your library again since, make a new copy instead.
+- Photos in a folder you marked private stay here, and so do photos for a folder they left out of their library.
+
 ## 2.39.0 — 2026-12-25
 
 The app now notices when another drive you plugged in looks like a copy of this one. If that copy was never checked, or a check found files missing, the app says so before it sorts, saves dates, archives many photos or deletes. Going on then takes a ticked box, and deleting takes typing DELETE. A copy that was checked and has everything brings up no question.

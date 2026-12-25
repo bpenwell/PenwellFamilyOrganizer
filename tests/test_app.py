@@ -820,8 +820,11 @@ def test_bulk_delete_a_tier_keeps_one_of_each(env):
     c.commit()
     before = dupes.find_groups(lib)["tiers"]["exact"]["extra_files"]
     assert before >= 2
-    r = dupes.delete_tier(lib, "exact")
-    assert r["moved"] == before and not r["errors"]
+    sets = [([i["id"] for i in g["items"] if i["id"] != g["keep"]], g["keep"]) for g in dupes.find_groups(lib)["groups"] if g["tier"] == "exact"]
+    job = dupes.Deleter(lib, sets, check=lambda own, s: dupes.still_so(dupes.find_groups(own), "exact", s), tier="exact").start()
+    job.thread.join(60)
+    r = job.status()
+    assert r["deleted"] == before and not r["errors"]
     assert not os.path.exists(os.path.join(env, "Phone dump", "2016-08", "IMG_1001.jpg"))
     assert dupes.find_groups(lib)["tiers"]["exact"]["sets"] == 0
     # the one in Backup/ had a family tag, so it is the one kept, and nothing else was lost
