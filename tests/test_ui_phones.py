@@ -74,7 +74,7 @@ def test_import_from_a_card_sorts_them_and_shows_their_year(page):
     page.click(".ph-found button")
     page.wait_for_selector(".ph-go", timeout=15000)
     assert "4 new" in page.locator(".ph-summary").inner_text()
-    assert "already in your library" in page.locator(".ph-summary").inner_text()
+    assert "5 photos and videos checked, 4 new" in page.locator(".ph-summary").inner_text()
     assert page.locator(".ph-tile img").count() >= 2
     page.click(".ph-where-box summary")
     page.fill(".ph-name", "Sam's camera")
@@ -298,7 +298,7 @@ def test_wifi_import_goes_on_when_you_leave_the_page(page, tmp_path):
     page.click("#tabs button[data-tab=photos]")
     say(phase="done", sent=2, bytes_sent=1000)
     page.wait_for_selector("#toast.on :text('See them')", timeout=20000)
-    assert "2 photos and videos from your phone or card are in your library" in page.locator("#toast").inner_text()
+    assert "2 photos and videos saved to your drive" in page.locator("#toast").inner_text()
     page.click("#toast .toast-act")
     page.wait_for_function("() => document.querySelectorAll('.cell').length === 2", timeout=10000)
     page.wait_for_function("() => !document.querySelector('#workbar.on')", timeout=10000)

@@ -122,7 +122,7 @@ function documentSide(r) {
     return h('div', { class: 'facet' + (on ? ' on' : ''), title: title || null, onclick: go }, h('span', {}, label), h('span', { class: 'n' }, n.toLocaleString()));
   };
   const section = (title, rows) => { if (rows.length) add(side, h('h3', {}, title), rows); };
-  put(side, countsNote(DOC.q, documentFilters(), 'documents', clearDocumentSearch), h('div', { class: 'small muted vsum' }, plural(r.total, 'document')), h('h3', {}, 'Sort'), documentSort());
+  put(side, countsNote(DOC.q, documentFilters(), 'documents', clearDocumentSearch), h('h3', {}, 'Sort'), documentSort());
   section('Kind of file', r.types.map((t) => row(DOC_KINDS[t.type], t.n, 'type', t.type)));
   section('Years', r.years.map((y) => row(y.y, y.n, 'year', y.y)));
   section('Folders', r.folders.slice(0, DOC.allFolders ? undefined : DOC_FOLDERS).map((f) => row(f.folder.split('/').join(' › '), f.n, 'folder', f.folder, 'This folder and the ones in it')));

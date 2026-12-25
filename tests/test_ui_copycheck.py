@@ -36,7 +36,7 @@ def test_the_question_before_a_sort(page, monkeypatch):  # noqa: F811
     page.goto(page.url.split("#")[0] + "#/manage")
     page.reload()
     page.wait_for_selector(".copy-state button.link")
-    assert "sorting without a second copy" in page.inner_text(".copy-state")
+    assert "doesn't ask for a second copy before sorting" in page.inner_text(".copy-state")
     page.click(".copy-state button.link")
     page.wait_for_selector(".copy-state button.link", state="detached")
     assert not page.errors

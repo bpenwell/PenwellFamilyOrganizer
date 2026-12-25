@@ -66,7 +66,17 @@ Write one sentence that works for both of these people. If it only works for one
 | free version | Viewer, trial |
 | the photo's own page | viewer |
 
-"Hand-Down Drive" is the app. "Your drive" is the thing you plug in. "Your library" is the photos in the app.
+"Hand-Down Drive" is the app. "Your drive" is the thing you plug in. "Your library" is the photos in the app, never "the album".
+
+## Counting an import
+
+One line, the same on every screen (`phTally` in `phones.js`, `tally` in `phones.py`): the total first, then how many were new.
+
+* Some new: "292 photos and videos checked, 180 new ones saved to your drive"
+* All new: "180 photos and videos saved to your drive"
+* Nothing new: "112 photos and videos checked, all already on your drive"
+* Some failed: add ", 3 didn't copy". The total is saved, already there and failed together.
+* Still going: say "so far", never a total that can still change.
 
 ## Small things
 
@@ -101,6 +111,9 @@ Take a line out when the page already shows it. Don't write:
 * a sentence that repeats a number, bar or button next to it ("Working on 3 tasks, within the limits below")
 * a setting that isn't on ("no limit")
 * "Come back later", "More may show up later", "You can keep using the app" on a page that isn't an import
+
+Say that photos are safe, or that something can be undone, once: in the question where the person decides. Leave it out of the line at the top,
+the ⓘ and the finish line of that same page. With no question, say it once on the page. After an error, always say it.
 
 Keep the few words that say a photo is safe, can be put back, or will be gone for good.
 

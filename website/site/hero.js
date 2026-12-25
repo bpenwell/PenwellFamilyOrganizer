@@ -13,7 +13,7 @@
     bill: {
       kicker: "One payment, no subscription",
       head: ["Your photos shouldn't come with", "a monthly bill."],
-      lead: "Keep them on a hard drive you own, in an album on your Windows PC. Look through them by year, and find people by name. You copy the photos yourself, and a second drive holds your spare copy.",
+      lead: "Keep them on a hard drive you own, in an album on your Windows PC. Look through them by year, and find people by name. You copy the photos yourself, and another drive holds your second copy.",
       needs: "It's free to look through your photos. Bringing in phone photos and naming everyone needs a key,",
       alt: "A drawn monthly bill for photo storage that two children have covered with crayon drawings of a house, a sun and their family.",
     },

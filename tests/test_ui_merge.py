@@ -47,7 +47,7 @@ def test_names_come_from_another_drive(page, env, tmp_path, monkeypatch):  # noq
     page.click(".merge-look")
     page.wait_for_selector(".merge-ask[data-name=Dad]", timeout=20000)
     gets = int(page.inner_text(".merge-toadd b"))
-    assert 0 < gets < 20 and "51 photos are on both drives" in page.inner_text(".merge-both")  # the rest has nothing new
+    assert 0 < gets < 20 and "of the 51 photos on both drives" in page.inner_text(".merge-both")  # the rest has nothing new
     assert page.is_disabled(".merge-go")
     page.wait_for_timeout(300)
     page.click(".merge-ask[data-name=Dad] button[data-as=new]")

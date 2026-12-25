@@ -458,7 +458,7 @@ class PetJob:
             self.state = "downloading"
 
             def said(got):
-                self.message = f"Getting the pet finder ready: {got // 1_000_000} of {DOWNLOAD_MB} MB, only this once"
+                self.message = f"Downloading the pet finder: {got // 1_000_000} of {DOWNLOAD_MB} MB, only this once"
                 self.ctl.note = self.message
 
             if not download_models(said, self.stop):
@@ -495,11 +495,10 @@ class PetJob:
             if cap in jobs._listeners:  # (the face finder clears these too)
                 jobs._listeners.remove(cap)
         self.state = "grouping"
-        m = match_all(self.lib)
-        n = group_all(self.lib)
+        match_all(self.lib)
+        group_all(self.lib)
         _remember(self.lib.db_path, "done")
-        self.message = (f"Looked at {diag.n_of(self.done, 'photo')} and found {diag.n_of(self.found, 'pet picture')}. "
-                        f"{diag.n_of(m['auto'], 'picture')} recognized, {diag.n_of(n, 'group')} to name.")
+        self.message = f"Looked at {diag.n_of(self.done, 'photo')} and found {diag.n_of(self.found, 'pet picture')}."
         return "done"
 
     def _stopped(self) -> str:

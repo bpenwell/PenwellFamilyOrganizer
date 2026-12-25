@@ -158,10 +158,10 @@ def preview(lib: Library) -> dict:
         photos += c.execute("SELECT COUNT(*) FROM photos WHERE status NOT IN ('missing','archived') AND kind!='document' AND event_id IN (%s)"
                             % ",".join("?" * len(chunk)), chunk).fetchone()[0]
     return {"events": len(evs), "photos": photos,
-            "sends": ["small previews (about 512 pixels, like the grid's)", "folder and file names", "dates",
+            "sends": ["small previews (about 512 pixels)", "folder and file names", "dates",
                       "where a photo was taken, when the photo file says so (its GPS location)",
                       "tags you already have", "stories you wrote", "names and birth dates of people already tagged",
-                      "places you taught with This is…"],
+                      "places you named with This is…"],
             "never": ["your full-size photos or videos", "hidden or archived photos", "faces for recognition",
                       "anything else on this computer"]}
 
@@ -274,14 +274,14 @@ def ask_cloud(ctx: dict, images: list, product_key: str) -> dict:
         except (ValueError, AttributeError, OSError):
             msg = ""
         if e.code == 404 and msg.strip(" .").lower() in ("", "not found"):
-            msg = "Hand-Down Drive cloud tagging isn't available yet."
-        raise AIError(msg or "Hand-Down Drive cloud tagging can't answer right now. Try again later.", e.code,
+            msg = "Hand-Down Drive cloud isn't available yet."
+        raise AIError(msg or "Hand-Down Drive cloud can't answer right now. Try again later.", e.code,
                       retry=e.code in (429, 500, 502, 503, 504))
     except (urllib.error.URLError, OSError, ValueError) as e:
-        raise AIError("Couldn't reach Hand-Down Drive cloud tagging. Check the internet connection and try again later.", 0, retry=True) from e
+        raise AIError("Couldn't reach Hand-Down Drive cloud. Check the internet connection and try again later.", 0, retry=True) from e
     tags = data.get("tags") if isinstance(data, dict) else None
     if not isinstance(tags, dict):
-        raise AIError("Hand-Down Drive cloud tagging sent an answer this version can't read. Check for a newer version in Manage › Settings and help › App updates.", 200)
+        raise AIError("Hand-Down Drive cloud sent an answer this version can't read. Check for a newer version in Manage › Settings and help › App updates.", 200)
     return tags
 
 
@@ -309,7 +309,7 @@ def check_ready(p: str) -> str:
     lic = licensing.status()
     key = licensing.current_key()
     if not key or not lic.get("key") or (lic.get("key") or {}).get("revoked"):
-        raise CantRun("Hand-Down Drive cloud tagging comes with a product key. Add yours in Manage › Settings and help › Product key, "
+        raise CantRun("Hand-Down Drive cloud comes with a product key. Add yours in Manage › Settings and help › Product key, "
                       "or pick another way.")
     return key
 
@@ -436,7 +436,7 @@ class AITagger:
                     left = claude_tags.review_count(self.lib.conn())
                     self.message = (f"Tagged {diag.n_of(self.done - self.skipped, 'event')}: {diag.n_of(self.applied, 'tag')} added, "
                                     f"{left:,} waiting under Check AI suggestions."
-                                    + (f" {self.skipped} skipped; starting again tries them again." if self.skipped else ""))
+                                    + (f" {self.skipped} skipped. Press Start tagging to try again." if self.skipped else ""))
         except Exception as e:
             self.state = "failed"
             self.error_id = diag.record("AI tags", e)

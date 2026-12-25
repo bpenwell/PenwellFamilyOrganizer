@@ -557,7 +557,7 @@ def _os_error(e: OSError) -> str:
 # what the family reads when the photo drive itself can't take anything more (the whole import waits for it)
 DRIVE_TROUBLE = {
     "gone": "The photo drive isn't connected to the computer any more. Plug it back in, then try again.",
-    "full": "The computer's photo drive is full. Make some room on it (or archive some photos), then try again.",
+    "full": "The computer's photo drive is full. Make some room on it, then try again.",
     "locked": "The computer isn't allowed to save on the photo drive. Check that the drive isn't write-protected, then try again.",
 }
 
@@ -1087,7 +1087,7 @@ class Importer:
             free = None
         if free is not None and free < need:
             raise CantImport(f"There isn't enough room on the drive: these need {_gb(need)} and {_gb(free)} is free. "
-                             "Make room (or archive some photos) and try again.")
+                             "Make some room on it, then try again.")
         jobs.register(self.ctl)
         self.thread.start()
         return self
@@ -1205,10 +1205,27 @@ class Importer:
                 self.result["scan"] = self.settling.scan.status()
             self.ctl.progress(self.ctl.total)
         self.result["phase"] = state
-        docs = self.result["docs_added"]
-        word = f"Saved {self.result['added']:,} photos and videos" + (f" and {diag.n_of(docs, 'document')}" if docs else "") + " to the drive"
-        self.ctl.finish(state, word)
+        r = self.result
+        left = r["media"] - r["added"] - r["dupes"] - r["removed"]
+        failed = min(left, sum(1 for e in r["errors"] if e["name"]))
+        self.ctl.finish(state, tally(r["added"], r["dupes"], failed, r["docs_added"]))
         self.lib.close()
+
+
+def tally(saved: int, there: int, failed: int, docs: int) -> str:
+    """What an import did, in one line, the way the page says it (`phTally` in phones.js)."""
+    n = saved + there + failed
+    some = diag.n_of(n, "photo or video", "photos and videos")
+    papers = diag.n_of(docs, "document") if docs else ""
+    if n == saved:
+        return " and ".join(x for x in (some if saved or not docs else "", papers) if x) + " saved to your drive"
+    if n == failed:
+        return (f"{papers} saved to your drive, " if papers else "") + f"{some} didn't copy"
+    if saved:
+        out = f"{some} checked, {saved:,} new {'one' if saved == 1 else 'ones'}{f' and {papers}' if papers else ''} saved to your drive"
+    else:
+        out = f"{some} checked, " + (f"{there:,} " if failed else "all " if n > 1 else "") + "already on your drive" + (f", {papers} saved" if papers else "")
+    return out + (f", {failed:,} didn't copy" if failed else "")
 
 
 def _gb(n: float) -> str:
@@ -1537,7 +1554,7 @@ class WifiReceiver:
             self.ctl.unit, self.ctl.note = "files", ""
             self.ctl.total = self.ctl.done = self.added + self.dupes + self.removed
         self.ctl.finish("done" if reason in ("finished", "closed", "idle") else "stopped",
-                        f"Saved {self.added:,} photos and videos to the drive")
+                        tally(self.added, 0, 0, 0))
         self.lib.release()
         if self.on_stop is not None:
             try:
@@ -2526,9 +2543,8 @@ body.busy > :not(.brand):not(#lost):not(#waiting):not(#progress):not(#copies):no
       <li>Press and hold the <b>tabs</b> button (two squares, bottom right or top right).</li>
       <li>Tap <b>Close This Tab</b>.</li>
     </ol>
-    <p class="muted small">Safari keeps copies of the photos you picked at least until this tab is closed. Sometimes it
-      holds on to them longer, and a web page can't remove them. LocalSend
-      clears its copies by itself, so it's the better way for a big import.</p>
+    <p class="muted small">Safari keeps copies of the photos you picked until this tab is closed, sometimes longer, and
+      this page can't remove them. LocalSend clears its own copies.</p>
   </details>
 </div>
 <p class="sr" id="fin-say" role="status"></p>
@@ -2615,7 +2631,7 @@ body.busy > :not(.brand):not(#lost):not(#waiting):not(#progress):not(#copies):no
     <li>Tap <b>Send</b>, then <b>Media</b>, and pick your photos.</li>
     <li>Tap <b>Hand-Down Drive</b> under Nearby devices.</li>
   </ol>
-  <p class="muted">Nearly full? Send a few at a time. Live Photos arrive as still photos.</p>
+  <p class="muted">Phone nearly full? Send a few hundred at a time. Live Photos arrive as still photos.</p>
   <p class="muted" id="ls-side" role="status"></p>
   <button class="stop-send" id="ls-again" type="button" hidden>LocalSend isn't on this phone?</button>
 </div>
@@ -2873,8 +2889,8 @@ function waitingText() {
   const ready = phase === 'preparing';
   say('wait-step', stepText(1));
   say('wait-title', ready ? 'Getting the photos ready to send…' : 'Choose your photos…');
-  say('wait-detail', (ready ? 'The phone makes a copy of every photo you picked before it can send any.' : 'After you tap Add, the phone makes a copy of every photo you picked before it can send any.')
-    + ' With a few hundred photos, or with videos, that can take a few minutes. Keep this page open and the screen on.');
+  say('wait-detail', (ready ? 'The phone first copies every photo you picked.' : 'After you tap Add, the phone first copies every photo you picked.')
+    + ' With hundreds of photos, or videos, that takes a few minutes. Keep this page open and the screen on.');
   say('wait-time', ready ? `${mmss(Math.max(1, (Date.now() - readySince) / 1000))} so far` : '');
 }
 
@@ -2900,8 +2916,7 @@ function drawSending(c) {
   $('bar').className = 'bar ' + (away ? 'still' : peak ? 'moving' : 'wait');
   $('bar').setAttribute('aria-valuenow', Math.round(peak));
   $('overall').style.width = peak + '%';
-  say('detail', [`${Math.round(peak)}%`, `${fmt(b.sent)} of ${fmt(b.bytes)}`, away || !pc ? '' : timeLeft(pc.secs_left),
-    c.have ? `${c.have.toLocaleString()} already on the computer` : ''].filter(Boolean).join(' · '));
+  say('detail', [`${Math.round(peak)}%`, `${fmt(b.sent)} of ${fmt(b.bytes)}`, away || !pc ? '' : timeLeft(pc.secs_left)].filter(Boolean).join(' · '));
   say('paused', away ? 'Lost the connection. Carrying on by itself when it\'s back.' : '');
 }
 
@@ -2914,6 +2929,16 @@ let pickedBytes = 0;       // about how much the iPhone keeps for this tab
 let pcBefore = null;       // the computer's answer from before the last file: too old to say "in the library"
 const VIDEO = /\.(mp4|mov|m4v|3gp|avi|mkv|webm|mts|m2ts|mpg|mpeg|wmv)$/i;
 const many = (n) => n.toLocaleString();
+// what was sent, in one line: how many were looked at, then how many of them were new (the computer says it the same way)
+function tally(saved, there, failed, going) {
+  const all = saved + there + failed;
+  const some = (n) => many(n) + (going ? '' : n === 1 ? ' photo or video' : ' photos and videos');
+  const soFar = going ? ' so far' : '';
+  if (all === saved) return `${some(saved)} saved to the drive${soFar}`;
+  if (all === failed) return `${some(failed)} didn't copy`;
+  return [`${some(all)} checked${soFar}`, saved ? `${many(saved)} new ${saved === 1 ? 'one' : 'ones'} saved to the drive`
+    : (failed ? `${many(there)} ` : all > 1 ? 'all ' : '') + 'already on the drive', failed ? `${many(failed)} didn't copy` : ''].filter(Boolean).join(', ');
+}
 function showFinish(c) {
   if (finished) return;
   const between = phase === 'checking' || phase === 'held';
@@ -2944,22 +2969,19 @@ function showFinish(c) {
     line = gone ? `${why}${rescan} and pick the same photos. What already arrived is skipped.`
       : problem || (c.sent ? 'What was saved is on the photo drive. The rest is only on this phone.' : 'Nothing was sent.');
   } else if (c.failed) {
-    title = (c.sent ? `${many(c.sent)} saved, ` : '') + `${many(c.failed)} didn't make it`;
+    title = tally(c.sent, here, c.failed);
     if (gone) line = `${why}${rescan}.`;
-    else if (here) line = `${many(here)} ${here === 1 ? 'was' : 'were'} already there`;
   } else if (c.sent) {
-    title = (c.sent > 1 ? `${many(c.sent)} photos and videos` : VIDEO.test(one.file.name) ? '1 video' : '1 photo') + ' saved to the drive';
+    title = c.sent === 1 && !here ? (VIDEO.test(one.file.name) ? '1 video' : '1 photo') + ' saved to the drive' : tally(c.sent, here, 0);
     const bits = [];
-    if (here) bits.push(`${many(here)} ${here === 1 ? 'was' : 'were'} already there`);
-    if (c.skipped) bits.push(`${many(c.skipped)} left out (not ${c.skipped === 1 ? 'a photo or video' : 'photos or videos'})`);
+    if (c.skipped) bits.push(c.skipped === 1 ? '1 file wasn\'t a photo or video' : `${many(c.skipped)} files weren't photos or videos`);
     else if (pc && pc !== pcBefore && pc.on) {
       if (pc.adding || pc.added > pc.library_added) bits.push('Adding to the photo library');
       else if (pc.library_added) bits.push('In the photo library');
     }
     line = bits.join(' · ');
   } else if (c.have) {
-    title = 'Nothing new to send';
-    line = here ? 'The drive already has ' + (c.have === 1 ? 'this one.' : c.removed ? `${many(here)} of these.` : 'these.') : '';
+    title = here ? tally(0, here, 0) : 'Nothing new to send';
   } else if (unused) {
     title = arrived ? `${many(arrived)} ${arrived === 1 ? 'photo or video' : 'photos and videos'} saved to the drive` : cancelled ? why.slice(0, -1) : 'This import is closed';
     line = 'To send more, scan the new code on the computer.';
@@ -2973,7 +2995,7 @@ function showFinish(c) {
   const put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
   put('fin-title', title);
   put('fin-line', line);
-  put('fin-left', !c.removed ? '' : `${many(c.removed)} ${c.removed === 1 ? 'was' : 'were'} left out: ${c.removed === 1 ? 'it isn\'t' : 'they aren\'t'} in the library any more, because ${c.removed === 1 ? 'it was' : 'they were'} deleted or hidden there before. Keep ${c.removed === 1 ? 'it' : 'them'} on this phone if you still want ${c.removed === 1 ? 'it' : 'them'}.`);
+  put('fin-left', !c.removed ? '' : `${many(c.removed)} left out because ${c.removed === 1 ? 'it was' : 'they were'} deleted or hidden before. Keep ${c.removed === 1 ? 'it' : 'them'} on this phone if you still want ${c.removed === 1 ? 'it' : 'them'}.`);
   $('fin-keep').classList.toggle('hide', !c.sent && !arrived);
   $('alldone').classList.toggle('fail', bad);
   $('retry').classList.toggle('hide', !bad || gone);
@@ -3038,9 +3060,8 @@ function drawNow() {
     const bits = [];
     if (!pc.on) bits.push('The computer has stopped receiving.');
     else {
-      if (pc.added || pc.dupes) bits.push(`Saved to the drive: ${pc.added.toLocaleString()}` + (pc.dupes ? `, ${pc.dupes.toLocaleString()} it already had` : ''));
-      if (pc.adding) bits.push('Adding them to the photo library…');
-      else if (pc.library_added) bits.push(`${pc.library_added.toLocaleString()} in the photo library`);
+      const there = c.have - c.removed + pc.dupes;
+      if (pc.added || there) bits.push(tally(pc.added, there, 0, true));
     }
     $('pc').textContent = bits.join(' · ');
   }
@@ -3483,8 +3504,10 @@ async function addFiles(files) {
   silent = 0;
   const frag = document.createDocumentFragment();
   const list = $('list');
+  const counted = new Set(queue.filter((f) => f.state === 'done' || f.state === 'have').map((f) => keyOf(f.file)));
   files.forEach((file, i) => {
     const c = info[i] || {};
+    if (c.have && counted.has(keyOf(file))) return;  // picked again: it's in the numbers already
     const f = { file, have: !!c.have, removed: !!c.removed, offset: c.offset || 0, sent: c.offset || 0, state: c.have ? 'have' : c.ok === false ? 'skipped' : 'waiting' };
     queue.push(f); row(f); frag.append(f.li);
     if (f.have) setRow(f, f.removed ? 'Left out' : 'Already there', 'ok');
@@ -3511,7 +3534,7 @@ document.addEventListener('visibilitychange', async () => {
   if (document.hidden || finished) return;
   await report(true);
   // back from LocalSend: what the computer has got meanwhile
-  if (pc && pc.on && pc.added) say('ls-side', `${many(pc.added)} ${pc.added === 1 ? 'photo or video is' : 'photos and videos are'} saved to the drive so far.`);
+  if (pc && pc.on && pc.added) say('ls-side', `${many(pc.added)} ${pc.added === 1 ? 'photo or video' : 'photos and videos'} saved to the drive`);
 });
 </script>
 </body></html>

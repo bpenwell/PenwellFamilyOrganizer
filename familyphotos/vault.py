@@ -89,11 +89,10 @@ def _key_file(lib: Library) -> str:
 def can_change(lib: Library) -> str | None:
     """None when photos can be hidden here, else why not."""
     if (lib.info or {}).get("stored_on") == "computer":
-        return ("This drive was set up so nothing on it is ever changed. "
-                "Photos on it can't be hidden from the app.")
+        return "This drive was set up so nothing on it is ever changed, and its photos can't be hidden."
     rel = os.path.relpath(lib.lib_dir, lib.drive_root)
     if rel.startswith("..") or os.path.isabs(rel):
-        return "The library folder isn't on the photos' drive, so photos can't be hidden into it."
+        return "Your library isn't on the same drive as your photos, so photos can't be hidden."
     return None
 
 

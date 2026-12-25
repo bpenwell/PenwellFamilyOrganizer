@@ -52,6 +52,6 @@ def test_going_through_the_folders_one_at_a_time(page):  # noqa: F811
         page.click(".lab-a-family" if i == 0 else ".lab-a-private")
     page.wait_for_selector(f"text=1 family, 0 work, {n - 1} private.")
     watch_for_scan(page)
-    page.click("text=Add them to the album")
+    page.click("text=Add them to your library")
     page.wait_for_function("window.sawScan")
     assert not page.errors

@@ -407,7 +407,7 @@ def people_plan(src: Library, dst: Library, pairs) -> list[dict]:
             elif not ours.get(t):
                 e["kind"] = "same"  # only a name here, on no photo at all
             else:
-                e.update(kind="ask", why="The name is the same, but there's nothing yet to tell if the person is.")
+                e.update(kind="ask", why="The name is the same, but the app can't tell if the person is.")
         else:
             maybe, why = None, ""
             if same:

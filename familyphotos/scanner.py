@@ -467,12 +467,12 @@ class ScanJob:
             refresh(lib)
             words = _done_words(self.found, self.new, self.updated)
             if self.moved:
-                words += f" {self.moved:,} moved or renamed (their tags and stories came along)."
+                words += f" {self.moved:,} moved or renamed, with their tags and stories."
             if left_n and not self.repicked:  # (somebody who just unticked a folder knows)
                 words += f" {diag.n_of(left_n, 'file')} left your library, because {'its folder isn' if left_n == 1 else 'their folders aren'}'t ticked. Nothing on the drive changed."
             if self.closed:
                 n = len(self.closed)
-                words += (f" {diag.n_of(n, 'folder')} wouldn't open, so what's in {'it' if n == 1 else 'them'} isn't here: "
+                words += (f" {diag.n_of(n, 'folder')} wouldn't open and {'was' if n == 1 else 'were'} left out: "
                           f"{', '.join(self.closed[:3])}{' and more' if n > 3 else ''}.")
             if inv:
                 words += f" Matched {diag.n_of(inv['matched'], 'file')} to your earlier file list."

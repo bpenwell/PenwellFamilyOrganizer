@@ -314,7 +314,7 @@ def _apply(lib: Library) -> dict:
     for it in p["items"]:
         src = lib.abs_path(it["path"])
         if not os.path.isfile(src):
-            errors.append({"path": it["path"], "error": "File not found."})
+            errors.append({"path": it["path"], "error": "The file isn't on the drive any more."})
             continue
         backup = os.path.join(backup_root, *it["path"].split("/"))
         try:

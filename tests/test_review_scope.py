@@ -132,7 +132,7 @@ def test_card_buttons_say_and_do_only_what_is_shown(lib, monkeypatch):
             # deciding for every photo asks first and names the number
             pg.locator(".rv-group", has_text="picnic").first.locator("button", has_text="Decide for all").click()
             pg.locator(".modal").wait_for()
-            assert f"waiting on {len(pids)} photos in all" in pg.locator(".modal").inner_text()
+            assert f"Decide for all {len(pids)} photos?" in pg.locator(".modal").inner_text()
             pg.locator(".modal button", has_text="Cancel").click()
             assert all(v == "review" for v in _status(c, tag_id).values())
             assert not errors

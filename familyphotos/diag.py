@@ -102,9 +102,9 @@ def _where(tid: int | None) -> list[str]:
 
 def _job_name(stack: list[str]) -> str:
     for line in reversed(stack):
-        for mod, label in (("faces.py", "Face finding"), ("scanner.py", "Scan"), ("dupes.py", "Duplicates / delete"),
-                           ("blur.py", "Blur check"), ("posters.py", "Video thumbnails"), ("transcribe.py", "Speech to text"),
-                           ("claude_tags.py", "AI tags import"), ("thumbcache.py", "Photo thumbnails"),
+        for mod, label in (("faces.py", "Looking for faces"), ("scanner.py", "Looking for new photos"), ("dupes.py", "Duplicates and deleting"),
+                           ("blur.py", "Looking for blurry photos"), ("posters.py", "Video thumbnails"), ("transcribe.py", "Speech to text"),
+                           ("claude_tags.py", "AI tags"), ("thumbcache.py", "Photo thumbnails"),
                            ("server.py", "Your change in the app")):
             if f"familyphotos/{mod}" in line:
                 return label
@@ -287,12 +287,12 @@ def plain(e: BaseException, fallback: str = "Something unexpected went wrong. Tr
         if "readonly" in low or "read-only" in low:
             return "The drive is locked against changes, so this wasn't saved."
         if "malformed" in low or "not a database" in low:
-            return ("Your library's own file on the drive looks damaged. Your photos are fine. "
-                    "Go to Manage › Settings and help › Switch drive and open this drive again: Hand-Down Drive offers to put it right.")
+            return ("The file with your names and tags looks damaged. Your photos are fine. "
+                    "To fix it, go to Manage › Settings and help › Switch drive and open this drive again.")
         if "disk i/o" in low or "unable to open" in low:
             return "The drive had trouble saving. Check that it's plugged in, then try again."
     if isinstance(e, urllib.error.HTTPError):
-        return "The website it needs didn't answer the way it should. Try again later."
+        return "The website didn't answer the way it should. Try again later."
     if isinstance(e, (urllib.error.URLError, ConnectionError, TimeoutError, socket.gaierror)):
         return "Couldn't connect. Check the internet connection and try again."
     if isinstance(e, MemoryError):
@@ -320,14 +320,13 @@ def explain_lock() -> str:
     if copies:
         n = len(copies)
         return (f"{'Another copy' if n == 1 else f'{n} other copies'} of Hand-Down Drive {'is' if n == 1 else 'are'} still running "
-                "on this computer (often one left open after an update). "
-                "Close it from Manage › Settings and help › Activity or restart the computer.")
+                "on this computer. "
+                f"Close {'it' if n == 1 else 'them'} from Manage › Settings and help › Activity, or restart the computer.")
     if h:
         top = h[0]
         what = top["what"] or "A background task"
         return f"{what} was still saving. Try again in a moment."
-    return ("Another program may be using your library's files, such as a backup or sync program (OneDrive, Dropbox), "
-            "an antivirus, or another copy of the app. Try again in a moment.")
+    return "Another program, such as OneDrive, Dropbox or an antivirus, may be using your library. Try again in a moment."
 
 
 # --------------------------------------------------------------------------- recent errors

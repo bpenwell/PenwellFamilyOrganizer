@@ -75,7 +75,7 @@ class AppState:
         if not importing and self.phone_import and self.phone_import.running():
             return "Photos are being imported from a phone. Wait for that to finish."
         if self.cloning and self.cloning.running():
-            return "The drive is being copied for family. Wait for that to finish."
+            return "Your library is being copied to another drive. Wait for that to finish."
         if self.merging and self.merging.running():
             return "Names and tags from another drive are being brought in. Wait for that to finish."
         return None
@@ -85,7 +85,7 @@ class AppState:
             raise ApiError(409, "No library is open. Pick a drive first.")
         if drive_gone(self.lib) and not reconnect_drive():
             raise ApiError(409, "The drive with your photos isn't connected any more. Plug it back in, "
-                                "then try again: Hand-Down Drive finds it by itself, even under another letter.")
+                                "then try again.")
         return self.lib
 
     def require_organize(self) -> Library:
@@ -215,9 +215,8 @@ def open_library(volume_id: str, anyway: bool = False) -> dict:
     if not d["library"]:
         return {"needs_scan": True, "drive": d}
     if d["read_only"] and (d.get("library_info") or {}).get("stored_on") != "computer":
-        raise ApiError(409, "This drive is locked against changes, and Hand-Down Drive has to save a little on it to open "
-                            "your library. Look for a small lock switch on the drive or its adapter, turn it off, "
-                            "plug the drive in again, then press Open.")
+        raise ApiError(409, "This drive is locked against changes, so your library can't open. "
+                            "Turn off the small lock switch on the drive or its adapter, plug the drive in again, then press Open.")
     probe = None
     try:
         probe = snapshots.probe(d["library"])
@@ -414,7 +413,7 @@ def open_drive_folder() -> dict:
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError as e:
         diag.record("Opening the drive's folder", e)
-        raise ApiError(409, "Couldn't open the drive for you. Open it from the Files window on this computer.")
+        raise ApiError(409, "Couldn't open the drive. Open it in File Explorer instead.")
     return {"ok": True}
 
 
@@ -3584,7 +3583,7 @@ def _looks_generation(lib: Library) -> tuple:
     return gen
 
 
-LAST_COPY = "This would delete the last copy of a photo on this drive. Nothing was deleted. Try again, and the app tells you so before you delete."
+LAST_COPY = "Nothing was deleted, because this is the last copy of a photo on this drive. Try again, and the app asks you first."
 
 
 def _being_deleted() -> set[int]:

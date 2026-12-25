@@ -278,7 +278,7 @@ def test_unreachable_cloud_says_so(lib, monkeypatch):
     licensing.save_key(site_licence.make_key(SIGNING, CLAIMS))
     ai_tags.save_settings({"provider": "cloud", "agree": "cloud"})
     st, _ = run_job(lib)
-    assert st["state"] == "failed" and "Couldn't reach Hand-Down Drive cloud tagging" in st["message"]
+    assert st["state"] == "failed" and "Couldn't reach Hand-Down Drive cloud" in st["message"]
 
 
 # ------------------------------------------------------------------ the cloud, end to end with the website in fake mode
@@ -345,7 +345,7 @@ def test_website_tag_route_with_anthropic(monkeypatch):
     site = App(live, payments=object())
     key = site_licence.make_key(SIGNING, CLAIMS)
     st, d = tag_call(site, key, headers={"X-Origin-Secret": "s3cret"})
-    assert st == 503 and "switched on" in d["error"]
+    assert st == 503 and "isn't ready yet" in d["error"]
     # with one: the request goes to the Messages API and the answer comes back as a tag file
     live.anthropic_api_key = "sk-ant-server"
     calls = []

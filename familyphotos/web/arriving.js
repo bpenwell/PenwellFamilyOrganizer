@@ -80,7 +80,7 @@
     const words = done ? 'All your photos are in now.'
       : s.state === 'reading' ? `Your photos are still coming in: ${s.done.toLocaleString()} of ${s.found.toLocaleString()} read${s.paused ? ' · paused' : s.eta_seconds != null ? ` · ${fmtEta(s.eta_seconds)}` : ''}.`
         : s.state === 'grouping' ? 'Your photos are in. Hand-Down Drive is grouping them into events.' : `The app is still finding your photos: ${s.found.toLocaleString()} so far.`;
-    put(box, h('span', {}, words, done ? null : infoTip('A photo you miss may not be here yet. The app reads the folders with the latest dates in their names first. You can pause or stop it under Details, at the bottom.')),
+    put(box, h('span', {}, words, done ? null : infoTip('If a photo is missing, it may not be here yet. Folders with the newest dates in their names come first. To pause or stop, press Details at the bottom.')),
       done || (n > 0 && grid) ? h('button', { class: 'link', onclick: () => { if (done) box.hidden = true; showNew(); } }, done ? 'Show them' : `Show ${plural(n, 'new one')}`) : null);
   };
 })();

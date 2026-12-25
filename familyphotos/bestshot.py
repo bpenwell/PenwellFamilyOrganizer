@@ -186,7 +186,7 @@ class Rater:
             if not self.ctl.checkpoint():  # waits while a scan or the look check runs
                 self.state = "stopped"
                 return
-            self.ctl.note = "finding the look-alikes"
+            self.ctl.note = "Finding photos that look alike"
             ids = sorted({x["id"] for g in (self.sets or dupes.find_groups)(self.lib)["groups"] if g["tier"] == "similar"
                           for x in g["items"] if x["kind"] == "photo"})
             have_faces = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='faces'").fetchone()

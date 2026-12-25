@@ -57,7 +57,7 @@ window.originalPanel = async function originalPanel(box) {
       if (r) { drawList(r); toast('The list is on your drive.'); }
     }) }, l.made ? 'Write it again' : 'Put a list on the drive');
     put(listBox, h('b', {}, 'For a computer without the app'),
-      h('p', { class: 'small muted' }, l.made ? `The list was written ${fmtDate(l.made)}. The app writes it again after each sort.` : 'A list of these folders and what was in them. It opens in any web browser, and each name opens its photo.'),
+      h('p', { class: 'small muted' }, l.made ? `The list was written ${fmtDate(l.made)}. The app writes it again after each sort.` : 'A list of these folders that opens in any web browser. Each name opens its photo.'),
       l.made ? h('p', { class: 'small' }, 'On the drive, open ', h('b', {}, l.where.replace(/\//g, ' › ')), '.') : null, make);
     listBox.hidden = false;
   };
@@ -75,8 +75,8 @@ window.originalPanel = async function originalPanel(box) {
     }
     if (!r.path && r.count) drawList(r.list); else listBox.hidden = true;
     put(body, crumbs(r.path),
-      r.path && r.moved ? h('p', { class: 'small muted orig-moved' }, `${r.moved === r.count ? (r.count === 1 ? 'This photo has' : 'These photos have') : `${r.moved.toLocaleString()} of these have`} been sorted into other folders since. Here ${r.count === 1 ? 'it is' : 'they are'} together as before.`) : null,
-      !r.count ? h('p', { class: 'muted' }, 'There are no photos in the album yet.') : null,
+      r.path && r.moved ? h('p', { class: 'small muted orig-moved' }, `${r.moved === r.count ? (r.count === 1 ? 'This photo is' : 'These photos are') : `${r.moved.toLocaleString()} of these ${r.moved === 1 ? 'is' : 'are'}`} in ${r.moved === 1 ? 'another folder' : 'other folders'} now.`) : null,
+      !r.count ? h('p', { class: 'muted' }, 'There are no photos in your library yet.') : null,
       r.folders.length ? h('div', { class: 'orig-cards' }, r.folders.map(card)) : null,
       r.items.length ? photos(r) : null);
   };

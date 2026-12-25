@@ -320,8 +320,8 @@ class Job:
         try:
             r = archive.archive_files(self.lib, [pid], keep_id=copy_id)
         except archive.CantArchive as e:
-            self.errors.append({"id": pid, "filename": self.current, "error": f"Kept the original: {e}"})
+            self.errors.append({"id": pid, "filename": self.current, "error": f"The original wasn't archived. {e}"})
             return
         self.archived += r.get("archived", 0)
         for e in r.get("errors", []):
-            self.errors.append({"id": pid, "filename": self.current, "error": f"Kept the original: {e['error']}"})
+            self.errors.append({"id": pid, "filename": self.current, "error": f"The original wasn't archived. {e['error']}"})

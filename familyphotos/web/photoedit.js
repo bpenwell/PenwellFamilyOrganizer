@@ -116,7 +116,7 @@ async function changeEventDialog(ids, d, after) {
     if (!x) return;
     if (closeIt) closeIt();
     S.tagsCache = null;
-    toast(`Moved ${x.moved === 1 ? 'it' : plural(x.moved, 'photo')} to ${label}. The AI won't change that event now.`);
+    toast(`Moved ${plural(x.moved, 'photo')} to ${label}.`);
     after();
   };
   const fill = () => {
@@ -140,7 +140,7 @@ async function changeEventDialog(ids, d, after) {
       h('div', { class: 'row' }, h('button', { onclick: async () => {
         if (await guard(() => api('/api/events', { id: cur.id, name: rnName.value, place: rnPlace.value }))) {
           if (closeIt) closeIt();
-          S.tagsCache = null; toast('Saved. The AI won\'t change this event now.'); after();
+          S.tagsCache = null; toast('Saved.'); after();
         }
       } }, 'Save name'))) : h('p', { class: 'small muted' }, `${what[0].toUpperCase() + what.slice(1)} isn't in an event yet.`),
     h('section', {}, h('h4', {}, `Move ${what} to another event`), search, listBox),
@@ -203,7 +203,6 @@ function photoEditPanel(it, d, after) {
         s.title ? h('b', {}, s.title) : null,
         h('div', { class: 'pe-story-body' }, s.body),
         canEdit ? h('button', { class: 'link', onclick: () => storyDialog(d, after, s) }, 'Edit') : null)),
-      d.stories.length ? null : h('div', { class: 'small muted' }, 'No stories yet.'),
       canEdit ? h('button', { onclick: () => storyDialog(d, after) }, d.stories.length ? 'Add another story' : 'Add a story') : null));
 }
 

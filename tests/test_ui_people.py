@@ -132,7 +132,7 @@ def test_sorter_buttons_wait_for_a_selection(page):
     assert dlg.locator(".sorter-side button:has-text('Name all 4')").is_enabled()
     dlg.locator(".sorter-face").first.click()
     assert name_btn.is_enabled() and out_btn.is_enabled()
-    assert "(1)" in name_btn.inner_text()
+    assert "Picked (1)" in dlg.locator(".sorter-side").inner_text()
     assert "Name all except picked (3)" in dlg.locator(".sorter-side").inner_text()
     assert not page.errors
 
@@ -281,10 +281,10 @@ def test_people_with_few_photos_are_hidden_but_never_lost(page):
     open_tool(page, "people")
     page.wait_for_selector(".people-few")
     assert _listed(page) == ["Alex", "Robin", "Guest 03"]
-    assert "19 people with fewer than 10 photos are hidden" in page.locator(".people-few").inner_text()
-    page.click(".people-few button:has-text('Show all 22 people')")
+    assert "19 people not listed" in page.locator(".people-few").inner_text()
+    page.click(".people-few button:has-text('Show everyone')")
     assert len(_listed(page)) == 22
-    page.click(".people-few button:has-text('Hide the 19')")
+    page.click(".people-few button:has-text('Show fewer')")
     assert len(_listed(page)) == 3
     # someone just added is listed, though they are in no photos yet
     page.fill(".add-person input[aria-label='Name of the person to add']", "Newcomer")
@@ -297,7 +297,7 @@ def test_people_with_few_photos_are_hidden_but_never_lost(page):
     page.wait_for_selector(".people-few")
     assert len(_listed(page)) == 23
     page.select_option(".people-few select", "20")
-    page.wait_for_function("document.querySelector('.people-few').innerText.includes('fewer than 20 photos')")
+    page.wait_for_function("document.querySelector('.people-few').innerText.includes('22 people not listed')")
     assert _listed(page) == ["Guest 03"]
     assert not page.errors
 

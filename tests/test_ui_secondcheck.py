@@ -112,7 +112,7 @@ def test_listing_shows_in_the_bottom_bar_and_stop_goes_back(page, copy, monkeypa
 
 
 def test_a_waiting_task_says_what_it_waits_for(page):  # noqa: F811
-    faces = jobs.register(jobs.Job("faces", "Finding faces", unit="photos"))
+    faces = jobs.register(jobs.Job("faces", "Looking for faces", unit="photos"))
     faces.progress(1000, 1000)
     faces.note = "Almost done: putting faces that look alike together"
     going = [True]
@@ -123,7 +123,7 @@ def test_a_waiting_task_says_what_it_waits_for(page):  # noqa: F811
     try:
         page.evaluate("() => openJobs()")
         row = page.locator(".modal .job:has-text('best shot')")
-        row.get_by_text("Waiting for another task to finish: Finding faces").wait_for()
+        row.get_by_text("Waiting for: Looking for faces").wait_for()
         assert "putting faces that look alike together" in page.inner_text(".modal .tasks")
         shot(page, "waiting-for-faces")
         going[0] = False

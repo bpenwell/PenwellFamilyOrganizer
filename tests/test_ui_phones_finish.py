@@ -175,7 +175,7 @@ def test_nothing_new_and_a_late_look(wifi):
     rx.phones["s1"]["since"] -= 500
     open_import(pg)
     pg.wait_for_selector(".ph-finale")
-    assert title(pg) == "Everything you picked is already in your library"
+    assert title(pg) == "40 photos and videos checked, all already on your drive"
     assert pg.locator(".ph-see").count() == 0 and pg.locator(".ph-year").count() == 0
     only_the_finish(pg)
     shots(pg, "nothing-new")
@@ -203,7 +203,7 @@ def test_not_done_while_a_phone_still_has_photos(wifi, tmp_path):
     pg.click(".ph-cancel")
     pg.wait_for_selector(".ph-finale.partly")
     assert title(pg) == "Stopped: 2 photos and videos saved to your drive"
-    assert "6 were not sent yet" in pg.locator(".ph-done-line").inner_text()
+    assert "6 not sent yet" in pg.locator(".ph-done-line").inner_text()
     assert pg.locator(".ph-clear").count() == 0  # not all here: no word about clearing
     assert "only on your phone" in pg.inner_text(".ph-not-here")
     only_the_finish(pg)
@@ -239,9 +239,9 @@ def test_failed_files_are_folded_away(wifi):
                   {"name": "IMG_43.JPG", "error": "The drive is <full>."}]
     ph.say("done", sent=2, failed=1, have=1)
     pg.wait_for_selector(".ph-finale.partly", timeout=20000)
-    assert title(pg) == "2 photos and videos saved to your drive"
-    assert pg.locator(".ph-done-line").inner_text() == "1 was already in your library"
-    assert pg.locator(".ph-errors summary").inner_text() == "1 file didn't copy"
+    assert title(pg) == "4 photos and videos checked, 2 new ones saved to your drive, 1 didn't copy"
+    assert pg.locator(".ph-done-line").count() == 0  # the title has every number
+    assert pg.locator(".ph-errors summary").inner_text() == "See what didn't copy"
     assert pg.locator(".ph-clear").count() == 0
     assert not pg.locator(".ph-errors ul").is_visible()
     shots(pg, "failed")
@@ -301,14 +301,13 @@ def test_it_counts_what_is_saved_and_never_calls_a_deleted_photo_here(wifi):
     ph.say("sending", total=7, have=3, removed=2, bytes_total=600)
     ph.send(31, 32)
     ph.say("sending", total=7, have=3, removed=2, sent=2, bytes_total=600, bytes_sent=300, batch_total=4, batch_done=2)
-    pg.wait_for_selector(".ph-saved:text('2 saved to your drive so far')", timeout=5000)
-    assert "1 already here" in pg.inner_text(".ph-numbers")
+    pg.wait_for_selector(".ph-saved:text('3 checked so far, 2 new ones saved to your drive')", timeout=5000)
     ph.send(33, 34)
     ph.say("done", total=7, have=3, removed=2, sent=4)
     pg.wait_for_selector(".ph-finale", timeout=20000)
-    assert title(pg) == "4 photos and videos saved to your drive"
-    assert pg.inner_text(".ph-done-line") == "1 was already in your library"
-    assert "2 were left out: they aren't in your library any more" in pg.inner_text(".ph-left-out")
+    assert title(pg) == "5 photos and videos checked, 4 new ones saved to your drive"
+    assert pg.locator(".ph-done-line").count() == 0
+    assert "2 left out because they were deleted or hidden before" in pg.inner_text(".ph-left-out")
     shots(pg, "left-out")
     assert not pg.errors, pg.errors
 

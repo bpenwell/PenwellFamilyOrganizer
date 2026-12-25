@@ -120,7 +120,7 @@ window.secondCheckPanel = async function secondCheckPanel(box) {
       return h('div', { class: 'panel sc-result sc-passed' },
         h('div', { class: 'clone-done-head' }, h('span', { class: 'clone-check', 'aria-hidden': 'true' }, '✓'), h('b', {}, 'Your second copy has everything')),
         h('p', {}, `All ${plural(r.files, 'file')} (${fmtBytes(r.bytes)}) on this drive are on ${where} too. Checked ${fmtDate(r.at)}.`),
-        h('p', { class: 'small muted' }, 'Photos you add from now on aren\'t on it yet. Check again after you copy them.'),
+        h('p', { class: 'small muted' }, 'Photos you add from now on aren\'t on it until you copy them too.'),
         h('div', { class: 'sc-lists' }, notes), plug, h('div', { class: 'row' }, go('Check again', 'again'), go('Read every file again', 'new', 'link')));
     }
     const failed = info.job && info.job.failed && info.job.failed.length ? h('p', { class: 'small warn' }, `${plural(info.job.failed.length, 'file')} couldn't be copied: ${info.job.failed[0].error}`) : null;
@@ -188,7 +188,7 @@ window.secondCheckPanel = async function secondCheckPanel(box) {
     return h('div', { class: 'sc-pick' }, h('h3', {}, 'Which drive has the copy?'),
       info.targets.length ? h('div', { class: 'sc-drives' }, cards) : h('div', { class: 'empty' }, h('p', {}, 'No other drive is plugged in.'), h('p', { class: 'small muted' }, 'Plug in the drive with your second copy, then look again.')),
       h('div', { class: 'row' }, info.targets.length ? go : null, h('button', { onclick: load }, 'Look again')),
-      info.targets.length ? h('p', { class: 'small muted' }, 'A big drive takes several hours. You can keep using the app, and stop and go on whenever you like.') : null,
+      info.targets.length ? h('p', { class: 'small muted' }, 'A big drive takes several hours. You can stop and go on later.') : null,
       info.busy ? h('p', { class: 'small warn' }, info.busy) : null);
   };
 

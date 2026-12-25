@@ -21,10 +21,10 @@
       h('h2', {}, 'Search what people say in your home videos'),
       h('p', {}, have, o.unlocked ? 'Hand-Down Drive can write down what is said, so a search for "blow out the candles" finds the moment.'
         : 'With a key, Hand-Down Drive writes down what is said, so a search for "blow out the candles" finds the moment.'),
-      h('p', { class: 'muted small' }, 'It understands English. It all happens on this computer, and nothing is uploaded.',
+      h('p', { class: 'muted small' }, 'English only. It happens on this computer, and nothing is uploaded.',
         o.unlocked ? ` It takes ${takes(o)}, and you can pause it.` : null,
         o.unlocked && o.download_mb ? ` The first time, it downloads a tool (${o.download_mb} MB).` : null,
-        o.unlocked ? infoTip('The time is a guess from this computer\'s speed. You see a better one once it has started. The videos never change, and what is finished is kept when you close the app.') : null),
+        o.unlocked ? infoTip('The time is a guess, and gets better once it has started. Your videos never change, and what is finished is kept when you close the app.') : null),
       h('div', { class: 'row' },
         o.unlocked ? h('button', { class: 'primary speech-go', onclick: answer(openToolStep('transcribe')) }, 'Open Speech to text')
           : h('button', { class: 'primary speech-key', onclick: answer(openUnlock) }, 'See what a key adds'),

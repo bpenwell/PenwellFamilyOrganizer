@@ -66,10 +66,10 @@ LAYOUTS = {
     "year": {"title": "Year only", "example": "2009/IMG_1234.jpg",
              "blurb": "Just one folder for each year."},
     "person": {"title": "Person, then year", "example": "Alex/2009/IMG_1234.jpg",
-               "blurb": "A folder for each named person. Photos of more than one person go to "
+               "blurb": "Photos of more than one person go to "
                         "\"Several people\", photos of no one named to \"No one named\"."},
     "place": {"title": "Place, then year", "example": "USA/Maine/Bar Harbor/2009/IMG_1234.jpg",
-              "blurb": "A folder for each place. Photos with no place go to \"Place unknown\"."},
+              "blurb": "Photos with no place go to \"Place unknown\"."},
 }
 
 # how month and day folders are named ("legacy" is how it named them at first; families who filed that way keep it)

@@ -130,7 +130,7 @@
     const what = (r.event && r.event.name) || r.occasion;
     if (what) bits.push(h('span', { class: 'lk-bit', title: 'The event' }, '✦ ', what));
     put($('.lk-cap', L.el),
-      h('div', { class: 'lk-ago' }, r.sure ? agoText(r.ago) : 'The date is a guess'),
+      h('div', { class: 'lk-ago' }, r.sure ? agoText(r.ago) : r.year ? 'The date is a guess' : ''),
       h('div', { class: 'lk-date' }, when),
       r.people.length ? h('div', { class: 'lk-who', title: 'Who is in it (ages on that day, when birthdays are known)' }, names(r.people)) : null,
       bits.length ? h('div', { class: 'lk-bits' }, bits) : null);
@@ -276,8 +276,8 @@
           h('button', { class: 'lk-btn lk-go primary', title: 'Another random photo (Space)', onclick: (e) => { e.currentTarget.blur(); another(); } }, '🎲 Another one'),
           btn('lk-play', 'Shuffle play', '', () => setPlaying(!L.playing), '▶'),
           btn('lk-fav', 'Favorite', '', toggleFav, '☆'),
-          btn('lk-day', 'The whole day', 'Every photo from that day, in the viewer (D)', wholeDay, '▦'),
-          btn('lk-open', 'Details', 'Open it in the viewer: tags, date, people, map (I)', openHere, 'ⓘ'))));
+          btn('lk-day', 'The whole day', 'Every photo from that day (D)', wholeDay, '▦'),
+          btn('lk-open', 'Details', 'Open the photo\'s own page: tags, date, people, map (I)', openHere, 'ⓘ'))));
     document.body.append(L.el);
     setPlaying(false);
     window.addEventListener('keydown', onKey, true);
@@ -329,11 +329,11 @@
       const items = d.items;
       put(box,
         h('h2', { class: 'home-h' }, 'A day from the past',
-          infoTip('One day picked at random from your library. Click a photo to see it bigger, or press Another day for a different one.')),
+          infoTip('One day picked at random from your library.')),
         h('div', { class: 'home-yh' },
           h('span', {}, `${longDate(d.date)}${d.ago != null && d.ago > 0 ? ` · ${agoText(d.ago).toLowerCase()}` : ''}${d.event ? ` · ${d.event}` : ''}`),
           d.count > items.length ? h('span', { class: 'muted' }, `${items.length} of ${d.count}`) : null,
-          h('button', { class: 'link small', title: 'Another day, picked at random', onclick: load }, '🎲 Another day')),
+          h('button', { class: 'link small', onclick: load }, '🎲 Another day')),
         h('div', { class: 'home-row lk-dayrow' }, items.map((p) => {
           const el = h('button', { class: 'home-tile', title: `${p.filename}, ${longDate(p.taken_at)}`, 'aria-label': p.filename,
             onclick: () => openTile(el) },

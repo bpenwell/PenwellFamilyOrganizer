@@ -59,7 +59,7 @@ def test_all_of_a_tab_asks_twice_and_needs_the_word(page, env):  # noqa: F811
     all_n = int(page.evaluate("DUP.data.tiers.exact.extra_files"))
     page.click(".dup-all")
     box = page.locator(".modal")
-    assert f"{all_n} photos go" in box.inner_text() and "stays" in box.inner_text()
+    assert f"all {all_n} " in box.inner_text() and "stays" in box.inner_text()
     assert page.locator(".dup-all-set figure.stays").count() == 3
     page.click(".modal button.danger")
     go = page.locator(".modal .actions button.danger")
@@ -103,7 +103,7 @@ def test_only_what_is_shown_goes(page):
     page.evaluate("DUP.reload()")
     page.wait_for_selector("text=Some are put off for later")
     page.click(".dup-all")
-    assert f"{fewer} photos go" in page.locator(".modal").inner_text()
+    assert f"all {fewer} " in page.locator(".modal").inner_text()
     assert not page.errors
 
 
