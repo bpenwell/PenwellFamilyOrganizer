@@ -210,7 +210,7 @@ function sorterBody(opts) {
   const pickBtns = [];
   let restBtn = null, alikeBtn = null;
   const refresh = { key: `sorter:${opts.key}`, run: () => Promise.all([opts.onChange && opts.onChange(), load()]) };
-  const act = (label, plan, needPick = true, cls = '', title = '') => {
+  const act = (label, plan, needPick = true, cls = '', title = '', spins = false) => {
     const b = h('button', { class: cls, title, onclick: async () => {
       if (!organizeOn()) return toast('Open your photo library first.');
       if (needPick && !pickedIds().length) return toast('Pick some faces first.');
@@ -219,7 +219,7 @@ function sorterBody(opts) {
       const wasPicked = p.ids.filter((i) => picked.has(i));
       p.ids.forEach((i) => { picked.delete(i); saving.add(i); const t = tiles.get(i); if (t) { t.classList.remove('picked'); t.classList.add('saving'); } });
       refreshPicked();
-      await saveInTurn(p.say, async () => {
+      const save = () => saveInTurn(p.say, async () => {
         try {
           toast(await p.run());
           wasPicked.forEach((i) => picked.delete(i));
@@ -229,6 +229,7 @@ function sorterBody(opts) {
           throw e;
         } finally { p.ids.forEach((i) => saved.add(i)); }
       }, refresh);
+      await (spins ? spinning(b, save) : save());
     } }, label);
     if (needPick) { b.dataset.label = label; b.disabled = true; pickBtns.push(b); }
     return b;
@@ -277,7 +278,7 @@ function sorterBody(opts) {
       h('div', { class: 'row' }, act('Move picked', nameTyped, true, 'primary',
         'Puts the picked faces under the name you typed above')),
       h('div', { class: 'row' },
-        act(`Yes, ${opts.name}`, simple('/api/faces/confirm', {}, (x) => `Saving ${x} as ${opts.name}`, (n) => `${plural(n, 'face')} saved as ${opts.name}.`)),
+        act(`Yes, ${opts.name}`, simple('/api/faces/confirm', {}, (x) => `Saving ${x} as ${opts.name}`, (n) => `${plural(n, 'face')} saved as ${opts.name}.`), true, '', '', true),
         act(`Not ${opts.name}`, simple('/api/faces/not', { name: opts.name }, (x) => `Taking ${x} off ${opts.name}`, (n) => `The name ${opts.name} came off ${plural(n, 'face')} and their photos.`))));
   } else {
     alikeBtn = h('button', { disabled: true, title: 'Picks every face that looks like the last one you clicked', onclick: async () => {
@@ -429,6 +430,14 @@ function drawFacePanel(box, v, st, compact) {
     sm.faces ? step('2. Check the other faces again',
       ['Named a few people? The app can now recognize them in more photos. ', infoTip('The app learns from every name and correction you give. This goes over all the other faces with what it has learned, so there are fewer groups left to name. It takes a minute or less.')],
       editsLine, h('div', { class: 'row' }, rematchBtn)) : null,
+    sm.faces ? step('People in the background',
+      ['The app leaves out people who are only in the background of a photo. ', infoTip('Someone counts as in the background when their face is much smaller than the biggest face in the photo, or small and near the edge or unclear. They wait on the People page under In the background, and you can name them there. If the app knows them well, they still get their name.')],
+      h('label', { class: 'row small' }, h('input', { type: 'checkbox', class: 'show-background', checked: sm.show_background, onchange: async (e) => {
+        const box = e.currentTarget, on = box.checked;
+        box.disabled = true;
+        if (await guard(() => api('/api/faces/background', { show: on }))) return poll();
+        box.checked = !on; box.disabled = false;
+      } }), 'Suggest names for them too')) : null,
     sm.photos_checked ? h('details', { class: 'face-step small' }, h('summary', {}, 'Start over'),
       h('p', { class: 'small muted' }, 'Only needed when an update of the app gets better at finding faces. It takes as long as the first time. The names you gave are kept.'),
       h('button', { onclick: async (e) => {
@@ -947,6 +956,9 @@ async function viewPeople(v) {
         'name the groups above first. Then check the other faces again, and the app takes out the ones it now recognizes.',
         h('div', { class: 'row', style: { marginTop: '6px' } }, h('button', { class: 'primary', onclick: (e) => rematchNow(e.currentTarget, v) }, 'Check the other faces again'))),
       sorts: ['alike', 'old', 'new'], load: async () => ((await guard(() => api('/api/faces/unsorted'))) || { faces: [] }).faces, onChange: () => refreshPeople(v) }) : null,
+    sm.background ? pileSection(v, `In the background (${sm.background.toLocaleString()})`,
+      'These people are small or at the edge of the photo, so the app doesn\'t suggest names for them. Is one of them family? Pick the face and type a name.',
+      { key: 'background', mode: 'pile', sorts: ['alike', 'old', 'new'], load: async () => ((await guard(() => api('/api/faces/unsorted?background=1'))) || { faces: [] }).faces, onChange: () => refreshPeople(v) }) : null,
     sm.unknown ? pileSection(v, `Don't know yet (${sm.unknown.toLocaleString()})`,
       'You set these faces aside. Does someone in the family know them? They can be named here any time.',
       { key: 'unknown', mode: 'unknown', sorts: ['alike', 'old', 'new'], load: async () => ((await guard(() => api('/api/faces/unsorted?unknown=1'))) || { faces: [] }).faces, onChange: () => refreshPeople(v) }) : null));
@@ -954,7 +966,10 @@ async function viewPeople(v) {
 
 // ---------------------------------------------------------------- faces in the photo viewer
 // The viewer lists the faces found in the photo with who they are. Point at one to outline it on the photo; type a
-// name to name it (or move it to someone else), "Not them" to take the name off, ✓ to confirm a recognized face.
+// name to name it (or move it to someone else), "Not them" to take the name off, ✓ to say yes to a guess. A recognized face has its name
+// on the photo already, so it isn't asked about.
+// People in the background without a name are folded away below the others.
+let bgFacesOpen = null;  // the photo whose folded faces were opened: still open when the panel redraws
 const faceDrafts = new Map();  // names typed on a face that couldn't be saved: still there when the panel redraws
 function viewerFaces(it, d, info, media) {
   const list = d.faces || [];
@@ -998,22 +1013,33 @@ function viewerFaces(it, d, info, media) {
       h('img', { src: `/face/${f.id}`, alt: '' }),
       h('div', { class: 'vface-who' },
         h('div', {}, f.person ? h('b', {}, f.person) : h('span', { class: 'muted' }, f.unknown ? 'Don\'t know yet' : 'Not named'),
-          f.person ? h('span', { class: 'small muted' }, ` · ${f.person_source === 'user' ? 'named by you' : f.person_source === 'auto' ? `recognized${f.match != null ? ' ' + pct(f.match) : ''}` : 'a guess'}`) : null),
+          f.person ? h('span', { class: 'small muted' }, ` · ${f.person_source === 'user' ? 'named by you' : f.person_source === 'auto' ? 'recognized' : 'a guess'}`) : null),
         org ? h('div', { class: 'row' }, input,
-          f.person && f.person_source !== 'user' ? h('button', { class: 'link', title: `Yes, this is ${f.person}`, onclick: () => saveInTurn(`Confirming ${f.person}`, () => saveFaces('/api/faces/confirm', { face_ids: [f.id] }), redraw) }, '✓') : null,
-          f.person ? h('button', { class: 'link', title: `This isn't ${f.person}: take the name off this face and the photo`, onclick: (e) => {
-            e.currentTarget.disabled = true;  // pressed once is enough: the row says it's on its way
-            el.classList.add('saving');
-            saveInTurn(`Taking ${f.person} off a face`, async () => {
-              try { await saveFaces('/api/faces/not', { face_ids: [f.id], name: f.person }); } catch (err) { el.classList.remove('saving'); el.querySelectorAll('button').forEach((b) => { b.disabled = false; }); throw err; }
-              toast(`Took ${f.person} off this face.`);
-            }, redraw);
-          } }, `Not ${f.person.split(' ')[0]}`) : null) : null));
+          f.person_source === 'suggested' ? h('button', { class: 'link', title: `Yes, this is ${f.person}`, onclick: (e) => spinning(e.currentTarget, () => saveInTurn(`Confirming ${f.person}`, async () => {
+            await saveFaces('/api/faces/confirm', { face_ids: [f.id] });
+            swap({ person_source: 'user', match: null });
+          }, redraw)) }, '✓') : null,
+          f.person ? h('button', { class: 'link', title: `This isn't ${f.person}: take the name off this face and the photo`, onclick: (e) => spinning(e.currentTarget, () => saveInTurn(`Taking ${f.person} off a face`, async () => {
+            await saveFaces('/api/faces/not', { face_ids: [f.id], name: f.person });
+            toast(`Took ${f.person} off this face.`);
+            swap({ person: null, person_source: null, match: null });
+          }, redraw)) }, `Not ${f.person.split(' ')[0]}`) : null) : null));
+    // saved: this row says so at once, the rest of the panel follows
+    const swap = (changes) => {
+      const next = row({ ...f, ...changes }), typed = next.querySelector('input');
+      if (typed && !typed.value) typed.value = input.value;
+      el.replaceWith(next);
+    };
     el.addEventListener('mouseenter', () => showBox(f, true));
     el.addEventListener('mouseleave', () => showBox(f, false));
     return el;
   };
-  const sec = h('div', { class: 'viewer-faces' }, h('div', { class: 'small muted' }, `Faces (${list.length})`), list.map(row));
+  const inBack = (f) => !!f.background && (!f.person || f.person_source === 'suggested');
+  const front = list.filter((f) => !inBack(f)), back = list.filter(inBack);
+  const sec = h('div', { class: 'viewer-faces' }, h('div', { class: 'small muted' }, `Faces (${list.length})`), front.map(row),
+    back.length ? h('details', { class: 'vface-back', open: bgFacesOpen === it.id || back.some((f) => f.id === it.face_id || faceDrafts.has(f.id)),
+      ontoggle: (e) => { if (e.currentTarget.open) bgFacesOpen = it.id; else if (bgFacesOpen === it.id) bgFacesOpen = null; } },
+    h('summary', { class: 'small muted' }, `${back.length === 1 ? '1 person' : `${back.length} people`} in the background`), back.map(row)) : null);
   const stories = info.querySelector('.vstories');
   if (stories) info.insertBefore(sec, stories); else add(info, sec);
   const focus = list.find((f) => f.id === it.face_id);
