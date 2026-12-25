@@ -2,6 +2,13 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.50.0 — 2026-12-25
+
+You can now see when a drive has hours of home videos, and make them searchable by what people say.
+
+- The Videos tab offers it once. Press "Not now" and it stays away.
+- It all happens on this computer. The first time, it downloads a tool.
+
 ## 2.49.0 — 2026-12-25
 
 You can now name a whole group of faces at once, with the biggest groups first.
