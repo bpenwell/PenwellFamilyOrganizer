@@ -36,6 +36,9 @@ def test_list_filters_and_reload(docs):
     pg.fill("header.top input[type=search]", "grandma")
     pg.wait_for_selector(".doc-row:has-text('letter from grandma')")
     assert "Put it back" in pg.inner_text("#dchips")  # new words start a fresh search
+    assert "only count documents that match" in pg.inner_text("#dside")
+    pg.click("#dchips .chip.word button")
+    pg.wait_for_function("document.querySelectorAll('.doc-row').length === 3")
     pg.fill("header.top input[type=search]", "zebra")
     pg.wait_for_selector(".doc-list .empty")
     pg.click("#dchips >> text=Clear all")

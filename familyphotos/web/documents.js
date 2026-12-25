@@ -24,6 +24,7 @@ const documentFilters = () => [
   DOC.type ? [DOC_KINDS[DOC.type] || DOC.type, 'type'] : null,
   DOC.year ? [`Year ${DOC.year}`, 'year'] : null,
   DOC.folder ? [`Folder ${DOC.folder.split('/').pop()}`, 'folder'] : null].filter(Boolean);
+function clearDocumentSearch() { DOC.q = ''; clearDocumentFilters(); renderView(); }
 function clearDocumentFilters() { DOC.type = null; DOC.year = null; DOC.folder = null; DOC.takenOff = null; }
 // typing in the header box while on this tab: new words start a fresh search, as on the other tabs
 function documentSearch(text) {
@@ -121,7 +122,7 @@ function documentSide(r) {
     return h('div', { class: 'facet' + (on ? ' on' : ''), title: title || null, onclick: go }, h('span', {}, label), h('span', { class: 'n' }, n.toLocaleString()));
   };
   const section = (title, rows) => { if (rows.length) add(side, h('h3', {}, title), rows); };
-  put(side, h('div', { class: 'small muted vsum' }, plural(r.total, 'document')), h('h3', {}, 'Sort'), documentSort());
+  put(side, countsNote(DOC.q, documentFilters(), 'documents', clearDocumentSearch), h('div', { class: 'small muted vsum' }, plural(r.total, 'document')), h('h3', {}, 'Sort'), documentSort());
   section('Kind of file', r.types.map((t) => row(DOC_KINDS[t.type], t.n, 'type', t.type)));
   section('Years', r.years.map((y) => row(y.y, y.n, 'year', y.y)));
   section('Folders', r.folders.slice(0, DOC.allFolders ? undefined : DOC_FOLDERS).map((f) => row(f.folder.split('/').join(' › '), f.n, 'folder', f.folder, 'This folder and the ones in it')));
@@ -143,14 +144,14 @@ function documentChips(r) {
   if (DOC.takenOff) add(box, takenOffNote(DOC.takenOff, () => { Object.assign(DOC, DOC.takenOff.saved, { takenOff: null }); renderView(); }));
   for (const c of r.chips) {
     const kind = c.type === 'tag' ? c.group : c.type === 'years' || c.type === 'birthday' ? 'when' : c.type === 'age' ? 'age' : c.type === 'exact' ? 'exactly' : c.type === 'text' ? 'words' : 'type';
-    add(box, h('span', { class: 'chip' }, h('b', {}, kind), c.label));
+    add(box, h('span', { class: 'chip word' }, h('b', {}, kind), c.label, chipX(c, (q) => { DOC.q = q; renderView(); })));
   }
   for (const [label, k] of documentFilters()) {
     add(box, h('span', { class: 'chip' }, h('b', {}, 'filter'), label,
       h('button', { 'aria-label': 'Remove filter', onclick: () => { DOC.takenOff = null; DOC[k] = null; renderView(); } }, '×')));
   }
-  add(box, h('span', { class: 'spacer' }), h('span', { class: 'muted small total' }, plural(r.total, 'document')),
-    DOC.q || documentFilters().length ? h('button', { class: 'link', onclick: () => { DOC.q = ''; clearDocumentFilters(); renderView(); } }, 'Clear all') : null);
+  add(box, DOC.q || documentFilters().length ? h('button', { class: 'link', onclick: clearDocumentSearch }, 'Clear all') : null,
+    h('span', { class: 'spacer' }), h('span', { class: 'muted small total' }, plural(r.total, 'document')));
 }
 
 function documentRow(it, idx) {
