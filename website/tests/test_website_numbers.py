@@ -66,6 +66,23 @@ def test_nobody_else_gets_in(app):
     assert app.store.notes() == []
 
 
+def test_a_helpers_code_reads_the_numbers_and_nothing_else(app):
+    key = app.s.session_key
+    assert call(app, "POST", "/api/numbers/reader")[0] == 401
+    st, out = call(app, "POST", "/api/numbers/reader", headers=signed_in(app))
+    h = {"Authorization": "Bearer " + out["token"]}
+    assert st == 200 and out["days"] == 90
+    assert call(app, "GET", "/api/numbers", headers=h)[1]["totals"] == page(app)["totals"]
+    for (method, path), _ in app.numbers.routes().items():
+        if path not in ("/api/hit", "/api/numbers/link", "/api/numbers/session", "/api/numbers"):
+            assert call(app, method, path, {"kind": "question", "tier": "family", "pcs": 1, "email": "a@example.com"}, h)[0] == 401, path
+    assert call(app, "POST", "/api/numbers/session", {"link": out["token"]})[0] == 401
+    assert call(app, "GET", "/api/account", headers=h)[0] == 401
+    old = {"Authorization": "Bearer " + numbers.make_reader(key, now=time.time() - 91 * 86400)}
+    assert call(app, "GET", "/api/numbers", headers=old)[0] == 401
+    assert app.store.notes() == []
+
+
 def test_the_owners_tokens_open_no_buyers_page(app):
     app.store.put_user(app._new_user("owner", "owner"))
     assert call(app, "GET", "/api/account", headers=signed_in(app))[0] == 401

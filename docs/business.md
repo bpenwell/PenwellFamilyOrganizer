@@ -36,7 +36,8 @@ Paths are inside `website/`. All events and their properties: [website/README.md
 
 ## Where the numbers are
 
-* **The owner's numbers page**, `/numbers.html`: visits by link, waitlist, orders, money. Only the owner can sign in, so ask for what you need.
+* **The owner's numbers page**, `/numbers.html`: visits by link, waitlist, orders, money. Only the owner can sign in, but a read-only code
+  from the page ("Let a helper read these numbers") opens the same totals: `GET /api/numbers?days=30`. Without one, ask for what you need.
 * **Stripe**, the *Hand-Down Drive* account (not *InstantlyAnalyze*, another product of the same company). A paid $0 session is the owner's own trial, and
   unpaid sessions from `…@example.com` are setup checks: neither is an order. Real orders have a charge.
 * **PostHog**, project 832755. The company's other product has its own project: check that `$host` is `handdowndrive.com` before believing a number.

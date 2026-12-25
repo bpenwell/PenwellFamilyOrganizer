@@ -3,7 +3,8 @@
   POST /api/hit             {event, ref}: one more visit, price list seen... for today. A count and nothing else
   POST /api/numbers/link    {email} -> emails the owner a sign-in link (the same answer for anybody)
   POST /api/numbers/session {link} -> {token}
-  GET  /api/numbers?days=30 the numbers  (owner session)
+  GET  /api/numbers?days=30 the numbers  (owner session, or a read-only code)
+  POST /api/numbers/reader  -> {token, days}: a read-only code for a helper, good for the line above and nothing else  (owner session)
   POST /api/numbers/note    {kind, cents} logs a question, an import that worked, ad money...  (owner session)
   POST /api/numbers/undo    {id} takes a logged line back  (owner session)
   POST /api/numbers/network {out} leaves the network the owner is on out of every count, or counts it again;
@@ -35,6 +36,7 @@ COSTS_FILE = Path(__file__).resolve().parent.parent / "costs.json"
 DAY_OFFSET = -8 * 3600         # days start at midnight in Seattle (winter time all year; Lambda may have no time zone data)
 FIRST_ORDER_BY = "2027-01-01"
 LINK_HOURS, SESSION_DAYS = 1, 30
+READER_DAYS = 90               # how long a helper's read-only code works
 LINK_GAP = 10 * 60             # at most one emailed sign-in link per 10 minutes
 CACHE_SECONDS = 60
 RANGES = (7, 30, 90)
@@ -120,6 +122,10 @@ def make_link(session_key, site_url, now=None):
 
 def make_session(session_key, now=None):
     return auth.make_token(_owner_key(session_key), "owner", 1, "owner", now=now, seconds=SESSION_DAYS * 86400)
+
+
+def make_reader(session_key, now=None):
+    return auth.make_token(_owner_key(session_key), "reader", 1, "numbers-reader", now=now, seconds=READER_DAYS * 86400)
 
 
 def is_owner(session_key, token, kind="owner"):
@@ -296,6 +302,7 @@ class Numbers:
                 ("POST", "/api/numbers/link"): self.send_link,
                 ("POST", "/api/numbers/session"): self.open_session,
                 ("GET", "/api/numbers"): self.show,
+                ("POST", "/api/numbers/reader"): self.reader,
                 ("POST", "/api/numbers/note"): self.note,
                 ("POST", "/api/numbers/undo"): self.undo,
                 ("POST", "/api/numbers/network"): self.network,
@@ -366,10 +373,14 @@ class Numbers:
         from .app import ApiError
         raise ApiError(status, message)
 
-    def _owner(self, req):
+    def _owner(self, req, kinds=("owner",)):
         h = req.headers.get("authorization", "")
-        if not (h.lower().startswith("bearer ") and is_owner(self.app.s.session_key, h[7:])):
+        if not (h.lower().startswith("bearer ") and any(is_owner(self.app.s.session_key, h[7:].strip(), k) for k in kinds)):
             self._refuse(401, "This page needs a fresh link.")
+
+    def reader(self, req):
+        self._owner(req)
+        return {"token": make_reader(self.app.s.session_key), "days": READER_DAYS}
 
     def send_link(self, req):
         s, email = self.app.s, str(req.json().get("email") or "").strip().lower()
@@ -406,7 +417,7 @@ class Numbers:
         return raw
 
     def show(self, req):
-        self._owner(req)
+        self._owner(req, ("owner", "numbers-reader"))
         days = int(req.query.get("days") or 30) if str(req.query.get("days") or 30).isdigit() else 30
         now = time.time()
         here = network_id(self.app.s.session_key, client_ip(req.headers))

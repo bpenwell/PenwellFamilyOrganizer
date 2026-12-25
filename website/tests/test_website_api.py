@@ -392,6 +392,27 @@ def test_stripe_checkout_session_is_built_from_tiers_json():
     assert app.store.get_order(d["session"])["stripe_session"] == "cs_test_1"
 
 
+def test_the_payment_page_carries_our_name_and_opens_even_if_stripe_refuses_the_look():
+    from kinshelf_web.payments import PaymentRefused, form_encode
+    app = stripe_app()
+    start(app)
+    p = app.pay.http.calls[0][2]
+    enc = dict(form_encode(p))
+    assert enc["branding_settings[display_name]"] == "Hand-Down Drive"
+    icon = enc["branding_settings[icon][url]"]
+    assert (Path(__file__).resolve().parents[1] / "site" / icon.split("handdowndrive.com/")[1]).is_file()
+
+    app, stripe = stripe_app(), FakeStripe()
+
+    def picky(method, path, params=None, idempotency_key=None):
+        if "branding_settings" in params:
+            raise PaymentRefused("Received unknown parameter: branding_settings")
+        return stripe(method, path, params, idempotency_key)
+    app.pay.http = picky
+    order = start(app)
+    assert stripe.calls[0][3] == order + "-plain" and stripe.calls[0][2]["client_reference_id"] == order
+
+
 def test_stripe_tax_and_form_encoding():
     from kinshelf_web.payments import form_encode
     app = stripe_app(stripe_automatic_tax=True)

@@ -44,7 +44,7 @@ line and the deploy puts the buy and download buttons back. Then write to the la
    the suffix the site sends. In Settings › Public details set the statement descriptor to `HAND-DOWN DRIVE`
    and the shortened descriptor to `HANDDOWN`, and rename the account itself (still "KinShelf") to
    Hand-Down Drive.
-4. **Stripe branding** (Settings › Branding): logo and colours for the checkout page; Settings › Public
+4. **Stripe branding**: the site sends the payment page's name, icon and colours itself; Settings › Branding is for receipts. Settings › Public
    details: support email and the terms/privacy URLs once the domain is known.
 5. **Receipts.** Turn on Settings › Customer emails › Successful payments, so Stripe emails a receipt
    (our email carries the key, Stripe's carries the tax receipt).
