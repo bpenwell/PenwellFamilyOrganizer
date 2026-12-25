@@ -1,4 +1,4 @@
-"""Browser test for Hand down a copy: in the Share and back up box, the page, a copy."""
+"""Browser test for Copy drive: in the Share and back up box, the page, a copy."""
 import os
 
 from .manage_boxes import open_tool
@@ -14,7 +14,7 @@ def test_share_box_makes_a_copy(page, env, tmp_path, monkeypatch):  # noqa: F811
     page.screenshot(path=os.environ.get("CLONE_SHOT_DIR", str(tmp_path)) + "/manage.png", full_page=True)
     open_tool(page, "clone")
     page.wait_for_selector(".clone-drive")
-    assert "Hand down a copy" in page.inner_text(".clone-intro h2")
+    assert "Copy drive" in page.inner_text(".clone-intro h2")
     assert page.is_checked(".clone-drive input")
     page.screenshot(path=os.environ.get("CLONE_SHOT_DIR", str(tmp_path)) + "/clone.png", full_page=True)
     page.click("text=Make the copy…")
@@ -171,7 +171,7 @@ def test_a_copy_made_earlier_is_brought_up_to_date(page, env, tmp_path, monkeypa
     scan(lib)
     page.evaluate("openClone()")
     page.wait_for_selector(".clone-news b")
-    assert "2 new photos and videos" in page.inner_text(".clone-news")
+    assert "2 new photos" in page.inner_text(".clone-news")
     assert "January 1, 2020" in page.inner_text(".clone-drive")
     for scheme, width in (("light", 1280), ("dark", 390)):
         page.emulate_media(color_scheme=scheme)

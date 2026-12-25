@@ -40,7 +40,7 @@ and it arrives by email right after paying.
 * **Never changes your photos.** Scanning only reads files. For an original you never want touched,
   choose *Keep the catalog on this computer* and the drive is not written to at all.
 * **Search in plain words.** `bonfire in Maine`, `Alex and Sam Christmas reunion`,
-  `Alex when he was 10` (uses birth dates from the People tab), `1990s beach`. The chips under the
+  `Alex when he was 10` (uses birth dates from the People page), `1990s beach`. The chips under the
   search box show how it was understood.
   Double quotes find exactly those words, in that order: `"lake house" 1994`.
   Dates and folder names work after the first scan, people once you've named them, and places and things once photos are tagged.
@@ -51,7 +51,7 @@ and it arrives by email right after paying.
   searching any word in them finds the photos.
 * **Documents too.** PDFs, letters, Word and text files are cataloged alongside photos, dated and
   taggable; PDFs and text open right in the viewer.
-* **Name faces once.** On the People tab, **Find faces** looks for faces in every photo (on this
+* **Name faces once.** On the People page, **Look for faces** looks in every photo (on this
   computer) and groups the ones that look alike. Click away any face that doesn't
   belong, type a name, and that person is found in the rest of your photos and tagged, so searching
   their name finds them. Close calls wait under *Check faces* for a yes or no; anything you correct
@@ -72,7 +72,7 @@ and it arrives by email right after paying.
 
    The Mac downloads can join a new release a little later than the others.
 2. Open it. The app has its own window, and closing that quits the app. On Linux the window needs Chrome, Chromium, Edge or Brave;
-   without one the app opens in your browser, and Manage › Quit the app closes it.
+   without one the app opens in your browser, and Manage › Settings and help › Close app ends it.
 3. Pick the drive. The first time, choose **Look for photos here**. Big drives take a while; later looks only
    look at new or changed files.
 
@@ -80,9 +80,9 @@ Video previews are made with the ffmpeg that ships inside the app. Videos scanne
 
 **Duplicates:** Manage › Duplicates lists exact copies and look-alikes (resized or re-saved copies). Pick the one to keep; its copies' tags and stories go to it. Then choose for the others: **Archive** moves them out of the way on the same drive, and Manage › Archive can put them back. **Delete for good** removes them, and that can't be undone.
 
-**Wrong dates:** "Wrong date?" in the photo viewer offers the dates of the same photo's copies and its neighbours in the folder, or a typed date. Fixes are saved in the catalog straight away. Library › Write fixed dates puts them into the files too (the EXIF date of JPEGs and any date in the file name), after a preview, with backups and an undo.
+**Wrong dates:** "Wrong date?" in the photo viewer offers the dates of the same photo's copies and its neighbours in the folder, or a typed date. Fixes are saved in the catalog straight away. Manage › Clean up › Dates puts them into the files too (the EXIF date of JPEGs and any date in the file name), after a preview, with backups and an undo.
 
-**Speech to text:** Library › Speech to text for videos turns what is said in every video into timed text with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), on this computer. It is set up once on request (on Windows the program from whisper.cpp's GitHub release, checked against GitHub's SHA-256; on Mac and Linux it comes with the app; and the `small.en` speech model, checked against whisper.cpp's published SHA-1), or reuses a copy in `Documents\PhotoCatalog\tools\whisper`. Videos are done in 5-minute pieces, so it can be stopped and continued any time; the words become searchable and show in the viewer.
+**Speech to text:** Manage › People and tags › Speech turns what is said in every video into timed text with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), on this computer. It is set up once on request (on Windows the program from whisper.cpp's GitHub release, checked against GitHub's SHA-256; on Mac and Linux it comes with the app; and the `small.en` speech model, checked against whisper.cpp's published SHA-1), or reuses a copy in `Documents\PhotoCatalog\tools\whisper`. Videos are done in 5-minute pieces, so it can be stopped and continued any time; the words become searchable and show in the viewer.
 
 **Activity:** long tasks (scan, previews, faces, speech to text) can be paused, resumed and stopped from Manage › Activity or the bar at the bottom, and show time left. The panel shows Hand-Down Drive's live processor and memory use against its limits, with Quiet, Balanced and Fast presets. A processor limit (default 50%) caps them; on Windows, programs like whisper run in a job object with a hard CPU cap, the same mechanism Opera GX's limiter uses.
 

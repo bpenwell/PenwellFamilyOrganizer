@@ -1,4 +1,4 @@
-"""Browser test for Manage › Bring in names and tags: pick the drive, answer who is who, bring it in, undo."""
+"""Browser test for Manage › Names and tags: pick the drive, answer who is who, bring it in, undo."""
 import os
 import shutil
 import threading

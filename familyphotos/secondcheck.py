@@ -1,4 +1,4 @@
-"""Manage › Check a second copy: does another drive (or a folder on it) hold everything that is on this one?
+"""Manage › Check copy: does another drive (or a folder on it) hold everything that is on this one?
 
 Every file on this drive is read from start to end and looked for on the copy: first at the same place, then anywhere (by size and the
 fingerprint of the whole file), so a renamed file counts as there. It goes by what is on the drives, not by the catalog, so documents and files the

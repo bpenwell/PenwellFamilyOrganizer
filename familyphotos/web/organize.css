@@ -1,4 +1,4 @@
-/* Manage › Sort into folders (organize.js). Colours and fonts come from look.css's variables. */
+/* Manage › Folders (organize.js). Colours and fonts come from look.css's variables. */
 .org-lead { font-size: 1.05em; margin: 0 0 12px; }
 .org-cant, .org-waiting { padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--warn); margin: 0 0 12px; }
 .org-waiting { background: var(--chip); border-color: var(--accent); border-left-width: 4px; }

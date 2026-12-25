@@ -20,7 +20,7 @@ window.originalPanel = async function originalPanel(box) {
   const card = (f) => h('button', { class: 'orig-card', 'data-path': f.path, title: f.path.replace(/\//g, ' › '), onclick: () => go(f.path) },
     h('span', { class: `orig-show n${f.show.length}`, 'aria-hidden': 'true' }, f.show.length ? f.show.map((p) => h('img', { src: thumbSrc(p.id, p.thumb), alt: '', loading: 'lazy' })) : h('span', { class: 'org-fic big' })),
     h('b', {}, f.name),
-    h('span', { class: 'small muted' }, plural(f.count, 'photo or video', 'photos and videos')));
+    h('span', { class: 'small muted' }, plural(f.count, 'photo')));
 
   const crumbs = (path) => {
     const parts = path ? path.split('/') : [];

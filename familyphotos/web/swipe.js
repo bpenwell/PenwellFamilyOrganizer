@@ -1,4 +1,4 @@
-/* swipe.js: Swipe review (2.8). A full-screen way through Duplicates, look-alikes and Blurry photos:
+/* swipe.js: Swipe review (2.8). A full-screen way through Duplicates, look-alikes and Blurry:
  * every photo of one set side by side, as big as the screen allows, and a quick call on each one.
  * Most sets need one keystroke: 1–9 keeps that photo and sends the rest of the set away; Enter does the same
  * for the suggested one (★). Where the rest go is the mode, switched with M or the button at the top:

@@ -1,4 +1,4 @@
-/* Manage › Hand down a copy (clone.js) */
+/* Manage › Hand down (clone.js) */
 .clone-intro h2 { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .clone-intro p { max-width: 60em; }
 .clone-what { display: grid; gap: 8px; }

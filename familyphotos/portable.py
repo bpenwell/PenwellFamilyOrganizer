@@ -5,7 +5,7 @@ What that needs from the app:
 
 * `home_drive` / `home_volume_id`: the drive the running exe lives on. The start page opens that drive's library
   by itself (a new computer has no "opened last time"), and the drive picker lists it first.
-* `copy_to_drive`: Manage › App on this drive puts a copy of the running exe at the top of the drive, so a drive
+* `copy_to_drive`: Manage › App on drive puts a copy of the running exe at the top of the drive, so a drive
   set up on the family computer carries the app. It only adds (or replaces) that one file and
   `_PhotoLibrary/app.json` (which version is on the drive); family files are never touched.
 * `preload`: the exe's Python code is read from the exe file itself. When the exe sits on a USB drive that is
@@ -149,7 +149,7 @@ def _exe_on(drive: dict) -> str | None:
 
 
 def status(lib, drive: dict | None) -> dict:
-    """What Manage › App on this drive shows."""
+    """What Manage › App on drive shows."""
     exe = running_exe()
     out = {"current": __version__, "can_copy": False, "here": False, "on_drive": False,
            "drive_version": None, "up_to_date": False, "blocker": None, "size": None, "file": exe_name(), "for": platforms.NAMES[kind_of(exe_name())]}

@@ -1217,7 +1217,7 @@ class Importer:
 def tally(saved: int, there: int, failed: int, docs: int) -> str:
     """What an import did, in one line, the way the page says it (`phTally` in phones.js)."""
     n = saved + there + failed
-    some = diag.n_of(n, "photo or video", "photos and videos")
+    some = diag.n_of(n, "photo")
     papers = diag.n_of(docs, "document") if docs else ""
     if n == saved:
         return " and ".join(x for x in (some if saved or not docs else "", papers) if x) + " saved to your drive"
@@ -2934,7 +2934,7 @@ const many = (n) => n.toLocaleString();
 // what was sent, in one line: how many were looked at, then how many of them were new (the computer says it the same way)
 function tally(saved, there, failed, going) {
   const all = saved + there + failed;
-  const some = (n) => many(n) + (going ? '' : n === 1 ? ' photo or video' : ' photos and videos');
+  const some = (n) => many(n) + (going ? '' : n === 1 ? ' photo' : ' photos');
   const soFar = going ? ' so far' : '';
   if (all === saved) return `${some(saved)} saved to the drive${soFar}`;
   if (all === failed) return `${some(failed)} didn't copy`;
@@ -2985,7 +2985,7 @@ function showFinish(c) {
   } else if (c.have) {
     title = here ? tally(0, here, 0) : 'Nothing new to send';
   } else if (unused) {
-    title = arrived ? `${many(arrived)} ${arrived === 1 ? 'photo or video' : 'photos and videos'} saved to the drive` : cancelled ? why.slice(0, -1) : 'This import is closed';
+    title = arrived ? `${many(arrived)} ${arrived === 1 ? 'photo' : 'photos'} saved to the drive` : cancelled ? why.slice(0, -1) : 'This import is closed';
     line = 'To send more, scan the new code on the computer.';
   } else if (!queue.length) {
     title = why.slice(0, -1);
@@ -3536,7 +3536,7 @@ document.addEventListener('visibilitychange', async () => {
   if (document.hidden || finished) return;
   await report(true);
   // back from LocalSend: what the computer has got meanwhile
-  if (pc && pc.on && pc.added) say('ls-side', `${many(pc.added)} ${pc.added === 1 ? 'photo or video' : 'photos and videos'} saved to the drive`);
+  if (pc && pc.on && pc.added) say('ls-side', `${many(pc.added)} ${pc.added === 1 ? 'photo' : 'photos'} saved to the drive`);
 });
 </script>
 </body></html>

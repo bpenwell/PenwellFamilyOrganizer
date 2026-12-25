@@ -786,7 +786,7 @@ function folderTree(volumeId, { first, picked, all, keep, here } = {}) {
       turn.classList.toggle('none', !f.more && !f.reading);
       turn.classList.toggle('soft', !!f.reading);  // not known yet if there's anything to open
       const words = f.label === 'private' ? '🔒 private' : f.label === 'work' && !on(path) ? 'work' : locked(f) ? 'in your library' : '';
-      const count = f.closed ? 'won\'t open' : f.media ? plural(f.media, 'photo or video', 'photos and videos') + (f.counting ? ' so far…' : '') : f.counting ? 'counting…' : '';
+      const count = f.closed ? 'won\'t open' : f.media ? plural(f.media, 'photo') + (f.counting ? ' so far…' : '') : f.counting ? 'counting…' : '';
       note.className = 'small ' + (f.closed ? 'warn' : 'muted');
       note.textContent = [words, count].filter(Boolean).join(' · ');
     };
@@ -832,10 +832,10 @@ async function scanDialog(d, rescan = false) {
     tree.el,
     h('p', { class: 'small muted' }, inside ? 'Tick a folder to add it. The app also looks for new photos in the folders you already have.'
       : 'Untick a folder to leave it out, or open it to pick the ones inside.'),
-    inside ? h('p', { class: 'small muted' }, 'To take a folder out, go to ', h('button', { class: 'link', onclick: () => { shut(); openTool('labels'); } }, 'Family, work and private')) : null,
+    inside ? h('p', { class: 'small muted' }, 'To take a folder out, go to ', h('button', { class: 'link', onclick: () => { shut(); openTool('labels'); } }, 'Family folders')) : null,
     h('label', { style: { fontWeight: 400 } }, docs, ' Include documents, such as PDF and Word files', rescan ? infoTip('Documents that are already in your library stay in it.') : null),
     rescan ? null : h('p', { class: 'small muted' }, 'A big drive can take a while the first time.'));
-  const shut = modal(rescan ? `Look for new photos on ${d.label || d.letter}` : `Look for photos on ${d.label || d.letter}`, body, (close) => [
+  const shut = modal(rescan ? `Refresh ${d.label || d.letter}` : `Look for photos on ${d.label || d.letter}`, body, (close) => [
     h('button', { onclick: close }, 'Cancel'),
     h('button', { class: 'primary', onclick: async () => {
       const p = tree.picked();
@@ -893,7 +893,7 @@ function showScan(d, libName) {
     if (left) return;
     if (!s) return setTimeout(tick, 1500);
     if (around.hidden) around.hidden = !(await window.enoughToSee(s));
-    if (s.state === 'finding') label.textContent = `Finding photos and videos… ${s.found.toLocaleString()} so far`;
+    if (s.state === 'finding') label.textContent = `Finding photos… ${s.found.toLocaleString()} so far`;
     else if (s.state === 'reading') label.textContent = `Reading ${s.done.toLocaleString()} of ${s.found.toLocaleString()}${s.new < s.done ? ` (${s.new.toLocaleString()} new)` : ''}${s.paused ? ' · paused' : s.eta_seconds != null ? ' · ' + fmtEta(s.eta_seconds) : ''}`;
     else if (s.state === 'grouping') label.textContent = 'Grouping photos into events…';
     pause.textContent = s.paused ? 'Resume' : 'Pause';
@@ -949,7 +949,7 @@ const JOB_TIPS = {
   tiles: 'Thumbnails are the small pictures you see while you scroll. Each is made once and kept on this computer, so your photos show up quickly. Your photos don\'t change.',
   posters: 'A thumbnail is the small still picture you see for a video before you play it. Your videos don\'t change.',
   looks: 'Compares your photos to find ones that look nearly the same. You\'ll find them in Manage › Clean up › Duplicates. Nothing is deleted unless you say so.',
-  sharpness: 'Finds photos that came out blurry. You\'ll find them in Manage › Clean up › Blurry photos. Nothing is deleted unless you say so.',
+  sharpness: 'Finds photos that came out blurry. You\'ll find them in Manage › Clean up › Blurry. Nothing is deleted unless you say so.',
   bestshot: 'When several photos look alike, it works out which one came out best, to help you pick. Nothing is deleted unless you say so.',
   faces: 'Finds the faces in your photos, so you can put names to them. It all happens on this computer.',
   pets: 'Finds the dogs and cats in your photos, so you can put names to them. It all happens on this computer.',
@@ -1266,7 +1266,7 @@ async function transcriptBox(it, video) {
 const TABS = [['photos', 'Photos'], ['videos', 'Videos'], ['documents', 'Documents'], ['manage', 'Manage']];
 const shownTabs = () => TABS.filter(([k]) => k !== 'videos' || typeof window.viewVideos === 'function');
 // Events, People and Review were tabs before 2.1: they still have their own address, but open from Manage
-const UNDER_MANAGE = { events: 'Events', people: 'People', review: 'Check AI suggestions', archive: 'Archive', vault: 'Hidden photos' };
+const UNDER_MANAGE = { events: 'Events', people: 'People', review: 'AI suggestions', archive: 'Archive', vault: 'Hidden photos' };
 const tabOf = (view) => (UNDER_MANAGE[view] ? 'manage' : view === 'growing' ? 'photos' : view);  // Growing up (growing.js) opens from Photos
 // Older addresses (bookmarks, Back) for tabs that now live elsewhere
 const OLD_TABS = { dupes: ['manage', 'dupes'], blurry: ['manage', 'blurry'], library: ['manage', 'library'], places: ['people', 'places'] };
@@ -1487,7 +1487,7 @@ async function searchHome(v) {
   put(v, h('main', { class: 'hero' },
     h('h1', { class: 'hero-title' }, S.lib.name || 'Family Photos'),
     h('div', { class: 'hero-sub muted' }, (s.photos || 0) + (s.videos || 0)
-      ? `${s.photos === 1 && !s.videos ? '1 photo' : s.videos === 1 && !s.photos ? '1 video' : `${((s.photos || 0) + (s.videos || 0)).toLocaleString()} ${!s.videos ? 'photos' : !s.photos ? 'videos' : 'photos and videos'}`}${!s.first_year ? '' : s.first_year === s.last_year ? `, ${s.first_year}` : `, ${s.first_year} to ${s.last_year}`}`
+      ? `${s.photos === 1 && !s.videos ? '1 photo' : s.videos === 1 && !s.photos ? '1 video' : `${((s.photos || 0) + (s.videos || 0)).toLocaleString()} ${s.videos && !s.photos ? 'videos' : 'photos'}`}${!s.first_year ? '' : s.first_year === s.last_year ? `, ${s.first_year}` : `, ${s.first_year} to ${s.last_year}`}`
       : ['Every photo here is archived or can\'t be found right now. Look in Manage, or ',
         h('button', { class: 'link', onclick: async () => { await api('/api/close', {}); showPicker(); } }, 'choose another drive'), '.']),
     typeof window.homeNotes === 'function' ? window.homeNotes() : null,
@@ -1596,7 +1596,7 @@ async function loadFacets(attempt = 0) {
     flag('untagged', 'No tags yet'),
     flag('gps', 'Has a map location'),
     flag('dupes', 'Possible duplicates', 'Photos that look the same'),
-    flag('blurry', 'Blurry', 'Photos that look out of focus or shaken. See Manage › Clean up › Blurry photos to sort them out.')], 'check');
+    flag('blurry', 'Blurry', 'Photos that look out of focus or shaken. See Manage › Clean up › Blurry to sort them out.')], 'check');
 }
 
 // Over the years: somebody stopped the app before it had read every photo, so years can be missing. (While it reads, arriving.js says how far it is.)
@@ -2057,7 +2057,7 @@ function viewerDrop(id) {
 }
 async function viewerMarkFine(it) {
   if (!await guard(() => api('/api/blurry/ok', { ids: [it.id] }))) return;
-  toast('Marked as fine. It won\'t show in Blurry photos.');
+  toast('Marked as fine. It won\'t show in Blurry.');
   if (!(viewerReview === 'blurry' && viewerDrop(it.id))) renderViewer();
 }
 function viewerDelete(it, archived) {
@@ -2719,7 +2719,7 @@ function storyDialog(d, after, existing) {
 // ---------------------------------------------------------------- events
 async function viewEvents(v) {
   const status = h('select', {}, [['', 'All events'], ['untagged', 'No name yet'], ['review', 'Needs a check'], ['tagged', 'Named by AI'], ['confirmed', 'Confirmed']].map(([k, l]) => h('option', { value: k }, l)));
-  if (S.eventsStatus) { status.value = S.eventsStatus; S.eventsStatus = null; }  // Manage's "Check event names" step
+  if (S.eventsStatus) { status.value = S.eventsStatus; S.eventsStatus = null; }  // Manage's "Events" step
   const box = h('div', { class: 'events' }, h('div', { class: 'muted' }, 'Loading…'));
   put(v, h('main', { class: 'content' },
     regroupPanel(),
@@ -3145,7 +3145,7 @@ async function viewReview(v) {
   };
 
   put(v, h('main', { class: 'content' },
-    h('div', { class: 'row' }, h('h2', { style: { margin: 0 } }, 'Check AI suggestions'),
+    h('div', { class: 'row' }, h('h2', { style: { margin: 0 } }, 'AI suggestions'),
       infoTip('Each card is one tag, with the photos the AI put it on. Rename… is for a tag that is nearly right, like "Beach" for "Lake Tahoe". The photos themselves never change.'),
       h('span', { class: 'spacer' }), h('span', { class: 'muted small' }, 'Show'), filter),
     r.groups.length ? add(cards, r.groups.map(groupCard)) : reviewDone(r, () => { reviewFilter = ''; syncRoute(); viewReview(v); })));
@@ -3244,7 +3244,7 @@ function scanPanel() {
   return h('div', { class: 'panel' },
     h('p', {}, `Last looked: ${S.lib.last_scan ? fmtDate(S.lib.last_scan, true) : 'never'}.`),
     h('p', { class: 'muted' }, 'Finds the photos and videos you\'ve put on the drive since last time. Your names, tags and dates stay as they are.'),
-    h('button', { class: 'primary', onclick: () => S.drive && scanDialog(S.drive, true) }, 'Look for new photos'));
+    h('button', { class: 'primary', onclick: () => S.drive && scanDialog(S.drive, true) }, 'Refresh'));
 }
 
 function videoPanel() {
@@ -3266,64 +3266,62 @@ const n0 = (x) => (x || 0).toLocaleString();
 const TOOLS = [
   ['act', 'dupes', '⧉', 'Duplicates', 'Finds extra copies of the same photo, and photos that look alike. You choose which to keep.',
     (m) => m.dupes == null ? 'Comparing your photos…' : m.dupes ? dupesSummary(m) : 'None found', (el) => viewDuplicates(el), null, 'warn', true],
-  ['act', 'blurry', '◌', 'Blurry photos', 'Finds photos that look out of focus. Keep them, set them aside, or make a sharper copy.',
+  ['act', 'blurry', '◌', 'Blurry', 'Finds photos that look out of focus. Keep them, set them aside, or make a sharper copy.',
     (m) => m.blurry == null ? 'Looking for blurry photos…' : m.blurry ? `${plural(m.blurry, 'looks', 'look')} blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
-  ['act', 'dates', '◷', 'Save fixed dates in the files', 'Other photo apps then show the dates you fixed too.',
+  ['act', 'dates', '◷', 'Dates', 'Saves your fixed dates in the photo files, so other photo apps show them too.',
     (m) => m.dates == null ? '' : m.dates ? `${plural(m.dates, 'date')} ready to save` : 'No dates waiting', plain(dateFixPanel), null, 'warn'],
-  ['act', 'organize', '▦', 'Sort into folders', 'Puts your photos and videos into tidy folders, by year, event, person or place. You see every move first, and you can undo it.',
+  ['act', 'organize', '▦', 'Folders', 'Sorts your photos and videos into tidy folders, by year, event, person or place. You see every move first, and you can undo it.',
     (m) => (typeof window.organizeCardStatus === 'function' ? window.organizeCardStatus(m) : ''), panelOf('organizePanel'),
     () => typeof window.organizePanel === 'function', 'warn'],
-  ['act', 'deleted', '⌫', 'Old Deleted folder', 'Photos that older versions of the app set aside. Move them to the Archive, where you can put them back.',
+  ['act', 'deleted', '⌫', 'Deleted folder', 'Photos that older versions of the app set aside. Move them to the Archive, where you can put them back.',
     (m) => m.deleted == null ? '' : m.deleted ? `${plural(m.deleted, 'file')} waiting` : 'Empty', plain(deletedPanel), null, 'warn'],
-  ['run', 'phones', '📱', 'Import photos', 'Copies new photos and videos from a phone, another drive or a memory card. Nothing is deleted from them.',
+  ['run', 'phones', '📱', 'Import', 'Copies new photos and videos from a phone, another drive or a memory card. Nothing is deleted from them.',
     () => (typeof window.phonesCardStatus === 'function' ? window.phonesCardStatus() : ''), panelOf('phonesPanel'),
     () => typeof window.phonesPanel === 'function', null, true],
-  ['run', 'clone', '⎘', 'Hand down a copy', 'Copies your photos, videos, names and stories to another drive, for someone in the family or as a second copy for you.',
+  ['run', 'clone', '⎘', 'Copy drive', 'Copies your photos, videos, names and stories to another drive, for someone in the family or as a second copy for you.',
     () => (typeof window.cloneCardStatus === 'function' ? window.cloneCardStatus() : ''), panelOf('clonePanel'),
     () => typeof window.clonePanel === 'function', null, true],
-  ['run', 'secondcheck', '✓', 'Check a second copy', 'Compares a copy of this drive with it, file by file, and shows what is missing. Both drives are only read.',
+  ['run', 'secondcheck', '✓', 'Check copy', 'Compares your second copy with this drive, file by file, and shows what is missing. Both drives are only read.',
     () => (typeof window.secondCheckStatus === 'function' ? window.secondCheckStatus() : ''), panelOf('secondCheckPanel'),
     () => typeof window.secondCheckPanel === 'function', null, true],
-  ['run', 'merge', '⇄', 'Bring in names and tags', 'Add the names someone in the family already gave to the photos you both have. No photos are copied unless you ask.',
+  ['run', 'merge', '⇄', 'Names and tags', 'Add the names someone in the family already gave to the photos you both have. No photos are copied unless you ask.',
     () => (typeof window.mergeCardStatus === 'function' ? window.mergeCardStatus() : ''), panelOf('mergePanel'),
     () => typeof window.mergePanel === 'function', null, true],
-  ['run', 'scan', '⟳', 'Look for new photos', 'Finds photos and videos you copied onto the drive yourself.',
+  ['run', 'scan', '⟳', 'Refresh', 'Finds photos and videos you put on the drive yourself.',
     () => S.lib.last_scan ? `Last looked ${fmtDate(S.lib.last_scan)}` : 'Not done yet', plain(scanPanel)],
   ['run', 'original', '▤', 'Original folders', 'Opens any folder by the name it had before your photos were sorted, with its photos together.',
      () => '', panelOf('originalPanel'), () => typeof window.originalPanel === 'function'],
-  ['run', 'samefolders', '⧉', 'Folders you have twice', 'Finds folders with the same photos in them, compares every file, and lets you keep one.',
+  ['run', 'samefolders', '⧉', 'Duplicate folders', 'Finds folders with the same photos in them, compares every file, and lets you keep one.',
      () => '', panelOf('sameFoldersPanel'), () => typeof window.sameFoldersPanel === 'function'],
-  ['run', 'labels', '⌂', 'Family, work and private', 'You choose which folders are for the family. The others stay out of your library, AI tags and copies.',
+  ['run', 'labels', '⌂', 'Family folders', 'You choose which folders are for the family. The others stay out of your library, AI tags and copies.',
     () => '', panelOf('labelsPanel'), () => typeof window.labelsPanel === 'function'],
   ['run', 'tagging', '✦', 'AI tags', 'AI suggests places, events and things for your photos, so you can find them by searching.',
     () => S.lib.stats.events_untagged ? `${plural(S.lib.stats.events_untagged, 'event')} without tags` : 'Every event has tags', panelOf('aiTagsPanel'),
     () => typeof window.aiTagsPanel === 'function'],
-  ['run', 'faces', '☺', 'Look for faces', 'Finds the faces in your photos, so you can put a name to each person. It all happens on this computer.',
-    (m) => (m.faces_off ? 'Not started yet' : 'Name them on the People page'), panelOf('facesToolPanel', 'face-tool'), () => typeof window.facesToolPanel === 'function'],
-  ['run', 'transcribe', '♪', 'Speech to text', 'Writes down what people say in your home videos, so you can search for it.',
+  ['run', 'transcribe', '♪', 'Speech', 'Writes down what people say in your home videos, so you can search for it.',
     (m) => (m.speech ? `${window.speechHours(m.speech.hours)} of long videos to do` : ''), panelOf('transcribePanel'), () => typeof window.transcribePanel === 'function'],
   ['more', 'jobs', '≡', 'Activity', 'See what the app is working on, pause it, or make it go slower or faster.',
     (m) => m.jobs || '', panelOf('jobsPanel', 'panel jobs'), () => typeof window.jobsPanel === 'function'],
   ['more', 'videos', '▶', 'Video thumbnails', 'The small still picture you see for each video before you play it.',
     () => !S.posters ? '' : S.posters.state === 'working' ? `${S.posters.done.toLocaleString()} of ${S.posters.total.toLocaleString()} made` : S.posters.state === 'no-ffmpeg' ? 'Not available' : 'Up to date', plain(videoPanel)],
-  ['more', 'tidy', '✎', 'Tidy older AI tags', 'Tidies tags that earlier versions of AI tags added. Your own tags stay as they are.', () => '', plain(cleanupPanel)],
+  ['more', 'tidy', '✎', 'Old AI tags', 'Tidies tags that earlier versions of AI tags added. Your own tags stay as they are.', () => '', plain(cleanupPanel)],
   ['more', 'library', 'ℹ', 'Library details', 'How many photos you have, how much room they take, and when the app last looked for new ones.', () => fmtBytes(S.lib.stats.bytes), plain(libraryPanel)],
-  ['more', 'carry', '⛁', 'App on this drive', 'Put Hand-Down Drive on the drive, so it opens on another computer too.',
+  ['more', 'carry', '⛁', 'App on drive', 'Put Hand-Down Drive on the drive, so it opens on another computer too.',
     () => '', plain(carryPanel)],
   ['more', 'help', '?', 'Help', 'Short answers to common questions, keyboard shortcuts, and how to reach us.', () => '', panelOf('helpPanel'),
     () => typeof window.helpPanel === 'function'],
-  ['more', 'desktop', '▣', 'App on this computer', 'Open Hand-Down Drive from an icon, without looking for the file.',
+  ['more', 'desktop', '▣', 'Desktop icon', 'Open Hand-Down Drive from an icon, without looking for the file.',
     () => '', plain(desktopPanel)],
-  ['more', 'quit', '⏻', 'Close the app', 'Closing this browser tab doesn\'t end the app. Close it before you unplug your drive.',
+  ['more', 'quit', '⏻', 'Close app', 'Closing this browser tab doesn\'t end the app. Close it before you unplug your drive.',
     () => '', plain(quitPanel), () => S.inBrowser],
-  ['more', 'updates', '↑', 'App updates', 'Get the newest version, and see what has changed.',
+  ['more', 'updates', '↑', 'Updates', 'Get the newest version of the app, and see what has changed.',
     () => (UPD.status && UPD.status.available ? 'A new version is ready' : UPD.status ? `Version ${UPD.status.current}` : ''), plain(updatesPanel)],
   ['more', 'licence', '⚿', 'Product key', 'Your key and what it unlocks.',
     () => (typeof window.licenceCardStatus === 'function' ? window.licenceCardStatus() : ''), panelOf('licencePanel'),
     () => typeof window.licencePanel === 'function', undefined, true],
-  ['more', 'diagnostics', '⚕', 'Report a problem', 'Something went wrong? Tell us, and send the details that help us fix it.', () => '', plain(diagnosticsPanel)],
+  ['more', 'diagnostics', '⚕', 'Report problem', 'Something went wrong? Tell us, and send the details that help us fix it.', () => '', plain(diagnosticsPanel)],
   ['more', 'opensource', '§', 'Open-source parts', 'The free software that Hand-Down Drive is built with, and its licenses.', () => '', plain(openSourcePanel)],
-  ['more', 'fingerprints', '#', 'Use an earlier file list', 'Only if you once made a list of your files with a survey tool (inventory.csv).', () => '', plain(inventoryPanel)],
+  ['more', 'fingerprints', '#', 'File list', 'Only if you once made a list of your files with a survey tool (inventory.csv).', () => '', plain(inventoryPanel)],
   ['more', 'drives', '⏏', 'Switch drive', 'Close this drive\'s photos and open another drive.', () => (S.drive ? `${S.drive.label || 'Drive'} (${S.drive.letter})` : ''), null],
 ].map(([group, key, icon, title, blurb, status, render, available, tone, ownHead]) => ({ group, key, icon, title, blurb, status, render, available, tone, ownHead }));
 
@@ -3332,7 +3330,7 @@ const PLACES = [
   ['events', '❖', 'Events', 'Photos taken around the same time, grouped together. You name them, or AI suggests a name.',
     () => `${n0(S.lib.stats.events)} events${S.lib.stats.events_untagged ? ` · ${n0(S.lib.stats.events_untagged)} without a name` : ''}`, () => 0],
   ['people', '☺', 'People', 'Name the people in your photos, and add birth dates and nicknames. Your places are here too.', () => 'Names, faces and places', () => 0],
-  ['review', '?', 'Check AI suggestions', 'The AI wasn\'t sure about these tags. Say which are right, one photo or many at a time.',
+  ['review', '?', 'AI suggestions', 'The AI wasn\'t sure about these tags. Say which are right, one photo or many at a time.',
     () => S.lib.stats.review ? `${n0(S.lib.stats.review)} to check` : 'Nothing to check', () => S.lib.stats.review || 0],
   ['archive', '▤', 'Archive', 'Photos you set aside. Put them back, or delete them for good.',
     () => S.lib.stats.archived ? `${n0(S.lib.stats.archived)} archived` : 'Nothing archived', () => 0],
@@ -3441,7 +3439,7 @@ async function fixDateDialog(ids, after) {
     h('button', { onclick: () => save({ date_from: x.id }) }, 'Use this date')));
   closeIt = modal(ids.length > 1 ? `Fix the date of ${plural(ids.length, 'photo')}` : 'Fix the date', h('div', { class: 'fd' },
     h('p', { class: 'small muted' }, ids.length > 1 ? 'All of them get the same date. ' : `Now: ${fmtDate(sug.photo.taken_at, true)}${SOURCE_LABEL[sug.photo.date_source] ? ` (${SOURCE_LABEL[sug.photo.date_source]})` : ''}. `,
-      infoTip('You can undo this. To show the date in other apps too, go to Manage › Clean up › Save fixed dates in the files.')),
+      infoTip('You can undo this. To show the date in other apps too, go to Manage › Clean up › Dates.')),
     h('label', { style: { marginTop: '4px', display: 'block' } }, 'Type the date'), typed, saysAs,
     rows.length ? [h('div', { class: 'small muted', style: { marginTop: '12px' } }, 'Or copy the date from a matching photo'), h('div', { class: 'fd-list' }, rows)] : null),
   (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: saveTyped }, 'Save typed date')]);
@@ -3639,7 +3637,7 @@ function dupesSummary(m) {
   return parts.length < 2 ? parts.join('') : `${plural(m.dupes, 'extra photo')}: ${parts.join(' + ')}`;
 }
 const mp = (x) => (x.width && x.height ? x.width * x.height / 1e6 : 0);
-// Picture size for the Duplicates and Blurry photos pages (2.8): the pictures fill the width at this size or
+// Picture size for the Duplicates and Blurry pages (2.8): the pictures fill the width at this size or
 // bigger, remembered on this computer
 const RV_MIN = 160, RV_MAX = 760;
 const rvTile = (px) => Math.max(RV_MIN, Math.min(RV_MAX, Math.round(Number(px) || 300)));
@@ -3649,7 +3647,7 @@ function reviewSizer() {
   r.addEventListener('input', () => { const px = rvTile(r.value); document.documentElement.style.setProperty('--rv-tile', px + 'px'); PREF.set('rvTile', px); });
   return h('label', { class: 'rv-size small' }, '▪', r, '■');
 }
-// Duplicates sets and Blurry photos for Swipe review (swipe.js)
+// Duplicates sets and blurry photos for Swipe review (swipe.js)
 function swipeDupes(groups, keep, after) {
   swipeReview(groups.map((g) => ({ key: g.key, items: g.items, suggest: keep[g.key],
     label: [g.kind === 'exact' ? 'Exact copies' : g.kind === 'same' ? 'Nearly identical' : `Look-alikes, ${g.similarity}% alike`,
@@ -3965,7 +3963,7 @@ async function viewBlurry(v, again) {
     add(tiles, tile);
   });
   put(v, h('main', { class: 'content blur-view' },
-    h('h2', { style: { margin: 0 } }, 'Blurry photos ', infoTip('The % says how blurry the sharpest part of a photo is. Some photos are soft on purpose, like fog: mark those as fine, and they leave this list. Use Show to start with the easy ones, such as photos that have a sharper copy.')),
+    h('h2', { style: { margin: 0 } }, 'Blurry ', infoTip('The % says how blurry the sharpest part of a photo is. Some photos are soft on purpose, like fog: mark those as fine, and they leave this list. Use Show to start with the easy ones, such as photos that have a sharper copy.')),
     BL.fine ? h('p', { class: 'muted' }, `${plural(r.total, 'photo')} marked as fine.`)
       : r.total ? null : h('p', { class: 'muted' }, 'No blurry photos found.'),
     job && job.state === 'working' ? h('p', { class: 'small warn' }, `Still checking photos: ${job.done.toLocaleString()} of ${job.total.toLocaleString()}`) : null,
@@ -4069,7 +4067,7 @@ async function viewArchive(v, again) {
   syncTicks();
 }
 
-// Write fixed dates: each waiting fix shows the photo with its old date and the new one, and can be undone
+// Dates: each waiting fix shows the photo with its old date and the new one, and can be undone
 // (the photo gets its old date back) before anything is written. Writing asks once more, showing the photos.
 function dateFixPanel() {
   const box = h('div', { class: 'panel' }, h('div', { class: 'muted small' }, 'Checking…'));
@@ -4454,6 +4452,7 @@ const routeKey = (hash) => { const { view, p } = splitRoute(hash); p.delete('pho
 let shownKey = null;
 async function applyRoute() {
   const { view, p } = splitRoute(location.hash);
+  let moved = false;  // an address that lives elsewhere now
   if (!S.lib && view) {
     // Back/Forward from the drive list into a library that is still open
     const st = await api('/api/status').catch(() => null);
@@ -4474,6 +4473,7 @@ async function applyRoute() {
       } else {
         S.view = shownTabs().some(([k]) => k === view) || UNDER_MANAGE[view] || view === 'growing' ? view : 'photos';
         if (S.view === 'manage') S.tool = p.get('tool') || null;
+        if (S.tool === 'faces' && S.view === 'manage') { S.view = 'people'; S.tool = null; moved = true; }  // a tool of its own once: it's on the People page now
         if (S.view === 'people') S.sub = p.get('sub') || null;
         if (S.view === 'growing') S.who = p.get('who') || '';
       }
@@ -4504,7 +4504,7 @@ async function applyRoute() {
     }
   } finally { routing = false; }
   // an old address (#/dupes, #/places…) is rewritten to where that page lives now
-  if (OLD_TABS[view] && S.lib) { history.replaceState(null, '', routeOf()); shownKey = routeKey(location.hash); }
+  if ((OLD_TABS[view] || moved) && S.lib) { history.replaceState(null, '', routeOf()); shownKey = routeKey(location.hash); }
 }
 function closeViewerQuiet() {
   const v = $('.viewer');
@@ -4521,12 +4521,12 @@ window.addEventListener('popstate', () => { applyRoute(); });
 const UPD = { dismissed: null, status: null, listeners: new Set() };
 const UPD_STEP = { downloading: 'Getting the new version…', installing: 'Almost there: putting the new version in place…', restarting: 'Almost there: opening the new version…' };
 const updateTitle = (u) => [h('b', {}, 'A new version is ready'), h('span', { class: 'muted' }, ` · version ${u.latest}`)];
-// a new version is waiting to be installed: the Manage tab, the App updates card and the update buttons shine
+// a new version is waiting to be installed: the Manage tab, the Updates card and the update buttons shine
 const updateReady = () => !!(UPD.status && UPD.status.available && UPD.status.state !== 'restarting');
 function markUpdateShine() {
   const on = updateReady();
   const tab = document.querySelector('#tabs [data-tab="manage"]');
-  if (tab) { tab.classList.toggle('shine', on); tab.title = on ? 'A new version is ready: Manage › Settings and help › App updates' : ''; }
+  if (tab) { tab.classList.toggle('shine', on); tab.title = on ? 'A new version is ready: Manage › Settings and help › Updates' : ''; }
   document.querySelectorAll('[data-tool="updates"]').forEach((c) => c.classList.toggle('shine', on));
   for (const fn of UPD.listeners) fn(UPD.status);
 }
@@ -4650,7 +4650,7 @@ async function installUpdate() {
     }
   }
 }
-// Manage › App on this drive: a copy of the app at the top of the drive, so the drive opens on other computers of the same kind
+// Manage › App on drive: a copy of the app at the top of the drive, so the drive opens on other computers of the same kind
 function carryPanel() {
   const out = h('div', { class: 'small', style: { marginTop: '8px' } });
   const box = h('div', { class: 'panel' }, h('div', { class: 'muted' }, 'Checking the drive…'));
@@ -4682,7 +4682,7 @@ function carryPanel() {
   return box;
 }
 
-// Manage › App on your desktop
+// Manage › Desktop icon
 function desktopPanel() {
   const box = h('div', { class: 'panel' }, h('div', { class: 'muted' }, 'Checking your desktop…'));
   const show = (st) => {

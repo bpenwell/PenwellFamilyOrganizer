@@ -35,7 +35,7 @@ has looked at it.
 1. **Sets a program reads as one thing**, whatever the options say: Apple photo libraries, phone backups, DVD folders, saved web pages, apps
    (`safety.in_set`). Phone backups, discs and programs also keep every file when copies are deleted or archived (`safety.breaks`). An Apple photo
    library or a saved page only misses the one picture, so an extra copy may go from there.
-2. **Folders that are never touched**: the ones ticked in Sort into folders, and by themselves top folders with 100 documents or more
+2. **Folders that are never touched**: the ones ticked in Folders (Manage), and by themselves top folders with 100 documents or more
    (`reorganize.never_move`). Automatic sorting keeps to them, and copies in them are never ticked for removal.
 3. **Photos beside documents, web pages, CAD files or programs** (`safety.WorkFolders`), unless "Leave work and project folders alone" is off.
 4. Documents themselves. The app only moves photos, videos and the files that go with them.

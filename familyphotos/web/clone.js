@@ -1,5 +1,5 @@
 'use strict';
-/* Manage › Hand down a copy (clone.py): the last step of Manage. The library on another drive, for a family
+/* Manage › Copy drive (clone.py): the last step of Manage. The library on another drive, for a family
    member: every photo, video, name, tag and story, plus the app. Anything else on this drive (tax papers, an old
    backup) is listed unticked with its size and only goes when it's picked. This drive is only read, nothing on
    the other drive is overwritten, hidden photos never go, and a stopped copy picks up where it left off.
@@ -104,7 +104,7 @@ function cloneDraw(box, info, draw, reload) {
     upd ? cloneNewsPanel(upd) : h('div', { class: 'panel clone-what' },
       h('div', { class: 'clone-size' },
         h('b', {}, `About ${fmtBytes(sum.bytes)}`),
-        h('span', { class: 'muted' }, ` · ${plural(est.files, 'photo or video', 'photos and videos')}${est.documents ? ` and ${plural(est.documents, 'document')}` : ''}`)),
+        h('span', { class: 'muted' }, ` · ${plural(est.files, 'photo')}${est.documents ? ` and ${plural(est.documents, 'document')}` : ''}`)),
       est.gone ? h('p', { class: 'small warn' }, `${plural(est.gone, 'file')} in your library ${est.gone === 1 ? 'isn\'t' : 'aren\'t'} on this drive any more, so the copy won't have ${est.gone === 1 ? 'it' : 'them'}. If you moved ${est.gone === 1 ? 'it' : 'them'}, look for new photos first.`) : null,
       est.archived ? tick('clone-archive', CLONE.archive, (v) => { CLONE.archive = v; },
         `Include archived photos (${plural(est.archived, 'photo')}, ${fmtBytes(est.archived_bytes)})`) : null,
@@ -117,7 +117,7 @@ function cloneDraw(box, info, draw, reload) {
           h('b', {}, est.others.some((o) => o.work) ? 'All but the work folders' : 'All of it'), h('span', { class: 'small muted' }, ` · ${fmtBytes(est.others.reduce((n, o) => n + (o.work ? 0 : o.bytes), 0))}`)) : null,
         est.others.map((o, i) => tick(`clone-x${i}`, CLONE.extras.has(o.name), (v) => { if (v) CLONE.extras.add(o.name); else CLONE.extras.delete(o.name); },
           cloneFolder(o), h('span', { class: 'small muted' }, `${o.work ? ' · work' : ''} · ${plural(o.files, 'file')}, ${fmtBytes(o.bytes)}`),
-          o.media ? h('span', { class: 'small warn' }, ` · ${plural(o.media, 'photo or video', 'photos and videos')} not in your library yet`) : null))) : null,
+          o.media ? h('span', { class: 'small warn' }, ` · ${plural(o.media, 'photo')} not in your library yet`) : null))) : null,
       (est.private || []).length ? h('p', { class: 'small muted clone-private' }, `🔒 Marked private or work, so ${est.private.length === 1 ? 'this folder stays' : 'these folders stay'} on this drive: ${cloneNames(est.private.map((p) => p.replace(/\//g, ' › ')))}.`) : null,
       cloneCantGo(est),
       h('p', { class: 'small muted' }, 'Hidden photos never go into a copy. Backups and the computer\'s own files stay on this drive too.')),
@@ -156,7 +156,7 @@ function cloneNews(t, draw) {
     .then(() => { if (CLONE.news === mine && CLONE.pick === t.volume_id && !document.querySelector('.modal')) draw(); });
 }
 
-const cloneNewsCount = (d) => [d.files || !d.documents ? plural(d.files, 'new photo or video', 'new photos and videos') : null,
+const cloneNewsCount = (d) => [d.files || !d.documents ? plural(d.files, 'new photo') : null,
   d.documents ? plural(d.documents, 'new document') : null].filter(Boolean).join(' and ');
 
 function cloneNewsPanel(t) {
@@ -197,7 +197,7 @@ const cloneFat = (n) => `This drive can't hold files over 4 GB, so ${plural(n, '
 
 function cloneIntro() {
   return h('div', { class: 'clone-intro' },
-    h('h2', {}, 'Hand down a copy', infoTip('The copy has your photos, videos and documents in the same folders, with every name, tag and story, and the app. Your drive is only read. Plug the copy in here again to finish it, or to add what\'s new later.')),
+    h('h2', {}, 'Copy drive', infoTip('The copy has your photos, videos and documents in the same folders, with every name, tag and story, and the app. Your drive is only read. Plug the copy in here again to finish it, or to add what\'s new later.')),
     h('p', { class: 'muted' }, 'Put your library on another drive for someone in the family. They don\'t need a key to look, search and play.'));
 }
 
@@ -259,7 +259,7 @@ function cloneProgress(job, reload) {
     [...steps.children].forEach((li, i) => { li.className = i < at ? 'done' : i === at ? 'now' : ''; });
     head.textContent = `${['Copying to', 'Checking every file on', 'Adding the new photos to the copy on'][at]} ${st.label || st.target}`;
     bar.style.width = pct + '%';
-    line.textContent = st.total ? [at === 2 ? `${st.done.toLocaleString()} of ${plural(st.total, 'photo or video', 'photos and videos')}` : at ? `${(st.checked || 0).toLocaleString()} of ${plural(st.to_check || 0, 'file')}` : `${fmtBytes(st.done)} of ${fmtBytes(st.total)}`, `${pct}%`,
+    line.textContent = st.total ? [at === 2 ? `${st.done.toLocaleString()} of ${plural(st.total, 'photo')}` : at ? `${(st.checked || 0).toLocaleString()} of ${plural(st.to_check || 0, 'file')}` : `${fmtBytes(st.done)} of ${fmtBytes(st.total)}`, `${pct}%`,
       st.state === 'working' ? fmtEta(st.eta_seconds) : JOB_STATE[st.state]].filter(Boolean).join(' · ') : (st.detail || 'Starting…');
     file.textContent = st.total ? st.detail || '' : '';
     if (st.state === 'paused') { pause.textContent = 'Resume'; pause.dataset.paused = '1'; } else { pause.textContent = 'Pause'; delete pause.dataset.paused; }
@@ -309,7 +309,7 @@ function cloneResult(j, info, reload) {
     return h('div', { class: 'panel clone-done' },
       h('div', { class: 'clone-done-head' }, h('span', { class: 'clone-check', 'aria-hidden': 'true' }, '✓'),
         h('b', {}, `The copy on ${j.label || j.target} is ready to hand down.`)),
-      h('div', { class: 'clone-tally' }, [[j.photos, 'photos and videos'], [j.people, j.people === 1 ? 'person named' : 'people named']].filter(([n]) => n)
+      h('div', { class: 'clone-tally' }, [[j.photos, j.photos === 1 ? 'photo' : 'photos'], [j.people, j.people === 1 ? 'person named' : 'people named']].filter(([n]) => n)
         .map(([n, what]) => h('div', {}, h('b', {}, n.toLocaleString()), h('span', {}, what)))),
       h('p', { class: 'small clone-checked' }, j.checked ? `${plural(j.checked, 'file')} copied and checked${j.recopied ? `, ${j.recopied.toLocaleString()} of them copied twice to get right` : ''}.` : `${plural(j.copied, 'file')} copied.`,
         j.app ? ' The app is on it too.' : ''),

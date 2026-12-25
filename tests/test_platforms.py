@@ -1,10 +1,14 @@
 """What differs between Windows, Mac and Linux, checked on whichever of them the tests run on (familyphotos/platforms.py)."""
+import os
 import socket
 
 import pytest
+from PIL import Image
 
 from familyphotos import __main__ as start
 from familyphotos import clone, drives, licensing, platforms, server
+
+from .test_app import env, lib, scan  # noqa: F401
 
 
 def test_a_drive_has_the_same_number_on_every_computer():
@@ -56,3 +60,21 @@ def test_the_usual_port_is_used_again_right_after_a_restart():
             there, _ = s.accept()
             there.close()  # this side closes first, so the wait is on this side
     assert start._free_port(port) == port
+
+
+def test_names_that_differ_only_in_capitals_are_two_photos(env, lib):  # noqa: F811
+    """Linux drives can hold both. Neither may stand in for the other, or go when the other does."""
+    folder = os.path.join(env, "Capitals")
+    os.makedirs(folder)
+    for name, colour in (("Beach.JPG", "red"), ("beach.jpg", "blue")):
+        Image.new("RGB", (400, 300), colour).save(os.path.join(folder, name), "JPEG")
+    if len(os.listdir(folder)) < 2:
+        pytest.skip("this disk takes them for the same file, as Windows and Macs do")
+    scan(lib)
+    rows = "SELECT id, status, quick_hash FROM photos WHERE path=?"
+    one, two = (lib.conn().execute(rows, (f"Capitals/{n}",)).fetchone() for n in ("Beach.JPG", "beach.jpg"))
+    assert one["id"] != two["id"] and one["quick_hash"] != two["quick_hash"]
+    os.remove(os.path.join(folder, "beach.jpg"))
+    scan(lib)
+    one, two = (lib.conn().execute(rows, (f"Capitals/{n}",)).fetchone() for n in ("Beach.JPG", "beach.jpg"))
+    assert (one["status"], two["status"]) == ("ok", "missing")

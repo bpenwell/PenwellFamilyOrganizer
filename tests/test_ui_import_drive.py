@@ -78,7 +78,7 @@ def test_scan_box_adds_folders_and_never_takes_any_out(page):  # noqa: F811
     old = page.locator(".tree input[value='Old PC']")
     old.wait_for()
     row = page.locator(".tree-row", has=page.locator("input[value='Old PC']"))
-    page.wait_for_function("[...document.querySelectorAll('.tree-row')].some((r) => r.innerText.includes('Old PC') && r.innerText.includes('6 photos and videos') && !r.innerText.includes('so far'))")
+    page.wait_for_function("[...document.querySelectorAll('.tree-row')].some((r) => r.innerText.includes('Old PC') && r.innerText.includes('6 photos') && !r.innerText.includes('so far'))")
     assert page.locator(".tree input[value='Pictures']").is_disabled() and page.locator(".tree input[value='Pictures']").is_checked()
     assert page.locator(".tree input[value='']").is_disabled() and old.is_enabled()
     assert not page.locator("label:has-text('Include documents') input").is_checked()
@@ -136,13 +136,13 @@ def test_documents_come_only_when_ticked(page, tmp_path, monkeypatch):  # noqa: 
     page.click(".ph-pick-go")
     page.wait_for_selector(".ph-go", timeout=15000)
     assert not page.is_checked(".ph-docs") and "2 PDF, Word and similar files" in page.inner_text(".ph-docs-row")
-    assert page.inner_text(".ph-go") == "Import 1 photo or video"
+    assert page.inner_text(".ph-go") == "Import 1 photo"
     page.check(".ph-docs")
-    assert page.inner_text(".ph-go") == "Import 1 photo or video and 2 documents"
+    assert page.inner_text(".ph-go") == "Import 1 photo and 2 documents"
     _shot(page, "import-documents.jpg")
     page.click(".ph-go")
     page.wait_for_selector(".ph-see-docs:enabled", timeout=60000)
-    assert page.inner_text(".ph-done-title") == "1 photo or video and 2 documents saved to your drive"
+    assert page.inner_text(".ph-done-title") == "1 photo and 2 documents saved to your drive"
     _shot(page, "import-documents-done.jpg")
     page.click(".ph-see-docs")
     page.wait_for_selector(".doc-row")

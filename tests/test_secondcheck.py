@@ -1,4 +1,4 @@
-"""Manage › Check a second copy: every file read on both drives, nothing changed, and a copy that lacks anything never passes."""
+"""Manage › Check copy: every file read on both drives, nothing changed, and a copy that lacks anything never passes."""
 import json
 import os
 import shutil

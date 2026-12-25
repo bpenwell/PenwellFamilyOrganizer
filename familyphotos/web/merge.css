@@ -1,4 +1,4 @@
-/* Manage › Bring in names and tags (merge.js) */
+/* Manage › Names and tags (merge.js) */
 .merge-intro h2, .merge-intro + section h3 { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .merge-intro > p { max-width: 60em; }
 .merge-intro .ph-flow { margin: 12px 0 18px; }

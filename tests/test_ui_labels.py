@@ -1,4 +1,4 @@
-"""Browser test for Manage › Family, work and private."""
+"""Browser test for Manage › Family folders."""
 from .test_app import env  # noqa: F401
 from .test_ui_organize import page  # noqa: F401
 from .manage_boxes import open_tool

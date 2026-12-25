@@ -1,8 +1,8 @@
-"""Manage › Bring in names and tags: add what another drive's library knows (names, faces, tags, events, dates, stories,
+"""Manage › Names and tags: add what another drive's library knows (names, faces, tags, events, dates, stories,
 speech to text) to the library that is open.
 
 One person named everyone on their drive, and a relative scans their own. Photos are matched by what is in the files
-(`match_photos`), so the folders may differ. Photos only the other drive has come in with Import photos first.
+(`match_photos`), so the folders may differ. Photos only the other drive has come in with Import first.
 
 * **The other drive is only read.** Its catalog is copied to this computer first (`Source`), and that copy is opened.
 * **What the family here set is never replaced.** Theirs fills gaps and replaces guesses (`photo_tags.source`,
@@ -722,7 +722,7 @@ class _Writer:
         old = [p["taken_at"], p["date_source"]]
         self.d.execute("UPDATE photos SET taken_at=?, date_source=? WHERE id=?", (s["taken_at"], s["date_source"], p["id"]))
         if s["date_source"] == "user":
-            datefix.remember(self.dst, [p["id"]], {p["id"]: tuple(old)})  # waits for Write fixed dates, like one fixed here
+            datefix.remember(self.dst, [p["id"]], {p["id"]: tuple(old)})  # waits for Manage › Dates, like one fixed here
         self.undo("date", p["id"], before=old, after=[s["taken_at"], s["date_source"]])
         if p["event_id"]:
             from .scanner import _event_span

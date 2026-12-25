@@ -26,7 +26,7 @@
         o.unlocked && o.download_mb ? ` The first time, it downloads a tool (${o.download_mb} MB).` : null,
         o.unlocked ? infoTip('The time is a guess, and gets better once it has started. Your videos never change, and what is finished is kept when you close the app.') : null),
       h('div', { class: 'row' },
-        o.unlocked ? h('button', { class: 'primary speech-go', onclick: answer(openToolStep('transcribe')) }, 'Open Speech to text')
+        o.unlocked ? h('button', { class: 'primary speech-go', onclick: answer(openToolStep('transcribe')) }, 'Open Speech')
           : h('button', { class: 'primary speech-key', onclick: answer(openUnlock) }, 'See what a key adds'),
         h('button', { class: 'speech-later', onclick: answer() }, 'Not now')));
   }

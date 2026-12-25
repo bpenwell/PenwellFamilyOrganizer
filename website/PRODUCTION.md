@@ -130,10 +130,10 @@ Prices from May 2026: check usps.com before the first parcel, and look for holid
 > 1. Plug it into a Windows 10 or 11 computer.
 > 2. Open the drive **HANDDOWN** and double-click **HandDownDrive**.
 >    Windows says "Windows protected your PC"? Click **More info**, then **Run anyway**.
-> 3. New here? Copy your photo folders onto the drive. Already use it? On your old drive: **Manage**, then **Hand down a copy**.
+> 3. New here? Copy your photo folders onto the drive. Already use it? On your old drive: **Manage**, **Share and back up**, then **Copy drive**.
 > 4. Keep your originals until you've looked through the copy.
 >
-> Bought a key too? It's in your email. Paste it under **Manage › More tools › Product key**.
+> Bought a key too? It's in your email. Paste it under **Manage › Settings and help › Product key**.
 >
 > Help, or want to send it back? 30 days, any reason: **handdowndrive.com/refunds**, or reply to your order email.
 
@@ -215,7 +215,7 @@ The app looks for a new version every 5 minutes while it's open, so be quick:
    From now on nobody is offered the bad one, and the website's download button gives the good one. Don't delete the bad release or its tag.
 2. Computers that already have the bad one stay on it: the app only moves to a **higher** version. So revert the pull request that broke
    it, with a new `changes/` file (`patch`), and merge. The build makes the next higher version and marks it latest by itself.
-3. Check on a computer with the bad version that App updates offers the new one and it opens.
+3. Check on a computer with the bad version that Updates offers the new one and it opens.
 4. If a photo library may have been harmed, say so in the release text, and email the buyers.
 
 ### Lost or wrong orders, keys or sign-ups

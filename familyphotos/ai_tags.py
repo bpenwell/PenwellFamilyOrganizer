@@ -281,7 +281,7 @@ def ask_cloud(ctx: dict, images: list, product_key: str) -> dict:
         raise AIError("Couldn't reach Hand-Down Drive cloud. Check the internet connection and try again later.", 0, retry=True) from e
     tags = data.get("tags") if isinstance(data, dict) else None
     if not isinstance(tags, dict):
-        raise AIError("Hand-Down Drive cloud sent an answer this version can't read. Check for a newer version in Manage › Settings and help › App updates.", 200)
+        raise AIError("Hand-Down Drive cloud sent an answer this version can't read. Check for a newer version in Manage › Settings and help › Updates.", 200)
     return tags
 
 
@@ -435,7 +435,7 @@ class AITagger:
                     # what the page over there says too (it counts every photo of an event-wide suggestion)
                     left = claude_tags.review_count(self.lib.conn())
                     self.message = (f"Tagged {diag.n_of(self.done - self.skipped, 'event')}: {diag.n_of(self.applied, 'tag')} added, "
-                                    f"{left:,} waiting under Check AI suggestions."
+                                    f"{left:,} waiting under AI suggestions."
                                     + (f" {self.skipped} skipped. Press Start tagging to try again." if self.skipped else ""))
         except Exception as e:
             self.state = "failed"

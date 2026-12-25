@@ -103,11 +103,11 @@ Not sent yet and can't leave in time? `python website/orders.py delay <order> <n
 
 ### Something in the app doesn't work
 
-> I'm sorry about that. In the app, open **Manage › More tools › Report a problem**, click the copy button, and paste it into a reply to me, with a line about what you were
+> I'm sorry about that. In the app, open **Manage › Settings and help › Report problem**, click the copy button, and paste it into a reply to me, with a line about what you were
 > doing. It has technical details, no photos. Your photos are safe: please don't delete or move anything while we look at it.
 
 If photos seem to be missing: say to **stop using the drive**, and answer the same day. First questions: were they deleted or archived in the app
-(Manage › Archive)? Hidden (Manage › Hidden photos)? Is it the same drive?
+(Manage › Clean up › Archive)? Hidden (Manage › Share and back up › Hidden photos)? Is it the same drive?
 
 ### A family member was sent a key and doesn't know why
 

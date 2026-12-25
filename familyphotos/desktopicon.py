@@ -2,7 +2,7 @@
 
 There is no setup program: the app is one file that runs from anywhere, updates itself and is carried on the photo drive.
 What people miss from a setup program is the icon on the desktop, so the app offers it on its first page (the list of
-drives) and in Manage › App on your desktop. Nothing happens until somebody presses the button.
+drives) and in Manage › Desktop icon. Nothing happens until somebody presses the button.
 
 An icon that points at a USB drive stops working when the drive gets another letter, and one that points into Downloads when
 that folder is tidied. So the app first saves a copy of itself in this person's own programs folder (`installed_exe`; no

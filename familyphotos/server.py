@@ -446,9 +446,9 @@ def start_scan(body: dict) -> dict:
         if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
             raise ApiError(409, "The app is already looking for photos.")
         if STATE.reorganizing and STATE.reorganizing.running():
-            raise ApiError(409, "Photos are being sorted into folders. Look for new photos when that's done.")
+            raise ApiError(409, "Photos are being sorted into folders. Press Refresh when that's done.")
         if STATE.merging and STATE.merging.running():
-            raise ApiError(409, "Names and tags from another drive are being brought in. Look for new photos when that's done.")
+            raise ApiError(409, "Names and tags from another drive are being brought in. Press Refresh when that's done.")
         lib_dir = d["library"]
         if not lib_dir:
             if location == "drive" and d["read_only"]:
@@ -471,7 +471,7 @@ def start_scan(body: dict) -> dict:
         picked = picked_folders(lib)
         private = labels.private_check(lib)
         if folders and all(private(f) for f in folders if f) and "" not in folders:
-            raise ApiError(409, "That folder is private. Change that first, under Manage, Family, work and private.")
+            raise ApiError(409, "That folder is private. Change that first, in Manage › Share and back up › Family folders.")
         folders = picked["take"] if "skip" in body else [f for f in folders if not f or not private(f)] or picked["take"]
         if STATE.faces and STATE.faces.active:  # one writer at a time; faces pick up again after the scan
             STATE.faces.ctl.halt()  # not Stop: face finding carries on after the scan
@@ -492,7 +492,7 @@ def start_scan(body: dict) -> dict:
 
 def _resume_faces(lib: Library) -> None:
     """Carry on finding faces if it was running (or paused) when the app last closed or updated, and begin in a library
-    where it never ran (scanned by a version that waited for Find faces to be pressed)."""
+    where it never ran (scanned by a version that waited for "Look for faces" to be pressed)."""
     try:
         wanted = lib.meta_get("faces_state", "") or ("running" if _faces_first_time(lib) else "")
     except Exception:
@@ -971,7 +971,7 @@ def _still_working(lib: Library) -> list[dict]:
 
     if STATE.scanning():
         s = STATE.scan.status()
-        add("scan", ["dupes", "blurry", "faces", "naming", "events"], s["done"], s["found"] if s["state"] != "finding" else 0,
+        add("scan", ["dupes", "blurry", "naming", "events"], s["done"], s["found"] if s["state"] != "finding" else 0,
             s["eta_seconds"], s["paused"])
     for job, what, steps in ((STATE.looks, "looks", ["dupes"]), (STATE.sharp, "sharp", ["blurry"])):
         if job and job.state in ("starting", "working") and job.lib.lib_dir == lib.lib_dir and job.total:
@@ -1045,9 +1045,9 @@ def manage_summary(lib: Library, wait: float = MANAGE_WAIT, again: bool = False)
         out["faces_groups"], out["faces_guesses"] = r[0] or 0, r[1] or 0
         if lib.meta_get("faces_enabled", "0") != "1" and not (r[0] or r[1]):
             raise LookupError("Face finding isn't included in this copy of the app.")
-    except Exception:  # faces never turned on: "Name faces" stays off the checklist
+    except Exception:  # faces never turned on: nothing to name yet
         out["faces_groups"] = out["faces_guesses"] = None
-    # ... and "Find the faces" is on it instead, where this copy of the app can find them
+    # ... and the People step says they aren't, where this copy of the app can find them
     try:
         out["faces_off"] = bool(out["faces_groups"] is None and lib.meta_get("faces_enabled", "0") != "1" and faces.support()["ok"]
                                 and lib.conn().execute("SELECT 1 FROM photos WHERE status='ok' AND kind='photo' LIMIT 1").fetchone())
@@ -1061,7 +1061,7 @@ def manage_summary(lib: Library, wait: float = MANAGE_WAIT, again: bool = False)
 
 
 def reorganize_info() -> dict:
-    """Manage › Organize folders: the layouts, the options used last time, past runs and the job."""
+    """Manage › Folders: the layouts, the options used last time, past runs and the job."""
     from . import reorganize
 
     lib = STATE.require_lib()
@@ -1114,7 +1114,7 @@ def reorganize_post(path: str, body: dict) -> dict:
 
 
 def clone_info(again: bool = False) -> dict:
-    """Manage › Copy the drive for family: the drives it could go to, its size, and the job."""
+    """Manage › Copy drive: the drives it could go to, its size, and the job."""
     from . import clone
 
     lib = STATE.require_lib()
@@ -1175,7 +1175,7 @@ def clone_post(path: str, body: dict) -> dict:
 
 
 def second_copy_info() -> dict:
-    """Manage › Check a second copy: the drives it could be on, the check that runs, and what the last one found."""
+    """Manage › Check copy: the drives it could be on, the check that runs, and what the last one found."""
     lib = STATE.require_lib()
     job = STATE.checking_copy
     if job and job.running():  # the list is being written, and both drives are busy
@@ -1209,7 +1209,7 @@ def check_second_copy(body: dict) -> dict:
 
 
 def merge_info() -> dict:
-    """Manage › Bring in names and tags: the other drives with a library, what was found on the one picked, the job and what can be undone."""
+    """Manage › Names and tags: the other drives with a library, what was found on the one picked, the job and what can be undone."""
     lib = STATE.require_lib()
     others = [{"volume_id": d["volume_id"], "label": d.get("label") or "", "letter": d.get("letter") or "", "name": (d.get("library_info") or {}).get("name") or ""}
               for d in drives.list_drives() if d["library"] and os.path.normcase(d["library"]) != os.path.normcase(lib.lib_dir)]
@@ -1610,7 +1610,7 @@ def phones_post(path: str, body: dict) -> dict:
             if not d:
                 raise ApiError(404, "That drive isn't connected any more. Plug it in and try again.")
             if os.path.normcase(os.path.abspath(d["root"])) == os.path.normcase(os.path.abspath(lib.drive_root)):
-                raise ApiError(409, "These photos are already on this drive. Use Manage › Import › New photos already on this drive instead.")
+                raise ApiError(409, "These photos are already on this drive. Use Manage › Import › Refresh instead.")
             take = [_inside_drive(str(x)) for x in body.get("take") or []]
             if not take:
                 raise ApiError(400, "Pick at least one folder.")
@@ -2380,7 +2380,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._small(pets.read_crop(STATE.require_lib(), int(path.split("/")[2])))
             if path.startswith("/face/"):
                 return self._face(int(path.split("/")[2]))
-            if path.startswith("/merge-face/"):  # a face on the other drive (Bring in names and tags)
+            if path.startswith("/merge-face/"):  # a face on the other drive (Names and tags)
                 look = STATE.merge_look
                 data = None
                 if look is not None and look.state == "ready":
@@ -2396,7 +2396,7 @@ class Handler(BaseHTTPRequestHandler):
                 if len(parts) != 4 or parts[2] not in ("thumb", "media"):
                     raise ApiError(404, "Not found.")
                 return self._vault_part(parts[3], parts[2])
-            if path.startswith("/deleted-thumb/"):  # files in the old Deleted folder (Manage › Old Deleted folder)
+            if path.startswith("/deleted-thumb/"):  # files in the old Deleted folder (Manage › Deleted folder)
                 data = dupes.deleted_preview(STATE.require_lib(), int(path.split("/")[2]), (params.get("s") or ["t"])[0] == "l")
                 if data is None:
                     raise ApiError(404, "No preview.")
@@ -2630,7 +2630,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(folders_quick(params.get("volume_id", [""])[0], params.get("path", [""])[0]))
         if path == "/api/folders/ahead":
             return self._json(folders_ahead(params.get("volume_id", [""])[0], params.get("path", []), params.get("count", [])))
-        if path == "/api/folder-labels":  # Manage › Family, work and private (labels.py)
+        if path == "/api/folder-labels":  # Manage › Family folders (labels.py)
             return self._json(folder_labels(params.get("path", [""])[0]))
         if path == "/api/original-folders":  # Manage › Original folders (oldfolders.py)
             from . import oldfolders
@@ -2646,7 +2646,7 @@ class Handler(BaseHTTPRequestHandler):
             from . import folderlist
 
             return self._json({**out, "list": folderlist.status(lib)})
-        if path == "/api/same-folders":  # Manage › Folders you have twice (samefolders.py)
+        if path == "/api/same-folders":  # Manage › Duplicate folders (samefolders.py)
             from . import samefolders
 
             lib = STATE.require_lib()

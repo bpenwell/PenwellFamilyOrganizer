@@ -33,7 +33,7 @@ body.sw-open { overflow: hidden; }
 .sw-help { padding: 6px 16px 12px; color: #bfb5a6; text-align: center; }
 .sw-end { grid-column: 1 / -1; align-self: center; text-align: center; }
 
-/* Duplicates and Blurry photos: pictures fill the width; the size slider sets how big (--rv-tile) */
+/* Duplicates and Blurry: pictures fill the width; the size slider sets how big (--rv-tile) */
 .rv-size { display: inline-flex; align-items: center; gap: 6px; }
 .rv-size input { width: 140px; }
 .sw-bg button { background: #2a2520; color: #f3ece2; border: 1px solid #4a4239; }
