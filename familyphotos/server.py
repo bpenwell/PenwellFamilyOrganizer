@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, diag, documents, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
-               metadata, onecopy, paths, people, pets, playable, portable, posters, safety, secondcheck, search, sharpen, snapshots, tagkinds, thumbcache, transcribe, updater, vault, videos)
+               metadata, onecopy, paths, people, pets, playable, portable, posters, safety, secondcheck, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, transcribe, updater, vault, videos)
 from . import foldertree
 from .catalog import Library, now
 from .scanner import ScanJob, pick_folders, picked_folders, unfinished, wants_documents
@@ -553,6 +553,19 @@ def transcribe_status() -> dict:
             "job": job.status() if job else None}
 
 
+def speech_offer() -> dict:
+    """The Videos tab asks whether to mention speech to text. While lengths are still being read it asks again."""
+    lib = STATE.require_lib()
+    lib_dir = lib.lib_dir
+    if STATE.scanning() or speechoffer.measure(lib, alive=lambda: _open_now(lib_dir), busy=STATE.scanning):
+        return {"measuring": True, "offer": None}
+    offer = speechoffer.known(lib)
+    if offer:
+        setup = transcribe.SETUP.status()
+        offer.update(unlocked=licensing.unlocked_for(lib), download_mb=0 if setup["installed"] else setup["download_mb"])
+    return {"measuring": False, "offer": offer}
+
+
 def _inside_drive(path: str) -> str:
     """A folder on a drive as the page writes it ("Trips/PEI"), never one outside it."""
     parts = [p for p in path.replace("\\", "/").split("/") if p]
@@ -995,6 +1008,10 @@ def manage_summary(lib: Library, wait: float = MANAGE_WAIT, again: bool = False)
         out["archived"] = lib.conn().execute("SELECT COUNT(*) FROM photos WHERE status='archived'").fetchone()[0]
     except Exception:
         out["archived"] = 0
+    try:
+        out["speech"] = speechoffer.known(lib)
+    except Exception:
+        out["speech"] = None
     try:
         out["deleted"] = lib.conn().execute("SELECT COUNT(*) FROM deleted_files").fetchone()[0]
     except Exception:
@@ -2453,6 +2470,8 @@ class Handler(BaseHTTPRequestHandler):
                                           "app_pct": m["app_pct"], "computer_pct": m["computer_pct"], "note": m["note"]}})
         if path == "/api/transcribe":
             return self._json(transcribe_status())
+        if path == "/api/transcribe/offer":
+            return self._json(speech_offer())
         m = re.match(r"^/api/transcript/(\d+)$", path)
         if m:
             lib = STATE.require_lib()

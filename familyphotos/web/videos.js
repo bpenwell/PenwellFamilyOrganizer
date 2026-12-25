@@ -63,6 +63,7 @@ function viewVideos(v) {
   put(v, h('div', { class: 'layout videos-page' },
     h('aside', { class: 'side', id: 'vside' }, h('div', { class: 'muted small' }, 'Loading…')),
     h('main', { class: 'content' },
+      typeof window.speechOffer === 'function' && !VID.q && !videoFilters().length ? window.speechOffer() : null,
       h('div', { class: 'chips', id: 'vchips' }),
       h('div', { id: 'vgrid', class: 'vgrid' }),
       h('div', { id: 'vmore' }))));

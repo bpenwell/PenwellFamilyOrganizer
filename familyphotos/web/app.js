@@ -3281,7 +3281,7 @@ const TOOLS = [
   ['run', 'faces', '☺', 'Find faces', 'Finds the faces in your photos, so you can put a name to each person. It all happens on this computer.',
     (m) => (m.faces_off ? 'Not started yet' : 'Name them on the People page'), panelOf('facesToolPanel', 'face-tool'), () => typeof window.facesToolPanel === 'function'],
   ['run', 'transcribe', '♪', 'Speech to text', 'Writes down what people say in your home videos, so you can search for it.',
-    (m) => m.transcribe || '', panelOf('transcribePanel'), () => typeof window.transcribePanel === 'function'],
+    (m) => (m.speech ? `${window.speechHours(m.speech.hours)} of long videos to do` : ''), panelOf('transcribePanel'), () => typeof window.transcribePanel === 'function'],
   ['more', 'jobs', '≡', 'Activity', 'See what the app is working on, pause it, or make it go slower or faster.',
     (m) => m.jobs || '', panelOf('jobsPanel', 'panel jobs'), () => typeof window.jobsPanel === 'function'],
   ['more', 'videos', '▶', 'Video thumbnails', 'The small still picture you see for each video before you play it.',
