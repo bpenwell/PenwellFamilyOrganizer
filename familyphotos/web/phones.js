@@ -535,14 +535,14 @@ function phFinale(host, box, r) {
 }
 
 // Where the time of the last batch went (importclock.py): one sentence, the steps behind it. More is known a while after
-const phSecs = (s) => s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
+const phTook = (s) => s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
 function phTimes(el, t) {
   const sig = JSON.stringify(t || null);
   if (el.phSig === sig) return;
   el.phSig = sig;
   el.hidden = !t;
   if (!t) return;
-  const row = (x) => h('tr', {}, h('td', {}, x.label), h('td', {}, phSecs(x.secs)), h('td', {}, x.part == null ? '' : `${x.part}%`));
+  const row = (x) => h('tr', {}, h('td', {}, x.label), h('td', {}, phTook(x.secs)), h('td', {}, x.part == null ? '' : `${x.part}%`));
   put(el, h('summary', {}, t.line), h('table', {}, h('tbody', {}, t.rows.map(row), t.after.length ? h('tr', {}, h('th', { colspan: 3 }, 'After they were saved')) : null, t.after.map(row))),
     t.speed ? h('p', { class: 'small muted' }, `${t.speed}.`) : null);
 }
