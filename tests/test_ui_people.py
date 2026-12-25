@@ -8,13 +8,14 @@ from familyphotos.catalog import Library
 from .test_faces import face_ids, run_faces
 from .test_app import env  # noqa: F401  (fixture)
 from .test_ui import app_url, page  # noqa: F401  (fixtures)
+from .manage_boxes import open_tool
 
 LAKE2 = "Pictures/2005 Lake Trip/DSC0002.jpg"
 
 
 def _people_page(page):
     page.click("nav.tabs button:has-text('Manage')")
-    page.click(".place-card[data-place=people]")
+    open_tool(page, "people")
     page.wait_for_selector(".facegroup .face")
 
 
@@ -161,7 +162,7 @@ def test_find_faces_page_updates_in_place(page, monkeypatch):
     monkeypatch.setattr(faces, "support", lambda: {"ok": True, "models_ready": True, "reason": ""})
     run_faces(srv_mod.STATE.lib)
     page.click("nav.tabs button:has-text('Manage')")
-    page.click(".tool-card[data-tool=faces]")
+    open_tool(page, "faces")
     page.wait_for_selector(".face-status h3:has-text('Re-match using your corrections')")
     assert "Every photo has been checked" in page.locator(".face-status").inner_text()
     page.evaluate("document.querySelector('.face-status')._mark = 1")
@@ -277,7 +278,7 @@ def test_people_with_few_photos_are_hidden_but_never_lost(page):
     _crowd(lib, {"Alex": 12, "Robin": 10, **{f"Guest {i:02d}": 1 for i in range(20)}})
     lib.set_person("Guest 03", "1931", "")  # the family wrote something about them: always listed
     page.click("nav.tabs button:has-text('Manage')")
-    page.click(".place-card[data-place=people]")
+    open_tool(page, "people")
     page.wait_for_selector(".people-few")
     assert _listed(page) == ["Alex", "Robin", "Guest 03"]
     assert "19 people with fewer than 10 photos are hidden" in page.locator(".people-few").inner_text()
@@ -306,7 +307,7 @@ def test_short_people_list_shows_everyone(page):
 
     _crowd(srv_mod.STATE.lib, {"Alex": 6, "Guest": 1})
     page.click("nav.tabs button:has-text('Manage')")
-    page.click(".place-card[data-place=people]")
+    open_tool(page, "people")
     page.wait_for_selector(".people-few")
     assert _listed(page) == ["Alex", "Guest"]
     assert page.locator(".people-few button").count() == 0

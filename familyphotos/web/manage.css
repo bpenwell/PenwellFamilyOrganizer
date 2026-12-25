@@ -51,12 +51,11 @@ details.checklist[open] > summary::before { transform: rotate(90deg); }
 details.checklist > summary:hover { border-color: var(--accent); }
 details.checklist .manage-count { font-size: 15px; letter-spacing: 0; text-transform: none; font-weight: 400; }
 details.checklist > .steps { margin-top: 12px; }
-.final-row { margin-top: 12px; }
 .next-then { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; font-size: 15px; }
 .step-art { display: inline-flex; }
 .step-art svg { width: 30px; height: 30px; display: block; }
 .next-icon .step-art svg { width: 40px; height: 40px; }
-.manage .tool-cards.steps, .manage .tool-cards.final-row { grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 12px; }
+.manage .tool-cards.steps { grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 12px; }
 .manage button.step { position: relative; display: flex; align-items: center; gap: 14px; text-align: left; padding: 16px 18px; border-radius: 4px;
   background: var(--panel); border: 1px solid var(--line); box-shadow: none; transform: none; min-height: 92px; }
 .manage button.step::before { display: none; }
@@ -74,17 +73,6 @@ details.checklist > .steps { margin-top: 12px; }
 .manage button.step .tool-text { flex: 1; }
 .step-go { flex: none; font-size: 26px; color: var(--accent); width: 14px; }
 
-/* Library and tools: small tiles, the explanations behind ⓘ */
-.manage .tool-cards.tiles { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
-.manage button.tile { position: relative; display: flex; align-items: center; gap: 10px; text-align: left; padding: 10px 12px; border-radius: 4px;
-  background: var(--panel); border: 1px solid var(--line); box-shadow: none; transform: none; }
-.manage button.tile::before { display: none; }
-.manage button.tile:hover { transform: translateY(-1px) rotate(0); border-color: var(--accent); box-shadow: var(--shadow); color: inherit; }
-.manage button.tile b { font-family: var(--serif); font-size: 15px; }
-.manage button.tile .tool-text { flex: 1; gap: 1px; }
-.manage button.tile .tool-icon { width: 34px; height: 34px; font-size: 15px; }
-.manage button.tile .tool-status { font-family: var(--type); font-size: 12px; color: var(--muted); }
-.manage button.tile.waiting { border: 2px solid var(--accent); }
 
 /* the guide bar above a step's page */
 .manage-guide { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 16px; margin: 0 0 4px;
@@ -98,7 +86,7 @@ details.checklist > .steps { margin-top: 12px; }
 .manage-guide .guide-left.done { color: var(--accent); font-weight: 700; }
 .manage-guide .guide-go { white-space: nowrap; }
 @media (max-width: 700px) {
-  .manage .tool-cards.steps, .manage .tool-cards.final-row { grid-template-columns: 1fr; }
+  .manage .tool-cards.steps { grid-template-columns: 1fr; }
   .next-icon .step-art svg { width: 30px; height: 30px; }
   .next-text h3 { font-size: 22px; }
   .next-icon { width: 48px; height: 48px; font-size: 22px; }
@@ -106,7 +94,7 @@ details.checklist > .steps { margin-top: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .next-up.counting .next-icon { animation: none; }
-  .manage button.step, .manage button.tile { transition: none; }
+  .manage button.step { transition: none; }
 }
 main.content.manage { max-width: 1480px; }
 

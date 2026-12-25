@@ -1151,7 +1151,7 @@ function showLibrary() {
       h('span', { class: 'spacer' }),
       typeof window.freeBadge === 'function' ? window.freeBadge() : null,
       typeof window.luckyButton === 'function' ? window.luckyButton() : null,
-      h('button', { class: 'phones-btn', 'data-phones': '1', title: 'Bring in photos from a phone, another drive or a memory card', 'aria-label': 'Import photos', onclick: () => typeof window.openPhones === 'function' && window.openPhones() }, '📱 Import', h('span', { class: 'ph-btn-long' }, ' photos')),
+      h('button', { class: 'phones-btn', 'data-phones': '1', title: 'Bring in photos, names and tags from a phone or another drive', 'aria-label': 'Import', onclick: () => window.openImport() }, '📱 Import'),
       themeSwitch(),
       h('button', { class: 'icon', title: 'Help and keyboard shortcuts (?)', 'aria-label': 'Help and keyboard shortcuts', onclick: () => typeof shortcutsHelp === 'function' && shortcutsHelp() }, '?')),
     h('div', { id: 'view' }));
@@ -1197,7 +1197,7 @@ function renderView() {
     // a page that opens from Manage: a way back above it
     const inner = h('div', { class: 'under-manage' });
     const guide = typeof manageGuide === 'function' ? manageGuide(S.view) : null;  // manage.js: step, what's left, next
-    put(v, guide || h('div', { class: 'crumb' }, h('button', { class: 'link back', onclick: () => openTab('manage') }, '‹ Manage')), inner);
+    put(v, guide || h('div', { class: 'crumb' }, window.boxBack(S.view)), inner);
     return views[S.view](inner);
   }
   views[S.view](v);
@@ -2097,8 +2097,8 @@ async function renderViewer(quick) {
   const tagEl = (t) => photoTagChip(it, t, renderViewer, org); // photoedit.js: click renames, ✓ keeps, × removes
   const ageLine = d.ages.length ? d.ages.map((a) => `${a.name} ${a.age}`).join(', ') : null;
   put(info, 
-    h('div', { class: 'vhead' }, h('h2', { style: { margin: 0 } }, fmtDate(d.taken_at, true)), closeX()),
-    h('div', { class: UNCERTAIN.has(d.date_source) ? 'warn small' : 'muted small' }, 'Date from ', SOURCE_LABEL[d.date_source] || 'unknown', ' ',
+    h('div', { class: 'vhead' }, h('h2', { style: { margin: 0 } }, d.date_said ? d.date_said.when : fmtDate(d.taken_at, true)), closeX()),
+    h('div', { class: UNCERTAIN.has(d.date_source) ? 'warn small' : 'muted small' }, d.date_said ? `From the folder “${d.date_said.folder}”` : ['Date from ', SOURCE_LABEL[d.date_source] || 'unknown'], ' ',
       h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => fixDateDialog([it.id], renderViewer) }, 'Wrong date?')),
     ageLine ? h('div', { class: 'small', style: { marginTop: '4px' } }, 'Ages: ', ageLine) : null,
     d.last_crop ? h('div', { class: 'small muted', style: { marginTop: '4px' } }, `${d.last_crop.kind === 'rotate' ? 'Rotated' : 'Cropped'} in the app ${fmtDate(d.last_crop.made, true)}. `,
@@ -3007,8 +3007,7 @@ function videoPanel() {
 const plain = (fn) => (el) => put(el, fn());
 const panelOf = (name, cls = 'panel') => (el) => { const f = window[name]; if (typeof f === 'function') { const box = h('div', { class: cls }); put(el, box); f(box); } };
 // [group, key, icon, title, what it does, status line from the summary, render into element, available, tone, own heading]
-// group: 'act' tools show at the top when they have something waiting (tone 'warn' and a count), 'run' tools are jobs
-// you start when you want to, 'more' tools sit in the folded "More tools" list.
+// group isn't shown any more: which box a tool is in is said in boxes.js. tone 'warn' and a count: it can have something waiting
 const n0 = (x) => (x || 0).toLocaleString();
 const TOOLS = [
   ['act', 'dupes', '⧉', 'Duplicates', 'Copies of the same photo, and look-alikes to check.',
@@ -3082,18 +3081,6 @@ const PLACES = [
 const toolCount = (t, m) => ({ dupes: m.dupes, blurry: m.blurry, dates: m.dates, deleted: m.deleted, organize: m.organize }[t.key]);
 const toolWaiting = (t, m) => (t.key === 'updates' && updateReady()) || t.tone === 'warn' && (toolCount(t, m) == null ? !('dupes' in m) && (t.key === 'dupes' || t.key === 'blurry') : toolCount(t, m) > 0);
 
-function toolCard(t, m, cards) {
-  const waiting = toolWaiting(t, m);
-  const st = h('div', { class: 'tool-status small' + (waiting && toolCount(t, m) ? ' todo' : '') }, t.status(m) || '');
-  cards[t.key] = st;
-  return h('button', { class: 'tool-card' + (waiting ? ' waiting' : '') + (t.key === 'updates' && updateReady() ? ' shine' : ''), 'data-tool': t.key, onclick: async () => {
-    if (t.key === 'drives') { await api('/api/close', {}); showPicker(); return; }
-    S.tool = t.key; renderView();
-  } },
-  h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, t.icon),
-  h('span', { class: 'tool-text' }, h('b', {}, t.title), h('span', { class: 'muted small' }, t.blurb), st));
-}
-
 async function viewManage(v) {
   const tool = TOOLS.find((t) => t.key === S.tool && t.render && (!t.available || t.available()));
   if (tool) {
@@ -3102,13 +3089,15 @@ async function viewManage(v) {
     const guide = typeof manageGuide === 'function' ? manageGuide(tool.key) : null;
     put(v, h('main', { class: 'content manage-tool' },
       h('div', { class: 'tool-head' + (guide ? ' guided' : '') },
-        guide || h('button', { class: 'link back', onclick: () => { S.tool = null; renderView(); } }, '‹ Manage'),
+        guide || window.boxBack(tool.key),
         tool.ownHead ? null : h('h2', {}, tool.title)),
       body));
     tool.render(body);
     return;
   }
-  manageHub(v);  // manage.js: Next up, the checklist, Library and tools
+  const opened = boxByTool(S.tool);  // boxes.js: one of the five boxes on Manage, opened
+  if (opened) boxPage(v, opened);
+  else manageHub(v);  // manage.js: Next up, the checklist, the five boxes
 }
 
 // ---------------------------------------------------------------- dates, duplicates, deleting

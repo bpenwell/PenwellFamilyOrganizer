@@ -66,7 +66,7 @@ HAND-DOWN DRIVE: START HERE
 4. Keep your originals until you've looked through the copy. One copy is never enough: drives can fail.
 
 Looking, searching and playing videos is free, for everyone, for good. If you also bought a product key, it is in
-an email of its own. Paste it under Manage, More tools, Product key.
+an email of its own. Paste it under Manage, Settings and help, Product key.
 
 Before you unplug the drive: close Hand-Down Drive, then click the "Safely remove" icon near the clock.
 

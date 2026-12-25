@@ -8,6 +8,7 @@ from PIL import Image
 
 from familyphotos import originals
 
+from .manage_boxes import open_import
 from .test_app import env  # noqa: F401
 from .test_phones import IPHONE, _req, setup, wifi  # noqa: F401
 from .test_ui_phones import page  # noqa: F401
@@ -66,7 +67,7 @@ def test_the_phone_page_asks_about_a_photo_before_sending_it(wifi):  # noqa: F81
 def test_phone_page_holds_copies_until_asked(page):  # noqa: F811
     from familyphotos import server as srv_mod
 
-    page.click("header.top .phones-btn")
+    open_import(page)
     page.wait_for_selector(".ph-qr")
     rx = srv_mod.STATE.wifi
     ctx = page.context.browser.new_context(user_agent=IPHONE, viewport={"width": 390, "height": 844})
@@ -112,7 +113,7 @@ def test_phone_page_holds_copies_until_asked(page):  # noqa: F811
 def test_nothing_is_held_when_the_files_dont_say(page):  # noqa: F811
     from familyphotos import server as srv_mod
 
-    page.click("header.top .phones-btn")
+    open_import(page)
     page.wait_for_selector(".ph-qr")
     rx = srv_mod.STATE.wifi
     ctx = page.context.browser.new_context(user_agent=IPHONE, viewport={"width": 390, "height": 844})

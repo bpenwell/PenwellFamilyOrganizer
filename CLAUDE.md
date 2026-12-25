@@ -87,7 +87,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     move, archive, put back, delete, hide and date rename takes them along (only with the last copy when HEIC and JPG
     twins share a clip); `/media/<id>/live` plays it as H.264 cached in `_PhotoLibrary/live/`
   * `aimark.py` the "Edited with AI" corner label and EXIF note for AI-changed pictures
-  * `foldernames.py` old folder names ("Fargo trip") stay on photos as tags (closest folder Events, outer ones Keywords, source `file`) when they're first sorted or come
+  * `foldernames.py` (a doubt or a range in one, "1970-1980 Farm", stays as written: `metadata.vague_date`, shown by the viewer as `date_said`) old folder names ("Fargo trip") stay on photos as tags (closest folder Events, outer ones Keywords, source `file`) when they're first sorted or come
     from another drive; `also_in` keeps the folder a photo that was here already had there (`file_changes` reason `also in`); `catch_up` once for older sorting
   * `phones.py` Import photos (was Import from phone). Another drive: `DriveSource`, folders ticked in the tree (`folderTree` in app.js, `/api/folders?path=`,
     `/api/phones/pick`), kept as they were under `From other drives/<drive>/` until they're sorted. A phone: one way in for every phone, the LocalSend app (`localsend.py`) over the home Wi-Fi; no cable
@@ -139,11 +139,13 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     imports tapes the old transcribe.ps1 finished; segments in `transcript_segments`, .srt files in `_PhotoLibrary/transcripts`
   * `videos.py` the Videos tab: videos with length (transcript or MP4 header, kept in `video_info`), tape number, people,
     transcript lines that match the search; the Photos tab sends `novideo=1` (`search.hide_videos`) to leave videos out while browsing, never for a typed search; new search words take earlier filters off on both tabs (`setWords`, `videoSearch`)
-  * `web/manage.js` the Manage hub: the checklist `STEPS` (duplicates and blurry first, asked for by the family; folded at the start, fixed order and numbers, every box counted, `Hand down a copy` apart below it). `server.manage_summary` answers at once: comparing photos
+  * `web/manage.js` the Manage hub: the checklist `STEPS` (duplicates and blurry first, asked for by the family; folded at the start, fixed order and numbers, every box counted). `server.manage_summary` answers at once: comparing photos
     runs on its own thread (`_Compare`, a job with time left), what isn't final is in `still`, what broke in `failed`; never call a step done while it is in either
+  * `web/boxes.js` the five boxes under the checklist (Import, Clean up, People and tags, Share and back up, Settings and help) and the page each opens;
+    every new entry in `TOOLS` needs a place in `BOXES` (a test checks)
   * `assets/` app icon (`kinshelf.ico`, made from `web/logo.svg` and, at 32 px and below, `web/favicon.svg` by `tools/make_icons.py`);
     the brand kit (icon, favicon, lockups, one-colour mark, share card) is `brand/` at the repo root, copied into the website by `website/tools/make_og.py`
-  * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage hub `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),
+  * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage tools `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),
     `people.js` the People page (face sorter, faces in the viewer, People details and map), `photoedit.js` editing tags, place, event and stories in the viewer and in quick look (`photoEditPanel`),
     `suggest.js` search suggestions, `organize.js` Sort into folders page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import from phone page, `vault.js` Hidden photos page and the hide/unlock dialogs, `home.js` On this day, `lucky.js` Surprise me (full-screen random photo, shuffle play) and A day from the past, `aitags.js` Manage › AI tags, `keys.js` shortcuts, `help.js` Help and Email us (address: `diag.SUPPORT_EMAIL`), `gallery.js` tile size, `videos.js` Videos tab
 * `tools/third_party_notices.py` THIRD-PARTY-NOTICES.txt at build time (docs/open-source.md), shown by Manage › Open-source parts;
