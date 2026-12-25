@@ -513,6 +513,7 @@ def _sidecars(disk: _Disk, r, catalog_paths: dict[str, int], taken: set[str]) ->
     o_stem = livephotos._orig_stem(stem)
     if o_stem:  # IMG_O1.AAE: the iPhone's recipe for the unedited photo
         want.add(o_stem + ".aae")
+    want.add("._" + fn.lower())  # a Mac's note about this file
     out = []
     for low, real in disk.names(folder).items():
         rel = _join(folder, real)
@@ -521,7 +522,38 @@ def _sidecars(disk: _Disk, r, catalog_paths: dict[str, int], taken: set[str]) ->
     return sorted(out)
 
 
+FOLDER_FILE = ".picasa.ini"  # Picasa's names, crops and stars for a whole folder: goes along when the whole folder does
+
+
+def _with_folder_file(disk: _Disk, moves: list[dict], rows, ids) -> int:
+    """Give a folder's Picasa file to its last photo, where every photo of the folder goes to the same new one."""
+    if ids is not None:
+        return 0  # only some photos are looked at
+    went: dict[str, list] = {}
+    for m in moves:
+        went.setdefault(_split(m["from"])[0], []).append(m)
+    here: dict[str, int] = {}
+    for r in rows:
+        here[r["folder"] or ""] = here.get(r["folder"] or "", 0) + 1
+    n = 0
+    for folder, ms in went.items():
+        name = disk.names(folder).get(FOLDER_FILE)
+        to = {_split(m["to"])[0] for m in ms}
+        if not name or len(to) != 1 or len(ms) != here.get(folder) or any(_split(m["from"])[1] != _split(m["to"])[1] for m in ms):
+            continue  # it names its photos: with some gone or renamed it would be wrong there too
+        new = to.pop()
+        if disk.names(new) or sum(_split(x["to"])[0] == new for x in moves) != len(ms):
+            continue  # photos from elsewhere are there too, maybe with a file of their own
+        ms[-1]["sidecars"].append([_join(folder, name), _join(new, name)])
+        n += 1
+    return n
+
+
 def _sidecar_name(sidecar: str, old_name: str, new_name: str) -> str:
+    if sidecar.lower() == FOLDER_FILE:
+        return sidecar
+    if sidecar.lower() == "._" + old_name.lower():
+        return sidecar[:2] + new_name
     if (livephotos._orig_stem(os.path.splitext(old_name)[0]) or "\0").lower() == os.path.splitext(sidecar)[0].lower():
         return livephotos.new_name(sidecar, old_name, new_name)
     if sidecar.lower().startswith(old_name.lower()):
@@ -652,6 +684,7 @@ def plan(lib: Library, options: dict | None = None, write: bool = True, ids: set
         moves.append({"id": r["id"], "from": r["path"], "to": dst, "sidecars": car_pairs, "kind": r["kind"],
                       "thumb": r["thumb"], "taken_at": r["taken_at"]})
 
+    sidecar_n += _with_folder_file(disk, moves, rows, ids)
     run = datetime.now().strftime("%Y%m%d-%H%M%S-%f")[:-3]
     out = {"run": run, "made": now(), "kind": "reorganize", "options": o, "considered": len(rows),
            "moves": moves, "unchanged": unchanged, "skipped": skipped, "renamed": renamed,
@@ -1067,12 +1100,33 @@ class Reorganizer:
         self.result["checked"] = seen["files"]
         self.result["lost"] = seen["lost"][:200]
         if seen["lost"]:
-            self.result["error_id"] = diag.record("Sorting into folders", RuntimeError(f"{len(seen['lost'])} files not found after the sort"))
+            word = "undo" if self.undo else "sort"
+            self.result["error_id"] = diag.record("Sorting into folders", RuntimeError(f"{len(seen['lost'])} files not found after the {word}"))
             self._fail("", f"{diag.n_of(len(seen['lost']), 'file')} that {'was' if len(seen['lost']) == 1 else 'were'} on the drive before "
-                           "can't be found where expected. If nobody else moved or changed files meanwhile, undo this sort.")
+                           "can't be found where expected. " + ("Somebody may have moved or changed files meanwhile." if self.undo else
+                                                                "If nobody else moved or changed files meanwhile, undo this sort."))
 
     # -- backwards
     def _put_back(self) -> None:
+        lib, census = self.lib, None
+        if not self.plan.get("auto"):  # every file on the drive, listed before the first one goes back
+            census = os.path.join(_plans_dir(lib), f"undo-check-{self.run_id}.jsonl.gz")
+            self.ctl.progress(0, detail="Making a list of everything on the drive")
+            try:
+                if safety.take_census(lib.drive_root, lib.lib_dir, census, self.ctl.checkpoint) is None:
+                    return  # stopped: nothing has moved
+            except OSError as e:  # a full drive, say: an undo is never refused for want of the list
+                diag.record("Listing the drive before an undo", e)
+                census = None
+        try:
+            self._put_all_back()
+            if census:
+                self._check(census)
+        finally:
+            if census and os.path.exists(census):
+                os.remove(census)  # only for this check: the list from before the sort is the one to keep
+
+    def _put_all_back(self) -> None:
         from . import lineage
 
         lib, c = self.lib, self.lib.conn()
@@ -1132,6 +1186,7 @@ class Reorganizer:
             try:
                 if os.path.isfile(lib.abs_path(d)):
                     _move(lib, d, s)
+                    self.moved[d] = s
             except OSError as e:
                 self._fail(d, f"Its editing file stayed behind. {diag.plain(e)}")
         folder, filename = _split(m["from"])
@@ -1140,4 +1195,5 @@ class Reorganizer:
         c.commit()
         paths.pop(m["to"].lower(), None)
         paths[m["from"].lower()] = m["id"]
+        self.moved[m["to"]] = m["from"]
         self.result["moved"] += 1

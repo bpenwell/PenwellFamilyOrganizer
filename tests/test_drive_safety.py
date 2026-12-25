@@ -10,11 +10,12 @@ from collections import Counter
 
 import pytest
 
-from familyphotos import archive, datefix, drives, dupes, lineage, reorganize, safety
+from familyphotos import archive, crop, datefix, drives, dupes, lineage, reorganize, safety
 from familyphotos.catalog import Library
 
 from . import messy_drive
 from .messy_drive import files_only, fingerprint
+from .sample_drive import _img, heic
 from .test_app import scan
 
 
@@ -257,6 +258,98 @@ def test_date_writes_cut_off_at_any_step_can_be_undone(copies):
     every_cut(copies, prepare, lambda lib, ctx: datefix.apply(lib), check)
 
 
+def cut_at(monkeypatch, at, after):
+    """The same for work that replaces and removes files: every such step counts, and every save of the catalog's new preview."""
+    n = 0
+
+    def step(real):
+        def do(*a, **k):
+            nonlocal n
+            n += 1
+            if n == at and not after:
+                raise PowerCut
+            out = real(*a, **k)
+            if n == at:
+                raise PowerCut
+            return out
+        return do
+
+    for where, names in ((os, ("replace", "rename", "remove")), (safety, ("copy_checked", "to_disk", "move_new")), (crop, ("refresh_row",)), (lineage, ("record", "after"))):
+        for name in names:
+            monkeypatch.setattr(where, name, step(getattr(where, name)))
+
+
+@pytest.mark.parametrize("ext", ["jpg", "heic"])
+@pytest.mark.parametrize("what", ["crop", "turn", "undo"])
+def test_a_crop_or_turn_cut_off_at_any_step_can_be_undone(copies, what, ext):
+    name = f"Archive 2020/Camera/PIC1.{ext}"
+
+    def act(lib, pid):
+        if what == "crop":
+            crop.apply(lib, pid, [0.1, 0.1, 0.8, 0.8])
+        elif what == "turn":
+            crop.rotate(lib, pid, 1)
+        else:
+            crop.undo(lib, pid)
+
+    start = copies()
+    path = os.path.join(start, *name.split("/"))
+    if ext == "heic":
+        heic(path, (200, 60, 40))
+        with open(path[:-5] + ".aae", "wb") as f:
+            f.write(b"how it was edited")
+    else:
+        shutil.copy2(os.path.join(start, "Archive 2020", "Camera", "P100.jpg"), path)
+    lib = open_lib(start)
+    scan(lib)
+    before = files_only(fingerprint(start))
+    pid = next(i for i, p in paths_in(lib).items() if p == name)
+    if what == "undo":
+        crop.apply(lib, pid, [0.1, 0.1, 0.8, 0.8])
+    lib.close()
+    gc.collect()
+
+    for after in (False, True):
+        for at in range(1, 60):
+            root = f"{start}-{after}-{at}"
+            shutil.copytree(start, root)
+            where = f"cut {'after' if after else 'before'} step {at}"
+            lib = open_lib(root)
+            with pytest.MonkeyPatch.context() as m:
+                cut_at(m, at, after)
+                try:
+                    act(lib, pid)
+                    through = True
+                except PowerCut:
+                    through = False
+                finally:
+                    lib.close()
+            gc.collect()
+            lib = open_lib(root)
+            crop.finish_changes(lib)  # as when the library opens
+            assert not crop.finish_changes(lib), where
+            now = files_only(fingerprint(root))
+            here = paths_in(lib)[pid]
+            assert os.path.isfile(lib.abs_path(here)), where
+            if now != before:
+                assert crop.last_crop(lib, pid), f"{where}: the picture changed and nothing offers to put it back"
+            if crop.last_crop(lib, pid):
+                crop.undo(lib, pid)
+            assert files_only(fingerprint(root)) == before, where
+            assert paths_in(lib)[pid] == name, where
+            row = lib.conn().execute("SELECT thumb, width, height FROM photos WHERE id=?", (pid,)).fetchone()
+            assert os.path.isfile(os.path.join(lib.lib_dir, *row["thumb"].split("/"))), where
+            assert not [n for n in os.listdir(os.path.join(lib.lib_dir, "plans")) if n.endswith(".json") and "started" in open(
+                os.path.join(lib.lib_dir, "plans", n)).read()], where
+            lib.close()
+            shutil.rmtree(root, ignore_errors=True)
+            if through:
+                assert at >= 4
+                break
+        else:
+            raise AssertionError("it never got through")
+
+
 # ------------------------------------------------------------------ things that go wrong
 def test_undo_works_without_the_plan_and_with_a_line_cut_short(copies):
     root = copies()
@@ -320,6 +413,83 @@ def test_a_file_that_vanishes_during_a_sort_is_reported(copies, monkeypatch):
     monkeypatch.setattr(reorganize, "_rmdirs_up", rm)
     _, job = sort(lib)
     assert job.result["lost"] == ["Archive 2020/Tax/2011/return.pdf"] and job.result["error_id"]
+
+
+def test_a_file_that_vanishes_during_an_undo_is_reported(copies, monkeypatch):
+    root = copies()
+    lib = open_lib(root)
+    p, _ = sort(lib)
+    real, victim = reorganize._rmdirs_up, os.path.join(root, "Archive 2020", "Tax", "2011", "return.pdf")
+
+    def rm(*a):
+        if os.path.exists(victim):
+            os.remove(victim)
+        return real(*a)
+
+    monkeypatch.setattr(reorganize, "_rmdirs_up", rm)
+    job = run(lib, p["run"], undo=True)
+    assert job.result["lost"] == ["Archive 2020/Tax/2011/return.pdf"] and job.result["error_id"]
+    assert job.result["moved"] == len(p["moves"]), "everything else is back"
+    assert not [n for n in os.listdir(os.path.join(lib.lib_dir, "plans")) if n.startswith("undo-check-")]
+
+
+def test_an_undo_looks_at_the_whole_drive_and_a_full_drive_doesnt_stop_it(copies, monkeypatch):
+    root = copies()
+    before = files_only(fingerprint(root))
+    lib = open_lib(root)
+    p, _ = sort(lib)
+    job = run(lib, p["run"], undo=True)
+    assert job.result["lost"] == [] and job.result["checked"] == len(files_only(before)) - sum(k.endswith("Thumbs.db") for k in before)
+    p, _ = sort(lib)
+
+    def full(*_a):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(safety, "take_census", full)
+    assert not run(lib, p["run"], undo=True).result["errors"]
+    assert files_only(fingerprint(root)) == before
+
+
+def test_a_mac_note_and_a_picasa_file_go_along(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAMILYPHOTOS_DATA", str(tmp_path / "appdata"))
+    root = str(tmp_path / "drive")
+    for n, (folder, name, when) in enumerate((("Lake", "a.jpg", "2009:07:04"), ("Lake", "b.jpg", "2009:07:05"), ("Mixed", "c.jpg", "2010:01:01"),
+                                              ("Mixed", "d.jpg", "2011:01:01"))):
+        _img(os.path.join(root, folder, name), (50 * n + 40, 90, 120), size=(320, 240), exif_date=when + " 10:00:00")
+        with open(os.path.join(root, folder, "._" + name), "wb") as f:
+            f.write(b"mac " + name.encode())
+    for folder in ("Lake", "Mixed"):
+        with open(os.path.join(root, folder, ".picasa.ini"), "w") as f:
+            f.write(f"[{folder}]\nstar=yes\n")
+    before = files_only(fingerprint(root))
+    lib = Library.create(root, os.path.join(root, drives.LIB_DIR), "Test", "vol-1", "drive")
+    scan(lib)
+    p, job = sort(lib, layout="year")
+    assert not job.result["errors"]
+    now = files_only(fingerprint(root))
+    for new in ("2009/._a.jpg", "2009/._b.jpg", "2009/.picasa.ini", "2010/._c.jpg", "2011/._d.jpg"):
+        assert f"Photos/{new}" in now, sorted(now)
+    assert "Mixed/.picasa.ini" in now, "its photos went to two places: it stays"
+    assert not run(lib, p["run"], undo=True).result["errors"]
+    assert files_only(fingerprint(root)) == before
+
+
+def test_a_long_path_still_fits_in_the_archive(copies, monkeypatch):
+    root = copies()
+    before = files_only(fingerprint(root))
+    lib = open_lib(root)
+    pid, path = max(paths_in(lib).items(), key=lambda x: len(x[1]))
+    base = archive.archive_rel(lib)
+    room = len(os.path.abspath(root)) + 1
+    monkeypatch.setattr(archive, "MAX_PATH", room + len(f"{base}/{path}") - 1)  # just too long
+    assert archive.archive_files(lib, [pid])["archived"] == 1
+    assert paths_in(lib)[pid] == f"{base}/Long names/{pid}/{path.rsplit('/', 1)[1]}"
+    assert not archive.restore_files(lib, [pid])["errors"]
+    assert files_only(fingerprint(root)) == before
+    monkeypatch.setattr(archive, "MAX_PATH", room + 20)  # no room at all: refused, with nothing moved
+    r = archive.archive_files(lib, [pid])
+    assert r["archived"] == 0 and "too long" in r["errors"][0]["error"]
+    assert files_only(fingerprint(root)) == before and paths_in(lib)[pid] == path
 
 
 @pytest.mark.parametrize("name", ["a.jpg", "Ünï 名.jpg"])

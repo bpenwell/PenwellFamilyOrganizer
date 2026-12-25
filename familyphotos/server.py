@@ -261,6 +261,7 @@ def _open_library(d: dict) -> dict:
             from . import archive
 
             archive.finish_moves(STATE.lib)  # ... or of archiving: the photo is found where it went
+            crop.finish_changes(STATE.lib)  # ... or of a crop or a turn
             snapshots.tidy(STATE.lib)
         except (OSError, sqlite3.Error):
             pass

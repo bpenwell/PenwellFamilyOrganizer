@@ -365,7 +365,7 @@ function orgProgress(undo, after) {
     close();
     if (st.lost && st.lost.length) {
       modal('Some files need a look', h('div', {},
-        h('p', {}, `${plural(st.lost.length, 'file')} that ${st.lost.length === 1 ? 'was' : 'were'} on the drive before can't be found where expected. If nobody else moved or changed files meanwhile, use Undo on this page.`),
+        h('p', {}, `${plural(st.lost.length, 'file')} that ${st.lost.length === 1 ? 'was' : 'were'} on the drive before can't be found where expected. ${undo ? 'Somebody may have moved or changed files meanwhile.' : 'If nobody else moved or changed files meanwhile, use Undo on this page.'}`),
         h('ul', { class: 'small org-lost' }, st.lost.slice(0, 50).map((f) => h('li', {}, f)))), (x) => [h('button', { onclick: x }, 'Close')]);
       if (after) after(st);
       return;
