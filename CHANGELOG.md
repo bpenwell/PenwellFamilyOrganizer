@@ -2,6 +2,19 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.48.0 — 2026-12-25
+
+You can now watch old camcorder, DVD and AVI videos in the app. Many of them were missing before, or stayed black.
+
+- To find the missing ones, look for new photos again.
+- A bar under the video takes you to any part of it.
+- Your video files stay exactly as they are.
+
+Duplicates now suggests keeping the copy in the folder that says more, such as "Lake trip" over "New folder".
+
+- The sharpest copy still comes first, and you can pick another in every set.
+- Fixed: looking for new photos could stop when a photo had been both moved and copied.
+
 ## 2.47.2 — 2026-12-25
 
 Fixed: closing the app while it was still reading a new drive left the rest of your photos out. It now carries on when you open the drive again.
