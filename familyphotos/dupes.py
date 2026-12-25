@@ -911,15 +911,27 @@ def keeper_problem(lib: Library, keep_id: int, src_rel: str, c=None) -> str | No
     return None
 
 
-def delete_files(lib: Library, ids: list[int], keep_id: int | None = None, job: "jobs.Job | None" = None) -> dict:
+def scope_problem(is_outside, r, keep_id: int | None, c) -> str | None:
+    """Why a photo can't be deleted or archived when it, or the one kept in its place, isn't in one of the library's folders."""
+    from . import labels
+
+    if r["status"] != "archived" and is_outside(r["path"]):
+        return labels.OUTSIDE
+    k = c.execute("SELECT path, status FROM photos WHERE id=?", (keep_id,)).fetchone() if keep_id else None
+    return labels.KEEPER_OUTSIDE if k and k["status"] != "archived" and is_outside(k["path"]) else None
+
+
+def delete_files(lib: Library, ids: list[int], keep_id: int | None = None, job: "jobs.Job | None" = None, is_outside=None) -> dict:
     """Delete these files for good (the family confirmed it in the app). With keep_id, their tags,
     stories and best date go to that photo first, and nothing goes unless that photo is really there.
+    Photos outside the folders in the library stay (`is_outside`: from labels.outside, for a job that asks many times).
     Returns how many went and any that couldn't."""
     _check_writable(lib)
     c = lib.conn()
     ensure_schema(c)
-    from . import lineage
+    from . import labels, lineage
 
+    is_outside = is_outside or labels.outside(lib)
     moved, errors, freed = [], [], 0
     for pid in ids:
         if pid == keep_id:
@@ -934,6 +946,7 @@ def delete_files(lib: Library, ids: list[int], keep_id: int | None = None, job: 
         why = (keeper_problem(lib, keep_id, r["path"], c) or delete_problem(lib, keep_id, r, c)) if keep_id else None  # each time: it may go missing half way
         if safety.in_set(r["folder"] or ""):
             why = IN_SET
+        why = scope_problem(is_outside, r, keep_id, c) or why
         if why:
             errors.append({"path": r["path"], "error": why})
             if job is not None:
@@ -1014,20 +1027,21 @@ class Deleter:
         return {**self.ctl.status(), **self.result}
 
     def _run(self) -> None:
-        from . import archive
+        from . import archive, labels
 
         state = "done"
         try:
+            is_outside = labels.outside(self.lib)
             for ids, keep in self.plan:
                 if self.stop.is_set():
                     state = "stopped"
                     break
                 if self.action == "delete":
-                    r = delete_files(self.lib, ids, keep, job=self.ctl)
+                    r = delete_files(self.lib, ids, keep, job=self.ctl, is_outside=is_outside)
                     self.result["deleted"] += r["deleted"]
                     self.result["freed"] += r["freed"]
                 elif self.action == "archive":
-                    r = archive.archive_files(self.lib, ids, keep, job=self.ctl)
+                    r = archive.archive_files(self.lib, ids, keep, job=self.ctl, is_outside=is_outside)
                     self.result["archived"] += r["archived"]
                     self.result["bytes"] += r["bytes"]
                 else:

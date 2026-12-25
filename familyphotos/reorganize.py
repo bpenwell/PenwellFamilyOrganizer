@@ -26,7 +26,9 @@ the same plan, moves and undo, without the preview.
 Safety:
 * Files are only ever renamed on the same drive, never copied and never deleted, and never moved over
   another file: a name already taken gets " (2)", " (3)", ...
-* Only live photos and videos move. Archived photos (`_PhotoLibrary/Archive`), hidden photos (sealed in
+* Only live photos and videos in the library's folders move (`labels.outside`). The main folder may be there already without
+  being in the library: the page asks first, and what it holds stays out of the library (`joins`, `labels.open_for_sorting`).
+* Archived photos (`_PhotoLibrary/Archive`), hidden photos (sealed in
   `_PhotoLibrary/Vault`, not in the catalog), the old Deleted folder, documents and anything else inside the
   library folder stay where they are.
 * Sidecar files that belong to a photo (IMG_1.xmp, IMG_1.jpg.xmp, IMG_1.aae, MVI_1.thm, a RAW file shot with
@@ -45,7 +47,7 @@ import re
 import threading
 from datetime import datetime
 
-from . import diag, jobs, livephotos, metadata, safety
+from . import diag, jobs, labels, livephotos, metadata, safety
 from .catalog import Library, now
 
 PLAN_PREFIX = "reorganize-"
@@ -288,7 +290,10 @@ def out_of_place(lib: Library) -> int:
     o = saved_options(lib)
     if not o or not o.get("applied") or can_apply(lib):
         return 0
-    return len(plan(lib, {**o, "scope": "all", "folder": ""}, write=False)["moves"])
+    try:
+        return len(plan(lib, {**o, "scope": "all", "folder": ""}, write=False)["moves"])
+    except CantReorganize:  # the main folder was marked as work or private since
+        return 0
 
 
 def waiting(lib: Library) -> int | None:
@@ -522,6 +527,11 @@ def plan(lib: Library, options: dict | None = None, write: bool = True, ids: set
         "SELECT id, path, folder, filename, kind, taken_at, date_source, event_id, size, thumb FROM photos"
         " WHERE status NOT IN ('missing','archived') AND kind IN ('photo','video') ORDER BY taken_at, path").fetchall()
     catalog_paths = _catalog_paths(c)
+    is_outside = labels.outside(lib)
+    closed = labels.closed_to(lib, o["dest"])
+    said = (closed(o["dest"]) or ("", ""))[1]
+    if said:
+        raise CantReorganize(f"You marked {o['dest']} as {said}, so your photos can't be sorted into it. Pick another main folder under More options.")
 
     def in_scope(r) -> bool:
         p = r["path"].lower()
@@ -537,6 +547,9 @@ def plan(lib: Library, options: dict | None = None, write: bool = True, ids: set
         return True
 
     rows = [r for r in rows if in_scope(r)]
+    asked = len(rows)
+    rows = [r for r in rows if not is_outside(r["path"])]  # its folder was unticked: not a photo to move
+    left_outside = asked - len(rows)
     facts = _Facts(lib, [r["id"] for r in rows], o["layout"])
     disk = _Disk(lib)
     taken: set[str] = set()       # lower-cased paths claimed by this plan (photos and sidecars)
@@ -547,6 +560,7 @@ def plan(lib: Library, options: dict | None = None, write: bool = True, ids: set
     kept, left_kept = never_move(lib, o), 0
     # where an earlier sort put them: a document dropped in there later doesn't pin the photos down
     ours = facts.sorted_to
+    opens: set[str] = set()  # folders photos go into that aren't in the library yet
     root_len = len(os.path.abspath(lib.drive_root).rstrip("\\/")) + 1
 
     def free(rel: str, me: int) -> bool:
@@ -580,6 +594,11 @@ def plan(lib: Library, options: dict | None = None, write: bool = True, ids: set
             unchanged += 1
             taken.add(r["path"].lower())
             continue
+        shut = closed(folder)
+        if shut and shut[1]:
+            skipped.append({"id": r["id"], "path": r["path"], "why": f"You marked {shut[0]} as {shut[1]}, so nothing is sorted into it."})
+            taken.add(r["path"].lower())
+            continue
         cars = _sidecars(disk, r, catalog_paths, sidecar_src)
         stem, ext = os.path.splitext(name)
         n = 1
@@ -597,6 +616,8 @@ def plan(lib: Library, options: dict | None = None, write: bool = True, ids: set
         if root_len + len(dst) > MAX_PATH:
             skipped.append({"id": r["id"], "path": r["path"], "why": "The folder and file names together would be too long for Windows."})
             continue
+        if shut:
+            opens.add(shut[0])
         renamed += n > 1
         taken.add(dst.lower())
         src_folder = _split(r["path"])[0]
@@ -614,7 +635,8 @@ def plan(lib: Library, options: dict | None = None, write: bool = True, ids: set
     out = {"run": run, "made": now(), "kind": "reorganize", "options": o, "considered": len(rows),
            "moves": moves, "unchanged": unchanged, "skipped": skipped, "renamed": renamed,
            "sidecars": sidecar_n, "bytes": size, "left_undated": left_undated,
-           "kept": kept, "left_kept": left_kept,
+           "kept": kept, "left_kept": left_kept, "left_outside": left_outside,
+           "opens": sorted(opens), "joins": [{"folder": f, "files": n} for f, n in labels.already_in(lib, sorted(opens)).items()] if write else [],
            "left_work": sum(left_work.values()), "work_folders": sorted(left_work, key=lambda f: (-left_work[f], f))[:200],
            "auto": ids is not None, "quiet": quiet}
     if write and (moves or ids is None):
@@ -673,6 +695,10 @@ class _Thumbs:
 def summary(p: dict, limit: int = 300) -> dict:
     """What the preview page shows: the new folders with counts, a few pictures from each, and the first moves."""
     tree: dict[str, dict] = {}
+    sources: dict[str, int] = {}
+    for m in p["moves"]:
+        top = m["from"].split("/", 1)[0] if "/" in m["from"] else ""
+        sources[top] = sources.get(top, 0) + 1
     dest = p["options"]["dest"]
     folders = set()
     for m in p["moves"]:
@@ -697,6 +723,8 @@ def summary(p: dict, limit: int = 300) -> dict:
             "left_undated": p.get("left_undated", 0), "left_work": p.get("left_work", 0),
             "kept": p.get("kept", []), "left_kept": p.get("left_kept", 0),
             "work_folders": p.get("work_folders", [])[:20],
+            "left_outside": p.get("left_outside", 0), "joins": p.get("joins", []),
+            "sources": [{"folder": f, "count": n} for f, n in sorted(sources.items(), key=lambda x: (-x[1], x[0].lower()))],
             "bytes": p["bytes"], "folders": len(folders), "tree": tree_list,
             "moves": [{k: m[k] for k in ("id", "from", "to", "kind", "thumb", "taken_at")} for m in p["moves"][:limit]]}
 
@@ -941,6 +969,9 @@ class Reorganizer:
             opts = dict(p["options"])
             opts["applied"] = now()
             save_options(lib, opts)
+        if p.get("opens"):
+            labels.open_for_sorting(lib, p["opens"])
+        is_outside = labels.outside(lib)
         stop_at = {"", p["options"]["dest"].lower()}
         paths = _catalog_paths(c)
         with safety.Journal(self._undo_path()) as undo:
@@ -954,6 +985,9 @@ class Reorganizer:
                 if not r or r["path"] != m["from"] or r["status"] in ("missing", "archived"):
                     self.result["changed"] += 1
                     self._fail(m["from"], "It changed since the preview (moved, archived or hidden), so it was left alone.")
+                    continue
+                if is_outside(m["from"]):
+                    self._fail(m["from"], labels.OUTSIDE)
                     continue
                 if not os.path.isfile(lib.abs_path(m["from"])):
                     self._fail(m["from"], "The file isn't on the drive any more.")

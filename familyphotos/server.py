@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, crop, datefix, diag, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
-               metadata, paths, people, portable, posters, search, sharpen, snapshots, thumbcache, transcribe, updater, vault, videos)
+               metadata, paths, people, portable, posters, safety, search, sharpen, snapshots, thumbcache, transcribe, updater, vault, videos)
 from .catalog import Library, now
 from .scanner import ScanJob, pick_folders, picked_folders
 
@@ -494,7 +494,7 @@ def folders_in(volume_id: str, path: str = "") -> list[dict]:
     path = _inside_drive(path)
 
     def ok(e):
-        return e.is_dir(follow_symlinks=False) and e.name.lower() not in drives_skip() and not e.name.startswith((".", "$"))
+        return safety.is_folder(e) and e.name.lower() not in drives_skip() and not e.name.startswith((".", "$"))
 
     out = []
     try:
@@ -907,6 +907,9 @@ def reorganize_post(path: str, body: dict) -> dict:
                 busy = STATE.moving_files()
                 if busy:
                     raise ApiError(409, busy)
+                joins = [] if path.endswith("/undo") else reorganize.load_plan(lib, str(body.get("run") or "")).get("joins") or []
+                if joins and body.get("into_unticked") is not True:
+                    raise ApiError(409, f"{joins[0]['folder']} already holds files that aren't in your library. Preview the moves again and confirm that first.")
                 STATE.reorganizing = reorganize.Reorganizer(lib, str(body.get("run") or ""),
                                                             undo=path.endswith("/undo")).start()
             return STATE.reorganizing.status()

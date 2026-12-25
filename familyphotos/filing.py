@@ -169,7 +169,10 @@ def sort_plan(lib: Library, paths: list[str], quiet: bool = False) -> dict | Non
     ids = {r[0] for p in paths for r in c.execute("SELECT id FROM photos WHERE path=?", (p,))}
     if not ids:
         return None
-    p = reorganize.plan(lib, reorganize.saved_options(lib), ids=ids, quiet=quiet)
+    try:
+        p = reorganize.plan(lib, reorganize.saved_options(lib), ids=ids, quiet=quiet)
+    except reorganize.CantReorganize:  # the main folder was marked as work or private: they stay where they came in
+        return None
     return p if p["moves"] else None
 
 

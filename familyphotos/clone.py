@@ -983,6 +983,10 @@ class Cloner:
         out.execute("DROP TABLE staying_tags")
         out.execute("DROP TABLE staying")
         out.execute("DELETE FROM meta WHERE key IN (?,?)", (labels.KEY, labels.CHECKED))
+        out.execute("DELETE FROM meta WHERE key=?", (labels.UNTICKED,))
+        if out.execute("SELECT 1 FROM sqlite_master WHERE name='kept_out'").fetchone():  # only what came along with a ticked folder
+            out.executemany("DELETE FROM kept_out WHERE path=?",
+                            [(p,) for (p,) in out.execute("SELECT path FROM kept_out").fetchall() if p.split("/")[0] not in self.extras])
         picked = scanner.picked_folders(self.lib)
         said = labels.read(self.lib)
         # these came along with a folder that was ticked, and stay out of the library there too

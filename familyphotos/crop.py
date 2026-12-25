@@ -193,11 +193,15 @@ def apply(lib: Library, pid: int, box) -> dict:
     if (lib.info or {}).get("stored_on") == "computer":
         raise CantCrop("This drive was set up so nothing on it is ever changed. "
                        "Photos on it can't be cropped from the app.")
+    from . import labels
+
     c = lib.conn()
     ensure_schema(c)
     r = c.execute("SELECT * FROM photos WHERE id=?", (pid,)).fetchone()
     if not r or r["kind"] != "photo":
         raise CantCrop("Only photos can be cropped.")
+    if r["status"] != "archived" and labels.outside(lib)(r["path"]):
+        raise CantCrop("This photo is in a folder that isn't part of your library, so its file was left alone.")
     src = lib.abs_path(r["path"])
     if not os.path.isfile(src):
         raise CantCrop("The file isn't on this drive any more.")
@@ -306,11 +310,15 @@ def rotate(lib: Library, pid: int, turns: int) -> dict:
                        "Photos on it can't be rotated from the app.")
     if int(turns) % 4 == 0:
         raise CantCrop("Turn the photo first.")
+    from . import labels
+
     c = lib.conn()
     ensure_schema(c)
     r = c.execute("SELECT * FROM photos WHERE id=?", (pid,)).fetchone()
     if not r or r["kind"] != "photo":
         raise CantCrop("Only photos can be rotated.")
+    if r["status"] != "archived" and labels.outside(lib)(r["path"]):
+        raise CantCrop("This photo is in a folder that isn't part of your library, so its file was left alone.")
     src = lib.abs_path(r["path"])
     if not os.path.isfile(src):
         raise CantCrop("The file isn't on this drive any more.")
