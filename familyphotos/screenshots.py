@@ -136,12 +136,12 @@ def judge_all(lib: Library, check=lambda: True) -> int:
     c = lib.conn()
     ensure_schema(c)
     lineage.ensure_schema(c)
-    n = 0
-    while check():
+    n = last = 0
+    while check():  # each round goes on where the last one ended: from the start again, it would pass every photo once per round
         rows = c.execute(
             "SELECT p.id, p.path, p.width, p.height, p.camera_make, p.camera_model, p.lat, p.shot_note, o.orig_path"
-            " FROM photos p LEFT JOIN origins o ON o.photo_id=p.id WHERE p.kind='photo' AND (p.shot_v IS NULL OR p.shot_v!=?) LIMIT 5000",
-            (RULES,)).fetchall()
+            " FROM photos p LEFT JOIN origins o ON o.photo_id=p.id WHERE p.kind='photo' AND (p.shot_v IS NULL OR p.shot_v!=?)"
+            " AND p.id>? ORDER BY p.id LIMIT 5000", (RULES, last)).fetchall()
         if not rows:
             break
         c.executemany("UPDATE photos SET shot=?, shot_why=?, shot_v=? WHERE id=?", [
@@ -149,6 +149,7 @@ def judge_all(lib: Library, check=lambda: True) -> int:
                     r["shot_note"]), RULES, r["id"]) for r in rows])
         c.commit()
         n += len(rows)
+        last = rows[-1]["id"]
     return n
 
 
