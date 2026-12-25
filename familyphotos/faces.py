@@ -7,8 +7,9 @@ How it works
    YuNet detector and turns each face into a 128-number "faceprint" with SFace. A small crop
    of every face is kept in ``_PhotoLibrary/faces.sqlite`` for the People tab.
 2. **Group.** Faces nobody has named yet are grouped by how alike their faceprints are. Groups
-   will have mistakes; the family removes the wrong faces when they name a group.
-3. **Name.** Naming a group (or single faces) marks those faces as confirmed for that person.
+   will have mistakes; the family clicks the wrong faces away when they name a group.
+3. **Name.** Naming a group (or single faces) marks those faces as confirmed for that person. Of the faces in a big
+   group nobody looked at, the ones that don't clearly belong aren't confirmed (``name_group``): matching decides.
 4. **Spread.** Every other face in the library is compared with each person's confirmed faces.
    Close matches are named automatically and tagged ``People/<name>`` (``photo_tags.source =
    'face'``), so search finds them. Near misses become suggestions to confirm on the People tab.
@@ -23,7 +24,10 @@ Rules kept here
 * "Not this person" is remembered per face (``rejected``), and removing a People tag from a photo
   by hand stops faces in that photo from being matched to that person again. A face that looks more like one the
   family said isn't them than like the person's own faces isn't matched to them either (``_ruled_out``), and a face
-  somebody said no to only gets another name when it is a close match, never a string of guesses.
+  somebody said no to only gets another name when it is a close match, never a string of guesses. It may join another
+  group, but never one that looks like the person it isn't (``_settle_groups``).
+* A confirmed face that looks like somebody else teaches the matching nothing (``_trusted``), so one slip in a big
+  group doesn't bring in more of the same stranger. Its name stays.
 * People tags from faces never replace a tag the family set (``Library.set_tag`` keeps 'user').
 * Everything is written inside the library folder; the face models live on this computer.
 """
@@ -80,6 +84,8 @@ BG_UNCLEAR = 0.88           # detector confidence below this is a turned, blurre
 BG_TINY = 0.045             # a face this small is hard to make out whoever else is there
 NO_AGAIN_SIM = 0.50         # at least this alike a face somebody said isn't them to be ruled out with it
 SAMPLE = 12                 # faces shown on each group card
+DOUBTS = 4                  # ...and this many of the ones least like the rest, to check
+SURE_FIT = 0.55             # a face this alike the middle of its group is named with it, also when nobody looked at it
 
 MODELS = {
     "detector": (
@@ -108,7 +114,7 @@ CREATE TABLE IF NOT EXISTS faces (
     person_source TEXT,                 -- user | auto | suggested
     match REAL,                         -- similarity behind auto / suggested
     rejected TEXT,                      -- names the family said this face is not, one per line
-    solo INTEGER NOT NULL DEFAULT 0,    -- taken out of a group by hand; not regrouped
+    solo INTEGER NOT NULL DEFAULT 0,    -- taken out of a group by hand without saying who it isn't; not regrouped
     status TEXT NOT NULL DEFAULT 'ok',  -- ok | ignored (not a face)
     unknown INTEGER NOT NULL DEFAULT 0, -- "don't know them" yet: out of the groups, still nameable later
     updated_at TEXT,
@@ -390,7 +396,55 @@ def _person_refs(lib: Library) -> dict[str, "np.ndarray"]:
             step = len(lst) / MAX_REFS
             lst = [lst[int(i * step)] for i in range(MAX_REFS)]
         out[name] = _matrix(lst)
+    return _trusted(lib, out)
+
+
+def _closest(sims: "np.ndarray") -> "np.ndarray":
+    """Per row: the mean of the TOP_K highest."""
+    k = min(TOP_K, sims.shape[1])
+    return np.partition(sims, -k, axis=1)[:, -k:].mean(axis=1)
+
+
+def _trusted(lib: Library, refs: dict[str, "np.ndarray"]) -> dict[str, "np.ndarray"]:
+    """Leave out confirmed faces that must be a slip: unlike the person's other faces, and clearly like somebody
+    else, or like a face the family said isn't them. A face that is only unusual (a baby, a turned head) stays."""
+    odd: dict[str, tuple] = {}
+    for name, R in refs.items():
+        if len(R) <= TOP_K:
+            continue
+        sims = R @ R.T
+        np.fill_diagonal(sims, -1.0)
+        own = _closest(sims)
+        idx = np.flatnonzero(own < SUGGEST_SIM)
+        if len(idx):
+            odd[name] = (idx, own[idx])
+    if not odd:
+        return refs
+    no = _no_faces(lib, odd)
+    out = dict(refs)
+    for name, (idx, own) in odd.items():
+        X = refs[name][idx]
+        slip = np.zeros(len(idx), dtype=bool)
+        for other, R in refs.items():
+            if other != name:
+                slip |= _closest(X @ R.T) >= np.maximum(own + 0.10, GROUP_SIM)
+        if name in no:
+            slip |= (X @ no[name].T).max(axis=1) >= np.maximum(own + 0.10, NO_AGAIN_SIM)
+        if slip.any() and slip.sum() * 2 < len(refs[name]):
+            out[name] = np.delete(refs[name], idx[slip], axis=0)
     return out
+
+
+def _no_faces(lib: Library, names) -> dict[str, "np.ndarray"]:
+    """The faces the family said aren't these people, the latest first."""
+    by = {n.lower(): n for n in names}
+    no: dict[str, list] = {}
+    for r in lib.conn().execute("SELECT rejected, embedding FROM faces WHERE rejected IS NOT NULL AND rejected!=''"
+                                " AND status='ok' AND embedding IS NOT NULL ORDER BY updated_at DESC"):
+        for who in _rejected(r):
+            if who in by and len(no.setdefault(by[who], [])) < MAX_REFS:
+                no[by[who]].append(r)
+    return {n: _matrix(rows) for n, rows in no.items()}
 
 
 def _scores(cands: "np.ndarray", refs: dict[str, "np.ndarray"], tick=None) -> tuple[list[str], "np.ndarray"]:
@@ -546,20 +600,12 @@ def _ruled_out(lib: Library, cands: "np.ndarray", refs: dict[str, "np.ndarray"],
     """Take a person out of the running (-1 in ``S``) for faces that look more like one the family said isn't them
     than like the person's own faces: a "no" counts for the same stranger in the next photo too. A close match
     needs a clearly closer "no"."""
-    col = {n.lower(): j for j, n in enumerate(names)}
-    no: dict[int, list] = {}
-    for r in lib.conn().execute("SELECT rejected, embedding FROM faces WHERE rejected IS NOT NULL AND rejected!=''"
-                                " AND status='ok' AND embedding IS NOT NULL ORDER BY updated_at DESC"):
-        for who in _rejected(r):
-            j = col.get(who)
-            if j is not None and len(no.setdefault(j, [])) < MAX_REFS:
-                no[j].append(r)
-    for j, rows in no.items():
+    for name, R in _no_faces(lib, names).items():
+        j = names.index(name)
         near = np.flatnonzero(S[:, j] >= SUGGEST_SIM)
-        R = _matrix(rows)
         for s in range(0, len(near), 20000):
             part = near[s:s + 20000]
-            yes = (cands[part] @ refs[names[j]].T).max(axis=1)
+            yes = (cands[part] @ refs[name].T).max(axis=1)
             closest = (cands[part] @ R.T).max(axis=1)
             bar = np.where(S[part, j] >= AUTO_SIM, yes + 0.10, yes)
             S[part[closest >= np.maximum(bar, NO_AGAIN_SIM)], j] = -1.0
@@ -675,6 +721,7 @@ def _match_all(lib: Library, give_way: bool) -> dict:
     counts["from_tags"] = resolve_from_tags(lib, refs)
     counts["auto"] += counts["from_tags"]
     before = {r["id"]: (r["person"], r["person_source"]) for r in rows}
+    freed = []  # recognized before, not any more: they may belong to a group
     for r in c.execute("SELECT id, person, person_source FROM faces WHERE status='ok' AND embedding IS NOT NULL"
                        " AND (person_source IS NULL OR person_source!='user')"):
         old = before.get(r["id"])
@@ -685,10 +732,12 @@ def _match_all(lib: Library, give_way: bool) -> dict:
             counts["new_" + src] += 1
         elif old[1] == "auto" and src != "auto":
             counts["dropped"] += 1
+            freed.append(r["id"])
     # named faces leave the look-alike groups (a mere guess stays in its group)
     c.execute("UPDATE faces SET cluster_id=NULL WHERE person_source IN ('user','auto') AND cluster_id IS NOT NULL")
     c.commit()
     sync_tags(lib)
+    _settle_groups(lib, refs, freed, mark)
     if _edit_marks.get(lib.db_path, 0) == mark:
         lib.meta_set(MATCH_DUE, 0)
     return counts
@@ -871,7 +920,63 @@ def cluster_all(lib: Library, cancel: threading.Event | None = None) -> int:
     c.execute("UPDATE faces SET cluster_id=NULL WHERE cluster_id IS NOT NULL")
     c.executemany("UPDATE faces SET cluster_id=? WHERE id=?", updates)
     c.commit()
-    return groups
+    _settle_groups(lib, _person_refs(lib))
+    return _group_count(c) if groups else 0
+
+
+_GROUPABLE = f"f.status='ok' AND {UNNAMED} AND f.solo=0 AND f.unknown=0 AND f.background=0 AND f.embedding IS NOT NULL"
+
+
+def _settle_groups(lib: Library, refs: dict[str, "np.ndarray"], freed=(), mark: int | None = None) -> None:
+    """Keep the groups right after names and corrections, without grouping everything again (that takes half a minute
+    on a big library). A face somebody said isn't Alex leaves a group that looks like Alex and joins the one it does
+    look like; so do ``freed`` faces, which just lost a name. A group with one face left is no group."""
+    c = lib.conn()
+    loose = {int(i) for i in freed}
+    cands = [r for r in c.execute(f"SELECT f.id, f.cluster_id, f.rejected, f.embedding FROM faces f WHERE {_GROUPABLE}"
+                                  " AND f.rejected IS NOT NULL AND f.rejected!=''")]
+    had = {r["id"] for r in cands}
+    ids = sorted(loose - had)
+    for s in range(0, len(ids), 500):
+        part = ids[s:s + 500]
+        cands += c.execute("SELECT f.id, f.cluster_id, f.rejected, f.embedding FROM faces f"
+                           f" WHERE {_GROUPABLE} AND f.id IN ({_in(part)})", part).fetchall()
+    updates = []
+    if cands:
+        meta, X = _stream(c, f"SELECT f.cluster_id, f.embedding FROM faces f WHERE {_GROUPABLE} AND f.cluster_id IS NOT NULL")
+        if len(X):
+            gids, at = np.unique(np.array([m["cluster_id"] for m in meta], dtype=np.int64), return_inverse=True)
+            order = np.argsort(at, kind="stable")
+            cents = np.add.reduceat(X[order], np.searchsorted(at[order], np.arange(len(gids))), axis=0)
+            cents /= np.maximum(np.linalg.norm(cents, axis=1, keepdims=True), 1e-9)
+            said = set().union(*(_rejected(r) for r in cands))
+            names, G = _scores(cents, {n: R for n, R in refs.items() if n.lower() in said})
+            like = {n.lower(): G[:, j] >= SUGGEST_SIM for j, n in enumerate(names)}
+            where = {int(g): i for i, g in enumerate(gids)}
+            for s in range(0, len(cands), 2000):
+                jobs.breathe()
+                part = cands[s:s + 2000]
+                sims = _matrix(part) @ cents.T
+                for r, sim in zip(part, sims):
+                    for n in _rejected(r):
+                        if n in like:
+                            sim[like[n]] = -1.0
+                    now_in = where.get(r["cluster_id"])
+                    if now_in is not None and sim[now_in] > -1.0:
+                        continue
+                    j = int(np.argmax(sim))
+                    to = int(gids[j]) if sim[j] >= GROUP_SIM else None
+                    if to != r["cluster_id"]:
+                        updates.append((to, r["id"], r["cluster_id"]))
+    c.commit()
+    c.execute("BEGIN IMMEDIATE")
+    if mark is not None and _edit_marks.get(lib.db_path, 0) != mark:
+        c.rollback()  # the family changed a face meanwhile: the check after that one does this
+        return
+    c.executemany(f"UPDATE faces AS f SET cluster_id=? WHERE id=? AND cluster_id IS ? AND {_GROUPABLE}", updates)
+    c.execute("UPDATE faces SET cluster_id=NULL WHERE cluster_id IN (SELECT cluster_id FROM faces"
+              " WHERE cluster_id IS NOT NULL GROUP BY cluster_id HAVING COUNT(*)=1)")
+    c.commit()
 
 
 # --------------------------------------------------------------------------- the job
@@ -1223,19 +1328,76 @@ def name_faces(lib: Library, face_ids, name: str, match: bool = True) -> dict:
             (name, "\n".join(rej) or None, now(), fid),
         )
     # a People tag the family removed earlier from these photos comes back: they've now said it's them
-    c.execute(
-        "DELETE FROM photo_tags WHERE source='user' AND status='rejected' AND tag_id=? AND photo_id IN"
-        f" (SELECT photo_id FROM faces WHERE id IN ({_in(ids)}))",
-        [lib.tag_id("People", name)] + ids,
-    )
+    tag = lib.tag_id("People", name)
+    for s in range(0, len(ids), 500):
+        c.execute(
+            "DELETE FROM photo_tags WHERE source='user' AND status='rejected' AND tag_id=? AND photo_id IN"
+            f" (SELECT photo_id FROM faces WHERE id IN ({_in(ids[s:s + 500])}))",
+            [tag] + ids[s:s + 500],
+        )
     c.commit()
     _saved(lib, ids, len(ids))
     learned = _learned(match_all(lib)) if match else {}
     return {"name": name, "named": len(ids), **learned, "photos": person_photo_count(lib, name)}
 
 
+def name_group(lib: Library, seen, rest, out, name: str, match: bool = True) -> dict:
+    """"These are all <name>, apart from the ones I clicked." ``seen``: the faces that were on screen and left in,
+    ``rest``: the others in the group, ``out``: the ones clicked away.
+
+    What was seen is confirmed. Of the rest, only the faces that clearly belong are: one that is far from the middle of
+    the group, more like a face clicked away, or a second face in the same photo stays without a name (``left``),
+    so matching can judge it by all the others and the family can check it."""
+    seen, out = list(dict.fromkeys(_ids(seen))), set(_ids(out))
+    seen = [i for i in seen if i not in out]
+    name = (name or "").strip()
+    if not seen or not name:
+        raise ValueError("Pick some faces and type a name.")
+    from .people import several_people
+
+    if several_people(name):
+        raise ValueError(f'"{name}" looks like several people. A face is one person: type one name.')
+    c = lib.conn()
+
+    def rows(ids) -> list:  # as they are now: one that got a name meanwhile isn't part of the group any more
+        ids = list(ids)
+        return [r for s in range(0, len(ids), 500) for r in c.execute(
+            "SELECT f.id, f.photo_id, f.rejected, f.embedding FROM faces f WHERE f.status='ok' AND f.unknown=0"
+            f" AND {UNNAMED} AND f.id IN ({_in(ids[s:s + 500])})", ids[s:s + 500])]
+
+    gone = rows(out)
+    known = set(seen) | out
+    others = [r for r in rows(dict.fromkeys(i for i in _ids(rest) if i not in known))]
+    sure = []
+    if others and np is not None:
+        shown = [r for r in rows(seen) if r["embedding"] is not None]
+        judged = [r for r in others if r["embedding"] is not None and name.lower() not in _rejected(r)]
+        if judged:
+            X = _matrix(judged)
+            S = _matrix(shown)
+            centre = X.sum(axis=0) + S.sum(axis=0)
+            fit = X @ (centre / (np.linalg.norm(centre) or 1))
+            ok = fit >= SURE_FIT
+            away = [r for r in gone if r["embedding"] is not None]
+            if away and shown:
+                no = (X @ _matrix(away).T).max(axis=1)
+                ok &= ~((no >= NO_AGAIN_SIM) & (no >= (X @ S.T).max(axis=1)))
+            photos = {r["photo_id"] for r in rows(seen)}
+            photos |= {r[0] for r in c.execute("SELECT photo_id FROM faces WHERE person=? COLLATE NOCASE"
+                                               " AND person_source='user' AND status='ok'", (name,))}
+            for i in np.argsort(-fit):
+                if ok[i] and judged[i]["photo_id"] not in photos:
+                    photos.add(judged[i]["photo_id"])
+                    sure.append(judged[i]["id"])
+    if gone:
+        not_person(lib, [r["id"] for r in gone], name, match=False)
+    r = name_faces(lib, seen + sure, name, match)
+    return {**r, "left": len(others) - len(sure), "out": len(gone)}
+
+
 def not_person(lib: Library, face_ids, name: str | None = None, match: bool = True) -> dict:
-    """"These faces aren't <name>" (or, for an unnamed group, "these don't belong here")."""
+    """"These faces aren't <name>" (or, for an unnamed group, "these don't belong here"). With a name, the face can
+    join the group of whoever it is."""
     ids = _ids(face_ids)
     if not ids:
         raise ValueError("Pick some faces first.")
@@ -1251,9 +1413,9 @@ def not_person(lib: Library, face_ids, name: str | None = None, match: bool = Tr
             if who.lower() not in {x.lower() for x in rej}:
                 rej.append(who)
             c.execute(
-                "UPDATE faces SET person=NULL, person_source=NULL, match=NULL, rejected=?, cluster_id=NULL, solo=1,"
+                "UPDATE faces SET person=NULL, person_source=NULL, match=NULL, rejected=?, cluster_id=NULL, solo=?,"
                 " updated_at=? WHERE id=?",
-                ("\n".join(rej), now(), fid),
+                ("\n".join(rej), 0 if name else 1, now(), fid),
             )
         else:
             c.execute("UPDATE faces SET cluster_id=NULL, solo=1, updated_at=? WHERE id=?", (now(), fid))
@@ -1402,8 +1564,38 @@ def _fits(rows, centre=None) -> list[float]:
     return [float(x) for x in (M @ centre)]
 
 
+def _to_show(rows) -> tuple[list, list]:
+    """The faces for a group's card: clear, typical ones spread over the years, and the few most likely to be somebody
+    else (least like the rest, or a second face in the same photo), so a mistake is seen before the group is named."""
+    fits = _fits([r for r in rows if r["embedding"] is not None])
+    fit = dict(zip((r["id"] for r in rows if r["embedding"] is not None), fits))
+    rows = sorted(rows, key=lambda r: -(fit.get(r["id"]) or 0))
+    if len(rows) <= SAMPLE:
+        return rows, []
+    seen: set[int] = set()
+    odd = []
+    for r in rows:
+        if r["photo_id"] in seen or (fit.get(r["id"]) or 0) < SURE_FIT:
+            odd.append(r)
+        seen.add(r["photo_id"])
+    doubts = odd[::-1][:min(DOUBTS, len(rows) - SAMPLE)]
+    out = {r["id"] for r in doubts}
+    good = [r for r in rows if r["id"] not in out]
+    typical = good[:max(SAMPLE, len(good) // 2)]
+    clear = sorted(typical, key=lambda r: (-(r["score"] or 0), r["id"]))[:SAMPLE * 5]
+    clear.sort(key=lambda r: (r["taken_at"] or "9", r["id"]))
+    return [clear[i * len(clear) // SAMPLE] for i in range(SAMPLE)], doubts
+
+
+def group_ids(lib: Library, cluster_id: int) -> list[int]:
+    """Every face in a group, however big it is."""
+    return [r[0] for r in lib.conn().execute(
+        f"SELECT f.id FROM faces f WHERE f.cluster_id=? AND {UNNAMED} AND f.status='ok' AND {LIVE} ORDER BY f.id", (cluster_id,))]
+
+
 def groups(lib: Library, offset: int = 0, limit: int = 40) -> dict:
-    """Unnamed look-alike groups, biggest first, each with a guess at who it might be."""
+    """Unnamed look-alike groups, biggest first, each with a guess at who it might be, the faces to show (``sample``)
+    and the ones to check (``doubts``)."""
     c = lib.conn()
     total = c.execute(
         f"SELECT COUNT(DISTINCT cluster_id) FROM faces f WHERE status='ok' AND {UNNAMED} AND cluster_id IS NOT NULL"
@@ -1420,7 +1612,7 @@ def groups(lib: Library, offset: int = 0, limit: int = 40) -> dict:
     out = []
     for g in rows:
         faces = c.execute(
-            "SELECT f.id, f.photo_id, f.person, f.person_source, f.match, f.embedding, p.taken_at, p.path"
+            "SELECT f.id, f.photo_id, f.person, f.person_source, f.match, f.embedding, f.score, p.taken_at, p.path"
             " FROM faces f JOIN photos p ON p.id=f.photo_id"
             f" WHERE f.cluster_id=? AND {UNNAMED} AND f.status='ok' AND p.status NOT IN ('missing','archived')"
             " ORDER BY f.score DESC",
@@ -1434,8 +1626,10 @@ def groups(lib: Library, offset: int = 0, limit: int = 40) -> dict:
             j = int(np.argmax(S[0]))
             if S[0][j] >= SUGGEST_SIM:
                 guess = {"name": names[j], "match": round(float(S[0][j]), 3)}
+        sample, doubts = _to_show(faces)
         out.append({"id": g["cluster_id"], "faces": g["n"], "photos": g["photos"], "first": g["first"],
-                    "last": g["last"], "guess": guess, "sample": [_face_row(f) for f in faces[:SAMPLE]]})
+                    "last": g["last"], "guess": guess, "sample": [_face_row(f) for f in sample],
+                    "doubts": [_face_row(f) for f in doubts]})
     return {"total": total, "offset": offset, "groups": out}
 
 

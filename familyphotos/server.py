@@ -1979,7 +1979,10 @@ def faces_action(path: str, body: dict) -> dict:
     ids = body.get("face_ids") or []
     try:
         if path == "/api/faces/name":
-            out = faces.name_faces(lib, ids, body.get("name", ""), match=False)
+            if body.get("rest") is not None:  # a whole group: the faces on screen, the others, the ones clicked away
+                out = faces.name_group(lib, ids, body["rest"], body.get("out") or [], body.get("name", ""), match=False)
+            else:
+                out = faces.name_faces(lib, ids, body.get("name", ""), match=False)
         elif path == "/api/faces/not":
             out = faces.not_person(lib, ids, (body.get("name") or "").strip() or None, match=False)
         elif path == "/api/faces/confirm":
@@ -2703,8 +2706,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/faces/status":
             return self._json(faces_status())
         if path == "/api/faces/groups":
-            return self._json(faces.groups(STATE.require_lib(), int((params.get("offset") or ["0"])[0])))
+            return self._json(faces.groups(STATE.require_lib(), int((params.get("offset") or ["0"])[0]),
+                                           max(1, min(40, int((params.get("limit") or ["40"])[0])))))
         m = re.match(r"^/api/faces/group/(\d+)$", path)
+        if m and (params.get("ids") or [""])[0] == "1":
+            return self._json({"ids": faces.group_ids(STATE.require_lib(), int(m.group(1)))})
         if m:
             return self._json({"faces": faces.group_faces(STATE.require_lib(), int(m.group(1)))})
         if path == "/api/faces/unsorted":

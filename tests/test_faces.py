@@ -137,7 +137,7 @@ def test_corrections_stick(lib):
     # "that's not Alex": it loses the name and the face tag, and later matching leaves it alone
     faces.not_person(lib, [wrong], "Alex")
     row = lib.conn().execute("SELECT person, solo, rejected FROM faces WHERE id=?", (wrong,)).fetchone()
-    assert row["person"] is None and row["solo"] == 1 and "Alex" in row["rejected"]
+    assert row["person"] is None and row["solo"] == 0 and "Alex" in row["rejected"]
     faces.match_all(lib)
     assert lib.conn().execute("SELECT person FROM faces WHERE id=?", (wrong,)).fetchone()[0] is None
     # Maine still shows Alex because the file's own keywords say so (that tag isn't from faces)

@@ -668,3 +668,5 @@ html:has(body > .viewer), html:has(body > .lucky), html:has(body > .sw-bg) { ove
 .scan-around { margin: 18px 0 6px; }
 .scan-around p { margin: 8px 0 0; }
 #arriving:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 14px; }
+/* a press always lands on the row itself, so new counts coming in meanwhile don't lose it (drawRows) */
+.box-row > * { pointer-events: none; }

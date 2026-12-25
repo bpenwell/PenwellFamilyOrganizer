@@ -1,7 +1,17 @@
 /* people.css: the face sorter, faces in the viewer, People details and the People map (people.js) */
 .face.off img { opacity: .75; filter: grayscale(.6); }
-.face.off::after { content: "\00d7"; inset: auto 2px 2px auto; width: 22px; height: 22px; font-size: 18px; line-height: 1;
+.face.off::after { content: "\00d7"; inset: auto auto 4px calc(50% - 11px); width: 22px; height: 22px; font-size: 18px; line-height: 1;
   border-radius: 50%; background: var(--bad); color: #fff; }
+.face.pick-out:not(.off):hover::after, .face.pick-out:not(.off):focus-visible::after { content: "\00d7"; position: absolute; display: flex; align-items: center; justify-content: center;
+  inset: auto auto 4px calc(50% - 11px); width: 22px; height: 22px; font-size: 18px; line-height: 1; border-radius: 50%; background: rgba(0,0,0,.62); color: #fff; }
+/* the biggest group first, and bigger: naming it helps the most photos */
+.facegroups > .facegroup:first-child:not(.petgroup) { grid-column: 1 / -1; }
+.facegroups > .facegroup:first-child:not(.petgroup) .face { width: 104px; height: 104px; }
+.group-pages { gap: 6px; margin-top: 6px; }
+.group-pages button { min-width: 36px; }
+.group-doubts { margin-top: 10px; }
+.group-name { margin-top: 10px; margin-bottom: 4px; }
+.facegroup .group-name input { max-width: 460px; }
 
 .modal.sorter-modal { width: min(1400px, 97vw); max-height: 94vh; }
 /* the ✕ stays in the top right corner while the dialog scrolls */
@@ -52,6 +62,7 @@
 .vface-back summary { cursor: pointer; padding: 4px 6px; }
 .vface-who { flex: 1; min-width: 0; }
 .vface-who .row { gap: 4px; margin-top: 3px; flex-wrap: nowrap; }
+.vface-acts button:not(.link) { padding: 2px 12px; font-size: 12px; }
 .vface-who input { flex: 1; min-width: 0; padding: 3px 6px; font-size: 12px; }
 .vface-who .link { color: #8fd3bd; padding: 0 2px; white-space: nowrap; }
 .face-box { position: absolute; border: 3px solid #ffd166; border-radius: 6px; box-shadow: 0 0 0 2px rgba(0,0,0,.5); pointer-events: none; z-index: 3; }
