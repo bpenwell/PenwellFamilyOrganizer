@@ -54,6 +54,10 @@ Settings in `cdk.json` › `context` (or `-c key=value`), none secret:
   contains the AWS account id and this repo is public, so prefer `hostedZoneId`.
 * `mailFrom` / `mailDomain`: only needed without `hostedZoneId` (then `hello@<domainName>`).
 * `supportEmail`: where replies to the key emails go (the address on the legal pages).
+* `mailbox` and `forwardTo`: mail to `<name>@<domainName>` for each name is received by SES and sent on to that inbox
+  (`handdowndrive_infra/mailbox/`), with the sender as the reply-to. Likely spam arrives with `[Spam?]` in the subject, viruses don't arrive. Copies are
+  deleted after 14 days. An answer goes out from the owner's own address. The deploy stops, changing nothing, if the AWS account already receives other
+  mail in this region or the domain has an MX record.
 * `numbersEmail`: the only address that can ask for a sign-in link to the numbers page, whoever gets support or order mail.
 * `stripeProducts`: the Stripe product ids per plan. They stay `kinshelf_personal` / `kinshelf_family`:
   Stripe product ids can't be renamed, and buyers only see the product names (Hand-Down Drive Personal / Family).
@@ -82,6 +86,7 @@ Estimated for a small launch (a few thousand visitors and a few hundred orders a
 | DynamoDB on-demand | thousands of reads/writes, < 1 GB (25 GB storage free) | < $0.01 |
 | DynamoDB point-in-time recovery | $0.20 per GB-month of a tiny table | < $0.01 |
 | SES | $0.10 per 1,000 emails | < $0.10 |
+| SES receiving | $0.10 per 1,000 emails, plus their copies in S3 for 14 days | < $0.10 |
 | SSM Parameter Store | standard parameters | $0 |
 | CloudWatch Logs | 1-month retention, small | $0 |
 | AWS Budgets | first budgets free | $0 |
