@@ -70,7 +70,7 @@ def test_scan_box_opens_folders(page):  # noqa: F811
     assert page.locator(".tree input[value='']").evaluate("(b) => b.indeterminate")
     _shot(page, "scan-folders.jpg")
     page.on("dialog", lambda d: d.accept())
-    page.click("text=Start scan")
+    page.click("text=Start looking")
     until(page, "(await api('/api/scan')).state === 'done'")
     assert page.evaluate("async () => (await api('/api/folders?volume_id=' + S.drive.volume_id)).picked") == {"take": [], "skip": ["Pictures/Maine"]}
     assert not page.errors

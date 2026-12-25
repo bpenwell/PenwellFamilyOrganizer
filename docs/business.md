@@ -1,0 +1,57 @@
+# The business: what is sold, and the path to an order
+
+For anyone (Claude included) working on the website, checkout, emails or launch. This repo is public: no sales numbers, buyers, goals or plans
+here. Those are private (see *Start here* in [CLAUDE.md](../CLAUDE.md)).
+
+## What is sold
+
+| | Price | What it is |
+| --- | --- | --- |
+| Viewer | free | The app without a key: browse, search, play videos, name three people, copy the whole drive for family |
+| Personal key | $39 once | Everything, for one person on 2 PCs |
+| Family key | $69 once | The same for the buyer and 4 relatives |
+| 2 TB drive with a key | $209 / $239 | A new drive with the app on it, shipped in the US |
+
+Prices live only in [`website/backend/tiers.json`](../website/backend/tiers.json). The seller is InstantlyAnalyze LLC. US buyers only, Windows 10 and 11 only,
+30-day refund. Keys come by email and are checked offline ([licensing.md](licensing.md)).
+
+## The path to an order
+
+| Step | Counted as | What changes it |
+| --- | --- | --- |
+| Visit | `$pageview`, `visit` | links with `?ref=name`; the guides `site/guide-*.html`; `site/hero.js` matches the page to an ad |
+| Looks at the prices | `pricing_viewed` | `site/index.html` |
+| Tries it free | `download_clicked` | `site/download.html`, then the app's first run |
+| Opens an order | `checkout_opened` | plan and drive cards in `site/index.html`, `site/site.js` |
+| Goes to pay | `checkout_started` | `backend/kinshelf_web/app.py`, `payments.py` |
+| Pays | `order_fulfilled` (server, the count to trust) | Stripe's hosted page; its name, logo and statement name are Stripe account settings, not code |
+| Key arrives and works | the order's `emails_left`; `orders.py list` | `emails.py`, `email_receipt.py`; `web/licence.js` in the app |
+
+Paths are inside `website/`. All events and their properties: [website/README.md](../website/README.md) › Analytics.
+
+**What is known to stop people**
+* The app isn't signed, so Windows warns the first time, and PCs with Smart App Control or in S mode can't open it at all ([signing.md](signing.md)).
+* It needs a Windows PC, while many visitors are on a phone.
+* It's a new app from one maker, with no reviews yet. Never invent any.
+
+## Where the numbers are
+
+* **The owner's numbers page**, `/numbers.html`: visits by link, waitlist, orders, money. Only the owner can sign in, so ask for what you need.
+* **Stripe**, the *Hand-Down Drive* account (not *InstantlyAnalyze*, another product of the same company). A paid $0 session is the owner's own trial, and
+  unpaid sessions from `…@example.com` are setup checks: neither is an order. Real orders have a charge.
+* **PostHog**, project 832755. The company's other product has its own project: check that `$host` is `handdowndrive.com` before believing a number.
+* **Is the shop open and working?** `python website/open_sales_check.py`, or `GET /api/ready`. `GET /api/config` answers `{}` to our own checks on purpose.
+
+## Changing it safely
+
+* The website: `python website/dev_server.py --on-sale` (fake payments), `python -m pytest -q website`, merge, then look at the end of the deploy log.
+  Undo with a revert ([website/PRODUCTION.md](../website/PRODUCTION.md) › When something breaks).
+* `"sales_open": false` in `tiers.json` stops selling in about 5 minutes. Keys already sold keep working.
+* Only the owner decides or does: prices and discounts, spending money (ads, signing), Stripe and AWS account settings, refunds, and anything sent to
+  people (emails, posts, messages). Prepare it ready to send and ask once.
+* Say only what is true: not automatic, not a backup, doesn't free space on the phone, phone import tried with a real iPhone but not a real Android phone.
+
+## More
+
+[website/README.md](../website/README.md) how the shop works · [LAUNCH-DAY.md](../website/LAUNCH-DAY.md) opening sales and the daily checks ·
+[PRODUCTION.md](../website/PRODUCTION.md) drives, trouble, restoring · [SUPPORT.md](../website/SUPPORT.md) ready answers · [infra/README.md](../infra/README.md) AWS

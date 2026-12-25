@@ -124,8 +124,9 @@ def test_lucky_page(page):  # noqa: F811
     page.wait_for_function("document.querySelectorAll('.lucky .lk-img.on').length >= 1 && !document.querySelector('.lk-back').disabled")
     page.keyboard.press("ArrowLeft")
     page.wait_for_timeout(100)
-    assert page.get_attribute(".lucky .lk-img.on:last-of-type", "src").split("?")[0].replace("/media/", "/thumb/") \
-        == first.split("?")[0].replace("/media/", "/thumb/")
+    # the same photo: its preview, or the sharp one (whose address is written out in full once it has loaded)
+    assert page.get_attribute(".lucky .lk-img.on:last-of-type", "src").split("?")[0].split("/")[-1] \
+        == first.split("?")[0].split("/")[-1]
     # f makes it a favorite (not the filter sidebar underneath)
     page.keyboard.press("f")
     page.wait_for_selector(".lucky .lk-fav.on")

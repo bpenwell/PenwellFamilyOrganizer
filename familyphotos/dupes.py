@@ -162,7 +162,7 @@ class LookHasher:
         self.stop = threading.Event()
         self.total = self.done = 0
         self.state = "starting"
-        self.ctl = jobs.Job("looks", "Look-alike check for duplicates", stop=self.stop, busy=busy)
+        self.ctl = jobs.Job("looks", "Looking for photos that look alike", stop=self.stop, busy=busy)
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> "LookHasher":
@@ -891,7 +891,7 @@ def keeper_problem(lib: Library, keep_id: int, src_rel: str, c=None) -> str | No
     the "extra" copy is the last one. Dates, crops and turns made in the app update the size it goes by; a
     photo that got a new size elsewhere still counts while its picture is the same."""
     k = (c or lib.conn()).execute("SELECT path, size, content_key FROM photos WHERE id=?", (keep_id,)).fetchone()
-    gone = "The photo to keep isn't on the drive any more, so this copy was left alone. Scan for new photos, then look again."
+    gone = "The photo to keep isn't on the drive any more, so this copy was left alone. Use Manage › Import › New photos already on this drive, then come back."
     if not k:
         return gone
     keep = lib.abs_path(k["path"])
@@ -905,7 +905,7 @@ def keeper_problem(lib: Library, keep_id: int, src_rel: str, c=None) -> str | No
         return "The photo to keep can't be read, so this copy was left alone."
     # (a sharpened copy made a moment ago has no size in the catalog until the next scan)
     if not readable or (k["size"] is not None and size != k["size"] and not (k["content_key"] and content_key(keep) == k["content_key"])):
-        return "The photo to keep has changed since the last scan, so this copy was left alone. Scan for new photos, then look again."
+        return "The photo to keep has changed since the app last looked, so this copy was left alone. Use Manage › Import › New photos already on this drive, then come back."
     if _same_file(lib.abs_path(src_rel), keep):
         return "This is the same file as the photo to keep, so it was left alone."
     return None

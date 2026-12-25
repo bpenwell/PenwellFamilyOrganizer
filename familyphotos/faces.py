@@ -804,11 +804,11 @@ class FaceJob:
                 m = match_all(lib)
                 self.state = "grouping"
                 g = cluster_all(lib, self._cancel)
-                self.state = "done"
                 lib.meta_set(EDITS_KEY, 0)
                 self.result = {"new_auto": m["new_auto"], "new_suggested": m["new_suggested"], "dropped": m["dropped"],
                                "auto": m["auto"], "groups_before": groups_before, "groups": g}
                 self.message = rematch_message(m, groups_before, g)
+                self.state = "done"  # last: a page that hears it asks no more, so the result has to be there
                 return
             if self.engine_factory is Engine and not all(find_model(k) for k in MODELS):
                 self.state = "downloading"
@@ -880,21 +880,21 @@ class FaceJob:
             c.commit()
             store.put_many(crops)
             if self._cancel.is_set():
-                self.state, self.message = "cancelled", "Stopped. Start it again to carry on where it left off."
+                self.message, self.state = "Stopped. Start it again to carry on where it left off.", "cancelled"
                 return
             self.current = ""
             self.state = "matching"
             m = match_all(lib)
             self.state = "grouping"
             g = cluster_all(lib, self._cancel)
-            self.state = "done"
             lib.meta_set(EDITS_KEY, 0)
             self.message = (f"Checked {diag.n_of(self.done, 'photo')} and found {diag.n_of(self.faces, 'new face')}. "
-                            f"{diag.n_of(m['auto'], 'face')} matched to people you've named, {diag.n_of(g, 'group')} to name.")
+                            f"{diag.n_of(m['auto'], 'face')} look like people you've named, {diag.n_of(g, 'group')} to name.")
+            self.state = "done"
         except Exception as e:
-            self.state = "error"
             self.error_id = diag.record("Face finding", e)
             self.message = f"Stopped. {diag.plain(e)}"
+            self.state = "error"
         finally:
             if self.state == "done" and not self.refresh_only:
                 _set_wanted(self.lib.db_path, "done")
@@ -940,15 +940,15 @@ def rematch_message(m: dict, groups_before: int, groups: int) -> str:
     parts = []
     if m["new_auto"]:
         tagged = m.get("from_tags", 0)
-        extra = f" ({tagged:,} from the photos' People tags)" if tagged else ""
-        parts.append(f"{m['new_auto']:,} more faces now recognized{extra}")
+        extra = f" ({tagged:,} from names already on the photos)" if tagged else ""
+        parts.append(f"{m['new_auto']:,} more faces recognized{extra}")
     if m["new_suggested"]:
         parts.append(f"{m['new_suggested']:,} new guesses to check")
     if m["dropped"]:
-        parts.append(f"{m['dropped']:,} matches taken back because of your corrections")
-    head = "Re-matched with your corrections: " + ("; ".join(parts) + "." if parts else "no faces changed name.")
+        parts.append(f"{m['dropped']:,} faces that no longer fit lost the name")
+    head = "Checked the other faces again: " + (", ".join(parts) + "." if parts else "no names changed.")
     if groups != groups_before:
-        head += f" Groups to name went from {groups_before:,} to {groups:,}."
+        head += f" {groups:,} groups left to name, from {groups_before:,} before."
     else:
         head += f" {groups:,} groups to name."
     return f"{head} {m['auto']:,} faces are recognized in all."

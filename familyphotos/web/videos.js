@@ -149,7 +149,7 @@ function openVideo(idx, ms) {
 
 function videoCard(it, idx) {
   const title = it.tape != null ? `Tape ${it.tape}` : it.filename.replace(/\.[^.]+$/, '');
-  const said = it.transcript === 'done' ? 'Transcribed' : it.transcript === 'partial' ? 'Partly transcribed' : it.transcript === 'failed' ? 'No sound' : '';
+  const said = it.transcript === 'done' ? 'Searchable speech' : it.transcript === 'partial' ? 'Partly searchable speech' : it.transcript === 'failed' ? 'No sound' : '';
   return h('div', { class: 'vcard' },
     h('button', { class: 'vthumb', title: it.filename, 'aria-label': `Play ${title}`, onclick: () => openVideo(idx) },
       it.thumb ? h('img', { src: thumbSrc(it.id, it.thumb), loading: 'lazy', decoding: 'async', alt: '' }) : h('span', { class: 'vnoimg' }, '▶'),

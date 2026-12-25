@@ -160,7 +160,7 @@ class Scorer:
         self.stop = threading.Event()
         self.total = self.done = 0
         self.state = "starting"
-        self.ctl = jobs.Job("sharpness", "Blur check", stop=self.stop, busy=busy)
+        self.ctl = jobs.Job("sharpness", "Looking for blurry photos", stop=self.stop, busy=busy)
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> "Scorer":

@@ -7,6 +7,18 @@ Releases must carry exactly one `.exe`, `HandDownDrive.exe` (copies from before 
 This repo is public. Never commit photos, catalogs, thumbnails, real family names, birth dates or
 place names from the family's library. Test data comes from `tests/sample_drive.py` only.
 
+## Start here
+
+* **What it is:** a Windows app that turns the drive with a family's photos into an album (the free Viewer; a one-time key to add and change things),
+  sold at handdowndrive.com. Sales have been open since December 24, 2026.
+* **What comes first now:** orders on the website. When choosing between tasks, take the one that helps a visitor get to a paid, working key.
+  [docs/business.md](docs/business.md) has the path from visit to key, what each step is counted by, and which file changes it. Read it before any
+  website, pricing, checkout, email or launch work.
+* **The goal, sales numbers and launch plans are private** and never go in this repo, its issues or pull requests. In the owner's Claude project they are in
+  `/mnt/project-files/business/orders-goal.md` (read it first when it's there); the plans are in the private repo `HandDownDrive-Plans`.
+* **Shipping:** a merge to `main` is a release. App changes with a `changes/` file publish a new version by themselves; `website/` and `infra/` changes
+  deploy the live shop by themselves in about 5 minutes. Open work is in the GitHub issues, `P0` to `P3`; `needs owner` waits for the owner.
+
 ## Layout
 
 * `familyphotos/` Python package (stdlib HTTP server + Pillow). No web framework, no JS build step.
@@ -219,7 +231,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   `server._cached` keeps one answer per question. `tools/bench_viewing.py` times opening a photo on a made-up 140,000-photo drive.
 * Background jobs commit after every item (never hold the catalog's write lock across a batch, a pause or a
   memory slowdown); the family's own changes run inside `jobs.user_action()` and come first.
-* Everything the family reads (pages, buttons, messages, release notes) is in everyday words: no GitHub, checksum,
+* Every word the family or a customer reads follows docs/wording.md (who reads it, one sentence then an ⓘ, the word list). It
+  is in everyday words, on pages, buttons, messages and release notes: no GitHub, checksum,
   catalog, folder paths, exception names or raw error text. Turn an exception into words with `diag.plain(e)`; the
   technical details go to `diag.record`, for Copy error details.
 * Errors shown to the family carry an `error_id` from `diag.record` (the page shows "Copy error details"); catalog

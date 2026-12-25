@@ -79,7 +79,7 @@ def check_pair(lib: Library, a: str, b: str) -> str | None:
     if private(a) or private(b):
         return "Private folders are never opened here."
     if not os.path.isdir(lib.abs_path(a)) or not os.path.isdir(lib.abs_path(b)):
-        return "One of these folders isn't on the drive any more. Scan for new photos, then look again."
+        return "One of these folders isn't on the drive any more. Look for new photos, then compare them again."
     return None
 
 

@@ -116,7 +116,7 @@ def test_typing_on_home_shows_results_in_header_box(page):
 
 
 def test_gallery_mode_survives_reload(page):
-    page.get_by_role("button", name="Browse the gallery").click()
+    page.get_by_role("button", name="See every photo").click()
     page.wait_for_selector(".cell")
     assert "mode=gallery" in page.url
     assert not on_home(page)
@@ -128,7 +128,7 @@ def test_gallery_mode_survives_reload(page):
 
 
 def test_filters_sidebar_toggles_and_is_remembered(page):
-    page.get_by_role("button", name="Browse the gallery").click()
+    page.get_by_role("button", name="See every photo").click()
     page.wait_for_selector(".cell")
     layout = page.locator(".layout")
     assert "side-closed" in layout.get_attribute("class")  # closed the first time
@@ -397,7 +397,7 @@ def test_people_changes_save_by_themselves(page):
     row.locator("input[aria-label^='Birth date']").fill("1984-02-03")
     row.locator("input[aria-label^='Birth date']").press("Tab")  # on to the nicknames box, which keeps focus
     row.locator(".save-state", has_text="Saved").wait_for()
-    assert page.evaluate("document.activeElement.placeholder") == "nicknames, comma separated"
+    assert page.evaluate("document.activeElement.placeholder") == "Nana, Grandma Jo"
     page.keyboard.type("Cas")
     page.click("h2, .content", position={"x": 5, "y": 5})  # click away
     page.wait_for_function("""() => fetch('/api/people').then(r => r.json()).then(d =>

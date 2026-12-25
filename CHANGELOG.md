@@ -2,6 +2,29 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.35.3 — 2026-12-25
+
+"Grid previews" is now "Making photo thumbnails": the small pictures you see while you scroll. They are called thumbnails everywhere in the app, for photos and for videos. An ⓘ beside each task under Activity that starts by itself says what it is for, and that your photos don't change. Pages say less: lines that repeated what you can already see are gone.
+
+- "Look-alike check for duplicates" is now "Looking for photos that look alike", and "Blur check" is "Looking for blurry photos".
+
+Looking for new photos, fixing dates, duplicates, the Archive, hidden photos and Sort into folders now explain themselves in short, plain sentences. "Scan for new photos" is now "Look for new photos", so nobody mixes it up with scanning paper photos. "Write fixed dates into files" is now "Save fixed dates in the files".
+
+- Every place that asks before deleting says first what happens and whether it can be undone.
+- Messages say what the app is doing and what to do next.
+- Import photos, Hand down a copy, and Family, work and private use the same plain words.
+
+The People page, the faces steps and the tools in Manage now say what they do in plain, whole sentences. Long explanations moved behind the small ⓘ, so each page starts with one short line and the button to press. "Re-match using my corrections" is now called "Check the other faces again".
+
+- Picking photos and faces uses the same word everywhere: Pick all, Unpick all, Name picked.
+- AI tags, Speech to text and Activity explain themselves in fewer words.
+
+## 2.35.2 — 2026-12-25
+
+When you press "Re-match using my corrections", the page now always says what changed. Before, it could finish without a word if the drive was busy at that moment. The same goes for finding faces and for a scan.
+
+- Nothing changes in how faces are matched or photos are scanned.
+
 ## 2.35.1 — 2026-12-25
 
 A folder called "1970-1980" or "2008 - Maybe - Lake" now keeps those words on its photos. Before, sorting left the years or the doubt out of the tag, and the photo's page showed January 1 as its date. Now the page shows "1970-1980" or "Maybe 2008", and says which folder that came from. You can still set the right date with Wrong date?

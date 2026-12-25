@@ -57,7 +57,7 @@
           ['archive', 'delete'].map((m) => h('button', { class: 'sw-m sw-m-' + m + (mode === m ? ' on' : ''), 'aria-pressed': String(mode === m),
             onclick: () => setMode(m) }, m === 'archive' ? 'Archive' : 'Delete'))),
         h('button', { disabled: si === 0, onclick: () => go(si - 1), title: 'Back to the set before' }, '‹ Back'),
-        h('button', { disabled: !history.length, onclick: undo, title: 'Undo the last call (Z)' }, '↶ Undo'),
+        h('button', { disabled: !history.length, onclick: undo, title: 'Undo the last choice (Z)' }, '↶ Undo'),
         s ? h('button', { onclick: skip, title: 'Leave this set as it is and go on (S)' }, 'Skip set') : null,
         h('button', { class: 'primary', onclick: finish, title: 'See what will happen, then confirm' }, 'Done…'),
         h('button', { class: 'sw-close', onclick: finish, 'aria-label': 'Close' }, '×'));
@@ -107,7 +107,7 @@
         put(stage, h('div', { class: 'sw-end' }, h('h2', {}, 'That\'s every set.'),
           h('p', {}, `${c.delete} to delete, ${c.archive} to archive, ${c.keep} kept. Nothing has changed on the drive yet.`),
           h('div', { class: 'row', style: { justifyContent: 'center' } },
-            h('button', { onclick: undo, disabled: !history.length }, '↶ Undo the last call'),
+            h('button', { onclick: undo, disabled: !history.length }, '↶ Undo the last choice'),
             h('button', { class: 'primary', onclick: finish }, 'Done…'))));
         return;
       }
@@ -259,14 +259,14 @@
       const na = arc.reduce((a, s) => a + s.ids.length, 0), nd = del.reduce((a, s) => a + s.ids.length, 0);
       if (!na && !nd) { close(); if (opts.onDone) opts.onDone(); return; }
       bg.style.display = 'none';
-      modal('Apply your calls?', h('div', {},
-        na ? h('p', {}, h('b', {}, `Archive ${plural(na, 'photo')}.`), ' They stay on this drive, and Manage › Archive can put them back.') : null,
+      modal('Go ahead with your choices?', h('div', {},
+        na ? h('p', {}, h('b', {}, `Archive ${plural(na, 'photo')}.`), ' They stay on this drive, and Manage › Clean up › Archive can put them back.') : null,
         nd ? h('p', {}, h('b', {}, `Delete ${plural(nd, 'photo')} for good.`), ' They are removed from the drive. That can\'t be undone, and they won\'t be in the Recycle Bin.') : null,
-        h('p', { class: 'small muted' }, 'Photos marked Keep, and every photo you didn\'t make a call on, stay as they are. Tags, stories and the best date of each photo that goes move to the one kept in its set.'),
-        h('p', { class: 'small muted' }, 'Go back to change or undo any call first.')),
+        h('p', { class: 'small muted' }, 'All other photos stay as they are. When a photo goes, its tags, stories and best date go to the one you keep.'),
+        h('p', { class: 'small muted' }, 'Go back to change anything first.')),
       (closeModal) => [
         h('button', { onclick: () => { closeModal(); bg.style.display = ''; bg.focus(); } }, 'Go back'),
-        h('button', { onclick: () => { closeModal(); close(); if (opts.onDone) opts.onDone(); } }, 'Throw away my calls'),
+        h('button', { onclick: () => { closeModal(); close(); if (opts.onDone) opts.onDone(); } }, 'Forget my choices'),
         h('button', { class: nd ? 'danger' : 'primary', onclick: async (e) => {
           const btn = e.currentTarget;
           const runDelete = () => (nd ? archiveJob('delete', del, nd, () => opts.onDone && opts.onDone()) : (opts.onDone && opts.onDone()));

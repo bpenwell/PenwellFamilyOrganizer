@@ -955,7 +955,7 @@ class Settling:
     """What happens to photos once they're saved (server._settle), for the page and the bottom bar: `step` is
     "" (waiting for its turn), "reading" (dates and previews) or "sorting" (into the family's folders)."""
 
-    NOTES = {"": "adding them to your library", "reading": "reading dates and making previews", "sorting": "sorting them into your folders"}
+    NOTES = {"": "adding them to your library", "reading": "reading dates and making thumbnails", "sorting": "sorting them into your folders"}
 
     def __init__(self):
         self.step = ""
@@ -2480,7 +2480,7 @@ body.busy > :not(.brand):not(#lost):not(#waiting):not(#progress):not(#copies):no
     <li>Open <b>Settings › Wi-Fi</b> on this phone and join the network the computer is on (its name is on the
       computer screen). Not a guest network.</li>
     <li>Using a VPN? Turn it off for now.</li>
-    <li>Was the import cancelled or finished on the computer? Open <b>Import photos</b> there and scan the new
+    <li>Was the import cancelled or finished on the computer? Press <b>Import</b> there and scan the new
       code.</li>
   </ul>
   <button class="second" id="lost-retry">Try again</button>

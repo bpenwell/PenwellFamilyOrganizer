@@ -118,7 +118,7 @@ def _done_words(found: int, new: int, updated: int) -> str:
     if not found:
         return "No photos or videos were found here."
     if not new and not updated:
-        return "All done. Nothing new since the last scan."
+        return "All done. Nothing new since last time."
     parts = [f"{n:,} {'file' if n == 1 else 'files'} {what}" for n, what in ((new, "added"), (updated, "updated")) if n]
     return f"All done: {' and '.join(parts)}."
 
@@ -164,7 +164,7 @@ class ScanJob:
         self.message = ""
         self._cancel = threading.Event()
         self.workers = max(2, min(16, (os.cpu_count() or 4)))
-        self.ctl = jobs.Job("scan", "Scanning the drive", stop=self._cancel, threads=self.workers, unit="files")
+        self.ctl = jobs.Job("scan", "Looking for photos on the drive", stop=self._cancel, threads=self.workers, unit="files")
         self._thread = threading.Thread(target=self._work, daemon=True)
         self.live_paths: set[str] = set()  # photos with an iPhone Live clip beside them (livephotos.py)
         self.clip_paths: set[str] = set()  # those clips: part of their photo, not videos of their own
@@ -263,7 +263,7 @@ class ScanJob:
                     files.append(item)
                     self.found = len(files)
             if self._cancel.is_set():
-                self.state, self.message = "cancelled", "Scan cancelled."
+                self.state, self.message = "cancelled", "Stopped looking for photos."
                 return
             known = {
                 r["path"]: (r["size"], r["mtime"], r["id"], bool(r["thumb"]) or r["status"] == "damaged" or r["kind"] in ("video", "document"), r["status"])
@@ -321,7 +321,7 @@ class ScanJob:
             c.commit()
             tiles.put_many(tile_batch)
             if self._cancel.is_set():
-                self.state, self.message = "cancelled", "Scan stopped. What it read so far is ready to browse. To carry on, use Manage › Scan for new photos."
+                self.state, self.message = "cancelled", "Stopped. The photos found so far are ready to browse. To carry on, use Manage › Import › New photos already on this drive."
                 return
             self._live_photos(known, seen)
             # files that disappeared since the last scan are marked, never deleted from the catalog
@@ -350,20 +350,20 @@ class ScanJob:
             from .claude_tags import refresh
 
             refresh(lib)
-            self.state = "done"
-            self.message = _done_words(self.found, self.new, self.updated)
+            words = _done_words(self.found, self.new, self.updated)
             if self.moved:
-                self.message += f" {self.moved:,} moved or renamed (their tags and stories came along)."
+                words += f" {self.moved:,} moved or renamed (their tags and stories came along)."
             if self.closed:
                 n = len(self.closed)
-                self.message += (f" {diag.n_of(n, 'folder')} wouldn't open, so what's in {'it' if n == 1 else 'them'} isn't here: "
-                                 f"{', '.join(self.closed[:3])}{' and more' if n > 3 else ''}.")
+                words += (f" {diag.n_of(n, 'folder')} wouldn't open, so what's in {'it' if n == 1 else 'them'} isn't here: "
+                          f"{', '.join(self.closed[:3])}{' and more' if n > 3 else ''}.")
             if inv:
-                self.message += f" Matched {diag.n_of(inv['matched'], 'file')} to your earlier file list."
+                words += f" Matched {diag.n_of(inv['matched'], 'file')} to your earlier file list."
+            self.message, self.state = words, "done"  # last: a page that hears "done" asks no more
         except Exception as e:  # report, don't crash the app
-            self.state = "error"
             self.error_id = diag.record("Scan", e)
-            self.message = f"The scan stopped. {diag.plain(e)}"
+            self.message = f"The app stopped looking for photos. {diag.plain(e)}"
+            self.state = "error"
         finally:
             self.current = ""
             self.finished = time.time()
