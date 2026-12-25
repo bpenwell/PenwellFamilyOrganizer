@@ -16,7 +16,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import (__version__, ai_tags, bestshot, blur, changelog, claude_tags, crop, datefix, diag, drives, dupes, faces, filing, foldernames, inventory, jobs, labels, licensing, livephotos, merge,
+from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, crop, datefix, diag, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
                metadata, paths, people, portable, posters, search, sharpen, snapshots, thumbcache, transcribe, updater, vault, videos)
 from .catalog import Library, now
 from .scanner import ScanJob, pick_folders, picked_folders
@@ -291,6 +291,7 @@ def close_library() -> None:
         ai_tags.halt()
         if STATE.wifi:
             STATE.wifi.stop("closed", wait=False)
+        ahead.close()
         # the jobs that work on the library's files stop between files too: left running, they kept saving
         # to a library the page shows as closed and blocked the same jobs on the next drive
         if STATE.faces and STATE.faces.active:
@@ -1209,6 +1210,7 @@ def _wifi_stopped(rx, folders: list[str]) -> None:
             with _SETTLE:
                 _settle(rx.lib.lib_dir, folders, rx.settling)
                 rx.library_done(0, rx.settling.moved)
+                importclock.later(rx.timed, **rx.settling.took)
     finally:
         rx.adding = False
 
@@ -1233,6 +1235,7 @@ def _wifi_quiet(rx, folders: list[str], n: int) -> bool:
         try:
             _settle(rx.lib.lib_dir, folders, rx.settling, scan=job, before=before)
             rx.library_done(n, rx.settling.moved)
+            importclock.later(rx.timed, **rx.settling.took)
         finally:
             _SETTLE.release()
             rx.scanning_now = False
@@ -1665,9 +1668,13 @@ class AfterPhotos:
             self.at = "dupes"
             if not self._wait(lambda: self._filling(STATE.looks)):
                 return
+            t = time.monotonic()
             _Compare.ask(lib, 0)  # kept for Manage and the Duplicates page
             if not self._wait(lambda: lib.db_path in _Compare.running):
                 return
+            rx = STATE.wifi
+            if rx is not None and rx.lib.lib_dir == self.lib_dir:
+                importclock.later(rx.timed, checking=time.monotonic() - t)
             self.at = "blurry"
             if not self._wait(lambda: self._filling(STATE.sharp)):
                 return
@@ -3427,6 +3434,7 @@ def restart_into(new_exe: str) -> None:
     port = srv.server_address[1] if srv else 8765
     with STATE.lock:
         STATE.closing = True
+        ahead.close()
         if STATE.warmer:
             STATE.warmer.stop.set()
             STATE.warmer = None

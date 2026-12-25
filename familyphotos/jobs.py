@@ -32,7 +32,7 @@ import time
 
 from . import paths
 
-DEFAULT_LIMIT = 50
+DEFAULT_LIMIT = 100  # no limit unless the family picks one: half the processor made every import and scan wait
 CPUS = max(1, os.cpu_count() or 1)
 
 _lock = threading.RLock()
@@ -165,7 +165,7 @@ def breathe() -> None:
 
 # ------------------------------------------------------------------ memory
 MEM_HIGH = 88           # percent of this computer's memory in use: background work slows down above this
-DEFAULT_MEM_LIMIT = 40  # the whole app (with whisper/ffmpeg) aims to use at most this % of this computer's memory
+DEFAULT_MEM_LIMIT = 100 # the most the whole app (with whisper/ffmpeg) aims to use, in % of this computer's memory (100: no limit)
 MEM_WAIT = 1.5          # seconds to wait for memory to free up when it is tight...
 MEM_WAIT_EVERY = 10.0   # ...once in this many seconds, not between every two pieces of work (thousands of faces at 1.5 s each)
 _mem_limit: int | None = None
@@ -608,7 +608,8 @@ class Job:
         """Between two pieces of work: honour pause, the processor limit and stop."""
         now = time.monotonic()
         worked = now - getattr(self._tl, "last", now)
-        share = 1.0 if self.light else share_for(self.threads)
+        # where Windows holds the whole app to the limit already, resting on top of that kept it well under it
+        share = 1.0 if self.light or whole_app_limited() else share_for(self.threads)
         if share < 1.0 and worked > 0:
             nap = min(2.0, worked * (1 / share - 1))
             if nap > 0.0005:

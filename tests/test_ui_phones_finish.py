@@ -311,3 +311,24 @@ def test_it_counts_what_is_saved_and_never_calls_a_deleted_photo_here(wifi):
     assert "2 were left out: they aren't in your library any more" in pg.inner_text(".ph-left-out")
     shots(pg, "left-out")
     assert not pg.errors, pg.errors
+
+
+def test_the_finish_screen_says_what_took_the_time(wifi, monkeypatch):  # noqa: F811
+    from familyphotos import importclock
+
+    pg, ph, rx = wifi
+    importclock.keep({"id": "t1", "at": 1, "files": 2, "bytes": 90_000_000, "at_once": 2, "secs": 95.0, "best": 3e6, "pauses": 0,
+                      "share": {"wait": 70.0, "readback": 25.0}})
+    rx.timed = "t1"
+    ph.say("sending", total=2, bytes_total=100)
+    ph.send(1, 2)
+    ph.say("finished", total=2, sent=2, bytes_total=100, bytes_sent=100)
+    line = pg.locator(".ph-times summary")
+    line.wait_for()
+    assert line.inner_text() == "Saved in 2 minutes. Most of that was photos coming in over the Wi-Fi."
+    line.click()
+    rows = pg.locator(".ph-times").inner_text()
+    assert "Reading each one back to check it" in rows and "1 min 10 s" in rows and "74%" in rows
+    importclock.later("t1", sorting=12)  # known later: it shows up, and what was opened stays open
+    pg.wait_for_function("() => document.querySelector('.ph-times[open]') && document.querySelector('.ph-times').innerText.includes('Sorting them')")
+    shots(pg, "times")

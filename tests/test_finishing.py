@@ -171,7 +171,7 @@ def test_the_same_file_twice_right_after_each_other_is_one_photo(wifi, tmp_path)
 def test_an_iphone_photo_with_the_name_of_a_jpg_that_came_later_is_looked_up(setup):  # noqa: F811
     lib, _ = setup
     placer = phones.Placer(lib, "From phones", "iPhone")
-    assert not placer._jpg_named("IMG_7777")
+    assert not placer._jpgs_named("IMG_7777")
     lib.conn().execute("INSERT INTO photos(path, folder, filename, ext, kind, size, status) VALUES"
                        " ('x/img_7777 (2).JPG', 'x', 'img_7777 (2).JPG', '.JPG', 'photo', 5, 'ok')")
-    assert placer._jpg_named("IMG_7777") and not placer._jpg_named("IMG_77")
+    assert placer._jpgs_named("IMG_7777") and not placer._jpgs_named("IMG_77")

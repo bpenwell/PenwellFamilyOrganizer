@@ -785,8 +785,8 @@ function jobRow(j, after) {
 // presets for the two limits: processor % and memory % of this computer
 const SPEED_PRESETS = [
   ['quiet', 'Quiet', 25, 25, 'Fans stay quiet and the computer stays quick for other things. Long tasks take longer.'],
-  ['balanced', 'Balanced', 50, 40, 'The usual setting: steady progress without getting in the way.'],
-  ['fast', 'Fast', 100, 70, 'Finish as soon as possible. Best when nobody else needs the computer.'],
+  ['balanced', 'Balanced', 50, 40, 'Uses at most half the processor, so other programs stay quick.'],
+  ['fast', 'Fast', 100, 100, 'The usual setting: everything finishes as soon as it can.'],
 ];
 const gbText = (b) => `${(b / 1024 ** 3).toFixed(1)} GB`;
 const USAGE_POINTS = 60;  // two minutes of readings, one every 2 seconds (jobs.USAGE_POINTS)
@@ -858,8 +858,8 @@ function buildActivity(box) {
   });
   add(ui.presets, ui.presetButtons);
   const pctText = (v) => `${v}%`;
-  ui.cpuSlider = limitSlider('Processor', 50, pctText, '/api/jobs/limit', (v) => { toast(v >= 100 ? 'Hand-Down Drive can use the whole processor.' : `Hand-Down Drive now uses at most ${v}% of the processor.`); jobsPanel(box); });
-  ui.memSlider = limitSlider('Memory', 40, (v) => (ui.st && ui.st.memory.total ? `${v}% (${gbText(ui.st.memory.total * v / 100)})` : `${v}%`),
+  ui.cpuSlider = limitSlider('Processor', 100, pctText, '/api/jobs/limit', (v) => { toast(v >= 100 ? 'Hand-Down Drive can use the whole processor.' : `Hand-Down Drive now uses at most ${v}% of the processor.`); jobsPanel(box); });
+  ui.memSlider = limitSlider('Memory', 100, (v) => (ui.st && ui.st.memory.total ? `${v}% (${gbText(ui.st.memory.total * v / 100)})` : `${v}%`),
     '/api/jobs/mem-limit', (v) => { toast(v >= 100 ? 'Hand-Down Drive can use all the memory it needs.' : `Hand-Down Drive now slows down above ${v}% of this computer's memory.`); jobsPanel(box); });
   ui.custom = h('details', { class: 'fine-tune' }, h('summary', {}, 'Set your own limits'), ui.cpuSlider, ui.memSlider);
   ui.allBtn = h('div', { class: 'row', style: { margin: '6px 0' } });
