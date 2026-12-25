@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, diag, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
-               metadata, paths, people, portable, posters, safety, search, sharpen, snapshots, thumbcache, transcribe, updater, vault, videos)
+               metadata, paths, people, portable, posters, safety, secondcheck, search, sharpen, snapshots, thumbcache, transcribe, updater, vault, videos)
 from .catalog import Library, now
 from .scanner import ScanJob, pick_folders, picked_folders
 
@@ -43,6 +43,7 @@ class AppState:
         self.merge_look = None    # merge.Look
         self.merging = None       # merge.Merger
         self.comparing = None     # samefolders.Compare
+        self.checking_copy = None  # secondcheck.Check
         self.sharpen_setup = sharpen.Setup()
         self.transcribe: transcribe.TranscribeJob | None = None
         self.vault_job: vault.VaultJob | None = None
@@ -300,7 +301,7 @@ def close_library() -> None:
         if STATE.scan:
             STATE.scan.cancel()
         for job in (STATE.deleting, STATE.vault_job, STATE.reorganizing, STATE.phone_import, STATE.cloning, STATE.merging,
-                    STATE.comparing):
+                    STATE.comparing, STATE.checking_copy):
             if job:
                 job.stop.set()
         if STATE.merge_look:
@@ -308,7 +309,7 @@ def close_library() -> None:
         STATE.merge_look = STATE.merging = None
         STATE.warmer = STATE.posters = STATE.transcribe = STATE.wifi = STATE.keeper = None
         STATE.phone_listers = {}
-        STATE.comparing = None
+        STATE.comparing = STATE.checking_copy = None
         if STATE.lib:
             STATE.lib.release()
         STATE.lib = STATE.drive = None
@@ -964,6 +965,40 @@ def clone_post(path: str, body: dict) -> dict:
         except clone.CantClone as e:
             raise ApiError(409, str(e))
     raise ApiError(404, "Not found.")
+
+
+def second_copy_info() -> dict:
+    """Manage › Check a second copy: the drives it could be on, the check that runs, and what the last one found."""
+    lib = STATE.require_lib()
+    job = STATE.checking_copy
+    if job and job.running():  # the list is being written, and both drives are busy
+        return {"job": job.status()}
+    return {"targets": secondcheck.targets(lib), "last": secondcheck.last(lib), "job": job.status() if job else None, "busy": STATE.moving_files(scan=False)}
+
+
+def check_second_copy(body: dict) -> dict:
+    lib = STATE.require_lib()
+    how = body.get("how") or "new"
+    folder = _inside_drive(str(body.get("folder") or ""))
+    if how not in ("new", "again", "fill"):
+        raise ApiError(400, "That isn't something the app can check.")
+    t = next((x for x in secondcheck.targets(lib) if x["volume_id"] == body.get("volume_id") and body.get("root") in (None, x["root"])), None)
+    if t is None:
+        raise ApiError(404, "That drive isn't connected any more. Plug it in and try again.")
+    if t["cant"]:
+        raise ApiError(409, t["cant"])
+    if not os.path.isdir(os.path.join(t["root"], *folder.split("/"))):
+        raise ApiError(404, "That folder isn't on the drive any more. Pick another one.")
+    if how == "fill" and (body.get("confirm") is not True or t["read_only"]):
+        raise ApiError(400, "This drive can't be written to." if t["read_only"] else "Confirm it first.")
+    with STATE.lock:
+        busy = STATE.moving_files(scan=False)
+        if not busy and STATE.checking_copy and STATE.checking_copy.running():
+            busy = "A second copy is being checked already. Wait for that to finish."
+        if busy:
+            raise ApiError(409, busy)
+        STATE.checking_copy = secondcheck.Check(lib, t, folder, how).start()
+    return STATE.checking_copy.status()
 
 
 def merge_info() -> dict:
@@ -2243,6 +2278,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(merge_info())
         if path == "/api/merge/differences":
             return self._json(merge.differences(STATE.require_lib()))
+        if path == "/api/second-copy":
+            return self._json(second_copy_info())
+        if path == "/api/second-copy/files":
+            return self._json(secondcheck.names(STATE.require_lib(), params.get("kind", [""])[0], max(0, int(params.get("start", ["0"])[0] or 0))))
         if path == "/api/clone":
             return self._json(clone_info((params.get("again") or ["0"])[0] == "1"))
         if path == "/api/reorganize/job":
@@ -2429,6 +2468,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/second-copy/look":  # the line in a dialog: are these photos on a second copy?
             lib = STATE.require_lib()
             return self._json(copycheck.look(lib, body.get("ids") or []) if copycheck.ASK else {"files": 0, "uncovered": 0, "copy": None})
+        if path == "/api/second-copy/check":
+            return self._json(check_second_copy(body))
         if path == "/api/second-copy/ask-again":
             copycheck.ask_again(STATE.require_lib())
             return self._json({"ok": True})
@@ -3502,6 +3543,8 @@ def restart_into(new_exe: str) -> None:
             STATE.merging.stop.set()
         if STATE.comparing:
             STATE.comparing.stop.set()
+        if STATE.checking_copy:  # it goes on where it was the next time
+            STATE.checking_copy.stop.set()
         if STATE.vault_job:  # a hide stops between photos: each one is sealed and checked before its original goes
             STATE.vault_job.stop.set()
         if STATE.phone_import:
@@ -3516,7 +3559,7 @@ def restart_into(new_exe: str) -> None:
               STATE.phone_import and STATE.phone_import.thread, STATE.vault_job and STATE.vault_job.thread,
               STATE.sharpening and STATE.sharpening.thread, ai_tags.RUNNER and ai_tags.RUNNER.thread,
               STATE.cloning and STATE.cloning.thread, STATE.merging and STATE.merging.thread,
-              STATE.comparing and STATE.comparing.thread, STATE.keeper and STATE.keeper.thread]:
+              STATE.comparing and STATE.comparing.thread, STATE.checking_copy and STATE.checking_copy.thread, STATE.keeper and STATE.keeper.thread]:
         if t is not None and t.is_alive():
             t.join(10)
     with STATE.lock:

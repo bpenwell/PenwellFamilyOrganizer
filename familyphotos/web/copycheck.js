@@ -10,7 +10,13 @@ const COPY_DO = {
   delete: { start: (n) => `You're about to delete ${plural(n, 'file')}`, go: 'Delete without a copy' },
 };
 const COPY_TIP = 'A second copy on another drive is the only way back if this drive breaks. Hand down a copy makes one, reads every file back, and changes nothing here. '
-  + 'If you copied the drive yourself, the app can\'t tell if that copy is complete.';
+  + 'If you copied the drive yourself, the app can check if that copy is complete.';
+
+function copyGoTo(tool) {
+  document.querySelectorAll('.modal-bg, .ql-bg').forEach((x) => x.remove());
+  location.hash = '#/manage';
+  openTool(tool);
+}
 
 // Resolves to true to go on without a copy, false to leave everything as it is.
 window.askSecondCopy = (q) => new Promise((resolve) => {
@@ -27,12 +33,8 @@ window.askSecondCopy = (q) => new Promise((resolve) => {
   (close) => [
     h('button', { onclick: close }, 'Cancel'),
     h('button', { class: `copy-go-on${q.action === 'delete' ? ' danger' : ''}`, onclick: () => { answer = true; close(); } }, d.go),
-    h('button', { class: 'primary copy-make', onclick: () => {
-      close();
-      document.querySelectorAll('.modal-bg, .ql-bg').forEach((x) => x.remove());
-      location.hash = '#/manage';
-      openTool('clone');
-    } }, 'Make a second copy')], '', () => resolve(answer));
+    h('button', { class: 'copy-check', onclick: () => { close(); copyGoTo('secondcheck'); } }, 'Check a copy I have'),
+    h('button', { class: 'primary copy-make', onclick: () => { close(); copyGoTo('clone'); } }, 'Make a second copy')], '', () => resolve(answer));
 });
 
 // One line for a dialog that doesn't ask by itself: is this photo safe somewhere else?
@@ -41,7 +43,7 @@ window.copyLine = (ids) => {
   api('/api/second-copy/look', { ids }).then((r) => {
     if (!r.files) return;
     const it = r.files === 1 ? 'This photo is' : 'These photos are';
-    p.textContent = !r.uncovered && r.copy ? `${it} also on ${r.copy.name}, copied ${fmtDate(r.copy.at)}.`
+    p.textContent = !r.uncovered && r.copy ? `${it} also on ${r.copy.name}, ${r.copy.how === 'checked' ? 'checked' : 'copied'} ${fmtDate(r.copy.at)}.`
       : r.uncovered === r.files ? `The app hasn't seen a second copy of ${r.files === 1 ? 'this photo' : 'these photos'}.`
         : `${r.uncovered.toLocaleString()} of these ${plural(r.files, 'photo')} ${r.uncovered === 1 ? 'isn\'t' : 'aren\'t'} on your second copy.`;
     p.hidden = false;
@@ -56,10 +58,10 @@ window.copyState = (m, redraw) => {
   const make = (label) => h('button', { onclick: () => openTool('clone') }, label);
   const words = !c.copy ? 'The app hasn\'t seen a second copy of this drive.'
     : c.uncovered ? `${plural(c.uncovered, 'photo')} ${c.uncovered === 1 ? 'isn\'t' : 'aren\'t'} on ${c.copy.name}, your second copy.`
-      : `All your photos are also on ${c.copy.name}, copied ${fmtDate(c.copy.at)}.`;
+      : `All your photos are also on ${c.copy.name}, ${c.copy.how === 'checked' ? 'checked' : 'copied'} ${fmtDate(c.copy.at)}.`;
   const said = c.went_on.map((k) => COPY_DO[k].what);
   return h('section', { class: 'copy-state', 'aria-label': 'Second copy' },
-    h('div', { class: 'copy-state-row' }, h('span', {}, words, infoTip(COPY_TIP)), c.uncovered ? make('Make a second copy') : null),
+    h('div', { class: 'copy-state-row' }, h('span', {}, words, infoTip(COPY_TIP)), c.uncovered ? h('span', { class: 'copy-state-go' }, h('button', { onclick: () => openTool('secondcheck') }, 'Check a second copy'), make('Make a second copy')) : null),
     c.waiting ? h('div', { class: 'copy-state-row copy-waiting' },
       h('span', {}, `${plural(c.waiting, 'photo')} ${c.waiting === 1 ? 'waits' : 'wait'} to move to the folder of ${c.waiting === 1 ? 'its' : 'their'} new date.`),
       h('button', { onclick: async (e) => {

@@ -3,7 +3,7 @@
 The app can't know that a copy made by hand is complete, or that there isn't one in a drawer. So it asks the other way round: a
 photo counts as safe only when a copy was made or checked with every file read back, and everything else counts as "no second copy".
 
-* `copy_checks`: one row per copy that was read back whole. For now those are the ones Hand down a copy makes (`record_copy`).
+* `copy_checks`: one row per copy that was read back whole: made by Hand down a copy (`record_copy`) or checked (`secondcheck.py`).
 * `copy_covers`: which photos it holds, by the fingerprint they had then. A photo the app moved or gave a date since still counts:
   its untouched original (`lineage.origins`) is on the copy. A photo that came in later doesn't.
 * A drive copied by hand takes these tables along. They only count on the drive the check was made for (`_drive`), and
@@ -55,6 +55,13 @@ def _drive(lib: Library) -> str:
 
 def record_copy(lib: Library, target: dict, held: set[str], missing: int = 0) -> int:
     """A copy was finished and every file on it was read back: `held` are the paths it has. Returns how many photos that covers."""
+    rows = [(r["id"], r["size"], r["quick_hash"]) for r in lib.conn().execute("SELECT id, path, size, quick_hash FROM photos WHERE status!='missing'")
+            if r["path"] in held]
+    return record(lib, target, rows, missing, "handed down")
+
+
+def record(lib: Library, target: dict, rows: list[tuple], missing: int, how: str) -> int:
+    """`rows`: (photo id, size, quick_hash) of the photos that were found whole on the drive `target`."""
     from . import lineage
 
     c = lib.conn()
@@ -62,13 +69,11 @@ def record_copy(lib: Library, target: dict, held: set[str], missing: int = 0) ->
     lineage.ensure_schema(c)
     other = str(target.get("volume_id") or "")
     name = target.get("label") or target.get("letter") or "another drive"
-    rows = [(r["id"], r["size"], r["quick_hash"]) for r in c.execute("SELECT id, path, size, quick_hash FROM photos WHERE status!='missing'")
-            if r["path"] in held]
-    # what an earlier copy on that drive held isn't sure any more: this one was made over it
+    # what was on that drive the last time isn't sure any more: this is what's on it now
     old = [r[0] for r in c.execute("SELECT id FROM copy_checks WHERE other_drive=?", (other,))]
     c.executemany("DELETE FROM copy_covers WHERE check_id=?", [(i,) for i in old])
     cid = c.execute("INSERT INTO copy_checks (library_id, drive, other_drive, other_name, how, at, files, missing) VALUES (?,?,?,?,?,?,?,?)",
-                    ((lib.info or {}).get("id"), _drive(lib), other, name, "handed down", now(), len(rows), missing)).lastrowid
+                    ((lib.info or {}).get("id"), _drive(lib), other, name, how, now(), len(rows), missing)).lastrowid
     c.executemany("INSERT OR REPLACE INTO copy_covers (photo_id, check_id, size, quick_hash) VALUES (?,?,?,?)", [(i, cid, s, q) for i, s, q in rows])
     c.commit()
     return len(rows)
@@ -97,7 +102,7 @@ def last_check(lib: Library) -> dict | None:
     c = lib.conn()
     if not c.execute("SELECT 1 FROM sqlite_master WHERE name='copy_checks'").fetchone():
         return None
-    r = c.execute("SELECT other_name name, at FROM copy_checks WHERE library_id IS ? AND drive=? ORDER BY id DESC LIMIT 1",
+    r = c.execute("SELECT other_name name, at, how FROM copy_checks WHERE library_id IS ? AND drive=? ORDER BY id DESC LIMIT 1",
                   ((lib.info or {}).get("id"), _drive(lib))).fetchone()
     return dict(r) if r else None
 

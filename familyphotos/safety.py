@@ -99,8 +99,14 @@ def is_folder(e: os.DirEntry) -> bool:
 
 
 def _walk(root: str, leave_out: str, step=None):
-    """(path from the root, size) of every file, outside `leave_out` (the library folder) and Windows' own folders.
-    Links are listed, never followed. `closed` folders come as (path, None)."""
+    """(path from the root, size) of every file, as `walk` finds them."""
+    for p, st in walk(root, leave_out, step):
+        yield p, None if st is None else st.st_size
+
+
+def walk(root: str, leave_out: str, step=None):
+    """(path from the root, its stat) of every file, outside `leave_out` (the library folder) and Windows' own folders.
+    Links are listed, never followed. Folders that won't open come as (path, None)."""
     leave = os.path.normcase(os.path.abspath(leave_out))
     stack = [""]
     while stack:
@@ -121,7 +127,7 @@ def _walk(root: str, leave_out: str, step=None):
                             and not getattr(e, "is_junction", lambda: False)():
                         stack.append(p)
                 elif e.name.lower() not in SYSTEM_FILES:
-                    yield p, e.stat(follow_symlinks=False).st_size
+                    yield p, e.stat(follow_symlinks=False)
             except OSError:
                 yield p, None
 
