@@ -34,7 +34,7 @@ def _add_tape(lib, number=12, said=("Happy birthday to you", "Blow out the candl
 
 def test_video_word_is_a_search_tag(lib):  # noqa: F811
     chips = search.parse_query(lib, "videos from 1996")
-    assert {"type": "kind", "kind": "video", "label": "Videos"} in chips
+    assert {"type": "kind", "kind": "video", "label": "Videos", "without": "1996"} in chips
     assert not any(ch["type"] == "text" for ch in chips)
     assert any(ch["type"] == "kind" for ch in search.parse_query(lib, "home movies"))
     assert not any(ch["type"] == "kind" for ch in search.parse_query(lib, "beach"))

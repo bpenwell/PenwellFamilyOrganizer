@@ -43,6 +43,7 @@ function videoSearch(text) {
   }
   renderView();
 }
+function clearVideoSearch() { VID.q = ''; clearVideoFilters(); renderView(); }
 function clearVideoFilters() { VID.year = null; VID.tape = null; VID.tag = null; VID.takenOff = null; }
 // every filter that is on, as [label, its name in VID]
 const videoFilters = () => [
@@ -109,6 +110,8 @@ function videoSide(r) {
   if (!side) return;
   put(side);
   const f = r.facets;
+  for (const p of f.people) VID.tagName[String(p.id)] = p.name;
+  add(side, countsNote(VID.q, videoFilters(), 'videos', clearVideoSearch));
   const row = (label, n, on, onclick) => h('div', { class: 'facet' + (on ? ' on' : ''), onclick }, h('span', {}, label), h('span', { class: 'n' }, n.toLocaleString()));
   const section = (title, rows) => { if (rows.length) add(side, h('h3', {}, title), rows); };
   const hrs = r.total_ms ? ` · ${fmtHours(r.total_ms / 1000)}` : '';
@@ -120,7 +123,6 @@ function videoSide(r) {
   add(side, h('h3', {}, 'Sort'), ord);
   section('Years', f.years.map((y) => row(y.y, y.n, String(VID.year) === String(y.y), () => setVid('year', y.y))));
   section('Tapes', f.tapes.map((t) => row(`Tape ${t.tape}`, t.n, String(VID.tape) === String(t.tape), () => setVid('tape', t.tape))));
-  for (const p of f.people) VID.tagName[String(p.id)] = p.name;
   section('People', f.people.map((p) => row(p.name, p.n, String(VID.tag) === String(p.id), () => setVid('tag', p.id))));
 }
 
@@ -131,14 +133,15 @@ function videoChips(r) {
   if (VID.takenOff) add(box, takenOffNote(VID.takenOff, () => { Object.assign(VID, VID.takenOff.saved, { takenOff: null }); renderView(); }));
   for (const c of r.chips) {
     const kind = c.type === 'tag' ? c.group : c.type === 'years' || c.type === 'birthday' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' ? 'look' : c.type === 'tape' ? 'tape' : c.type === 'exact' ? 'exactly' : 'words';
-    add(box, h('span', { class: 'chip', title: c.type === 'tag' ? `Tagged ${c.label}, or "${c.phrase}" was said` : null }, h('b', {}, kind), c.label));
+    add(box, h('span', { class: 'chip word', title: c.type === 'tag' ? `Tagged ${c.label}, or "${c.phrase}" was said` : null }, h('b', {}, kind), c.label,
+      chipX(c, (q) => { VID.q = q; renderView(); })));
   }
   for (const [label, k] of videoFilters()) {
     add(box, h('span', { class: 'chip' }, h('b', {}, 'filter'), label,
       h('button', { 'aria-label': 'Remove filter', onclick: () => { VID.takenOff = null; VID[k] = null; renderView(); } }, '×')));
   }
-  add(box, h('span', { class: 'spacer' }), h('span', { class: 'muted small total' }, `${r.total.toLocaleString()} ${r.total === 1 ? 'video' : 'videos'}`),
-    VID.q || VID.year || VID.tape || VID.tag ? h('button', { class: 'link', onclick: () => { VID.q = ''; clearVideoFilters(); renderView(); } }, 'Clear all') : null);
+  add(box, VID.q || videoFilters().length ? h('button', { class: 'link', onclick: clearVideoSearch }, 'Clear all') : null,
+    h('span', { class: 'spacer' }), h('span', { class: 'muted small total' }, `${r.total.toLocaleString()} ${r.total === 1 ? 'video' : 'videos'}`));
 }
 
 function openVideo(idx, ms) {

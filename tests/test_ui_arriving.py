@@ -2,6 +2,7 @@
 import json
 import os
 import time
+from urllib.parse import parse_qs, urlsplit
 
 from PIL import Image
 
@@ -96,3 +97,31 @@ def test_start_looking_around_and_the_note(page):  # noqa: F811
     page.reload()
     page.wait_for_selector("header.top")
     assert not page.is_visible("#arriving") and not page.errors
+
+
+def test_new_photos_on_top_never_repeat_or_stop_the_pages(page):  # noqa: F811
+    """More photos than one page holds come in above the ones on screen: every older one is still reached, once."""
+    page.evaluate("S.mode = 'gallery'; S.view = 'photos'; showLibrary()")
+    page.wait_for_selector("#grid .cell")
+    state = {"state": "reading", "found": 5000, "done": 400, "new": 400, "paused": False, "eta_seconds": 9}
+    page.route("**/api/scan", lambda r: r.fulfill(json=state))
+    photo = lambda i: {"id": i, "filename": f"n{i}.jpg", "path": f"n{i}.jpg", "taken_at": "2020-01-01T00:00:00", "kind": "photo"}  # noqa: E731
+    all_, asked = [photo(10000 + i) for i in range(900)], []
+
+    def photos(r):
+        q = {k: v[0] for k, v in parse_qs(urlsplit(r.request.url).query).items()}
+        at, n = int(q["offset"]), int(q["limit"])
+        if at and not asked:
+            all_[:0] = [photo(20000 + i) for i in range(700)]
+        if at:
+            asked.append(at)
+        r.fulfill(json={"items": all_[at:at + n], "total": len(all_), "chips": [], "people": []})
+    page.route("**/api/photos?**", photos)
+    ids = page.evaluate("""async () => {
+      window.followScan();
+      await loadPhotos(true);
+      for (let i = 0; i < 12; i++) await loadPhotos(false);
+      return S.items.map((x) => x.id);
+    }""")
+    assert len(ids) == len(set(ids)) and {10000 + i for i in range(900)} <= set(ids)
+    assert not page.errors

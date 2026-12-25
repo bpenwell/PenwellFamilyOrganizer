@@ -36,12 +36,13 @@ def _tape_asked(q: str) -> re.Match | None:
     return TAPE_Q.search(search.QUOTED_RX.sub(" ", q))  # "tape 12" in quotes is words to find, not a tape to pick
 
 
-def _without_tape(q: str) -> str:
-    out, at = [], 0
-    for m in search.QUOTED_RX.finditer(q):
-        out += [TAPE_Q.sub(" ", q[at:m.start()]), m.group(0)]
-        at = m.end()
-    return "".join(out) + TAPE_Q.sub(" ", q[at:])
+def _without_tape(q: str) -> tuple[str, list[tuple[int, int]]]:
+    """The search with "tape 12" blanked out, so every other word keeps its place, and where it was."""
+    quoted = [m.span() for m in search.QUOTED_RX.finditer(q)]
+    at = [m.span() for m in TAPE_Q.finditer(q) if not any(a < m.end() and m.start() < b for a, b in quoted)]
+    for a, b in at:
+        q = q[:a] + " " * (b - a) + q[b:]
+    return q, at
 
 
 SAID = "p.id IN (SELECT photo_id FROM transcript_segments WHERE text LIKE ? ESCAPE '\\')"
@@ -50,8 +51,9 @@ SAID = "p.id IN (SELECT photo_id FROM transcript_segments WHERE text LIKE ? ESCA
 def _where(lib: Library, params: dict) -> tuple[str, list, list[dict], list[str]]:
     """Videos only. A tag the search understood ("birthday" as an event) also matches a video where the
     word was said, so tapes nobody has tagged still turn up. Returns the phrases to show from transcripts."""
-    q = _without_tape((params.get("q") or [""])[0])
-    chips = [ch for ch in search.parse_query(lib, q) if ch["type"] != "kind"]
+    typed = (params.get("q") or [""])[0]
+    rest, tape_at = _without_tape(typed)
+    chips = [ch for ch in search.parse_query(lib, rest, typed=typed, stay=tape_at) if ch["type"] != "kind"]
     spoken = [ch for ch in chips if ch["type"] == "tag" or (ch["type"] == "birthday" and ch["number"] is None)]
     plain = [ch for ch in chips if ch not in spoken]
     base = {k: v for k, v in params.items() if k in ("year", "status")}
@@ -133,7 +135,8 @@ def find_videos(lib: Library, params: dict) -> dict:
     for r in rows:
         if r["tape"] is not None:
             tapes[r["tape"]] = tapes.get(r["tape"], 0) + 1
-    m = _tape_asked((params.get("q") or [""])[0])
+    typed = (params.get("q") or [""])[0]
+    m = _tape_asked(typed)
     if params.get("tape") or m:
         want = int(params["tape"][0]) if params.get("tape") else int(m.group(1))
         rows = [r for r in rows if r["tape"] == want]
@@ -173,7 +176,8 @@ def find_videos(lib: Library, params: dict) -> dict:
         del r["length_read"]
     known = [r["duration_ms"] for r in rows if r["duration_ms"]]
     if m:
-        chips.append({"type": "tape", "tape": int(m.group(1)), "label": f"Tape {m.group(1)}"})
+        chips.append({"type": "tape", "tape": int(m.group(1)), "label": f"Tape {m.group(1)}",
+                      "without": " ".join(_without_tape(typed)[0].split())})
     return {
         "total": len(rows), "offset": offset, "items": page, "chips": chips, "phrases": phrases,
         "total_ms": sum(known), "said": sum(1 for r in rows if r["said_lines"]),

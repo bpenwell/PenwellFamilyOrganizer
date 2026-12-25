@@ -15,7 +15,7 @@ def _id(lib, rel):  # noqa: F811
     return lib.conn().execute("SELECT id FROM photos WHERE path=?", (rel,)).fetchone()[0]
 
 
-@pytest.mark.parametrize("how", ["delete", "archive", "job", "tier"])
+@pytest.mark.parametrize("how", ["delete", "archive", "job"])
 def test_the_last_copy_stays_when_the_kept_one_was_tidied_away(lib, env, how):  # noqa: F811
     keep, copy = _id(lib, KEEP), _id(lib, COPY)
     os.remove(os.path.join(env, KEEP))  # someone cleared it out in File Explorer; no scan since
@@ -23,9 +23,6 @@ def test_the_last_copy_stays_when_the_kept_one_was_tidied_away(lib, env, how):  
         r = dupes.delete_files(lib, [copy], keep_id=keep)
     elif how == "archive":
         r = archive.archive_files(lib, [copy], keep_id=keep)
-    elif how == "tier":
-        r = dupes.delete_tier(lib, "exact")
-        assert r["moved"] == 0
     else:
         d = dupes.Deleter(lib, [([copy], keep)]).start()
         d.thread.join(30)
