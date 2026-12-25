@@ -2716,7 +2716,8 @@ class Handler(BaseHTTPRequestHandler):
                 busy = STATE.moving_files(scan=False, deleting=True)  # hiding, reorganizing or importing the same files
                 if busy:
                     raise ApiError(409, busy)
-                if action == "delete" and body.get("last_ok") is not True and dupes.last_copies(lib, plan, _being_deleted())["last"]:
+                # a whole tab isn't refused for one set: `still_so` and `_keeper_stays` leave out each set whose kept photo wouldn't stay
+                if check is None and action == "delete" and body.get("last_ok") is not True and dupes.last_copies(lib, plan, _being_deleted())["last"]:
                     raise ApiError(400, LAST_COPY)
                 job, number = STATE.deleting, None
                 try:
