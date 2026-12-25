@@ -65,6 +65,7 @@ FREE_POSTS = {
     "/api/licence/ask", "/api/licence/ask/cancel",
     "/api/merge/look", "/api/merge/done",  # who is who on another drive; bringing the names in is locked
     "/api/second-copy/look",  # only counts which photos are on a second copy
+    "/api/delete/look",  # only counts photos with no other copy; deleting is locked
     "/api/same-folders/compare",  # only reads two folders; taking copies out is locked
     "/api/phones/pick",  # only looks what's new in folders on another drive; bringing them over is locked
     "/api/phones/wifi/stop",  # like the jobs: something running can always be stopped, key or no key

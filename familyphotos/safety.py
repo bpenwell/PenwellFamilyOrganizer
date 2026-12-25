@@ -218,6 +218,28 @@ def in_set(folder: str) -> bool:
     return any(p.lower() in _SETS or p.lower().endswith(_SET_ENDS) for p in folder.split("/"))
 
 
+# what stops working when one file is taken out, even a copy: the program that reads it counts on every file
+_BREAKS = {"mobilesync": "a phone backup", "video_ts": "a DVD", "audio_ts": "a DVD", "bdmv": "a video disc", "avchd": "a video disc"}
+_BREAK_ENDS = {".app": "a program", ".lrdata": "a program", ".git": "a program"}
+_PHOTO_LIBS = {"iphoto library", "photos library", "aperture library"}
+_PHOTO_LIB_ENDS = (".photoslibrary", ".photolibrary", ".migratedphotolibrary", ".aplibrary")
+
+
+def breaks(folder: str) -> str | None:
+    """What this folder is part of, when that would stop working without one of its files. An Apple photo library or a saved
+    page isn't in here: it only misses that one picture, so an extra copy may go from there like from any folder."""
+    for p in folder.lower().split("/"):
+        what = _BREAKS.get(p) or next((w for end, w in _BREAK_ENDS.items() if p.endswith(end)), None)
+        if what:
+            return what
+    return None
+
+
+def in_photo_library(folder: str) -> bool:
+    """Inside an Apple photo library (Photos, iPhoto, Aperture)."""
+    return any(p in _PHOTO_LIBS or p.endswith(_PHOTO_LIB_ENDS) for p in folder.lower().split("/"))
+
+
 def under(path: str, folders) -> bool:
     """Is this path one of the folders, or inside one?"""
     low = path.lower() + "/"

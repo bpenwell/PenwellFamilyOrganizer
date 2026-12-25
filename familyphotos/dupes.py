@@ -583,8 +583,9 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
     user_tags = dict(c.execute(
         "SELECT photo_id, COUNT(*) FROM photo_tags WHERE source='user' AND status!='rejected' GROUP BY photo_id"))
 
-    def score(i):  # an archived copy is never the one suggested to keep
-        return (not by_id[i]["archived"],) + _keeper_score(by_id[i], user_tags.get(i, 0))
+    def score(i):  # an archived copy is never the one suggested to keep, and one in a folder of the family's comes before one in an
+        # Apple photo library, a saved page or a disc
+        return (not by_id[i]["archived"], not safety.in_set(by_id[i]["folder"] or "")) + _keeper_score(by_id[i], user_tags.get(i, 0))
 
     def clusters(ids, keyfuncs):
         parent = {i: i for i in ids}
@@ -724,7 +725,8 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
         resized = tier == "similar" and px(kp) > 0 and all(
             0 < px(x) < px(kp) and abs(ratio(x) - ratio(kp)) <= 0.02 for x in items[1:])
         # a copy beside documents, or in a folder that is left alone, was put there by somebody: never ticked by the app
-        placed = any(safety.in_set(x["folder"] or "") or x["folder"] in filed or safety.under(x["path"], never) for x in items[1:])
+        # (a copy in an Apple photo library was put there by that program, so it counts as any other)
+        placed = any((safety.in_set(x["folder"] or "") and not safety.in_photo_library(x["folder"] or "")) or x["folder"] in filed or safety.under(x["path"], never) for x in items[1:])
         out.append({
             "kind": tier, "tier": shown, "similarity": sim, "keep": keep, "dates_differ": len(dates) > 1,
             "key": group_key(ids), "people": has_people, "all_blurry": all(x["blurry"] for x in items),
@@ -808,7 +810,34 @@ def _merge_into(c, src_id: int, keep_id: int) -> None:
     c.execute("UPDATE stories SET target_key=? WHERE target='photo' AND target_key=?", (keep["path"], src["path"]))
 
 
-IN_SET = "It's part of an Apple photo library, a phone backup, a DVD or a saved page, which breaks when a piece is taken out. It was left alone."
+def set_problem(folder: str, done: str = "deleted") -> str | None:
+    """Why a file in this folder stays, whatever other copies there are: something else needs it to work."""
+    what = safety.breaks(folder)
+    return what and f"{what[0].upper()}{what[1:]} stops working when one of its files is taken out, so those stay. Copies in other folders can still be {done}."
+
+
+def last_copies(lib: Library, sets: list[tuple[list[int], int | None]]) -> dict:
+    """What a delete for good would cost: `last` is how many pictures would have no copy left on the drive, `apple` how many of the
+    files sit in an Apple photo library. A set with a photo to keep isn't counted: that one is compared before anything goes."""
+    c = lib.conn()
+    going = {int(i) for ids, keep in sets for i in ids if i != keep}
+    alone = {int(i) for ids, keep in sets for i in ids if i != keep and (not keep or keep in going)}
+    rows = c.execute("SELECT id, folder, status, size, quick_hash, content_key FROM photos WHERE status!='missing'"
+                     " AND id IN (SELECT value FROM json_each(?))", (json.dumps(sorted(going)),)).fetchall()
+    apple = sum(r["status"] != "archived" and safety.in_photo_library(r["folder"] or "") for r in rows)
+    jpeg = lambda r: r["content_key"] if (r["content_key"] or "").startswith("j") else None  # noqa: E731
+    exact = lambda r: (r["quick_hash"], r["size"]) if r["quick_hash"] else None  # noqa: E731
+    ask = [r for r in rows if r["id"] in alone]
+    have = set()
+    if ask:
+        for col, vals in (("quick_hash", {r["quick_hash"] for r in ask if r["quick_hash"]}), ("content_key", {jpeg(r) for r in ask} - {None})):
+            for r in c.execute(f"SELECT id, path, size, quick_hash, content_key FROM photos WHERE status!='missing' AND {col} IN"
+                               " (SELECT value FROM json_each(?))", (json.dumps(sorted(vals)),)):
+                if r["id"] not in going and os.path.isfile(lib.abs_path(r["path"])):  # it may be gone since the last scan
+                    have |= {exact(r), jpeg(r)}
+    have.discard(None)
+    last = {jpeg(r) or exact(r) or r["id"] for r in ask if not {exact(r), jpeg(r)} & have}
+    return {"last": len(last), "apple": apple}
 
 
 def _same_file(a: str, b: str) -> bool:
@@ -944,9 +973,7 @@ def delete_files(lib: Library, ids: list[int], keep_id: int | None = None, job: 
                 job.progress(job.done + 1)
             continue
         why = (keeper_problem(lib, keep_id, r["path"], c) or delete_problem(lib, keep_id, r, c)) if keep_id else None  # each time: it may go missing half way
-        if safety.in_set(r["folder"] or ""):
-            why = IN_SET
-        why = scope_problem(is_outside, r, keep_id, c) or why
+        why = scope_problem(is_outside, r, keep_id, c) or (r["status"] != "archived" and set_problem(r["folder"] or "")) or why
         if why:
             errors.append({"path": r["path"], "error": why})
             if job is not None:

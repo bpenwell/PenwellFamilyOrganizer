@@ -32,6 +32,7 @@
   "/api/reorganize/preview",
   "/api/same-folders/compare",
   "/api/second-copy/look",
+  "/api/delete/look",
   "/api/merge/look",
   "/api/merge/done",
   "/api/scan",

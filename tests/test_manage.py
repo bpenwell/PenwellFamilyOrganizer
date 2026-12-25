@@ -124,7 +124,7 @@ def test_delete_runs_as_a_job_with_progress(base, env):  # noqa: F811
     sets = [{"ids": [copy], "keep_id": keep}, {"ids": [ids["Pictures/Focus/soft.jpg"]], "keep_id": None}]
     # nothing happens without the confirmation
     assert call(base, "/api/delete", {"sets": sets})[0] == 400
-    st, body, _ = call(base, "/api/delete", {"sets": sets, "confirm": True})
+    st, body, _ = call(base, "/api/delete", {"sets": sets, "confirm": True, "last_ok": True})
     assert st == 200, body
     assert json.loads(body)["total"] == 2
     done = _wait_delete(base)

@@ -83,7 +83,7 @@ def archive_files(lib: Library, ids: list[int], keep_id: int | None = None, job=
     """Move these photos into the Archive. With keep_id, their tags, stories and best date are copied to
     that photo first (like a delete), so the photo kept has everything."""
     from . import labels, lineage
-    from .dupes import IN_SET, _merge_into, keeper_problem, scope_problem
+    from .dupes import _merge_into, keeper_problem, scope_problem, set_problem
 
     is_outside = is_outside or labels.outside(lib)
     base = archive_rel(lib)
@@ -108,9 +108,7 @@ def archive_files(lib: Library, ids: list[int], keep_id: int | None = None, job=
                 job.progress(job.done + 1)
             continue
         why = keeper_problem(lib, keep_id, r["path"], c) if keep_id else None  # never set aside the only copy left
-        if safety.in_set(r["folder"] or ""):
-            why = IN_SET
-        why = scope_problem(is_outside, r, keep_id, c) or why
+        why = scope_problem(is_outside, r, keep_id, c) or set_problem(r["folder"] or "", "archived") or why
         if why:
             errors.append({"path": r["path"], "error": why})
             if job is not None:
