@@ -51,7 +51,7 @@ def _photo(lib, name):
 
 
 def _years(url):
-    return {y["y"]: y["n"] for y in _get(url, "/api/facets?novideo=1")["years"]}
+    return {y["y"]: y["n"] for y in _get(url, "/api/facets?novideo=1&nodocs=1")["years"]}
 
 
 def test_wifi_photos_are_sorted_and_in_their_years(base, tmp_path):  # noqa: F811
