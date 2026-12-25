@@ -4,6 +4,13 @@ from .test_ui_organize import page  # noqa: F401
 from .manage_boxes import open_tool
 
 
+def watch_for_scan(page):
+    """Notes that the scan screen came up. On these few photos it can be gone again before a wait would see it."""
+    page.evaluate("""() => new MutationObserver(() => {
+      if ([...document.querySelectorAll('h1')].some((e) => e.textContent.startsWith('Looking through'))) window.sawScan = true;
+    }).observe(document.body, { childList: true, subtree: true })""")
+
+
 def test_a_folder_leaves_the_album_and_comes_back(page):  # noqa: F811
     open_tool(page, "labels")
     row = page.locator("li[data-path=Pictures]")
@@ -22,8 +29,9 @@ def test_a_folder_leaves_the_album_and_comes_back(page):  # noqa: F811
     # the scan box shows it as private, and it can't be ticked there
     r = page.evaluate("api('/api/folders?volume_id=' + encodeURIComponent(S.drive.volume_id) + '&path=Pictures')")
     assert next(f for f in r["folders"] if f["name"] == "Maine")["label"] == "private"
+    watch_for_scan(page)
     inside.locator(".lab-family").click()
-    page.wait_for_selector("text=Looking through")
+    page.wait_for_function("window.sawScan")
     assert not page.errors
 
 
@@ -43,6 +51,7 @@ def test_going_through_the_folders_one_at_a_time(page):  # noqa: F811
         page.wait_for_selector(f"text=folder {i + 1} of {n}")
         page.click(".lab-a-family" if i == 0 else ".lab-a-private")
     page.wait_for_selector(f"text=1 family, 0 work, {n - 1} private.")
+    watch_for_scan(page)
     page.click("text=Add them to the album")
-    page.wait_for_selector("text=Looking through")
+    page.wait_for_function("window.sawScan")
     assert not page.errors
