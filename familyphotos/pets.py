@@ -5,7 +5,7 @@ downloaded once when somebody first asks for it:
 
 1. **Find.** A very quick look (NanoDet, about 10 ms) at each photo's 512 px preview throws out the photos without a pet. The rest get a
    careful look (YOLOX), which says where the dog or cat is. Only photos with a pet are opened whole.
-2. **Describe.** The pet, cut out of the photo, becomes a list of numbers (`Engine.describe`); the same animal gives similar numbers.
+2. **Describe.** The pet, cut out of the photo, becomes a list of 512 numbers (`Engine.describe`); the same animal gives similar numbers.
 3. **Group and name.** As with faces: look-alikes form groups, the family names a group, and the other pets are compared
    with the named ones. Close matches get the name (``Pets/<name>``, ``photo_tags.source = 'pet'``), near misses become guesses to check.
 
@@ -30,14 +30,14 @@ from .catalog import Library, now
 
 np, cv2 = faces.np, faces.cv2
 
-# --------------------------------------------------------------------------- tuning (tools/pets_accuracy.py measures these)
+# --------------------------------------------------------------------------- tuning (measured: docs/pets.md)
 GATE_SCORE = 0.20           # the quick look: under this there is no pet, and the careful look is skipped
 MIN_SCORE = 0.50            # the careful look
 MIN_SIDE = 0.06             # a pet smaller than this share of the photo's longest side can't be told from another
-GROUP_SIM = 0.70            # two pets this alike go in the same group (cosine similarity)
-AUTO_SIM = 0.72             # named by the app when this alike a pet's named pictures...
+GROUP_SIM = 0.50            # two pets this alike go in the same group (cosine similarity)
+AUTO_SIM = 0.50             # named by the app when this alike a pet's named pictures...
 AUTO_MARGIN = 0.06          # ...and clearly more alike it than any other pet
-SUGGEST_SIM = 0.58          # shown as a guess
+SUGGEST_SIM = 0.35          # shown as a guess
 MAX_REFS = 200              # named pictures compared per pet
 SAMPLE = 12
 PAGE = 200
@@ -49,9 +49,11 @@ MODELS = {
              _ZOO + "object_detection_nanodet/object_detection_nanodet_2022nov.onnx"),
     "finder": ("object_detection_yolox_2022nov.onnx", "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063",
                _ZOO + "object_detection_yolox/object_detection_yolox_2022nov.onnx"),
+    "teller": ("pet_recognition_small.onnx", "6a5e2373ab348bed588cef4072f3914ca9c8bacde3e8d0651019e8dad86b24ba",
+               "https://huggingface.co/open-noodle/pet-recognition-small/resolve/9dd4c915be29a81b116b3e30eb996c59d0e7ede0/recognition/model.onnx"),
 }
 
-DOWNLOAD_MB = 130
+DOWNLOAD_MB = 129
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS pets (
@@ -161,6 +163,7 @@ class Engine:
             raise RuntimeError("The pet finder isn't downloaded yet.")
         self.gate_net = cv2.dnn.readNet(got["gate"])
         self.find_net = cv2.dnn.readNet(got["finder"])
+        self.tell_net = cv2.dnn.readNet(got["teller"])
         self.gate_out = self.gate_net.getUnconnectedOutLayersNames()
         grid, stride = [], []
         for s in (8, 16, 32):
@@ -203,7 +206,11 @@ class Engine:
 
     def describe(self, crops: list["np.ndarray"]) -> "np.ndarray":
         """One row of numbers for each cut-out pet, unit length."""
-        raise NotImplementedError
+        x = np.stack([cv2.resize(c, (224, 224), interpolation=cv2.INTER_AREA if min(c.shape[:2]) > 224 else cv2.INTER_CUBIC) for c in crops])
+        x = (x.astype(np.float32) / 255 - np.float32((0.485, 0.456, 0.406))) / np.float32((0.229, 0.224, 0.225))
+        self.tell_net.setInput(x.transpose(0, 3, 1, 2))
+        v = self.tell_net.forward().astype(np.float32)
+        return v / np.linalg.norm(v, axis=1, keepdims=True)
 
     def analyze(self, small: Image.Image, whole, hint: str = "") -> list[Pet]:
         """The pets in a photo. `whole()` opens it at a good size, asked for only when there is a pet to cut out."""
