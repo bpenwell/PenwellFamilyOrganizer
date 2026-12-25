@@ -36,8 +36,8 @@ window.licenceCardStatus = () => {
 };
 
 // what anyone can do, and what a key adds: the same two sentences wherever it comes up
-const CAN_LOOK = 'Without a key you can look through your photos, search them, play home videos, name three people and copy the whole drive for family.';
-const NEEDS_KEY = 'You need a key to add or change anything else, such as bringing in photos from your phone, naming more people, writing stories, fixing dates and clearing duplicates.';
+const CAN_LOOK = 'Without a key you can look, search, play home videos, name three people and copy the whole drive for family.';
+const NEEDS_KEY = 'You need a key to add or change things, such as bringing in photos from your phone, naming more people and writing stories.';
 
 // The box to paste a key in, with room under it to say what's wrong with it.
 function keyField() {
@@ -61,7 +61,7 @@ async function saveKey(field, after) {
 }
 function thankForKey(st) {
   toast(st.level !== 'licensed' ? 'Key saved.'
-      : st.key_on_drive ? 'Thank you! Your key is saved on this drive, so it\'s there when you plug the drive into your other computer.'
+      : st.key_on_drive ? 'Thank you! Your key is saved on this drive, for your other computer too.'
         : st.drive_open ? 'Thank you! Your key is saved on this computer. It couldn\'t be saved on the drive.'
           : 'Thank you! Your key is saved on this computer.');
 }
@@ -73,7 +73,7 @@ function unlockWays(st, after) {
   const paste = () => {
     const field = keyField();
     return [field, h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => saveKey(field, after) }, 'Save key'), lostLink(st)),
-      h('p', { class: 'muted small' }, 'Copy it from your keys page on our website. You only do this once: it\'s kept on this drive.')];
+      h('p', { class: 'muted small' }, 'It\'s on your keys page on our website. You only paste it once.')];
   };
   const form = (msg) => {
     clearTimeout(timer);
@@ -81,7 +81,7 @@ function unlockWays(st, after) {
     const buyerLabel = h('label', { class: 'small' }), how = h('span', { class: 'muted small' });
     const mine = h('input', { type: 'email', class: 'uw-mine', autocomplete: 'off', placeholder: 'you@example.com', 'aria-label': 'Your own email' });
     const mineBox = h('div', { hidden: true }, h('label', { class: 'small' }, 'Your own email'), mine,
-      h('p', { class: 'muted small' }, 'They can give you one of the keys on their Family plan.'));
+      h('p', { class: 'muted small' }, 'This works if they have the Family plan, which has keys to give.'));
     const relative = h('input', { type: 'checkbox', class: 'uw-relative', onchange: () => { words(); if (relative.checked) mine.focus(); } });
     // someone who was sent a key uses their own email, like a buyer; only a relative without one needs the buyer's
     const words = () => {
@@ -90,7 +90,7 @@ function unlockWays(st, after) {
       put(buyerLabel, r ? 'Their email (the person who bought it)' : 'Your email (the one your key was sent to)');
       buyer.setAttribute('aria-label', buyerLabel.textContent);
       put(go, r ? 'Email them' : 'Email me a link');
-      put(how, r ? 'We\'ll email them to say yes.' : 'We\'ll email you a link. Click it to unlock.');
+      put(how, r ? 'They get an email and press Approve.' : 'Open the link in the email, then press Approve.');
     };
     const says = h('p', { class: 'licence-says bad small', role: 'alert', hidden: !msg }, msg || '');
     const go = h('button', { class: 'primary', type: 'submit' });
@@ -115,8 +115,8 @@ function unlockWays(st, after) {
         h('li', {}, theirs ? 'We just wrote to ' : 'Open the inbox of ', h('b', {}, a.email), '.'),
         h('li', {}, theirs ? 'They open the email called ' : 'Open the new email called ', h('b', {}, 'Unlock Hand-Down Drive?')),
         h('li', {}, theirs ? 'They click the link in it, then ' : 'Click the link in it, then ', h('b', {}, 'Approve'), '.')),
-      h('p', {}, 'Leave this open. It unlocks by itself.'),
-      h('p', { class: 'muted small' }, 'Nothing there after a few minutes? Look in spam. If it isn\'t there either, no key belongs to that email, so try another one.'),
+      h('p', {}, 'Leave this open, and the app unlocks by itself.'),
+      h('p', { class: 'muted small' }, 'No email after a few minutes? Look in spam. Not there either? Then no key belongs to that email, so try another one.'),
       h('button', { onclick: async () => { await apiRaw('/api/licence/ask/cancel', {}).catch(() => {}); form(); } }, 'Use a different email')));
     const look = async () => {
       if (!box.isConnected) return;  // the dialog closed: opening one again carries on
@@ -155,7 +155,7 @@ function showKey(...more) {
     try { await navigator.clipboard.writeText(key); put(says, 'Copied'); } catch (e) {  // the clipboard is refused: ready for Ctrl+C
       open(key);
       getSelection().selectAllChildren(text);
-      put(says, 'Press Ctrl and C to copy it.');
+      put(says, 'Press Ctrl+C to copy it.');
     }
   } }, 'Copy my key');
   return h('div', {}, h('div', { class: 'row' }, show, copy, more, says), text);
@@ -178,7 +178,7 @@ window.viewerNote = () => {
 window.licencePanel = async (box) => {
   put(box, h('p', { class: 'muted' }, 'Loading…'));
   const st = await licenceStatus();
-  if (!st) { put(box, h('p', {}, 'Couldn\'t read the key settings.')); return; }
+  if (!st) { put(box, h('p', {}, 'Couldn\'t check your key. Open this page again in a moment.')); return; }
   const redraw = () => window.licencePanel(box);
   if (st.level === 'viewer' && st.keys_on_sale) { unlockPage(box, st); return; }
   const k = st.key;
@@ -193,14 +193,13 @@ window.licencePanel = async (box) => {
     h('p', { class: 'licence-level licence-' + st.level }, h('b', {}, ok ? '✓ Everything is unlocked' : st.why)),
     k ? h('div', { class: 'licence-key' },
       h('div', {}, `${keyPlan(k)} for ${k.email}${k.role === 'family' && k.by ? `, from ${k.by}` : ''}, since ${fmtDate(k.issued)}`),
-      h('div', { class: 'small muted' }, `Use it on ${plural(k.pcs || 2, 'computer')} of yours, with any drives and any photos.`),
+      h('div', { class: 'small muted' }, `Works on ${plural(k.pcs || 2, 'computer')} of yours, with any drives and any photos.`),
       h('div', { class: 'small' }, saved),
       showKey(remove)) : null,
     ok ? null : h('p', { class: 'muted small' }, st.unlocked ? 'Bought a key? Enter it here so it\'s ready when a later version asks for it.' : NEEDS_KEY),
     st.key_problem ? h('p', { class: 'warn small' }, st.key_problem) : null,
     ok ? h('div', { class: 'licence-more' },
       h('h3', {}, 'Another drive or computer'),
-      st.key_on_computer ? h('p', { class: 'small' }, 'Any drive you open on this computer is unlocked already, whatever photos are on it.') : null,
       st.keys_page ? h('p', { class: 'small' }, st.key_on_computer ? 'On another computer, type ' : 'For a different drive, or on another computer, type ', h('b', {}, k.email), ' when the app asks for a key, then click the link we email you.') : null,
       h('p', { class: 'small' }, 'Copies you hand down carry the photos, not your key.'))
       : [h('label', { class: 'small' }, st.has_key ? 'Replace the key' : 'Enter your key'), enter, k ? null : remove],
@@ -223,7 +222,7 @@ window.licencePanel = async (box) => {
 function removeKey(after) {
   const st0 = LIC.status || {};
   modal('Remove the key?', h('p', {}, (st0.key_on_drive ? 'It comes off this drive and this computer. ' : 'It comes off this computer. ')
-    + (st0.keys_on_sale ? 'You can\'t add or change things until you enter a key again. ' : '') + 'Everything you\'ve named, tagged and fixed stays. Your key still works: type your email here, or copy it from your keys page, to put it back.'),
+    + (st0.keys_on_sale ? 'You can\'t add or change things until you enter a key again. ' : '') + 'Everything you\'ve named, tagged and fixed stays. Your key still works, and you can enter it again any time.'),
     (close) => [h('button', { onclick: close }, 'Keep it'),
       h('button', { class: 'primary', onclick: async () => {
         const st = await guard(() => apiRaw('/api/licence/remove', {}));
@@ -238,7 +237,7 @@ async function keepOnDrive() {
   const st = await guard(() => apiRaw('/api/licence/drive', {}));
   if (!st) return false;
   setLicence(st);
-  toast('Your key is saved on this drive. It\'s there when you plug the drive into your other computer.');
+  toast('Your key is saved on this drive too.');
   return true;
 }
 
@@ -264,7 +263,7 @@ window.askForKey = async () => {
     PREF.set(off, true); close(); toast('OK. You can enter a key any time: Manage, then Settings and help, then Product key.');
   } }, 'Don\'t ask again');
   if (st.ask === 'drive') {
-    modal('Keep your key on this drive?', h('p', {}, 'Your product key is saved on this computer only. Keep it on the drive too, and it\'s there when you plug the drive into your other computer.'),
+    modal('Keep your key on this drive?', h('p', {}, 'Your key is only on this computer. Keep it on the drive too, and your other computer has it as well.'),
       (close) => [never(close), h('button', { onclick: close }, 'Not now'),
         h('button', { class: 'primary', onclick: async () => { if (await keepOnDrive()) close(); } }, 'Keep it on the drive')], 'licence-ask');
     return;
@@ -286,14 +285,14 @@ function redrawLocked() {
 }
 
 // A key is needed and this drive has none: enter it, or go on with the free version, which says what it does and doesn't do.
-const FREE_CAN = ['Look through, search and play everything', 'Find faces and name three people', 'Copy the whole drive for family'];
+const FREE_CAN = ['Look through, search and play everything', 'Look for faces and name three people', 'Copy the whole drive for family'];
 const KEY_ADDS = ['Bring in photos from your phone', 'Name everyone', 'Add stories, tags and dates, by hand or with AI', 'Clear out duplicates and blurry photos'];
 function chooseVersion(st) {
   const list = (cls, items) => h('ul', { class: cls }, items.map((t) => h('li', {}, t)));
   let shut = () => {};
   const body = h('div', {},
     st.key_problem ? h('p', { class: 'warn' }, st.key_problem) : null,
-    h('p', {}, 'Every photo, name and story already on this drive is here to look at, with or without a key.'),
+    h('p', {}, 'Everything already on this drive stays, with or without a key.'),
     h('div', { class: 'version-choice' },
       h('section', { class: 'with-key' }, h('h3', {}, 'With your key'), list('adds', KEY_ADDS),
         unlockWays(st, () => { shut(); redrawLocked(); }), st.buy_url ? h('p', { class: 'small' }, 'No key yet? ', buyLink(st)) : null),
@@ -309,11 +308,11 @@ const FEATURE_OF = [
   [/^\/api\/(faces|people)/, 'Name everyone in your photos'],
   [/^\/api\/stories/, 'Write down the stories'],
   [/^\/api\/(ai|claude|review)/, 'Let AI help with tags'],
-  [/^\/api\/(delete|duplicates|archive|blurry)/, 'Clear out the extras'],
+  [/^\/api\/(delete|duplicates|archive|blurry)/, 'Archive and delete photos'],
   [/^\/api\/transcribe/, 'Search what people say in videos'],
   [/^\/api\/vault/, 'Hide private photos'],
   [/^\/api\/reorganize/, 'Sort photos into folders'],
-  [/^\/api\/(crop|rotate|sharpen)/, 'Fix up your photos'],
+  [/^\/api\/(crop|rotate|sharpen)/, 'Crop, turn and sharpen photos'],
 ];
 // [what, without a key, with one]
 const COMPARE = [
@@ -342,7 +341,7 @@ function unlockPage(box, st) {
   const cell = (v) => h('td', {}, v || h('span', { class: 'muted', 'aria-label': 'No' }, '–'));
   put(box, h('div', { class: 'unlock-page' },
     h('h2', {}, 'Unlock everything'),
-    h('p', { class: 'unlock-lead' }, 'Bring your phone photos home, put a name to every face and write down the stories while someone still remembers them. You pay once. There\'s no monthly bill.'),
+    h('p', { class: 'unlock-lead' }, 'Bring in your phone photos, name everyone and write down the stories while someone still remembers them. You pay once, with no monthly bill.'),
     st.key_problem ? h('p', { class: 'warn' }, st.key_problem) : null,
     waiting,
     h('div', { class: 'unlock-cols' },
@@ -353,7 +352,7 @@ function unlockPage(box, st) {
         h('p', { class: 'muted small' }, 'Everything already on this drive stays, with or without a key.')),
       h('div', { class: 'unlock-side' },
         h('section', { class: 'panel' }, h('h3', {}, 'Get a key'), plans, buy,
-          h('p', { class: 'muted small' }, 'Your key is kept on this drive, so it\'s there on your other computer too. Relatives open their own copies free.')),
+          h('p', { class: 'muted small' }, 'Your key is kept on this drive, so your other computer has it too.')),
         h('section', { class: 'panel licence-viewer' }, h('h3', {}, 'Already bought?'), unlockWays(st, () => window.licencePanel(box)),
           st.has_key ? h('button', { onclick: () => removeKey(() => window.licencePanel(box)) }, 'Remove key') : null)))));
   apiRaw('/api/manage').then((m) => {
@@ -382,8 +381,8 @@ async function needKey(why, path) {
   let shut = () => {};
   shut = modal(what ? `${what[1]} with a key` : 'This needs a product key', h('div', {},
     st.key_problem ? h('p', { class: 'warn' }, st.key_problem) : null,
-    /^You've named/.test(why || '') ? h('p', {}, why) : h('p', {}, `${NEEDS_KEY} ${CAN_LOOK}`),
-    h('p', { class: 'muted small' }, 'Nothing has changed or been lost. If you typed something, it\'s still there when you close this.'),
+    /^You've named/.test(why || '') ? h('p', {}, why) : h('p', {}, NEEDS_KEY),
+    h('p', { class: 'muted small' }, 'Nothing was lost. What you typed is still there when you close this.'),
     h('p', { class: 'row' }, h('button', { class: 'see-all', onclick: () => { shut(); openUnlock(); } }, 'See everything a key adds'), buyLink(st)),
     h('h3', { class: 'licence-have' }, 'Already have a key?'),
     unlockWays(st, () => {

@@ -12,11 +12,11 @@ function savePets(v, say, path, body, done) {
   return saveInTurn(say, async () => {
     const r = await api(path, body, SAVE_WAIT);
     S.tagsCache = null;
-    toast(done(r) + (r.new_auto ? ` The app then found ${petWord(r.new_auto)} more.` : ''));
+    toast(done(r) + (r.new_auto ? ` The app then found ${plural(r.new_auto, 'more picture')}.` : ''));
     return r;
   }, { key: 'pets', run: () => petsOpen(v) && refreshPets(v) });
 }
-const petNamed = (r) => `Named ${petWord(r.named)} ${r.name}. ${r.name} is now in ${plural(r.photos, 'photo')}.`;
+const petNamed = (r) => `Named ${petWord(r.named)} ${r.name}, now in ${plural(r.photos, 'photo')}.`;
 
 function petTile(p, on, cls, list, tip) {
   const el = h('button', { class: 'face pet' + (on.has(p.id) ? ` ${cls}` : ''), 'aria-pressed': String(on.has(p.id)), title: `${faceDate(p)}\n${p.path}\n${tip} Double-click to open the photo.` },
@@ -45,7 +45,7 @@ function petStatus(v, r) {
     const pct = job.total ? Math.round((job.done / job.total) * 100) : 0;
     put(box,
       h('div', {}, job.state === 'finding' ? `Looking for pets: ${job.done.toLocaleString()} of ${plural(job.total, 'photo')}, ${petWord(job.found)} so far${job.paused ? ' · paused' : job.waiting ? ' · waiting for another task' : job.eta_seconds != null ? ' · ' + fmtEta(job.eta_seconds) : ''}`
-        : job.state === 'downloading' ? job.message || 'Getting the pet finder ready…' : job.state === 'grouping' ? 'Putting pets that look alike together…' : 'Starting…'),
+        : job.state === 'downloading' ? job.message || 'Downloading the pet finder…' : job.state === 'grouping' ? 'Putting pets that look alike together…' : 'Starting…'),
       job.state === 'finding' ? h('div', { class: 'bar', style: { margin: '6px 0' } }, h('i', { style: { width: pct + '%' } })) : null,
       h('div', { class: 'row' },
         h('button', { onclick: async () => { await guard(() => api(`/api/jobs/pets/${job.paused ? 'resume' : 'pause'}`, {})); refreshPets(v); } }, job.paused ? 'Resume' : 'Pause'),
@@ -63,13 +63,13 @@ function petStatus(v, r) {
   }
   return put(box,
     !sm.photos_checked ? h('div', {}, 'The app can look for the dogs and cats in your photos, so you can put a name to each one. ',
-      infoTip('This happens on this computer. Your photos are never uploaded or changed. It runs behind everything else, so you can keep using the app. After the first time, new photos are checked by themselves.'))
-      : h('div', {}, sm.pets ? `${petWord(sm.pets)} of dogs and cats in ${plural(sm.photos_checked, 'photo')}: ${sm.named.toLocaleString()} named by you, ${sm.auto.toLocaleString()} recognized by the app.` : `No dogs or cats found in ${plural(sm.photos_checked, 'photo')}.`),
+      infoTip('This happens on this computer. Your photos are never uploaded or changed. After the first time, new photos are checked by themselves.'))
+      : h('div', {}, sm.pets ? `${petWord(sm.pets)} of dogs and cats: ${sm.named.toLocaleString()} named by you, ${sm.auto.toLocaleString()} recognized by the app` : `No dogs or cats found in ${plural(sm.photos_checked, 'photo')}.`),
     !r.support.models_ready && sm.photos_to_check ? h('div', { class: 'small muted' }, `The first time, it downloads a free pet finder (${r.support.download_mb} MB).`) : null,
     job && job.message ? h('div', { class: 'small ' + (job.state === 'error' ? 'bad' : 'muted') }, job.message, job.state === 'error' ? [' ', copyDetailsButton(job.error_id || null)] : null) : null,
     sm.photos_to_check ? h('div', { class: 'row', style: { marginTop: '8px' } }, start({}, sm.photos_checked ? `Check ${plural(sm.photos_to_check, 'more photo')}` : 'Look for pets', 'primary')) : null,
     sm.photos_checked && !sm.photos_to_check ? h('details', { class: 'small', style: { marginTop: '8px' } }, h('summary', {}, 'Start over'),
-      h('p', { class: 'muted' }, 'Looks at every photo again. The names you gave are kept.'), start({ redo_all: true }, 'Look again in every photo', '')) : null);
+      h('p', { class: 'muted' }, 'The names you gave are kept.'), start({ redo_all: true }, 'Look again in every photo', '')) : null);
 }
 
 function petGroupCard(g, v) {
@@ -89,7 +89,7 @@ function petGroupCard(g, v) {
       if (before) await before(every);
       const out = await api(path, { ...body, pet_ids: every.filter((i) => !left.has(i)) }, SAVE_WAIT);
       PETS_UI.left.delete(key); PETS_UI.drafts.delete(key); S.tagsCache = null;
-      toast(done(out) + (out.new_auto ? ` The app then found ${petWord(out.new_auto)} more.` : ''));
+      toast(done(out) + (out.new_auto ? ` The app then found ${plural(out.new_auto, 'more picture')}.` : ''));
       return out;
     }, { key: 'pets', run: () => petsOpen(v) && refreshPets(v) });
     if (!r) card.classList.remove('saving');
@@ -181,7 +181,7 @@ function petRow(p, v) {
     h('td', { class: 'avatar' }, h('img', { src: `/pet/${p.pet_id}`, alt: '' })),
     h('td', {}, name),
     h('td', {}, h('button', { class: 'link', onclick: () => { resetFilterOnly(); S.q = p.name; S.view = 'photos'; S.sub = null; window.scrollTo(0, 0); showLibrary(); } }, plural(p.photos, 'photo'))),
-    h('td', {}, h('button', { class: p.suggested ? '' : 'link', onclick: () => petSorter(v, `${p.name}'s pictures`, `Guesses come first, then the ones the app is least sure of. Pick the right ones and press "Yes, ${p.name}", or pick the wrong ones and press "Not ${p.name}".`, `name=${encodeURIComponent(p.name)}`, p.name) },
+    h('td', {}, h('button', { class: p.suggested ? '' : 'link', onclick: () => petSorter(v, `${p.name}'s pictures`, `The ones the app is least sure of come first. Pick the right ones and press "Yes, ${p.name}", or the wrong ones and press "Not ${p.name}".`, `name=${encodeURIComponent(p.name)}`, p.name) },
       p.suggested ? `Check ${plural(p.suggested, 'guess', 'guesses')}` : petWord(p.pictures))),
     h('td', { class: 'row-actions' }, org ? h('button', { class: 'link bad', onclick: () => {
       if (confirm(`Take the name ${p.name} off ${plural(p.photos, 'photo')}? The photos stay, and you can name the pictures again.`)) savePets(v, `Deleting the name ${p.name}`, '/api/pets/delete', { name: p.name }, () => `The name ${p.name} is gone. The photos stay.`);
@@ -207,9 +207,9 @@ async function renderPets(v) {
     petStatus(v, r),
     r.pets.length ? [h('h2', {}, 'Your pets'), h('div', { class: 'panel people-list' }, h('table', { class: 'list' },
       h('tr', {}, ['', 'Name', 'Photos', 'Pictures', ''].map((x) => h('th', {}, x))), r.pets.map((p) => petRow(p, v))))] : null,
-    r.total ? [h('h2', {}, `Name these pets (${plural(r.total, 'group')}, biggest first) `,
-      infoTip('Each group is pictures that look alike. Pets of the same breed and color are hard to tell apart, so check each group before you name it. One pet can have several groups. Give them all the same name.')),
-    h('p', { class: 'muted small' }, 'See a different pet in a group? Click it first, then type the name for the rest.'), box, more] : null,
+    r.total ? [h('h2', {}, `Name these pets (${plural(r.total, 'group')}) `,
+      infoTip('Pets of the same breed and color are hard to tell apart, so check each group before you name it. One pet can have several groups. Give them all the same name.')),
+    h('p', { class: 'muted small' }, 'Click a picture of a different pet to leave it out, then name the rest.'), box, more] : null,
     r.summary.loose ? h('div', { class: 'panel row', style: { marginTop: '12px' } }, h('span', {}, `${petWord(r.summary.loose)} without a group`),
       h('button', { onclick: () => petSorter(v, 'Pictures without a group', 'These look like no other pet the app found. Pick some and type a name.', '') }, 'Go through them…')) : null));
 }

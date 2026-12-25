@@ -72,12 +72,12 @@ function vaultShowRecovery(code, first) {
     const go = h('button', { class: 'primary', disabled: true }, first ? 'Continue' : 'Done');
     ok.addEventListener('change', () => { go.disabled = !ok.checked; });
     const close = modal('Write down your recovery code', h('div', { class: 'vault-form' },
-      h('p', {}, 'If you forget the passcode, this code is the only other way in. It is shown only this once.'),
+      h('p', {}, 'This code opens your hidden photos if you forget the passcode. You only see it once.'),
       h('div', { class: 'recovery-code', tabindex: 0 }, code),
       h('div', { class: 'row' }, h('button', { onclick: async (e) => {
         try { await navigator.clipboard.writeText(code); e.currentTarget.textContent = 'Copied'; } catch (x) { toast('Select the code and press Ctrl+C.'); }
       } }, 'Copy')),
-      h('p', { class: 'small warn' }, 'Keep it somewhere that isn\'t on this drive, such as a note in your wallet. Without the passcode or this code, nobody can open your hidden photos, not even us.'),
+      h('p', { class: 'small warn' }, 'Keep it away from this drive, such as on a note in your wallet. If you lose both, nobody can open your hidden photos, not even us.'),
       h('label', { class: 'check' }, ok, ' I\'ve written it down somewhere safe')),
     () => [go], 'sticky');
     go.addEventListener('click', close);
@@ -116,7 +116,7 @@ function vaultUnlockDialog() {
     const unlockBtn = h('button', { class: 'primary', onclick: (e) => submit(e.currentTarget) }, 'Unlock');
     for (const inp of [pass, code]) inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(unlockBtn); });
     const close = modal('Unlock hidden photos', h('div', { class: 'vault-form' }, field, err, h('p', {}, swap),
-      h('p', { class: 'small muted' }, `It locks again by itself after ${(VAULT.status && VAULT.status.auto_lock_minutes) || 15} minutes without use, and when Hand-Down Drive closes.`)),
+      h('p', { class: 'small muted' }, `They lock again after ${(VAULT.status && VAULT.status.auto_lock_minutes) || 15} minutes without use, and when you close the app.`)),
     (c) => [h('button', { onclick: c }, 'Cancel'), unlockBtn]);
     draw();
     onGone(err, () => { if (!done) resolve(false); });
@@ -155,11 +155,10 @@ window.hideFlow = async function hideFlow(ids, after) {
   const also = h('input', { type: 'checkbox', checked: true });
   const n = ids.length;
   modal(`Hide ${plural(n, 'photo')}?`, h('div', { class: 'vault-form' },
-    h('p', {}, n === 1 ? 'It\'s locked on this drive, and no longer shows anywhere else in the app.' : 'They\'re locked on this drive, and no longer show anywhere else in the app.'),
+    h('p', {}, `Only your passcode or recovery code opens ${n === 1 ? 'it' : 'them'}. You can put ${n === 1 ? 'it' : 'them'} back any time.`),
     h('ul', { class: 'small' },
-      h('li', {}, 'Only your passcode or recovery code opens hidden photos.'),
-      h('li', {}, 'Tags, faces and stories are locked away too. You can put everything back from Manage › Share and back up › Hidden photos.'),
-      h('li', { class: 'warn' }, 'Copies of the drive you already made still have it.')),
+      h('li', {}, 'Tags, faces and stories are hidden too.'),
+      h('li', { class: 'warn' }, `Copies of the drive you already made still have ${n === 1 ? 'it' : 'them'}.`)),
     copies ? h('label', { class: 'check' }, also, ` Also hide the ${plural(copies, 'other copy', 'other copies')} of ${n === 1 ? 'this picture' : 'these pictures'} on this drive (recommended)`) : null,
     copyLine(ids)),
   (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
@@ -209,7 +208,7 @@ window.viewVault = async function viewVault(v) {
   const again = () => { if (S.view === 'vault' && v.isConnected) keepScroll(() => window.viewVault(v)); };
   const about = h('details', { class: 'vault-about' }, h('summary', {}, 'How hiding keeps photos out of copies of the drive'),
     h('ul', { class: 'small' },
-      h('li', {}, 'A hidden photo is locked with strong encryption (AES-256) on this drive. The original, its preview, and its name, date, tags and stories are taken out of everything else.'),
+      h('li', {}, 'A hidden photo is locked on this drive with strong encryption (AES-256). Its preview, name, date, tags and stories are locked with it.'),
       h('li', {}, 'A copy made with Windows holds only the locked version. It can\'t be opened without the passcode or the recovery code.'),
       h('li', {}, 'Copies you made before you hid a photo still have it.'),
       h('li', {}, 'Someone looking through the drive\'s files can see that there are hidden photos, but not what they are.'),
@@ -219,7 +218,7 @@ window.viewVault = async function viewVault(v) {
   if (!st.set_up) {
     put(v, h('main', { class: 'content vault-view' }, head(),
       h('p', {}, 'Keep photos to yourself. They stay on this drive, locked with your passcode, and never go into a copy you hand down.'),
-      h('p', { class: 'muted' }, 'To hide a photo, open it and press Hide, or pick photos on the Photos tab and press Hide in the bar at the bottom.'),
+      h('p', { class: 'muted' }, 'To hide photos, open one or pick some on the Photos tab, then press Hide.'),
       h('button', { class: 'primary', onclick: async () => { if (await vaultSetupDialog()) again(); } }, 'Set a passcode'),
       about));
     return;
@@ -242,7 +241,7 @@ window.viewVault = async function viewVault(v) {
   const after = () => { picked.clear(); again(); };
   const putBack = (entries) => guard(() => api('/api/vault/unhide', { entries, confirm: true })).then((x) => { if (x) vaultProgress('unhide', entries.length, after); });
   const delForGood = (entries) => modal(`Delete ${plural(entries.length, 'hidden photo')} for good?`,
-    h('p', {}, 'They\'re removed from the drive. This can\'t be undone.'),
+    h('p', {}, 'This can\'t be undone.'),
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'danger', onclick: async (e) => {
       const x = await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/vault/delete', { entries, confirm: true })));
       if (x) { close(); vaultProgress('delete', entries.length, after); }
@@ -293,8 +292,8 @@ window.viewVault = async function viewVault(v) {
       } }, 'New recovery code'),
       h('button', { class: 'primary', onclick: async () => { await api('/api/vault/lock', {}); VAULT.picked.clear(); again(); } }, 'Lock now')]),
     h('p', { class: 'muted' }, r.total
-      ? `${plural(r.total, 'photo')} hidden on this drive. Only you can see them, and only while unlocked. It locks again after ${st.auto_lock_minutes} minutes without use.`
-      : 'Nothing hidden yet. Open a photo and press Hide, or pick photos on the Photos tab and press Hide in the bar at the bottom.'),
+      ? `${plural(r.total, 'photo')} hidden. This page locks again after ${st.auto_lock_minutes} minutes without use.`
+      : 'Nothing hidden yet. Open a photo or pick some on the Photos tab, then press Hide.'),
     r.damaged ? h('p', { class: 'small warn' }, `${plural(r.damaged, 'hidden file')} couldn't be read. Something may have changed the files on the drive.`) : null,
     r.total ? [bar, tiles] : null, about));
   sync();

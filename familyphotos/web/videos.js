@@ -80,7 +80,7 @@ async function loadVideos(reset) {
   const grid = $('#vgrid');
   if (!grid) return;
   if (!r) {
-    put(grid, h('div', { class: 'panel' }, h('p', { class: 'bad' }, `Couldn't load the videos: ${err ? err.message : 'no answer'}`),
+    put(grid, h('div', { class: 'panel' }, h('p', { class: 'bad' }, `Couldn't load the videos. ${err ? err.message : ''}`),
       h('button', { onclick: () => loadVideos(true) }, 'Try again')));
     return;
   }
@@ -115,9 +115,8 @@ function videoSide(r) {
   add(side, countsNote(VID.q, videoFilters(), 'videos', clearVideoSearch));
   const row = (label, n, on, onclick) => h('div', { class: 'facet' + (on ? ' on' : ''), onclick }, h('span', {}, label), h('span', { class: 'n' }, n.toLocaleString()));
   const section = (title, rows) => { if (rows.length) add(side, h('h3', {}, title), rows); };
-  const hrs = r.total_ms ? ` · ${fmtHours(r.total_ms / 1000)}` : '';
-  add(side, h('div', { class: 'small muted vsum' }, `${r.total.toLocaleString()} ${r.total === 1 ? 'video' : 'videos'}${hrs}`,
-    r.said ? h('br') : null, r.said ? `${r.said.toLocaleString()} with what was said` : null));
+  const sum = [r.total_ms ? `${fmtHours(r.total_ms / 1000)} in all` : '', r.said ? `${r.said.toLocaleString()} with searchable speech` : ''].filter(Boolean);
+  if (sum.length) add(side, h('div', { class: 'small muted vsum' }, sum.join(' · ')));
   const ord = h('select', { 'aria-label': 'Sort order' },
     [['desc', 'Newest first'], ['asc', 'Oldest first'], ['tape', 'By tape number']].map(([k, l]) => h('option', { value: k, selected: VID.order === k }, l)));
   ord.addEventListener('change', () => { VID.order = ord.value; renderView(); });

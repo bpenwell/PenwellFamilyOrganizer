@@ -3,7 +3,7 @@
    library, so work and private ones are in no album, search, AI tag or copy. The files are never touched. */
 
 const LABELS = [
-  ['family', 'Family', 'In the album'],
+  ['family', 'Family', 'In your library'],
   ['work', 'Work', 'Stays out, and can be added later'],
   ['private', 'Private', 'Stays out, and is never offered again or copied'],
 ];
@@ -14,7 +14,7 @@ window.labelsPanel = async function labelsPanel(box) {
   if (!first) return;
   const wait = h('input', { type: 'checkbox', checked: first.wait, onchange: async () => {
     const r = await guard(() => api('/api/folder-labels', { wait: wait.checked }));
-    if (r) toast(r.wait ? 'New folders wait until you say they\'re family.' : 'New folders join the album by themselves.'); else wait.checked = !wait.checked;
+    if (r) toast(r.wait ? 'New folders wait until you say they\'re family.' : 'New folders join your library by themselves.'); else wait.checked = !wait.checked;
     again();
   } });
   const tree = h('ul', { class: 'lab-tree' });
@@ -35,7 +35,7 @@ window.labelsPanel = async function labelsPanel(box) {
     await again();
     if (!r) return;
     if (r.scan) { showScan(S.drive, S.lib.name); return; }
-    toast(`${f.name} is ${LABEL_SAID[label]} now.${r.left ? ` ${plural(r.left, 'file')} left the album. Nothing on the drive moved.` : ''}`);
+    toast(`${f.name} is ${LABEL_SAID[label]} now.${r.left ? ` ${plural(r.left, 'file')} left your library. Nothing on the drive moved.` : ''}`);
     refreshLib();
   };
 
@@ -72,13 +72,12 @@ window.labelsPanel = async function labelsPanel(box) {
   };
 
   put(box,
-    h('p', { class: 'org-lead' }, 'Only family folders are in the album, in AI tags and in copies you hand down. The others stay on the drive as they are.'),
+    h('p', { class: 'org-lead' }, 'Only family folders are in your library, in AI tags and in copies you hand down. The others stay on the drive as they are.'),
     first.busy ? h('p', { class: 'small warn' }, first.busy) : null,
     h('div', { class: 'panel' },
       h('ul', { class: 'lab-key small' },
-        h('li', {}, h('b', {}, 'Family: '), 'in the album.'),
-        h('li', {}, h('b', {}, 'Work: '), 'stays out. You can add it, or folders inside it, whenever you like.'),
-        h('li', {}, h('b', {}, 'Private: '), 'stays out. The app never offers to add it, or to copy it. It\'s not a lock: anyone with this drive can still open the folder.')),
+        h('li', {}, h('b', {}, 'Work: '), 'you can add it later, or folders inside it.'),
+        h('li', {}, h('b', {}, 'Private: '), 'the app never offers to add or copy it. It\'s not a lock: anyone with this drive can still open the folder.')),
       first.folders.length ? put(tree, first.folders.map(row)) : h('p', { class: 'muted' }, 'There are no folders on this drive yet.'),
       h('label', { class: 'check-line lab-wait' }, wait, h('span', {}, 'New folders at the top of the drive wait until I say they\'re family'))));
 };
@@ -129,7 +128,7 @@ async function goThrough(parent, done) {
   const draw = async () => {
     const path = list[at], turn = ++shown;
     const head = h('div', { class: 'lab-check-head' },
-      h('span', { class: 'muted' }, path ? `${parent.name} · folder ${at + 1} of ${list.length}` : `${parent.name} · all gone through`),
+      h('span', { class: 'muted' }, path ? `${parent.name} · folder ${at + 1} of ${list.length}` : parent.name),
       h('button', { type: 'button', onclick: finish }, path ? 'Stop for now' : 'Done'));
     const bar = h('div', { class: 'bar progress' }, h('i', { style: { width: `${Math.round(100 * at / list.length)}%` } }));
     if (!path) {
@@ -137,8 +136,7 @@ async function goThrough(parent, done) {
       const left = list.length - answers.size;
       put(bg, h('div', { class: 'lab-check-in' }, head, bar, h('div', { class: 'lab-check-end' }, h('h2', {}, 'That was the last one'),
         h('p', {}, `${n('family')} family, ${n('work')} work, ${n('private')} private${left ? `, and ${left} without an answer` : ''}.`),
-        n('family') ? h('p', { class: 'muted' }, 'Next, the photos in the family folders join the album.') : null,
-        h('div', { class: 'row' }, h('button', { onclick: back }, 'Back'), h('button', { class: 'primary', onclick: finish }, n('family') ? 'Add them to the album' : 'Done')))));
+        h('div', { class: 'row' }, h('button', { onclick: back }, 'Back'), h('button', { class: 'primary', onclick: finish }, n('family') ? 'Add them to your library' : 'Done')))));
       bg.focus();
       return;
     }
@@ -170,7 +168,7 @@ function askHold(parent, n) {
   return new Promise((done) => {
     let said = null;
     modal(`Check the folders in “${parent.name}”`, h('div', {},
-      h('p', {}, `${plural(n, 'folder')} in here ${n === 1 ? 'is' : 'are'} in the album already. Should ${n === 1 ? 'it' : 'they'} leave until you've answered?`),
+      h('p', {}, `${plural(n, 'folder')} in here ${n === 1 ? 'is' : 'are'} in your library already. Should ${n === 1 ? 'it' : 'they'} leave until you've answered?`),
       h('p', { class: 'muted' }, 'Leaving them out is safer when there may be private papers among them. No file moves.')),
     (close) => [h('button', { onclick: () => { said = 'in'; close(); } }, 'Keep them in for now'),
       h('button', { class: 'primary', onclick: () => { said = 'out'; close(); } }, 'Leave them out until I answer')], '', () => done(said));
@@ -181,8 +179,8 @@ function labelSure(f, label) {
   return new Promise((done) => {
     let said = false;
     const finish = (v) => { if (!said) { said = true; done(v); } };
-    modal(`Take “${f.name}” out of the album?`, h('div', {},
-      h('p', {}, 'Its photos leave the album, search and AI tags, and won\'t go into copies.'),
+    modal(`Take “${f.name}” out of your library?`, h('div', {},
+      h('p', {}, 'Its photos leave your library, search and AI tags, and won\'t go into copies.'),
       h('p', { class: 'muted' }, 'The files stay where they are. Names, tags and stories you added are kept, and come back if you make it family again.')),
     (close) => [h('button', { onclick: () => { finish(false); close(); } }, 'Cancel'),
       h('button', { class: 'primary', onclick: () => { finish(true); close(); } }, label === 'private' ? 'Mark as private' : 'Mark as work')], '', () => finish(false));

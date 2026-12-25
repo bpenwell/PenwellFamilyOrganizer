@@ -1002,7 +1002,7 @@ GROUPING = "Almost done: putting faces that look alike together"
 
 class _FaceCtl(jobs.Job):
     def __init__(self, db_path: str, stop):
-        super().__init__("faces", "Finding faces", stop=stop, unit="photos")
+        super().__init__("faces", "Looking for faces", stop=stop, unit="photos")
         self.db_path = db_path
 
     def pause(self) -> None:
@@ -1101,13 +1101,12 @@ class FaceJob:
                 lib.meta_set(EDITS_KEY, 0)
                 self.result = {"new_auto": m["new_auto"], "new_suggested": m["new_suggested"], "dropped": m["dropped"],
                                "auto": m["auto"], "groups_before": groups_before, "groups": g}
-                self.message = rematch_message(m, groups_before, g)
+                self.message = rematch_message(m)
                 self.state = "done"  # last: a page that hears it asks no more, so the result has to be there
                 return
             if self.engine_factory is Engine and not all(find_model(k) for k in MODELS):
                 self.state = "downloading"
-                self.message = "Downloading the face finder (about 39 MB, once)…"
-                self.ctl.note = "Downloading the face finder (about 39 MB, once)"
+                self.message = self.ctl.note = "Downloading the face finder, only this once"
 
                 def prog(name, got, total):
                     self.current = f"{got // 1_000_000} of {max(total, 1) // 1_000_000} MB"
@@ -1181,13 +1180,12 @@ class FaceJob:
             self.current = ""
             self.state = "matching"
             self.ctl.note = MATCHING
-            m = match_all(lib)
+            match_all(lib)
             self.state = "grouping"
             self.ctl.note = GROUPING
-            g = cluster_all(lib, self._cancel)
+            cluster_all(lib, self._cancel)
             lib.meta_set(EDITS_KEY, 0)
-            self.message = (f"Checked {diag.n_of(self.done, 'photo')} and found {diag.n_of(self.faces, 'new face')}. "
-                            f"{diag.n_of(m['auto'], 'face')} look like people you've named, {diag.n_of(g, 'group')} to name.")
+            self.message = f"Checked {diag.n_of(self.done, 'photo')} and found {diag.n_of(self.faces, 'new face')}."
             self.state = "done"
         except Exception as e:
             self.error_id = diag.record("Face finding", e)
@@ -1236,23 +1234,16 @@ def _group_count(c) -> int:
                      f" AND cluster_id IS NOT NULL AND {LIVE}").fetchone()[0]
 
 
-def rematch_message(m: dict, groups_before: int, groups: int) -> str:
+def rematch_message(m: dict) -> str:
     """What a re-match changed, in plain words."""
     parts = []
     if m["new_auto"]:
-        tagged = m.get("from_tags", 0)
-        extra = f" ({tagged:,} from names already on the photos)" if tagged else ""
-        parts.append(f"{m['new_auto']:,} more faces recognized{extra}")
+        parts.append(f"{diag.n_of(m['new_auto'], 'more face')} recognized")
     if m["new_suggested"]:
-        parts.append(f"{m['new_suggested']:,} new guesses to check")
+        parts.append(f"{diag.n_of(m['new_suggested'], 'new guess', 'new guesses')} to check")
     if m["dropped"]:
-        parts.append(f"{m['dropped']:,} faces that no longer fit lost the name")
-    head = "Checked the other faces again: " + (", ".join(parts) + "." if parts else "no names changed.")
-    if groups != groups_before:
-        head += f" {groups:,} groups left to name, from {groups_before:,} before."
-    else:
-        head += f" {groups:,} groups to name."
-    return f"{head} {m['auto']:,} faces are recognized in all."
+        parts.append(f"{diag.n_of(m['dropped'], 'face')} lost a name that no longer fit")
+    return "Checked the other faces again: " + (", ".join(parts) + "." if parts else "no names changed.")
 
 
 def _same_spot(old, box):

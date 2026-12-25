@@ -29,13 +29,13 @@ function copyStop(q, d) {
   if (x.why === 'unchecked') {
     return { title: 'Check your other drive first?', only, line: `${other} looks like a second copy of this drive, but the app hasn't checked that everything is on it.`,
       check: `Check ${x.name} first`, go: `${d.go} without checking`,
-      ways: [`reads both drives and shows what is missing on ${x.name}. That can take hours. You can come back to this afterwards.`,
+      ways: [`reads both drives and shows what is missing on ${x.name}. That can take hours.`,
         `${d.now(files, here)}. Pick this if you know that ${x.name} has your photos.`] };
   }
-  if (x.why === 'is a copy') return { title: 'This drive is a second copy', only, line: `It's the second copy of ${x.name}. If you ${d.verb} ${files} here, the two drives aren't the same any more.`, check: '', go: `${d.go} anyway` };
+  if (x.why === 'is a copy') return { title: 'This drive is a second copy', only, line: `If you ${d.verb} ${files} here, this drive won't match ${x.name} any more.`, check: '', go: `${d.go} anyway` };
   const n = plural(q.uncovered, 'file');
   return { title: `${n} ${q.uncovered === 1 ? 'isn\'t' : 'aren\'t'} on your second copy`, only,
-    line: `If something goes wrong here, ${q.uncovered === 1 ? 'that file' : `those ${n}`} can't be brought back from ${x.name}.`,
+    line: `If something goes wrong here, ${q.uncovered === 1 ? 'that file' : 'those files'} can't be brought back from ${x.name}.`,
     check: x.how === 'checked' ? 'See what is missing' : 'Check the second copy', go: `${d.go} anyway` };
 }
 
@@ -100,6 +100,6 @@ window.copyState = (m, redraw) => {
         if (r) { toast('The photos are moving to their folders.'); redraw(); }
       } }, c.waiting === 1 ? 'Move it' : 'Move them')) : null,
     said.length ? h('div', { class: 'copy-state-row small muted' },
-      h('span', {}, `You chose to go on with ${said.length > 1 ? `${said.slice(0, -1).join(', ')} and ${said[said.length - 1]}` : said[0]} without a second copy.`),
+      h('span', {}, `The app doesn't ask for a second copy before ${said.length > 1 ? `${said.slice(0, -1).join(', ')} and ${said[said.length - 1]}` : said[0]}.`),
       h('button', { class: 'link', onclick: async () => { if (await guard(() => api('/api/second-copy/ask-again', {}))) redraw(); } }, 'Ask me again')) : null);
 };

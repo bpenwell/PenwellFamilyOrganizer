@@ -34,7 +34,7 @@
     };
     const phone = typeof window.openPhones !== 'function' ? null : h('div', { class: 'first-phone' },
       h('div', { class: 'first-text' }, h('h2', {}, 'Bring in photos from your phone'),
-        h('p', {}, 'iPhone or Android, over your home Wi-Fi. You pick them, and the originals are copied. Nothing is deleted from the phone.'), locked),
+        h('p', {}, 'iPhone or Android, over your home Wi-Fi. You pick them, and nothing is deleted from the phone.'), locked),
       h('button', { class: 'primary big', onclick: start }, 'Start with my phone'));
     if (phone && typeof licenceStatus === 'function') licenceStatus().then(showLock);
     return h('section', { class: 'first-photos' }, phone,
@@ -42,7 +42,7 @@
       h('ol', { class: 'first-steps' },
         step(1, 'Open the drive\'s folder', 'It opens in a window of its own. Leave what\'s already there: that\'s the app.',
           h('button', { onclick: (e) => busy(e.currentTarget, 'Opening…', () => guard(() => api('/api/drive-folder', {}))) }, 'Open the folder')),
-        step(2, 'Copy your photos in', 'Drag your photo folders into that window and wait until they\'re all copied. Any folders will do.'),
+        step(2, 'Copy your photos in', 'Drag your photo folders into that window, and wait until they\'re all copied.'),
         step(3, 'Look for new photos', 'The app makes a thumbnail of each one. Then you can browse.',
           h('button', { onclick: async () => { if (await guard(() => api('/api/scan', {}))) showScan(S.drive, S.lib.name); } }, 'Look for new photos'))));
   };
@@ -52,7 +52,7 @@
     const box = h('div', { class: 'home-notes' });
     if (S.damaged) {
       add(box, h('div', { class: 'home-note bad-note', role: 'alert' }, h('span', {}, 'Part of the file with your names and tags is damaged. Your photos are fine.'),
-        h('button', { class: 'primary', onclick: (e) => openDrive(S.drive, e.currentTarget) }, 'Put it right')));
+        h('button', { class: 'primary', onclick: (e) => openDrive(S.drive, e.currentTarget) }, 'Fix this…')));
     }
     const seen = `handedHello.${S.lib.id}`;
     if (S.lib.handed_down && !PREF.get(seen, false)) {
@@ -60,7 +60,7 @@
       const card = h('section', { class: 'home-hello', 'aria-label': 'Welcome' },
         h('h2', {}, 'Welcome'),
         S.lib.note ? h('p', { class: 'hello-note' }, S.lib.note) : null,
-        h('p', {}, 'Your family made this copy for you. Search for a name, a place or a year, or let it pick a photo.'),
+        h('p', {}, 'Your family made this copy for you. Search for a name, a place or a year, or let the app pick a photo.'),
         h('div', { class: 'row' },
           typeof window.openLucky === 'function' && (st.photos || st.total) !== 0 ? h('button', { class: 'primary big', onclick: () => window.openLucky() }, 'Show me a photo') : null,
           h('button', { onclick: () => { PREF.set(seen, true); card.remove(); } }, 'Got it')));
@@ -71,7 +71,7 @@
       licenceStatus().then((st) => {
         if (!st || st.has_key || !st.how_url || !box.isConnected) return;
         const note = h('div', { class: 'home-note handed-note' },
-          h('span', {}, 'This drive was handed down to you. Have photos of your own? ', h('a', { href: st.how_url, target: '_blank', rel: 'noopener' }, 'See how')),
+          h('span', {}, 'Have photos of your own to add? ', h('a', { href: st.how_url, target: '_blank', rel: 'noopener' }, 'See how')),
           h('button', { class: 'link', 'aria-label': 'Don\'t show this again', title: 'Don\'t show this again', onclick: () => { PREF.set(off, true); note.remove(); } }, '✕'));
         add(box, note);
       });

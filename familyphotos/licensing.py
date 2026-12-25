@@ -412,7 +412,7 @@ def status() -> dict:
     if key and not ready:
         problem = "Saved. It will be checked once this version of Hand-Down Drive can read keys."
     elif key and not claims:
-        problem = "This key doesn't work. Copy it again from your keys page, all of it, from KS1 to the end."
+        problem = "This key doesn't work. Copy the whole key again from your keys page, from KS1 to the end."
     elif info and info["revoked"]:
         problem = REVOKED
     elif info and _full(claims):
@@ -561,8 +561,7 @@ def allowed(path: str, body: dict | None = None) -> bool:
     return _free_rename(body) if path == "/api/people" else path in _FREE_NAMING and _free_naming(path, body)
 
 
-NEEDED = ("You need a product key to add or change things. Without one you can still look through your photos, "
-          "search them, play home videos, name three people and copy the drive.")
+NEEDED = "You need a product key to add or change things."
 
 
 # ---- changes from the page ----
@@ -571,11 +570,11 @@ def save_key(key: str) -> dict:
     if not key:
         raise ValueError("Paste your key first. Your keys page on our website has it.")
     if not key.startswith(PREFIX + "."):
-        raise ValueError("That doesn't look like a product key. A key starts with KS1: copy all of it from your keys page.")
+        raise ValueError("That doesn't look like a product key. Copy the whole key from your keys page. It starts with KS1.")
     if not _KEY.fullmatch(key):
         raise ValueError("Part of the key is missing. Copy all of it from your keys page, from KS1 to the end.")
     if public_key() and not read_key(key):
-        raise ValueError("This key doesn't work. Copy it again from your keys page, all of it, from KS1 to the end.")
+        raise ValueError("This key doesn't work. Copy the whole key again from your keys page, from KS1 to the end.")
     claims = read_key(key)
     if claims and claims.get("id") in _revoked():  # never let a dead key take the place of a working one
         raise ValueError(REVOKED)

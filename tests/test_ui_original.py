@@ -13,7 +13,7 @@ def test_an_old_folder_opens_by_its_name_after_a_sort(page):  # noqa: F811
     page.wait_for_selector(".orig-card[data-path=Pictures] img")
     page.fill(".orig-find", "lake")
     page.click(".orig-card[data-path='Pictures/2005 Lake Trip']")
-    page.wait_for_selector("text=been sorted into other folders since")
+    page.wait_for_selector("text=in other folders now")
     page.wait_for_selector(".orig-tile")
     page.locator(".orig-tile").first.click()
     page.wait_for_selector(".viewer img")

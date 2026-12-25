@@ -29,8 +29,7 @@
     const stage = h('div', { class: 'sw-stage' });
     const help = h('div', { class: 'sw-help small' },
       '');
-    const renderHelp = () => { help.textContent = `1–9 keep that photo, ${mode} the rest · Enter keep ★, ${mode} the rest · M switch archive/delete · `
-      + 'highlighted photo: ← delete, ↓ archive, → keep (or swipe it) · Tab next photo · Z undo · S skip. Nothing changes on the drive until Done.'; };
+    const renderHelp = () => { help.textContent = `Nothing changes until you press Done. Keys: 1–9 or Enter (★) keeps one and ${mode}s the rest · ← delete, ↓ archive, → keep (or swipe) · Z undo · S skip`; };
     add(bg, head, stage, help);
 
     const set = () => sets[si];
@@ -103,9 +102,8 @@
       renderHelp();
       const s = set();
       if (!s) {
-        const c = counts();
-        put(stage, h('div', { class: 'sw-end' }, h('h2', {}, 'That\'s every set.'),
-          h('p', {}, `${c.delete} to delete, ${c.archive} to archive, ${c.keep} kept. Nothing has changed on the drive yet.`),
+        put(stage, h('div', { class: 'sw-end' }, h('h2', {}, 'Nothing has changed yet'),
+          h('p', {}, 'Press Done to see what will happen, then confirm.'),
           h('div', { class: 'row', style: { justifyContent: 'center' } },
             h('button', { onclick: undo, disabled: !history.length }, '↶ Undo the last choice'),
             h('button', { class: 'primary', onclick: finish }, 'Done…'))));
@@ -272,11 +270,10 @@
       const last = nd ? lastCopyCheck(del, go, nd > MANY_AT_ONCE) : null;
       let closeIt;
       modal('Go ahead with your choices?', h('div', {},
-        na ? h('p', {}, h('b', {}, `Archive ${plural(na, 'photo')}.`), ' They stay on this drive, and Manage › Clean up › Archive can put them back.') : null,
-        nd ? h('p', {}, h('b', {}, `Delete ${plural(nd, 'photo')} for good.`), ' They are removed from the drive. That can\'t be undone, and they won\'t be in the Recycle Bin.') : null,
+        na ? h('p', {}, h('b', {}, `Archive ${plural(na, 'photo')}.`), ' They stay on this drive, and you can put them back from Manage › Clean up › Archive.') : null,
+        nd ? h('p', {}, h('b', {}, `Delete ${plural(nd, 'photo')} for good.`), ' They won\'t be in the Recycle Bin. This can\'t be undone.') : null,
         last,
-        h('p', { class: 'small muted' }, 'All other photos stay as they are. When a photo goes, its tags, stories and best date go to the one you keep.'),
-        h('p', { class: 'small muted' }, 'Go back to change anything first.')),
+        [...arc, ...del].some((x) => x.keep_id) ? h('p', { class: 'small muted' }, 'Their tags, stories and best date go to the photo you keep.') : null),
       (closeModal) => { closeIt = closeModal; return [
         h('button', { onclick: () => { closeModal(); bg.style.display = ''; bg.focus(); } }, 'Go back'),
         h('button', { onclick: () => { closeModal(); close(); if (opts.onDone) opts.onDone(); } }, 'Forget my choices'),

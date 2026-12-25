@@ -5,13 +5,13 @@ window.sameFoldersPanel = async function sameFoldersPanel(box) {
   const here = () => box.isConnected && S.tool === 'samefolders';
   const name = (p) => h('b', {}, p.split('/').pop());
   const where = (p) => h('span', { class: 'small muted same-where' }, p.replace(/\//g, ' › '));
-  const lead = 'Two folders that look the same are read from start to end, documents too, before anything can go. Only photos and videos that are exactly the same can be taken out.';
+  const lead = 'Compare two folders, then keep their photos once. Only photos and videos that are exactly the same can go.';
 
   const list = async () => {
     const r = await guard(() => api('/api/same-folders'));
     if (!r || !here()) return;
     if (r.job && (r.job.state === 'working' || r.job.state === 'paused' || r.job.state === 'waiting' || r.job.state === 'stopping')) { follow(); return; }
-    put(box, h('p', { class: 'org-lead' }, lead),
+    put(box, h('p', { class: 'org-lead' }, lead, infoTip('Both folders are read from start to end first, documents too.')),
       r.pairs.length ? null : h('p', { class: 'muted' }, 'No two folders hold the same photos.'),
       h('div', { class: 'same-list' }, r.pairs.map((p) => h('div', { class: 'same-pair' },
         h('div', { class: 'same-side' }, name(p.a), where(p.a), h('span', { class: 'small' }, plural(p.a_count, 'photo or video', 'photos and videos'))),
@@ -70,7 +70,7 @@ window.sameFoldersPanel = async function sameFoldersPanel(box) {
     };
     put(box, h('button', { class: 'link', onclick: list }, '‹ All folders you have twice'),
       h('h3', {}, allSame ? 'These two folders are exactly the same' : `${plural(r.same, 'file is', 'files are')} exactly the same`),
-      h('p', {}, n ? `${plural(n, 'photo or video', 'photos and videos')} (${fmtBytes(r.bytes)}) can be kept once.` : 'There\'s nothing to take out.'),
+      h('p', {}, n ? `You can take out one copy of ${plural(n, 'photo or video', 'photos and videos')} (${fmtBytes(r.bytes)}).` : 'There\'s nothing to take out.'),
       names(r.differ, r.differ_names, `${plural(r.differ, 'file has', 'files have')} the same name but ${r.differ === 1 ? 'isn\'t' : 'aren\'t'} the same. Both stay`),
       names(r.unread, r.unread_names, `${plural(r.unread, 'file', 'files')} couldn't be compared and ${r.unread === 1 ? 'stays' : 'stay'}`),
       h('div', { class: 'same-pair same-two' }, side('a', 'b'), side('b', 'a')));

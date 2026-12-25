@@ -211,7 +211,7 @@ def apply(lib: Library, pid: int, box) -> dict:
 
 # ------------------------------------------------------------------ the change itself, written down before it's made
 _changing = threading.RLock()  # one at a time, and never while `finish_changes` looks at what was left
-_FAILED = {"crop": "The photo couldn't be cropped. ", "rotate": "The photo couldn't be rotated. "}
+_FAILED = {"crop": "The photo couldn't be cropped. ", "rotate": "The photo couldn't be turned. "}
 
 
 def _change(*args):
@@ -395,7 +395,7 @@ def _save_rotated(src: str, dst: str, turns: int) -> tuple[int, int, int]:
     ext = os.path.splitext(src)[1].lower()
     fmt = FORMATS.get(ext)
     if not fmt:
-        raise CantCrop(f"The app can't rotate {ext or 'these'} files. JPEG, HEIC, PNG, TIFF, WebP and BMP work.")
+        raise CantCrop(f"The app can't turn {ext or 'these'} files. JPEG, HEIC, PNG, TIFF, WebP and BMP work.")
     turns %= 4
     o = _orientation(src)
     if fmt == "JPEG" and ext not in TO_JPG and o in _CW:
@@ -441,7 +441,7 @@ def rotate(lib: Library, pid: int, turns: int) -> dict:
     undo file; "Put the original back" in the viewer undoes it like a crop."""
     if (lib.info or {}).get("stored_on") == "computer":
         raise CantCrop("This drive was set up so nothing on it is ever changed. "
-                       "Photos on it can't be rotated from the app.")
+                       "Photos on it can't be turned from the app.")
     if int(turns) % 4 == 0:
         raise CantCrop("Turn the photo first.")
     from . import labels

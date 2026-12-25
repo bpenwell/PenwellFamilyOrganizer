@@ -63,46 +63,46 @@ const openToolStep = (k) => () => { S.view = 'manage'; S.tool = k; renderView();
 const STEPS = [
   { key: 'dupes', tool: true, first: true, title: 'Clear duplicates',
     why: 'Every copy you clear is one less photo to name and tag.',
-    tip: 'Extra photos are the ones beyond the one you keep of each. Every extra is in one pile only, so the piles add up. Exact copies: the very same file in more than one place. Nearly identical: the same picture, but the file differs a little, such as a new date or a copy saved by another program. Look-alikes: smaller or edited versions, and shots taken moments apart. You pick what to keep, and nothing goes without asking.',
+    tip: 'Exact copies: the same file in more than one place. Nearly identical: the same picture with a small change in the file, such as the date. Look-alikes: smaller or edited versions, and shots taken moments apart.',
     left: (m) => m.dupes ?? null },
   { key: 'blurry', tool: true, first: true, title: 'Sort blurry photos',
     why: 'Keep the ones that matter and set the rest aside.',
     tip: 'Photos that look out of focus. Keep the ones that matter (or make a sharpened copy), and archive the rest. Marking one "it\'s fine" takes it off the list.',
     left: (m) => m.blurry ?? null },
   // only until faces are turned on in this library; naming them is the step after it
-  { key: 'faces', tool: true, optional: true, title: 'Find the faces', done: '✓ Turned on',
+  { key: 'faces', tool: true, optional: true, title: 'Look for faces', done: '✓ Turned on',
     why: 'It runs by itself once you start it.',
     tip: 'Looks at your photos on this computer. Nothing is uploaded. The first time, it may download a small face finder.',
     left: (m) => (m.faces_off ? 1 : 0) },
   { key: 'naming', page: 'people', title: 'Name faces',
-    why: 'Type a name once, and that person is found in the rest of your photos.',
-    tip: 'Faces that look alike are grouped together. Type a name once and Hand-Down Drive finds that person in the rest of your photos. Guesses are faces it thinks it knows, waiting for a yes or no.',
+    why: 'Type a name once, and the app looks for that person in your other photos.',
+    tip: 'Faces that look alike are grouped together. A guess is a face the app thinks it knows, waiting for your yes or no.',
     left: (m) => (!('dupes' in m) ? null : m.faces_groups == null ? undefined : m.faces_groups + (m.faces_guesses || 0)),
     line: (n, m) => [m.faces_groups ? plural(m.faces_groups, 'group') + ' to name' : '', m.faces_guesses ? plural(m.faces_guesses, 'guess', 'guesses') + ' to check' : ''].filter(Boolean).join(' · '),
     open: () => { S.sub = null; openTab('people'); } },
   { key: 'events', page: 'events', title: 'Check event names',
     idle: 'Nothing yet. AI tags find these.',
     why: 'A good name makes the day easy to find again.',
-    tip: 'AI tagging names groups of photos taken on the same day in the same place. When it isn\'t sure of a name or a place, the event waits for you to confirm or fix it.',
+    tip: 'AI tags give events a name. When the AI isn\'t sure of a name or a place, the event waits here for you to confirm or fix.',
     left: (m) => m.events_review ?? null,
     line: (n) => `${plural(n, 'event')} to confirm`,
     open: () => { S.eventsStatus = 'review'; openTab('events'); } },
   { key: 'review', place: 'review', page: 'review', title: 'Check AI suggestions',
     idle: 'Nothing yet. AI tags find these.',
     why: 'A yes or no for each tag, one at a time or many at once.',
-    tip: 'AI tagging adds places, events and things to your photos. When it isn\'t sure, the tag waits here: keep it, remove it or rename it, one photo or many at a time. Nothing changes until you answer.',
+    tip: 'When the AI isn\'t sure of a place, an event or a thing, the tag waits here. Keep it, remove it or rename it. Nothing changes until you answer.',
     left: () => S.lib.stats.review || 0,
     line: (n) => `${plural(n, 'tag')} the AI wasn't sure about`,
     open: () => openTab('review') },
   { key: 'dates', tool: true, title: 'Save fixed dates in the files',
     idle: 'Nothing yet. Dates you fix wait here.',
     why: 'So other apps sort these photos right too.',
-    tip: 'Dates you fixed already sort the photos in Hand-Down Drive. Saving them in the files lets other apps show them too. The originals are kept, and you can undo it.',
+    tip: 'Hand-Down Drive shows the dates you fixed already. Only other apps need them in the file.',
     left: (m) => m.dates ?? null },
   // only when it has something waiting
   { key: 'deleted', tool: true, optional: true, title: 'Old Deleted folder',
-    why: 'Move them to the Archive, where they can be put back.',
-    tip: 'Older versions of the app set files aside in a Deleted folder. Move them to the Archive, where they can be put back or deleted for good.',
+    why: 'Move these files to the Archive, where you can put them back.',
+    tip: 'Older versions of the app set files aside in a Deleted folder. In the Archive you can also delete them for good.',
     left: (m) => m.deleted },
 ];
 // Hand a copy of the drive to the family: in the Share and back up box. It's never "done" (there's always someone
@@ -124,11 +124,11 @@ function noteSeen(m) {
   if (now.length) PREF.set(seenKey(), [...seen, ...now]);
 }
 const STILL_WORDS = {
-  scan: ['Reading your photos', 'New photos are still coming in. The steps fill in when they are all read.'],
-  compare: ['Comparing your photos to find copies', 'Every photo is compared with the others, to find copies and look-alikes.'],
-  looks: ['Getting your photos ready to compare', 'A quick look at each photo, so copies and look-alikes can be found.'],
-  sharp: ['Checking how sharp each photo is', 'Photos that look out of focus are added here as they are found.'],
-  faces: ['Looking for faces', 'Groups of faces to name are added here as they are found.'],
+  scan: ['Reading your photos', 'The steps fill in when all of them are read.'],
+  compare: ['Comparing your photos to find copies', ''],
+  looks: ['Getting your photos ready to compare', ''],
+  sharp: ['Looking for blurry photos', 'They show up here as they\'re found.'],
+  faces: ['Looking for faces', 'They show up here as they\'re found.'],
 };
 const stillWhat = (x) => (STILL_WORDS[x.what] || ['Counting'])[0];
 // "45,000 of 140,000 · 32% · about 2 min left"
@@ -139,7 +139,7 @@ function stillHow(x) {
   return [`${x.done.toLocaleString()} of ${plural(x.total, 'photo')}`, `${pct}%`, fmtEta(x.eta_seconds) || (pct < 90 ? 'working out how long' : 'almost done')].join(' · ');
 }
 // The steps in the checklist, always in the same order, so a step keeps its place and number whatever gets done or found
-// (they used to be shuffled: work first, done last). Find the faces and Name faces are two halves of one step and take
+// (they used to be shuffled: work first, done last). Look for faces and Name faces are two halves of one step and take
 // turns; the old Deleted folder comes last, only while it has something in it.
 const shownSteps = (m = manageSummary) => STEPS.filter((st) => (!st.available || st.available())
   && stepLeft(st, m) !== undefined && (!st.optional || stepLeft(st, m) > 0));
@@ -253,7 +253,7 @@ function stillCard(st, still, m, redraw) {
       h('div', { class: 'next-text' },
         h('h3', {}, `${stillWhat(still)}…`, infoTip(st.tip)),
         h('p', { class: 'next-left' }, stillHow(still)),
-        h('p', { class: 'muted' }, STILL_WORDS[still.what] ? STILL_WORDS[still.what][1] : ''))),
+        STILL_WORDS[still.what] && STILL_WORDS[still.what][1] ? h('p', { class: 'muted' }, STILL_WORDS[still.what][1]) : null)),
     h('div', { class: 'next-progress' }, h('div', { class: 'bar' }, h('i', { style: { width: `${Math.max(3, pct)}%` } }))),
     h('div', { class: 'next-actions' },
       other ? h('button', { class: 'primary next-meanwhile', onclick: () => goStep(other) }, `Meanwhile: ${other.title} ›`)
@@ -267,10 +267,9 @@ function nextUpCard(m, prog, redraw) {
   const failed = manageError || shownSteps(m).some((st) => stepFailed(st, m));
   if (!nx && failed) {
     return h('section', { class: 'next-up done failed' },
-      h('div', { class: 'next-kicker' }, 'Not everything was checked'),
       h('div', { class: 'next-main' }, h('span', { class: 'next-icon', 'aria-hidden': 'true' }, '!'),
         h('div', { class: 'next-text' }, h('h3', {}, 'Some steps couldn\'t be counted'),
-          h('p', { class: 'muted' }, 'So there may be more to do than you see here. Your photos are fine.'))),
+          h('p', { class: 'muted' }, 'There may be more to do than you see here. Your photos are fine.'))),
       h('div', { class: 'next-actions' }, h('button', { class: 'primary next-again', onclick: (e) => busy(e.currentTarget, 'Checking…', () => redraw(true)) }, 'Check again')));
   }
   const counting = !prog.counted && !nx;
@@ -278,14 +277,14 @@ function nextUpCard(m, prog, redraw) {
     h('div', { class: 'bar' }, h('i', { style: { width: `${Math.round(100 * prog.done / prog.total)}%` } })),
     h('span', { class: 'small' }, `${prog.done.toLocaleString()} of ${prog.total.toLocaleString()} cleared`,
       prog.today > 0 ? h('b', { class: 'next-today' }, ` · ${prog.today.toLocaleString()} today`) : null,
-      infoTip('Counts every tag checked, face named, duplicate cleared and so on since this work showed up. It\'s kept on this computer.'))) : null;
+      infoTip('Counts the duplicates cleared, faces named and tags checked so far. The count is kept on this computer.'))) : null;
   if (!nx) {
     return h('section', { class: 'next-up done' + (counting ? ' counting' : '') },
       h('div', { class: 'next-kicker' }, counting ? 'Counting what\'s waiting…' : 'All caught up'),
       h('div', { class: 'next-main' },
         h('span', { class: 'next-icon', 'aria-hidden': 'true' }, counting ? '…' : '✓'),
         h('div', { class: 'next-text' },
-          h('h3', {}, counting ? 'One moment' : 'Nothing waiting. Time to enjoy the photos!'),
+          h('h3', {}, counting ? 'One moment' : 'Time to enjoy the photos'),
           h('p', { class: 'muted' }, counting ? 'Looking for duplicates, blurry photos and faces.'
             : finalAvailable() ? 'Your library is tidy: a good moment to hand a copy to the family.'
               : 'New photos bring new steps here.'))),
@@ -296,7 +295,6 @@ function nextUpCard(m, prog, redraw) {
       bar);
   }
   const { st, resume } = nx;
-  const n = stepLeft(st, m);
   const steps = shownSteps(m), rest = steps.filter((s) => s !== st && stepLeft(s, m) > 0), others = rest.length;
   // nothing done here yet: this is the start. Finding faces takes hours by itself, so it's offered beside the first steps
   const fresh = !resume && !prog.done;
@@ -313,7 +311,7 @@ function nextUpCard(m, prog, redraw) {
     h('div', { class: 'next-actions' },
       h('button', { class: 'primary next-go', onclick: () => goStep(st) }, resume ? 'Keep going ›' : `Start ›`),
       others ? h('button', { class: 'link', onclick: () => { manageSkipped.add(st.key); PREF.set(`manageLast.${(S.lib && S.lib.id) || 'lib'}`, null); redraw(); } }, 'Skip for now') : null,
-      faces ? h('button', { class: 'link next-faces', title: faces.tip, onclick: () => goStep(faces) }, 'Let it find faces while you do this') : null),
+      faces ? h('button', { class: 'link next-faces', title: faces.tip, onclick: () => goStep(faces) }, 'Look for faces meanwhile') : null),
     bar,
     others ? h('div', { class: 'next-then small' }, h('span', { class: 'muted' }, 'Also waiting: '),
       rest.map((s) => h('button', { class: 'link', title: stepLine(s, m), onclick: () => goStep(s) }, `${steps.indexOf(s) + 1}. ${s.title}`))) : null);
@@ -354,7 +352,7 @@ function manageHub(v) {
     const list = empty ? null : h('details', { class: 'checklist', open: box.querySelector('.checklist') ? box.querySelector('.checklist').open : PREF.get('stepsOpen', false) },
       h('summary', {}, h('span', {}, 'Your checklist'),
         h('span', { class: 'muted small manage-count' }, [`${done} done`, todo ? `${todo} to do` : '', idle ? `${idle} nothing yet` : ''].filter(Boolean).join(' · ')),
-        infoTip('You don\'t need this list: the box above always has your next step, and picks up where you left off. Open it to see every step, or to do one out of turn. A ✓ means a step is finished. "Nothing yet" means nothing has come up for it so far.')),
+        infoTip('The box above always has your next step. Open this list to see every step, or to do one out of turn.')),
       h('div', { class: 'tool-cards steps' }, steps.map((st, i) => stepRow(st, m, i))));
     if (list) list.addEventListener('toggle', () => PREF.set('stepsOpen', list.open));
     put(box,

@@ -27,20 +27,20 @@
       [['p'], 'Shuffle play: a new photo every few seconds'],
       [['f'], 'Make it a favorite (or not)'],
       [['d'], 'Every photo from that day'],
-      [['i'], 'Open it in the viewer for the details'],
+      [['i'], 'Open the photo\'s own page'],
       [['Esc'], 'Close'],
     ]],
     ['Photos', [
       [['f'], 'Show or hide the filters'],
       [['Ctrl', 'click'], 'Pick several photos'],
-      [['Shift', 'click'], 'Pick a row of photos'],
+      [['Shift', 'click'], 'Pick every photo in between'],
       [['Enter'], 'Open the highlighted photo'],
       [['Space'], 'Pick the highlighted photo'],
-      [['Esc'], 'Un-pick all photos'],
+      [['Esc'], 'Unpick all photos'],
     ]],
     ['Check AI suggestions (a card)', [
       [['Space'], 'Pick the highlighted photo'],
-      [['Shift', 'click'], 'Pick a row of photos'],
+      [['Shift', 'click'], 'Pick every photo in between'],
       [['Ctrl', 'a'], 'Pick every photo on the card'],
       [['Delete'], 'Remove the suggestion from the picked photos'],
       [['Esc'], 'Unpick them all'],
@@ -53,6 +53,7 @@
       [['←'], 'Delete the highlighted photo'],
       [['↓'], 'Archive the highlighted photo'],
       [['→'], 'Keep the highlighted photo'],
+      [['Tab'], 'Next photo of the set'],
       [['z'], 'Undo the last choice'],
       [['s'], 'Skip the set'],
     ]],
@@ -92,8 +93,8 @@
     if (closeHelp) return;
     const body = h('div', { class: 'keys-grid' }, GROUPS.map(([title, rows]) =>
       h('section', { class: 'keys-group' }, h('h3', {}, title), h('dl', {}, rows.map(keysCell)))));
-    const note = h('p', { class: 'muted small keys-note' }, 'Shortcuts don\'t work while you are typing in a box. Press Esc to close this.');
-    const help = typeof window.helpDialog === 'function' ? h('p', { class: 'keys-help-row' }, 'Looking for how to do something, or need a hand? ',
+    const note = h('p', { class: 'muted small keys-note' }, 'Shortcuts don\'t work while you are typing in a box.');
+    const help = typeof window.helpDialog === 'function' ? h('p', { class: 'keys-help-row' }, 'Need a hand? ',
       h('button', { class: 'open-help', onclick: () => { closeHelp(); window.helpDialog(); } }, 'Open Help')) : null;
     const close = modal('Keyboard shortcuts', [help, body, note].filter(Boolean), (c) => [h('button', { class: 'primary', onclick: c }, 'Close')], 'keys-help');
     const bg = $('.modal.keys-help') && $('.modal.keys-help').parentNode;

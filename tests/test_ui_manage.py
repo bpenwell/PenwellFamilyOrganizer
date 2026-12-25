@@ -67,7 +67,7 @@ def test_blurry_pages_percent_and_scroll_kept(page):
     # pick one, then the page; there's no "select all" that reaches photos on other pages (2.3)
     page.locator(".blur-tile .blur-foot").nth(2).click()
     page.wait_for_selector("text=1 picked")
-    assert page.locator(".blur-bar button:has-text('Select all')").count() == 0
+    assert page.locator(".blur-bar button:has-text('Pick all')").count() == 0
     page.click(".blur-bar button:has-text('Pick this page')")
     page.wait_for_function("parseInt(document.querySelector('.blur-bar b').textContent) === 24")
     # the action bar stays in view after scrolling down
@@ -264,7 +264,7 @@ def test_copies_and_blurry_come_before_faces_which_can_run_meanwhile(page, monke
     tools = page.locator(".step.tool-card").evaluate_all("cs => cs.map(c => c.dataset.tool)")
     assert tools.count("faces") == 1 and tools[:3] == ["dupes", "blurry", "faces"]
     page.click(".next-faces")
-    page.wait_for_selector(".manage-guide .guide-title:has-text('Find the faces')")
+    page.wait_for_selector(".manage-guide .guide-title:has-text('Look for faces')")
     page.wait_for_selector(".face-tool button")
     srv_mod.STATE.require_lib().meta_set("faces_enabled", "1")
     page.click(".manage-guide .back")

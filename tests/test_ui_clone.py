@@ -20,7 +20,7 @@ def test_share_box_makes_a_copy(page, env, tmp_path, monkeypatch):  # noqa: F811
     page.click("text=Make the copy…")
     page.click(".modal button.primary")
     page.wait_for_selector(".clone-done", timeout=30000)
-    assert "was checked" in page.inner_text(".clone-checked")
+    assert "copied and checked" in page.inner_text(".clone-checked")
     page.screenshot(path=os.environ.get("CLONE_SHOT_DIR", str(tmp_path)) + "/done.png", full_page=True)
     assert os.path.exists(gift / "_PhotoLibrary" / "library.json")
     assert not page.errors

@@ -10,8 +10,7 @@ window.organizeCardStatus = (m) => {
   return m.organize ? `${plural(m.organize, 'photo')} not sorted yet` : 'All sorted';
 };
 
-const ORG_SAFETY = 'Your files move to new folders on this drive. You see every move before anything changes, '
-  + 'and Undo on this page puts each file back. Archived and hidden photos, documents and Hand-Down Drive\'s own folder are never moved. '
+const ORG_SAFETY = 'Photos you import later are sorted the same way. Archived and hidden photos, documents and Hand-Down Drive\'s own folder are never moved. '
   + 'Names, tags and stories stay with each photo.';
 
 // one plain line per layout; the longer rules (person, place) sit in a hover
@@ -23,7 +22,7 @@ const ORG_LINES = {
   person: 'A folder for each named person.',
   place: 'A folder for each place tagged.',
 };
-const ORG_TIPS = { person: true, place: true, year_event: true };
+const ORG_TIPS = { person: true, place: true };
 const ORG_MONTHS = [['name', 'July'], ['number', '07'], ['legacy', '2009-07 July']];
 const ORG_MONTH_LAYOUTS = ['year_month', 'year_event'];
 
@@ -101,11 +100,11 @@ window.organizePanel = async function organizePanel(box) {
     h('span', { class: 'org-opt-label' }, 'Month folders'), monthSeg,
     infoTip('Windows sorts names by letter, so April comes before January. Numbers keep the months in order.'));
   const decades = orgCheck('org-decades', !!o.decades, 'Group years into decades (1990s › 1994)',
-    'Puts the years inside a folder for each decade. Handy when you have many years.');
+    'Handy when you have many years.');
   const together = orgCheck('org-together', o.videos !== 'separate', 'Keep photos and videos together',
     'Videos go in the same folders as photos from that day. Untick this to give videos a folder of their own.');
   const undated = h('div', { class: 'org-opt org-undated' },
-    h('span', { class: 'org-opt-label' }, 'Photos without a sure date', infoTip('These go in a folder called "Date unknown". Inside it, they keep the folder name they came from.')),
+    h('span', { class: 'org-opt-label' }, 'Photos without a sure date', infoTip('Inside "Date unknown", they stay in a folder with the name they came from.')),
     h('div', { class: 'org-inline' },
       orgRadio('org-undated', 'folder', o.undated !== 'stay', 'Put them in "Date unknown"'),
       orgRadio('org-undated', 'stay', o.undated === 'stay', 'Leave them where they are')));
@@ -140,7 +139,7 @@ window.organizePanel = async function organizePanel(box) {
     keepBox, keepNote) : null;
   if (keep && marks.keep.length) keep.open = true;
   const names = orgCheck('org-names', o.names === 'date', 'Start file names with the date',
-    'Puts the day a photo was taken in front of its name, like 2009-07-04 IMG_1234.jpg.');
+    'For example 2009-07-04 IMG_1234.jpg.');
   const dest = h('input', { type: 'text', class: 'org-dest', value: o.dest, spellcheck: 'false', 'aria-label': 'Folder to put them in' });
   const folderPick = h('select', { class: 'org-folder', 'aria-label': 'Folder' },
     info.folders.map((f) => h('option', { value: f, selected: f === o.folder }, f)));
@@ -201,13 +200,13 @@ window.organizePanel = async function organizePanel(box) {
   }
   const step = (n, title, ...kids) => h('section', { class: 'org-step' }, h('h3', { class: 'org-step-h' }, h('span', { class: 'org-num', 'aria-hidden': 'true' }, n), title), ...kids);
   put(box,
-    h('p', { class: 'org-lead' }, 'Put all your photos and videos into tidy folders. You see every move first, and you can undo it. Photos you import later are sorted the same way.', infoTip(ORG_SAFETY)),
+    h('p', { class: 'org-lead' }, 'Put your photos and videos into tidy folders. You see every move first.', infoTip(ORG_SAFETY)),
     info.cant ? h('p', { class: 'org-cant' }, info.cant, ' You can still preview.') : null,
     info.busy ? h('p', { class: 'org-cant' }, info.busy) : null,
     old,
     step(1, 'How should your folders look?', layoutCards),
     step(2, 'Fine-tune', h('div', { class: 'org-opts' }, monthRow, decades, together, keep, work, undated, more)),
-    step(3, 'Check the moves', h('div', { class: 'row' }, previewBtn, h('span', { class: 'small muted' }, 'Nothing moves until you say so.')), out),
+    step(3, 'Check the moves', h('div', { class: 'row' }, previewBtn), out),
     runsBox);
   drawExamples();
   drawRuns(runsBox, info.runs, () => window.organizePanel(box));
@@ -263,10 +262,10 @@ function orgFolders(p) {
 function showPreview(out, p, reload) {
   if (!p.count) {
     put(out, h('p', { class: 'org-none' }, p.left_work
-      ? `Nothing to move. ${plural(p.left_work, 'photo')} stay with the documents or programs in the same folder.`
-      : p.left_kept ? `Nothing to move. ${plural(p.left_kept, 'file')} stay in the folders that are never touched.`
+      ? `Nothing to move. ${plural(p.left_work, 'photo stays', 'photos stay')} with the documents or programs in the same folder.`
+      : p.left_kept ? `Nothing to move. ${plural(p.left_kept, 'file stays', 'files stay')} in the folders that are never touched.`
       : p.considered
-      ? `All ${plural(p.considered, 'photo')} are where these folders put them already. Nothing to move.`
+      ? `Nothing to move. ${p.considered === 1 ? 'Your photo is' : `All ${plural(p.considered, 'photo')} are`} in the right place already.`
       : 'No photos to move with these options.'));
     return;
   }
@@ -288,17 +287,16 @@ function showPreview(out, p, reload) {
     p.left_kept ? h('li', { class: 'org-left-kept' }, `${plural(p.left_kept, 'file')} stay${one(p.left_kept, 's', '')} in the folders that are never touched: ${p.kept.slice(0, 5).join(', ')}${p.kept.length > 5 ? ' and more' : ''}.`) : null,
     p.left_work ? h('li', { class: 'org-left-work' }, `${plural(p.left_work, 'photo')} stay${one(p.left_work, 's', '')} with the documents or programs in the same folder. `,
       p.work_folders.length ? h('details', {}, h('summary', {}, 'See the folders'), h('ul', {}, p.work_folders.map((f) => h('li', {}, f || 'Top of the drive')))) : null) : null,
-    p.renamed ? h('li', {}, `${plural(p.renamed, 'file')} would land on a name that's taken, so ${one(p.renamed, 'it gets', 'they get')} " (2)" added. Nothing is ever overwritten.`) : null,
+    p.renamed ? h('li', {}, `${plural(p.renamed, 'file gets', 'files get')} " (2)" added, because another file has that name. Nothing is ever overwritten.`) : null,
     p.sidecars ? h('li', {}, `${plural(p.sidecars, 'editing file')} move${one(p.sidecars, 's', '')} along with ${one(p.sidecars, 'its photo', 'their photos')}.`) : null,
     p.skipped_count ? h('li', {}, `${plural(p.skipped_count, 'file')} stay${one(p.skipped_count, 's', '')} where ${one(p.skipped_count, 'it is', 'they are')}: ${p.skipped[0].why}`) : null,
   ].flat().filter(Boolean);
   const action = p.cant ? h('p', { class: 'org-cant' }, p.cant) : h('div', { class: 'row org-actions' },
-    h('button', { class: 'primary org-apply', onclick: () => confirmMoves(p, reload) }, `Move ${plural(p.count, 'file')}…`),
-    h('span', { class: 'small muted' }, 'You can undo it here afterwards.'));
+    h('button', { class: 'primary org-apply', onclick: () => confirmMoves(p, reload) }, `Move ${plural(p.count, 'file')}…`));
   put(out,
     h('p', { class: 'org-sum' }, h('b', {}, `${plural(p.count, 'file')} move into ${plural(p.folders, 'folder')}`), ` inside ${dest}`,
       p.unchanged ? `; ${p.unchanged.toLocaleString()} ${one(p.unchanged, 'is', 'are')} in the right place already` : '', '.',
-      infoTip('Names, tags and stories stay with each photo. Folders left empty are removed.')),
+      infoTip('Folders left empty are removed.')),
     notes.length ? h('ul', { class: 'small org-notes' }, notes) : null,
     action,
     orgFolders(p),
@@ -314,10 +312,9 @@ const orgJoins = (j) => `${j.folder} already holds ${plural(j.files, 'file')} th
 function confirmMoves(p, reload) {
   const joins = p.joins || [];
   modal(`Move ${plural(p.count, 'file')}?`, h('div', {},
-    h('p', {}, `The files move into ${p.options.dest} on this drive, as shown in the preview. Nothing is deleted.`),
+    h('p', {}, `They go into ${p.options.dest}, as the preview shows. Nothing is deleted, and Undo on this page puts each file back.`),
     joins.map((j) => h('p', { class: 'org-joins' }, orgJoins(j))),
-    joins.length ? h('p', { class: 'small' }, 'To use another folder, press Cancel and change Main folder under More options.') : null,
-    h('p', { class: 'small muted' }, 'You can pause or stop at any time. Undo on this page puts each file back where it was.')),
+    joins.length ? h('p', { class: 'small' }, 'To use another folder, press Cancel and change Main folder under More options.') : null),
   (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
     const st = await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/reorganize/apply', { run: p.run, confirm: true, into_unticked: joins.length > 0 })));
     if (!st) return;
@@ -330,7 +327,7 @@ function confirmMoves(p, reload) {
 function drawRuns(el, runs, reload) {
   const live = runs.filter((r) => r.moved);
   if (!live.length) { put(el); return; }
-  put(el, h('h3', {}, 'Earlier sorting', infoTip('Undo puts the files back in the folders they came from.')), live.map((r) => h('div', { class: 'org-run' },
+  put(el, h('h3', {}, 'Earlier sorting'), live.map((r) => h('div', { class: 'org-run' },
     h('b', {}, fmtDate(r.made, true)),
     h('span', { class: 'muted small' }, ` ${r.layout} into ${r.dest} · ${plural(r.moved, 'file')} moved`),
     h('span', { class: 'spacer' }),

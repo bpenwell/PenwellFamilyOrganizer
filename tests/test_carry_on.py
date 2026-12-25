@@ -155,7 +155,7 @@ def test_opening_a_drive_that_was_cut_short_shows_the_bar(page, monkeypatch):  #
     try:
         page.click(".drive.lib button.primary")
         page.wait_for_selector("#arriving:not([hidden])")
-        assert "reading the rest now" in page.inner_text("body")
+        assert "reading the rest of your photos" in page.inner_text("body")
         if os.environ.get("SHOT"):
             page.screenshot(path=os.environ["SHOT"])
     finally:

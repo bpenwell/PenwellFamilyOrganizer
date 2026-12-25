@@ -91,7 +91,7 @@ def install_blocker() -> str | None:
         return "The app can only update itself on Windows."
     folder = os.path.dirname(os.path.abspath(exe))
     if not os.access(folder, os.W_OK):
-        return f"Windows doesn't let the app change its own folder ({folder}). Download the new version and open that instead."
+        return "Windows doesn't let the app update itself here. Download the new version and open that instead."
     return None
 
 

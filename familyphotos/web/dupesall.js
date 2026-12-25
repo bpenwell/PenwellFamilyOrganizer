@@ -62,8 +62,8 @@ function allFlow(tier, groups, keep, after) {
   const draw = () => {
     p = allPlan(groups, keep, documents);
     put(body,
-      h('p', {}, h('b', {}, `${plural(p.n, 'photo')} ${p.n === 1 ? 'goes' : 'go'}`), ` (${fmtBytes(p.bytes)}). `,
-        `In each of the ${plural(p.sets.length, 'set')}, the photo marked Keep stays.`),
+      !p.n ? null : h('p', {}, h('b', {}, p.sets.length === 1 ? 'The photo marked Keep stays.' : `In each of the ${plural(p.sets.length, 'set')}, the photo marked Keep stays.`),
+        ` ${p.n === 1 ? 'The other one goes' : 'The others go'} (${fmtBytes(p.bytes)}).`),
       tier === 'similar' ? h('p', { class: 'warn' }, 'Look-alikes can be different photos, taken moments apart. Look through the sets first if you aren\'t sure.') : null,
       tier === 'same' ? h('p', { class: 'warn' }, 'A few of these may be two photos taken a moment apart.') : null,
       allSample(p),
@@ -103,7 +103,7 @@ function allSure(action, tier, p, after) {
   modal(del ? `Delete ${photos} for good?` : `Archive ${photos}?`, h('div', { class: 'dup-all-sure' },
     h('p', {}, del ? 'They\'re removed from the drive and won\'t be in the Recycle Bin. ' : 'They leave your library and wait in Manage › Clean up › Archive. ',
       h('b', {}, del ? 'This can\'t be undone.' : 'You can put them all back.')),
-    h('p', {}, `One photo stays in each of the ${plural(p.sets.length, 'set')}.`),
+    h('p', {}, p.sets.length === 1 ? 'One photo stays.' : `One photo stays in each of the ${plural(p.sets.length, 'set')}.`),
     del ? h('label', {}, h('span', {}, 'Type DELETE to go on'), word) : null),
   (close) => {
     go = h('button', { class: del ? 'danger' : 'primary', disabled: del, onclick: () => start(close) }, `${del ? 'Delete' : 'Archive'} ${photos}`);
@@ -145,8 +145,7 @@ function allGoing(st, b) {
     h('div', { class: 'row' }, h('b', {}, `${JOB_WORDS[b.action][0]} ${ALL_WORDS[b.tier](b.files)}`), h('span', { class: 'small muted' }, how), h('span', { class: 'spacer' }),
       st.can_pause && b.state === 'working' && ['working', 'paused'].includes(st.state) ? h('button', { onclick: () => guard(() => api(`/api/jobs/delete/${st.state === 'paused' ? 'resume' : 'pause'}`, {})) }, st.state === 'paused' ? 'Go on' : 'Pause') : null,
       h('button', { disabled: st.state === 'stopping', title: 'What is done stays done. The rest stays where it is.', onclick: () => guard(() => api('/api/jobs/delete/stop', {})) }, 'Stop')),
-    h('div', { class: 'bar big' }, h('i', { style: { width: `${pct}%` } })),
-    h('div', { class: 'small muted' }, 'You can go on with other sets, or leave this page.'));
+    h('div', { class: 'bar big' }, h('i', { style: { width: `${pct}%` } })));
 }
 function allWent(b) {
   const n = b.action === 'delete' ? b.deleted : b.archived;

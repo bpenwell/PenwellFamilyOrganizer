@@ -9,7 +9,7 @@ const art = (key, icon) => (STEP_ART[key] ? stepArt(key) : icon);  // the checkl
 
 // A choice is a tool or a place (by its key), with its own title or line where the box says it better.
 const BOXES = [
-  { key: 'import', icon: '⇣', title: 'Import', blurb: 'From a phone, a memory card or another drive.', ask: 'What would you like to bring in?',
+  { key: 'import', icon: '⇣', title: 'Import', blurb: 'From a phone, a memory card or another drive.',
     items: [
       { tool: 'phones', title: 'Photos from your phone', line: 'Send new photos and videos over your home Wi-Fi.' },
       { tool: 'phones', id: 'drive', icon: '⛁', title: 'Photos from another drive', line: 'Pick the folders you want. The other drive stays as it is.',
@@ -17,18 +17,18 @@ const BOXES = [
       { tool: 'merge', title: 'Names and tags from another drive', line: 'Add the names, tags and stories someone in the family already did.' },
       { tool: 'scan', title: 'New photos already on this drive', line: 'Look for photos you put on the drive yourself.', status: true },
     ] },
-  { key: 'clean', icon: '⧉', title: 'Clean up', blurb: 'Copies, blurry photos, folders and dates.', ask: 'What would you like to tidy?',
+  { key: 'clean', icon: '⧉', title: 'Clean up', blurb: 'Copies, blurry photos, folders and dates.',
     items: [{ tool: 'dupes' }, { tool: 'blurry' }, { tool: 'samefolders' }, { tool: 'organize', line: 'Put everything into one tidy set of folders, by year, event, person or place.', status: true },
       { tool: 'original', line: 'Open a folder by the name it had before it was sorted.' }, { tool: 'dates' }, { place: 'archive' }, { tool: 'deleted', when: (m) => m.deleted > 0 }],
     status: (m) => [m.dupes ? plural(m.dupes, 'extra photo') : '', m.blurry ? `${m.blurry.toLocaleString()} blurry` : '',
       m.dates ? `${plural(m.dates, 'date')} to save` : ''].filter(Boolean).join(' · ') },
-  { key: 'people', icon: '☺', title: 'People and tags', blurb: 'Name faces and events. Let AI suggest tags.', ask: 'What would you like to name?',
+  { key: 'people', icon: '☺', title: 'People and tags', blurb: 'Name faces and events. Let AI suggest tags.',
     items: [{ place: 'people', line: 'Name faces and pets, and add birthdays and nicknames.' }, { tool: 'faces', line: 'Look for faces in new photos.' }, { place: 'events' }, { tool: 'tagging' }, { place: 'review', when: () => S.lib.stats.review > 0 }, { tool: 'transcribe' }],
     status: (m) => (m.faces_off ? 'Faces aren\'t turned on yet'
       : [m.faces_groups ? `${plural(m.faces_groups, 'group')} to name` : '', S.lib.stats.review ? `${plural(S.lib.stats.review, 'tag')} to check` : ''].filter(Boolean).join(' · ')) },
-  { key: 'share', icon: '⎘', title: 'Share and back up', blurb: 'A copy for the family, or a second copy for you.', ask: 'What would you like to do?',
+  { key: 'share', icon: '⎘', title: 'Share and back up', blurb: 'A copy for the family, or a second copy for you.',
     items: [{ tool: 'clone', line: 'Every photo, video, name and tag on another drive. For someone in the family, or a second copy for you.' }, { tool: 'secondcheck', status: true }, { tool: 'carry' }, { place: 'vault' }, { tool: 'labels' }] },
-  { key: 'settings', icon: '⚙', title: 'Settings and help', blurb: 'Updates, product key, switch drive, report a problem.', ask: '',
+  { key: 'settings', icon: '⚙', title: 'Settings and help', blurb: 'Updates, product key, switch drive, report a problem.',
     items: [{ tool: 'updates' }, { tool: 'licence' }, { tool: 'drives' }, { tool: 'jobs' }, { tool: 'diagnostics' }],
     more: [{ tool: 'library' }, { tool: 'videos' }, { tool: 'tidy' }, { tool: 'fingerprints' }, { tool: 'opensource' }],
     status: () => (updateReady() ? 'A new version is ready' : '') },
@@ -100,7 +100,7 @@ function boxPage(v, b) {
   more.addEventListener('toggle', () => PREF.set('moreTools', more.open));
   put(v, h('main', { class: 'content manage box-page' },
     h('button', { class: 'link back', onclick: () => openTab('manage') }, '‹ Manage'),
-    h('h2', { class: 'manage-title' }, b.title), b.ask ? h('p', { class: 'muted' }, b.ask) : null, list, b.more ? more : null));
+    h('h2', { class: 'manage-title' }, b.title), list, b.more ? more : null));
   const draw = (m) => {
     drawRows(list, b.items.map((i) => boxRow(i, m)));
     if (b.more) drawRows(more.lastChild, [...b.more, ...strays()].map((i) => boxRow(i, m)));
