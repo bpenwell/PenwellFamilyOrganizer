@@ -310,6 +310,8 @@ class ScanJob:
                         kind = metadata.kind_for(e.name)
                         if not kind:
                             continue
+                        if kind == "video" and metadata.not_a_video(e.path):
+                            continue
                         st = e.stat()
                         if kind == "document" and not self.include_documents and rel not in self.known_docs:
                             if st.st_size in self.known_docs.values():
