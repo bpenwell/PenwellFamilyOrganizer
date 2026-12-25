@@ -9,6 +9,7 @@ from familyphotos import drives
 from familyphotos.catalog import Library
 
 from .test_app import _textured, env, scan  # noqa: F401  (fixture and helpers)
+from .manage_boxes import open_tool
 
 if os.environ.get("FAMILYPHOTOS_REQUIRE_UI_TESTS"):
     import playwright.sync_api as playwright
@@ -160,7 +161,7 @@ def test_archive_from_duplicates_then_put_back_from_the_archive_tab(page, env): 
     assert not os.path.exists(copy) and os.path.exists(archived)
     # the Archive tab lists it with the free space, and puts it back
     page.goto(page.url.split("#")[0] + "#/manage")
-    page.click(".place-card[data-place=archive]")
+    open_tool(page, "archive")
     page.wait_for_selector(".archive-tile")
     assert "free of" in page.locator(".archive-space").inner_text()
     assert "Copies/IMG_1001 copy.jpg" in page.locator(".archive-tile").first.inner_text()
@@ -183,7 +184,7 @@ def test_photos_tab_multi_select_archive(page, env):  # noqa: F811
     page.click(".modal button.primary:has-text('Archive 2 files')")
     page.wait_for_selector("#toast:has-text('Archived 2 files')")
     page.goto(page.url.split("#")[0] + "#/manage")
-    page.click(".place-card[data-place=archive]")
+    open_tool(page, "archive")
     page.wait_for_selector(".archive-view:has-text('2 photos set aside')")
     assert not page.errors
 
@@ -261,7 +262,7 @@ def test_copies_and_blurry_come_before_faces_which_can_run_meanwhile(page, monke
     page.wait_for_selector(".next-up .next-faces")
     assert "Clear duplicates" in page.inner_text(".next-up h3")
     assert "start here" in page.inner_text(".next-kicker").lower()
-    tools = page.locator(".tool-card").evaluate_all("cs => cs.map(c => c.dataset.tool)")
+    tools = page.locator(".step.tool-card").evaluate_all("cs => cs.map(c => c.dataset.tool)")
     assert tools.count("faces") == 1 and tools[:3] == ["dupes", "blurry", "faces"]
     page.click(".next-faces")
     page.wait_for_selector(".manage-guide .guide-title:has-text('Find the faces')")
@@ -286,7 +287,7 @@ def test_manage_says_what_is_next_and_keeps_the_place(page):
     assert page.inner_text(".manage-count") == "0 done · 2 to do · 3 nothing yet"  # every box is counted
     assert page.locator(".step[data-tool=dupes] .info-tip").get_attribute("data-tip")
     # the explanations of tools sit behind ⓘ, and every tool shows up once
-    tools = page.locator(".tool-card").evaluate_all("cs => cs.map(c => c.dataset.tool)")
+    tools = page.locator(".step.tool-card").evaluate_all("cs => cs.map(c => c.dataset.tool)")
     assert len(tools) == len(set(tools))
     words = page.evaluate("dupesSummary({ dupes: 6, dupes_tiers: { exact: 1, same: 2, similar: 3 } })")
     assert words == "6 extra photos: 1 exact copy + 2 nearly identical + 3 look-alikes"

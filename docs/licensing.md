@@ -114,7 +114,7 @@ in SSM: `/handdowndrive/licence-signing-key`, `/handdowndrive/session-key`, the 
   background at most once a week, and right after a key is entered, and keeps the list in `settings.json`. Offline or site down: the last list
   stays and nothing else changes. With `SITE_URL` empty the app never goes online for keys.
 * **Levels** (`GET /api/licence`): `admin` (override), `licensed` (genuine, not revoked key), `viewer`.
-* **Page:** Manage › More tools › Product key (`web/licence.js`): the level, the key's plan and email,
+* **Page:** Manage › Settings and help › Product key (`web/licence.js`): the level, the key's plan and email,
   show/copy/replace/remove, links to buy and to the keys page once `SITE_URL` is set, and, until keys are on sale, the admin override.
 * **Unlock everything:** without a key that page is instead what the free version does next to what a key adds, what's waiting on
   this drive (faces to name, extra copies, blurry photos), and the prices, asked from `GET <site>/api/tiers` when the page is

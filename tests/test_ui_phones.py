@@ -13,6 +13,7 @@ from familyphotos.catalog import Library
 from .sample_drive import _img
 from .test_app import env, scan  # noqa: F401  (fixture and helpers)
 from .test_phones import IPHONE, _card, _req
+from .manage_boxes import open_import, open_tool
 
 if os.environ.get("FAMILYPHOTOS_REQUIRE_UI_TESTS"):
     import playwright.sync_api as playwright
@@ -67,7 +68,7 @@ SETUP = (".ph-qr", ".ph-how", ".ph-lead", ".ph-found", ".ph-help", ".ph-finish")
 
 
 def test_import_from_a_card_sorts_them_and_shows_their_year(page):
-    page.click(".tool-card[data-tool=phones]")
+    open_tool(page, "phones")
     page.wait_for_selector(".ph-qr")  # the phone is the way in; a card that's plugged in gets one line
     assert page.locator(".ph-found").inner_text().endswith("Found card. Import from it")
     page.click(".ph-found button")
@@ -95,7 +96,7 @@ def test_the_steps_show_at_once_and_a_noticed_phone_ticks_the_first(page):
 
     held = []
     page.route("**/api/phones", lambda r: held.append(r))
-    page.click(".tool-card[data-tool=phones]")
+    open_tool(page, "phones")
     page.wait_for_selector(".ph-flow li.now:has-text('Connect the phone')")
     assert page.locator(".ph-flow li").count() == 4 and page.locator(".ph-how li").count() == 3
     assert page.locator(".ph-qr-frame").is_visible() and page.locator(".ph-qr").count() == 0
@@ -117,7 +118,7 @@ def test_the_steps_show_at_once_and_a_noticed_phone_ticks_the_first(page):
 
 
 def test_a_card_put_in_and_taken_out(page, tmp_path):
-    page.click(".tool-card[data-tool=phones]")
+    open_tool(page, "phones")
     page.wait_for_selector(".ph-found")
     dcim, away = str(tmp_path / "card" / "DCIM"), str(tmp_path / "card" / "elsewhere")
     os.rename(dcim, away)
@@ -132,7 +133,7 @@ def test_a_card_put_in_and_taken_out(page, tmp_path):
     os.rename(away, dcim)
     page.click(".ph-found button", timeout=10000)  # opened again from the header, the page starts with the phone
     page.wait_for_selector(".ph-back")
-    page.click("header.top .phones-btn")
+    open_import(page)
     page.wait_for_selector(".ph-qr")
     assert not page.errors, page.errors
 
@@ -142,7 +143,7 @@ def test_header_button_and_wifi_import(page, tmp_path):
 
     page.goto(page.url.split("#")[0] + "#/photos")
     page.wait_for_selector("header.top .phones-btn")
-    page.click("header.top .phones-btn")
+    open_import(page)
     page.wait_for_selector(".ph-qr")
     url = page.locator(".ph-url").inner_text()
     assert url.startswith("http://127.0.0.1:")
@@ -177,7 +178,7 @@ def test_an_import_under_way_takes_over_the_page(page):
 
     from familyphotos import server as srv_mod
 
-    page.click(".tool-card[data-tool=phones]")
+    open_tool(page, "phones")
     page.wait_for_selector(".ph-qr")
     rx = srv_mod.STATE.wifi
     _req(rx, "POST", f"/{rx.token}/state", json.dumps({"session": "s1", "phase": "preparing"}))
@@ -205,7 +206,7 @@ def test_every_stage_shows_the_steps_and_only_cancel(page):
 
     from familyphotos import server as srv_mod
 
-    page.click(".tool-card[data-tool=phones]")
+    open_tool(page, "phones")
     page.wait_for_selector(".ph-qr")
     rx = srv_mod.STATE.wifi
 
@@ -251,7 +252,7 @@ def test_cancel_before_anything_came_in_starts_over(page):
 
     from familyphotos import server as srv_mod
 
-    page.click(".tool-card[data-tool=phones]")
+    open_tool(page, "phones")
     page.wait_for_selector(".ph-qr")
     rx = srv_mod.STATE.wifi
     _req(rx, "POST", f"/{rx.token}/state", json.dumps({"session": "s1", "phase": "preparing"}))
@@ -268,7 +269,7 @@ def test_wifi_import_goes_on_when_you_leave_the_page(page, tmp_path):
 
     from familyphotos import server as srv_mod
 
-    page.click(".tool-card[data-tool=phones]")
+    open_tool(page, "phones")
     page.wait_for_selector(".ph-qr")
     rx = srv_mod.STATE.wifi
     rx.QUIET_ADD = 0.5
@@ -312,7 +313,7 @@ def test_phone_page_sends_many_with_progress_on_both_sides(page, tmp_path):
 
     page.goto(page.url.split("#")[0] + "#/photos")
     page.wait_for_selector("header.top .phones-btn")
-    page.click("header.top .phones-btn")
+    open_import(page)
     page.wait_for_selector(".ph-qr")
     rx = srv_mod.STATE.wifi
     rx.QUIET_ADD = 1.0
@@ -367,7 +368,7 @@ def test_phone_page_sends_many_with_progress_on_both_sides(page, tmp_path):
 def _open_wifi(page):
     page.goto(page.url.split("#")[0] + "#/photos")
     page.wait_for_selector("header.top .phones-btn")
-    page.click("header.top .phones-btn")
+    open_import(page)
 
 
 def test_wifi_page_names_the_network_and_helps_when_no_phone_comes(page, monkeypatch):

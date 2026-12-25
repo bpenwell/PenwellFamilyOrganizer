@@ -261,7 +261,7 @@ window.askForKey = async () => {
   while (here() && document.querySelector('.modal-bg, .viewer')) await new Promise((r) => setTimeout(r, 1000));  // one thing at a time
   if (!here()) { keyAsked.delete(id); return; }
   const never = (close) => h('button', { class: 'link', onclick: () => {
-    PREF.set(off, true); close(); toast('OK. You can enter a key any time: Manage, then More tools, then Product key.');
+    PREF.set(off, true); close(); toast('OK. You can enter a key any time: Manage, then Settings and help, then Product key.');
   } }, 'Don\'t ask again');
   if (st.ask === 'drive') {
     modal('Keep your key on this drive?', h('p', {}, 'Your product key is saved on this computer only. Keep it on the drive too, and it\'s there when you plug the drive into your other computer.'),

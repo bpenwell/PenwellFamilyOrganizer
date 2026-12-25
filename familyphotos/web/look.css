@@ -193,16 +193,6 @@ button.tool-card.waiting:hover { box-shadow: 5px 5px 0 var(--accent); }
 .tool-status.todo { color: var(--accent); }
 .tool-status.todo::before { content: "● "; color: var(--stamp); }
 .all-clear { padding: 14px 18px; border: 2px dashed var(--line-strong); border-radius: 4px; color: var(--muted); font-family: var(--type); background: color-mix(in srgb, var(--card) 50%, transparent); }
-details.more-tools { margin-top: 28px; border-top: 2px dotted var(--line-strong); padding-top: 4px; }
-details.more-tools > summary { cursor: pointer; list-style: none; padding: 12px 0; font-family: var(--type); font-weight: 700; font-size: 13px; letter-spacing: .12em;
-  text-transform: uppercase; color: var(--accent-deep); display: flex; align-items: baseline; gap: 6px; }
-details.more-tools > summary::-webkit-details-marker { display: none; }
-details.more-tools > summary::before { content: "▸"; display: inline-block; width: 14px; transition: transform .15s; }
-details.more-tools[open] > summary::before { transform: rotate(90deg); }
-details.more-tools > summary .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
-details.more-tools button.tool-card { box-shadow: none; background: transparent; border-style: dashed; }
-details.more-tools button.tool-card:hover { background: var(--panel); border-style: solid; box-shadow: var(--shadow); }
-details.more-tools .tool-icon { width: 36px; height: 36px; font-size: 16px; }
 .crumb { max-width: none; padding: 14px 16px 0; }
 .crumb .back, .tool-head .back { font-family: var(--type); font-size: 13px; padding: 2px 0; }
 

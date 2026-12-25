@@ -2,6 +2,7 @@
 import os
 import shutil
 
+from .manage_boxes import open_tool
 from .test_app import env  # noqa: F401
 from .test_ui_organize import page  # noqa: F401
 from .waiting import until
@@ -19,7 +20,7 @@ def test_compare_two_folders_and_archive_the_copies(page):  # noqa: F811
     n = len([x for x in os.listdir(src) if x.lower().endswith(".jpg")])
     page.evaluate("api('/api/scan', {})")
     until(page, "['done','idle'].includes((await api('/api/scan')).state)")
-    page.click(".tool-card[data-tool=samefolders]")
+    open_tool(page, "samefolders")
     pair = page.locator(".same-pair", has_text="Old PC")
     pair.locator("button", has_text="Compare").click()
     page.wait_for_selector(".same-two")
