@@ -56,7 +56,7 @@ OVERRIDES = ("auto", "off", "on")
 FREE_POSTS = {
     "/api/open", "/api/close", "/api/drive-folder", "/api/documents/open",
     "/api/library/repair",  # a damaged library is put right with or without a key (only while it's damaged)
-    "/api/other-copies/close", "/api/focus", "/api/update/install",
+    "/api/other-copies/close", "/api/focus", "/api/update/install", "/api/desktop-icon",
     "/api/scan", "/api/scan/cancel", "/api/scan/carry-on", "/api/faces/scan", "/api/faces/cancel", "/api/pets/scan", "/api/pets/cancel", "/api/view-turn",
     "/api/vault/unlock", "/api/vault/lock",
     "/api/clone/finish",

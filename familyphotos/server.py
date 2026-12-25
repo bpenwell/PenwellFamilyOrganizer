@@ -17,7 +17,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, diag, documents, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
+from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktopicon, diag, documents, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
                metadata, onecopy, paths, people, pets, playable, portable, posters, safety, secondcheck, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, transcribe, updater, vault, videos)
 from . import foldertree
 from .catalog import Library, now
@@ -2608,6 +2608,8 @@ class Handler(BaseHTTPRequestHandler):
             home = portable.home_drive(ds)
             return self._json({"drives": ds, "last_volume_id": paths.settings().get("last_volume_id"),
                                "home_volume_id": home["volume_id"] if home and not portable.is_system_drive(home["root"]) else None})
+        if path == "/api/desktop-icon":
+            return self._json(desktopicon.status())
         if path == "/api/portable":
             lib = STATE.require_lib()
             return self._json(portable.status(lib, STATE.drive))
@@ -2805,6 +2807,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(open_drive_folder())
         if path == "/api/documents/open":
             return self._json(open_document(body))
+        if path == "/api/desktop-icon":  # about this computer: works without a library, and without a key
+            do = {"add": desktopicon.add, "remove": desktopicon.remove, "no": desktopicon.no_thanks}.get(body.get("do"))
+            if not do:
+                raise ApiError(400, "Unknown choice.")
+            try:
+                return self._json(do())
+            except (desktopicon.CantAdd, portable.CantCopy) as e:
+                raise ApiError(409, str(e))
         if path == "/api/portable/copy":
             lib = STATE.require_lib()
             try:

@@ -15,6 +15,9 @@
   "os.remove": 3,
   "os.replace": 1
  },
+ "desktopicon.py": {
+  "os.remove": 2
+ },
  "dupes.py": {
   "os.remove": 4
  },

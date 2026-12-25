@@ -2,6 +2,25 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.51.1 — 2026-12-25
+
+Fixed: opening Activity or a photo made the graphics card work harder than it needed to.
+
+- Windows open at once instead of growing into place.
+
+## 2.51.0 — 2026-12-25
+
+You can now put Hand-Down Drive on your desktop, so you don't have to look for the app.
+
+- The app offers it on the page where you pick your drive. Later, it's under Manage, then Settings and help.
+- Your photos stay on the drive, so plug it in before you open the app.
+
+## 2.50.3 — 2026-12-25
+
+Fixed: the progress bar and the Activity window kept the graphics card busy while the app worked.
+
+- The page behind a window is now darkened instead of blurred.
+
 ## 2.50.2 — 2026-12-25
 
 The processor and memory graphs in Activity now show how far back they go: from 2 minutes ago to now.

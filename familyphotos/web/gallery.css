@@ -16,7 +16,7 @@
 
 /* month headings stay in view under the top bar while scrolling */
 #grid .month { position: sticky; top: 54px; z-index: 5; margin: 12px 0 4px; padding: 8px 2px 6px;
-  background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(6px);
+  background: var(--bg);
   border-bottom: 1px solid transparent; }
 #grid .month:first-child { margin-top: 0; }
 

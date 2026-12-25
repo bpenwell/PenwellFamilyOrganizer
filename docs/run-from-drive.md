@@ -4,10 +4,19 @@ Should the app live on the hard drive with the photos instead of being installed
 
 **Yes, on Windows.** The same `HandDownDrive.exe` works both ways, and putting it at the top of the drive is what
 makes a drive a thing you can hand down: plug it into any Windows computer, open the drive, double-click
-`HandDownDrive.exe`, and the library is there. Nothing is installed on that computer. The catalog
+`HandDownDrive.exe`, and the library is there. Nothing is installed on that computer unless somebody asks for the desktop icon. The catalog
 (`_PhotoLibrary/`) already lives on the drive and stores every path relative to the drive root, so the drive
 letter never mattered to the catalog. Keep the computer copy working too: some families will still want a
 desktop shortcut, and the exe doesn't care where it runs from.
+
+## An icon on the desktop
+
+There is no setup program, on purpose: a second .exe would be one more thing Windows warns about, releases must carry exactly
+one .exe, and the same file has to run from the drive and update itself. The app does the useful part of a setup program itself
+(`desktopicon.py`): its first page and Manage › App on your desktop offer to put an icon on the desktop. Started from a USB drive
+or from Downloads, it first saves a copy in `%LOCALAPPDATA%\Programs\Hand-Down Drive\`, because an icon that points at a drive
+letter or into Downloads soon opens nothing. The copy updates itself, and a newer app started from the drive renews it.
+Taking the icon off removes that copy too (unless it's the one that is open).
 
 ## What was missing or broken, and what 2.14.0 changes
 
