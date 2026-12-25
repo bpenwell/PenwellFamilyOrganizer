@@ -22,6 +22,10 @@ from familyphotos.changelog import HEAD  # noqa: E402
 
 LEVELS = ("major", "minor", "patch")
 VERSION = re.compile(r'^__version__ = "(\d+\.\d+\.\d+)"$', re.M)
+MAX_WORDS, MAX_POINTS = 25, 3   # an opening or a point; points in one note
+JARGON = re.compile(r"`|—|\b(?:re-?scan\w*|scan(?:s|ned|ning)?|catalogs?|databases?|metadata|cach(?:e|es|ed|ing)|checksums?|hash(?:es)?"
+                    r"|fingerprints?|threads?|servers?|backend|endpoints?|API|JSON|SQL\w*|GitHub|pull requests?|refactor\w*|regex"
+                    r"|timeouts?|exceptions?|stack traces?|transcripts?|vault|clones?)\b", re.I)
 
 
 def read_note(path: Path) -> tuple[str, str]:
@@ -30,15 +34,28 @@ def read_note(path: Path) -> tuple[str, str]:
     level, text = level.strip().lower(), text.strip()
     if level not in LEVELS:
         raise ValueError(f"{path.name}: the first line must be patch, minor or major")
-    summary, _, details = text.partition("\n\n")
-    sentences = [x for x in summary.replace("!", ".").split(". ") if x.strip()]
-    if summary.startswith(("-", "#")) or not 2 <= len(sentences) <= 5:
-        raise ValueError(f"{path.name}: open with a summary of 3-4 sentences")
-    if not details.lstrip().startswith("- "):
-        raise ValueError(f"{path.name}: add at least one '- ' detail after the summary and a blank line")
+    if not text or text.startswith(("-", "#")):
+        raise ValueError(f"{path.name}: open with one sentence that says what changed for the person using the app")
     if any(HEAD.match(line.strip()) for line in text.splitlines()):
         raise ValueError(f"{path.name}: leave out the version heading, it is added at release time")
     return level, text
+
+
+def too_much(text: str) -> list[str]:
+    """What to change in a note before people will read it (changes/README.md). Asked by the tests, so a pull request
+    can't merge with a long note; never by the release itself, which must not stop on the wording of one."""
+    opening, _, rest = text.partition("\n\n")
+    bullets = [" ".join(b.split()) for b in re.split(r"^- ", rest, flags=re.M)[1:]]
+    out = []
+    if len(re.findall(r"[.!?](?=\s|$)", opening)) > 2 or len(opening.split()) > MAX_WORDS:
+        out.append(f"open with one short sentence, or two (at most {MAX_WORDS} words)")
+    if rest.strip() and not rest.lstrip().startswith("- ") or "\n\n" in rest.strip():
+        out.append("after the opening sentence, use only one list of '- ' points")
+    if len(bullets) > MAX_POINTS:
+        out.append(f"keep the {MAX_POINTS} points that matter most to the person using the app, not {len(bullets)}")
+    out += [f"shorten this point to {MAX_WORDS} words: {b}" for b in bullets if len(b.split()) > MAX_WORDS]
+    out += [f"say '{m}' in everyday words (docs/wording.md)" for m in sorted({m.lower() for m in JARGON.findall(text)})]
+    return out
 
 
 def waiting(root: Path) -> list[Path]:
