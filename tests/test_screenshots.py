@@ -188,6 +188,7 @@ def test_the_page_search_and_put_back(server, env):  # noqa: F811
 
 def test_fast_on_a_big_library(lib, env):  # noqa: F811
     c = lib.conn()
+    c.execute("PRAGMA synchronous = OFF")  # times the app's work: the Windows build machine's disk took up to 1.4 s to confirm one save
     c.executemany("INSERT INTO photos(path, folder, filename, ext, kind, width, height, camera_make, status) VALUES (?,?,?,?,?,?,?,?,'ok')", (
         (f"Big/{i // 500}/{'Screenshot_' if i % 40 == 0 else 'IMG_'}{i}.jpg", f"Big/{i // 500}", f"IMG_{i}.jpg", ".jpg", "photo", 4000, 3000, "Canon" if i % 3 else None)
         for i in range(140_000)))
@@ -203,5 +204,3 @@ def test_fast_on_a_big_library(lib, env):  # noqa: F811
     counted = time.monotonic() - t
     print(f"judge {judged:.2f}s page {paged:.3f}s count {counted:.3f}s of {p['total']}")
     assert p["total"] > 1000 and judged < 20 and paged < 4 and counted < 1  # (5 s, 1 s on an idle computer)
-
-
