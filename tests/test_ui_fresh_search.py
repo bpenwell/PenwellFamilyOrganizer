@@ -3,6 +3,8 @@ search, and a search shows matching videos among the photos.
 
 Skipped when Playwright or a Chromium build isn't installed. CI installs both.
 """
+import os
+
 from .test_app import env  # noqa: F401  (fixture)
 from .test_ui import app_url, page, settle, total, year_facet  # noqa: F401  (fixtures and helpers)
 from .test_ui_videos import needs_video
@@ -110,4 +112,27 @@ def test_a_search_shows_matching_videos_among_the_photos(page):  # noqa: F811
     page.click("#chips >> text=Clear all")
     settle(page)
     assert page.locator(".cell .vid").count() == 0
+    assert not page.errors
+
+
+def test_the_side_list_says_when_it_only_counts_what_matches(page):  # noqa: F811
+    """A word left in the search box made the years look nearly empty."""
+    note = page.locator("#side-note")
+    assert note.count() == 0
+    search(page, "photos")
+    assert note.inner_text() == "Only counting photos that match “photos”."
+    year_facet(page, 2005).click()
+    settle(page)
+    assert note.inner_text() == "Only counting photos that match “photos” and your filters."
+    page.click("#chips >> text=Clear all")
+    settle(page)
+    page.goto(page.url.split("#")[0] + "#/photos?mode=gallery")
+    settle(page)
+    assert note.count() == 0
+    year_facet(page, 2005).click()
+    settle(page)
+    assert note.inner_text() == "Only counting photos that match your filters."
+    if os.environ.get("SHOT"):
+        search(page, "photos")
+        page.screenshot(path=os.environ["SHOT"])
     assert not page.errors

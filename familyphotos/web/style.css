@@ -81,6 +81,7 @@ header.top > * { flex-shrink: 0; } header.top .search { flex-shrink: 1; min-widt
 .layout.side-closed aside.side { visibility: hidden; padding: 0; border: none; }
 aside.side { border-right: 1px solid var(--line); padding: 12px; overflow-y: auto; max-height: calc(100vh - 54px); position: sticky; top: 54px; }
 aside.side h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 14px 0 6px; }
+.side-note { padding: 6px 8px; margin: 4px 0 8px; border-radius: 6px; background: var(--chip); overflow-wrap: anywhere; }
 .facet { display: flex; justify-content: space-between; gap: 6px; padding: 3px 6px; border-radius: 6px; cursor: pointer; }
 .facet:hover { background: var(--chip); }
 .facet.on { background: var(--accent); color: var(--accent-ink); }

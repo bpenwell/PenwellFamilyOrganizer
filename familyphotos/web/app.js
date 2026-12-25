@@ -1374,6 +1374,11 @@ async function loadFacets(attempt = 0) {
     if (rows.length > max) add(side, h('button', { class: 'link more', onclick: () => { S.facetsOpen[key] = !open; loadFacets(); } }, open ? 'Show less' : `Show all ${rows.length}`));
   };
   const toggle = (k, val) => { S.f[k] = String(S.f[k]) === String(val) ? null : val; refreshPhotos(); };
+  // a word left in the search box makes these counts small: say so where they are read
+  if (S.q || anyFilter()) {
+    add(side, h('div', { class: 'side-note small', id: 'side-note' }, S.q ? ['Only counting photos that match ', h('b', {}, `“${S.q}”`), anyFilter() ? ' and your filters.' : '.']
+      : 'Only counting photos that match your filters.'));
+  }
   section('Years', f.years.map((y) => facet(y.y + (y.unsure === y.n ? ' ~' : ''), y.n, () => String(S.f.year) === String(y.y), () => toggle('year', y.y),
     y.unsure ? `${y.unsure} of these have approximate dates` : null)), 'years', 12);
   const kinds = Object.fromEntries(f.kinds.map((k) => [k.kind, k.n]));
