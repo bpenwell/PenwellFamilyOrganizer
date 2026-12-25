@@ -35,13 +35,22 @@ def damage(path, where=None):
     os.utime(path, ns=(t.st_atime_ns, t.st_mtime_ns))
 
 
+def copy_by_hand(lib, dest):  # noqa: F811
+    """The whole drive with the app's own folder. The app is still busy with its small databases, so those aren't copied as files:
+    they come and go. The catalog goes along whole, the way it is after the app was closed."""
+    shutil.copytree(lib.drive_root, dest, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.sqlite", "*.sqlite-*", "*.tmp"))
+    out = sqlite3.connect(os.path.join(dest, drives.LIB_DIR, "catalog.sqlite"))
+    lib.conn().backup(out)
+    out.close()
+
+
 @pytest.fixture()
 def pair(lib):  # noqa: F811
     """The drive, and a copy of it made by hand (with File Explorer: the app's own folder came along)."""
     root = lib.drive_root
     write(root, "Papers/taxes 2009.pdf", b"numbers" * 40000)
     write(root, "Papers/empty.txt", b"")
-    shutil.copytree(root, lib.gift, dirs_exist_ok=True)
+    copy_by_hand(lib, lib.gift)
     lib.copy = lib.gift
     return lib
 
