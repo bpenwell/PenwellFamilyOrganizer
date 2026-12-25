@@ -1,5 +1,5 @@
 "use strict";
-/* Somebody who pressed an ad lands on the same words and picture they pressed on: ?ref=ad-tapes, ad-bill or ad-names, with
+/* Somebody who pressed an ad lands on the same words and picture they pressed on: ?ref=ad-tapes, ad-story, ad-bill or ad-names, with
    anything after it (ad-tapes-2). Everybody else, and ad-full, sees the page as it is written. Runs right after the hero, before it is painted. */
 {
   const ADS = {
@@ -9,6 +9,13 @@
       lead: "Put the files on a hard drive and open them on your Windows PC. Search for \"happy birthday\" and go to the moment everyone sang it. Name a face once, and it looks for that person in your other photos.",
       needs: "Turning speech into text works in English and needs a key,",
       alt: "A drawn computer screen playing a home video from 1989 of a girl on a tricycle, with two tapes beside it and a mother and daughter watching.",
+    },
+    story: {
+      kicker: "From Ben, who made the app",
+      head: ["My dad had 40,000 photos of us.", "I'd never gone through them."],
+      lead: "Are your family's photos on a PC or a hard drive? Open them as an album on your Windows PC. Name yourself once, and it looks for you in the other photos. You check its guesses.",
+      needs: "It's free to look through them and name three people. Naming everyone needs a key,",
+      alt: "A drawn stack of old family photos beside a hard drive labeled Dad's photos. In the top one, two children and an older man stand on a lake dock, and the small boy has the name Me.",
     },
     bill: {
       kicker: "One payment, no subscription",
@@ -26,7 +33,7 @@
     },
   };
   const q = new URLSearchParams(location.search);
-  const name = /^ad-(tapes|bill|names)(-|$)/.exec((q.get("ref") || "").trim().toLowerCase());
+  const name = /^ad-(tapes|story|bill|names)(-|$)/.exec((q.get("ref") || "").trim().toLowerCase());
   if (name) {
     const ad = ADS[name[1]], $h = (s) => document.querySelector(".hero " + s), em = document.createElement("em");
     em.textContent = ad.head[1];
@@ -36,8 +43,8 @@
     $h("#hero-needs").textContent = ad.needs;
     $h(".heropic img").src = `assets/hero-${name[1]}.jpg`;
     $h(".heropic img").alt = ad.alt;
-    if (name[1] === "tapes") {
-      $h("#hero-tapes").remove();   // the line that asks about tapes
+    if (name[1] === "tapes") $h("#hero-tapes").remove();   // the line that asks about tapes
+    if (name[1] === "tapes" || name[1] === "story") {
       const go = $h("[data-second]");   // their files are on a computer already, so they can try it today
       go.textContent = "Download it free";
       go.href = "download";
