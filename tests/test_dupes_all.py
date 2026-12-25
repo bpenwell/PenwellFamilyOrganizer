@@ -52,13 +52,18 @@ def files(root):
 
 @pytest.fixture()
 def held(monkeypatch):
-    """Deletes wait at the first photo until it is set."""
-    go, real = threading.Event(), dupes.delete_files
+    """Deletes and archiving wait at the first photo until it is set."""
+    from familyphotos import archive
 
-    def slow(*a, **kw):
-        assert go.wait(60)
-        return real(*a, **kw)
-    monkeypatch.setattr(dupes, "delete_files", slow)
+    go = threading.Event()
+
+    def after_go(real):
+        def slow(*a, **kw):
+            assert go.wait(60)
+            return real(*a, **kw)
+        return slow
+    monkeypatch.setattr(dupes, "delete_files", after_go(dupes.delete_files))
+    monkeypatch.setattr(archive, "archive_files", after_go(archive.archive_files))
     yield go
     go.set()
 
@@ -115,7 +120,8 @@ def test_what_stays_is_never_gone_first():
 def test_a_kept_photo_that_was_archived_meanwhile_saves_its_copy(tabs, held):
     s = all_of(tabs, "exact")[0]
     assert call(tabs, "/api/delete", {"action": "archive", "confirm": True, "sets": [{"ids": [s["keep_id"]]}]})[0] == 200
-    call(tabs, "/api/duplicates/all", {"tier": "exact", "action": "archive", "confirm": True, "sets": [s]})
+    assert call(tabs, "/api/duplicates/all", {"tier": "exact", "action": "archive", "confirm": True, "sets": [s]})[0] == 200
+    held.set()  # both in one job, whose numbers are added up: the first can't be over before the second comes
     done = _wait_delete(tabs)
     assert done["archived"] == 1 and done["failed"] == len(s["ids"])
 
