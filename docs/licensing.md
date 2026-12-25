@@ -33,10 +33,10 @@ If key sharing turns out to matter, the optional activation call below can be ad
 | Search, On this day, stories, play home videos, Similar photos | ✓ | ✓ |
 | Turn a photo for viewing, look at hidden photos with the passcode | ✓ | ✓ |
 | Find faces, name three people (`licensing.FREE_NAMES`), say yes or no to the faces found for them | ✓ | ✓ |
-| App updates, activity, pause and stop jobs | ✓ | ✓ |
+| Updates, activity, pause and stop jobs | ✓ | ✓ |
 | Tag, name everyone, people details, fix dates, AI tagging | | ✓ |
 | Duplicates, blurry, archive, delete, crop, sharpen | | ✓ |
-| Import photos, Organize folders, hide photos, speech to text | | ✓ |
+| Import, Folders, hide photos, speech to text | | ✓ |
 
 The app enforces this on the server: every `POST` not in `licensing.FREE_POSTS` (or under `/api/jobs/`)
 answers **402** `{"error", "licence_needed": true}` when the computer isn't unlocked, and the page opens the
@@ -95,7 +95,7 @@ in SSM: `/handdowndrive/licence-signing-key`, `/handdowndrive/session-key`, the 
 
 * **Where the key lives:** `settings.json` in the app data folder (`%LOCALAPPDATA%\FamilyPhotos`) and
   `_PhotoLibrary/product-key.json` on the open drive, so it's entered once and known wherever the drive goes. The
-  computer's key counts first, the drive's when that one is missing or no longer works. Hand down a copy leaves the
+  computer's key counts first, the drive's when that one is missing or no longer works. Hand down leaves the
   file out: a copy carries the photos, not the buyer's key; each family member enters their own (Family plan) or
   uses the free Viewer.
 * **When the app opens** (`ask` in the status, `askForKey` in `web/licence.js`): a drive without a working key asks

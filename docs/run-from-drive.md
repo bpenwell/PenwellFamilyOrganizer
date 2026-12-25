@@ -13,7 +13,7 @@ desktop shortcut, and the exe doesn't care where it runs from.
 
 There is no setup program, on purpose: a second .exe would be one more thing Windows warns about, releases must carry exactly
 one .exe, and the same file has to run from the drive and update itself. The app does the useful part of a setup program itself
-(`desktopicon.py`): its first page and Manage › App on your desktop offer to put an icon on the desktop. Started from a USB drive
+(`desktopicon.py`): its first page and Manage › Desktop icon offer to put an icon on the desktop. Started from a USB drive
 or from Downloads, it first saves a copy in `%LOCALAPPDATA%\Programs\Hand-Down Drive\`, because an icon that points at a drive
 letter or into Downloads soon opens nothing. The copy updates itself, and a newer app started from the drive renews it.
 Taking the icon off removes that copy too (unless it's the one that is open).
@@ -22,7 +22,7 @@ Taking the icon off removes that copy too (unless it's the one that is open).
 
 | Problem when the exe lives on the drive | Now |
 | --- | --- |
-| Nothing put the app on the drive (the drive's README already told family to double-click it there). | Manage › App on this drive copies the running exe to the top of the drive and notes its version in `_PhotoLibrary/app.json`. It offers to update an older copy. |
+| Nothing put the app on the drive (the drive's README already told family to double-click it there). | Manage › App on drive copies the running exe to the top of the drive and notes its version in `_PhotoLibrary/app.json`. It offers to update an older copy. |
 | On a computer that had never seen the drive, the app opened on the drive picker (no "opened last time"). | Started from a drive with a library, the app opens that library at once. The picker lists that drive first ("The app runs from this drive"). The system drive (C:) is never opened this way. |
 | Unplugging the drive, or plugging it back under another letter, left the app pointing at the old path: file and catalog errors everywhere. | Every request checks that the open library is still there (its `library.json` id). If the drive comes back anywhere, the library is opened again by itself; until then the page says the drive isn't connected. A different drive that took the old letter isn't mistaken for it. |
 | The exe's Python code is read from the exe file itself. With the exe on a USB drive that was re-plugged, any part of the app not loaded yet failed to load. | A copy running from a drive other than the system drive imports all its modules (and numpy, OpenCV, Pillow's formats) at start. |
@@ -34,7 +34,7 @@ Settings, the log, the fast tile cache and downloaded tools (whisper, sharpening
 fast. The face models are inside the exe, so face finding works on a new computer without a download.
 
 The product key is kept on the drive as well (`_PhotoLibrary/product-key.json`), so it's entered once and known on
-every computer the drive is plugged into. Manage › Hand down a copy leaves it out: whoever gets the copy looks,
+every computer the drive is plugged into. Manage › Hand down leaves it out: whoever gets the copy looks,
 searches and plays for free, and adds their own key to organize. Anyone holding the drive itself can use its key.
 
 ## Known limits
@@ -45,7 +45,7 @@ searches and plays for free, and adds their own key to organize. Anyone holding 
 * **File system.** Never FAT32 (4 GB file limit cuts long videos). NTFS is the safer choice for Windows-only
   families because it journals, which matters when someone pulls the drive out. exFAT if the family also has a Mac.
 * **Unplugging.** Windows can't safely eject a drive while a program on it is running. Close the app first
-  (the App on this drive page says so).
+  (the App on drive page says so).
 * **Start-up time.** The one-file exe unpacks itself to the computer's temp folder at every start. From a USB 3
   drive that's a few seconds; from USB 2 it's slower. A one-folder build would be worse on USB (thousands of
   small files).
