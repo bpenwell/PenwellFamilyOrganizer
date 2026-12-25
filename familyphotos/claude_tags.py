@@ -220,7 +220,8 @@ def write_work_list(lib: Library, max_events: int | None = None) -> str:
     """
     c = lib.conn()
     events = c.execute(
-        "SELECT * FROM events WHERE status='untagged' AND photo_count > 0 ORDER BY start_at LIMIT ?",
+        "SELECT * FROM events e WHERE status='untagged' AND photo_count > 0 AND EXISTS (SELECT 1 FROM photos p"
+        " WHERE p.event_id=e.id AND p.kind!='document') ORDER BY start_at LIMIT ?",
         (max_events if max_events else -1,),
     ).fetchall()
     answered = answered_event_ids(lib)
@@ -240,7 +241,7 @@ def write_work_list(lib: Library, max_events: int | None = None) -> str:
     for ev in events:
         photos = c.execute(
             "SELECT id, path, taken_at, date_source, thumb, lat, lon FROM photos WHERE event_id=? AND status NOT IN ('missing','archived')"
-            " ORDER BY taken_at",
+            " AND kind!='document' ORDER BY taken_at",
             (ev["id"],),
         ).fetchall()
         out["events"].append({
@@ -249,7 +250,7 @@ def write_work_list(lib: Library, max_events: int | None = None) -> str:
             "folder": ev["folder"],
             "start": ev["start_at"],
             "end": ev["end_at"],
-            "photo_count": ev["photo_count"],
+            "photo_count": len(photos),
             "photos": [
                 _slim({
                     "path": p["path"], "thumb": p["thumb"], "taken_at": p["taken_at"],

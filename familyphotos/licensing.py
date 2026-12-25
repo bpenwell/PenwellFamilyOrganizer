@@ -54,7 +54,7 @@ OVERRIDES = ("auto", "off", "on")
 # unlocking hidden photos to look at them, and this key page. Everything else changes the library and
 # needs a key (a new endpoint is locked until it is added here on purpose).
 FREE_POSTS = {
-    "/api/open", "/api/close", "/api/drive-folder",
+    "/api/open", "/api/close", "/api/drive-folder", "/api/documents/open",
     "/api/library/repair",  # a damaged library is put right with or without a key (only while it's damaged)
     "/api/other-copies/close", "/api/focus", "/api/update/install",
     "/api/scan", "/api/scan/cancel", "/api/faces/scan", "/api/faces/cancel", "/api/pets/scan", "/api/pets/cancel", "/api/view-turn",

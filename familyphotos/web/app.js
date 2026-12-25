@@ -116,6 +116,7 @@ function retrySaves() {
 // big library, so once for all of them) and draw it again if that changed anything. Changes made meanwhile don't
 // wait for this: they are saved at once, and it starts over when they are in.
 async function savesRedraw() {
+  if (SAVES.redrawing && SAVES.wake) SAVES.wake();
   if (SAVES.redrawing || savesWaiting()) return;
   SAVES.redrawing = true;
   savesClock();
@@ -134,7 +135,21 @@ async function savesRedraw() {
     } else {
       await new Promise((r) => setTimeout(r, 400));  // more changes often follow
       if (savesWaiting() || SAVES.after.size) continue;
-      if (await matchFaces()) await draw(drawn.values());
+      // a change made while they are checked is drawn as soon as it is saved, not after the check
+      let found = null;
+      const check = matchFaces().then((r) => { found = { r }; if (SAVES.wake) SAVES.wake(); });
+      while (!found) {
+        await new Promise((r) => { SAVES.wake = r; });
+        SAVES.wake = null;
+        if (found || savesWaiting() || !SAVES.after.size) continue;
+        const now = [...SAVES.after];
+        SAVES.after.clear();
+        now.forEach(([k, r]) => drawn.set(k, r));
+        await draw(now.map(([, r]) => r));
+        if (!found) savesNow('Checking the other faces');
+      }
+      await check;
+      if (found.r) await draw(drawn.values());
     }
   }
   SAVES.redrawing = false;
@@ -219,6 +234,14 @@ async function busy(btn, label, fn) {
   const old = btn ? btn.textContent : '';
   if (btn) { btn.disabled = true; btn.classList.add('busy'); if (label) btn.textContent = label; }
   try { return await fn(); } finally { if (btn) { btn.disabled = false; btn.classList.remove('busy'); btn.textContent = old; } }
+}
+
+// a small button that saves something: a spinner stands in its place until `fn` is done
+async function spinning(btn, fn) {
+  const spin = h('span', { class: 'spin', role: 'status', 'aria-label': 'Saving' });
+  spin.style.width = `${Math.max(16, btn.offsetWidth)}px`;
+  btn.replaceWith(spin);
+  try { return await fn(); } finally { if (spin.isConnected) spin.replaceWith(btn); }
 }
 
 // for small edits shown on screen at once: no loading bar, an error toast (and false) if it didn't save
@@ -402,9 +425,9 @@ function queryString(extra = {}) {
 }
 const organizeOn = () => !!S.lib;
 // Videos have their own tab, so browsing the Photos tab leaves them out unless "Show videos here too" is on.
-// A search finds everything that matches, videos too.
+// A search finds every photo and video that matches. Documents are only in their own tab; a search says how many match (documentNote).
 const withVideos = () => PREF.get('withVideos', false);
-const photoQuery = (extra = {}) => queryString(withVideos() || S.q ? extra : { novideo: '1', ...extra });
+const photoQuery = (extra = {}) => queryString({ nodocs: '1', ...(withVideos() || S.q ? {} : { novideo: '1' }), ...extra });
 
 // ---------------------------------------------------------------- boot
 async function boot() {
@@ -1087,8 +1110,8 @@ async function transcriptBox(it, video) {
 }
 
 // ---------------------------------------------------------------- library shell
-// Photos (and Videos, where that tab is installed) for looking; everything else lives under Manage.
-const TABS = [['photos', 'Photos'], ['videos', 'Videos'], ['manage', 'Manage']];
+// Photos, Videos and Documents (once there is one: documents.js) for looking; everything else lives under Manage.
+const TABS = [['photos', 'Photos'], ['videos', 'Videos'], ['documents', 'Documents'], ['manage', 'Manage']];
 const shownTabs = () => TABS.filter(([k]) => k !== 'videos' || typeof window.viewVideos === 'function');
 // Events, People and Review were tabs before 2.1: they still have their own address, but open from Manage
 const UNDER_MANAGE = { events: 'Events', people: 'People', review: 'Check AI suggestions', archive: 'Archive', vault: 'Hidden photos' };
@@ -1136,6 +1159,7 @@ async function refreshLib() {
   if (st.library) S.lib = st.library;
   S.damaged = st.damaged;
   S.posters = st.video_previews;
+  markDocumentsTab();
 }
 
 const VIDEO_HINT = 'Search videos and what was said: happy birthday · Alex 1996 · tape 12';
@@ -1166,6 +1190,7 @@ function setWords(text, fresh = false) {
 // Typing in any search box: results show as you type, in the Photos tab
 function runSearch(text) {
   if (S.view === 'videos' && typeof videoSearch === 'function') return videoSearch(text);
+  if (S.view === 'documents') return documentSearch(text);
   setWords(text, S.view !== 'photos');
   if (S.view !== 'photos') S.view = 'photos';
   const top = $('header.top input[type=search]');
@@ -1216,20 +1241,22 @@ function openTab(k) {
 
 function renderView() {
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tabOf(S.view)));
+  markDocumentsTab();
   const v = $('#view');
   if (!v) return;
   document.body.dataset.view = S.view;
   if (WORK.job) renderWorkbar();  // Open import in the bottom bar hides on the import page itself
   const box = $('header.top input[type=search]');
-  const boxQ = S.view === 'videos' && typeof VID !== 'undefined' ? VID.q : S.q;
-  if (box && (S.view === 'photos' || S.view === 'videos') && box.value.trim() !== boxQ) box.value = boxQ;
-  if (box) box.placeholder = S.view === 'videos' ? VIDEO_HINT : SEARCH_HINT;
+  const boxQ = S.view === 'videos' && typeof VID !== 'undefined' ? VID.q : S.view === 'documents' ? DOC.q : S.q;
+  if (box && ['photos', 'videos', 'documents'].includes(S.view) && box.value.trim() !== boxQ) box.value = boxQ;
+  if (box) box.placeholder = S.view === 'videos' ? VIDEO_HINT : S.view === 'documents' ? DOC_HINT : SEARCH_HINT;
   const top = $('header.top');
   if (top) top.classList.toggle('home', S.view === 'photos' && onSearchHome());
   shownKey = null;
   if (S.view !== 'photos') { syncRoute(); shownKey = routeKey(location.hash); }
   const views = { photos: viewPhotos, events: viewEvents, people: viewPeople, review: viewReview, manage: viewManage, archive: viewArchive };
   if (typeof window.viewVideos === 'function') views.videos = (el) => window.viewVideos(el);
+  views.documents = (el) => window.viewDocuments(el);
   if (typeof window.viewVault === 'function') views.vault = (el) => window.viewVault(el);
   if (typeof window.viewGrowing === 'function') views.growing = (el) => window.viewGrowing(el);
   if (!views[S.view]) S.view = 'photos';
@@ -1347,6 +1374,7 @@ function viewPhotos(v) {
         // search chips, the count and the sort order share the toolbar row, so the photos start higher up
         h('div', { class: 'chips', id: 'chips' })),
       h('div', { class: 'vidnote small muted', id: 'vidnote', hidden: true }),
+      h('div', { class: 'docnote small muted', id: 'docnote', hidden: true }),
       h('div', { id: 'grid' }),
       h('div', { id: 'sentinel', style: { height: '1px' } }))));
   S.items = []; S.total = 0;
@@ -1387,10 +1415,11 @@ async function loadFacets(attempt = 0) {
   section('Type', [
     facet('Photos', kinds.photo || 0, () => S.f.kind === 'photo', () => toggle('kind', 'photo')),
     facet('Videos', kinds.video || 0, () => S.f.kind === 'video', () => toggle('kind', 'video')),
-    kinds.document ? facet('Documents', kinds.document, () => S.f.kind === 'document', () => toggle('kind', 'document')) : null,
+    kinds.document ? facet('Documents', kinds.document, () => S.f.kind === 'document', () => openDocumentsFor(S.q, S.f.year), 'Documents have their own tab') : null,
     kinds.video && !S.q ? facet('Show videos here too', null, withVideos, () => { PREF.set('withVideos', !withVideos()); refreshPhotos(); },
       'Videos have their own tab. Turn this on to see them mixed in with the photos as well.') : null].filter(Boolean), 'kind');
   videoNote(kinds.video || 0, f.videos_hidden, !S.q || S.f.kind || !kinds.photo);
+  documentNote(kinds.document || 0, f.documents_hidden);
   for (const g of GROUPS) {
     for (const t of f.tags[g] || []) S.tagNames[String(t.id)] = t.name.split('/').pop();
     const rows = (f.tags[g] || []).map((t) => facet(t.name.split('/').join(' › '), t.n, () => S.f.tag.includes(String(t.id)), () => {
@@ -2076,10 +2105,7 @@ async function renderViewer(quick) {
   if (!still()) return;
   if (/[?&]photo=/.test(location.hash)) syncRoute('replace'); // arrows change the photo without adding Back steps
   const media = it.kind === 'document'
-    ? (/\.(pdf|txt|md)$/i.test(it.filename)
-      ? h('iframe', { src: `/media/${it.id}`, title: it.filename, style: { width: '100%', height: '100vh', border: 'none', background: '#fff' } })
-      : h('div', { style: { textAlign: 'center' } }, h('div', { style: { fontSize: '64px' } }, '📄'), h('p', {}, it.filename),
-        h('a', { href: `/media/${it.id}`, style: { color: '#8fd3bd' } }, 'Open with this computer\'s app')))
+    ? documentStage(it)  // documents.js
     : it.kind === 'video'
     ? h('video', { src: `/media/${it.id}`, controls: true, autoplay: true, poster: it.thumb ? thumbSrc(it.id, it.thumb, true) : null })
     : h('img', { src: it.thumb ? thumbSrc(it.id, it.thumb, true) : '', alt: it.filename });
@@ -2179,7 +2205,7 @@ async function renderViewer(quick) {
       h('dt', {}, 'File'), h('dd', {}, d.filename),
       d.origin && d.origin.orig_path !== d.path ? [h('dt', {}, 'Original'), h('dd', { title: `First recorded ${d.origin.recorded_at}` },
         typeof window.openOriginal === 'function' ? h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0, textAlign: 'left' }, title: 'See the folder it was in', onclick: () => { closeViewer(); window.openOriginal(d.origin.orig_folder || ''); } }, d.origin.orig_path) : d.origin.orig_path)] : null,
-      d.archived ? null : h('dt', {}, 'Folder'), d.archived ? null : h('dd', {}, h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0, textAlign: 'left' }, onclick: () => { closeViewer(); resetFilterOnly(); S.f.folder = d.folder; S.q = ''; showLibrary(); } }, d.folder || '(top of drive)')),
+      d.archived ? null : h('dt', {}, 'Folder'), d.archived ? null : h('dd', {}, h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0, textAlign: 'left' }, onclick: () => { if (it.kind === 'document') { closeViewerQuiet(); return openDocumentsFor('', null, d.folder); } closeViewer(); resetFilterOnly(); S.f.folder = d.folder; S.q = ''; showLibrary(); } }, d.folder || '(top of drive)')),
       d.event || (org && !d.archived) ? [h('dt', {}, 'Event'), h('dd', {}, d.event ? [d.event.name, d.event.place].filter(Boolean).join(' · ') || eventLabel(d.event) : h('span', { class: 'muted' }, 'None'),
         org && !d.archived ? [' ', h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => changeEventDialog([it.id], d, renderViewer) }, d.event ? 'Change…' : 'Add to an event…')] : null)] : null,
       d.camera_model ? [h('dt', {}, 'Camera'), h('dd', {}, [d.camera_make, d.camera_model].filter(Boolean).join(' '))] : null,
@@ -2188,23 +2214,24 @@ async function renderViewer(quick) {
       d.status !== 'ok' && d.status !== 'archived' ? [h('dt', {}, 'Problem'), h('dd', { class: 'bad' }, d.status === 'damaged' ? 'The file is damaged, so it can\'t be shown.' : 'The file isn\'t where it was on the drive.')] : null),
     GROUPS.filter((g) => byGroup[g]).map((g) => h('div', { style: { margin: '8px 0' } }, h('div', { class: 'small muted', title: GROUP_HINTS[g] }, g), byGroup[g].map(tagEl))),
     !d.tags.length ? h('div', { class: 'muted small' }, 'No tags yet.') : null,
+    it.kind === 'document' && !d.archived && documentShows(it) ? documentButtons(it) : null,
     org ? h('div', { class: 'row', style: { marginTop: '12px' } },
       h('button', { onclick: () => addTagDialog([it.id], renderViewer) }, 'Add tag'),
-      h('button', { onclick: () => thisIsDialog([it.id], renderViewer) }, 'This is…'),
+      it.kind === 'document' ? null : h('button', { onclick: () => thisIsDialog([it.id], renderViewer) }, 'This is…'),
       h('button', { onclick: () => fixDateDialog([it.id], renderViewer) }, 'Fix date'),
       d.can_crop && d.status !== 'damaged' ? h('button', { onclick: () => {
         if (d.view_turns) { toast('You turned this photo. Press Save the turn on the photo first, then crop it.'); return; }
         cropDialog(it, d);
       } }, 'Crop…') : null,
       d.can_sharpen && d.status !== 'damaged' && !d.sharper_copies.length ? h('button', { onclick: () => sharpenFlow([it.id], renderViewer) }, 'Make a sharper copy') : null,
-      typeof window.hideFlow === 'function' ? h('button', { title: 'Lock this photo so only you can open it', onclick: () => window.hideFlow([it.id], () => {
+      typeof window.hideFlow === 'function' ? h('button', { title: `Lock this ${it.kind === 'document' ? 'document' : 'photo'} so only you can open it`, onclick: () => window.hideFlow([it.id], () => {
         if (viewerList && viewerOnClose) { viewerDrop(it.id); return; }
         closeViewer();
         if (S.view === 'photos') refreshPhotos(); else keepScroll(renderView);
       }) }, '🔒 Hide…') : null,
       d.archived ? null : h('button', { class: 'danger', onclick: () => viewerDelete(it) }, 'Archive or delete…'))
       : null,
-    org ? priorityPicker(it, d) : null,
+    org && it.kind !== 'document' ? priorityPicker(it, d) : null,
     d.archived ? h('div', { class: 'archived-note' },
       h('div', {}, h('span', { class: 'badge grey' }, 'Archived'), ` ${fmtDate(d.archived_at, true)}`),
       h('div', { class: 'small muted' }, `It was in ${d.archived_from}. Archived photos don't show in searches or on the Photos tab.`),
@@ -4237,6 +4264,7 @@ function routeOf() {
   if (S.view === 'growing' && S.who) p.set('who', S.who);
   if (S.view === 'review' && reviewFilter) p.set('grp', reviewFilter);
   if (S.view === 'videos' && typeof videoRoute === 'function') videoRoute(p);
+  if (S.view === 'documents') documentRoute(p);
   const it = $('.viewer') && vItems()[viewerIdx];
   if (it) p.set('photo', it.id);
   const qs = p.toString();
@@ -4299,6 +4327,7 @@ async function applyRoute() {
       }
       if (S.view === 'review') reviewFilter = (p.get('grp') || '').replace('Occasions', 'Events');  // an address from before the two became one
       if (S.view === 'videos' && typeof videoApplyRoute === 'function') videoApplyRoute(p);
+      if (S.view === 'documents') documentApplyRoute(p);
       if (!$('#view')) showLibrary(); else { const q = $('header.top input[type=search]'); if (q) q.value = S.q; renderView(); }
     }
     const pid = Number(p.get('photo')) || null;

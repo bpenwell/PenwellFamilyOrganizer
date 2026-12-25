@@ -597,11 +597,11 @@ def _new_event(c, folder: str, items) -> int:
 def build_events(lib: Library) -> None:
     """Group new photos into events: same folder, taken close together in time.
 
-    Existing events are left alone (see regroup_events to fix older groupings).
+    Existing events are left alone (see regroup_events to fix older groupings). Documents have their own tab and aren't in events.
     """
     c = lib.conn()
     rows = c.execute(
-        "SELECT id, folder, taken_at, date_source FROM photos WHERE status NOT IN ('missing','archived') AND event_id IS NULL"
+        "SELECT id, folder, taken_at, date_source FROM photos WHERE status NOT IN ('missing','archived') AND event_id IS NULL AND kind!='document'"
     ).fetchall()
     by_folder: dict[str, list] = {}
     for r in rows:

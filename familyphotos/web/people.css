@@ -48,6 +48,8 @@
 .vface:hover, .vface.focus { background: rgba(255,255,255,.07); }
 .vface.saving { opacity: .5; }
 .vface img { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; flex: none; }
+.vface-back { margin: 6px 0; }
+.vface-back summary { cursor: pointer; padding: 4px 6px; }
 .vface-who { flex: 1; min-width: 0; }
 .vface-who .row { gap: 4px; margin-top: 3px; flex-wrap: nowrap; }
 .vface-who input { flex: 1; min-width: 0; padding: 3px 6px; font-size: 12px; }

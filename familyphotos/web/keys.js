@@ -2,21 +2,22 @@
    ($, h, modal, S, renderView, openTab, cycleTheme, setSide, sideOpen, onSearchHome).
    The photo viewer's own keys (arrows, Escape) stay in app.js; this file only lists them in the help. */
 (function () {
-  const TAB_KEYS = { p: 'photos', v: 'videos', e: 'events', o: 'people', r: 'review', m: 'manage', a: 'archive' };
-  // number keys follow the tabs shown in the top bar (Photos, Videos where installed, Manage)
-  const numTabs = () => [...document.querySelectorAll('#tabs button[data-tab]')].map((b) => b.dataset.tab);
+  const TAB_KEYS = { p: 'photos', v: 'videos', d: 'documents', e: 'events', o: 'people', r: 'review', m: 'manage', a: 'archive' };
+  // number keys follow the tabs shown in the top bar (Photos, Videos, Documents once there is one, Manage)
+  const numTabs = () => [...document.querySelectorAll('#tabs button[data-tab]:not([hidden])')].map((b) => b.dataset.tab);
   const GROUPS = [
     ['Anywhere', [
       [['/'], 'Jump to the search box'],
       [['?'], 'Show this list of shortcuts'],
       [['g', 'p'], 'Go to Photos'],
       [['g', 'v'], 'Go to Videos'],
+      [['g', 'd'], 'Go to Documents'],
       [['g', 'e'], 'Go to Events'],
       [['g', 'o'], 'Go to People'],
       [['g', 'r'], 'Go to Check AI suggestions'],
       [['g', 'm'], 'Go to Manage'],
       [['g', 'a'], 'Go to Archive'],
-      [['1'], '…', '3', 'Go to a tab, in the order of the top bar'],
+      [['1'], '…', '4', 'Go to a tab, in the order of the top bar'],
       [['t'], 'Switch light / dark look'],
       [['l'], 'Surprise me: open a random photo'],
     ]],

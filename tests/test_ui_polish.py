@@ -174,7 +174,7 @@ def test_theme_switch_three_ways_and_persists(page):
 def test_top_bar_is_photos_and_manage_without_drives(page):
     """Only the looking tabs are in the top bar; the rest open from Manage, and Switch drive is folded away there."""
     tabs = page.locator("#tabs button").evaluate_all("bs => bs.map(b => b.dataset.tab)")
-    assert tabs[0] == "photos" and tabs[-1] == "manage" and set(tabs) <= {"photos", "videos", "manage"}
+    assert tabs[0] == "photos" and tabs[-1] == "manage" and set(tabs) <= {"photos", "videos", "documents", "manage"}
     assert page.locator("header.top button:has-text('Drives')").count() == 0
     open_manage(page)
     open_tool(page, "drives")
