@@ -163,7 +163,7 @@ send nothing. Page addresses lose their `#fragment` and every query value except
 | `waitlist_submitted` | the visitor sees "You're on the list" (the browser's side of `waitlist_joined`) | `platform`, `wants`, `where` |
 | `waitlist_failed` | joining answered with an error | `platform`, `where`, `error` |
 | `waitlist_joined` | server, someone new joined a list | `platform`, `wants`, `ref` |
-| `cta_clicked` | hero, nav and end buttons, and "Do you have a drive?" (`choose_drive`, `choose_key`) | `cta` |
+| `cta_clicked` | hero, nav and end buttons, and "Do you have a drive?" (`choose_drive`, `choose_key`), and "try it free first" by the prices (`try_first`) and in the order box (`try_first_order`) | `cta` |
 | `prices_failed` | the prices could not load, twice | |
 | `download_clicked` | free Viewer links | `where` |
 | `pricing_viewed` | price section scrolled into view (once a page view) | `presale`, `waitlist` |
@@ -196,6 +196,8 @@ links too; they can ask for new ones). `python website/dev_server.py --sample` s
   card pays; with live keys the price is $0. No sales tax is worked out, so it opens before Stripe Tax is set up. The webhook, key and emails are a buyer's; the order carries the ref name `mine`, so it isn't counted.
 * **Give a free key** (owner only, `POST /api/numbers/give`) makes and emails a key without a payment. There's no order, so it never
   counts as a sale. An address with a working key is refused; `orders.py revoke-key` stops a key given by mistake.
+* **A read-only code** (owner only, `POST /api/numbers/reader`, "Let a helper read these numbers" on the page) lets a person or a program call
+  `GET /api/numbers?days=30` with `Authorization: Bearer <code>` for 90 days, and nothing else. Changing the session key ends it early.
 * **Visits** are our own totals, one database item per day: no cookies, addresses or ids. Someone who comes back is counted again.
   `POST /api/hit` takes only `visit`, `pricing`, `buy`, `waitbox`, `download` and `video` (a demo video watched for 10 seconds), and skips robots and anyone with Do Not Track or
   Global Privacy Control. PostHog carries on beside it.
@@ -224,6 +226,8 @@ cents at DynamoDB's on-demand price as we know it ($0.625 a million; check the A
 Stripe Checkout (hosted page, one-time payment). `POST /api/checkout` makes a Checkout Session for the plan's
 Stripe product with the amount from `tiers.json` (inline `price_data`, so prices still live in one file), the
 email typed on our page, and our order id as `client_reference_id`. Card statements read `HANDDOWN* DRIVE` (the account's short descriptor `HANDDOWN` plus the suffix `DRIVE`).
+The name, icon and colours at the top of Stripe's page are sent with each session (`branding_settings`); if Stripe refuses the page, it is asked
+once more without them. The terms line and receipts use the account's own name, set in Stripe.
 
 The webhook (`/api/stripe/webhook`, checked with `Stripe-Signature`: HMAC-SHA256 of `t.body`) handles:
 

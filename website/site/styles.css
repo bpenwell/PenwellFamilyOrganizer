@@ -224,6 +224,7 @@ fieldset label { display: flex; align-items: center; gap: 10px; min-height: 44px
 fieldset input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--rust); }
 @media (max-width: 480px) { #wait .panel { padding: 20px 20px 24px; } fieldset { grid-template-columns: auto auto; gap: 0 8px; } fieldset label { font-size: 16px; gap: 8px; } #wait .btn { padding: 15px 16px; font-size: 17px; } }
 #wait p.fine { margin: 10px 0 0; }
+.hint.try-first { margin: 18px 0 0; max-width: 60em; }
 .hint { margin: 6px 0 0; padding: 10px 14px; background: #fff4c9; font-size: 16px; line-height: 1.45; }
 
 .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }

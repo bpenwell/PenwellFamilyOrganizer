@@ -95,6 +95,17 @@ def test_downloads_go_through_the_download_page_only_when_on_sale():
         assert words in page
 
 
+def test_the_home_page_says_which_pcs_cant_open_the_app_before_people_pay():
+    page = text("index.html")
+    hint = re.search(r'<p class="hint try-first when-sale">.*?</p>', page, re.S)
+    assert page.index('id="choose"') < hint.start() < page.index('id="drives"') < page.index('id="pricing"')
+    warning = re.search(r"<summary>Why does Windows say.*?</details>", page, re.S)
+    for words in (hint.group(), warning.group()):
+        assert "S mode" in words and "Smart App Control" in words
+    order = page[page.index('<dialog id="buy"'):page.index('<dialog id="wait"')]
+    assert 'href="download.html"' in hint.group() and 'href="download.html"' in order
+
+
 @pytest.mark.parametrize("page", ["index.html", "download.html", "thanks.html", "account.html", "404.html"])
 def test_help_is_on_the_page(page):
     support = json.loads((ROOT / "infra" / "cdk.json").read_text("utf-8"))["context"]["supportEmail"]

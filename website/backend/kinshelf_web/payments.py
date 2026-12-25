@@ -24,11 +24,16 @@ TAX_CODE = "txcd_10202000"
 DRIVE_TAX_CODE = "txcd_99999999"
 
 
+SHOP_ICON = "https://handdowndrive.com/assets/icon-512.png"   # Stripe fetches it, so the live address also in tests
 CHECKOUT_OPEN = 2 * 3600   # seconds a payment page stays open
 
 
 class PaymentError(Exception):
     pass
+
+
+class PaymentRefused(PaymentError):
+    """Stripe answered, and said no."""
 
 
 class MockPayments:
@@ -74,7 +79,7 @@ class StripePayments:
                 msg = json.loads(e.read())["error"]["message"]
             except Exception:
                 msg = f"HTTP {e.code}"
-            raise PaymentError(msg) from None
+            raise PaymentRefused(msg) from None
         except (urllib.error.URLError, TimeoutError) as e:
             raise PaymentError(str(e)) from None
 
@@ -112,6 +117,10 @@ class StripePayments:
             "success_url": f"{site_url}/thanks.html?session={urllib.parse.quote(order_id)}",
             "cancel_url": f"{site_url}/#{'drives' if drive else 'pricing'}",
             "submit_type": "pay",
+            # the top of the payment page: our name and look, whatever the Stripe account itself is called
+            "branding_settings": {"display_name": "Hand-Down Drive", "font_family": "roboto_slab", "border_style": "rectangular",
+                                  "button_color": "#b0451c", "background_color": "#fffaf0",
+                                  "icon": {"type": "url", "url": SHOP_ICON}},
             # an old open tab can't pay for a drive that has sold out since (Stripe's own limit is 24 hours)
             "expires_at": int(time.time()) + CHECKOUT_OPEN,
             "allow_promotion_codes": self.s.stripe_promo_codes,
@@ -149,7 +158,12 @@ class StripePayments:
             if self.s.stripe_live:   # the owner pays nothing; in test mode a test card pays the full price, as a buyer would
                 for line in params["line_items"]:
                     line["price_data"]["unit_amount"] = 0
-        cs = self.http("POST", "/checkout/sessions", params, idempotency_key=order_id)
+        try:
+            cs = self.http("POST", "/checkout/sessions", params, idempotency_key=order_id)
+        except PaymentRefused as e:   # looks must never cost a sale: once more, plain
+            print(f"Stripe refused the payment page, trying it without our branding: {e}")
+            params.pop("branding_settings")
+            cs = self.http("POST", "/checkout/sessions", params, idempotency_key=order_id + "-plain")
         return {"url": cs["url"], "stripe_session": cs["id"]}
 
 

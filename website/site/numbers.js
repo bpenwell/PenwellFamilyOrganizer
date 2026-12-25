@@ -277,6 +277,17 @@ $("#give-form").addEventListener("submit", async (e) => {
   } catch (err) { say("#give-msg", err.message, true); }
   go.disabled = false;
 });
+$("#reader-go").addEventListener("click", async () => {
+  const go = $("#reader-go"), code = $("#reader-code");
+  go.disabled = true;
+  try {
+    const r = await api("numbers/reader", {});
+    code.value = r.token;
+    try { await navigator.clipboard.writeText(r.token); say("#reader-msg", `Copied. It works for ${r.days} days.`); }
+    catch (e) { code.classList.remove("hidden"); code.select(); say("#reader-msg", `Copy the code above. It works for ${r.days} days.`); }   // no clipboard in this browser
+  } catch (err) { say("#reader-msg", err.message, true); }
+  go.disabled = false;
+});
 let width = innerWidth;
 addEventListener("resize", () => { if (data && Math.abs(innerWidth - width) > 40) { width = innerWidth; draw(); } });
 
