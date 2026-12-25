@@ -225,7 +225,7 @@ async function phPick(body, box) {
   const show = async (d) => {
     PH.pickDrive = d.volume_id;
     put(where, h('div', { class: 'muted small' }, 'Reading its folders…'));
-    const r = await guard(() => api('/api/folders?volume_id=' + encodeURIComponent(d.volume_id)));
+    const r = await guard(() => api('/api/folders/quick?volume_id=' + encodeURIComponent(d.volume_id)));
     if (seq !== PH.seq || PH.pickDrive !== d.volume_id) return;
     if (!r) { put(where); return; }
     const kept = (PH.picks || {})[d.volume_id];

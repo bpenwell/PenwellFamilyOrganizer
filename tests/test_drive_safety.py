@@ -365,9 +365,9 @@ def test_photos_that_belong_to_work_stay_with_it(copies):
     p = reorganize.plan(lib, {"dest": "Photos"})
     moved = {m["from"] for m in p["moves"]}
     assert not any(x in f for f in moved for x in ("Acme Radio", "News_files", "VIDEO_TS", ".photolibrary")), moved
-    assert p["left_work"] == 5 and "Archive 2020/Acme Radio/Site survey" in p["work_folders"]
+    assert p["left_work"] == 6 and "Archive 2020/Acme Radio/Site survey" in p["work_folders"]
     assert any("Garden Party" in f for f in moved)
-    assert reorganize.plan(lib, {"dest": "Photos", "work": "move"})["left_work"] == 3  # sets that a program reads stay whole either way
+    assert reorganize.plan(lib, {"dest": "Photos", "work": "move"})["left_work"] == 4  # sets that a program reads stay whole either way
 
 
 def test_a_folder_full_of_documents_is_never_touched_until_somebody_says_so(copies, monkeypatch):

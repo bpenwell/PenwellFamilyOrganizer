@@ -5,6 +5,7 @@ import hashlib
 import os
 import re
 import shutil
+import struct
 import sys
 
 from . import paths
@@ -91,8 +92,8 @@ def _posix_drives() -> list[dict]:
     return out
 
 
-def disk_number(root: str) -> tuple | None:
-    """Which disk in the computer a drive letter is on: two letters can be parts of one disk. None when Windows doesn't say."""
+def _ask(root: str, code: int, question: bytes | None, answer: int) -> bytes | None:
+    """Ask Windows about the disk a drive letter is on. None when it doesn't say."""
     if sys.platform != "win32" or os.environ.get("FAMILYPHOTOS_ROOTS"):
         return None
     import ctypes
@@ -108,11 +109,24 @@ def disk_number(root: str) -> tuple | None:
     if not h or h == wintypes.HANDLE(-1).value:
         return None
     try:
-        out, got = (wintypes.DWORD * 3)(), wintypes.DWORD()
-        ok = k32.DeviceIoControl(h, 0x2D1080, None, 0, out, ctypes.sizeof(out), ctypes.byref(got), None)  # IOCTL_STORAGE_GET_DEVICE_NUMBER
-        return (out[0], out[1]) if ok else None  # kind of device, its number
+        out, got = ctypes.create_string_buffer(answer), wintypes.DWORD()
+        ok = k32.DeviceIoControl(h, code, question, len(question or b""), out, answer, ctypes.byref(got), None)
+        return out.raw if ok and got.value >= answer else None
     finally:
         k32.CloseHandle(h)
+
+
+def disk_number(root: str) -> tuple | None:
+    """Which disk in the computer a drive letter is on: two letters can be parts of one disk. None when Windows doesn't say."""
+    out = _ask(root, 0x2D1080, None, 12)  # IOCTL_STORAGE_GET_DEVICE_NUMBER
+    return struct.unpack("<II", out[:8]) if out else None  # kind of device, its number
+
+
+def spins(root: str) -> bool | None:
+    """Is it a disk that spins, so that reading in two places at once is slow? None when the drive doesn't say (many USB ones)."""
+    # IOCTL_STORAGE_QUERY_PROPERTY, StorageDeviceSeekPenaltyProperty: version, size, "incurs seek penalty"
+    out = _ask(root, 0x2D1400, struct.pack("<III", 7, 0, 0), 12)
+    return bool(out[8]) if out else None
 
 
 _MAKERS = {"seagate", "toshiba", "sandisk", "samsung", "wd", "western", "lacie", "kingston", "lexar", "crucial", "maxtor",

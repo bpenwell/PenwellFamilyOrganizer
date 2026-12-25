@@ -630,9 +630,12 @@ function dragByTitle(box) {
   });
 }
 
-// Folders of a drive to tick, each one opening to the folders inside (asked for when it's opened). A folder follows the one it's
-// in until it's ticked or unticked itself. picked(): { take: ['' for the whole drive, or folders], skip: folders inside those }.
-function folderTree(volumeId, { first, picked, all } = {}) {
+// Folders of a drive to tick, each one opening to the folders inside. Those are read ahead by the app (foldertree.py): while the list
+// is on the page it asks for the folders on screen, so opening one shows what's inside at once and the counts fill in by themselves.
+// A folder follows the one it's in until it's ticked or unticked itself. picked(): { take: ['' for the whole drive, or folders],
+// skip: folders inside those }. `keep` (looking for new photos): folders with photos in the library stay ticked, so nothing leaves it here.
+const TREE_PAGE = 200;  // rows drawn at a time in one folder; more come while scrolling
+function folderTree(volumeId, { first, picked, all, keep, here } = {}) {
   const own = new Map();  // path -> ticked, where that was said
   const p0 = picked || {};
   own.set('', all !== false && !(p0.take || []).length && picked !== null);  // all: false, there is no "everything" to tick
@@ -642,55 +645,154 @@ function folderTree(volumeId, { first, picked, all } = {}) {
   const on = (p) => (own.has(p) ? own.get(p) : on(up(p)));
   const under = (p, q) => p === '' || q.startsWith(p + '/');
   const mixed = (p) => [...own].some(([q, v]) => q !== p && under(p, q) && v !== on(p));
-  const rows = [];
-  const draw = () => rows.forEach(({ box, path }) => { const m = mixed(path); box.checked = on(path) && !m; box.indeterminate = m; });
+  const top = first || [];
+  const before = new Map(own);
+  const was = (p) => (before.has(p) ? before.get(p) : was(up(p)));  // ticked when the list was opened
+  const locked = (f) => !!keep && !!f.here && was(f.path);
+  const rows = new Map();  // path -> its row
+  const drawBox = (box, path) => { const m = mixed(path); box.checked = on(path) && !m; box.indeterminate = m; };
+  const draw = () => { drawBox(root, ''); rows.forEach((r, path) => drawBox(r.box, path)); };
   const set = (path, v) => {
     [...own.keys()].forEach((q) => { if (q !== '' && under(path, q)) own.delete(q); });
     if (path !== '' && on(up(path)) === v) own.delete(path); else own.set(path, v);
-    const top = (first || []).map((f) => f.path);
-    if (v && all !== false && !own.get('') && top.length && top.every(on)) { own.set('', true); top.forEach((q) => own.delete(q)); }  // every folder is the whole drive
+    if (keep && !v && !was(path)) before.forEach((t, q) => { if (q !== path && under(path, q)) own.set(q, t); });  // what the library has inside it stays
+    const tops = top.map((f) => f.path);
+    if (v && all !== false && !own.get('') && tops.length && tops.every(on)) { own.set('', true); tops.forEach((q) => own.delete(q)); }  // every folder is the whole drive
     draw();
     if (api_.onchange) api_.onchange();
   };
-  const row = (f) => {
-    const box = h('input', { type: 'checkbox', value: f.path, disabled: f.label === 'private', onchange: () => set(f.path, box.checked) });
-    rows.push({ box, path: f.path });
-    const kids = h('ul', { hidden: true });
-    const turn = f.more ? h('button', { type: 'button', class: 'tree-turn', 'aria-expanded': 'false', 'aria-label': `Folders in ${f.name}`, onclick: () => open() }, '▸') : h('span', { class: 'tree-turn' });
-    const open = async () => {
-      if (!kids.children.length) {
-        const r = await busy(turn, '…', () => guard(() => api(`/api/folders?volume_id=${encodeURIComponent(volumeId)}&path=${encodeURIComponent(f.path)}`)));
-        if (!r) return;
-        add(kids, ...r.folders.map(row));
-        draw();
+
+  // ---- what's on screen, and asking for it
+  const seen = new Set();
+  let timer = null, asking = false, over = false, misses = 0, done = false;
+  const watch = new IntersectionObserver((es) => {
+    es.forEach((e) => {
+      const r = e.target.treeRow;
+      if (r.more) { if (e.isIntersecting) r.more(); return; }
+      if (e.isIntersecting) seen.add(r); else seen.delete(r);
+    });
+    if (seen.size) ask(0);
+  });
+  const ask = (ms) => { if (asking || over) return; clearTimeout(timer); timer = setTimeout(look, ms); };
+  const look = async () => {
+    if (!api_.el.isConnected) { over = true; watch.disconnect(); return; }  // the list was closed: the app stops reading ahead
+    let url = `/api/folders/ahead?volume_id=${encodeURIComponent(volumeId)}`;
+    const whole = [], counts = [];
+    for (const r of seen) {
+      if (whole.length + counts.length >= 60 || url.length > 8000) break;
+      if (r.known && !r.f.counting) continue;
+      try { url += `&${r.known ? 'count' : 'path'}=${encodeURIComponent(r.f.path)}`; } catch (_) { r.known = true; r.f.counting = false; continue; }  // a name that can't be sent
+      (r.known ? counts : whole).push(r);
+    }
+    if (done && !whole.length && !counts.length) return;
+    asking = true;
+    const a = await apiRaw(url).catch(() => null);
+    asking = false;
+    if (!a) { if (++misses < 5) ask(2000 * misses); return; }  // opening a folder still asks for it, and says what's wrong
+    misses = 0;
+    done = a.done;
+    a.gone.forEach((p) => forget(p));
+    let drawn = false;
+    a.folders.forEach((f) => {
+      const r = rows.get(f.path);
+      if (!r) return;
+      if (f.inside) {
+        r.known = true;
+        r.inside = f.inside;
+        if (r.kids.children.length) { fill(r.kids, r.inside); drawn = true; }
       }
-      kids.hidden = !kids.hidden;
-      turn.textContent = kids.hidden ? '▸' : '▾';
-      turn.setAttribute('aria-expanded', String(!kids.hidden));
-    };
-    return h('li', {}, h('div', { class: 'tree-row' }, turn, h('label', {}, box, h('span', {}, f.name),
-      f.label === 'private' ? h('span', { class: 'small muted' }, '🔒 private') : f.label === 'work' && !on(f.path) ? h('span', { class: 'small muted' }, 'work') : null,
-      f.closed ? h('span', { class: 'small warn' }, 'won\'t open') : f.media ? h('span', { class: 'small muted' }, plural(f.media, 'photo or video', 'photos and videos')) : null)), kids);
+      r.show(f);
+    });
+    if (drawn) draw();
+    const wait = [...seen];
+    ask(wait.some((r) => !r.known) ? 30 : wait.some((r) => r.f.counting) ? 500 : 3000);
   };
-  const root = h('input', { type: 'checkbox', value: '', onchange: () => set('', root.checked) });
-  rows.push({ box: root, path: '' });
+
+  // ---- the rows
+  const forget = (path) => [...rows].forEach(([p, r]) => {
+    if (p !== path && !under(path, p)) return;
+    watch.unobserve(r.line);
+    seen.delete(r);
+    rows.delete(p);
+    r.li.remove();
+  });
+  const fill = (ul, folders, n = 0) => {  // only what changed: what's open and ticked stays as it is
+    ul.shown = Math.max(ul.shown || TREE_PAGE, n);
+    const want = folders.slice(0, ul.shown), paths = new Set(want.map((f) => f.path));
+    if (ul.rest) { watch.unobserve(ul.rest); ul.rest.remove(); ul.rest = null; }
+    [...ul.children].forEach((li) => { if (!paths.has(li.treePath)) forget(li.treePath); });
+    want.forEach((f, i) => {
+      const had = rows.get(f.path);
+      if (had) had.show(f);
+      const li = had ? had.li : row(f);
+      if (ul.children[i] !== li) ul.insertBefore(li, ul.children[i] || null);
+    });
+    if (folders.length > want.length) {
+      const more = () => { fill(ul, folders, ul.shown + TREE_PAGE); draw(); };
+      ul.rest = h('li', {}, h('button', { type: 'button', class: 'link tree-rest', onclick: more }, `${plural(folders.length - want.length, 'more folder')}`));
+      ul.rest.treeRow = { more };
+      ul.append(ul.rest);
+      watch.observe(ul.rest);
+    }
+  };
+  const row = (f0) => {
+    const r = { f: f0, known: false, inside: null };
+    const path = f0.path;
+    r.box = h('input', { type: 'checkbox', value: path, onchange: () => set(path, r.box.checked) });
+    r.kids = h('ul', { hidden: true });
+    const note = h('span', { class: 'small muted' });
+    const turn = h('button', { type: 'button', class: 'tree-turn', 'aria-expanded': 'false', 'aria-label': `Folders in ${f0.name}`, onclick: () => open() }, '▸');
+    const open = async () => {
+      if (!r.inside) {
+        const a = await busy(turn, '…', () => guard(() => api(`/api/folders/quick?volume_id=${encodeURIComponent(volumeId)}&path=${encodeURIComponent(path)}`)));
+        if (!a) return;
+        r.inside = r.inside || a.folders;
+        r.show({ ...r.f, more: r.inside.length > 0, reading: false });
+      }
+      if (!r.kids.children.length) { fill(r.kids, r.inside); draw(); }
+      r.kids.hidden = !r.kids.hidden || !r.inside.length;
+      turn.textContent = r.kids.hidden ? '▸' : '▾';
+      turn.setAttribute('aria-expanded', String(!r.kids.hidden));
+    };
+    r.show = (f) => {
+      r.f = f;
+      r.box.disabled = f.label === 'private' || locked(f);
+      turn.classList.toggle('none', !f.more && !f.reading);
+      turn.classList.toggle('soft', !!f.reading);  // not known yet if there's anything to open
+      const words = f.label === 'private' ? '🔒 private' : f.label === 'work' && !on(path) ? 'work' : locked(f) ? 'in your library' : '';
+      const count = f.closed ? 'won\'t open' : f.media ? plural(f.media, 'photo or video', 'photos and videos') + (f.counting ? ' so far…' : '') : f.counting ? 'counting…' : '';
+      note.className = 'small ' + (f.closed ? 'warn' : 'muted');
+      note.textContent = [words, count].filter(Boolean).join(' · ');
+    };
+    r.line = h('div', { class: 'tree-row' }, turn, h('label', {}, r.box, h('span', {}, f0.name), note));
+    r.line.treeRow = r;
+    r.li = h('li', {}, r.line, r.kids);
+    r.li.treePath = path;
+    rows.set(path, r);
+    r.show(f0);
+    watch.observe(r.line);
+    return r.li;
+  };
+  const root = h('input', { type: 'checkbox', value: '', disabled: locked({ path: '', here }), onchange: () => set('', root.checked) });
+  const list = h('ul', {});
   const api_ = { onchange: null,
-    el: h('div', { class: 'folders tree' }, all === false ? null : h('label', { class: 'tree-all' }, root, h('b', {}, all || 'The whole drive')), h('ul', {}, (first || []).map(row))),
+    el: h('div', { class: 'folders tree' }, all === false ? null : h('label', { class: 'tree-all' }, root, h('b', {}, all || 'The whole drive')), list),
     picked: () => ({ take: [...own].filter(([q, v]) => v && (q === '' || !on(up(q)))).map(([q]) => q).sort(),
       skip: [...own].filter(([q, v]) => !v && q !== '' && on(up(q))).map(([q]) => q).sort() }) };
+  fill(list, top);
   draw();
   return api_;
 }
 
 async function scanDialog(d, rescan = false) {
-  const folders = await guard(() => api('/api/folders?volume_id=' + encodeURIComponent(d.volume_id)));
+  const folders = await guard(() => api('/api/folders/quick?volume_id=' + encodeURIComponent(d.volume_id)));
   if (!folders) return;
   const nameIn = h('input', { type: 'text', value: (d.library_info && d.library_info.name) || d.new_name || 'Family Photos' });
   const onDrive = h('input', { type: 'radio', name: 'store', value: 'drive', checked: !d.read_only, disabled: d.read_only });
   const onPc = h('input', { type: 'radio', name: 'store', value: 'computer', checked: d.read_only });
-  const docs = h('input', { type: 'checkbox', checked: true });
-  const tree = folderTree(d.volume_id, { first: folders.folders, picked: folders.picked, all: 'Everything on the drive' });
-  const was = JSON.stringify(tree.picked());
+  const docs = h('input', { type: 'checkbox', checked: folders.documents });  // off until somebody ticks it (the family asked for this)
+  const tree = folderTree(d.volume_id, { first: folders.folders, picked: folders.picked, all: 'Everything on the drive', keep: rescan, here: folders.here });
+  const inside = rescan && folders.here;
   const body = h('div', {},
     rescan ? null : h('p', {}, 'The app looks at each photo once, to make a thumbnail and note its date and place.'),
     h('p', { class: 'muted' }, 'Your photos and videos are only read. They are never moved, renamed or changed.'),
@@ -702,16 +804,16 @@ async function scanDialog(d, rescan = false) {
     ],
     h('label', {}, 'Folders to look in'),
     tree.el,
-    h('p', { class: 'small muted' }, 'Untick a folder to leave it out. Open it to choose the ones inside. The app remembers your choice.'),
-    h('label', { style: { fontWeight: 400 } }, docs, ' Include documents, such as PDF and Word files'),
+    h('p', { class: 'small muted' }, inside ? 'Tick a folder to add it, with every folder inside it. Folders that are already in your library stay in it, and the app looks in them for new photos too.'
+      : 'Untick a folder to leave it out. Open it to choose the ones inside. The app remembers your choice.'),
+    inside ? h('p', { class: 'small muted' }, 'To take a folder out, go to ', h('button', { class: 'link', onclick: () => { shut(); openTool('labels'); } }, 'Family, work and private')) : null,
+    h('label', { style: { fontWeight: 400 } }, docs, ' Include documents, such as PDF and Word files', rescan ? infoTip('Documents that are already in your library stay in it.') : null),
     h('p', { class: 'small muted' }, 'A big drive can take a while the first time.'));
-  modal(rescan ? `Look for new photos on ${d.label || d.letter}` : `Look for photos on ${d.label || d.letter}`, body, (close) => [
+  const shut = modal(rescan ? `Look for new photos on ${d.label || d.letter}` : `Look for photos on ${d.label || d.letter}`, body, (close) => [
     h('button', { onclick: close }, 'Cancel'),
     h('button', { class: 'primary', onclick: async () => {
       const p = tree.picked();
       if (!p.take.length) return toast('Pick at least one folder.');
-      const gone = rescan && p.skip.length + (p.take[0] ? 1 : 0) && JSON.stringify(p) !== was;
-      if (gone && !confirm('Photos in the folders you unticked will no longer show in your library. The files stay where they are. Tick a folder again to bring its photos back. Go on?')) return;
       const r = await guard(() => api('/api/scan', { volume_id: d.volume_id, name: nameIn.value, store: onPc.checked ? 'computer' : 'drive', folders: p.take.length === 1 && !p.take[0] ? [] : p.take, skip: p.skip, include_documents: docs.checked }));
       if (r) { close(); showScan(d, rescan ? null : nameIn.value); }
     } }, 'Start looking')]);
