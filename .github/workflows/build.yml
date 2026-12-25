@@ -339,14 +339,16 @@ jobs:
     steps:
       - run: |
           apt-get update -q
-          apt-get install -y -q --no-install-recommends git ca-certificates curl cmake g++ make binutils squashfs-tools file > /dev/null
+          apt-get install -y -q --no-install-recommends git ca-certificates curl cmake g++ make binutils squashfs-tools file python3-pip > /dev/null
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.version.outputs.sha }}
           persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+      # GitHub's own Pythons are made for the newer Ubuntu around this container and don't start in it
+      - run: |
+          pip3 install -q uv
+          uv venv --seed --managed-python --python 3.12 /opt/py
+          echo /opt/py/bin >> "$GITHUB_PATH"
       - run: pip install -q -r requirements.txt pyinstaller
       - run: python tools/get_face_models.py
       - uses: actions/cache@v4

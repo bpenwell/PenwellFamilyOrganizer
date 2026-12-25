@@ -28,7 +28,8 @@ TEXTS = os.path.join(HERE, "licences")
 
 LICENCE_FILE = re.compile(r"^(licen[cs]es?|copying|notice|authors)([-_.].*)?$", re.I)
 # packages whose own files hold no licence text: ours was taken from their source
-HAND_TEXT = {"proxy-tools": "proxy_tools.txt"}
+HAND_TEXT = {"proxy-tools": "proxy_tools.txt", "pyobjc-core": "pyobjc.txt", "pyobjc-framework-security": "pyobjc.txt",
+             "pyobjc-framework-uniformtypeidentifiers": "pyobjc.txt"}
 BUILD_PARTS = ("pyinstaller", "pyinstaller-hooks-contrib")  # their starter code is in the exe, not the packages
 # never in the exe: x265 is GPL and would be loaded into the app itself; so would PyInstaller's own modules
 FORBIDDEN = re.compile(r"x265|pillow_heif", re.I)
