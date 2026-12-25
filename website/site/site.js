@@ -97,8 +97,8 @@ function showReceipt() {
   $("#receipt-second").textContent = `about ${price(second)}`;   // one drive is not a backup, so the fair total has two
   $("#receipt-total").textContent = both;
   $("#receipt-own").textContent = `Already have two drives? Then you only need a key: ${tiers.map((x) => price(x.price_cents)).join(" or ")}.`;
-  $("#receipt").setAttribute("aria-label", `Five years of a 2 terabyte cloud plan costs about 600 dollars. Our 2 terabyte drive with a ${t.name} key costs ${price(all)}, and a second drive for the spare copy about ${price(second)}: ${both} in all, once.`);
-  $("#cloud-line").textContent = `Our 2 TB drive with a ${t.name} key is ${price(all)}, paid once. With a second drive for the spare copy it's ${both}. A 2 TB cloud plan costs that much in about ${Math.round((all + second) / 999)} months.`;
+  $("#receipt").setAttribute("aria-label", `Five years of a 2 terabyte cloud plan costs about 600 dollars. Our 2 terabyte drive with a ${t.name} key costs ${price(all)}, and another drive for the second copy about ${price(second)}: ${both} in all, once.`);
+  $("#cloud-line").textContent = `We sell one with a key. With another drive for the second copy, it costs as much as about ${Math.round((all + second) / 999)} months of a 2 TB cloud plan.`;
 }
 
 // Analytics (analytics.js): pricing seen once per page view, and which questions people open
@@ -165,8 +165,8 @@ function driveCard(d, t) {
       <span class="flag">Drive + ${t.seats === 1 ? "1 key" : `${t.seats} keys`}</span>
       <h3>${esc(orderName(d, t))}</h3>
       <div class="price">${esc(total)}</div>
-      <div class="once">Paid once, ${shop.shipping_cents ? "shipping included" : "free shipping"}</div>
-      <p><b>What ${esc(total)} covers:</b></p>
+      <div class="once">Paid once</div>
+      <p><b>What you get:</b></p>
       <ul>${covers.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
       ${orderButton(`btn${lead ? "" : " ghost"}`, selling ? `Order drive + ${esc(t.name)} key` : "Tell me when I can order it", d, t)}
       <p class="under">30-day returns</p>
@@ -217,7 +217,7 @@ function openBuy(id, driveId) {
   const cents = orderCents(chosenDrive, chosen);
   $("#buy-tier").textContent = `${orderName(chosenDrive, chosen)} · ${price(cents)} once`;
   $("#buy-note").textContent = "Check it's right: your key goes to this address after you pay."
-    + (chosenDrive ? " The tracking number follows when the drive ships. The next page asks where to ship it." : "");
+    + (chosenDrive ? " The next page asks where to ship the drive." : "");
   $("#buy-msg").textContent = "";
   $("#buy-msg").className = "msg";
   $("#buy-go").disabled = false;

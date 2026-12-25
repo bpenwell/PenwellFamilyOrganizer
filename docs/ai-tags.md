@@ -94,4 +94,4 @@ gives the function 70 s and CloudFront waits 60 s for it; cdk.json context `aiMo
 
 The app finds the cloud at `licensing.SITE_URL` when it is set, else `ai_tags.CLOUD_URL`; from source
 `KINSHELF_AI_CLOUD_URL` overrides it (tests, a local `dev_server.py`). Unreachable: the job stops with
-"Couldn't reach Hand-Down Drive cloud tagging … Check the internet connection".
+"Couldn't reach Hand-Down Drive cloud … Check the internet connection".

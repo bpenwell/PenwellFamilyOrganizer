@@ -87,7 +87,7 @@ def _use_the_key(s, email):
          f'<br><span style="font-size:14px;line-height:21px;color:{SOFT}">If it doesn\'t ask, click <b>Unlock everything</b> at '
          "the top.</span>"),
         ("Then check your email",
-         "We'll have sent you a new one, called <b>Unlock Hand-Down Drive?</b> Click the link in it, then <b>Approve</b>. The app "
+         "Open the new one called <b>Unlock Hand-Down Drive?</b> Click the link in it, then <b>Approve</b>. The app "
          "unlocks by itself, and you can bring in photos from your phone, name everyone, add stories and tags, fix dates and clean up.")]
     if s.tiers.get("presale"):
         return ("Download free for Windows",

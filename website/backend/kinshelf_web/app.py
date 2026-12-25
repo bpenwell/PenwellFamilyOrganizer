@@ -598,7 +598,7 @@ class App:
         got = auth.read_token(self.s.session_key, str(req.json().get("link") or ""), kind="link")
         user = self.store.get_user(got[0]) if got else None
         if not user or user.get("link_version", 1) != got[1]:
-            raise ApiError(401, "That link has run out. Ask for a new one below.")
+            raise ApiError(401, "That link doesn't work any more. Ask for a new one below.")
         return {"token": auth.make_token(self.s.session_key, user["email"], user.get("link_version", 1)),
                 "account": self._summary(user)}
 
@@ -834,7 +834,7 @@ class App:
         user = self._signed_in(req)
         ask = self._open_ask(user)
         if not ask or ask["state"] != "waiting":
-            raise ApiError(409, "That request has run out. Ask again in the app.")
+            raise ApiError(409, "That request is too old. Ask again in the app.")
         body = req.json()
         if body.get("at") != ask["at"]:   # a newer request came in while this page was open
             raise ApiError(409, "There's a newer request. Refresh this page to see it.")
@@ -876,21 +876,21 @@ class App:
         key = h[7:].strip() if h.lower().startswith("bearer ") else ""
         claims = licence.read_key(self.public_key, key) if key and self.public_key else None
         if not claims:
-            raise ApiError(401, "Cloud tagging needs a genuine Hand-Down Drive product key.")
+            raise ApiError(401, "Hand-Down Drive cloud needs a product key.")
         if claims.get("id") in set(self.store.revoked()):
-            raise ApiError(403, "This product key was taken back, so cloud tagging is off for it.")
+            raise ApiError(403, "This product key was taken back, so Hand-Down Drive cloud is off for it.")
         tier = next((t for t in self.s.tiers["tiers"] if t["id"] == claims.get("tier")), None)
         if not tier or tier.get("cloud_tags") is False:
-            raise ApiError(403, "Cloud tagging isn't part of this plan.")
+            raise ApiError(403, "Hand-Down Drive cloud isn't part of this plan.")
         fake = not self.s.anthropic_api_key
         if fake and not self.s.dev:
-            raise ApiError(503, "Cloud tagging isn't switched on yet. Pick another way in the app for now.")
+            raise ApiError(503, "Hand-Down Drive cloud isn't ready yet. Pick another way in the app for now.")
         body = req.json()
         ctx, images = body.get("context"), body.get("images")
         ai_prompt.check_context(ctx, images)
         used = self.store.add_ai_usage(claims["id"], time.strftime("%Y-%m", time.gmtime()))
         if used > self.s.ai_monthly_requests:
-            raise ApiError(402, "This key has used this month's cloud tagging. It carries on next month, "
+            raise ApiError(402, "This key has used this month's AI tags from Hand-Down Drive cloud. They carry on next month, "
                                 "or pick another way in the app.")
         if fake:
             answer = ai_prompt.fake_answer(ctx, images)
@@ -900,7 +900,7 @@ class App:
                     ctx, images, model=self.s.ai_model, effort=self.s.ai_effort), timeout=55)
             except ai_prompt.AIError as e:
                 print(f"cloud tagging: Anthropic {e.status}: {e}", flush=True)   # CloudWatch; never the family's data
-                raise ApiError(503, "Cloud tagging is busy right now. It tries again in a little while.")
+                raise ApiError(503, "Hand-Down Drive cloud is busy right now. The app tries again in a little while.")
             try:
                 answer = ai_prompt.read_reply(resp)
             except ai_prompt.AIError as e:

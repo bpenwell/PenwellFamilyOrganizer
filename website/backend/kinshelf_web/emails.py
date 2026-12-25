@@ -41,7 +41,7 @@ def _how_to(s):
                    "When it asks for a key, type this email address and click Email me a link. If it doesn't ask, click\n"
                    "Unlock everything at the top.\n\n"
                    "THEN CHECK YOUR EMAIL\n"
-                   "We'll have sent you a new one, called \"Unlock Hand-Down Drive?\" Click the link in it, then Approve. The app\n"
+                   "Open the new one called \"Unlock Hand-Down Drive?\" Click the link in it, then Approve. The app\n"
                    "unlocks by itself, and you can bring in photos from your phone, name everyone, add stories\n"
                    "and tags, fix dates and clean up.\n\n"
                    "Rather use the key? Choose Paste the key instead, paste it and click Save key.\n"
@@ -65,7 +65,7 @@ def _family_page(s, tier, link):
     return f"LOST THE KEY LATER?\nYour keys page always has it:\n{_keys_page(s, link)}\n"
 
 
-LINK_NOTE = ("That link works for 7 days and is only for you. After that, the page emails you a fresh one.\n")
+LINK_NOTE = ("That link works for 7 days and is only for you. After that, ask for a new one on the same page.\n")
 
 
 def _html(s, tier, key, link, title, intro, paid=True, invited_by=""):
@@ -75,7 +75,7 @@ def _html(s, tier, key, link, title, intro, paid=True, invited_by=""):
     else:
         keys = ("Your keys page", "Your key is always there if you need it.", "Open your keys page")
     contact = ["reply to this email"] + ([" or write to ", (s.support_email, f"mailto:{s.support_email}")] if s.support_email else [])
-    foot = [f"Works on {tier.get('pcs', 2)} of your computers, and the key is checked there." + (
+    foot = [f"Works on {tier.get('pcs', 2)} of your computers." + (
         " You paid once: no account, no password, nothing more to pay." if paid else "")]
     if paid:
         foot.append([("Changed your mind before then? For a full refund, " if s.tiers.get("presale") else
@@ -95,7 +95,7 @@ def welcome(s, tier, key, link):
 {_key_block(key)}
 {_how_to(s)}
 The key works on {tier.get('pcs', 2)} of your computers. You paid once: there is no account, no password and
-nothing more to pay. The key is checked on your own computer.
+nothing more to pay.
 
 {_family_page(s, tier, link)}{LINK_NOTE}
 {_refund_line(s)}""", _html(s, tier, key, link, f"Your {tier['name']} plan is ready", [
@@ -108,7 +108,7 @@ def given(s, tier, key, link):
 
 {_key_block(key)}
 {_how_to(s)}
-The key works on {tier.get('pcs', 2)} of your computers, and is checked on your own computer.
+The key works on {tier.get('pcs', 2)} of your computers.
 
 {_family_page(s, tier, link)}{LINK_NOTE}""", _html(s, tier, key, link, f"Your {tier['name']} plan is ready", [
         f"Here is your Hand-Down Drive {tier['name']} key. There's nothing to pay. Please keep this email."], paid=False))

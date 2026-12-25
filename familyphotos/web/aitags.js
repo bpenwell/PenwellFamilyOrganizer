@@ -7,7 +7,7 @@ const AIT = { timer: null };
 
 const AI_WAYS = [
   ['cloud', 'Hand-Down Drive cloud', 'Recommended · included with a product key',
-    'Nothing to set up. It looks at small previews of your photos and suggests tags. The previews aren\'t kept afterwards.'],
+    'Nothing to set up. The AI looks at small previews of your photos and suggests tags. The previews aren\'t kept afterwards.'],
   ['own_key', 'Your own API key', 'Use your own Anthropic account',
     'For people who already have an account with Anthropic, the company that makes the AI. The previews go straight to them, and your account pays.'],
   ['files', 'Your own AI agent', 'For people who write their own tools',
@@ -40,7 +40,7 @@ window.aiTagsPanel = async (box) => {
     h('p', {}, s.events_untagged
       ? `${n0(s.events_untagged)} of ${n0(s.events)} events still need tags.`
       : 'Every event has tags.'),
-    h('p', { class: 'muted small' }, 'AI suggests a name for each event, and tags like "beach" or "birthday" for the photos, so you can find them by searching. ', infoTip('When the AI isn\'t sure, it asks you first, under Check AI suggestions. Tags you set yourself are never changed.')),
+    h('p', { class: 'muted small' }, 'AI suggests event names, and tags such as "beach" or "birthday", so you can search for them. ', infoTip('When the AI isn\'t sure, it asks you first, under Check AI suggestions. Tags you set yourself are never changed.')),
     choices,
     h('div', { class: 'ait-detail' }, st.provider === 'files' ? filesPart() : runPart(st, redraw)),
     job ? h('div', { class: 'ait-job' }, jobRow(job, redraw)) : null,
@@ -94,7 +94,7 @@ function keyPart(st, redraw) {
 function filesPart() {
   const out = h('div', { class: 'small', style: { marginTop: '8px' } });
   return h('div', {},
-    h('p', { class: 'muted small' }, 'For your agent: the to-do list of untagged events is in _PhotoLibrary/claude-work and its answers go in _PhotoLibrary/claude-tags, following docs/claude-tags-format.md. Hand-Down Drive picks the results up whenever it\'s open.'),
+    h('p', { class: 'muted small' }, 'For your agent: the to-do list of untagged events is in _PhotoLibrary/claude-work and its answers go in _PhotoLibrary/claude-tags, following docs/claude-tags-format.md.'),
     h('div', { class: 'row' },
       h('button', { onclick: async () => {
         if (!confirm('Replace the agent\'s to-do list with every event that still needs tags? Finished work is kept.')) return;
@@ -117,7 +117,7 @@ async function startAiTags(btn, st, redraw) {
   const pv = await guard(() => api('/api/ai/preview'));
   if (!pv) return;
   if (!pv.events) { toast('Every event already has tags.'); return; }
-  const who = st.provider === 'cloud' ? 'Hand-Down Drive\'s cloud tagging (which uses Anthropic\'s AI)' : 'Anthropic, using your API key';
+  const who = st.provider === 'cloud' ? 'Hand-Down Drive cloud (which uses Anthropic\'s AI)' : 'Anthropic, using your API key';
   modal('Before you start', h('div', { class: 'ait-consent' },
     h('p', {}, `To tag ${plural(pv.events, 'event')} (${plural(pv.photos, 'photo')}), this computer sends these to ${who}, one event at a time:`),
     h('ul', {}, pv.sends.map((x) => h('li', {}, x))),
