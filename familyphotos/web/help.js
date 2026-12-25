@@ -29,11 +29,11 @@
     ['Bring in photos from another drive', () => 'Plug it in, press Import at the top, then Photos from another drive. Pick the drive and tick the folders you want. '
       + `Nothing on that drive is changed, and photos you already have aren\'t copied again.${needsKey()}`],
     ['Put photos on the drive', 'Open the drive on your computer and copy your photo folders onto it, any way you like. Then come back here and press '
-      + 'Import at the top, then New photos already on this drive. The app reads your photos where they are; it doesn\'t move them.'],
+      + 'Import at the top, then Look for new photos. The app reads your photos where they are; it doesn\'t move them.'],
     ['Find a photo', 'Type what you remember in the search box: a name, a place, a year, or all of them, like Alex Maine 1996. Put "double quotes" around words to find exactly those words. '
       + 'Photos › Gallery shows everything month by month.'],
     ['Find a letter or a PDF', 'Open Documents at the top. Pick a kind of file or a year, or type part of the name in the search box. '
-      + 'No Documents at the top? Press Import, then New photos already on this drive, and tick Include documents.'],
+      + 'No Documents at the top? Press Import, then Look for new photos, and tick Include documents.'],
     ['Tell the app who is who', 'Go to Manage › Name faces and type a name under a group of faces. The app then looks for that person in your other photos.'],
     ['See the drive on another computer', 'Close the app, unplug the drive, and plug it into any Windows computer. Open the drive and double-click HandDownDrive.'],
     ['Give someone a copy', 'Plug in a second drive and go to Manage › Share and back up › Hand down a copy. They get your photos, names and stories, and need no key to look, search and play videos. It can be a second copy for you, too.'],

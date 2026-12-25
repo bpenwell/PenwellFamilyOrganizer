@@ -435,7 +435,7 @@ class ScanJob:
             c.commit()
             tiles.put_many(tile_batch)
             if self._cancel.is_set():
-                self.state, self.message = "cancelled", "Stopped. The photos found so far are ready to browse. To carry on, use Manage › Import › New photos already on this drive."
+                self.state, self.message = "cancelled", "Stopped. The photos found so far are ready to browse. To carry on, use Manage › Import › Look for new photos."
                 return
             self._live_photos(known, seen)
             # files that disappeared since the last scan are marked, never deleted from the catalog

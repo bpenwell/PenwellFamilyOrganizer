@@ -15,7 +15,7 @@ const BOXES = [
       { tool: 'phones', id: 'drive', icon: '⛁', title: 'Photos from another drive', line: 'Pick the folders you want. The other drive stays as it is.',
         open: () => { Object.assign(PH, { dismissed: true, pickNext: true }); openTool('phones'); } },
       { tool: 'merge', title: 'Names and tags from another drive', line: 'Add the names, tags and stories someone in the family already did.' },
-      { tool: 'scan', title: 'New photos already on this drive', line: 'Look for photos you put on the drive yourself.', status: true },
+      { tool: 'scan', title: 'Look for new photos', line: 'Finds photos you put on the drive yourself.', status: true },
     ] },
   { key: 'clean', icon: '⧉', title: 'Clean up', blurb: 'Copies, blurry photos, folders and dates.',
     items: [{ tool: 'dupes' }, { tool: 'blurry' }, { tool: 'samefolders' }, { tool: 'organize', line: 'Put everything into one tidy set of folders, by year, event, person or place.', status: true },
