@@ -6,7 +6,7 @@
     tapes: {
       kicker: "For tapes and prints you had digitized",
       head: ["You paid to digitize them.", "Now watch them."],
-      lead: "Put the files on a hard drive and open them on your Windows PC. Search for \"happy birthday\" and go to the moment everyone sang it. Name a face once, and it looks for that person in your other photos and videos.",
+      lead: "Put the files on a hard drive and open them on your Windows PC. Search for \"happy birthday\" and go to the moment everyone sang it. Name a face once, and it looks for that person in your other photos.",
       needs: "Turning speech into text works in English and needs a key,",
       alt: "A drawn computer screen playing a home video from 1989 of a girl on a tricycle, with two tapes beside it and a mother and daughter watching.",
     },
@@ -36,6 +36,12 @@
     $h("#hero-needs").textContent = ad.needs;
     $h(".heropic img").src = `assets/hero-${name[1]}.jpg`;
     $h(".heropic img").alt = ad.alt;
-    if (name[1] === "tapes") $h("#hero-tapes").remove();   // the line that asks about tapes
+    if (name[1] === "tapes") {
+      $h("#hero-tapes").remove();   // the line that asks about tapes
+      const go = $h("[data-second]");   // their files are on a computer already, so they can try it today
+      go.textContent = "Download it free";
+      go.href = "download";
+      go.dataset.trackCta = "hero_download";
+    }
   }
 }
