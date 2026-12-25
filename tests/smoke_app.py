@@ -180,6 +180,21 @@ def icon(program: str, work: str) -> None:
     print("list of apps OK")
 
 
+def in_the_log(picture: str) -> None:
+    """A smaller copy as text, to look at the window from the log alone: grep PICTURE, cut -d' ' -f2 | base64 -d > window.jpg"""
+    import base64
+    import io
+
+    from PIL import Image
+
+    im, buf = Image.open(picture).convert("RGB"), io.BytesIO()
+    im.thumbnail((1400, 1400))
+    im.save(buf, "JPEG", quality=80)
+    text = base64.b64encode(buf.getvalue()).decode()
+    for i in range(0, len(text), 4000):
+        print("PICTURE", text[i:i + 4000])
+
+
 def window(program: str, work: str, pictures: str | None) -> None:
     """The window opens and shows the library, a second start hands over to it, and closing it ends the app."""
     data = os.path.join(work, "data")
@@ -205,6 +220,8 @@ def window(program: str, work: str, pictures: str | None) -> None:
                 from PIL import ImageGrab
 
                 ImageGrab.grab(xdisplay=os.environ["DISPLAY"]).save(out)
+            if os.path.exists(out):
+                in_the_log(out)
         q = subprocess.run([program, "--port", str(PORT)], env=env, timeout=60)
         assert q.returncode == 0 and p.poll() is None
         if MAC:
