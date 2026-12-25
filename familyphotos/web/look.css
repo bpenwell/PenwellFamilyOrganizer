@@ -169,7 +169,7 @@ aside.side h3 { font-family: var(--type); color: var(--accent-deep); letter-spac
 .blur-tile { background: var(--card); border-radius: 4px; }
 .face { border-radius: 50%; border-width: 3px; border-color: var(--print); box-shadow: var(--shadow); }
 table.list th { font-family: var(--type); color: var(--accent-deep); letter-spacing: .04em; }
-.sticky-bar { background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(6px); border-bottom: 2px solid var(--line-strong); }
+.sticky-bar { background: var(--bg); border-bottom: 2px solid var(--line-strong); }
 
 /* ---------------------------------------------------------------- Manage: a shelf of labelled boxes */
 main.manage { max-width: none; padding-top: 22px; }
@@ -239,7 +239,7 @@ button.tool-card.waiting:hover { box-shadow: 5px 5px 0 var(--accent); }
 .viewer .vclose:hover { background: #c4552a; border-color: #c4552a; }
 
 /* ---------------------------------------------------------------- dialogs and messages */
-.modal-bg { backdrop-filter: blur(3px) sepia(.3); }
+/* the page behind a dialog is darkened, never blurred: a blur is worked out again for the whole window each time anything on it moves */
 .modal { background: var(--card); border: 1px solid var(--line-strong); border-top: 5px solid var(--accent); border-radius: 4px;
   box-shadow: 0 30px 60px -20px rgba(20,10,4,.6); animation: modal-in .16s ease-out; }
 @keyframes modal-in { from { transform: translateY(6px) scale(.985); opacity: .4; } to { transform: none; opacity: 1; } }
@@ -267,9 +267,10 @@ button.tool-card.waiting:hover { box-shadow: 5px 5px 0 var(--accent); }
 @keyframes update-glow { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
   50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 0%, transparent), 0 0 18px 2px color-mix(in srgb, var(--accent) 45%, transparent); } }
 @keyframes update-sweep { 0%, 55% { transform: translateX(-120%) skewX(-20deg); } 100% { transform: translateX(260%) skewX(-20deg); } }
-.shine { position: relative; overflow: hidden; animation: update-glow 2.2s ease-in-out infinite; }
+.shine { position: relative; overflow: hidden; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
+  animation: update-glow 2.2s ease-in-out 3; }  /* three times, then a quiet ring: it can wait there for days */
 .shine::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 40%; pointer-events: none;
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); animation: update-sweep 2.8s ease-in-out infinite; }
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); transform: translateX(-120%); animation: update-sweep 2.8s ease-in-out 3; }
 nav.tabs button.shine { border-radius: 5px; }
 nav.tabs button.shine:not(.on) { color: var(--wood-ink); }
 button.tool-card.shine { border: 2px solid var(--accent); }
