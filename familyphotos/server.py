@@ -3500,7 +3500,7 @@ def _wal_index_head(path: str) -> bytes | None:
     Outside Windows the file stays open here: closing it would let go of every lock SQLite holds on it in this process, and
     another program opening the catalog then starts the index over while we read it, which ends the app ("Bus error")."""
     try:
-        if sys.platform == "win32":
+        if not hasattr(os, "pread"):  # Windows
             with open(path, "rb") as f:
                 return f.read(48)
         with _cache_lock:
