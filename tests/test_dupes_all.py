@@ -6,7 +6,7 @@ import threading
 
 import pytest
 
-from familyphotos import dupes, licensing
+from familyphotos import archive, dupes, licensing
 
 from .test_app import call, env  # noqa: F401  (fixture)
 from .test_manage import _wait_delete, base  # noqa: F401  (fixture and helper)
@@ -52,13 +52,16 @@ def files(root):
 
 @pytest.fixture()
 def held(monkeypatch):
-    """Deletes wait at the first photo until it is set."""
-    go, real = threading.Event(), dupes.delete_files
+    """Deletes and archiving wait at the first photo until it is set."""
+    go = threading.Event()
 
-    def slow(*a, **kw):
-        assert go.wait(60)
-        return real(*a, **kw)
-    monkeypatch.setattr(dupes, "delete_files", slow)
+    def wait_for_it(real):
+        def slow(*a, **kw):
+            assert go.wait(60)
+            return real(*a, **kw)
+        return slow
+    monkeypatch.setattr(dupes, "delete_files", wait_for_it(dupes.delete_files))
+    monkeypatch.setattr(archive, "archive_files", wait_for_it(archive.archive_files))
     yield go
     go.set()
 
@@ -116,6 +119,7 @@ def test_a_kept_photo_that_was_archived_meanwhile_saves_its_copy(tabs, held):
     s = all_of(tabs, "exact")[0]
     assert call(tabs, "/api/delete", {"action": "archive", "confirm": True, "sets": [{"ids": [s["keep_id"]]}]})[0] == 200
     call(tabs, "/api/duplicates/all", {"tier": "exact", "action": "archive", "confirm": True, "sets": [s]})
+    held.set()  # both are confirmed now: a quick first one can't be over before the second joins it
     done = _wait_delete(tabs)
     assert done["archived"] == 1 and done["failed"] == len(s["ids"])
 
