@@ -521,9 +521,9 @@ def something_to_add(s, d, pairs, person) -> set[int]:
             continue
         name = person(name) if grp == "People" else name
         for pid, same in pairs[sid] if name else ():
-            if source == "face" and (same or sure < 1):
+            if source in ("face", "pet") and (same and source == "face" or sure < 1):
                 continue
-            by_hand = source in ("user", "face")
+            by_hand = source in ("user", "face", "pet")
             old = tags.get((pid, grp, name.lower()))
             if old is None or by_hand and (old[0] != "user" or old[1] != status):
                 out.add(sid)
@@ -636,8 +636,8 @@ class _Writer:
     def _tags(self, sid: int, pid: int, same: bool) -> None:
         for r in self.s.execute("SELECT t.grp, t.name, pt.* FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE pt.photo_id=?", (sid,)).fetchall():
             name, source = r["name"], r["source"]
-            if source == "face":  # comes with its face; without one only what somebody named by hand
-                if same or r["confidence"] < 1:
+            if source in ("face", "pet"):  # a face's name comes with its face (pets are looked for again here); without one only what somebody named by hand
+                if same and source == "face" or r["confidence"] < 1:
                     continue
                 source = "user"
             if r["grp"] == "People":

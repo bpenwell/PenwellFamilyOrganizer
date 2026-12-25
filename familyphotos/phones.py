@@ -22,6 +22,7 @@ what was already copied, and ended up with piles of duplicates. Here:
 from __future__ import annotations
 
 import errno
+import filecmp
 import hashlib
 import hmac
 import io
@@ -50,6 +51,8 @@ from .finishing import Finisher
 from .safety import move_new
 
 DEFAULT_DEST = "From phones"
+DOC_DEST = "Imported documents"  # their documents, when somebody ticked "Include documents". Never beside the photos: a folder that holds
+#                                  documents is somebody's filing, and the photos in it would stay unsorted (safety.WorkFolders)
 DRIVE_DEST = "From other drives"  # photos from folders picked on another drive, in the folders they had there
 STAGING = ".kinshelf-incoming"   # hidden folder inside the destination, on the same drive (renames, not copies)
 SIDECARS = {".aae", ".xmp"}      # iPhone edit notes and edit sidecars: copied with their photo
@@ -329,6 +332,42 @@ def classify(lib: Library, device: str, items: list[Item], fingerprint=None) -> 
             "months": [{"month": k, "count": v} for k, v in sorted(months.items(), reverse=True)]}
 
 
+def new_documents(lib: Library, device: str, docs: list[Item]) -> list[Item]:
+    """The documents on another drive that this library doesn't have. A guess, to say how many there are: only files with the
+    name and size of one that's here are read. `Placer` compares every one before it's kept."""
+    from .scanner import quick_hash
+
+    if not docs:
+        return []
+    known_keys = ledger(lib, device)
+    here: dict[tuple[str, int], list[str]] = {}
+    for r in lib.conn().execute("SELECT lower(filename), size, path FROM photos WHERE kind='document' AND status!='missing'"):
+        here.setdefault((r[0], r[1]), []).append(r[2])
+    known = None
+    out = []
+    for it in docs:
+        same = here.get((it.name.lower(), it.size))
+        if same:
+            qh = quick_hash(it.ref, it.size)
+            if qh and any(quick_hash(lib.abs_path(p), it.size) == qh for p in same):
+                continue
+        if it.key in known_keys:
+            known = known or Known(lib)
+            if known.came_before(it, known_keys[it.key]):
+                continue
+        out.append(it)
+    return out
+
+
+def unlisted_documents(lib: Library) -> list[str]:
+    """Folders with documents an import saved that aren't in the library yet: the app was closed before they were read."""
+    c = lib.conn()
+    ensure_schema(c, lib.db_path)
+    return sorted({r[0].rpartition("/")[0] for r in c.execute(
+        "SELECT i.path FROM phone_imports i LEFT JOIN photos p ON p.path=i.path WHERE i.outcome='added' AND p.id IS NULL"
+        " AND i.path>? AND i.path<?", (DOC_DEST + "/", DOC_DEST + "0")) if os.path.isfile(lib.abs_path(r[0]))})
+
+
 # ------------------------------------------------------------------ sources
 class Source:
     kind = "folder"
@@ -439,10 +478,14 @@ class DriveSource(FolderSource):
         self.id = f"pick:{volume_id}"
         self.device_key = f"drive:{volume_id}"
         self.closed: list[str] = []  # folders that wouldn't open
+        self.docs: list[Item] = []   # documents in them: only brought in when somebody asks
 
     def list_items(self, on_found=None) -> list[Item]:
+        from .documents import worth_bringing
+        from .safety import PROGRAM_EXTS, in_set
         from .scanner import MIN_PHOTO_BYTES, SKIP_DIRS
 
+        self.docs = []
         out: list[Item] = []
         seen: set[str] = set()
         stack = [t.strip("/") for t in reversed(self.take)]
@@ -459,6 +502,7 @@ class DriveSource(FolderSource):
                 self.closed.append(rel)
                 continue
             down = []
+            program = any(os.path.splitext(e.name)[1].lower() in PROGRAM_EXTS for e in entries)
             for e in entries:
                 p = f"{rel}/{e.name}" if rel else e.name
                 try:
@@ -467,15 +511,20 @@ class DriveSource(FolderSource):
                                 and not getattr(e, "is_junction", lambda: False)():
                             down.append(p)
                         continue
-                    if not e.is_file(follow_symlinks=False) or not wanted(e.name) or e.name.startswith("._"):
+                    if not e.is_file(follow_symlinks=False) or e.name.startswith("._"):
+                        continue
+                    doc = worth_bringing(e.name, program) and not in_set(rel)
+                    if not doc and not wanted(e.name):
                         continue
                     st = e.stat()
                 except OSError:
                     continue
                 if metadata.kind_for(e.name) == "photo" and st.st_size < MIN_PHOTO_BYTES:
                     continue
-                out.append(Item(f"{p}|{st.st_size}", e.name, st.st_size,
-                                datetime.fromtimestamp(st.st_mtime).isoformat(timespec="seconds"), rel, e.path))
+                if doc and not st.st_size:
+                    continue
+                (self.docs if doc else out).append(Item(f"{p}|{st.st_size}", e.name, st.st_size,
+                                                        datetime.fromtimestamp(st.st_mtime).isoformat(timespec="seconds"), rel, e.path))
                 if on_found and len(out) % 50 == 0:
                     on_found(len(out))
             stack += reversed(down)
@@ -680,6 +729,7 @@ class Placer:
         self.lib = lib
         self.keep_folders = keep_folders
         self.base_rel = f"{dest_rel}/{device_folder(device_label)}"
+        self.docs_rel = f"{DOC_DEST}/{device_folder(device_label)}"
         self.groups: dict[str, tuple[str, str]] = {}  # group -> (folder rel, final stem)
         self.hashes: dict[str, str] = {}              # fingerprints added by this import -> where they are
         self.folders: set[str] = set()
@@ -776,31 +826,36 @@ class Placer:
             raise CantImport(f"{item.name} didn't copy completely. Import it again.")
         if size == 0:
             raise CantImport(f"{item.name} came across empty. Import it again.")
+        doc = item.kind == "document"  # (no item is one unless documents were asked for)
         media = metadata.kind_for(name) in ("photo", "video")
-        qh = quick_hash(staged, size) if media else None
+        qh = quick_hash(staged, size) if media or doc else None
         importclock.step("placewait")
         with self.lock:
             importclock.step("place")
-            seen, there = self._seen(qh, size) if media else (None, None)
+            seen, there = self._seen(qh, size) if media or doc else (None, None)
+            if doc and seen and there and size > 131072 and not filecmp.cmp(staged, self.lib.abs_path(there), shallow=False):
+                seen = there = None  # two versions of one form: they start and end the same (all `quick_hash` reads)
             if media and not seen:
                 there = self._cable_copy(staged, name)
             if seen or there:
                 _rm(staged)
                 return {"outcome": "dupe", "removed": True} if seen == Known.REMOVED else {"outcome": "dupe", "path": there}
-            g = self.groups.get(item.group)
+            g = None if doc else self.groups.get(item.group)  # report.pdf has nothing to do with report.jpg
             if not g and item.beside:  # its photo came with an earlier import
                 g = self.groups[item.group] = (item.beside.rpartition("/")[0], os.path.splitext(item.beside.rpartition("/")[2])[0])
             if g:
                 folder, stem = g
             else:
-                if self.keep_folders:
+                if doc:
+                    folder = f"{self.docs_rel}/{item.folder}".rstrip("/")
+                elif self.keep_folders:
                     folder = f"{self.base_rel}/{item.folder}".rstrip("/")
                 else:
                     taken = self._date(staged, name, item.date)
                     folder = f"{self.base_rel}/{_month(taken) or 'Date unknown'}"
                 stem = os.path.splitext(name)[0]
             final_rel = self._free(folder, stem, ext)
-            if not g:
+            if not g and not doc:
                 self.groups[item.group] = (folder, os.path.splitext(final_rel.rsplit("/", 1)[1])[0])
             dst = self.lib.abs_path(final_rel)
             with reorganize.GATE:
@@ -871,6 +926,7 @@ class Lister:
         self.state = "listing"
         self.found = 0
         self.items: list[Item] = []
+        self.docs: list[Item] = []  # new documents, on another drive
         self.summary: dict = {}
         self.error = ""
         self.error_id = None
@@ -887,6 +943,8 @@ class Lister:
             self.found = len(items)
             self.state = "checking"
             self.summary = classify(self.lib, self.source.device_key, items, self.source.fingerprint)
+            self.docs = new_documents(self.lib, self.source.device_key, getattr(self.source, "docs", []))
+            self.summary |= {"documents": len(self.docs), "doc_bytes": sum(d.size for d in self.docs)}
             self.items = items
             self.state = "ready"
         except CantImport as e:
@@ -1007,7 +1065,7 @@ class Importer:
         self.ctl.note = "getting the first files"
         self.settling = Settling()
         self.saved: list[str] = []  # where each new photo and video is
-        self.result = {"added": 0, "dupes": 0, "removed": 0, "errors": [], "phase": "copying", "folder": self.placer.base_rel,
+        self.result = {"added": 0, "docs_added": 0, "docs": sum(i.kind == "document" for i in self.items), "docs_folder": self.placer.docs_rel, "dupes": 0, "removed": 0, "errors": [], "phase": "copying", "folder": self.placer.base_rel,
                        "folders": [], "files": len(self.items),
                        "media": sum(i.kind in ("photo", "video") for i in self.items), "bytes": total, "source": source.name,
                        "scan": None, "error_id": None}
@@ -1017,9 +1075,9 @@ class Importer:
 
     @staticmethod
     def _ordered(items: list[Item]) -> list[Item]:
-        """Photo first in each group (its date picks the folder), then its video, then its edit file."""
+        """Photo first in each group (its date picks the folder), then its video, then its edit file. Documents after everything."""
         rank = {"photo": 0, "video": 1, "sidecar": 2}
-        return sorted(items, key=lambda i: (i.folder.lower(), stem_of(i.name), rank.get(i.kind, 3), i.name.lower()))
+        return sorted(items, key=lambda i: (i.kind == "document", i.folder.lower(), stem_of(i.name), rank.get(i.kind, 3), i.name.lower()))
 
     def start(self) -> "Importer":
         need = sum(i.size for i in self.items) + SPARE_BYTES
@@ -1106,10 +1164,11 @@ class Importer:
                     it.here = r.get("path")  # its folder's name goes on that one (`keep_context`)
                 else:
                     self.result["added"] += it.kind in ("photo", "video")
+                    self.result["docs_added"] += it.kind == "document"
                     if it.kind in ("photo", "video"):
                         self.saved.append(r["path"])
                     _remember(self.lib, dev, it, r["path"], "added")
-                    if self.settle is not None:
+                    if self.settle is not None and it.kind != "document":
                         ahead.add(self.lib, r["path"])
             if self.stop.is_set():
                 state = "stopped"
@@ -1146,7 +1205,8 @@ class Importer:
                 self.result["scan"] = self.settling.scan.status()
             self.ctl.progress(self.ctl.total)
         self.result["phase"] = state
-        word = f"Saved {self.result['added']:,} photos and videos to the drive"
+        docs = self.result["docs_added"]
+        word = f"Saved {self.result['added']:,} photos and videos" + (f" and {diag.n_of(docs, 'document')}" if docs else "") + " to the drive"
         self.ctl.finish(state, word)
         self.lib.close()
 

@@ -23,7 +23,7 @@ const BOXES = [
     status: (m) => [m.dupes ? plural(m.dupes, 'extra photo') : '', m.blurry ? `${m.blurry.toLocaleString()} blurry` : '',
       m.dates ? `${plural(m.dates, 'date')} to save` : ''].filter(Boolean).join(' · ') },
   { key: 'people', icon: '☺', title: 'People and tags', blurb: 'Name faces and events. Let AI suggest tags.', ask: 'What would you like to name?',
-    items: [{ place: 'people', line: 'Name faces, and add birthdays and nicknames.' }, { tool: 'faces', line: 'Look for faces in new photos.' }, { place: 'events' }, { tool: 'tagging' }, { place: 'review', when: () => S.lib.stats.review > 0 }, { tool: 'transcribe' }],
+    items: [{ place: 'people', line: 'Name faces and pets, and add birthdays and nicknames.' }, { tool: 'faces', line: 'Look for faces in new photos.' }, { place: 'events' }, { tool: 'tagging' }, { place: 'review', when: () => S.lib.stats.review > 0 }, { tool: 'transcribe' }],
     status: (m) => (m.faces_off ? 'Faces aren\'t turned on yet'
       : [m.faces_groups ? `${plural(m.faces_groups, 'group')} to name` : '', S.lib.stats.review ? `${plural(S.lib.stats.review, 'tag')} to check` : ''].filter(Boolean).join(' · ')) },
   { key: 'share', icon: '⎘', title: 'Share and back up', blurb: 'A copy for the family, or a second copy for you.', ask: 'What would you like to do?',
