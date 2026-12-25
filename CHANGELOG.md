@@ -2,6 +2,22 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.41.0 — 2026-12-25
+
+Deleting and archiving now happen in the background. What you confirm leaves the page right away, and you can go straight on to the next set while the app works, without waiting for it to compare all your photos again. Each tab in Duplicates also has a new button that archives or deletes all of its extra photos at once. It shows you what goes and what stays, asks a second time, and always keeps one photo of every set.
+
+- Deleting a whole tab for good needs the word DELETE typed in. Archiving a whole tab has an Undo that puts everything back.
+- The button only takes what the page shows. Pick "No people" under Show, for example, and the sets with people stay.
+- Photos in folders the app leaves alone always stay. Photos beside documents stay unless you tick a box.
+- The top of Duplicates shows how far a whole tab is and how long it still takes, with Pause and Stop.
+- Your choice of which photo to keep now holds when you go to another page or tab of Duplicates.
+- Deleting many photos from one big folder is much faster.
+
+Every word you search for now has an × beside it, under the search box. Press it and that word is taken out of the search, and the photos and numbers follow straight away. The words also stand out more, so one left over from an earlier search is hard to miss. While a search or filter is on, the list of years says that its numbers only count the photos that match, with a button to show all photos again.
+
+- The same × and note are in the Videos tab.
+- "Clear all" now sits right beside the words and filters it clears.
+
 ## 2.40.0 — 2026-12-25
 
 Events and occasions are now one kind of tag, called Events. An event is what was going on, like a birthday, Christmas or a trip. An activity is what people are doing in the photo, like swimming. Every occasion you or the AI added is kept: it becomes an event tag by itself, the first time you open your drive in this version.

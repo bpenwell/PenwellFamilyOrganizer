@@ -1400,6 +1400,8 @@ async function loadFacets(attempt = 0) {
     rows.slice(0, open ? rows.length : max).forEach((r) => add(side, r));
     if (rows.length > max) add(side, h('button', { class: 'link more', onclick: () => { S.facetsOpen[key] = !open; loadFacets(); } }, open ? 'Show less' : `Show all ${rows.length}`));
   };
+  const note = countsNote(S.q, activeFilters(), 'photos', () => { S.q = ''; resetFilterOnly(); S.mode = 'gallery'; S.selected.clear(); renderView(); });
+  if (note) add(side, note);
   const toggle = (k, val) => { S.f[k] = String(S.f[k]) === String(val) ? null : val; refreshPhotos(); };
   section('Years', f.years.map((y) => facet(y.y + (y.unsure === y.n ? ' ~' : ''), y.n, () => String(S.f.year) === String(y.y), () => toggle('year', y.y),
     y.unsure ? `${y.unsure} of these have approximate dates` : null)), 'years', 12);
@@ -1488,6 +1490,20 @@ function peopleNote(pp) {
     ignored);
 }
 
+// The × on a word below the search box (Photos and Videos): takes that word out of the search. `c.without` is what is left.
+function chipX(c, setQ) {
+  const off = () => setQ(c.without || '');
+  return h('button', { onclick: off, 'aria-label': `Remove ${c.label} from the search`, title: 'Remove from the search',
+    onkeydown: (e) => { if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); off(); } } }, '×');
+}
+// Above the sidebar's numbers while a search or filter is on, so a small number isn't taken for missing photos
+function countsNote(q, filters, what, showAll) {
+  if (!q && !filters.length) return null;
+  const by = [q ? `“${q}”` : null, ...filters.map(([label]) => label)].filter(Boolean).join(', ');
+  return h('div', { class: 'counts-note small' }, h('div', {}, 'These numbers only count ', what, ' that match ', h('b', {}, by), '.'),
+    h('button', { onclick: showAll }, `Show all ${what}`));
+}
+
 function renderChips(chips, dym, people) {
   const box = $('#chips');
   if (!box) return;
@@ -1503,8 +1519,8 @@ function renderChips(chips, dym, people) {
   }
   for (const c of chips) {
     const kind = c.type === 'tag' ? c.group : c.type === 'years' || c.type === 'birthday' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' ? 'look' : c.type === 'kind' || c.type === 'live' ? 'type' : c.type === 'priority' ? 'level' : c.type === 'exact' ? 'exactly' : 'words';
-    add(box, h('span', { class: 'chip' + (c.missing_birth_date ? ' warn' : ''), title: !c.missing_birth_date ? null : c.type === 'birthday' ? 'Add the full birth date (month, day and year) on the People page to find birthdays' : 'Add a birth date on the People page to search by age' },
-      h('b', {}, kind), c.label));
+    add(box, h('span', { class: 'chip word' + (c.missing_birth_date ? ' warn' : ''), title: !c.missing_birth_date ? null : c.type === 'birthday' ? 'Add the full birth date (month, day and year) on the People page to find birthdays' : 'Add a birth date on the People page to search by age' },
+      h('b', {}, kind), c.label, chipX(c, (q) => { S.q = q; const b = $('header.top input[type=search]'); if (b) b.value = q; refreshPhotos(); })));
   }
   // one person's photos: their Growing up page is a click away
   const who = chips.filter((c) => c.type === 'tag' && c.group === 'person');
@@ -1525,10 +1541,11 @@ function renderChips(chips, dym, people) {
   });
   const again = S.order === 'shuffle' ? h('button', { class: 'link shuffle-again', title: 'Deal the photos out in a new random order',
     onclick: () => { S.seed = newSeed(); loadPhotos(true); } }, '🔀 Shuffle again') : null;
-  const any = S.q || anyFilter();
+  if (S.q || anyFilter()) {
+    add(box, h('button', { class: 'link', onclick: () => { const q = $('header.top input[type=search]'); if (q) q.value = ''; S.q = ''; resetFilterOnly(); refreshPhotos(); } }, 'Clear all'));
+  }
   add(box, h('span', { class: 'spacer' }), total, order, again,
-    infoTip('Newest and Oldest go by the day a photo was taken. This time of year shows photos from around today\'s date, in any year. Shuffle puts them in a random order.'),
-    any ? h('button', { class: 'link', onclick: () => { const q = $('header.top input[type=search]'); if (q) q.value = ''; S.q = ''; resetFilterOnly(); refreshPhotos(); } }, 'Clear all') : null);
+    infoTip('Newest and Oldest go by the day a photo was taken. This time of year shows photos from around today\'s date, in any year. Shuffle puts them in a random order.'));
 }
 // The Photos tab's sort menu: [value, label, what it does]. The server knows the same values (search.PHOTO_SORTS).
 const PHOTO_SORTS = [
