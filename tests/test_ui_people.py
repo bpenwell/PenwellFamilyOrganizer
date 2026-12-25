@@ -330,3 +330,76 @@ def test_a_name_half_typed_survives_the_group_before_it(page):
     page.keyboard.type("in")
     assert page.locator(".facegroup input").nth(0).input_value() == "Robin"
     assert not page.errors
+
+
+def test_look_through_a_big_group_leave_one_out_and_name_the_rest(page):
+    """The other faces of a group a page at a time; a click leaves one out, also on a page turned past; one button names all."""
+    from familyphotos import server as srv_mod
+
+    from .test_name_group import _group, _like
+
+    lib = srv_mod.STATE.lib
+    c = lib.conn()
+    pids = [r[0] for r in c.execute("SELECT id FROM photos WHERE kind='photo' AND status='ok'")]
+    ids = []
+    for n in range(40):  # a photo of a collage, more or less: what counts here is the page
+        ids.append(c.execute("INSERT INTO faces(photo_id, x, y, w, h, score, embedding) VALUES (?,.3,.2,.3,.4,.9,?)",
+                             (pids[n % len(pids)], _like(1, n).tobytes())).lastrowid)
+    _group(lib, ids)
+    _people_page(page)
+    card = page.locator(".facegroup").first
+    btn = card.locator("button.primary")
+    assert btn.inner_text() == "Name all 40"
+    page.wait_for_function("document.querySelector('.group-pages').innerText.includes('Faces 1 to 12 of 40')")
+    card.locator("button[aria-label='More faces']").click()
+    page.wait_for_function("document.querySelector('.group-pages').innerText.includes('Faces 13 to 24 of 40')")
+    wrong = int(card.locator(".face img").first.get_attribute("src").split("/")[-1])
+    card.locator(".face").first.click()
+    card.locator("button[aria-label='Faces before these']").click()
+    page.wait_for_function("document.querySelector('.group-pages').innerText.includes('Faces 1 to 12 of 40')")
+    assert btn.inner_text() == "Name the other 39" and "1 left out" in card.inner_text()
+    card.locator("input").fill("Alex")
+    btn.click()
+    _toast(page, "Alex")
+    page.wait_for_function("!savesOn() && !SAVES.match")
+    row = c.execute("SELECT person, rejected FROM faces WHERE id=?", (wrong,)).fetchone()
+    assert row["person"] is None and row["rejected"] == "Alex"
+    named = c.execute("SELECT COUNT(*) FROM faces WHERE person='Alex' AND person_source='user'").fetchone()[0]
+    assert named >= 27  # everything that was on screen, at least
+    assert not page.errors
+
+
+def test_a_guess_at_a_group_takes_one_click(page):
+    from familyphotos import server as srv_mod
+
+    from .test_background_faces import BIG, _add, _vec
+    from .test_name_group import _group
+
+    lib = srv_mod.STATE.lib
+    _add(lib, 0, BIG, _vec((1, 1)), "Alex", "user")
+    lib.tag_id("People", "Alex")
+    ids = [_add(lib, n, BIG, _vec((0.47, 1), (0.88, 3), (0.1, 30 + n))) for n in (1, 2, 3)]
+    _group(lib, ids)
+    _people_page(page)
+    card = page.locator(".facegroup").first
+    assert "Is this Alex?" in card.inner_text()
+    card.locator("button:text-is('Yes, name all 3 Alex')").click()
+    _toast(page, "Named 3 faces Alex")
+    assert not page.errors
+
+
+def test_a_named_face_in_the_viewer_can_be_changed(page):
+    from familyphotos import server as srv_mod
+
+    lib = srv_mod.STATE.lib
+    run_faces(lib)
+    fid = face_ids(lib, LAKE2, 0)
+    faces.name_faces(lib, [fid], "Alex")
+    page.evaluate("id => openFacePhoto(id)", lib.conn().execute("SELECT photo_id FROM faces WHERE id=?", (fid,)).fetchone()[0])
+    page.wait_for_selector(".vface b:has-text('Alex')")
+    assert page.locator(".vface input").count() == 0  # nothing to fill in on a face that has its name
+    page.click(".vface button:has-text('Someone else')")
+    page.keyboard.type("Robin")
+    page.keyboard.press("Enter")
+    page.wait_for_selector(".vface b:has-text('Robin')")
+    assert not page.errors

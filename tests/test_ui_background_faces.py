@@ -31,9 +31,9 @@ def test_background_folded_and_spinner_in_place_of_the_button(page):  # noqa: F8
     held, checks = [], []
     page.route("**/api/faces/confirm", lambda r: held.append(r))
     page.route("**/api/faces/match", lambda r: checks.append(r))  # the check of the others takes long
-    page.locator(".vface button:text-is('✓')").click()
+    page.locator(".vface button:text-is('Yes')").click()
     page.wait_for_selector(".vface .spin")
-    assert page.locator(".vface button:text-is('✓')").count() == 0
+    assert page.locator(".vface button:text-is('Yes')").count() == 0
     while not held:
         page.wait_for_timeout(20)
     held.pop().continue_()
@@ -57,10 +57,10 @@ def test_background_folded_and_spinner_in_place_of_the_button(page):  # noqa: F8
 def test_confirm_that_didnt_save_gets_its_button_back(page):  # noqa: F811
     _photo_with_a_stranger(page)
     page.route("**/api/faces/confirm", lambda r: r.abort())
-    page.locator(".vface button:text-is('✓')").click()
+    page.locator(".vface button:text-is('Yes')").click()
     page.wait_for_selector("#workbar .wb-failed:not([hidden])")
-    page.wait_for_selector(".vface button:text-is('✓')")  # the bar is drawn first, the button a moment later
-    assert page.locator(".vface button:text-is('✓')").count() == 1 and page.locator(".vface .spin").count() == 0
+    page.wait_for_selector(".vface button:text-is('Yes')")  # the bar is drawn first, the button a moment later
+    assert page.locator(".vface button:text-is('Yes')").count() == 1 and page.locator(".vface .spin").count() == 0
 
 
 def test_background_list_and_choice(page):  # noqa: F811
