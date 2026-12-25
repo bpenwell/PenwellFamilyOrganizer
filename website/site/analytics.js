@@ -1,7 +1,7 @@
 // Two counts of visits, both cookieless: our own daily totals (POST /api/hit, kept in our own database, no ids) and PostHog.
 // PostHog: nothing loads unless the site has a PostHog key (/api/config),
 // and nothing at all is sent for visitors whose browser asks not to be tracked (Do Not Track or Global Privacy Control).
-// or for the owner's own devices and our own checks of the site: signing in on numbers.html or opening any page with
+// or for the owner's own devices and our own checks of the site: signing in on /numbers or opening any page with
 // ?internal=1 marks that browser (?internal=0 takes it back), and a check's User-Agent says HandDownDrive-check.
 // No cookies, nothing stored on anybody else's device, no session recording, no autocapture: page views, a few named events, and the
 // page address with its #fragment and private query values taken off (keys-page links carry a sign-in token there).
@@ -46,7 +46,7 @@
   }
   // A visit starts on a public page, from outside: moving between our own pages isn't another one.
   const inside = document.referrer.startsWith(location.origin + "/");
-  if (!inside && !/^\/(account|thanks|mock-checkout)\.html/.test(location.pathname)) count("visit");
+  if (!inside && !/^\/(account|thanks|mock-checkout)(\.html)?$/.test(location.pathname)) count("visit");
 
   window.kTrack = (event, props) => {
     if (COUNTED[event]) count(COUNTED[event]);

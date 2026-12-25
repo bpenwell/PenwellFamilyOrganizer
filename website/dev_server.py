@@ -33,6 +33,9 @@ SITE = HERE / "site"
 LOCAL = HERE / ".local"
 
 
+LOCAL_ONLY = ("mock-checkout.html", "dev-inbox.html")   # never deployed
+
+
 def make_handler(app):
     class Handler(BaseHTTPRequestHandler):
         def _api(self):
@@ -49,9 +52,19 @@ def make_handler(app):
             self.wfile.write(body)
 
         def _static(self):
-            path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
+            url = urllib.parse.urlsplit(self.path)
+            path = urllib.parse.unquote(url.path)
+            # addresses without .html, as on the live site (PAGE_ADDRESS_JS in infra/handdowndrive_infra/site_stack.py)
+            if path.endswith(".html") and path.lstrip("/") not in LOCAL_ONLY:
+                self.send_response(301)
+                self.send_header("Location", "/" + url.path.lstrip("/")[:-5].removesuffix("index") + (url.query and "?" + url.query))
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if path.endswith("/"):
                 path += "index.html"
+            elif "." not in path.rsplit("/", 1)[-1]:
+                path += ".html"
             f = (SITE / path.lstrip("/")).resolve()
             if not f.is_relative_to(SITE) or not f.is_file():
                 f = SITE / "404.html"

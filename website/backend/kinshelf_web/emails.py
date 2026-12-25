@@ -8,7 +8,7 @@ from .config import SELLER
 
 
 def _keys_page(s, link):
-    return f"{s.site_url}/account.html#link={link}"
+    return f"{s.site_url}/account#link={link}"
 
 
 def _download(s):
@@ -239,7 +239,7 @@ When it arrives:
 {TWO_DRIVES}
 
 Not right for your family? You have 30 days after it arrives to send it back:
-{s.site_url}/refunds.html#returns
+{s.site_url}/refunds#returns
 
 Order {order['id']}. Questions? To reach us, {_contact(s)}.
 {_sold_by()}""")

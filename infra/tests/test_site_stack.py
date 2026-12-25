@@ -1,5 +1,7 @@
 """The CDK stack builds, and keeps the cheap, safe choices. Skipped when aws-cdk-lib isn't installed."""
 import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -150,7 +152,7 @@ def test_the_numbers_page_may_only_scan_the_waitlist_for_named_columns():
 def test_the_sitemap_lists_every_guide():
     from handdowndrive_infra.site_stack import WEBSITE, sitemap
     guides = [p.name for p in (WEBSITE / "site").glob("guide-*.html")]
-    assert guides and all(f"<loc>https://k.example/{g}</loc>" in sitemap("https://k.example") for g in guides)
+    assert guides and all(f"<loc>https://k.example/{g[:-5]}</loc>" in sitemap("https://k.example") for g in guides)
 
 
 def test_link_previews_get_the_full_address():
@@ -161,7 +163,7 @@ def test_link_previews_get_the_full_address():
     page = '<html lang="en"><head></head>'
     assert "on-sale" not in page_with_site_url(page, "https://k.example")   # waitlist only until sales open
     assert '<html lang="en" class="on-sale">' in page_with_site_url(page, "https://k.example", on_sale=True)
-    assert "<loc>https://k.example/privacy.html</loc>" in sitemap("https://k.example")
+    assert "<loc>https://k.example/privacy</loc>" in sitemap("https://k.example") and ".html" not in sitemap("https://k.example")
     # the pictures the pages point at are in the repo (they used to be git-ignored along with photos)
     assets = Path(__file__).resolve().parents[2] / "website" / "site" / "assets"
     assert (assets / "og.png").exists() and (assets / "apple-touch-icon.png").exists()
@@ -255,5 +257,21 @@ def test_the_api_gets_the_real_visitor_address():
     t = make()
     dist = list(t.find_resources("AWS::CloudFront::Distribution").values())[0]["Properties"]["DistributionConfig"]
     assert [f["EventType"] for f in dist["CacheBehaviors"][0]["FunctionAssociations"]] == ["viewer-request"]
-    code = list(t.find_resources("AWS::CloudFront::Function").values())[0]["Properties"]["FunctionCode"]
+    code = "".join(f["Properties"]["FunctionCode"] for f in t.find_resources("AWS::CloudFront::Function").values())
     assert "headers['x-viewer-ip'] = { value: event.viewer.ip }" in code
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node")
+def test_page_addresses_go_without_html_and_old_links_still_work():
+    from handdowndrive_infra.site_stack import PAGE_ADDRESS_JS
+    cases = [["/", {}], ["/contact", {}], ["/styles.css", {}], ["/assets/og.png", {}],
+             ["/contact.html", {}], ["/index.html", {}], ["/thanks.html", {"session": {"value": "ord_1"}, "a": {"value": ""}}],
+             ["/contact/", {}], ["/x.html", {"r": {"value": "1", "multiValue": [{"value": "1"}, {"value": "2"}]}}],
+             ["//evil.example/a.html", {}], ["/\\\\evil.example/", {}]]
+    js = PAGE_ADDRESS_JS + f"""console.log(JSON.stringify({json.dumps(cases)}.map(function (c) {{
+      var r = handler({{ request: {{ uri: c[0], querystring: c[1] }} }});
+      return r.statusCode ? r.statusCode + ' ' + r.headers.location.value : r.uri; }})))"""
+    out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
+    assert out == ["/", "/contact.html", "/styles.css", "/assets/og.png",
+                   "301 /contact", "301 /", "301 /thanks?session=ord_1&a", "301 /contact", "301 /x?r=1&r=2",
+                   "301 /evil.example/a", "301 /evil.example"]   # never off to another site

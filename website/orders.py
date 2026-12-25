@@ -264,7 +264,7 @@ On each of your computers:
   2. Paste the new key and click Save key.
 {family}
 Your keys page, if you need the key again (this link works for 7 days and is only for you):
-{app.s.site_url}/account.html#link={app._link(user)}
+{app.s.site_url}/account#link={app._link(user)}
 
 Didn't ask for this? Please {emails._contact(app.s)}.
 """)

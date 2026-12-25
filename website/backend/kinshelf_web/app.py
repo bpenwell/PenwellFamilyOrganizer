@@ -438,7 +438,7 @@ class App:
         if not self.store.get_order(sid):
             raise ApiError(404, "No such order")
         self.fulfill(sid)
-        return {"ok": True, "thanks": "/thanks.html?session=" + urllib.parse.quote(sid)}
+        return {"ok": True, "thanks": "/thanks?session=" + urllib.parse.quote(sid)}
 
     def mock_refund(self, req):
         if self.pay.name != "mock":

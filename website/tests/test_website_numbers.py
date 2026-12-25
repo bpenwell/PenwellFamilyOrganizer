@@ -1,5 +1,6 @@
 """The owner's numbers page: who may open it, what is counted, and that only real sales become money."""
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -176,7 +177,7 @@ def test_the_link_is_emailed_to_the_owner_only_and_not_too_often(app):
     tried = ("x@example.com", "help@example.com", "ship@example.com", "", 7, OWNER.upper(), OWNER)
     assert [call(app, "POST", "/api/numbers/link", {"email": e}) for e in tried] == [(200, {"ok": True})] * len(tried)
     assert [m["to"] for m in app.mail.sent] == [OWNER]
-    assert "/numbers.html#link=" in app.mail.sent[0]["text"]
+    assert "/numbers#link=" in app.mail.sent[0]["text"]
 
 
 def test_without_an_owners_address_nobody_is_emailed(app):
@@ -553,4 +554,4 @@ def test_the_page_is_private_by_design():
     assert "noindex" in html and "analytics.js" not in html
     for f in [*site.glob("*.html"), site / "robots.txt", site / "site.js"]:
         if f.name != "numbers.html":
-            assert "numbers.html" not in f.read_text("utf-8"), f.name
+            assert not re.search(r"numbers\.html|[\"/]numbers[\"#?]", f.read_text("utf-8")), f.name

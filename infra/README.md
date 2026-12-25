@@ -92,7 +92,7 @@ Estimated for a small launch (a few thousand visitors and a few hundred orders a
 | AWS Budgets | first budgets free | $0 |
 | CloudWatch alarms | 2 alarms and 1 custom metric (10 of each always free) | $0 |
 | SNS | a few alert emails (1,000 a month always free) | $0 |
-| CloudFront Function | 1 per `/api` call (2 M a month always free) | $0 |
+| CloudFront Functions | 1 per request (2 M a month always free, then $0.10 per million) | $0 |
 | **AWS total** | | **about $0–1** |
 | Route 53 (optional) | hosted zone for a custom domain | $0.50 + domain (~$12–15/year) |
 

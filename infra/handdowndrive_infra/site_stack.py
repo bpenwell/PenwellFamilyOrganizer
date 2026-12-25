@@ -60,6 +60,24 @@ VIEWER_IP_JS = """function handler(event) {
   return request;
 }
 """
+# Page addresses go without .html: /contact shows contact.html, and the old /contact.html leads there for good, so links in
+# emails, search engines and other sites keep working (a browser carries the part after # along by itself).
+PAGE_ADDRESS_JS = """function handler(event) {
+  var request = event.request, uri = request.uri, q = [];
+  var to = /\\.html$/.test(uri) ? uri.replace(/(\\/index)?\\.html$/, '') : uri.length > 1 && /\\/$/.test(uri) ? uri.replace(/\\/+$/, '') : null;
+  if (to !== null) {
+    for (var k in request.querystring) {
+      var v = request.querystring[k];
+      (v.multiValue || [v]).forEach(function (one) { q.push(one.value === '' ? k : k + '=' + one.value); });
+    }
+    to = '/' + to.replace(/^[\\/\\\\]+/, '');
+    return { statusCode: 301, statusDescription: 'Moved Permanently',
+             headers: { location: { value: to + (q.length ? '?' + q.join('&') : '') } } };
+  }
+  if (uri !== '/' && uri.split('/').pop().indexOf('.') < 0) request.uri = uri + '.html';
+  return request;
+}
+"""
 
 
 def sales_open():
@@ -81,7 +99,7 @@ def page_with_site_url(text, site_url, on_sale=False):
 
 def sitemap(site_url):
     pages = PUBLIC_PAGES + (["download.html"] if sales_open() else [])   # before that it only says "not out yet"
-    urls = "".join(f"  <url><loc>{site_url}/{p}</loc></url>\n" for p in pages)
+    urls = "".join(f"  <url><loc>{site_url}/{p.removesuffix('.html')}</loc></url>\n" for p in pages)
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls + "</urlset>\n")
 
@@ -236,6 +254,10 @@ class HandDownDriveSiteStack(cdk.Stack):
                 cache_policy=cf.CachePolicy.CACHING_OPTIMIZED,
                 response_headers_policy=cf.ResponseHeadersPolicy.SECURITY_HEADERS,
                 compress=True,
+                function_associations=[cf.FunctionAssociation(
+                    event_type=cf.FunctionEventType.VIEWER_REQUEST,
+                    function=cf.Function(self, "PageAddress", code=cf.FunctionCode.from_inline(PAGE_ADDRESS_JS),
+                                         runtime=cf.FunctionRuntime.JS_2_0))],
             ),
             additional_behaviors={"/api/*": api},
             error_responses=[cf.ErrorResponse(http_status=404, response_http_status=404,
