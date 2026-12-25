@@ -2,6 +2,13 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.50.1 — 2026-12-25
+
+Fixed: checking a second copy could look stuck. Now it counts the files and shows its progress at the bottom.
+
+- Stop takes you back to the page you came from. What was checked stays checked.
+- In Activity, a task that is waiting now names the task it's waiting for.
+
 ## 2.50.0 — 2026-12-25
 
 You can now see when a drive has hours of home videos, and make them searchable by what people say.
