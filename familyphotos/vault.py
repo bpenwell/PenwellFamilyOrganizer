@@ -618,6 +618,9 @@ def hide_one(lib: Library, key: bytes, pid: int) -> dict:
     _forget_previews(lib, r["thumb"], face_ids)
     _scrub_json_files(lib, had)
     safety.forget(os.path.join(lib.lib_dir, "plans"), had | set(comps))
+    from . import secondcheck  # (it needs clone.py, which needs this file)
+
+    secondcheck.forget(lib, had | set(comps))
     if stories:
         lib.export_stories()  # the plain copy of every story next to the catalog
     return {"entry": entry, "path": r["path"], "size": size}

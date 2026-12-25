@@ -27,7 +27,7 @@ const BOXES = [
     status: (m) => (m.faces_off ? 'Faces aren\'t turned on yet'
       : [m.faces_groups ? `${plural(m.faces_groups, 'group')} to name` : '', S.lib.stats.review ? `${plural(S.lib.stats.review, 'tag')} to check` : ''].filter(Boolean).join(' · ')) },
   { key: 'share', icon: '⎘', title: 'Share and back up', blurb: 'A copy for the family, or a second copy for you.', ask: 'What would you like to do?',
-    items: [{ tool: 'clone', line: 'Every photo, video, name and tag on another drive. For someone in the family, or a second copy for you.' }, { tool: 'carry' }, { place: 'vault' }, { tool: 'labels' }] },
+    items: [{ tool: 'clone', line: 'Every photo, video, name and tag on another drive. For someone in the family, or a second copy for you.' }, { tool: 'secondcheck', status: true }, { tool: 'carry' }, { place: 'vault' }, { tool: 'labels' }] },
   { key: 'settings', icon: '⚙', title: 'Settings and help', blurb: 'Updates, product key, switch drive, report a problem.', ask: '',
     items: [{ tool: 'updates' }, { tool: 'licence' }, { tool: 'drives' }, { tool: 'jobs' }, { tool: 'diagnostics' }],
     more: [{ tool: 'library' }, { tool: 'videos' }, { tool: 'tidy' }, { tool: 'fingerprints' }, { tool: 'opensource' }],

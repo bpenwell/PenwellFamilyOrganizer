@@ -1,0 +1,17 @@
+/* Manage › Check a second copy (secondcheck.js) */
+.sc-drives { display: grid; gap: 10px; margin: 10px 0 14px; }
+.sc-drive { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 6px; }
+.sc-drive.off { opacity: .7; }
+.sc-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.sc-where { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-top: 4px; }
+.sc-tree { max-height: 260px; overflow: auto; margin-top: 8px; }
+.sc-tree ul { list-style: none; margin: 0; padding-left: 20px; }
+.sc-tree > ul { padding-left: 0; }
+.sc-row { display: flex; gap: 6px; align-items: center; }
+.sc-row label { display: flex; gap: 6px; align-items: center; }
+.sc-result { margin-bottom: 18px; }
+.sc-progress .row { margin-top: 10px; }
+.sc-result .row { margin-top: 12px; flex-wrap: wrap; }
+.sc-lists { margin-top: 10px; }
+.sc-lists ul { max-height: 260px; overflow: auto; margin: 6px 0; overflow-wrap: anywhere; }
+.copy-state-go { display: flex; gap: 8px; flex-wrap: wrap; }
