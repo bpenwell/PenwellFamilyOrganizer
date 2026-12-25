@@ -123,7 +123,7 @@ function drawNow(d) {
 }
 
 const NOTE = { question: "Someone had a question", import_ok: "Phone import worked", import_failed: "Phone import failed",
-  windows_blocked: "Windows blocked the app", refund_ask: "Asked for a refund", other: "Something else", ads: "Spent on ads", aws: "AWS bill" };
+  windows_blocked: "The computer blocked the app", refund_ask: "Asked for a refund", other: "Something else", ads: "Spent on ads", aws: "AWS bill" };
 
 function drawSlice(d) {
   const t = d.totals, s = d.sales, out = [];
@@ -143,12 +143,12 @@ function drawSlice(d) {
     el("section", { class: "box wide" }, asTable(table(["Day", "#Visits", "#Sign-ups", "#Went to pay", "#Orders"], d.series.slice().reverse().map((x) => [day(x.day), num(x.visit), num(x.waitlist), num(x.checkouts), num(x.orders)])))));
   out[out.length - 1].querySelector("summary").textContent = "Show every day as a table";
   out.push(el("section", { class: "box wide" }, el("h2", {}, "Where people came from"),
-    el("p", { class: "sub" }, "The ?ref= name in each link you post, and how far people from it got. The app needs Windows, so compare links on the Windows columns. A phone visitor may still have a PC at home."),
-    d.refs.length ? table(["Link", "#Visits", "#On Windows", "#On a phone", "#Sent to a PC", "#Watched a video", "#Opened the box", "#Pressed download", "#Joined", "#Joined for Windows", "#Orders", "#Money in"],
-      d.refs.map((r) => [r.ref || "No name in the link", num(r.visits), num(r.windows), num(r.phone), num(r.sent), num(r.video), num(r.opened), num(r.download), num(r.waitlist), num(r.waitlist_windows), num(r.orders), usd(r.revenue)])) : hint("Nobody yet."),
-    hint("\"The box\" is the waitlist or order box. Devices, videos and boxes are counted by link from December 24, 2026, and \"Send the link to my PC\" from December 25. When they open it there, that is one more visit from the same link.")));
+    el("p", { class: "sub" }, "The ?ref= name in each link you post, and how far people from it got. The app needs a computer, so compare links on that column. A phone visitor may still have one at home."),
+    d.refs.length ? table(["Link", "#Visits", "#On a computer", "#On a phone", "#Sent to a computer", "#Watched a video", "#Opened the box", "#Pressed download", "#Joined", "#Joined for opening day", "#Orders", "#Money in"],
+      d.refs.map((r) => [r.ref || "No name in the link", num(r.visits), num(r.computer), num(r.phone), num(r.sent), num(r.video), num(r.opened), num(r.download), num(r.waitlist), num(r.waitlist_windows), num(r.orders), usd(r.revenue)])) : hint("Nobody yet."),
+    hint("\"The box\" is the waitlist or order box. Devices, videos and boxes are counted by link from December 24, 2026, and \"Send the link to my computer\" from December 25. When they open it there, that is one more visit from the same link.")));
   out.push(el("div", { class: "row two" },
-    box("What visitors were on", "Each visit counts once.", table(["Device", "#Visits"], [["Windows computer", num(t["on-windows"])], ["Phone or tablet", num(t["on-phone"])], ["Mac or iPad", num(t["on-mac"])], ["Something else", num(t["on-other"])], ["Watched a video for 10 seconds", num(t.video)], ["Used \"Send the link to my PC\" on a phone", num(t.sent)]])),
+    box("What visitors were on", "Each visit counts once.", table(["Device", "#Visits"], [["Windows computer", num(t["on-windows"])], ["Phone or tablet", num(t["on-phone"])], ["Mac or iPad", num(t["on-mac"])], ["Something else", num(t["on-other"])], ["Watched a video for 10 seconds", num(t.video)], ["Used \"Send the link to my computer\" on a phone", num(t.sent)]])),
     box("What the waitlist wants", "Everyone waiting, whenever they joined. One person can pick several.", d.waitlist.wants.length ? table(["Picked", "#People"], d.waitlist.wants.map((w) => [w.name, num(w.count)])) : hint("Nobody has picked anything yet."))));
 
   // money: the 20% floor each drive has to keep, and the 30% rule once ads are paid for
@@ -223,7 +223,7 @@ async function github(url) {
     if (downloads === null) {
       const r = await fetch(`https://api.github.com/repos/${m[1]}/releases?per_page=100`);
       if (!r.ok) throw new Error();
-      downloads = (await r.json()).flatMap((x) => x.assets).filter((a) => a.name.endsWith(".exe")).reduce((n, a) => n + a.download_count, 0);
+      downloads = (await r.json()).flatMap((x) => x.assets).filter((a) => /\.(exe|dmg|AppImage)$/.test(a.name)).reduce((n, a) => n + a.download_count, 0);
     }
     show(num(downloads));
   } catch (e) { show("GitHub didn't answer"); }

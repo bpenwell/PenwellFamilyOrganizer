@@ -53,13 +53,14 @@ $WindowsOwn = @('System Volume Information', '$RECYCLE.BIN')   # Windows makes t
 $Guide = @'
 HAND-DOWN DRIVE: START HERE
 
-1. This drive works on a Windows 10 or 11 computer. Double-click HandDownDrive (it may show as HandDownDrive.exe).
+1. On a Windows 10 or 11 computer, double-click HandDownDrive (it may show as HandDownDrive.exe).
+   On a Mac or Linux, get the app free at https://handdowndrive.com/download, open it and pick this drive.
 
 2. Windows may say "Windows protected your PC". It says that about programs it doesn't know yet.
    Click "More info", then "Run anyway".
 
 3. Put your photos on the drive:
-   - New to Hand-Down Drive? Copy your photo folders onto this drive as they are, in File Explorer.
+   - New to Hand-Down Drive? Copy your photo folders onto this drive as they are.
    - Already use it on another drive? Open that one, click Manage, Share and back up, then Hand down, and choose this
      drive. Every name, tag and story comes along.
 
@@ -68,7 +69,7 @@ HAND-DOWN DRIVE: START HERE
 Looking, searching and playing videos is free, for everyone, for good. If you also bought a product key, it is in
 an email of its own. Paste it under Manage, Settings and help, Product key.
 
-Before you unplug the drive: close Hand-Down Drive, then click the "Safely remove" icon near the clock.
+Before you unplug the drive: close Hand-Down Drive, then click the "Safely remove" icon near the clock (on a Mac, Eject).
 
 Help, returns and refunds: https://handdowndrive.com/refunds, or reply to your order email.
 '@

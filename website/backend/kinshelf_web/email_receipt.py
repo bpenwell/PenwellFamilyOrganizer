@@ -72,6 +72,15 @@ def _windows_box(s):
         "</td></tr>", "border-collapse:separate;margin:0 0 22px")
 
 
+def _mac_box():
+    """The same warning on a Mac, in words."""
+    return _table(
+        f'<tr><td style="padding:16px 18px 18px;background-color:{MILK};border:1px solid {LINE};border-radius:10px;font-family:{SANS};'
+        f'font-size:15px;line-height:22px;color:{WALNUT}"><b>If a Mac won\'t open it</b><br>It says it can\'t check the app. It does that for '
+        'new programs. Click <b>Done</b>. Then open <b>System Settings</b>, click <b>Privacy &amp; Security</b>, scroll down and click '
+        "<b>Open Anyway</b>.</td></tr>", "border-collapse:separate;margin:0 0 22px")
+
+
 def _steps(steps):
     """[(what to do, how, a box to go under it)], the first in bold on a line of its own. No numbers: they read as something to look for."""
     return "".join(f'<p style="margin:0 0 18px"><b style="font-size:17px">{escape(head)}</b><br>{how}</p>{"".join(box)}'
@@ -90,12 +99,13 @@ def _use_the_key(s, email):
          "Open the new one called <b>Unlock Hand-Down Drive?</b> Click the link in it, then <b>Approve</b>. The app "
          "unlocks by itself, and you can bring in photos from your phone, name everyone, add stories and tags, fix dates and clean up.")]
     if s.tiers.get("presale"):
-        return ("Download free for Windows",
+        return ("Download it free",
                 "This is a pre-order. Until the paid version comes out, everything is free and there is nothing to unlock.",
                 [("When the paid version comes out", "Open Hand-Down Drive and click <b>Update and restart</b>."), *unlock])
-    return ("Download for Windows", "Free download. Already have it? Just open it.",
-            [("Open Hand-Down Drive on your Windows computer",
-              "Put the download on your photo drive and double-click it.", _windows_box(s)), *unlock])
+    return ("Download Hand-Down Drive", "Free for Windows, Mac and Linux. Already have it? Just open it.",
+            [("Open Hand-Down Drive on your computer",
+              "On Windows, put the download on your photo drive and double-click it. On a Mac, drag the app onto <b>Applications</b> and open it. "
+              "The download page has every step, for Linux too.", _windows_box(s), _mac_box()), *unlock])
 
 
 def page(s, *, title, intro, email, download, keys_page, keys_head, keys_text, keys_words, link_note, two_drives, foot,

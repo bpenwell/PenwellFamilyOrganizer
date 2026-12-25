@@ -1,37 +1,37 @@
-// Waitlists: "windows" is the launch list, open until sales open (site.js), kept with the plan or drive they picked; Mac, Linux,
-// iPhone and iPad, and Android come later. The box asks which one: only a button that names a platform (data-waitlist="mac")
+// Waitlists: "windows" is the launch list (every computer), open until sales open (site.js), kept with the plan or drive they picked;
+// iPhone and iPad, and Android come later. The box asks which one: only a button that names a platform (data-waitlist="ios")
 // answers for them. "Not sure" goes on the launch list, the first version there will be. The email goes to
 // POST /api/waitlist, kept in its own table; we write once when that version ships. #wait-website is a honeypot.
 (() => {
   const q = (s) => document.querySelector(s);
   const dlg = q("#wait");
   if (!dlg) return;
-  const names = { windows: "Windows", mac: "Mac", linux: "Linux", ios: "iPhone and iPad", android: "Android" };
+  const names = { windows: "your computer", ios: "iPhone and iPad", android: "Android" };
   const soon = "That version is planned, with no date yet.";
   const hints = {
-    "": "It runs on Windows 10 and 11 for now. Reading this on your phone? That's fine. Open our email later on your Windows PC.",
-    windows: "Reading this on your phone? That's fine. Open our email later on your Windows PC.",
-    unsure: "We'll email you when the Windows version is ready. That's the first one.",
-    mac: soon, linux: soon, ios: soon, android: soon,
+    "": "It runs on Windows, Mac and Linux. Reading this on your phone? That's fine. Open our email later on your computer.",
+    windows: "Reading this on your phone? That's fine. Open our email later on your computer.",
+    unsure: "We'll email you when the version for computers is ready. That's the first one.",
+    ios: soon, android: soon,
   };
   let platform = null, wants = [], picked = "", where = "";
 
   const launch = () => platform === "windows";
   const devices = [...document.querySelectorAll('#wait-devices input')];
 
-  // The computer they're reading on, when that says something. A phone doesn't: they may well have a PC at home.
+  // The computer they're reading on, when that says something. A phone doesn't: they may well have a computer at home.
   function guess() {
     const ua = navigator.userAgent;
-    if (/Windows NT/.test(ua)) return selling ? "" : "windows";
-    return /Macintosh/.test(ua) && !(navigator.maxTouchPoints > 1) ? "mac" : "";   // an iPad says it's a Mac too
+    const computer = /Windows NT|X11/.test(ua) || (/Macintosh/.test(ua) && !(navigator.maxTouchPoints > 1));   // an iPad says it's a Mac too
+    return computer && !selling ? "windows" : "";
   }
 
   function choose(v) {
     devices.forEach((d) => { d.checked = d.value === v; });
     platform = v === "unsure" ? "windows" : v;
     let hint = hints[v];
-    if ((v === "ios" || v === "android") && !selling) hint += " Have a Windows PC too? Pick that instead: it brings in the photos from your phone.";
-    if (selling && !v) hint = "The Windows version is on sale now. For another one, pick it here.";
+    if ((v === "ios" || v === "android") && !selling) hint += " Have a computer too? Pick that instead: it brings in the photos from your phone.";
+    if (selling && !v) hint = "The version for Windows, Mac and Linux is on sale now. For a phone or tablet, pick it here.";
     q("#wait-hint").textContent = hint;
   }
 
@@ -45,10 +45,9 @@
 
   function open(b) {
     const named = b.dataset.waitlist;
-    document.querySelectorAll("#wait-devices .pre-sale").forEach((l) => {   // Windows is for sale then, and its list is closed
+    document.querySelectorAll("#wait-devices .pre-sale").forEach((l) => {   // the one for computers is for sale then, and its list is closed
       l.classList.toggle("hidden", selling); l.firstElementChild.disabled = selling;
     });
-    q("#wait-linux").classList.toggle("hidden", named !== "linux");
     choose(named || guess());
     wants = (b.dataset.want || "").split(",").filter(Boolean);
     picked = b.dataset.wantName || "";

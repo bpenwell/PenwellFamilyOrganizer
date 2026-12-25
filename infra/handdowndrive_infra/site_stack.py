@@ -3,7 +3,7 @@
   CloudFront ── /*      ──> S3 bucket (private, Origin Access Control)       static site
              └─ /api/*  ──> Lambda function URL (Python, arm64)              website/backend
                                ├─ DynamoDB table (on-demand)                  orders, licence keys, family invites
-                               ├─ DynamoDB table (on-demand)                  waitlists: launch, Mac, Linux, iPhone, Android
+                               ├─ DynamoDB table (on-demand)                  waitlists: launch, iPhone, Android       
                                ├─ SES                                         key and invite emails
                                ├─ SSM Parameter Store (SecureString)          licence signing key, Stripe secrets,
                                │                                              Anthropic API key (cloud tagging)

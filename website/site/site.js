@@ -133,7 +133,7 @@ function addStructuredData(data) {
   }));
   const blocks = [
     { "@context": "https://schema.org", "@type": "SoftwareApplication", name: "Hand-Down Drive",
-      operatingSystem: "Windows 10, Windows 11", applicationCategory: "MultimediaApplication",
+      operatingSystem: "Windows 10, Windows 11, macOS 15, Linux", applicationCategory: "MultimediaApplication",
       description: document.querySelector('meta[name="description"]').content,
       ...(selling ? { offers } : {}) },   // nothing is for sale before launch, so no offers in search results
     { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faq },

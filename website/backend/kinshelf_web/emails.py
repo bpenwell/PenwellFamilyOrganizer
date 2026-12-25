@@ -12,7 +12,8 @@ def _keys_page(s, link):
 
 
 def _download(s):
-    return (s.tiers.get("viewer") or {}).get("download_url") or s.site_url
+    """Our download page: it has the app for each computer and how to open it. Before launch that page offers nothing yet."""
+    return f"{s.site_url}/download" if s.sales_open else (s.tiers.get("viewer") or {}).get("download_url") or s.site_url
 
 
 def _contact(s):
@@ -33,10 +34,13 @@ def _how_to(s):
             f"You can start today: {_download(s)}\n\n"
             "WHEN THE PAID VERSION COMES OUT\n"
             "Open Hand-Down Drive and click Update and restart.\n\n") if s.tiers.get("presale") else \
-        ("OPEN HAND-DOWN DRIVE ON YOUR WINDOWS COMPUTER\n"
-         f"Don't have it yet? It's a free download:\n{_download(s)}\n"
-         "Put the file on your photo drive and double-click it. If Windows says \"Windows protected your PC\", click\n"
-         "More info, then Run anyway. It does that for new programs.\n\n")
+        ("OPEN HAND-DOWN DRIVE ON YOUR COMPUTER\n"
+         f"Don't have it yet? It's a free download for Windows, Mac and Linux:\n{_download(s)}\n"
+         "On Windows, put the file on your photo drive and double-click it. If it says \"Windows protected your PC\",\n"
+         "click More info, then Run anyway.\n"
+         "On a Mac, drag the app onto Applications and open it. If the Mac stops it, click Done, then open System\n"
+         "Settings, Privacy & Security, scroll down and click Open Anyway.\n"
+         "Computers do that for new programs. The download page has every step, for Linux too.\n\n")
     return head + ("TYPE YOUR EMAIL ADDRESS IN THE APP\n"
                    "When it asks for a key, type this email address and click Email me a link. If it doesn't ask, click\n"
                    "Unlock everything at the top.\n\n"
@@ -132,7 +136,7 @@ def invite(s, owner_email, key, link):
 It's already paid for. You don't need to buy anything or sign up.
 
 Hand-Down Drive shows the photos on the family drive by year, by person and by place, with search.
-It runs on your own Windows computer. Anyone can look through the photos free, without a key. With your key
+It runs on your own computer: Windows, Mac or Linux. Anyone can look through the photos free, without a key. With your key
 you can also name everyone, add stories and tags, fix dates and clean up duplicates, on your own copy.
 
 The key doesn't include any photos. For those, ask {owner_email} for a copy of the family drive.
@@ -230,9 +234,10 @@ We put the newest Hand-Down Drive on it, check the drive, and ship it to:
 we'll email you a new date, and you can wait or cancel for a full refund.
 {key}
 When it arrives:
-  1. Plug it into a Windows 10 or 11 computer.
-  2. Open the drive and double-click HandDownDrive.exe. If Windows says "Windows protected your PC", click
-     More info, then Run anyway: it says that about new programs.
+  1. Plug it into your computer.
+  2. On Windows, open the drive and double-click HandDownDrive.exe. If Windows says "Windows protected your PC",
+     click More info, then Run anyway: it says that about new programs.
+     On a Mac or Linux, get the app free at {s.site_url}/download and pick the drive in it.
   3. Copy your photos onto it. Already use Hand-Down Drive on another drive? Open that one, click Manage,
      Share and back up, then Copy drive, and choose the new drive: every name, tag and story goes with it.
 

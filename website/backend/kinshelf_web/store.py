@@ -11,7 +11,7 @@ One DynamoDB table, keys pk/sk:
 An owner keeps its member emails in a list on its own item (at most a handful), so no index is needed.
 Each person's licence keys (a handful at most) are a list on their own item.
 
-The waitlist (people waiting for the launch, or for Mac, Linux, iPhone and Android) is its own table, keys platform/email, so it
+The waitlist (people waiting for the launch, or for iPhone and Android) is its own table, keys platform/email, so it
 can be exported or emptied without touching orders and keys. waitlist_export.py turns it into a CSV.
 """
 import copy

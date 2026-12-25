@@ -129,7 +129,7 @@ def sample_data(path, now=None):
                 st._stats[d][f"ref:{name}:{step}"] = count
     for i in range(19):
         st._waitlist[f"windows sample{i}@example.com"] = {
-            "platform": rnd.choice(["windows"] * 3 + ["mac", "ios"]), "email": f"sample{i}@example.com",
+            "platform": rnd.choice(["windows"] * 3 + ["ios", "android"]), "email": f"sample{i}@example.com",
             "joined_at": int(now - rnd.random() * 13 * day), "ref": rnd.choice(names + [""]),
             "wants": rnd.choice([["family"], ["personal"], ["drive-2tb", "family"], ["viewer"]])}
     orders = [("personal", None, 3900, "fulfilled", 6), ("family", None, 6900, "fulfilled", 5), ("family", "drive-2tb", 23900, "fulfilled", 4),

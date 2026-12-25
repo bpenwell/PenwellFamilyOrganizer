@@ -219,11 +219,11 @@ def test_each_ad_shows_how_far_its_visitors_got(app):
     came(BROWSER["User-Agent"], "ad-tapes", "video", "waitbox", "download")
     came(PHONE, "ad-tapes", "sent")
     came(PHONE, "", "waitbox")
-    for platform in ("windows", "mac"):
+    for platform in ("windows", "ios"):
         call(app, "POST", "/api/waitlist", {"platform": platform, "email": f"{platform}@example.com", "consent": True, "ref": "ad-tapes"}, BROWSER)
     d = page(app)
     rows = {r.pop("ref"): r for r in d["refs"]}
-    assert rows["ad-tapes"] == {"visits": 2, "windows": 1, "phone": 1, "sent": 1, "video": 1, "opened": 1, "download": 1, "waitlist": 2, "waitlist_windows": 1,
+    assert rows["ad-tapes"] == {"visits": 2, "computer": 1, "phone": 1, "sent": 1, "video": 1, "opened": 1, "download": 1, "waitlist": 2, "waitlist_windows": 1,
                                 "orders": 0, "revenue": 0}
     assert (rows[""]["visits"], rows[""]["phone"], rows[""]["opened"], rows[""]["waitlist"]) == (1, 1, 1, 0)
     assert d["totals"]["on-phone"] == 2 and d["totals"]["video"] == 1
@@ -277,8 +277,8 @@ def test_the_apps_check_is_counted(app):
 # ---- the ref name follows a sign-up and an order ----
 def test_ref_is_kept_with_the_order_and_the_sign_up(app):
     call(app, "POST", "/api/checkout", {"tier": "family", "email": "a@example.com", "ref": "ask-leo"})
-    call(app, "POST", "/api/waitlist", {"platform": "mac", "email": "b@example.com", "consent": True, "ref": "FB"})
-    call(app, "POST", "/api/waitlist", {"platform": "mac", "email": "c@example.com", "consent": True, "ref": "<x>"})
+    call(app, "POST", "/api/waitlist", {"platform": "ios", "email": "b@example.com", "consent": True, "ref": "FB"})
+    call(app, "POST", "/api/waitlist", {"platform": "ios", "email": "c@example.com", "consent": True, "ref": "<x>"})
     (o,) = app.store.orders.values()
     assert o["ref"] == "ask-leo" and o["live"] is False
     assert [w.get("ref") for w in app.store.waitlist()] == ["fb", None]
@@ -295,7 +295,7 @@ def from_ip(ip):
 def everything(app, headers, ref="fb", who="a"):
     """A visit, a sign-up, an order and an app check-in."""
     call(app, "POST", "/api/hit", {"event": "visit", "ref": ref}, headers)
-    call(app, "POST", "/api/waitlist", {"platform": "mac", "email": f"{who}@example.com", "consent": True, "ref": ref}, headers)
+    call(app, "POST", "/api/waitlist", {"platform": "ios", "email": f"{who}@example.com", "consent": True, "ref": ref}, headers)
     st, out = call(app, "POST", "/api/checkout", {"tier": "personal", "email": f"{who}@example.com", "ref": ref}, headers)
     assert st == 200
     app.store.orders[out["session"]]["live"] = True
@@ -342,7 +342,7 @@ def test_our_own_checks_are_not_counted(app):
     for ua in ("HandDownDrive-check", "HandDownDrive-health-check", "Mozilla/5.0 (Windows NT 10.0) HandDownDrive-check/1"):
         h = {**from_ip("203.0.113.9"), "User-Agent": ua}
         call(app, "POST", "/api/hit", {"event": "visit"}, h)
-        call(app, "POST", "/api/waitlist", {"platform": "mac", "email": "check@example.com", "consent": True}, h)
+        call(app, "POST", "/api/waitlist", {"platform": "ios", "email": "check@example.com", "consent": True}, h)
         call(app, "GET", "/api/licences/revoked", headers=h)
         assert call(app, "GET", "/api/config", headers=h) == (200, {})
     assert counted(app) == (0,) * 7 and app.analytics.sent == []
@@ -383,7 +383,7 @@ def test_only_real_paid_orders_are_money(app):
     assert s["left"] == round(3757 - .1 - 143.1) == 3614      # one kept sale, less Stripe's fee on the refunded one
     assert d["goal"]["first_order"] == numbers.day_of(time.time())
     assert d["totals"]["checkouts"] == 3   # o1, o4, o5
-    assert d["refs"][0] == {"ref": "ask-leo", "visits": 0, "windows": 0, "phone": 0, "sent": 0, "video": 0, "opened": 0, "download": 0, "waitlist": 0,
+    assert d["refs"][0] == {"ref": "ask-leo", "visits": 0, "computer": 0, "phone": 0, "sent": 0, "video": 0, "opened": 0, "download": 0, "waitlist": 0,
                             "waitlist_windows": 0, "orders": 1, "revenue": 3900}
 
 
@@ -437,7 +437,7 @@ def test_the_log_can_be_undone(app):
 def test_the_answer_names_nobody(app):
     order(app, "o1", drive="drive-2tb", amount=23800, ship_to={"name": "Ann Buyer", "address": {"line1": "1 Elm St"}})
     app.store.put_user({**app._new_user("cousin@example.com", "member"), "licences": [{"id": "k1", "key": "KS1.secret"}]})
-    call(app, "POST", "/api/waitlist", {"platform": "mac", "email": "waiting@example.com", "consent": True})
+    call(app, "POST", "/api/waitlist", {"platform": "ios", "email": "waiting@example.com", "consent": True})
     d = page(app)
     text = json.dumps(d)
     for private in ("@", "Ann", "Elm", "KS1", "o1"):

@@ -8,11 +8,11 @@ here. Those are private (see *Start here* in [CLAUDE.md](../CLAUDE.md)).
 | | Price | What it is |
 | --- | --- | --- |
 | Viewer | free | The app without a key: browse, search, play videos, name three people, copy the whole drive for family |
-| Personal key | $39 once | Everything, for one person on 2 PCs |
+| Personal key | $39 once | Everything, for one person on 2 computers |
 | Family key | $69 once | The same for the buyer and 4 relatives |
 | 2 TB drive with a key | $209 / $239 | A new drive with the app on it, shipped in the US |
 
-Prices live only in [`website/backend/tiers.json`](../website/backend/tiers.json). The seller is InstantlyAnalyze LLC. US buyers only, Windows 10 and 11 only,
+Prices live only in [`website/backend/tiers.json`](../website/backend/tiers.json). The seller is InstantlyAnalyze LLC. US buyers only, for Windows 10 and 11, macOS 15 or newer and 64-bit Linux,
 30-day refund. Keys come by email and are checked offline ([licensing.md](licensing.md)).
 
 ## The path to an order
@@ -21,8 +21,8 @@ Prices live only in [`website/backend/tiers.json`](../website/backend/tiers.json
 | --- | --- | --- |
 | Visit | `$pageview`, `visit` | links with `?ref=name`; the guides `site/guide-*.html`; `site/hero.js` matches the page to an ad |
 | Looks at the prices | `pricing_viewed` | `site/index.html` |
-| Carries on at the PC | `sent_to_pc` | `site/topc.js`: on a phone the main button sends the download page to the PC, with the link's `ref` |
-| Tries it free | `download_clicked` | `site/download.html`, then the app's first run |
+| Carries on at the computer | `sent_to_pc` | `site/topc.js`: on a phone the main button sends the download page to the computer, with the link's `ref` |
+| Tries it free | `download_clicked` | `site/download.html` (every download is in `tiers.json` `downloads`), then the app's first run |
 | Opens an order | `checkout_opened` | plan and drive cards in `site/index.html`, `site/site.js` |
 | Goes to pay | `checkout_started` | `backend/kinshelf_web/app.py`, `payments.py` |
 | Pays | `order_fulfilled` (server, the count to trust) | Stripe's hosted page; its name, logo and statement name are Stripe account settings, not code |
@@ -31,8 +31,8 @@ Prices live only in [`website/backend/tiers.json`](../website/backend/tiers.json
 Paths are inside `website/`. All events and their properties: [website/README.md](../website/README.md) › Analytics.
 
 **What is known to stop people**
-* The app isn't signed, so Windows and Macs warn the first time, and PCs with Smart App Control or in S mode can't open it at all ([signing.md](signing.md)).
-* It needs a computer (Windows, Mac or Linux; the website still says Windows only), while many visitors are on a phone.
+* The app isn't signed (for Macs the owner decided against paying for it), so Windows and Macs warn the first time, and PCs with Smart App Control or in S mode can't open it at all ([signing.md](signing.md)).
+* It needs a computer (Windows, Mac or Linux), while many visitors are on a phone.
 * It's a new app from one maker, with no reviews yet. Never invent any.
 
 ## Where the numbers are

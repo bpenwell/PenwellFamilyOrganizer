@@ -414,8 +414,9 @@ It can take a day before the first scan shows up. It's going to:
 {emails._address(order)}
 
 When it arrives:
-  1. Plug it into a Windows 10 or 11 computer.
-  2. Open the drive and read START HERE, or double-click HandDownDrive.
+  1. Plug it into your computer.
+  2. On Windows, open the drive and double-click HandDownDrive. On a Mac or Linux, get the app free at
+     {app.s.site_url}/download and pick the drive in it. START HERE on the drive says the same.
   3. Copy your photos onto it, and keep your originals until you've looked through the copy.
 
 Not there within 10 business days, or something wrong with it? Please {emails._contact(app.s)}: we send another

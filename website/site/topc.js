@@ -1,15 +1,15 @@
 "use strict";
-/* The app runs on a Windows PC, and many people read the site on a phone. Buttons with data-topc="where" show only there and
+/* The app runs on a computer, and many people read the site on a phone. Buttons with data-topc="where" show only there and
    hand the download page's address to the phone's own share menu. Without one (some apps' built-in browsers) the visitor can
    email it to themselves, copy it or type it. We send nothing and never see an address. Loaded right after the buttons, before they are painted. */
 if (/iphone|ipad|ipod|android|mobile/i.test(navigator.userAgent)) {
   document.documentElement.classList.add("on-phone");
-  for (const b of document.querySelectorAll("[data-second]")) b.classList.add("ghost");   // the filled button is the one for the PC
+  for (const b of document.querySelectorAll("[data-second]")) b.classList.add("ghost");   // the filled button is the one for the computer
 
-  const TITLE = "Hand-Down Drive", TEXT = "Open this on your Windows PC to try Hand-Down Drive free:";
+  const TITLE = "Hand-Down Drive", TEXT = "Open this on your computer to try Hand-Down Drive free:";
   const address = () => {
     const url = new URL("/download", location.origin), ref = window.kRef ? window.kRef() : "";
-    if (ref && ref !== "mine") url.searchParams.set("ref", ref);   // so an order from the PC still says which link it came from
+    if (ref && ref !== "mine") url.searchParams.set("ref", ref);   // so an order from the computer still says which link it came from
     return url.href;
   };
   let counted = false;
@@ -22,7 +22,7 @@ if (/iphone|ipad|ipod|android|mobile/i.test(navigator.userAgent)) {
       box = make("div", "", "topc");
       box.id = "topc";
       const mail = make("a", "Email it to yourself", "btn ghost"), copy = make("button", "Copy the link", "btn ghost"), said = make("p", "", "fine");
-      const typed = make("p", "Or type this into the browser on your PC: ", "fine");
+      const typed = make("p", "Or type this into the browser on your computer: ", "fine");
       typed.append(make("b", location.host + "/download"));
       mail.href = `mailto:?subject=${encodeURIComponent(TITLE)}&body=${encodeURIComponent(TEXT + "\n" + address())}`;
       mail.addEventListener("click", () => sent("email", button.dataset.topc));
@@ -30,7 +30,7 @@ if (/iphone|ipad|ipod|android|mobile/i.test(navigator.userAgent)) {
       said.setAttribute("role", "status");
       copy.addEventListener("click", async () => {
         try { await navigator.clipboard.writeText(address()); said.textContent = "Copied. Paste it into a message to yourself."; sent("copy", button.dataset.topc); }
-        catch (e) { said.textContent = "The link couldn't be copied. Type the address below on your PC."; }
+        catch (e) { said.textContent = "The link couldn't be copied. Type the address below on your computer."; }
       });
       box.append(mail, copy, said, typed);
     }

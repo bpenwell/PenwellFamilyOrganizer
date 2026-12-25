@@ -1,4 +1,4 @@
-"""Export the waitlists (Windows is the launch list; Mac, Linux, iPhone and iPad, Android) to a CSV you can mail from.
+"""Export the waitlists ("windows" is the launch list; Mac and Linux, closed now that those versions are out; iPhone and iPad, Android) to a CSV you can mail from.
 
     python website/waitlist_export.py                         every platform, from AWS (stack HandDownDriveSite)
     python website/waitlist_export.py --platform windows -o launch.csv      everyone waiting for the launch

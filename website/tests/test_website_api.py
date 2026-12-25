@@ -864,7 +864,8 @@ def test_key_emails_name_the_real_screens_and_match_the_sale(presale):
         text = last_mail(app, to)["text"]
         for name in ("Unlock everything", "Paste the key instead", "Save key"):
             assert name in text and name in screens
-        assert s.tiers["viewer"]["download_url"] in text
+        assert f"{s.site_url}/download\n" in text   # the page has the app for each computer
+        assert presale or ("Run anyway" in text and "Open Anyway" in text)
         assert ("pre-order" in text) is presale
     assert "refund" in last_mail(app, "owner@example.com")["text"] and "help@example.com" in last_mail(app, "owner@example.com")["text"]
     assert "refund" not in last_mail(app, "kid@example.com")["text"]   # they didn't pay
@@ -894,7 +895,7 @@ def test_the_key_emails_say_the_same_as_html(presale):
             assert url in links
         for said in ("Unlock everything", "Email me a link", "Unlock Hand-Down Drive?", "Paste the key instead", "Save key", "Approve", "2 of your computers", "7 days", "two drives", SELLER):
             assert said in words
-        assert ("pre-order" in words) is presale and ("Run anyway" in words) is not presale
+        assert ("pre-order" in words) is presale and ("Run anyway" in words) is not presale and ("Open Anyway" in words) is not presale
         pictures = re.findall(r'<img src="https://shop\.example/(assets/[^"]+)"', m["html"])
         assert len(pictures) == (1 if presale else 3) == m["html"].count("<img")
         assert all((Path(__file__).resolve().parents[1] / "site" / f).is_file() for f in pictures)

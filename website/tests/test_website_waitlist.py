@@ -24,7 +24,7 @@ def app():
 
 
 def join(app, ip="1.2.3.4", **body):
-    body = {"platform": "linux", "email": "ann@example.com", "consent": True, **body}
+    body = {"platform": "android", "email": "ann@example.com", "consent": True, **body}
     st, _, out = app.handle(Request("POST", "/api/waitlist", {}, {"X-Forwarded-For": f"{ip}, 10.0.0.1"},
                                     json.dumps(body).encode()))
     return st, json.loads(out)
@@ -38,13 +38,13 @@ def closed():
     return a
 
 
-def test_windows_has_a_list_only_until_sales_open(app, closed):
+def test_computers_have_a_list_only_until_sales_open(app, closed):
     def ids(a):
         st, _, out = a.handle(Request("GET", "/api/waitlist"))
         assert st == 200
         return [p["id"] for p in json.loads(out)["platforms"]]
-    assert ids(app) == ["mac", "linux", "ios", "android"]
-    assert ids(closed) == ["windows", "mac", "linux", "ios", "android"]
+    assert ids(app) == ["ios", "android"]
+    assert ids(closed) == ["windows", "ios", "android"]
 
 
 @pytest.mark.parametrize("value", [False, None, "true", 1, "missing"])
@@ -76,23 +76,23 @@ def test_launch_list_remembers_what_people_wanted(closed):
 def test_the_box_asks_only_for_lists_that_exist_and_shows_the_stored_consent():
     page = (HERE / "site" / "index.html").read_text("utf-8")
     devices = re.findall(r'name="device" value="(\w+)"', page)
-    assert sorted(devices) == sorted([*waitlist.PLATFORMS, "unsure"])   # waitlist.js puts "unsure" on the launch list
+    assert sorted(devices) == sorted([waitlist.LAUNCH, *waitlist.COMING, "unsure"])   # waitlist.js puts "unsure" on the launch list
     assert f'id="wait-consent">{waitlist.CONSENT}</p>' in page
 
 
 def test_join_once_per_platform(app):
-    assert join(app) == (200, {"ok": True, "platform": "linux", "name": "Linux"})
+    assert join(app) == (200, {"ok": True, "platform": "android", "name": "Android"})
     assert join(app, email=" Ann@Example.com ")[0] == 200   # same person again: same answer, no second row
     assert join(app, platform="ios")[0] == 200
     rows = app.store.waitlist()
-    assert sorted((r["platform"], r["email"]) for r in rows) == [("ios", "ann@example.com"), ("linux", "ann@example.com")]
+    assert sorted((r["platform"], r["email"]) for r in rows) == [("android", "ann@example.com"), ("ios", "ann@example.com")]
     assert rows[0]["consent"] == waitlist.CONSENT and rows[0]["joined_at"] > 0
     assert [r["platform"] for r in app.store.waitlist("ios")] == ["ios"]
     assert app.mail.sent == []   # joining never emails anyone
 
 
 @pytest.mark.parametrize("body, why", [
-    ({"platform": "windows"}, "Pick"), ({"platform": "../x"}, "Pick"),
+    ({"platform": "windows"}, "Pick"), ({"platform": "mac"}, "Pick"), ({"platform": "linux"}, "Pick"), ({"platform": "../x"}, "Pick"),
     ({"email": "not-an-email"}, "email"), ({"consent": False}, "Tick"), ({"consent": "yes"}, "Tick"),
 ])
 def test_bad_requests_are_refused(app, body, why):
