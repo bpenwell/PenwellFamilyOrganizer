@@ -78,6 +78,21 @@ function boxRow(i, m) {
     h('span', { class: 'step-go', 'aria-hidden': 'true' }, '›'));
 }
 
+// The rows again with newer counts. A row that is there already stays the same button: swapped for a new one while
+// somebody is pressing it, the click would be lost.
+function drawRows(box, rows) {
+  const key = (r) => r.dataset.place || r.dataset.tool;
+  const old = new Map([...box.children].map((r) => [key(r), r]));
+  const next = rows.filter(Boolean).map((r) => {
+    const was = old.get(key(r));
+    if (!was) return r;
+    if (was.className !== r.className) was.className = r.className;
+    if (was.innerHTML !== r.innerHTML) was.replaceChildren(...r.childNodes);
+    return was;
+  });
+  if (next.length !== box.children.length || next.some((r, i) => r !== box.children[i])) put(box, next);
+}
+
 function boxPage(v, b) {
   sameLibrary();
   const list = h('div', { class: 'box-list' });
@@ -87,8 +102,8 @@ function boxPage(v, b) {
     h('button', { class: 'link back', onclick: () => openTab('manage') }, '‹ Manage'),
     h('h2', { class: 'manage-title' }, b.title), b.ask ? h('p', { class: 'muted' }, b.ask) : null, list, b.more ? more : null));
   const draw = (m) => {
-    put(list, b.items.map((i) => boxRow(i, m)));
-    if (b.more) put(more.lastChild, [...b.more, ...strays()].map((i) => boxRow(i, m)));
+    drawRows(list, b.items.map((i) => boxRow(i, m)));
+    if (b.more) drawRows(more.lastChild, [...b.more, ...strays()].map((i) => boxRow(i, m)));
   };
   draw(manageSummary);
   const here = () => list.isConnected && S.view === 'manage' && S.tool === boxKey(b.key);

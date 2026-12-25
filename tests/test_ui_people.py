@@ -403,3 +403,26 @@ def test_a_named_face_in_the_viewer_can_be_changed(page):
     page.keyboard.press("Enter")
     page.wait_for_selector(".vface b:has-text('Robin')")
     assert not page.errors
+
+
+def test_a_press_isnt_lost_when_the_counts_come_in(page):
+    """Manage › a box: the rows are drawn again when the counts arrive, also while somebody is pressing one."""
+    held = []
+    page.click("nav.tabs button:has-text('Manage')")
+    page.wait_for_selector(".box-card[data-box=people]")
+    page.wait_for_load_state("networkidle")
+    page.route("**/api/manage*", lambda r: held.append(r))
+    page.click(".box-card[data-box=people]")
+    row = page.locator(".box-row[data-place=people]")
+    box = row.bounding_box()
+    page.mouse.move(box["x"] + 60, box["y"] + box["height"] / 2)
+    page.mouse.down()
+    page.wait_for_timeout(100)
+    assert held
+    answer = held[0].fetch()
+    held[0].fulfill(response=answer, json={**answer.json(), "faces_groups": 77})
+    page.wait_for_function("manageSummary && manageSummary.faces_groups === 77")
+    page.wait_for_timeout(300)  # drawn again
+    page.mouse.up()
+    page.wait_for_function("S.view === 'people'")
+    assert not page.errors
