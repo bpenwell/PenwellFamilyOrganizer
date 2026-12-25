@@ -98,7 +98,7 @@ window.organizePanel = async function organizePanel(box) {
       h('input', { type: 'radio', name: 'org-months', value: k, checked: o.months === k }), h('span', {}, label))));
   const monthRow = h('div', { class: 'org-opt org-months-row' },
     h('span', { class: 'org-opt-label' }, 'Month folders'), monthSeg,
-    infoTip('Windows sorts names by letter, so April comes before January. Numbers keep the months in order.'));
+    infoTip('Computers sort names by letter, so April comes before January. Numbers keep the months in order.'));
   const decades = orgCheck('org-decades', !!o.decades, 'Group years into decades (1990s › 1994)',
     'Handy when you have many years.');
   const together = orgCheck('org-together', o.videos !== 'separate', 'Keep photos and videos together',

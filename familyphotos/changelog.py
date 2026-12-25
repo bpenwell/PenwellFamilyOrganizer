@@ -28,7 +28,11 @@ def parse(text: str) -> list[dict]:
 # The last lines of the release text on GitHub, for people who find the download there (tools/release_notes.py).
 # The app shows that text as What's new before an update, without them.
 DOWNLOAD_FOOTER = ("New here? Start at https://handdowndrive.com/?ref=github",
-                   "Windows may warn you because the app is new: choose More info, then Run anyway.")
+                   "HandDownDrive.exe is for Windows. HandDownDrive-linux.AppImage is for Linux. For a Mac, take "
+                   "HandDownDrive-mac-apple.dmg, or HandDownDrive-mac-intel.dmg if it has an Intel chip. "
+                   "The Mac ones can arrive a little after the others.",
+                   "Your computer may warn you because the app is new. Windows: choose More info, then Run anyway. "
+                   "Mac: open System Settings, Privacy & Security, and press Open Anyway.")
 
 
 def without_footer(notes: str) -> str:

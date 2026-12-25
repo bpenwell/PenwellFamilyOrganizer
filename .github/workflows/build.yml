@@ -17,8 +17,8 @@ concurrency:
   group: ${{ github.event_name == 'push' && 'release-main' || github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# The checks run side by side (tests on Linux in parts, tests on Windows, the exe and its smoke tests), so a pull request
-# takes as long as the slowest of them. A release waits for all of them.
+# The checks run side by side (tests on Linux in parts, tests on Windows, the exe and the AppImage with their smoke tests), so a pull
+# request takes as long as the slowest of them. A release waits for all of them. Macs have a workflow of their own (mac.yml says why).
 
 jobs:
   # On main: moves the notes in changes/ into the next version and commits that, so pull requests never bump the
@@ -27,6 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write   # pushes the "Release x.y.z" commit, so its checkout keeps the token
+      actions: write   # starts mac.yml for the new version
     outputs:
       sha: ${{ steps.release.outputs.sha }}   # empty outside main: the other jobs then use their default commit
       app: ${{ steps.app.outputs.changed != 'false' }}
@@ -69,11 +70,17 @@ jobs:
             if git diff --cached --quiet ||
                { git commit -m "Release $next" && git push origin HEAD:main; }; then
               echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+              git ls-remote --exit-code --tags origin "v$next" > /dev/null || echo "new=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             sleep 5   # a pull request merged in between: start again from the new main
           done
           exit 1
+      - name: Have the Mac downloads made beside this
+        if: steps.release.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run mac.yml --repo "$GITHUB_REPOSITORY" --ref main -f "ref=${{ steps.release.outputs.sha }}" -f publish=true
 
   test:
     needs: version
@@ -322,15 +329,91 @@ jobs:
           name: HandDownDrive-windows
           path: dist/HandDownDrive.exe
 
+  # The Linux download. Made on the oldest Ubuntu it should run on, tried on a new one and on other makers' Linux
+  linux_app:
+    needs: version
+    if: needs.version.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    timeout-minutes: 20
+    steps:
+      - run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends git ca-certificates curl cmake g++ make binutils squashfs-tools file > /dev/null
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -r requirements.txt pyinstaller
+      - run: python tools/get_face_models.py
+      - uses: actions/cache@v4
+        with:
+          path: build/whisper
+          key: whisper-ubuntu-22.04-${{ hashFiles('tools/build_app.py', 'familyphotos/transcribe.py') }}
+      - run: python tools/build_app.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-build
+          path: dist/HandDownDrive-linux.AppImage
+
+  linux_smoke:
+    needs: [version, linux_app]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-build
+          path: dist
+      - run: chmod +x dist/HandDownDrive-linux.AppImage
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb imagemagick desktop-file-utils dosfstools > /dev/null
+          pip install -q pillow piexif numpy imageio-ffmpeg pytest
+          sudo ln -s "$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" /usr/local/bin/ffmpeg
+      - name: Smoke test the download (opens, reads a drive, shows its window)
+        run: xvfb-run -a python -u tests/smoke_app.py dist/HandDownDrive-linux.AppImage --pictures pictures
+      - name: Smoke test an in-app update, in the background and with the window open
+        run: |
+          python -u tests/smoke_update.py dist/HandDownDrive-linux.AppImage
+          xvfb-run -a python -u tests/smoke_update.py dist/HandDownDrive-linux.AppImage --window
+      - name: It starts on other makers' Linux too
+        run: |
+          for on in debian:12 fedora:latest archlinux:latest opensuse/leap:latest; do
+            docker run -d --rm --name try --network host -v "$PWD/dist:/d:ro" "$on" /d/HandDownDrive-linux.AppImage --appimage-extract-and-run --no-window --no-browser --port 8790
+            curl -fsS --retry 45 --retry-delay 1 --retry-connrefused http://127.0.0.1:8790/api/faces/support | grep -q '"models_ready": true' || { docker logs try; exit 1; }
+            echo "$on: OK"
+            docker rm -f try > /dev/null; sleep 1
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-linux
+          path: pictures
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HandDownDrive-linux
+          path: dist/HandDownDrive-linux.AppImage
+
   # A push to main publishes the version in familyphotos/__init__.py once. The version job raises it when notes are
   # waiting in changes/; a merge without notes (the website, say) leaves the released exe alone. When a release
   # failed halfway, its version has no published exe yet, so running it again finishes it.
   publish:
-    needs: [version, test, windows_tests, smoke]
+    needs: [version, test, windows_tests, smoke, linux_smoke]
     # !cancelled(): without it a skipped sign job would skip this one too, and with it every result has to be named
     if: >-
       !cancelled() && needs.test.result == 'success' && needs.windows_tests.result == 'success'
-      && needs.smoke.result == 'success'
+      && needs.smoke.result == 'success' && needs.linux_smoke.result == 'success'
       && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -361,7 +444,8 @@ jobs:
       - uses: actions/download-artifact@v4
         if: steps.ver.outputs.publish == 'true'
         with:
-          name: HandDownDrive-windows
+          pattern: HandDownDrive-*   # the exe and the AppImage, each after its smoke tests
+          merge-multiple: true
           path: dist
       - name: Release notes from CHANGELOG.md
         if: steps.ver.outputs.publish == 'true'
@@ -374,5 +458,7 @@ jobs:
           target_commitish: ${{ needs.version.outputs.sha }}
           name: Hand-Down Drive ${{ steps.ver.outputs.version }}
           # exactly one .exe: copies from before the rename take the first .exe they find
-          files: dist/HandDownDrive.exe
+          files: |
+            dist/HandDownDrive.exe
+            dist/HandDownDrive-linux.AppImage
           body_path: release-notes.md

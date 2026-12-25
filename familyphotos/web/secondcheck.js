@@ -24,7 +24,7 @@ window.secondCheckWatch = (all) => {
 
 window.secondCheckPanel = async function secondCheckPanel(box) {
   const here = () => box.isConnected && S.tool === 'secondcheck';
-  const intro = () => h('div', {}, h('h2', {}, 'Check a second copy', infoTip('Every file is read from start to end on both drives, documents too. A file that was renamed or moved on the copy counts as there. Windows\' own files and the app\'s own folder are left out. Checking is free.')),
+  const intro = () => h('div', {}, h('h2', {}, 'Check a second copy', infoTip('Every file is read from start to end on both drives, documents too. A file that was renamed or moved on the copy counts as there. The computer\'s own files and the app\'s own folder are left out. Checking is free.')),
     h('p', { class: 'muted' }, 'Find out if a copy of this drive has everything. Both drives are only read.'));
 
   const load = async () => {

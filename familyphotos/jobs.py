@@ -30,7 +30,7 @@ import sys
 import threading
 import time
 
-from . import paths
+from . import paths, platforms
 
 DEFAULT_LIMIT = 100  # no limit unless the family picks one: half the processor made every import and scan wait
 CPUS = max(1, os.cpu_count() or 1)
@@ -195,6 +195,11 @@ def _read_system_memory() -> tuple[int, int] | None:
     """(total bytes, available bytes) of this computer's memory, or None if unknown."""
     if sys.platform == "win32":
         return _win_memstatus()
+    if sys.platform == "darwin":
+        try:
+            return platforms.mac_memory()
+        except Exception:  # noqa: BLE001 - then the app's own share is all that's known
+            return None
     try:
         info = {}
         with open("/proc/meminfo") as f:
@@ -236,6 +241,8 @@ def _rss(pid: int | None = None) -> int:
             if pid is not None:
                 k32.CloseHandle(h)
             return int(pmc.WorkingSetSize) if ok else 0
+        if sys.platform == "darwin":
+            return platforms.mac_memory_of(pid)
         with open(f"/proc/{pid or 'self'}/status") as f:
             for line in f:
                 if line.startswith("VmRSS:"):
@@ -354,6 +361,8 @@ def _proc_cpu_seconds(pid: int) -> float:
             if not ok:
                 return 0.0
             return sum((x.dwHighDateTime << 32 | x.dwLowDateTime) for x in t[2:]) / 1e7
+        if sys.platform == "darwin":
+            return platforms.mac_cpu_seconds(pid)
         with open(f"/proc/{pid}/stat") as f:
             fields = f.read().rsplit(")", 1)[1].split()
         return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
@@ -513,7 +522,9 @@ def threads_for_program() -> int:
 
 class awake:
     """Around hours of copying: the computer doesn't go to sleep by itself (the screen may still turn off).
-    Windows remembers it per thread, so it's used in the job's own thread."""
+    Windows remembers it per thread, so it's used in the job's own thread. On a Mac and on Linux a small program of the system's own
+    keeps it awake for as long as this app lives."""
+    _keeper = None
 
     @staticmethod
     def _tell(flags: int) -> None:
@@ -527,10 +538,21 @@ class awake:
 
     def __enter__(self):
         self._tell(0x80000001)  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+        cmd = {"darwin": ["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())],
+               "linux": ["systemd-inhibit", "--what=sleep:idle", "--who=Hand-Down Drive", "--why=Copying photos", "--mode=block",
+                         "tail", "--pid", str(os.getpid()), "-f", "/dev/null"]}.get(sys.platform)
+        if cmd and getattr(sys, "frozen", False):
+            try:
+                self._keeper = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError:  # not on this computer
+                pass
         return self
 
     def __exit__(self, *exc):
         self._tell(0x80000000)
+        if self._keeper:
+            self._keeper.terminate()
+            self._keeper.wait()
         return False
 
 

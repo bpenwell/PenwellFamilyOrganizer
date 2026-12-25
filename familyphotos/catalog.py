@@ -11,7 +11,7 @@ Layout (all inside <drive>\\_PhotoLibrary, or a per-drive folder on this compute
     plans\\              plan files (proposed moves/renames) and undo files
 
 All file paths in the catalog are relative to the drive root with forward slashes,
-so the same drive works whatever letter Windows gives it.
+so the same drive works whatever computer it's plugged into.
 """
 from __future__ import annotations
 
@@ -277,8 +277,9 @@ class Library:
                     "This folder holds the Hand-Down Drive catalog for this drive: tags, people,\n"
                     "events and small previews. Keep it with the photos. Copying the whole drive\n"
                     "(including this folder) to a new drive keeps every tag.\n\n"
-                    "To browse, double-click 'HandDownDrive.exe' at the top of the drive\n"
+                    "To browse on Windows, double-click 'HandDownDrive.exe' at the top of the drive\n"
                     "(older copies of the app are called 'Kinshelf.exe' or 'Family Photos.exe').\n"
+                    "For a Mac or a Linux computer, get the app at https://handdowndrive.com\n"
                 )
         lib = cls(drive_root, lib_dir)
         lib.conn()  # creates the schema

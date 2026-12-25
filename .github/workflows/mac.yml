@@ -1,0 +1,149 @@
+name: Mac
+
+# The Mac downloads: built, tested and put with the release, beside "Build and release" (Windows and Linux) and not inside it.
+# GitHub has few Macs to lend: a job can wait a quarter of an hour for one, or be given up. So a Mac never holds back a release for
+# the others. The release gets its Mac downloads when they have passed, and until then Macs aren't offered that version.
+
+on:
+  pull_request:
+    paths-ignore: ["docs/**", "brand/**", "website/**", "infra/**", "README.md", "CLAUDE.md", ".github/workflows/website.yml", ".github/workflows/site-health.yml"]
+  workflow_dispatch:   # "Build and release" starts it for each new version; by hand it makes up for a release that got none
+    inputs:
+      ref:
+        description: "The commit (or tag, such as v2.52.0) to build"
+        required: true
+      publish:
+        description: "Put the downloads with that version's release"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.event.pull_request.number || inputs.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Half of the tests on each kind of Mac, so all of them run on a Mac and only two are needed
+  mac_tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mac: macos-latest, part: "1/2" }
+          - { mac: macos-15-intel, part: "2/2" }
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt pytest pytest-xdist
+      - run: python tools/get_face_models.py
+      - run: sudo ln -s "$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" /usr/local/bin/ffmpeg
+      - run: python -m pytest -q -n auto --dist worksteal --shard ${{ matrix.part }} --durations 15 -o faulthandler_timeout=300
+
+  mac_app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mac: macos-latest, chip: apple }
+          - { mac: macos-15-intel, chip: intel }
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 40   # about 7; Apple's check of a signed app can take longer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt pyinstaller
+      - run: python tools/get_face_models.py
+      - uses: actions/cache@v4
+        with:
+          path: build/whisper
+          key: whisper-${{ matrix.mac }}-${{ hashFiles('tools/build_app.py', 'familyphotos/transcribe.py') }}
+      # Off until the repository variable MAC_SIGNING is "on" (docs/signing.md). Pull requests never see the certificate.
+      - name: Get the certificate ready
+        if: github.event_name != 'pull_request' && vars.MAC_SIGNING == 'on'
+        env:
+          P12: ${{ secrets.MAC_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.MAC_NOTARY_KEY }}
+        run: |
+          chain="$RUNNER_TEMP/signing.keychain-db"; word=$(openssl rand -hex 16)
+          security create-keychain -p "$word" "$chain"
+          security set-keychain-settings -lut 7200 "$chain"
+          security unlock-keychain -p "$word" "$chain"
+          printf %s "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$chain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$word" "$chain" > /dev/null
+          security list-keychains -d user -s "$chain" login.keychain-db
+          printf %s "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+          who=$(security find-identity -v -p codesigning "$chain" | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)
+          [ -n "$who" ] || { echo "There's no Developer ID Application certificate in MAC_CERTIFICATE_P12"; exit 1; }
+          { echo "MAC_SIGN_AS=$who"; echo "MAC_NOTARY_KEY=$RUNNER_TEMP/notary.p8"; } >> "$GITHUB_ENV"
+      - name: Build the download
+        env:
+          MAC_NOTARY_KEY_ID: ${{ vars.MAC_NOTARY_KEY_ID }}
+          MAC_NOTARY_ISSUER: ${{ vars.MAC_NOTARY_ISSUER }}
+        run: python tools/build_app.py
+      - name: Smoke test the download (opens, reads a drive, shows its window)
+        run: pip install pytest && python -u tests/smoke_app.py dist/HandDownDrive-mac-${{ matrix.chip }}.dmg --pictures pictures
+      - name: Smoke test an in-app update, with the window open
+        run: python -u tests/smoke_update.py dist/HandDownDrive-mac-${{ matrix.chip }}.dmg --window
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-mac-${{ matrix.chip }}
+          path: pictures
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HandDownDrive-mac-${{ matrix.chip }}
+          path: dist/HandDownDrive-mac-${{ matrix.chip }}.dmg
+
+  # Only both downloads together, only when everything above passed, and only for a version that is out
+  mac_publish:
+    needs: [mac_tests, mac_app]
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write   # adds the two files to the release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: HandDownDrive-mac-*
+          merge-multiple: true
+          path: dist
+      - name: Wait for the release, then add the downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(python3 -c 'import familyphotos; print(familyphotos.__version__)')"
+          for i in $(seq 80); do   # "Build and release" is still testing Windows and Linux when the Macs were quick
+            if [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha 2>/dev/null)" = "$(git rev-parse HEAD)" ] &&
+               gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+              gh release upload "$tag" dist/HandDownDrive-mac-apple.dmg dist/HandDownDrive-mac-intel.dmg --clobber --repo "$GITHUB_REPOSITORY"
+              echo "$tag has its Mac downloads" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "$tag never came out, so nothing was added"
+          exit 1

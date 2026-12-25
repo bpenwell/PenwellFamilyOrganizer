@@ -1,0 +1,58 @@
+"""What differs between Windows, Mac and Linux, checked on whichever of them the tests run on (familyphotos/platforms.py)."""
+import socket
+
+import pytest
+
+from familyphotos import __main__ as start
+from familyphotos import clone, drives, licensing, platforms, server
+
+
+def test_a_drive_has_the_same_number_on_every_computer():
+    # Windows shows only the last half of an NTFS drive's number
+    assert platforms.windows_id("1A2B-3C4D", "exfat") == "1A2B3C4D"
+    assert platforms.windows_id("1a2b-3c4d", "vfat") == "1A2B3C4D"
+    assert platforms.windows_id("01D9ABCD1234EF56", "ntfs") == "1234EF56"
+    assert platforms.windows_id("2f0c6f0e-1111-4222-8333-123456789abc", "ext4") == ""
+
+
+@pytest.mark.parametrize("fs, where", [
+    ("NTFS", "not-mac"), ("ntfs3", "not-mac"), ("fuseblk", "not-mac"), ("apfs", "mac"), ("hfs", "mac"), ("ext4", "linux"),
+    ("exFAT", ""), ("exfat", ""), ("msdos", ""), ("", ""), (None, "")])
+def test_which_computers_open_a_drive(fs, where):
+    assert platforms.only_on(fs) == where
+
+
+def test_the_note_on_a_copy_says_how_to_start_on_each_computer():
+    both = clone._start_here(["HandDownDrive.exe", platforms.LINUX_FILE])
+    windows, mac, linux = both.split("On a Mac")[0], both.split("On a Mac")[1].split("On a Linux")[0], both.split("On a Linux computer")[1]
+    assert "Double-click HandDownDrive.exe" in windows and "Get the Hand-Down Drive app" in mac
+    assert f"Double-click {platforms.LINUX_FILE}" in linux
+    assert "can't open this drive on a Mac" in clone._start_here(["HandDownDrive.exe"], no_mac=True)
+
+
+def test_a_windows_drive_on_a_mac_says_what_to_do(monkeypatch):
+    d = {"root": "/Volumes/P", "library": "/Volumes/P/_PhotoLibrary", "library_info": {}, "read_only": True, "fs": "ntfs", "volume_id": "AB"}
+    monkeypatch.setattr(drives, "get_drive", lambda v: d)
+    monkeypatch.setattr(drives, "twins", lambda v: [])
+    monkeypatch.setattr(platforms, "system", lambda: platforms.MAC)
+    with pytest.raises(server.ApiError) as e:
+        server.open_library("AB")
+    assert "exFAT" in str(e.value) and "lock switch" not in str(e.value)
+
+
+def test_the_page_can_close_the_app_without_a_key():
+    assert "/api/quit" in licensing.FREE_POSTS
+
+
+def test_the_usual_port_is_used_again_right_after_a_restart():
+    """A connection that just ended keeps the port busy for a minute on a Mac and Linux; the page would look at the old address."""
+    with socket.socket() as s:
+        if platforms.system() != platforms.WINDOWS:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        port = s.getsockname()[1]
+        with socket.create_connection(("127.0.0.1", port)):
+            there, _ = s.accept()
+            there.close()  # this side closes first, so the wait is on this side
+    assert start._free_port(port) == port

@@ -31,7 +31,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import diag, paths
+from . import diag, paths, platforms
 
 PREFIX = "KS1"
 DOMAIN = b"kinshelf-licence-v1\n"
@@ -56,7 +56,7 @@ OVERRIDES = ("auto", "off", "on")
 FREE_POSTS = {
     "/api/open", "/api/close", "/api/drive-folder", "/api/documents/open",
     "/api/library/repair",  # a damaged library is put right with or without a key (only while it's damaged)
-    "/api/other-copies/close", "/api/focus", "/api/update/install", "/api/desktop-icon",
+    "/api/other-copies/close", "/api/focus", "/api/quit", "/api/update/install", "/api/desktop-icon",
     "/api/scan", "/api/scan/cancel", "/api/scan/carry-on", "/api/faces/scan", "/api/faces/cancel", "/api/pets/scan", "/api/pets/cancel", "/api/view-turn",
     "/api/vault/unlock", "/api/vault/lock",
     "/api/clone/finish",
@@ -275,7 +275,7 @@ def _write_drive_key(key: str) -> bool:
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump({"key": key}, f)
                 f.flush()
-                os.fsync(f.fileno())
+                platforms.to_drive(f.fileno())
             os.replace(tmp, path)
         elif os.path.exists(path):
             os.remove(path)

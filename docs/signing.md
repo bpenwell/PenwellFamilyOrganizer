@@ -1,4 +1,8 @@
-# Signing the Windows app
+# Signing the app
+
+Windows is below. [The Mac app](#the-mac-app) is at the end. Linux needs none.
+
+# The Windows app
 
 A signature makes Windows show who made `HandDownDrive.exe` instead of "unknown publisher". It doesn't remove
 "Windows protected your PC" on the first day: that fades as signed releases are downloaded.
@@ -79,3 +83,29 @@ GitHub › **Actions › Build and release › Run workflow** on `main` signs a 
 * **`403` while signing:** permissions can take a few minutes to arrive. After that, check the endpoint matches the
   account's region.
 * **The identity check expires:** Azure emails reminders from 60 days before. Renew it in time or signing stops.
+
+# The Mac app
+
+Until this is done, a Mac says "Apple could not verify Hand-Down Drive is free of malware" the first time, and the person has to go to
+**System Settings › Privacy & Security › Open Anyway**. Signed and checked by Apple ("notarized"), it opens with one ordinary question.
+
+It needs an [Apple Developer account](https://developer.apple.com/programs/enroll/) ($99 a year; an identity check, often a day or two). The
+name on the account is the name Macs show. `mac.yml` signs only when the repository variable `MAC_SIGNING` is `on`, and never for a pull request.
+
+1. **Certificate.** On a Mac: Keychain Access › Certificate Assistant › Request a Certificate From a Certificate Authority, saved to disk. At
+   [developer.apple.com › Certificates](https://developer.apple.com/account/resources/certificates/add) choose **Developer ID Application**,
+   give it that file, download the certificate and open it. In Keychain Access export it, with its key, as a `.p12` with a password.
+2. **Key for Apple's check.** [App Store Connect › Users and Access › Integrations](https://appstoreconnect.apple.com/access/integrations/api) ›
+   Team Keys: a new key with the role *Developer*. Download the `.p8` (only possible once) and note its Key ID and the Issuer ID.
+3. **On GitHub**, Settings › Secrets and variables › Actions:
+
+   | Kind | Name | What |
+   | --- | --- | --- |
+   | Secret | `MAC_CERTIFICATE_P12` | the `.p12` as text: `base64 -i certificate.p12` |
+   | Secret | `MAC_CERTIFICATE_PASSWORD` | its password |
+   | Secret | `MAC_NOTARY_KEY` | everything in the `.p8` file |
+   | Variable | `MAC_NOTARY_KEY_ID`, `MAC_NOTARY_ISSUER` | from step 2 |
+   | Variable | `MAC_SIGNING` | `on`, last: this turns it on |
+
+The next release is signed. If one goes wrong, the release keeps its Windows and Linux downloads and gets no Mac ones; delete `MAC_SIGNING` to go
+back to unsigned, and run the workflow *Mac* by hand with that version's tag.

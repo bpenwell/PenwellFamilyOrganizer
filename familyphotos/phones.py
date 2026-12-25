@@ -45,7 +45,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from PIL import Image
 
-from . import ahead, diag, filing, importclock, jobs, lineage, metadata, originals, reorganize
+from . import ahead, diag, filing, importclock, jobs, lineage, metadata, originals, reorganize, platforms
 from .catalog import Library, now
 from .finishing import Finisher
 from .safety import move_new
@@ -454,7 +454,7 @@ class FolderSource(Source):
                         h.update(buf)
                         job.progress(job.done + len(buf))
                     out.flush()
-                    os.fsync(out.fileno())
+                    platforms.to_drive(out.fileno())
                 if job.stopping:
                     _rm(part)
                     return
@@ -550,7 +550,7 @@ def _os_error(e: OSError) -> str:
     if isinstance(e, FileNotFoundError):
         return "The file isn't on the card any more (or the card was taken out)."
     if isinstance(e, PermissionError):
-        return "Windows wouldn't let Hand-Down Drive read or write it."
+        return "This computer wouldn't let Hand-Down Drive read or write it."
     return "It couldn't be read or copied."
 
 
@@ -594,7 +594,7 @@ def _save_error(e: Exception) -> str:
     if isinstance(e, OSError) and _is_full(e):
         return "There isn't enough room on the photo drive for this file."
     if isinstance(e, PermissionError):
-        return "Windows wouldn't let Hand-Down Drive save this file."
+        return "This computer wouldn't let Hand-Down Drive save this file."
     return "The computer couldn't save this file. It's still on the phone or card."
 
 
@@ -686,6 +686,8 @@ def _uncached(path: str) -> None:
             fh = k32.CreateFileW(path, 0x80000000, 7, None, 3, 0x20000000, None)
             if fh and fh != ctypes.c_void_p(-1).value:
                 k32.CloseHandle(fh)
+        elif sys.platform == "darwin":
+            platforms.forget_cached(path)
         elif hasattr(os, "posix_fadvise"):
             with open(path, "rb") as f:
                 os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
@@ -698,7 +700,7 @@ def _settle(path: str) -> None:
     and checked before)."""
     try:
         with open(path, "r+b") as f:
-            os.fsync(f.fileno())
+            platforms.to_drive(f.fileno())
     except OSError:
         pass  # a virus scanner may hold a new file for a moment
 
@@ -2051,7 +2053,7 @@ class WifiReceiver:
                     if left:
                         self._sums[key] = (size - left, h)
                     elif later is None:
-                        os.fsync(out.fileno())
+                        platforms.to_drive(out.fileno())
                     else:
                         fd = os.dup(out.fileno())  # written out later. Not opened again: a virus scanner may hold a new file
             except OSError as e:  # the drive
@@ -2072,7 +2074,7 @@ class WifiReceiver:
                 importclock.begin(clock, "writeout")
                 try:
                     try:
-                        os.fsync(fd)
+                        platforms.to_drive(fd)
                     finally:
                         os.close(fd)
                     self._save(token, entry, part, h.digest(), modified)

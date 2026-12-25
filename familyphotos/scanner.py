@@ -22,7 +22,7 @@ SKIP_DIRS = {
     "$recycle.bin", "system volume information", "_photolibrary", "windows", "program files",
     "program files (x86)", "programdata", "appdata", "$windows.~bt", "$windows.~ws", "recovery",
     "msocache", "node_modules", ".git", ".trash", ".trashes", ".spotlight-v100", ".fseventsd",
-    "@eadir", ".thumbnails", "thumbs", "_set aside",
+    "@eadir", ".thumbnails", "thumbs", "_set aside", "lost+found",
 }
 SKIP_FILES = {"thumbs.db", "desktop.ini", ".ds_store"}
 MIN_PHOTO_BYTES = 2_000  # skip tiny icons/web thumbnails

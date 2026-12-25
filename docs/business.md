@@ -31,8 +31,8 @@ Prices live only in [`website/backend/tiers.json`](../website/backend/tiers.json
 Paths are inside `website/`. All events and their properties: [website/README.md](../website/README.md) › Analytics.
 
 **What is known to stop people**
-* The app isn't signed, so Windows warns the first time, and PCs with Smart App Control or in S mode can't open it at all ([signing.md](signing.md)).
-* It needs a Windows PC, while many visitors are on a phone.
+* The app isn't signed, so Windows and Macs warn the first time, and PCs with Smart App Control or in S mode can't open it at all ([signing.md](signing.md)).
+* It needs a computer (Windows, Mac or Linux; the website still says Windows only), while many visitors are on a phone.
 * It's a new app from one maker, with no reviews yet. Never invent any.
 
 ## Where the numbers are

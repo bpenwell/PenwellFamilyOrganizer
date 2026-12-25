@@ -1,4 +1,4 @@
-"""Make THIRD-PARTY-NOTICES.txt: every open-source part inside HandDownDrive.exe, with its version and licence.
+"""Make THIRD-PARTY-NOTICES.txt: every open-source part inside the app (for the system it runs on), with its version and licence.
 
     python tools/third_party_notices.py THIRD-PARTY-NOTICES.txt
         before PyInstaller; fails when a part has no licence text
@@ -132,7 +132,7 @@ def opencv_ffmpeg() -> str:
     """The version of the video library inside OpenCV, read from its file."""
     d = metadata.distribution("opencv-python-headless")
     for f in d.files or []:
-        if re.search(r"videoio_ffmpeg.*\.dll$|libavcodec.*\.so", f.name):
+        if re.search(r"videoio_ffmpeg.*\.dll$|libavcodec.*\.(so|dylib)", f.name):
             with open(d.locate_file(f), "rb") as fh:
                 m = re.search(rb"Lavc(\d+\.\d+\.\d+)", fh.read())
             if m:
@@ -153,6 +153,7 @@ def parts() -> list[dict]:
     if heif.get("HEIF") or "x265" in str(heif):
         raise Missing("This HEIC reader has an encoder in it (x265 is GPL). Use pi-heif.")
     ff, ff_config = ffmpeg_info()
+    windows = sys.platform == "win32"
     ff_plain = re.match(r"n?(\d+(?:\.\d+)*)", ff)
     gyan = "gyan.dev" in ff
     openssl = re.search(r"OpenSSL (\S+)", backend.openssl_version_text()).group(1)
@@ -174,11 +175,11 @@ def parts() -> list[dict]:
         dict(name="libde265", version=de265, licence="GNU Lesser General Public License, version 3 or later",
              source=f"https://github.com/strukturag/libde265/tree/v{de265}", texts=["LGPL-3.0.txt", "GPL-3.0.txt"],
              note="Used by libheif. A separate library file, unchanged, on the same terms as libheif."),
-        dict(name="GCC runtime libraries (libgcc, libstdc++)", version=f"as shipped in pi-heif {metadata.version('pi-heif')}",
+        *([] if sys.platform == "darwin" else [dict(name="GCC runtime libraries (libgcc, libstdc++)", version=f"as shipped in pi-heif {metadata.version('pi-heif')}",
              licence="GNU General Public License 3 with the GCC Runtime Library Exception", source="https://gcc.gnu.org/",
-             texts=["gcc-runtime-exception.txt", "GPL-3.0.txt"]),
-        dict(name="winpthreads (MinGW-w64)", version=f"as shipped in pi-heif {metadata.version('pi-heif')}",
-             licence="MIT and BSD", source="https://www.mingw-w64.org/", texts=["winpthreads.txt"]),
+             texts=["gcc-runtime-exception.txt", "GPL-3.0.txt"])]),
+        *([] if not windows else [dict(name="winpthreads (MinGW-w64)", version=f"as shipped in pi-heif {metadata.version('pi-heif')}",
+             licence="MIT and BSD", source="https://www.mingw-w64.org/", texts=["winpthreads.txt"])]),
         dict(name="FFmpeg libraries inside OpenCV", version=opencv_ffmpeg(),
              licence="GNU Lesser General Public License, version 2.1 or later",
              source="https://github.com/opencv/opencv_3rdparty (branches named ffmpeg)", texts=[],
@@ -186,9 +187,15 @@ def parts() -> list[dict]:
         dict(name="OpenSSL", version=openssl, licence="Apache License 2.0",
              source=f"https://github.com/openssl/openssl/tree/openssl-{openssl}", texts=["Apache-2.0.txt"],
              note="Inside the cryptography package."),
-        dict(name="Microsoft Edge WebView2 SDK", version=f"as shipped in pywebview {_version('pywebview')}", licence="BSD-style",
+        *([] if not windows else [dict(name="Microsoft Edge WebView2 SDK", version=f"as shipped in pywebview {_version('pywebview')}", licence="BSD-style",
              source="https://www.nuget.org/packages/Microsoft.Web.WebView2", texts=["webview2.txt"],
-             note="Shows the app's window."),
+             note="Shows the app's window.")]),
+        *([] if not sys.platform.startswith("linux") else [
+            dict(name="AppImage runtime", version="20251108", licence="MIT, with parts under other licenses",
+                 source="https://github.com/AppImage/type2-runtime/tree/20251108", texts=["appimage-runtime.txt", "LGPL-2.1.txt"],
+                 note="The small program at the front of the app's file that opens the rest of it. A separate program, unchanged. Inside it are "
+                      "libfuse (LGPL 2.1, https://github.com/libfuse/libfuse), squashfuse (BSD 2-Clause, https://github.com/vasi/squashfuse), "
+                      "zlib and Zstandard. To use another version of libfuse, build the runtime from its source and put it in front of the file.")]),
         dict(name="YuNet face detection model", version=faces.MODELS["detector"][0], licence="MIT",
              source="https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet", texts=["yunet.txt"]),
         dict(name="SFace face recognition model", version=faces.MODELS["recognizer"][0], licence="Apache License 2.0",
@@ -203,8 +210,8 @@ def parts() -> list[dict]:
              source="https://huggingface.co/open-noodle/pet-recognition-small", texts=["Apache-2.0.txt"], later=True,
              note="Tells pets apart. Built on DINOv2 (facebook/dinov2-small, Apache License 2.0) and trained on Dogs-World (CC0) and "
                   "Cat Individual Images (CC BY)."),
-        dict(name="whisper.cpp", version="the newest release on the day it's downloaded", licence="MIT",
-             source="https://github.com/ggml-org/whisper.cpp", texts=["whisper.cpp.txt"], later=True,
+        dict(name="whisper.cpp", version="the newest release on the day it's downloaded" if windows else transcribe.WHISPER_BUILT.split("@")[0], licence="MIT",
+             source="https://github.com/ggml-org/whisper.cpp", texts=["whisper.cpp.txt"], later=windows,
              note="Speech to text."),
         dict(name="Whisper speech models", version=", ".join(sorted(transcribe.MODEL_SHA1)), licence="MIT",
              source="https://github.com/openai/whisper", texts=["whisper-model.txt"], later=True),

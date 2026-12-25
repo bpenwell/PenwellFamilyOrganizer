@@ -11,17 +11,23 @@ administrator needed) and the icon opens that one. An app that already sits in a
 `keep_up`: starting a newer app from the drive renews the copy on this computer, if its icon is still there. The copy updates
 itself like any other, and `note_running` writes down which version it is, so an older one never replaces it.
 Only the app's own copy and its own icon are ever removed. Photos, names and settings aren't touched.
+
+On Linux the icon goes into the list of apps (`~/.local/share/applications`), which every desktop has, and the copy into `~/Applications`.
+On a Mac nothing is needed: people drag the app to Applications, and it's in the Dock and Launchpad from there.
 """
 from __future__ import annotations
 
 import logging
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 
-from . import APP_NAME, __version__, paths, portable, updater
+from . import APP_NAME, __version__, paths, platforms, portable, updater
 
 LINK_NAME = APP_NAME + ".lnk"
+MENU_NAME = "handdowndrive.desktop"
 KEY = "desktop_icon"  # settings.json: {link, target, version}
 NO_THANKS = "desktop_icon_no"  # settings.json: don't offer it on the first page again
 DESKTOP = "{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}"
@@ -35,7 +41,16 @@ class CantAdd(Exception):
 
 
 def supported() -> bool:
-    return sys.platform == "win32"
+    return platforms.system() in (platforms.WINDOWS, platforms.LINUX)
+
+
+def _in_menu() -> bool:
+    """Linux: a place in the list of apps, not an icon on the desktop."""
+    return platforms.system() == platforms.LINUX and not (portable.running_exe() or "").lower().endswith(".exe")
+
+
+def _share() -> str:
+    return os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
 
 
 def known_folder(guid: str) -> str | None:
@@ -61,6 +76,27 @@ def _guid(text: str):
     import uuid
 
     return ctypes.create_string_buffer(uuid.UUID(text).bytes_le, 16)
+
+
+def _icon_file() -> str:
+    return os.path.join(_share(), "icons", "hicolor", "scalable", "apps", "handdowndrive.svg")
+
+
+def write_menu_entry(link: str, target: str) -> None:
+    """Linux: the app in this person's list of apps, with its picture."""
+    icon = _icon_file()
+    os.makedirs(os.path.dirname(icon), exist_ok=True)
+    os.makedirs(os.path.dirname(link), exist_ok=True)
+    shutil.copyfile(os.path.join(paths.web_dir(), "logo.svg"), icon)
+    # inside quotes these mean something to the desktop, and a % does everywhere
+    run = "".join("\\" + ch if ch in '"`$\\' else ch for ch in target).replace("\\", "\\\\").replace("%", "%%")
+    with open(link, "w", encoding="utf-8") as f:
+        f.write(f"[Desktop Entry]\nType=Application\nName={APP_NAME}\nComment=Your family's photos\nExec=\"{run}\"\nIcon={icon}\n"
+                "Terminal=false\nCategories=Graphics;Photography;\nStartupWMClass=HandDownDrive\n")
+    try:  # some desktops only look again when told to
+        subprocess.run(["update-desktop-database", os.path.dirname(link)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def write_link(link: str, target: str) -> None:
@@ -108,8 +144,10 @@ def write_link(link: str, target: str) -> None:
 
 def installed_exe() -> str:
     """The app's own copy on this computer. Outside the app data folder, which people are told holds only settings."""
+    if _in_menu():
+        return os.path.join(os.path.expanduser("~"), "Applications", platforms.LINUX_FILE)
     base = os.environ.get("LOCALAPPDATA") or paths.app_data_dir()
-    return os.path.join(base, "Programs", APP_NAME, portable.EXE_NAME)
+    return os.path.join(base, "Programs", APP_NAME, portable.exe_name())
 
 
 def _same(a: str, b: str) -> bool:
@@ -117,6 +155,8 @@ def _same(a: str, b: str) -> bool:
 
 
 def _on_the_desktop_itself(exe: str) -> bool:
+    if _in_menu():
+        return False
     desk = known_folder(DESKTOP)
     return bool(desk) and _same(os.path.dirname(exe), desk)
 
@@ -125,7 +165,7 @@ def _stays_put(exe: str) -> bool:
     """Is the running app in a place on this computer where it can be expected to stay?"""
     if portable.runs_from_removable():
         return False
-    passing = [known_folder(DOWNLOADS), tempfile.gettempdir()]
+    passing = [os.path.expanduser("~/Downloads") if _in_menu() else known_folder(DOWNLOADS), tempfile.gettempdir()]
     return not any(p and portable._inside(exe, p) for p in passing)
 
 
@@ -147,16 +187,17 @@ def _remember(value: dict | None) -> None:
 
 def status() -> dict:
     exe = portable.running_exe()
-    out = {"can": False, "on_desktop": False, "offer": False, "itself": False, "copies": False, "size": None, "blocker": None}
+    out = {"can": False, "on_desktop": False, "offer": False, "itself": False, "copies": False, "size": None, "blocker": None, "menu": False}
     if not supported():
-        out["blocker"] = "This works on Windows computers only."
+        out["blocker"] = "On a Mac, drag Hand-Down Drive to your Applications folder. To keep it in the Dock, right-click its icon there and pick Options, then Keep in Dock."
         return out
+    out["menu"] = _in_menu()
     if not exe:
         out["blocker"] = "This is a developer copy of the app, so there is no app file to put on the desktop."
         return out
     out["itself"] = _on_the_desktop_itself(exe)
     out["on_desktop"] = out["itself"] or _icon() is not None
-    if not known_folder(DESKTOP):
+    if not out["menu"] and not known_folder(DESKTOP):
         out["blocker"] = "The app can't find the desktop on this computer."
         return out
     out["can"] = True
@@ -183,13 +224,13 @@ def add() -> dict:
         try:
             portable.copy_exe(exe, target, "on this computer")
         except PermissionError as e:
-            raise CantAdd("Windows didn't let the app save a copy of itself on this computer. "
+            raise CantAdd("This computer didn't let the app save a copy of itself on this computer. "
                           "Restart the computer, then try again.") from e
-    link = os.path.join(known_folder(DESKTOP), LINK_NAME)
+    link = os.path.join(_share(), "applications", MENU_NAME) if st["menu"] else os.path.join(known_folder(DESKTOP), LINK_NAME)
     try:
-        write_link(link, target)
+        (write_menu_entry if st["menu"] else write_link)(link, target)
     except OSError as e:
-        raise CantAdd("Windows didn't let the app put an icon on your desktop. Security software can block that.") from e
+        raise CantAdd("This computer didn't let the app add its icon. Security software can block that.") from e
     _remember({"link": link, "target": target, "version": __version__})
     log.info("put an icon on the desktop for %s", target)
     return status()
@@ -200,6 +241,8 @@ def remove() -> dict:
     got = _icon()
     if got:
         os.remove(got["link"])
+        if _in_menu() and os.path.isfile(_icon_file()):
+            os.remove(_icon_file())
         own, exe = installed_exe(), portable.running_exe()
         if _same(got["target"], own) and not (exe and _same(exe, own)):  # Windows can't remove an app that is open
             try:

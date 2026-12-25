@@ -23,11 +23,11 @@ import os
 import pkgutil
 import sys
 
-from . import __version__, drives, paths
+from . import __version__, drives, paths, platforms
 
-EXE_NAME = "HandDownDrive.exe"
 INFO = "app.json"  # in _PhotoLibrary: the version of the app at the top of the drive
 OLD_NAMES = ("Kinshelf.exe", "Family Photos.exe")
+APP_NAMES = (platforms.WINDOWS_FILE,) + OLD_NAMES + (platforms.LINUX_FILE,)  # what the app can be called at the top of a drive
 
 log = logging.getLogger("familyphotos")
 
@@ -38,6 +38,17 @@ def running_exe() -> str | None:
 
     exe = updater.exe_path()
     return os.path.abspath(exe) if exe else None
+
+
+def kind_of(name: str) -> str:
+    """Which kind of computer an app file is for, from its ending."""
+    return {".exe": platforms.WINDOWS, ".appimage": platforms.LINUX, ".app": platforms.MAC}.get(os.path.splitext(name)[1].lower(), platforms.system())
+
+
+def exe_name() -> str:
+    """What the running app is called when it's put on a drive or on this computer."""
+    kind = kind_of(running_exe() or "")
+    return {platforms.WINDOWS: platforms.WINDOWS_FILE, platforms.LINUX: platforms.LINUX_FILE}.get(kind, platforms.MAC_APP)
 
 
 def _norm(p: str) -> str:
@@ -89,7 +100,9 @@ def runs_from_removable() -> bool:
         return False
     if sys.platform == "win32":
         return os.path.splitdrive(exe)[0].upper() != (os.environ.get("SystemDrive") or "C:").upper()
-    return not _inside(exe, system_drive_root())
+    if os.environ.get("FAMILYPHOTOS_ROOTS"):
+        return not _inside(exe, system_drive_root())
+    return any(_inside(exe, root) for root in drives._plugged_in())  # not /Applications, /opt or /usr
 
 
 def preload() -> int:
@@ -120,19 +133,26 @@ def preload() -> int:
     return n
 
 
+def apps_on(root: str) -> list[str]:
+    """The app files at the top of a drive, one for each kind of computer."""
+    found = {}
+    for name in APP_NAMES:
+        p = os.path.join(root, name)
+        if kind_of(name) not in found and os.path.isfile(p):
+            found[kind_of(name)] = p
+    return list(found.values())
+
+
 def _exe_on(drive: dict) -> str | None:
-    for name in (EXE_NAME,) + OLD_NAMES:
-        p = os.path.join(drive["root"], name)
-        if os.path.isfile(p):
-            return p
-    return None
+    """The one for the kind of computer this is."""
+    return next((p for p in apps_on(drive["root"]) if kind_of(p) == kind_of(exe_name())), None)
 
 
 def status(lib, drive: dict | None) -> dict:
     """What Manage › App on this drive shows."""
     exe = running_exe()
     out = {"current": __version__, "can_copy": False, "here": False, "on_drive": False,
-           "drive_version": None, "up_to_date": False, "blocker": None, "size": None}
+           "drive_version": None, "up_to_date": False, "blocker": None, "size": None, "file": exe_name(), "for": platforms.NAMES[kind_of(exe_name())]}
     if not drive:
         out["blocker"] = "No drive is open."
         return out
@@ -143,12 +163,15 @@ def status(lib, drive: dict | None) -> dict:
     if out["here"]:
         out["drive_version"] = __version__
     elif on:
-        out["drive_version"] = (info or {}).get("version")
+        said = info or {}
+        out["drive_version"] = said.get("version") if kind_of(str(said.get("file") or on)) == kind_of(on) else None
     out["up_to_date"] = bool(out["drive_version"]) and out["drive_version"] == __version__
     if not exe:
         out["blocker"] = "This is a developer copy of the app, so there is no app file to put on the drive."
     elif drive.get("read_only"):
         out["blocker"] = "This drive is locked against changes."
+    elif out["file"] == platforms.MAC_APP:
+        out["blocker"] = "A Mac app can't be carried on a photo drive. On another Mac, get the app at handdowndrive.com, plug in the drive and press Open."
     elif out["here"]:
         out["blocker"] = None  # already running from the drive: it updates itself there
     else:
@@ -179,6 +202,15 @@ class CantCopy(Exception):
     pass
 
 
+def copy_mode(src: str, dest: str) -> None:
+    """Linux only starts a file that is marked as a program. A drive that can't remember that has every file marked."""
+    if sys.platform != "win32":
+        try:
+            os.chmod(dest, (os.stat(src).st_mode | 0o100) & 0o777)
+        except OSError:
+            pass
+
+
 def copy_exe(src: str, dest: str, where: str = "on the drive", chunk: int = 4 << 20) -> None:
     """One app file copied to `dest`, whole or not at all. PermissionError: the app there is open."""
     size = os.path.getsize(src)
@@ -200,9 +232,10 @@ def copy_exe(src: str, dest: str, where: str = "on the drive", chunk: int = 4 <<
                     break
                 fo.write(b)
             fo.flush()
-            os.fsync(fo.fileno())
+            platforms.to_drive(fo.fileno())
         if os.path.getsize(tmp) != size:
             raise CantCopy("The app didn't copy completely. Try again.")
+        copy_mode(src, tmp)
         os.replace(tmp, dest)
     except BaseException:
         try:
@@ -213,20 +246,20 @@ def copy_exe(src: str, dest: str, where: str = "on the drive", chunk: int = 4 <<
 
 
 def copy_to_drive(lib, drive: dict) -> dict:
-    """Put a copy of the running exe at the top of the drive as HandDownDrive.exe (replacing an older copy)."""
+    """Put a copy of the running app at the top of the drive (replacing an older copy)."""
     st = status(lib, drive)
     if st["here"]:
         return {"copied": False, "path": running_exe(), "status": st}
     if not st["can_copy"]:
         raise CantCopy(st["blocker"] or "The app can't be copied to this drive.")
-    dest = os.path.join(drive["root"], EXE_NAME)
+    dest = os.path.join(drive["root"], exe_name())
     try:
         copy_exe(running_exe(), dest)
     except PermissionError:
         raise CantCopy("The app on the drive is open on this computer. Close it, then try again.")
     if lib and lib.info.get("stored_on") != "computer":
         try:
-            paths.write_json(os.path.join(lib.lib_dir, INFO), {"version": __version__, "file": EXE_NAME})
+            paths.write_json(os.path.join(lib.lib_dir, INFO), {"version": __version__, "file": exe_name()})
         except OSError:
             pass
     log.info("put Hand-Down Drive %s on the drive at %s", __version__, dest)

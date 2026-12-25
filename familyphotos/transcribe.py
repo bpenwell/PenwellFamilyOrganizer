@@ -51,6 +51,7 @@ MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-{mod
 WHISPER_RELEASE = "https://api.github.com/repos/ggml-org/whisper.cpp/releases/latest"
 WHISPER_ASSET = "whisper-bin-x64.zip"
 WHISPER_MB = 10
+WHISPER_BUILT = "v1.9.6@96ec4d9823e9d0211944172da35f9f29134af990"  # the one tools/build_app.py puts in the Mac and Linux apps
 EXE_NAMES = ("whisper-cli.exe", "main.exe", "whisper-cli")
 TAPE_RX = re.compile(r"(\d+)\s+of\s+\d+", re.I)
 TAPE_NAME_RX = re.compile(r"(?<![a-z])(?:tape|vhs|cassette)[\s_#.-]*(?:no\.?\s*)?(\d{1,3})(?!\d)", re.I)  # "Tape 12.mp4", "VHS_03.avi"
@@ -121,10 +122,16 @@ def _find_exe(folder: str) -> str | None:
     return best
 
 
+def bundled_dir() -> str | None:
+    """The Mac and Linux apps carry the speech program themselves: there is no ready-made one to download."""
+    base = getattr(sys, "_MEIPASS", None)
+    return os.path.join(base, "whisper") if base and sys.platform != "win32" else None
+
+
 def find_tools(model: str = MODEL) -> tuple[str | None, str | None]:
     """(whisper program, speech model file): the app's own copy first, then the old script's copy."""
     exe = mod = None
-    for folder in [tool_dir()] + [os.path.join(d, "tools", "whisper") for d in script_dirs()]:
+    for folder in [d for d in (bundled_dir(), tool_dir()) if d] + [os.path.join(d, "tools", "whisper") for d in script_dirs()]:
         if not os.path.isdir(folder):
             continue
         e = _find_exe(folder)
@@ -137,7 +144,7 @@ def find_tools(model: str = MODEL) -> tuple[str | None, str | None]:
 
 
 def supported() -> bool:
-    return sys.platform == "win32" or ENGINE is not whisper_engine
+    return sys.platform == "win32" or ENGINE is not whisper_engine or bool(find_tools()[0])
 
 
 # ------------------------------------------------------------------ setup (download once, on request)
@@ -152,14 +159,14 @@ class Setup:
         return {"installed": ready, "supported": supported(), "state": self.state,
                 "progress": round(self.progress, 3), "error": self.error, "step": self.step,
                 "download_mb": (0 if exe else WHISPER_MB) + (0 if mod else MODEL_MB[MODEL]),
-                "uses_script_copy": bool(exe and not exe.startswith(tool_dir()))}
+                "uses_script_copy": bool(exe and not exe.startswith(tuple(d for d in (tool_dir(), bundled_dir()) if d)))}
 
     def start(self) -> dict:
         with self.lock:
             if self.state == "downloading":
                 return self.status()
-            if sys.platform != "win32":
-                raise CantTranscribe("Speech to text works on Windows computers.")
+            if not supported():
+                raise CantTranscribe("This copy of the app came without speech to text. Get the app again at handdowndrive.com.")
             self.state, self.progress, self.error = "downloading", 0.0, None
             threading.Thread(target=self._run, daemon=True).start()
         return self.status()

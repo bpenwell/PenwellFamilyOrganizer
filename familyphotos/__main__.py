@@ -18,6 +18,8 @@ def _free_port(preferred: int, wait: float = 0) -> int:
     deadline = time.time() + wait
     while True:
         with socket.socket() as s:
+            if os.name != "nt":  # there a port rests for a minute after it was used, unless asked like this. On Windows this would take one in use
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
                 s.bind(("127.0.0.1", preferred))
                 return preferred
@@ -98,7 +100,9 @@ def main(argv=None) -> int:
         log.info("already running: brought the open window forward")
         return 0
 
-    from . import jobs, onecopy, portable
+    from . import jobs, onecopy, platforms, portable
+
+    platforms.tidy_environment()
 
     # the port alone doesn't tell: a copy that is still starting has none yet, and people double-click again meanwhile
     if not onecopy.claim(onecopy.app_name(), wait=30 if args.restart else 0):
@@ -156,7 +160,9 @@ def main(argv=None) -> int:
         t.start()
         server.ON_SHUTDOWN.append(desktop.close_window)  # an update closes this window, the new copy opens its own
         if not desktop.run_window(url, on_closed=lambda: None):
-            if not args.restart:
+            if args.restart:
+                desktop.IN_BROWSER["url"] = url  # the page that is open loads itself again
+            else:
                 desktop.open_browser(url)
             t.join()  # no window: run until the server is stopped (by an update)
     except KeyboardInterrupt:

@@ -33,7 +33,7 @@ import threading
 import time
 import uuid
 
-from . import diag, jobs, paths
+from . import diag, jobs, paths, platforms
 from .catalog import Library, look_again, now
 
 DIR = "snapshots"
@@ -191,7 +191,7 @@ def _pack(path: str, job: jobs.Job) -> None:
     finally:
         c.close()
     with open(path, "r+b") as f:
-        os.fsync(f.fileno())
+        platforms.to_drive(f.fileno())
 
 
 def _backup(lib: Library, dst: str, job: jobs.Job, busy) -> None:
@@ -222,7 +222,7 @@ def _backup(lib: Library, dst: str, job: jobs.Job, busy) -> None:
         out.close()
         src.close()
     with open(dst, "r+b") as f:
-        os.fsync(f.fileno())
+        platforms.to_drive(f.fileno())
 
 
 def _copy(src: str, dst: str, job: jobs.Job | None) -> None:
@@ -235,7 +235,7 @@ def _copy(src: str, dst: str, job: jobs.Job | None) -> None:
             if job is not None:
                 job.check()
         fo.flush()
-        os.fsync(fo.fileno())
+        platforms.to_drive(fo.fileno())
 
 
 def _sha(path: str) -> str:

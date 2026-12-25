@@ -101,7 +101,7 @@ function allSure(action, tier, p, after) {
     if (started) close();
   };
   modal(del ? `Delete ${photos} for good?` : `Archive ${photos}?`, h('div', { class: 'dup-all-sure' },
-    h('p', {}, del ? 'They\'re removed from the drive and won\'t be in the Recycle Bin. ' : 'They leave your library and wait in Manage › Clean up › Archive. ',
+    h('p', {}, del ? 'They\'re removed from the drive and won\'t be in the Recycle Bin or Trash. ' : 'They leave your library and wait in Manage › Clean up › Archive. ',
       h('b', {}, del ? 'This can\'t be undone.' : 'You can put them all back.')),
     h('p', {}, p.sets.length === 1 ? 'One photo stays.' : `One photo stays in each of the ${plural(p.sets.length, 'set')}.`),
     del ? h('label', {}, h('span', {}, 'Type DELETE to go on'), word) : null),

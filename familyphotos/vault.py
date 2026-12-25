@@ -46,7 +46,7 @@ import uuid
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from . import crop, diag, jobs, livephotos, paths, safety, tagkinds
+from . import crop, diag, jobs, livephotos, paths, safety, tagkinds, platforms
 from .catalog import Library, now
 
 FOLDER = "Vault"
@@ -228,7 +228,7 @@ def seal_file(key: bytes, src, dst: str, label: str) -> tuple[int, str]:
                 sha.update(piece)
                 out.write(aes.encrypt(prefix + struct.pack(">I", i), piece, _aad(header, lab, i, i == count - 1)))
             out.flush()
-            os.fsync(out.fileno())
+            platforms.to_drive(out.fileno())
         os.replace(tmp, dst)
     finally:
         if f:
@@ -414,7 +414,7 @@ def wipe(path: str) -> bool:
                 f.write(zero[:min(left, len(zero))])
                 left -= len(zero)
             f.flush()
-            os.fsync(f.fileno())
+            platforms.to_drive(f.fileno())
         os.remove(path)
         return True
     except FileNotFoundError:
