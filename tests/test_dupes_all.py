@@ -29,6 +29,8 @@ def tabs(env, request):  # noqa: F811
 
     server.STATE.looks.thread.join(60)  # photos it hasn't looked at yet are a reason to compare again, and a slow computer is still at it
     assert server.STATE.looks.state == "done"
+    server.STATE.bestshot.thread.join(60)  # it compares the photos once by itself, which isn't the page asking again
+    assert not server.STATE.bestshot.thread.is_alive()
     return url
 
 

@@ -143,7 +143,7 @@ def pending_events(lib: Library) -> list:
     answered = claude_tags.answered_event_ids(lib)
     rows = c.execute(
         "SELECT e.* FROM events e WHERE e.status='untagged' AND EXISTS (SELECT 1 FROM photos p WHERE p.event_id=e.id"
-        " AND p.status NOT IN ('missing','archived')) ORDER BY e.start_at").fetchall()
+        " AND p.kind!='document' AND p.status NOT IN ('missing','archived')) ORDER BY e.start_at").fetchall()
     return [r for r in rows if r["id"] not in answered]
 
 
@@ -155,7 +155,7 @@ def preview(lib: Library) -> dict:
     c = lib.conn()
     for k in range(0, len(ids), 500):
         chunk = ids[k:k + 500]
-        photos += c.execute("SELECT COUNT(*) FROM photos WHERE status NOT IN ('missing','archived') AND event_id IN (%s)"
+        photos += c.execute("SELECT COUNT(*) FROM photos WHERE status NOT IN ('missing','archived') AND kind!='document' AND event_id IN (%s)"
                             % ",".join("?" * len(chunk)), chunk).fetchone()[0]
     return {"events": len(evs), "photos": photos,
             "sends": ["small previews (about 512 pixels, like the grid's)", "folder and file names", "dates",
@@ -178,11 +178,12 @@ def _people_in(lib: Library, ctx_photos: list) -> dict:
 
 
 def event_context(lib: Library, ev) -> tuple[dict, list]:
-    """The event as the prompt sees it, and its photos' preview files (n -> thumb path)."""
+    """The event as the prompt sees it, and its photos' preview files (n -> thumb path). Never a document: a letter or a tax
+    form in the same folder isn't part of the event, and its name goes nowhere."""
     c = lib.conn()
     rows = c.execute(
         "SELECT id, path, taken_at, date_source, thumb, lat, lon, kind FROM photos WHERE event_id=?"
-        " AND status NOT IN ('missing','archived') ORDER BY taken_at, id", (ev["id"],)).fetchall()
+        " AND kind!='document' AND status NOT IN ('missing','archived') ORDER BY taken_at, id", (ev["id"],)).fetchall()
     photos, thumbs = [], {}
     for n, p in enumerate(rows, 1):
         photos.append({k: v for k, v in {

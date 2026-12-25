@@ -11,7 +11,7 @@ from familyphotos.catalog import Library
 from .test_app import env, lib, scan  # noqa: F401  (fixtures and helper)
 
 NEW = {"ix_photos_hash_status", "ix_photos_event_taken", "ix_pt_tag_status", "ix_pt_photo_status", "ix_pt_review",
-       "ix_people_nocase", "ix_enhanced_source"}
+       "ix_people_nocase", "ix_enhanced_source", "ix_photos_documents"}
 
 
 def _indexes(c) -> set:
