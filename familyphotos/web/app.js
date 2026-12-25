@@ -459,6 +459,7 @@ async function showPicker(fromRoute) {
   const root = h('div', { class: 'picker' },
     brand(),
     h('div', { id: 'drives' }, h('div', { class: 'muted' }, 'Looking for drives…')),
+    desktopOffer(),
     typeof window.helpDialog === 'function' ? h('p', { class: 'picker-help' }, h('button', { class: 'link', onclick: () => window.helpDialog() }, 'Need help?')) : null);
   put(app(), root);
   const data = await guard(() => api('/api/drives'));
@@ -523,6 +524,26 @@ async function showPicker(fromRoute) {
         h('span', { class: 'small muted' }, 'The app hasn\'t looked for photos on these drives yet.')) : null,
       otherBox] : null);
   draw();
+}
+
+// The icon on this computer's desktop (desktopicon.py): offered under the drives until it's there or somebody says no thanks
+const desktopTip = (st) => infoTip((st.copies ? `This saves a copy of the app${st.size ? ` (${fmtBytes(st.size)})` : ''} on this computer and puts an icon for it on your desktop. ` : 'This puts an icon for the app on your desktop. ')
+  + 'Your photos stay on the drive, so plug it in first. You can take the icon off again under Settings and help.');
+const desktopIcon = (what, btn, wait) => busy(btn, wait, () => guard(() => api('/api/desktop-icon', { do: what })));
+function desktopOffer() {
+  const box = h('div', { class: 'desktop-offer', hidden: true });
+  const show = (st) => {
+    if (!st || !st.offer) return;
+    box.hidden = false;
+    put(box, h('span', {}, 'Want to open Hand-Down Drive from your desktop next time? ', desktopTip(st)),
+      h('span', { class: 'row' },
+        h('button', { class: 'desktop-add', onclick: async (e) => {
+          if (await desktopIcon('add', e.currentTarget, 'Adding…')) put(box, h('span', { role: 'status' }, '✓ Hand-Down Drive is on your desktop. Next time, plug in your drive and open the app there.'));
+        } }, 'Put it on my desktop'),
+        h('button', { class: 'link', onclick: async (e) => { if (await desktopIcon('no', e.currentTarget, 'No thanks')) box.remove(); } }, 'No thanks')));
+  };
+  api('/api/desktop-icon').then(show, () => {});  // only an offer: without an answer there is none
+  return box;
 }
 
 async function openDrive(d, btn, anyway) {
@@ -3303,6 +3324,8 @@ const TOOLS = [
     () => '', plain(carryPanel)],
   ['more', 'help', '?', 'Help', 'Short answers to common questions, keyboard shortcuts, and how to reach us.', () => '', panelOf('helpPanel'),
     () => typeof window.helpPanel === 'function'],
+  ['more', 'desktop', '▣', 'App on your desktop', 'Open Hand-Down Drive from an icon on this computer\'s desktop.',
+    () => '', plain(desktopPanel)],
   ['more', 'updates', '↑', 'App updates', 'Get the newest version, and see what has changed.',
     () => (UPD.status && UPD.status.available ? 'A new version is ready' : UPD.status ? `Version ${UPD.status.current}` : ''), plain(updatesPanel)],
   ['more', 'licence', '⚿', 'Product key', 'Your key and what it unlocks.',
@@ -4680,6 +4703,26 @@ function carryPanel() {
       out);
   };
   guard(() => api('/api/portable')).then(show);
+  return box;
+}
+
+// Manage › App on your desktop
+function desktopPanel() {
+  const box = h('div', { class: 'panel' }, h('div', { class: 'muted' }, 'Checking your desktop…'));
+  const show = (st) => {
+    if (!st) return;
+    const act = (what, label, wait, said, cls) => h('button', { class: cls, onclick: async (e) => {
+      const r = await desktopIcon(what, e.currentTarget, wait);
+      if (r) { toast(said); show(r); }
+    } }, label);
+    put(box, st.itself ? h('p', {}, 'You opened Hand-Down Drive from your desktop, so it\'s there already.')
+      : st.on_desktop ? [h('p', {}, 'Hand-Down Drive is on this computer\'s desktop.'),
+        h('div', { class: 'row' }, act('remove', 'Take it off the desktop', 'Taking it off…', 'Hand-Down Drive is off your desktop. Your photos are as they were.', ''))]
+        : st.can ? [h('p', {}, 'Put an icon on this computer\'s desktop, so you don\'t have to look for the app. ', desktopTip(st)),
+          h('div', { class: 'row' }, act('add', 'Put it on my desktop', 'Adding…', 'Hand-Down Drive is on your desktop.', 'primary'))]
+          : h('p', { class: 'muted' }, st.blocker));
+  };
+  guard(() => api('/api/desktop-icon')).then(show);
   return box;
 }
 

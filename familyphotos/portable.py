@@ -179,27 +179,20 @@ class CantCopy(Exception):
     pass
 
 
-def copy_to_drive(lib, drive: dict, chunk: int = 4 << 20) -> dict:
-    """Put a copy of the running exe at the top of the drive as HandDownDrive.exe (replacing an older copy)."""
-    st = status(lib, drive)
-    if st["here"]:
-        return {"copied": False, "path": running_exe(), "status": st}
-    if not st["can_copy"]:
-        raise CantCopy(st["blocker"] or "The app can't be copied to this drive.")
-    src = running_exe()
-    dest = os.path.join(drive["root"], EXE_NAME)
+def copy_exe(src: str, dest: str, where: str = "on the drive", chunk: int = 4 << 20) -> None:
+    """One app file copied to `dest`, whole or not at all. PermissionError: the app there is open."""
     size = os.path.getsize(src)
     try:
         import shutil
 
         have = os.path.getsize(dest) if os.path.exists(dest) else 0
-        if shutil.disk_usage(drive["root"]).free + have < size + (64 << 20):
-            raise CantCopy("There isn't enough free space on the drive for the app.")
+        if shutil.disk_usage(os.path.dirname(dest)).free + have < size + (64 << 20):
+            raise CantCopy(f"There isn't enough free space {where} for the app.")
     except OSError:
         pass
     tmp = dest + ".download"
     try:
-        # a plain byte copy: only the program itself goes onto the drive
+        # a plain byte copy: only the program itself is copied
         with open(src, "rb") as fi, open(tmp, "wb") as fo:
             while True:
                 b = fi.read(chunk)
@@ -210,16 +203,27 @@ def copy_to_drive(lib, drive: dict, chunk: int = 4 << 20) -> dict:
             os.fsync(fo.fileno())
         if os.path.getsize(tmp) != size:
             raise CantCopy("The app didn't copy completely. Try again.")
-        try:
-            os.replace(tmp, dest)
-        except PermissionError:
-            raise CantCopy("The app on the drive is open on this computer. Close it, then try again.")
+        os.replace(tmp, dest)
     except BaseException:
         try:
             os.remove(tmp)
         except OSError:
             pass
         raise
+
+
+def copy_to_drive(lib, drive: dict) -> dict:
+    """Put a copy of the running exe at the top of the drive as HandDownDrive.exe (replacing an older copy)."""
+    st = status(lib, drive)
+    if st["here"]:
+        return {"copied": False, "path": running_exe(), "status": st}
+    if not st["can_copy"]:
+        raise CantCopy(st["blocker"] or "The app can't be copied to this drive.")
+    dest = os.path.join(drive["root"], EXE_NAME)
+    try:
+        copy_exe(running_exe(), dest)
+    except PermissionError:
+        raise CantCopy("The app on the drive is open on this computer. Close it, then try again.")
     if lib and lib.info.get("stored_on") != "computer":
         try:
             paths.write_json(os.path.join(lib.lib_dir, INFO), {"version": __version__, "file": EXE_NAME})

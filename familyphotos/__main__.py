@@ -124,6 +124,9 @@ def main(argv=None) -> int:
     from . import updater
 
     threading.Thread(target=updater.clean_old, daemon=True).start()
+    from . import desktopicon
+
+    threading.Thread(target=desktopicon.keep_up, daemon=True).start()
     if not os.environ.get("FAMILYPHOTOS_NO_UPDATE_CHECK"):
         threading.Thread(target=updater.UPDATER.check, daemon=True).start()
 

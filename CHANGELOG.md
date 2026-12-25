@@ -2,6 +2,13 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.51.0 — 2026-12-25
+
+You can now put Hand-Down Drive on your desktop, so you don't have to look for the app.
+
+- The app offers it on the page where you pick your drive. Later, it's under Manage, then Settings and help.
+- Your photos stay on the drive, so plug it in before you open the app.
+
 ## 2.50.3 — 2026-12-25
 
 Fixed: the progress bar and the Activity window kept the graphics card busy while the app worked.

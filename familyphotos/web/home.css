@@ -46,6 +46,8 @@ section.first-photos h3.first-other { margin: 30px 0 0; font-family: var(--serif
 
 /* the drive list and Help */
 .picker-help { margin-top: 26px; }
+.desktop-offer { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.desktop-offer[hidden] { display: none; }
 .damaged-copies label { font-weight: 400; margin: 6px 0; }
 .modal.damaged-dialog .actions { flex-wrap: wrap; }
 .help-item { border-bottom: 1px solid var(--line); }
