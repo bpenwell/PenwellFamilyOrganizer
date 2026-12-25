@@ -119,6 +119,33 @@ def test_photos_sent_right_after_the_drive_was_opened_are_on_the_finish_screen(b
     assert s["shown"] == 1 and not s["not_shown"]
 
 
+def test_a_card_read_while_the_drive_is_still_being_opened_shows_its_photos(base, monkeypatch):  # noqa: F811
+    """What waits when the drive opens is sorted first, and the card's photos went along: the last page said 0 photos."""
+    import threading
+
+    from familyphotos import server
+
+    url, lib = base
+    began, go = threading.Event(), threading.Event()
+    real = filing.names_again
+
+    def slow(own):
+        began.set()
+        assert go.wait(30)
+        return real(own)
+    monkeypatch.setattr(filing, "names_again", slow)
+    server._finish_imports(lib)
+    assert began.wait(30)
+    (src,) = _get(url, "/api/phones")["sources"]
+    _until(lambda: _get(url, f"/api/phones/preview?source={src['id']}")["state"] == "ready")
+    assert call(url, "/api/phones/import", {"source": src["id"], "dest": "From phones", "name": "Card"})[0] == 200
+    _until(lambda: _get(url, "/api/phones/job")["phase"] == "adding")
+    go.set()
+    _until(lambda: _get(url, "/api/phones/job")["phase"] == "done")
+    s = _get(url, "/api/phones/shown")
+    assert s["shown"] == 3 and not s["not_shown"]
+
+
 def test_an_import_follows_the_layout_that_was_picked(base, tmp_path):  # noqa: F811
     url, lib = base
     reorganize.save_options(lib, {**reorganize.default_options(), "layout": "year_month", "months": "number", "dest": "Family",

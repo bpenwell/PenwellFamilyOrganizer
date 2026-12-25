@@ -1461,6 +1461,9 @@ def _finish_imports(lib: Library) -> None:
             rx = STATE.wifi
             if settling.moved and rx is not None and rx.lib.lib_dir == lib.lib_dir:  # a phone began meanwhile: its photos went along
                 rx.library_done(0, settling.moved)
+            imp = STATE.phone_import
+            if settling.moved and imp is not None and imp.lib.lib_dir == lib.lib_dir:  # or a memory card
+                imp.settling.moved.update(settling.moved)
 
     threading.Thread(target=go, daemon=True).start()
 
