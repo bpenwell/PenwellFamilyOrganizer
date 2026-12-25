@@ -2,6 +2,13 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.51.3 — 2026-12-25
+
+The app now says things in fewer words, so pages are quicker to read.
+
+- An import ends with one line, such as "292 photos and videos checked, 180 new ones saved to your drive".
+- Longer explanations are behind the ⓘ beside a line.
+
 ## 2.51.2 — 2026-12-25
 
 The photo's own page and the top bar have fewer buttons.
