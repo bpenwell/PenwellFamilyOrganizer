@@ -171,7 +171,7 @@ def test_the_next_batch_doesnt_wait_for_the_library(pair, tmp_path, monkeypatch)
         _shot(page, "pc-batch-2-sending")
         assert [app.upload(got, f)[0] for f in ("id1", "id2", "id3")] == [200] * 3
         page.wait_for_selector(".ph-done-title:text('7 photos and videos saved to your drive')", timeout=8000)
-        assert "2 batches so far, 4 in the last one" in page.inner_text(".ph-done-line")
+        assert "4 in the last batch" in page.inner_text(".ph-done-line")
         assert rx.in_library == 0
     finally:
         hold.set()

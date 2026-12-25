@@ -410,7 +410,7 @@ def test_a_photo_the_phone_never_hands_over_does_not_hold_up_the_rest(pair, tmp_
     phone.evaluate(SILENT_FILES, ["IMG_7300.MOV"])
     phone.set_input_files("#file", [clip, *_photos(tmp_path, 5)])
     phone.wait_for_selector("body.over #fin-title", timeout=20000)
-    assert phone.inner_text("#fin-title") == "5 saved, 1 didn't make it"
+    assert phone.inner_text("#fin-title") == "6 photos and videos checked, 5 new ones saved to the drive, 1 didn't copy"
     assert "can't read it" in phone.inner_text("#alldone") and rx.added == 5
 
 
