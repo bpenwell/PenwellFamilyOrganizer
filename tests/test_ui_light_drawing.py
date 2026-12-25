@@ -33,10 +33,26 @@ def test_the_bar_and_activity_are_cheap_to_draw(page):  # noqa: F811
     assert page.errors == []
 
 
+def test_opening_a_window_or_a_photo_is_cheap_to_draw(page):  # noqa: F811
+    page.evaluate("() => { clearTimeout(jobsTimer); watchJobs = async () => {}; openJobs(); }")
+    page.wait_for_selector(".modal .meters")
+    assert page.evaluate("getComputedStyle(document.querySelector('.modal')).animationName") == "none"
+    page.keyboard.press("Escape")
+    page.goto(page.base + "#/photos?mode=gallery")
+    page.wait_for_selector("#grid .cell")
+    # a photo that can be shown: the made-up drive has a video and a damaged file too
+    page.evaluate("() => openViewer(S.items.findIndex((i) => i.kind === 'photo' && i.width))")
+    page.wait_for_selector(".viewer .info dl")
+    page.wait_for_selector(".viewer .stage img")
+    assert page.evaluate(BLURS) == []
+    assert page.evaluate("getComputedStyle(document.querySelector('.viewer .stage img')).filter") == "none"
+    assert page.errors == []
+
+
 def test_nothing_shown_beside_a_long_job_moves_at_every_frame():
     for name in ("style.css", "look.css", "manage.css", "gallery.css"):
         css = (WEB / name).read_text(encoding="utf-8")
         for rule in re.findall(r"animation:[^;}]*\binfinite\b[^;}]*", css):
             assert "steps(" in rule, f"{name}: {rule}"
         for selector in re.findall(r"([^{}]+)\{[^}]*backdrop-filter", css):
-            assert ".viewer" in selector, f"{name}: {selector.strip()}"  # only the small round buttons on a photo
+            raise AssertionError(f"{name}: {selector.strip()}")
