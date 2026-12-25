@@ -93,7 +93,7 @@ function phBar(pct, still) {
 function phSettling(s) {
   const n = s && s.total ? `: ${Math.min(s.done, s.total).toLocaleString()} of ${s.total.toLocaleString()}` : '';
   return { pct: s && s.total ? Math.min(100, (s.done / s.total) * 100) : null,
-    line: s && s.step === 'reading' ? `Reading dates and making previews${n}` : s && s.step === 'sorting' ? `Sorting them into your folders${n}` : 'Getting ready to read them…' };
+    line: s && s.step === 'reading' ? `Reading dates and making thumbnails${n}` : s && s.step === 'sorting' ? `Sorting them into your folders${n}` : 'Getting ready to read them…' };
 }
 // the same, in the background after (or during) a batch from a phone: how many of all that came in are in the library
 function phBackground(w, what = 'them') {
@@ -327,7 +327,7 @@ async function phPreview(el, sourceId, box, refresh) {
       h('div', { class: 'muted' }, p.already ? `${p.already.toLocaleString()} ${p.already === 1 ? 'is' : 'are'} already in your library. ` : '', again),
       p.removed ? h('div', { class: 'small muted ph-left-out' }, phLeftOut(p.removed, p.folders ? 'that drive' : 'this card')) : null),
     p.vault_locked ? h('div', { class: 'ph-warn small ph-vault' }, 'Your hidden photos are locked, so Hand-Down Drive can\'t tell whether any of these are hidden ones. ',
-      'If you hid photos that are still on it, unlock Hidden photos (Manage › Hidden photos) first, then press Look again.') : null,
+      'If you hid photos that are still on it, unlock Hidden photos (Manage › Share and back up › Hidden photos) first, then press Look again.') : null,
     drive ? h('div', { class: 'ph-months ph-folders small' }, p.folders.slice(0, 12).map((f) => h('span', { class: 'pill', title: f.path }, `${f.path.split('/').pop() || 'Top of the drive'} · ${f.count.toLocaleString()}`)),
       p.folders.length > 12 ? h('span', { class: 'muted' }, `and ${plural(p.folders.length - 12, 'more folder')}`) : null)
       : p.months.length > 1 ? h('div', { class: 'ph-months small' }, p.months.slice(0, 18).map((m) => h('span', { class: 'pill' }, `${m.month === 'Date unknown' ? m.month : fmtMonth(m.month)} · ${m.count.toLocaleString()}`))) : null,
@@ -362,7 +362,7 @@ function phProgress(el, box) {
   watchJobs();  // the bottom bar picks it up now, not at its next look
   const card = h('div', { class: 'ph-progress' }, title, bar, line, sub,
     h('div', { class: 'row ph-card-row' }, pause, stop),
-    h('p', { class: 'small muted ph-card-note' }, (String(PH.source).startsWith('pick:') ? 'Leave the drive plugged in.' : 'Leave the card in.') + ' You can continue using Hand-Down Drive while this happens in the background.'));
+    h('p', { class: 'small muted ph-card-note' }, (String(PH.source).startsWith('pick:') ? 'Leave the drive plugged in.' : 'Leave the card in.') + ' You can keep using Hand-Down Drive while this runs.'));
   put(el, h('div', { class: 'ph-steps-top' }, steps), card);
   const say = (e, text) => { if (e.textContent !== text) e.textContent = text; };
   let paused = false;
@@ -899,10 +899,10 @@ async function phWifi(ui, body, box, info) {
     toast('Import cancelled. Nothing was copied.');
     again();
   } }, 'Cancel');
-  const keepApp = h('div', {}, 'Please keep the LocalSend app open while import is in progress.');
+  const keepApp = h('div', {}, 'Keep LocalSend open until it\'s done.');
   const keep = h('div', { class: 'ph-warn ph-stay', hidden: true }, keepApp,
     h('div', {}, 'Don\'t take your phone or this computer off the Wi-Fi during the transfer.'));
-  const roam = h('p', { class: 'small muted ph-roam' }, 'You can continue using Hand-Down Drive while this happens in the background.');
+  const roam = h('p', { class: 'small muted ph-roam' }, 'You can keep using Hand-Down Drive while this runs.');
   const aloud = h('div', { class: 'ph-say', role: 'status' });  // the steps without a big title of their own, for screen readers
   const foot = h('div', { class: 'ph-focus-foot', hidden: true }, keep, roam, cancel, aloud);
   const askBox = h('div', { class: 'ph-ask-box', role: 'alert' });

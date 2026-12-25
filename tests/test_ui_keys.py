@@ -24,7 +24,7 @@ def test_question_mark_opens_help(page):
     page.keyboard.press("?")
     page.wait_for_selector(".modal.keys-help")
     text = page.text_content(".modal.keys-help")
-    for word in ("Anywhere", "Photos", "Viewer", "Go to Manage"):
+    for word in ("Anywhere", "Photos", "One photo", "Go to Manage"):
         assert word in text
     page.keyboard.press("Escape")
     page.wait_for_selector(".modal.keys-help", state="detached")

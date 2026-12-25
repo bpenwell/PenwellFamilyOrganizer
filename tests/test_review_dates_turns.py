@@ -281,5 +281,5 @@ def test_fix_date_accepts_month_and_year_then_undo_on_the_dates_page(page):
     assert page.locator(".fd-plan .fd-pic img").count() == 1
     assert "1998" in page.locator(".fd-after").first.inner_text()
     page.click(".fd-plan button:has-text('Undo')")
-    page.wait_for_selector("text=No fixed dates waiting")
+    page.wait_for_selector("text=No dates waiting. When you fix")
     assert not page.errors

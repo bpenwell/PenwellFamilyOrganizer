@@ -127,7 +127,7 @@ def test_refresh_job_opens_no_photos(lib):
 
     job = FaceJob(Library(lib.drive_root, lib.lib_dir), engine_factory=Boom, refresh_only=True).start()
     job._thread.join(30)
-    assert job.state == "done" and "Re-matched" in job.message and job.result is not None
+    assert job.state == "done" and "Checked the other faces again" in job.message and job.result is not None
     assert lib.meta_get("faces_state", "") == "done"  # a refresh never asks to be carried on after a restart
 
 
@@ -171,7 +171,7 @@ def test_corrections_are_learned_and_counted(lib):
     assert faces.summary(lib)["edits_since_rematch"] == 3
     job = FaceJob(Library(lib.drive_root, lib.lib_dir), refresh_only=True).start()
     job._thread.join(30)
-    assert job.state == "done" and job.message.startswith("Re-matched with your corrections")
+    assert job.state == "done" and job.message.startswith("Checked the other faces again")
     assert faces.summary(lib)["edits_since_rematch"] == 0
 
 

@@ -280,7 +280,7 @@ def summarize(raw, settings, costs, days, now):
 
 def _want_name(tiers, want):
     rows = tiers["tiers"] + (tiers.get("drives") or {}).get("options", [])
-    return "Free Viewer" if want == "viewer" else next((r["name"] for r in rows if r["id"] == want), want)
+    return "Free version" if want == "viewer" else next((r["name"] for r in rows if r["id"] == want), want)
 
 
 class Numbers:

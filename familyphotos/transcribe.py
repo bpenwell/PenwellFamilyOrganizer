@@ -449,7 +449,7 @@ class TranscribeJob(jobs.Job):
     """Works through every video not transcribed yet. Remembers whether it should carry on next time."""
 
     def __init__(self, lib: Library, busy=lambda: False, start_paused: bool = False):
-        super().__init__("transcribe", "Speech to text for videos", unit="seconds", busy=busy)
+        super().__init__("transcribe", "Writing down what's said in videos", unit="seconds", busy=busy)
         self.lib = Library(lib.drive_root, lib.lib_dir)
         self.db_path = lib.db_path
         self.current = ""
@@ -587,7 +587,7 @@ class TranscribeJob(jobs.Job):
                 write_srt(lib, pid)
                 self.videos_left -= 1
             self.current = ""
-            self.message = "Every video has been transcribed."
+            self.message = "Every video is done."
             _set_wanted(self.db_path, "done")
             self.finish("done", "")
         except jobs.Stopped:

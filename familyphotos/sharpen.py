@@ -147,7 +147,7 @@ def run_model(src_png: str, out_png: str) -> None:
         raise CantSharpen("Sharpening took too long and was stopped.")
     if p.returncode != 0 or not os.path.isfile(out_png):
         msg = (p.stderr or p.stdout or b"").decode("utf-8", "replace").strip().splitlines()
-        hint = " This computer's graphics card may be too old for it." if any("vulkan" in m.lower() for m in msg) else ""
+        hint = " This computer may be too old for it." if any("vulkan" in m.lower() for m in msg) else ""
         log.warning("sharpening tool: code %s: %s", p.returncode, " | ".join(msg[-3:])[:600])
         raise CantSharpen("The sharpening tool couldn't do this photo." + hint)
 

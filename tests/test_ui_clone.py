@@ -20,7 +20,7 @@ def test_share_box_makes_a_copy(page, env, tmp_path, monkeypatch):  # noqa: F811
     page.click("text=Make the copy…")
     page.click(".modal button.primary")
     page.wait_for_selector(".clone-done", timeout=30000)
-    assert "compared with this drive" in page.inner_text(".clone-checked")
+    assert "was checked" in page.inner_text(".clone-checked")
     page.screenshot(path=os.environ.get("CLONE_SHOT_DIR", str(tmp_path)) + "/done.png", full_page=True)
     assert os.path.exists(gift / "_PhotoLibrary" / "library.json")
     assert not page.errors
@@ -69,7 +69,7 @@ def test_other_folders_are_offered_unticked_and_try_again_works(page, env, tmp_p
     assert texts.pop(0).startswith("All of it")
     assert [t.split(" ·")[0].strip() for t in texts] == [
         "Old PC", "Other files in Pictures", "Taxes", "Files at the top of the drive, in no folder"]
-    assert "not scanned yet" in texts[0]
+    assert "not in your library yet" in texts[0]
     assert not page.locator(".clone-others input:checked").count()
     before = page.inner_text(".clone-size")
     page.click(".clone-others .clone-opt:has-text('Taxes')")

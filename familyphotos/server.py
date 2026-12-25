@@ -60,7 +60,7 @@ class AppState:
         scan=False: a running scan is fine (it notices a photo that moved on the next pass).
         importing=True: an import asks for itself."""
         if scan and self.scanning():
-            return "A scan is running. Wait for it to finish first."
+            return "The app is looking for new photos. Wait until it's done."
         if self.reorganizing and self.reorganizing.running():
             return "Photos are being sorted into folders. Wait for that to finish."
         if self.deleting and self.deleting.ctl.state in ("working", "paused", "waiting", "stopping"):
@@ -216,7 +216,7 @@ def open_library(volume_id: str, anyway: bool = False) -> dict:
 def _open_library(d: dict) -> dict:
     with STATE.lock:
         if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
-            raise ApiError(409, "A scan is running. Wait for it to finish or stop it first.")
+            raise ApiError(409, "The app is looking for new photos. Wait until it's done, or stop it first.")
         _stop_imports_for(d["library"])
         if STATE.lib:
             STATE.lib.release()
@@ -368,11 +368,11 @@ def start_scan(body: dict) -> dict:
         raise ApiError(404, "That drive isn't connected any more.")
     with STATE.lock:
         if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
-            raise ApiError(409, "A scan is already running.")
+            raise ApiError(409, "The app is already looking for photos.")
         if STATE.reorganizing and STATE.reorganizing.running():
-            raise ApiError(409, "Photos are being sorted into folders. Scan again when that's done.")
+            raise ApiError(409, "Photos are being sorted into folders. Look for new photos when that's done.")
         if STATE.merging and STATE.merging.running():
-            raise ApiError(409, "Names and tags from another drive are being brought in. Scan again when that's done.")
+            raise ApiError(409, "Names and tags from another drive are being brought in. Look for new photos when that's done.")
         lib_dir = d["library"]
         if not lib_dir:
             if location == "drive" and d["read_only"]:
@@ -460,8 +460,8 @@ def start_transcribe() -> dict:
             STATE.transcribe.resume()
             return transcribe_status()
     if transcribe.script_running():
-        raise ApiError(409, "The transcription window from before is still running. Close that window first "
-                            "(finished tapes are kept), then press Start here: the app carries on from them.")
+        raise ApiError(409, "The older speech-to-text window is still open. Close it, then press Start here. "
+                            "Finished tapes are kept.")
     imported = transcribe.import_script(lib)
     with STATE.lock:
         STATE.transcribe = transcribe.TranscribeJob(lib, busy=STATE.scanning).start()
@@ -1344,7 +1344,7 @@ def phones_post(path: str, body: dict) -> dict:
             if not d:
                 raise ApiError(404, "That drive isn't connected any more. Plug it in and try again.")
             if os.path.normcase(os.path.abspath(d["root"])) == os.path.normcase(os.path.abspath(lib.drive_root)):
-                raise ApiError(409, "These photos are on your library's own drive. Use Scan for new photos instead.")
+                raise ApiError(409, "These photos are already on this drive. Use Manage › Import › New photos already on this drive instead.")
             take = [_inside_drive(str(x)) for x in body.get("take") or []]
             if not take:
                 raise ApiError(400, "Pick at least one folder.")
@@ -1597,7 +1597,7 @@ def start_faces(redo_all: bool = False, refresh_only: bool = False) -> dict:
         raise ApiError(400, sup["reason"])
     with STATE.lock:
         if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
-            raise ApiError(409, "A scan is running. Faces are checked automatically when it finishes.")
+            raise ApiError(409, "The app is looking for new photos. It looks for faces by itself after that.")
         if STATE.faces and STATE.faces.active:
             return {"started": False, "running": True}
         if STATE.merging and STATE.merging.running():
@@ -2422,7 +2422,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/update/install":
             with STATE.lock:
                 if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
-                    raise ApiError(409, "A scan is running. Update after it finishes.")
+                    raise ApiError(409, "The app is looking for new photos. Update when that's done.")
             try:
                 return self._json(updater.UPDATER.start_install(restart_into))
             except RuntimeError as e:

@@ -413,7 +413,7 @@ class Warmer:
         self.lib = Library(lib.drive_root, lib.lib_dir)
         self.stop = threading.Event()
         self.done = 0
-        self.ctl = jobs.Job("tiles", "Grid previews", stop=self.stop, busy=busy)
+        self.ctl = jobs.Job("tiles", "Making photo thumbnails", stop=self.stop, busy=busy)
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> "Warmer":

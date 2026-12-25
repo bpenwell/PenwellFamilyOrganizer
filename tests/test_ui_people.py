@@ -45,7 +45,7 @@ def test_sort_faces_pick_and_name_then_move(page):
     dlg.locator("input[type=range]").fill("152")
     assert dlg.locator(".sorter-face").first.bounding_box()["width"] > 140
     dlg.locator(".sorter-side input[type=text]").fill("Alex")
-    dlg.locator("button:has-text('Name selected')").click()
+    dlg.locator("button:has-text('Name picked')").click()
     _toast(page, "Named 2 faces Alex")
     page.wait_for_function("document.querySelectorAll('.sorter-modal .sorter-face').length < 4")
     # it closes with an ✕ in the top right; there is no "Done" to mistake for saving the selection
@@ -61,7 +61,7 @@ def test_sort_faces_pick_and_name_then_move(page):
     dlg.locator(".sorter-face").first.wait_for()
     dlg.locator(".sorter-face").first.click()
     dlg.locator(".sorter-side input[type=text]").fill("Robin")
-    dlg.locator("button:has-text('Move selected')").click()
+    dlg.locator("button:has-text('Move picked')").click()
     _toast(page, "Named 1 face Robin")
     fresh = Library(lib.drive_root, lib.lib_dir)
     assert faces.person_faces(fresh, "Robin")["user"]
@@ -126,14 +126,14 @@ def test_sorter_buttons_wait_for_a_selection(page):
     page.locator(".facegroup").first.locator("button:has-text('Sort')").click()
     dlg = page.locator(".modal.sorter-modal")
     dlg.locator(".sorter-face").first.wait_for()
-    name_btn = dlg.locator(".sorter-side button:has-text('Name selected')")
+    name_btn = dlg.locator(".sorter-side button:has-text('Name picked')")
     out_btn = dlg.locator(".sorter-side button:has-text('Remove from group')")
     assert name_btn.is_disabled() and out_btn.is_disabled()
     assert dlg.locator(".sorter-side button:has-text('Name all 4')").is_enabled()
     dlg.locator(".sorter-face").first.click()
     assert name_btn.is_enabled() and out_btn.is_enabled()
     assert "(1)" in name_btn.inner_text()
-    assert "Name all but selected (3)" in dlg.locator(".sorter-side").inner_text()
+    assert "Name all except picked (3)" in dlg.locator(".sorter-side").inner_text()
     assert not page.errors
 
 
@@ -147,7 +147,7 @@ def test_unsorted_faces_stay_open_after_a_change(page):
     pile.locator("summary").click()
     pile.locator(".sorter-face").first.wait_for()
     page.evaluate("document.querySelector('details.pile')._mark = 1")
-    assert "Re-match using my corrections" in pile.inner_text()  # the tip: name above first, then re-match
+    assert "Check the other faces again" in pile.inner_text()  # the tip: name above first, then re-match
     pile.locator(".sorter-face").first.click()
     pile.locator("button:has-text(\"Don't know them\")").click()
     _toast(page, "set aside")
@@ -163,11 +163,11 @@ def test_find_faces_page_updates_in_place(page, monkeypatch):
     run_faces(srv_mod.STATE.lib)
     page.click("nav.tabs button:has-text('Manage')")
     open_tool(page, "faces")
-    page.wait_for_selector(".face-status h3:has-text('Re-match using your corrections')")
+    page.wait_for_selector(".face-status h3:has-text('Check the other faces again')")
     assert "Every photo has been checked" in page.locator(".face-status").inner_text()
     page.evaluate("document.querySelector('.face-status')._mark = 1")
-    page.click(".face-status button:has-text('Re-match using my corrections')")
-    page.wait_for_selector(".face-status :text('Re-matched with your corrections')")
+    page.click(".face-status button:has-text('Check the other faces again')")
+    page.wait_for_selector(".face-status :text('Checked the other faces again')")
     assert page.evaluate("document.querySelector('.face-status')._mark === 1")  # never redrawn from scratch
     assert not page.errors
 
@@ -186,8 +186,8 @@ def test_the_result_of_a_rematch_shows_when_saving_it_takes_a_while(page, monkey
         return real(self, key, value)
     monkeypatch.setattr(Library, "meta_set", slow)
     page.goto(page.url.split("#")[0] + "#/manage?tool=faces")
-    page.click(".face-status button:has-text('Re-match using my corrections')")
-    page.wait_for_selector(".face-status :text('Re-matched with your corrections')")
+    page.click(".face-status button:has-text('Check the other faces again')")
+    page.wait_for_selector(".face-status :text('Checked the other faces again')")
     assert not page.errors
 
 
@@ -214,7 +214,7 @@ def test_quick_changes_are_counted_in_the_bottom_bar(page):
 
     dlg.locator(".sorter-face").nth(0).click()
     dlg.locator(".sorter-side input[type=text]").fill("Alex")
-    dlg.locator("button:has-text('Name selected')").click()
+    dlg.locator("button:has-text('Name picked')").click()
     # one change: what it is, with a working word, no count
     page.wait_for_selector("#workbar.on .wb-text:text-is('Naming 1 face Alex')")
     assert page.locator("#workbar .wb-verb").inner_text().endswith("…")

@@ -280,7 +280,7 @@ def ask_cloud(ctx: dict, images: list, product_key: str) -> dict:
         raise AIError("Couldn't reach Hand-Down Drive cloud tagging. Check the internet connection and try again later.", 0, retry=True) from e
     tags = data.get("tags") if isinstance(data, dict) else None
     if not isinstance(tags, dict):
-        raise AIError("Hand-Down Drive cloud tagging sent an answer this version can't read. Check for a newer version in Manage › App updates.", 200)
+        raise AIError("Hand-Down Drive cloud tagging sent an answer this version can't read. Check for a newer version in Manage › Settings and help › App updates.", 200)
     return tags
 
 
@@ -308,7 +308,7 @@ def check_ready(p: str) -> str:
     lic = licensing.status()
     key = licensing.current_key()
     if not key or not lic.get("key") or (lic.get("key") or {}).get("revoked"):
-        raise CantRun("Hand-Down Drive cloud tagging comes with a product key. Add yours in Manage › Product key, "
+        raise CantRun("Hand-Down Drive cloud tagging comes with a product key. Add yours in Manage › Settings and help › Product key, "
                       "or pick another way.")
     return key
 

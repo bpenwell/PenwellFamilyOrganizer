@@ -7,11 +7,11 @@ const AIT = { timer: null };
 
 const AI_WAYS = [
   ['cloud', 'Hand-Down Drive cloud', 'Recommended · included with a product key',
-    'It looks at small previews of each event and suggests places, occasions and things. Nothing to set up. Hand-Down Drive doesn\'t keep your previews after the tags are made.'],
+    'Nothing to set up. It looks at small previews of your photos and suggests tags. The previews aren\'t kept afterwards.'],
   ['own_key', 'Your own API key', 'Use your own Anthropic account',
-    'Paste an API key from your own Anthropic account. This computer sends the previews straight to Anthropic, and your account pays for what it uses. The key stays on this computer, never on the drive.'],
-  ['files', 'Your own AI agent', 'Scheduled runs, for the technically minded',
-    'For an AI agent you run on a schedule. It reads a to-do list on the drive and writes its suggestions back as files, which Hand-Down Drive picks up by itself every few minutes.'],
+    'For people who already have an account with Anthropic, the company that makes the AI. The previews go straight to them, and your account pays.'],
+  ['files', 'Your own AI agent', 'For people who write their own tools',
+    'Your own AI agent reads a to-do list on the drive and writes its suggestions back. Hand-Down Drive picks them up by itself.'],
 ];
 
 const aiLive = (j) => j && ['working', 'paused', 'waiting', 'stopping'].includes(j.state);
@@ -40,14 +40,14 @@ window.aiTagsPanel = async (box) => {
     h('p', {}, s.events_untagged
       ? `${n0(s.events_untagged)} of ${n0(s.events)} events still need tags.`
       : 'Every event has tags.'),
-    h('p', { class: 'muted small' }, 'AI tags suggest a name and a place for each event, and occasions, activities and things for each photo, so you can find them by searching. Anything it isn\'t sure about waits for you under Check AI suggestions. Tags you set yourself are never changed.'),
+    h('p', { class: 'muted small' }, 'AI suggests a name for each event, and tags like "beach" or "birthday" for the photos, so you can find them by searching. ', infoTip('When the AI isn\'t sure, it asks you first, under Check AI suggestions. Tags you set yourself are never changed.')),
     choices,
     h('div', { class: 'ait-detail' }, st.provider === 'files' ? filesPart() : runPart(st, redraw)),
     job ? h('div', { class: 'ait-job' }, jobRow(job, redraw)) : null,
     h('p', { class: 'small muted ait-privacy' }, '🔒 ',
       st.provider === 'files'
         ? 'Your agent reads the to-do list and small previews on the drive. Hidden and archived photos are never on the list.'
-        : 'Only small previews and folder, date and tag details leave this computer, and only after you press Start. Full-size photos, videos, hidden and archived photos never do.'));
+        : 'Small previews leave this computer, with folder names, dates and tags, and only after you press Start. Full-size photos, videos, hidden photos and archived photos never do.'));
 
   if (live) AIT.timer = setTimeout(async () => {
     if (!box.isConnected) return;

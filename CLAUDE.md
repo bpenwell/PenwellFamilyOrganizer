@@ -213,7 +213,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   `server._cached` keeps one answer per question. `tools/bench_viewing.py` times opening a photo on a made-up 140,000-photo drive.
 * Background jobs commit after every item (never hold the catalog's write lock across a batch, a pause or a
   memory slowdown); the family's own changes run inside `jobs.user_action()` and come first.
-* Everything the family reads (pages, buttons, messages, release notes) is in everyday words: no GitHub, checksum,
+* Every word the family or a customer reads follows docs/wording.md (who reads it, one sentence then an ⓘ, the word list). It
+  is in everyday words, on pages, buttons, messages and release notes: no GitHub, checksum,
   catalog, folder paths, exception names or raw error text. Turn an exception into words with `diag.plain(e)`; the
   technical details go to `diag.record`, for Copy error details.
 * Errors shown to the family carry an `error_id` from `diag.record` (the page shows "Copy error details"); catalog

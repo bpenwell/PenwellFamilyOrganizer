@@ -5,7 +5,7 @@
 const LABELS = [
   ['family', 'Family', 'In the album'],
   ['work', 'Work', 'Stays out, and can be added later'],
-  ['private', 'Private', 'Stays out, and is never offered for a scan or a copy'],
+  ['private', 'Private', 'Stays out, and is never offered again or copied'],
 ];
 const LABEL_SAID = { family: 'family', work: 'work', private: 'private', none: 'not decided' };
 
@@ -72,13 +72,13 @@ window.labelsPanel = async function labelsPanel(box) {
   };
 
   put(box,
-    h('p', { class: 'org-lead' }, 'Only family folders are in the album, in AI tags and in copies you hand down. Work and private folders stay on the drive exactly as they are.'),
+    h('p', { class: 'org-lead' }, 'Only family folders are in the album, in AI tags and in copies you hand down. The others stay on the drive as they are.'),
     first.busy ? h('p', { class: 'small warn' }, first.busy) : null,
     h('div', { class: 'panel' },
       h('ul', { class: 'lab-key small' },
         h('li', {}, h('b', {}, 'Family: '), 'in the album.'),
         h('li', {}, h('b', {}, 'Work: '), 'stays out. You can add it, or folders inside it, whenever you like.'),
-        h('li', {}, h('b', {}, 'Private: '), 'stays out, and is never offered for a scan or a copy. It\'s not a lock: anyone with this drive can still open the folder.')),
+        h('li', {}, h('b', {}, 'Private: '), 'stays out. The app never offers to add it, or to copy it. It\'s not a lock: anyone with this drive can still open the folder.')),
       first.folders.length ? put(tree, first.folders.map(row)) : h('p', { class: 'muted' }, 'There are no folders on this drive yet.'),
       h('label', { class: 'check-line lab-wait' }, wait, h('span', {}, 'New folders at the top of the drive wait until I say they\'re family'))));
 };
@@ -137,7 +137,7 @@ async function goThrough(parent, done) {
       const left = list.length - answers.size;
       put(bg, h('div', { class: 'lab-check-in' }, head, bar, h('div', { class: 'lab-check-end' }, h('h2', {}, 'That was the last one'),
         h('p', {}, `${n('family')} family, ${n('work')} work, ${n('private')} private${left ? `, and ${left} without an answer` : ''}.`),
-        n('family') ? h('p', { class: 'muted' }, 'Next, the family folders are read, so their photos show up in the album.') : null,
+        n('family') ? h('p', { class: 'muted' }, 'Next, the photos in the family folders join the album.') : null,
         h('div', { class: 'row' }, h('button', { onclick: back }, 'Back'), h('button', { class: 'primary', onclick: finish }, n('family') ? 'Add them to the album' : 'Done')))));
       bg.focus();
       return;

@@ -234,7 +234,7 @@ When it arrives:
   2. Open the drive and double-click HandDownDrive.exe. If Windows says "Windows protected your PC", click
      More info, then Run anyway: it says that about new programs.
   3. Copy your photos onto it. Already use Hand-Down Drive on another drive? Open that one, click Manage,
-     then Hand down a copy, and choose the new drive: every name, tag and story goes with it.
+     Share and back up, then Hand down a copy, and choose the new drive: every name, tag and story goes with it.
 
 {TWO_DRIVES}
 

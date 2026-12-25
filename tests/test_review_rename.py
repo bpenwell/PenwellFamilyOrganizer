@@ -178,12 +178,12 @@ def test_ui_select_remove_then_keep_the_rest_and_rename(lib, monkeypatch):
             # tick the first, Shift-click the third: a run of three
             boxes.nth(0).click()
             boxes.nth(2).click(modifiers=["Shift"])
-            assert f"3 of {n} selected" in card.locator(".rv-selbar").inner_text()
-            # Invert, then Invert back
-            card.locator(".rv-selbar button", has_text="Invert").click()
-            assert f"{n - 3} of {n} selected" in card.locator(".rv-selbar").inner_text()
-            card.locator(".rv-selbar button", has_text="Invert").click()
-            card.locator(".rv-selbar button", has_text="Remove selected").click()
+            assert f"3 of {n} picked" in card.locator(".rv-selbar").inner_text()
+            # the others instead, and back
+            card.locator(".rv-selbar button", has_text="Pick the others instead").click()
+            assert f"{n - 3} of {n} picked" in card.locator(".rv-selbar").inner_text()
+            card.locator(".rv-selbar button", has_text="Pick the others instead").click()
+            card.locator(".rv-selbar button", has_text="Remove picked").click()
             rest = card.locator(".rv-selbar button.rv-rest")
             rest.wait_for()
             assert rest.inner_text() == f"✓ Keep on the other {n - 3} here"
@@ -203,7 +203,7 @@ def test_ui_select_remove_then_keep_the_rest_and_rename(lib, monkeypatch):
             # Rename one photo's "Beach" to Lake Tahoe, keeping it in Places
             beach = pg.locator(".rv-group", has_text="Beach").first
             beach.locator(".rv-pick input").first.click()
-            beach.locator(".rv-selbar button", has_text="Rename for the 1 selected").click()
+            beach.locator(".rv-selbar button", has_text="Rename for the 1 picked").click()
             pg.locator(".modal").wait_for()
             pg.locator(".modal input[type=text]").fill("USA/California/Lake Tahoe")
             pg.locator(".modal button.primary", has_text="Rename").click()

@@ -62,16 +62,16 @@ const openToolStep = (k) => () => { S.view = 'manage'; S.tool = k; renderView();
 // this library). A step whose count is still being worked out is never done, and says what the app is doing.
 const STEPS = [
   { key: 'dupes', tool: true, first: true, title: 'Clear duplicates',
-    why: 'The best first step: every copy you clear is one less photo to name, tag and back up. Start with the exact copies, where nothing is lost.',
+    why: 'Every copy you clear is one less photo to name and tag.',
     tip: 'Extra photos are the ones beyond the one you keep of each. Every extra is in one pile only, so the piles add up. Exact copies: the very same file in more than one place. Nearly identical: the same picture, but the file differs a little, such as a new date or a copy saved by another program. Look-alikes: smaller or edited versions, and shots taken moments apart. You pick what to keep, and nothing goes without asking.',
     left: (m) => m.dupes ?? null },
   { key: 'blurry', tool: true, first: true, title: 'Sort blurry photos',
-    why: 'A quick pass, blurriest first. Keep the ones that matter and set the rest aside.',
+    why: 'Keep the ones that matter and set the rest aside.',
     tip: 'Photos that look out of focus. Keep the ones that matter (or make a sharpened copy), and archive the rest. Marking one "it\'s fine" takes it off the list.',
     left: (m) => m.blurry ?? null },
   // only until faces are turned on in this library; naming them is the step after it
   { key: 'faces', tool: true, optional: true, title: 'Find the faces', done: '✓ Turned on',
-    why: 'It runs by itself, so start it and carry on with something else.',
+    why: 'It runs by itself once you start it.',
     tip: 'Looks at your photos on this computer. Nothing is uploaded. The first time, it may download a small face finder.',
     left: (m) => (m.faces_off ? 1 : 0) },
   { key: 'naming', page: 'people', title: 'Name faces',
@@ -94,10 +94,10 @@ const STEPS = [
     left: () => S.lib.stats.review || 0,
     line: (n) => `${plural(n, 'tag')} the AI wasn't sure about`,
     open: () => openTab('review') },
-  { key: 'dates', tool: true, title: 'Write fixed dates into files',
+  { key: 'dates', tool: true, title: 'Save fixed dates in the files',
     idle: 'Nothing yet. Dates you fix wait here.',
     why: 'So other apps sort these photos right too.',
-    tip: 'Dates you fixed already sort the photos in Hand-Down Drive. Writing them into the files lets other apps see them too. A backup of every file is kept, and it can be undone.',
+    tip: 'Dates you fixed already sort the photos in Hand-Down Drive. Saving them in the files lets other apps show them too. The originals are kept, and you can undo it.',
     left: (m) => m.dates ?? null },
   // only when it has something waiting
   { key: 'deleted', tool: true, optional: true, title: 'Old Deleted folder',
@@ -286,9 +286,9 @@ function nextUpCard(m, prog, redraw) {
         h('span', { class: 'next-icon', 'aria-hidden': 'true' }, counting ? '…' : '✓'),
         h('div', { class: 'next-text' },
           h('h3', {}, counting ? 'One moment' : 'Nothing waiting. Time to enjoy the photos!'),
-          h('p', { class: 'muted' }, counting ? 'Asking the app what there is to tidy: copies, blurry photos, faces to name.'
-            : finalAvailable() ? 'Your library is tidy: a good moment to hand a copy to the family. New photos from a scan or a phone will bring new steps here.'
-              : 'New photos from a scan or a phone will bring new steps here.'))),
+          h('p', { class: 'muted' }, counting ? 'Looking for duplicates, blurry photos and faces.'
+            : finalAvailable() ? 'Your library is tidy: a good moment to hand a copy to the family.'
+              : 'New photos bring new steps here.'))),
       counting ? null : h('div', { class: 'next-actions' },
         finalAvailable() ? h('button', { class: 'primary next-final', onclick: openToolStep('clone') }, `${FINAL_STEP.title} ›`) : null,
         h('button', { class: finalAvailable() ? '' : 'primary', onclick: () => { S.mode = 'gallery'; openTab('photos'); } }, 'Browse photos'),
@@ -342,7 +342,7 @@ function manageHub(v) {
     h('div', { class: 'manage-head' },
       h('h2', { class: 'manage-title' }, 'Manage'),
       h('p', { class: 'muted manage-sub' }, emptyLibrary() ? 'Put some photos on the drive first. The steps to tidy them show up here.'
-        : 'One step at a time. Your place is kept, so you can stop whenever you like.')),
+        : 'One step at a time. Stop whenever you like.')),
     box));
   const draw = (m) => {
     const empty = emptyLibrary() && typeof window.firstPhotos === 'function';  // no photos: nothing is "tidy" or "done" yet

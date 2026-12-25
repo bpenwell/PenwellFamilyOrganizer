@@ -173,7 +173,7 @@ function mergeProgress(box, job) {
       h('div', { class: 'small muted merge-far' }),
       job.undo ? null : h('p', { class: 'merge-nocopy' }, h('b', {}, 'No photos are copied.'), ' Only photos with something new are counted here.'),
       h('div', { class: 'row' }, h('button', { onclick: act(paused ? 'resume' : 'pause') }, paused ? 'Resume' : 'Pause'), h('button', { onclick: act('stop') }, 'Stop')),
-      h('p', { class: 'small muted' }, `${job.undo ? '' : 'Leave the other drive plugged in. '}You can keep using the app.`));
+      h('p', { class: 'small muted' }, `${job.undo ? '' : 'Leave the other drive plugged in.'}`));
     put(box, job.undo ? h('h2', {}, 'Bring in names and tags') : mergeIntro(2), ui);
   }
   // only the numbers change from here on: drawing the page again would play the check marks again every time
@@ -218,7 +218,7 @@ function mergeResult(box, job, info, reload) {
 // ---------------------------------------------------------------- where the two drives disagree
 function mergeDiffersLine(info, reload) {
   if (!info.differs) return null;
-  return h('div', { class: 'merge-differs-line' }, h('span', {}, `In ${plural(info.differs, 'place')} the other drive says something else than you did. Yours stayed.`),
+  return h('div', { class: 'merge-differs-line' }, h('span', {}, `In ${plural(info.differs, 'place')} the other drive has a different answer. Yours stayed.`),
     h('button', { class: 'merge-compare', onclick: () => { MERGE.differs = true; reload(); } }, 'Compare them'));
 }
 

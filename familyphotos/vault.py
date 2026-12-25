@@ -151,7 +151,7 @@ def new_recovery_code() -> str:
 def _read_keys(lib: Library) -> dict:
     info = paths.read_json(_key_file(lib))
     if not info or "pass" not in info:
-        raise VaultError("There's no hidden-photos vault on this drive yet.")
+        raise VaultError("Hidden photos aren't set up on this drive yet.")
     return info
 
 
@@ -161,7 +161,7 @@ def set_up(lib: Library, passcode: str) -> tuple[bytes, str]:
     if why:
         raise VaultError(why)
     if is_set_up(lib):
-        raise VaultError("This drive already has a hidden-photos vault. Unlock it with its passcode.")
+        raise VaultError("This drive already has hidden photos. Unlock them with their passcode.")
     check_passcode(passcode)
     key, code = AESGCM.generate_key(bit_length=256), new_recovery_code()
     os.makedirs(vault_dir(lib), exist_ok=True)
@@ -262,7 +262,7 @@ def open_sealed(key: bytes, path: str, label: str, start: int = 0, end: int | No
             try:
                 aes.decrypt(prefix + struct.pack(">I", 0), f.read(16), _aad(header, label.encode(), 0, True))
             except InvalidTag:
-                raise VaultError("A hidden file is damaged or doesn't belong to this vault.") from None
+                raise VaultError("This hidden photo is damaged and can't be opened.") from None
             return
         lab = label.encode()
         i = start // chunk
@@ -272,7 +272,7 @@ def open_sealed(key: bytes, path: str, label: str, start: int = 0, end: int | No
             try:
                 piece = aes.decrypt(prefix + struct.pack(">I", i), blob, _aad(header, lab, i, i == count - 1))
             except InvalidTag:
-                raise VaultError("A hidden file is damaged or doesn't belong to this vault.") from None
+                raise VaultError("This hidden photo is damaged and can't be opened.") from None
             lo = max(start - i * chunk, 0)
             hi = min(end - i * chunk + 1, len(piece))
             yield piece[lo:hi]
@@ -637,7 +637,7 @@ def meta(lib: Library, key: bytes, entry: str) -> dict:
     if entry in SESSION.metas:
         return SESSION.metas[entry]
     if entry not in _entry_dirs(lib):
-        raise VaultError("That hidden photo isn't in the vault.")
+        raise VaultError("That hidden photo isn't there any more.")
     m = json.loads(read_sealed(key, os.path.join(vault_dir(lib), entry, "meta"), f"{entry}/meta"))
     SESSION.metas[entry] = m
     return m
@@ -806,7 +806,7 @@ def put_back(lib: Library, key: bytes, entry: str) -> dict:
 def delete_entry(lib: Library, entry: str) -> None:
     """Delete a hidden photo for good (the family confirmed it). It was only ever readable with the key."""
     if entry not in _entry_dirs(lib):
-        raise VaultError("That hidden photo isn't in the vault.")
+        raise VaultError("That hidden photo isn't there any more.")
     shutil.rmtree(os.path.join(vault_dir(lib), entry))
     SESSION.metas.pop(entry, None)
 
