@@ -319,6 +319,9 @@ fieldset input { width: 20px; height: 20px; margin: 0; flex: none; accent-color:
 
 .faq { width: min(820px, 100% - 40px); }
 .maker { margin-bottom: 54px; }
+.why { margin: 18px 0 20px; padding: 4px 0 4px 20px; border-left: 4px solid var(--rust); }
+.why p { margin: 0; font-size: 1.2em; line-height: 1.5; }
+.why .by { margin-top: 8px; font-size: 1em; font-weight: 600; }
 .notfor { margin: 26px 0; }
 .cta.last { margin-top: 26px; }
 #platforms { padding-top: 10px; }
