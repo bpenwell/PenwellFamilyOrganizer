@@ -61,7 +61,7 @@ def test_sorting_asks_once_and_undo_never(lib):  # noqa: F811
     before = files_only(fingerprint(lib.drive_root))
     p = preview(lib)
     st, r = post(lib, "/api/reorganize/apply", {"run": p["run"], "confirm": True})
-    assert st == 409 and r["second_copy"] == {"action": "sort", "remembered": True, "files": p["count"], "uncovered": p["count"], "copy": None}
+    assert st == 409 and r["second_copy"] == {"action": "sort", "remembered": True, "files": p["count"], "uncovered": p["count"], "copy": None, "stop": None}
     assert files_only(fingerprint(lib.drive_root)) == before
     st, r = post(lib, "/api/reorganize/apply", {"run": p["run"], "confirm": True, "without_copy": True})
     assert st == 200, r

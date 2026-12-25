@@ -190,6 +190,9 @@ def open_library(volume_id: str, anyway: bool = False) -> dict:
     d = drives.get_drive(volume_id)
     if not d:
         raise ApiError(404, "That drive isn't connected any more. Press Refresh.")
+    if drives.twins(volume_id):
+        raise ApiError(409, "Two drives that are plugged in are exact copies of each other, so the app can't tell which one you mean. "
+                            "Unplug the one you want to keep as it is, then press Open again.")
     if not d["library"]:
         return {"needs_scan": True, "drive": d}
     if d["read_only"] and (d.get("library_info") or {}).get("stored_on") != "computer":
@@ -269,6 +272,10 @@ def _open_library(d: dict) -> dict:
             out["scanning"] = True
     except (ApiError, OSError):
         pass
+    try:  # before anything older is moved by itself: does an earlier "go on without a copy" still hold?
+        copycheck.notice_if_said(STATE.lib)
+    except (OSError, sqlite3.Error) as e:
+        diag.record("Looking for a copy of this drive", e)
     _finish_imports(STATE.lib)
     return out
 

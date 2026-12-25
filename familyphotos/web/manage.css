@@ -108,3 +108,5 @@ main.content.manage { max-width: 1480px; }
 /* the line about a second copy (copycheck.js) */
 .copy-state { margin-top: 18px; padding: 10px 16px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--card); }
 .copy-state-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; padding: 4px 0; }
+.copy-risk { display: block; margin: 10px 0; }
+.copy-word { display: block; margin-top: 6px; width: 10em; }
