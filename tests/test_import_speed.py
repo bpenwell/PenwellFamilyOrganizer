@@ -132,6 +132,8 @@ def test_small_pieces_that_arrive_together_are_all_read_at_once():
     for chunks in ([65536, 1000, 1000], [10_000, 500], [3000, 2000], [100_000]):
         a, b = socket.socketpair()
         with a, b:
+            b.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1 << 18)  # a Mac's holds 8 KB, less than what arrives at once here
+            a.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 18)
             b.sendall(b"".join(b"%x\r\n%s\r\n" % (n, b"x" * n) for n in chunks) + b"0\r\n\r\n")
             left = sum(chunks)
             body = phones._Body(localsend._Chunked(a.makefile("rb")), left, a)

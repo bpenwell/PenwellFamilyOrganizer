@@ -99,6 +99,8 @@ jobs:
           MAC_NOTARY_KEY_ID: ${{ vars.MAC_NOTARY_KEY_ID }}
           MAC_NOTARY_ISSUER: ${{ vars.MAC_NOTARY_ISSUER }}
         run: python tools/build_app.py
+      - name: ffmpeg for the made-up drive's video
+        run: sudo ln -s "$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" /usr/local/bin/ffmpeg
       - name: Smoke test the download (opens, reads a drive, shows its window)
         run: pip install pytest && python -u tests/smoke_app.py dist/HandDownDrive-mac-${{ matrix.chip }}.dmg --pictures pictures
       - name: Smoke test an in-app update, with the window open

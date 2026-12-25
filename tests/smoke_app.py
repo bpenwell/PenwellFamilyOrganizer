@@ -123,6 +123,8 @@ def real_drives(program: str, work: str) -> None:
         subprocess.run(["mkfs.vfat", "-F", "32", "-i", "1a2b3c4d", img], check=True, stdout=subprocess.DEVNULL)
         subprocess.run(["sudo", "mkdir", "-p", root], check=True)
         subprocess.run(["sudo", "mount", "-o", f"loop,uid={os.getuid()}", img, root], check=True)
+        # the system notes a new drive's number a moment later; somebody who plugs one in takes longer than that to open the app
+        wait_for(lambda: os.path.exists("/dev/disk/by-uuid/1A2B-3C4D"), 20, "the system to know the new drive")
     env = dict(os.environ, FAMILYPHOTOS_NO_BROWSER="1", FAMILYPHOTOS_NO_UPDATE_CHECK="1", FAMILYPHOTOS_DATA=os.path.join(work, "data-drives"))
     p = subprocess.Popen([program, "--port", str(PORT)], env=env)
     try:
@@ -197,7 +199,12 @@ def window(program: str, work: str, pictures: str | None) -> None:
         if pictures:
             os.makedirs(pictures, exist_ok=True)
             out = os.path.join(pictures, f"window-{'mac' if MAC else 'linux'}.png")
-            subprocess.run(["screencapture", "-x", out] if MAC else ["import", "-window", "root", out], check=False)
+            if MAC:
+                subprocess.run(["screencapture", "-x", out], check=False)
+            else:
+                from PIL import ImageGrab
+
+                ImageGrab.grab(xdisplay=os.environ["DISPLAY"]).save(out)
         q = subprocess.run([program, "--port", str(PORT)], env=env, timeout=60)
         assert q.returncode == 0 and p.poll() is None
         if MAC:

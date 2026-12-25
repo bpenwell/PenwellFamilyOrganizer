@@ -378,9 +378,18 @@ jobs:
           name: linux-build
           path: dist
       - run: chmod +x dist/HandDownDrive-linux.AppImage
-      - run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q xvfb imagemagick desktop-file-utils dosfstools > /dev/null
+      - name: What the tests use (most of it is on GitHub's computers already; its package server can take minutes)
+        run: |
+          need=""
+          for have in Xvfb:xvfb xvfb-run:xvfb desktop-file-validate:desktop-file-utils mkfs.vfat:dosfstools; do
+            command -v "${have%%:*}" > /dev/null || need="$need ${have##*:}"
+          done
+          if [ -n "$need" ]; then
+            echo "missing:$need"
+            sudo rm -f /var/lib/man-db/auto-update
+            sudo apt-get update -q > /dev/null
+            sudo NEEDRESTART_SUSPEND=1 DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends $need > /dev/null
+          fi
           pip install -q pillow piexif numpy imageio-ffmpeg pytest
           sudo ln -s "$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" /usr/local/bin/ffmpeg
       - name: Smoke test the download (opens, reads a drive, shows its window)
