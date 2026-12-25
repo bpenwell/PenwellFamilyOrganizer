@@ -211,7 +211,9 @@ def open_people(pg):
     open_tool(pg, "people")
 
 
-def test_every_tool_is_in_one_box_and_opens(page):
+def test_every_tool_is_in_one_box_and_opens(page, monkeypatch):
+    # App updates looks for a release: a real one that came out just now would put its bar over the boxes
+    monkeypatch.setenv("FAMILYPHOTOS_UPDATE_URL", "http://127.0.0.1:9/")
     open_manage(page)
     assert "#/manage" in page.url
     page.wait_for_selector(".tool-card[data-tool=dupes] .tool-status.todo")

@@ -63,6 +63,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     at start by `server.open_home_drive`), Manage › App on this drive (`copy_to_drive`, `_PhotoLibrary/app.json`),
     `preload` (a copy on a USB drive imports everything at start); `server.drive_gone`/`reconnect_drive` reopen a
     library whose drive came back under another letter
+  * `desktopicon.py` Manage › App on your desktop, also offered under the list of drives (`desktopOffer` in app.js) until it's there or "No thanks": an icon on this
+    computer's desktop, for a copy of the app in `%LOCALAPPDATA%\Programs` when it runs from a USB drive or Downloads. No setup program, on purpose (docs/run-from-drive.md)
   * `posters.py` background video previews for videos scanned without ffmpeg
   * `clone.py` Manage › Hand down a copy: the library on another drive for family: what the catalog knows (`make_plan`), its
     sidecars and the app; other folders are measured (`Survey`) and go only when ticked, system folders never (this drive only read,
