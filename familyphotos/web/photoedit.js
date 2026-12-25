@@ -2,7 +2,7 @@
 // Editing one photo's tags, place, event and stories. Shared by the full viewer (app.js renderViewer) and
 // the quick look the Review page opens (quickLook with opts.edit): the same chips and dialogs in both.
 
-const TAG_SOURCE = { claude: 'Suggested by AI', file: 'From the file', user: 'Added by family' };
+const TAG_SOURCE = { claude: 'Suggested by AI', file: 'From the file', user: 'Added by family', pet: 'Pet found by the app' };
 function tagSourceText(t) {
   const who = t.source === 'face' ? (t.confidence < 1 ? 'Recognized face' : 'Face named by family') : (TAG_SOURCE[t.source] || t.source);
   return `${who}${t.confidence < 1 ? `, ${Math.round(t.confidence * 100)}% sure` : ''}${t.status === 'review' ? ' (needs a check)' : ''}`;

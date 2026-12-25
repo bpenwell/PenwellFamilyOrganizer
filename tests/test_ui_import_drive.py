@@ -74,3 +74,32 @@ def test_scan_box_opens_folders(page):  # noqa: F811
     until(page, "(await api('/api/scan')).state === 'done'")
     assert page.evaluate("async () => (await api('/api/folders?volume_id=' + S.drive.volume_id)).picked") == {"take": [], "skip": ["Pictures/Maine"]}
     assert not page.errors
+
+
+def test_documents_come_only_when_ticked(page, tmp_path, monkeypatch):  # noqa: F811
+    root = str(tmp_path / "Old drive")
+    _img(os.path.join(root, "Lighthouse trip", "P0.jpg"), (40, 90, 160), exif_date="2014:06:02 10:00:00")
+    for name in ("hotel.pdf", "packing list.docx"):
+        with open(os.path.join(root, "Lighthouse trip", name), "wb") as f:
+            f.write(b"%PDF mine " + name.encode())
+    monkeypatch.setenv("FAMILYPHOTOS_ROOTS", os.environ["FAMILYPHOTOS_ROOTS"] + os.pathsep + root)
+    vid = next(d for d in drives.list_drives() if d["root"] == os.path.abspath(root))["volume_id"]
+    open_tool(page, "phones")
+    page.click(".ph-pick-open")
+    page.check(f".ph-drive input[value='{vid}']")
+    page.check(".tree input[value='Lighthouse trip']")
+    page.click(".ph-pick-go")
+    page.wait_for_selector(".ph-go", timeout=15000)
+    assert not page.is_checked(".ph-docs") and "2 PDF, Word and similar files" in page.inner_text(".ph-docs-row")
+    assert page.inner_text(".ph-go") == "Import 1 photo or video"
+    page.check(".ph-docs")
+    assert page.inner_text(".ph-go") == "Import 1 photo or video and 2 documents"
+    _shot(page, "import-documents.jpg")
+    page.click(".ph-go")
+    page.wait_for_selector(".ph-see-docs:enabled", timeout=60000)
+    assert page.inner_text(".ph-done-title") == "1 photo or video and 2 documents saved to your drive"
+    _shot(page, "import-documents-done.jpg")
+    page.click(".ph-see-docs")
+    page.wait_for_selector(".doc-row")
+    assert page.locator(".doc-row").count() == 2 and page.locator("#tabs button.on").inner_text() == "Documents"
+    assert not page.errors

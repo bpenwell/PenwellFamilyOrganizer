@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, diag, documents, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
-               metadata, paths, people, portable, posters, safety, secondcheck, search, sharpen, snapshots, tagkinds, thumbcache, transcribe, updater, vault, videos)
+               metadata, paths, people, pets, portable, posters, safety, secondcheck, search, sharpen, snapshots, tagkinds, thumbcache, transcribe, updater, vault, videos)
 from .catalog import Library, now
 from .scanner import ScanJob, pick_folders, picked_folders
 
@@ -29,6 +29,7 @@ class AppState:
         self.drive: dict | None = None
         self.scan: ScanJob | None = None
         self.faces: faces.FaceJob | None = None
+        self.pets: pets.PetJob | None = None
         self.warmer = None
         self.posters = None
         self.looks = None
@@ -257,6 +258,7 @@ def _open_library(d: dict) -> dict:
             STATE.transcribe = None
         _resume_transcribe(STATE.lib)
         _resume_faces(STATE.lib)
+        _resume_pets(STATE.lib)
         ai_tags.halt()  # AI tags worked on the drive that was open
         _stop_comparing()
         _counts.clear()
@@ -305,6 +307,7 @@ def close_library() -> None:
         # to a library the page shows as closed and blocked the same jobs on the next drive
         if STATE.faces and STATE.faces.active:
             STATE.faces.ctl.halt()
+        _halt_pets()
         if STATE.scan:
             STATE.scan.cancel()
         for job in (STATE.deleting, STATE.vault_job, STATE.reorganizing, STATE.phone_import, STATE.cloning, STATE.merging,
@@ -1184,7 +1187,10 @@ def _phone_scan(folders: list[str], lib_dir: str | None = None):
             return None
         if STATE.faces and STATE.faces.active:
             STATE.faces.ctl.halt()
-        STATE.scan = ScanJob(Library(lib.drive_root, lib.lib_dir), folders)
+        from . import phones
+
+        docs = any(safety.under(f, [phones.DOC_DEST]) for f in folders)  # they were asked for in the import itself
+        STATE.scan = ScanJob(Library(lib.drive_root, lib.lib_dir), folders, include_documents=docs)
         STATE.scan.skip = labels.left_out(lib)
         STATE.scan.before_events = filing.fix_dates
         STATE.scan.start()  # duplicates and faces are looked for once the photos are sorted (_settle)
@@ -1329,6 +1335,7 @@ def _finish_imports(lib: Library) -> None:
                 if len(there) < len(paths) and not drive_gone(mine):
                     filing.done(mine, sorted(set(paths) - set(there)))
                 new = [p for p in there if not filing.in_library(mine, p)]
+                docs = phones.unlisted_documents(mine)
                 if there and not new:
                     _sort_waiting(mine, there, phones.Settling())
             except Exception as e:  # noqa: BLE001 - tried again the next time it opens
@@ -1336,8 +1343,8 @@ def _finish_imports(lib: Library) -> None:
                 return
             finally:
                 mine.close()
-            if new:
-                _settle(lib.lib_dir, filing.folders_of(new), phones.Settling())
+            if new or docs:
+                _settle(lib.lib_dir, filing.folders_of(new) + docs, phones.Settling())
 
     threading.Thread(target=go, daemon=True).start()
 
@@ -1521,7 +1528,7 @@ def phones_post(path: str, body: dict) -> dict:
                 dest = phones.DRIVE_DEST if drive else phones.clean_dest(lib, body.get("dest"))
                 label = lst.source.name if drive else str(body.get("name") or "").strip() or phones.phone_names(lib).get(lst.source.device_key) or lst.source.name
                 label = phones.device_folder(label)
-                items = [i for i in lst.items if i.status == "new"]
+                items = [i for i in lst.items if i.status == "new"] + (lst.docs if body.get("documents") is True else [])
                 if not items:
                     raise ApiError(409, "Everything on it is in your library already.")
                 if not drive:
@@ -1821,6 +1828,7 @@ class AfterPhotos:
             self.at = "faces"
             if self._wait(self._more_coming) and _faces_wanted(lib):
                 start_faces()
+            _resume_pets(lib)  # it waits for the faces by itself
         except (ApiError, sqlite3.Error):
             pass
         except Exception as e:  # noqa: BLE001 - the pages still work these out when they are opened
@@ -1889,6 +1897,70 @@ def faces_action(path: str, body: dict) -> dict:
     return {**out, "match_later": faces.match_due(lib)}
 
 
+# --------------------------------------------------------------------------- pets
+def _pets_wait() -> bool:
+    """Pets are looked for last: every other check goes first, and nothing is read while files move."""
+    return bool(STATE.moving_files()) or _after("faces", "looks", "sharp", "warmer")()
+
+
+def start_pets(redo_all: bool = False, **extra) -> dict:
+    lib = STATE.require_lib()
+    sup = pets.support()
+    if not sup["ok"]:
+        raise ApiError(400, sup["reason"])
+    with STATE.lock:
+        if STATE.pets and STATE.pets.thread.is_alive() and not STATE.pets.stop.is_set():
+            return {"started": False, "running": True}
+        STATE.pets = pets.PetJob(Library(lib.drive_root, lib.lib_dir), busy=_pets_wait, redo_all=redo_all, **extra).start()
+    return {"started": True}
+
+
+def _halt_pets() -> None:
+    if STATE.pets:
+        STATE.pets.ctl.halt()
+
+
+def _resume_pets(lib: Library) -> None:
+    """Once somebody asked for pets on this drive, new photos are looked at by themselves, and a look that was cut off goes on."""
+    try:
+        if STATE.lib and STATE.lib.lib_dir == lib.lib_dir:
+            if lib.meta_get(pets.STATE_KEY, "") == "paused" and pets.support().get("models_ready"):
+                start_pets(start_paused=True)
+            elif pets.wanted(lib):
+                start_pets()
+    except (ApiError, sqlite3.Error):
+        pass
+
+
+def pets_page(offset: int = 0) -> dict:
+    lib = STATE.require_lib()
+    if offset:
+        return pets.groups(lib, offset)
+    job = STATE.pets.status() if STATE.pets and STATE.pets.lib.lib_dir == lib.lib_dir else None
+    return {"support": pets.support(), "job": job, "summary": pets.summary(lib), "pets": pets.pets(lib), **pets.groups(lib)}
+
+
+def pets_action(path: str, body: dict) -> dict:
+    lib = STATE.require_organize()
+    ids, name = body.get("pet_ids") or [], str(body.get("name") or "").strip()
+    try:
+        if path == "/api/pets/name":
+            return pets.name_pets(lib, ids, name)
+        if path == "/api/pets/not":
+            return pets.not_pet(lib, ids, name or None)
+        if path == "/api/pets/confirm":
+            return pets.confirm(lib, ids)
+        if path == "/api/pets/ignore":
+            return pets.ignore(lib, ids)
+        if path == "/api/pets/rename":
+            return pets.rename(lib, name, str(body.get("rename_to") or ""))
+        if path == "/api/pets/delete":
+            return pets.delete(lib, name)
+    except ValueError as e:
+        raise ApiError(400, str(e))
+    raise ApiError(404, "Unknown API.")
+
+
 def _age_on(birth: str, when: str) -> int:
     b = [int(x) for x in re.findall(r"\d+", birth)[:3]] + [1, 1]
     w = [int(x) for x in re.findall(r"\d+", when)[:3]]
@@ -1932,6 +2004,9 @@ def edit_tags(body: dict) -> dict:
         t = c.execute("SELECT grp, name FROM tags WHERE id=?", (int(tid),)).fetchone()
         if t and t["grp"] == "People":
             people_removed.append(t["name"])
+        if t and t["grp"] == "Pets":
+            c.commit()
+            pets.tag_removed(lib, ids, t["name"])
     if people_removed:
         c.commit()
         # a face named that person in these photos isn't them either: unname it, so the face (and every
@@ -2177,6 +2252,8 @@ class Handler(BaseHTTPRequestHandler):
                 if len(parts) == 4 and parts[3] == "live":  # an iPhone Live Photo's clip (livephotos.py)
                     return self._live_clip(int(parts[2]))
                 return self._media(int(parts[2]))
+            if path.startswith("/pet/"):
+                return self._small(pets.read_crop(STATE.require_lib(), int(path.split("/")[2])))
             if path.startswith("/face/"):
                 return self._face(int(path.split("/")[2]))
             if path.startswith("/merge-face/"):  # a face on the other drive (Bring in names and tags)
@@ -2534,6 +2611,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"faces": faces.alike_faces(STATE.require_lib(), int((params.get("id") or ["0"])[0]))})
         if path == "/api/faces/alike":
             return self._json({"ids": faces.alike(STATE.require_lib(), int((params.get("id") or ["0"])[0]))})
+        if path == "/api/pets":
+            return self._json(pets_page(int((params.get("offset") or ["0"])[0])))
+        if path == "/api/pets/pictures":
+            grp = (params.get("group") or [""])[0]
+            return self._json(pets.pictures(STATE.require_lib(), int(grp) if grp else None, (params.get("name") or [""])[0],
+                                            int((params.get("offset") or ["0"])[0])))
         if path == "/api/people/details":
             return self._json(people.details(STATE.require_lib(), (params.get("name") or [""])[0]))
         if path == "/api/people/graph":
@@ -3008,6 +3091,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if path.startswith("/api/faces/"):
             return self._json(faces_action(path, body))
+        if path == "/api/pets/scan":
+            return self._json(start_pets(redo_all=bool(body.get("redo_all"))))
+        if path == "/api/pets/cancel":
+            if STATE.pets:
+                STATE.pets.ctl.cancel()
+            return self._json({"ok": True})
+        if path.startswith("/api/pets/"):
+            return self._json(pets_action(path, body))
         if path == "/api/events":
             return self._json(update_event(body))
         if path == "/api/events/move":  # the family moves photos to another event, or a new one
@@ -3099,9 +3190,12 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=604800, immutable", "ETag": etag})
 
     def _face(self, fid: int):
-        data = faces.read_crop(STATE.require_lib(), fid)
+        self._small(faces.read_crop(STATE.require_lib(), fid))
+
+    def _small(self, data: bytes | None):
+        """The small picture of a face or a pet."""
         if data is None:
-            raise ApiError(404, "No face.")
+            raise ApiError(404, "No picture.")
         etag = '"' + hashlib.sha1(data).hexdigest()[:20] + '"'
         if self._not_modified(etag):
             return
@@ -3412,10 +3506,10 @@ def _busy_writing() -> bool:
     # background helpers that fill in previews, look hashes and sharpness scores row by row ("starting" ones only read,
     # or wait for the one before them)
     return any(getattr(job, "state", None) == "working" for job in (
-        STATE.posters, STATE.looks, STATE.sharp, STATE.bestshot, STATE.transcribe, ai_tags.RUNNER))
+        STATE.posters, STATE.looks, STATE.sharp, STATE.bestshot, STATE.transcribe, ai_tags.RUNNER)) or bool(STATE.pets and STATE.pets.active and STATE.pets.ctl.status()["state"] == "working")
 
 
-SUGGEST_KINDS = {"People": "Person", "Places": "Place", "Events": "Event",
+SUGGEST_KINDS = {"People": "Person", "Pets": "Pet", "Places": "Place", "Events": "Event",
                  "Activities": "Activity", "Things": "Thing", "Setting": "Setting"}
 
 
@@ -3658,6 +3752,7 @@ def restart_into(new_exe: str) -> None:
         # catalog: "database is locked"
         if STATE.faces and STATE.faces.active:
             STATE.faces.ctl.halt()
+        _halt_pets()
         if STATE.scan:
             STATE.scan.cancel()
         if STATE.deleting:
@@ -3681,7 +3776,7 @@ def restart_into(new_exe: str) -> None:
             STATE.wifi.stop("closed", wait=False)
         AUTO_IMPORT_STOP.set()
         _stop_comparing()
-    for t in [STATE.faces and STATE.faces._thread, STATE.scan and getattr(STATE.scan, "_thread", None),
+    for t in [STATE.faces and STATE.faces._thread, STATE.pets and STATE.pets.thread, STATE.scan and getattr(STATE.scan, "_thread", None),
               STATE.deleting and STATE.deleting.thread, STATE.reorganizing and STATE.reorganizing.thread,
               STATE.phone_import and STATE.phone_import.thread, STATE.vault_job and STATE.vault_job.thread,
               STATE.sharpening and STATE.sharpening.thread, ai_tags.RUNNER and ai_tags.RUNNER.thread,

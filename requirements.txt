@@ -1,7 +1,7 @@
 Pillow>=10.0
 pi-heif>=1.4  # never pillow-heif: its files include the GPL encoder x265 (docs/open-source.md)
 numpy>=1.26
-opencv-python-headless>=4.8
+opencv-python-headless>=5.1  # older ones can't read the model that tells pets apart (pets.py)
 imageio-ffmpeg>=0.5
 piexif>=1.1
 cryptography>=42

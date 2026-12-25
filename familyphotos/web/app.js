@@ -397,7 +397,7 @@ const SOURCE_LABEL = {
   claude: 'estimated by AI', user: 'set by family', folder: 'folder name (approximate)', suspect: 'camera, but it looks wrong (its clock was off, or it\'s the day a paper photo was scanned)',
   phone: 'the phone', file: 'file date (approximate, often the download date)',
 };
-const GROUPS = ['People', 'Places', 'Events', 'Activities', 'Things', 'Setting', 'Keywords'];
+const GROUPS = ['People', 'Pets', 'Places', 'Events', 'Activities', 'Things', 'Setting', 'Keywords'];
 // the two kinds that are easy to mix up, wherever a kind of tag is shown or picked
 const GROUP_HINTS = { Events: 'What was going on: a birthday, Christmas, a trip', Activities: 'What people are doing: swimming, opening presents' };
 const UNCERTAIN = new Set(['folder', 'suspect', 'file']);
@@ -822,6 +822,7 @@ const JOB_TIPS = {
   sharpness: 'Finds photos that came out blurry. You\'ll find them in Manage › Blurry photos. Nothing is deleted unless you say so.',
   bestshot: 'When several photos look alike, it works out which one came out best, to help you pick. Nothing is deleted unless you say so.',
   faces: 'Finds the faces in your photos, so you can put names to them. It all happens on this computer.',
+  pets: 'Finds the dogs and cats in your photos, so you can put names to them. It all happens on this computer.',
   transcribe: 'Writes down what people say in your videos, so you can search for it. It all happens on this computer.',
 };
 function jobRow(j, after) {
@@ -2653,7 +2654,7 @@ function eventCard(e, reload) {
 }
 
 // ---------------------------------------------------------------- review
-const GROUP_WORDS = { People: 'Person', Places: 'Place', Events: 'Event', Activities: 'Activity', Things: 'Thing', Setting: 'Setting', Keywords: 'Keyword' };
+const GROUP_WORDS = { People: 'Person', Pets: 'Pet', Places: 'Place', Events: 'Event', Activities: 'Activity', Things: 'Thing', Setting: 'Setting', Keywords: 'Keyword' };
 let reviewFilter = '';
 
 function setReviewCount(n) {

@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS tags (
 CREATE TABLE IF NOT EXISTS photo_tags (
     photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
     tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
-    source TEXT NOT NULL,               -- file | claude | user | face
+    source TEXT NOT NULL,               -- file | claude | user | face | pet
     confidence REAL NOT NULL DEFAULT 1.0,
     status TEXT NOT NULL DEFAULT 'ok',  -- ok | review | rejected
     note TEXT,
@@ -338,6 +338,10 @@ class Library:
                     from .faces import ensure_schema  # catalogs made before "don't know yet" and "in the background"
 
                     ensure_schema(c)
+                if not {"pets", "pet_scans"} <= have:
+                    from .pets import ensure_schema as _pets_schema
+
+                    _pets_schema(c)
                 from .people import ensure_schema as _people_schema  # details and relationships (v2.3)
 
                 _people_schema(c)

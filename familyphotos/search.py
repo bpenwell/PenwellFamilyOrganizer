@@ -42,7 +42,7 @@ YEAR_RANGE_RX = re.compile(r"\b(18[5-9]\d|19\d\d|20[0-4]\d)\s*(?:-|to|through|un
 QUOTES = '"\u201c\u201d\u201e\u201f'
 QUOTED_RX = re.compile(f"[{QUOTES}]([^{QUOTES}]*)[{QUOTES}]")
 GROUP_LABEL = {
-    "People": "person", "Places": "place", "Events": "event",
+    "People": "person", "Pets": "pet", "Places": "place", "Events": "event",
     "Activities": "activity", "Things": "thing", "Setting": "setting", "Keywords": "keyword",
 }
 
