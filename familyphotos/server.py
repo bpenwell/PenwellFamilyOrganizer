@@ -1321,7 +1321,7 @@ def _finish_imports(lib: Library) -> None:
 
     def go():
         with _SETTLE:
-            mine = Library(lib.drive_root, lib.lib_dir)
+            mine, settling = Library(lib.drive_root, lib.lib_dir), phones.Settling()
             try:
                 if not _open_now(lib.lib_dir):
                     return
@@ -1333,14 +1333,17 @@ def _finish_imports(lib: Library) -> None:
                     filing.done(mine, sorted(set(paths) - set(there)))
                 new = [p for p in there if not filing.in_library(mine, p)]
                 if there and not new:
-                    _sort_waiting(mine, there, phones.Settling())
+                    _sort_waiting(mine, there, settling)
             except Exception as e:  # noqa: BLE001 - tried again the next time it opens
                 diag.record("Finishing an import", e)
                 return
             finally:
                 mine.close()
             if new:
-                _settle(lib.lib_dir, filing.folders_of(new), phones.Settling())
+                _settle(lib.lib_dir, filing.folders_of(new), settling)
+            rx = STATE.wifi
+            if settling.moved and rx is not None and rx.lib.lib_dir == lib.lib_dir:  # a phone began meanwhile: its photos went along
+                rx.library_done(0, settling.moved)
 
     threading.Thread(target=go, daemon=True).start()
 
