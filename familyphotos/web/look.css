@@ -203,9 +203,9 @@ button.tool-card.waiting:hover { box-shadow: 5px 5px 0 var(--accent); }
 
 /* ---------------------------------------------------------------- the viewer: a darkroom */
 .viewer { background: radial-gradient(ellipse at center, #2a1d14 0%, #120b07 70%, #0a0604 100%); }
+/* no shadow around the photo and no blur behind the round buttons: hardly seen on the dark, and most of the graphics card's work when a photo opens */
 /* the photo fills the stage; small old scans may grow up to twice their size so they don't sit tiny in the middle */
-.viewer .stage img.sized { width: min(100% - 32px, var(--w) * 2); height: min(100vh - 32px, var(--h) * 2); max-width: none; max-height: none; object-fit: contain;
-  filter: drop-shadow(0 18px 36px rgba(0,0,0,.7)); }
+.viewer .stage img.sized { width: min(100% - 32px, var(--w) * 2); height: min(100vh - 32px, var(--h) * 2); max-width: none; max-height: none; object-fit: contain; }
 .viewer .stage img.sized.turned { width: min(100vh - 32px, var(--w) * 2); height: min(100vw - 412px, var(--h) * 2); }
 .viewer.info-off .stage img.sized.turned { height: min(100vw - 32px, var(--h) * 2); }
 @media (max-width: 800px) { .viewer .stage img.sized.turned { height: min(100vw - 32px, var(--h) * 2); } }
@@ -216,7 +216,7 @@ button.tool-card.waiting:hover { box-shadow: 5px 5px 0 var(--accent); }
   border: 1px solid rgba(246,233,210,.2); color: #f6e9d2; }
 .viewer.info-off .close.m-only:hover { background: var(--accent); border-color: var(--accent); }
 .viewer .nav { width: 46px; height: 46px; border-radius: 50%; font-size: 26px; line-height: 1; background: rgba(28,18,10,.55); border: 1px solid rgba(246,233,210,.35);
-  backdrop-filter: blur(6px); color: #f6e9d2; opacity: .85; }  /* dark, so the arrows show on a white page or a bright photo too */
+  color: #f6e9d2; opacity: .85; }  /* dark, so the arrows show on a white page or a bright photo too */
 .viewer .nav:hover { opacity: 1; background: var(--accent); border-color: var(--accent); color: #fff7ea; }
 .viewer .info { background: linear-gradient(180deg, #24180f, #1a110b); border-left: 3px solid var(--accent); color: #f2e5cd; }
 .viewer .info h2 { font-family: var(--serif); font-size: 21px; }
@@ -233,8 +233,7 @@ button.tool-card.waiting:hover { box-shadow: 5px 5px 0 var(--accent); }
 /* ---------------------------------------------------------------- dialogs and messages */
 /* the page behind a dialog is darkened, never blurred: a blur is worked out again for the whole window each time anything on it moves */
 .modal { background: var(--card); border: 1px solid var(--line-strong); border-top: 5px solid var(--accent); border-radius: 4px;
-  box-shadow: 0 30px 60px -20px rgba(20,10,4,.6); animation: modal-in .16s ease-out; }
-@keyframes modal-in { from { transform: translateY(6px) scale(.985); opacity: .4; } to { transform: none; opacity: 1; } }
+  box-shadow: 0 30px 60px -20px rgba(20,10,4,.6); }  /* it's just there: growing into place cost more than drawing it */
 #toast { background: var(--wood); color: var(--wood-ink); border-left: 4px solid var(--accent); border-radius: 4px; font-weight: 500; box-shadow: 0 12px 30px -8px rgba(20,10,4,.6); }
 #update-bar, .sharpen-status { background: var(--card); border-color: var(--line-strong); border-top: 4px solid var(--accent); border-radius: 4px; }
 #workbar { background: var(--wood); color: var(--wood-ink); border-top: none; }
