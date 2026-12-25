@@ -62,6 +62,25 @@ def record_copy(lib: Library, target: dict, held: set[str], missing: int = 0) ->
     return record(lib, target, rows, missing, "handed down")
 
 
+def add_to_copy(lib: Library, target: dict, held: set[str]) -> int:
+    """A finished copy got new files, and those were read back. What was found on it before still counts."""
+    from . import lineage
+
+    c = lib.conn()
+    ensure_schema(c)
+    lineage.ensure_schema(c)
+    args = ((lib.info or {}).get("id"), _drive(lib), str(target.get("volume_id") or ""))
+    was = c.execute("SELECT id FROM copy_checks WHERE library_id IS ? AND drive=? AND other_drive=? ORDER BY id DESC LIMIT 1", args).fetchone()
+    if not was:
+        return record_copy(lib, target, held) if held else 0
+    rows = [(r["id"], was[0], r["size"], r["quick_hash"]) for r in c.execute("SELECT id, path, size, quick_hash FROM photos WHERE status!='missing'")
+            if r["path"] in held]
+    c.executemany("INSERT OR REPLACE INTO copy_covers (photo_id, check_id, size, quick_hash) VALUES (?,?,?,?)", rows)
+    c.execute("UPDATE copy_checks SET files=(SELECT COUNT(*) FROM copy_covers WHERE check_id=?) WHERE id=?", (was[0], was[0]))
+    c.commit()
+    return len(rows)
+
+
 def record(lib: Library, target: dict, rows: list[tuple], missing: int, how: str) -> int:
     """`rows`: (photo id, size, quick_hash) of the photos that were found whole on the drive `target`."""
     from . import lineage
