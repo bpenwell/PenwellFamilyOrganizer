@@ -1,5 +1,6 @@
 """changes/*.md become the next version at release time, so pull requests never touch the version number."""
 import importlib.util
+import warnings
 from pathlib import Path
 
 import pytest
@@ -34,7 +35,8 @@ def sections(repo):
 
 def test_waiting_notes_in_this_repo_are_ready_to_release():
     for p in nr.waiting(ROOT):
-        nr.read_note(p)
+        for tip in nr.too_much(nr.read_note(p)[1]):   # advice only: wording never fails a pull request
+            warnings.warn(f"changes/{p.name}: {tip} (changes/README.md)", stacklevel=1)
 
 
 def test_no_notes_changes_nothing(repo):
@@ -70,8 +72,8 @@ def test_notes_join_a_version_that_never_got_published(repo, level, version):
 
 @pytest.mark.parametrize("text", [
     "One. Two.\n\n- x\n",                        # no level
-    "patch\n\nOnly one sentence\n\n- x\n",
-    "patch\n\nOne. Two.\n",                      # no details
+    "patch\n",                                   # nothing to read
+    "patch\n\n- x\n",                            # no opening sentence
     "patch\n\n## 2.14.0 — 2026-12-22\n\nOne. Two.\n\n- x\n",
 ])
 def test_a_note_that_would_break_the_release_is_refused(repo, text):
@@ -79,3 +81,37 @@ def test_a_note_that_would_break_the_release_is_refused(repo, text):
     p.write_text(text, encoding="utf-8")
     with pytest.raises(ValueError, match="bad.md"):
         nr.read_note(p)
+
+
+@pytest.mark.parametrize("text", [
+    "Fixed: the Activity window could stay empty while the app was busy.",
+    "You can now name your pets.\n\n- Open People, then Pets.\n- Your photos are never\n  uploaded.",
+])
+def test_a_short_note_is_fine(text):
+    assert nr.too_much(text) == []
+
+
+@pytest.mark.parametrize("text, says", [
+    ("One. Two. Three.", "one short sentence"),
+    ("word " * 26 + "end.", "one short sentence"),
+    ("You can do it.\n\n- a\n- b\n- c\n- d", "not 4"),
+    ("You can do it.\n\n- " + "word " * 26, "shorten this point"),
+    ("You can do it.\n\nMore to read.", "only one list"),
+    ("You can do it.\n\n- a\n\nAnother thing.\n\n- b", "only one list"),
+    ("The catalog is faster.", "'catalog'"),
+])
+def test_a_long_or_technical_note_gets_a_tip(text, says):
+    assert says in " ".join(nr.too_much(text))
+
+
+def test_a_long_note_never_stops_a_release(repo):
+    """The style is advice, so a longer note still goes out."""
+    (repo / "changes" / "old.md").write_text("patch\n\nOne. Two. Three. Four.\n\n- a\n- b\n- c\n- d\n", encoding="utf-8")
+    assert nr.release(repo, "2.13.3", "2026-12-22") == "2.13.4"
+
+
+def test_a_note_can_be_one_sentence(repo):
+    (repo / "changes" / "a.md").write_text("patch\n\nFixed: the window could stay empty.\n", encoding="utf-8")
+    assert nr.release(repo, "2.13.3", "2026-12-22") == "2.13.4"
+    new = sections(repo)[0]
+    assert new["summary"] == "Fixed: the window could stay empty." and new["details"] == ""
