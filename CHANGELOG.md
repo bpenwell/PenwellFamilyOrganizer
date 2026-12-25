@@ -2,6 +2,13 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.35.1 — 2026-12-25
+
+A folder called "1970-1980" or "2008 - Maybe - Lake" now keeps those words on its photos. Before, sorting left the years or the doubt out of the tag, and the photo's page showed January 1 as its date. Now the page shows "1970-1980" or "Maybe 2008", and says which folder that came from. You can still set the right date with Wrong date?
+
+- Folders named "1994 to 1996" and "Maybe 1970s" work the same way.
+- On a big library, "Check again" on the Manage page waits for the answer. Before, it went on saying that the copies couldn't be checked.
+
 ## 2.35.0 — 2026-12-25
 
 Activity is easier to read. The processor and memory each have a graph from 0 to 100%, so you can see at a glance how much of your computer Hand-Down Drive uses. The processor number only counts Hand-Down Drive and the programs it runs, not the browser that shows its pages.
