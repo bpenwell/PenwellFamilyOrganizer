@@ -22,7 +22,7 @@ def test_nothing_is_pushed_off_a_narrow_window(page):  # noqa: F811
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (w, route)
     page.set_viewport_size({"width": 700, "height": 760})
     goto(page, "#/photos?mode=gallery")
-    b = page.locator("header.top button[aria-label='Help and keyboard shortcuts']").bounding_box()
+    b = page.locator("header.top .theme-switch").bounding_box()
     assert b["x"] + b["width"] <= 700
 
 

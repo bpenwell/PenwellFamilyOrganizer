@@ -92,17 +92,24 @@ def test_tiles_keep_the_photo_shape_and_fill_the_width(page):
     assert pg.errors == []
 
 
-def test_viewer_details_hide_for_a_full_screen_photo(page):
+def test_i_key_hides_the_details_until_the_photo_is_closed(page):
     pg = page
     pg.click("#grid .cell img")
-    pg.wait_for_selector(".viewer .vinfo-toggle")
-    assert pg.is_visible(".viewer .info")
+    pg.wait_for_selector(".viewer .info h2")
+    assert pg.locator(".viewer .vmain button", has_text="ⓘ").count() == 0
     pg.keyboard.press("i")
     assert not pg.is_visible(".viewer .info")
     stage = pg.eval_on_selector(".viewer .stage", "s => s.getBoundingClientRect().width")
     assert stage > 1150, stage
-    assert pg.evaluate("localStorage.getItem('fp.vinfo')") == "false"
-    pg.click(".viewer .vinfo-toggle")
+    was = pg.text_content(".viewer .vcount")
+    pg.keyboard.press("ArrowRight")
+    pg.wait_for_function("was => document.querySelector('.viewer .vcount').textContent !== was", arg=was)
+    assert not pg.is_visible(".viewer .info")  # the next photo keeps the whole screen too
+    pg.keyboard.press("Escape")
+    pg.wait_for_selector(".viewer", state="detached")
+    pg.evaluate("localStorage.setItem('fp.vinfo', 'false')")  # hidden with the button older versions had
+    pg.click("#grid .cell img")
+    pg.wait_for_selector(".viewer .info h2")
     assert pg.is_visible(".viewer .info")
     assert pg.errors == []
 

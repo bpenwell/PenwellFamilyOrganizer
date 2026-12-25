@@ -55,7 +55,7 @@ section.first-photos h3.first-other { margin: 30px 0 0; font-family: var(--serif
 .clear-steps { margin: 0 0 14px; padding-left: 24px; }
 .clear-steps li { margin: 0 0 10px; padding-left: 4px; }
 .clear-steps li button { display: block; margin-top: 8px; }
-.modal h3.help-ask { margin: 20px 0 4px; font-size: 18px; }
+h3.help-ask { margin: 20px 0 4px; font-size: 18px; }
 .keys-help-row { margin: 0 0 14px; }
 @media (max-width: 560px) {
   .first-step { flex-wrap: wrap; gap: 10px 14px; }

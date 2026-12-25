@@ -55,7 +55,6 @@ header.top .logo-btn img.logo { margin-right: 0; }
 /* app shell */
 header.top { position: sticky; top: 0; z-index: 20; background: var(--panel); border-bottom: 1px solid var(--line); padding: 8px 16px; display: flex; gap: 12px; align-items: center; }
 header.top .title { font-weight: 650; white-space: nowrap; border: none; background: none; padding: 4px 6px; font-size: 15px; }
-header.top button.icon { width: 34px; height: 34px; padding: 0; border-radius: 50%; font-size: 15px; line-height: 1; flex: none; }
 header.top.home .search { visibility: hidden; }
 header.top .search { flex: 6; max-width: 640px; }
 header.top .search input { width: 100%; padding: 8px 12px; font-size: 15px; }

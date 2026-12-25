@@ -1,4 +1,4 @@
-/* help.js: Help (from the "?" dialog, the drive list and Manage › Report a problem): short how-tos and how to reach us.
+/* help.js: Help (Manage › Settings and help, the list of shortcuts and the drive list): short how-tos and how to reach us.
    The address comes from the app (diag.SUPPORT_EMAIL, in /api/status). Uses app.js helpers (h, modal, S, UPD...). */
 (function () {
   // what to check before clearing a phone: the same words in Help and after an import (phones.js)
@@ -51,13 +51,20 @@
   window.supportLine = () => (S.support ? h('p', { class: 'small muted support-line' }, 'No email program on this computer? Write to ',
     h('b', { class: 'support-address' }, S.support), ' from your phone or any other computer.') : null);
 
+  const helpBody = () => [
+    h('div', { class: 'help-list' }, HOWTOS.map(([q, a]) => h('details', { class: 'help-item' }, h('summary', {}, q), typeof a === 'function' ? h('div', { class: 'help-text' }, a()) : h('p', {}, a)))),
+    h('h3', { class: 'help-ask' }, 'Still stuck?'),
+    h('p', {}, 'Tell us what you were doing and what you saw. If something went wrong, copy the details first, then paste them into the email.'),
+    h('div', { class: 'row' }, copyDetailsButton(null, 'Copy the details'), window.emailUs()),
+    window.supportLine(),
+  ];
   window.helpDialog = () => {
-    modal('Help', h('div', {},
-      h('div', { class: 'help-list' }, HOWTOS.map(([q, a]) => h('details', { class: 'help-item' }, h('summary', {}, q), typeof a === 'function' ? h('div', { class: 'help-text' }, a()) : h('p', {}, a)))),
-      h('h3', { class: 'help-ask' }, 'Still stuck?'),
-      h('p', {}, 'Tell us what you were doing and what you saw. If something went wrong, copy the details first, then paste them into the email.'),
-      h('div', { class: 'row' }, copyDetailsButton(null, 'Copy the details'), window.emailUs()),
-      window.supportLine()),
+    modal('Help', h('div', {}, helpBody()),
     (close) => [h('button', { onclick: close }, 'Close')], 'help-dialog');
   };
+  // the same on its own page: Manage › Settings and help › Help
+  window.helpPanel = (box) => put(box, helpBody(),
+    h('h3', { class: 'help-ask' }, 'Keyboard shortcuts'),
+    h('p', {}, 'If you like using the keyboard, there is a key for most things. Press ? to see the list, unless you are typing in a box.'),
+    h('div', { class: 'row' }, h('button', { onclick: () => window.shortcutsHelp() }, 'Show the shortcuts')));
 }());
