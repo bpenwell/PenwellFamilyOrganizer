@@ -141,7 +141,8 @@ def companions(lib: Library, rel: str, c=None, shared: bool = False, cached: boo
     names = _listdir_cached(abs_dir) if cached else _listdir(abs_dir)
     low, o_low = stem.lower(), (_orig_stem(stem) or "").lower()
     out, siblings = [], []
-    for n in names:
+    starts = (low, o_low) if o_low else low  # a quick look first: thousands of photos may go from a folder of thousands
+    for n in [n for n in names if n.lower().startswith(starts)]:
         s, e = os.path.splitext(n)
         el, sl = e.lower(), s.lower()
         if n == name:

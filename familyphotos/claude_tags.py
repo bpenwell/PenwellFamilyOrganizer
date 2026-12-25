@@ -14,11 +14,11 @@ import os
 import re
 import sqlite3
 
-from . import paths
+from . import paths, tagkinds
 from .catalog import Library, now
 
 AUTO_APPLY = 0.8  # at or above: applied; below: sent to Review
-GROUPS = {"People", "Pets", "Places", "Events", "Occasions", "Activities", "Things", "Setting", "Keywords"}
+GROUPS = set(tagkinds.KINDS)
 
 
 # ------------------------------------------------------------------ import
@@ -54,7 +54,7 @@ def _status_for(conf: float) -> str:
 
 
 def _clean_group(g: str) -> str | None:
-    g = (g or "").strip().title()
+    g = tagkinds.kind((g or "").strip().title())  # older tag files say Occasions
     return g if g in GROUPS else None
 
 
@@ -90,6 +90,17 @@ def import_batch(lib: Library, data: dict) -> dict:
             ids_by_path[path] = row[0] if row else None
         return ids_by_path[path]
 
+    def event_tag(pid: int, name: str, conf: float, note=None) -> str:
+        """An Events tag from the AI. The same one may come twice, as the event's name and as an occasion: being unsure the
+        second time doesn't send one that is already on the photo back to be checked."""
+        st = _status_for(conf)
+        if st == "review":
+            tid = lib.tag_id("Events", name, create=False)
+            if tid and c.execute("SELECT 1 FROM photo_tags WHERE photo_id=? AND tag_id=? AND status='ok'", (pid, tid)).fetchone():
+                return "ok"
+        lib.set_tag(pid, "Events", name, "claude", conf, st, note)
+        return st
+
     for ev in data.get("events", []) or []:
         eid = ev.get("event_id")
         row = c.execute("SELECT id, status FROM events WHERE id=?", (eid,)).fetchone() if eid else None
@@ -121,7 +132,7 @@ def import_batch(lib: Library, data: dict) -> dict:
             for occ in ev.get("occasions", []) or []:
                 oc_name, oc_conf = (occ, 0.85) if isinstance(occ, str) else (occ.get("name"), float(occ.get("confidence", 0.8)))
                 if oc_name:
-                    lib.set_tag(pid, "Occasions", oc_name, "claude", oc_conf, _status_for(oc_conf))
+                    event_tag(pid, oc_name, oc_conf)  # "Christmas", next to the event's own name
         if ev.get("date_estimate"):
             r["dates"] += _apply_date_estimate(lib, members, ev["date_estimate"])
         r["events"] += 1
@@ -142,8 +153,11 @@ def import_batch(lib: Library, data: dict) -> dict:
                 r["notes"] = r.get("notes", 0) + 1  # a remark, not a tag
                 continue
             conf = float(t.get("confidence", 0.7))
-            st = _status_for(conf)
-            lib.set_tag(pid, grp, nm, "claude", conf, st, t.get("note"))
+            if grp == "Events":
+                st = event_tag(pid, nm, conf, t.get("note"))
+            else:
+                st = _status_for(conf)
+                lib.set_tag(pid, grp, nm, "claude", conf, st, t.get("note"))
             r["applied" if st == "ok" else "review"] += 1
         if ph.get("date_estimate"):
             r["dates"] += _apply_date_estimate(lib, [pid], ph["date_estimate"])
@@ -383,7 +397,7 @@ def review_groups(lib: Library, grp: str | None = None, per_group: int = 60, tag
     where, args = f"pt.status='review' AND {LIVE_PHOTO}", []
     if grp:
         where += " AND t.grp=?"
-        args.append(grp)
+        args.append(tagkinds.kind(grp))
     if tag_id is not None:
         where += " AND t.id=?"
         args.append(int(tag_id))
@@ -625,8 +639,9 @@ def cleanup_legacy(lib: Library, apply: bool = False) -> dict:
     c = lib.conn()
     rep = {"note_keywords": 0, "settings_split": 0, "event_names": 0, "events": 0, "examples": [], "applied": apply}
     rows = c.execute(
-        "SELECT pt.photo_id, pt.tag_id, pt.confidence, pt.status, pt.note, t.grp, t.name FROM photo_tags pt"
-        " JOIN tags t ON t.id=pt.tag_id WHERE pt.source='claude'"
+        "SELECT pt.photo_id, pt.tag_id, pt.confidence, pt.status, pt.note, t.grp, t.name, e.name AS event_name"
+        " FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id JOIN photos p ON p.id=pt.photo_id LEFT JOIN events e ON e.id=p.event_id"
+        " WHERE pt.source='claude'"
     ).fetchall()
     seen_names: dict[str, set] = {"note": set(), "setting": set(), "event": set()}
     for r in rows:
@@ -643,7 +658,8 @@ def cleanup_legacy(lib: Library, apply: bool = False) -> dict:
                 for part in re.split(r"\s*[;,]\s*", r["name"]):
                     if part:
                         lib.set_tag(r["photo_id"], "Setting", part, "claude", min(r["confidence"], 0.7), "review")
-        elif r["grp"] == "Events" and r["confidence"] < AUTO_APPLY and r["status"] != "ok":
+        elif r["grp"] == "Events" and r["confidence"] < AUTO_APPLY and r["status"] != "ok" \
+                and r["name"].lower() == (r["event_name"] or "").strip().lower():  # an unsure "Birthday" stays to be checked
             rep["event_names"] += 1
             seen_names["event"].add(r["name"])
             if apply:

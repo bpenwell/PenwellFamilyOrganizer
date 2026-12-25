@@ -153,4 +153,38 @@ def test_finish_without_a_file_that_cant_be_read(page, env, tmp_path, monkeypatc
     page.click(".clone-without")
     page.wait_for_selector(".clone-done", timeout=10000)
     assert "Finished without 1 file" in page.inner_text(".clone-done")
+
+
+def test_a_copy_made_earlier_is_brought_up_to_date(page, env, tmp_path, monkeypatch):  # noqa: F811
+    from familyphotos import server
+
+    from .test_clone_update import _made, _photo, scan
+
+    gift = tmp_path / "gift"
+    gift.mkdir()
+    shots = os.environ.get("CLONE_SHOT_DIR", str(tmp_path))
+    monkeypatch.setenv("FAMILYPHOTOS_ROOTS", os.pathsep.join([env, str(gift)]))
+    lib = server.STATE.lib
+    _made(lib, str(gift)).close()
+    _photo(env, "Pictures/2024 Picnic/IMG_1.jpg", "green")
+    _photo(env, "Pictures/2024 Picnic/IMG_2.jpg", "red")
+    scan(lib)
+    page.evaluate("openClone()")
+    page.wait_for_selector(".clone-news b")
+    assert "2 new photos and videos" in page.inner_text(".clone-news")
+    assert "January 1, 2020" in page.inner_text(".clone-drive")
+    for scheme, width in (("light", 1280), ("dark", 390)):
+        page.emulate_media(color_scheme=scheme)
+        page.set_viewport_size({"width": width, "height": 844})
+        page.wait_for_timeout(300)
+        page.screenshot(path=f"{shots}/update-{scheme}-{width}.png", full_page=True)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.click("text=Update the copy…")
+    page.screenshot(path=f"{shots}/update-confirm.png")
+    page.click(".modal button.primary")
+    page.wait_for_selector(".clone-done", timeout=30000)
+    assert "up to date" in page.inner_text(".clone-done") and "2 files added" in page.inner_text(".clone-done")
+    page.wait_for_selector(".clone-news:has-text('No new photos')")
+    page.screenshot(path=f"{shots}/update-done.png", full_page=True)
+    assert (gift / "Pictures" / "2024 Picnic" / "IMG_1.jpg").exists()
     assert not page.errors

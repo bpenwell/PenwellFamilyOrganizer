@@ -232,8 +232,9 @@ async function api(path, body, wait, signal) {
   try { return await apiRaw(path, body, wait, signal); } catch (x) { e = x; } finally { if (tok) loadEnd(tok); }
   if (!e.secondCopy || body.without_copy) throw e;
   // no second copy of these files is known: somebody answers first (copycheck.js)
-  if (!await askSecondCopy(e.secondCopy)) throw Object.assign(e, { quiet: true });
-  return api(path, { ...body, without_copy: true }, wait, signal);
+  const said = await askSecondCopy(e.secondCopy);
+  if (!said) throw Object.assign(e, { quiet: true });
+  return api(path, { ...body, ...said, without_copy: true }, wait, signal);
 }
 // `wait`: give up after this many milliseconds (e.timedOut), for a change that holds up others behind it
 async function apiRaw(path, body, wait, signal) {
@@ -259,6 +260,7 @@ async function apiRaw(path, body, wait, signal) {
     e.secondCopy = data.second_copy || null;
     throw e;
   }
+  stillThere(path, data);
   if (data.match_later && path !== '/api/status') matchFacesSoon();
   return data;
 }
@@ -372,7 +374,9 @@ const SOURCE_LABEL = {
   claude: 'estimated by AI', user: 'set by family', folder: 'folder name (approximate)', suspect: 'camera, but it looks wrong (its clock was off, or it\'s the day a paper photo was scanned)',
   phone: 'the phone', file: 'file date (approximate, often the download date)',
 };
-const GROUPS = ['People', 'Pets', 'Places', 'Events', 'Occasions', 'Activities', 'Things', 'Setting', 'Keywords'];
+const GROUPS = ['People', 'Pets', 'Places', 'Events', 'Activities', 'Things', 'Setting', 'Keywords'];
+// the two kinds that are easy to mix up, wherever a kind of tag is shown or picked
+const GROUP_HINTS = { Events: 'What was going on: a birthday, Christmas, a trip', Activities: 'What people are doing: swimming, opening presents' };
 const UNCERTAIN = new Set(['folder', 'suspect', 'file']);
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
@@ -1322,7 +1326,7 @@ async function searchHome(v) {
   api('/api/facets?order=desc').then((f) => {
     if (S.view !== 'photos' || !onSearchHome()) return;
     const pick = (g, n) => (f.tags[g] || []).slice(0, n).map((t) => t.name.split('/').pop());
-    const ideas = [...pick('People', 5), ...pick('Places', 3), ...pick('Occasions', 3), ...pick('Events', 2)];
+    const ideas = [...pick('People', 5), ...pick('Places', 3), ...pick('Events', 5)];
     const decades = [...new Set(f.years.map((y) => `${String(y.y).slice(0, 3)}0s`))].filter((d) => /^\d{4}s$/.test(d)).slice(0, 4);
     if (ideas.length || decades.length) put(tries, h('span', { class: 'muted small' }, 'Try'), [...ideas, ...decades].map((q) => h('button', { class: 'pill', onclick: () => go(q) }, q)));
   }).catch(() => {});
@@ -1369,11 +1373,13 @@ async function loadFacets(attempt = 0) {
   };
   const section = (title, rows, key, max = 8) => {
     if (!rows.length) return;
-    add(side, h('h3', {}, title));
+    add(side, h('h3', { title: GROUP_HINTS[key] }, title));
     const open = S.facetsOpen[key];
     rows.slice(0, open ? rows.length : max).forEach((r) => add(side, r));
     if (rows.length > max) add(side, h('button', { class: 'link more', onclick: () => { S.facetsOpen[key] = !open; loadFacets(); } }, open ? 'Show less' : `Show all ${rows.length}`));
   };
+  const note = countsNote(S.q, activeFilters(), 'photos', () => { S.q = ''; resetFilterOnly(); S.mode = 'gallery'; S.selected.clear(); renderView(); });
+  if (note) add(side, note);
   const toggle = (k, val) => { S.f[k] = String(S.f[k]) === String(val) ? null : val; refreshPhotos(); };
   section('Years', f.years.map((y) => facet(y.y + (y.unsure === y.n ? ' ~' : ''), y.n, () => String(S.f.year) === String(y.y), () => toggle('year', y.y),
     y.unsure ? `${y.unsure} of these have approximate dates` : null)), 'years', 12);
@@ -1462,6 +1468,20 @@ function peopleNote(pp) {
     ignored);
 }
 
+// The × on a word below the search box (Photos and Videos): takes that word out of the search. `c.without` is what is left.
+function chipX(c, setQ) {
+  const off = () => setQ(c.without || '');
+  return h('button', { onclick: off, 'aria-label': `Remove ${c.label} from the search`, title: 'Remove from the search',
+    onkeydown: (e) => { if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); off(); } } }, '×');
+}
+// Above the sidebar's numbers while a search or filter is on, so a small number isn't taken for missing photos
+function countsNote(q, filters, what, showAll) {
+  if (!q && !filters.length) return null;
+  const by = [q ? `“${q}”` : null, ...filters.map(([label]) => label)].filter(Boolean).join(', ');
+  return h('div', { class: 'counts-note small' }, h('div', {}, 'These numbers only count ', what, ' that match ', h('b', {}, by), '.'),
+    h('button', { onclick: showAll }, `Show all ${what}`));
+}
+
 function renderChips(chips, dym, people) {
   const box = $('#chips');
   if (!box) return;
@@ -1477,8 +1497,8 @@ function renderChips(chips, dym, people) {
   }
   for (const c of chips) {
     const kind = c.type === 'tag' ? c.group : c.type === 'years' || c.type === 'birthday' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' ? 'look' : c.type === 'kind' || c.type === 'live' ? 'type' : c.type === 'priority' ? 'level' : c.type === 'exact' ? 'exactly' : 'words';
-    add(box, h('span', { class: 'chip' + (c.missing_birth_date ? ' warn' : ''), title: !c.missing_birth_date ? null : c.type === 'birthday' ? 'Add the full birth date (month, day and year) on the People page to find birthdays' : 'Add a birth date on the People page to search by age' },
-      h('b', {}, kind), c.label));
+    add(box, h('span', { class: 'chip word' + (c.missing_birth_date ? ' warn' : ''), title: !c.missing_birth_date ? null : c.type === 'birthday' ? 'Add the full birth date (month, day and year) on the People page to find birthdays' : 'Add a birth date on the People page to search by age' },
+      h('b', {}, kind), c.label, chipX(c, (q) => { S.q = q; const b = $('header.top input[type=search]'); if (b) b.value = q; refreshPhotos(); })));
   }
   // one person's photos: their Growing up page is a click away
   const who = chips.filter((c) => c.type === 'tag' && c.group === 'person');
@@ -1499,10 +1519,11 @@ function renderChips(chips, dym, people) {
   });
   const again = S.order === 'shuffle' ? h('button', { class: 'link shuffle-again', title: 'Deal the photos out in a new random order',
     onclick: () => { S.seed = newSeed(); loadPhotos(true); } }, '🔀 Shuffle again') : null;
-  const any = S.q || anyFilter();
+  if (S.q || anyFilter()) {
+    add(box, h('button', { class: 'link', onclick: () => { const q = $('header.top input[type=search]'); if (q) q.value = ''; S.q = ''; resetFilterOnly(); refreshPhotos(); } }, 'Clear all'));
+  }
   add(box, h('span', { class: 'spacer' }), total, order, again,
-    infoTip('Newest and Oldest go by the day a photo was taken. This time of year shows photos from around today\'s date, in any year. Shuffle puts them in a random order.'),
-    any ? h('button', { class: 'link', onclick: () => { const q = $('header.top input[type=search]'); if (q) q.value = ''; S.q = ''; resetFilterOnly(); refreshPhotos(); } }, 'Clear all') : null);
+    infoTip('Newest and Oldest go by the day a photo was taken. This time of year shows photos from around today\'s date, in any year. Shuffle puts them in a random order.'));
 }
 // The Photos tab's sort menu: [value, label, what it does]. The server knows the same values (search.PHOTO_SORTS).
 const PHOTO_SORTS = [
@@ -1548,6 +1569,7 @@ async function fetchPhotos(reset, attempt) {
   const g0 = $('#grid');
   if (g0) g0.classList.remove('stale');
   const from = S.items.length;
+  if (from && GOING.size) { const have = new Set(S.items.map((x) => x.id)); r.items = r.items.filter((x) => !have.has(x.id)); }  // the pages move up while photos go
   S.items.push(...r.items);
   S.total = r.total;
   if (reset) {
@@ -1723,7 +1745,16 @@ scanDialog = openOnce(scanDialog);
 fixDateDialog = openOnce(fixDateDialog);
 sharpenFlow = openOnce(sharpenFlow);
 function groupSelect(value = 'People') {
-  return h('select', {}, GROUPS.map((g) => h('option', { value: g, selected: g === value }, g)));
+  return h('select', {}, GROUPS.map((g) => h('option', { value: g, selected: g === value, title: GROUP_HINTS[g] }, g)));
+}
+
+// One line under the picker while Events or Activities is picked: what belongs there.
+function kindHint(grp) {
+  const line = h('p', { class: 'small muted', style: { margin: '4px 0 0' } });
+  const show = () => { const t = GROUP_HINTS[grp.value]; line.textContent = t ? `${t}.` : ''; line.hidden = !t; };
+  grp.addEventListener('change', show); grp.addEventListener('kind', show);  // 'kind': set by the page, not picked
+  show();
+  return line;
 }
 
 // Opens at once: the tags to pick from arrive a moment later when they aren't known yet.
@@ -1737,7 +1768,7 @@ function addTagDialog(ids, after) {
   const known = tagOptions().then((t) => { tags = t; fill(); }).catch(() => null);  // without the list a tag can still be typed
   const name = h('input', { type: 'text', list: 'taglist', placeholder: 'Such as Grandma Jo, baseball, Christmas, USA/Maine/Bar Harbor' });
   modal(`Add a tag to ${ids.length} ${ids.length === 1 ? 'photo' : 'photos'}`,
-    h('div', {}, h('label', {}, 'Kind of tag'), grp, h('label', {}, 'Tag'), name, dl,
+    h('div', {}, h('label', {}, 'Kind of tag'), grp, kindHint(grp), h('label', {}, 'Tag'), name, dl,
       h('p', { class: 'small muted' }, 'For a place, put a / between country, state and town. Then "Maine" also finds USA/Maine/Bar Harbor.')),
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: (e) => busy(e.currentTarget, 'Adding…', async () => {
       let typed = name.value.trim();
@@ -2155,7 +2186,7 @@ async function renderViewer(quick) {
       d.width ? [h('dt', {}, 'Size'), h('dd', {}, `${d.width} × ${d.height} · ${fmtBytes(d.size)}`)] : [h('dt', {}, 'Size'), h('dd', {}, fmtBytes(d.size))],
       d.lat != null ? [h('dt', {}, 'Map location'), h('dd', {}, `${d.lat.toFixed(5)}, ${d.lon.toFixed(5)}`)] : null,
       d.status !== 'ok' && d.status !== 'archived' ? [h('dt', {}, 'Problem'), h('dd', { class: 'bad' }, d.status === 'damaged' ? 'The file is damaged, so it can\'t be shown.' : 'The file isn\'t where it was on the drive.')] : null),
-    GROUPS.filter((g) => byGroup[g]).map((g) => h('div', { style: { margin: '8px 0' } }, h('div', { class: 'small muted' }, g), byGroup[g].map(tagEl))),
+    GROUPS.filter((g) => byGroup[g]).map((g) => h('div', { style: { margin: '8px 0' } }, h('div', { class: 'small muted', title: GROUP_HINTS[g] }, g), byGroup[g].map(tagEl))),
     !d.tags.length ? h('div', { class: 'muted small' }, 'No tags yet.') : null,
     org ? h('div', { class: 'row', style: { marginTop: '12px' } },
       h('button', { onclick: () => addTagDialog([it.id], renderViewer) }, 'Add tag'),
@@ -2520,7 +2551,7 @@ function regroupPanel() {
     r.applied ? `${plural(r.photos_moved, 'photo')} moved into ${plural(r.new_events, 'new event')}, which the AI can name next.` : '',
     !r.applied ? h('p', { class: 'small' },
       `This moves ${plural(r.photos_moved, 'photo')} into ${plural(r.new_events, 'new event')}. The biggest part of each event keeps its name. `
-      + (r.claude_tags_removed ? 'The photos that move lose the name, place and occasion the AI suggested. ' : '')
+      + (r.claude_tags_removed ? 'The photos that move lose the name, place and event tags the AI suggested. ' : '')
       + 'Your own tags stay, and events you named don\'t change.') : null,
     !r.applied && r.examples.length ? h('ul', { class: 'small' }, r.examples.map((e) => h('li', {}, `${e.event}: keeps ${e.keeps}; splits off ${e.split_off.join(' and ')}`))) : null,
     !r.applied ? h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async () => {
@@ -2572,7 +2603,7 @@ function eventCard(e, reload) {
 }
 
 // ---------------------------------------------------------------- review
-const GROUP_WORDS = { People: 'Person', Pets: 'Pet', Places: 'Place', Events: 'Event', Occasions: 'Occasion', Activities: 'Activity', Things: 'Thing', Setting: 'Setting', Keywords: 'Keyword' };
+const GROUP_WORDS = { People: 'Person', Pets: 'Pet', Places: 'Place', Events: 'Event', Activities: 'Activity', Things: 'Thing', Setting: 'Setting', Keywords: 'Keyword' };
 let reviewFilter = '';
 
 function setReviewCount(n) {
@@ -2880,7 +2911,7 @@ async function viewReview(v) {
       const closeIt = modal(isEvent ? `Rename the event "${g.name}"` : `Rename "${short}"`,
         h('div', {},
           h('p', { class: 'small muted' }, `What is it really? The new name is saved as your family's own tag, so the AI won't change it, and "${short}" won't be suggested again on those photos.`),
-          h('label', {}, 'Kind of tag'), grp, h('label', {}, 'New name'), name, dl,
+          h('label', {}, 'Kind of tag'), grp, kindHint(grp), h('label', {}, 'New name'), name, dl,
           h('p', { class: 'small muted' }, 'For a place, put a / between country, state and town, like USA/California/Lake Tahoe.'),
           scope),
         (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: (e) => go(e.currentTarget, close) }, 'Rename')]);
@@ -2913,7 +2944,7 @@ async function viewReview(v) {
     add(card,
       h('div', { class: 'rv-head' },
         h('div', {},
-          h('div', { class: 'small muted' }, isEvent ? 'The AI grouped these photos into the event' : `${GROUP_WORDS[g.grp] || g.grp} the AI suggested`),
+          h('div', { class: 'small muted' }, isEvent ? 'The AI thinks these photos belong to the event' : `${GROUP_WORDS[g.grp] || g.grp} the AI suggested`),
           h('div', { class: 'rv-title' }, g.name.split('/').join(' › ')),
           countEl),
         h('div', { class: 'row' }, yesAll, noAll, everyBtn)),
@@ -3078,7 +3109,7 @@ const TOOLS = [
      () => '', panelOf('sameFoldersPanel'), () => typeof window.sameFoldersPanel === 'function'],
   ['run', 'labels', '⌂', 'Family, work and private', 'You choose which folders are for the family. The others stay out of your library, AI tags and copies.',
     () => '', panelOf('labelsPanel'), () => typeof window.labelsPanel === 'function'],
-  ['run', 'tagging', '✦', 'AI tags', 'AI suggests places, occasions and things for your photos, so you can find them by searching.',
+  ['run', 'tagging', '✦', 'AI tags', 'AI suggests places, events and things for your photos, so you can find them by searching.',
     () => S.lib.stats.events_untagged ? `${plural(S.lib.stats.events_untagged, 'event')} without tags` : 'Every event has tags', panelOf('aiTagsPanel'),
     () => typeof window.aiTagsPanel === 'function'],
   ['run', 'faces', '☺', 'Find faces', 'Finds the faces in your photos, so you can put a name to each person. It all happens on this computer.',
@@ -3226,8 +3257,7 @@ async function fixDateDialog(ids, after) {
 
 // Every review offers two ways out (the family asked for this in 2.1): Archive moves the photos into
 // _PhotoLibrary\Archive, out of searches and the Photos views but easy to put back; Delete removes them
-// for good after a second, clear confirmation. Both run as a background job with a progress bar and time
-// left, and the page stays where it was afterwards. opts.archived: they're archived already, so only
+// for good after a second, clear confirmation. Both go on in the background (archiveJob), and the page stays where it was. opts.archived: they're archived already, so only
 // deleting for good is offered.
 function deleteFlow(sets, after, opts = {}) {
   sets = sets.filter((s) => s.ids.length);
@@ -3246,7 +3276,7 @@ function deleteFlow(sets, after, opts = {}) {
   (close) => [h('button', { onclick: close }, 'Cancel'),
     h('button', { class: 'danger', onclick: () => { close(); deleteForGood(sets, n, after, opts); } }, 'Delete for good…'),
     h('button', { class: 'primary', onclick: async (e) => {
-      if (await archiveJob('archive', sets, n, after, e.currentTarget)) close();
+      if (await archiveJob('archive', sets, n, after, e.currentTarget, false, { done: opts.done })) close();
     } }, n === 1 ? 'Archive it' : `Archive ${n.toLocaleString()} files`)]);
 }
 // Deleting the last copy of a photo takes a tick of its own. The button waits for the answer, then for the tick.
@@ -3274,7 +3304,7 @@ function lastCopyCheck(sets, btn) {
 }
 function deleteForGood(sets, n, after, opts = {}) {
   const go = h('button', { class: 'danger', onclick: async (e) => {
-    if (await archiveJob('delete', sets, n, after, e.currentTarget, last.lastOk())) closeIt();
+    if (await archiveJob('delete', sets, n, after, e.currentTarget, last.lastOk(), { done: opts.done })) closeIt();
   } }, n === 1 ? 'Delete file' : `Delete ${n.toLocaleString()} files`);
   const last = lastCopyCheck(sets, go);
   let closeIt;
@@ -3288,66 +3318,92 @@ function deleteForGood(sets, n, after, opts = {}) {
     copyLine(sets.flatMap((s) => s.ids))),
   (close) => { closeIt = close; return [h('button', { onclick: close }, 'Cancel'), go]; });
 }
-// Start a delete, archive or put-back job and follow it with a progress bar. Returns false if it didn't start.
-async function archiveJob(action, sets, n, after, btn, lastOk = false) {
-  const go = () => guard(() => api('/api/delete', { action, confirm: true, last_ok: lastOk,
-    sets: sets.map((s) => ({ ids: s.ids, keep_id: s.keep_id || null })) }));
-  const st = btn ? await busy(btn, 'Starting…', go) : await go();
-  if (!st) return false;
-  deleteProgress(n, after, action);
-  return true;
-}
+// Deleting, archiving and putting back go on in the background (dupes.Deleter): the photos leave the page as soon as they're
+// confirmed (`after` runs then), more can be confirmed meanwhile, and nobody waits. GOING keeps photos on their way out of the
+// lists the page loads until they're really gone. opts.done runs at the end; opts.tier: a whole tab of Duplicates (dupesall.js).
+// Resolves to false if it didn't start.
 const JOB_WORDS = { delete: ['Deleting', 'Deleted', 'deleted'], archive: ['Archiving', 'Archived', 'archived'],
   restore: ['Putting back', 'Put back', 'put back'] };
+const GOING = new Map();  // photo id -> 'delete' | 'archive' | 'restore'
+const BATCHES = new Map();  // what this page asked for: number -> { action, sets, tier, done }
+const JOB_ON = ['working', 'paused', 'waiting', 'stopping'];
+async function archiveJob(action, sets, n, after, btn, lastOk = false, opts = {}) {
+  const body = { action, confirm: true, sets: sets.map((s) => ({ ids: s.ids, keep_id: s.keep_id || null })) };
+  if (lastOk) body.last_ok = true;  // somebody ticked that the last copy may go (lastCopyCheck)
+  if (opts.tier) Object.assign(body, { tier: opts.tier, typed: action === 'delete' ? 'DELETE' : '' });
+  const go = () => guard(() => api(opts.tier ? '/api/duplicates/all' : '/api/delete', body));
+  const st = btn ? await busy(btn, 'Starting…', go) : await go();
+  if (!st) return false;
+  BATCHES.set(st.batch, { action, sets, tier: opts.tier, done: opts.done });
+  if (opts.tier) ALL.sets.set(st.batch, sets);
+  for (const s of sets) for (const id of s.ids) { GOING.set(id, action); if (action !== 'restore') DUP.gone.add(id); }
+  if (after) after(st);
+  watchJobs();
+  followGoing();
+  return true;
+}
+function stillThere(path, data) {
+  if (!GOING.size || !data || !Array.isArray(data.items) || !/^\/api\/(photos|blurry|archive|videos)(\?|$)/.test(path)) return;
+  const archive = path.startsWith('/api/archive');
+  const left = data.items.filter((x) => !GOING.has(x.id) || (GOING.get(x.id) === 'restore' && !archive));
+  if (typeof data.total === 'number') data.total -= data.items.length - left.length;
+  data.items = left;
+}
+let goingTimer = null;
+const wentBy = [];  // finished ones, for one message when all is done
+async function followGoing() {
+  clearTimeout(goingTimer);
+  const st = await apiRaw('/api/delete').catch(() => null);
+  const batches = (st && st.batches) || [];
+  const lost = st && !JOB_ON.includes(st.state);  // nothing runs: what isn't listed any more is over too
+  for (const [id, b] of [...BATCHES]) {
+    const at = batches.find((x) => x.id === id);
+    if (at ? ['waiting', 'working'].includes(at.state) : !lost) continue;
+    BATCHES.delete(id);
+    for (const s of b.sets) for (const x of s.ids) GOING.delete(x);
+    if (at) wentBy.push({ ...at, sets: b.sets });
+    // photos that stayed after all, or came back, belong in the list again
+    if (!at || at.failed || at.state !== 'done' || b.action === 'restore') { DUP.data = null; if (DUP.reload) DUP.reload(); }
+    if (b.done) b.done(at);
+  }
+  drawAll(st);
+  if (BATCHES.size || (st && allRunning(st))) { goingTimer = setTimeout(followGoing, BATCHES.size > 1 || document.hidden ? 1500 : 700); return; }
+  sayWent();
+  if (S.lib && S.lib.stats) refreshLib().catch(() => {});
+}
 // What happened, in words: how many went, and for the ones that stayed each reason once, with how many
 function deleteDone(st, action) {
   const [, did, done] = JOB_WORDS[action] || JOB_WORDS.delete;
   const count = { delete: st.deleted, archive: st.archived, restore: st.restored }[action] || 0;
-  const why = new Map();
-  for (const e of st.errors) why.set(e.error, (why.get(e.error) || 0) + 1);
-  const reasons = [...why].sort((a, b) => b[1] - a[1]);
-  const left = st.errors.length;
+  const reasons = st.reasons, left = st.failed;
   return (count || !left ? `${did} ${plural(count, 'file')}` : `Nothing was ${done}`)
     + (action === 'delete' && st.freed ? `, freed ${fmtBytes(st.freed)}` : '')
     + (action === 'archive' && count ? `. ${count === 1 ? 'It\'s' : 'They\'re'} in Manage › Clean up › Archive` : '') + '.'
     + (left ? ` ${plural(left, 'file')} stayed where ${left === 1 ? 'it was' : 'they were'}. ` : '')
-    + reasons.slice(0, 2).map(([text, k]) => (reasons.length > 1 ? `${k.toLocaleString()}: ` : '') + text).join(' ')
+    + reasons.slice(0, 2).map(([k, text]) => (reasons.length > 1 ? `${k.toLocaleString()}: ` : '') + text).join(' ')
     + (st.state === 'stopped' ? ' Stopped before the end.' : '');
 }
-function deleteProgress(n, after, action = 'delete') {
-  const [doing] = JOB_WORDS[action] || JOB_WORDS.delete;
-  const bar = h('i', { style: { width: '0%' } });
-  const line = h('div', { class: 'small muted' }, 'Starting…');
-  let stop;
-  const close = modal(`${doing} ${plural(n, 'file')}`, h('div', { class: 'del-progress' }, h('div', { class: 'bar big' }, bar), line),
-    () => [stop = h('button', { onclick: async () => { stop.disabled = true; await api('/api/jobs/delete/stop', {}).catch(() => {}); } }, 'Stop')]);
-  let misses = 0;
-  const tick = async () => {
-    const st = await api('/api/delete').catch(() => null);
-    if (!st || st.state === 'none') {
-      if (++misses < 15) { setTimeout(tick, 700); return; }
-      // not "after": that may start the next step (a delete after an archive) without knowing how this went
-      close();
-      toast('This page lost track of the task. Open Activity at the top to see how it went.');
-      if (S.lib && S.lib.stats) refreshLib().catch(() => {});
-      return;
-    }
-    misses = 0;
-    const pct = st.total ? Math.min(100, Math.round((st.done / st.total) * 100)) : 0;
-    bar.style.width = pct + '%';
-    if (['working', 'paused', 'waiting', 'stopping'].includes(st.state)) {
-      line.textContent = [`${Math.round(st.done).toLocaleString()} of ${Math.round(st.total).toLocaleString()}`, `${pct}%`,
-        st.state === 'working' ? fmtEta(st.eta_seconds) : JOB_STATE[st.state]].filter(Boolean).join(' · ');
-      setTimeout(tick, 400);
-      return;
-    }
-    close();
-    toast(deleteDone(st, action));
-    if (st.errors.length) { clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').classList.remove('on'), 15000); }  // time to read why
-    if (S.lib && S.lib.stats) refreshLib().catch(() => {});
-    if (after) after(st);
-  };
-  tick();
+// Several finished ones as if they were one
+function allTogether(of) {
+  const st = { deleted: 0, archived: 0, restored: 0, freed: 0, failed: 0, state: of.some((x) => x.state === 'stopped') ? 'stopped' : 'done' };
+  const why = new Map();
+  for (const x of of) {
+    for (const k of ['deleted', 'archived', 'restored', 'freed', 'failed']) st[k] += x[k] || 0;
+    for (const [k, text] of x.reasons) why.set(text, (why.get(text) || 0) + k);
+  }
+  return { ...st, reasons: [...why].map(([text, k]) => [k, text]).sort((a, b) => b[0] - a[0]) };
+}
+function sayWent() {
+  const onPage = S.view === 'manage' && S.tool === 'dupes';
+  const went = wentBy.splice(0).filter((x) => !(x.tier && onPage));  // a whole tab says it on the page itself
+  const said = ['delete', 'archive', 'restore'].map((action) => {
+    const of = went.filter((x) => x.action === action);
+    return of.length ? deleteDone(allTogether(of), action) : '';
+  }).filter(Boolean).join(' ');
+  if (!said) return;
+  if (went.some((x) => x.tier)) toastAction(said, 'See how it went', () => { location.hash = '#/manage'; openTool('dupes'); });
+  else toast(said);
+  if (went.some((x) => x.failed)) { clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').classList.remove('on'), 15000); }  // time to read why
 }
 function confirmDelete(ids, keepId, after) { deleteFlow([{ ids, keep_id: keepId }], after); }
 
@@ -3405,7 +3461,7 @@ function swipeDupes(groups, keep, after) {
 // Pages of 60 sets (the family asked for this in 2.3): "Pick this page" never reaches photos on another
 // page, and picks are cleared when the page changes, so nothing out of sight is archived or deleted.
 const DUP_PER = 60;
-const DUP = { tier: 'exact', show: 'all', picked: new Set(), skipped: new Set(), page: 0 };
+const DUP = { tier: 'exact', show: 'all', picked: new Set(), skipped: new Set(), page: 0, keep: {}, data: null, gone: new Set(), looks: null, reload: null };
 const TIER_HELP = {
   exact: 'The very same photo, saved in more than one place. You lose nothing by removing the extras.',
   same: 'The same picture, but the files differ a little. One may have a new date, or was saved again by another program. A few may be two photos taken a moment apart, so look before you remove any.',
@@ -3442,17 +3498,48 @@ function comparingPanel(title) {
   watchJobs();
   return el;
 }
+// The list as it was loaded, without the photos that went since (dupes._narrowed does the same): nothing is compared again.
+function dupLeft(r) {
+  if (!DUP.gone.size) return r;
+  const tiers = {};
+  for (const [k, t] of Object.entries(r.tiers)) tiers[k] = { ...t, sets: 0, extra_files: 0, bytes: 0 };
+  const groups = [];
+  for (let g of r.groups) {
+    if (g.items.some((x) => DUP.gone.has(x.id))) {
+      const items = g.items.filter((x) => !DUP.gone.has(x.id));
+      const live = items.filter((x) => !x.archived);
+      if (live.length < 2) continue;
+      g = { ...g, items, key: items.map((x) => x.id).sort((a, b) => a - b).join(','), keep: live.some((x) => x.id === g.keep) ? g.keep : live[0].id };
+    }
+    const t = tiers[g.tier], extra = g.items.filter((x) => x.id !== g.keep && !x.archived);
+    t.sets += 1; t.extra_files += extra.length; t.bytes += extra.reduce((a, x) => a + (x.size || 0), 0);
+    groups.push(g);
+  }
+  return { ...r, groups, tiers };
+}
+async function loadDuplicates() {
+  const [r, st] = await Promise.all([api('/api/duplicates?similar=1'), api('/api/status').catch(() => ({}))]);
+  DUP.data = r;
+  DUP.gone = new Set([...GOING].filter(([, action]) => action !== 'restore').map(([id]) => id));
+  DUP.looks = st.look_hashes;
+}
 async function viewDuplicates(v, again) {
   if (!again) { DUP.skipped.clear(); DUP.picked.clear(); DUP.page = 0; put(v, h('main', { class: 'content' }, comparingPanel('Looking for duplicates…'))); }
-  const r = await guard(() => api('/api/duplicates?similar=1'));
-  if (!r) { if (!again) couldntLoad(v, () => viewDuplicates(v)); return; }
-  const st = await api('/api/status').catch(() => ({}));
-  const looks = st.look_hashes;
-  if (!r.tiers[DUP.tier].sets) DUP.tier = ['exact', 'same', 'similar'].find((t) => r.tiers[t].sets) || 'exact';
+  if (!again || !DUP.data) {
+    if (!await guard(async () => { await loadDuplicates(); return true; })) { if (!again) couldntLoad(v, () => viewDuplicates(v)); return; }
+    if (!again) followAll();
+  }
+  const r = dupLeft(DUP.data), looks = DUP.looks;
+  // (a tab that was just cleared stays open: another one's button never slides under the pointer)
+  if (!again && !r.tiers[DUP.tier].sets) DUP.tier = ['exact', 'same', 'similar'].find((t) => r.tiers[t].sets) || 'exact';
   const reload = () => { if (S.view === 'manage' && S.tool === 'dupes' && v.isConnected) keepScroll(() => viewDuplicates(v, true)); };
+  DUP.reload = reload;
+  // after the photo's own page, where it may have been turned or given a date: the list stays until the new one is in
+  const fresh = () => guard(loadDuplicates).then(reload);
   const inTier = r.groups.filter((g) => g.tier === DUP.tier);
-  const keep = {};  // set key -> id chosen to keep (starts with the app's suggestion)
-  for (const g of r.groups) keep[g.key] = g.keep;
+  // set key -> id chosen to keep (starts with the app's suggestion). A choice made here holds on other pages and tabs too.
+  const keep = {};
+  for (const g of r.groups) keep[g.key] = g.items.some((x) => x.id === DUP.keep[g.key]) ? DUP.keep[g.key] : g.keep;
   const showFn = { all: () => true, people: (g) => g.people, nopeople: (g) => !g.people, blurry: (g) => g.all_blurry };
   const groups = inTier.filter((g) => !DUP.skipped.has(g.key) && showFn[DUP.show](g));
   const pages = Math.max(1, Math.ceil(groups.length / DUP_PER));
@@ -3503,9 +3590,10 @@ async function viewDuplicates(v, again) {
   const showSel = h('select', { 'aria-label': 'Show' }, DUP_SHOW.map(([k, label]) => h('option', { value: k, selected: DUP.show === k },
     `${label} (${count(k).toLocaleString()})`)));
   showSel.addEventListener('change', () => { DUP.show = showSel.value; DUP.page = 0; DUP.picked.clear(); reload(); });
-  for (const g of onPage) { cards[g.key] = dupCard(g, keep, renderBar, reload); add(list, cards[g.key]); }
+  for (const g of onPage) { cards[g.key] = dupCard(g, keep, renderBar, reload, fresh); add(list, cards[g.key]); }
   put(v, h('main', { class: 'content' },
     h('h2', { style: { marginTop: 0 } }, 'Duplicates'),
+    allPanel(),
     h('div', { class: 'tier-tabs' }, ['exact', 'same', 'similar'].map((k) => h('button', {
       class: 'tier' + (k === DUP.tier ? ' on' : ''), onclick: () => { DUP.tier = k; DUP.picked.clear(); DUP.page = 0; reload(); },
     }, h('b', {}, r.tiers[k].label), h('span', { class: 'small muted' }, k === 'exact' ? ' 100%' : k === 'same' ? ' 98%+' : ''),
@@ -3515,7 +3603,7 @@ async function viewDuplicates(v, again) {
         h('div', { class: 'small muted' }, KEEP_HELP[DUP.tier] + ' Photos with people in them are never ticked for you.'),
         h('div', { class: 'small muted' }, 'Later hides a set until next time. Not duplicates hides it for good.'
           + (r.kept_all ? ` ${r.kept_all.toLocaleString()} hidden as not duplicates.` : ''))),
-      showSel),
+      h('div', { class: 'tier-side' }, showSel, allButton(DUP.tier, groups, keep, reload))),
     looks && looks.state === 'working' ? h('p', { class: 'small warn' }, `Still comparing older photos: ${looks.done.toLocaleString()} of ${looks.total.toLocaleString()}`) : null,
     DUP.skipped.size ? h('p', { class: 'small muted' }, 'Some are put off for later. ',
       h('button', { class: 'link', onclick: () => { DUP.skipped.clear(); reload(); } }, 'Show them again')) : null,
@@ -3527,7 +3615,7 @@ async function viewDuplicates(v, again) {
   v._skip = (k) => { DUP.skipped.add(k); DUP.picked.delete(k); if (cards[k]) cards[k].remove(); delete cards[k]; renderBar(); };
 }
 
-function dupCard(g, keepMap, onPick, reload) {
+function dupCard(g, keepMap, onPick, reload, fresh) {
   const card = h('div', { class: 'panel dup' + (DUP.picked.has(g.key) ? ' picked' : ''), 'data-key': g.key });
   const maxPx = Math.max(...g.items.map(mp));
   const render = () => {
@@ -3557,6 +3645,7 @@ function dupCard(g, keepMap, onPick, reload) {
         } }, 'Later'),
         h('button', { class: 'link', title: 'They are different photos. Hide this set for good.', onclick: async () => {
           const x = await guard(() => api('/api/duplicates/keep-all', { keys: [g.key] }));
+          if (x && DUP.data) { DUP.data.groups = DUP.data.groups.filter((y) => y.key !== g.key); DUP.data.kept_all += 1; }
           if (x) { const v = card.closest('.tool-body') || view; if (v && v._skip) v._skip(g.key); else card.remove(); toast('Kept all of them. This set won\'t show up again.'); }
         } }, 'Not duplicates'),
         h('button', { class: 'danger subtle', title: 'For photos you don\'t want at all, such as memes.',
@@ -3566,8 +3655,8 @@ function dupCard(g, keepMap, onPick, reload) {
         const big = mp(x) && mp(x) === maxPx, small = mp(x) && mp(x) < maxPx;
         const folder = x.folder || x.path.slice(0, Math.max(0, x.path.length - x.filename.length - 1));
         return h('div', { class: 'dup-tile' + (x.id === keep ? ' keep' : '') },
-          x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: x.filename, loading: 'lazy', onclick: () => openViewerList(g.items, g.items.indexOf(x), reload, 'dupes') }) : h('div', { class: 'fd-noimg' }),
-          h('label', { class: 'small' }, h('input', { type: 'radio', name: `keep-${g.key}`, checked: x.id === keep, onchange: () => { keepMap[g.key] = x.id; render(); onPick(); } }), x.id === keep ? ' Keep this one' : ' Keep'),
+          x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: x.filename, loading: 'lazy', onclick: () => openViewerList(g.items, g.items.indexOf(x), fresh, 'dupes') }) : h('div', { class: 'fd-noimg' }),
+          h('label', { class: 'small' }, h('input', { type: 'radio', name: `keep-${g.key}`, checked: x.id === keep, onchange: () => { keepMap[g.key] = DUP.keep[g.key] = x.id; render(); onPick(); } }), x.id === keep ? ' Keep this one' : ' Keep'),
           x.why && x.why.length ? h('div', { class: 'why' }, x.why.map((w) => h('span', { class: 'badge ok', title: x.id === g.keep ? 'Why the app suggests this one' : '' }, w))) : null,
           h('div', { class: 'dup-name', title: x.filename }, x.filename),
           x.archived ? h('div', {}, h('span', { class: 'badge grey', title: 'Already in the Archive. Manage › Clean up › Archive can put it back or delete it for good.' }, 'Archived')) : null,
@@ -3741,7 +3830,7 @@ async function viewArchive(v, again) {
         } }, `Select all ${r.total.toLocaleString()}`) : null,
         ids.length ? h('button', { class: 'link', onclick: () => { picked.clear(); syncTicks(); } }, 'Clear') : null,
         h('span', { class: 'spacer' }),
-        h('button', { disabled: !ids.length || !r.can_change, onclick: () => archiveJob('restore', [{ ids, keep_id: null }], ids.length, after) },
+        h('button', { disabled: !ids.length || !r.can_change, onclick: () => archiveJob('restore', [{ ids, keep_id: null }], ids.length, after, null, false, { done: reload }) },
           ids.length ? `Put back ${ids.length.toLocaleString()}` : 'Put back'),
         h('button', { class: 'danger', disabled: !ids.length || !r.can_change, onclick: () => deleteFlow([{ ids, keep_id: null }], after, { archived: true }) },
           ids.length ? `Delete ${ids.length.toLocaleString()} for good…` : 'Delete for good…')),
@@ -3952,7 +4041,7 @@ function archiveOriginals(pairs, after, btn) {
     h('p', {}, `The ${n === 1 ? 'original moves' : 'originals move'} to the Archive, so you only see the sharpened ${n === 1 ? 'copy' : 'copies'}.`),
     h('p', { class: 'small muted' }, 'Nothing is deleted. You can put an original back any time from Manage › Clean up › Archive.')),
   (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
-    if (await archiveJob('archive', pairs.map((x) => ({ ids: [x.id], keep_id: x.copy_id })), n, after, e.currentTarget || btn)) close();
+    if (await archiveJob('archive', pairs.map((x) => ({ ids: [x.id], keep_id: x.copy_id })), n, after, e.currentTarget || btn, false, { done: after })) close();
   } }, n === 1 ? 'Archive the original' : `Archive ${n.toLocaleString()} originals`)]);
 }
 
@@ -4208,7 +4297,7 @@ async function applyRoute() {
         S.order = PHOTO_SORTS.some(([v]) => v === p.get('order')) ? p.get('order') : 'desc';
         S.seed = Number(p.get('seed')) || newSeed();
       }
-      if (S.view === 'review') reviewFilter = p.get('grp') || '';
+      if (S.view === 'review') reviewFilter = (p.get('grp') || '').replace('Occasions', 'Events');  // an address from before the two became one
       if (S.view === 'videos' && typeof videoApplyRoute === 'function') videoApplyRoute(p);
       if (!$('#view')) showLibrary(); else { const q = $('header.top input[type=search]'); if (q) q.value = S.q; renderView(); }
     }

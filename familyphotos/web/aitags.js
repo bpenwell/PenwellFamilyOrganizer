@@ -1,5 +1,5 @@
 'use strict';
-/* Manage › AI tags (ai_tags.py): suggest places, occasions and things for each event, one of three ways.
+/* Manage › AI tags (ai_tags.py): suggest places, events and things for each event, one of three ways.
    Hand-Down Drive cloud (with a product key), your own API key, or your own AI agent on a schedule (the file
    exchange in docs/claude-tags-format.md). The first two run as the "AI tags" job: Start, Pause, Stop, time left. */
 

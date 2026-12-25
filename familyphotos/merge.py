@@ -26,7 +26,7 @@ import uuid
 from collections import Counter
 from datetime import datetime
 
-from . import claude_tags, datefix, diag, dupes, faces, jobs, lineage, paths, people, transcribe
+from . import claude_tags, datefix, diag, dupes, faces, jobs, lineage, paths, people, tagkinds, transcribe
 from .catalog import Library, now
 from .metadata import UNCERTAIN_SOURCES
 
@@ -1115,7 +1115,7 @@ def differences(lib: Library, limit: int = 60) -> dict:
             e.update(mine=r["taken_at"], theirs=x["taken_at"])
         else:
             t = c.execute("SELECT pt.status FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE pt.photo_id=? AND t.grp=? AND t.name=? COLLATE NOCASE"
-                          " AND pt.source='user'", (r["photo_id"], x["grp"], x["name"])).fetchone()
+                          " AND pt.source='user'", (r["photo_id"], tagkinds.kind(x["grp"]), x["name"])).fetchone()
             if t is None or t["status"] == x["status"]:
                 continue
             words = (x["name"], f"Not {x['name']}")

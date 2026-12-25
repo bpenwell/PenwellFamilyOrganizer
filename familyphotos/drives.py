@@ -165,6 +165,11 @@ def local_library_dir(volume_id: str) -> str:
     return os.path.join(paths.app_data_dir(), "libraries", volume_id)
 
 
+def twins(volume_id: str) -> bool:
+    """Two drives with the same id: one was copied bit by bit from the other, so nothing here can say which one is meant."""
+    return sum(d["volume_id"] == volume_id for d in list_drives()) > 1
+
+
 def get_drive(volume_id: str) -> dict | None:
     for d in list_drives():
         if d["volume_id"] == volume_id:

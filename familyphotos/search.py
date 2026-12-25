@@ -1,6 +1,6 @@
 """Turn a plain-English search into filters, and run filters against the catalog.
 
-"Alex and Sam Christmas family reunion" -> person:Alex, person:Sam, occasion:Christmas, text:family reunion
+"Alex and Sam Christmas family reunion" -> person:Alex, person:Sam, event:Christmas, text:family reunion
 "bonfire in Maine"                       -> thing:bonfire, place:Maine
 "Alex when he was 10"                    -> person:Alex + age 10 (from Alex's birth date)
 "Theo's birthday", "Theo's 2nd birthday" -> birthday:Theo (photos of Theo within three days of it, from the birth date)
@@ -42,7 +42,7 @@ YEAR_RANGE_RX = re.compile(r"\b(18[5-9]\d|19\d\d|20[0-4]\d)\s*(?:-|to|through|un
 QUOTES = '"\u201c\u201d\u201e\u201f'
 QUOTED_RX = re.compile(f"[{QUOTES}]([^{QUOTES}]*)[{QUOTES}]")
 GROUP_LABEL = {
-    "People": "person", "Pets": "pet", "Places": "place", "Events": "event", "Occasions": "occasion",
+    "People": "person", "Pets": "pet", "Places": "place", "Events": "event",
     "Activities": "activity", "Things": "thing", "Setting": "setting", "Keywords": "keyword",
 }
 
@@ -184,18 +184,63 @@ def _nth(n: int) -> str:
     return "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
 
 
-def parse_query(lib: Library, q: str, correct: bool = False) -> list[dict]:
+# A word as _norm sees it, still in its place in the typed text (accents may be separate characters)
+TYPED_WORD_RX = re.compile("(?:[^\\W_]|['\u2019\u0300-\u036f-])+")
+
+
+def _typed_words(text: str) -> tuple[list[str], list[tuple[int, int]]]:
+    """The words of _norm(text), and where each one stands in the text."""
+    words, spans = [], []
+    for m in TYPED_WORD_RX.finditer(text):
+        for w in _norm(m.group(0)).split():
+            words.append(w)
+            spans.append(m.span())
+    return words, spans
+
+
+def _take(rx: re.Pattern, text: str) -> tuple[str, list[tuple[int, int]]]:
+    """Blank out what matches, so every other word keeps its place. Returns the text and where the matches were."""
+    spans = [m.span() for m in rx.finditer(text)]
+    return rx.sub(lambda m: " " * len(m.group(0)), text), spans
+
+
+def add_without(typed: str, chips: list[dict], stay=()) -> None:
+    """Give each chip `without`: the typed search with that chip's words taken out, for the \u00d7 on it. The small words
+    that led up to them go too: "Alex and Sam" without Sam is "Alex". Uses up the chips' `spans`.
+    `stay`: where words stand that are no chip here but belong to the search."""
+    spans = [ch.pop("spans") for ch in chips]
+    needs = [ch.pop("needed_by", []) for ch in chips]  # an age goes with the person it is about
+    for i, ch in enumerate(chips):
+        cut = set(spans[i]) | set(needs[i])
+        keep = sorted({s for k, own in enumerate(spans) if k != i for s in own} - cut | set(stay))
+        out, at = "", None
+        for start, end in keep:
+            if at is not None:
+                gone = max((e for b, e in cut if at <= b < start), default=None)
+                out += typed[at:start] if gone is None else (typed[gone:start] or " ")
+            out += typed[start:end]
+            at = end
+        ch["without"] = " ".join(out.split())
+
+
+def parse_query(lib: Library, q: str, correct: bool = False, typed: str | None = None,
+                stay=()) -> list[dict]:
     """Split a search into chips. Each chip is one condition; all chips must match.
 
     Words are taken as typed. With correct=True, an unknown word that looks like a typo of a known
-    name or tag is replaced (used only to build a "did you mean" suggestion, never applied silently)."""
+    name or tag is replaced (used only to build a "did you mean" suggestion, never applied silently).
+    `typed` is the text in the search box when q is that text with something blanked out (videos.py), and `stay`
+    says where that was."""
     chips: list[dict] = []
     if not q or not q.strip():
         return chips
-    quoted = [" ".join(m.group(1).split()) for m in QUOTED_RX.finditer(q)]
-    for phrase in dict.fromkeys(p for p in quoted if p):
-        chips.append({"type": "exact", "text": phrase, "label": f"\u201c{phrase}\u201d"})
-    text = QUOTED_RX.sub(" ", q).strip()
+    quoted_at: dict[str, list] = {}
+    for m in QUOTED_RX.finditer(q):
+        quoted_at.setdefault(" ".join(m.group(1).split()), []).append(m.span())
+    quoted = list(quoted_at)
+    for phrase in filter(None, quoted):
+        chips.append({"type": "exact", "text": phrase, "label": f"\u201c{phrase}\u201d", "spans": quoted_at[phrase]})
+    text, _ = _take(QUOTED_RX, q)
     vocab = _vocabulary(lib)
     people_names = {
         _norm(r["name"]): r["name"] for r in lib.conn().execute("SELECT name FROM tags WHERE grp='People'")
@@ -204,62 +249,57 @@ def parse_query(lib: Library, q: str, correct: bool = False) -> list[dict]:
     quoted_people = [people_names[_norm(p)] for p in quoted if _norm(p) in people_names]
 
     # ages: "Alex when he was 10", "Alex at 10", "Alex age 10", "Alex 10 years old"
-    age = None
+    age, age_at = None, []
     m = AGE_RX.search(text) or AGE_AFTER_RX.search(text)
     if m:
         before = _norm(text[: m.start()]).split()
         if quoted_people or any(w in people_names or " ".join(before[-2:]) in people_names or w in vocab for w in before[-3:]):
             age = int(m.group(1))
-            text = text[: m.start()] + " " + text[m.end():]
+            age_at = [m.span()]
+            text = text[: m.start()] + " " * len(m.group(0)) + text[m.end():]
 
     # year ranges, decades and single years
     for m in list(YEAR_RANGE_RX.finditer(text)):
         chips.append({"type": "years", "from": int(m.group(1)), "to": int(m.group(2)),
-                      "label": f"{m.group(1)}–{m.group(2)}"})
-    text = YEAR_RANGE_RX.sub(" ", text)
+                      "label": f"{m.group(1)}–{m.group(2)}", "spans": [m.span()]})
+    text, _ = _take(YEAR_RANGE_RX, text)
     for m in list(DECADE_RX.finditer(text)):
         if m.group(1):
             start = int(m.group(1) + m.group(2) + "0")
         else:
             d = int(m.group(3))
             start = (1900 if d >= 3 else 2000) + d * 10
-        chips.append({"type": "years", "from": start, "to": start + 9, "label": f"{start}s"})
-    text = DECADE_RX.sub(" ", text)
+        chips.append({"type": "years", "from": start, "to": start + 9, "label": f"{start}s", "spans": [m.span()]})
+    text, _ = _take(DECADE_RX, text)
     for m in list(YEAR_RX.finditer(text)):
         y = int(m.group(1))
-        chips.append({"type": "years", "from": y, "to": y, "label": str(y)})
-    text = YEAR_RX.sub(" ", text)
+        chips.append({"type": "years", "from": y, "to": y, "label": str(y), "spans": [m.span()]})
+    text, _ = _take(YEAR_RX, text)
 
     # "blurry photos from 2005": the sharpness score, not a tag
-    if BLURRY_RX.search(text):
-        chips.append({"type": "blurry", "label": "Blurry"})
-        text = BLURRY_RX.sub(" ", text)
+    for rx, chip in ((BLURRY_RX, {"type": "blurry", "label": "Blurry"}),
+                     (LIVE_RX, {"type": "live", "label": "Live Photos"}),
+                     (FAVORITE_RX, {"type": "priority", "level": 1, "label": "Favorites"}),
+                     (VIDEO_RX, {"type": "kind", "kind": "video", "label": "Videos"})):
+        text, at = _take(rx, text)
+        if at:
+            chips.append({**chip, "spans": at})
 
-    if LIVE_RX.search(text):
-        chips.append({"type": "live", "label": "Live Photos"})
-        text = LIVE_RX.sub(" ", text)
-
-    if FAVORITE_RX.search(text):
-        chips.append({"type": "priority", "level": 1, "label": "Favorites"})
-        text = FAVORITE_RX.sub(" ", text)
-
-    if VIDEO_RX.search(text):
-        chips.append({"type": "kind", "kind": "video", "label": "Videos"})
-        text = VIDEO_RX.sub(" ", text)
-
-    words = _norm(text).split()
+    words, word_at = _typed_words(text)
     i = 0
     leftovers: list[str] = []
+    left_at: list[tuple[int, int]] = []
     while i < len(words):
         matched = False
         birthday = _birthday_at(words, i, vocab)
         for n in range(max(min(6, len(words) - i), birthday["n"] if birthday else 0), 0, -1):
             phrase = " ".join(words[i : i + n])
             if birthday and n == birthday["n"]:  # a longer tag ("Theo's birthday party") was tried first
-                number = birthday["number"]
+                number, at = birthday["number"], word_at[i : i + n]
                 if number is None and age is not None:  # "Theo birthday when he turned 2"
                     number, age = age, None
-                chips.append(_birthday_chip(lib, birthday, vocab, phrase, number))
+                    at = at + age_at
+                chips.append({**_birthday_chip(lib, birthday, vocab, phrase, number), "spans": at})
                 i += n
                 matched = True
                 break
@@ -271,7 +311,7 @@ def parse_query(lib: Library, q: str, correct: bool = False) -> list[dict]:
                 label_grp = GROUP_LABEL.get(grps[0], "tag") if len(grps) == 1 else "tag"
                 shown = cands[0]["name"].split("/")[-1] if len(cands) == 1 else phrase
                 chips.append({"type": "tag", "tag_ids": [t["id"] for t in cands], "group": label_grp,
-                              "label": shown, "phrase": phrase})
+                              "label": shown, "phrase": phrase, "spans": word_at[i : i + n]})
                 i += n
                 matched = True
                 break
@@ -287,14 +327,18 @@ def parse_query(lib: Library, q: str, correct: bool = False) -> list[dict]:
                     grps = sorted({t["grp"] for t in cands})
                     chips.append({"type": "tag", "tag_ids": [t["id"] for t in cands],
                                   "group": GROUP_LABEL.get(grps[0], "tag") if len(grps) == 1 else "tag",
-                                  "label": cands[0]["name"].split("/")[-1], "phrase": w, "corrected_from": w})
+                                  "label": cands[0]["name"].split("/")[-1], "phrase": w, "corrected_from": w,
+                                  "spans": [word_at[i]]})
                 else:
                     leftovers.append(w)
+                    left_at.append(word_at[i])
             i += 1
 
     if age is not None:
         person_chips = [ch for ch in chips if ch["type"] == "tag" and ch["group"] == "person"]
+        about = person_chips[:1]
         if not person_chips and quoted_people:  # "Alex" in quotes, when he was 10
+            about = [ch for ch in chips if ch["type"] == "exact" and _norm(ch["text"]) == _norm(quoted_people[0])]
             person_chips = [{"tag_ids": [lib.tag_id("People", quoted_people[0], create=False)], "label": quoted_people[0]}]
         if person_chips:
             pc = person_chips[0]
@@ -302,7 +346,9 @@ def parse_query(lib: Library, q: str, correct: bool = False) -> list[dict]:
                 "SELECT p.name, p.birth_date FROM people p JOIN tags t ON t.name = p.name COLLATE NOCASE"
                 " WHERE t.id IN (%s)" % ",".join("?" * len(pc["tag_ids"])), pc["tag_ids"]
             ).fetchone()
-            chip = {"type": "age", "age": age, "person": pc["label"], "label": f"{pc['label']} age {age}"}
+            chip = {"type": "age", "age": age, "person": pc["label"], "label": f"{pc['label']} age {age}", "spans": age_at}
+            for ch in about:
+                ch["needed_by"] = age_at
             if row and row["birth_date"]:
                 chip.update(_age_range(row["birth_date"], age))
             else:
@@ -311,7 +357,8 @@ def parse_query(lib: Library, q: str, correct: bool = False) -> list[dict]:
             chips.append(chip)
 
     if leftovers:
-        chips.append({"type": "text", "text": " ".join(leftovers), "label": " ".join(leftovers)})
+        chips.append({"type": "text", "text": " ".join(leftovers), "label": " ".join(leftovers), "spans": left_at})
+    add_without(q if typed is None else typed, chips, stay)
     return chips
 
 

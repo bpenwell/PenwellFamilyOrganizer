@@ -278,7 +278,7 @@ KNOWN_GROUPS = {
     "people": "People", "person": "People", "persons": "People", "faces": "People",
     "places": "Places", "place": "Places", "location": "Places", "locations": "Places",
     "events": "Events", "event": "Events",
-    "occasions": "Occasions", "occasion": "Occasions",
+    "occasions": "Events", "occasion": "Events",  # one kind now (tagkinds.py)
     "activities": "Activities", "activity": "Activities",
     "things": "Things", "objects": "Things",
     "setting": "Setting", "settings": "Setting", "scenes": "Setting",
