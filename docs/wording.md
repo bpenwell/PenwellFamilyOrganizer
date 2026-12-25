@@ -78,7 +78,7 @@ One or two words, and the same everywhere: the menu, the checklist, the heading 
 | Import | From phone, From drive, Names and tags, Refresh |
 | Clean up | Duplicates, Blurry, Duplicate folders, Folders, Original folders, Dates, Archive, Deleted folder |
 | People and tags | People, Events, AI tags, AI suggestions, Speech |
-| Share and back up | Hand down, Check copy, App on drive, Hidden photos, Family folders |
+| Share and back up | Copy drive, Check copy, App on drive, Hidden photos, Family folders |
 | Settings and help | Help, Updates, Product key, Switch drive, Desktop icon, Activity, Report problem, Library details, Video thumbnails, Old AI tags, File list, Open-source parts |
 
 A button keeps its verb: "Look for faces", "Save dates". A sentence can still say "name faces" or "make a second copy", as long as it isn't the name of a page.
@@ -101,7 +101,7 @@ One line, the same on every screen (`phTally` in `phones.js`, `tally` in `phones
 
 ## Small things
 
-* Sentence case everywhere: "Hand down", not "Hand Down". No full stop on titles, buttons and statuses.
+* Sentence case everywhere: "Copy drive", not "Copy Drive". No full stop on titles, buttons and statuses.
 * Numbers as digits, with commas: 1,240 photos. "1 photo", never "1 photo(s)".
 * Contractions are good: "can't", "you're", "it's".
 * No em dashes, arrow chains, "etc." or "e.g." Write "for example" or "such as".

@@ -66,7 +66,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `desktopicon.py` Manage › Desktop icon, also offered under the list of drives (`desktopOffer` in app.js) until it's there or "No thanks": an icon on this
     computer's desktop, for a copy of the app in `%LOCALAPPDATA%\Programs` when it runs from a USB drive or Downloads. No setup program, on purpose (docs/run-from-drive.md)
   * `posters.py` background video previews for videos scanned without ffmpeg
-  * `clone.py` Manage › Hand down: the library on another drive for family: what the catalog knows (`make_plan`), its
+  * `clone.py` Manage › Copy drive: the library on another drive for family: what the catalog knows (`make_plan`), its
     sidecars and the app; other folders are measured (`Survey`) and go only when ticked, system folders never (this drive only read,
     nothing overwritten, hidden photos never go, resumable: `clone-files.txt` lists what the copy wrote and each file's fingerprint), then `_check_copy` reads every file
     back whole and compares; `left` names what stays behind (unticked, closed and never-scanned folders); `finish_without` accepts files that can't be read;

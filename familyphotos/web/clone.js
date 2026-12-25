@@ -1,5 +1,5 @@
 'use strict';
-/* Manage › Hand down (clone.py): the last step of Manage. The library on another drive, for a family
+/* Manage › Copy drive (clone.py): the last step of Manage. The library on another drive, for a family
    member: every photo, video, name, tag and story, plus the app. Anything else on this drive (tax papers, an old
    backup) is listed unticked with its size and only goes when it's picked. This drive is only read, nothing on
    the other drive is overwritten, hidden photos never go, and a stopped copy picks up where it left off.
@@ -192,7 +192,7 @@ const cloneFat = (n) => `This drive can't hold files over 4 GB, so ${plural(n, '
 
 function cloneIntro() {
   return h('div', { class: 'clone-intro' },
-    h('h2', {}, 'Hand down', infoTip('The copy has your photos, videos and documents in the same folders, with every name, tag and story, and the app. Your drive is only read. Plug the copy in here again to finish it, or to add what\'s new later.')),
+    h('h2', {}, 'Copy drive', infoTip('The copy has your photos, videos and documents in the same folders, with every name, tag and story, and the app. Your drive is only read. Plug the copy in here again to finish it, or to add what\'s new later.')),
     h('p', { class: 'muted' }, 'Put your library on another drive for someone in the family. They don\'t need a key to look, search and play.'));
 }
 

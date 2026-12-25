@@ -1,4 +1,4 @@
-"""Manage › Hand down: this drive's family library on another drive, ready to give away.
+"""Manage › Copy drive: this drive's family library on another drive, ready to give away.
 
 The copy gets every photo, video and document the catalog knows, the files that belong to them (a Live Photo's
 clip, edit notes, camera RAW files), the catalog (tags, people, events, stories, fixed dates) and the previews, so
@@ -691,7 +691,7 @@ class Cloner:
         where = r["label"] or r["target"]
         if state == "done" and r["missing"] and not r.get("without"):
             n = r["missing"]
-            return f"{diag.n_of(n, 'file')} {'is' if n == 1 else 'are'} missing from the copy on {where}. Open Hand down to try again."
+            return f"{diag.n_of(n, 'file')} {'is' if n == 1 else 'are'} missing from the copy on {where}. Open Copy drive to try again."
         if state == "done":
             return f"The copy on {where} is ready to hand down."
         if state == "stopped":

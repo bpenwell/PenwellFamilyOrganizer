@@ -1,4 +1,4 @@
-"""Manage › Hand down: a full copy of the drive on another drive, catalog included, that leaves hidden
+"""Manage › Copy drive: a full copy of the drive on another drive, catalog included, that leaves hidden
 photos, backups and (unless asked) archived photos behind, never overwrites, and picks up after a stop."""
 import json
 import os

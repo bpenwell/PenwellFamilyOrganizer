@@ -1111,7 +1111,7 @@ def reorganize_post(path: str, body: dict) -> dict:
 
 
 def clone_info(again: bool = False) -> dict:
-    """Manage › Hand down: the drives it could go to, its size, and the job."""
+    """Manage › Copy drive: the drives it could go to, its size, and the job."""
     from . import clone
 
     lib = STATE.require_lib()

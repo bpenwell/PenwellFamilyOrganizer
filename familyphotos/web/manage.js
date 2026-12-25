@@ -102,7 +102,7 @@ const STEPS = [
 ];
 // Hand a copy of the drive to the family: in the Share and back up box. It's never "done" (there's always someone
 // else to give one to), so it isn't in the checklist; the top card offers it once everything is clear.
-const FINAL_STEP = { key: 'clone', title: 'Hand down' };
+const FINAL_STEP = { key: 'clone', title: 'Copy drive' };
 const finalAvailable = () => typeof window.clonePanel === 'function';
 const stepLeft = (st, m = manageSummary) => st.left(m || {});
 // what the app is doing that this step's count waits for (server.manage_summary: `still`), if anything

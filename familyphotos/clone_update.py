@@ -1,4 +1,4 @@
-"""Manage › Hand down, for a copy made earlier: what's new since goes onto it.
+"""Manage › Copy drive, for a copy made earlier: what's new since goes onto it.
 
 The copy may have been living with someone for a year. They may have named people, written stories, archived or
 deleted photos, or sorted the folders their way. So this only ever adds files, and what they did stays:

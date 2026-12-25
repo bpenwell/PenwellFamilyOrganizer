@@ -95,7 +95,7 @@ in SSM: `/handdowndrive/licence-signing-key`, `/handdowndrive/session-key`, the 
 
 * **Where the key lives:** `settings.json` in the app data folder (`%LOCALAPPDATA%\FamilyPhotos`) and
   `_PhotoLibrary/product-key.json` on the open drive, so it's entered once and known wherever the drive goes. The
-  computer's key counts first, the drive's when that one is missing or no longer works. Hand down leaves the
+  computer's key counts first, the drive's when that one is missing or no longer works. Copy drive leaves the
   file out: a copy carries the photos, not the buyer's key; each family member enters their own (Family plan) or
   uses the free Viewer.
 * **When the app opens** (`ask` in the status, `askForKey` in `web/licence.js`): a drive without a working key asks

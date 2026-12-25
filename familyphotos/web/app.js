@@ -3276,7 +3276,7 @@ const TOOLS = [
   ['run', 'phones', '📱', 'Import', 'Copies new photos and videos from a phone, another drive or a memory card. Nothing is deleted from them.',
     () => (typeof window.phonesCardStatus === 'function' ? window.phonesCardStatus() : ''), panelOf('phonesPanel'),
     () => typeof window.phonesPanel === 'function', null, true],
-  ['run', 'clone', '⎘', 'Hand down', 'Copies your photos, videos, names and stories to another drive, for someone in the family or as a second copy for you.',
+  ['run', 'clone', '⎘', 'Copy drive', 'Copies your photos, videos, names and stories to another drive, for someone in the family or as a second copy for you.',
     () => (typeof window.cloneCardStatus === 'function' ? window.cloneCardStatus() : ''), panelOf('clonePanel'),
     () => typeof window.clonePanel === 'function', null, true],
   ['run', 'secondcheck', '✓', 'Check copy', 'Compares your second copy with this drive, file by file, and shows what is missing. Both drives are only read.',

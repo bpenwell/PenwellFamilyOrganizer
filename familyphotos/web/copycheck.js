@@ -9,7 +9,7 @@ const COPY_DO = {
   archive: { start: (n) => `You're about to archive ${plural(n, 'file')}`, go: 'Archive', verb: 'archive', only: 'Photos are only set aside on', now: (n, at) => `sets the ${n} on ${at} aside now`, what: 'archiving' },
   delete: { start: (n) => `You're about to delete ${plural(n, 'file')}`, go: 'Delete', verb: 'delete', only: 'Photos are only deleted from', now: (n, at) => `deletes the ${n} from ${at} now` },
 };
-const COPY_TIP = 'A second copy on another drive is the only way back if this drive breaks. Hand down makes one, reads every file back, and changes nothing here. '
+const COPY_TIP = 'A second copy on another drive is the only way back if this drive breaks. Copy drive makes one, reads every file back, and changes nothing here. '
   + 'If you copied the drive yourself, the app can check if that copy is complete.';
 
 function copyGoTo(tool) {

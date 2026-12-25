@@ -1,4 +1,4 @@
-"""Browser test for Hand down a copy: in the Share and back up box, the page, a copy."""
+"""Browser test for Copy drive: in the Share and back up box, the page, a copy."""
 import os
 
 from .manage_boxes import open_tool
@@ -14,7 +14,7 @@ def test_share_box_makes_a_copy(page, env, tmp_path, monkeypatch):  # noqa: F811
     page.screenshot(path=os.environ.get("CLONE_SHOT_DIR", str(tmp_path)) + "/manage.png", full_page=True)
     open_tool(page, "clone")
     page.wait_for_selector(".clone-drive")
-    assert "Hand down" in page.inner_text(".clone-intro h2")
+    assert "Copy drive" in page.inner_text(".clone-intro h2")
     assert page.is_checked(".clone-drive input")
     page.screenshot(path=os.environ.get("CLONE_SHOT_DIR", str(tmp_path)) + "/clone.png", full_page=True)
     page.click("text=Make the copy…")

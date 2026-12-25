@@ -34,7 +34,7 @@ Settings, the log, the fast tile cache and downloaded tools (whisper, sharpening
 fast. The face models are inside the exe, so face finding works on a new computer without a download.
 
 The product key is kept on the drive as well (`_PhotoLibrary/product-key.json`), so it's entered once and known on
-every computer the drive is plugged into. Manage › Hand down leaves it out: whoever gets the copy looks,
+every computer the drive is plugged into. Manage › Copy drive leaves it out: whoever gets the copy looks,
 searches and plays for free, and adds their own key to organize. Anyone holding the drive itself can use its key.
 
 ## Known limits

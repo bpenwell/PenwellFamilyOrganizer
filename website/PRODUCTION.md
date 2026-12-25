@@ -130,7 +130,7 @@ Prices from May 2026: check usps.com before the first parcel, and look for holid
 > 1. Plug it into a Windows 10 or 11 computer.
 > 2. Open the drive **HANDDOWN** and double-click **HandDownDrive**.
 >    Windows says "Windows protected your PC"? Click **More info**, then **Run anyway**.
-> 3. New here? Copy your photo folders onto the drive. Already use it? On your old drive: **Manage**, **Share and back up**, then **Hand down**.
+> 3. New here? Copy your photo folders onto the drive. Already use it? On your old drive: **Manage**, **Share and back up**, then **Copy drive**.
 > 4. Keep your originals until you've looked through the copy.
 >
 > Bought a key too? It's in your email. Paste it under **Manage › Settings and help › Product key**.
