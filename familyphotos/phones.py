@@ -1017,7 +1017,7 @@ class Settling:
     """What happens to photos once they're saved (server._settle), for the page and the bottom bar: `step` is
     "" (waiting for its turn), "reading" (dates and previews) or "sorting" (into the family's folders)."""
 
-    NOTES = {"": "adding them to your library", "reading": "reading dates and making thumbnails", "sorting": "sorting them into your folders"}
+    NOTES = {"": "saved on the drive, adding them to your library", "reading": "reading dates and making thumbnails", "sorting": "sorting them into your folders"}
 
     def __init__(self):
         self.step = ""
@@ -1403,6 +1403,9 @@ class _PhoneServer(platforms.WebServer):
     allow_reuse_address = os.name != "nt"
 
 
+NOT_ANSWERING = "the photo drive isn't answering. Check its cable. What's on it is safe"
+
+
 class WifiReceiver:
     """Receives photos from phones on the home network: a second, tiny web server.
 
@@ -1435,6 +1438,7 @@ class WifiReceiver:
     SILENT = 120         # an upload that got nothing for this long lets go of its thread
     STALLED = 3          # a file sent again takes over from a connection that has been silent this long
     MANY = 200           # batches remembered: LocalSend's are one each, and 30,000 photos take over 30 of them
+    NO_ANSWER = 45       # a file being checked that got nowhere for this long: the drive doesn't answer
     PHONE_STALE = 25     # a phone that was sending and hasn't said anything for this long has probably gone to sleep
 
     def __init__(self, lib: Library, dest_rel: str, port: int = 0, ip: str | None = None):
@@ -1481,6 +1485,7 @@ class WifiReceiver:
         self.adding = False      # what came in is being scanned into the library (set by the app)
         self.devices: set[str] = set()
         self.phones: dict[str, dict] = {}   # what each phone (its page, or LocalSend) is doing, by session
+        self.waits_for = lambda: ""  # the task that keeps the photos out of the library for now, by its label (set by the app)
         self.on_stop = None  # called with the folders that got photos, once it stops (the app scans them)
         self.on_quiet = None  # called with the folders that got photos when the phone pauses (the app scans them)
         self.unscanned = 0    # photos placed since the last add to the library
@@ -1653,6 +1658,16 @@ class WifiReceiver:
         last = max([self.phone_seen, self.last_upload] + [p["since"] for p in phones])
         return t - last > self.BACKGROUND_IDLE
 
+    def arriving(self) -> bool:
+        """Is a file on its way right now, or being checked? The scan of the drive rests meanwhile."""
+        return self._moving(10)
+
+    def _stalled(self, t: float) -> bool:
+        """Files that arrived wait to be checked, and the drive hasn't given a byte in a long time: a loose cable, or a drive
+        that is wearing out (call with the lock held)."""
+        waiting = [a for a in self.active.values() if a.get("saving")]
+        return bool(waiting) and all(t - a["at"] > self.NO_ANSWER for a in waiting)
+
     def receiving(self) -> bool:
         """Is a phone sending, or are photos it sent still waiting to be added?"""
         with self.lock:
@@ -1735,6 +1750,7 @@ class WifiReceiver:
         with self.lock:
             busy = self._busy_phones(t)
             active = len(self.active)
+            stalled = self._stalled(t)
             here = {p["session"]: sum(a.get("saving", False) and a["device"] == p["device"] for a in self.active.values()) for p in busy}
             silent = {p["session"]: self._silent(p, t) for p in busy}
             left = [self._secs_left(p, t) for p in busy if p["phase"] == "sending"]
@@ -1761,7 +1777,7 @@ class WifiReceiver:
         elif active:
             note = "receiving"
         elif self.scanning_now or (self.unscanned and self.on_quiet is not None):
-            note = "adding them to your library"
+            note = Settling.NOTES[""]
         elif stuck:
             note = ("the phone couldn't hand over the photos" if all(p["phase"] == "picker_failed" for p in stuck) else
                     "stopped before the end")
@@ -1771,6 +1787,11 @@ class WifiReceiver:
         if note == Settling.NOTES[""]:
             st = self.settling.status()
             note, done, total = st["note"], st["done"], st["total"]
+            why = self.waits_for() if not st["step"] else ""
+            if why:
+                note = f"saved on the drive, waiting for: {why}"
+        if stalled:
+            note = NOT_ANSWERING
         if ask and not sending:
             who, note = ask["device"], "wants to send photos, open the import to let it in"
         if self.trouble and not sending:
@@ -1784,6 +1805,8 @@ class WifiReceiver:
                 self.ctl._samples.clear()  # bytes and files don't make one speed
             self.ctl.label = f"Importing from {who}"
             self.ctl.note = note
+            if not active:
+                self.ctl.detail = ""  # the last file's name looked like one it was stuck on
             self._left = max(left) if left and None not in left else None
             self.ctl.progress(min(done, total), total)
 

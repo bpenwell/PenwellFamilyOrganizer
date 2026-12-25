@@ -439,6 +439,9 @@ def report(lib=None, drive: dict | None = None, error_id: str | None = None) -> 
                           f"app memory {round((m.get('app_bytes') or 0) / 1e6)} MB")
     except Exception:
         pass
+    from . import crashwatch
+
+    section("This computer crashed", crashwatch.report_lines())
     js = []
     for j in jobs.all_status():
         js.append(f"{j.get('title') or j.get('key')}: {j.get('state')} {j.get('done', '')}/{j.get('total', '')} {j.get('note') or ''}".rstrip())

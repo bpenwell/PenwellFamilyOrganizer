@@ -31,6 +31,7 @@ class AppState:
         self.claimed: str | None = None  # the open library's name in onecopy.py
         self.drive: dict | None = None
         self.scan: ScanJob | None = None
+        self.phone_scan: ScanJob | None = None  # reads what a phone sent while `scan` is still at the rest of the drive
         self.faces: faces.FaceJob | None = None
         self.pets: pets.PetJob | None = None
         self.warmer = None
@@ -58,7 +59,11 @@ class AppState:
         self.closing = False           # an update is about to start the new copy: begin nothing new
 
     def scanning(self) -> bool:
-        return bool(self.scan and self.scan.state in ("starting", "finding", "reading", "grouping"))
+        return self.scan_now() is not None
+
+    def scan_now(self) -> ScanJob | None:
+        """The scan that is going on: of the drive, or else of what a phone sent."""
+        return next((s for s in (self.scan, self.phone_scan) if s and s.running()), None)
 
     def moving_files(self, scan: bool = True, importing: bool = False, deleting: bool = False) -> str | None:
         """Why files can't be moved right now (another job is moving or reading them), or None.
@@ -254,7 +259,7 @@ def _take_back(d: dict) -> int:
 
 def _open_library(d: dict, probe=None) -> dict:
     with STATE.lock:
-        if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
+        if STATE.scanning():
             raise ApiError(409, "The app is looking for new photos. Wait until it's done, or stop it first.")
         name = onecopy.library_name(d["library"])
         if not onecopy.claim(name, wait=LET_GO_WAIT):
@@ -359,8 +364,9 @@ def close_library() -> None:
         if STATE.faces and STATE.faces.active:
             STATE.faces.ctl.halt()
         _halt_pets()
-        if STATE.scan:
-            STATE.scan.cancel()
+        for scan in (STATE.scan, STATE.phone_scan):
+            if scan:
+                scan.cancel()
         for job in (STATE.deleting, STATE.vault_job, STATE.reorganizing, STATE.phone_import, STATE.cloning, STATE.merging,
                     STATE.comparing, STATE.checking_copy):
             if job:
@@ -464,7 +470,7 @@ def start_scan(body: dict) -> dict:
     if not d:
         raise ApiError(404, "That drive isn't connected any more.")
     with STATE.lock:
-        if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
+        if STATE.scanning():
             raise ApiError(409, "The app is already looking for photos.")
         if STATE.reorganizing and STATE.reorganizing.running():
             raise ApiError(409, "Photos are being sorted into folders. Press Refresh when that's done.")
@@ -507,6 +513,7 @@ def start_scan(body: dict) -> dict:
         STATE.scan.repicked = picked != before
         STATE.scan.carry_on = True
         STATE.scan.after = _after_photos
+        STATE.scan.ctl.busy = _phone_first
         STATE.scan.start()
     s = paths.settings()
     s["last_volume_id"] = d["volume_id"]
@@ -723,8 +730,9 @@ def _after(*names: str):
     """For a job's `busy`: what it waits for, by its label, while a scan or one of these jobs is at work (one that was paused
     isn't waited for). "" when it can go on. A job that is waiting itself names the one at the front of the line."""
     def busy() -> str:
-        if STATE.scanning():
-            return STATE.scan.ctl.label
+        scan = STATE.scan_now()
+        if scan:
+            return scan.ctl.label
         for name in names:
             job = getattr(STATE, name)
             going = job is not None and (job.active if name == "faces" else job.thread.is_alive())
@@ -743,6 +751,7 @@ def _scan_family(lib: Library, folders: list[str]) -> None:
     STATE.scan.skip = labels.left_out(lib)
     STATE.scan.carry_on = True
     STATE.scan.after = _after_photos
+    STATE.scan.ctl.busy = _phone_first
     STATE.scan.start()
 
 
@@ -993,8 +1002,9 @@ def _still_working(lib: Library) -> list[dict]:
         out.append({"what": what, "steps": steps, "done": round(done or 0), "total": round(total or 0),
                     "eta_seconds": eta, "paused": bool(paused)})
 
-    if STATE.scanning():
-        s = STATE.scan.status()
+    scan = STATE.scan_now()
+    if scan:
+        s = scan.status()
         add("scan", ["dupes", "blurry", "naming", "events"], s["done"], s["found"] if s["state"] != "finding" else 0,
             s["eta_seconds"], s["paused"])
     for job, what, steps in ((STATE.looks, "looks", ["dupes"]), (STATE.sharp, "sharp", ["blurry"])):
@@ -1309,6 +1319,23 @@ def merge_post(path: str, body: dict) -> dict:
     return job.status()
 
 
+def _phone_first() -> str:
+    """For the `busy` of a scan of the drive: it rests while a phone is sending, and while what it sent is read. Somebody is
+    waiting for that, and the drive does one thing at a time. A phone that went quiet isn't waited for."""
+    rx, side = STATE.wifi, STATE.phone_scan
+    if rx is not None and rx.on and rx.arriving():
+        return rx.ctl.label
+    return side.ctl.label if side is not None and side.running() else ""
+
+
+def _phone_waits_for() -> str:
+    """The task that keeps an import's photos out of the library for now, by its label."""
+    for job in (STATE.merging, STATE.reorganizing, STATE.vault_job):
+        if job and job.running():
+            return job.ctl.label
+    return STATE.deleting.ctl.label if STATE.deleting and STATE.deleting.running else ""
+
+
 def _phone_scan(folders: list[str], lib_dir: str | None = None):
     """Scan the folders an import just filled. None: another scan (or a job moving files) is running, ask again;
     False: no library, or another one is open now than the one (`lib_dir`) the import filled."""
@@ -1316,7 +1343,9 @@ def _phone_scan(folders: list[str], lib_dir: str | None = None):
         lib = STATE.lib
         if STATE.closing or lib is None or (lib_dir is not None and lib.lib_dir != lib_dir):
             return False
-        if STATE.scanning():
+        # the drive itself may be read for hours, or be paused: what the phone sent is read beside it (sorting waits, `_sort_later`)
+        beside = STATE.scan is not None and STATE.scan.carry_on and STATE.scan.state in ("finding", "reading")
+        if STATE.scanning() and (not beside or (STATE.phone_scan and STATE.phone_scan.running())):
             return None
         # an import over Wi-Fi goes on while the family does other things: don't read folders being moved
         if (STATE.merging and STATE.merging.running()) or (STATE.reorganizing and STATE.reorganizing.running()) or (STATE.vault_job and STATE.vault_job.running()) or \
@@ -1327,11 +1356,15 @@ def _phone_scan(folders: list[str], lib_dir: str | None = None):
         from . import phones
 
         docs = any(safety.under(f, [phones.DOC_DEST]) for f in folders)  # they were asked for in the import itself
-        STATE.scan = ScanJob(Library(lib.drive_root, lib.lib_dir), folders, include_documents=docs)
-        STATE.scan.skip = labels.left_out(lib)
-        STATE.scan.before_events = filing.fix_dates
-        STATE.scan.start()  # duplicates and faces are looked for once the photos are sorted (_settle)
-        return STATE.scan
+        scan = ScanJob(Library(lib.drive_root, lib.lib_dir), folders, include_documents=docs, beside=beside)
+        scan.skip = labels.left_out(lib)
+        scan.before_events = filing.fix_dates
+        if beside:
+            STATE.phone_scan = scan
+        else:
+            STATE.scan = scan
+        scan.start()  # duplicates and faces are looked for once the photos are sorted (_settle)
+        return scan
 
 
 _SETTLE = threading.Lock()  # one import at a time is read and sorted
@@ -1361,6 +1394,9 @@ def _settle(lib_dir: str, folders: list[str], settling, scan=None, before: set[s
     _follow(scan, scan._thread, settling)
     if scan.state != "done" or not _open_now(lib_dir):
         return
+    if STATE.scanning():  # the photos are in the library; files are only moved when nothing reads the drive
+        _sort_later(lib_dir)
+        return
     lib = Library(STATE.lib.drive_root, lib_dir)
     try:
         read = set(folders)
@@ -1372,6 +1408,28 @@ def _settle(lib_dir: str, folders: list[str], settling, scan=None, before: set[s
         lib.close()
         if _open_now(lib_dir):
             _after_photos(STATE.lib)
+
+
+_LATER: set[str] = set()  # libraries with imported photos that are sorted once the scan of the drive is over
+
+
+def _sort_later(lib_dir: str) -> None:
+    with STATE.lock:
+        if lib_dir in _LATER:
+            return
+        _LATER.add(lib_dir)
+
+    def go():
+        try:
+            while _open_now(lib_dir) and STATE.scanning():
+                time.sleep(1.0)
+        finally:
+            with STATE.lock:
+                _LATER.discard(lib_dir)
+        if _open_now(lib_dir):  # (otherwise they are sorted the next time this drive opens)
+            _finish_imports(STATE.lib)
+
+    threading.Thread(target=go, name="sort-later", daemon=True).start()
 
 
 def _open_now(lib_dir: str) -> bool:
@@ -1715,6 +1773,7 @@ def phones_post(path: str, body: dict) -> dict:
                     threading.Thread(target=_wifi_stopped, args=(rx, folders), daemon=True).start()
 
                 rx.on_stop = stopped
+                rx.waits_for = _phone_waits_for
                 rx.on_quiet = lambda folders, n, rx=rx: _wifi_quiet(rx, folders, n)
                 STATE.wifi = rx.start()
             return STATE.wifi.status()
@@ -1889,7 +1948,7 @@ def start_faces(redo_all: bool = False, refresh_only: bool = False) -> dict:
     if not sup["ok"]:
         raise ApiError(400, sup["reason"])
     with STATE.lock:
-        if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
+        if STATE.scanning():
             raise ApiError(409, "The app is looking for new photos. It looks for faces by itself after that.")
         if STATE.faces and STATE.faces.active:
             return {"started": False, "running": True}
@@ -2866,7 +2925,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"focused": desktop.bring_to_front()})
         if path == "/api/update/install":
             with STATE.lock:
-                if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
+                if STATE.scanning():
                     raise ApiError(409, "The app is looking for new photos. Update when that's done.")
             try:
                 return self._json(updater.UPDATER.start_install(restart_into))
@@ -3656,8 +3715,7 @@ def _user_gen() -> tuple:
 
 def _photos_there(lib: Library) -> tuple | None:
     """Which photos the library holds, in two numbers per status. None while a scan is adding them one by one."""
-    scan = STATE.scan
-    if scan and scan.state in ("starting", "finding", "reading", "grouping"):
+    if STATE.scanning():
         return None
     return tuple(tuple(r) for r in lib.conn().execute(
         "SELECT status, COUNT(*), MAX(id) FROM photos GROUP BY status ORDER BY status"))
@@ -3734,8 +3792,7 @@ def library_summary(lib: Library) -> dict:
 
 
 def _busy_writing() -> bool:
-    scan = STATE.scan
-    if scan and scan.state in ("starting", "finding", "reading", "grouping"):
+    if STATE.scanning():
         return True
     if STATE.faces and STATE.faces.active:
         return True
@@ -3938,7 +3995,7 @@ def _auto_import_loop(interval: int = 300) -> None:
     """While the app is open, pick up new AI tag files every few minutes."""
     while not AUTO_IMPORT_STOP.wait(interval):
         lib = STATE.lib
-        if lib is None or (STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping")):
+        if lib is None or (STATE.scanning()):
             continue
         if STATE.faces and STATE.faces.active:
             continue
@@ -3989,8 +4046,9 @@ def restart_into(new_exe: str) -> None:
         if STATE.faces and STATE.faces.active:
             STATE.faces.ctl.halt()
         _halt_pets()
-        if STATE.scan:
-            STATE.scan.cancel()
+        for scan in (STATE.scan, STATE.phone_scan):
+            if scan:
+                scan.cancel()
         if STATE.deleting:
             STATE.deleting.stop.set()
         if STATE.reorganizing:
@@ -4013,6 +4071,7 @@ def restart_into(new_exe: str) -> None:
         AUTO_IMPORT_STOP.set()
         _stop_comparing()
     for t in [STATE.faces and STATE.faces._thread, STATE.pets and STATE.pets.thread, STATE.scan and getattr(STATE.scan, "_thread", None),
+              STATE.phone_scan and STATE.phone_scan._thread,
               STATE.deleting and STATE.deleting.thread, STATE.reorganizing and STATE.reorganizing.thread,
               STATE.phone_import and STATE.phone_import.thread, STATE.vault_job and STATE.vault_job.thread,
               STATE.sharpening and STATE.sharpening.thread, ai_tags.RUNNER and ai_tags.RUNNER.thread,

@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import collections
 import os
-import sys
 import threading
 
 from . import diag, jobs, metadata
@@ -29,7 +28,7 @@ class Ahead:
         self.doing: set[str] = set()
         self.ready: dict[str, tuple[int, float, dict]] = {}
         self.stop = threading.Event()
-        self.most = max(1, min(8, jobs.CPUS - 1))  # a core stays free for what is still arriving
+        self.most = jobs.lanes(min(8, jobs.CPUS - 1))  # a core stays free for what is still arriving
         self.threads = 0
         self.ctl = jobs.Job("ahead", "Previews", stop=self.stop, threads=self.most)  # for its limits only: the import shows the progress
 
@@ -43,7 +42,7 @@ class Ahead:
                 threading.Thread(target=self._run, name="ahead", daemon=True).start()
 
     def _run(self) -> None:
-        _behind()
+        jobs.behind()
         try:
             while True:
                 go = self.ctl.checkpoint()
@@ -124,17 +123,3 @@ def close(lib_dir: str | None = None) -> None:
         gone = [_open.pop(k) for k in list(_open) if lib_dir is None or k == lib_dir]
     for a in gone:
         a.close()
-
-
-def _behind() -> None:
-    """This thread gives way to the ones that receive photos and answer the pages."""
-    if sys.platform == "win32":
-        try:
-            import ctypes
-
-            k32 = ctypes.WinDLL("kernel32")
-            k32.GetCurrentThread.restype = ctypes.c_void_p
-            k32.SetThreadPriority.argtypes = [ctypes.c_void_p, ctypes.c_int]
-            k32.SetThreadPriority(k32.GetCurrentThread(), -1)  # THREAD_PRIORITY_BELOW_NORMAL
-        except Exception:  # noqa: BLE001 - then it takes its turn like the others
-            pass

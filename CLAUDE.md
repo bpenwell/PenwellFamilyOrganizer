@@ -32,6 +32,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     (`server.carry_on_looking`), unless somebody pressed Stop (then the list of years offers "Read the rest"); `picked_folders` (meta `scan_folders`: folders to take and to skip) is kept to by later scans; `"Include documents" is off until it's ticked (`wants_documents`; the family asked for this), and documents already in the library stay; `move_to_event` moves photos the family picked to another or a new event (confirmed, never renamed by the AI)
   * `reading.py` how many photos the scan reads from the drive at once: whole files, one after the other on a spinning disk (`drives.spins`), measured
     while it runs; the work on them goes on every core. `tools/bench_first_read.py` times it on a made-up disk
+    a file the drive didn't give (`drives.is_trouble`) or that memory ran out on is tried again and never saved as damaged; five in a row end the scan
+    (`DriveTrouble`), which goes on when the drive opens again
+  * `crashwatch.py` did the computer crash while the app was at work (`running.json`, Windows' own log)? Then `jobs.careful` for three days, until somebody picks a
+    speed; the stop code is in Report problem
   * `metadata.py` EXIF / XMP / MP4 dates, GPS, existing keywords
   * `search.py` plain-English query → chips → SQL; "quoted words" are an exact phrase (`catalog.has_phrase`, whole words)
   * `tagkinds.py` the kinds of tag (`KINDS`): Events is what was going on, Activities what people are doing. Occasions became Events: `kind()` renames it on every way in
@@ -279,6 +283,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * Opening a photo comes first: requests for what is on screen run inside `jobs.viewing()` (`server.LOOKING_AT`), jobs rest at their next
   `checkpoint()` and long sums over many photos call `jobs.breathe()` every few hundred photos. The checks of a drive take turns (`server._after`).
 * No processor or memory limit by default (`jobs.DEFAULT_LIMIT`, `DEFAULT_MEM_LIMIT` are 100; the family asked for this). Limits somebody picked stay.
+* What a phone sent never waits for a scan of the drive, which can take hours or be paused: `server._phone_scan` reads it beside that one (`STATE.phone_scan`), the
+  drive's scan rests meanwhile (`_phone_first`), and files are sorted after both (`_sort_later`). Ask `STATE.scanning()`, never `STATE.scan.state`.
+* How many big photos or videos are open at once goes by this computer's memory (`jobs.lanes`, `jobs.run_small` for a short ffmpeg), not by its cores alone.
 * Work that reads files ahead of a slower step uses `jobs.prefetch`, not `ThreadPoolExecutor.map`.
 * Sums over every photo go through `jobs.spread` (as many cores as the limit allows, files read one after the other). Never hold a
   Python object per photo of the whole library: flat numpy arrays (`dupes._Looks`), and whole rows only for the photos that need them.

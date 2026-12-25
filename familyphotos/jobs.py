@@ -59,6 +59,10 @@ def cpu_limit() -> int:
 def set_cpu_limit(pct: int) -> int:
     global _limit
     pct = max(10, min(100, int(pct)))
+    if careful:  # somebody chose how hard the app may work: that counts from now on
+        from . import crashwatch
+
+        crashwatch.at_ease()
     with _lock:
         _limit = pct
     s = paths.settings()
@@ -166,6 +170,8 @@ def breathe() -> None:
 # ------------------------------------------------------------------ memory
 MEM_HIGH = 88           # percent of this computer's memory in use: background work slows down above this
 DEFAULT_MEM_LIMIT = 100 # the most the whole app (with whisper/ffmpeg) aims to use, in % of this computer's memory (100: no limit)
+MEM_FULL = 95           # percent: above this the computer itself is in trouble, so background work rests until some is free...
+MEM_FULL_WAIT = 20.0    # ...this long at a time
 MEM_WAIT = 1.5          # seconds to wait for memory to free up when it is tight...
 MEM_WAIT_EVERY = 10.0   # ...once in this many seconds, not between every two pieces of work (thousands of faces at 1.5 s each)
 _mem_limit: int | None = None
@@ -441,6 +447,9 @@ def slowdown_reason(cpu: dict | None = None, mem: dict | None = None) -> str:
     if cpu.get("app_pct") is not None and cpu["limit"] < 100 and cpu["app_pct"] >= cpu["limit"] * 0.9 \
             and any(j.state == "working" for j in list(_jobs.values())):
         return f"Hand-Down Drive is at its processor limit ({cpu['limit']}%), so tasks are going slower."
+    if careful and any(j.state == "working" for j in list(_jobs.values())):
+        return ("This computer crashed while Hand-Down Drive was working, so the app does fewer things at once for a few days. "
+                "To go at full speed again, choose Fast below.")
     return ""
 
 
@@ -486,7 +495,7 @@ def prefetch(fn, items, job: "Job | None" = None, workers: int = 2, ahead=None):
     most = ahead if callable(ahead) else lambda n=max(1, ahead if ahead is not None else workers + 1): n
     it = iter(items)
     queue: collections.deque = collections.deque()
-    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+    with ThreadPoolExecutor(max_workers=max(1, workers), initializer=behind) as pool:
         def fill(limit: int) -> None:
             while len(queue) < limit:
                 try:
@@ -513,6 +522,68 @@ def prefetch(fn, items, job: "Job | None" = None, workers: int = 2, ahead=None):
         finally:
             for f in queue:
                 f.cancel()
+
+
+def behind() -> None:
+    """This thread gives way to the ones that receive photos and answer the pages, and to the other programs on this computer."""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            k32 = ctypes.WinDLL("kernel32")
+            k32.GetCurrentThread.restype = ctypes.c_void_p
+            k32.SetThreadPriority.argtypes = [ctypes.c_void_p, ctypes.c_int]
+            k32.SetThreadPriority(k32.GetCurrentThread(), -1)  # THREAD_PRIORITY_BELOW_NORMAL
+        except Exception:  # noqa: BLE001 - then it takes its turn like the others
+            pass
+
+
+# ------------------------------------------------------------------ never more than this computer can take
+PER_PHOTO = 400_000_000      # memory one big photo may need while it is opened (48 megapixels, copied once)
+PER_VIDEO = 4_000_000_000    # one ffmpeg for so much of the computer's memory
+CAREFUL_LANES = 2
+careful = False              # this computer crashed while the app was at work (crashwatch.py): do less at once
+
+
+def lanes(most: int) -> int:
+    """How many photos may be opened side by side: `most`, unless that needs more than about half of this computer's memory."""
+    if careful:
+        most = min(most, CAREFUL_LANES)
+    total = (_read_system_memory() or (0, 0))[0]
+    return max(1, min(most, max(2, int(total * 0.45 / PER_PHOTO))) if total else most)
+
+
+def _video_lanes() -> int:
+    total = (_read_system_memory() or (0, 0))[0]
+    return 1 if careful else max(1, min(4, CPUS // 4, round(total / PER_VIDEO) if total else 2))
+
+
+_videos = threading.Condition()
+_videos_now = [0]
+
+
+def run_small(cmd: list[str], timeout: float) -> None:
+    """A short run of ffmpeg for one picture. Each needs hundreds of MB for a 4K video, and more with every processor thread, so
+    only a few run at once however many files are read side by side. Its memory counts as the app's. Raises when it takes too long."""
+    with _videos:
+        while _videos_now[0] >= _video_lanes():
+            _videos.wait(1.0)
+        _videos_now[0] += 1
+    try:
+        flags = 0x08000000 | 0x00004000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
+        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+        _programs.add(p)
+        try:
+            p.wait(timeout)
+        finally:
+            _programs.discard(p)
+            if p.poll() is None:
+                p.kill()
+                p.wait(10)
+    finally:
+        with _videos:
+            _videos_now[0] -= 1
+            _videos.notify()
 
 
 def threads_for_program() -> int:
@@ -677,7 +748,7 @@ class Job:
         free_memory()
         _measure_again()  # after freeing
         # this wait is part of how long the work takes: it counts for the time left
-        deadline = time.monotonic() + MEM_WAIT
+        deadline = time.monotonic() + (MEM_FULL_WAIT if (memory_percent() or 0) >= MEM_FULL else MEM_WAIT)
         while time.monotonic() < deadline and not self.stop.is_set():
             self.stop.wait(0.25)
             if not memory_tight():
@@ -823,6 +894,13 @@ class _WinJob:
             self._kill_on_close_and_priority()
 
     def _kill_on_close_and_priority(self) -> None:
+        self._rules(0x2000 | 0x20)  # KILL_ON_JOB_CLOSE | PRIORITY_CLASS
+
+    def most_memory(self, size: int) -> None:
+        """No program in here gets more memory than this: past it the program itself runs into an error."""
+        self._rules(0x100, size)  # PROCESS_MEMORY
+
+    def _rules(self, flags: int, memory: int = 0) -> None:
         ct = self.ctypes
 
         class IO(ct.Structure):
@@ -840,9 +918,12 @@ class _WinJob:
                         ("PeakJobMemoryUsed", ct.c_size_t)]
 
         info = EXT()
-        info.Basic.LimitFlags = 0x2000 | 0x20  # KILL_ON_JOB_CLOSE | PRIORITY_CLASS
-        info.Basic.PriorityClass = 0x4000     # BELOW_NORMAL_PRIORITY_CLASS
-        self.k32.SetInformationJobObject(self.handle, 9, ct.byref(info), ct.sizeof(info))
+        info.Basic.LimitFlags = flags
+        info.ProcessMemoryLimit = memory
+        if flags & 0x20:
+            info.Basic.PriorityClass = 0x4000  # BELOW_NORMAL_PRIORITY_CLASS
+        if not self.k32.SetInformationJobObject(self.handle, 9, ct.byref(info), ct.sizeof(info)):
+            raise OSError("SetInformationJobObject failed")
 
     def cap(self, pct: int) -> None:
         ct = self.ctypes
@@ -864,6 +945,7 @@ class _WinJob:
 
 
 _app_job: "_WinJob | None" = None
+MOST_OF_MEMORY = 0.75  # of this computer's memory, for each program of the app
 
 
 def limit_whole_app() -> bool:
@@ -888,6 +970,9 @@ def limit_whole_app() -> bool:
         j.cap(cpu_limit())
         _listeners.append(j.cap)
         _app_job = j
+        total = (_read_system_memory() or (0, 0))[0]
+        if total:  # not a limit to work with (that is `mem_limit`): should something go wrong, the app fails, not the computer
+            j.most_memory(max(2 * 1024 ** 3, int(total * MOST_OF_MEMORY)))
         return True
     except Exception:
         return False

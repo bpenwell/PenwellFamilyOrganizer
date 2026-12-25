@@ -41,8 +41,9 @@ def _nothing_left_running():
     was, state.closing = state.closing, True
     until = time.time() + 60
     while server._SETTLE.locked() and time.time() < until:
-        if state.scan:
-            state.scan.cancel()
+        for scan in (state.scan, state.phone_scan):
+            if scan:
+                scan.cancel()
         time.sleep(0.05)
     state.closing = was
 
