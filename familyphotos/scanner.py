@@ -15,7 +15,7 @@ import time
 from collections import deque
 from datetime import datetime
 
-from . import ahead, diag, jobs, livephotos, metadata, safety
+from . import ahead, diag, jobs, livephotos, metadata, reading, safety
 from .catalog import Library, now
 
 SKIP_DIRS = {
@@ -331,11 +331,17 @@ class ScanJob:
                 todo = self._follow_moves(todo, known, seen)
                 self._follow_moves(self.passed_by, known, seen)  # a document that was moved stays; the others aren't asked for
 
+            read = reading.Reading(lib.drive_root, self.workers)
+
             def work(item):
                 rel, abs_path, size, mtime = item
                 if not self.ctl.checkpoint():
                     return item, None
-                return item, ahead.take(lib, rel, size, mtime) or read_file(lib, rel, abs_path, size, ffmpeg)
+                info = ahead.take(lib, rel, size, mtime)
+                if info is None:
+                    read(abs_path, size, self._cancel)
+                    info = read_file(lib, rel, abs_path, size, ffmpeg)
+                return item, info
 
             workers = self.workers
             already = self.done
