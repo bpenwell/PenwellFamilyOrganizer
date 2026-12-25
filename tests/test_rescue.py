@@ -1,4 +1,5 @@
 """A damaged or lost catalog (rescue.py): what can still be read comes back, and the scan after it reads only the rest."""
+import gc
 import json
 import os
 import shutil
@@ -123,16 +124,32 @@ def test_a_new_photo_never_inherits_the_history_of_a_lost_one(lib):  # noqa: F81
     assert c.execute("SELECT 1 FROM origins WHERE photo_id=?", (-top,)).fetchone()  # still known as a photo that was here
 
 
+def _patient(do, *a):
+    """On Windows a thread of the app that is just ending may still have a file open."""
+    for left in range(40, -1, -1):
+        try:
+            return do(*a)
+        except PermissionError:
+            if not left:
+                raise
+            gc.collect()
+            time.sleep(0.25)
+
+
+def _remove(p):
+    if os.path.exists(p):
+        _patient(os.remove, p)
+
+
 def _lost(lib, keep_piece):  # noqa: F811
     """What Windows' repair left on a real drive: no catalog, no library.json, no previews; perhaps a piece in FOUND.000."""
     if keep_piece:
         os.makedirs(os.path.join(lib.drive_root, "FOUND.000"))
-        shutil.move(lib.db_path, os.path.join(lib.drive_root, "FOUND.000", "FILE0003.CHK"))
+        _patient(shutil.move, lib.db_path, os.path.join(lib.drive_root, "FOUND.000", "FILE0003.CHK"))
     for n in os.listdir(lib.lib_dir):
         p = os.path.join(lib.lib_dir, n)
-        if n.startswith(("catalog.sqlite", "tiles.sqlite")) or n in ("library.json", "known-places.json", "README.txt"):
-            if os.path.exists(p):
-                os.remove(p)
+        if n.startswith("catalog.sqlite") or n in ("library.json", "known-places.json", "README.txt"):
+            _remove(p)
 
 
 def test_a_piece_the_repair_kept_is_used_when_the_drive_looks_new(lib, web, reads):  # noqa: F811
@@ -223,7 +240,7 @@ def test_a_lost_marker_does_not_make_the_drive_new(lib, web, reads, how):  # noq
     srv_mod.close_library()
     marker = os.path.join(lib.lib_dir, "library.json")
     if how == "gone":
-        os.remove(marker)
+        _remove(marker)
     else:
         with open(marker, "wb") as f:
             f.write(b"\0" * 200)
@@ -231,7 +248,7 @@ def test_a_lost_marker_does_not_make_the_drive_new(lib, web, reads, how):  # noq
     assert r["opened"] and r["library"]["id"] == lib.info["id"] and not reads
     # a handed-down copy that is only half made isn't a library yet
     srv_mod.close_library()
-    os.remove(marker)
+    _remove(marker)
     with open(os.path.join(lib.lib_dir, "clone-in-progress.json"), "w") as f:
         f.write("{}")
     assert not drives.list_drives()[0]["has_library"]
