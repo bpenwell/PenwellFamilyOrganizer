@@ -39,11 +39,15 @@ def read_json(path: str, default=None):
 
 def write_json(path: str, data) -> None:
     """Write atomically so a pulled-out drive never leaves a half-written file."""
+    from . import platforms
+
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".tmp-", suffix=".json")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, ensure_ascii=False)
+            f.flush()
+            platforms.to_drive(f.fileno())  # or the new name can be there after a cut without what is in it
         os.replace(tmp, path)
     except BaseException:
         try:

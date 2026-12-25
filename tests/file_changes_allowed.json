@@ -60,6 +60,11 @@
   "os.replace": 1,
   "os.rmdir": 1
  },
+ "rescue.py": {
+  "os.remove": 1,
+  "os.replace": 1,
+  "os.rmdir": 1
+ },
  "safety.py": {
   "os.remove": 6,
   "os.rename": 2,
@@ -73,7 +78,7 @@
   "shutil.rmtree": 3
  },
  "snapshots.py": {
-  "os.remove": 3,
+  "os.remove": 4,
   "os.rename": 3,
   "os.replace": 4
  },

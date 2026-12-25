@@ -42,6 +42,7 @@ KEEP = 3
 EVERY = 20 * 3600     # "about daily", so opening the app a little earlier than yesterday still counts
 FIRST_WAIT = 120      # seconds after a library opens: opening and first looks come first
 RETRY = 600
+LONG = 3600           # while a scan goes on for hours: what it read so far is kept about this often
 PAGES = 500           # 2 MB at a time
 MARK = "snapshots_mark"
 NAME = re.compile(r"^catalog-(\d{8}-\d{6})\.sqlite$")
@@ -135,6 +136,9 @@ def drop(lib: Library, mark: str) -> None:
 
 def tidy(lib: Library) -> None:
     """When a library opens: wipe copies from before a hide that didn't get wiped then, and half-made ones."""
+    from . import rescue
+
+    rescue.clean(lib.lib_dir)
     mark = lib.meta_get(MARK, "")
     with _lock:
         for folder in (drive_dir(lib.lib_dir), pc_dir(lib.info.get("id"))):
@@ -253,18 +257,19 @@ def _room(folder: str, need: int) -> bool:
         return False
 
 
-def due(lib: Library, at: float | None = None) -> bool:
+def due(lib: Library, at: float | None = None, every: float = EVERY) -> bool:
     """A copy is wanted: none yet, or the newest is about a day old and something was saved since."""
     st = _state(lib.lib_dir)
     newest = _in(drive_dir(lib.lib_dir))
     if not newest:
         return True
     age = (at or time.time()) - (st.get("at") or 0)
-    return not 0 <= age < EVERY and st.get("looks") != _looks(lib)
+    return not 0 <= age < every and st.get("looks") != _looks(lib)
 
 
-def take(lib: Library, job: jobs.Job, busy=lambda: False) -> str | None:
-    """Make one copy now. Returns its path on the drive, or None when there was nothing new to keep."""
+def take(lib: Library, job: jobs.Job, busy=lambda: False, halfway: bool = False) -> str | None:
+    """Make one copy now. Returns its path on the drive, or None when there was nothing new to keep.
+    `halfway`: a scan is still going on. The next copy then takes this one's place, so the daily ones stay."""
     if not lib.conn().execute("SELECT EXISTS (SELECT 1 FROM photos) OR EXISTS (SELECT 1 FROM stories)"
                               " OR EXISTS (SELECT 1 FROM people)").fetchone()[0]:
         return None
@@ -310,11 +315,14 @@ def take(lib: Library, job: jobs.Job, busy=lambda: False) -> str | None:
                     os.replace(first, os.path.join(pdir, name))
                 _save_state(lib.lib_dir, at=time.time(), looks=looks)
                 return None
+            last = _in(ddir)[0] if _state(lib.lib_dir).get("halfway") and _in(ddir) else None
             done = os.path.join(ddir, name)
             os.replace(parts[-1], done)
             if pdir:
                 os.replace(first, os.path.join(pdir, name))
-            _save_state(lib.lib_dir, mark=mark, at=time.time(), looks=looks, sha=sha)
+            _save_state(lib.lib_dir, mark=mark, at=time.time(), looks=looks, sha=sha, halfway=halfway)
+            if last and last != done:
+                os.remove(last)
             for old in _in(ddir)[KEEP:]:
                 os.remove(old)
             for old in _in(pdir)[1:]:
@@ -331,9 +339,11 @@ def take(lib: Library, job: jobs.Job, busy=lambda: False) -> str | None:
 class Keeper:
     """Makes the daily copy in the background while a library is open."""
 
-    def __init__(self, lib: Library, busy=lambda: False):
+    def __init__(self, lib: Library, busy=lambda: False, scanning=lambda: False):
+        """`busy`: anything at all is going on. `scanning`: that is a scan, which may take days."""
         self.lib = Library(lib.drive_root, lib.lib_dir)
         self.busy = busy
+        self.scanning = scanning
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self._loop, name="spare-copy", daemon=True)
 
@@ -348,17 +358,19 @@ class Keeper:
 
     def run_once(self) -> float:
         """Make a copy if one is due. Returns the seconds to wait before looking again."""
-        if self.busy() or self.lib.lib_dir in SUSPECT or not os.path.isfile(self.lib.db_path):
+        halfway = bool(self.scanning())
+        busy = (lambda: False) if halfway else self.busy
+        if busy() or self.lib.lib_dir in SUSPECT or not os.path.isfile(self.lib.db_path):
             return RETRY
         job = None
         try:
-            if not due(self.lib):
+            if not due(self.lib, every=LONG if halfway or _state(self.lib.lib_dir).get("halfway") else EVERY):
                 return RETRY
             job = jobs.register(jobs.Job("snapshot", "Saving a spare copy of your names and tags", stop=threading.Event(),
-                                         unit="pages", busy=self.busy))
+                                         unit="pages", busy=busy))
             t = threading.Thread(target=self._pass_on_stop, args=(job,), daemon=True)
             t.start()
-            take(self.lib, job, self.busy)
+            take(self.lib, job, busy, halfway)
             job.finish()
             return RETRY
         except Again:
@@ -399,7 +411,8 @@ def probe(lib_dir: str) -> sqlite3.Connection | None:
     is handed back so the caller closes it once the library is open (the last one to close tidies files, slowly)."""
     db = os.path.join(lib_dir, "catalog.sqlite")
     if not os.path.exists(db) or not os.path.getsize(db):
-        if _in(drive_dir(lib_dir)):  # gone, though there was one: opening would quietly start an empty library
+        info = paths.read_json(os.path.join(lib_dir, "library.json"), {}) or {}
+        if _in(drive_dir(lib_dir)) or _in(pc_dir(info.get("id"))):  # gone, though there was one: opening would quietly start an empty library
             raise sqlite3.DatabaseError("database disk image is malformed: the file is missing or empty")
         return None
     try:
@@ -450,10 +463,10 @@ def copies(lib_dir: str) -> list[dict]:
     return sorted(out, key=lambda x: x["at"], reverse=True)
 
 
-def _set_aside(lib_dir: str) -> dict:
+def _set_aside(lib_dir: str, label: str = "damaged") -> dict:
     """Rename the catalog out of the way (never deleted). Returns {new name: old name}."""
     db = os.path.join(lib_dir, "catalog.sqlite")
-    aside = f"{db}.damaged-{time.strftime('%Y%m%d-%H%M%S')}"
+    aside = f"{db}.{label}-{time.strftime('%Y%m%d-%H%M%S')}"
     moved: dict = {}
     for suffix in ("-shm", "-wal", ""):
         if not os.path.exists(db + suffix):
@@ -518,12 +531,15 @@ def restore(lib_dir: str, copy_id: str) -> None:
 
 
 def start_over(lib_dir: str) -> None:
-    """Scan again: the damaged catalog and its newest copy are set aside, so later copies can't push that one out."""
-    newest = _in(drive_dir(lib_dir))[:1]
+    """Nothing in the damaged catalog could be read (rescue.py), so scan again: it and its newest copy are set aside, so later copies can't push that one out."""
     _set_aside(lib_dir)
-    for p in newest:
-        os.rename(p, os.path.join(lib_dir, "catalog.sqlite.kept-" + NAME.match(os.path.basename(p)).group(1)))
+    keep_newest(lib_dir)
     SUSPECT.discard(lib_dir)
+
+
+def keep_newest(lib_dir: str) -> None:
+    for p in _in(drive_dir(lib_dir))[:1]:
+        os.rename(p, os.path.join(lib_dir, "catalog.sqlite.kept-" + NAME.match(os.path.basename(p)).group(1)))
 
 
 def bring_back_stories(lib: Library) -> int:
@@ -535,7 +551,8 @@ def bring_back_stories(lib: Library) -> int:
         c.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)", (MARK, mark))
     n = 0
     for s in data.get("stories") or []:
-        if s.get("target") in ("photo", "person", "place") and s.get("target_key") and s.get("body"):
+        if s.get("target") in ("photo", "person", "place") and s.get("target_key") and s.get("body") and not c.execute(
+                "SELECT 1 FROM stories WHERE target=? AND target_key=? AND body=?", (s["target"], s["target_key"], s["body"])).fetchone():
             c.execute("INSERT INTO stories(target, target_key, title, body, author, created_at, updated_at)"
                       " VALUES (?,?,?,?,?,?,?)", (s["target"], s["target_key"], s.get("title"), s["body"], s.get("author"),
                                                   s.get("created_at") or now(), s.get("updated_at")))

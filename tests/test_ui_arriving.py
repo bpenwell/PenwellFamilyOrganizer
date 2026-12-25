@@ -62,9 +62,9 @@ def test_start_looking_around_and_the_note(page):  # noqa: F811
     page.route("**/api/status", status)
     page.evaluate("showScan(null, 'Test')")
     page.wait_for_function("document.body.innerText.includes('Reading 90 of 5,000')")
-    assert not page.is_visible(".scan-around")  # too few to look at
+    assert page.is_disabled(".scan-around button") and "looking around in" in page.inner_text(".scan-around button")  # too few to look at yet
     state.update(done=400, new=400)
-    page.wait_for_selector(".scan-around button")
+    page.wait_for_selector(".scan-around button:enabled", timeout=8000)
     shots = os.environ.get("SHOTS_DIR")
     if shots:
         page.screenshot(path=f"{shots}/scan.png")
@@ -146,3 +146,17 @@ def test_counts_from_during_the_scan_are_not_kept_when_it_ends(monkeypatch):
         assert server.library_summary(lib)["photos"] == 13
     finally:
         server._summary_last.pop("kept-counts", None)
+
+
+def test_the_button_is_there_from_the_start_and_opens_after_ten_seconds(page):  # noqa: F811
+    state = {"state": "finding", "found": 40, "done": 0, "new": 0, "paused": False, "eta_seconds": None, "current": "", "recent": [], "message": ""}
+    page.route("**/api/scan", lambda r: r.fulfill(json=state))
+    page.clock.install()
+    page.evaluate("showScan(null, 'Test')")
+    page.wait_for_selector(".scan-around button:has-text('looking around in 10')")
+    page.clock.run_for(4000)
+    assert page.is_disabled(".scan-around button")
+    page.clock.run_for(7000)
+    assert page.is_enabled(".scan-around button") and page.inner_text(".scan-around button") == "Start looking around"
+    page.click(".scan-around button")
+    page.wait_for_selector("header.top [data-phones]")

@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, documents, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
-               metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, safety, secondcheck, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, transcribe, updater, vault, videos)
+               metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, rescue, safety, secondcheck, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, transcribe, updater, vault, videos)
 from . import foldertree
 from .catalog import Library, now
 from .scanner import ScanJob, pick_folders, picked_folders, unfinished, wants_documents
@@ -220,12 +220,13 @@ def open_library(volume_id: str, anyway: bool = False) -> dict:
                                 "Open it on a Windows computer. There you can hand down a copy to a drive formatted as exFAT, which works on both.")
         raise ApiError(409, "This drive is locked against changes, so your library can't open. "
                             "Turn off the small lock switch on the drive or its adapter, plug the drive in again, then press Open.")
+    rescue.mend_marker(d)
     probe = None
     try:
         probe = snapshots.probe(d["library"])
         if d["library"] in snapshots.SUSPECT and not anyway:
             return damaged_library(d, can_open=True)
-        return _open_library(d)
+        return _open_library(d, probe)
     except sqlite3.DatabaseError as e:
         if not snapshots.is_damage(e):
             raise
@@ -242,7 +243,16 @@ def open_library(volume_id: str, anyway: bool = False) -> dict:
 LET_GO_WAIT = 8  # seconds: a copy that was just closed still finishes the photo it was at
 
 
-def _open_library(d: dict) -> dict:
+def _take_back(d: dict) -> int:
+    """A library that was started over: what its damaged file still knows (rescue.py). Nothing has the catalog open here."""
+    try:
+        return rescue.adopt(d["root"], d["library"])
+    except Exception as e:  # noqa: BLE001 - it opens as it is, and this is tried again the next time
+        diag.record("Reading an earlier library file", e)
+        return 0
+
+
+def _open_library(d: dict, probe=None) -> dict:
     with STATE.lock:
         if STATE.scan and STATE.scan.state in ("starting", "finding", "reading", "grouping"):
             raise ApiError(409, "The app is looking for new photos. Wait until it's done, or stop it first.")
@@ -256,7 +266,13 @@ def _open_library(d: dict) -> dict:
         if STATE.lib:
             STATE.lib.release()
         vault.SESSION.lock_all()  # another drive (or the same one again): its hidden photos start locked
+        back = 0
+        if rescue.waiting(d["root"], d["library"]):
+            if probe is not None:
+                probe.close()
+            back = _take_back(d)
         STATE.lib = Library(d["root"], d["library"]).hold()
+        rescue.remember_marker(STATE.lib)
         STATE.drive = d
         try:  # a hide the app was closed in the middle of: wipe what it didn't get to
             vault.finish_wipes(STATE.lib)
@@ -298,6 +314,8 @@ def _open_library(d: dict) -> dict:
     s["last_volume_id"] = d["volume_id"]
     paths.save_settings(s)
     out = {"opened": True, "library": STATE.lib.describe(), "drive": d}
+    if back > 0:
+        out["rescued"] = back
     try:
         if look_for_first_photos(STATE.lib):
             start_scan({})
@@ -318,7 +336,8 @@ def _start_keeper(lib: Library) -> None:
     """The daily spare copy of the catalog (snapshots.py) waits while photos are read, moved or hidden."""
     if STATE.keeper:
         STATE.keeper.stop.set()
-    STATE.keeper = snapshots.Keeper(lib, busy=lambda: bool(STATE.moving_files())).start()
+    STATE.keeper = snapshots.Keeper(lib, busy=lambda: bool(STATE.moving_files()),
+                                    scanning=lambda: STATE.scanning() and not STATE.moving_files(scan=False)).start()
 
 
 def close_library() -> None:
@@ -380,12 +399,14 @@ def repair_library(body: dict) -> dict:
         if body.get("copy"):
             snapshots.restore(lib_dir, str(body["copy"]))
             return open_library(d["volume_id"])
-        snapshots.start_over(lib_dir)
+        got = rescue.mend(d["root"], lib_dir)
+        if got is None:
+            snapshots.start_over(lib_dir)
         lib = Library(d["root"], lib_dir)
         snapshots.bring_back_stories(lib)
         lib.close()
         start_scan({"volume_id": d["volume_id"]})
-        return {"scanning": True, "drive": d}
+        return {"scanning": True, "drive": d, "rescued": got or 0}
     except snapshots.CantRestore as e:
         raise ApiError(409, str(e))
 
@@ -455,12 +476,15 @@ def start_scan(body: dict) -> dict:
                 raise ApiError(400, "This drive is locked against changes, so choose 'On this computer only'.")
             lib_dir = os.path.join(d["root"], drives.LIB_DIR) if location == "drive" else drives.local_library_dir(d["volume_id"])
             lib = Library.create(d["root"], lib_dir, body.get("name") or drives.library_name(d["label"]), d["volume_id"], location)
+            lib.close()
+            _take_back({**d, "library": lib_dir})  # Windows' repair can take the whole library away, and leave a piece or a spare copy
         else:
             lib = Library(d["root"], lib_dir)
         _stop_imports_for(lib_dir)
         if STATE.lib and STATE.lib is not lib:
             STATE.lib.release()
         STATE.lib, STATE.drive = lib.hold(), d
+        rescue.remember_marker(lib)
         if not STATE.keeper or STATE.keeper.lib.lib_dir != lib_dir:  # a new library is never "opened"
             _start_keeper(lib)
         folders = [_inside_drive(f) for f in (body.get("folders") or []) if isinstance(f, str)]

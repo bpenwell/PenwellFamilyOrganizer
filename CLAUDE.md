@@ -126,6 +126,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `snapshots.py` spare copies of the catalog: `Keeper` makes one about daily (backup API, checked, 3 in `_PhotoLibrary/snapshots`,
     the newest also in the app data folder); every hide changes `meta.snapshots_mark` and wipes them all; `probe` is the quick
     damage check on open, `restore`/`start_over` set the damaged file aside (`POST /api/library/repair`, page `damagedDialog`)
+  * `rescue.py` a damaged or lost catalog: `mend` ("Repair my library") reads every row that is left into a new one with the same ids, `adopt` does it when a library
+    opens that was started over (files set aside, pieces in FOUND.000, spare copies older than the library; only while nobody changed anything in the new one), so the
+    scan reads only what is missing. `mend_marker` makes library.json again. During a long scan `snapshots.Keeper` saves a copy about every hour (`halfway`)
   * `reorganize.py` Manage › Folders (was Organize folders, then Sort into folders): layouts (year/month, year/event, year + old folder name, year, person,
     place), `plan` writes `plans/reorganize-<run>.json` (preview, nothing moves), `Reorganizer` job applies it
     (undo line in `plans/undo-reorganize-<run>.jsonl` before each move, `lineage.record`, sidecars along, never

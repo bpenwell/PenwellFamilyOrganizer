@@ -194,6 +194,12 @@ def find_library_dir(drive: dict) -> str | None:
     on_drive = os.path.join(drive["root"], LIB_DIR)
     if os.path.isfile(os.path.join(on_drive, MARKER)):
         return on_drive
+    try:  # its marker got lost (a drive that was unplugged or repaired): still a library, unless a copy is only just being made there
+        names = os.listdir(on_drive)
+        if any(n.startswith("catalog.sqlite") for n in names) and "clone-in-progress.json" not in names:
+            return on_drive
+    except OSError:
+        pass
     local = local_library_dir(drive["volume_id"])
     if os.path.isfile(os.path.join(local, MARKER)):
         return local

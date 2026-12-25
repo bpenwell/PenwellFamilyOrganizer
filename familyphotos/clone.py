@@ -1081,6 +1081,7 @@ class Cloner:
                 out.execute("PRAGMA foreign_keys = ON")
                 for t in ("merge_undo", "merge_runs", "merge_differs", "copy_covers", "copy_checks"):  # what was merged into this drive is undone here, not on the copy, and a copy has no copy of its own yet
                     out.execute(f"DROP TABLE IF EXISTS {t}")
+                out.execute("DELETE FROM meta WHERE key='library_info'")  # (rescue.py) the copy is a library of its own
                 left = [(i, path, status, ev) for i, path, status, ev in out.execute(
                     "SELECT id, path, status, event_id FROM photos") if path not in good or status == "missing"]
                 for i, path, status, ev in left:

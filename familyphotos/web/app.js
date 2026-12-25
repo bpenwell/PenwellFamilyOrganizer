@@ -559,9 +559,10 @@ function opened(d, r) {
   S.lib = r.library; S.drive = r.drive;
   resetFilters();
   showLibrary();
+  if (r.rescued) toast(`${plural(r.rescued, 'photo')} came back from your earlier library.`);
   if (r.carrying_on) {  // the bar at the top says how far it is
     window.followScan();
-    toast('The app is reading the rest of your photos.');
+    if (!r.rescued) toast('The app is reading the rest of your photos.');
   }
 }
 
@@ -574,6 +575,7 @@ function damagedDialog(d, r) {
     const x = await busy(e.currentTarget, wait, () => guard(() => api('/api/library/repair', { volume_id: d.volume_id, confirm: true, ...body() })));
     if (!x) return;
     close();
+    if (x.rescued) toast(`${plural(x.rescued, 'photo')} came back. Looking for the rest…`);
     if (body().copy && x.opened && !x.scanning) {  // photos added since that copy was made: look for them now
       toast('Your library is back. Looking for photos added since that copy…');
       if (await guard(() => api('/api/scan', {}))) return showScan(x.drive, x.library.name);
@@ -588,15 +590,14 @@ function damagedDialog(d, r) {
       copies.length > 1 ? h('div', { class: 'damaged-copies' }, copies.map((c, i) => h('label', {},
         h('input', { type: 'radio', name: 'copy', value: c.id, checked: i === 0, onchange: () => { pick = c.id; useBtn().textContent = `Use the copy from ${when(c)}`; } }),
         ` ${when(c)}`, i === 0 ? h('span', { class: 'muted small' }, ' · the newest') : null))) : null,
-      h('p', { class: 'small muted' }, 'Starting over finds every photo again, but not the names and tags you gave them.'),
-    ] : h('p', {}, 'There is no spare copy yet, so the app has to start over. That finds every photo and brings back your '
-      + 'written stories, but not the names and tags you gave them.'),
-    h('p', { class: 'small muted' }, 'The damaged file is set aside, not deleted. If those names matter to you, email us before you start over.'),
+      h('p', { class: 'small muted' }, 'Repairing keeps every photo, name and tag that can still be read, then looks for the rest.'),
+    ] : h('p', {}, 'The app can repair it. It keeps every photo, name and tag that can still be read, then looks for the rest.'),
+    h('p', { class: 'small muted' }, 'The damaged file is set aside, not deleted. If names are missing after the repair, email us.'),
     h('div', { class: 'row' }, typeof window.emailUs === 'function' ? window.emailUs('Email us', 'link') : null, copyDetailsButton(null, 'Copy the details'))),
   (close) => [
     r.can_open ? h('button', { onclick: (e) => { const b = e.currentTarget; openDrive(d, b, true).then(close); } }, 'Open it anyway')
       : h('button', { onclick: close }, 'Not now'),
-    h('button', { class: copies.length ? '' : 'primary', onclick: repair(close, () => ({}), 'Starting…') }, 'Start over'),
+    h('button', { class: copies.length ? '' : 'primary', onclick: repair(close, () => ({}), 'Repairing…') }, 'Repair my library'),
     copies.length ? h('button', { class: 'primary use-copy', onclick: repair(close, () => ({ copy: pick }), 'Putting it back…') }, `Use the copy from ${when(copies[0])}`) : null,
   ].filter(Boolean), 'damaged-dialog');
   const useBtn = () => $('.damaged-dialog .use-copy');
@@ -860,9 +861,17 @@ async function scanEnded(s) {
 function showScan(d, libName) {
   const label = h('div', { class: 'muted' }, 'Starting…');
   const bar = h('i', { style: { width: '0%' } });
-  const around = h('div', { class: 'scan-around', hidden: true },
-    h('button', { class: 'primary big', onclick: (e) => busy(e.currentTarget, 'Opening…', async () => { left = await window.lookAround(); }) }, 'Start looking around'),
-    h('p', { class: 'muted small' }, 'The rest of your photos keep coming in meanwhile.'));
+  const go = h('button', { class: 'primary big', disabled: true, onclick: (e) => busy(e.currentTarget, 'Opening…', async () => { left = await window.lookAround(); }) });
+  const around = h('div', { class: 'scan-around' }, go,
+    h('p', { class: 'muted small' }, 'You can look at your first photos or import from your phone. The rest keep coming in meanwhile.'));
+  // shown from the start, so nobody thinks they have to wait for the whole drive; ready after ten seconds, or sooner with enough to see
+  let wait = 10;
+  const ready = () => { wait = 0; go.disabled = false; go.textContent = 'Start looking around'; };
+  const count = () => {
+    if (!wait || !go.isConnected) return;
+    go.textContent = `Start looking around in ${wait}`;
+    setTimeout(() => { if (wait > 1) { wait--; count(); } else if (wait) ready(); }, 1000);
+  };
   let left = false;  // they went to their photos: the note at the top follows the scan from there
   const prints = h('div', { class: 'scan-prints', 'aria-hidden': 'true', hidden: true });
   const stop = h('button', { onclick: () => api('/api/scan/cancel', {}) }, 'Stop');
@@ -892,7 +901,7 @@ function showScan(d, libName) {
     const s = await api('/api/scan').catch(() => null);
     if (left) return;
     if (!s) return setTimeout(tick, 1500);
-    if (around.hidden) around.hidden = !(await window.enoughToSee(s));
+    if (wait && await window.enoughToSee(s)) ready();
     if (s.state === 'finding') label.textContent = `Finding photos… ${s.found.toLocaleString()} so far`;
     else if (s.state === 'reading') label.textContent = `Reading ${s.done.toLocaleString()} of ${s.found.toLocaleString()}${s.new < s.done ? ` (${s.new.toLocaleString()} new)` : ''}${s.paused ? ' · paused' : s.eta_seconds != null ? ' · ' + fmtEta(s.eta_seconds) : ''}`;
     else if (s.state === 'grouping') label.textContent = 'Grouping photos into events…';
@@ -907,6 +916,7 @@ function showScan(d, libName) {
     }
     setTimeout(tick, 1000);
   };
+  count();
   tick();
 }
 

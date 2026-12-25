@@ -203,6 +203,15 @@ def newest_first(files: list) -> list:
     return [f for x in (*dated, *(x for x in folders if x not in first)) for f in folders[x]]
 
 
+_on_drive: dict[str, dict[int, list[str]]] = {}  # library folder -> size -> files a scan found and may not have read yet
+
+
+def not_read_yet(lib: Library, qh: str, size: int) -> str | None:
+    """This very file is on the drive, but a scan that is still going on (or was stopped) hasn't put it in the catalog yet. For an import
+    in the meantime: it would bring the photo in a second time."""
+    return next((p for p in list(_on_drive.get(lib.lib_dir, {}).get(size, ())) if quick_hash(lib.abs_path(p), size) == qh), None)
+
+
 class ScanJob:
     """Runs one scan in a background thread and reports progress."""
 
@@ -213,6 +222,7 @@ class ScanJob:
         # off unless it was ticked in the scan box; off: no new ones, and those in the library already stay in it
         self.include_documents = wants_documents(lib) if include_documents is None else include_documents
         self.known_docs: dict[str, int] = {}  # path -> size of the documents in the library
+        self._sizes: dict[int, list[str]] = {}  # size -> files it came across (`not_read_yet`)
         self.passed_by: list = []  # new files that may be one of those under another name or in another folder
         self.folders = folders or [""]
         self.skip: set[str] = set()  # folders the family left out, lower case (`picked_folders`)
@@ -306,6 +316,7 @@ class ScanJob:
                                 continue
                         if e.name in clips:  # a Live Photo's clip goes with its photo
                             self.clip_paths.add(rel)
+                            self._sizes.setdefault(e.stat().st_size, []).append(rel)
                             continue
                         kind = metadata.kind_for(e.name)
                         if not kind:
@@ -319,6 +330,7 @@ class ScanJob:
                             continue
                         if kind == "photo" and st.st_size < MIN_PHOTO_BYTES:
                             continue
+                        self._sizes.setdefault(st.st_size, []).append(rel)
                         yield rel, e.path, st.st_size, st.st_mtime
                 except OSError:
                     continue
@@ -348,6 +360,7 @@ class ScanJob:
 
             self.state = "finding"
             if self.carry_on:
+                _on_drive[lib.lib_dir] = self._sizes
                 rest = unfinished(lib)
                 if rest and ("" in self.folders or set(rest["folders"]) <= set(self.folders)):
                     rest = None
@@ -487,6 +500,8 @@ class ScanJob:
                     _set_unfinished(lib, {**(unfinished(lib) or {"folders": self.folders}), "stopped": True})
                 except sqlite3.Error:
                     pass
+            if self.state == "done" and self.carry_on:
+                _on_drive.pop(lib.lib_dir, None)
             self.current = ""
             self.finished = time.time()
             self.ctl.finish({"done": "done", "cancelled": "stopped"}.get(self.state, "failed"))
