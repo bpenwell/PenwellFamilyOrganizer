@@ -61,18 +61,61 @@ def test_pick_folders_on_another_drive(page, tmp_path, monkeypatch):  # noqa: F8
     assert not page.errors
 
 
-def test_scan_box_opens_folders(page):  # noqa: F811
+def test_scan_box_adds_folders_and_never_takes_any_out(page):  # noqa: F811
+    root = page.drive
+    src = os.path.join(root, "Pictures", "Maine", "IMG_1001.jpg")
+    page.evaluate("async () => { await api('/api/scan', { volume_id: S.drive.volume_id, folders: ['', 'Old PC/Keep'], skip: ['Old PC'] }); }")
+    until(page, "(await api('/api/scan')).state === 'done'")
+    for i, rel in enumerate(["Old PC/a/b", "Old PC/c", "Old PC/Keep"]):
+        for n in range(i + 1):
+            _img(os.path.join(root, *rel.split("/"), f"N{i}{n}.jpg"), (20 + 60 * i, 50 * n, 90), exif_date=f"2011:0{i + 1}:0{n + 1} 10:00:00")
+    assert os.path.isfile(src)
+    page.evaluate("async () => { await api('/api/scan', {}); }")
+    until(page, "(await api('/api/scan')).state === 'done'")
+    asked = []
+    page.on("dialog", lambda d: (asked.append(d.message), d.accept()))
     page.evaluate("scanDialog(S.drive, true)")
-    page.wait_for_selector(".tree [aria-label='Folders in Pictures']")
-    page.click("[aria-label='Folders in Pictures']")
-    maine = page.locator(".tree input[value='Pictures/Maine']")
-    maine.uncheck()
-    assert page.locator(".tree input[value='']").evaluate("(b) => b.indeterminate")
-    _shot(page, "scan-folders.jpg")
-    page.on("dialog", lambda d: d.accept())
+    old = page.locator(".tree input[value='Old PC']")
+    old.wait_for()
+    row = page.locator(".tree-row", has=page.locator("input[value='Old PC']"))
+    page.wait_for_function("[...document.querySelectorAll('.tree-row')].some((r) => r.innerText.includes('Old PC') && r.innerText.includes('6 photos and videos') && !r.innerText.includes('so far'))")
+    assert page.locator(".tree input[value='Pictures']").is_disabled() and page.locator(".tree input[value='Pictures']").is_checked()
+    assert page.locator(".tree input[value='']").is_disabled() and old.is_enabled()
+    assert not page.locator("label:has-text('Include documents') input").is_checked()
+    # what's inside is there before it's clicked: nothing is asked for on the way
+    page.evaluate("() => { window.asked = []; const f = window.fetch; window.fetch = (u, o) => { if (String(u).includes('/quick')) asked.push(u); return f(u, o); }; }")
+    row.locator(".tree-turn").click()
+    assert page.locator(".tree input[value='Old PC/c']").is_visible() and page.evaluate("asked.length") == 0
+    keep = page.locator(".tree input[value='Old PC/Keep']")
+    page.wait_for_function("document.querySelector(\".tree input[value='Old PC/Keep']\").disabled")
+    assert keep.is_checked()
+    old.check()
+    assert page.locator(".tree input[value='Old PC/c']").is_checked()
+    old.click()  # changed their mind: what was in the library before is still ticked
+    assert keep.is_checked() and not page.locator(".tree input[value='Old PC/c']").is_checked()
+    old.click()
+    page.locator(".tree input[value='Old PC/c']").uncheck()
+    _shot(page, "scan-folders.png")
     page.click("text=Start looking")
     until(page, "(await api('/api/scan')).state === 'done'")
-    assert page.evaluate("async () => (await api('/api/folders?volume_id=' + S.drive.volume_id)).picked") == {"take": [], "skip": ["Pictures/Maine"]}
+    assert page.evaluate("async () => (await api('/api/folders?volume_id=' + S.drive.volume_id)).picked") == {"take": [], "skip": ["Old PC/c"]}
+    assert not asked and not page.errors
+
+
+def test_scan_box_with_very_many_folders(page):  # noqa: F811
+    for i in range(450):
+        os.makedirs(os.path.join(page.drive, "Many", f"F{i:03}", "in"))
+    page.evaluate("scanDialog(S.drive, true)")
+    page.click("[aria-label='Folders in Many']")
+    page.wait_for_selector(".tree input[value='Many/F000']")
+    assert page.locator(".tree input[value^='Many/F']").count() == 200
+    for n in (250, 50):
+        page.locator(".tree-rest", has_text=f"{n} more folders").scroll_into_view_if_needed()
+        page.wait_for_function(f"document.querySelectorAll(\".tree input[value^='Many/F']\").length > {450 - n}")
+    page.wait_for_function("document.querySelectorAll('.tree-rest').length === 0")
+    last = page.locator(".tree-row", has=page.locator("input[value='Many/F449']"))
+    last.scroll_into_view_if_needed()  # the ones on screen are asked for, wherever they are
+    last.locator(".tree-turn:not(.soft):not(.none)").wait_for()
     assert not page.errors
 
 
