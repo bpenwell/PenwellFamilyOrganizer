@@ -1607,7 +1607,7 @@ def phones_post(path: str, body: dict) -> dict:
             if not d:
                 raise ApiError(404, "That drive isn't connected any more. Plug it in and try again.")
             if os.path.normcase(os.path.abspath(d["root"])) == os.path.normcase(os.path.abspath(lib.drive_root)):
-                raise ApiError(409, "These photos are already on this drive. Use Manage › Import › Look for new photos instead.")
+                raise ApiError(409, "These photos are already on this drive. Use Manage › Import › New photos already on this drive instead.")
             take = [_inside_drive(str(x)) for x in body.get("take") or []]
             if not take:
                 raise ApiError(400, "Pick at least one folder.")

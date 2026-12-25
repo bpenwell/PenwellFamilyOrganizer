@@ -237,7 +237,7 @@ def test_import_asks_what_to_bring_in(page):
     """One Import, at the top and on Manage, then a choice: phone, another drive, names and tags, or this drive."""
     page.click("header.top .phones-btn")
     rows = page.wait_for_selector(".box-list").eval_on_selector_all(".box-row b", "bs => bs.map(b => b.textContent)")
-    assert rows == ["Photos from your phone", "Photos from another drive", "Names and tags from another drive", "Look for new photos"]
+    assert rows == ["Photos from your phone", "Photos from another drive", "Names and tags from another drive", "New photos already on this drive"]
     page.click(".box-row[data-tool=drive]")
     page.wait_for_selector(".ph-pick")  # straight to picking the drive
     page.click("text=‹ Import")
