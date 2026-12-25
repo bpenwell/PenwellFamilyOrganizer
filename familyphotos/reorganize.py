@@ -241,6 +241,23 @@ def never_move(lib: Library, o: dict | None = None) -> list[str]:
     return sorted({f.lower(): f for f in auto + keep}.values(), key=str.lower)
 
 
+def never_moves(lib: Library, o: dict | None = None):
+    """path -> is it in a folder that is never touched? The folder said last on the way down counts, so one inside can be let go."""
+    o = o if o is not None else (saved_options(lib) or {})
+    kept, loose = never_move(lib, o), [str(f) for f in o.get("loose") or []]
+    return lambda path: bool(kept) and safety.nearest(path, kept, loose)
+
+
+def set_never(lib: Library, keep, loose) -> list[str]:
+    """The family ticked folders: kept at once, also for sorting that runs by itself, whether or not they sort now."""
+    save_options(lib, {**(saved_options(lib) or default_options()), "keep": _folder_list(keep), "loose": _folder_list(loose)})
+    return never_move(lib)
+
+
+def _folder_list(v) -> list[str]:
+    return ["/".join(p for p in re.split(r"[\\/]+", str(f)) if p.strip()) for f in (v if isinstance(v, list) else [])][:500]
+
+
 def check_options(lib: Library, opts: dict | None) -> dict:
     o = {**default_options(), **{k: v for k, v in (opts or {}).items() if v is not None}}
     if o["layout"] not in LAYOUTS:
@@ -258,7 +275,7 @@ def check_options(lib: Library, opts: dict | None) -> dict:
     if o["work"] not in ("stay", "move"):
         o["work"] = "stay"
     for k in ("keep", "loose"):
-        o[k] = ["/".join(p for p in re.split(r"[\\/]+", str(f)) if p.strip()) for f in (o[k] if isinstance(o[k], list) else [])][:500]
+        o[k] = _folder_list(o[k])
     o["decades"] = o["decades"] is True or str(o["decades"]).lower() in ("1", "true", "yes", "on")
     o["dest"] = clean_dest(lib, o["dest"])
     o["folder"] = "/".join(p for p in re.split(r"[\\/]+", str(o.get("folder") or "")) if p.strip())
@@ -557,7 +574,7 @@ def plan(lib: Library, options: dict | None = None, write: bool = True, ids: set
     moves, skipped, unchanged, renamed, sidecar_n, size, left_undated = [], [], 0, 0, 0, 0, 0
     work = safety.WorkFolders(lambda folder: None if disk.shut(folder) else disk.names(folder).values())
     left_work: dict[str, int] = {}
-    kept, left_kept = never_move(lib, o), 0
+    kept, never, left_kept = never_move(lib, o), never_moves(lib, o), 0
     # where an earlier sort put them: a document dropped in there later doesn't pin the photos down
     ours = facts.sorted_to
     opens: set[str] = set()  # folders photos go into that aren't in the library yet
@@ -577,7 +594,7 @@ def plan(lib: Library, options: dict | None = None, write: bool = True, ids: set
             left_undated += 1  # no sure date: left where it is
             taken.add(r["path"].lower())
             continue
-        if kept and safety.under(r["path"], kept):
+        if never(r["path"]):
             left_kept += 1
             taken.add(r["path"].lower())
             continue
@@ -592,6 +609,10 @@ def plan(lib: Library, options: dict | None = None, write: bool = True, ids: set
         name = target_name(r, o["names"], facts)
         if _join(folder, name).lower() == r["path"].lower():
             unchanged += 1
+            taken.add(r["path"].lower())
+            continue
+        if never(folder):  # nothing is taken out of it, and nothing is put into it
+            left_kept += 1
             taken.add(r["path"].lower())
             continue
         shut = closed(folder)
@@ -947,6 +968,10 @@ class Reorganizer:
                 _save_plan(self.lib, p)
             except (CantReorganize, OSError):
                 pass  # the undo lines are what count; the plan file only remembers how it went
+            if self.result["moved"]:
+                from . import folderlist
+
+                folderlist.refresh(self.lib)
             word = "Put back" if self.undo else "Moved"
             self.ctl.finish(state, f"{word} {diag.n_of(self.result['moved'], 'file')}")
             self.lib.close()

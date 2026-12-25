@@ -635,7 +635,7 @@ function dragByTitle(box) {
 function folderTree(volumeId, { first, picked, all } = {}) {
   const own = new Map();  // path -> ticked, where that was said
   const p0 = picked || {};
-  own.set('', !(p0.take || []).length && picked !== null);
+  own.set('', all !== false && !(p0.take || []).length && picked !== null);  // all: false, there is no "everything" to tick
   (p0.take || []).filter((p) => p !== '?').forEach((p) => own.set(p, true));  // "?": nothing is picked
   (p0.skip || []).forEach((p) => own.set(p, false));
   const up = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
@@ -648,7 +648,7 @@ function folderTree(volumeId, { first, picked, all } = {}) {
     [...own.keys()].forEach((q) => { if (q !== '' && under(path, q)) own.delete(q); });
     if (path !== '' && on(up(path)) === v) own.delete(path); else own.set(path, v);
     const top = (first || []).map((f) => f.path);
-    if (v && !own.get('') && top.length && top.every(on)) { own.set('', true); top.forEach((q) => own.delete(q)); }  // every folder is the whole drive
+    if (v && all !== false && !own.get('') && top.length && top.every(on)) { own.set('', true); top.forEach((q) => own.delete(q)); }  // every folder is the whole drive
     draw();
     if (api_.onchange) api_.onchange();
   };
@@ -675,7 +675,7 @@ function folderTree(volumeId, { first, picked, all } = {}) {
   const root = h('input', { type: 'checkbox', value: '', onchange: () => set('', root.checked) });
   rows.push({ box: root, path: '' });
   const api_ = { onchange: null,
-    el: h('div', { class: 'folders tree' }, h('label', { class: 'tree-all' }, root, h('b', {}, all || 'The whole drive')), h('ul', {}, (first || []).map(row))),
+    el: h('div', { class: 'folders tree' }, all === false ? null : h('label', { class: 'tree-all' }, root, h('b', {}, all || 'The whole drive')), h('ul', {}, (first || []).map(row))),
     picked: () => ({ take: [...own].filter(([q, v]) => v && (q === '' || !on(up(q)))).map(([q]) => q).sort(),
       skip: [...own].filter(([q, v]) => !v && q !== '' && on(up(q))).map(([q]) => q).sort() }) };
   draw();

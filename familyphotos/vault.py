@@ -379,7 +379,11 @@ def copies_of(lib: Library, ids: list[int]) -> list[int]:
 
 
 def _scrub_json_files(lib: Library, gone: set[str]) -> None:
-    """Take the hidden photos out of Claude's work lists and tag files (they name each photo's path)."""
+    """Take the hidden photos out of Claude's work lists and tag files (they name each photo's path). The list of first folders
+    names them too: it goes, and is made again without them."""
+    from . import folderlist
+
+    folderlist.drop(lib)
     def clean(x):
         if isinstance(x, list):
             return [clean(i) for i in x if not (isinstance(i, dict) and i.get("path") in gone)]
@@ -607,6 +611,9 @@ def hide_one(lib: Library, key: bytes, pid: int) -> dict:
     drive_rel = lambda p: os.path.relpath(p, lib.drive_root).replace(os.sep, "/")  # noqa: E731
     to_wipe = [r["path"]] + ([drive_rel(thumb_abs)] if has_thumb else []) + [drive_rel(p) for p in extras]
     to_wipe += [drive_rel(p) for p in aside] + comps + [drive_rel(p) for p in livephotos.cached_clips(lib, pid)]
+    from . import folderlist
+
+    to_wipe += [drive_rel(p) for p in folderlist.files(lib)]  # it names the photo
     c.executemany("INSERT OR IGNORE INTO vault_wipe(path, at) VALUES (?,?)", [(p, now()) for p in to_wipe])
     mark = snapshots.new_mark(c)  # the catalog's spare copies still have this photo's rows
     c.commit()
@@ -884,5 +891,8 @@ class VaultJob:
             state = "failed"
         finally:
             self.key = b""
+            from . import folderlist
+
+            folderlist.refresh(self.lib)
             self.ctl.finish(state, f"{ACTIONS[self.action][1]} {self.result['done']:,}")
             self.lib.close()

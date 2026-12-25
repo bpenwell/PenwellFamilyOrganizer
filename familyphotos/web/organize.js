@@ -111,13 +111,34 @@ window.organizePanel = async function organizePanel(box) {
       orgRadio('org-undated', 'stay', o.undated === 'stay', 'Leave them where they are')));
   const work = orgCheck('org-work', o.work !== 'move', 'Leave work and project folders alone',
     'Photos next to documents or programs stay where they are. Untick this to sort them too.');
-  const never = new Set((info.never_move || []).map((f) => f.toLowerCase()));
-  const deep = (info.never_move || []).filter((f) => !info.folders.some((x) => x.toLowerCase() === f.toLowerCase()));
-  const keepBoxes = [...info.folders, ...deep].map((f) => h('label', { class: 'check-line org-keep' },
-    h('input', { type: 'checkbox', value: f, checked: never.has(f.toLowerCase()) }), h('span', {}, f)));
-  const keep = keepBoxes.length ? h('details', { class: 'org-opt org-keep-row', open: never.size > 0 },
-    h('summary', {}, 'Folders that are never touched', infoTip('Photos in these folders stay where they are. You can still see and search them.')),
-    h('div', { class: 'org-keeps' }, keepBoxes)) : null;
+  // folders that are never touched, at any depth: a tick counts at once, also for photos that are sorted by themselves
+  let marks = { keep: info.never_move || [], loose: o.loose || [] };
+  const keepBox = h('div', { class: 'org-keeps' });
+  const keepNote = h('p', { class: 'small muted', role: 'status' });
+  const drawKeep = async () => {
+    if (keepBox.children.length) return;
+    put(keepBox, h('p', { class: 'small muted' }, 'Opening your folders…'));
+    const r = S.drive ? await guard(() => api('/api/folders?volume_id=' + encodeURIComponent(S.drive.volume_id))) : null;
+    if (!r) { put(keepBox); keep.open = false; return; }
+    const tree = folderTree(S.drive.volume_id, { first: r.folders, picked: { take: marks.keep, skip: marks.loose.filter((f) => f.includes('/')) }, all: false });
+    tree.onchange = () => {
+      const p = tree.picked();
+      const has = new Set(p.take.map((f) => f.toLowerCase()));
+      marks = { keep: p.take, loose: [...r.folders.map((f) => f.path).filter((f) => !has.has(f.toLowerCase())), ...p.skip] };
+      stale();
+      const mine = marks;
+      saveInTurn('Saving the folders that are never touched', async () => {
+        await api('/api/reorganize/never', mine);
+        put(keepNote, 'Saved. Photos you import later follow it too.');
+        return true;
+      });
+    };
+    put(keepBox, tree.el);
+  };
+  const keep = info.folders.length ? h('details', { class: 'org-opt org-keep-row', ontoggle: () => { if (keep.open) drawKeep(); } },
+    h('summary', {}, 'Folders that are never touched', infoTip('Photos in these folders stay where they are, and nothing is sorted into them. Open a folder to choose one inside it. You can still see and search the photos.')),
+    keepBox, keepNote) : null;
+  if (keep && marks.keep.length) keep.open = true;
   const names = orgCheck('org-names', o.names === 'date', 'Start file names with the date',
     'Puts the day a photo was taken in front of its name, like 2009-07-04 IMG_1234.jpg.');
   const dest = h('input', { type: 'text', class: 'org-dest', value: o.dest, spellcheck: 'false', 'aria-label': 'Folder to put them in' });
@@ -147,8 +168,8 @@ window.organizePanel = async function organizePanel(box) {
     months: val('org-months', 'name'),
     decades: box.querySelector('.org-decades').checked,
     undated: val('org-undated', 'folder'),
-    keep: keepBoxes.map((l) => l.firstChild).filter((i) => i.checked).map((i) => i.value),
-    loose: keepBoxes.map((l) => l.firstChild).filter((i) => !i.checked).map((i) => i.value),
+    keep: marks.keep,
+    loose: marks.loose,
     work: box.querySelector('.org-work').checked ? 'stay' : 'move',
   });
   const drawExamples = () => {
@@ -158,7 +179,7 @@ window.organizePanel = async function organizePanel(box) {
   };
   // a changed option makes the preview out of date
   const stale = () => { if (ORG.preview) { ORG.preview = null; put(out, h('p', { class: 'small muted org-stale' }, 'Options changed. Preview again to see the moves.')); } };
-  box.addEventListener('change', (e) => { if (e.target.closest('.org-runs')) return; drawExamples(); stale(); });
+  box.addEventListener('change', (e) => { if (e.target.closest('.org-runs, .org-keeps')) return; drawExamples(); stale(); });
   dest.addEventListener('input', () => { if (ORG.preview) { ORG.preview = null; put(out); } });
 
   const previewBtn = h('button', { class: 'primary org-go', onclick: async (e) => {
