@@ -87,7 +87,7 @@ def test_an_unchecked_copy_takes_a_tick_and_not_just_a_click(lib):  # noqa: F811
 
 def test_deleting_then_takes_the_word_every_time(lib):  # noqa: F811
     by_hand(lib, app=False)
-    body = {"sets": [{"ids": some(lib, 1), "keep_id": None}], "action": "delete", "confirm": True}
+    body = {"sets": [{"ids": some(lib, 1), "keep_id": None}], "action": "delete", "confirm": True, "last_ok": True}
     assert post(lib, "/api/delete", {**body, "without_copy": True, "understood": True})[0] == 409
     assert post(lib, "/api/delete", {**body, "without_copy": True, "typed": "DELETE"})[0] == 200
     lib.state.deleting.thread.join(60)
