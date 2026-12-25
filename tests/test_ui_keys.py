@@ -6,6 +6,7 @@ import os
 
 import pytest
 
+from .manage_boxes import open_tool
 from .test_app import env, scan  # noqa: F401  (fixture and helper)
 from .test_ui import app_url, page  # noqa: F401  (fixtures)
 
@@ -29,6 +30,16 @@ def test_question_mark_opens_help(page):
     page.keyboard.press("Escape")
     page.wait_for_selector(".modal.keys-help", state="detached")
     page.keyboard.press("?")  # opens again after closing
+    page.wait_for_selector(".modal.keys-help")
+    assert not page.errors
+
+
+def test_help_is_under_settings(page):
+    assert page.locator("header.top button", has_text="?").count() == 0
+    page.click("#tabs button[data-tab=manage]")
+    open_tool(page, "help")
+    page.wait_for_selector(".tool-body .help-item")
+    page.click("text=Show the shortcuts")
     page.wait_for_selector(".modal.keys-help")
     assert not page.errors
 
