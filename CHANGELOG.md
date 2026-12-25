@@ -1,184 +1,150 @@
 # What's new in Hand-Down Drive
 
-Each version starts with a short summary, most important change first.
+What you can do now, and what was fixed. The newest version is at the top.
+
+## 2.47.1 — 2026-12-25
+
+What's new is now short and says what changed for you, in everyday words.
 
 ## 2.47.0 — 2026-12-25
 
-Looking through a big drive for the first time should go faster on drives with a spinning disk, which most big backup drives have. The app now reads photos one after the other on those, instead of many at once, which kept the disk jumping back and forth. It measures while it works and reads more at once where that is faster.
+Reading a big drive for the first time should be faster on drives with a spinning disk, which most big backup drives have.
 
-- Fast drives without moving parts are still read many photos at a time.
-- There is no speed limit unless you set one.
+Folders now open at once when you look for new photos. Each number counts every photo and video inside.
 
-Folders open at once when you look for new photos: the app reads what's inside them ahead of time while the list is open. A folder's number now counts every photo and video in it, also those in the folders inside. Folders that are already in your library stay ticked there, so looking for new photos never takes any out. Documents, such as PDF and Word files, are only added when you ask for them.
-
-- The numbers fill in by themselves, starting with the folders you're looking at. A very big drive doesn't slow the list down.
-- Ticking a folder brings in every folder inside it. You can still open it and untick the ones you don't want.
-- To take a folder out of your library, go to Family, work and private under Manage.
-- Documents that are already in your library stay in it. The app remembers if you ticked "Include documents".
-- Photos the app has read before aren't read again when you add folders, or when you leave a folder out and bring it back.
-- Picking folders on another drive to import from works the same fast way.
+- Folders already in your library stay ticked, so looking for new photos never takes any out.
+- To take a folder out, go to Manage › Family, work and private.
+- Documents, such as PDF and Word files, are only added when you ask for them.
 
 ## 2.46.0 — 2026-12-25
 
-You can now pick any folder, however deep, that sorting never touches. Under Manage, Sort into folders, open "Folders that are never touched" and tick it: nothing is taken out of it or sorted into it. Original folders can also put a list on your drive that opens in any web browser. It shows your folders as they were before sorting, on a computer without the app too.
+You can now choose folders that sorting never touches, however deep they are.
 
-- A tick is saved right away, and photos you import later follow it.
-- Open a never-touched folder and untick one inside it to let that one be sorted.
-- The list is written again after every sort. A photo you hide is taken out of it.
-- A copy you hand down doesn't get the list.
+- Go to Manage › Sort into folders, open "Folders that are never touched" and tick them.
 
-While photos are being deleted or archived, the app no longer compares all your photos again in the background. This could still happen when one of its own checks started at the same moment.
+You can now save a list of your folders as they were before sorting.
 
-- Photos sent from a phone right after you opened your drive now show up on the screen at the end of the import. Before, it could say that none were added, although they were saved.
-- A new memory limit counts right away.
+- It's under Original folders. It opens in any web browser, also on a computer without the app.
+- A photo you hide is taken off the list.
+
+Phone imports and deleting work better.
+
+- Fixed: a phone import could say that no photos were added, although they were saved.
+- The app no longer compares all your photos again while it's deleting or archiving.
 
 ## 2.45.0 — 2026-12-25
 
-You no longer have to wait until a whole drive has been read. Once the first couple of hundred photos are in, press Start looking around: you can browse, search and open them while the rest keep coming in. A line at the top says how far the app is, so a photo that isn't there yet isn't taken for lost.
+You can now look around while the app is still reading a new drive.
 
-- Folders with the latest dates in their names are read first, so the first photos you see are recent ones.
-- New photos appear when you press Show new ones. Nothing moves while you're looking.
+- Press Start looking around once the first couple of hundred photos are in.
+- Folders with the latest dates in their names are read first.
+- More photos appear when you press Show new ones.
 
 ## 2.44.0 — 2026-12-25
 
-Importing from another drive can bring your documents too. Tick "Include documents" before you press Import, and PDF, Word and similar files come along into a folder of their own and show in the Documents tab. It starts unticked, so documents stay on the other drive unless you ask for them.
+You can now bring your documents along when you import from another drive.
 
-- Every document is read back and checked before it counts as saved, and ones you already have aren't copied again.
-- Readme files and other papers that came with a program are left out.
-- When a phone sends something that isn't a photo or video, the app now says it stays on the phone.
+- Tick "Include documents" before you press Import. Leave it unticked and they stay where they are.
+- PDF, Word and similar files then show in the Documents tab.
 
 ## 2.43.0 — 2026-12-25
 
-The app can now look for the dogs and cats in your photos, so you can name your pets. Open People, then Pets, and press "Look for pets". Pictures that look alike are put together. Name a group, and the app looks for that pet in your other photos, so you can search for it by name.
+You can now name your dogs and cats, and search for their photos by name.
 
-- It is off until you ask for it. The first time, it downloads a free pet finder (129 MB). Your photos are never uploaded or changed.
-- It runs behind everything else, and you can pause or stop it. After the first time, new photos are checked by themselves.
-- Pets of the same breed and color are hard to tell apart, so check the groups before you name them. When you say "Not" a pet, the app remembers it.
-- "Pets" is now a kind of tag, so you can also add a pet's name to a photo by hand.
+- Open People, then Pets, and press "Look for pets". The app puts pictures that look alike together.
+- Check a group before you name it, because pets that look alike can get mixed up.
+- The first time, the app downloads a free pet finder (129 MB). Your photos are never uploaded.
 
 ## 2.42.0 — 2026-12-25
 
-Documents have a tab of their own, beside Photos and Videos. PDF, Word, spreadsheet and text files used to be mixed in with your photos, and now they're in one list you can search by name, or look through by kind of file, year or folder. Nothing on your drive was moved. The tab shows once your library has a document.
+Documents now have their own tab, beside Photos and Videos.
 
-- PDF and text files open on the page. Word files and spreadsheets open in this computer's own program, so what you save there stays on your drive.
-- Searching your photos also says how many documents match.
-- Old text files show their accents and quotes the right way.
-- The names of your documents are no longer sent along when AI suggests tags for the photos in the same folder.
+- Find a PDF, Word file, spreadsheet or text file by name, kind, year or folder.
+- Nothing on your drive was moved.
+- The names of your documents are no longer sent along when AI suggests tags.
 
 ## 2.41.0 — 2026-12-25
 
-Deleting and archiving now happen in the background. What you confirm leaves the page right away, and you can go straight on to the next set while the app works, without waiting for it to compare all your photos again. Each tab in Duplicates also has a new button that archives or deletes all of its extra photos at once. It shows you what goes and what stays, asks a second time, and always keeps one photo of every set.
+You can keep going while the app deletes or archives photos. There's no more waiting between sets.
 
-- Deleting a whole tab for good needs the word DELETE typed in. Archiving a whole tab has an Undo that puts everything back.
-- The button only takes what the page shows. Pick "No people" under Show, for example, and the sets with people stay.
-- Photos in folders the app leaves alone always stay. Photos beside documents stay unless you tick a box.
-- The top of Duplicates shows how far a whole tab is and how long it still takes, with Pause and Stop.
-- Your choice of which photo to keep now holds when you go to another page or tab of Duplicates.
-- Deleting many photos from one big folder is much faster.
+- A new button in Duplicates clears out a whole tab at once. One photo of every set always stays.
+- You can undo archiving a whole tab. Deleting it for good can't be undone, so you type DELETE first.
 
-Every word you search for now has an × beside it, under the search box. Press it and that word is taken out of the search, and the photos and numbers follow straight away. The words also stand out more, so one left over from an earlier search is hard to miss. While a search or filter is on, the list of years says that its numbers only count the photos that match, with a button to show all photos again.
+Every word you search for now has an × beside it. Press it to take that word out.
 
-- The same × and note are in the Videos tab.
-- "Clear all" now sits right beside the words and filters it clears.
+The app no longer asks you to name strangers in the background of your photos.
 
-The app no longer asks you to name strangers in the background of a photo, only the people the photo is of. A face it recognized no longer asks you to confirm it, and a photo that already has someone's name settles their face by itself. When you say a face isn't someone, the app stops trying other names on it, and it doesn't suggest that name for the same stranger in your other photos. When you confirm a guess, a spinner takes the place of the button, and the name is there as soon as it's saved.
-
-- A face counts as in the background when it's much smaller than the biggest face in the photo, or small and near the edge or unclear.
-- People in the background are folded away under the other faces on the photo's own page, and listed under In the background on the People page. You can name them in both places.
-- The ✓ is only there for guesses now. If a recognized face is wrong, press Not beside the name, or type who it is.
-- If the app knows someone well, they still get their name when they're in the background. Names you gave stay as they are.
-- To get suggestions for people in the background too, tick the box under People in the background in Manage › Find faces.
-- When you confirm several faces in a row, each one shows right away. Before, the page could wait until the app had checked all the other faces.
-- Faces you set aside under Don't know yet stay there when the app looks for faces again.
+- You can still name them, under In the background on the People page.
+- When you say a face isn't someone, the app stops trying other names on it.
 
 ## 2.40.0 — 2026-12-25
 
-Events and occasions are now one kind of tag, called Events. An event is what was going on, like a birthday, Christmas or a trip. An activity is what people are doing in the photo, like swimming. Every occasion you or the AI added is kept: it becomes an event tag by itself, the first time you open your drive in this version.
+You can now bring a copy you handed down up to date.
 
-- If a photo had the same word as an event and as an occasion, it now has it once. What you said yourself comes first.
-- Occasions from another family drive, older tag files, hidden photos and older versions of the app become events too.
-- The filters, the list of suggestions to check and "Kind of tag" show Events and Activities, with a short explanation.
-- AI tags now know the difference, so the same thing isn't suggested as both.
+- Plug that drive in, open Hand down a copy and press Update the copy.
+- It adds your new photos, names, tags, dates and stories.
+- What your family added or changed on their copy stays.
 
-A copy you handed down can now be brought up to date. Plug the drive in again, open Hand down a copy, and the app shows how many photos are new since you made it. Update the copy adds those photos, along with the names, tags, dates and stories you've added or changed since. Whatever your family did on their copy stays: names, stories, their own photos, and what they put away.
+Events and occasions are now one kind of tag, called Events.
 
-- Every new file is checked after copying, and you can pause or stop. Starting again finishes the job.
-- No file already on the copy is changed or removed. A photo you've hidden, deleted or cropped since then stays on their drive as it was.
-- Photos they deleted or archived on their copy don't come back.
-- If you and they both changed the same tag, date or story, theirs is kept.
-- It works for copies you've already made. If you've started your library again since, make a new copy instead.
-- Photos in a folder you marked private stay here, and so do photos for a folder they left out of their library.
+- Every occasion you had is kept, and becomes an event by itself.
 
 ## 2.39.0 — 2026-12-25
 
-The app now notices when another drive you plugged in looks like a copy of this one. If that copy was never checked, or a check found files missing, the app says so before it sorts, saves dates, archives many photos or deletes. Going on then takes a ticked box, and deleting takes typing DELETE. A copy that was checked and has everything brings up no question.
+The app now warns you if the second copy of your drive was never checked, or has files missing.
 
-- When you open a drive that is the second copy of another, the app tells you before you change it.
-- If you chose to go on without a copy earlier, the app asks once more when it finds out something new.
-- When two drives are exact copies of each other, bit by bit, the app asks you to unplug one, so it never changes the wrong one.
+- You see this before you sort, save dates, archive many photos or delete.
+- The app also tells you when the drive you opened is itself the second copy.
+- If two drives are exactly the same, it asks you to unplug one, so the wrong one is never changed.
 
 ## 2.38.2 — 2026-12-25
 
-Extra copies of a photo can be deleted again when they're inside an Apple photo library or a saved web page. The app used to refuse, even when you kept another copy. Deleting the last copy of a photo now takes a tick of its own, so it can't happen by accident. Phone backups, DVDs and programs still keep all their files, because they stop working when one is taken out.
+You can delete extra copies of a photo again when they're inside an Apple photo library or a saved web page.
 
-- When you have copies in both places, the app now suggests keeping the one in your own folder, not the one inside the Apple photo library.
-- When some files stay, the message says how many and why, and it stays on screen long enough to read.
-- Copies in an Apple photo library are now ticked along with the others by "Pick the ones without people".
-- The question before a delete says when photos are inside an Apple photo library.
+- Deleting the last copy of a photo now needs its own tick, so it can't happen by accident.
+- If some files have to stay, the app says how many and why.
 
 ## 2.38.1 — 2026-12-25
 
-The Activity window no longer stays empty when the app is busy. It says what the app is working on straight away, and keeps asking until the full list is there. One slow or failed answer used to leave it blank until you closed it and opened it again.
-
-- A rare error when the computer's memory was nearly full is fixed. It could cause that empty window.
-- The window asks less of a busy computer while it's open.
+Fixed: the Activity window could stay empty while the app was busy.
 
 ## 2.38.0 — 2026-12-25
 
-You can now check if a second copy of your drive is complete, also when you made it yourself. Open Manage › Share and back up › Check a second copy, and pick the drive or the folder with the copy. The app reads every file on both drives and lists what is missing, different or couldn't be read. It can then copy the missing files over, without changing anything that's already there.
+You can now check if a second copy of your drive has everything, even one you made yourself.
 
-- A check can be stopped and goes on where it was, also after a restart or when a drive was unplugged.
-- Files you renamed or moved on the copy count as there.
-- After a check that finds everything, the app doesn't ask about a second copy for those photos any more.
-- Files that are different are shown to you and never changed, because either one can be the damaged one.
-- Checking is free, and works without a product key.
+- Go to Manage › Share and back up › Check a second copy, and pick the drive or folder with the copy.
+- The app lists what's missing or different, and can copy the missing files over.
+- Files that are already there are never changed. Checking is free.
 
 ## 2.37.0 — 2026-12-25
 
-Before the app sorts your photos, saves dates in the files, archives more than 20 photos or deletes any for good, it now asks if you want a second copy first. A second copy on another drive is the only way back if this drive breaks. When Hand down a copy has made one, the app knows which photos are on it and doesn't ask about those. You can always go on without a copy.
+The app now asks if you want a second copy of your photos before it makes a big change.
 
-- Manage shows in one line if your photos are on a second copy, and lets you change an earlier answer.
-- When you fix the date of an older photo, its file stays in its folder until you have answered the question once.
-- The question before you archive, delete, crop, sharpen or hide a photo says if it's on a second copy.
-- Older versions of the app don't ask this, so update the app on every computer that opens your drive.
+- It asks before you sort, save dates in files, archive more than 20 photos or delete for good.
+- You can always go on without a copy.
+- Older versions don't ask, so update the app on every computer that opens your drive.
 
 ## 2.36.2 — 2026-12-25
 
-Sorting, deleting, archiving, saving dates, cropping and hiding now only touch photos in the folders you ticked for your library. Before, photos from a folder you had just unticked could still be moved if you stopped the search for photos early. The preview of Sort into folders now names the folders your files come from. If the folder you sort into already holds other files, the app asks you first and leaves those files out of your library.
+The app now only changes photos in the folders you ticked for your library.
 
-- Photos in a folder you untick leave your library right away, also when you press Stop. The files stay on your drive.
+- Fixed: photos from a folder you had just unticked could still be moved.
+- When you untick a folder, its photos leave your library right away. The files stay on your drive.
 - Nothing is sorted into a folder you marked as work or private.
-- The app no longer follows Windows links that lead to a folder somewhere else.
 
 ## 2.36.1 — 2026-12-25
 
-If your library's file can't be read properly for a moment, Hand-Down Drive now looks again before it says the file is damaged. Before, one bad read could stop a job such as hiding photos, and offer to put a library right that may have had nothing wrong with it. A file that really is damaged is still found, and you are still offered a spare copy.
+Fixed: the app could say your library was damaged when nothing was wrong with it.
 
-- When it happens, Report a problem says so, which helps us find out why.
-
-Help now has its own address: ben@handdowndrive.com. Manage › Help and Report a problem write there, and it reaches the same person as before. The old address still works, so nothing you sent is lost.
-
-- The address is also in the list of open-source parts that comes with the app.
+Need help? Write to ben@handdowndrive.com. The old address still works.
 
 ## 2.36.0 — 2026-12-25
 
-Photos from your phone show up in your library much sooner. Hand-Down Drive now makes their previews while the rest of the photos are still arriving, instead of waiting for the last one. It also no longer holds itself back: until now it used at most half of your computer's processor unless you changed that, and now it has no limit unless you set one. When an import is finished, the page says what took the most time, so you know if it was the Wi-Fi, the phone or the drive.
+Photos from your phone now show up in your library much sooner.
 
-- Open the line on the finish screen to see how long each step took. Report a problem includes the times of your last imports, without any names.
-- If you picked Quiet, Balanced or your own limits, they stay as you set them. You can change them under Details in the bottom bar.
-- iPhone photos with the same number as older photos no longer make the app read all of those older photos first.
-- Importing a photo you already have with another date could take the older one out of your library, although its file was still on the drive. That no longer happens.
-- A photo could get stuck for two minutes at its very end with some apps. It now comes in right away.
+- The finish screen says what took the most time: the Wi-Fi, the phone or the drive.
+- The app now uses your computer's full speed, unless you set a limit.
+- Fixed: importing a photo again could take the older one out of your library. Its file was still on the drive.
 
 ## 2.35.3 — 2026-12-25
 
