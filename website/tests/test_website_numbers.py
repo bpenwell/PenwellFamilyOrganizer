@@ -216,14 +216,14 @@ def test_each_ad_shows_how_far_its_visitors_got(app):
     def came(agent, ref, *steps):
         for event in ("visit", *steps):
             call(app, "POST", "/api/hit", {"event": event, "ref": ref}, {**BROWSER, "User-Agent": agent})
-    came(BROWSER["User-Agent"], "ad-tapes", "video", "waitbox")
+    came(BROWSER["User-Agent"], "ad-tapes", "video", "waitbox", "download")
     came(PHONE, "ad-tapes", "sent")
     came(PHONE, "", "waitbox")
     for platform in ("windows", "mac"):
         call(app, "POST", "/api/waitlist", {"platform": platform, "email": f"{platform}@example.com", "consent": True, "ref": "ad-tapes"}, BROWSER)
     d = page(app)
     rows = {r.pop("ref"): r for r in d["refs"]}
-    assert rows["ad-tapes"] == {"visits": 2, "windows": 1, "phone": 1, "sent": 1, "video": 1, "opened": 1, "waitlist": 2, "waitlist_windows": 1,
+    assert rows["ad-tapes"] == {"visits": 2, "windows": 1, "phone": 1, "sent": 1, "video": 1, "opened": 1, "download": 1, "waitlist": 2, "waitlist_windows": 1,
                                 "orders": 0, "revenue": 0}
     assert (rows[""]["visits"], rows[""]["phone"], rows[""]["opened"], rows[""]["waitlist"]) == (1, 1, 1, 0)
     assert d["totals"]["on-phone"] == 2 and d["totals"]["video"] == 1
@@ -383,7 +383,7 @@ def test_only_real_paid_orders_are_money(app):
     assert s["left"] == round(3757 - .1 - 143.1) == 3614      # one kept sale, less Stripe's fee on the refunded one
     assert d["goal"]["first_order"] == numbers.day_of(time.time())
     assert d["totals"]["checkouts"] == 3   # o1, o4, o5
-    assert d["refs"][0] == {"ref": "ask-leo", "visits": 0, "windows": 0, "phone": 0, "sent": 0, "video": 0, "opened": 0, "waitlist": 0,
+    assert d["refs"][0] == {"ref": "ask-leo", "visits": 0, "windows": 0, "phone": 0, "sent": 0, "video": 0, "opened": 0, "download": 0, "waitlist": 0,
                             "waitlist_windows": 0, "orders": 1, "revenue": 3900}
 
 

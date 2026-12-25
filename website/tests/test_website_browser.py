@@ -203,6 +203,9 @@ def test_an_ad_opens_the_page_with_its_own_words(shop):
         page.wait_for_function("(i => i.complete && i.naturalWidth)(document.querySelector('.heropic img'))")   # its picture is there
         assert " ".join(page.inner_text(".hero h1").split()) == head and page.locator("#hero-tapes").count() == tapes_line
         assert page.is_visible("#hero-key")
+        main = page.locator(".hero .cta [data-second]")
+        assert (main.inner_text(), main.get_attribute("href")) == (
+            ("Download it free", "download") if ref == "ad-tapes-2" else ("See the drive and prices", "#prices"))
 
 
 PHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 [FBAN/FBIOS;FBAV/540]"
