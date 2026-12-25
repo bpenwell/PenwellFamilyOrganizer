@@ -6,7 +6,7 @@ import pytest
 from PIL import Image
 
 from familyphotos import __main__ as start
-from familyphotos import clone, drives, licensing, platforms, server
+from familyphotos import clone, drives, licensing, phones, platforms, server
 
 from .test_app import env, lib, scan  # noqa: F401
 
@@ -78,3 +78,13 @@ def test_names_that_differ_only_in_capitals_are_two_photos(env, lib):  # noqa: F
     scan(lib)
     one, two = (lib.conn().execute(rows, (f"Capitals/{n}",)).fetchone() for n in ("Beach.JPG", "beach.jpg"))
     assert (one["status"], two["status"]) == ("ok", "missing")
+
+
+def test_the_app_starts_without_asking_the_network_for_a_name(monkeypatch):
+    """On a Mac the answer took 40 seconds, on every start."""
+    def asked(*a):
+        raise AssertionError("asked the network")
+    for name in ("getfqdn", "gethostbyaddr"):
+        monkeypatch.setattr(socket, name, asked)
+    for kind in (platforms.WebServer, phones._PhoneServer):
+        kind(("127.0.0.1", 0), None).server_close()
