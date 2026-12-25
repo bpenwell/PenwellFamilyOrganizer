@@ -3,3 +3,9 @@
 .get h2 { font-size: 28px; }
 .get ol { padding-left: 24px; }
 .get li { padding: 6px 0; }
+.systems { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0 20px; }
+.systems button { flex: 1 1 80px; min-height: 48px; cursor: pointer; border: 3px solid var(--ink); border-radius: 4px; background: var(--frame);
+  color: var(--ink); font: 900 18px/1 var(--display); }
+.systems button[aria-pressed="true"] { background: var(--ink); color: #fff8ec; }
+.get .files { display: flex; flex-wrap: wrap; gap: 14px 16px; }
+.get .panel ol + h2 { margin-top: 30px; }

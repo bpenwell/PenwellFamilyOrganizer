@@ -92,7 +92,7 @@ unlocking by email works with it. **Try buying a key** on the same page goes thr
 
 One pull request: `"sales_open": true` in `website/backend/tiers.json`, and take "Keys aren't on sale yet" out of the repo's front page
 (`README.md`; buyers see it, the app is downloaded from there). The buy, drive and download buttons replace the
-waitlist (the Mac, Linux and phone waitlists stay). The sale wording is already on the pages, waiting for that switch:
+waitlist (the phone waitlists stay). The sale wording is already on the pages, waiting for that switch:
 `python website/dev_server.py --on-sale` shows it.
 
 ### 7. Real money on, then the website (day)

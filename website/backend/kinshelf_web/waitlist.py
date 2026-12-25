@@ -1,4 +1,5 @@
 """Waitlists: one for the launch itself ("windows", until sales open) and one per platform that comes later.
+Mac and Linux had a list until those versions came out (December 25, 2026): nobody can join one now, and the names stay for the export.
 
 Nothing is emailed when someone joins (that would let anyone send mail to any address from this site).
 The owner exports the list with website/waitlist_export.py and writes to each platform's list once it ships.
@@ -7,7 +8,7 @@ import threading
 import time
 
 # id -> what the page and the export call it
-LAUNCH = "windows"   # the launch list: joined from every buy and download button while tiers.json says sales_open false
+LAUNCH = "windows"   # the launch list, for every computer: joined from every buy and download button while tiers.json says sales_open false
 PLATFORMS = {
     LAUNCH: "Windows",
     "mac": "Mac",
@@ -15,13 +16,14 @@ PLATFORMS = {
     "ios": "iPhone and iPad",
     "android": "Android",
 }
+COMING = ("ios", "android")   # the lists open once sales are
 CONSENT = "Email me once when it's ready. Nothing else; I can ask to be removed any time."
 
 
 
 def open_lists(settings):
-    """The lists people can join now. Once sales open, Windows is for sale instead."""
-    return {k: v for k, v in PLATFORMS.items() if k != LAUNCH or not settings.sales_open}
+    """The lists people can join now. Once sales open, the launch list is closed: it's for sale instead."""
+    return {k: v for k, v in PLATFORMS.items() if k in COMING or (k == LAUNCH and not settings.sales_open)}
 
 
 def known_wants(settings, wants):

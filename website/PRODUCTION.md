@@ -127,8 +127,9 @@ Prices from May 2026: check usps.com before the first parcel, and look for holid
 
 > **Your Hand-Down Drive**
 >
-> 1. Plug it into a Windows 10 or 11 computer.
-> 2. Open the drive **HANDDOWN** and double-click **HandDownDrive**.
+> 1. Plug it into your computer.
+> 2. **On a Mac or Linux**, get the app free at **handdowndrive.com/download** and pick the drive in it.
+>    **On Windows**, open the drive **HANDDOWN** and double-click **HandDownDrive**.
 >    Windows says "Windows protected your PC"? Click **More info**, then **Run anyway**.
 > 3. New here? Copy your photo folders onto the drive. Already use it? On your old drive: **Manage**, **Share and back up**, then **Copy drive**.
 > 4. Keep your originals until you've looked through the copy.

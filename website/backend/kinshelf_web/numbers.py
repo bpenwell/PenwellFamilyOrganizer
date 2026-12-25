@@ -75,7 +75,7 @@ def clean_ref(ref):
 
 
 def device_of(agent):
-    """The app needs Windows, so that is what matters; an iPad says it's a Mac and is counted as one."""
+    """The app needs a computer, so that is what matters; an iPad says it's a Mac and is counted as one."""
     if re.search(r"iphone|ipad|ipod|android|mobile", agent, re.I):
         return "phone"
     return "windows" if "Windows NT" in agent else "mac" if "Macintosh" in agent else "other"
@@ -162,10 +162,10 @@ def summarize(raw, settings, costs, days, now):
     refs, wants, lists = {}, {}, {k: 0 for k in PLATFORMS}
 
     def ref_row(name):
-        return refs.setdefault(clean_ref(name), {"visits": 0, "windows": 0, "phone": 0, "sent": 0, "video": 0, "opened": 0, "download": 0, "waitlist": 0,
+        return refs.setdefault(clean_ref(name), {"visits": 0, "computer": 0, "phone": 0, "sent": 0, "video": 0, "opened": 0, "download": 0, "waitlist": 0,
                                                  "waitlist_windows": 0, "orders": 0, "revenue": 0})
 
-    steps = {"": "visits", "on-windows": "windows", "on-phone": "phone", "sent": "sent", "video": "video", "waitbox": "opened", "buy": "opened",
+    steps = {"": "visits", "on-windows": "computer", "on-mac": "computer", "on-other": "computer", "on-phone": "phone", "sent": "sent", "video": "video", "waitbox": "opened", "buy": "opened",
              "download": "download"}
 
     for day, counts in raw["stats"].items():
@@ -179,7 +179,7 @@ def summarize(raw, settings, costs, days, now):
             elif k in series[day]:
                 series[day][k] += n
     # what came without a name is the day's total less the named; days before a step was counted by link land here too
-    totals = {"visits": ("visit",), "windows": ("on-windows",), "phone": ("on-phone",), "sent": ("sent",), "video": ("video",), "opened": ("waitbox", "buy"),
+    totals = {"visits": ("visit",), "computer": ("on-windows", "on-mac", "on-other"), "phone": ("on-phone",), "sent": ("sent",), "video": ("video",), "opened": ("waitbox", "buy"),
               "download": ("download",)}
     unnamed = {k: sum(d[e] for d in series.values() for e in events) - sum(r[k] for r in refs.values()) for k, events in totals.items()}
     ref_row("").update({k: max(0, n) for k, n in unnamed.items()})

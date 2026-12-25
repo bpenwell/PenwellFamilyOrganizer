@@ -16,12 +16,18 @@ address, ask for the order id, or the date, the amount and the last 4 digits of 
 > That's Windows being careful about a program it hasn't seen often yet; it says it about most new programs from small makers. Click
 > **More info** on that window, then **Run anyway**. You only do it once. Only do this with a copy from handdowndrive.com or from the drive we sent you.
 
+### A Mac says it can't check the app ("Apple could not verify...")
+
+> Macs do that with new programs from small makers. Click **Done**. Then open **System Settings**, click **Privacy & Security**, scroll down and click
+> **Open Anyway**, and type your Mac's password. You only do it once. The button shows for about an hour after you tried to open the app, so if it
+> isn't there, open the app again first. Only do this with a copy from handdowndrive.com.
+
 ### "Smart App Control blocked an app" (Windows 11)
 
 There is no "Run anyway" here: Windows allows no exception for one app. Don't push anyone to switch it off.
 
 > Your computer has Smart App Control on, and it only opens programs that are signed or that it already knows. It doesn't let you make an exception for one
-> program. You can use Hand-Down Drive on another Windows computer, or switch Smart App Control off for the whole computer
+> program. You can use Hand-Down Drive on another computer, or switch Smart App Control off for the whole computer
 > (Windows Security › App & browser control › Smart App Control settings), which makes it less strict about every program. That's your
 > choice, and if you'd rather not, I'll refund you in full.
 
@@ -75,10 +81,11 @@ Refund in Stripe › Payments › the payment › Refund. A full refund stops th
 
 > Let's go one step at a time:
 > 1. Unplug the drive, wait 5 seconds and plug it straight into the computer (not through a hub), then try another USB port.
-> 2. Does it show in File Explorer under **This PC**? If it does, open it and double-click HandDownDrive.
+> 2. Does it show in File Explorer under **This PC**? If it does, open it and double-click HandDownDrive. On a Mac it shows in Finder on the left, and you
+>    open Hand-Down Drive from Applications and pick the drive there.
 > 3. If it doesn't, try it on another computer.
 >
-> If Windows offers to **format** the drive, click **Cancel**: formatting erases everything on it. Tell me what you see and I'll help from there.
+> If your computer offers to **format**, **initialize** or **erase** the drive, say no: formatting erases everything on it. Tell me what you see and I'll help from there.
 
 ### A drive arrived dead, or broken
 
@@ -96,10 +103,20 @@ Look at the tracking first. No movement for 7 days, or 10 business days since it
 
 Not sent yet and can't leave in time? `python website/orders.py delay <order> <new date>` before the promised day.
 
-### Mac, phone or tablet
+### Mac or Linux
 
-> Hand-Down Drive works on Windows 10 and 11 today. There's no Mac version yet; if you leave your email at handdowndrive.com, I'll write once when there is. A Mac
-> can open the drive in Finder and show the photos as ordinary files. Bought it for a Mac? I'll refund you, no problem.
+> Yes, it works on a Mac with macOS 15 or newer and on 64-bit Linux, and your key works there too. Get it at handdowndrive.com/download, which also says how to
+> open it the first time.
+
+**The Mac shows the photos, but the app can't open the drive:** the drive is in Windows' own format (NTFS), which a Mac can only read.
+
+> Your drive is set up in a way only Windows can write to. The way around it is a drive in the exFAT format, which works on both: on a Windows computer, use
+> **Manage**, **Share and back up**, **Copy drive** to copy everything onto one. Please don't change the format of the drive you have: that erases it.
+
+### Phone or tablet
+
+> Hand-Down Drive needs a Windows, Mac or Linux computer. There's no phone or tablet version yet; if you leave your email at handdowndrive.com, I'll write once
+> when there is. Bought it for a phone or tablet? I'll refund you, no problem.
 
 ### Something in the app doesn't work
 
@@ -142,7 +159,8 @@ What people may run into that we know about. Add a line when it's found, remove 
 | What they see | What to say | Until |
 | --- | --- | --- |
 | "Windows protected your PC" on first open | the answer above | the app is signed, and then some time |
+| A Mac says it can't check the app on first open | the answer above | not planned |
 | Smart App Control blocks the app | the answer above | the app is signed |
-| No Mac, Linux, phone or tablet version | the answer above | |
+| No phone or tablet version | the answer above | |
 | Refunding only the key of a drive with a key doesn't stop that key | nothing: it's in their favour (`orders.py revoke-key` if it matters) | |
 | A refunded or replaced key can go on working for about a week, or longer on a computer that is never online | nothing | |

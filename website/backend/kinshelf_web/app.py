@@ -31,7 +31,7 @@ Routes (all JSON):
   POST /api/tag                         {context, images} -> {tags}: Hand-Down Drive cloud tagging for one event
                                         (Authorization: Bearer <product key>; see docs/ai-tags.md)
   GET  /api/dev/outbox                  local testing only: the mock mailbox
-  GET  /api/waitlist                    the waitlists open now (Windows, the launch list, only until sales open)
+  GET  /api/waitlist                    the waitlists open now ("windows", the launch list, only until sales open)
   POST /api/waitlist                    {platform, email, consent: true, wants: [plan / drive ids]} join a waitlist
   POST /api/hit, /api/numbers/...       counting visits, and the owner's numbers page: see numbers.py
 """

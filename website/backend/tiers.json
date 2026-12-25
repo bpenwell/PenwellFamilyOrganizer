@@ -5,7 +5,13 @@
   "presale": false,
   "viewer": {
     "name": "Viewer",
-    "download_url": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/latest/download/HandDownDrive.exe"
+    "download_url": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/latest/download/HandDownDrive.exe",
+    "downloads": {
+      "windows": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/latest/download/HandDownDrive.exe",
+      "mac_apple": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/latest/download/HandDownDrive-mac-apple.dmg",
+      "mac_intel": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/latest/download/HandDownDrive-mac-intel.dmg",
+      "linux": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/latest/download/HandDownDrive-linux.AppImage"
+    }
   },
   "tiers": [
     {
@@ -51,7 +57,7 @@
     "shipping_cents": 0,
     "ships_in": "Ships within about a week",
     "bundle_discount_cents": 900,
-    "blurb": "Plug it into your Windows computer, copy your photos onto it and double-click Hand-Down Drive. Your key comes by email.",
+    "blurb": "Plug it into your computer, copy your photos onto it and open Hand-Down Drive. The Windows app is already on the drive. For a Mac or Linux, you download the app free. Your key comes by email.",
     "options": [
       {
         "id": "drive-2tb",

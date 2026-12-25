@@ -87,15 +87,21 @@ def test_videos_wait_until_they_are_looked_at():
 
 
 def test_downloads_go_through_the_download_page_only_when_on_sale():
-    exe = json.loads((HERE / "backend" / "tiers.json").read_text("utf-8"))["viewer"]["download_url"].rsplit("/", 1)[1]
+    viewer = json.loads((HERE / "backend" / "tiers.json").read_text("utf-8"))["viewer"]
+    downloads, exe = viewer["downloads"], viewer["download_url"].rsplit("/", 1)[1]
+    assert downloads["windows"] == viewer["download_url"]
+    assert {u.rsplit("/", 1)[1] for u in downloads.values()} == {
+        "HandDownDrive.exe", "HandDownDrive-mac-apple.dmg", "HandDownDrive-mac-intel.dmg", "HandDownDrive-linux.AppImage"}
     for f in [*SITE.glob("*.html"), *SITE.glob("*.js")]:
         assert not re.search(rf'href="[^"]*{re.escape(exe)}', f.read_text("utf-8")), f.name
         if f.name not in ("download.html", "numbers.js"):   # the owner's page counts downloads
             assert "download_url" not in f.read_text("utf-8"), f.name
     page = text("download.html")
-    assert '<a class="btn" id="dl" data-second data-track="download_clicked"' in page   # no address until /api/tiers says sales are open
-    assert re.search(r"if \(data\.sales_open === true[^\n]*\n\s*document\.getElementById\(\"dl\"\)\.href", page)
-    for words in ("Run anyway", "S mode", "Smart App Control", "MB"):
+    links = re.findall(r'<a [^>]*data-file="(\w+)"[^>]*>', page)
+    assert sorted(links) == sorted(downloads) == ["linux", "mac_apple", "mac_intel", "windows"]
+    assert not any("href" in a for a in re.findall(r"<a [^>]*data-file=[^>]*>", page))   # no address until /api/tiers says sales are open
+    assert re.search(r"if \(data\.sales_open === true[^\n]*\n\s*files = data\.viewer\.downloads", page)
+    for words in ("Run anyway", "S mode", "Smart App Control", "MB", "Open Anyway", "macOS 15", "exFAT"):
         assert words in page
 
 

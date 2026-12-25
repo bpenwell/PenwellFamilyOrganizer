@@ -75,8 +75,9 @@ The reasoning is in the market research doc (Hand-Down Drive market feasibility)
 
 ## Waitlists
 
-Until sales open, `windows` is the launch list, and it remembers which plans or drives each person picked (`wants`). Mac, Linux,
-iPhone and iPad, and Android have their own in the "Get it" section of the home page, before and after launch.
+Until sales open, `windows` is the launch list, and it remembers which plans or drives each person picked (`wants`). iPhone
+and iPad, and Android have their own at the end of the home page, before and after launch. The Mac and Linux lists closed when those versions came
+out: nobody can join them, and the export still has them.
 `POST /api/waitlist {platform, email, consent: true, wants: ["family"]}` saves the email in its own DynamoDB table
 (`platform` / `email`, output `WaitlistTableName`). Joining sends no email. A hidden honeypot field and a
 per-address limit keep scripts out. The platforms are listed in `backend/kinshelf_web/waitlist.py`.
@@ -168,7 +169,7 @@ send nothing. Page addresses lose their `#fragment` and every query value except
 | `download_clicked` | free Viewer links | `where` |
 | `pricing_viewed` | price section scrolled into view (once a page view) | `presale`, `waitlist` |
 | `video_watched` | a demo video played for 10 seconds (once a page view) | `video` |
-| `sent_to_pc` | on a phone, "Send the link to my PC" was used (`site/topc.js`, once a page view) | `how` (`share`, `email`, `copy`), `where` |
+| `sent_to_pc` | on a phone, "Send the link to my computer" was used (`site/topc.js`, once a page view) | `how` (`share`, `email`, `copy`), `where` |
 | `faq_opened` | a question opened | `question` |
 | `checkout_opened` | an order button (email box opens) | `tier`, `drive`, `value`, `currency` |
 | `checkout_started` | the order is made and payment opens | `tier`, `value`, `currency`, `payments` |

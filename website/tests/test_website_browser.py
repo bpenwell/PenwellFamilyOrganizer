@@ -162,9 +162,9 @@ def test_the_waitlist_box_asks_which_device(shop):
     page.click("#wait [data-close-wait]")
     assert join(hero, "a@example.com", "android") is None
     assert join("#tiers [data-want=family]", "b@example.com", "unsure") is None
-    assert join("[data-waitlist=linux]", "c@example.com") == "linux"
+    assert join("[data-waitlist=ios]", "c@example.com") == "ios"
     assert sorted((r["email"], r["platform"]) for r in app.store.waitlist()) == [
-        ("a@example.com", "android"), ("b@example.com", "windows"), ("c@example.com", "linux")]
+        ("a@example.com", "android"), ("b@example.com", "windows"), ("c@example.com", "ios")]
     page.evaluate("Object.defineProperty(navigator, 'userAgent', {configurable: true, get: () => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'})")
     assert join(hero, "d@example.com") == "windows"
 
@@ -260,3 +260,34 @@ def test_a_computer_has_no_send_button(shop):
     page.goto(url)
     page.wait_for_selector("text=See the drive and prices")
     assert not page.query_selector(SEND)
+
+
+WINDOWS, MAC, LINUX = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", "Mozilla/5.0 (X11; Linux x86_64)")
+
+
+@pytest.mark.parametrize("agent,where,files,says", [
+    (WINDOWS, "", ["HandDownDrive.exe"], "Run anyway"), (MAC, "", ["HandDownDrive-mac-apple.dmg", "HandDownDrive-mac-intel.dmg"], "Open Anyway"),
+    (LINUX, "", ["HandDownDrive-linux.AppImage"], "Allow the file to run"), (PHONE, "#windows", ["HandDownDrive.exe"], "Run anyway")])
+def test_the_download_page_shows_the_files_for_this_computer(shop, agent, where, files, says):
+    app, page, url = shop
+    page = page.context.browser.new_page(user_agent=agent)
+    page.route("https://api.github.com/**", lambda r: r.abort())   # GitHub doesn't answer: the usual links stay
+    page.goto(url + "/download" + where)
+    page.wait_for_selector("[data-file][href]:visible")
+    shown = lambda: [a.get_attribute("href").rsplit("/", 1)[1] for a in page.locator("[data-file]:visible").all()]  # noqa: E731
+    assert shown() == files and page.is_visible(f"text={says}")
+    page.click(".systems [data-os=linux]")
+    assert shown() == ["HandDownDrive-linux.AppImage"]
+
+
+def test_the_mac_files_come_from_the_newest_release_that_has_them(shop):
+    app, page, url = shop
+    page = page.context.browser.new_page(user_agent=MAC)
+    file = lambda v, name: {"name": name, "state": "uploaded", "browser_download_url": f"https://github.com/x/y/releases/download/{v}/{name}"}  # noqa: E731
+    macs = ["HandDownDrive-mac-apple.dmg", "HandDownDrive-mac-intel.dmg"]
+    page.route("https://api.github.com/**", lambda r: r.fulfill(headers={"Access-Control-Allow-Origin": "*"}, json=[
+        {"draft": False, "prerelease": False, "assets": [file("v3", "HandDownDrive.exe")]},   # its Mac files aren't there yet
+        {"draft": False, "prerelease": False, "assets": [file("v2", n) for n in macs]}]))
+    page.goto(url + "/download")
+    page.wait_for_selector('[data-file=mac_intel][href*="/v2/"]')
+    assert [a.get_attribute("href").split("/")[-2] for a in page.locator("[data-file]:visible").all()] == ["v2", "v2"]
