@@ -150,7 +150,7 @@ def _app_folders(lib: Library, picks: Picks, labels: dict) -> None:
     if lib.meta_get(UNTICKED):
         return  # the folders were picked a moment ago: photos still listed in there are on their way out
     low = {k.lower() for k in labels}
-    for dest in {(reorganize.saved_options(lib) or {}).get("dest") or reorganize.DEFAULT_DEST, phones.options(lib).get("dest"), phones.DRIVE_DEST}:
+    for dest in {(reorganize.saved_options(lib) or {}).get("dest") or reorganize.DEFAULT_DEST, phones.options(lib).get("dest"), phones.DRIVE_DEST, phones.DOC_DEST}:
         dest = str(dest or "").replace("\\", "/").strip("/")
         if dest and not picks.on(dest) and not any(p in low for p in _ups(dest)) and lib.conn().execute(
                 "SELECT 1 FROM photos WHERE status NOT IN ('missing','archived') AND path>? AND path<? LIMIT 1",

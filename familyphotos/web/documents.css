@@ -35,3 +35,5 @@ nav.tabs button[hidden] { display: none; }
   nav.tabs { order: 8; flex: 1 0 100%; }
   nav.tabs button { flex: 1; justify-content: center; padding: 5px 4px; }
 }
+/* the tick box when importing from another drive (phones.js) */
+.ph-docs-row { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
