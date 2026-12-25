@@ -3187,7 +3187,7 @@ async function fixDateDialog(ids, after) {
       h('div', { class: 'small muted' }, `${x.why} · ${x.filename}`)),
     h('button', { onclick: () => save({ date_from: x.id }) }, 'Use this date')));
   closeIt = modal(ids.length > 1 ? `Fix the date of ${plural(ids.length, 'photo')}` : 'Fix the date', h('div', { class: 'fd' },
-    h('p', { class: 'small muted' }, `${ids.length > 1 ? 'All of them get the same date.' : `Now: ${fmtDate(sug.photo.taken_at, true)} (${SOURCE_LABEL[sug.photo.date_source] || 'unknown'}).`} You can undo this. To show the date in other apps too, go to Manage › Save fixed dates in the files.`),
+    h('p', { class: 'small muted' }, `${ids.length > 1 ? 'All of them get the same date.' : `Now: ${fmtDate(sug.photo.taken_at, true)} (${SOURCE_LABEL[sug.photo.date_source] || 'unknown'}).`} You can undo this. To show the date in other apps too, go to Manage › Clean up › Save fixed dates in the files.`),
     h('label', { style: { marginTop: '4px', display: 'block' } }, 'Type the date'), typed, saysAs,
     rows.length ? [h('div', { class: 'small muted', style: { marginTop: '12px' } }, 'Or copy the date from a matching photo'), h('div', { class: 'fd-list' }, rows)] : null),
   (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: saveTyped }, 'Save typed date')]);
@@ -3208,8 +3208,8 @@ function deleteFlow(sets, after, opts = {}) {
   const files = plural(n, 'file');
   modal(`Archive or delete ${files}?`, h('div', { class: 'archive-choice' },
     opts.intro ? h('p', {}, opts.intro) : null,
-    h('p', {}, h('b', {}, 'Archive'), n === 1 ? ' sets it aside. It stays on this drive, and you can put it back any time from Manage › Archive.'
-      : ' sets them aside. They stay on this drive, and you can put them back any time from Manage › Archive.'),
+    h('p', {}, h('b', {}, 'Archive'), n === 1 ? ' sets it aside. It stays on this drive, and you can put it back any time from Manage › Clean up › Archive.'
+      : ' sets them aside. They stay on this drive, and you can put them back any time from Manage › Clean up › Archive.'),
     h('p', {}, h('b', {}, 'Delete for good'), ` removes ${n === 1 ? 'it' : 'them'} from the drive. That can't be undone.`),
     kept ? h('p', { class: 'small muted' }, 'Either way, their tags, stories and best date go to the photo you keep.') : null),
   (close) => [h('button', { onclick: close }, 'Cancel'),
@@ -3271,7 +3271,7 @@ function deleteProgress(n, after, action = 'delete') {
     const count = { delete: st.deleted, archive: st.archived, restore: st.restored }[action] || 0;
     toast(`${did} ${plural(count, 'file')}`
       + (action === 'delete' && st.freed ? `, freed ${fmtBytes(st.freed)}` : '')
-      + (action === 'archive' && count ? `. ${count === 1 ? 'It\'s' : 'They\'re'} in Manage › Archive` : '') + '.'
+      + (action === 'archive' && count ? `. ${count === 1 ? 'It\'s' : 'They\'re'} in Manage › Clean up › Archive` : '') + '.'
       + (st.errors.length ? ` ${st.errors.length} couldn't be ${done}: ${st.errors[0].error}` : '')
       + (st.state === 'stopped' ? ' Stopped before the end.' : ''));
     if (S.lib && S.lib.stats) refreshLib().catch(() => {});
@@ -3500,7 +3500,7 @@ function dupCard(g, keepMap, onPick, reload) {
           h('label', { class: 'small' }, h('input', { type: 'radio', name: `keep-${g.key}`, checked: x.id === keep, onchange: () => { keepMap[g.key] = x.id; render(); onPick(); } }), x.id === keep ? ' Keep this one' : ' Keep'),
           x.why && x.why.length ? h('div', { class: 'why' }, x.why.map((w) => h('span', { class: 'badge ok', title: x.id === g.keep ? 'Why the app suggests this one' : '' }, w))) : null,
           h('div', { class: 'dup-name', title: x.filename }, x.filename),
-          x.archived ? h('div', {}, h('span', { class: 'badge grey', title: 'Already in the Archive. Manage › Archive can put it back or delete it for good.' }, 'Archived')) : null,
+          x.archived ? h('div', {}, h('span', { class: 'badge grey', title: 'Already in the Archive. Manage › Clean up › Archive can put it back or delete it for good.' }, 'Archived')) : null,
           h('div', { class: 'small' },
             x.width ? `${x.width}×${x.height}` : 'Size unknown',
             x.width ? h('span', { class: 'muted' }, ` · ${mp(x).toFixed(1)} MP`) : null,
@@ -3848,7 +3848,7 @@ function watchSharpen(after) {
     box.remove();
     toast(j.errors.length
       ? `Made ${j.made.length} sharper ${j.made.length === 1 ? 'copy' : 'copies'}. ${j.errors.length} didn't work: ${j.errors[0].error}`
-      : `Made ${j.made.length} sharper ${j.made.length === 1 ? 'copy' : 'copies'}, next to the originals.${j.archived ? ` ${plural(j.archived, 'original')} archived (Manage › Archive).` : ''}`);
+      : `Made ${j.made.length} sharper ${j.made.length === 1 ? 'copy' : 'copies'}, next to the originals.${j.archived ? ` ${plural(j.archived, 'original')} archived (Manage › Clean up › Archive).` : ''}`);
     if (after) after(j);
   };
   tick();
@@ -3879,7 +3879,7 @@ function archiveOriginals(pairs, after, btn) {
   const n = pairs.length;
   modal(n === 1 ? 'Keep only the sharpened copy?' : `Keep only the ${n.toLocaleString()} sharpened copies?`, h('div', {},
     h('p', {}, `The ${n === 1 ? 'original moves' : 'originals move'} to the Archive, so you only see the sharpened ${n === 1 ? 'copy' : 'copies'}.`),
-    h('p', { class: 'small muted' }, 'Nothing is deleted. You can put an original back any time from Manage › Archive.')),
+    h('p', { class: 'small muted' }, 'Nothing is deleted. You can put an original back any time from Manage › Clean up › Archive.')),
   (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
     if (await archiveJob('archive', pairs.map((x) => ({ ids: [x.id], keep_id: x.copy_id })), n, after, e.currentTarget || btn)) close();
   } }, n === 1 ? 'Archive the original' : `Archive ${n.toLocaleString()} originals`)]);
@@ -4010,7 +4010,7 @@ function deletedPanel() {
   const load = async () => {
     const r = await api('/api/deleted').catch(() => null);
     if (!r) return;
-    if (!r.files.length) { put(box, h('p', { class: 'muted' }, 'Nothing here. Photos you set aside now go to Manage › Archive.')); return; }
+    if (!r.files.length) { put(box, h('p', { class: 'muted' }, 'Nothing here. Photos you set aside now go to Manage › Clean up › Archive.')); return; }
     const total = r.files.reduce((a, f) => a + (f.size || 0), 0);
     const pages = Math.max(1, Math.ceil(r.files.length / DEL.per));
     DEL.page = Math.min(DEL.page, pages - 1);
@@ -4175,7 +4175,7 @@ const updateReady = () => !!(UPD.status && UPD.status.available && UPD.status.st
 function markUpdateShine() {
   const on = updateReady();
   const tab = document.querySelector('#tabs [data-tab="manage"]');
-  if (tab) { tab.classList.toggle('shine', on); tab.title = on ? 'A new version is ready: Manage › App updates' : ''; }
+  if (tab) { tab.classList.toggle('shine', on); tab.title = on ? 'A new version is ready: Manage › Settings and help › App updates' : ''; }
   document.querySelectorAll('[data-tool="updates"]').forEach((c) => c.classList.toggle('shine', on));
   for (const fn of UPD.listeners) fn(UPD.status);
 }

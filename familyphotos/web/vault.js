@@ -158,7 +158,7 @@ window.hideFlow = async function hideFlow(ids, after) {
     h('p', {}, n === 1 ? 'It\'s locked on this drive, and no longer shows anywhere else in the app.' : 'They\'re locked on this drive, and no longer show anywhere else in the app.'),
     h('ul', { class: 'small' },
       h('li', {}, 'Only your passcode or recovery code opens hidden photos.'),
-      h('li', {}, 'Tags, faces and stories are locked away too. You can put everything back from Manage › Hidden photos.'),
+      h('li', {}, 'Tags, faces and stories are locked away too. You can put everything back from Manage › Share and back up › Hidden photos.'),
       h('li', { class: 'warn' }, 'Copies of the drive you already made still have it.')),
     copies ? h('label', { class: 'check' }, also, ` Also hide the ${plural(copies, 'other copy', 'other copies')} of ${n === 1 ? 'this picture' : 'these pictures'} on this drive (recommended)`) : null),
   (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
@@ -190,7 +190,7 @@ function vaultProgress(action, n, after) {
     }
     close();
     toast(`${did} ${plural(st.done || 0, 'photo')}.`
-      + (action === 'hide' && st.done ? ` ${st.done === 1 ? 'It\'s' : 'They\'re'} in Manage › Hidden photos.` : '')
+      + (action === 'hide' && st.done ? ` ${st.done === 1 ? 'It\'s' : 'They\'re'} in Manage › Share and back up › Hidden photos.` : '')
       + (st.errors.length ? ` ${st.errors.length} didn't work: ${st.errors[0].error}` : '')
       + (st.state === 'stopped' ? ' Stopped before the end.' : ''), st.errors.length && st.error_id ? { errorId: st.error_id } : undefined);
     vaultStatus();

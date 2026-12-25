@@ -270,7 +270,7 @@ def plain(e: BaseException, fallback: str = "Something unexpected went wrong. Tr
             return "The drive is locked against changes, so this wasn't saved."
         if "malformed" in low or "not a database" in low:
             return ("Your library's own file on the drive looks damaged. Your photos are fine. "
-                    "Go to Manage › Switch drive and open this drive again: Hand-Down Drive offers to put it right.")
+                    "Go to Manage › Settings and help › Switch drive and open this drive again: Hand-Down Drive offers to put it right.")
         if "disk i/o" in low or "unable to open" in low:
             return "The drive had trouble saving. Check that it's plugged in, then try again."
     if isinstance(e, urllib.error.HTTPError):
@@ -303,7 +303,7 @@ def explain_lock() -> str:
         n = len(copies)
         return (f"{'Another copy' if n == 1 else f'{n} other copies'} of Hand-Down Drive {'is' if n == 1 else 'are'} still running "
                 "on this computer (often one left open after an update). "
-                "Close it from Manage › Activity or restart the computer.")
+                "Close it from Manage › Settings and help › Activity or restart the computer.")
     if h:
         top = h[0]
         what = top["what"] or "A background task"

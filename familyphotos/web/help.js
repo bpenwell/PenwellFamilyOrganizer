@@ -34,7 +34,7 @@
       + 'Photos › Gallery shows everything month by month.'],
     ['Tell the app who is who', 'Go to Manage › Name faces, type a name under a group of faces, and that person is found in your other photos too.'],
     ['See the drive on another computer', 'Close the app, unplug the drive, and plug it into any Windows computer. Open the drive and double-click HandDownDrive.'],
-    ['Give someone a copy', 'Plug in a second drive and go to Manage › Hand down a copy. They get every photo, name and story. Without a key, they can look, search, play videos and copy the drive. It can be a second copy for you, too.'],
+    ['Give someone a copy', 'Plug in a second drive and go to Manage › Share and back up › Hand down a copy. They get every photo, name and story. Without a key, they can look, search, play videos and copy the drive. It can be a second copy for you, too.'],
     ['Unplug the drive safely', 'Close the app first. Then use Eject in Windows, wait for it to say it\'s safe, and unplug the drive.'],
     ['My drive isn\'t in the list', 'Wait a few seconds after plugging it in, then press Refresh. If it\'s still missing, try another USB port or cable.'],
   ];

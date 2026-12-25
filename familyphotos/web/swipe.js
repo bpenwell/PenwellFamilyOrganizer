@@ -260,7 +260,7 @@
       if (!na && !nd) { close(); if (opts.onDone) opts.onDone(); return; }
       bg.style.display = 'none';
       modal('Go ahead with your choices?', h('div', {},
-        na ? h('p', {}, h('b', {}, `Archive ${plural(na, 'photo')}.`), ' They stay on this drive, and Manage › Archive can put them back.') : null,
+        na ? h('p', {}, h('b', {}, `Archive ${plural(na, 'photo')}.`), ' They stay on this drive, and Manage › Clean up › Archive can put them back.') : null,
         nd ? h('p', {}, h('b', {}, `Delete ${plural(nd, 'photo')} for good.`), ' They are removed from the drive. That can\'t be undone, and they won\'t be in the Recycle Bin.') : null,
         h('p', { class: 'small muted' }, 'All other photos stay as they are. When a photo goes, its tags, stories and best date go to the one you keep.'),
         h('p', { class: 'small muted' }, 'Go back to change anything first.')),

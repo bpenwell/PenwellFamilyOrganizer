@@ -327,7 +327,7 @@ async function phPreview(el, sourceId, box, refresh) {
       h('div', { class: 'muted' }, p.already ? `${p.already.toLocaleString()} ${p.already === 1 ? 'is' : 'are'} already in your library. ` : '', again),
       p.removed ? h('div', { class: 'small muted ph-left-out' }, phLeftOut(p.removed, p.folders ? 'that drive' : 'this card')) : null),
     p.vault_locked ? h('div', { class: 'ph-warn small ph-vault' }, 'Your hidden photos are locked, so Hand-Down Drive can\'t tell whether any of these are hidden ones. ',
-      'If you hid photos that are still on it, unlock Hidden photos (Manage › Hidden photos) first, then press Look again.') : null,
+      'If you hid photos that are still on it, unlock Hidden photos (Manage › Share and back up › Hidden photos) first, then press Look again.') : null,
     drive ? h('div', { class: 'ph-months ph-folders small' }, p.folders.slice(0, 12).map((f) => h('span', { class: 'pill', title: f.path }, `${f.path.split('/').pop() || 'Top of the drive'} · ${f.count.toLocaleString()}`)),
       p.folders.length > 12 ? h('span', { class: 'muted' }, `and ${plural(p.folders.length - 12, 'more folder')}`) : null)
       : p.months.length > 1 ? h('div', { class: 'ph-months small' }, p.months.slice(0, 18).map((m) => h('span', { class: 'pill' }, `${m.month === 'Date unknown' ? m.month : fmtMonth(m.month)} · ${m.count.toLocaleString()}`))) : null,
