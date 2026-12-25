@@ -186,8 +186,8 @@ def test_the_result_of_a_rematch_shows_when_saving_it_takes_a_while(page, monkey
         return real(self, key, value)
     monkeypatch.setattr(Library, "meta_set", slow)
     page.goto(page.url.split("#")[0] + "#/manage?tool=faces")
-    page.click(".face-status button:has-text('Re-match using my corrections')")
-    page.wait_for_selector(".face-status :text('Re-matched with your corrections')")
+    page.click(".face-status button:has-text('Check the other faces again')")
+    page.wait_for_selector(".face-status :text('Checked the other faces again')")
     assert not page.errors
 
 
