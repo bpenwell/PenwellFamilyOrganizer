@@ -232,8 +232,9 @@ async function api(path, body, wait, signal) {
   try { return await apiRaw(path, body, wait, signal); } catch (x) { e = x; } finally { if (tok) loadEnd(tok); }
   if (!e.secondCopy || body.without_copy) throw e;
   // no second copy of these files is known: somebody answers first (copycheck.js)
-  if (!await askSecondCopy(e.secondCopy)) throw Object.assign(e, { quiet: true });
-  return api(path, { ...body, without_copy: true }, wait, signal);
+  const said = await askSecondCopy(e.secondCopy);
+  if (!said) throw Object.assign(e, { quiet: true });
+  return api(path, { ...body, ...said, without_copy: true }, wait, signal);
 }
 // `wait`: give up after this many milliseconds (e.timedOut), for a change that holds up others behind it
 async function apiRaw(path, body, wait, signal) {
