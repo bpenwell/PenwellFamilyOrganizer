@@ -187,7 +187,7 @@ function showDrives() {
   $("#drive-cards").innerHTML = [first, ...tiers.filter((t) => t !== first)].map((t) => driveCard(lead, t)).join("");
   $("#choose-drive").textContent = `${price(orderCents(lead, first))} for the drive, the app and a ${first.name} key${shop.shipping_cents ? "" : ", shipped free"}`;
   const places = (shop.ship_to || []).join(", ");
-  $("#drives-fine").textContent = `${shop.ships_in || "Ships in a few business days"}${places ? `, to ${places === "US" ? "addresses in the United States" : places}` : ""}.`;
+  $("#drives-fine").textContent = `${shop.ships_in || "Ships within about a week"}${places ? `, to ${places === "US" ? "addresses in the United States" : places}` : ""}.`;
 }
 
 // The ?ref= name of the link that brought them. The payment page's Cancel comes back without it, so it's kept with the choice.

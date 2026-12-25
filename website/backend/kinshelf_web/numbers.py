@@ -41,7 +41,7 @@ LINK_GAP = 10 * 60             # at most one emailed sign-in link per 10 minutes
 CACHE_SECONDS = 60
 RANGES = (7, 30, 90)
 FEW = 100                      # fewer visits than this say nothing about a rate
-SHIP_DAYS = 5                  # tiers.json "ships_in": 3 to 5 business days
+SHIP_DAYS = 5                  # tiers.json "ships_in": about a week, counted in business days
 REFS_A_DAY = 40                # different ?ref= names counted per day; the rest count without their name
 
 HITS = ("visit", "pricing", "buy", "waitbox", "download", "video", "sent")   # what the pages may send

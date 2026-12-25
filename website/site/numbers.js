@@ -117,7 +117,7 @@ function drawNow(d) {
     hint(d.sales_open ? "The site is on sale, taking real money." : `The site only takes waitlist sign-ups. Payments are ${d.payments === "live" ? "set up for real money" : "in test mode"}.`));
   $("#now").replaceChildren(goal, el("div", { class: "row" },
     tile("On the waitlist", d.waitlist.readable ? num(d.waitlist.total) : "Can't read it", hint(d.waitlist.lists.filter((l) => l.count).map((l) => `${l.name} ${num(l.count)}`).join(" · ") || "Nobody yet")),
-    tile("Drives to ship", num(d.to_ship.count), d.to_ship.count ? state(!late && !soon, `Oldest: ${plural(d.to_ship.oldest, "business day")}. ${late ? "Late: email the buyer" : soon ? "Send it now" : "On time"}`) : null, hint(`Promised in 3 to ${d.to_ship.promise} business days`)),
+    tile("Drives to ship", num(d.to_ship.count), d.to_ship.count ? state(!late && !soon, `Oldest: ${plural(d.to_ship.oldest, "business day")}. ${late ? "Late: email the buyer" : soon ? "Send it now" : "On time"}`) : null, hint(`Promised within about a week (${d.to_ship.promise} business days)`)),
     tile("Family keys in use", num(d.family_keys), hint("Sent by Family buyers")),
     tile("AWS this month", d.aws.cents === null ? "Not entered" : usd(d.aws.cents), d.aws.cents === null ? hint(`Limit ${usd(d.aws.limit)}. Type it in below`) : state(d.aws.cents <= d.aws.limit, `${d.aws.cents <= d.aws.limit ? "Under" : "Over"} the ${usd(d.aws.limit)} limit`))));
 }

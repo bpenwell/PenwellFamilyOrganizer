@@ -128,7 +128,7 @@ class StripePayments:
                 ("Your product key arrives by email right after paying. You're buying a licence to use Hand-Down Drive, "
                  "not ownership of the software. " if tier else "")
                 + "For now we sell to buyers in the United States only. "
-                + ("We email you when your drive ships. " if drive else "")
+                + ("Your drive ships within about a week, and we email you when it does. " if drive else "")
                 + f"Sold by {SELLER}. By paying you agree to the terms "
                 f"({site_url}/terms) and the refund policy ({site_url}/refunds).")}},
         }
@@ -139,9 +139,9 @@ class StripePayments:
             p["shipping_options"] = [{"shipping_rate_data": {
                 "type": "fixed_amount", "fixed_amount": {"amount": cents, "currency": currency},
                 "display_name": "Free shipping" if not cents else "Shipping",
-                # 3 to 5 business days to set it up (tiers.json "ships_in"), then the carrier
-                "delivery_estimate": {"minimum": {"unit": "business_day", "value": 5},
-                                      "maximum": {"unit": "business_day", "value": 10}}}}]
+                # about a week before it leaves (tiers.json "ships_in"), then the carrier: refunds.html says the same
+                "delivery_estimate": {"minimum": {"unit": "business_day", "value": 7},
+                                      "maximum": {"unit": "business_day", "value": 12}}}}]
         if not drive:   # a key ships nowhere: the billing address is what says which state's sales tax applies
             p["billing_address_collection"] = "required"
         if self.s.stripe_automatic_tax:

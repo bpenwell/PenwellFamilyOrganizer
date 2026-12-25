@@ -216,7 +216,7 @@ def _model(drive):
 
 
 def drive_ordered(s, drive, tier, order):
-    ships = (s.tiers.get("drives") or {}).get("ships_in", "It ships in a few business days")
+    ships = (s.tiers.get("drives") or {}).get("ships_in", "It ships within about a week")
     key = (f"\nYour Hand-Down Drive {tier['name']} key comes in its own email. Keep that email. You can look\n"
            "through your photos without the key, and you need it to bring in phone photos, name everyone and add stories.\n") if tier else \
         ("\nHand-Down Drive is on it. Without a key you can look through your photos, search, play\n"
@@ -246,7 +246,7 @@ Order {order['id']}. Questions? To reach us, {_contact(s)}.
 
 
 def ship_by(paid_at, days=5):
-    """The last day a drive may leave: `days` weekdays after payment (tiers.json "ships_in" says 3 to 5)."""
+    """The last day a drive may leave: `days` weekdays after payment (tiers.json "ships_in": about a week)."""
     t = paid_at
     while days:
         t += 86400
