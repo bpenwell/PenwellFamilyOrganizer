@@ -24,7 +24,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * `familyphotos/` Python package (stdlib HTTP server + Pillow). No web framework, no JS build step.
   * `drives.py` drive listing (Windows via ctypes; `FAMILYPHOTOS_ROOTS` for tests)
   * `catalog.py` library folder, SQLite schema, tag helpers
-  * `scanner.py` read-only scan, thumbnails, event grouping; `picked_folders` (meta `scan_folders`: folders to take and to skip) is kept to by later scans; `"Include documents" is off until it's ticked (`wants_documents`; the family asked for this), and documents already in the library stay; `move_to_event` moves photos the family picked to another or a new event (confirmed, never renamed by the AI)
+  * `scanner.py` read-only scan, thumbnails, event grouping; a scan cut short is kept in meta `scan_unfinished` and goes on when the drive opens
+    (`server.carry_on_looking`), unless somebody pressed Stop (then the list of years offers "Read the rest"); `picked_folders` (meta `scan_folders`: folders to take and to skip) is kept to by later scans; `"Include documents" is off until it's ticked (`wants_documents`; the family asked for this), and documents already in the library stay; `move_to_event` moves photos the family picked to another or a new event (confirmed, never renamed by the AI)
   * `reading.py` how many photos the scan reads from the drive at once: whole files, one after the other on a spinning disk (`drives.spins`), measured
     while it runs; the work on them goes on every core. `tools/bench_first_read.py` times it on a made-up disk
   * `metadata.py` EXIF / XMP / MP4 dates, GPS, existing keywords
@@ -100,7 +101,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `datefix.py` writes fixed dates into files (EXIF + file name) with backups and undo; `parse_typed_date` reads typed dates;
     `date_fixes.prev_*` keeps the date a fix replaced so `forget` can undo it before it's written
   * `changelog.py` reads CHANGELOG.md for the in-app What's new
-  * `dupes.py` exact and look-alike duplicates; keeper choice (resolution, then file name); the `Deleter` job
+  * `dupes.py` exact and look-alike duplicates; keeper choice (resolution, then the folder with a telling name, then file name); the `Deleter` job
     that deletes for good, archives or puts back (`action`), one confirmed `_Batch` after the other: what is confirmed meanwhile is added (`add`).
     The page hides photos at once (`archiveJob`, `GOING` in app.js) and never waits. `server._after_removals` takes what went out of the last list
     (`as_it_is_now`) instead of comparing every photo again. `web/dupesall.js` archives or deletes a whole tab: asked twice, `still_so` checks every set once more
@@ -183,6 +184,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     items ahead (never `pool.map`, which reads everything at once); memory limit and whole-app CPU cap
   * `transcribe.py` speech to text for videos (whisper.cpp on this computer, 5-minute pieces, resumable),
     imports tapes the old transcribe.ps1 finished; segments in `transcript_segments`, .srt files in `_PhotoLibrary/transcripts`
+  * `playable.py` videos a browser can't open (camcorder, DVD, .avi, .wmv, an old .mov): ffmpeg makes them playable while they play (`/media/<id>/play?t=`), nothing is
+    written; the page starts a new stream for another place and shows its own slider (`playVideo`, `videoSlider` in videos.js). `metadata.not_a_video` keeps DVD menus and other `.mod` files out
   * `videos.py` the Videos tab: videos with length (transcript or MP4 header, kept in `video_info`), tape number, people,
     transcript lines that match the search; the Photos tab sends `novideo=1` (`search.hide_kinds`) to leave videos out while browsing, never for a typed search; new search words take earlier filters off on both tabs (`setWords`, `videoSearch`)
   * `documents.py` the Documents tab (`web/documents.js`, shown once the library has a document): `kind='document'` rows by name, folder, kind of file and year, answered from the

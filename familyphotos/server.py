@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections import OrderedDict
 import mimetypes
 import os
@@ -17,10 +18,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, diag, documents, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
-               metadata, paths, people, pets, portable, posters, safety, secondcheck, search, sharpen, snapshots, tagkinds, thumbcache, transcribe, updater, vault, videos)
+               metadata, paths, people, pets, playable, portable, posters, safety, secondcheck, search, sharpen, snapshots, tagkinds, thumbcache, transcribe, updater, vault, videos)
 from . import foldertree
 from .catalog import Library, now
-from .scanner import ScanJob, pick_folders, picked_folders, wants_documents
+from .scanner import ScanJob, pick_folders, picked_folders, unfinished, wants_documents
 
 
 class AppState:
@@ -187,6 +188,21 @@ def look_for_first_photos(lib: Library) -> bool:
         limit.cancel()
 
 
+def carry_on_looking(lib: Library, asked: bool = False) -> bool:
+    """A scan was cut short (the app was closed, the drive unplugged): go on where it was, so the photos it didn't get to aren't
+    missing without anybody knowing. One that somebody stopped waits until it's `asked` for."""
+    left = unfinished(lib)
+    if not left or (left["stopped"] and not asked) or STATE.scanning():
+        return False
+    start_scan({"folders": left["folders"]})
+    return True
+
+
+def _unread(lib: Library) -> bool:
+    """For the list of years: photos are missing from it, and nothing is reading them."""
+    return not STATE.scanning() and unfinished(lib) is not None
+
+
 def open_library(volume_id: str, anyway: bool = False) -> dict:
     """Open a drive's library. `anyway`: a part of its file is damaged, but it opens (snapshots.SUSPECT)."""
     d = drives.get_drive(volume_id)
@@ -273,7 +289,9 @@ def _open_library(d: dict) -> dict:
         if look_for_first_photos(STATE.lib):
             start_scan({})
             out["scanning"] = True
-    except (ApiError, OSError):
+        elif carry_on_looking(STATE.lib):
+            out["carrying_on"] = True
+    except (ApiError, OSError, sqlite3.Error):
         pass
     try:  # before anything older is moved by itself: does an earlier "go on without a copy" still hold?
         copycheck.notice_if_said(STATE.lib)
@@ -448,6 +466,7 @@ def start_scan(body: dict) -> dict:
         STATE.scan = ScanJob(Library(d["root"], lib_dir), folders or None)
         STATE.scan.skip = labels.left_out(lib)
         STATE.scan.repicked = picked != before
+        STATE.scan.carry_on = True
         STATE.scan.after = _after_photos
         STATE.scan.start()
     s = paths.settings()
@@ -669,6 +688,7 @@ def _scan_family(lib: Library, folders: list[str]) -> None:
         STATE.faces.ctl.halt()
     STATE.scan = ScanJob(Library(lib.drive_root, lib.lib_dir), folders)
     STATE.scan.skip = labels.left_out(lib)
+    STATE.scan.carry_on = True
     STATE.scan.after = _after_photos
     STATE.scan.start()
 
@@ -2320,6 +2340,8 @@ class Handler(BaseHTTPRequestHandler):
                 parts = path.split("/")
                 if len(parts) == 4 and parts[3] == "live":  # an iPhone Live Photo's clip (livephotos.py)
                     return self._live_clip(int(parts[2]))
+                if len(parts) == 4 and parts[3] == "play":  # a video the browser can't open by itself (playable.py)
+                    return self._play(int(parts[2]), (params.get("t") or ["0"])[0])
                 return self._media(int(parts[2]))
             if path.startswith("/pet/"):
                 return self._small(pets.read_crop(STATE.require_lib(), int(path.split("/")[2])))
@@ -2633,6 +2655,8 @@ class Handler(BaseHTTPRequestHandler):
             if r is None:
                 raise ApiError(404, f"Nobody called {name} is named in these photos.")
             return self._json(r)
+        if re.fullmatch(r"/api/videos/\d+/length", path):
+            return self._json({"ms": playable.length_ms(STATE.require_lib(), int(path.split("/")[3]))})
         if path == "/api/videos":
             lib = STATE.require_lib()
             return self._json(_cached(lib, "videos", self.path, lambda: videos.find_videos(lib, params)))
@@ -2644,7 +2668,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(_cached(lib, "photos", self.path, lambda: search.find_photos(lib, params)))
         if path == "/api/facets":
             lib = STATE.require_lib()
-            return self._json(_cached(lib, "facets", self.path, lambda: search.facets(lib, params)))
+            return self._json({**_cached(lib, "facets", self.path, lambda: search.facets(lib, params)), "unread": _unread(lib)})
         if path == "/api/parse":
             return self._json({"chips": search.parse_query(STATE.require_lib(), params.get("q", [""])[0])})
         if path == "/api/suggest":  # search-box autocomplete
@@ -2796,6 +2820,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"limit": jobs.set_cpu_limit(int(body.get("limit", jobs.DEFAULT_LIMIT)))})
         m = re.match(r"^/api/jobs/([a-z_]+)/(pause|resume|stop)$", path)
         if m:
+            if m.groups() == ("scan", "stop") and STATE.scan:
+                STATE.scan.by_hand = True
             try:
                 return self._json(jobs.action(m.group(1), m.group(2)))
             except KeyError:
@@ -3037,8 +3063,11 @@ class Handler(BaseHTTPRequestHandler):
                     raise ApiError(409, busy)
                 STATE.comparing = samefolders.Compare(lib, a, b).start()
             return self._json(STATE.comparing.status())
+        if path == "/api/scan/carry-on":
+            return self._json({"started": carry_on_looking(STATE.require_lib(), asked=True)})
         if path == "/api/scan/cancel":
             if STATE.scan:
+                STATE.scan.by_hand = True
                 STATE.scan.cancel()
             return self._json({"ok": True})
         if path == "/api/settings":
@@ -3308,6 +3337,37 @@ class Handler(BaseHTTPRequestHandler):
         if r["ext"] == ".mov":
             ctype = "video/mp4"  # most phone .mov files play fine this way in Chrome/Edge
         self._send_file_range(p, ctype)
+
+    def _play(self, pid: int, t: str):
+        lib = STATE.require_lib()
+        r = lib.conn().execute("SELECT path FROM photos WHERE id=? AND kind='video'", (pid,)).fetchone()
+        try:
+            start = max(0.0, float(t))
+        except ValueError:
+            start = 0.0
+        if not r or not math.isfinite(start):
+            raise ApiError(404, "Not found.")
+        self._looking.over()  # it plays for hours: background work goes on meanwhile
+        p = lib.abs_path(r["path"])
+        lib.close()
+        if not os.path.isfile(p):
+            raise ApiError(404, "The file isn't on this drive any more.")
+        made = playable.stream(p, start) if self.command != "HEAD" else None
+        if made is None and self.command != "HEAD":
+            raise ApiError(415, "This video can't be shown.")
+        self.close_connection = True  # nobody knows how long it gets: it ends when the connection does
+        self.send_response(200)
+        self.send_header("Content-Type", "video/mp4")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        try:
+            self.end_headers()
+            for piece in made or ():
+                self.wfile.write(piece)
+        finally:
+            if made is not None:
+                made.close()
 
     def _live_clip(self, pid: int):
         lib = STATE.require_lib()

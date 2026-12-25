@@ -6,7 +6,7 @@ import threading
 
 import pytest
 
-from familyphotos import dupes, licensing
+from familyphotos import archive, dupes, licensing
 
 from .test_app import call, env  # noqa: F401  (fixture)
 from .test_manage import _wait_delete, base  # noqa: F401  (fixture and helper)

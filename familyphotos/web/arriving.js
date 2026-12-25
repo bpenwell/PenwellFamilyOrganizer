@@ -31,7 +31,6 @@
     const st = await guard(() => api('/api/status'));
     if (!st || !st.library) return false;
     S.lib = st.library; S.drive = st.drive;
-    sessionStorage.setItem(KEY, '1');
     window.followScan();
     resetFilters();
     S.mode = 'gallery'; S.view = 'photos';
@@ -39,7 +38,7 @@
     return true;
   };
 
-  window.followScan = () => { A.on = true; A.scan = null; A.shown = 0; clearTimeout(A.timer); tick(); };
+  window.followScan = () => { sessionStorage.setItem(KEY, '1'); A.on = true; A.scan = null; A.shown = 0; clearTimeout(A.timer); tick(); };
 
   async function tick() {
     const s = await api('/api/scan').catch(() => null);

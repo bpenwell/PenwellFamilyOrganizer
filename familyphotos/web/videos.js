@@ -167,3 +167,67 @@ function videoCard(it, idx) {
           h('span', { class: 'tt' }, fmtClock(l.start_ms)), ' ', l.text)),
         it.hits.n > it.hits.lines.length ? h('div', { class: 'small muted' }, `and ${(it.hits.n - it.hits.lines.length).toLocaleString()} more`) : null) : null));
 }
+
+// ---------------------------------------------------------------- playing any video in the viewer
+// Most phone videos play as they are. Camcorder, DVD and old computer videos don't, so the app makes them playable while they
+// play (playable.py). That can't be wound like a file: another place is a new start there, and a slider of our own shows
+// where we are. A file that should play but doesn't (an old kind of picture inside a .mov) goes the same way.
+const PLAYS_AS_IS = /\.(mp4|m4v|mov|webm)$/i;
+function playVideo(it, media, failed) {
+  let made = false, from = 0, wanted = 0, lastTry = -1;
+  media.placeNow = () => (made ? from : 0) + media.currentTime;
+  const start = (s) => {
+    from = Math.max(0, s);
+    media.src = `/media/${it.id}/play?t=${from.toFixed(2)}`;
+    media.play().catch(() => {});
+  };
+  const make = (s) => {
+    if (made) return;
+    made = true;
+    media.classList.add('made');
+    media.dispatchEvent(new Event('made'));
+    start(s);
+    api(`/api/videos/${it.id}/length`).then((r) => { media.lengthMs = r.ms; media.dispatchEvent(new Event('made')); }).catch(() => {});
+  };
+  media.goTo = (s) => {
+    wanted = s;
+    if (made) start(s);
+    else if (media.readyState >= 1) media.currentTime = s;
+    else media.addEventListener('loadedmetadata', () => { if (!made) media.currentTime = s; }, { once: true });
+  };
+  media.addEventListener('loadedmetadata', () => { if (!made && !media.videoWidth) make(wanted); });  // sound, but no picture it knows
+  media.addEventListener('error', () => {
+    if (!media.isConnected || !media.getAttribute('src')) return;
+    if (!made) { make(wanted); return; }
+    const at = media.placeNow();  // cut off while it played (a long pause, a drive that came back): on from there, once for each place
+    if (media.currentTime > 0 && at !== lastTry) { lastTry = at; start(at); } else failed();
+  });
+  if (PLAYS_AS_IS.test(it.filename)) media.src = `/media/${it.id}`;
+  else make(0);
+}
+
+function videoSlider(stage, media) {
+  let held = false;
+  const slide = h('input', { type: 'range', min: 0, max: 1, step: 0.1, value: 0, 'aria-label': 'Place in the video' });
+  const time = h('span', { class: 'vplace-t' });
+  const bar = h('div', { class: 'vplace', hidden: true }, slide, time);
+  const say = () => {
+    const at = held ? Number(slide.value) : media.placeNow();
+    if (!held) slide.value = at;
+    const clock = `${fmtClock(at * 1000)} / ${fmtClock(media.lengthMs || 0)}`;
+    time.textContent = clock;
+    slide.setAttribute('aria-valuetext', clock);
+  };
+  const show = () => {
+    stage.classList.toggle('made', media.classList.contains('made'));
+    bar.hidden = !(media.classList.contains('made') && media.lengthMs);
+    if (!bar.hidden) { slide.max = media.lengthMs / 1000; say(); }
+  };
+  slide.addEventListener('input', () => { held = true; say(); });
+  slide.addEventListener('change', () => { held = false; media.goTo(Number(slide.value)); say(); });
+  slide.addEventListener('keydown', (e) => e.stopPropagation());  // the arrows move along the video here, not to the next photo
+  media.addEventListener('timeupdate', say);
+  media.addEventListener('made', show);
+  stage.append(bar);
+  show();
+}

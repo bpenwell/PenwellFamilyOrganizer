@@ -140,6 +140,44 @@ def pick_folders(lib: Library, take: list[str], skip: list[str]) -> None:
     lib.meta_set("scan_folders", json.dumps({"take": take, "skip": skip}))
 
 
+def unfinished(lib: Library) -> dict | None:
+    """What a scan that was cut short (the app closed or updated, the drive unplugged) still had to look through:
+    {"folders", "stopped": somebody pressed Stop}. None: nothing."""
+    import json
+
+    try:
+        u = json.loads(lib.meta_get("scan_unfinished") or "null")
+        if isinstance(u, dict):
+            left = _still_taken(lib, [str(f) for f in u["folders"]])
+            return {"folders": left, "stopped": bool(u.get("stopped"))} if left else None
+    except (ValueError, TypeError, KeyError):
+        pass
+    if lib.meta_get("last_scan"):
+        return None
+    # versions up to 2.42 didn't write it down: there are photos, and no scan ever got to its end
+    c = lib.conn()
+    if not c.execute("SELECT 1 FROM photos WHERE kind!='document' LIMIT 1").fetchone():
+        return None
+    if c.execute("SELECT 1 FROM sqlite_master WHERE name='phone_imports'").fetchone() and c.execute("SELECT 1 FROM phone_imports LIMIT 1").fetchone():
+        return None  # they came with an import, which finishes by itself (`filing`)
+    return {"folders": picked_folders(lib)["take"] or [""], "stopped": False}
+
+
+def _still_taken(lib: Library, folders: list[str]) -> list[str]:
+    """Of these folders, what is in the library now: folders somebody left out since don't come back."""
+    take = picked_folders(lib)["take"]
+    if not take or "" in take:
+        return folders
+    inside = lambda a, b: not b or a.lower() == b.lower() or a.lower().startswith(b.lower() + "/")  # noqa: E731
+    return sorted({f for f in folders if any(inside(f, t) for t in take)} | {t for t in take if any(inside(t, f) for f in folders)})
+
+
+def _set_unfinished(lib: Library, what: dict | None) -> None:
+    import json
+
+    lib.meta_set("scan_unfinished", json.dumps(what) if what else "")
+
+
 def same_time(a: float, b: float) -> bool:
     """Is this the file's time from the last scan? Some drives (FAT) show every file an hour off once the clocks change:
     without this, a whole drive would be read again twice a year."""
@@ -199,6 +237,8 @@ class ScanJob:
         self._thread = threading.Thread(target=self._work, daemon=True)
         self.live_paths: set[str] = set()  # photos with an iPhone Live clip beside them (livephotos.py)
         self.clip_paths: set[str] = set()  # those clips: part of their photo, not videos of their own
+        self.carry_on = False  # cut short, it goes on the next time the drive opens (an import has its own queue for that)
+        self.by_hand = False  # somebody pressed Stop: it doesn't go on by itself
         self.before_events = None  # called with the library once everything is read (dates an import knows better)
         self.after = None  # called with the library when a scan finishes well (the app checks new photos for faces)
 
@@ -270,6 +310,8 @@ class ScanJob:
                         kind = metadata.kind_for(e.name)
                         if not kind:
                             continue
+                        if kind == "video" and metadata.not_a_video(e.path):
+                            continue
                         st = e.stat()
                         if kind == "document" and not self.include_documents and rel not in self.known_docs:
                             if st.st_size in self.known_docs.values():
@@ -300,10 +342,16 @@ class ScanJob:
     def _run(self) -> None:
         lib = self.lib
         c = lib.conn()
+        rest = None  # what an earlier scan of other folders still had to do
         try:
             from . import labels
 
             self.state = "finding"
+            if self.carry_on:
+                rest = unfinished(lib)
+                if rest and ("" in self.folders or set(rest["folders"]) <= set(self.folders)):
+                    rest = None
+                _set_unfinished(lib, {"folders": sorted({*self.folders, *(rest["folders"] if rest else [])}), "stopped": False})
             left_n = 0
             if self.only is None:
                 left_n = labels.clear_out(lib)  # first, so stopping this scan can't leave them listed
@@ -406,6 +454,8 @@ class ScanJob:
                 self.before_events(lib)
             build_events(lib)
             lib.meta_set("last_scan", now())
+            if self.carry_on:
+                _set_unfinished(lib, rest)
             from .inventory import auto_import
 
             inv = auto_import(lib)
@@ -429,6 +479,11 @@ class ScanJob:
             self.message = f"The app stopped looking for photos. {diag.plain(e)}"
             self.state = "error"
         finally:
+            if self.carry_on and self.by_hand and self.state == "cancelled":
+                try:
+                    _set_unfinished(lib, {**(unfinished(lib) or {"folders": self.folders}), "stopped": True})
+                except sqlite3.Error:
+                    pass
             self.current = ""
             self.finished = time.time()
             self.ctl.finish({"done": "done", "cancelled": "stopped"}.get(self.state, "failed"))
@@ -514,7 +569,8 @@ class ScanJob:
                 cands = by_ck.get(content_key(abs_path) or "")
                 reread = bool(cands)  # its metadata changed too, so read it again after moving the row
             # a scan of a few folders hasn't seen the rest of the drive: a photo that is still where it was didn't move
-            while cands and os.path.exists(self.lib.abs_path(cands[0])):
+            # and one that was already followed to a new place (its fingerprint and its picture are both listed) is used once
+            while cands and (cands[0] not in known or os.path.exists(self.lib.abs_path(cands[0]))):
                 cands.pop(0)
             if not cands:
                 remaining.append(item)

@@ -579,7 +579,7 @@ def test_files_deleted_by_older_versions_can_still_be_restored_or_emptied(env):
     assert dupes.list_deleted(lib) == []
 
 
-def test_keeper_prefers_resolution_then_file_name(env):
+def test_keeper_prefers_resolution_then_folder_then_file_name(env):
     from familyphotos import dupes
 
     def r(path, w, h, size, src="exif"):
@@ -591,9 +591,63 @@ def test_keeper_prefers_resolution_then_file_name(env):
     small_heavy = r("Pictures/IMG_0001.jpg", 1500, 1000, 2_000_000)
     assert max([small_heavy, big_scan], key=dupes._keeper_score) is big_scan  # pixels, not bytes
     named = r("Pictures/Old/Christmas morning.jpg", 1500, 1000, 500_000)
-    numbered = r("Pictures/Christmas/IMG_0001.jpg", 1500, 1000, 500_000)
+    numbered = r("Pictures/2005/IMG_0001.jpg", 1500, 1000, 500_000)
     copy = r("Pictures/Christmas morning copy.jpg", 1500, 1000, 500_000)
     assert max([numbered, copy, named], key=dupes._keeper_score) is named
+    told = r("Pictures/Christmas/IMG_0001 copy.jpg", 1500, 1000, 500_000)
+    assert max([numbered, copy, named, told], key=dupes._keeper_score) is told  # the folder's name comes before the file's
+    assert max([told, big_scan], key=dupes._keeper_score) is big_scan  # but never before the pixels
+
+
+@pytest.mark.parametrize("better, worse", [
+    ("Pictures/Lake trip", "Pictures/New folder"),
+    ("Dad/Lake trip", "Dad/New folder"),  # a telling folder around both doesn't make them equal
+    ("Lake trip/DCIM", "New folder/DCIM"),
+    ("Lake trip", "Lake trip/New folder"),
+    ("Lake trip", "2005/07 July"),
+    ("2005-07 Lake trip", "100CANON"),
+    ("Lake trip", "Old"),
+    ("Lake trip", "Duplicates"),
+    ("From other drives/Blue drive/Lake trip", "From other drives/Blue drive"),  # the drive's name isn't about the photos
+])
+def test_the_copy_in_a_folder_with_a_telling_name_is_kept(better, worse):
+    from familyphotos import dupes
+
+    assert dupes._folder_score(better) > dupes._folder_score(worse)
+
+
+def test_a_photo_that_was_moved_and_copied_since_the_last_scan(env, lib):
+    """Both new places have the fingerprint of the old one: one of them is the photo that moved, the other is a new copy."""
+    import shutil
+
+    scan(lib)
+    c = lib.conn()
+    src = os.path.join(env, "Pictures", "Maine", "IMG_1001.jpg")
+    was = c.execute("SELECT id FROM photos WHERE path='Pictures/Maine/IMG_1001.jpg'").fetchone()[0]
+    os.makedirs(os.path.join(env, "Lake trip"))
+    shutil.copy(src, os.path.join(env, "Lake trip", "one.jpg"))
+    shutil.move(src, os.path.join(env, "Lake trip", "two.jpg"))
+    scan(lib)  # it used to stop here
+    ids = {r[0] for r in c.execute("SELECT id FROM photos WHERE folder='Lake trip' AND status='ok'")}
+    assert len(ids) == 2 and was in ids
+
+
+def test_equal_copies_suggest_the_one_in_the_telling_folder(env, lib):
+    """The same photo in "Lake trip" and in "New folder": the folder decides, though the file name there is the better one (#155)."""
+    import shutil
+
+    from familyphotos import dupes
+
+    for folder in ("New folder", "Lake trip"):
+        os.makedirs(os.path.join(env, folder))
+    src = os.path.join(env, "Pictures", "Maine", "IMG_1001.jpg")
+    shutil.copy(src, os.path.join(env, "New folder", "Sunset.jpg"))
+    shutil.move(src, os.path.join(env, "Lake trip", "IMG_1001.jpg"))
+    scan(lib)
+    sets = [g for g in dupes.find_groups(lib)["groups"] if any(i["path"] == "Lake trip/IMG_1001.jpg" for i in g["items"])]
+    assert len(sets) == 1 and sets[0]["tier"] == "exact"
+    assert [i["path"] for i in sets[0]["items"]][:2] == ["Lake trip/IMG_1001.jpg", "New folder/Sunset.jpg"]
+    assert sets[0]["keep"] == sets[0]["items"][0]["id"]
 
 
 def test_old_catalog_gets_look_hashes(lib):
@@ -825,9 +879,9 @@ def test_bulk_delete_a_tier_keeps_one_of_each(env):
     assert r["deleted"] == before and not r["errors"]
     assert not os.path.exists(os.path.join(env, "Phone dump", "2016-08", "IMG_1001.jpg"))
     assert dupes.find_groups(lib)["tiers"]["exact"]["sets"] == 0
-    # the one in Backup/ had a family tag, so it is the one kept, and nothing else was lost
-    assert os.path.exists(os.path.join(env, "Backup", "IMG_1001.jpg"))
-    assert any(t["name"] == "lighthouse" for t in lib.photo_tags(pid("Backup/IMG_1001.jpg")))
+    # the one in Maine is kept, because that folder's name says something, and it gets the family tag of the one in Backup
+    assert os.path.exists(src) and not os.path.exists(os.path.join(env, "Backup", "IMG_1001.jpg"))
+    assert any(t["name"] == "lighthouse" for t in lib.photo_tags(pid("Pictures/Maine/IMG_1001.jpg")))
     assert os.path.exists(os.path.join(env, "Backup", "small.jpg"))  # look-alikes untouched
 
 
