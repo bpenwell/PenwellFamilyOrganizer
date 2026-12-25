@@ -878,6 +878,7 @@ def _bring(src: Library, dst: Library, pairs, who, label: str, run: str, job: jo
     d.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?,?)", (f"merge_people:{source_id}", json.dumps(
         {**before, **{n: a or (before.get(n) if (before.get(n) or {}).get("name") == who[n] else {"as": "same", "here": who[n]}) for n, a in known.items()}})))
     d.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?,'1')", (faces.MATCH_DUE,))  # also when the app is closed halfway
+    d.execute("DELETE FROM meta WHERE key=?", (faces.BG_DONE,))  # who is in the background is worked out again
     d.commit()
     faces._edited(dst)
     w = _Writer(src, dst, who, label, run, crop)
@@ -967,6 +968,7 @@ def undo(lib: Library, run: str, job: jobs.Job | None = None) -> dict:
     place_photos: list[tuple[str, str]] = []
     source_id = (c.execute("SELECT source_id FROM merge_runs WHERE run=?", (run,)).fetchone() or [""])[0]
     c.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?,'1')", (faces.MATCH_DUE,))
+    c.execute("DELETE FROM meta WHERE key=?", (faces.BG_DONE,))  # who is in the background is worked out again
     c.commit()
     # places are in a file of their own: that goes first, and is the same if it's done twice
     for r in c.execute("SELECT u.op, u.data, p.path FROM merge_undo u LEFT JOIN photos p ON p.id=u.photo_id WHERE u.run=? AND u.op IN ('place','place_photo')", (run,)):

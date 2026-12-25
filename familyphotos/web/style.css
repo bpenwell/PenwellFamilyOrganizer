@@ -313,6 +313,9 @@ main.manage-tool:has(.blur-view), main.manage-tool:has(.dup-list) { max-width: n
 #workbar .wb-track { height: 5px; background: var(--line); overflow: hidden; }
 #workbar .wb-track i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .4s ease; }
 #workbar.indeterminate .wb-track i { width: 35% !important; animation: workbar 1.2s ease-in-out infinite; }
+.spin { display: inline-flex; align-items: center; justify-content: center; flex: none; min-height: 1.4em; }
+.spin::before { content: ''; width: 13px; height: 13px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 @keyframes workbar { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
 #workbar .wb-row { display: flex; align-items: center; gap: 10px; padding: 5px 16px; font-size: 13px; min-height: 28px; }
 #workbar .wb-verb { font-style: italic; white-space: nowrap; }

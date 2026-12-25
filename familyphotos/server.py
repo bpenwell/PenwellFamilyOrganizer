@@ -1772,6 +1772,13 @@ def faces_action(path: str, body: dict) -> dict:
     lib = STATE.require_organize()
     if path == "/api/faces/match":
         return faces.match_all(lib, give_way=True)
+    if path == "/api/faces/background":
+        faces.set_show_background(lib, bool(body.get("show")))
+        try:  # names and groups again with that; busy with something else, the page asks for it (match_later)
+            started = start_faces(refresh_only=True)["started"]
+        except ApiError:
+            started = False
+        return {"show": faces.show_background(lib), "started": started, "match_later": not started}
     ids = body.get("face_ids") or []
     try:
         if path == "/api/faces/name":
@@ -2423,7 +2430,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"faces": faces.group_faces(STATE.require_lib(), int(m.group(1)))})
         if path == "/api/faces/unsorted":
             return self._json(faces.unsorted_faces(STATE.require_lib(), int((params.get("offset") or ["0"])[0]),
-                                                   unknown=(params.get("unknown") or [""])[0] == "1"))
+                                                   unknown=(params.get("unknown") or [""])[0] == "1",
+                                                   background=(params.get("background") or [""])[0] == "1"))
         if path == "/api/faces/alike" and (params.get("full") or [""])[0] == "1":
             return self._json({"faces": faces.alike_faces(STATE.require_lib(), int((params.get("id") or ["0"])[0]))})
         if path == "/api/faces/alike":
