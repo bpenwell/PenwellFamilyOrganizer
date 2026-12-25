@@ -1,5 +1,7 @@
 """Browser tests for fixing faces (people.js): the face sorter, faces in the viewer, People details and map.
 Skipped when Playwright or a Chromium build isn't installed."""
+import time
+
 from familyphotos import faces
 from familyphotos.catalog import Library
 
@@ -166,6 +168,25 @@ def test_find_faces_page_updates_in_place(page, monkeypatch):
     page.click(".face-status button:has-text('Re-match using my corrections')")
     page.wait_for_selector(".face-status :text('Re-matched with your corrections')")
     assert page.evaluate("document.querySelector('.face-status')._mark === 1")  # never redrawn from scratch
+    assert not page.errors
+
+
+def test_the_result_of_a_rematch_shows_when_saving_it_takes_a_while(page, monkeypatch):
+    """The page asks how far it is just before the end: it must not hear "done" before there is a result to show."""
+    from familyphotos import server as srv_mod
+
+    monkeypatch.setattr(faces, "support", lambda: {"ok": True, "models_ready": True, "reason": ""})
+    run_faces(srv_mod.STATE.lib)
+    real = Library.meta_set
+
+    def slow(self, key, value):
+        if key == faces.EDITS_KEY:
+            time.sleep(2.5)  # longer than the page waits between two questions
+        return real(self, key, value)
+    monkeypatch.setattr(Library, "meta_set", slow)
+    page.goto(page.url.split("#")[0] + "#/manage?tool=faces")
+    page.click(".face-status button:has-text('Re-match using my corrections')")
+    page.wait_for_selector(".face-status :text('Re-matched with your corrections')")
     assert not page.errors
 
 

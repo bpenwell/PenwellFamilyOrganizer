@@ -346,20 +346,20 @@ class ScanJob:
             from .claude_tags import refresh
 
             refresh(lib)
-            self.state = "done"
-            self.message = _done_words(self.found, self.new, self.updated)
+            words = _done_words(self.found, self.new, self.updated)
             if self.moved:
-                self.message += f" {self.moved:,} moved or renamed (their tags and stories came along)."
+                words += f" {self.moved:,} moved or renamed (their tags and stories came along)."
             if self.closed:
                 n = len(self.closed)
-                self.message += (f" {diag.n_of(n, 'folder')} wouldn't open, so what's in {'it' if n == 1 else 'them'} isn't here: "
-                                 f"{', '.join(self.closed[:3])}{' and more' if n > 3 else ''}.")
+                words += (f" {diag.n_of(n, 'folder')} wouldn't open, so what's in {'it' if n == 1 else 'them'} isn't here: "
+                          f"{', '.join(self.closed[:3])}{' and more' if n > 3 else ''}.")
             if inv:
-                self.message += f" Matched {diag.n_of(inv['matched'], 'file')} to your earlier file list."
+                words += f" Matched {diag.n_of(inv['matched'], 'file')} to your earlier file list."
+            self.message, self.state = words, "done"  # last: a page that hears "done" asks no more
         except Exception as e:  # report, don't crash the app
-            self.state = "error"
             self.error_id = diag.record("Scan", e)
             self.message = f"The scan stopped. {diag.plain(e)}"
+            self.state = "error"
         finally:
             self.current = ""
             self.finished = time.time()
