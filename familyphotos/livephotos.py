@@ -80,22 +80,25 @@ def is_clip(abs_path: str, size: int | None = None) -> bool:
     return size <= MAX_CLIP_BYTES
 
 
-def pair_folder(names: list[str], abs_dir: str) -> tuple[set[str], set[str]]:
-    """For the file names in one folder: (photos that have a Live clip, clips that belong to a photo)."""
+def maybe_pairs(names: list[str]) -> dict[str, list[str]]:
+    """From the file names in one folder alone: videos named like a photo, and those photos. `is_clip` says which are Live clips."""
     stills: dict[str, list[str]] = {}
     for n in names:
         stem, ext = os.path.splitext(n)
         if ext.lower() in STILL_EXTS:
             stills.setdefault(stem.lower(), []).append(n)
-    live, clips = set(), set()
-    if not stills:
-        return live, clips
-    for n in names:
+    out = {}
+    for n in names if stills else ():
         stem, ext = os.path.splitext(n)
-        if ext.lower() in CLIP_EXTS and stem.lower() in stills and is_clip(os.path.join(abs_dir, n)):
-            clips.add(n)
-            live.update(stills[stem.lower()])
-    return live, clips
+        if ext.lower() in CLIP_EXTS and stem.lower() in stills:
+            out[n] = stills[stem.lower()]
+    return out
+
+
+def pair_folder(names: list[str], abs_dir: str) -> tuple[set[str], set[str]]:
+    """For the file names in one folder: (photos that have a Live clip, clips that belong to a photo). Opens every video that may be one."""
+    clips = {n: stills for n, stills in maybe_pairs(names).items() if is_clip(os.path.join(abs_dir, n))}
+    return {s for stills in clips.values() for s in stills}, set(clips)
 
 
 # ------------------------------------------------------------------ the files that go with a photo

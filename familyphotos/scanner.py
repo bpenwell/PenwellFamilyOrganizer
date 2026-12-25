@@ -247,6 +247,7 @@ class ScanJob:
         self._thread = threading.Thread(target=self._work, daemon=True)
         self.live_paths: set[str] = set()  # photos with an iPhone Live clip beside them (livephotos.py)
         self.clip_paths: set[str] = set()  # those clips: part of their photo, not videos of their own
+        self.maybe: dict[str, list[str]] = {}  # videos named like a photo, and those photos: looked into after the photos
         self.carry_on = False  # cut short, it goes on the next time the drive opens (an import has its own queue for that)
         self.by_hand = False  # somebody pressed Stop: it doesn't go on by itself
         self.before_events = None  # called with the library once everything is read (dates an import knows better)
@@ -292,9 +293,16 @@ class ScanJob:
                         names.append(e.name)
                 except OSError:
                     pass
-            live, clips = livephotos.pair_folder(names, abs_dir)
+            # Which of these videos are Live clips takes opening each one. That comes last, after the photos:
+            # done here, a drive with thousands of them says "Finding photos" for minutes before the first photo shows.
+            at = f"{rel_dir}/" if rel_dir else ""
+            if self.only is None:
+                live, clips = set(), set()
+                self.maybe.update((at + n, [at + s for s in stills]) for n, stills in livephotos.maybe_pairs(names).items())
+            else:
+                live, clips = livephotos.pair_folder(names, abs_dir)
             for n in live:
-                self.live_paths.add(f"{rel_dir}/{n}" if rel_dir else n)
+                self.live_paths.add(at + n)
             for e in sorted(entries, key=lambda x: x.name.lower(), reverse=True):
                 if not self.ctl.wait_while_paused():
                     return
@@ -334,6 +342,21 @@ class ScanJob:
                         yield rel, e.path, st.st_size, st.st_mtime
                 except OSError:
                     continue
+
+    def _clip(self, rel: str) -> None:
+        self.clip_paths.add(rel)
+        self.live_paths.update(self.maybe[rel])
+
+    def _known_clip(self, item, known: dict, live_now: set[str]) -> bool:
+        """Is this video a Live clip as far as the catalog says? One that isn't in it yet is looked into after the photos."""
+        rel, abs_path, size, _ = item
+        if rel in known:  # it was a video of its own when it was read: a photo beside it may be new
+            yes = livephotos.is_clip(abs_path, size)
+        else:
+            yes = size <= livephotos.MAX_CLIP_BYTES and any(s in live_now for s in self.maybe[rel])
+        if yes:
+            self._clip(rel)
+        return yes
 
     def _named(self):
         """The files in `only`, with their Live Photo clips known."""
@@ -393,6 +416,10 @@ class ScanJob:
             ffmpeg = find_ffmpeg()
             seen: set[str] = set()
             todo = []
+            if self.maybe:
+                live_now = {r[0] for r in c.execute("SELECT path FROM photos WHERE live=1 AND status!='archived'")}
+                files = [f for f in files if f[0] not in self.maybe or not self._known_clip(f, known, live_now)]
+                self.found = len(files)
             for rel, abs_path, size, mtime in files:
                 seen.add(rel)
                 k = known.get(rel)
@@ -403,16 +430,23 @@ class ScanJob:
                     continue
                 todo.append((rel, abs_path, size, mtime))
             seen.update(p for p in self.clip_paths if p in known)  # not gone: absorbed into their photo below
+            clips = []
             if self.only is None:
+                clips = [x for x in todo if x[0] in self.maybe]
+                todo = [x for x in todo if x[0] not in self.maybe]
+                videos = {k[0] for p, k in known.items() if metadata.kind_for(p) == "video"} if clips else ()
                 todo = self._follow_moves(todo, known, seen)
+                clips = self._follow_moves([x for x in clips if x[2] in videos], known, seen) + [x for x in clips if x[2] not in videos]
                 self._follow_moves(self.passed_by, known, seen)  # a document that was moved stays; the others aren't asked for
-            todo = newest_first(todo)
+            todo = newest_first(todo) + clips  # last: between the photos they would send a hard disk back and forth
             read = reading.Reading(lib.drive_root, self.workers)
 
             def work(item):
                 rel, abs_path, size, mtime = item
                 if not self.ctl.checkpoint():
                     return item, None
+                if rel in self.maybe and livephotos.is_clip(abs_path, size):
+                    return item, {"clip": True}
                 info = ahead.take(lib, rel, size, mtime)
                 if info is None:
                     read(abs_path, size, self._cancel)
@@ -420,7 +454,7 @@ class ScanJob:
                 return item, info
 
             workers = self.workers
-            already = self.done
+            already, gone = self.done, 0
             from .thumbcache import drive_store
 
             tiles = drive_store(lib)
@@ -431,6 +465,12 @@ class ScanJob:
                     break
                 rel, abs_path, size, mtime = item
                 self.current = rel
+                if info.get("clip"):
+                    self._clip(rel)
+                    self.found -= 1
+                    gone += 1
+                    self.ctl.progress(self.done + gone - already, len(todo))
+                    continue
                 pid = self._save(rel, size, mtime, info, rel in known)
                 if info.get("tile"):
                     tile_batch.append((info["thumb"], info["tile"]))
@@ -438,7 +478,7 @@ class ScanJob:
                         tiles.put_many(tile_batch)
                         tile_batch = []
                 self.done += 1
-                self.ctl.progress(self.done - already, len(todo))
+                self.ctl.progress(self.done + gone - already, len(todo))
                 # commit after every file: until it does, the scan holds the catalog's write lock and family edits
                 # wait, also while the scan is paused or waits for the drive
                 c.commit()
