@@ -15,7 +15,7 @@ import time
 from collections import deque
 from datetime import datetime
 
-from . import ahead, diag, jobs, livephotos, metadata, safety
+from . import ahead, diag, jobs, livephotos, metadata, reading, safety
 from .catalog import Library, now
 
 SKIP_DIRS = {
@@ -142,24 +142,34 @@ def pick_folders(lib: Library, take: list[str], skip: list[str]) -> None:
 
 def unfinished(lib: Library) -> dict | None:
     """What a scan that was cut short (the app closed or updated, the drive unplugged) still had to look through:
-    {"folders", "documents", "stopped": somebody pressed Stop}. None: nothing."""
+    {"folders", "stopped": somebody pressed Stop}. None: nothing."""
     import json
 
     try:
         u = json.loads(lib.meta_get("scan_unfinished") or "null")
         if isinstance(u, dict):
-            return {"folders": [str(f) for f in u["folders"]] or [""], "documents": bool(u.get("documents", True)), "stopped": bool(u.get("stopped"))}
+            left = _still_taken(lib, [str(f) for f in u["folders"]])
+            return {"folders": left, "stopped": bool(u.get("stopped"))} if left else None
     except (ValueError, TypeError, KeyError):
         pass
     if lib.meta_get("last_scan"):
         return None
-    # versions up to 2.38 didn't write it down: there are photos, and no scan ever got to its end
+    # versions up to 2.42 didn't write it down: there are photos, and no scan ever got to its end
     c = lib.conn()
     if not c.execute("SELECT 1 FROM photos WHERE kind!='document' LIMIT 1").fetchone():
         return None
     if c.execute("SELECT 1 FROM sqlite_master WHERE name='phone_imports'").fetchone() and c.execute("SELECT 1 FROM phone_imports LIMIT 1").fetchone():
         return None  # they came with an import, which finishes by itself (`filing`)
-    return {"folders": picked_folders(lib)["take"] or [""], "documents": True, "stopped": False}
+    return {"folders": picked_folders(lib)["take"] or [""], "stopped": False}
+
+
+def _still_taken(lib: Library, folders: list[str]) -> list[str]:
+    """Of these folders, what is in the library now: folders somebody left out since don't come back."""
+    take = picked_folders(lib)["take"]
+    if not take or "" in take:
+        return folders
+    inside = lambda a, b: not b or a.lower() == b.lower() or a.lower().startswith(b.lower() + "/")  # noqa: E731
+    return sorted({f for f in folders if any(inside(f, t) for t in take)} | {t for t in take if any(inside(t, f) for f in folders)})
 
 
 def _set_unfinished(lib: Library, what: dict | None) -> None:
@@ -168,14 +178,42 @@ def _set_unfinished(lib: Library, what: dict | None) -> None:
     lib.meta_set("scan_unfinished", json.dumps(what) if what else "")
 
 
+def same_time(a: float, b: float) -> bool:
+    """Is this the file's time from the last scan? Some drives (FAT) show every file an hour off once the clocks change:
+    without this, a whole drive would be read again twice a year."""
+    d = abs(a - b)
+    return d < 2 or abs(d - 3600) < 2
+
+
+def wants_documents(lib: Library) -> bool:
+    """"Include documents" was ticked the last time somebody looked for new photos: scans the app starts by itself keep to it."""
+    return lib.meta_get("include_documents") == "1"
+
+
+def newest_first(files: list) -> list:
+    """The folders whose names say the latest dates first, so the first photos to look at are ones people know. The others keep
+    their order after them, and each folder stays together, which is quickest on a hard disk."""
+    folders: dict[str, list] = {}
+    for f in files:
+        folders.setdefault(f[0].rpartition("/")[0], []).append(f)
+    today = now()
+    says = {x: metadata.date_from_folder(x) for x in folders}
+    dated = sorted((x for x in folders if says[x] and says[x] <= today), key=lambda x: says[x], reverse=True)
+    first = set(dated)
+    return [f for x in (*dated, *(x for x in folders if x not in first)) for f in folders[x]]
+
+
 class ScanJob:
     """Runs one scan in a background thread and reports progress."""
 
-    def __init__(self, lib: Library, folders: list[str] | None = None, include_documents: bool = True,
+    def __init__(self, lib: Library, folders: list[str] | None = None, include_documents: bool | None = None,
                  only: list[str] | None = None):
         self.lib = lib
         self.only = only  # just these files (new ones on a handed-down copy): nothing else is looked at or marked missing
-        self.include_documents = include_documents
+        # off unless it was ticked in the scan box; off: no new ones, and those in the library already stay in it
+        self.include_documents = wants_documents(lib) if include_documents is None else include_documents
+        self.known_docs: dict[str, int] = {}  # path -> size of the documents in the library
+        self.passed_by: list = []  # new files that may be one of those under another name or in another folder
         self.folders = folders or [""]
         self.skip: set[str] = set()  # folders the family left out, lower case (`picked_folders`)
         self.kept_out: set[str] = set()  # files that were in a folder before photos were sorted into it, lower case (`labels.kept_out`)
@@ -270,9 +308,13 @@ class ScanJob:
                             self.clip_paths.add(rel)
                             continue
                         kind = metadata.kind_for(e.name)
-                        if not kind or (kind == "document" and not self.include_documents):
+                        if not kind:
                             continue
                         st = e.stat()
+                        if kind == "document" and not self.include_documents and rel not in self.known_docs:
+                            if st.st_size in self.known_docs.values():
+                                self.passed_by.append((rel, e.path, st.st_size, st.st_mtime))
+                            continue
                         if kind == "photo" and st.st_size < MIN_PHOTO_BYTES:
                             continue
                         yield rel, e.path, st.st_size, st.st_mtime
@@ -307,12 +349,12 @@ class ScanJob:
                 rest = unfinished(lib)
                 if rest and ("" in self.folders or set(rest["folders"]) <= set(self.folders)):
                     rest = None
-                _set_unfinished(lib, {"folders": sorted({*self.folders, *(rest["folders"] if rest else [])}),
-                                      "documents": self.include_documents, "stopped": False})
+                _set_unfinished(lib, {"folders": sorted({*self.folders, *(rest["folders"] if rest else [])}), "stopped": False})
             left_n = 0
             if self.only is None:
                 left_n = labels.clear_out(lib)  # first, so stopping this scan can't leave them listed
                 self.kept_out = labels.kept_out(lib)
+                self.known_docs = {r["path"]: r["size"] for r in c.execute("SELECT path, size FROM photos WHERE kind='document' AND status!='archived'")}
             files = []
             walked: set[str] = set()  # a folder and one inside it can both be asked for
             for walk in ([self._named()] if self.only is not None else [self._walk(f.strip("/")) for f in self.folders]):
@@ -326,9 +368,9 @@ class ScanJob:
                 self.state, self.message = "cancelled", "Stopped looking for photos."
                 return
             known = {
-                r["path"]: (r["size"], r["mtime"], r["id"], bool(r["thumb"]) or r["status"] == "damaged" or r["kind"] in ("video", "document"), r["status"])
+                r["path"]: (r["size"], r["mtime"], r["id"], bool(r["thumb"]) or r["status"] == "damaged" or bool(r["error"]) or r["kind"] in ("video", "document"), r["status"])
                 # archived photos sit in _PhotoLibrary/Archive, which the scan never walks: leave them be
-                for r in c.execute("SELECT id, path, size, mtime, thumb, status, kind FROM photos WHERE status!='archived'")
+                for r in c.execute("SELECT id, path, size, mtime, thumb, status, kind, error FROM photos WHERE status!='archived'")
             }
             self.state = "reading"
             ffmpeg = find_ffmpeg()
@@ -337,21 +379,28 @@ class ScanJob:
             for rel, abs_path, size, mtime in files:
                 seen.add(rel)
                 k = known.get(rel)
-                if k and k[0] == size and abs(k[1] - mtime) < 2 and k[3]:
+                if k and k[0] == size and same_time(k[1], mtime) and k[3]:
                     if k[4] == "missing":  # it came back (drive reconnected, folder restored)
-                        c.execute("UPDATE photos SET status='ok' WHERE id=?", (k[2],))
+                        c.execute("UPDATE photos SET status=CASE WHEN kind='photo' AND IFNULL(error, '')!='' THEN 'damaged' ELSE 'ok' END WHERE id=?", (k[2],))
                     self.done += 1
                     continue
                 todo.append((rel, abs_path, size, mtime))
             seen.update(p for p in self.clip_paths if p in known)  # not gone: absorbed into their photo below
             if self.only is None:
                 todo = self._follow_moves(todo, known, seen)
+                self._follow_moves(self.passed_by, known, seen)  # a document that was moved stays; the others aren't asked for
+            todo = newest_first(todo)
+            read = reading.Reading(lib.drive_root, self.workers)
 
             def work(item):
                 rel, abs_path, size, mtime = item
                 if not self.ctl.checkpoint():
                     return item, None
-                return item, ahead.take(lib, rel, size, mtime) or read_file(lib, rel, abs_path, size, ffmpeg)
+                info = ahead.take(lib, rel, size, mtime)
+                if info is None:
+                    read(abs_path, size, self._cancel)
+                    info = read_file(lib, rel, abs_path, size, ffmpeg)
+                return item, info
 
             workers = self.workers
             already = self.done
@@ -430,7 +479,7 @@ class ScanJob:
         finally:
             if self.carry_on and self.by_hand and self.state == "cancelled":
                 try:
-                    _set_unfinished(lib, {**(unfinished(lib) or {"folders": self.folders, "documents": self.include_documents}), "stopped": True})
+                    _set_unfinished(lib, {**(unfinished(lib) or {"folders": self.folders}), "stopped": True})
                 except sqlite3.Error:
                     pass
             self.current = ""
@@ -641,11 +690,11 @@ def _new_event(c, folder: str, items) -> int:
 def build_events(lib: Library) -> None:
     """Group new photos into events: same folder, taken close together in time.
 
-    Existing events are left alone (see regroup_events to fix older groupings).
+    Existing events are left alone (see regroup_events to fix older groupings). Documents have their own tab and aren't in events.
     """
     c = lib.conn()
     rows = c.execute(
-        "SELECT id, folder, taken_at, date_source FROM photos WHERE status NOT IN ('missing','archived') AND event_id IS NULL"
+        "SELECT id, folder, taken_at, date_source FROM photos WHERE status NOT IN ('missing','archived') AND event_id IS NULL AND kind!='document'"
     ).fetchall()
     by_folder: dict[str, list] = {}
     for r in rows:

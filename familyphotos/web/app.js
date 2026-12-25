@@ -397,7 +397,7 @@ const SOURCE_LABEL = {
   claude: 'estimated by AI', user: 'set by family', folder: 'folder name (approximate)', suspect: 'camera, but it looks wrong (its clock was off, or it\'s the day a paper photo was scanned)',
   phone: 'the phone', file: 'file date (approximate, often the download date)',
 };
-const GROUPS = ['People', 'Places', 'Events', 'Activities', 'Things', 'Setting', 'Keywords'];
+const GROUPS = ['People', 'Pets', 'Places', 'Events', 'Activities', 'Things', 'Setting', 'Keywords'];
 // the two kinds that are easy to mix up, wherever a kind of tag is shown or picked
 const GROUP_HINTS = { Events: 'What was going on: a birthday, Christmas, a trip', Activities: 'What people are doing: swimming, opening presents' };
 const UNCERTAIN = new Set(['folder', 'suspect', 'file']);
@@ -407,7 +407,7 @@ const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = se
 const S = {
   lib: null, drive: null, view: 'photos', q: '', mode: 'search', tool: null,
   f: { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null, since: null, priority: null },
-  order: 'desc', seed: 1, items: [], total: 0, tagNames: {}, selected: new Set(), lastClicked: null, tagsCache: null, facetsOpen: {},
+  order: 'desc', seed: 1, items: [], shifted: 0, total: 0, tagNames: {}, selected: new Set(), lastClicked: null, tagsCache: null, facetsOpen: {},
 };
 const app = () => $('#app');
 
@@ -425,16 +425,19 @@ function queryString(extra = {}) {
 }
 const organizeOn = () => !!S.lib;
 // Videos have their own tab, so browsing the Photos tab leaves them out unless "Show videos here too" is on.
-// A search finds everything that matches, videos too.
+// A search finds every photo and video that matches. Documents are only in their own tab; a search says how many match (documentNote).
 const withVideos = () => PREF.get('withVideos', false);
-const photoQuery = (extra = {}) => queryString(withVideos() || S.q ? extra : { novideo: '1', ...extra });
+const photoQuery = (extra = {}) => queryString({ nodocs: '1', ...(withVideos() || S.q ? {} : { novideo: '1' }), ...extra });
 
 // ---------------------------------------------------------------- boot
 async function boot() {
   const st = await api('/api/status');
   S.support = st.support_email;
   if (st.match_later) matchFacesSoon();  // the app was closed before that was done
-  if (st.scan && ['starting', 'finding', 'reading', 'grouping'].includes(st.scan.state)) return showScan(st.drive, st.library && st.library.name);
+  if (st.scan && ['starting', 'finding', 'reading', 'grouping'].includes(st.scan.state)) {
+    if (!(st.library && window.lookingAround())) return showScan(st.drive, st.library && st.library.name);
+    window.followScan();  // they were looking around already
+  }
   if (st.library) {
     S.lib = st.library; S.drive = st.drive; S.damaged = st.damaged;
     if (splitRoute(location.hash).view) return applyRoute();
@@ -534,7 +537,10 @@ function opened(d, r) {
   S.lib = r.library; S.drive = r.drive;
   resetFilters();
   showLibrary();
-  if (r.carrying_on) toast('Not all your photos were read last time. The app is reading the rest now.');
+  if (r.carrying_on) {  // the bar at the top says how far it is
+    window.followScan();
+    toast('Not all your photos were read last time. The app is reading the rest now.');
+  }
 }
 
 // The file with the names, tags and stories is damaged (snapshots.py): use a spare copy of it, or scan again
@@ -628,67 +634,169 @@ function dragByTitle(box) {
   });
 }
 
-// Folders of a drive to tick, each one opening to the folders inside (asked for when it's opened). A folder follows the one it's
-// in until it's ticked or unticked itself. picked(): { take: ['' for the whole drive, or folders], skip: folders inside those }.
-function folderTree(volumeId, { first, picked, all } = {}) {
+// Folders of a drive to tick, each one opening to the folders inside. Those are read ahead by the app (foldertree.py): while the list
+// is on the page it asks for the folders on screen, so opening one shows what's inside at once and the counts fill in by themselves.
+// A folder follows the one it's in until it's ticked or unticked itself. picked(): { take: ['' for the whole drive, or folders],
+// skip: folders inside those }. `keep` (looking for new photos): folders with photos in the library stay ticked, so nothing leaves it here.
+const TREE_PAGE = 200;  // rows drawn at a time in one folder; more come while scrolling
+function folderTree(volumeId, { first, picked, all, keep, here } = {}) {
   const own = new Map();  // path -> ticked, where that was said
   const p0 = picked || {};
-  own.set('', !(p0.take || []).length && picked !== null);
+  own.set('', all !== false && !(p0.take || []).length && picked !== null);  // all: false, there is no "everything" to tick
   (p0.take || []).filter((p) => p !== '?').forEach((p) => own.set(p, true));  // "?": nothing is picked
   (p0.skip || []).forEach((p) => own.set(p, false));
   const up = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
   const on = (p) => (own.has(p) ? own.get(p) : on(up(p)));
   const under = (p, q) => p === '' || q.startsWith(p + '/');
   const mixed = (p) => [...own].some(([q, v]) => q !== p && under(p, q) && v !== on(p));
-  const rows = [];
-  const draw = () => rows.forEach(({ box, path }) => { const m = mixed(path); box.checked = on(path) && !m; box.indeterminate = m; });
+  const top = first || [];
+  const before = new Map(own);
+  const was = (p) => (before.has(p) ? before.get(p) : was(up(p)));  // ticked when the list was opened
+  const locked = (f) => !!keep && !!f.here && was(f.path);
+  const rows = new Map();  // path -> its row
+  const drawBox = (box, path) => { const m = mixed(path); box.checked = on(path) && !m; box.indeterminate = m; };
+  const draw = () => { drawBox(root, ''); rows.forEach((r, path) => drawBox(r.box, path)); };
   const set = (path, v) => {
     [...own.keys()].forEach((q) => { if (q !== '' && under(path, q)) own.delete(q); });
     if (path !== '' && on(up(path)) === v) own.delete(path); else own.set(path, v);
-    const top = (first || []).map((f) => f.path);
-    if (v && !own.get('') && top.length && top.every(on)) { own.set('', true); top.forEach((q) => own.delete(q)); }  // every folder is the whole drive
+    if (keep && !v && !was(path)) before.forEach((t, q) => { if (q !== path && under(path, q)) own.set(q, t); });  // what the library has inside it stays
+    const tops = top.map((f) => f.path);
+    if (v && all !== false && !own.get('') && tops.length && tops.every(on)) { own.set('', true); tops.forEach((q) => own.delete(q)); }  // every folder is the whole drive
     draw();
     if (api_.onchange) api_.onchange();
   };
-  const row = (f) => {
-    const box = h('input', { type: 'checkbox', value: f.path, disabled: f.label === 'private', onchange: () => set(f.path, box.checked) });
-    rows.push({ box, path: f.path });
-    const kids = h('ul', { hidden: true });
-    const turn = f.more ? h('button', { type: 'button', class: 'tree-turn', 'aria-expanded': 'false', 'aria-label': `Folders in ${f.name}`, onclick: () => open() }, '▸') : h('span', { class: 'tree-turn' });
-    const open = async () => {
-      if (!kids.children.length) {
-        const r = await busy(turn, '…', () => guard(() => api(`/api/folders?volume_id=${encodeURIComponent(volumeId)}&path=${encodeURIComponent(f.path)}`)));
-        if (!r) return;
-        add(kids, ...r.folders.map(row));
-        draw();
+
+  // ---- what's on screen, and asking for it
+  const seen = new Set();
+  let timer = null, asking = false, over = false, misses = 0, done = false;
+  const watch = new IntersectionObserver((es) => {
+    es.forEach((e) => {
+      const r = e.target.treeRow;
+      if (r.more) { if (e.isIntersecting) r.more(); return; }
+      if (e.isIntersecting) seen.add(r); else seen.delete(r);
+    });
+    if (seen.size) ask(0);
+  });
+  const ask = (ms) => { if (asking || over) return; clearTimeout(timer); timer = setTimeout(look, ms); };
+  const look = async () => {
+    if (!api_.el.isConnected) { over = true; watch.disconnect(); return; }  // the list was closed: the app stops reading ahead
+    let url = `/api/folders/ahead?volume_id=${encodeURIComponent(volumeId)}`;
+    const whole = [], counts = [];
+    for (const r of seen) {
+      if (whole.length + counts.length >= 60 || url.length > 8000) break;
+      if (r.known && !r.f.counting) continue;
+      try { url += `&${r.known ? 'count' : 'path'}=${encodeURIComponent(r.f.path)}`; } catch (_) { r.known = true; r.f.counting = false; continue; }  // a name that can't be sent
+      (r.known ? counts : whole).push(r);
+    }
+    if (done && !whole.length && !counts.length) return;
+    asking = true;
+    const a = await apiRaw(url).catch(() => null);
+    asking = false;
+    if (!a) { if (++misses < 5) ask(2000 * misses); return; }  // opening a folder still asks for it, and says what's wrong
+    misses = 0;
+    done = a.done;
+    a.gone.forEach((p) => forget(p));
+    let drawn = false;
+    a.folders.forEach((f) => {
+      const r = rows.get(f.path);
+      if (!r) return;
+      if (f.inside) {
+        r.known = true;
+        r.inside = f.inside;
+        if (r.kids.children.length) { fill(r.kids, r.inside); drawn = true; }
       }
-      kids.hidden = !kids.hidden;
-      turn.textContent = kids.hidden ? '▸' : '▾';
-      turn.setAttribute('aria-expanded', String(!kids.hidden));
-    };
-    return h('li', {}, h('div', { class: 'tree-row' }, turn, h('label', {}, box, h('span', {}, f.name),
-      f.label === 'private' ? h('span', { class: 'small muted' }, '🔒 private') : f.label === 'work' && !on(f.path) ? h('span', { class: 'small muted' }, 'work') : null,
-      f.closed ? h('span', { class: 'small warn' }, 'won\'t open') : f.media ? h('span', { class: 'small muted' }, plural(f.media, 'photo or video', 'photos and videos')) : null)), kids);
+      r.show(f);
+    });
+    if (drawn) draw();
+    const wait = [...seen];
+    ask(wait.some((r) => !r.known) ? 30 : wait.some((r) => r.f.counting) ? 500 : 3000);
   };
-  const root = h('input', { type: 'checkbox', value: '', onchange: () => set('', root.checked) });
-  rows.push({ box: root, path: '' });
+
+  // ---- the rows
+  const forget = (path) => [...rows].forEach(([p, r]) => {
+    if (p !== path && !under(path, p)) return;
+    watch.unobserve(r.line);
+    seen.delete(r);
+    rows.delete(p);
+    r.li.remove();
+  });
+  const fill = (ul, folders, n = 0) => {  // only what changed: what's open and ticked stays as it is
+    ul.shown = Math.max(ul.shown || TREE_PAGE, n);
+    const want = folders.slice(0, ul.shown), paths = new Set(want.map((f) => f.path));
+    if (ul.rest) { watch.unobserve(ul.rest); ul.rest.remove(); ul.rest = null; }
+    [...ul.children].forEach((li) => { if (!paths.has(li.treePath)) forget(li.treePath); });
+    want.forEach((f, i) => {
+      const had = rows.get(f.path);
+      if (had) had.show(f);
+      const li = had ? had.li : row(f);
+      if (ul.children[i] !== li) ul.insertBefore(li, ul.children[i] || null);
+    });
+    if (folders.length > want.length) {
+      const more = () => { fill(ul, folders, ul.shown + TREE_PAGE); draw(); };
+      ul.rest = h('li', {}, h('button', { type: 'button', class: 'link tree-rest', onclick: more }, `${plural(folders.length - want.length, 'more folder')}`));
+      ul.rest.treeRow = { more };
+      ul.append(ul.rest);
+      watch.observe(ul.rest);
+    }
+  };
+  const row = (f0) => {
+    const r = { f: f0, known: false, inside: null };
+    const path = f0.path;
+    r.box = h('input', { type: 'checkbox', value: path, onchange: () => set(path, r.box.checked) });
+    r.kids = h('ul', { hidden: true });
+    const note = h('span', { class: 'small muted' });
+    const turn = h('button', { type: 'button', class: 'tree-turn', 'aria-expanded': 'false', 'aria-label': `Folders in ${f0.name}`, onclick: () => open() }, '▸');
+    const open = async () => {
+      if (!r.inside) {
+        const a = await busy(turn, '…', () => guard(() => api(`/api/folders/quick?volume_id=${encodeURIComponent(volumeId)}&path=${encodeURIComponent(path)}`)));
+        if (!a) return;
+        r.inside = r.inside || a.folders;
+        r.show({ ...r.f, more: r.inside.length > 0, reading: false });
+      }
+      if (!r.kids.children.length) { fill(r.kids, r.inside); draw(); }
+      r.kids.hidden = !r.kids.hidden || !r.inside.length;
+      turn.textContent = r.kids.hidden ? '▸' : '▾';
+      turn.setAttribute('aria-expanded', String(!r.kids.hidden));
+    };
+    r.show = (f) => {
+      r.f = f;
+      r.box.disabled = f.label === 'private' || locked(f);
+      turn.classList.toggle('none', !f.more && !f.reading);
+      turn.classList.toggle('soft', !!f.reading);  // not known yet if there's anything to open
+      const words = f.label === 'private' ? '🔒 private' : f.label === 'work' && !on(path) ? 'work' : locked(f) ? 'in your library' : '';
+      const count = f.closed ? 'won\'t open' : f.media ? plural(f.media, 'photo or video', 'photos and videos') + (f.counting ? ' so far…' : '') : f.counting ? 'counting…' : '';
+      note.className = 'small ' + (f.closed ? 'warn' : 'muted');
+      note.textContent = [words, count].filter(Boolean).join(' · ');
+    };
+    r.line = h('div', { class: 'tree-row' }, turn, h('label', {}, r.box, h('span', {}, f0.name), note));
+    r.line.treeRow = r;
+    r.li = h('li', {}, r.line, r.kids);
+    r.li.treePath = path;
+    rows.set(path, r);
+    r.show(f0);
+    watch.observe(r.line);
+    return r.li;
+  };
+  const root = h('input', { type: 'checkbox', value: '', disabled: locked({ path: '', here }), onchange: () => set('', root.checked) });
+  const list = h('ul', {});
   const api_ = { onchange: null,
-    el: h('div', { class: 'folders tree' }, h('label', { class: 'tree-all' }, root, h('b', {}, all || 'The whole drive')), h('ul', {}, (first || []).map(row))),
+    el: h('div', { class: 'folders tree' }, all === false ? null : h('label', { class: 'tree-all' }, root, h('b', {}, all || 'The whole drive')), list),
     picked: () => ({ take: [...own].filter(([q, v]) => v && (q === '' || !on(up(q)))).map(([q]) => q).sort(),
       skip: [...own].filter(([q, v]) => !v && q !== '' && on(up(q))).map(([q]) => q).sort() }) };
+  fill(list, top);
   draw();
   return api_;
 }
 
 async function scanDialog(d, rescan = false) {
-  const folders = await guard(() => api('/api/folders?volume_id=' + encodeURIComponent(d.volume_id)));
+  const folders = await guard(() => api('/api/folders/quick?volume_id=' + encodeURIComponent(d.volume_id)));
   if (!folders) return;
   const nameIn = h('input', { type: 'text', value: (d.library_info && d.library_info.name) || d.new_name || 'Family Photos' });
   const onDrive = h('input', { type: 'radio', name: 'store', value: 'drive', checked: !d.read_only, disabled: d.read_only });
   const onPc = h('input', { type: 'radio', name: 'store', value: 'computer', checked: d.read_only });
-  const docs = h('input', { type: 'checkbox', checked: true });
-  const tree = folderTree(d.volume_id, { first: folders.folders, picked: folders.picked, all: 'Everything on the drive' });
-  const was = JSON.stringify(tree.picked());
+  const docs = h('input', { type: 'checkbox', checked: folders.documents });  // off until somebody ticks it (the family asked for this)
+  const tree = folderTree(d.volume_id, { first: folders.folders, picked: folders.picked, all: 'Everything on the drive', keep: rescan, here: folders.here });
+  const inside = rescan && folders.here;
   const body = h('div', {},
     rescan ? null : h('p', {}, 'The app looks at each photo once, to make a thumbnail and note its date and place.'),
     h('p', { class: 'muted' }, 'Your photos and videos are only read. They are never moved, renamed or changed.'),
@@ -700,24 +808,40 @@ async function scanDialog(d, rescan = false) {
     ],
     h('label', {}, 'Folders to look in'),
     tree.el,
-    h('p', { class: 'small muted' }, 'Untick a folder to leave it out. Open it to choose the ones inside. The app remembers your choice.'),
-    h('label', { style: { fontWeight: 400 } }, docs, ' Include documents, such as PDF and Word files'),
+    h('p', { class: 'small muted' }, inside ? 'Tick a folder to add it, with every folder inside it. Folders that are already in your library stay in it, and the app looks in them for new photos too.'
+      : 'Untick a folder to leave it out. Open it to choose the ones inside. The app remembers your choice.'),
+    inside ? h('p', { class: 'small muted' }, 'To take a folder out, go to ', h('button', { class: 'link', onclick: () => { shut(); openTool('labels'); } }, 'Family, work and private')) : null,
+    h('label', { style: { fontWeight: 400 } }, docs, ' Include documents, such as PDF and Word files', rescan ? infoTip('Documents that are already in your library stay in it.') : null),
     h('p', { class: 'small muted' }, 'A big drive can take a while the first time.'));
-  modal(rescan ? `Look for new photos on ${d.label || d.letter}` : `Look for photos on ${d.label || d.letter}`, body, (close) => [
+  const shut = modal(rescan ? `Look for new photos on ${d.label || d.letter}` : `Look for photos on ${d.label || d.letter}`, body, (close) => [
     h('button', { onclick: close }, 'Cancel'),
     h('button', { class: 'primary', onclick: async () => {
       const p = tree.picked();
       if (!p.take.length) return toast('Pick at least one folder.');
-      const gone = rescan && p.skip.length + (p.take[0] ? 1 : 0) && JSON.stringify(p) !== was;
-      if (gone && !confirm('Photos in the folders you unticked will no longer show in your library. The files stay where they are. Tick a folder again to bring its photos back. Go on?')) return;
       const r = await guard(() => api('/api/scan', { volume_id: d.volume_id, name: nameIn.value, store: onPc.checked ? 'computer' : 'drive', folders: p.take.length === 1 && !p.take[0] ? [] : p.take, skip: p.skip, include_documents: docs.checked }));
       if (r) { close(); showScan(d, rescan ? null : nameIn.value); }
     } }, 'Start looking')]);
 }
 
+// The scan ended: say what was found
+async function scanEnded(s) {
+  const st = await api('/api/status');
+  if (st.library) { S.lib = st.library; S.drive = st.drive; }
+  // a new, empty drive: the first screen says what to do next, so no "nothing was found" over it
+  if (!(s.state === 'done' && st.library && emptyLibrary())) {
+    // the next step isn't easy to find for someone who has just seen their photos for the first time
+    if (s.state === 'done' && s.new) toastAction(s.message || 'Finished looking for photos.', 'Tidy up: start with the copies ›', () => openTab('manage'));
+    else toast(s.message || 'Finished looking for photos.');
+  }
+  return st;
+}
 function showScan(d, libName) {
   const label = h('div', { class: 'muted' }, 'Starting…');
   const bar = h('i', { style: { width: '0%' } });
+  const around = h('div', { class: 'scan-around', hidden: true },
+    h('button', { class: 'primary big', onclick: (e) => busy(e.currentTarget, 'Opening…', async () => { left = await window.lookAround(); }) }, 'Start looking around'),
+    h('p', { class: 'muted small' }, 'The rest of your photos keep coming in meanwhile.'));
+  let left = false;  // they went to their photos: the note at the top follows the scan from there
   const prints = h('div', { class: 'scan-prints', 'aria-hidden': 'true', hidden: true });
   const stop = h('button', { onclick: () => api('/api/scan/cancel', {}) }, 'Stop');
   const pause = h('button', { onclick: async () => { const s = await api('/api/scan').catch(() => null); if (s) await api(`/api/jobs/scan/${s.paused ? 'resume' : 'pause'}`, {}).catch(() => null); } }, 'Pause');
@@ -726,6 +850,7 @@ function showScan(d, libName) {
     d ? h('div', { class: 'muted' }, `Drive ${d.letter}${d.label ? ' (' + d.label + ')' : ''}`) : null,
     h('p', { class: 'muted' }, 'Leave this window open. You can stop and carry on later.'),
     h('div', { class: 'panel' }, label, h('div', { class: 'bar progress' }, bar), h('div', { class: 'row', style: { marginTop: '10px' } }, pause, stop)),
+    around,
     prints));
   // the photos themselves, as they're found: at most two new prints a second, so each one can be seen
   const laid = new Set();
@@ -741,8 +866,11 @@ function showScan(d, libName) {
     img.src = thumbSrc(p.id, p.thumb);
   });
   const tick = async () => {
+    if (left) return;
     const s = await api('/api/scan').catch(() => null);
+    if (left) return;
     if (!s) return setTimeout(tick, 1500);
+    if (around.hidden) around.hidden = !(await window.enoughToSee(s));
     if (s.state === 'finding') label.textContent = `Finding photos and videos… ${s.found.toLocaleString()} so far`;
     else if (s.state === 'reading') label.textContent = `Reading ${s.done.toLocaleString()} of ${s.found.toLocaleString()} (${s.new.toLocaleString()} new)${s.paused ? ' · paused' : s.eta_seconds != null ? ' · ' + fmtEta(s.eta_seconds) : ''}`;
     else if (s.state === 'grouping') label.textContent = 'Grouping photos into events…';
@@ -751,14 +879,7 @@ function showScan(d, libName) {
     bar.style.width = s.found ? `${Math.round((s.done / s.found) * 100)}%` : '3%';
     lay(s.recent);
     if (['done', 'cancelled', 'error'].includes(s.state)) {
-      const st = await api('/api/status');
-      if (st.library) { S.lib = st.library; S.drive = st.drive; }
-      // a new, empty drive: the first screen says what to do next, so no "nothing was found" over it
-      if (!(s.state === 'done' && st.library && emptyLibrary())) {
-        // the next step isn't easy to find for someone who has just seen their photos for the first time
-        if (s.state === 'done' && s.new) toastAction(s.message || 'Finished looking for photos.', 'Tidy up: start with the copies ›', () => openTab('manage'));
-        else toast(s.message || 'Finished looking for photos.');
-      }
+      const st = await scanEnded(s);
       if (st.library) { resetFilters(); return showLibrary(); }
       return showPicker();
     }
@@ -807,6 +928,7 @@ const JOB_TIPS = {
   sharpness: 'Finds photos that came out blurry. You\'ll find them in Manage › Blurry photos. Nothing is deleted unless you say so.',
   bestshot: 'When several photos look alike, it works out which one came out best, to help you pick. Nothing is deleted unless you say so.',
   faces: 'Finds the faces in your photos, so you can put names to them. It all happens on this computer.',
+  pets: 'Finds the dogs and cats in your photos, so you can put names to them. It all happens on this computer.',
   transcribe: 'Writes down what people say in your videos, so you can search for it. It all happens on this computer.',
 };
 function jobRow(j, after) {
@@ -1110,8 +1232,8 @@ async function transcriptBox(it, video) {
 }
 
 // ---------------------------------------------------------------- library shell
-// Photos (and Videos, where that tab is installed) for looking; everything else lives under Manage.
-const TABS = [['photos', 'Photos'], ['videos', 'Videos'], ['manage', 'Manage']];
+// Photos, Videos and Documents (once there is one: documents.js) for looking; everything else lives under Manage.
+const TABS = [['photos', 'Photos'], ['videos', 'Videos'], ['documents', 'Documents'], ['manage', 'Manage']];
 const shownTabs = () => TABS.filter(([k]) => k !== 'videos' || typeof window.viewVideos === 'function');
 // Events, People and Review were tabs before 2.1: they still have their own address, but open from Manage
 const UNDER_MANAGE = { events: 'Events', people: 'People', review: 'Check AI suggestions', archive: 'Archive', vault: 'Hidden photos' };
@@ -1159,6 +1281,7 @@ async function refreshLib() {
   if (st.library) S.lib = st.library;
   S.damaged = st.damaged;
   S.posters = st.video_previews;
+  markDocumentsTab();
 }
 
 const VIDEO_HINT = 'Search videos and what was said: happy birthday · Alex 1996 · tape 12';
@@ -1189,6 +1312,7 @@ function setWords(text, fresh = false) {
 // Typing in any search box: results show as you type, in the Photos tab
 function runSearch(text) {
   if (S.view === 'videos' && typeof videoSearch === 'function') return videoSearch(text);
+  if (S.view === 'documents') return documentSearch(text);
   setWords(text, S.view !== 'photos');
   if (S.view !== 'photos') S.view = 'photos';
   const top = $('header.top input[type=search]');
@@ -1217,8 +1341,10 @@ function showLibrary() {
       h('button', { class: 'phones-btn', 'data-phones': '1', title: 'Bring in photos, names and tags from a phone or another drive', 'aria-label': 'Import', onclick: () => window.openImport() }, '📱 Import'),
       themeSwitch(),
       h('button', { class: 'icon', title: 'Help and keyboard shortcuts (?)', 'aria-label': 'Help and keyboard shortcuts', onclick: () => typeof shortcutsHelp === 'function' && shortcutsHelp() }, '?')),
+    h('div', { id: 'arriving', role: 'status', hidden: true }),
     h('div', { id: 'view' }));
   applyTheme();
+  window.drawArriving();
   renderView();
   watchJobs();  // the bottom bar follows running jobs from the start, not only after a tab is pressed
   if (typeof window.askForKey === 'function') window.askForKey();
@@ -1239,20 +1365,22 @@ function openTab(k) {
 
 function renderView() {
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tabOf(S.view)));
+  markDocumentsTab();
   const v = $('#view');
   if (!v) return;
   document.body.dataset.view = S.view;
   if (WORK.job) renderWorkbar();  // Open import in the bottom bar hides on the import page itself
   const box = $('header.top input[type=search]');
-  const boxQ = S.view === 'videos' && typeof VID !== 'undefined' ? VID.q : S.q;
-  if (box && (S.view === 'photos' || S.view === 'videos') && box.value.trim() !== boxQ) box.value = boxQ;
-  if (box) box.placeholder = S.view === 'videos' ? VIDEO_HINT : SEARCH_HINT;
+  const boxQ = S.view === 'videos' && typeof VID !== 'undefined' ? VID.q : S.view === 'documents' ? DOC.q : S.q;
+  if (box && ['photos', 'videos', 'documents'].includes(S.view) && box.value.trim() !== boxQ) box.value = boxQ;
+  if (box) box.placeholder = S.view === 'videos' ? VIDEO_HINT : S.view === 'documents' ? DOC_HINT : SEARCH_HINT;
   const top = $('header.top');
   if (top) top.classList.toggle('home', S.view === 'photos' && onSearchHome());
   shownKey = null;
   if (S.view !== 'photos') { syncRoute(); shownKey = routeKey(location.hash); }
   const views = { photos: viewPhotos, events: viewEvents, people: viewPeople, review: viewReview, manage: viewManage, archive: viewArchive };
   if (typeof window.viewVideos === 'function') views.videos = (el) => window.viewVideos(el);
+  views.documents = (el) => window.viewDocuments(el);
   if (typeof window.viewVault === 'function') views.vault = (el) => window.viewVault(el);
   if (typeof window.viewGrowing === 'function') views.growing = (el) => window.viewGrowing(el);
   if (!views[S.view]) S.view = 'photos';
@@ -1370,9 +1498,10 @@ function viewPhotos(v) {
         // search chips, the count and the sort order share the toolbar row, so the photos start higher up
         h('div', { class: 'chips', id: 'chips' })),
       h('div', { class: 'vidnote small muted', id: 'vidnote', hidden: true }),
+      h('div', { class: 'docnote small muted', id: 'docnote', hidden: true }),
       h('div', { id: 'grid' }),
       h('div', { id: 'sentinel', style: { height: '1px' } }))));
-  S.items = []; S.total = 0;
+  S.items = []; S.shifted = 0; S.total = 0;
   loadFacets();
   loadPhotos(true);
 }
@@ -1404,17 +1533,18 @@ async function loadFacets(attempt = 0) {
   const note = countsNote(S.q, activeFilters(), 'photos', () => { S.q = ''; resetFilterOnly(); S.mode = 'gallery'; S.selected.clear(); renderView(); });
   if (note) add(side, note);
   const toggle = (k, val) => { S.f[k] = String(S.f[k]) === String(val) ? null : val; refreshPhotos(); };
-  readingNote(side, f.reading, seq);
+  if (f.unread) add(side, unreadNote());
   section('Years', f.years.map((y) => facet(y.y + (y.unsure === y.n ? ' ~' : ''), y.n, () => String(S.f.year) === String(y.y), () => toggle('year', y.y),
     y.unsure ? `${y.unsure} of these have approximate dates` : null)), 'years', 12);
   const kinds = Object.fromEntries(f.kinds.map((k) => [k.kind, k.n]));
   section('Type', [
     facet('Photos', kinds.photo || 0, () => S.f.kind === 'photo', () => toggle('kind', 'photo')),
     facet('Videos', kinds.video || 0, () => S.f.kind === 'video', () => toggle('kind', 'video')),
-    kinds.document ? facet('Documents', kinds.document, () => S.f.kind === 'document', () => toggle('kind', 'document')) : null,
+    kinds.document ? facet('Documents', kinds.document, () => S.f.kind === 'document', () => openDocumentsFor(S.q, S.f.year), 'Documents have their own tab') : null,
     kinds.video && !S.q ? facet('Show videos here too', null, withVideos, () => { PREF.set('withVideos', !withVideos()); refreshPhotos(); },
       'Videos have their own tab. Turn this on to see them mixed in with the photos as well.') : null].filter(Boolean), 'kind');
   videoNote(kinds.video || 0, f.videos_hidden, !S.q || S.f.kind || !kinds.photo);
+  documentNote(kinds.document || 0, f.documents_hidden);
   for (const g of GROUPS) {
     for (const t of f.tags[g] || []) S.tagNames[String(t.id)] = t.name.split('/').pop();
     const rows = (f.tags[g] || []).map((t) => facet(t.name.split('/').join(' › '), t.n, () => S.f.tag.includes(String(t.id)), () => {
@@ -1440,20 +1570,13 @@ async function loadFacets(attempt = 0) {
     flag('blurry', 'Blurry', 'Photos that look out of focus or shaken. See Manage › Blurry photos to sort them out.')], 'check');
 }
 
-// Over the years: the app hasn't read every photo yet, so the counts below aren't complete. Looks again by itself while it reads.
-let wasReading = false;
-function readingNote(side, r, seq) {
-  const going = !!r && r.state !== 'stopped';
-  if (wasReading && !going && !S.items.length) loadPhotos(true);  // nothing was here yet: show what came in
-  wasReading = going;
-  if (!r) return;
-  const again = () => { if (seq === facetSeq && side.isConnected) loadFacets(); };
-  if (going) setTimeout(again, 15000);
-  add(side, h('div', { class: 'counts-note small', id: 'reading-note' },
-    going ? [r.paused ? 'Reading your photos is paused: ' : 'Still reading your photos: ', r.state === 'reading' ? `${r.done.toLocaleString()} of ${r.found.toLocaleString()}.` : `${r.found.toLocaleString()} found so far.`,
-      ' The years below aren\'t complete yet.']
-      : ['The app hasn\'t read all your photos yet, so some years are missing. ',
-        h('button', { class: 'link', onclick: (e) => busy(e.currentTarget, 'Starting…', async () => { if (await guard(() => api('/api/scan/carry-on', {}))) loadFacets(); }) }, 'Read the rest')]));
+// Over the years: somebody stopped the app before it had read every photo, so years can be missing. (While it reads, arriving.js says how far it is.)
+function unreadNote() {
+  return h('div', { class: 'counts-note small', id: 'unread-note' }, 'The app hasn\'t read all your photos yet, so some years may be missing. ',
+    h('button', { class: 'link', onclick: (e) => busy(e.currentTarget, 'Starting…', async () => {
+      if (!await guard(() => api('/api/scan/carry-on', {}))) return;
+      window.followScan(); loadFacets();
+    }) }, 'Read the rest'));
 }
 
 // Videos among a search's results, or left out while browsing: say how many, with a way to see them in the Videos tab
@@ -1591,7 +1714,7 @@ async function fetchPhotos(reset, attempt) {
   const seq = ++photoSeq;
   loading = seq;
   if (reset) { syncRoute(); shownKey = routeKey(location.hash); }
-  const offset = reset ? 0 : S.items.length;
+  const offset = reset ? 0 : S.items.length + S.shifted;
   // a small first page paints quickly; later pages are bigger
   let r = null, err = null;
   try { r = await api('/api/photos?' + photoQuery({ offset, limit: reset ? 120 : 300 })); } catch (e) { err = e; }
@@ -1605,11 +1728,16 @@ async function fetchPhotos(reset, attempt) {
     else toast(err ? err.message : 'Couldn\'t load more photos.');
     return;
   }
-  if (reset) S.items = [];
+  if (reset) { S.items = []; S.shifted = 0; window.arrivedShown(); }
   const g0 = $('#grid');
   if (g0) g0.classList.remove('stale');
   const from = S.items.length;
-  if (from && GOING.size) { const have = new Set(S.items.map((x) => x.id)); r.items = r.items.filter((x) => !have.has(x.id)); }  // the pages move up while photos go
+  const came = r.items.length;
+  if (from && (GOING.size || window.stillArriving())) {  // pages move up while photos go, and down while new ones come in
+    const have = new Set(S.items.map((x) => x.id));
+    r.items = r.items.filter((x) => !have.has(x.id));
+    if (!GOING.size) S.shifted += came - r.items.length;  // the next page starts past these, or it could be all the same ones again
+  }
   S.items.push(...r.items);
   S.total = r.total;
   if (reset) {
@@ -1621,7 +1749,7 @@ async function fetchPhotos(reset, attempt) {
   renderGrid(from);
   if (observer) observer.disconnect();
   const sent = $('#sentinel');
-  if (sent && S.items.length < S.total) {
+  if (sent && S.items.length < S.total && came) {
     observer = new IntersectionObserver((ents) => { if (ents[0].isIntersecting) loadPhotos(false); }, { rootMargin: '1200px' });
     observer.observe(sent);
   }
@@ -1638,7 +1766,8 @@ function renderGrid(from = 0) {
   }
   box.classList.toggle('selecting', S.selected.size > 0);
   if (!S.items.length) {
-    add(box, h('div', { class: 'empty' }, S.q ? 'No photos match that search. Try fewer words, or a name, a place or a year.' : 'No photos here.'));
+    add(box, h('div', { class: 'empty' }, S.q ? 'No photos match that search. Try fewer words, or a name, a place or a year.' : 'No photos here.',
+      window.stillArriving() ? h('p', {}, 'The app is still reading your drive, so the ones you want may not be here yet.') : null));
     renderActionBar();
     return;
   }
@@ -2116,10 +2245,7 @@ async function renderViewer(quick) {
   if (!still()) return;
   if (/[?&]photo=/.test(location.hash)) syncRoute('replace'); // arrows change the photo without adding Back steps
   const media = it.kind === 'document'
-    ? (/\.(pdf|txt|md)$/i.test(it.filename)
-      ? h('iframe', { src: `/media/${it.id}`, title: it.filename, style: { width: '100%', height: '100vh', border: 'none', background: '#fff' } })
-      : h('div', { style: { textAlign: 'center' } }, h('div', { style: { fontSize: '64px' } }, '📄'), h('p', {}, it.filename),
-        h('a', { href: `/media/${it.id}`, style: { color: '#8fd3bd' } }, 'Open with this computer\'s app')))
+    ? documentStage(it)  // documents.js
     : it.kind === 'video'
     ? h('video', { src: `/media/${it.id}`, controls: true, autoplay: true, poster: it.thumb ? thumbSrc(it.id, it.thumb, true) : null })
     : h('img', { src: it.thumb ? thumbSrc(it.id, it.thumb, true) : '', alt: it.filename });
@@ -2219,7 +2345,7 @@ async function renderViewer(quick) {
       h('dt', {}, 'File'), h('dd', {}, d.filename),
       d.origin && d.origin.orig_path !== d.path ? [h('dt', {}, 'Original'), h('dd', { title: `First recorded ${d.origin.recorded_at}` },
         typeof window.openOriginal === 'function' ? h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0, textAlign: 'left' }, title: 'See the folder it was in', onclick: () => { closeViewer(); window.openOriginal(d.origin.orig_folder || ''); } }, d.origin.orig_path) : d.origin.orig_path)] : null,
-      d.archived ? null : h('dt', {}, 'Folder'), d.archived ? null : h('dd', {}, h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0, textAlign: 'left' }, onclick: () => { closeViewer(); resetFilterOnly(); S.f.folder = d.folder; S.q = ''; showLibrary(); } }, d.folder || '(top of drive)')),
+      d.archived ? null : h('dt', {}, 'Folder'), d.archived ? null : h('dd', {}, h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0, textAlign: 'left' }, onclick: () => { if (it.kind === 'document') { closeViewerQuiet(); return openDocumentsFor('', null, d.folder); } closeViewer(); resetFilterOnly(); S.f.folder = d.folder; S.q = ''; showLibrary(); } }, d.folder || '(top of drive)')),
       d.event || (org && !d.archived) ? [h('dt', {}, 'Event'), h('dd', {}, d.event ? [d.event.name, d.event.place].filter(Boolean).join(' · ') || eventLabel(d.event) : h('span', { class: 'muted' }, 'None'),
         org && !d.archived ? [' ', h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => changeEventDialog([it.id], d, renderViewer) }, d.event ? 'Change…' : 'Add to an event…')] : null)] : null,
       d.camera_model ? [h('dt', {}, 'Camera'), h('dd', {}, [d.camera_make, d.camera_model].filter(Boolean).join(' '))] : null,
@@ -2228,23 +2354,24 @@ async function renderViewer(quick) {
       d.status !== 'ok' && d.status !== 'archived' ? [h('dt', {}, 'Problem'), h('dd', { class: 'bad' }, d.status === 'damaged' ? 'The file is damaged, so it can\'t be shown.' : 'The file isn\'t where it was on the drive.')] : null),
     GROUPS.filter((g) => byGroup[g]).map((g) => h('div', { style: { margin: '8px 0' } }, h('div', { class: 'small muted', title: GROUP_HINTS[g] }, g), byGroup[g].map(tagEl))),
     !d.tags.length ? h('div', { class: 'muted small' }, 'No tags yet.') : null,
+    it.kind === 'document' && !d.archived && documentShows(it) ? documentButtons(it) : null,
     org ? h('div', { class: 'row', style: { marginTop: '12px' } },
       h('button', { onclick: () => addTagDialog([it.id], renderViewer) }, 'Add tag'),
-      h('button', { onclick: () => thisIsDialog([it.id], renderViewer) }, 'This is…'),
+      it.kind === 'document' ? null : h('button', { onclick: () => thisIsDialog([it.id], renderViewer) }, 'This is…'),
       h('button', { onclick: () => fixDateDialog([it.id], renderViewer) }, 'Fix date'),
       d.can_crop && d.status !== 'damaged' ? h('button', { onclick: () => {
         if (d.view_turns) { toast('You turned this photo. Press Save the turn on the photo first, then crop it.'); return; }
         cropDialog(it, d);
       } }, 'Crop…') : null,
       d.can_sharpen && d.status !== 'damaged' && !d.sharper_copies.length ? h('button', { onclick: () => sharpenFlow([it.id], renderViewer) }, 'Make a sharper copy') : null,
-      typeof window.hideFlow === 'function' ? h('button', { title: 'Lock this photo so only you can open it', onclick: () => window.hideFlow([it.id], () => {
+      typeof window.hideFlow === 'function' ? h('button', { title: `Lock this ${it.kind === 'document' ? 'document' : 'photo'} so only you can open it`, onclick: () => window.hideFlow([it.id], () => {
         if (viewerList && viewerOnClose) { viewerDrop(it.id); return; }
         closeViewer();
         if (S.view === 'photos') refreshPhotos(); else keepScroll(renderView);
       }) }, '🔒 Hide…') : null,
       d.archived ? null : h('button', { class: 'danger', onclick: () => viewerDelete(it) }, 'Archive or delete…'))
       : null,
-    org ? priorityPicker(it, d) : null,
+    org && it.kind !== 'document' ? priorityPicker(it, d) : null,
     d.archived ? h('div', { class: 'archived-note' },
       h('div', {}, h('span', { class: 'badge grey' }, 'Archived'), ` ${fmtDate(d.archived_at, true)}`),
       h('div', { class: 'small muted' }, `It was in ${d.archived_from}. Archived photos don't show in searches or on the Photos tab.`),
@@ -2643,7 +2770,7 @@ function eventCard(e, reload) {
 }
 
 // ---------------------------------------------------------------- review
-const GROUP_WORDS = { People: 'Person', Places: 'Place', Events: 'Event', Activities: 'Activity', Things: 'Thing', Setting: 'Setting', Keywords: 'Keyword' };
+const GROUP_WORDS = { People: 'Person', Pets: 'Pet', Places: 'Place', Events: 'Event', Activities: 'Activity', Things: 'Thing', Setting: 'Setting', Keywords: 'Keyword' };
 let reviewFilter = '';
 
 function setReviewCount(n) {
@@ -4277,6 +4404,7 @@ function routeOf() {
   if (S.view === 'growing' && S.who) p.set('who', S.who);
   if (S.view === 'review' && reviewFilter) p.set('grp', reviewFilter);
   if (S.view === 'videos' && typeof videoRoute === 'function') videoRoute(p);
+  if (S.view === 'documents') documentRoute(p);
   const it = $('.viewer') && vItems()[viewerIdx];
   if (it) p.set('photo', it.id);
   const qs = p.toString();
@@ -4339,6 +4467,7 @@ async function applyRoute() {
       }
       if (S.view === 'review') reviewFilter = (p.get('grp') || '').replace('Occasions', 'Events');  // an address from before the two became one
       if (S.view === 'videos' && typeof videoApplyRoute === 'function') videoApplyRoute(p);
+      if (S.view === 'documents') documentApplyRoute(p);
       if (!$('#view')) showLibrary(); else { const q = $('header.top input[type=search]'); if (q) q.value = S.q; renderView(); }
     }
     const pid = Number(p.get('photo')) || null;

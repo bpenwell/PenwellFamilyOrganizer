@@ -38,6 +38,9 @@
   "os.replace": 1,
   "os.unlink": 1
  },
+ "pets.py": {
+  "os.replace": 1
+ },
  "phones.py": {
   "os.remove": 1,
   "os.replace": 2,

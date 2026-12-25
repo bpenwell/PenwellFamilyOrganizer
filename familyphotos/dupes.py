@@ -684,7 +684,7 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
     from . import reorganize
 
     filed = {r[0] for r in c.execute("SELECT DISTINCT folder FROM photos WHERE kind='document' AND status!='missing'")}
-    never = reorganize.never_move(lib)
+    never = reorganize.never_moves(lib)
     out = []
     hidden = 0
     for nth, (tier, sim, keep, ids) in enumerate(groups):
@@ -713,7 +713,7 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
             it["archived"] = bool(m["archived"])
             it["why"] = why.get(m["id"], [])
             # "never": in a folder that is left alone. "documents": beside documents, so somebody may have put it there
-            it["held"] = "never" if (safety.in_set(m["folder"] or "") and not safety.in_photo_library(m["folder"] or "")) or safety.under(m["path"], never) else "documents" if m["folder"] in filed else ""
+            it["held"] = "never" if (safety.in_set(m["folder"] or "") and not safety.in_photo_library(m["folder"] or "")) or never(m["path"]) else "documents" if m["folder"] in filed else ""
             items.append(it)
         kp = items[0]
         px = lambda x: (x["width"] or 0) * (x["height"] or 0)  # noqa: E731

@@ -252,6 +252,13 @@ def under(path: str, folders) -> bool:
     return any(low.startswith(f.lower().rstrip("/") + "/") for f in folders if f)
 
 
+def nearest(path: str, yes, no) -> bool:
+    """Is this path in one of the `yes` folders, and not in a `no` folder deeper inside it?"""
+    low = path.lower() + "/"
+    deep = lambda folders: max((len(f.rstrip("/")) for f in folders if f and low.startswith(f.lower().rstrip("/") + "/")), default=0)  # noqa: E731
+    return deep(yes) > deep(no)
+
+
 class WorkFolders:
     """Which folders hold pictures that belong to something else: beside documents, in a saved web page, a program or a disc.
     `names(folder)` gives the file names in a folder, or None when it won't open. Folders are looked at once."""

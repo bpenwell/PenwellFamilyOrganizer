@@ -24,8 +24,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * `familyphotos/` Python package (stdlib HTTP server + Pillow). No web framework, no JS build step.
   * `drives.py` drive listing (Windows via ctypes; `FAMILYPHOTOS_ROOTS` for tests)
   * `catalog.py` library folder, SQLite schema, tag helpers
-  * `scanner.py` read-only scan, thumbnails, event grouping; a scan cut short is kept in meta `scan_unfinished` and goes on when the drive opens (`server.carry_on_looking`),
-    unless somebody pressed Stop; the list of years says how far it is (`_still_reading`); `picked_folders` (meta `scan_folders`: folders to take and to skip) is kept to by later scans; `move_to_event` moves photos the family picked to another or a new event (confirmed, never renamed by the AI)
+  * `scanner.py` read-only scan, thumbnails, event grouping; a scan cut short is kept in meta `scan_unfinished` and goes on when the drive opens
+    (`server.carry_on_looking`), unless somebody pressed Stop (then the list of years offers "Read the rest"); `picked_folders` (meta `scan_folders`: folders to take and to skip) is kept to by later scans; `"Include documents" is off until it's ticked (`wants_documents`; the family asked for this), and documents already in the library stay; `move_to_event` moves photos the family picked to another or a new event (confirmed, never renamed by the AI)
+  * `reading.py` how many photos the scan reads from the drive at once: whole files, one after the other on a spinning disk (`drives.spins`), measured
+    while it runs; the work on them goes on every core. `tools/bench_first_read.py` times it on a made-up disk
   * `metadata.py` EXIF / XMP / MP4 dates, GPS, existing keywords
   * `search.py` plain-English query → chips → SQL; "quoted words" are an exact phrase (`catalog.has_phrase`, whole words)
   * `tagkinds.py` the kinds of tag (`KINDS`): Events is what was going on, Activities what people are doing. Occasions became Events: `kind()` renames it on every way in
@@ -42,6 +44,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     starts by itself after a scan or import, the first time too, but last: `server.AfterPhotos` compares for duplicates and look-alikes first, then blurry (the family asked for this order)
     people only in the background (`background_flags`: size beside the biggest face, edge, unclear; `faces.background`, reworked when `BG_RULE` changes) get no
     group and no guess unless `set_show_background`; a "no" also rules out look-alikes of that face (`_ruled_out`) and ends the guessing on it
+  * `pets.py` People › Pets (docs/pets.md): dogs and cats found (NanoDet, then YOLOX), told apart and named like faces, tag group `Pets` (source `pet`), never
+    People. Off until asked for (`meta.pets_state`), models downloaded once, the job waits for every other one; the small pictures are in the table
+    itself, so hiding and copies take them along; `web/pets.js`
   * `people.py` one name per person: split "A and B", merge, delete, tidy-up suggestions; details (relation, known from,
     location, work/school, description), `person_links` between people, and the People map (`graph`)
   * `diag.py` error ids with stack traces, "Report a problem" details (was Copy diagnostics), watches every catalog save (who holds the
@@ -73,8 +78,13 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     their tiles and work-list lines; `clone._forget_left` keeps every word about them out of a copy.
     `outside(lib)` is asked by everything that changes a file; `open_for_sorting` ticks a folder the app sorts into and keeps what was there out (`kept_out`).
     `goThrough` (labels.js) asks folder by folder (`to_check`, `peek` read the drive, `hold_back` first takes the unanswered ones out); the yeses are scanned together at the end
+  * `foldertree.py` the folder list of Look for new photos and Import from another drive (`folderTree` in app.js), read ahead by a thread while the list is open
+    (folders on screen first, `/api/folders/ahead`); a folder's count is everything in it, however deep. In Look for new photos a folder with photos in the
+    library is ticked and locked: nothing leaves the library there, only in Family, work and private (the family asked for this)
   * `oldfolders.py` Manage › Original folders (`web/original.js`): every folder as it was first seen, from `lineage.origins`, with the kept photo
     standing in for a deleted copy and `also in` folders of other drives; read-only, cached per catalog change
+  * `folderlist.py` the first folders as web pages on the drive (`_PhotoLibrary/Original folders/`), for a computer without the app: made when asked, again after each sort (`refresh`),
+    wiped when a photo is hidden or leaves the library (`drop`), never in a handed-down copy
   * `samefolders.py` Manage › Folders you have twice (`web/samefolders.js`): pairs guessed from the catalog, then `Compare` reads both whole (documents
     too, read-only); only photos and videos that are the same can go, through `deleteFlow`; other files are never taken out
   * `copycheck.py` "Make a second copy first?" (`web/copycheck.js`): `guard` asks before a sort, date writes, archiving over 20 and every delete for good, unless a copy that was read
@@ -109,7 +119,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `reorganize.py` Manage › Sort into folders (was Organize folders): layouts (year/month, year/event, year + old folder name, year, person,
     place), `plan` writes `plans/reorganize-<run>.json` (preview, nothing moves), `Reorganizer` job applies it
     (undo line in `plans/undo-reorganize-<run>.jsonl` before each move, `lineage.record`, sidecars along, never
-    over another file) or undoes it; `meta.reorganize` keeps the options so new photos are counted on the Manage card; options `months` (name/number/legacy), `decades`, `undated`, `videos` (together merges split photo/video folders)
+    over another file) or undoes it; `meta.reorganize` keeps the options so new photos are counted on the Manage card; folders never touched, at any depth: `never_moves` (nothing out, nothing in; saved on the tick by `set_never`); options `months` (name/number/legacy), `decades`, `undated`, `videos` (together merges split photo/video folders)
   * `safety.py` what every file change leans on (docs/data-safety.md): `move_new` (never over a file), `Journal` (on the drive before the step),
     the census of every file before and after a sort, `copy_checked`, `WorkFolders`/`in_set` (what belongs to work or to another program), `forget` for hidden photos
   * `livephotos.py` iPhone Live Photos: IMG_1.HEIC/JPG + a short IMG_1.MOV (and IMG_1.AAE) are one photo. The scan
@@ -173,9 +183,15 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `transcribe.py` speech to text for videos (whisper.cpp on this computer, 5-minute pieces, resumable),
     imports tapes the old transcribe.ps1 finished; segments in `transcript_segments`, .srt files in `_PhotoLibrary/transcripts`
   * `videos.py` the Videos tab: videos with length (transcript or MP4 header, kept in `video_info`), tape number, people,
-    transcript lines that match the search; the Photos tab sends `novideo=1` (`search.hide_videos`) to leave videos out while browsing, never for a typed search; new search words take earlier filters off on both tabs (`setWords`, `videoSearch`)
+    transcript lines that match the search; the Photos tab sends `novideo=1` (`search.hide_kinds`) to leave videos out while browsing, never for a typed search; new search words take earlier filters off on both tabs (`setWords`, `videoSearch`)
+  * `documents.py` the Documents tab (`web/documents.js`, shown once the library has a document): `kind='document'` rows by name, folder, kind of file and year, answered from the
+    index `ix_photos_documents` (write `kind='document'` as a literal or it isn't used); the Photos tab always sends `nodocs=1` (`search.hide_kinds`) and a search says how many match. `open_here` opens one in this
+    computer's program, by id only. Documents are in no event, and their names never go to AI tags.
+    An import from another drive brings them only when "Include documents" is ticked (`phones.new_documents`, body `documents: true`), into `phones.DOC_DEST`, never beside photos: a folder with documents keeps its photos from being sorted
   * `web/manage.js` the Manage hub: the checklist `STEPS` (duplicates and blurry first, asked for by the family; folded at the start, fixed order and numbers, every box counted). `server.manage_summary` answers at once: comparing photos
     runs on its own thread (`_Compare`, a job with time left), what isn't final is in `still`, what broke in `failed`; never call a step done while it is in either
+  * `web/arriving.js` "Start looking around" on the scan page once 200 photos are in, and the note under the top bar that says more are coming; new photos show only when asked for.
+    The scan reads the folders with the latest dates in their names first (`scanner.newest_first`)
   * `web/boxes.js` the five boxes under the checklist (Import, Clean up, People and tags, Share and back up, Settings and help) and the page each opens;
     every new entry in `TOOLS` needs a place in `BOXES` (a test checks)
   * `assets/` app icon (`kinshelf.ico`, made from `web/logo.svg` and, at 32 px and below, `web/favicon.svg` by `tools/make_icons.py`);

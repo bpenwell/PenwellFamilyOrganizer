@@ -17,7 +17,7 @@ import sqlite3
 
 from . import diag
 
-KINDS = ("People", "Places", "Events", "Activities", "Things", "Setting", "Keywords")
+KINDS = ("People", "Pets", "Places", "Events", "Activities", "Things", "Setting", "Keywords")
 MERGED = {"Occasions": "Events"}  # a kind that is gone -> the kind its tags are now
 
 

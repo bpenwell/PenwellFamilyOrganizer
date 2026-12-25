@@ -109,9 +109,10 @@ Rules the importer applies:
 * **Remark-style Keywords are dropped on import** ("low value", "blurry", "dark", "rotated", "near-duplicate of…").
   "private document" and "private medical record" are kept. The tidy-up tool for older tags (Manage › Settings and help › More settings) applies the
   same rules to files imported before v0.8.0.
-* **Groups**: `People`, `Places`, `Events`, `Activities`, `Things`, `Setting`, `Keywords`.
+* **Groups**: `People`, `Pets`, `Places`, `Events`, `Activities`, `Things`, `Setting`, `Keywords`.
   `Events` is what was going on (birthday, Christmas, a trip, a game): if it would go on a calendar, it's an event.
   `Activities` is what people are doing in the photo (swimming, opening presents). Don't give both for the same thing.
+  `Pets` is a pet's own name, only when it's known; "dog" or "cat" is a `Things` tag.
 * **`Occasions` is an old group** that became part of `Events`. Files that still use it are imported as `Events`.
 * **`occasions` on an event** are the general words for it ("birthday" next to the name "Emma's 6th birthday"). Each becomes
   an `Events` tag on the event's photos. If a photo has that tag already, a less sure one doesn't send it back to Review.

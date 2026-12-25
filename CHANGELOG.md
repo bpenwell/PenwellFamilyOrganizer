@@ -2,6 +2,53 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.46.0 — 2026-12-25
+
+You can now pick any folder, however deep, that sorting never touches. Under Manage, Sort into folders, open "Folders that are never touched" and tick it: nothing is taken out of it or sorted into it. Original folders can also put a list on your drive that opens in any web browser. It shows your folders as they were before sorting, on a computer without the app too.
+
+- A tick is saved right away, and photos you import later follow it.
+- Open a never-touched folder and untick one inside it to let that one be sorted.
+- The list is written again after every sort. A photo you hide is taken out of it.
+- A copy you hand down doesn't get the list.
+
+While photos are being deleted or archived, the app no longer compares all your photos again in the background. This could still happen when one of its own checks started at the same moment.
+
+- Photos sent from a phone right after you opened your drive now show up on the screen at the end of the import. Before, it could say that none were added, although they were saved.
+- A new memory limit counts right away.
+
+## 2.45.0 — 2026-12-25
+
+You no longer have to wait until a whole drive has been read. Once the first couple of hundred photos are in, press Start looking around: you can browse, search and open them while the rest keep coming in. A line at the top says how far the app is, so a photo that isn't there yet isn't taken for lost.
+
+- Folders with the latest dates in their names are read first, so the first photos you see are recent ones.
+- New photos appear when you press Show new ones. Nothing moves while you're looking.
+
+## 2.44.0 — 2026-12-25
+
+Importing from another drive can bring your documents too. Tick "Include documents" before you press Import, and PDF, Word and similar files come along into a folder of their own and show in the Documents tab. It starts unticked, so documents stay on the other drive unless you ask for them.
+
+- Every document is read back and checked before it counts as saved, and ones you already have aren't copied again.
+- Readme files and other papers that came with a program are left out.
+- When a phone sends something that isn't a photo or video, the app now says it stays on the phone.
+
+## 2.43.0 — 2026-12-25
+
+The app can now look for the dogs and cats in your photos, so you can name your pets. Open People, then Pets, and press "Look for pets". Pictures that look alike are put together. Name a group, and the app looks for that pet in your other photos, so you can search for it by name.
+
+- It is off until you ask for it. The first time, it downloads a free pet finder (129 MB). Your photos are never uploaded or changed.
+- It runs behind everything else, and you can pause or stop it. After the first time, new photos are checked by themselves.
+- Pets of the same breed and color are hard to tell apart, so check the groups before you name them. When you say "Not" a pet, the app remembers it.
+- "Pets" is now a kind of tag, so you can also add a pet's name to a photo by hand.
+
+## 2.42.0 — 2026-12-25
+
+Documents have a tab of their own, beside Photos and Videos. PDF, Word, spreadsheet and text files used to be mixed in with your photos, and now they're in one list you can search by name, or look through by kind of file, year or folder. Nothing on your drive was moved. The tab shows once your library has a document.
+
+- PDF and text files open on the page. Word files and spreadsheets open in this computer's own program, so what you save there stays on your drive.
+- Searching your photos also says how many documents match.
+- Old text files show their accents and quotes the right way.
+- The names of your documents are no longer sent along when AI suggests tags for the photos in the same folder.
+
 ## 2.41.0 — 2026-12-25
 
 Deleting and archiving now happen in the background. What you confirm leaves the page right away, and you can go straight on to the next set while the app works, without waiting for it to compare all your photos again. Each tab in Duplicates also has a new button that archives or deletes all of its extra photos at once. It shows you what goes and what stays, asks a second time, and always keeps one photo of every set.

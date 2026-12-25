@@ -14,12 +14,13 @@ import time
 import traceback
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, diag, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
-               metadata, paths, people, portable, posters, safety, secondcheck, search, sharpen, snapshots, tagkinds, thumbcache, transcribe, updater, vault, videos)
+from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, diag, documents, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
+               metadata, paths, people, pets, portable, posters, safety, secondcheck, search, sharpen, snapshots, tagkinds, thumbcache, transcribe, updater, vault, videos)
+from . import foldertree
 from .catalog import Library, now
-from .scanner import ScanJob, pick_folders, picked_folders, unfinished
+from .scanner import ScanJob, pick_folders, picked_folders, unfinished, wants_documents
 
 
 class AppState:
@@ -29,6 +30,7 @@ class AppState:
         self.drive: dict | None = None
         self.scan: ScanJob | None = None
         self.faces: faces.FaceJob | None = None
+        self.pets: pets.PetJob | None = None
         self.warmer = None
         self.posters = None
         self.looks = None
@@ -191,16 +193,13 @@ def carry_on_looking(lib: Library, asked: bool = False) -> bool:
     left = unfinished(lib)
     if not left or (left["stopped"] and not asked) or STATE.scanning():
         return False
-    start_scan({"folders": left["folders"], "include_documents": left["documents"]})
+    start_scan({"folders": left["folders"]})
     return True
 
 
-def _still_reading(lib: Library) -> dict | None:
-    """For the list of years: not every photo is in the library yet, so it can't be complete."""
-    scan = STATE.scan
-    if STATE.scanning() and scan.lib.lib_dir == lib.lib_dir:
-        return {"state": scan.state, "done": scan.done, "found": scan.found, "paused": scan.ctl.paused}
-    return {"state": "stopped"} if unfinished(lib) else None
+def _unread(lib: Library) -> bool:
+    """For the list of years: photos are missing from it, and nothing is reading them."""
+    return not STATE.scanning() and unfinished(lib) is not None
 
 
 def open_library(volume_id: str, anyway: bool = False) -> dict:
@@ -275,6 +274,7 @@ def _open_library(d: dict) -> dict:
             STATE.transcribe = None
         _resume_transcribe(STATE.lib)
         _resume_faces(STATE.lib)
+        _resume_pets(STATE.lib)
         ai_tags.halt()  # AI tags worked on the drive that was open
         _stop_comparing()
         _counts.clear()
@@ -325,6 +325,7 @@ def close_library() -> None:
         # to a library the page shows as closed and blocked the same jobs on the next drive
         if STATE.faces and STATE.faces.active:
             STATE.faces.ctl.halt()
+        _halt_pets()
         if STATE.scan:
             STATE.scan.cancel()
         for job in (STATE.deleting, STATE.vault_job, STATE.reorganizing, STATE.phone_import, STATE.cloning, STATE.merging,
@@ -373,6 +374,19 @@ def repair_library(body: dict) -> dict:
         raise ApiError(409, str(e))
 
 
+def folder_list() -> dict:
+    """Original folders › the list that opens without the app: write it on the drive."""
+    from . import folderlist, reorganize
+
+    lib = STATE.require_lib()
+    if reorganize.can_apply(lib):
+        raise ApiError(409, "Your library is kept on this computer, so nothing is written on the drive.")
+    try:
+        return folderlist.make(lib)
+    except OSError as e:
+        raise ApiError(409, "Couldn't write the list. " + diag.plain(e))
+
+
 def open_drive_folder() -> dict:
     """Show the open drive in this computer's own file window, to copy photos in."""
     lib = STATE.require_lib()
@@ -387,6 +401,22 @@ def open_drive_folder() -> dict:
     except OSError as e:
         diag.record("Opening the drive's folder", e)
         raise ApiError(409, "Couldn't open the drive for you. Open it from the Files window on this computer.")
+    return {"ok": True}
+
+
+def open_document(body: dict) -> dict:
+    """A document in this computer's own program (Word, Excel...), or its folder. By its number in the library, never by a path."""
+    lib = STATE.require_lib()
+    pid, how = body.get("id"), body.get("how", "program")
+    if type(pid) is not int or how not in ("program", "folder"):
+        raise ApiError(400, "Pick a document to open.")
+    try:
+        documents.open_here(lib, pid, how)
+    except documents.CantOpen as e:
+        raise ApiError(404, str(e))
+    except OSError as e:
+        diag.record("Opening a document", e)
+        raise ApiError(409, "This computer couldn't open the document. It may not have a program for this kind of file. The document is fine.")
     return {"ok": True}
 
 
@@ -430,8 +460,9 @@ def start_scan(body: dict) -> dict:
         if STATE.faces and STATE.faces.active:  # one writer at a time; faces pick up again after the scan
             STATE.faces.ctl.halt()  # not Stop: face finding carries on after the scan
         # the scan thread gets its own Library so it has its own database connection
-        STATE.scan = ScanJob(Library(d["root"], lib_dir), folders or None,
-                             include_documents=bool(body.get("include_documents", True)))
+        if "include_documents" in body:
+            lib.meta_set("include_documents", "1" if body["include_documents"] else "")
+        STATE.scan = ScanJob(Library(d["root"], lib_dir), folders or None)
         STATE.scan.skip = labels.left_out(lib)
         STATE.scan.repicked = picked != before
         STATE.scan.carry_on = True
@@ -522,31 +553,76 @@ def folders_in(volume_id: str, path: str = "") -> list[dict]:
     if not d:
         raise ApiError(404, "Drive not found.")
     path = _inside_drive(path)
-
-    def ok(e):
-        return safety.is_folder(e) and e.name.lower() not in drives_skip() and not e.name.startswith((".", "$"))
-
+    here = os.path.join(d["root"], *path.split("/")) if path else d["root"]
     out = []
     try:
-        for e in sorted(os.scandir(os.path.join(d["root"], *path.split("/")) if path else d["root"]), key=lambda e: e.name.lower()):
-            if not ok(e):
-                continue
-            f = {"name": e.name, "path": f"{path}/{e.name}" if path else e.name, "media": 0, "docs": 0, "more": False}
+        for name in foldertree.look(here)[0]:
+            f = {"name": name, "path": f"{path}/{name}" if path else name, "media": 0, "docs": 0, "more": False}
             try:
-                with os.scandir(e.path) as inside:
-                    for x in inside:
-                        kind = metadata.kind_for(x.name)
-                        if kind in ("photo", "video"):
-                            f["media"] += not x.name.startswith("._")
-                        elif kind:
-                            f["docs"] += not x.name.startswith("._")
-                        elif not f["more"] and ok(x):
-                            f["more"] = True
+                inside, f["media"], f["docs"] = foldertree.look(os.path.join(here, name))
+                f["more"] = bool(inside)
             except OSError:
                 f["closed"] = True
             out.append(f)
     except OSError as ex:
         raise ApiError(500, "Couldn't read the drive. " + diag.plain(ex))
+    return out
+
+
+def _with_labels(d: dict | None, folders: list[dict]) -> list[dict]:
+    """The folders of a list with what was said of them, when they're on the drive of the open library."""
+    lib = STATE.lib
+    if folders and lib and d and d["library"] == lib.lib_dir:
+        said = labels.states(lib, [f["path"] for f in folders])
+        for f in folders:
+            f["label"] = said[f["path"]]["label"]
+            f["here"] = _in_library(lib, f["path"])
+    return folders
+
+
+def _in_library(lib: Library, folder: str) -> bool:
+    """Photos in this folder, or in one inside it, are in the library now."""
+    where, args = ("path > ? AND path < ? AND ", (folder + "/", folder + "0")) if folder else ("", ())  # "0" comes right after "/"
+    return lib.conn().execute(f"SELECT 1 FROM photos WHERE {where}status NOT IN ('missing','archived') LIMIT 1", args).fetchone() is not None
+
+
+def folders_quick(volume_id: str, path: str) -> dict:
+    """The folders in a drive's folder without waiting for what's in them. "" opens the list: the reading ahead starts."""
+    path = _inside_drive(path)
+    t = foldertree.of(volume_id) if path else None
+    if t is None:
+        d = drives.get_drive(volume_id)
+        if not d:
+            raise ApiError(404, "Drive not found.")
+        t = foldertree.tree(d)
+    picked, here, docs = {"take": [], "skip": []}, False, False
+    if not path and STATE.lib and t.drive["library"] == STATE.lib.lib_dir:
+        picked, here, docs = labels.tidy(STATE.lib), _in_library(STATE.lib, ""), wants_documents(STATE.lib)
+    try:
+        node = t.folder(path) if path else t.open()
+    except OSError as ex:
+        raise ApiError(500, "Couldn't read the drive. " + diag.plain(ex))
+    if node is None:
+        raise ApiError(404, "That folder isn't on the drive any more.")
+    if node.closed:
+        raise ApiError(500, "That folder won't open.")
+    return {"folders": _with_labels(t.drive, foldertree.listing(node, path)), "picked": picked, "here": here, "documents": docs}
+
+
+def folders_ahead(volume_id: str, paths: list[str], counts: list[str]) -> dict:
+    """What was read by now of the folders on the page's screen."""
+    t = foldertree.of(volume_id)
+    if t is None:  # the app was started again since the list was opened
+        d = drives.get_drive(volume_id)
+        if not d:
+            raise ApiError(404, "Drive not found.")
+        t = foldertree.tree(d)
+        t.open()
+    try:
+        out = t.ahead([_inside_drive(p) for p in paths], [_inside_drive(p) for p in counts])
+    except OSError as ex:
+        raise ApiError(404, "Couldn't read the drive. " + diag.plain(ex))
+    _with_labels(t.drive, [f for o in out["folders"] for f in [o, *o.get("inside", [])]])
     return out
 
 
@@ -622,11 +698,6 @@ def _start_bestshot(lib: Library) -> None:
         return
     STATE.bestshot_at = time.time()
     STATE.bestshot = bestshot.Rater(lib, busy=_after("looks", "sharp", "faces"), sets=_dupes).start()
-
-
-def drives_skip():
-    from .scanner import SKIP_DIRS
-    return SKIP_DIRS
 
 
 BLURRY_SHOW = {
@@ -771,6 +842,9 @@ def _dupes(lib: Library, similar: bool = True, url: str | None = None) -> dict:
     """The duplicate sets. Comparing 140,000 photos takes from seconds to minutes, so it is a job in the bottom bar and
     Activity (with the time left) once it has gone on for a moment, wherever the question came from."""
     def compare():
+        out = _after_removals(lib, key)  # a delete may have begun, or ended, while this waited for its turn
+        if out is not None:
+            return out
         ctl = jobs.Job("compare", COMPARE, unit="photos", can_pause=False, light=True)
         ctl.lib_dir = lib.lib_dir
         began = time.monotonic()
@@ -980,6 +1054,8 @@ def reorganize_post(path: str, body: dict) -> dict:
 
     lib = STATE.require_lib()
     try:
+        if path == "/api/reorganize/never":
+            return {"never_move": reorganize.set_never(lib, body.get("keep"), body.get("loose"))}
         if path == "/api/reorganize/preview":
             p = reorganize.plan(lib, body.get("options") or {}, write=reorganize.can_apply(lib) is None)
             if not p["moves"] and p["options"]["scope"] == "all" and reorganize.can_apply(lib) is None:
@@ -1190,7 +1266,10 @@ def _phone_scan(folders: list[str], lib_dir: str | None = None):
             return None
         if STATE.faces and STATE.faces.active:
             STATE.faces.ctl.halt()
-        STATE.scan = ScanJob(Library(lib.drive_root, lib.lib_dir), folders)
+        from . import phones
+
+        docs = any(safety.under(f, [phones.DOC_DEST]) for f in folders)  # they were asked for in the import itself
+        STATE.scan = ScanJob(Library(lib.drive_root, lib.lib_dir), folders, include_documents=docs)
         STATE.scan.skip = labels.left_out(lib)
         STATE.scan.before_events = filing.fix_dates
         STATE.scan.start()  # duplicates and faces are looked for once the photos are sorted (_settle)
@@ -1324,7 +1403,7 @@ def _finish_imports(lib: Library) -> None:
 
     def go():
         with _SETTLE:
-            mine = Library(lib.drive_root, lib.lib_dir)
+            mine, settling = Library(lib.drive_root, lib.lib_dir), phones.Settling()
             try:
                 if not _open_now(lib.lib_dir):
                     return
@@ -1335,15 +1414,19 @@ def _finish_imports(lib: Library) -> None:
                 if len(there) < len(paths) and not drive_gone(mine):
                     filing.done(mine, sorted(set(paths) - set(there)))
                 new = [p for p in there if not filing.in_library(mine, p)]
+                docs = phones.unlisted_documents(mine)
                 if there and not new:
-                    _sort_waiting(mine, there, phones.Settling())
+                    _sort_waiting(mine, there, settling)
             except Exception as e:  # noqa: BLE001 - tried again the next time it opens
                 diag.record("Finishing an import", e)
                 return
             finally:
                 mine.close()
-            if new:
-                _settle(lib.lib_dir, filing.folders_of(new), phones.Settling())
+            if new or docs:
+                _settle(lib.lib_dir, filing.folders_of(new) + docs, settling)
+            rx = STATE.wifi
+            if settling.moved and rx is not None and rx.lib.lib_dir == lib.lib_dir:  # a phone began meanwhile: its photos went along
+                rx.library_done(0, settling.moved)
 
     threading.Thread(target=go, daemon=True).start()
 
@@ -1527,7 +1610,7 @@ def phones_post(path: str, body: dict) -> dict:
                 dest = phones.DRIVE_DEST if drive else phones.clean_dest(lib, body.get("dest"))
                 label = lst.source.name if drive else str(body.get("name") or "").strip() or phones.phone_names(lib).get(lst.source.device_key) or lst.source.name
                 label = phones.device_folder(label)
-                items = [i for i in lst.items if i.status == "new"]
+                items = [i for i in lst.items if i.status == "new"] + (lst.docs if body.get("documents") is True else [])
                 if not items:
                     raise ApiError(409, "Everything on it is in your library already.")
                 if not drive:
@@ -1818,6 +1901,9 @@ class AfterPhotos:
             _Compare.ask(lib, 0)  # kept for Manage and the Duplicates page
             if not self._wait(lambda: lib.db_path in _Compare.running):
                 return
+            from . import folderlist
+
+            folderlist.refresh(lib)
             rx = STATE.wifi
             if rx is not None and rx.lib.lib_dir == self.lib_dir:
                 importclock.later(rx.timed, checking=time.monotonic() - t)
@@ -1827,6 +1913,7 @@ class AfterPhotos:
             self.at = "faces"
             if self._wait(self._more_coming) and _faces_wanted(lib):
                 start_faces()
+            _resume_pets(lib)  # it waits for the faces by itself
         except (ApiError, sqlite3.Error):
             pass
         except Exception as e:  # noqa: BLE001 - the pages still work these out when they are opened
@@ -1895,6 +1982,70 @@ def faces_action(path: str, body: dict) -> dict:
     return {**out, "match_later": faces.match_due(lib)}
 
 
+# --------------------------------------------------------------------------- pets
+def _pets_wait() -> bool:
+    """Pets are looked for last: every other check goes first, and nothing is read while files move."""
+    return bool(STATE.moving_files()) or _after("faces", "looks", "sharp", "warmer")()
+
+
+def start_pets(redo_all: bool = False, **extra) -> dict:
+    lib = STATE.require_lib()
+    sup = pets.support()
+    if not sup["ok"]:
+        raise ApiError(400, sup["reason"])
+    with STATE.lock:
+        if STATE.pets and STATE.pets.thread.is_alive() and not STATE.pets.stop.is_set():
+            return {"started": False, "running": True}
+        STATE.pets = pets.PetJob(Library(lib.drive_root, lib.lib_dir), busy=_pets_wait, redo_all=redo_all, **extra).start()
+    return {"started": True}
+
+
+def _halt_pets() -> None:
+    if STATE.pets:
+        STATE.pets.ctl.halt()
+
+
+def _resume_pets(lib: Library) -> None:
+    """Once somebody asked for pets on this drive, new photos are looked at by themselves, and a look that was cut off goes on."""
+    try:
+        if STATE.lib and STATE.lib.lib_dir == lib.lib_dir:
+            if lib.meta_get(pets.STATE_KEY, "") == "paused" and pets.support().get("models_ready"):
+                start_pets(start_paused=True)
+            elif pets.wanted(lib):
+                start_pets()
+    except (ApiError, sqlite3.Error):
+        pass
+
+
+def pets_page(offset: int = 0) -> dict:
+    lib = STATE.require_lib()
+    if offset:
+        return pets.groups(lib, offset)
+    job = STATE.pets.status() if STATE.pets and STATE.pets.lib.lib_dir == lib.lib_dir else None
+    return {"support": pets.support(), "job": job, "summary": pets.summary(lib), "pets": pets.pets(lib), **pets.groups(lib)}
+
+
+def pets_action(path: str, body: dict) -> dict:
+    lib = STATE.require_organize()
+    ids, name = body.get("pet_ids") or [], str(body.get("name") or "").strip()
+    try:
+        if path == "/api/pets/name":
+            return pets.name_pets(lib, ids, name)
+        if path == "/api/pets/not":
+            return pets.not_pet(lib, ids, name or None)
+        if path == "/api/pets/confirm":
+            return pets.confirm(lib, ids)
+        if path == "/api/pets/ignore":
+            return pets.ignore(lib, ids)
+        if path == "/api/pets/rename":
+            return pets.rename(lib, name, str(body.get("rename_to") or ""))
+        if path == "/api/pets/delete":
+            return pets.delete(lib, name)
+    except ValueError as e:
+        raise ApiError(400, str(e))
+    raise ApiError(404, "Unknown API.")
+
+
 def _age_on(birth: str, when: str) -> int:
     b = [int(x) for x in re.findall(r"\d+", birth)[:3]] + [1, 1]
     w = [int(x) for x in re.findall(r"\d+", when)[:3]]
@@ -1938,6 +2089,9 @@ def edit_tags(body: dict) -> dict:
         t = c.execute("SELECT grp, name FROM tags WHERE id=?", (int(tid),)).fetchone()
         if t and t["grp"] == "People":
             people_removed.append(t["name"])
+        if t and t["grp"] == "Pets":
+            c.commit()
+            pets.tag_removed(lib, ids, t["name"])
     if people_removed:
         c.commit()
         # a face named that person in these photos isn't them either: unname it, so the face (and every
@@ -2183,6 +2337,8 @@ class Handler(BaseHTTPRequestHandler):
                 if len(parts) == 4 and parts[3] == "live":  # an iPhone Live Photo's clip (livephotos.py)
                     return self._live_clip(int(parts[2]))
                 return self._media(int(parts[2]))
+            if path.startswith("/pet/"):
+                return self._small(pets.read_crop(STATE.require_lib(), int(path.split("/")[2])))
             if path.startswith("/face/"):
                 return self._face(int(path.split("/")[2]))
             if path.startswith("/merge-face/"):  # a face on the other drive (Bring in names and tags)
@@ -2424,11 +2580,11 @@ class Handler(BaseHTTPRequestHandler):
             if STATE.lib and d and d["library"] == STATE.lib.lib_dir:
                 picked = labels.tidy(STATE.lib)
             found = folders_in(vid, params.get("path", [""])[0])
-            if STATE.lib and d and d["library"] == STATE.lib.lib_dir:
-                said = labels.states(STATE.lib, [f["path"] for f in found])
-                for f in found:
-                    f["label"] = said[f["path"]]["label"]
-            return self._json({"folders": found, "picked": picked})
+            return self._json({"folders": _with_labels(d, found), "picked": picked})
+        if path == "/api/folders/quick":  # the same at once, with the counts following from /api/folders/ahead (foldertree.py)
+            return self._json(folders_quick(params.get("volume_id", [""])[0], params.get("path", [""])[0]))
+        if path == "/api/folders/ahead":
+            return self._json(folders_ahead(params.get("volume_id", [""])[0], params.get("path", []), params.get("count", [])))
         if path == "/api/folder-labels":  # Manage › Family, work and private (labels.py)
             return self._json(folder_labels(params.get("path", [""])[0]))
         if path == "/api/original-folders":  # Manage › Original folders (oldfolders.py)
@@ -2442,7 +2598,9 @@ class Handler(BaseHTTPRequestHandler):
             out = oldfolders.page(lib, t, params.get("path", [""])[0], max(0, int(params.get("start", ["0"])[0] or 0)))
             if out is None:
                 raise ApiError(404, "There's no folder with that name.")
-            return self._json(out)
+            from . import folderlist
+
+            return self._json({**out, "list": folderlist.status(lib)})
         if path == "/api/same-folders":  # Manage › Folders you have twice (samefolders.py)
             from . import samefolders
 
@@ -2494,12 +2652,15 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/videos":
             lib = STATE.require_lib()
             return self._json(_cached(lib, "videos", self.path, lambda: videos.find_videos(lib, params)))
+        if path == "/api/documents":  # the Documents tab (documents.py)
+            lib = STATE.require_lib()
+            return self._json(_cached(lib, "documents", self.path, lambda: documents.find(lib, params)))
         if path == "/api/photos":
             lib = STATE.require_lib()
             return self._json(_cached(lib, "photos", self.path, lambda: search.find_photos(lib, params)))
         if path == "/api/facets":
             lib = STATE.require_lib()
-            return self._json({**_cached(lib, "facets", self.path, lambda: search.facets(lib, params)), "reading": _still_reading(lib)})
+            return self._json({**_cached(lib, "facets", self.path, lambda: search.facets(lib, params)), "unread": _unread(lib)})
         if path == "/api/parse":
             return self._json({"chips": search.parse_query(STATE.require_lib(), params.get("q", [""])[0])})
         if path == "/api/suggest":  # search-box autocomplete
@@ -2537,6 +2698,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"faces": faces.alike_faces(STATE.require_lib(), int((params.get("id") or ["0"])[0]))})
         if path == "/api/faces/alike":
             return self._json({"ids": faces.alike(STATE.require_lib(), int((params.get("id") or ["0"])[0]))})
+        if path == "/api/pets":
+            return self._json(pets_page(int((params.get("offset") or ["0"])[0])))
+        if path == "/api/pets/pictures":
+            grp = (params.get("group") or [""])[0]
+            return self._json(pets.pictures(STATE.require_lib(), int(grp) if grp else None, (params.get("name") or [""])[0],
+                                            int((params.get("offset") or ["0"])[0])))
         if path == "/api/people/details":
             return self._json(people.details(STATE.require_lib(), (params.get("name") or [""])[0]))
         if path == "/api/people/graph":
@@ -2593,6 +2760,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(repair_library(body))
         if path == "/api/drive-folder":
             return self._json(open_drive_folder())
+        if path == "/api/documents/open":
+            return self._json(open_document(body))
         if path == "/api/portable/copy":
             lib = STATE.require_lib()
             try:
@@ -2788,7 +2957,8 @@ class Handler(BaseHTTPRequestHandler):
                             job.thread.join(5)  # it is finishing, or was stopped between two files
                         if job and job.running:
                             raise ApiError(409, "The app is still stopping what you did before. Try again in a moment.")
-                        STATE.deleting = job = dupes.Deleter(lib, plan, action, check, tier).start()
+                        STATE.deleting = job = dupes.Deleter(lib, plan, action, check, tier)
+                        job.start()  # known before its first photo goes, so that nobody compares everything because of it
                         number = job.batches[0].number
                 except dupes.CantDelete as e:
                     raise ApiError(409, str(e))
@@ -2801,6 +2971,8 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("on", True) is False:
                 OTHER_CHANGES[0] += 1
             return self._json(dupes.keep_all(lib, keys, body.get("on", True) is not False))
+        if path == "/api/original-folders/list":
+            return self._json(folder_list())
         if path.startswith("/api/reorganize/"):
             return self._json(reorganize_post(path, body))
         if path.startswith("/api/clone/"):
@@ -3014,6 +3186,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if path.startswith("/api/faces/"):
             return self._json(faces_action(path, body))
+        if path == "/api/pets/scan":
+            return self._json(start_pets(redo_all=bool(body.get("redo_all"))))
+        if path == "/api/pets/cancel":
+            if STATE.pets:
+                STATE.pets.ctl.cancel()
+            return self._json({"ok": True})
+        if path.startswith("/api/pets/"):
+            return self._json(pets_action(path, body))
         if path == "/api/events":
             return self._json(update_event(body))
         if path == "/api/events/move":  # the family moves photos to another event, or a new one
@@ -3105,9 +3285,12 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=604800, immutable", "ETag": etag})
 
     def _face(self, fid: int):
-        data = faces.read_crop(STATE.require_lib(), fid)
+        self._small(faces.read_crop(STATE.require_lib(), fid))
+
+    def _small(self, data: bytes | None):
+        """The small picture of a face or a pet."""
         if data is None:
-            raise ApiError(404, "No face.")
+            raise ApiError(404, "No picture.")
         etag = '"' + hashlib.sha1(data).hexdigest()[:20] + '"'
         if self._not_modified(etag):
             return
@@ -3134,12 +3317,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=3600"})
         ctype = mimetypes.guess_type(p)[0] or "application/octet-stream"
         if r["kind"] == "document":
-            if r["ext"] in (".txt", ".md"):
-                ctype = "text/plain; charset=utf-8"
-            elif r["ext"] != ".pdf":
-                # Word/Excel files: hand them to the computer's own app
-                name = os.path.basename(p).replace('"', "")
-                return self._send_file_range(p, ctype, {"Content-Disposition": f'attachment; filename="{name}"'})
+            if r["ext"] in (".txt", ".md"):  # only ever words: nothing in the file is run or loaded
+                return self._send_file_range(p, documents.text_type(p), {"Content-Security-Policy": "sandbox; default-src 'none'"})
+            if r["ext"] != ".pdf":  # Word, Excel and the like can't be shown on a page
+                name = quote(os.path.basename(p), safe="")
+                return self._send_file_range(p, "application/octet-stream", {"Content-Disposition": f"attachment; filename*=UTF-8''{name}"})
+            ctype = "application/pdf"  # (Windows can map .pdf to something else)
         if r["ext"] == ".mov":
             ctype = "video/mp4"  # most phone .mov files play fine this way in Chrome/Edge
         self._send_file_range(p, ctype)
@@ -3214,6 +3397,7 @@ class Handler(BaseHTTPRequestHandler):
         length = end - start + 1
         self.send_response(status)
         self.send_header("Content-Type", ctype)
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(length))
         extra = dict(extra or {})
@@ -3400,10 +3584,11 @@ def library_summary(lib: Library) -> dict:
     gen = _catalog_generation(lib)
     last = _summary_last.get(lib.db_path)
     user = USER_CHANGES[0]  # the family's own change shows at once
-    if last and (last[0] == gen or (last[3] == user and time.monotonic() - last[1] < 3 and _busy_writing())):
+    scan = STATE.scan.state if STATE.scan else None  # counts from before a scan ended would call a library that just got its photos empty
+    if last and (last[0] == gen or (last[3:] == (user, scan) and time.monotonic() - last[1] < 3 and _busy_writing())):
         return last[2]
     value = lib.describe()
-    _summary_last[lib.db_path] = (gen, time.monotonic(), value, user)
+    _summary_last[lib.db_path] = (gen, time.monotonic(), value, user, scan)
     return value
 
 
@@ -3416,10 +3601,10 @@ def _busy_writing() -> bool:
     # background helpers that fill in previews, look hashes and sharpness scores row by row ("starting" ones only read,
     # or wait for the one before them)
     return any(getattr(job, "state", None) == "working" for job in (
-        STATE.posters, STATE.looks, STATE.sharp, STATE.bestshot, STATE.transcribe, ai_tags.RUNNER))
+        STATE.posters, STATE.looks, STATE.sharp, STATE.bestshot, STATE.transcribe, ai_tags.RUNNER)) or bool(STATE.pets and STATE.pets.active and STATE.pets.ctl.status()["state"] == "working")
 
 
-SUGGEST_KINDS = {"People": "Person", "Places": "Place", "Events": "Event",
+SUGGEST_KINDS = {"People": "Person", "Pets": "Pet", "Places": "Place", "Events": "Event",
                  "Activities": "Activity", "Things": "Thing", "Setting": "Setting"}
 
 
@@ -3662,6 +3847,7 @@ def restart_into(new_exe: str) -> None:
         # catalog: "database is locked"
         if STATE.faces and STATE.faces.active:
             STATE.faces.ctl.halt()
+        _halt_pets()
         if STATE.scan:
             STATE.scan.cancel()
         if STATE.deleting:
@@ -3685,7 +3871,7 @@ def restart_into(new_exe: str) -> None:
             STATE.wifi.stop("closed", wait=False)
         AUTO_IMPORT_STOP.set()
         _stop_comparing()
-    for t in [STATE.faces and STATE.faces._thread, STATE.scan and getattr(STATE.scan, "_thread", None),
+    for t in [STATE.faces and STATE.faces._thread, STATE.pets and STATE.pets.thread, STATE.scan and getattr(STATE.scan, "_thread", None),
               STATE.deleting and STATE.deleting.thread, STATE.reorganizing and STATE.reorganizing.thread,
               STATE.phone_import and STATE.phone_import.thread, STATE.vault_job and STATE.vault_job.thread,
               STATE.sharpening and STATE.sharpening.thread, ai_tags.RUNNER and ai_tags.RUNNER.thread,

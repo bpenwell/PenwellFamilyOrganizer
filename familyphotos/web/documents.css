@@ -1,0 +1,39 @@
+/* documents.css: the Documents tab (documents.js). A slip of paper beside each name; --print stays cream in dark mode, so its ink is fixed. */
+nav.tabs button[hidden] { display: none; }
+.doc-list { display: flex; flex-direction: column; gap: 8px; max-width: 980px; }
+.doc-row { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; padding: 9px 14px 9px 10px; background: var(--card); color: var(--ink);
+  border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); font-weight: 400; content-visibility: auto; contain-intrinsic-size: auto 76px; }
+.doc-row:hover, .doc-row:focus-visible { box-shadow: var(--shadow-lift); border-color: var(--accent); color: var(--ink); }
+.doc-paper { flex: none; width: 44px; height: 56px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px; background: var(--print); color: #2a1c12;
+  border: 1px solid var(--line-strong); border-radius: 2px 12px 2px 2px; font-family: var(--type); font-size: 11px; font-weight: 700; }
+.doc-about { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.doc-name { font-family: var(--serif); font-size: 16px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.doc-folder::before { content: " · "; }
+.doc-folder { overflow-wrap: anywhere; }
+#dside select { width: 100%; }
+#dside .facet span:first-child { overflow-wrap: anywhere; }
+.doc-narrow { display: none; }
+.docnote { margin: -4px 0 8px; }
+.doc-frame { width: 100%; height: 100vh; border: none; background: #fff; }
+.doc-cant { text-align: center; padding: 20px; color: #f3e9dc; }
+.doc-cant .doc-paper { display: inline-flex; width: 88px; height: 112px; font-size: 16px; padding-bottom: 14px; }
+.doc-cant .doc-name { display: block; font-size: 20px; }
+.doc-cant .doc-open { justify-content: center; }
+/* four tabs need more room than three: tighter ones first, then the search box on a row of its own a little sooner (style.css does it at 820px) */
+@media (max-width: 1100px) { nav.tabs { gap: 2px; } nav.tabs button { padding: 5px 8px; } }
+@media (max-width: 940px) {
+  header.top { flex-wrap: wrap; row-gap: 6px; }
+  header.top .search { order: 9; flex: 1 0 100%; max-width: none; }
+  header.top.home .search { display: none; }
+}
+@media (max-width: 800px) {
+  .doc-narrow { display: flex; gap: 8px; margin-bottom: 10px; }
+  .doc-narrow select { flex: 1; min-width: 0; }
+  .doc-folder { display: block; } .doc-folder::before { content: none; }
+}
+@media (max-width: 520px) {
+  nav.tabs { order: 8; flex: 1 0 100%; }
+  nav.tabs button { flex: 1; justify-content: center; padding: 5px 4px; }
+}
+/* the tick box when importing from another drive (phones.js) */
+.ph-docs-row { display: flex; align-items: center; gap: 8px; margin: 12px 0; }

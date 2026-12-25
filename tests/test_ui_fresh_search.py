@@ -96,6 +96,7 @@ def test_videos_tab_follows_the_same_rule(page):  # noqa: F811
     search(page, "zebra")
     assert "year=" not in page.url and "q=zebra" in page.url
     page.click(".taken-off .link")
+    page.wait_for_selector("#vchips [aria-label='Remove filter']")  # drawn once the videos have come: a slow computer is still at it
     settle(page)
     assert "year=1996" in page.url and "q=zebra" in page.url and filters_on(page) == 1
     assert not page.errors

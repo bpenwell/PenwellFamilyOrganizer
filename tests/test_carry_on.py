@@ -1,6 +1,7 @@
 """A scan that was cut short (the app was closed) goes on the next time the drive opens, and the page says how far it is."""
 import json
 import os
+import threading
 import time
 
 import pytest
@@ -83,7 +84,7 @@ def test_a_scan_cut_short_goes_on_when_the_drive_opens(opened, monkeypatch, olde
     _until(lambda: srv_mod.STATE.scan.state == "done")
     lib = srv_mod.STATE.lib
     assert lib.conn().execute("SELECT COUNT(*) FROM photos").fetchone()[0] == everything
-    assert scanner.unfinished(lib) is None and call(url, "/api/facets")["reading"] is None
+    assert scanner.unfinished(lib) is None and call(url, "/api/facets")["unread"] is False
     assert "carrying_on" not in _reopen(url)
 
 
@@ -92,7 +93,7 @@ def test_a_scan_somebody_stopped_waits_until_asked(opened, monkeypatch):
     everything = _start_over(lib)
     _cut_short(lib, monkeypatch, by_hand=True)
     assert "carrying_on" not in _reopen(url)
-    assert call(url, "/api/facets")["reading"] == {"state": "stopped"}
+    assert call(url, "/api/facets")["unread"] is True
     assert call(url, "/api/scan/carry-on", {})["started"]
     _until(lambda: srv_mod.STATE.scan.state == "done")
     assert srv_mod.STATE.lib.conn().execute("SELECT COUNT(*) FROM photos").fetchone()[0] == everything
@@ -107,20 +108,57 @@ def test_a_scan_of_one_folder_doesnt_forget_the_rest(lib, monkeypatch):  # noqa:
     assert job.state == "done" and scanner.unfinished(lib)["folders"] == [""]
 
 
-def test_the_side_list_says_that_photos_are_still_being_read(page, monkeypatch):  # noqa: F811
-    assert page.locator("#reading-note").count() == 0
-    with monkeypatch.context() as m:
-        m.setattr(srv_mod, "_still_reading", lambda lib: {"state": "reading", "done": 1200, "found": 140000, "paused": False})
-        page.reload()
-        page.wait_for_selector("#reading-note")
-        assert page.inner_text("#reading-note") == "Still reading your photos: 1,200 of 140,000. The years below aren't complete yet."
-        if os.environ.get("SHOT"):
-            page.screenshot(path=os.environ["SHOT"])
+def test_folders_left_out_since_dont_come_back(lib):  # noqa: F811
+    lib.meta_set("scan_unfinished", json.dumps({"folders": ["", "Pictures/Maine", "Work"], "stopped": False}))
+    scanner.pick_folders(lib, ["Pictures"], [])
+    assert scanner.unfinished(lib)["folders"] == ["Pictures", "Pictures/Maine"]
+    lib.meta_set("scan_unfinished", json.dumps({"folders": ["Work"], "stopped": False}))
+    assert scanner.unfinished(lib) is None
+
+
+def test_the_page_says_how_far_it_is_and_reads_the_rest_when_asked(page, monkeypatch):  # noqa: F811
     lib = srv_mod.STATE.lib  # noqa: F811
-    lib.meta_set("scan_unfinished", json.dumps({"folders": [""], "documents": True, "stopped": True}))
+    assert page.locator("#unread-note").count() == 0
+    lib.meta_set("scan_unfinished", json.dumps({"folders": [""], "stopped": True}))
     page.reload()
-    page.click("#reading-note >> text=Read the rest")
-    _until(lambda: srv_mod.STATE.scan and srv_mod.STATE.scan.state == "done")
+    go, walk = threading.Event(), scanner.ScanJob._walk
+
+    def slow(self, *a):
+        assert go.wait(60)
+        yield from walk(self, *a)
+    monkeypatch.setattr(scanner.ScanJob, "_walk", slow)
+    try:
+        page.click("#unread-note >> text=Read the rest")
+        page.wait_for_selector("#arriving:not([hidden])")
+        settle(page)
+        assert page.locator("#unread-note").count() == 0
+    finally:
+        go.set()
+    _until(lambda: srv_mod.STATE.scan.state == "done")
     page.reload()
     settle(page)
-    assert page.locator("#reading-note").count() == 0 and not page.errors
+    assert page.locator("#unread-note").count() == 0 and not page.errors
+
+
+def test_opening_a_drive_that_was_cut_short_shows_the_bar(page, monkeypatch):  # noqa: F811
+    lib = srv_mod.STATE.lib  # noqa: F811
+    lib.meta_set("scan_unfinished", json.dumps({"folders": [""], "stopped": False}))
+    srv_mod.close_library()
+    go, walk = threading.Event(), scanner.ScanJob._walk
+
+    def slow(self, *a):
+        assert go.wait(60)
+        yield from walk(self, *a)
+    page.goto(page.url.split("#")[0])
+    page.wait_for_selector(".drive.lib")
+    monkeypatch.setattr(scanner.ScanJob, "_walk", slow)
+    try:
+        page.click(".drive.lib button.primary")
+        page.wait_for_selector("#arriving:not([hidden])")
+        assert "reading the rest now" in page.inner_text("body")
+        if os.environ.get("SHOT"):
+            page.screenshot(path=os.environ["SHOT"])
+    finally:
+        go.set()
+    _until(lambda: srv_mod.STATE.scan.state == "done")
+    assert not page.errors

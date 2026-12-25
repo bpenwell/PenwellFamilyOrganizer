@@ -146,7 +146,7 @@ def parts() -> list[dict]:
     from cryptography.hazmat.backends.openssl import backend
 
     sys.path.insert(0, ROOT)
-    from familyphotos import faces, sharpen, transcribe
+    from familyphotos import faces, pets, sharpen, transcribe
 
     heif = pi_heif.libheif_info()
     de265 = re.search(r"version (\S+)", heif["decoders"]["libde265"]).group(1)
@@ -193,6 +193,16 @@ def parts() -> list[dict]:
              source="https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet", texts=["yunet.txt"]),
         dict(name="SFace face recognition model", version=faces.MODELS["recognizer"][0], licence="Apache License 2.0",
              source="https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface", texts=["Apache-2.0.txt"]),
+        dict(name="NanoDet object detection model", version=pets.MODELS["gate"][0], licence="Apache License 2.0",
+             source="https://github.com/opencv/opencv_zoo/tree/main/models/object_detection_nanodet", texts=["Apache-2.0.txt"], later=True,
+             note="A quick look for dogs and cats."),
+        dict(name="YOLOX object detection model", version=pets.MODELS["finder"][0], licence="Apache License 2.0",
+             source="https://github.com/opencv/opencv_zoo/tree/main/models/object_detection_yolox", texts=["Apache-2.0.txt"], later=True,
+             note="Finds where the dogs and cats are. Copyright (c) Megvii Inc."),
+        dict(name="pet-recognition-small", version=pets.MODELS["teller"][2].split("/resolve/")[1][:12], licence="Apache License 2.0",
+             source="https://huggingface.co/open-noodle/pet-recognition-small", texts=["Apache-2.0.txt"], later=True,
+             note="Tells pets apart. Built on DINOv2 (facebook/dinov2-small, Apache License 2.0) and trained on Dogs-World (CC0) and "
+                  "Cat Individual Images (CC BY)."),
         dict(name="whisper.cpp", version="the newest release on the day it's downloaded", licence="MIT",
              source="https://github.com/ggml-org/whisper.cpp", texts=["whisper.cpp.txt"], later=True,
              note="Speech to text."),

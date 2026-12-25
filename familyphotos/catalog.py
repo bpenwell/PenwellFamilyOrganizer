@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS tags (
 CREATE TABLE IF NOT EXISTS photo_tags (
     photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
     tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
-    source TEXT NOT NULL,               -- file | claude | user | face
+    source TEXT NOT NULL,               -- file | claude | user | face | pet
     confidence REAL NOT NULL DEFAULT 1.0,
     status TEXT NOT NULL DEFAULT 'ok',  -- ok | review | rejected
     note TEXT,
@@ -141,6 +141,7 @@ CREATE INDEX IF NOT EXISTS ix_pt_tag_status ON photo_tags(tag_id, status, photo_
 CREATE INDEX IF NOT EXISTS ix_pt_photo_status ON photo_tags(photo_id, status, tag_id);
 CREATE INDEX IF NOT EXISTS ix_pt_review ON photo_tags(tag_id) WHERE status='review';
 CREATE INDEX IF NOT EXISTS ix_photos_thumb ON photos(thumb);
+CREATE INDEX IF NOT EXISTS ix_photos_documents ON photos(folder, filename, status, ext, size, taken_at) WHERE kind='document';
 CREATE INDEX IF NOT EXISTS ix_people_nocase ON people(name COLLATE NOCASE);
 DROP INDEX IF EXISTS ix_photos_hash;
 DROP INDEX IF EXISTS ix_photos_event;
@@ -337,6 +338,10 @@ class Library:
                     from .faces import ensure_schema  # catalogs made before "don't know yet" and "in the background"
 
                     ensure_schema(c)
+                if not {"pets", "pet_scans"} <= have:
+                    from .pets import ensure_schema as _pets_schema
+
+                    _pets_schema(c)
                 from .people import ensure_schema as _people_schema  # details and relationships (v2.3)
 
                 _people_schema(c)
