@@ -259,24 +259,29 @@
       const na = arc.reduce((a, s) => a + s.ids.length, 0), nd = del.reduce((a, s) => a + s.ids.length, 0);
       if (!na && !nd) { close(); if (opts.onDone) opts.onDone(); return; }
       bg.style.display = 'none';
+      const go = h('button', { class: nd ? 'danger' : 'primary', onclick: async (e) => {
+        const btn = e.currentTarget;
+        const ok = last && last.lastOk();
+        // both go on in the background, the archiving first
+        if (na && !await archiveJob('archive', arc, na, null, btn)) return;
+        if (nd && !await archiveJob('delete', del, nd, null, btn, ok) && !na) return;
+        closeIt();
+        close();
+        if (opts.onDone) opts.onDone();
+      } }, [na ? `Archive ${na.toLocaleString()}` : '', nd ? `delete ${nd.toLocaleString()} for good` : ''].filter(Boolean).join(' and ').replace(/^d/, 'D'));
+      const last = nd ? lastCopyCheck(del, go) : null;
+      let closeIt;
       modal('Go ahead with your choices?', h('div', {},
         na ? h('p', {}, h('b', {}, `Archive ${plural(na, 'photo')}.`), ' They stay on this drive, and Manage › Clean up › Archive can put them back.') : null,
         nd ? h('p', {}, h('b', {}, `Delete ${plural(nd, 'photo')} for good.`), ' They are removed from the drive. That can\'t be undone, and they won\'t be in the Recycle Bin.') : null,
+        last,
         h('p', { class: 'small muted' }, 'All other photos stay as they are. When a photo goes, its tags, stories and best date go to the one you keep.'),
         h('p', { class: 'small muted' }, 'Go back to change anything first.')),
-      (closeModal) => [
+      (closeModal) => { closeIt = closeModal; return [
         h('button', { onclick: () => { closeModal(); bg.style.display = ''; bg.focus(); } }, 'Go back'),
         h('button', { onclick: () => { closeModal(); close(); if (opts.onDone) opts.onDone(); } }, 'Forget my choices'),
-        h('button', { class: nd ? 'danger' : 'primary', onclick: async (e) => {
-          const btn = e.currentTarget;
-          // both go on in the background, the archiving first
-          if (na && !await archiveJob('archive', arc, na, null, btn)) return;
-          if (nd && !await archiveJob('delete', del, nd, null, btn) && !na) return;
-          closeModal();
-          close();
-          if (opts.onDone) opts.onDone();
-        } }, [na ? `Archive ${na.toLocaleString()}` : '', nd ? `delete ${nd.toLocaleString()} for good` : ''].filter(Boolean).join(' and ').replace(/^d/, 'D')),
-      ], 'sticky', () => { if (bg.isConnected && bg.style.display === 'none') { bg.style.display = ''; bg.focus(); } }); // Escape is Go back
+        go,
+      ]; }, 'sticky', () => { if (bg.isConnected && bg.style.display === 'none') { bg.style.display = ''; bg.focus(); } }); // Escape is Go back
     }
 
     document.addEventListener('keydown', onKey, true);

@@ -80,7 +80,7 @@ def test_sorting_asks_once_and_undo_never(lib):  # noqa: F811
 
 def test_deleting_asks_every_time(lib):  # noqa: F811
     a, b = some(lib, 2)
-    body = lambda i: {"action": "delete", "confirm": True, "sets": [{"ids": [i], "keep_id": None}]}  # noqa: E731
+    body = lambda i: {"action": "delete", "confirm": True, "last_ok": True, "sets": [{"ids": [i], "keep_id": None}]}  # noqa: E731
     before = files_only(fingerprint(lib.drive_root))
     st, r = post(lib, "/api/delete", body(a))
     assert st == 409 and r["second_copy"]["action"] == "delete" and not r["second_copy"]["remembered"]
@@ -165,7 +165,7 @@ def test_after_a_copy_there_is_no_question_but_for_new_photos(lib):  # noqa: F81
     c.commit()
     new = c.execute("SELECT id FROM photos WHERE path='n.jpg'").fetchone()[0]
     assert copycheck.look(lib.state.lib, all_ | {new})["uncovered"] == 2
-    st, r = post(lib, "/api/delete", {"action": "delete", "confirm": True, "sets": [{"ids": [pid, new]}]})
+    st, r = post(lib, "/api/delete", {"action": "delete", "confirm": True, "last_ok": True, "sets": [{"ids": [pid, new]}]})
     assert st == 409 and (r["second_copy"]["files"], r["second_copy"]["uncovered"]) == (2, 1)
 
 

@@ -479,3 +479,21 @@ def test_steps_keep_their_place_and_number_and_get_one_tick(page):
     assert "step 2 of 5" in page.inner_text(".next-kicker").lower()
     assert page.inner_text(".manage-count") == "1 done · 1 to do · 3 nothing yet"
     assert not page.errors
+
+
+def test_the_last_copy_takes_a_tick(page, env):  # noqa: F811
+    path = page.evaluate("""async () => {
+      for (const x of (await api('/api/photos?limit=500')).items) {
+        const sets = [{ ids: [x.id], keep_id: null }];
+        if ((await api('/api/delete/look', { sets })).last) { deleteFlow(sets); return x.path; }
+      }
+    }""")
+    page.click(".modal button.danger:has-text('Delete for good')")
+    page.wait_for_selector(".last-copy:has-text('No copy of this photo will be left on this drive.')")
+    go = page.locator(".modal button.danger:text-is('Delete file')")
+    assert go.is_disabled()
+    page.check(".last-copy input")
+    go.click()
+    page.wait_for_selector("#toast:has-text('Deleted 1 file')")
+    assert not os.path.exists(os.path.join(env, *path.split("/")))
+    assert not page.errors

@@ -14,6 +14,7 @@ meaning in its folder names. These are the promises, where they are kept, and th
 | Every sort can be undone | One line per move in `plans/undo-reorganize-<run>.jsonl`, on the drive itself before the move. It is enough on its own: without the plan, and with a new catalog | `test_undo_works_without_the_plan_and_with_a_line_cut_short`, `test_undo_works_with_a_library_made_anew` |
 | The power may go at any moment | Journal first, then the move, then the catalog; each side can be worked out from the others | the `*_cut_off_at_any_step_*` tests stop a sort, an undo, archiving and date writes before and after every single step |
 | Backups are real | `copy_checked` reads the backup back before the original changes; a date is written into a copy that has to hold the same picture | `test_a_bad_backup_stops_the_change` |
+| The last copy takes a second yes | `dupes.last_copies` counts pictures that would have no copy left; the page has a tick for them and `POST /api/delete` refuses without `last_ok` | `tests/test_last_copy.py` |
 | A copy is deleted only when it is one | `dupes.delete_problem` compares every byte of files said to be the same, and keeps a Live Photo's only clip | `test_a_copy_damaged_in_the_middle_never_costs_the_good_one`, `test_a_live_photos_only_clip_is_not_deleted_with_a_copy` |
 | Clearing a whole tab of Duplicates keeps one photo of every set | `POST /api/duplicates/all` wants a second yes (DELETE typed for deleting for good). `dupes.still_so` checks each set against the list as it is then, and the kept photo has to be there, outside the Archive, before its copies go | `tests/test_dupes_all.py`, `tests/test_ui_dupes_all.py` |
 | Only photos in the library's folders are changed | `labels.outside` is asked before every move, delete, archive, date write, crop and hide. Unticked photos leave first thing in a scan (`labels.clear_out`), so stopping it doesn't matter | `tests/test_outside.py` |
@@ -30,7 +31,8 @@ has looked at it.
 ## What is never moved
 
 1. **Sets a program reads as one thing**, whatever the options say: Apple photo libraries, phone backups, DVD folders, saved web pages, apps
-   (`safety.in_set`). Nothing in them is deleted or archived either.
+   (`safety.in_set`). Phone backups, discs and programs also keep every file when copies are deleted or archived (`safety.breaks`). An Apple photo
+   library or a saved page only misses the one picture, so an extra copy may go from there.
 2. **Folders that are never touched**: the ones ticked in Sort into folders, and by themselves top folders with 100 documents or more
    (`reorganize.never_move`). Automatic sorting keeps to them, and copies in them are never ticked for removal.
 3. **Photos beside documents, web pages, CAD files or programs** (`safety.WorkFolders`), unless "Leave work and project folders alone" is off.

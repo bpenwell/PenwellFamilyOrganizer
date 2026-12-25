@@ -95,10 +95,11 @@ def test_a_set_of_another_tab_or_without_its_kept_photo_is_left_alone(tabs, env)
     swapped = {"ids": exact[0]["ids"], "keep_id": exact[1]["keep_id"]}
     nobody = {"ids": exact[1]["ids"] + [exact[1]["keep_id"]], "keep_id": None}
     before = files(env)
-    assert call(tabs, "/api/duplicates/all", {"tier": "exact", "action": "delete", "typed": "DELETE", "confirm": True, "sets": [*other, swapped, nobody]})[0] == 200
+    assert call(tabs, "/api/duplicates/all", {"tier": "exact", "action": "delete", "typed": "DELETE", "confirm": True, "sets": [nobody]})[0] == 400
+    assert call(tabs, "/api/duplicates/all", {"tier": "exact", "action": "delete", "typed": "DELETE", "confirm": True, "sets": [*other, swapped]})[0] == 200
     done = _wait_delete(tabs)
     assert done["deleted"] == 0 and files(env) == before
-    assert done["batches"][-1]["reasons"] == [[done["failed"], dupes.CHANGED]] and done["failed"] >= 4
+    assert done["batches"][-1]["reasons"] == [[done["failed"], dupes.CHANGED]] and done["failed"] == sum(len(s["ids"]) for s in [*other, swapped])
 
 
 def test_what_stays_is_never_gone_first():
@@ -187,6 +188,18 @@ def test_asking_in_the_middle_of_a_delete_compares_nothing_again(tabs, monkeypat
     finally:
         go.set()
     _wait_delete(tabs)
+
+
+def test_a_copy_on_its_way_out_is_no_copy_to_count_on(tabs, held):
+    from familyphotos import server
+
+    s = next(s for s in all_of(tabs, "exact") if len(s["ids"]) == 1)
+    rest = {"sets": [{"ids": [s["keep_id"]], "keep_id": None}]}
+    assert json.loads(call(tabs, "/api/delete/look", rest)[1])["last"] == 0
+    assert call(tabs, "/api/delete", {"sets": [s], "confirm": True})[0] == 200  # waits
+    assert json.loads(call(tabs, "/api/delete/look", rest)[1])["last"] == 1
+    st, raw, _ = call(tabs, "/api/delete", {**rest, "confirm": True})
+    assert st == 400 and json.loads(raw)["error"] == server.LAST_COPY
 
 
 def test_stop_leaves_what_was_waiting(tabs, env, held):  # noqa: F811

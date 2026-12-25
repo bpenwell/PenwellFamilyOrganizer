@@ -96,7 +96,7 @@ function allSure(action, tier, p, after) {
   let go;
   const start = async (close) => {
     if (!typed() || go.disabled) return;
-    const started = await archiveJob(action, p.sets, p.n, after, go, { tier });
+    const started = await archiveJob(action, p.sets, p.n, after, go, false, { tier });
     go.disabled = !typed();
     if (started) close();
   };
