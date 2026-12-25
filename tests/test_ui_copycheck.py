@@ -63,6 +63,7 @@ def test_a_copy_nobody_checked_takes_a_tick(page, monkeypatch, tmp_path):  # noq
     page.click(".copy-go-on")
     page.wait_for_function(f"() => {STATE}.then(r => r.job && r.job.state === 'done')")
     page.evaluate("ids => { window.gone = deleteForGood([{ids, keep_id: null}], ids.length, () => {}); }", [1])
+    page.check(".last-copy input")  # its own question comes first: no other copy on this drive
     page.click(".modal .actions button.danger")
     page.wait_for_selector(".copy-word")
     assert page.is_disabled(".copy-go-on")
