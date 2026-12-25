@@ -407,7 +407,7 @@ const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = se
 const S = {
   lib: null, drive: null, view: 'photos', q: '', mode: 'search', tool: null,
   f: { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null, since: null, priority: null },
-  order: 'desc', seed: 1, items: [], total: 0, tagNames: {}, selected: new Set(), lastClicked: null, tagsCache: null, facetsOpen: {},
+  order: 'desc', seed: 1, items: [], shifted: 0, total: 0, tagNames: {}, selected: new Set(), lastClicked: null, tagsCache: null, facetsOpen: {},
 };
 const app = () => $('#app');
 
@@ -434,7 +434,10 @@ async function boot() {
   const st = await api('/api/status');
   S.support = st.support_email;
   if (st.match_later) matchFacesSoon();  // the app was closed before that was done
-  if (st.scan && ['starting', 'finding', 'reading', 'grouping'].includes(st.scan.state)) return showScan(st.drive, st.library && st.library.name);
+  if (st.scan && ['starting', 'finding', 'reading', 'grouping'].includes(st.scan.state)) {
+    if (!(st.library && window.lookingAround())) return showScan(st.drive, st.library && st.library.name);
+    window.followScan();  // they were looking around already
+  }
   if (st.library) {
     S.lib = st.library; S.drive = st.drive; S.damaged = st.damaged;
     if (splitRoute(location.hash).view) return applyRoute();
@@ -714,9 +717,25 @@ async function scanDialog(d, rescan = false) {
     } }, 'Start looking')]);
 }
 
+// The scan ended: say what was found
+async function scanEnded(s) {
+  const st = await api('/api/status');
+  if (st.library) { S.lib = st.library; S.drive = st.drive; }
+  // a new, empty drive: the first screen says what to do next, so no "nothing was found" over it
+  if (!(s.state === 'done' && st.library && emptyLibrary())) {
+    // the next step isn't easy to find for someone who has just seen their photos for the first time
+    if (s.state === 'done' && s.new) toastAction(s.message || 'Finished looking for photos.', 'Tidy up: start with the copies ›', () => openTab('manage'));
+    else toast(s.message || 'Finished looking for photos.');
+  }
+  return st;
+}
 function showScan(d, libName) {
   const label = h('div', { class: 'muted' }, 'Starting…');
   const bar = h('i', { style: { width: '0%' } });
+  const around = h('div', { class: 'scan-around', hidden: true },
+    h('button', { class: 'primary big', onclick: (e) => busy(e.currentTarget, 'Opening…', async () => { left = await window.lookAround(); }) }, 'Start looking around'),
+    h('p', { class: 'muted small' }, 'The rest of your photos keep coming in meanwhile.'));
+  let left = false;  // they went to their photos: the note at the top follows the scan from there
   const prints = h('div', { class: 'scan-prints', 'aria-hidden': 'true', hidden: true });
   const stop = h('button', { onclick: () => api('/api/scan/cancel', {}) }, 'Stop');
   const pause = h('button', { onclick: async () => { const s = await api('/api/scan').catch(() => null); if (s) await api(`/api/jobs/scan/${s.paused ? 'resume' : 'pause'}`, {}).catch(() => null); } }, 'Pause');
@@ -725,6 +744,7 @@ function showScan(d, libName) {
     d ? h('div', { class: 'muted' }, `Drive ${d.letter}${d.label ? ' (' + d.label + ')' : ''}`) : null,
     h('p', { class: 'muted' }, 'Leave this window open. You can stop and carry on later.'),
     h('div', { class: 'panel' }, label, h('div', { class: 'bar progress' }, bar), h('div', { class: 'row', style: { marginTop: '10px' } }, pause, stop)),
+    around,
     prints));
   // the photos themselves, as they're found: at most two new prints a second, so each one can be seen
   const laid = new Set();
@@ -740,8 +760,11 @@ function showScan(d, libName) {
     img.src = thumbSrc(p.id, p.thumb);
   });
   const tick = async () => {
+    if (left) return;
     const s = await api('/api/scan').catch(() => null);
+    if (left) return;
     if (!s) return setTimeout(tick, 1500);
+    if (around.hidden) around.hidden = !(await window.enoughToSee(s));
     if (s.state === 'finding') label.textContent = `Finding photos and videos… ${s.found.toLocaleString()} so far`;
     else if (s.state === 'reading') label.textContent = `Reading ${s.done.toLocaleString()} of ${s.found.toLocaleString()} (${s.new.toLocaleString()} new)${s.paused ? ' · paused' : s.eta_seconds != null ? ' · ' + fmtEta(s.eta_seconds) : ''}`;
     else if (s.state === 'grouping') label.textContent = 'Grouping photos into events…';
@@ -750,14 +773,7 @@ function showScan(d, libName) {
     bar.style.width = s.found ? `${Math.round((s.done / s.found) * 100)}%` : '3%';
     lay(s.recent);
     if (['done', 'cancelled', 'error'].includes(s.state)) {
-      const st = await api('/api/status');
-      if (st.library) { S.lib = st.library; S.drive = st.drive; }
-      // a new, empty drive: the first screen says what to do next, so no "nothing was found" over it
-      if (!(s.state === 'done' && st.library && emptyLibrary())) {
-        // the next step isn't easy to find for someone who has just seen their photos for the first time
-        if (s.state === 'done' && s.new) toastAction(s.message || 'Finished looking for photos.', 'Tidy up: start with the copies ›', () => openTab('manage'));
-        else toast(s.message || 'Finished looking for photos.');
-      }
+      const st = await scanEnded(s);
       if (st.library) { resetFilters(); return showLibrary(); }
       return showPicker();
     }
@@ -1219,8 +1235,10 @@ function showLibrary() {
       h('button', { class: 'phones-btn', 'data-phones': '1', title: 'Bring in photos, names and tags from a phone or another drive', 'aria-label': 'Import', onclick: () => window.openImport() }, '📱 Import'),
       themeSwitch(),
       h('button', { class: 'icon', title: 'Help and keyboard shortcuts (?)', 'aria-label': 'Help and keyboard shortcuts', onclick: () => typeof shortcutsHelp === 'function' && shortcutsHelp() }, '?')),
+    h('div', { id: 'arriving', role: 'status', hidden: true }),
     h('div', { id: 'view' }));
   applyTheme();
+  window.drawArriving();
   renderView();
   watchJobs();  // the bottom bar follows running jobs from the start, not only after a tab is pressed
   if (typeof window.askForKey === 'function') window.askForKey();
@@ -1377,7 +1395,7 @@ function viewPhotos(v) {
       h('div', { class: 'docnote small muted', id: 'docnote', hidden: true }),
       h('div', { id: 'grid' }),
       h('div', { id: 'sentinel', style: { height: '1px' } }))));
-  S.items = []; S.total = 0;
+  S.items = []; S.shifted = 0; S.total = 0;
   loadFacets();
   loadPhotos(true);
 }
@@ -1580,7 +1598,7 @@ async function fetchPhotos(reset, attempt) {
   const seq = ++photoSeq;
   loading = seq;
   if (reset) { syncRoute(); shownKey = routeKey(location.hash); }
-  const offset = reset ? 0 : S.items.length;
+  const offset = reset ? 0 : S.items.length + S.shifted;
   // a small first page paints quickly; later pages are bigger
   let r = null, err = null;
   try { r = await api('/api/photos?' + photoQuery({ offset, limit: reset ? 120 : 300 })); } catch (e) { err = e; }
@@ -1594,11 +1612,16 @@ async function fetchPhotos(reset, attempt) {
     else toast(err ? err.message : 'Couldn\'t load more photos.');
     return;
   }
-  if (reset) S.items = [];
+  if (reset) { S.items = []; S.shifted = 0; window.arrivedShown(); }
   const g0 = $('#grid');
   if (g0) g0.classList.remove('stale');
   const from = S.items.length;
-  if (from && GOING.size) { const have = new Set(S.items.map((x) => x.id)); r.items = r.items.filter((x) => !have.has(x.id)); }  // the pages move up while photos go
+  const came = r.items.length;
+  if (from && (GOING.size || window.stillArriving())) {  // pages move up while photos go, and down while new ones come in
+    const have = new Set(S.items.map((x) => x.id));
+    r.items = r.items.filter((x) => !have.has(x.id));
+    if (!GOING.size) S.shifted += came - r.items.length;  // the next page starts past these, or it could be all the same ones again
+  }
   S.items.push(...r.items);
   S.total = r.total;
   if (reset) {
@@ -1610,7 +1633,7 @@ async function fetchPhotos(reset, attempt) {
   renderGrid(from);
   if (observer) observer.disconnect();
   const sent = $('#sentinel');
-  if (sent && S.items.length < S.total) {
+  if (sent && S.items.length < S.total && came) {
     observer = new IntersectionObserver((ents) => { if (ents[0].isIntersecting) loadPhotos(false); }, { rootMargin: '1200px' });
     observer.observe(sent);
   }
@@ -1627,7 +1650,8 @@ function renderGrid(from = 0) {
   }
   box.classList.toggle('selecting', S.selected.size > 0);
   if (!S.items.length) {
-    add(box, h('div', { class: 'empty' }, S.q ? 'No photos match that search. Try fewer words, or a name, a place or a year.' : 'No photos here.'));
+    add(box, h('div', { class: 'empty' }, S.q ? 'No photos match that search. Try fewer words, or a name, a place or a year.' : 'No photos here.',
+      window.stillArriving() ? h('p', {}, 'The app is still reading your drive, so the ones you want may not be here yet.') : null));
     renderActionBar();
     return;
   }
