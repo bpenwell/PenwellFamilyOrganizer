@@ -955,16 +955,17 @@ const SPEED_PRESETS = [
   ['fast', 'Fast', 100, 100, 'The usual setting. Tasks finish as soon as they can.'],
 ];
 const gbText = (b) => `${(b / 1024 ** 3).toFixed(1)} GB`;
-const USAGE_POINTS = 60;  // two minutes of readings, one every 2 seconds (jobs.USAGE_POINTS)
-// the last two minutes, always drawn from 0 to 100% of this computer; a limit is a dashed line
-function usageGraph(canvas, values, limit) {
+const USAGE_SPAN = 120, USAGE_GAP = 10;  // seconds: how far back the graph goes; readings further apart than the gap aren't joined
+// the last two minutes, always drawn from 0 to 100% of this computer; a limit is a dashed line. ago: how old each value is, in seconds
+function usageGraph(canvas, values, ago, limit) {
   const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth || 200, hgt = canvas.clientHeight || 90;
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(hgt * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(hgt * dpr); }
   const g = canvas.getContext('2d');
   if (!g) return;
-  const css = getComputedStyle(canvas), left = 34, right = w - 1, top = 7, bottom = hgt - 7;
+  const css = getComputedStyle(canvas), left = 34, right = w - 1, top = 7, bottom = hgt - 22;
   const muted = css.getPropertyValue('--muted') || '#888', accent = css.getPropertyValue('--accent') || '#2f6f5e';
   const y = (v) => bottom - (Math.max(0, Math.min(100, v)) / 100) * (bottom - top);
+  const x = (s) => right - (s / USAGE_SPAN) * (right - left);
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, w, hgt);
   g.font = `11px ${css.fontFamily}`; g.textAlign = 'right'; g.textBaseline = 'middle'; g.lineWidth = 1;
@@ -972,17 +973,28 @@ function usageGraph(canvas, values, limit) {
     g.fillStyle = muted; g.fillText(`${v}%`, left - 5, y(v));
     g.strokeStyle = css.getPropertyValue('--line') || '#ddd'; g.beginPath(); g.moveTo(left, y(v)); g.lineTo(right, y(v)); g.stroke();
   }
+  for (const [s, label, align] of [[USAGE_SPAN, '2 min ago', 'left'], [USAGE_SPAN / 2, '1 min ago', 'center'], [0, 'now', 'right']]) {
+    g.beginPath(); g.moveTo(x(s), bottom); g.lineTo(x(s), bottom + 4); g.stroke();
+    g.textAlign = align; g.fillText(label, x(s), bottom + 13);
+  }
   if (limit < 100) {
     g.strokeStyle = muted; g.setLineDash([4, 3]);
     g.beginPath(); g.moveTo(left, y(limit)); g.lineTo(right, y(limit)); g.stroke(); g.setLineDash([]);
   }
-  const pts = values.filter((v) => v != null).slice(-USAGE_POINTS);
-  const step = (right - left) / (USAGE_POINTS - 1), x0 = right - (pts.length - 1) * step;
-  if (pts.length > 1) {
+  const runs = [];  // the window was closed for a while: nothing was read then, so the line stops and starts again
+  let last = null;
+  values.forEach((v, i) => {
+    if (v == null || ago[i] > USAGE_SPAN) return;
+    if (last == null || last - ago[i] > USAGE_GAP) runs.push([]);
+    runs[runs.length - 1].push([x(ago[i]), y(v)]);
+    last = ago[i];
+  });
+  for (const pts of runs) {
+    if (pts.length < 2) continue;
     g.beginPath();
-    pts.forEach((v, i) => (i ? g.lineTo(x0 + i * step, y(v)) : g.moveTo(x0, y(v))));
+    pts.forEach(([px, py], i) => (i ? g.lineTo(px, py) : g.moveTo(px, py)));
     g.strokeStyle = accent; g.lineWidth = 1.5; g.stroke();
-    g.lineTo(right, bottom); g.lineTo(x0, bottom); g.closePath();
+    g.lineTo(pts[pts.length - 1][0], bottom); g.lineTo(pts[0][0], bottom); g.closePath();
     g.globalAlpha = 0.15; g.fillStyle = accent; g.fill(); g.globalAlpha = 1;
   }
 }
@@ -991,11 +1003,11 @@ function usageMeter(name) {
   const canvas = h('canvas', { class: 'usage-graph', 'aria-hidden': 'true' });
   const el = h('div', { class: 'meter', role: 'group', 'aria-label': name },
     h('div', { class: 'meter-head' }, h('span', {}, name), now), canvas);
-  // hist: recent readings (% of this computer that Hand-Down Drive uses); limit: % allowed (100: none)
-  el.update = (hist, limit, text) => {
+  // hist: recent readings (% of this computer that Hand-Down Drive uses), ago: how old each is; limit: % allowed (100: none)
+  el.update = (hist, ago, limit, text) => {
     now.textContent = text;
     el.setAttribute('aria-label', `${name}: ${text}${limit < 100 ? `, limit ${limit}%` : ''}`);
-    usageGraph(canvas, hist, limit);
+    usageGraph(canvas, hist, ago, limit);
   };
   return el;
 }
@@ -1088,9 +1100,9 @@ function drawJobs(box, st) {
       if (r) { toast(r.other_copies.length ? 'Some copies could not be closed. Restart the computer to be sure.' : 'Closed the other copy.'); refresh(); }
     } }, copies.length === 1 ? 'Close the other copy' : 'Close the other copies')) : null);
   // live usage against the limits
-  const hist = st.history || { cpu: [], memory: [] };
-  ui.cpu.update(hist.cpu.concat(st.cpu_pct), st.limit, st.cpu_pct == null ? '…' : `${Math.round(st.cpu_pct)}%`);
-  if (mem.total) ui.mem.update(hist.memory.concat(mem.app_pct), mem.limit, `${gbText(mem.app_bytes)} of ${gbText(mem.total)}`);
+  const hist = st.history || { ago: [], cpu: [], memory: [] }, ago = hist.ago.concat(0);
+  ui.cpu.update(hist.cpu.concat(st.cpu_pct), ago, st.limit, st.cpu_pct == null ? '…' : `${Math.round(st.cpu_pct)}%`);
+  if (mem.total) ui.mem.update(hist.memory.concat(mem.app_pct), ago, mem.limit, `${gbText(mem.app_bytes)} of ${gbText(mem.total)}`);
   ui.mem.hidden = !mem.total || !mem.app_bytes;  // not known: no meter, rather than "0.0 GB"
   // presets and sliders
   const preset = SPEED_PRESETS.find(([, , c, m]) => c === st.limit && m === mem.limit);
