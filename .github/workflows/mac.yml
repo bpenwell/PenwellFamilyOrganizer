@@ -16,6 +16,9 @@ on:
         description: "Put the downloads with that version's release"
         type: boolean
         default: true
+      try:
+        description: "Which try this is (it tries again by itself when GitHub had no Mac free)"
+        default: "1"
 
 permissions:
   contents: read
@@ -25,15 +28,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Half of the tests on each kind of Mac, so all of them run on a Mac and only two are needed
+  # All tests on Intel Macs, which are free at once. The scarce Apple ones only build, open and update the app (mac_app)
   mac_tests:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { mac: macos-latest, part: "1/2" }
-          - { mac: macos-15-intel, part: "2/2" }
-    runs-on: ${{ matrix.mac }}
+        part: ["1/2", "2/2"]
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -149,3 +150,21 @@ jobs:
           done
           echo "$tag never came out, so nothing was added"
           exit 1
+
+  # A job that got no Mac in a quarter of an hour is given up by GitHub ("cancelled", nothing ran). Then all of it is tried again,
+  # a few times; a test that fails is never tried again
+  mac_again:
+    needs: [mac_tests, mac_app]
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.publish && contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write   # starts this workflow again
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.ref }}
+          TRY: ${{ inputs.try }}
+        run: |
+          if [ "$TRY" -ge 6 ]; then echo "No Mac was free in 6 tries. Start this workflow by hand with $REF later"; exit 1; fi
+          gh workflow run mac.yml --repo "$GITHUB_REPOSITORY" --ref main -f "ref=$REF" -f publish=true -f "try=$((TRY + 1))"
