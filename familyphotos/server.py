@@ -3395,10 +3395,11 @@ def library_summary(lib: Library) -> dict:
     gen = _catalog_generation(lib)
     last = _summary_last.get(lib.db_path)
     user = USER_CHANGES[0]  # the family's own change shows at once
-    if last and (last[0] == gen or (last[3] == user and time.monotonic() - last[1] < 3 and _busy_writing())):
+    scan = STATE.scan.state if STATE.scan else None  # counts from before a scan ended would call a library that just got its photos empty
+    if last and (last[0] == gen or (last[3:] == (user, scan) and time.monotonic() - last[1] < 3 and _busy_writing())):
         return last[2]
     value = lib.describe()
-    _summary_last[lib.db_path] = (gen, time.monotonic(), value, user)
+    _summary_last[lib.db_path] = (gen, time.monotonic(), value, user, scan)
     return value
 
 

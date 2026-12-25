@@ -125,3 +125,24 @@ def test_new_photos_on_top_never_repeat_or_stop_the_pages(page):  # noqa: F811
     }""")
     assert len(ids) == len(set(ids)) and {10000 + i for i in range(900)} <= set(ids)
     assert not page.errors
+
+
+def test_counts_from_during_the_scan_are_not_kept_when_it_ends(monkeypatch):
+    """The scan page asks how much is in already. When the scan ended, the answer from a moment before said there was
+    nothing yet, and somebody with a few photos was told their library is empty."""
+    from types import SimpleNamespace
+
+    from familyphotos import server
+
+    said = [{"photos": 0}, {"photos": 13}]
+    lib = SimpleNamespace(db_path="kept-counts", describe=lambda: said.pop(0))
+    gen = iter(range(9))
+    monkeypatch.setattr(server, "_catalog_generation", lambda lib: next(gen))
+    monkeypatch.setattr(server, "_busy_writing", lambda: True)
+    monkeypatch.setattr(server.STATE, "scan", SimpleNamespace(state="reading"))
+    try:
+        assert server.library_summary(lib)["photos"] == server.library_summary(lib)["photos"] == 0
+        server.STATE.scan.state = "done"
+        assert server.library_summary(lib)["photos"] == 13
+    finally:
+        server._summary_last.pop("kept-counts", None)
