@@ -1,5 +1,4 @@
 """Surprise me (lucky.py, lucky.js): random picks, the words under them, the choices, A day from the past."""
-import re
 import datetime
 import json
 import os
@@ -125,9 +124,9 @@ def test_lucky_page(page):  # noqa: F811
     page.wait_for_function("document.querySelectorAll('.lucky .lk-img.on').length >= 1 && !document.querySelector('.lk-back').disabled")
     page.keyboard.press("ArrowLeft")
     page.wait_for_timeout(100)
-    # the page writes some of these addresses in full, so only the photo's own part is compared
-    on = page.get_attribute(".lucky .lk-img.on:last-of-type", "src")
-    assert re.search(r"/(?:thumb|media)/(\d+)", on)[1] == re.search(r"/(?:thumb|media)/(\d+)", first)[1]
+    # the same photo: its preview, or the sharp one (whose address is written out in full once it has loaded)
+    assert page.get_attribute(".lucky .lk-img.on:last-of-type", "src").split("?")[0].split("/")[-1] \
+        == first.split("?")[0].split("/")[-1]
     # f makes it a favorite (not the filter sidebar underneath)
     page.keyboard.press("f")
     page.wait_for_selector(".lucky .lk-fav.on")
