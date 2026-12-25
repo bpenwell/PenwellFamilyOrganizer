@@ -187,6 +187,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     An import from another drive brings them only when "Include documents" is ticked (`phones.new_documents`, body `documents: true`), into `phones.DOC_DEST`, never beside photos: a folder with documents keeps its photos from being sorted
   * `web/manage.js` the Manage hub: the checklist `STEPS` (duplicates and blurry first, asked for by the family; folded at the start, fixed order and numbers, every box counted). `server.manage_summary` answers at once: comparing photos
     runs on its own thread (`_Compare`, a job with time left), what isn't final is in `still`, what broke in `failed`; never call a step done while it is in either
+  * `web/arriving.js` "Start looking around" on the scan page once 200 photos are in, and the note under the top bar that says more are coming; new photos show only when asked for.
+    The scan reads the folders with the latest dates in their names first (`scanner.newest_first`)
   * `web/boxes.js` the five boxes under the checklist (Import, Clean up, People and tags, Share and back up, Settings and help) and the page each opens;
     every new entry in `TOOLS` needs a place in `BOXES` (a test checks)
   * `assets/` app icon (`kinshelf.ico`, made from `web/logo.svg` and, at 32 px and below, `web/favicon.svg` by `tools/make_icons.py`);

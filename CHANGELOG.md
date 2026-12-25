@@ -2,6 +2,14 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.44.0 — 2026-12-25
+
+Importing from another drive can bring your documents too. Tick "Include documents" before you press Import, and PDF, Word and similar files come along into a folder of their own and show in the Documents tab. It starts unticked, so documents stay on the other drive unless you ask for them.
+
+- Every document is read back and checked before it counts as saved, and ones you already have aren't copied again.
+- Readme files and other papers that came with a program are left out.
+- When a phone sends something that isn't a photo or video, the app now says it stays on the phone.
+
 ## 2.43.0 — 2026-12-25
 
 The app can now look for the dogs and cats in your photos, so you can name your pets. Open People, then Pets, and press "Look for pets". Pictures that look alike are put together. Name a group, and the app looks for that pet in your other photos, so you can search for it by name.
