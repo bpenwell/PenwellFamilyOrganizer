@@ -2,6 +2,22 @@
 
 Each version starts with a short summary, most important change first.
 
+## 2.47.0 — 2026-12-25
+
+Looking through a big drive for the first time should go faster on drives with a spinning disk, which most big backup drives have. The app now reads photos one after the other on those, instead of many at once, which kept the disk jumping back and forth. It measures while it works and reads more at once where that is faster.
+
+- Fast drives without moving parts are still read many photos at a time.
+- There is no speed limit unless you set one.
+
+Folders open at once when you look for new photos: the app reads what's inside them ahead of time while the list is open. A folder's number now counts every photo and video in it, also those in the folders inside. Folders that are already in your library stay ticked there, so looking for new photos never takes any out. Documents, such as PDF and Word files, are only added when you ask for them.
+
+- The numbers fill in by themselves, starting with the folders you're looking at. A very big drive doesn't slow the list down.
+- Ticking a folder brings in every folder inside it. You can still open it and untick the ones you don't want.
+- To take a folder out of your library, go to Family, work and private under Manage.
+- Documents that are already in your library stay in it. The app remembers if you ticked "Include documents".
+- Photos the app has read before aren't read again when you add folders, or when you leave a folder out and bring it back.
+- Picking folders on another drive to import from works the same fast way.
+
 ## 2.46.0 — 2026-12-25
 
 You can now pick any folder, however deep, that sorting never touches. Under Manage, Sort into folders, open "Folders that are never touched" and tick it: nothing is taken out of it or sorted into it. Original folders can also put a list on your drive that opens in any web browser. It shows your folders as they were before sorting, on a computer without the app too.
