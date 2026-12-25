@@ -253,7 +253,7 @@
       return out;
     }
 
-    // Done: say what will happen, then run the archive job and after it the delete job
+    // Done: say what will happen, then archive and delete in the background
     function finish() {
       const arc = plan('archive'), del = plan('delete');
       const na = arc.reduce((a, s) => a + s.ids.length, 0), nd = del.reduce((a, s) => a + s.ids.length, 0);
@@ -269,11 +269,12 @@
         h('button', { onclick: () => { closeModal(); close(); if (opts.onDone) opts.onDone(); } }, 'Forget my choices'),
         h('button', { class: nd ? 'danger' : 'primary', onclick: async (e) => {
           const btn = e.currentTarget;
-          const runDelete = () => (nd ? archiveJob('delete', del, nd, () => opts.onDone && opts.onDone()) : (opts.onDone && opts.onDone()));
-          let ok;
-          if (na) ok = await archiveJob('archive', arc, na, runDelete, btn);
-          else ok = await archiveJob('delete', del, nd, () => opts.onDone && opts.onDone(), btn);
-          if (ok) { closeModal(); close(); }
+          // both go on in the background, the archiving first
+          if (na && !await archiveJob('archive', arc, na, null, btn)) return;
+          if (nd && !await archiveJob('delete', del, nd, null, btn) && !na) return;
+          closeModal();
+          close();
+          if (opts.onDone) opts.onDone();
         } }, [na ? `Archive ${na.toLocaleString()}` : '', nd ? `delete ${nd.toLocaleString()} for good` : ''].filter(Boolean).join(' and ').replace(/^d/, 'D')),
       ], 'sticky', () => { if (bg.isConnected && bg.style.display === 'none') { bg.style.display = ''; bg.focus(); } }); // Escape is Go back
     }

@@ -55,15 +55,15 @@ class AppState:
     def scanning(self) -> bool:
         return bool(self.scan and self.scan.state in ("starting", "finding", "reading", "grouping"))
 
-    def moving_files(self, scan: bool = True, importing: bool = False) -> str | None:
+    def moving_files(self, scan: bool = True, importing: bool = False, deleting: bool = False) -> str | None:
         """Why files can't be moved right now (another job is moving or reading them), or None.
         scan=False: a running scan is fine (it notices a photo that moved on the next pass).
-        importing=True: an import asks for itself."""
+        importing=True: an import asks for itself. deleting=True: so does a delete, which is added to the one going on."""
         if scan and self.scanning():
             return "The app is looking for new photos. Wait until it's done."
         if self.reorganizing and self.reorganizing.running():
             return "Photos are being sorted into folders. Wait for that to finish."
-        if self.deleting and self.deleting.ctl.state in ("working", "paused", "waiting", "stopping"):
+        if self.deleting and self.deleting.running and not deleting:
             return "Photos are being deleted, archived or put back. Wait for that to finish."
         if self.vault_job and self.vault_job.running():
             return "Photos are being hidden or put back. Wait for that to finish."
@@ -696,6 +696,45 @@ _comparing: dict = {}  # db_path -> the jobs.Job of a comparison going on now
 _counts: dict = {}     # db_path -> what Manage's comparison last found, or the error id when it didn't work
 
 
+_compared: dict = {}  # question -> the last comparison: what it found, and what it rested on
+OTHER_CHANGES = [0]  # goes up after every POST that may change the duplicates in another way than taking photos out
+# deletes, archiving, putting back and "Not duplicates" are worked into the last list instead of comparing every photo again
+ONLY_TAKES_OUT = frozenset({"/api/delete", "/api/duplicates/all", "/api/duplicates/keep-all", "/api/second-copy/look"})
+
+
+def _after_removals(lib: Library, key) -> dict | None:
+    """The last duplicates without what went since, or None when the photos have to be compared (again). A photo that came in, a
+    file that is gone or anything else the family changed asks for that; so does a list from long ago."""
+    last = _compared.get(key)
+    if not last or STATE.scanning() or last["rests_on"] != _dupes_rest_on() or last["at_change"] == dupes.Deleter.changed:
+        return None
+    if time.monotonic() - last["when"] > max(3600.0, 60 * last["took"]):
+        return None
+    before = dupes.Deleter.gone
+    rows, missing = _photo_count(lib)
+    after = dupes.Deleter.gone
+    if missing != last["photos"][1] or not last["photos"][0] - (after - last["gone"]) - 1 <= rows <= last["photos"][0] - (before - last["gone"]):
+        return None
+    return dupes.as_it_is_now(lib, last["found"])
+
+
+def _dupes_rest_on() -> tuple:
+    """Changes with everything but a delete that can make the list of duplicates another one."""
+    return (OTHER_CHANGES[0], STATE.looks.done if STATE.looks else 0,
+            *(getattr(getattr(j, "ctl", j), "state", None) for j in (STATE.scan, STATE.vault_job, STATE.reorganizing, STATE.merging)))
+
+
+def _photo_count(lib: Library) -> tuple:
+    return tuple(lib.conn().execute("SELECT COUNT(*), COUNT(CASE WHEN status='missing' THEN 1 END) FROM photos").fetchone())
+
+
+def _dupes_shown(lib: Library, similar: bool = True, url: str | None = None) -> dict:
+    """The duplicate sets as the page shows them: photos on their way out are gone already."""
+    found = _dupes(lib, similar, url)
+    job = STATE.deleting
+    return dupes.without(found, job.going()) if job and job.running and job.lib.lib_dir == lib.lib_dir else found
+
+
 def _dupes(lib: Library, similar: bool = True, url: str | None = None) -> dict:
     """The duplicate sets. Comparing 140,000 photos takes from seconds to minutes, so it is a job in the bottom bar and
     Activity (with the time left) once it has gone on for a moment, wherever the question came from."""
@@ -712,10 +751,14 @@ def _dupes(lib: Library, similar: bool = True, url: str | None = None) -> dict:
                 jobs.register(ctl)
         _comparing[lib.db_path] = ctl
         how = "failed"
+        then = {"rests_on": _dupes_rest_on(), "at_change": dupes.Deleter.changed, "gone": dupes.Deleter.gone, "photos": _photo_count(lib)}
         try:
             out = dupes.find_groups(lib, similar, progress)
             how = "done"
             _counts.get(lib.db_path, {}).pop("failed", None)  # it works again
+            for old in [k for k in _compared if k[0] != lib.db_path]:  # 50 MB a piece on a big drive
+                _compared.pop(old, None)
+            _compared[key] = {**then, "found": out, "when": time.monotonic(), "took": time.monotonic() - began}
             return out
         except jobs.Stopped:
             how = "stopped"
@@ -723,7 +766,9 @@ def _dupes(lib: Library, similar: bool = True, url: str | None = None) -> dict:
         finally:
             _comparing.pop(lib.db_path, None)
             ctl.finish(how)
-    return _cached(lib, "dupes", url or "/api/duplicates?similar=1", compare)
+    url = url or "/api/duplicates?similar=1"
+    key = (lib.db_path, url)
+    return _after_removals(lib, key) or _cached(lib, "dupes", url, compare)
 
 
 def _stop_comparing() -> None:
@@ -744,7 +789,7 @@ class _Compare:
     def _run(self) -> None:
         path = self.lib.db_path
         try:
-            tiers = _dupes(self.lib)["tiers"]
+            tiers = _dupes_shown(self.lib)["tiers"]
             _counts[path] = {"dupes": sum(t["extra_files"] for t in tiers.values()),
                              "dupes_tiers": {k: t["extra_files"] for k, t in tiers.items()}, "failed": False}
         except jobs.Stopped:
@@ -1054,7 +1099,7 @@ def _phone_scan(folders: list[str], lib_dir: str | None = None):
             return None
         # an import over Wi-Fi goes on while the family does other things: don't read folders being moved
         if (STATE.merging and STATE.merging.running()) or (STATE.reorganizing and STATE.reorganizing.running()) or (STATE.vault_job and STATE.vault_job.running()) or \
-                (STATE.deleting and STATE.deleting.ctl.state in ("working", "paused", "waiting", "stopping")):
+                (STATE.deleting and STATE.deleting.running):
             return None
         if STATE.faces and STATE.faces.active:
             STATE.faces.ctl.halt()
@@ -1999,6 +2044,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not licensing.allowed(path, body):  # the free Viewer looks; organizing needs a key (licensing.py)
                     return self._json({"error": licensing.needed(path), "licence_needed": True}, 402)
                 USER_CHANGES[0] += 1  # (and again once it's saved) slow answers kept during jobs are stale now
+                if path not in ONLY_TAKES_OUT and not path.startswith("/api/jobs/"):
+                    OTHER_CHANGES[0] += 1
                 with jobs.user_action(), _bump_after():  # background jobs hold back while the family's change is saved
                     try:
                         return self._post(path, body)
@@ -2158,7 +2205,7 @@ class Handler(BaseHTTPRequestHandler):
             if similar and time.time() - STATE.bestshot_at > 300:  # new look-alikes since: rate their faces
                 _start_bestshot(lib)
             try:
-                return self._json(_dupes(lib, similar, self.path))
+                return self._json(_dupes_shown(lib, similar, self.path))
             except jobs.Stopped:
                 raise ApiError(409, "Looking for duplicates was stopped. Open this page again to start it over.")
         if path == "/api/manage":
@@ -2594,7 +2641,7 @@ class Handler(BaseHTTPRequestHandler):
             c.executemany("UPDATE photos SET priority=? WHERE id=?", [(search.PRIORITY[level], i) for i in ids])
             c.commit()
             return self._json({"ok": True, "level": level, "count": len(ids)})
-        if path == "/api/delete":
+        if path in ("/api/delete", "/api/duplicates/all"):
             # what the family picked and confirmed: [{"ids": [...], "keep_id": n or null}, ...]
             # action: "delete" (for good), "archive" (into _PhotoLibrary/Archive) or "restore" (out of it)
             lib = STATE.require_lib()
@@ -2608,31 +2655,40 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, "Pick at least one file.")
             if body.get("confirm") is not True:
                 raise ApiError(400, "Confirm the delete first." if action == "delete" else "Confirm it first.")
+            check = tier = None
+            if path == "/api/duplicates/all":  # a whole tab, maybe thousands: a second yes, and the list is looked at once more
+                tier = str(body.get("tier") or "")
+                if tier not in dupes.TIERS or action not in ("delete", "archive"):
+                    raise ApiError(400, "Unknown action.")
+                if action == "delete" and body.get("typed") != "DELETE":
+                    raise ApiError(400, "Type DELETE to confirm.")
+                check = lambda own, sets: dupes.still_so(_dupes(own), tier, sets)  # noqa: E731
             with STATE.lock:
-                if STATE.deleting and STATE.deleting.ctl.state in ("working", "paused", "waiting", "stopping"):
-                    raise ApiError(409, "Photos are already being deleted, archived or put back. Wait for that to finish.")
-                busy = STATE.moving_files(scan=False)  # hiding, reorganizing or importing the same files
+                busy = STATE.moving_files(scan=False, deleting=True)  # hiding, reorganizing or importing the same files
                 if busy:
                     raise ApiError(409, busy)
+                job, number = STATE.deleting, None
                 try:
-                    STATE.deleting = dupes.Deleter(lib, plan, action).start()
+                    if job and job.running and job.lib.lib_dir == lib.lib_dir:  # done after the ones before, nobody waits for those
+                        number = job.add(plan, action, check, tier)
+                    if number is None:
+                        if job and job.running:
+                            job.thread.join(5)  # it is finishing, or was stopped between two files
+                        if job and job.running:
+                            raise ApiError(409, "The app is still stopping what you did before. Try again in a moment.")
+                        STATE.deleting = job = dupes.Deleter(lib, plan, action, check, tier).start()
+                        number = job.batches[0].number
                 except dupes.CantDelete as e:
                     raise ApiError(409, str(e))
-            return self._json(STATE.deleting.status())
+            return self._json({**job.status(), "batch": number})
         if path == "/api/duplicates/keep-all":
             lib = STATE.require_lib()
             keys = [str(k) for k in body.get("keys") or []]
             if not keys:
                 raise ApiError(400, "Pick at least one set.")
+            if body.get("on", True) is False:
+                OTHER_CHANGES[0] += 1
             return self._json(dupes.keep_all(lib, keys, body.get("on", True) is not False))
-        if path == "/api/duplicates/delete-tier":
-            lib = STATE.require_lib()
-            try:
-                return self._json(dupes.delete_tier(lib, str(body.get("tier", ""))))
-            except dupes.CantDelete as e:
-                raise ApiError(409, str(e))
-            except ValueError as e:
-                raise ApiError(400, str(e))
         if path.startswith("/api/reorganize/"):
             return self._json(reorganize_post(path, body))
         if path.startswith("/api/clone/"):
@@ -3415,7 +3471,7 @@ AUTO_IMPORT_STOP = threading.Event()  # set when this copy hands over to an upda
 FILE_CHANGING_POSTS = frozenset({
     "/api/crop", "/api/rotate", "/api/crop/undo", "/api/datefix/apply", "/api/datefix/undo",
     "/api/deleted/restore", "/api/deleted/empty", "/api/archive/adopt-deleted",
-    "/api/duplicates/delete", "/api/duplicates/delete-tier",
+    "/api/duplicates/delete",
 })
 
 

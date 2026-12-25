@@ -711,6 +711,8 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
             it["blur_pct"] = blur_pct(m["sharpness"])
             it["archived"] = bool(m["archived"])
             it["why"] = why.get(m["id"], [])
+            # "never": in a folder that is left alone. "documents": beside documents, so somebody may have put it there
+            it["held"] = "never" if safety.in_set(m["folder"] or "") or safety.under(m["path"], never) else "documents" if m["folder"] in filed else ""
             items.append(it)
         kp = items[0]
         px = lambda x: (x["width"] or 0) * (x["height"] or 0)  # noqa: E731
@@ -724,7 +726,7 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
         resized = tier == "similar" and px(kp) > 0 and all(
             0 < px(x) < px(kp) and abs(ratio(x) - ratio(kp)) <= 0.02 for x in items[1:])
         # a copy beside documents, or in a folder that is left alone, was put there by somebody: never ticked by the app
-        placed = any(safety.in_set(x["folder"] or "") or x["folder"] in filed or safety.under(x["path"], never) for x in items[1:])
+        placed = any(x["held"] for x in items[1:])
         out.append({
             "kind": tier, "tier": shown, "similarity": sim, "keep": keep, "dates_differ": len(dates) > 1,
             "key": group_key(ids), "people": has_people, "all_blurry": all(x["blurry"] for x in items),
@@ -734,17 +736,55 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
         })
     order = {"exact": 0, "same": 1, "similar": 2}
     out.sort(key=lambda g: (order[g["tier"]], -g["similarity"], -len(g["items"]), g["items"][0]["path"]))
+    return _counted(out, hidden)
+
+
+def _counted(groups: list[dict], hidden: int) -> dict:
     tiers = {t: {"label": label, "sets": 0, "extra_files": 0, "bytes": 0} for t, label in TIERS.items()}
-    for g in out:
+    for g in groups:
         t = tiers[g["tier"]]
+        extra = [i for i in g["items"] if i["id"] != g["keep"] and not i["archived"]]
         t["sets"] += 1
-        t["extra_files"] += sum(1 for i in g["items"][1:] if not i["archived"])
-        t["bytes"] += sum(i["size"] or 0 for i in g["items"][1:] if not i["archived"])
+        t["extra_files"] += len(extra)
+        t["bytes"] += sum(i["size"] or 0 for i in extra)
     return {
-        "groups": out, "tiers": tiers, "kept_all": hidden,
+        "groups": groups, "tiers": tiers, "kept_all": hidden,
         "exact": tiers["exact"]["sets"], "similar": tiers["same"]["sets"] + tiers["similar"]["sets"],
-        "extra_files": sum(sum(1 for i in g["items"][1:] if not i["archived"]) for g in out),
+        "extra_files": sum(t["extra_files"] for t in tiers.values()),
     }
+
+
+def as_it_is_now(lib: Library, found: dict) -> dict:
+    """The sets of `found` with what was deleted, archived, put back or marked "Not duplicates" since. That takes a moment,
+    where comparing every photo again takes minutes."""
+    ids = json.dumps([i["id"] for g in found["groups"] for i in g["items"]])
+    c = lib.conn()
+    there = {r[0]: r[1] == "archived" for r in c.execute(
+        "SELECT id, status FROM photos WHERE status!='missing' AND id IN (SELECT value FROM json_each(?))", (ids,))}
+    not_dupes = {r[0] for r in c.execute("SELECT key FROM dupe_keep_all")}
+    return _narrowed(found, there, not_dupes)
+
+
+def without(found: dict, going: set[int]) -> dict:
+    """The sets without photos that are on their way out."""
+    if not going:
+        return found
+    return _narrowed(found, {i["id"]: i["archived"] for g in found["groups"] for i in g["items"] if i["id"] not in going}, set())
+
+
+def _narrowed(found: dict, there: dict[int, bool], not_dupes: set[str]) -> dict:
+    out, hidden = [], found["kept_all"]
+    for g in found["groups"]:
+        items = [i if i["archived"] == there[i["id"]] else {**i, "archived": there[i["id"]]} for i in g["items"] if i["id"] in there]
+        live = [i["id"] for i in items if not i["archived"]]
+        if len(live) < 2:
+            continue
+        key = group_key(i["id"] for i in items)
+        if key in not_dupes:
+            hidden += 1
+            continue
+        out.append({**g, "items": items, "key": key, "keep": g["keep"] if g["keep"] in live else live[0]})
+    return _counted(out, hidden)
 
 
 def keep_all(lib: Library, keys: list[str], on: bool = True) -> dict:
@@ -756,22 +796,45 @@ def keep_all(lib: Library, keys: list[str], on: bool = True) -> dict:
     else:
         c.executemany("DELETE FROM dupe_keep_all WHERE key=?", [(str(k),) for k in keys])
     c.commit()
+    Deleter.changed += 1
     return {"ok": True}
 
 
-def delete_tier(lib: Library, tier: str) -> dict:
-    """Keep the suggested copy of every set in a tier and delete the others."""
-    if tier not in TIERS:
-        raise ValueError("Unknown tier.")
-    moved, errors, sets = 0, [], 0
-    for g in find_groups(lib, include_similar=(tier == "similar"))["groups"]:
-        if g["kind"] != tier:
-            continue
-        sets += 1
-        r = delete_files(lib, [i["id"] for i in g["items"] if i["id"] != g["keep"]], keep_id=g["keep"])
-        moved += r["moved"]
-        errors += r["errors"]
-    return {"sets": sets, "moved": moved, "errors": errors}
+CHANGED = "This set has changed since you looked, so it was left alone."
+KEEPER_SET_ASIDE = "The photo to keep is in the Archive or gone, so this copy was left alone."
+
+
+def still_so(found: dict, tier: str, sets: list[tuple[list[int], int | None]]) -> tuple[list[tuple[list[int], int]], list[int]]:
+    """Archive or delete a whole tab of Duplicates: (what may go, photos that stay because their set isn't the same any more).
+    `sets` is what somebody saw and confirmed. Each one has to be in one set of this tab in the list as it is now (`found`),
+    together with the photo that stays. Nothing is added to what was confirmed."""
+    groups = [{i["id"] for i in g["items"] if not i["archived"]} for g in found["groups"] if g["tier"] == tier]
+    of: dict[int, list[int]] = defaultdict(list)  # photo -> the sets it is in
+    for n, live in enumerate(groups):
+        for i in live:
+            of[i].append(n)
+    plan, left = [], []
+    for ids, keep in sets:
+        if keep and keep not in ids and any(groups[n].issuperset(ids) for n in of.get(keep, ())):
+            plan.append((ids, keep))
+        else:
+            left += ids
+    # a photo kept in one set can be an extra in another: the set it is kept in goes first, while it is still there
+    kept_in: dict[int, list[int]] = defaultdict(list)
+    for n, (_, keep) in enumerate(plan):
+        kept_in[keep].append(n)
+    out, seen = [], set()
+    for first in range(len(plan)):
+        todo = [(first, False)]
+        while todo:
+            n, ready = todo.pop()
+            if ready:
+                out.append(plan[n])
+            elif n not in seen:
+                seen.add(n)
+                todo.append((n, True))
+                todo += [(m, False) for i in plan[n][0] for m in kept_in.get(i, ())]
+    return out, left
 
 
 # ------------------------------------------------------------------ deleting and restoring
@@ -982,6 +1045,7 @@ def delete_files(lib: Library, ids: list[int], keep_id: int | None = None, job: 
             c.execute("UPDATE events SET photo_count=(SELECT COUNT(*) FROM photos WHERE event_id=?) WHERE id=?",
                       (r["event_id"], r["event_id"]))
         c.commit()
+        Deleter.gone += 1
         moved.append(r["path"])
         if job is not None:
             job.progress(job.done + 1, detail=r["filename"])
@@ -992,11 +1056,51 @@ ACTIONS = {"delete": ("Deleting photos", "Deleted"), "archive": ("Archiving phot
            "restore": ("Putting photos back", "Put back")}
 
 
+class _Batch:
+    """One thing the family confirmed: what goes, and how it went."""
+
+    def __init__(self, number: int, plan, action: str, check, tier: str | None):
+        self.number, self.action, self.check, self.tier = number, action, check, tier
+        self.plan = [([int(i) for i in ids if int(i) != keep], keep) for ids, keep in plan]
+        self.files = sum(len(ids) for ids, _ in self.plan)
+        self.state = "waiting"
+        self.result = {"deleted": 0, "archived": 0, "restored": 0, "freed": 0, "bytes": 0, "errors": [], "sets": 0}
+        self.done = 0
+
+    def status(self) -> dict:
+        errors = list(self.result["errors"])  # the page asks every second: a few examples and the number of each reason
+        why: dict[str, int] = {}
+        for e in errors:
+            why[e["error"]] = why.get(e["error"], 0) + 1
+        return {**self.result, "id": self.number, "action": self.action, "tier": self.tier, "state": self.state, "files": self.files,
+                "done": round(self.done), "errors": errors[:20], "failed": len(errors),
+                "reasons": sorted(([n, w] for w, n in why.items()), reverse=True)[:6]}
+
+
 class Deleter:
     """Background: delete, archive or put back what the family picked, set by set, with a progress bar and
-    time left. `plan` is a list of (ids, id to keep or None). One of these runs at a time (job key "delete")."""
+    time left. `plan` is a list of (ids, id to keep or None). One of these runs at a time (job key "delete"); what is confirmed
+    while it works is added to it (`add`), so nobody waits for the one before.
+    `check(lib, plan)` looks at the plan once more before its first photo goes, for a whole tab (`tier`) of Duplicates: it answers like `still_so`."""
 
-    def __init__(self, lib: Library, plan: list[tuple[list[int], int | None]], action: str = "delete"):
+    gone = 0  # how many photos were taken out of a catalog for good, by any of these (server._dupes counts on it)
+    changed = 0  # goes up with every photo that was deleted, archived or put back
+    _numbers = 0
+
+    def __init__(self, lib: Library, plan: list[tuple[list[int], int | None]], action: str = "delete", check=None, tier: str | None = None):
+        self._may(lib, action)
+        self.lib = Library(lib.drive_root, lib.lib_dir)
+        self.stop = threading.Event()
+        self.ctl = jobs.Job("delete", ACTIONS[action][0], stop=self.stop, unit="files")
+        self.batches: list[_Batch] = []
+        self._lock = threading.Lock()
+        self._over = False
+        self.error_id = None
+        self.add(plan, action, check, tier)
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    @staticmethod
+    def _may(lib: Library, action: str) -> None:
         if action not in ACTIONS:
             raise ValueError("Unknown action.")
         if action == "delete":
@@ -1008,56 +1112,137 @@ class Deleter:
                 archive.archive_rel(lib)
             except archive.CantArchive as e:
                 raise CantDelete(str(e)) from None
-        self.action = action
-        self.lib = Library(lib.drive_root, lib.lib_dir)
-        self.plan = [([int(i) for i in ids if int(i) != keep], keep) for ids, keep in plan]
-        self.stop = threading.Event()
-        self.ctl = jobs.Job("delete", ACTIONS[action][0], stop=self.stop)
-        self.ctl.total = sum(len(ids) for ids, _ in self.plan)
-        self.result = {"action": action, "deleted": 0, "archived": 0, "restored": 0, "freed": 0, "bytes": 0,
-                       "errors": [], "sets": 0}
-        self.thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> "Deleter":
         jobs.register(self.ctl)
         self.thread.start()
         return self
 
+    def add(self, plan, action: str = "delete", check=None, tier: str | None = None) -> int | None:
+        """More to do, after what is waiting already. Its number, or None when this one is finishing or was stopped."""
+        self._may(self.lib, action)
+        with self._lock:
+            if self._over or self.stop.is_set():
+                return None
+            Deleter._numbers += 1
+            b = _Batch(Deleter._numbers, plan, action, check, tier)
+            self.batches.append(b)
+            self.ctl.total += b.files
+            return b.number
+
+    @property
+    def running(self) -> bool:
+        return self.ctl.state in ("working", "paused", "waiting", "stopping")
+
+    def going(self) -> set[int]:
+        """Photos on their way out that may still be in the library."""
+        with self._lock:
+            return {i for b in self.batches if b.state in ("waiting", "working") and b.action != "restore" for ids, _ in b.plan for i in ids}
+
+    @property
+    def result(self) -> dict:
+        out = {"action": self.batches[-1].action, "deleted": 0, "archived": 0, "restored": 0, "freed": 0, "bytes": 0, "errors": [], "sets": 0}
+        for b in list(self.batches):
+            for k, v in b.result.items():
+                out[k] = out[k] + v
+        if self.error_id:
+            out["error_id"] = self.error_id
+        return out
+
     def status(self) -> dict:
-        return {**self.ctl.status(), **self.result}
+        r = self.result
+        return {**self.ctl.status(), **r, "errors": r["errors"][:20], "failed": len(r["errors"]), "batches": [b.status() for b in self.batches[-50:]]}
+
+    def _next(self) -> _Batch | None:
+        with self._lock:
+            b = next((b for b in self.batches if b.state == "waiting"), None)
+            if b is None:
+                self._over = True
+            else:
+                b.state = "working"
+            return b
+
+    def _look_again(self, b: _Batch) -> None:
+        self.ctl.note = "Checking the list once more"
+        try:
+            plan, left = b.check(self.lib, b.plan)
+        finally:
+            self.ctl.note = ""
+        self._stay(b, left, CHANGED)
+        with self._lock:
+            b.plan = plan
+
+    def _stay(self, b: _Batch, ids: list[int], why: str) -> None:
+        c = self.lib.conn()
+        for pid in ids:
+            r = c.execute("SELECT path FROM photos WHERE id=?", (pid,)).fetchone()
+            b.result["errors"].append({"path": r["path"] if r else "", "error": why})
+        self.ctl.progress(self.ctl.done + len(ids))
+
+    def _keeper_stays(self, keep: int) -> bool:
+        """One photo of every set stays in the library: a kept photo that was set aside meanwhile doesn't count."""
+        k = self.lib.conn().execute("SELECT status FROM photos WHERE id=?", (keep,)).fetchone()
+        return bool(k) and k["status"] not in ("missing", "archived")
+
+    def _work(self, b: _Batch, is_outside) -> None:
+        from . import archive
+
+        self.ctl.label = ACTIONS[b.action][0]
+        before = self.ctl.done
+        if b.check:
+            self._look_again(b)
+        for ids, keep in b.plan:
+            if self.stop.is_set():
+                return
+            if b.check and not self._keeper_stays(keep):
+                self._stay(b, ids, KEEPER_SET_ASIDE)
+                continue
+            if b.action == "delete":
+                r = delete_files(self.lib, ids, keep, job=self.ctl, is_outside=is_outside)
+                b.result["deleted"] += r["deleted"]
+                b.result["freed"] += r["freed"]
+            elif b.action == "archive":
+                r = archive.archive_files(self.lib, ids, keep, job=self.ctl, is_outside=is_outside)
+                b.result["archived"] += r["archived"]
+                b.result["bytes"] += r["bytes"]
+            else:
+                r = archive.restore_files(self.lib, ids, job=self.ctl)
+                b.result["restored"] += r["restored"]
+            Deleter.changed += 1
+            b.result["errors"] += r["errors"]
+            b.result["sets"] += 1
+            b.done = self.ctl.done - before
+        b.plan = []
 
     def _run(self) -> None:
-        from . import archive, labels
+        from . import labels
 
         state = "done"
         try:
             is_outside = labels.outside(self.lib)
-            for ids, keep in self.plan:
-                if self.stop.is_set():
-                    state = "stopped"
-                    break
-                if self.action == "delete":
-                    r = delete_files(self.lib, ids, keep, job=self.ctl, is_outside=is_outside)
-                    self.result["deleted"] += r["deleted"]
-                    self.result["freed"] += r["freed"]
-                elif self.action == "archive":
-                    r = archive.archive_files(self.lib, ids, keep, job=self.ctl, is_outside=is_outside)
-                    self.result["archived"] += r["archived"]
-                    self.result["bytes"] += r["bytes"]
-                else:
-                    r = archive.restore_files(self.lib, ids, job=self.ctl)
-                    self.result["restored"] += r["restored"]
-                self.result["errors"] += r["errors"]
-                self.result["sets"] += 1
-            if self.stop.is_set():
-                state = "stopped"
+            while not self.stop.is_set() and (b := self._next()):
+                try:
+                    self._work(b, is_outside)
+                    b.state = "stopped" if self.stop.is_set() else "done"
+                except Exception as e:  # noqa: BLE001 - the next ones may still work
+                    self.error_id = diag.record("Deleting photos", e)
+                    b.result["errors"].append({"path": "", "error": diag.plain(e)})
+                    b.state = state = "failed"
         except Exception as e:  # noqa: BLE001
-            self.result["error_id"] = diag.record("Deleting photos", e)
-            self.result["errors"].append({"path": "", "error": diag.plain(e)})
+            self.error_id = diag.record("Deleting photos", e)
             state = "failed"
         finally:
-            n = self.result[{"delete": "deleted", "archive": "archived", "restore": "restored"}[self.action]]
-            self.ctl.finish(state, f"{ACTIONS[self.action][1]} {diag.n_of(n, 'file')}")
+            with self._lock:
+                self._over = True
+                for b in self.batches:
+                    if b.state in ("waiting", "working"):
+                        b.state = "stopped" if state == "done" else "failed"
+            if self.stop.is_set():
+                state = "stopped"
+            r = self.result
+            said = [f"{ACTIONS[a][1]} {diag.n_of(r[k], 'file')}" for a, k in (("delete", "deleted"), ("archive", "archived"), ("restore", "restored"))
+                    if any(b.action == a for b in self.batches)]
+            self.ctl.finish(state, ". ".join(said))
             self.lib.close()
 
 
