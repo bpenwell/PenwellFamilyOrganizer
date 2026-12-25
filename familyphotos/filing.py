@@ -176,6 +176,17 @@ def sort_plan(lib: Library, paths: list[str], quiet: bool = False) -> dict | Non
     return p if p["moves"] else None
 
 
+def would_move(lib: Library, paths: list[str]) -> set[str]:
+    """Which of these photos aren't in the folder the layout has for them. Nothing is written."""
+    if reorganize.can_apply(lib):
+        return set()
+    ids = {r[0] for p in paths for r in lib.conn().execute("SELECT id FROM photos WHERE path=?", (p,))}
+    try:
+        return {m["from"] for m in reorganize.plan(lib, reorganize.saved_options(lib), ids=ids, write=False)["moves"]} if ids else set()
+    except reorganize.CantReorganize:
+        return set()
+
+
 def shown(lib: Library, paths: list[str], since: str) -> dict:
     """Where an import's photos are now, for its finish screen: how many in each year (`about`: how many of those
     dates are a guess), how many can't be shown, and the moment the first was added (`search`'s `since`)."""

@@ -362,6 +362,7 @@ function manageHub(v) {
       empty ? h('section', { class: 'next-up first-up' }, h('div', { class: 'next-kicker' }, 'Start here'),
         h('h3', {}, 'No photos on this drive yet'), window.firstPhotos()) : nextUpCard(m, prog, (again) => (again ? load(true) : draw(manageSummary))),
       list,
+      empty ? null : copyState(m, () => load(true)),
       h('h3', { class: 'box-ask' }, 'What would you like to do?'),
       boxCards(m));
   };

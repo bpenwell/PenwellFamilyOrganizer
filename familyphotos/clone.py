@@ -51,7 +51,7 @@ import threading
 import time
 import uuid
 
-from . import archive, diag, drives, jobs, labels, licensing, livephotos, metadata, paths, portable, scanner, vault
+from . import archive, copycheck, diag, drives, jobs, labels, licensing, livephotos, metadata, paths, portable, scanner, vault
 from .catalog import Library, now, story_rows
 from .reorganize import SIDECAR_EXTS
 from .scanner import MIN_PHOTO_BYTES, SKIP_DIRS, SKIP_FILES
@@ -755,6 +755,7 @@ class Cloner:
         good = self._check_copy(placed)
         job.check()
         job.progress(job.done, detail="Copying names, tags and stories…")
+        self.good = good
         self._catalog(good, plan)
         self.result["finished"] = not self.result["missing"]
 
@@ -984,6 +985,7 @@ class Cloner:
         out.execute("DROP TABLE staying")
         out.execute("DELETE FROM meta WHERE key IN (?,?)", (labels.KEY, labels.CHECKED))
         out.execute("DELETE FROM meta WHERE key=?", (labels.UNTICKED,))
+        out.execute("DELETE FROM meta WHERE key=?", (copycheck.GO_ON,))
         if out.execute("SELECT 1 FROM sqlite_master WHERE name='kept_out'").fetchone():  # only what came along with a ticked folder
             out.executemany("DELETE FROM kept_out WHERE path=?",
                             [(p,) for (p,) in out.execute("SELECT path FROM kept_out").fetchall() if p.split("/")[0] not in self.extras])
@@ -1045,7 +1047,7 @@ class Cloner:
             try:
                 src.backup(out)
                 out.execute("PRAGMA foreign_keys = ON")
-                for t in ("merge_undo", "merge_runs", "merge_differs"):  # what was merged into this drive is undone here, not on the copy
+                for t in ("merge_undo", "merge_runs", "merge_differs", "copy_covers", "copy_checks"):  # what was merged into this drive is undone here, not on the copy, and a copy has no copy of its own yet
                     out.execute(f"DROP TABLE IF EXISTS {t}")
                 left = [(i, path, status, ev) for i, path, status, ev in out.execute(
                     "SELECT id, path, status, event_id FROM photos") if path not in good or status == "missing"]
@@ -1096,6 +1098,11 @@ class Cloner:
         self._wrap_up()
 
     def _wrap_up(self) -> None:
+        # every file in `good` was read back from the copy, so the app needn't ask about a second copy of those (copycheck.py)
+        try:
+            copycheck.record_copy(self.lib, self.target, self.good, self.result["missing"])
+        except sqlite3.Error as e:  # the copy itself is fine: the app only goes on asking
+            diag.record("Noting the finished copy", e)
         note = os.path.join(self.root, START_HERE)
         try:
             with open(note, "x", encoding="utf-8", newline="\r\n") as f:  # "x": never over a file that's there

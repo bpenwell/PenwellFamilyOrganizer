@@ -20,6 +20,14 @@ def _faces_wait(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_question_about_a_copy(monkeypatch):
+    """Sorting, saving dates and deleting ask about a second copy first. Only the tests about that (test_copycheck.py) are asked."""
+    from familyphotos import copycheck
+
+    monkeypatch.setattr(copycheck, "ASK", False)
+
+
+@pytest.fixture(autouse=True)
 def _nothing_left_running():
     """An import goes on adding its photos in the background. Left over from one test, its scan would take the place of the
     scan the next test starts (only one runs at a time), so it's stopped the way closing the app stops it."""

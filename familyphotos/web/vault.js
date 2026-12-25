@@ -160,7 +160,8 @@ window.hideFlow = async function hideFlow(ids, after) {
       h('li', {}, 'Only your passcode or recovery code opens hidden photos.'),
       h('li', {}, 'Tags, faces and stories are locked away too. You can put everything back from Manage › Share and back up › Hidden photos.'),
       h('li', { class: 'warn' }, 'Copies of the drive you already made still have it.')),
-    copies ? h('label', { class: 'check' }, also, ` Also hide the ${plural(copies, 'other copy', 'other copies')} of ${n === 1 ? 'this picture' : 'these pictures'} on this drive (recommended)`) : null),
+    copies ? h('label', { class: 'check' }, also, ` Also hide the ${plural(copies, 'other copy', 'other copies')} of ${n === 1 ? 'this picture' : 'these pictures'} on this drive (recommended)`) : null,
+    copyLine(ids)),
   (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
     const st = await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/vault/hide', { ids, copies: !!(copies && also.checked), confirm: true })));
     if (!st) return;
