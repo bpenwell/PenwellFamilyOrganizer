@@ -521,6 +521,7 @@ function phFinale(host, box, r) {
   }
   el.phAway = r.away;
   el.querySelectorAll('.ph-see, .ph-clear').forEach((b) => { b.disabled = !!r.adding; });
+  phTimes(el.querySelector('.ph-times'), r.w && r.added ? r.w.timing : null);
   const behind = el.querySelector('.ph-adding');
   behind.hidden = !r.adding;
   if (r.adding && r.w) phUpdate(behind, phBackground(r.w));
@@ -531,6 +532,19 @@ function phFinale(host, box, r) {
     if (!el.querySelector('.ph-fan img')) phFan(el, r);
     if (r.added) phYears(el, r);
   }
+}
+
+// Where the time of the last batch went (importclock.py): one sentence, the steps behind it. More is known a while after
+const phTook = (s) => s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
+function phTimes(el, t) {
+  const sig = JSON.stringify(t || null);
+  if (el.phSig === sig) return;
+  el.phSig = sig;
+  el.hidden = !t;
+  if (!t) return;
+  const row = (x) => h('tr', {}, h('td', {}, x.label), h('td', {}, phTook(x.secs)), h('td', {}, x.part == null ? '' : `${x.part}%`));
+  put(el, h('summary', {}, t.line), h('table', {}, h('tbody', {}, t.rows.map(row), t.after.length ? h('tr', {}, h('th', { colspan: 3 }, 'After they were saved')) : null, t.after.map(row))),
+    t.speed ? h('p', { class: 'small muted' }, `${t.speed}.`) : null);
 }
 
 function phDone(r, box) {
@@ -558,6 +572,7 @@ function phDone(r, box) {
     r.added ? h('div', { class: 'ph-finale-row' },
       h('button', { class: 'primary big ph-see', onclick: () => { el.phAway(); phSee(r.query); } }, 'See them')) : null,
     r.added ? h('div', { class: 'ph-years', hidden: true }) : null,
+    h('details', { class: 'ph-times', hidden: true }),
     r.drive && typeof window.mergeOffer === 'function' ? window.mergeOffer(r.drive) : null,
     // photos from a phone: what to check before deleting them there, once everything that was picked is here
     r.added && !r.card ? h('p', { class: 'ph-keep' }, 'These are on one drive. Keep them on your phone until you\'ve made a second copy.',

@@ -202,6 +202,13 @@ main.manage-tool:has(.ph-finale) > .tool-head, .tool-body:has(.ph-finale) .ph-he
 .ph-next { width: 100%; max-width: 560px; box-sizing: border-box; padding: 16px 20px; border: 2px solid var(--accent); border-radius: 10px; background: var(--panel); }
 .ph-next > b { font-size: 19px; }
 .ph-next p { margin: 6px 0 0; }
+.ph-times[hidden] { display: none; }
+.ph-finale .ph-times { max-width: 60ch; margin: 16px auto 0; }
+.ph-times summary { cursor: pointer; color: var(--muted); }
+.ph-times table { margin: 10px auto 0; text-align: left; border-collapse: collapse; }
+.ph-times td, .ph-times th { padding: 3px 10px 3px 0; font-weight: normal; }
+.ph-times th { padding-top: 10px; color: var(--muted); }
+.ph-times td + td { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ph-finale .ph-errors { max-width: 60ch; }
 .ph-finale .ph-errors summary { cursor: pointer; color: var(--muted); }
 .ph-finale .ph-errors ul { text-align: left; max-height: 220px; overflow: auto; overflow-wrap: anywhere; }

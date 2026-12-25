@@ -27,6 +27,17 @@ slowness is in the disk, not in the database. On a 46,000-photo test catalog eve
 
 The 512 px previews stay as separate files in `thumbs/`, because the viewer and AI tagging runs open them directly.
 
+## Imports from a phone
+
+Measured with `tools/bench_phone_import.py --photos <folder of HEICs>`, a made-up USB disk and a 40 MB/s Wi-Fi, 4 cores, 999 photos of 2.7 MB:
+in the library after 7 min 29 s before (2.35.1), after 3 min 26 s with the two changes below. Saving them took 1 min 38 s both times.
+
+* Previews are made while photos arrive (`ahead.py`), and there is no processor limit by default.
+* What a real import waited for is on its finish screen and in Report a problem (`importclock.py`). Look there first: LocalSend
+  sends two files at once, whatever the app does.
+* Next: decode a photo once for its preview and its faces (the preview step can keep a 1280 px copy; it must be wiped with a
+  hidden photo), check files in groups so a disk's head moves less, write the undo lines of a sort in groups.
+
 ## Next steps, in order of expected payoff
 
 1. **Keep a local copy of `catalog.sqlite`.** Read from the copy on this computer and write changes

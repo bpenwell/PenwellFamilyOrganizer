@@ -426,6 +426,9 @@ def report(lib=None, drive: dict | None = None, error_id: str | None = None) -> 
     for j in jobs.all_status():
         js.append(f"{j.get('title') or j.get('key')}: {j.get('state')} {j.get('done', '')}/{j.get('total', '')} {j.get('note') or ''}".rstrip())
     section("Background jobs", js or ["none"])
+    from . import importclock
+
+    section("Last imports from a phone (seconds)", importclock.report_lines() or ["none"])
     h = holders(exclude_current=True)
     section("Saving to the catalog right now", [f"{x['what'] or x['thread']} for {x['for_s']} s: {x['first_statement']}"
                                                  for x in h] or ["nothing"])

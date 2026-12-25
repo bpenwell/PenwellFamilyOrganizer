@@ -15,7 +15,7 @@ import time
 from collections import deque
 from datetime import datetime
 
-from . import diag, jobs, livephotos, metadata
+from . import ahead, diag, jobs, livephotos, metadata
 from .catalog import Library, now
 
 SKIP_DIRS = {
@@ -72,6 +72,47 @@ def video_thumbnail(ffmpeg: str, src: str, out: str, size: int = 512) -> bool:
     return False
 
 
+def read_file(lib: Library, rel: str, abs_path: str, size: int, ffmpeg: str | None = None) -> dict:
+    """All the scan wants to know of one file, with its preview written: the slow part, and nothing of it is in the catalog
+    yet (`ScanJob._save`). Also used for photos that are still being imported (ahead.py)."""
+    info = metadata.read_metadata(abs_path, rel)
+    key = hashlib.sha1(rel.encode("utf-8")).hexdigest()[:16]
+    thumb_rel = f"thumbs/{key[:2]}/{key}.jpg"
+    thumb_abs = os.path.join(lib.lib_dir, "thumbs", key[:2], key + ".jpg")
+    ok = False
+    if info["kind"] == "photo" and not info["error"]:
+        ok = metadata.make_thumbnail(abs_path, thumb_abs)
+    elif info["kind"] == "video" and ffmpeg:
+        ok = video_thumbnail(ffmpeg, abs_path, thumb_abs)
+    info["thumb"] = thumb_rel if ok else None
+    info["tile"] = None
+    if ok:  # the preview was just written, so it's still in memory: make the grid tile now
+        from .thumbcache import make_tile
+
+        try:
+            with open(thumb_abs, "rb") as f:
+                info["tile"] = make_tile(f.read())
+        except OSError:
+            pass
+    info["quick_hash"] = quick_hash(abs_path, size)
+    if info["kind"] == "photo":
+        from .dupes import content_key, dhash
+
+        info["content_key"] = content_key(abs_path)
+        if info.get("tile"):
+            from .dupes import look
+
+            info["dhash"] = dhash(info["tile"])
+            info["look"] = look(info["tile"])
+    if ok and info["kind"] == "photo":
+        from .blur import SCORE_VERSION, sharpness_of_file
+
+        s = sharpness_of_file(thumb_abs)
+        info["sharpness"] = -1 if s is None else s
+        info["sharp_v"] = SCORE_VERSION
+    return info
+
+
 def _done_words(found: int, new: int, updated: int) -> str:
     """What the scan found, in one sentence for the page."""
     if not found:
@@ -122,7 +163,7 @@ class ScanJob:
         self.finished: float | None = None
         self.message = ""
         self._cancel = threading.Event()
-        self.workers = max(2, min(8, (os.cpu_count() or 4)))
+        self.workers = max(2, min(16, (os.cpu_count() or 4)))
         self.ctl = jobs.Job("scan", "Looking for photos on the drive", stop=self._cancel, threads=self.workers, unit="files")
         self._thread = threading.Thread(target=self._work, daemon=True)
         self.live_paths: set[str] = set()  # photos with an iPhone Live clip beside them (livephotos.py)
@@ -249,44 +290,7 @@ class ScanJob:
                 rel, abs_path, size, mtime = item
                 if not self.ctl.checkpoint():
                     return item, None
-                info = metadata.read_metadata(abs_path, rel)
-                key = hashlib.sha1(rel.encode("utf-8")).hexdigest()[:16]
-                thumb_rel = f"thumbs/{key[:2]}/{key}.jpg"
-                thumb_abs = os.path.join(lib.lib_dir, "thumbs", key[:2], key + ".jpg")
-                ok = False
-                if info["kind"] == "photo" and not info["error"]:
-                    ok = metadata.make_thumbnail(abs_path, thumb_abs)
-                elif info["kind"] == "video" and ffmpeg:
-                    ok = video_thumbnail(ffmpeg, abs_path, thumb_abs)
-                info["thumb"] = thumb_rel if ok else None
-                info["tile"] = None
-                if ok:  # the preview was just written, so it's still in memory: make the grid tile now
-                    from .thumbcache import make_tile
-
-                    try:
-                        with open(thumb_abs, "rb") as f:
-                            info["tile"] = make_tile(f.read())
-                    except OSError:
-                        pass
-                info["quick_hash"] = quick_hash(abs_path, size)
-                if info["kind"] == "photo":
-                    from .dupes import content_key, dhash
-
-                    info["content_key"] = content_key(abs_path)
-                    if info.get("tile"):
-                        from .dupes import look
-
-                        info["dhash"] = dhash(info["tile"])
-                        info["look"] = look(info["tile"])
-                if ok and info["kind"] == "photo":
-                    from .blur import sharpness_of_file
-
-                    from .blur import SCORE_VERSION
-
-                    s = sharpness_of_file(thumb_abs)
-                    info["sharpness"] = -1 if s is None else s
-                    info["sharp_v"] = SCORE_VERSION
-                return item, info
+                return item, ahead.take(lib, rel, size, mtime) or read_file(lib, rel, abs_path, size, ffmpeg)
 
             workers = self.workers
             already = self.done
@@ -415,6 +419,11 @@ class ScanJob:
         is no longer at its old path is treated as the same file, just moved.
         """
         c = self.lib.conn()
+        imported = set()  # the import knows these are new: it looked
+        if c.execute("SELECT 1 FROM sqlite_master WHERE name='to_sort'").fetchone():
+            imported = {r[0] for r in c.execute("SELECT path FROM to_sort")}
+        if all(item[0] in imported or item[0] in known for item in todo):
+            return todo
         gone = [p for p in known if p not in seen]
         if not gone:
             return todo
@@ -432,7 +441,7 @@ class ScanJob:
         remaining = []
         for item in todo:
             rel, abs_path, size, mtime = item
-            if rel in known:
+            if rel in known or rel in imported:
                 remaining.append(item)
                 continue
             cands = by_fp.get((size, quick_hash(abs_path, size)))
@@ -440,6 +449,9 @@ class ScanJob:
             if not cands and by_ck:
                 cands = by_ck.get(content_key(abs_path) or "")
                 reread = bool(cands)  # its metadata changed too, so read it again after moving the row
+            # a scan of a few folders hasn't seen the rest of the drive: a photo that is still where it was didn't move
+            while cands and os.path.exists(self.lib.abs_path(cands[0])):
+                cands.pop(0)
             if not cands:
                 remaining.append(item)
                 continue

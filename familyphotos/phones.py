@@ -44,7 +44,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from PIL import Image
 
-from . import diag, filing, jobs, lineage, metadata, originals, reorganize
+from . import ahead, diag, filing, importclock, jobs, lineage, metadata, originals, reorganize
 from .catalog import Library, now
 from .finishing import Finisher
 from .safety import move_new
@@ -684,7 +684,7 @@ class Placer:
         self.hashes: dict[str, str] = {}              # fingerprints added by this import -> where they are
         self.folders: set[str] = set()
         self.known: Known | None = None
-        self.jpgs: set[str] = set()                   # names of the library's JPGs, without ending or " (2)" ...
+        self.jpgs: dict[str, list[int]] = {}          # the library's JPGs by name, without ending or " (2)" ...
         self.jpgs_to = 0                              # ... up to this photo id
         self.lock = threading.Lock()
 
@@ -721,12 +721,9 @@ class Placer:
         stem, ext = os.path.splitext(name)
         if ext.lower() not in (".heic", ".heif"):
             return None
-        if not self._jpg_named(stem):
-            return None
-        like = stem.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        rows = [r for r in self.lib.conn().execute(
-            "SELECT path, filename FROM photos WHERE lower(filename) LIKE ? ESCAPE '\\' AND lower(ext) IN ('.jpg','.jpeg')"
-            " AND status != 'missing'", (like + "%",))
+        c = self.lib.conn()
+        rows = [r for i in self._jpgs_named(stem) for r in c.execute(
+            "SELECT path, filename, date_source, camera_model, width, height FROM photos WHERE id=? AND status != 'missing'", (i,))
             if re.fullmatch(re.escape(stem) + r"(?: \(\d+\))?", os.path.splitext(r[1])[0], re.I)]
         if not rows:
             return None
@@ -734,7 +731,10 @@ class Placer:
             mine = metadata.read_metadata(staged, name)
             if mine.get("date_source") != "exif" or not mine.get("camera_model"):
                 return None
-            for path, _ in rows:
+            for path, _, source, *known in rows:
+                # phones use a number again and again: only a photo that may be the same one is read from the drive
+                if source == "exif" and all(known) and known != [mine[k] for k in ("camera_model", "width", "height")]:
+                    continue
                 other = metadata.read_metadata(self.lib.abs_path(path), path)
                 if other.get("date_source") == "exif" and all(
                         mine[k] == other[k] for k in ("taken_at", "camera_model", "width", "height")) \
@@ -744,15 +744,15 @@ class Placer:
             pass
         return None
 
-    def _jpg_named(self, stem: str) -> bool:
-        """Is there any JPG of that name? Asked for every HEIC, and the search itself reads the whole catalog."""
+    def _jpgs_named(self, stem: str) -> list[int]:
+        """The JPGs of that name. Asked for every HEIC, and looking in the catalog itself reads all of it."""
         c = self.lib.conn()
         top = c.execute("SELECT MAX(id) FROM photos").fetchone()[0] or 0
         if top > self.jpgs_to:
-            for r in c.execute("SELECT filename FROM photos WHERE id > ? AND id <= ? AND lower(ext) IN ('.jpg','.jpeg')", (self.jpgs_to, top)):
-                self.jpgs.add(re.sub(r" \(\d+\)$", "", os.path.splitext(r[0])[0]).lower())
+            for r in c.execute("SELECT id, filename FROM photos WHERE id > ? AND id <= ? AND lower(ext) IN ('.jpg','.jpeg')", (self.jpgs_to, top)):
+                self.jpgs.setdefault(re.sub(r" \(\d+\)$", "", os.path.splitext(r[1])[0]).lower(), []).append(r[0])
             self.jpgs_to = top
-        return re.sub(r" \(\d+\)$", "", stem).lower() in self.jpgs
+        return self.jpgs.get(re.sub(r" \(\d+\)$", "", stem).lower(), [])
 
     def _date(self, staged: str, name: str, fallback: str | None) -> str | None:
         if metadata.kind_for(name) in ("photo", "video"):
@@ -778,7 +778,9 @@ class Placer:
             raise CantImport(f"{item.name} came across empty. Import it again.")
         media = metadata.kind_for(name) in ("photo", "video")
         qh = quick_hash(staged, size) if media else None
+        importclock.step("placewait")
         with self.lock:
+            importclock.step("place")
             seen, there = self._seen(qh, size) if media else (None, None)
             if media and not seen:
                 there = self._cable_copy(staged, name)
@@ -813,6 +815,7 @@ class Placer:
             if qh:
                 self.hashes[qh] = final_rel
             self.folders.add(folder)
+        importclock.step("settle")
         _settle(dst)
         try:
             whole = os.path.getsize(dst) == size
@@ -959,9 +962,17 @@ class Settling:
         self.scan = None              # scanner.ScanJob
         self.sort = None              # reorganize.Reorganizer
         self.moved: dict[str, str] = {}  # where a photo was saved -> where it was sorted to
+        self.took: dict[str, float] = {}  # seconds in each step, this time round
+        self._since = time.monotonic()
         self.on_change = None
 
     def at(self, step: str, scan=None, sort=None) -> None:
+        t = time.monotonic()
+        if not step:
+            self.took = {}
+        elif self.step:
+            self.took[self.step] = self.took.get(self.step, 0.0) + t - self._since
+        self._since = t
         self.step, self.scan, self.sort = step, scan or self.scan, sort
         self.look()
 
@@ -1098,6 +1109,8 @@ class Importer:
                     if it.kind in ("photo", "video"):
                         self.saved.append(r["path"])
                     _remember(self.lib, dev, it, r["path"], "added")
+                    if self.settle is not None:
+                        ahead.add(self.lib, r["path"])
             if self.stop.is_set():
                 state = "stopped"
         except Exception as e:  # noqa: BLE001
@@ -1380,6 +1393,7 @@ class WifiReceiver:
         self._hashes: dict[str, str] = {}
         self.finishing = Finisher()           # files from LocalSend that arrived: checked and put in place beside the receiving
         self._sums: dict[str, tuple[int, object]] = {}  # half-sent files: bytes so far and their running fingerprint
+        self.timed: str | None = None         # the last batch in importclock
         self.stopped_reason = ""
         self.closing = False     # Finish pressed: taking no new files, finishing the ones on their way
         self.settling = Settling()  # how far that is
@@ -1836,6 +1850,7 @@ class WifiReceiver:
                 "folders": self.folders(), "folder": folder, "phones": self._phones_public(),
                 "in_library": self.in_library, "scanning": self.scanning_now, "batch_waits": self.batch_waits, "settling": self.settling.status(), "trouble": self.trouble,
                 "localsend": self.localsend.status() if self.localsend else None,
+                "timing": importclock.words(importclock.find(self.timed)),
                 "idle_minutes_left": max(0, round((self.IDLE_STOP - (t - self.last_phone)) / 60))}
 
     # -- uploads
@@ -1937,6 +1952,7 @@ class WifiReceiver:
                 with open(part, "ab") as out:
                     while left > 0 and not self.stop_event.is_set() and not entry["over"]:
                         try:
+                            importclock.step("wait" if left < length else "first")
                             if not rfile.wait(0.2):  # look up now and then: Stop, or the phone sending it again
                                 if time.time() - entry["at"] > self.SILENT:
                                     break
@@ -1946,7 +1962,10 @@ class WifiReceiver:
                             break
                         if not buf:
                             break
+                        importclock.step("write")
                         out.write(buf)
+                        importclock.step("take")
+                        importclock.got(len(buf))
                         h.update(buf)
                         left -= len(buf)
                         self.last_phone = self.last_upload = time.time()
@@ -1969,8 +1988,11 @@ class WifiReceiver:
             if later is None:
                 return self._save(token, entry, part, h.digest(), modified)
 
+            clock = importclock.current()
+
             def work():
                 failed = None
+                importclock.begin(clock, "writeout")
                 try:
                     try:
                         os.fsync(fd)
@@ -1984,11 +2006,13 @@ class WifiReceiver:
                     failed = self._cant_save(e, name)
                 finally:
                     self._let_go(token)
+                    importclock.end()
                     later(failed)
 
             entry["saving"] = handed = True
             if arrived:
                 arrived()
+            importclock.step("held")
             if not self.finishing.put(size, work):
                 handed = False
                 os.close(fd)
@@ -2023,13 +2047,16 @@ class WifiReceiver:
         try:
             placer = self.placer_for(device)
             os.replace(part, staged)
+            importclock.step("readback")
             check_saved(staged, name, size, digest, alive)
+            importclock.step("place")
             r = placer.place(staged, it, expect_size=size)
         except Exception as e:  # noqa: BLE001 - said in plain words, details kept (`_cant_save`)
             _rm(staged)
             raise self._cant_save(e, name) from None
         self.trouble = None
         media = it.kind in ("photo", "video")
+        importclock.step("catalog")
         _remember(self.lib, f"wifi:{device}", it, r.get("path"), r["outcome"])
         with self.lock:
             if r.get("removed"):
@@ -2043,6 +2070,8 @@ class WifiReceiver:
                                   "i": len(self.received), "kind": it.kind})
             self.ctl.detail = name
         self.last_upload = time.time()
+        if r["outcome"] == "added" and self.on_stop is not None:  # (the app adds them to the library)
+            ahead.add(self.lib, r["path"])
         return r
 
     def _wait_saved(self, key: str) -> None:
@@ -2104,7 +2133,7 @@ class _Body:
     def read1(self, n: int) -> bytes:
         n = min(n, self.left)
         buf = self.rfile.read1(n)
-        self.drained = len(buf) < n
+        self.drained = getattr(self.rfile, "dry", len(buf) < n)
         self.left -= len(buf)
         return buf
 

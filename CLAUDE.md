@@ -135,6 +135,11 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     files of a batch are answered only once all of it is checked ("Finished" on the phone means it's on the drive). `Finisher` bounds what waits;
     `Lanes` measures how many checks at once suit the drive. The phone page measures how many it sends at once (`steer`).
     `tools/bench_phone_import.py` times an import over a made-up Wi-Fi and drive
+  * `ahead.py` previews (and everything else the scan reads of a photo: `scanner.read_file`) made as soon as an imported photo is checked, while the
+    others still arrive; the scan takes them (`take`) if the file is still the same. Nothing goes into the catalog from there; videos are left to the scan
+  * `importclock.py` where the time of a LocalSend batch goes: every moment is given to what the import was waiting for (phone, Wi-Fi, a step at the drive),
+    never thread time added up. `begin`/`step`/`end` do nothing outside an import. The last 10 in `import-times.json` (app data folder, counts and seconds
+    only), on the finish screen (`phTimes`) and in Report a problem
   * `originals.py` for the browser fallback: did the iPhone send originals or the picker's smaller copies? Judged from the file (JPG/H.264 signed by an
     iPhone that saves HEIC/HEVC); the phone page asks (`looks` route) before sending and holds the batch (phase `held`), always with
     "Send these anyway" (Most Compatible cameras save JPG). Never put `image/heic` in the iPhone `accept` list (Safari converts JPGs)
@@ -219,6 +224,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * A click opens its dialog straight away: show it, then fill in what has to be loaded, or wrap it in `openOnce`.
 * Opening a photo comes first: requests for what is on screen run inside `jobs.viewing()` (`server.LOOKING_AT`), jobs rest at their next
   `checkpoint()` and long sums over many photos call `jobs.breathe()` every few hundred photos. The checks of a drive take turns (`server._after`).
+* No processor or memory limit by default (`jobs.DEFAULT_LIMIT`, `DEFAULT_MEM_LIMIT` are 100; the family asked for this). Limits somebody picked stay.
 * Work that reads files ahead of a slower step uses `jobs.prefetch`, not `ThreadPoolExecutor.map`.
 * Sums over every photo go through `jobs.spread` (as many cores as the limit allows, files read one after the other). Never hold a
   Python object per photo of the whole library: flat numpy arrays (`dupes._Looks`), and whole rows only for the photos that need them.

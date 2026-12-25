@@ -32,6 +32,8 @@ import time
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlparse
 
+from . import importclock
+
 GROUP, PORT = "224.0.0.167", 53317  # where LocalSend listens for announcements
 HTTP_PORT = 53318                    # ours, so LocalSend can be open on this computer too (the announcement names it)
 API = "/api/localsend/v2/"
@@ -155,6 +157,7 @@ class LocalSend:
             except (TypeError, ValueError):
                 return 400, {"message": "Invalid body"}
             listed.append({"id": str(fid), "name": clean_name(str(f.get("fileName") or "")), "size": size, "modified": meta.get("modified")})
+            listed[-1]["key"] = self.rx._key(listed[-1]["name"], size, meta.get("modified"))
         self.rx.finishing.wait(30)  # picked again right after: what arrived before counts as here
         with self.lock:
             if self.rx.closing or self.rx.stop_event.is_set():
@@ -196,7 +199,7 @@ class LocalSend:
             self.allowed.add(ip)
             t = time.time()
             s = {"id": secrets.token_urlsafe(16), "ip": ip, "device": ask["device"], "at": t, "busy": 0, "behind": 0, "over": False,
-                 "page": f"localsend-{secrets.token_hex(6)}",
+                 "clock": importclock.Clock(len(want)), "page": f"localsend-{secrets.token_hex(6)}",
                  "files": {f["id"]: {**f, "token": secrets.token_urlsafe(16), "begun": False, "arrived": False, "done": False, "failed": False}
                            for f in want},
                  "total": len(listed), "have": sum(1 for x in seen if x["ok"] and x["have"]),
@@ -212,13 +215,16 @@ class LocalSend:
     def _report(self, s: dict, phase: str) -> None:
         """What the phone page would say about itself: the same card, bottom bar and finish screen follow from it."""
         with self.lock:
-            fs = [dict(f) for f in s["files"].values()]
+            fs = s["files"].values()  # (asked several times for every file: nothing here may be slow)
             if phase == "sending" and s["over"]:
                 phase = "stopped"  # cancelled while the last ones were still being checked
-        going = {a["key"]: a["done"] for a in list(self.rx.active.values())}
-        size = sum(f["size"] for f in fs)
-        sent = sum(f["size"] if f["done"] else going.get(self.rx._key(f["name"], f["size"], f["modified"]), 0) for f in fs)
-        done, failed = sum(f["done"] for f in fs), sum(f["failed"] for f in fs)
+            going = {a["key"]: a["done"] for a in list(self.rx.active.values())}
+            size = sum(f["size"] for f in fs)
+            sent = sum(f["size"] if f["done"] else going.get(f["key"], 0) for f in fs)
+            done, failed = sum(f["done"] for f in fs), sum(f["failed"] for f in fs)
+        if phase != "sending" and s["files"] and s["clock"].bytes:
+            importclock.keep(s["clock"].result(done))
+            self.rx.timed = s["clock"].id
         self.rx.phone_state({"session": s["page"], "phase": phase, "total": s["total"], "have": s["have"], "removed": s["removed"],
                              "skipped": s["skipped"], "sent": done, "failed": failed if phase != "stopped" else 0,
                              "unsent": len(fs) - done if phase == "stopped" else 0,
@@ -239,6 +245,9 @@ class LocalSend:
                 return 200, None
             s["busy"] += 1
             f["begun"], f["failed"] = True, False
+            unbegun = sum(not x["begun"] for x in s["files"].values())
+        importclock.begin(s["clock"], "open")
+        s["clock"].unbegun = unbegun  # after: until now the phone still had this one to send
         from . import phones
 
         over = threading.Event()
@@ -285,13 +294,16 @@ class LocalSend:
         except Exception as e:
             ended(e)
             if not isinstance(e, phones._Reply):
+                importclock.end()
                 raise
         finally:
             over.set()
+            importclock.step("tail")
         with self.lock:
             # is there more to come? Then on with it. If not, the phone hears "Finished" only once all of it is checked
             while (not answer or s["behind"]) and not s["over"] and all(x["begun"] for x in s["files"].values()):
                 self.saved.wait(1.0)
+            importclock.end()
             return answer[0] if answer else (200, None)
 
     def cancel(self, s: dict) -> None:
@@ -319,6 +331,7 @@ class _Chunked:
 
     def __init__(self, rfile):
         self.rfile, self.left, self.over = rfile, 0, False
+        self.dry = False  # the last read emptied rfile's own buffer (`_Body.wait`)
 
     def _next(self) -> None:
         if self.left or self.over:
@@ -340,7 +353,9 @@ class _Chunked:
 
     def read1(self, n: int) -> bytes:
         self._next()
-        buf = self.rfile.read1(min(n, self.left)) if self.left else b""
+        most = min(n, self.left)
+        buf = self.rfile.read1(most) if most else b""
+        self.dry = len(buf) < most  # not at the end of a chunk: the next one may be in the buffer already
         self.left -= len(buf)
         return buf
 
