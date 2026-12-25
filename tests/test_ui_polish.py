@@ -186,7 +186,7 @@ def test_manage_puts_waiting_work_first(page):
     open_manage(page)
     page.wait_for_selector(".tool-card[data-tool=dupes] .tool-status.todo")  # the sample drive has duplicates
     first = page.locator(".steps .step").first
-    assert first.get_attribute("data-tool") == "dupes"
+    assert first.get_attribute("data-tool") == "screenshots"  # the quickest one, and it leaves fewer look-alikes
     assert page.locator(".box-card").evaluate_all("cs => cs.map(c => c.dataset.box)") == ["import", "clean", "people", "share", "settings"]
     assert "extra photo" in page.inner_text(".box-card[data-box=clean]")
     for place in ("events", "people", "archive", "vault"):

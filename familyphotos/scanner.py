@@ -373,6 +373,9 @@ class ScanJob:
                     c.execute("UPDATE photos SET status='missing' WHERE path=?", (path,))
                     left.append(path)
             c.commit()
+            from .screenshots import judge_all
+
+            judge_all(lib)  # changed files, by the folder and name they first had
             if self.repicked and left:
                 labels.leave(lib, [c.execute("SELECT id, path, folder, thumb FROM photos WHERE path=?", (p,)).fetchone() for p in left])
             self.state = "grouping"
@@ -531,8 +534,15 @@ class ScanJob:
             orientation=info["orientation"], thumb=info["thumb"], status=status, error=info["error"],
             dhash=info.get("dhash"), content_key=info.get("content_key"), sharpness=info.get("sharpness"),
             view_turns=0,  # a new or changed file: its fresh preview isn't turned
-            sharp_v=info.get("sharp_v"), look=info.get("look"),
+            sharp_v=info.get("sharp_v"), look=info.get("look"), shot_note=info.get("shot_note"),
         )
+        if info["kind"] == "photo":
+            from . import screenshots
+
+            vals["shot"], vals["shot_why"] = screenshots.judge(
+                rel, None, info["width"], info["height"], bool(info["camera_make"] or info["camera_model"]), info["lat"] is not None,
+                info.get("shot_note"))
+            vals["shot_v"] = None if existed else screenshots.RULES  # one that was here before: its first folder counts too (judge_all)
         if existed:
             row = c.execute("SELECT id, date_source, view_turns, content_key, orientation FROM photos WHERE path=?",
                             (rel,)).fetchone()

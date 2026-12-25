@@ -37,6 +37,7 @@ function infoTip(text, label = 'What is this?') {
 // The steps' own pictures: drawn alike, so they stay clear at any size (letters and signs looked thin, and a ✓ as the
 // picture of a step read as "done")
 const STEP_ART = {
+  screenshots: '<rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M10 7h4M10 10h4M10 13h2.500"/><path d="M11.500 18.500h1"/>',
   dupes: '<rect x="3" y="7" width="13" height="13" rx="2"/><path d="M8 4h11a2 2 0 0 1 2 2v11"/><path d="m3.5 17 3.5-3.5 3 3 2-2 3.5 3.5"/>',
   blurry: '<path d="M12 3.5s6 6.4 6 11a6 6 0 0 1-12 0c0-4.6 6-11 6-11Z"/><path d="M9.5 15a2.7 2.7 0 0 0 2.5 2.6"/>',
   faces: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 14.2a4.3 4.3 0 0 0 7 0"/><path d="M9 9.6v.01M15 9.6v.01"/>',
@@ -57,10 +58,15 @@ const toolByKey = (k) => TOOLS.find((t) => t.key === k);
 const openToolStep = (k) => () => { S.view = 'manage'; S.tool = k; renderView(); watchJobs(); };
 
 // The steps, in the order that saves the most work on a new drive (the family asked for this order): clear the
-// copies and blurry photos first, so there is less to name and check after, then the people, the AI's questions, and
+// screenshots, copies and blurry photos first, so there is less to name and check after, then the people, the AI's questions, and
 // the file chores. left(m): what's still to do (null while it isn't known, undefined when the step doesn't apply to
 // this library). A step whose count is still being worked out is never done, and says what the app is doing.
 const STEPS = [
+  { key: 'screenshots', tool: true, first: true, title: 'Clear screenshots',
+    idle: 'No screenshots found.',
+    why: 'Chats, maps and receipts don\'t need to sit among your photos.',
+    tip: 'Pictures of a phone or computer screen, found by their name, their folder, or a note the phone leaves in the file. Keep the ones you want, and archive the rest. Nothing goes without asking.',
+    left: (m) => m.screenshots ?? null },
   { key: 'dupes', tool: true, first: true, title: 'Clear duplicates',
     why: 'Every copy you clear is one less photo to name and tag.',
     tip: 'Extra photos are the ones beyond the one you keep of each. Every extra is in one pile only, so the piles add up. Exact copies: the very same file in more than one place. Nearly identical: the same picture, but the file differs a little, such as a new date or a copy saved by another program. Look-alikes: smaller or edited versions, and shots taken moments apart. You pick what to keep, and nothing goes without asking.',
@@ -127,6 +133,7 @@ const STILL_WORDS = {
   scan: ['Reading your photos', 'New photos are still coming in. The steps fill in when they are all read.'],
   compare: ['Comparing your photos to find copies', 'Every photo is compared with the others, to find copies and look-alikes.'],
   looks: ['Getting your photos ready to compare', 'A quick look at each photo, so copies and look-alikes can be found.'],
+  shots: ['Looking for screenshots', 'A few pictures are opened to see if a phone marked them as a screenshot.'],
   sharp: ['Checking how sharp each photo is', 'Photos that look out of focus are added here as they are found.'],
   faces: ['Looking for faces', 'Groups of faces to name are added here as they are found.'],
 };

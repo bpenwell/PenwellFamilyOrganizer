@@ -51,6 +51,7 @@
  ],
  "Changes what the app knows, never a family file": [
   "/api/blurry/ok",
+  "/api/screenshots/ok",
   "/api/claude/cleanup",
   "/api/claude/import",
   "/api/duplicates/keep-all",

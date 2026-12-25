@@ -204,7 +204,7 @@ def test_manage_answers_while_the_photos_are_still_compared(base, monkeypatch):
             progress(63000, 140000)
         return real(lib, similar, progress)
     # bestshot asks for the same sets when the library opens, and whatever the others still save makes the app compare again
-    for job in (srv_mod.STATE.bestshot, srv_mod.STATE.warmer, srv_mod.STATE.posters, srv_mod.STATE.looks, srv_mod.STATE.sharp):
+    for job in (srv_mod.STATE.bestshot, srv_mod.STATE.warmer, srv_mod.STATE.posters, srv_mod.STATE.looks, srv_mod.STATE.sharp, srv_mod.STATE.shots):
         if job:
             job.thread.join(30)
     srv_mod._cache.clear()

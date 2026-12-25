@@ -34,6 +34,7 @@ BLURRY_RX = re.compile(r"\b(?:blurry|blurred|blurriest|blury|out[ -]of[ -]focus|
 # "videos of Alex", "home movies 1996": only videos (the Videos tab, or the Photos tab with the Videos chip)
 VIDEO_RX = re.compile(r"\b(?:home\s+movies?|home\s+videos?|video\s+clips?|videos?|tapes?|vhs|camcorder)\b", re.I)
 # "favorite photos of Alex": the photos the family starred (photos.priority = 1)
+SHOTS_RX = re.compile(r"\b(?:screen ?shots?|screen captures?)\b", re.I)  # (screenshots.py)
 LIVE_RX = re.compile(r"\blive (?:photos?|pictures?|pics?)\b", re.I)  # iPhone Live Photos (photos.live)
 FAVORITE_RX = re.compile(r"\b(?:my\s+)?(?:favou?rites?|starred)\b", re.I)
 PRIORITY = {"favorite": 1, "normal": 0, "low": -1}  # photos.priority; searches rank favorites first, low ones last
@@ -278,6 +279,7 @@ def parse_query(lib: Library, q: str, correct: bool = False, typed: str | None =
 
     # "blurry photos from 2005": the sharpness score, not a tag
     for rx, chip in ((BLURRY_RX, {"type": "blurry", "label": "Blurry"}),
+                     (SHOTS_RX, {"type": "shots", "label": "Screenshots"}),
                      (LIVE_RX, {"type": "live", "label": "Live Photos"}),
                      (FAVORITE_RX, {"type": "priority", "level": 1, "label": "Favorites"}),
                      (VIDEO_RX, {"type": "kind", "kind": "video", "label": "Videos"})):
@@ -512,6 +514,10 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
             from .blur import blurry_sql
 
             where.append(blurry_sql())
+        elif ch["type"] == "shots":
+            from .screenshots import sure_sql
+
+            where.append(sure_sql())
         elif ch["type"] == "kind":
             where.append("p.kind = ?")
             args.append(ch["kind"])
@@ -576,6 +582,10 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
         from .blur import blurry_sql
 
         where.append(blurry_sql())
+    if params.get("shots"):
+        from .screenshots import sure_sql
+
+        where.append(sure_sql())
     if params.get("gps"):
         where.append("p.lat IS NOT NULL")
     if (params.get("priority") or [""])[0] in PRIORITY:

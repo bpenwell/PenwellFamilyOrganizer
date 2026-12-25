@@ -46,7 +46,7 @@
       [['Esc'], 'Unpick them all'],
       [['k'], 'Bigger view: keep the suggestion (x removes it)'],
     ]],
-    ['Swipe review (Duplicates, Blurry photos)', [
+    ['Swipe review (Duplicates, Blurry photos, Screenshots)', [
       [['1'], '…', '9', 'Keep that photo, archive or delete the rest of the set'],
       [['Enter'], 'Keep the suggested photo (★), archive or delete the rest'],
       [['m'], 'Switch between archiving and deleting the rest'],
