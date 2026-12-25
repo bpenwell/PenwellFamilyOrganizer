@@ -11,6 +11,7 @@ from familyphotos import drives
 from familyphotos.catalog import Library
 
 from .test_app import env, scan  # noqa: F401  (fixture and helper)
+from .manage_boxes import open_tool
 
 if os.environ.get("FAMILYPHOTOS_REQUIRE_UI_TESTS"):
     import playwright.sync_api as playwright
@@ -214,7 +215,7 @@ def test_name_a_face_group(page):
     lib = srv_mod.STATE.lib
     run_faces(lib)
     page.click("nav.tabs button:has-text('Manage')")
-    page.click(".place-card[data-place=people]")
+    open_tool(page, "people")
     page.wait_for_selector(".facegroup .face")
     card = page.locator(".facegroup").first
     card.locator(".face").nth(1).click()
@@ -282,12 +283,7 @@ def test_crop_by_hand_needs_the_check(page, env):  # noqa: F811
 
 def test_blurry_tab_opens(page):
     page.click("nav.tabs button:has-text('Manage')")
-    # the cards are sorted once the Manage summary arrives: with nothing blurry waiting, this one moves under More tools
-    page.wait_for_selector(".tool-card[data-tool=blurry]")
-    settle(page)
-    if not page.is_visible(".tool-card[data-tool=blurry]"):
-        page.click("details summary:has-text('More tools')")
-    page.click(".tool-card[data-tool=blurry]")
+    open_tool(page, "blurry")
     page.wait_for_selector("h2:has-text('Blurry photos')")
     page.get_by_label("Show ones marked fine").check()
     page.wait_for_selector("text=marked as fine")
@@ -386,11 +382,11 @@ def test_activity_explains_the_tasks_it_starts_by_itself(page):
 
 def test_manage_shows_speech_to_text(page):
     page.click("#tabs button:has-text('Manage')")
-    page.click(".tool-card[data-tool=transcribe]")
+    open_tool(page, "transcribe")
     page.wait_for_selector("h2:has-text('Speech to text')")
+    page.click("text=‹ People and tags")
     page.click("text=‹ Manage")
-    page.click("details.more-tools > summary")  # Background jobs is folded under More tools
-    page.click(".tool-card[data-tool=jobs]")
+    open_tool(page, "jobs")
     page.wait_for_selector(".panel.jobs .meter")
     page.wait_for_selector("h2:has-text('Activity')")
     assert not page.errors

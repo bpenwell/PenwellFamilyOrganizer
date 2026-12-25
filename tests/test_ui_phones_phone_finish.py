@@ -11,6 +11,7 @@ from .test_app import env  # noqa: F401  (fixture)
 from .test_localsend import App
 from .test_phones import IPHONE
 from .test_ui_phones import page  # noqa: F401  (fixture)
+from .manage_boxes import open_tool
 
 ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
 SHOTS = os.environ.get("PHONE_FINISH_SHOTS")  # a folder: save pictures of each screen there
@@ -20,7 +21,7 @@ VISIBLE = """() => [...document.body.children].filter((e) => e.getClientRects().
 
 @pytest.fixture()
 def rx(page):  # noqa: F811
-    page.click(".tool-card[data-tool=phones]")
+    open_tool(page, "phones")
     page.wait_for_selector(".ph-qr")
     srv_mod.STATE.wifi.QUIET_ADD = 0.5
     return srv_mod.STATE.wifi

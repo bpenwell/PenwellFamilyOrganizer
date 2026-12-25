@@ -10,6 +10,7 @@ import pytest
 from familyphotos import licensing, paths
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "website" / "backend"))
+from .manage_boxes import open_tool  # noqa: E402
 from kinshelf_web import licence as site_licence  # noqa: E402
 
 PRIVATE = "22" * 32
@@ -569,9 +570,9 @@ def page(tmp_path, monkeypatch, data):
 
 
 def test_ui_key_page_and_prompt(page):
-    page.evaluate("document.querySelector('.more-tools').open = true")
+    page.click(".box-card[data-box=settings]")
     page.wait_for_function("(document.querySelector('[data-tool=licence] .tool-status') || {}).textContent === 'Everything unlocked'")
-    page.click(".tool-card[data-tool=licence]")
+    page.click(".box-row[data-tool=licence]")
     page.wait_for_selector("text=this version works without a product key")
     # override off: the Viewer; anything that organizes asks for a key
     page.click(".licence-admin summary")
@@ -601,7 +602,7 @@ def test_ui_viewer_buys_and_unlocks(page, monkeypatch):
     page.wait_for_selector(".unlock-chip:has-text('extra cop')")  # what the app found on this very drive
     assert not page.locator(".unlock-plan").count()
     page.evaluate("openTab('manage')")
-    page.click(".place-card[data-place=events]")  # looks for mixed-up events by itself: that's not organizing
+    open_tool(page, "events")  # looks for mixed-up events by itself: that's not organizing
     page.wait_for_selector("button:has-text('Name it')")
     page.wait_for_timeout(500)
     assert not page.locator(".modal").count()
@@ -621,8 +622,7 @@ def test_ui_viewer_buys_and_unlocks(page, monkeypatch):
     page.click("nav.tabs button:has-text('Manage')")
     page.wait_for_function("!document.querySelector('.viewer-note')")
     # the key page: no switch meant for the maker of the app, and removing asks first
-    page.evaluate("document.querySelector('.more-tools').open = true")
-    page.click(".tool-card[data-tool=licence]")
+    open_tool(page, "licence")
     page.wait_for_selector(".licence-licensed")
     assert not page.locator(".licence-admin").count()
     # the key itself stays off the page until it's asked for

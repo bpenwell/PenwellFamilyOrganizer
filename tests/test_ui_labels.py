@@ -1,10 +1,11 @@
 """Browser test for Manage › Family, work and private."""
 from .test_app import env  # noqa: F401
 from .test_ui_organize import page  # noqa: F401
+from .manage_boxes import open_tool
 
 
 def test_a_folder_leaves_the_album_and_comes_back(page):  # noqa: F811
-    page.click(".tool-card[data-tool=labels]")
+    open_tool(page, "labels")
     row = page.locator("li[data-path=Pictures]")
     row.wait_for()
     assert row.locator("> .lab-row .lab-family").get_attribute("aria-checked") == "true"
@@ -27,7 +28,7 @@ def test_a_folder_leaves_the_album_and_comes_back(page):  # noqa: F811
 
 
 def test_going_through_the_folders_one_at_a_time(page):  # noqa: F811
-    page.click(".tool-card[data-tool=labels]")
+    open_tool(page, "labels")
     page.locator("li[data-path=Pictures] > .lab-row .lab-go").click()
     page.locator(".modal .primary").click()  # leave them out until they're answered
     page.wait_for_selector(".lab-check .lab-shots img")

@@ -7,8 +7,7 @@
 //   A bar shows how much has been cleared since the work arrived, and how much today.
 // * Inside a step, a guide bar replaces the plain "‹ Manage" link: Step 3 of 6, what's left, and a Next
 //   button to the next step that has work, so nobody has to come back to the list to find it.
-// * Everything else (Events, People, Archive, Hidden photos, Scan, Import...) is one compact "Library and
-//   tools" grid, with the rarely used tools folded under More tools.
+// * Everything else is in five boxes, each opening a short list of choices (boxes.js).
 // Progress is kept on this computer only (localStorage), per library.
 
 let manageSummary = {};
@@ -106,10 +105,9 @@ const STEPS = [
     tip: 'Older versions of the app set files aside in a Deleted folder. Move them to the Archive, where they can be put back or deleted for good.',
     left: (m) => m.deleted },
 ];
-// the last step, after the checklist: hand a copy of the drive to the family. It's never "done" (there's
-// always someone else to give one to), so it isn't counted and only becomes Next up once everything is clear.
-const FINAL_STEP = { key: 'clone', title: 'Hand down a copy',
-  tip: 'Copy the whole drive: every photo and video, the names, tags and stories, and the app. For someone in the family, or a second copy for you. They plug it in and look, with no key or account. Your drive is only read.' };
+// Hand a copy of the drive to the family: in the Share and back up box. It's never "done" (there's always someone
+// else to give one to), so it isn't in the checklist; the top card offers it once everything is clear.
+const FINAL_STEP = { key: 'clone', title: 'Hand down a copy' };
 const finalAvailable = () => typeof window.clonePanel === 'function';
 const stepLeft = (st, m = manageSummary) => st.left(m || {});
 // what the app is doing that this step's count waits for (server.manage_summary: `still`), if anything
@@ -294,8 +292,7 @@ function nextUpCard(m, prog, redraw) {
       counting ? null : h('div', { class: 'next-actions' },
         finalAvailable() ? h('button', { class: 'primary next-final', onclick: openToolStep('clone') }, `${FINAL_STEP.title} ›`) : null,
         h('button', { class: finalAvailable() ? '' : 'primary', onclick: () => { S.mode = 'gallery'; openTab('photos'); } }, 'Browse photos'),
-        h('button', { onclick: openToolStep('scan') }, 'Look for new photos'),
-        typeof window.openPhones === 'function' ? h('button', { onclick: () => window.openPhones() }, 'Import photos') : null),
+        h('button', { onclick: () => window.openImport() }, 'Import')),
       bar);
   }
   const { st, resume } = nx;
@@ -337,37 +334,6 @@ function stepRow(st, m, i) {
     h('span', { class: 'step-go', 'aria-hidden': 'true' }, done ? '' : '›'));
 }
 
-// not one of the numbered steps: it's never finished (there's always someone else to give a copy to)
-function finalRow() {
-  const t = toolByKey(FINAL_STEP.key);
-  return h('div', { class: 'tool-cards final-row' }, h('button', { class: 'tool-card step final', 'data-tool': FINAL_STEP.key, onclick: openToolStep(FINAL_STEP.key) },
-    h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, stepArt(FINAL_STEP.key)),
-    h('span', { class: 'tool-text' }, h('b', {}, FINAL_STEP.title, h('span', { class: 'final-tag small' }, 'Whenever you like')),
-      h('span', { class: 'tool-status small' }, (t && t.status({})) || '')),
-    infoTip(FINAL_STEP.tip),
-    h('span', { class: 'step-go', 'aria-hidden': 'true' }, '›')));
-}
-
-// Events, People, Archive and Hidden photos, then the jobs you run when you need to, all in one grid
-const LIBRARY_PLACES = ['events', 'people', 'archive', 'vault'];
-function placeTile(k) {
-  const p = PLACES.find((x) => x[0] === k);
-  if (!p) return null;
-  const [, icon, title, blurb, status] = p;
-  return h('button', { class: 'place-card tile', 'data-place': k, onclick: () => openTab(k) },
-    h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, icon),
-    h('span', { class: 'tool-text' }, h('b', {}, title), h('span', { class: 'tool-status small' }, status())),
-    infoTip(blurb));
-}
-function toolTile(t, m) {
-  const card = toolCard(t, m, {});
-  card.classList.add('tile');
-  const blurb = card.querySelector('.tool-text > .muted');
-  if (blurb) blurb.remove();
-  card.append(infoTip(t.blurb));
-  return card;
-}
-
 function manageHub(v) {
   S.tool = null;
   sameLibrary();
@@ -382,17 +348,6 @@ function manageHub(v) {
     const empty = emptyLibrary() && typeof window.firstPhotos === 'function';  // no photos: nothing is "tidy" or "done" yet
     const prog = manageProgress(m);
     const steps = shownSteps(m);
-    const shown = TOOLS.filter((t) => !t.available || t.available());
-    const stepKeys = new Set(steps.filter((st) => st.tool).map((st) => st.key));  // tools shown as steps
-    if (finalAvailable()) stepKeys.add(FINAL_STEP.key);
-    const updatesWaiting = shown.find((t) => t.key === 'updates' && toolWaiting(t, m));
-    const tools = shown.filter((t) => !stepKeys.has(t.key) && (t.group === 'run' || t.key === 'organize' || t === updatesWaiting));
-    const more = shown.filter((t) => !stepKeys.has(t.key) && !tools.includes(t) && !(t.group === 'act' && STEPS.some((st) => st.tool && st.key === t.key && !st.optional)));
-    const was = box.querySelector('.more-tools');  // opened a moment ago, before the counts came in: it stays open
-    const moreBox = h('details', { class: 'more-tools', open: was ? was.open : PREF.get('moreTools', false) },
-      h('summary', {}, h('span', {}, 'More tools'), h('span', { class: 'muted small' }, ` ${more.length} · settings, updates and rarely used tools`)),
-      h('div', { class: 'tool-cards' }, more.map((t) => toolTile(t, m))));
-    moreBox.addEventListener('toggle', () => PREF.set('moreTools', moreBox.open));
     // every box is in one of these, so the numbers add up to what's there
     const idle = steps.filter((st) => stepIdle(st, m)).length, done = steps.filter((st) => stepDone(st, m)).length - idle;
     const todo = steps.length - done - idle;
@@ -407,10 +362,8 @@ function manageHub(v) {
       empty ? h('section', { class: 'next-up first-up' }, h('div', { class: 'next-kicker' }, 'Start here'),
         h('h3', {}, 'No photos on this drive yet'), window.firstPhotos()) : nextUpCard(m, prog, (again) => (again ? load(true) : draw(manageSummary))),
       list,
-      !empty && finalAvailable() ? finalRow() : null,
-      h('h3', { class: 'manage-group' }, 'Library and tools'),
-      h('div', { class: 'tool-cards tiles' }, LIBRARY_PLACES.map(placeTile), tools.map((t) => toolTile(t, m))),
-      moreBox);
+      h('h3', { class: 'box-ask' }, 'What would you like to do?'),
+      boxCards(m));
   };
   draw(manageSummary);
   const here = () => S.view === 'manage' && !S.tool && box.isConnected;

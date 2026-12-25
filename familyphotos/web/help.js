@@ -22,14 +22,14 @@
 
   const needsKey = () => (typeof LIC !== 'undefined' && LIC.status && !LIC.status.unlocked ? ' This part needs a key.' : '');
   const HOWTOS = [
-    ['Bring in photos from my phone', () => 'Open your photo drive here and press Import photos at the top. Point the phone\'s camera at the code, then open LocalSend on the phone. It\'s a free phone app made by other people, and the code leads you to it if the phone doesn\'t have it yet. '
+    ['Bring in photos from my phone', () => 'Open your photo drive here and press Import at the top, then Photos from your phone. Point the phone\'s camera at the code, then open LocalSend on the phone. It\'s a free phone app made by other people, and the code leads you to it if the phone doesn\'t have it yet. '
       + 'Pick your photos in it, last month\'s to start with, and send them to Hand-Down Drive. The phone and this computer need to be on the same Wi-Fi. '
       + `Nothing is deleted from the phone.${needsKey()}`],
     ['Make room on my phone', () => clearPhone()],
-    ['Bring in photos from another drive', () => 'Plug it in, press Import photos at the top, then Import from another drive. Pick the drive, open its folders and tick the ones you want. '
+    ['Bring in photos from another drive', () => 'Plug it in, press Import at the top, then Photos from another drive. Pick the drive, open its folders and tick the ones you want. '
       + `Nothing on that drive is changed, photos you already have aren\'t copied again, and folder names like “Fargo trip” stay on the photos as tags.${needsKey()}`],
     ['Put photos on the drive', 'Open the drive on your computer and copy your photo folders onto it, any way you like. Then come back here and press '
-      + 'Manage › Look for new photos. The app doesn\'t move them.'],
+      + 'Import at the top, then New photos already on this drive. The app reads your photos where they are; it doesn\'t move them.'],
     ['Find a photo', 'Type what you remember in the search box: a name, a place, a year, or all of them, like Alex Maine 1996. Put "double quotes" around words to find exactly those words. '
       + 'Photos › Gallery shows everything month by month.'],
     ['Tell the app who is who', 'Go to Manage › Name faces, type a name under a group of faces, and that person is found in your other photos too.'],
