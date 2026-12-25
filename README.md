@@ -24,7 +24,7 @@ and it arrives by email right after paying.
 **"Windows protected your PC"?** Windows shows that for new programs it hasn't seen much of yet. Click **More info**, then
 **Run anyway**. PCs in Windows S mode, or with Smart App Control on, don't offer that and won't open it.
 
-**Need help?** Write to [benpenwell@gmail.com](mailto:benpenwell@gmail.com), or
+**Need help?** Write to [ben@handdowndrive.com](mailto:ben@handdowndrive.com), or
 [open an issue](../../issues) if it's a bug (please don't attach family photos: issues are public).
 
 ## What it does

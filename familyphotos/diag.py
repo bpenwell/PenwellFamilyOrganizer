@@ -24,7 +24,7 @@ import traceback
 import urllib.error
 import weakref
 
-SUPPORT_EMAIL = "benpenwell@gmail.com"  # the one place in the app; the same as supportEmail in infra/cdk.json
+SUPPORT_EMAIL = "ben@handdowndrive.com"  # the one place in the app; the same as supportEmail in infra/cdk.json
 LONG_HOLD = 2.0  # seconds a save may hold the catalog before it's noted
 
 _conns: dict[int, dict] = {}
