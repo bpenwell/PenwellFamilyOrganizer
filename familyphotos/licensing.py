@@ -57,7 +57,7 @@ FREE_POSTS = {
     "/api/open", "/api/close", "/api/drive-folder", "/api/documents/open",
     "/api/library/repair",  # a damaged library is put right with or without a key (only while it's damaged)
     "/api/other-copies/close", "/api/focus", "/api/update/install",
-    "/api/scan", "/api/scan/cancel", "/api/faces/scan", "/api/faces/cancel", "/api/pets/scan", "/api/pets/cancel", "/api/view-turn",
+    "/api/scan", "/api/scan/cancel", "/api/scan/carry-on", "/api/faces/scan", "/api/faces/cancel", "/api/pets/scan", "/api/pets/cancel", "/api/view-turn",
     "/api/vault/unlock", "/api/vault/lock",
     "/api/clone/finish",
     "/api/clone/start",  # copies the drive for family: this library is only read, and copies run the free Viewer

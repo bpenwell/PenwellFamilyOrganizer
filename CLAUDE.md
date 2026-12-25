@@ -24,7 +24,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * `familyphotos/` Python package (stdlib HTTP server + Pillow). No web framework, no JS build step.
   * `drives.py` drive listing (Windows via ctypes; `FAMILYPHOTOS_ROOTS` for tests)
   * `catalog.py` library folder, SQLite schema, tag helpers
-  * `scanner.py` read-only scan, thumbnails, event grouping; `picked_folders` (meta `scan_folders`: folders to take and to skip) is kept to by later scans; `"Include documents" is off until it's ticked (`wants_documents`; the family asked for this), and documents already in the library stay; `move_to_event` moves photos the family picked to another or a new event (confirmed, never renamed by the AI)
+  * `scanner.py` read-only scan, thumbnails, event grouping; a scan cut short is kept in meta `scan_unfinished` and goes on when the drive opens
+    (`server.carry_on_looking`), unless somebody pressed Stop (then the list of years offers "Read the rest"); `picked_folders` (meta `scan_folders`: folders to take and to skip) is kept to by later scans; `"Include documents" is off until it's ticked (`wants_documents`; the family asked for this), and documents already in the library stay; `move_to_event` moves photos the family picked to another or a new event (confirmed, never renamed by the AI)
   * `reading.py` how many photos the scan reads from the drive at once: whole files, one after the other on a spinning disk (`drives.spins`), measured
     while it runs; the work on them goes on every core. `tools/bench_first_read.py` times it on a made-up disk
   * `metadata.py` EXIF / XMP / MP4 dates, GPS, existing keywords

@@ -37,6 +37,7 @@
   "/api/merge/look",
   "/api/merge/done",
   "/api/scan",
+  "/api/scan/carry-on",
   "/api/scan/cancel",
   "/api/faces/match",
   "/api/claude/worklist",

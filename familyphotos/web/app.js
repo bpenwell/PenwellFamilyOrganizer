@@ -537,6 +537,10 @@ function opened(d, r) {
   S.lib = r.library; S.drive = r.drive;
   resetFilters();
   showLibrary();
+  if (r.carrying_on) {  // the bar at the top says how far it is
+    window.followScan();
+    toast('Not all your photos were read last time. The app is reading the rest now.');
+  }
 }
 
 // The file with the names, tags and stories is damaged (snapshots.py): use a spare copy of it, or scan again
@@ -1529,6 +1533,7 @@ async function loadFacets(attempt = 0) {
   const note = countsNote(S.q, activeFilters(), 'photos', () => { S.q = ''; resetFilterOnly(); S.mode = 'gallery'; S.selected.clear(); renderView(); });
   if (note) add(side, note);
   const toggle = (k, val) => { S.f[k] = String(S.f[k]) === String(val) ? null : val; refreshPhotos(); };
+  if (f.unread) add(side, unreadNote());
   section('Years', f.years.map((y) => facet(y.y + (y.unsure === y.n ? ' ~' : ''), y.n, () => String(S.f.year) === String(y.y), () => toggle('year', y.y),
     y.unsure ? `${y.unsure} of these have approximate dates` : null)), 'years', 12);
   const kinds = Object.fromEntries(f.kinds.map((k) => [k.kind, k.n]));
@@ -1563,6 +1568,15 @@ async function loadFacets(attempt = 0) {
     flag('gps', 'Has a map location'),
     flag('dupes', 'Possible duplicates', 'Photos that look the same'),
     flag('blurry', 'Blurry', 'Photos that look out of focus or shaken. See Manage › Blurry photos to sort them out.')], 'check');
+}
+
+// Over the years: somebody stopped the app before it had read every photo, so years can be missing. (While it reads, arriving.js says how far it is.)
+function unreadNote() {
+  return h('div', { class: 'counts-note small', id: 'unread-note' }, 'The app hasn\'t read all your photos yet, so some years may be missing. ',
+    h('button', { class: 'link', onclick: (e) => busy(e.currentTarget, 'Starting…', async () => {
+      if (!await guard(() => api('/api/scan/carry-on', {}))) return;
+      window.followScan(); loadFacets();
+    }) }, 'Read the rest'));
 }
 
 // Videos among a search's results, or left out while browsing: say how many, with a way to see them in the Videos tab
