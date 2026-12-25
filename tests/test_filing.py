@@ -94,6 +94,31 @@ def test_wifi_photos_are_sorted_and_in_their_years(base, tmp_path):  # noqa: F81
     assert len(_files(root, "From phones")) == 4 and filing.pending(lib) == []
 
 
+def test_photos_sent_right_after_the_drive_was_opened_are_on_the_finish_screen(base, tmp_path, monkeypatch):  # noqa: F811
+    """What the opening of the drive finishes by itself takes them along, and the import still knows where they are."""
+    import threading
+
+    from familyphotos import server
+
+    url, lib = base
+    began, go, real = threading.Event(), threading.Event(), filing.names_again
+
+    def slow(own):
+        began.set()
+        assert go.wait(30)
+        return real(own)
+    monkeypatch.setattr(filing, "names_again", slow)
+    server._finish_imports(lib)
+    assert began.wait(30)
+    rx = _start(url)
+    _send(rx, tmp_path, "IMG_7001.JPG", (10, 20, 200), exif="2014:06:02 10:00:00")
+    go.set()
+    _until(lambda: rx.in_library == 1 and not rx.scanning_now)
+    assert "2014/June/IMG_7001.JPG" in _files(lib.drive_root, "Photos")
+    s = _get(url, "/api/phones/shown?after=-1")
+    assert s["shown"] == 1 and not s["not_shown"]
+
+
 def test_an_import_follows_the_layout_that_was_picked(base, tmp_path):  # noqa: F811
     url, lib = base
     reorganize.save_options(lib, {**reorganize.default_options(), "layout": "year_month", "months": "number", "dest": "Family",

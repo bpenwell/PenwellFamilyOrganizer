@@ -59,6 +59,7 @@ def test_confirm_that_didnt_save_gets_its_button_back(page):  # noqa: F811
     page.route("**/api/faces/confirm", lambda r: r.abort())
     page.locator(".vface button:text-is('✓')").click()
     page.wait_for_selector("#workbar .wb-failed:not([hidden])")
+    page.wait_for_selector(".vface button:text-is('✓')")  # the bar is drawn first, the button a moment later
     assert page.locator(".vface button:text-is('✓')").count() == 1 and page.locator(".vface .spin").count() == 0
 
 

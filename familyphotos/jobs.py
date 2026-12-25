@@ -298,7 +298,8 @@ def memory_status() -> dict:
                                "so tasks are going slower.")
     except Exception:
         pass
-    _mem_cache = out
+    if _mem_cache is got:  # not when another limit was picked meanwhile: this reading went by the old one
+        _mem_cache = out
     return out
 
 
