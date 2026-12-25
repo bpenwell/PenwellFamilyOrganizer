@@ -24,7 +24,12 @@ def tabs(env, request):  # noqa: F811
     shutil.copy(src, os.path.join(env, "Backup", "again.jpg"))
     with Image.open(os.path.join(env, "Pictures", "Maine", "IMG_1001.jpg")) as im:
         im.resize((im.width // 2, im.height // 2)).save(os.path.join(env, "Backup", "small.jpg"), quality=70)
-    return request.getfixturevalue("base")
+    url = request.getfixturevalue("base")
+    from familyphotos import server
+
+    server.STATE.looks.thread.join(60)  # photos it hasn't looked at yet are a reason to compare again, and a slow computer is still at it
+    assert server.STATE.looks.state == "done"
+    return url
 
 
 def get(url, path):
@@ -141,7 +146,7 @@ def test_a_new_date_or_a_new_photo_has_everything_compared(tabs, monkeypatch):
 
     first = all_of(tabs, "exact")[0]
     ran, real = [], server.dupes.find_groups
-    monkeypatch.setattr(server.dupes, "find_groups", lambda *a, **kw: ran.append(1) or real(*a, **kw))
+    monkeypatch.setattr(server.dupes, "find_groups", lambda own, *a, **kw: (own.db_path == server.STATE.lib.db_path and ran.append(1)) or real(own, *a, **kw))
     call(tabs, "/api/delete", {"sets": [first], "confirm": True})
     _wait_delete(tabs)
     groups(tabs)
@@ -157,6 +162,31 @@ def test_a_new_date_or_a_new_photo_has_everything_compared(tabs, monkeypatch):
         c.execute("INSERT INTO photos (path, folder, filename, ext, kind, size, quick_hash, status) VALUES (?,'New',?,'jpg','photo',9,'same','ok')", (f"New/{n}.jpg", f"{n}.jpg"))
     c.commit()
     assert any(i["path"] == "New/1.jpg" for g in groups(tabs) for i in g["items"]) and ran
+
+
+def test_asking_in_the_middle_of_a_delete_compares_nothing_again(tabs, monkeypatch):
+    from familyphotos import server
+
+    first = all_of(tabs, "exact")[0]
+    gone, go, real = threading.Event(), threading.Event(), dupes.delete_files
+
+    def slow(*a, **kw):
+        r = real(*a, **kw)
+        gone.set()  # out of the library, and the set isn't counted as done yet
+        assert go.wait(60)
+        return r
+
+    def again(*a, **kw):
+        raise AssertionError("the photos were compared again")
+    monkeypatch.setattr(dupes, "delete_files", slow)
+    monkeypatch.setattr(server.dupes, "find_groups", again)
+    try:
+        call(tabs, "/api/delete", {"sets": [first], "confirm": True})
+        assert gone.wait(60)
+        assert first["keep_id"] not in {g["keep"] for g in groups(tabs, "exact")}
+    finally:
+        go.set()
+    _wait_delete(tabs)
 
 
 def test_stop_leaves_what_was_waiting(tabs, env, held):  # noqa: F811

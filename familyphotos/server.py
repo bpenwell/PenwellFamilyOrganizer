@@ -707,8 +707,10 @@ def _after_removals(lib: Library, key) -> dict | None:
     """The last duplicates without what went since, or None when the photos have to be compared (again). A photo that came in, a
     file that is gone or anything else the family changed asks for that; so does a list from long ago."""
     last = _compared.get(key)
-    if not last or STATE.scanning() or last["rests_on"] != _dupes_rest_on() or last["at_change"] == dupes.Deleter.changed:
+    if not last or STATE.scanning() or last["rests_on"] != _dupes_rest_on():
         return None
+    if last["at_change"] == dupes.Deleter.changed and not (STATE.deleting and STATE.deleting.running):
+        return None  # nothing went since: then the usual answer is as good (_cached)
     if time.monotonic() - last["when"] > max(3600.0, 60 * last["took"]):
         return None
     before = dupes.Deleter.gone
@@ -757,6 +759,8 @@ def _dupes(lib: Library, similar: bool = True, url: str | None = None) -> dict:
             out = dupes.find_groups(lib, similar, progress)
             how = "done"
             _counts.get(lib.db_path, {}).pop("failed", None)  # it works again
+            if not STATE.lib or STATE.lib.db_path != lib.db_path:
+                return out  # closed meanwhile: the list of the library that is open now stays
             for old in [k for k in _compared if k[0] != lib.db_path]:  # 50 MB a piece on a big drive
                 _compared.pop(old, None)
             _compared[key] = {**then, "found": out, "when": time.monotonic(), "took": time.monotonic() - began}
