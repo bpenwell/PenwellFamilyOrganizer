@@ -2,6 +2,14 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.59.0 — 2026-12-26
+
+You can now keep looking at and managing your photos while others are being hidden, archived or deleted.
+
+- Archive, delete or hide a photo or video you have open, and the next one opens straight away.
+- Hiding many photos goes much faster on a big drive.
+- If the app is closed before all of them are hidden, it offers to hide the rest the next time.
+
 ## 2.58.1 — 2026-12-26
 
 Fixed: after you deleted or archived a whole page of photos, the next page could come up empty. It now fills up with the next photos straight away.
