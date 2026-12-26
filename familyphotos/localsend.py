@@ -201,7 +201,7 @@ class LocalSend:
                 return 403, {"message": "Not let in on the computer"}
             self.allowed.add(ip)
             t = time.time()
-            s = {"id": secrets.token_urlsafe(16), "ip": ip, "device": ask["device"], "at": t, "busy": 0, "behind": 0, "over": False,
+            s = {"id": secrets.token_urlsafe(16), "ip": ip, "device": ask["device"], "at": t, "busy": 0, "behind": 0, "telling": 0, "over": False,
                  "clock": importclock.Clock(len(want)), "page": f"localsend-{secrets.token_hex(6)}",
                  "files": {f["id"]: {**f, "token": secrets.token_urlsafe(16), "begun": False, "arrived": False, "done": False, "failed": False}
                            for f in want},
@@ -311,6 +311,7 @@ class LocalSend:
                 answer.append(got)
                 f["done"], f["failed"] = e is None, e is not None
                 s["behind"] -= f["arrived"]
+                s["telling"] += 1
                 f["arrived"] = False
                 s["busy"] -= 1
                 s["at"] = time.time()
@@ -319,9 +320,12 @@ class LocalSend:
                 if good and last and self.session is s:
                     self.session = None
             # with failed ones the transfer stays open for a while: LocalSend can try those again
-            self._report(s, "finished" if good and last else "done" if last else "sending")
-            with self.lock:
-                self.saved.notify_all()
+            try:
+                self._report(s, "finished" if good and last else "done" if last else "sending")
+            finally:
+                with self.lock:
+                    s["telling"] -= 1
+                    self.saved.notify_all()
 
         def arrived() -> None:
             with self.lock:
@@ -341,8 +345,8 @@ class LocalSend:
             over.set()
             importclock.step("tail")
         with self.lock:
-            # is there more to come? Then on with it. If not, the phone hears "Finished" only once all of it is checked
-            while (not answer or s["behind"]) and not s["over"] and all(x["begun"] for x in s["files"].values()):
+            # is there more to come? Then on with it. If not, the phone hears "Finished" only once all of it is checked and the page says so too
+            while (not answer or s["behind"] or s["telling"]) and not s["over"] and all(x["begun"] for x in s["files"].values()):
                 self.saved.wait(1.0)
             importclock.end()
             return answer[0] if answer else (200, None)
@@ -432,6 +436,24 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _refuse(self, status: int, data) -> None:
+        """No to a file that is still coming. Closing with some of it unread makes Windows break the connection off, and the phone may never
+        see the answer: so read on for a moment first (as `phones._PhoneHandler._drain`)."""
+        self.close_connection = True
+        self._json(status, data)
+        self.wfile.flush()
+        try:
+            left = int(self.headers.get("Content-Length") or 0) or float("inf")
+        except ValueError:
+            left = float("inf")
+        end = time.time() + 2
+        self.connection.settimeout(0.5)
+        while left > 0 and time.time() < end:
+            got = len(self.rfile.read1(int(min(left, 1 << 20))))
+            if not got:
+                return
+            left -= got
+
     def _gone(self) -> bool:
         """Has the phone hung up while it was waiting for an answer?"""
         self.connection.settimeout(0)
@@ -492,17 +514,17 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._json(200, None)
             if route == "upload":
                 if s is None:
-                    self.close_connection = True
-                    return self._json(403, {"message": "Invalid session"})
+                    return self._refuse(403, {"message": "Invalid session"})
                 chunked = "chunked" in (self.headers.get("Transfer-Encoding") or "").lower()
                 size = (s["files"].get(q.get("fileId", "")) or {}).get("size", 0)
                 if not chunked and int(self.headers.get("Content-Length") or -1) != size:
-                    self.close_connection = True
-                    return self._json(400, {"message": "That file's size doesn't add up"})
+                    return self._refuse(400, {"message": "That file's size doesn't add up"})
                 src = _Chunked(self.rfile) if chunked else self.rfile
                 body = phones._Body(src, size, self.connection)
                 status, data = ls.upload(s, q.get("fileId", ""), q.get("token", ""), body)
-                if status != 200 or body.left:
+                if status != 200:
+                    return self._refuse(status, data)
+                if body.left:
                     self.close_connection = True
                 elif chunked:
                     src._next()  # the closing chunk, so the connection can carry the next file

@@ -254,6 +254,29 @@ def mac_memory() -> tuple[int, int] | None:
     return total, min(total, parse_vm_stat(out))
 
 
+def file_mark(path: str, name: str) -> str:
+    """A note macOS keeps with a file (an extended attribute), as text. "" without one, and on other systems."""
+    if system() != MAC:
+        return ""
+    get = ctypes.CDLL(None).getxattr
+    get.restype = ctypes.c_ssize_t
+    get.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int]
+    buf = ctypes.create_string_buffer(1024)
+    n = get(os.fsencode(path), name.encode(), buf, len(buf), 0, 0)
+    return buf.raw[:n].decode("utf-8", "replace") if n > 0 else ""
+
+
+@functools.lru_cache(maxsize=1)
+def mac_name() -> str:
+    """What this Mac is called in an iPhone's AirDrop list."""
+    if system() != MAC:
+        return ""
+    try:
+        return subprocess.run(["/usr/sbin/scutil", "--get", "ComputerName"], capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
 class WebServer(http.server.ThreadingHTTPServer):
     """Python's own asks the network for this computer's name before it starts, which nothing here uses. On a Mac that took up to 40
     seconds, and made the Mac ask whether the app may look for devices on the network the moment it was opened."""

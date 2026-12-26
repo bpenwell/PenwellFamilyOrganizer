@@ -174,6 +174,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     sending from the browser is a folded fallback: `check` + streamed `upload`, waits out a lost connection (`backOnline`) and only
     counts real errors. `trouble` is a full/unplugged drive on both screens, `_measure` makes the one time left both show; token in the URL.
     `NET` looks up the network's name for the page in the background, `net_state` says when this computer left the network its code was made for
+  * `airdrop.py` Import › AirDrop, on a Mac only: no app can be in the iPhone's AirDrop list and a Windows or Linux computer can't be either, but a Mac is. Photos macOS marked as
+    AirDropped (`com.apple.quarantine` by `sharingd`, the last day) are shown from Downloads and imported like a card's (`FolderSource`) once somebody presses Import; Downloads is only read
   * `filing.py` what happens right after an import, by itself (the family asked for no button and no optional step): the photos
     wait in the table `to_sort`, `server._settle` scans their folders (`fix_dates` gives undated pictures the phone's date,
     `date_source='phone'`), sorts them with the options of the last sort in Folders (`sort_plan`, a `Reorganizer` run that can be
