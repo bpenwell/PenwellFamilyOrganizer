@@ -431,3 +431,49 @@ def test_a_press_isnt_lost_when_the_counts_come_in(page):
     page.mouse.up()
     page.wait_for_function("S.view === 'people'")
     assert not page.errors
+
+
+def test_asked_before_looking_for_faces_and_all_of_it_can_be_deleted(page, monkeypatch):
+    from familyphotos import server as srv_mod
+
+    lib = srv_mod.STATE.lib
+    started = []
+    monkeypatch.setattr(srv_mod, "FACES_BY_ITSELF", True)
+    monkeypatch.setattr(srv_mod.faces, "support", lambda: {"ok": True, "models_ready": True})
+    monkeypatch.setattr(srv_mod, "start_faces", lambda *a, **k: started.append(1) or {"started": True})
+    monkeypatch.setattr(srv_mod, "_after_photos", lambda lib: started.append(2))
+    page.click(".logo-btn")
+    card = page.locator(".home-hello.face-ask")
+    card.wait_for()
+    assert "face code" in card.inner_text() and "Nothing is uploaded" in card.inner_text()
+    card.locator("button.face-no").click()
+    page.wait_for_selector("text=You can start it later on the People page")
+    page.click("nav.tabs button:has-text('Videos')")
+    with page.expect_response("**/api/faces/question"):
+        page.click(".logo-btn")
+    page.wait_for_load_state("networkidle")
+    assert card.count() == 0 and not started  # asked once
+    # on the People page it's a button, with the same question first
+    page.click("nav.tabs button:has-text('Manage')")
+    open_tool(page, "people")
+    page.click(".face-status button:text-is('Look for faces')")
+    page.click(".modal button.face-yes")
+    page.locator(".modal").wait_for(state="detached")
+    assert started == [1] and faces.agreed(lib)
+
+    run_faces(lib)
+    faces.name_faces(lib, [face_ids(lib, LAKE2, 0)], "Alex")
+    page.reload()
+    page.wait_for_selector(".facegroup .face, tr[data-person='Alex']")
+    page.click(".face-options summary")
+    page.click("button.face-delete-all")
+    go = page.locator(".modal button.face-delete-go")
+    assert go.is_disabled() and "Names you gave stay" in page.inner_text(".modal") and "can't be undone" in page.inner_text(".modal")
+    page.check(".modal .face-sure")
+    go.click()
+    _toast(page, "All face data is deleted")
+    page.wait_for_function("!document.querySelector('.facegroup')")
+    page.wait_for_selector(".face-status button:text-is('Look for faces')")
+    assert not faces.has_data(lib) and page.locator("button.face-delete-all").count() == 0
+    page.wait_for_selector("tr[data-person='Alex']")  # named by hand: still on the photo
+    assert not page.errors

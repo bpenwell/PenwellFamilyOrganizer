@@ -523,7 +523,7 @@ def start_scan(body: dict) -> dict:
 
 def _resume_faces(lib: Library) -> None:
     """Carry on finding faces if it was running (or paused) when the app last closed or updated, and begin in a library
-    where it never ran (scanned by a version that waited for "Look for faces" to be pressed)."""
+    where somebody said yes and it never ran."""
     try:
         wanted = lib.meta_get("faces_state", "") or ("running" if _faces_first_time(lib) else "")
     except Exception:
@@ -1954,6 +1954,8 @@ def start_faces(redo_all: bool = False, refresh_only: bool = False) -> dict:
     if not sup["ok"]:
         raise ApiError(400, sup["reason"])
     with STATE.lock:
+        if not refresh_only and not faces.agreed(lib):  # inside the lock: "Delete all face data" takes the yes back under it
+            raise ApiError(409, "Say yes to looking for faces first. You'll find the question on the People page.")
         if STATE.scanning():
             raise ApiError(409, "The app is looking for new photos. It looks for faces by itself after that.")
         if STATE.faces and STATE.faces.active:
@@ -2056,10 +2058,48 @@ FACES_BY_ITSELF = True  # (most tests turn it off)
 
 
 def _faces_first_time(lib: Library) -> bool:
-    """There are photos, and nobody ever looked for faces in them. (Stopped by hand counts as looked: it isn't begun again
-    each time the app opens.)"""
-    return FACES_BY_ITSELF and lib.meta_get("faces_enabled", "0") != "1" and \
+    """There are photos, somebody said yes to looking for faces, and it never ran. (Stopped by hand counts as looked: it
+    isn't begun again each time the app opens.)"""
+    return FACES_BY_ITSELF and lib.meta_get("faces_enabled", "0") != "1" and faces.agreed(lib) and \
         lib.conn().execute("SELECT 1 FROM photos WHERE status='ok' AND kind='photo' LIMIT 1").fetchone() is not None
+
+
+def faces_question() -> dict:
+    """"Look for faces in your photos?": asked once in a library, and only where there are photos and faces can be found."""
+    lib = STATE.require_lib()
+    return {"ask": bool(FACES_BY_ITSELF and not faces.agreed(lib) and not lib.meta_get(faces.ANSWER, "") and faces.support()["ok"]
+                        and lib.conn().execute("SELECT 1 FROM photos WHERE status='ok' AND kind='photo' LIMIT 1").fetchone())}
+
+
+def faces_answer(body: dict) -> dict:
+    """Yes or no. `now`: they pressed "Look for faces", so it doesn't wait for the other checks."""
+    lib = STATE.require_lib()
+    yes = body.get("yes") is True
+    faces.answer(lib, yes)
+    if not yes or STATE.scanning():  # after a scan it starts by itself
+        return {"started": False}
+    if body.get("now") or not faces.support().get("models_ready"):
+        return start_faces()
+    _after_photos(lib)
+    return {"started": True}
+
+
+def faces_delete(body: dict) -> dict:
+    lib = STATE.require_lib()
+    if body.get("confirm") is not True:
+        raise ApiError(400, "Confirm it first.")
+    busy = STATE.moving_files()
+    if busy:
+        raise ApiError(409, busy)
+    job = STATE.faces
+    if job and job.active:
+        job.ctl.halt()
+        job._thread.join(60)  # not while holding the lock: the job may be waiting for it
+    with STATE.lock:
+        if STATE.moving_files() or (STATE.faces and STATE.faces.active):
+            raise ApiError(409, "The app is still stopping the search for faces. Try again in a minute.")
+        STATE.faces = None
+        return faces.delete_all(lib)
 
 
 def faces_status() -> dict:
@@ -2822,6 +2862,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"suggestions": people.suggestions(STATE.require_lib())})
         if path == "/api/faces/support":  # no library needed: the exe smoke test uses this
             return self._json(faces.support())
+        if path == "/api/faces/question":
+            return self._json(faces_question())
         if path == "/api/faces/status":
             return self._json(faces_status())
         if path == "/api/faces/groups":
@@ -3326,6 +3368,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"changed": changed, "remaining": left})
         if path == "/api/faces/scan":
             return self._json(start_faces(bool(body.get("redo_all")), bool(body.get("refresh_only"))))
+        if path == "/api/faces/answer":
+            return self._json(faces_answer(body))
+        if path == "/api/faces/delete":
+            return self._json(faces_delete(body))
         if path == "/api/people/details":
             lib = STATE.require_organize()
             try:
