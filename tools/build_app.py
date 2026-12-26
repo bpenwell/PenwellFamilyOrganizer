@@ -93,7 +93,7 @@ def collect(speech: str) -> None:
     cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--onedir", "--name", "HandDownDrive", "--log-level", "WARN",
            "--add-data", "assets/kinshelf.ico:assets", "--add-data", "familyphotos/web:familyphotos/web", "--add-data", "CHANGELOG.md:.",
            "--add-data", "THIRD-PARTY-NOTICES.txt:.", "--add-data", "familyphotos/models:familyphotos/models",
-           "--add-binary", f"{speech}:whisper", "--collect-submodules", "cv2", "--collect-submodules", "pi_heif", "--collect-all", "imageio_ffmpeg",
+           "--add-binary", f"{speech}:whisper", "--collect-submodules", "cv2", "--collect-submodules", "pi_heif", "--collect-all", "pypdfium2_raw", "--collect-all", "pypdfium2", "--collect-all", "imageio_ffmpeg",
            "--exclude-module", "PyInstaller", "--exclude-module", "setuptools", "--exclude-module", "tkinter"]
     if MAC:
         cmd += ["--windowed", "--icon", "assets/kinshelf.ico", "--osx-bundle-identifier", INFO["CFBundleIdentifier"], "--collect-all", "webview"]

@@ -420,6 +420,7 @@ class _Handler(BaseHTTPRequestHandler):
     server_version = "Hand-Down Drive"
     sys_version = ""
     timeout = 120
+    disable_nagle_algorithm = True  # see `immich._Handler`
 
     def log_message(self, fmt, *args):
         if os.environ.get("FAMILYPHOTOS_DEBUG"):

@@ -145,6 +145,6 @@ def test_documents_come_only_when_ticked(page, tmp_path, monkeypatch):  # noqa: 
     assert page.inner_text(".ph-done-title") == "1 photo and 2 documents saved to your drive"
     _shot(page, "import-documents-done.jpg")
     page.click(".ph-see-docs")
-    page.wait_for_selector(".doc-row")
-    assert page.locator(".doc-row").count() == 2 and page.locator("#tabs button.on").inner_text() == "Documents"
+    page.wait_for_selector(".doc-card")
+    assert page.locator(".doc-card").count() == 2 and page.locator("#tabs button.on").inner_text() == "Documents"
     assert not page.errors

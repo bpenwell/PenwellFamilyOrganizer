@@ -343,7 +343,9 @@ def test_photo_deleted_while_faces_are_checked(lib):
                 other = Library(lib.drive_root, lib.lib_dir)
                 rows = other.conn().execute("SELECT id, path FROM photos WHERE path!=? AND kind='photo'", (hint,)).fetchall()
                 victim = next(r for r in rows if r["path"] in CAST)
-                dupes.delete_files(other, [victim["id"]])
+                until = time.monotonic() + 30  # Windows doesn't delete a file that is just being read ahead
+                while not dupes.delete_files(other, [victim["id"]])["deleted"] and time.monotonic() < until:
+                    time.sleep(0.05)
                 gone.append(victim["path"])
                 other.close()
             return super().analyze(img, hint)

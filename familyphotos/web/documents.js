@@ -1,6 +1,7 @@
-/* documents.js: the Documents tab. PDFs, Word files, spreadsheets, slides and text files in the library as a list, because their
- * names say more than a picture would. By kind of file, year and folder; the search box at the top searches their names and folders.
- * Opening one shows it in the viewer when a page can show it (PDF and text), or offers this computer's own program.
+/* documents.js: the Documents tab. PDFs, Word files, spreadsheets, slides and text files in the library as a grid of first pages with
+ * their names. By kind of file, year and folder; the search box at the top searches their names and folders.
+ * The pictures are made in the background (doclook.py); the ones on the screen come first and appear as they get ready (documentLooks).
+ * Opening one shows it in the viewer (a PDF and text by the browser, the rest as a page the app makes), or offers this computer's own program.
  * Loaded after app.js and uses its helpers ($, h, put, add, api, S, plural, fmtDate, fmtBytes, openViewerList, syncRoute, routeKey, busy, guard). */
 const DOC = { q: '', type: null, year: null, folder: null, order: 'desc', items: [], total: 0, seq: 0, allFolders: false };
 const DOC_KINDS = { pdf: 'PDF', word: 'Word', sheet: 'Spreadsheets', slides: 'Slides', text: 'Text' };
@@ -70,7 +71,7 @@ function viewDocuments(v) {
     h('main', { class: 'content' },
       h('div', { class: 'chips', id: 'dchips' }),
       h('div', { class: 'doc-narrow', id: 'dnarrow' }),
-      h('div', { id: 'dlist', class: 'doc-list' }),
+      h('div', { id: 'dlist', class: 'doc-grid' }),
       h('div', { id: 'dmore' }))));
   loadDocuments(true);
 }
@@ -103,7 +104,8 @@ async function loadDocuments(reset) {
       ? 'No documents match that. Try fewer words, or clear the filters.'
       : 'No documents yet. To add PDF, Word and text files, press Import, then Refresh, and tick "Include documents".'));
   }
-  for (let i = from; i < DOC.items.length; i++) add(list, documentRow(DOC.items[i], i));
+  for (let i = from; i < DOC.items.length; i++) add(list, documentCard(DOC.items[i], i));
+  documentLooks();
   put($('#dmore'), DOC.items.length < DOC.total
     ? h('button', { class: 'vmore', onclick: () => loadDocuments(false) }, `Show more (${(DOC.total - DOC.items.length).toLocaleString()} left)`) : null);
 }
@@ -154,29 +156,88 @@ function documentChips(r) {
     h('span', { class: 'spacer' }), h('span', { class: 'muted small total' }, plural(r.total, 'document')));
 }
 
-function documentRow(it, idx) {
+// ---- the grid
+const documentPicture = (it) => h('img', { src: `${thumbSrc(it.id, it.thumb, true)}&m=${Math.round(it.mtime || 0)}`, alt: '', loading: 'lazy', decoding: 'async',
+  onload: (e) => e.currentTarget.classList.toggle('wide', e.currentTarget.naturalWidth > e.currentTarget.naturalHeight) });
+function documentCard(it, idx) {
   const about = [it.taken_at ? fmtDate(it.taken_at) : 'Unknown date', fmtBytes(it.size)].join(' · ');
-  return h('button', { class: 'doc-row', 'data-id': it.id, onclick: () => openViewerList(DOC.items, idx) },
-    h('span', { class: `doc-paper doc-${it.type}`, 'aria-hidden': 'true' }, DOC_PAPER[it.type]),
-    h('span', { class: 'doc-about' }, h('b', { class: 'doc-name' }, it.filename),
-      h('span', { class: 'small muted' }, h('span', {}, about), it.folder ? h('span', { class: 'doc-folder', title: it.folder }, it.folder.split('/').join(' › ')) : null)));
+  return h('button', { class: 'doc-card', 'data-id': it.id, title: [it.filename, it.folder ? it.folder.split('/').join(' › ') : null].filter(Boolean).join('\n'),
+    onclick: () => openViewerList(DOC.items, idx) },
+    h('span', { class: `doc-page doc-${it.type}` }, it.thumb ? documentPicture(it) : h('span', { class: 'doc-blank', 'aria-hidden': 'true' }),
+      h('span', { class: 'doc-kind' }, DOC_PAPER[it.type])),
+    h('span', { class: 'doc-about' }, h('b', { class: 'doc-name' }, it.filename), h('span', { class: 'small muted' }, about)));
+}
+// Pictures that aren't there yet: the ones on the screen are asked for, and put in their place as they get ready
+let docLooksTimer = null;
+function documentLooks() {
+  clearTimeout(docLooksTimer);
+  const seq = DOC.seq;
+  const ask = async () => {
+    if (S.view !== 'documents' || seq !== DOC.seq) return;
+    const open = (c) => { const r = c.getBoundingClientRect(); return r.bottom > -200 && r.top < innerHeight + 600; };
+    const cards = new Map([...document.querySelectorAll('.doc-card')].filter((c) => c.querySelector('.doc-blank:not(.never)') && open(c)).slice(0, 80).map((c) => [Number(c.dataset.id), c]));
+    if (cards.size && !document.hidden && !$('.viewer')) {
+      let r = null;
+      try { r = await api('/api/documents/looks?ids=' + [...cards.keys()].join(',')); } catch (e) { /* the next look asks again */ }
+      if (seq !== DOC.seq) return;
+      for (const [id, thumb] of Object.entries(r ? r.items : {})) {
+        const card = cards.get(Number(id)), it = DOC.items.find((x) => x.id === Number(id));
+        if (!card || !it || thumb === null) continue;
+        it.thumb = thumb || null;
+        const blank = card.querySelector('.doc-blank');
+        if (thumb) blank.replaceWith(documentPicture(it)); else blank.classList.add('never');
+      }
+      for (const c of cards.values()) c.classList.toggle('making', !!(r && r.going) && !!c.querySelector('.doc-blank:not(.never)'));
+    }
+    docLooksTimer = setTimeout(ask, cards.size ? 700 : 1500);
+  };
+  ask();
 }
 document.addEventListener('keydown', (e) => {
-  if (!['ArrowDown', 'ArrowUp'].includes(e.key) || $('.viewer')) return;
-  const row = document.activeElement && document.activeElement.closest('.doc-row');
-  const next = row && (e.key === 'ArrowDown' ? row.nextElementSibling : row.previousElementSibling);
+  if (!e.key.startsWith('Arrow') || $('.viewer')) return;
+  const card = document.activeElement && document.activeElement.closest('.doc-card');
+  if (!card) return;
+  const all = [...document.querySelectorAll('.doc-card')], top = all[0].offsetTop;
+  const across = all.findIndex((c) => c.offsetTop !== top);
+  const by = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: across < 0 ? all.length : across, ArrowUp: across < 0 ? -all.length : -across }[e.key];
+  const next = all[all.indexOf(card) + by];
   if (next) { e.preventDefault(); next.focus(); }
 });
 
 // ---- in the viewer
-const documentShows = (it) => /\.(pdf|txt|md)$/i.test(it.filename);
+const documentPlain = (it) => /\.(pdf|txt|md)$/i.test(it.filename);  // the browser shows these by itself
 function documentButtons(it) {
   const go = (how, label) => h('button', { 'data-doc-open': how, onclick: (e) => busy(e.currentTarget, 'Opening…', () => guard(() => api('/api/documents/open', { id: it.id, how }))) }, label);
   return h('div', { class: 'row doc-open' }, go('program', 'Open on this computer'), go('folder', 'Show in its folder'));
 }
 function documentStage(it) {
-  if (documentShows(it)) return h('iframe', { class: 'doc-frame', src: `/media/${it.id}`, title: it.filename });
-  return h('div', { class: 'doc-cant' }, h('span', { class: 'doc-paper', 'aria-hidden': 'true' }, (it.filename.split('.').pop() || '').toUpperCase()),
-    h('p', { class: 'doc-name' }, it.filename), h('p', { class: 'small' }, 'This kind of file opens in its own program.'), documentButtons(it));
+  if (documentPlain(it)) return h('iframe', { class: 'doc-frame', src: `/media/${it.id}${/\.pdf$/i.test(it.filename) ? '#navpanes=0&view=FitH' : ''}`, title: it.filename });  // as wide as there's room for
+  const box = h('div', { class: 'doc-opening' }, it.thumb ? h('img', { src: thumbSrc(it.id, it.thumb, true), alt: '' }) : null, h('p', { class: 'small', role: 'status' }, 'Opening the document…'));
+  documentPage(it, box);
+  return box;
+}
+// A page the app made of a Word file, a spreadsheet or slides. Nothing in it can run, and the arrow keys and Esc work on it too.
+async function documentPage(it, box) {
+  let page = null, why = '';
+  try {
+    const r = await fetch(`/media/${it.id}/page`);
+    if (r.ok) page = await r.text(); else why = ((await r.json()) || {}).error || '';
+  } catch (e) { why = 'The app didn\'t answer. Your document is fine. Close it and open it again.'; }
+  if (!box.isConnected) return;
+  if (page === null) {
+    box.replaceWith(h('div', { class: 'doc-cant' }, h('span', { class: 'doc-paper', 'aria-hidden': 'true' }, (it.filename.split('.').pop() || '').toUpperCase()),
+      h('p', { class: 'doc-name' }, it.filename), h('p', { class: 'small' }, why || 'This kind of file opens in its own program.'), documentButtons(it)));
+    return;
+  }
+  const frame = h('iframe', { class: 'doc-frame', sandbox: 'allow-same-origin', title: it.filename });
+  frame.srcdoc = page;
+  frame.addEventListener('load', () => {
+    try {
+      frame.contentDocument.addEventListener('keydown', (e) => {
+        if (['ArrowLeft', 'ArrowRight', 'Escape'].includes(e.key)) { e.preventDefault(); document.dispatchEvent(new KeyboardEvent('keydown', { key: e.key, bubbles: true, cancelable: true })); }
+      });
+    } catch (e) { /* then the buttons still work */ }
+  });
+  box.replaceWith(frame);
 }
 window.viewDocuments = viewDocuments;

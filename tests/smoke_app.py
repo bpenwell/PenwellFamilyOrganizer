@@ -69,7 +69,7 @@ def stop(p):
 
 
 def works(program: str, work: str) -> None:
-    from tests import sample_drive
+    from tests import sample_drive, smoke_documents
 
     drive = os.path.join(work, "drive")
     os.makedirs(drive)
@@ -84,7 +84,8 @@ def works(program: str, work: str) -> None:
         print(f"answers after {took:.1f} s: version {st['version']} on {st['os']}")
         assert took < 25, "nobody waits that long for an app to open"
         assert st["os"] == ("mac" if MAC else "linux") and st["ffmpeg"], st
-        assert call("/api/faces/support")["models_ready"], "the face models aren't in the app"
+        models = call("/api/faces/support")
+        assert models["models_ready"] and models["people_ready"], f"the face models aren't in the app: {models}"
         assert "libheif" in call("/api/notices")["text"], "the open-source notices aren't in the app"
         assert any(v["version"] == st["version"] for v in call("/api/changelog")["versions"]), "What's new isn't in the app"
         assert b"Hand-Down Drive" in call("/", raw=True)
@@ -104,6 +105,7 @@ def works(program: str, work: str) -> None:
             except urllib.error.HTTPError:  # one of the sample photos is damaged on purpose
                 pass
         assert shown >= len(items) - 1, (shown, len(items))
+        smoke_documents.look(call, wait_for, drive)
         speech = call("/api/transcribe")
         assert speech["setup"]["supported"] and speech["setup"]["download_mb"] < 500, speech["setup"]
     finally:
