@@ -134,6 +134,21 @@ def test_nobody_gets_in_without_a_yes(wifi, tmp_path):  # noqa: F811
     assert rx.added == 0 and not rx.localsend.allowed
 
 
+def test_a_no_reaches_a_phone_that_is_still_sending(wifi):  # noqa: F811
+    """The answer comes before the file is all here: the connection isn't broken off before the phone has read it."""
+    import socket
+
+    _, rx = wifi
+    _say(rx)
+    for part in (b"x" * 1000, b"x" * 300_000):
+        with socket.create_connection((rx.ip, rx.localsend.port), timeout=10) as c:
+            c.sendall(f"POST {API}upload?sessionId=x&fileId=y&token=z HTTP/1.1\r\nHost: x\r\nContent-Length: {len(part) * 2}\r\n\r\n".encode())
+            c.sendall(part)
+            time.sleep(0.2)
+            c.sendall(part)  # a connection that was broken off fails here, or loses the answer below
+            assert c.recv(100).startswith(b"HTTP/1.1 403")
+
+
 def test_only_the_files_and_the_phone_that_were_let_in(wifi, tmp_path):  # noqa: F811
     _, rx = wifi
     note = tmp_path / "notes.txt"

@@ -432,6 +432,24 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _refuse(self, status: int, data) -> None:
+        """No to a file that is still coming. Closing with some of it unread makes Windows break the connection off, and the phone may never
+        see the answer: so read on for a moment first (as `phones._PhoneHandler._drain`)."""
+        self.close_connection = True
+        self._json(status, data)
+        self.wfile.flush()
+        try:
+            left = int(self.headers.get("Content-Length") or 0) or float("inf")
+        except ValueError:
+            left = float("inf")
+        end = time.time() + 2
+        self.connection.settimeout(0.5)
+        while left > 0 and time.time() < end:
+            got = len(self.rfile.read1(int(min(left, 1 << 20))))
+            if not got:
+                return
+            left -= got
+
     def _gone(self) -> bool:
         """Has the phone hung up while it was waiting for an answer?"""
         self.connection.settimeout(0)
@@ -492,17 +510,17 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._json(200, None)
             if route == "upload":
                 if s is None:
-                    self.close_connection = True
-                    return self._json(403, {"message": "Invalid session"})
+                    return self._refuse(403, {"message": "Invalid session"})
                 chunked = "chunked" in (self.headers.get("Transfer-Encoding") or "").lower()
                 size = (s["files"].get(q.get("fileId", "")) or {}).get("size", 0)
                 if not chunked and int(self.headers.get("Content-Length") or -1) != size:
-                    self.close_connection = True
-                    return self._json(400, {"message": "That file's size doesn't add up"})
+                    return self._refuse(400, {"message": "That file's size doesn't add up"})
                 src = _Chunked(self.rfile) if chunked else self.rfile
                 body = phones._Body(src, size, self.connection)
                 status, data = ls.upload(s, q.get("fileId", ""), q.get("token", ""), body)
-                if status != 200 or body.left:
+                if status != 200:
+                    return self._refuse(status, data)
+                if body.left:
                     self.close_connection = True
                 elif chunked:
                     src._next()  # the closing chunk, so the connection can carry the next file
