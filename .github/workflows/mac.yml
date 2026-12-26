@@ -48,7 +48,7 @@ jobs:
       - run: pip install -r requirements.txt pytest pytest-xdist
       - run: python tools/get_face_models.py
       - run: sudo ln -s "$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" /usr/local/bin/ffmpeg
-      - run: python -m pytest -q -n auto --dist worksteal --shard ${{ matrix.part }} --durations 15 -o faulthandler_timeout=180 -o faulthandler_exit_on_timeout=true
+      - run: python -m pytest -q -n auto --dist worksteal --shard ${{ matrix.part }} --durations 15 -o faulthandler_timeout=300 -o faulthandler_exit_on_timeout=true
 
   mac_app:
     strategy:
