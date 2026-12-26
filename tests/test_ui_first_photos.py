@@ -13,6 +13,7 @@ from .test_app import env, scan  # noqa: F401
 from .test_manage import _start, _stop
 from .test_snapshots import _hurt, _job
 from .test_ui import playwright
+from .manage_boxes import by_hand
 
 SHOTS = os.environ.get("FIRST_SHOT_DIR")
 
@@ -109,7 +110,7 @@ def test_a_new_drive_from_nothing_to_photos(web, tmp_path, monkeypatch):
     pg.wait_for_load_state("networkidle")
     assert not pg.locator(".first-key").is_visible()
     pg.click(".first-phone button")
-    pg.wait_for_selector(".ph-qr")
+    by_hand(pg)
     pg.click("#tabs button[data-tab=manage]")
     pg.wait_for_selector(".first-steps")
     shutil.copytree(made, drive, dirs_exist_ok=True)

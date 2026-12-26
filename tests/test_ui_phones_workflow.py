@@ -9,7 +9,7 @@ from .test_app import env  # noqa: F401  (fixture)
 from .test_phones import IPHONE, _req
 from .test_ui_phones import page  # noqa: F401  (fixture)
 from .test_ui_phones_edges import _photos
-from .manage_boxes import open_tool
+from .manage_boxes import by_hand, open_tool
 
 SHOTS = os.environ.get("PHONE_SHOTS")
 PHONE_SETUP = ("h1", "#pick", "#ls-card", "#pickfail")
@@ -25,7 +25,7 @@ def pair(page):  # noqa: F811
     from familyphotos import server as srv_mod
 
     open_tool(page, "phones")
-    page.wait_for_selector(".ph-qr")
+    by_hand(page)
     rx = srv_mod.STATE.wifi
     rx.GOODBYE = 6  # slow test machines
     ctx = page.context.browser.new_context(user_agent=IPHONE, viewport={"width": 390, "height": 844})

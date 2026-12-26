@@ -1,30 +1,47 @@
-"""LocalSend and Immich side by side on the import page."""
+"""Whole albums with Immich, the first choice on the import page, with LocalSend beside it."""
+import socket
+
+from .manage_boxes import by_hand, open_tool
 from .test_app import env  # noqa: F401
 from .test_immich import Phone
 from .test_localsend import _photos
 from .test_ui_phones import page  # noqa: F401
-from .test_ui_phones_localsend import _open, _shot
+from .test_ui_phones_localsend import _shot
+
+GO_ON = "Open Immich on your phone to continue"
 
 
-def test_immich_can_be_picked_and_the_page_counts_up(page, tmp_path, monkeypatch):  # noqa: F811
+def _open(page):  # noqa: F811
+    from familyphotos import server as srv_mod
+
+    open_tool(page, "phones")
+    page.wait_for_selector(".ph-type:has-text('http://')")
+    return srv_mod.STATE.wifi
+
+
+def test_immich_comes_first_and_the_page_counts_up(page, tmp_path, monkeypatch):  # noqa: F811
     from familyphotos import immich
 
     rx = _open(page)
-    assert page.get_attribute(".ph-apps [data-app=localsend]", "aria-pressed") == "true" and not page.is_visible(".ph-type-box") and rx.immich is None
-    page.click(".ph-apps [data-app=immich]")
-    page.wait_for_selector(f".ph-type:has-text('{rx.ip}')")
+    first = page.locator(".ph-apps button").first
+    assert "Whole albums" in first.inner_text() and "Recommended" in first.inner_text() and first.get_attribute("aria-pressed") == "true"
     said = page.locator(".ph-type").all_inner_texts()
     assert said == [f"http://{rx.ip}:{rx.immich.port}", immich.EMAIL, rx.immich.password]
     assert not page.is_visible(".ph-qr") and "Enable Backup" in page.inner_text(".ph-how") and "Free Up Space" in page.inner_text(".ph-do")
+    assert "Keep Immich open on your phone while it sends" in page.inner_text(".ph-open")
     _shot(page, "pc-immich")
+    for w in (900, 700, 400):
+        page.set_viewport_size({"width": w, "height": 800})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), w
+    page.set_viewport_size({"width": 1280, "height": 900})
 
     phone = Phone(rx)
     assert phone.sign_in(said[2])[0] == 201
     page.wait_for_selector(".ph-connected:has-text('Choose your albums in Immich')")
     assert page.locator(".ph-how li.done").count() == 2
-    page.click(".ph-apps [data-app=localsend]")  # there and back: the other way in is still there
-    page.wait_for_selector(".ph-qr", state="visible")
-    assert "LocalSend" in page.inner_text(".ph-how") and not page.is_visible(".ph-type-box")
+    by_hand(page)  # there and back: the other way in is still there
+    assert "LocalSend" in page.inner_text(".ph-how") and not page.is_visible(".ph-type-box") and not page.is_visible(".ph-open")
+    _shot(page, "pc-by-hand")
     page.click(".ph-apps [data-app=immich]")
 
     monkeypatch.setattr(immich.Immich, "QUIET", 4)
@@ -34,6 +51,38 @@ def test_immich_can_be_picked_and_the_page_counts_up(page, tmp_path, monkeypatch
     assert "Keep Immich open" in page.inner_text(".ph-stay")
     _shot(page, "pc-immich-sending")
     page.wait_for_selector(".ph-finale", timeout=20000)
-    assert "3" in page.inner_text(".ph-done-title") and "Immich" in page.inner_text(".ph-next") and "LocalSend" not in page.inner_text(".ph-finale")
+    assert "3" in page.inner_text(".ph-done-title") and "Stopped" not in page.inner_text(".ph-done-title")
+    assert GO_ON in page.inner_text(".ph-next") and "LocalSend" not in page.inner_text(".ph-finale")
     _shot(page, "pc-immich-done")
+    assert not page.errors, page.errors
+
+
+def test_a_phone_that_stopped_sending_says_open_immich(page, tmp_path, monkeypatch):  # noqa: F811
+    """Somebody leaves Immich in the middle of a photo: the page and the bottom bar say what to do, and it goes on by itself."""
+    from familyphotos import immich
+
+    rx = _open(page)
+    monkeypatch.setattr(type(rx), "PHONE_STALE", 2)
+    monkeypatch.setattr(immich.Immich, "QUIET", 4)
+    phone = Phone(rx)
+    assert phone.sign_in()[0] == 201
+    files = _photos(tmp_path, 3)
+    assert phone.send(files[0])[0] == 201
+    with open(files[1], "rb") as f:
+        body, h = phone.form(files[1], f.read())
+    s = socket.create_connection((rx.ip, rx.immich.port), 5)
+    s.sendall((f"POST /api/assets HTTP/1.1\r\nHost: {rx.ip}:{rx.immich.port}\r\nCookie: immich_access_token={phone.key}\r\n"
+               f"Content-Type: {h['Content-Type']}\r\nContent-Length: {len(body)}\r\n\r\n").encode() + body[:len(body) // 2])
+    page.wait_for_selector(f".ph-phone.stale .ph-line:has-text('{GO_ON}')", timeout=15000)
+    page.wait_for_selector("#workbar.on .wb-text:has-text('open Immich on your phone to continue')", timeout=12000)
+    _shot(page, "pc-immich-stopped")
+    s.close()
+    page.wait_for_selector(f".ph-finale .ph-next:has-text('{GO_ON}')", timeout=20000)
+    assert page.inner_text(".ph-done-title").startswith("Stopped: 1 photo saved")
+    _shot(page, "pc-immich-stopped-later")
+    for f in files[1:]:  # Immich is open again
+        assert phone.send(f)[0] == 201
+    page.wait_for_selector(".ph-line:has-text('Receiving from iPhone')", timeout=8000)
+    page.wait_for_selector(".ph-done-title:has-text('3 photos saved')", timeout=20000)
+    assert "Stopped" not in page.inner_text(".ph-done-title")
     assert not page.errors, page.errors
