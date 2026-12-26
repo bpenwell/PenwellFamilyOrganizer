@@ -35,7 +35,11 @@ def _set(base, pid, text):  # noqa: F811
 
 
 def _photo(lib, kind="photo"):  # noqa: F811
-    return lib.conn().execute("SELECT id FROM photos WHERE kind=? AND status='ok' AND thumb IS NOT NULL ORDER BY id", (kind,)).fetchone()[0]
+    pid = lib.conn().execute("SELECT id FROM photos WHERE kind='photo' AND status='ok' AND thumb IS NOT NULL ORDER BY id").fetchone()[0]
+    if kind != "photo":  # (the made-up drive has a video only where ffmpeg is there to make one)
+        lib.conn().execute("UPDATE photos SET kind=? WHERE id=?", (kind, pid))
+        lib.conn().commit()
+    return pid
 
 
 def _found(lib, q):  # noqa: F811
