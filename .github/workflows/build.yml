@@ -70,7 +70,8 @@ jobs:
             if git diff --cached --quiet ||
                { git commit -m "Release $next" && git push origin HEAD:main; }; then
               echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-              git ls-remote --exit-code --tags origin "v$next" > /dev/null || echo "new=true" >> "$GITHUB_OUTPUT"
+              version=$(python3 -c 'import familyphotos; print(familyphotos.__version__)')   # $next is a sentence when no notes were waiting
+              git ls-remote --exit-code --tags origin "v$version" > /dev/null || echo "new=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             sleep 5   # a pull request merged in between: start again from the new main
