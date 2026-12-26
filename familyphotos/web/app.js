@@ -599,7 +599,7 @@ function damagedDialog(d, r) {
       : h('button', { onclick: close }, 'Not now'),
     h('button', { class: copies.length ? '' : 'primary', onclick: repair(close, () => ({}), 'Repairing…') }, 'Repair my library'),
     copies.length ? h('button', { class: 'primary use-copy', onclick: repair(close, () => ({ copy: pick }), 'Putting it back…') }, `Use the copy from ${when(copies[0])}`) : null,
-  ].filter(Boolean), 'damaged-dialog');
+  ].filter(Boolean), 'damaged-dialog click-only');
   const useBtn = () => $('.damaged-dialog .use-copy');
 }
 
@@ -607,6 +607,42 @@ function resetFilters() {
   S.q = ''; resetFilterOnly();
   S.selected.clear(); S.view = 'photos'; S.tagsCache = null;
 }
+
+// Enter in one of these boxes does what this button does, wherever they are. In a box of several lines too, so not for one that takes text.
+function enterPresses(btn, ...boxes) {
+  boxes.forEach((b) => b.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing || e.defaultPrevented) return;
+    e.preventDefault(); e.stopPropagation();
+    if (!e.repeat) btn.click();  // a button that is off does nothing
+  }));
+}
+// Enter in a dialog presses its main button. Never a red one, and without a box to type in never in a dialog that also has a red button
+// or is 'click-only' (it asks for a yes, or can't be undone). Boxes of several lines keep Enter for a new line: there it's Ctrl+Enter.
+function enterInDialog(e, bg, acts, cls) {
+  if (e.key !== 'Enter' || e.isComposing || e.defaultPrevented) return;
+  const el = e.target, area = el.tagName === 'TEXTAREA';
+  if (area && !e.ctrlKey && !e.metaKey) return;
+  const types = area || (el.tagName === 'INPUT' && ['text', 'search', 'email', 'password'].includes(el.type));
+  if (!types && el !== bg && !el.matches('select,input[type=checkbox],input[type=radio]')) return;  // buttons and links have their own Enter
+  if (!types && ((cls || '').includes('click-only') || acts.querySelector('.danger'))) return;
+  const main = acts.querySelector('button.primary:not(.danger)');
+  if (!main) return;
+  e.preventDefault(); e.stopPropagation();
+  if (!e.repeat) main.click();
+}
+// In a box with a list of names under it, the arrow keys go through the list: Enter then only picks a name, and the next Enter is the button's.
+let inNames = null;
+document.addEventListener('keydown', (e) => {
+  const el = e.target;
+  if (e.key === 'Enter') {
+    if (inNames === el) e.stopImmediatePropagation();
+    inNames = null;
+  } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && el.list) {
+    const q = el.value.trim().toLowerCase();
+    if ([...el.list.options].some((o) => o.value.toLowerCase().includes(q))) inNames = el;
+  } else inNames = null;
+}, true);
+document.addEventListener('input', () => { inNames = null; }, true);
 
 function modal(title, body, actions, cls, onClose) {
   // a click beside the box closes it, except for dialogs where you pick things (the face sorter): there a stray
@@ -622,8 +658,8 @@ function modal(title, body, actions, cls, onClose) {
   };
   // a dialog opened from a full-screen photo view goes on top of it, not under it
   if ($('.viewer.over') || $('.ql-bg') || $('.sw-bg')) bg.style.zIndex = 70;
-  const box = h('div', { class: 'modal' + (cls ? ' ' + cls : ''), role: 'dialog', 'aria-label': title }, h('h2', { style: { marginTop: 0 } }, title), body,
-    h('div', { class: 'actions' }, actions(close)));
+  const acts = h('div', { class: 'actions' }, actions(close));
+  const box = h('div', { class: 'modal' + (cls ? ' ' + cls : ''), role: 'dialog', 'aria-label': title }, h('h2', { style: { marginTop: 0 } }, title), body, acts);
   add(bg, box);
   add(document.body, bg);
   dragByTitle(box);
@@ -632,6 +668,7 @@ function modal(title, body, actions, cls, onClose) {
   const first = box.querySelector('input,select,textarea');
   (first || bg).focus();
   bg.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+  bg.addEventListener('keydown', (e) => enterInDialog(e, bg, acts, cls));
   return close;
 }
 
@@ -923,13 +960,15 @@ function showScan(d, libName) {
 function inventoryPanel() {
   const p = h('input', { type: 'text', style: { flex: 1, minWidth: '300px' }, placeholder: 'The full path to inventory.csv' });
   const out = h('div', { class: 'small', style: { marginTop: '8px' } });
+  const go = h('button', { onclick: async () => {
+    if (!organizeOn()) return toast('Open your photo library first.');
+    const r = await busy(go, 'Reading…', () => guard(() => api('/api/inventory', { path: p.value })));
+    if (r) out.textContent = `Read ${plural(r.rows, 'file')} from the list: ${r.matched.toLocaleString()} matched photos here, ${r.not_in_catalog.toLocaleString()} aren't in this library, ${r.size_mismatch} changed since the list was made.`;
+  } }, 'Import');
+  enterPresses(go, p);
   return h('div', { class: 'panel' },
     h('p', { class: 'muted' }, 'Most families never need this. If you once listed this drive\'s files with a survey tool, give its inventory.csv file here, and copies on other drives can be matched exactly.'),
-    h('div', { class: 'row' }, p, h('button', { onclick: async () => {
-      if (!organizeOn()) return toast('Open your photo library first.');
-      const r = await guard(() => api('/api/inventory', { path: p.value }));
-      if (r) out.textContent = `Read ${plural(r.rows, 'file')} from the list: ${r.matched.toLocaleString()} matched photos here, ${r.not_in_catalog.toLocaleString()} aren't in this library, ${r.size_mismatch} changed since the list was made.`;
-    } }, 'Import')), out);
+    h('div', { class: 'row' }, p, go), out);
 }
 
 // ---------------------------------------------------------------- Activity: tasks, live usage, limits, time left
@@ -1948,7 +1987,7 @@ function priorityDialog(ids, after) {
       close();
       toast(`${plural(ids.length, 'photo')} set to ${label.replace('★ ', '').toLowerCase()}.`);
       if (after) after();
-    } }, label))]);
+    } }, label))], 'click-only');
 }
 
 function renderActionBar() {
@@ -2018,7 +2057,7 @@ function addTagDialog(ids, after) {
       h('p', { class: 'small muted' }, 'For a place, type country/state/town, such as USA/Maine/Bar Harbor.')),
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: (e) => busy(e.currentTarget, 'Adding…', async () => {
       let typed = name.value.trim();
-      if (!typed) return toast('Type a tag.');
+      if (!typed) { name.focus(); return toast('Type a tag.'); }
       await known;
       const same = tags.filter((t) => t.grp === grp.value);
       const exact = same.find((t) => t.name.toLowerCase() === typed.toLowerCase());
@@ -2041,9 +2080,9 @@ function thisIsDialog(ids, after) {
     h('div', {}, h('label', {}, 'This is'), kind, h('label', {}, 'Name'), name, h('label', {}, 'Where is it (country/state/town)?'), loc,
       h('label', {}, 'How to recognize it'), cues,
       h('p', { class: 'small muted' }, 'If you use AI tags, this helps the AI spot the same place in other photos.')),
-    (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async () => {
+    (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
       if (!name.value.trim()) { toast('Type a name first.'); name.focus(); return; }
-      const r = await guard(() => api('/api/this-is', { ids, name: name.value, location: loc.value, cues: cues.value, kind: kind.value }));
+      const r = await busy(e.currentTarget, 'Saving…', () => guard(() => api('/api/this-is', { ids, name: name.value, location: loc.value, cues: cues.value, kind: kind.value })));
       if (r) { close(); S.tagsCache = null; toast(`Tagged ${plural(r.tagged, 'photo')} as ${r.tag}.`); if (after) after(); else refreshPhotos(); }
     } }, 'Save')]);
 }
@@ -2789,11 +2828,11 @@ function storyDialog(d, after, existing) {
   const author = h('input', { type: 'text', value: existing ? existing.author || '' : (localStorage.getItem('fp-author') || ''), placeholder: 'Your name' });
   modal(existing ? 'Edit story' : 'Add a story', h('div', {},
     h('label', {}, 'This story is about'), target, h('label', {}, 'Title'), title, h('label', {}, 'Story'), body, h('label', {}, 'Written by'), author,
-    h('p', { class: 'small muted' }, 'Stories are kept with your photos. Search for any word in one, and these photos come up.')),
-  (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async () => {
+    h('p', { class: 'small muted' }, 'Stories are kept with your photos. Search for any word in one, and these photos come up. In the story, Enter starts a new line and Ctrl+Enter saves.')),
+  (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
     const [t, k] = existing ? [existing.target, existing.target_key] : opts[Number(target.value)];
     localStorage.setItem('fp-author', author.value);
-    const r = await guard(() => api('/api/stories', { id: existing ? existing.id : null, target: t, key: k, title: title.value, body: body.value, author: author.value }));
+    const r = await busy(e.currentTarget, 'Saving…', () => guard(() => api('/api/stories', { id: existing ? existing.id : null, target: t, key: k, title: title.value, body: body.value, author: author.value })));
     if (r) { close(); toast('Story saved.'); if (after) after(); }
   } }, 'Save')], 'sticky');  // a stray click beside the box must not lose the story
 }
@@ -2857,17 +2896,18 @@ function eventCard(e, reload) {
   function showEdit() {
     const name = h('input', { type: 'text', value: e.name || '', placeholder: 'Event name, such as 2005 Lake Tahoe Trip' });
     const place = h('input', { type: 'text', value: e.place || '', placeholder: 'Place, such as USA/California/Lake Tahoe' });
+    const save = h('button', { class: 'primary', onclick: async () => {
+      if (await busy(save, 'Saving…', () => guard(() => api('/api/events', { id: e.id, name: name.value, place: place.value })))) {
+        Object.assign(e, { name: name.value.trim() || null, place: place.value.trim() || null, status: 'confirmed' });
+        toast('Saved.'); S.tagsCache = null; showView();
+      }
+    } }, 'Save');
+    enterPresses(save, name, place);
     put(body,
       h('label', { class: 'small muted' }, 'Event name'), name,
       h('label', { class: 'small muted' }, 'Place (country/state/town)'), place,
       h('div', { class: 'row' },
-        h('button', { onclick: showView }, 'Cancel'),
-        h('button', { class: 'primary', onclick: async () => {
-          if (await guard(() => api('/api/events', { id: e.id, name: name.value, place: place.value }))) {
-            Object.assign(e, { name: name.value.trim() || null, place: place.value.trim() || null, status: 'confirmed' });
-            toast('Saved.'); S.tagsCache = null; showView();
-          }
-        } }, 'Save')));
+        h('button', { onclick: showView }, 'Cancel'), save));
     name.focus();
   }
   showView();
@@ -3361,6 +3401,8 @@ const TOOLS = [
     (m) => m.dupes == null ? 'Comparing your photos…' : m.dupes ? dupesSummary(m) : 'None found', (el) => viewDuplicates(el), null, 'warn', true],
   ['act', 'blurry', '◌', 'Blurry', 'Finds photos that look out of focus. Keep them, set them aside, or make a sharper copy.',
     (m) => m.blurry == null ? 'Looking for blurry photos…' : m.blurry ? `${plural(m.blurry, 'looks', 'look')} blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
+  ['act', 'thumbs', '▫', 'Thumbnails', 'Finds small pictures that other programs made from your photos and videos, so you can clear them out.',
+    (m) => m.thumbs == null ? '' : m.thumbs ? `${plural(m.thumbs, 'thumbnail')} to check` : 'None found', (el) => window.viewThumbs(el), null, 'warn', true],
   ['act', 'dates', '◷', 'Dates', 'Reads the dates printed on photos, and saves the dates you fixed in the photo files.',
     (m) => m.printed ? `${plural(m.printed, 'printed date')} to check` : m.dates == null ? '' : m.dates ? `${plural(m.dates, 'date')} ready to save` : 'No dates waiting', plain(dateFixPanel), null, 'warn'],
   ['act', 'organize', '▦', 'Folders', 'Sorts your photos and videos into tidy folders, by year, event, person or place. You see every move first, and you can undo it.',
@@ -3636,7 +3678,7 @@ async function archiveJob(action, sets, n, after, btn, lastOk = false, opts = {}
   return true;
 }
 function stillThere(path, data) {
-  if (!GOING.size || !data || !Array.isArray(data.items) || !/^\/api\/(photos|blurry|archive|videos)(\?|$)/.test(path)) return;
+  if (!GOING.size || !data || !Array.isArray(data.items) || !/^\/api\/(photos|blurry|thumbnails|archive|videos)(\?|$)/.test(path)) return;
   const archive = path.startsWith('/api/archive');
   const left = data.items.filter((x) => !GOING.has(x.id) || (GOING.get(x.id) === 'restore' && !archive));
   if (typeof data.total === 'number') data.total -= data.items.length - left.length;
@@ -3772,7 +3814,7 @@ function reviewSizer() {
   return h('label', { class: 'rv-size small' }, '▪', r, '■');
 }
 // Duplicates sets and blurry photos for Swipe review (swipe.js)
-const swipeable = (g) => !g.items.some((x) => x.part_of && !x.archived);
+const swipeable = (g) => !g.items.some((x) => x.part_of);
 function swipeDupes(groups, keep, after) {
   swipeReview(groups.filter(swipeable).map((g) => ({ key: g.key, items: g.items, suggest: keep[g.key],
     label: [g.kind === 'exact' ? 'Exact copies' : g.kind === 'same' ? 'Nearly identical' : `Look-alikes, ${g.similarity}% alike`,
@@ -3794,9 +3836,9 @@ const KEEP_HELP = {
   similar: 'The app suggests the best one: sharp, with eyes open and looking at the camera. You can pick another.',
 };
 const DUP_SHOW = [['all', 'All'], ['people', 'With people'], ['nopeople', 'No people'], ['blurry', 'All of them blurry']];
-// photos that would go from a set: everything but the one kept and ones already archived
+// photos that would go from a set: everything but the one kept. (Photos in the Archive are in no set.)
 // (one file of a DVD, a phone's backup or a program never goes on its own)
-const dupExtras = (g, keep) => g.items.filter((x) => x.id !== keep && !x.archived && !x.part_of).map((x) => x.id);
+const dupExtras = (g, keep) => g.items.filter((x) => x.id !== keep && !x.part_of).map((x) => x.id);
 // While the photos are compared (minutes on a drive with many), the page that waits for it says how far it is and how
 // long it still takes. `el` is replaced by the page itself when the answer is in.
 function comparingPanel(title) {
@@ -3829,11 +3871,10 @@ function dupLeft(r) {
   for (let g of r.groups) {
     if (g.items.some((x) => DUP.gone.has(x.id))) {
       const items = g.items.filter((x) => !DUP.gone.has(x.id));
-      const live = items.filter((x) => !x.archived);
-      if (live.length < 2) continue;
-      g = { ...g, items, key: items.map((x) => x.id).sort((a, b) => a - b).join(','), keep: live.some((x) => x.id === g.keep) ? g.keep : live[0].id };
+      if (items.length < 2) continue;
+      g = { ...g, items, key: items.map((x) => x.id).sort((a, b) => a - b).join(','), keep: items.some((x) => x.id === g.keep) ? g.keep : items[0].id };
     }
-    const t = tiers[g.tier], extra = g.items.filter((x) => x.id !== g.keep && !x.archived);
+    const t = tiers[g.tier], extra = g.items.filter((x) => x.id !== g.keep);
     t.sets += 1; t.extra_files += extra.length; t.bytes += extra.reduce((a, x) => a + (x.size || 0), 0);
     groups.push(g);
   }
@@ -3909,7 +3950,7 @@ async function viewDuplicates(v, again) {
     for (const [k, c] of Object.entries(cards)) { const b = c.querySelector('input.pick'); if (b) b.checked = DUP.picked.has(k); c.classList.toggle('picked', DUP.picked.has(k)); }
     renderBar();
   };
-  const count = (k) => inTier.filter((g) => !DUP.skipped.has(g.key) && showFn[k](g)).reduce((a, g) => a + g.items.filter((x) => x.id !== g.keep && !x.archived).length, 0);
+  const count = (k) => inTier.filter((g) => !DUP.skipped.has(g.key) && showFn[k](g)).reduce((a, g) => a + g.items.filter((x) => x.id !== g.keep).length, 0);
   const showSel = h('select', { 'aria-label': 'Show' }, DUP_SHOW.map(([k, label]) => h('option', { value: k, selected: DUP.show === k },
     `${label} (${count(k).toLocaleString()})`)));
   showSel.addEventListener('change', () => { DUP.show = showSel.value; DUP.page = 0; DUP.picked.clear(); reload(); });
@@ -3962,9 +4003,8 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
   const render = () => {
     const keep = keepMap[g.key];
     const others = dupExtras(g, keep);
-    const live = g.items.filter((x) => !x.archived);
     const kept = g.items.find((x) => x.id === keep);
-    const parts = live.filter((x) => x.part_of && x.id !== keep);
+    const parts = g.items.filter((x) => x.part_of && x.id !== keep);
     const pairs = g.disc_pairs || [];
     const disc = parts.find((x) => pairs.some(([go, stay]) => go === x.id && stay === keep));
     const tick = h('input', { type: 'checkbox', class: 'pick', checked: DUP.picked.has(g.key), 'aria-label': 'Pick this set' });
@@ -3992,8 +4032,8 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
           if (x && DUP.data) { DUP.data.groups = DUP.data.groups.filter((y) => y.key !== g.key); DUP.data.kept_all += 1; DUP.data.kept_keys[g.tier].push(g.key); }
           if (x) { const v = card.closest('.tool-body') || view; if (v && v._skip) v._skip(g.key); else card.remove(); toast('Kept all of them. This set won\'t show up again.'); }
         } }, 'Not duplicates'),
-        live.some((x) => x.part_of) ? null : h('button', { class: 'danger subtle', title: 'For photos you don\'t want at all, such as memes.',
-          onclick: () => deleteFlow([{ ids: live.map((x) => x.id), keep_id: null }], reload, { intro: `All ${live.length} photos in this set go. None of them is kept.` }) }, `Archive or delete all ${live.length}`),
+        g.items.some((x) => x.part_of) ? null : h('button', { class: 'danger subtle', title: 'For photos you don\'t want at all, such as memes.',
+          onclick: () => deleteFlow([{ ids: g.items.map((x) => x.id), keep_id: null }], reload, { intro: `All ${g.items.length} photos in this set go. None of them is kept.` }) }, `Archive or delete all ${g.items.length}`),
         parts.length && !others.length ? null : h('button', { class: 'danger', disabled: !others.length, onclick: () => deleteFlow([{ ids: others, keep_id: keep }], reload) }, `Archive or delete the other ${others.length}`),
         disc ? h('button', { class: 'danger disc-go', onclick: () => discFlow(disc, kept, reload) }, `Archive or delete the other ${disc.disc_kind}…`) : null),
       parts.length ? h('p', { class: 'small muted disc-note' }, disc
@@ -4009,7 +4049,6 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
           g.stays ? null : h('label', { class: 'small' }, h('input', { type: 'radio', name: `keep-${g.key}`, checked: x.id === keep, onchange: () => { keepMap[g.key] = DUP.keep[g.key] = x.id; render(); onPick(); } }), x.id === keep ? ' Keep this one' : ' Keep'),
           x.why && x.why.length ? h('div', { class: 'why' }, x.why.map((w) => h('span', { class: 'badge ok', title: x.id === g.keep ? 'Why the app suggests this one' : '' }, w))) : null,
           h('div', { class: 'dup-name', title: x.filename }, x.filename),
-          x.archived ? h('div', {}, h('span', { class: 'badge grey', title: 'Already in the Archive. Manage › Clean up › Archive can put it back or delete it for good.' }, 'Archived')) : null,
           h('div', { class: 'small' },
             x.kind === 'video' ? `Video${x.duration_ms ? ` · ${fmtLength(x.duration_ms)}` : ''}${x.width ? ` · ${x.width}×${x.height}` : ''}`
               : x.width ? `${x.width}×${x.height}` : 'Picture size unknown',
@@ -4792,7 +4831,7 @@ function whatsNew(u) {
     h('div', { class: 'notes' }, list.map(versionNotes),
       u.url ? h('p', { class: 'small' }, h('a', { href: u.url, target: '_blank', rel: 'noopener' }, 'Read this on the web')) : null),
     (close) => [h('button', { onclick: close }, 'Close'),
-      u.available && u.can_install ? h('button', { class: 'primary', onclick: () => { close(); installUpdate(); } }, 'Update and restart') : null]);
+      u.available && u.can_install ? h('button', { class: 'primary', onclick: () => { close(); installUpdate(); } }, 'Update and restart') : null], 'click-only');
 }
 async function showChangelog(onlyCurrent) {
   const c = await api('/api/changelog').catch(() => null);

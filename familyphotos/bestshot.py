@@ -327,10 +327,9 @@ def choose(rows: list, faces_by_photo: dict, fallback) -> tuple[int, dict[int, l
 
     `fallback(row)` is the old order (resolution, file name...), used between shots that are as good. A photo
     with much fewer pixels than the biggest (a resized copy) is never picked over a full-size one."""
-    live = [r for r in rows if not r["archived"]] or rows
     px = lambda r: (r["width"] or 0) * (r["height"] or 0)  # noqa: E731
-    biggest = max(px(r) for r in live)
-    full = [r for r in live if px(r) >= 0.6 * biggest] or live
+    biggest = max(px(r) for r in rows)
+    full = [r for r in rows if px(r) >= 0.6 * biggest] or rows
     nfaces = max((len(faces_by_photo.get(r["id"], {}).get("q", [])) for r in full), default=0)
 
     def face_part(r):
