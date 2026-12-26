@@ -446,7 +446,7 @@ class AITagger:
             self.lib.close()
 
 
-def start(lib: Library, busy=lambda: False) -> dict:
+def start(lib: Library, busy=lambda: False, paused: bool = False) -> dict:
     """Start tagging with the chosen way (after the family agreed to what leaves the computer)."""
     global RUNNER
     way = provider()
@@ -456,7 +456,10 @@ def start(lib: Library, busy=lambda: False) -> dict:
     with _lock:
         if RUNNER and RUNNER.running():
             return RUNNER.status()
-        RUNNER = AITagger(lib, way, key, model(), busy=busy).start()
+        RUNNER = AITagger(lib, way, key, model(), busy=busy)
+        if paused:
+            RUNNER.ctl.pause()
+        RUNNER.start()
         return RUNNER.status()
 
 
