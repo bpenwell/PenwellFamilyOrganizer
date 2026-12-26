@@ -77,6 +77,7 @@ function phUpdate(host, ...kids) {
     const o = old[i];
     if (!o) host.append(n);
     else if (o.nodeName !== n.nodeName || card(o) !== card(n)) o.replaceWith(n);  // another step or phone: a new card
+    else if (o.nodeType === Node.ELEMENT_NODE && o.dataset.tip && o.dataset.tip === n.dataset.tip) return;  // an ⓘ somebody may be reading
     else if (o.nodeType === Node.TEXT_NODE) { if (o.data !== n.data) o.data = n.data; }
     else {
       for (const a of [...o.attributes]) if (!n.hasAttribute(a.name) && a.name !== 'open') o.removeAttribute(a.name);
@@ -651,7 +652,7 @@ function phDone(r, box) {
   const title = told ? `${r.ok ? '' : 'Stopped: '}${phTally(r.added, r.already, r.missed, { docs: r.docs })}`
     : !r.ok ? 'Stopped before anything was saved' : r.failed ? 'Nothing was saved' : r.removed ? 'Nothing new was saved' : 'Nothing was imported';
   const many = (r.batches || []).length;
-  const line = [r.app && many > 1 ? `${r.batches[0].toLocaleString()} in the last batch` : '',
+  const line = [r.app === 'LocalSend' && many > 1 ? `${r.batches[0].toLocaleString()} in the last batch` : '',
     r.unsent ? `${r.unsent.toLocaleString()} not ${r.card ? 'copied' : 'sent'} yet` : '',
     r.skipped ? `${plural(r.skipped, 'file')} ${r.skipped === 1 ? 'wasn\'t a photo or video' : 'weren\'t photos or videos'}` : ''].filter(Boolean).join(' · ');
   const pics = r.added && ((r.paths || []).length || (r.pics || []).length);
@@ -664,7 +665,7 @@ function phDone(r, box) {
     r.removed ? h('p', { class: 'ph-left-out' }, phLeftOut(r.removed, r.card ? r.from || 'the card' : 'your phone')) : null,
     // the next batch comes first: with thousands of photos on the phone, someone is waiting to send it
     r.open && r.app ? h('div', { class: 'ph-next' }, h('b', {}, r.app === 'Immich' ? (r.cut ? PH_GO_ON : 'Not everything here yet?') : ok ? 'Ready for the next batch' : 'Ready for the rest'),
-      r.app === 'Immich' ? h('p', {}, r.cut ? 'It stopped partway, and carries on by itself once Immich is on the screen again.' : `${PH_GO_ON}. To send others, choose more albums there.`, phKeepOpen())
+      r.app === 'Immich' ? h('p', {}, r.cut ? 'It stopped partway, and carries on by itself once Immich is on the screen again.' : `${PH_GO_ON}. To send others, choose more albums there.`, phStuck())
       : h('p', {}, 'In LocalSend, pick ', ok ? 'more photos' : 'them again', ' and tap ', h('b', {}, 'Hand-Down Drive'), '.',
         infoTip('LocalSend takes up to 999 at a time. You don\'t have to wait between batches, and photos you sent before are skipped.'))) : null,
     h('div', { class: 'ph-adding', hidden: true }, r.w ? null : [h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), 'Getting them ready to look at…']),
@@ -829,7 +830,7 @@ function phWifiPhone(p, w, qrSrc) {
     if (p.open) {  // Immich doesn't say how many are coming
       const still = p.stale || p.cut;
       return card('ph-phone-big' + (still ? ' stale' : ''), h('div', { class: 'ph-line' }, still ? PH_GO_ON : `Receiving from ${who}: ${p.sent.toLocaleString()} so far`), phBar(still ? 0 : null, still),
-        h('div', { class: 'small muted ph-numbers' }, still ? `${who} stopped sending. It carries on by itself once Immich is on the screen again.` : 'Immich shows on the phone how many are left.'));
+        h('div', { class: 'small muted ph-numbers' }, still ? `${who} stopped sending. It carries on by itself once Immich is on the screen again.` : 'Immich shows on the phone how many are left.', still ? phStuck() : null));
     }
     const all = checking && p.batch_done + checking >= p.batch_total;
     const line = all ? `Everything arrived. Checking the last ${checking > 1 ? checking.toLocaleString() : 'one'} on your drive`
@@ -861,7 +862,10 @@ function phWifiPhone(p, w, qrSrc) {
 function phNetName(w) { return (w.network && w.network.wifi !== false && w.network.name) || ''; }
 
 // The help for a phone that can't find this computer, the most likely reason first.
-const phKeepOpen = () => infoTip('Phones pause an app that isn\'t on the screen. Photos that already came in are safe, and Immich carries on by itself when you open it again.', 'Why?');
+const PH_ROOM = 'check that your phone has free space. Photos kept in iCloud are downloaded to the phone before they\'re sent.';
+const phKeepOpen = () => infoTip(`Phones pause an app that isn't on the screen. Immich carries on by itself when you open it again. If it doesn't, ${PH_ROOM}`, 'Why?');
+// nothing came for a while: often the phone is full (Immich fills it with originals from iCloud, and stops)
+const phStuck = () => infoTip(`Is Immich open already? Then ${PH_ROOM} Once there's room, Immich carries on.`, 'Still stopped?');
 function phWifiHelp(w, onCheck, onAddress) {
   const name = phNetName(w);
   const wired = w.network && w.network.wifi === false;

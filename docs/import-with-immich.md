@@ -18,6 +18,9 @@ run Immich's own photo server at home. Hand-Down Drive answers the phone app its
 * When the phone leaves Immich, it stops sending and goes on once Immich is open again. After 25 seconds without anything the import page and the bottom bar say
   "Open Immich on your phone to continue". A photo that was cut off (`run["cut"]`) tells us for sure that there is more; otherwise the finish screen only offers it.
 
+* It also stops when the phone is full: Immich downloads originals that are only in iCloud to the phone before it sends them (seen with a real iPhone, "asset not found on
+  iCloud"). We can't tell that from here, so the ⓘ beside "Open Immich on your phone to continue" says to check the free space.
+
 ## Safety
 
 * The connection is plain `http`, like our phone page and LocalSend. Someone on the same Wi-Fi who knows how could read along: for home networks only.

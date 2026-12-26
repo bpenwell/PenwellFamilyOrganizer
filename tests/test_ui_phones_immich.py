@@ -52,6 +52,7 @@ def test_immich_comes_first_and_the_page_counts_up(page, tmp_path, monkeypatch):
     _shot(page, "pc-immich-sending")
     page.wait_for_selector(".ph-finale", timeout=20000)
     assert "3" in page.inner_text(".ph-done-title") and "Stopped" not in page.inner_text(".ph-done-title")
+    assert "free space" in page.get_attribute(".ph-next .info-tip", "data-tip") and "last batch" not in page.inner_text(".ph-finale")
     assert GO_ON in page.inner_text(".ph-next") and "LocalSend" not in page.inner_text(".ph-finale")
     _shot(page, "pc-immich-done")
     assert not page.errors, page.errors
@@ -75,6 +76,11 @@ def test_a_phone_that_stopped_sending_says_open_immich(page, tmp_path, monkeypat
                f"Content-Type: {h['Content-Type']}\r\nContent-Length: {len(body)}\r\n\r\n").encode() + body[:len(body) // 2])
     page.wait_for_selector(f".ph-phone.stale .ph-line:has-text('{GO_ON}')", timeout=15000)
     page.wait_for_selector("#workbar.on .wb-text:has-text('open Immich on your phone to continue')", timeout=12000)
+    tip = page.locator(".ph-phone.stale .info-tip")
+    assert "free space" in tip.get_attribute("data-tip") and "iCloud" in tip.get_attribute("data-tip")
+    tip.click()
+    page.wait_for_timeout(2000)  # the page looked again meanwhile: what somebody is reading stays open
+    assert "show" in tip.get_attribute("class")
     _shot(page, "pc-immich-stopped")
     s.close()
     page.wait_for_selector(f".ph-finale .ph-next:has-text('{GO_ON}')", timeout=20000)
