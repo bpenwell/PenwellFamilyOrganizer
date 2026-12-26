@@ -3814,7 +3814,7 @@ function reviewSizer() {
   return h('label', { class: 'rv-size small' }, '▪', r, '■');
 }
 // Duplicates sets and blurry photos for Swipe review (swipe.js)
-const swipeable = (g) => !g.items.some((x) => x.part_of && !x.archived);
+const swipeable = (g) => !g.items.some((x) => x.part_of);
 function swipeDupes(groups, keep, after) {
   swipeReview(groups.filter(swipeable).map((g) => ({ key: g.key, items: g.items, suggest: keep[g.key],
     label: [g.kind === 'exact' ? 'Exact copies' : g.kind === 'same' ? 'Nearly identical' : `Look-alikes, ${g.similarity}% alike`,
@@ -3836,9 +3836,9 @@ const KEEP_HELP = {
   similar: 'The app suggests the best one: sharp, with eyes open and looking at the camera. You can pick another.',
 };
 const DUP_SHOW = [['all', 'All'], ['people', 'With people'], ['nopeople', 'No people'], ['blurry', 'All of them blurry']];
-// photos that would go from a set: everything but the one kept and ones already archived
+// photos that would go from a set: everything but the one kept. (Photos in the Archive are in no set.)
 // (one file of a DVD, a phone's backup or a program never goes on its own)
-const dupExtras = (g, keep) => g.items.filter((x) => x.id !== keep && !x.archived && !x.part_of).map((x) => x.id);
+const dupExtras = (g, keep) => g.items.filter((x) => x.id !== keep && !x.part_of).map((x) => x.id);
 // While the photos are compared (minutes on a drive with many), the page that waits for it says how far it is and how
 // long it still takes. `el` is replaced by the page itself when the answer is in.
 function comparingPanel(title) {
@@ -3871,11 +3871,10 @@ function dupLeft(r) {
   for (let g of r.groups) {
     if (g.items.some((x) => DUP.gone.has(x.id))) {
       const items = g.items.filter((x) => !DUP.gone.has(x.id));
-      const live = items.filter((x) => !x.archived);
-      if (live.length < 2) continue;
-      g = { ...g, items, key: items.map((x) => x.id).sort((a, b) => a - b).join(','), keep: live.some((x) => x.id === g.keep) ? g.keep : live[0].id };
+      if (items.length < 2) continue;
+      g = { ...g, items, key: items.map((x) => x.id).sort((a, b) => a - b).join(','), keep: items.some((x) => x.id === g.keep) ? g.keep : items[0].id };
     }
-    const t = tiers[g.tier], extra = g.items.filter((x) => x.id !== g.keep && !x.archived);
+    const t = tiers[g.tier], extra = g.items.filter((x) => x.id !== g.keep);
     t.sets += 1; t.extra_files += extra.length; t.bytes += extra.reduce((a, x) => a + (x.size || 0), 0);
     groups.push(g);
   }
@@ -3951,7 +3950,7 @@ async function viewDuplicates(v, again) {
     for (const [k, c] of Object.entries(cards)) { const b = c.querySelector('input.pick'); if (b) b.checked = DUP.picked.has(k); c.classList.toggle('picked', DUP.picked.has(k)); }
     renderBar();
   };
-  const count = (k) => inTier.filter((g) => !DUP.skipped.has(g.key) && showFn[k](g)).reduce((a, g) => a + g.items.filter((x) => x.id !== g.keep && !x.archived).length, 0);
+  const count = (k) => inTier.filter((g) => !DUP.skipped.has(g.key) && showFn[k](g)).reduce((a, g) => a + g.items.filter((x) => x.id !== g.keep).length, 0);
   const showSel = h('select', { 'aria-label': 'Show' }, DUP_SHOW.map(([k, label]) => h('option', { value: k, selected: DUP.show === k },
     `${label} (${count(k).toLocaleString()})`)));
   showSel.addEventListener('change', () => { DUP.show = showSel.value; DUP.page = 0; DUP.picked.clear(); reload(); });
@@ -4004,9 +4003,8 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
   const render = () => {
     const keep = keepMap[g.key];
     const others = dupExtras(g, keep);
-    const live = g.items.filter((x) => !x.archived);
     const kept = g.items.find((x) => x.id === keep);
-    const parts = live.filter((x) => x.part_of && x.id !== keep);
+    const parts = g.items.filter((x) => x.part_of && x.id !== keep);
     const pairs = g.disc_pairs || [];
     const disc = parts.find((x) => pairs.some(([go, stay]) => go === x.id && stay === keep));
     const tick = h('input', { type: 'checkbox', class: 'pick', checked: DUP.picked.has(g.key), 'aria-label': 'Pick this set' });
@@ -4034,8 +4032,8 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
           if (x && DUP.data) { DUP.data.groups = DUP.data.groups.filter((y) => y.key !== g.key); DUP.data.kept_all += 1; DUP.data.kept_keys[g.tier].push(g.key); }
           if (x) { const v = card.closest('.tool-body') || view; if (v && v._skip) v._skip(g.key); else card.remove(); toast('Kept all of them. This set won\'t show up again.'); }
         } }, 'Not duplicates'),
-        live.some((x) => x.part_of) ? null : h('button', { class: 'danger subtle', title: 'For photos you don\'t want at all, such as memes.',
-          onclick: () => deleteFlow([{ ids: live.map((x) => x.id), keep_id: null }], reload, { intro: `All ${live.length} photos in this set go. None of them is kept.` }) }, `Archive or delete all ${live.length}`),
+        g.items.some((x) => x.part_of) ? null : h('button', { class: 'danger subtle', title: 'For photos you don\'t want at all, such as memes.',
+          onclick: () => deleteFlow([{ ids: g.items.map((x) => x.id), keep_id: null }], reload, { intro: `All ${g.items.length} photos in this set go. None of them is kept.` }) }, `Archive or delete all ${g.items.length}`),
         parts.length && !others.length ? null : h('button', { class: 'danger', disabled: !others.length, onclick: () => deleteFlow([{ ids: others, keep_id: keep }], reload) }, `Archive or delete the other ${others.length}`),
         disc ? h('button', { class: 'danger disc-go', onclick: () => discFlow(disc, kept, reload) }, `Archive or delete the other ${disc.disc_kind}…`) : null),
       parts.length ? h('p', { class: 'small muted disc-note' }, disc
@@ -4051,7 +4049,6 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
           g.stays ? null : h('label', { class: 'small' }, h('input', { type: 'radio', name: `keep-${g.key}`, checked: x.id === keep, onchange: () => { keepMap[g.key] = DUP.keep[g.key] = x.id; render(); onPick(); } }), x.id === keep ? ' Keep this one' : ' Keep'),
           x.why && x.why.length ? h('div', { class: 'why' }, x.why.map((w) => h('span', { class: 'badge ok', title: x.id === g.keep ? 'Why the app suggests this one' : '' }, w))) : null,
           h('div', { class: 'dup-name', title: x.filename }, x.filename),
-          x.archived ? h('div', {}, h('span', { class: 'badge grey', title: 'Already in the Archive. Manage › Clean up › Archive can put it back or delete it for good.' }, 'Archived')) : null,
           h('div', { class: 'small' },
             x.kind === 'video' ? `Video${x.duration_ms ? ` · ${fmtLength(x.duration_ms)}` : ''}${x.width ? ` · ${x.width}×${x.height}` : ''}`
               : x.width ? `${x.width}×${x.height}` : 'Picture size unknown',
