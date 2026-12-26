@@ -171,6 +171,22 @@ def test_time_goes_to_what_the_import_was_waiting_for(monkeypatch):
     assert r["secs"] == 22.0 and r["at_once"] == 2 and r["files"] == 12
 
 
+def test_time_is_shared_out_when_each_connection_waits_for_its_own_file(monkeypatch):
+    _, t = _clock(monkeypatch)
+    c = importclock.Clock(10 ** 9, own=True)  # (as for the Immich app)
+    c.shift(None, "open"), c.shift(None, "open")
+    c.shift("open", "wait"), c.shift("open", "wait")
+    t[0] += 10
+    c.shift("wait", "readback")     # one is checked while the other comes in
+    t[0] += 4
+    c.shift("readback", None)       # and then the phone takes its time with the next one
+    t[0] += 2
+    c.shift("wait", None)
+    t[0] += 30                      # nothing more comes
+    r = c.result(2)
+    assert r["share"] == {"wait": 13.0, "readback": 2.0, "gap": 1.0} and r["secs"] == 16.0 and r["at_once"] == 2
+
+
 def test_the_words_name_one_thing_or_none():
     rec = {"id": "a", "at": 0, "files": 999, "bytes": 3_500_000_000, "at_once": 2, "secs": 200.0, "best": 40e6, "pauses": 0,
            "share": {"wait": 140.0, "readback": 40.0, "settle": 20.0}, "after": {"reading": 90.0}}
