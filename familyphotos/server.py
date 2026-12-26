@@ -1906,6 +1906,9 @@ def photo_detail(pid: int) -> dict:
                 if p and p["birth_date"]:
                     ages.append({"name": t["name"], "age": _age_on(p["birth_date"], r["taken_at"])})
     out["ages"] = ages
+    from . import safety
+
+    out["part_of"] = safety.breaks(r["folder"] or "") if r["status"] != "archived" else None
     out["dupes"] = [dict(x) for x in c.execute(
         "SELECT id, path FROM photos WHERE quick_hash=? AND id!=? AND status NOT IN ('missing','archived')", (r["quick_hash"], pid)
     )] if r["quick_hash"] else []

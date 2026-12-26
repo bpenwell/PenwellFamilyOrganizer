@@ -58,7 +58,8 @@ def test_the_page_knows_which_files_are_part_of_a_dvd(root):
     assert len(sets) == 2  # both parts of the video
     for g in sets:
         assert {i["part_of"] for i in g["items"]} == {"a DVD"} and {i["disc_kind"] for i in g["items"]} == {"DVD"} and not g["safe"]
-        assert {i["disc"] for i in g["items"]} == {f"{A}/VIDEO_TS".lower(), f"{B}/VIDEO_TS".lower()}
+        a, b = (i["id"] for i in g["items"])
+        assert sorted(g["disc_pairs"]) == sorted([[a, b], [b, a]])  # either of them can go for the other
 
 
 def test_look_says_what_would_go(root):
@@ -228,3 +229,80 @@ def test_a_dvd_at_the_top_of_the_drive(root):
     assert d["folder"] == "VIDEO_TS" and d["files"] == 4
     assert discs.take_out(lib, d["ids"], on(lib, B), "archive")["archived"] == 2 and not os.path.exists(os.path.join(root, "VIDEO_TS"))
     assert labels.outside(lib)
+
+
+def copies_of(lib):
+    found = dupes.find_groups(lib, include_similar=False)
+    return [g for g in found["groups"] if "Dance" in g["items"][0]["path"]], found
+
+
+@pytest.mark.parametrize("how", ["more videos", "another size"])
+def test_two_different_dvds_with_a_video_in_common_arent_listed_as_copies(root, how):
+    if how == "more videos":  # each has something the other hasn't
+        write(root, f"{A}/VIDEO_TS/VTS_02_1.VOB", b"solo" * 40000)
+        write(root, f"{B}/VIDEO_TS/VTS_03_1.VOB", b"duet" * 40000)
+    else:
+        write(root, f"{B}/VIDEO_TS/VTS_01_2.VOB", b"TWO" * 41000)
+    lib = opened(root)
+    sets, found = copies_of(lib)
+    assert not sets and found["stuck"] and all(s["part_of"] == "a DVD" for s in found["stuck"])
+    assert {"VTS_01_1.VOB"} <= {s["name"] for s in found["stuck"]}
+    assert not any("Dance" in i["path"] for g in found["groups"] for i in g["items"])
+    again = dupes.as_it_is_now(lib, found)
+    assert again["stuck"] == found["stuck"]
+
+
+def loose(root, *names):
+    """The DVD of B, copied without its VIDEO_TS folder (and without `names`)."""
+    shutil.rmtree(os.path.join(root, B))
+    for rel, data in FILES.items():
+        if rel.startswith("VIDEO_TS/") and rel[9:] not in names:
+            write(root, f"{B}/{rel[9:]}", data)
+
+
+@pytest.mark.parametrize("left_out", [(), ("VTS_01_2.VOB",)])
+@pytest.mark.parametrize("action", ["archive", "delete"])
+def test_a_dvd_without_its_folder_goes_for_the_complete_one(root, left_out, action):
+    loose(root, *left_out)
+    lib = opened(root)
+    before, rows = files_only(fingerprint(root)), paths_in(lib)
+    ids = {p: i for i, p in rows.items()}
+    one, keep = ids[f"{B}/VTS_01_1.VOB"], on(lib, A)
+    for g in copies_of(lib)[0]:
+        assert g["keep"] in (keep, on(lib, A, 2)) or not left_out
+        assert ([one, keep] in g["disc_pairs"]) == any(i["id"] == one for i in g["items"])
+        assert not left_out or [keep, one] not in g["disc_pairs"]  # never the complete one for the other
+        assert all(i["part_of"] == "a DVD" and i["held"] == "never" for i in g["items"]) and not g["safe"]
+    d = discs.look(lib, one, keep)
+    assert d["folder"] == B and d["files"] == 4 - len(left_out)
+    r = discs.take_out(lib, d["ids"], keep, action)
+    assert not r["errors"] and r["archived" if action == "archive" else "deleted"] == len(d["ids"])
+    kept = {k: v for k, v in before.items() if not k.startswith(B + "/")}
+    now_ = files_only(fingerprint(root))
+    if action == "delete":
+        assert now_ == kept
+    else:
+        assert {k: v for k, v in now_.items() if "_PhotoLibrary" not in k} == kept
+        assert archive.restore_files(lib, d["ids"][:1])["restored"] == len(d["ids"])
+        assert files_only(fingerprint(root)) == before and paths_in(lib) == rows
+
+
+@pytest.mark.parametrize("without_folder", [False, True])
+def test_a_scratched_disc_copied_twice_says_so_and_offers_nothing(root, without_folder):
+    if without_folder:
+        loose(root, "VTS_01_0.BUP")
+    write(root, f"{B}/VTS_01_2.VOB" if without_folder else f"{B}/VIDEO_TS/VTS_01_2.VOB", b"TWO" * 40000)
+    lib = opened(root)
+    (g,), _ = copies_of(lib)
+    assert g["stays"] == discs.DAMAGED and not g["disc_pairs"] and not g["safe"]
+    assert {i["part_of"] for i in g["items"]} == {"a DVD"}  # so the page offers neither of the two
+
+
+def test_one_video_taken_from_a_dvd_is_the_extra_one(root):
+    shutil.rmtree(os.path.join(root, B))
+    write(root, "Clips/solo.vob", FILES["VIDEO_TS/VTS_01_1.VOB"])
+    lib = opened(root)
+    g = next(g for g in dupes.find_groups(lib, include_similar=False)["groups"] if any(i["filename"] == "solo.vob" for i in g["items"]))
+    assert g["keep"] == on(lib, A) and not g["safe"] and not g["disc_pairs"]
+    extra = next(i for i in g["items"] if i["id"] != g["keep"])
+    assert not extra["part_of"] and not dupes.delete_files(lib, [extra["id"]], keep_id=g["keep"])["errors"]
