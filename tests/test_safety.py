@@ -2,6 +2,7 @@
 page sizes stay capped, a failed sharpening run doesn't block the next one."""
 import json
 import sqlite3
+import time
 
 from .test_manage import base  # noqa: F401  (fixture)
 from .test_app import call, env  # noqa: F401
@@ -53,20 +54,32 @@ def test_other_saves_still_get_a_second_try(base, monkeypatch):  # noqa: F811
     assert st == 200 and len(calls) == 2
 
 
-def test_no_delete_while_photos_are_being_hidden(base):  # noqa: F811
+def test_an_archive_waits_while_photos_are_being_hidden(base):  # noqa: F811
+    """It isn't refused, and it doesn't touch a file before the hiding is done."""
+    from familyphotos import jobs
     from familyphotos import server as srv_mod
 
     class Busy:
-        def running(self):
-            return True
+        ctl, on = jobs.Job("vault", "Hiding photos"), True
 
-    srv_mod.STATE.vault_job = Busy()
+        def running(self):
+            return self.on
+
+        def going(self):
+            return set()
+
+    busy = srv_mod.STATE.vault_job = Busy()
     try:
         pid = srv_mod.STATE.lib.conn().execute("SELECT id FROM photos LIMIT 1").fetchone()[0]
         st, body, _ = call(base, "/api/delete", {"sets": [{"ids": [pid]}], "action": "archive", "confirm": True})
-        assert st == 409 and "hidden" in json.loads(body)["error"]
+        assert st == 200, body
+        time.sleep(0.5)
+        assert srv_mod.STATE.deleting.result["archived"] == 0 and srv_mod.STATE.deleting.running
         st, _, _ = call(base, "/api/rotate", {"id": pid, "turns": 1, "confirm": True})
         assert st == 409
+        busy.on = False
+        srv_mod.STATE.deleting.thread.join(30)
+        assert srv_mod.STATE.deleting.result["archived"] == 1
     finally:
         srv_mod.STATE.vault_job = None
 

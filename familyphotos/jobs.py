@@ -114,8 +114,8 @@ def user_waiting() -> bool:
 # (the next one usually follows), jobs rest at their next checkpoint and long sums at their next `breathe`.
 LOOK_QUIET = 0.3   # seconds after the last picture before background work goes on
 LOOK_LONGEST = 2.0 # ...but it rests at most this long at a time, so it still gets there while somebody browses for hours
-# what somebody started by hand and is waiting for doesn't stop for pictures
-HANDS_ON = {"phone_import", "phone_wifi", "delete", "vault", "reorganize", "clone"}
+# what somebody started by hand and is waiting for doesn't stop for pictures (nobody waits for deleting, archiving or hiding)
+HANDS_ON = {"phone_import", "phone_wifi", "reorganize", "clone"}
 _looking = 0
 _looked_at = -1e9
 

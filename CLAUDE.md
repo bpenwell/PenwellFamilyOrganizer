@@ -121,7 +121,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `changelog.py` reads CHANGELOG.md for the in-app What's new
   * `dupes.py` exact and look-alike duplicates; keeper choice (resolution, then the folder with a telling name, then file name); the `Deleter` job
     that deletes for good, archives or puts back (`action`), one confirmed `_Batch` after the other: what is confirmed meanwhile is added (`add`).
-    The page hides photos at once (`archiveJob`, `GOING` in app.js) and never waits. `server._after_removals` takes what went out of the last list
+    The page hides photos at once (`archiveJob`, `GOING` in app.js) and never waits. An open photo that goes makes room for the next one (`viewerGone`), and picked photos leave the Photos tab in place (`gridDrop`). `server._after_removals` takes what went out of the last list
     (`as_it_is_now`) instead of comparing every photo again. `web/dupesall.js` archives or deletes a whole tab: asked twice, `still_so` checks every set once more
   * `discs.py` a DVD or video disc that is on the drive twice: Duplicates never offers one of its files (`part_of`, `safety.breaks`), only the whole extra one (`discFlow` in app.js).
     `look` compares names and sizes, `take_out` reads both whole, then the folder is renamed into the Archive in one step; it comes back whole too (`put_back`)
@@ -134,7 +134,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `sharpen.py` AI-sharpened copies (Real-ESRGAN, downloaded once to the app data folder), saved next to the original
   * `vault.py` hidden photos: AES-256-GCM sealed files in `_PhotoLibrary/Vault/<random id>/` (data, thumb, meta, extras),
     key wrapped by scrypt from the passcode and from a recovery code (`Vault/vault.json`), unlocked key in memory only
-    (`SESSION`, auto-lock), hide/put back/delete as a `VaultJob`; `vault_wipe` finishes an interrupted hide on open
+    (`SESSION`, auto-lock), hide/put back/delete as a `VaultJob` in the background (`add` takes more, takes turns with `dupes.Deleter`: `after`); what only names the photos is
+    emptied once per queue (`vault_scrub`, `finish_tidy`); `vault_wipe` finishes an interrupted hide on open, `vault_todo` offers the rest again (`unhiddenNote`)
   * `snapshots.py` spare copies of the catalog: `Keeper` makes one about daily (backup API, checked, 3 in `_PhotoLibrary/snapshots`,
     the newest also in the app data folder); every hide changes `meta.snapshots_mark` and wipes them all; `probe` is the quick
     damage check on open, `restore`/`start_over` set the damaged file aside (`POST /api/library/repair`, page `damagedDialog`)

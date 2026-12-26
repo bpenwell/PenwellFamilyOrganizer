@@ -23,7 +23,9 @@ made before the photo was hidden, or stop someone who knows the passcode (or the
 opening the vault on their copy. The passcode is never stored; at least 8 characters are asked for,
 because a copy can be attacked offline.
 
-Hiding and putting back run as a ``jobs.Job`` (pause, stop, time left) and commit after every photo.
+Hiding and putting back run as a ``jobs.Job`` (pause, stop, time left) and commit after every photo. Everything else goes on
+meanwhile. What only names the photos (work lists, plans, undo files, previews in the caches) is noted in ``vault_scrub`` in that same
+transaction and emptied once for all of them (``finish_tidy``): those lists take a second each on a big library.
 Archived photos can be hidden too (they come back archived). A library whose catalog is kept on this
 computer can't hide photos, because the drive is never written to.
 """
@@ -56,6 +58,7 @@ MAGIC = b"KSV1"
 HEADER = struct.Struct(">4sI8sQ")  # magic, chunk size, nonce prefix, plaintext length
 SCRYPT = {"n": 2 ** 15, "r": 8, "p": 1}
 AUTO_LOCK_SECONDS = 15 * 60
+TIDY_EVERY = 300         # seconds: a hide of thousands of photos empties the lists that name them now and then, not only at the end
 RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I to mix up when copying it down
 
 
@@ -74,6 +77,8 @@ class WrongSecret(VaultError):
 # --------------------------------------------------------------------------- schema
 def ensure_schema(c) -> None:
     c.execute("CREATE TABLE IF NOT EXISTS vault_wipe (path TEXT PRIMARY KEY, at TEXT)")  # drive-relative paths
+    c.execute("CREATE TABLE IF NOT EXISTS vault_scrub (kind TEXT, what TEXT, PRIMARY KEY (kind, what))")  # see finish_tidy
+    c.execute("CREATE TABLE IF NOT EXISTS vault_todo (id INTEGER PRIMARY KEY)")  # photos still to be hidden (`unfinished`)
     c.commit()
 
 
@@ -383,6 +388,8 @@ def _scrub_json_files(lib: Library, gone: set[str]) -> None:
     from . import folderlist
 
     folderlist.drop(lib)
+    keys = safety.as_json(gone)
+
     def clean(x):
         if isinstance(x, list):
             return [clean(i) for i in x if not (isinstance(i, dict) and i.get("path") in gone)]
@@ -395,7 +402,7 @@ def _scrub_json_files(lib: Library, gone: set[str]) -> None:
             try:
                 with open(p, encoding="utf-8") as f:
                     text = f.read()
-                if not any(g in text or json.dumps(g)[1:-1] in text for g in gone):
+                if not safety.says_any(text, keys):
                     continue
                 paths.write_json(p, clean(json.loads(text)))
             except (OSError, ValueError):
@@ -439,9 +446,33 @@ def finish_wipes(lib: Library) -> int:
             c.execute("DELETE FROM vault_wipe WHERE path=?", (rel,))
             c.commit()
             done += 1
-    if c.execute("SELECT 1 FROM meta WHERE key=? AND value='0'", (CLEAN,)).fetchone():
+    if finish_tidy(lib) or c.execute("SELECT 1 FROM meta WHERE key=? AND value='0'", (CLEAN,)).fetchone():
         clean_catalog(lib)
     return done
+
+
+def finish_tidy(lib: Library) -> bool:
+    """Nothing beside the catalog names the photos that were hidden either: work lists, tag files, plans and undo files, the list of a
+    checked copy, the plain copy of the stories, previews and faces in the caches. Goes by `vault_scrub`, which every hide fills as it
+    saves, so what was cut off is done when the library opens. True when there was something to do."""
+    c = lib.conn()
+    rows = [tuple(r) for r in c.execute("SELECT kind, what FROM vault_scrub")]
+    if not rows:
+        return False
+    of = lambda kind: [w for k, w in rows if k == kind]  # noqa: E731
+    gone = set(of("path"))
+    _forget_previews_of(lib, of("thumb"), [int(i) for i in of("face")])
+    _scrub_json_files(lib, gone)
+    safety.forget(os.path.join(lib.lib_dir, "plans"), gone)
+    from . import secondcheck  # (it needs clone.py, which needs this file)
+
+    secondcheck.forget(lib, gone)
+    if of("stories"):
+        lib.export_stories()  # the plain copy of every story next to the catalog
+    c.execute("PRAGMA secure_delete = ON")
+    c.executemany("DELETE FROM vault_scrub WHERE kind=? AND what=?", rows)
+    c.commit()
+    return True
 
 
 CLEAN = "vault_clean"  # in meta: the catalog's unused space was emptied once, and secure_delete keeps it that way
@@ -467,10 +498,6 @@ def clean_catalog(lib: Library) -> bool:
         c.rollback()
         diag.record("Emptying the catalog's unused space after a hide", e)
         return False
-
-
-def _forget_previews(lib: Library, thumb: str | None, face_ids: list[int]) -> None:
-    _forget_previews_of(lib, [thumb] if thumb else [], face_ids)
 
 
 def _forget_previews_of(lib: Library, thumbs: list[str], face_ids: list[int]) -> None:
@@ -508,8 +535,21 @@ def _forget_previews_of(lib: Library, thumbs: list[str], face_ids: list[int]) ->
 
 
 # --------------------------------------------------------------------------- hide
-def hide_one(lib: Library, key: bytes, pid: int) -> dict:
-    """Seal one photo into the vault and take it out of the library. Returns {"entry", "path", "size"}."""
+_making: set[str] = set()  # entries a hide is still writing: they aren't on the Hidden photos page yet
+
+
+def hide_one(lib: Library, key: bytes, pid: int, tidy: bool = True) -> dict:
+    """Seal one photo into the vault and take it out of the library. Returns {"entry", "path", "size"}.
+    tidy=False: more are coming, and whoever asks calls `finish_tidy` after the last one."""
+    entry = uuid.uuid4().hex
+    _making.add(entry)
+    try:
+        return _hide(lib, key, pid, entry, tidy)
+    finally:
+        _making.discard(entry)
+
+
+def _hide(lib: Library, key: bytes, pid: int, entry: str, tidy: bool) -> dict:
     from . import labels, lineage, snapshots
 
     c = lib.conn()
@@ -522,7 +562,6 @@ def hide_one(lib: Library, key: bytes, pid: int) -> dict:
     src = lib.abs_path(r["path"])
     if not os.path.isfile(src):
         raise VaultError("The file isn't on the drive any more.")
-    entry = uuid.uuid4().hex
     folder = os.path.join(vault_dir(lib), entry)
     try:
         size, sha = seal_file(key, src, os.path.join(folder, "data"), f"{entry}/data")
@@ -598,37 +637,44 @@ def hide_one(lib: Library, key: bytes, pid: int) -> dict:
         raise
 
     # the sealed copy is checked: take the photo out of the catalog and note what's left to wipe, together
-    c.execute("PRAGMA secure_delete = ON")
-    for t in tables:
-        c.execute(f'DELETE FROM "{t}" WHERE photo_id=?', (pid,))
-    c.execute("DELETE FROM stories WHERE target='photo' AND target_key=?", (r["path"],))
-    labels.forget_path(c, r["path"])
-    c.execute("DELETE FROM photos WHERE id=?", (pid,))
-    if r["event_id"]:
-        c.execute("UPDATE events SET photo_count=(SELECT COUNT(*) FROM photos WHERE event_id=?"
-                  " AND status NOT IN ('missing','archived')) WHERE id=?", (r["event_id"], r["event_id"]))
-    drive_rel = lambda p: os.path.relpath(p, lib.drive_root).replace(os.sep, "/")  # noqa: E731
-    to_wipe = [r["path"]] + ([drive_rel(thumb_abs)] if has_thumb else []) + [drive_rel(p) for p in extras]
-    to_wipe += [drive_rel(p) for p in aside] + comps + [drive_rel(p) for p in livephotos.cached_clips(lib, pid)]
-    from . import folderlist
+    try:
+        c.execute("PRAGMA secure_delete = ON")
+        for t in tables:
+            c.execute(f'DELETE FROM "{t}" WHERE photo_id=?', (pid,))
+        c.execute("DELETE FROM stories WHERE target='photo' AND target_key=?", (r["path"],))
+        labels.forget_path(c, r["path"])
+        c.execute("DELETE FROM photos WHERE id=?", (pid,))
+        if r["event_id"]:
+            c.execute("UPDATE events SET photo_count=(SELECT COUNT(*) FROM photos WHERE event_id=?"
+                      " AND status NOT IN ('missing','archived')) WHERE id=?", (r["event_id"], r["event_id"]))
+        drive_rel = lambda p: os.path.relpath(p, lib.drive_root).replace(os.sep, "/")  # noqa: E731
+        to_wipe = [r["path"]] + ([drive_rel(thumb_abs)] if has_thumb else []) + [drive_rel(p) for p in extras]
+        to_wipe += [drive_rel(p) for p in aside] + comps + [drive_rel(p) for p in livephotos.cached_clips(lib, pid)]
+        from . import folderlist
 
-    to_wipe += [drive_rel(p) for p in folderlist.files(lib)]  # it names the photo
-    c.executemany("INSERT OR IGNORE INTO vault_wipe(path, at) VALUES (?,?)", [(p, now()) for p in to_wipe])
-    mark = snapshots.new_mark(c)  # the catalog's spare copies still have this photo's rows
-    c.commit()
+        to_wipe += [drive_rel(p) for p in folderlist.files(lib)]  # it names the photo
+        c.executemany("INSERT OR IGNORE INTO vault_wipe(path, at) VALUES (?,?)", [(p, now()) for p in to_wipe])
+        mark = snapshots.new_mark(c)  # the catalog's spare copies still have this photo's rows
+        scrub = [("path", p) for p in had | set(comps)] + [("face", str(i)) for i in face_ids]
+        scrub += ([("thumb", r["thumb"])] if r["thumb"] else []) + ([("stories", "")] if stories else [])
+        c.executemany("INSERT OR IGNORE INTO vault_scrub(kind, what) VALUES (?,?)", scrub)
+        c.execute("DELETE FROM vault_todo WHERE id=?", (pid,))
+    except BaseException:  # it couldn't be noted: the photo stays in the library, and only there
+        c.rollback()
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    c.commit()  # when this fails nobody knows whether it was saved, and then the file may be wiped later: the locked copy stays
+    from . import dupes
+
+    dupes.Deleter.gone += 1  # the list of duplicates leaves it out instead of comparing every photo again (server._after_removals)
+    dupes.Deleter.changed += 1
     snapshots.drop(lib, mark)
     for rel in to_wipe:
         if wipe(lib.abs_path(rel)):
             c.execute("DELETE FROM vault_wipe WHERE path=?", (rel,))
     c.commit()
-    _forget_previews(lib, r["thumb"], face_ids)
-    _scrub_json_files(lib, had)
-    safety.forget(os.path.join(lib.lib_dir, "plans"), had | set(comps))
-    from . import secondcheck  # (it needs clone.py, which needs this file)
-
-    secondcheck.forget(lib, had | set(comps))
-    if stories:
-        lib.export_stories()  # the plain copy of every story next to the catalog
+    if tidy:
+        finish_tidy(lib)
     return {"entry": entry, "path": r["path"], "size": size}
 
 
@@ -641,8 +687,8 @@ def _entry_dirs(lib: Library) -> list[str]:
         return []
 
 
-def entry_count(lib: Library) -> int:
-    return len(_entry_dirs(lib))
+def entry_count(lib: Library, without: set[str] = frozenset()) -> int:
+    return len(set(_entry_dirs(lib)) - without - _making)
 
 
 def meta(lib: Library, key: bytes, entry: str) -> dict:
@@ -655,10 +701,13 @@ def meta(lib: Library, key: bytes, entry: str) -> dict:
     return m
 
 
-def listing(lib: Library, key: bytes) -> dict:
-    """Every hidden photo, newest first, undated last. The page filters and sorts them itself: they are all there."""
+def listing(lib: Library, key: bytes, without: set[str] = frozenset()) -> dict:
+    """Every hidden photo, newest first, undated last. The page filters and sorts them itself: they are all there.
+    `without`: the ones being put back or deleted right now."""
     items, damaged = [], 0
     for e in _entry_dirs(lib):
+        if e in without or e in _making:
+            continue
         try:
             m = meta(lib, key, e)
         except (VaultError, ValueError, OSError):
@@ -828,69 +877,210 @@ ACTIONS = {"hide": ("Hiding photos", "Hid"), "unhide": ("Putting hidden photos b
            "delete": ("Deleting hidden photos", "Deleted")}
 
 
-class VaultJob:
-    """Hide, put back or delete for good, one photo at a time, with progress, pause and stop."""
+class _Batch:
+    """One thing the family confirmed: what is hidden, put back or deleted, and how it went."""
 
-    def __init__(self, lib: Library, key: bytes, items: list, action: str):
+    def __init__(self, number: int, action: str, items: list):
+        self.number, self.action, self.items = number, action, items
+        self.state, self.done, self.bytes, self.errors = "waiting", 0, 0, []
+
+    def status(self) -> dict:
+        return {"id": self.number, "action": self.action, "state": self.state, "files": len(self.items), "done": self.done,
+                "failed": len(self.errors), "errors": self.errors[:20]}
+
+
+class VaultJob:
+    """Hide, put back or delete for good in the background, one photo at a time, with progress, pause and stop. One of these runs
+    at a time (job key "vault"); what is confirmed while it works is added to it (`add`), so nobody waits for the one before.
+    `after`: a delete that is at work (dupes.Deleter); this one starts when that is done."""
+
+    _numbers = 0
+
+    def __init__(self, lib: Library, key: bytes, items: list, action: str, after=None):
+        self._may(lib, action)
+        self.lib = Library(lib.drive_root, lib.lib_dir)
+        self.key = key
+        self.stop = threading.Event()
+        self.by_hand = False  # somebody pressed Stop; when the app closes instead, the rest is offered again (`unfinished`)
+        self.ctl = jobs.Job("vault", ACTIONS[action][0], stop=self.stop,
+                            busy=lambda: after.ctl.label if after is not None and after.running else "")
+        self.batches: list[_Batch] = []
+        self.error_id = None
+        self._lock = threading.Lock()
+        self._over = False
+        self.add(lib, items, action)
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    @staticmethod
+    def _may(lib: Library, action: str) -> None:
         if action not in ACTIONS:
             raise ValueError("Unknown action.")
         why = can_change(lib)
         if why:
             raise VaultError(why)
-        self.lib = Library(lib.drive_root, lib.lib_dir)
-        self.key, self.items, self.action = key, list(items), action
-        self.stop = threading.Event()
-        self.ctl = jobs.Job("vault", ACTIONS[action][0], stop=self.stop)
-        self.ctl.total = len(self.items)
-        self.result = {"action": action, "done": 0, "errors": [], "bytes": 0}
-        self.thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> "VaultJob":
         jobs.register(self.ctl)
         self.thread.start()
         return self
 
+    def add(self, lib: Library, items: list, action: str) -> int | None:
+        """More to do, after what is waiting already. Its number, or None when this one is finishing or was stopped."""
+        self._may(lib, action)
+        with self._lock:
+            if self._over or self.stop.is_set():
+                return None
+            if action == "hide":  # so that closing the app half way doesn't leave them in the library without a word
+                c = lib.conn()
+                ensure_schema(c)
+                c.executemany("INSERT OR IGNORE INTO vault_todo(id) VALUES (?)", [(int(i),) for i in items])
+                c.commit()
+            VaultJob._numbers += 1
+            b = _Batch(VaultJob._numbers, action, list(items))
+            self.batches.append(b)
+            self.ctl.total += len(b.items)
+            return b.number
+
     def running(self) -> bool:
         return self.ctl.state in ("working", "paused", "waiting", "stopping")
 
+    def _going(self, *actions) -> set:
+        with self._lock:
+            return {i for b in self.batches if b.state in ("waiting", "working") and b.action in actions for i in b.items}
+
+    def going(self) -> set[int]:
+        """Photos on their way out of the library that may still be in it."""
+        return self._going("hide")
+
+    def going_entries(self) -> set[str]:
+        """Hidden photos on their way out of the vault that may still be in it."""
+        return self._going("unhide", "delete")
+
+    @property
+    def result(self) -> dict:
+        of = list(self.batches)
+        out = {"action": of[-1].action, "done": sum(b.done for b in of), "errors": [e for b in of for e in b.errors],
+               "bytes": sum(b.bytes for b in of)}
+        if self.error_id:
+            out["error_id"] = self.error_id
+        return out
+
     def status(self) -> dict:
-        return {**self.ctl.status(), **self.result}
+        r = self.result
+        return {**self.ctl.status(), **r, "errors": r["errors"][:20], "failed": len(r["errors"]), "batches": [b.status() for b in self.batches[-50:]]}
+
+    def _next(self) -> _Batch | None:
+        with self._lock:
+            b = next((b for b in self.batches if b.state == "waiting"), None)
+            if b is not None:
+                b.state = "working"
+            return b
+
+    def _nothing_more(self) -> bool:
+        """Nothing was added while the last things were tidied up: from now on `add` says no."""
+        with self._lock:
+            self._over = self.stop.is_set() or not any(b.state == "waiting" for b in self.batches)
+            return self._over
+
+    def _tidy(self) -> None:
+        """What names the photos hidden so far (finish_tidy), once for all of them: the lists of a big library take a second each."""
+        c = self.lib.conn()
+        if not c.execute("SELECT 1 FROM vault_scrub LIMIT 1").fetchone():
+            return
+        from . import folderlist
+
+        self.ctl.note = "Finishing up"
+        try:
+            finish_tidy(self.lib)
+            clean_catalog(self.lib)
+            folderlist.refresh(self.lib)
+        except Exception as e:  # noqa: BLE001 - they are hidden; the rest is done when the library opens again
+            c.rollback()
+            diag.record("Tidying up after hiding photos", e)
+        finally:
+            self.ctl.note = ""
+
+    def _one(self, b: _Batch, item) -> str:
+        if b.action == "hide":
+            b.bytes += hide_one(self.lib, self.key, int(item), tidy=False)["size"]
+            return ""
+        if b.action == "unhide":
+            return put_back(self.lib, self.key, str(item))["path"].rsplit("/", 1)[-1]
+        delete_entry(self.lib, str(item))
+        return ""
+
+    def _work(self, b: _Batch) -> None:
+        self.ctl.label, self.ctl.detail = ACTIONS[b.action][0], ""
+        tidied = time.monotonic()
+        for item in b.items:
+            if self.ctl.paused or time.monotonic() - tidied > TIDY_EVERY:  # nothing names them while it rests, for however long
+                self._tidy()
+                tidied = time.monotonic()
+            if not self.ctl.checkpoint():
+                return
+            name = ""
+            try:
+                name = self._one(b, item)
+                b.done += 1
+            except (VaultError, OSError) as e:
+                b.errors.append({"item": item, "error": diag.plain(e)})
+            self.ctl.progress(self.ctl.done + 1, detail=name)
+
+    def _forget_todo(self, b: _Batch) -> None:
+        if b.action == "hide" and (self.by_hand or not self.stop.is_set()):
+            c = self.lib.conn()
+            c.executemany("DELETE FROM vault_todo WHERE id=?", [(int(i),) for i in b.items])
+            c.commit()
 
     def _run(self) -> None:
         state = "done"
         try:
-            for item in self.items:
-                if not self.ctl.checkpoint():
-                    state = "stopped"
+            ensure_schema(self.lib.conn())
+            self.ctl.checkpoint()  # a delete that is still at work goes first
+            while True:
+                while not self.stop.is_set() and (b := self._next()):
+                    try:
+                        self._work(b)
+                        how = "stopped" if self.stop.is_set() and b.done + len(b.errors) < len(b.items) else "done"
+                    except Exception as e:  # noqa: BLE001 - the next ones may still work
+                        self.lib.conn().rollback()
+                        self.error_id = diag.record(ACTIONS[b.action][0], e)
+                        b.errors.append({"item": None, "error": diag.plain(e)})
+                        how = state = "failed"
+                    self._forget_todo(b)
+                    b.state = how
+                self._tidy()
+                if self._nothing_more():
                     break
-                try:
-                    if self.action == "hide":
-                        r = hide_one(self.lib, self.key, int(item))
-                        self.result["bytes"] += r["size"]
-                        name = r["path"].rsplit("/", 1)[-1]
-                    elif self.action == "unhide":
-                        r = put_back(self.lib, self.key, str(item))
-                        name = r["path"].rsplit("/", 1)[-1]
-                    else:
-                        delete_entry(self.lib, str(item))
-                        name = ""
-                    self.result["done"] += 1
-                except (VaultError, OSError) as e:
-                    self.result["errors"].append({"item": item, "error": diag.plain(e)})
-                    name = ""
-                self.ctl.progress(self.ctl.done + 1, detail=None if self.action == "hide" else name)
-            if self.stop.is_set():
-                state = "stopped"
-            if self.action == "hide" and self.result["done"]:
-                clean_catalog(self.lib)
+            for b in self.batches:
+                if b.state == "waiting":
+                    self._forget_todo(b)
         except Exception as e:  # noqa: BLE001
-            self.result["error_id"] = diag.record(ACTIONS[self.action][0], e)
-            self.result["errors"].append({"item": None, "error": diag.plain(e)})
+            self.error_id = diag.record(ACTIONS[self.batches[-1].action][0], e)
             state = "failed"
         finally:
             self.key = b""
-            from . import folderlist
-
-            folderlist.refresh(self.lib)
-            self.ctl.finish(state, f"{ACTIONS[self.action][1]} {self.result['done']:,}")
+            with self._lock:
+                self._over = True
+                for b in self.batches:
+                    if b.state in ("waiting", "working"):
+                        b.state = "stopped" if state == "done" else "failed"
+            if self.stop.is_set():
+                state = "stopped"
+            of = [(ACTIONS[a][1], sum(b.done for b in self.batches if b.action == a)) for a in ACTIONS if any(b.action == a for b in self.batches)]
+            self.ctl.finish(state, ". ".join(f"{did} {n:,}" for did, n in of))
             self.lib.close()
+
+
+def unfinished(lib: Library) -> list[int]:
+    """Photos somebody asked to hide that are still in the library, because the app closed first."""
+    c = lib.conn()
+    ensure_schema(c)
+    return [r[0] for r in c.execute("SELECT t.id FROM vault_todo t JOIN photos p ON p.id=t.id WHERE p.status!='missing' ORDER BY t.id")]
+
+
+def leave_unfinished(lib: Library) -> None:
+    c = lib.conn()
+    ensure_schema(c)
+    c.execute("DELETE FROM vault_todo")
+    c.commit()

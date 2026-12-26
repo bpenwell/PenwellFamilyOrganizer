@@ -13,6 +13,7 @@ import filecmp
 import gzip
 import json
 import os
+import re
 import shutil
 import sys
 
@@ -297,12 +298,25 @@ class WorkFolders:
 _PATH_KEYS = ("path", "from", "to", "old_path", "new_path")
 
 
+_STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
+
+
+def as_json(names) -> set[str]:
+    """The names as they are written in a JSON file, for `says_any`."""
+    return {json.dumps(n, ensure_ascii=e) for n in names for e in (True, False)}
+
+
+def says_any(text: str, keys: set[str]) -> bool:
+    """Is one of these (`as_json`) in the JSON text? One pass, however many there are."""
+    return any(m.group() in keys for m in _STRING.finditer(text))
+
+
 def forget(plans: str, gone: set[str]) -> None:
     """A photo was hidden: the lists, plans and undo files here must not name it any more."""
     gone = {g for g in gone if g}
     if not gone or not os.path.isdir(plans):
         return
-    keys = {json.dumps(g) for g in gone}
+    keys = as_json(gone)
 
     def names_it(d) -> bool:
         return isinstance(d, dict) and any(d.get(k) in gone for k in _PATH_KEYS)
@@ -331,7 +345,7 @@ def forget(plans: str, gone: set[str]) -> None:
             elif name.endswith((".json", ".jsonl")):
                 with open(p, encoding="utf-8", errors="replace") as f:
                     text = f.read()
-                if not any(k in text for k in keys):
+                if not says_any(text, keys):
                     continue
                 with open(tmp, "w", encoding="utf-8") as f:
                     if name.endswith(".jsonl"):

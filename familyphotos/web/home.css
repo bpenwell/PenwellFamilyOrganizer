@@ -43,6 +43,8 @@ section.first-photos h3.first-other { margin: 30px 0 0; font-family: var(--serif
 .home-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; text-align: left; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 6px; }
 .home-note.bad-note { border: 2px solid var(--bad); }
 .home-note button { flex: none; }
+.home-note.unhidden-note { flex-wrap: wrap; }
+.unhidden-note span { flex: 1 1 240px; }
 
 /* the drive list and Help */
 .picker-help { margin-top: 26px; }
