@@ -49,7 +49,8 @@ def copies(ready, tmp_path, monkeypatch):
         nonlocal n
         n += 1
         root = str(tmp_path / f"drive{n}")
-        shutil.copytree(ready, root)
+        # the preview cache's side files come and go as threads close it (as in test_portable.py)
+        shutil.copytree(ready, root, ignore=shutil.ignore_patterns("tiles.sqlite-*"))
         return root
 
     return make
@@ -312,7 +313,7 @@ def test_a_crop_or_turn_cut_off_at_any_step_can_be_undone(copies, what, ext):
     for after in (False, True):
         for at in range(1, 60):
             root = f"{start}-{after}-{at}"
-            shutil.copytree(start, root)
+            shutil.copytree(start, root, ignore=shutil.ignore_patterns("tiles.sqlite-*"))
             where = f"cut {'after' if after else 'before'} step {at}"
             lib = open_lib(root)
             with pytest.MonkeyPatch.context() as m:
