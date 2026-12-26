@@ -121,7 +121,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `changelog.py` reads CHANGELOG.md for the in-app What's new
   * `dupes.py` exact and look-alike duplicates; keeper choice (resolution, then the folder with a telling name, then file name); the `Deleter` job
     that deletes for good, archives or puts back (`action`), one confirmed `_Batch` after the other: what is confirmed meanwhile is added (`add`).
-    The page hides photos at once (`archiveJob`, `GOING` in app.js) and never waits. `server._after_removals` takes what went out of the last list
+    The page hides photos at once (`archiveJob`, `GOING` in app.js) and never waits. An open photo that goes makes room for the next one (`viewerGone`), and picked photos leave the Photos tab in place (`gridDrop`). `server._after_removals` takes what went out of the last list
     (`as_it_is_now`) instead of comparing every photo again. `web/dupesall.js` archives or deletes a whole tab: asked twice, `still_so` checks every set once more
   * `discs.py` a DVD or video disc that is on the drive twice: Duplicates never offers one of its files (`part_of`, `safety.breaks`), only the whole extra one (`discFlow` in app.js).
     `look` compares names and sizes, `take_out` reads both whole, then the folder is renamed into the Archive in one step; it comes back whole too (`put_back`)

@@ -103,6 +103,50 @@ def test_photos_tab_fills_up_again(held):
     assert ask(page, "/api/photos?limit=1000")["total"] == n - 30
 
 
+def test_archiving_from_an_open_photo_goes_on_to_the_next_one(held, monkeypatch):
+    """Nobody waits, and nobody is sent back to the start: not in the open photo, not on the page behind it, not for a video."""
+    from familyphotos import archive
+
+    page, go = held
+    real = archive.archive_files
+
+    def slow(*a, **kw):
+        assert go.wait(60)
+        return real(*a, **kw)
+    monkeypatch.setattr(archive, "archive_files", slow)
+    page.evaluate("location.hash = '#/photos?mode=gallery'")
+    page.wait_for_selector(".cell")
+    ids = page.evaluate("S.items.map((x) => x.id)")
+    top = "document.scrollingElement.scrollTop"
+    page.locator(".cell").nth(12).click()
+    for k in (12, 13):
+        page.wait_for_selector(".viewer button:has-text('Archive or delete')")
+        page.click(".viewer button:has-text('Archive or delete')")
+        page.click(".modal button.primary:has-text('Archive it')")
+        page.wait_for_selector(".modal", state="detached")
+        page.wait_for_function(f"document.querySelector('.viewer') && S.items[viewerIdx].id === {ids[k + 1]}")
+        page.wait_for_function(f"document.querySelector('.viewer').innerText.includes('13 of {len(ids) - k + 11}')")
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".viewer", state="detached")
+    assert page.evaluate("S.items.map((x) => x.id)") == ids[:12] + ids[14:]
+    # picked photos leave the page where it is, and the ones after them open as themselves
+    page.evaluate("document.querySelectorAll('.cell')[20].scrollIntoView({ block: 'center' })")
+    at = page.evaluate(top)
+    assert at > 0
+    page.locator(".cell").nth(20).click(modifiers=["Control"])
+    page.click(".actionbar button:has-text('Archive or delete')")
+    page.click(".modal button.primary:has-text('Archive it')")
+    page.wait_for_function(f"!S.items.some((x) => x.id === {ids[22]})")
+    assert abs(page.evaluate(top) - at) < 400
+    page.locator(".cell").nth(20).click()
+    page.wait_for_function(f"document.querySelector('.viewer') && S.items[viewerIdx].id === {ids[23]}")
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#workbar:has-text('Archiving photos')")
+    go.set()
+    page.wait_for_selector("#toast:has-text('Archived 3 files')")
+    assert not page.errors
+
+
 def test_archive_fills_up_again_and_a_photo_that_stayed_comes_back(held, monkeypatch):
     page, go = held
     ids = [x["id"] for x in ask(page, "/api/blurry?limit=40")["items"]]

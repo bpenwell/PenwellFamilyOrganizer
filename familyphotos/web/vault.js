@@ -200,17 +200,18 @@ function vaultFilters(items, changed) {
     h('span', { class: 'spacer' }), sort);
 }
 
-// Hide photos (from the viewer or the picked photos on the Photos tab). `after` runs as soon as it's confirmed; `opts.done` when they are
+// Hide photos (from the viewer or the picked photos on the Photos tab). `after` runs as soon as it's confirmed, with every photo that goes; `opts.done` when they are
 // hidden, or stayed after all.
 window.hideFlow = async function hideFlow(ids, after, opts = {}) {
   if (!ids.length) return;
   if (!await vaultReady()) return;
   const n = ids.length;
-  let copies = 0;
+  let copies = [];
   const also = h('input', { type: 'checkbox', checked: true });
   const others = h('div', { class: 'vault-copies' });
   const go = h('button', { class: 'primary', disabled: true, onclick: async (e) => {
-    if (await vaultJob('hide', ids, { copies: !!(copies && also.checked) }, after, e.currentTarget, opts.done)) close();
+    const all = also.checked ? [...ids, ...copies] : ids;
+    if (await vaultJob('hide', all, {}, () => after && after(all), e.currentTarget, opts.done)) close();
   } }, `Hide ${plural(n, 'photo')}`);
   const close = modal(`Hide ${plural(n, 'photo')}?`, h('div', { class: 'vault-form' },
     h('p', {}, `Only your passcode or recovery code opens ${n === 1 ? 'it' : 'them'}. You can put ${n === 1 ? 'it' : 'them'} back any time.`),
@@ -222,8 +223,8 @@ window.hideFlow = async function hideFlow(ids, after, opts = {}) {
   // the dialog is there at once; the button waits until it's known whether the same pictures are here twice
   const c = await guard(() => api('/api/vault/copies?ids=' + ids.join(',')));
   if (!c) { close(); return; }
-  copies = c.copies.length;
-  if (copies) put(others, h('label', { class: 'check' }, also, ` Also hide the ${plural(copies, 'other copy', 'other copies')} of ${n === 1 ? 'this picture' : 'these pictures'} on this drive (recommended)`));
+  copies = c.copies;
+  if (copies.length) put(others, h('label', { class: 'check' }, also, ` Also hide the ${plural(copies.length, 'other copy', 'other copies')} of ${n === 1 ? 'this picture' : 'these pictures'} on this drive (recommended)`));
   go.disabled = false;
 };
 

@@ -68,6 +68,8 @@ def test_hide_from_viewer_and_put_back(page, env):  # noqa: F811
     page.wait_for_selector("#toast:has-text('Hid 2 photos')")
     assert not os.path.exists(src)
     assert not os.path.exists(os.path.join(env, "Copies", "IMG_1001 copy.jpg"))
+    assert page.locator(".viewer").count() == 1  # it moved on to the next photo
+    page.keyboard.press("Escape")
     page.wait_for_selector(".viewer", state="detached")
 
     # Manage › Hidden photos lists them while unlocked; Lock now hides them, the passcode opens them again
@@ -199,7 +201,7 @@ def test_the_page_goes_on_while_photos_are_hidden(page, monkeypatch):  # noqa: F
         page.locator(".cell").first.click()  # and every other photo opens
         page.wait_for_selector(".viewer")
         page.keyboard.press("Escape")
-        assert page.evaluate("GOING.size") == 3
+        assert page.evaluate("GOING.size") == 4  # and a copy of one
     finally:
         go.set()
     n = len(STATE.vault_job.batches[0].items) + len(STATE.vault_job.batches[1].items)
