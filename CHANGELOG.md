@@ -2,13 +2,24 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
-## 2.62.2 — 2026-12-26
+## 2.63.0 — 2026-12-26
 
 Fixed: Duplicates and Blurry often said there were people in a photo when there weren't, and missed people who weren't facing the camera.
 
 - Photos the app isn't sure about are now under "Maybe people", so you can look at those yourself.
 - Your photos are checked again after this update, on this computer. Wait until that's done before you clear whole pages.
 - The app can still miss somebody small or far away.
+
+You can now see your documents as pictures of their first page, side by side like your photos.
+
+- Open Documents at the top. The pictures are made by themselves, and the bar at the bottom shows how far along they are.
+- Click a Word file, spreadsheet or slide show to read it right in the app.
+- Your documents don't change, and nothing is uploaded.
+
+Importing with the Immich app is a little faster, and the finish screen now says what the import spent its time on.
+
+- Immich always sends three photos at a time. That is fixed in their app.
+- Each photo is still read back from the drive before your phone hears that it's saved.
 
 ## 2.62.1 — 2026-12-26
 
