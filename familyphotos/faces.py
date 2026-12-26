@@ -1512,6 +1512,70 @@ def rename_person(lib: Library, old: str, new: str) -> None:
         c.execute("UPDATE faces SET rejected=? WHERE id=?", ("\n".join(dict.fromkeys(parts)), r["id"]))
 
 
+# --------------------------------------------------------------------------- may the app look for faces, and forgetting them
+ANSWER = "faces_answer"  # "yes" or "no" to "Look for faces in your photos?"; nothing until somebody answered
+
+
+def agreed(lib: Library) -> bool:
+    """Nobody's face is measured before somebody said yes. A library that has faces already said so by starting it."""
+    return lib.meta_get("faces_enabled", "0") == "1" or lib.meta_get(ANSWER, "") == "yes"
+
+
+def answer(lib: Library, yes: bool) -> None:
+    lib.meta_set(ANSWER, "yes" if yes else "no")
+
+
+def has_data(lib: Library) -> bool:
+    c = lib.conn()
+    return any(c.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone() for t in ("faces", "face_scans"))
+
+
+def delete_all(lib: Library) -> dict:
+    """Forget every face: the faceprints, where faces are, their small pictures, the groups and what the app recognized by
+    itself. Names somebody gave stay on their photos, as tags set by hand. The caller has stopped the face finder.
+
+    The catalog's spare copies hold the faceprints too, so they go as they do when a photo is hidden (snapshots.py)."""
+    from . import snapshots
+
+    c = lib.conn()
+    _edited(lib)
+    sync_tags(lib)
+    c.execute("PRAGMA secure_delete = ON")
+    c.execute("BEGIN IMMEDIATE")
+    try:
+        n = c.execute("SELECT COUNT(*) FROM faces").fetchone()[0]
+        kept = c.execute("UPDATE photo_tags SET source='user', note=NULL, updated_at=? WHERE source='face' AND confidence>=1 AND status='ok'"
+                         " AND EXISTS (SELECT 1 FROM faces f JOIN tags t ON t.id=photo_tags.tag_id WHERE f.photo_id=photo_tags.photo_id"
+                         " AND f.person_source='user' AND f.status='ok' AND t.name=f.person COLLATE NOCASE)", (now(),)).rowcount
+        gone = c.execute("DELETE FROM photo_tags WHERE source='face'").rowcount
+        c.execute("DELETE FROM faces")
+        c.execute("DELETE FROM face_scans")
+        have = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "merge_undo" in have:  # what a merge noted about faces, to take them back
+            c.execute("DELETE FROM merge_undo WHERE op IN ('face','new_face','scan')")
+        if "merge_differs" in have:
+            c.execute("DELETE FROM merge_differs WHERE kind='face'")
+        c.executemany("INSERT OR REPLACE INTO meta(key, value) VALUES (?,?)",
+                      [("faces_enabled", "0"), (ANSWER, "no"), ("faces_state", ""), (MATCH_DUE, "0"), (EDITS_KEY, "0")])
+        c.execute("DELETE FROM meta WHERE key=?", (BG_DONE,))
+        mark = snapshots.new_mark(c)
+        c.commit()
+    except BaseException:
+        c.rollback()
+        raise
+    st = crop_store(lib)
+    with st.lock:
+        sc = st.conn()
+        sc.execute("PRAGMA secure_delete = ON")
+        sc.execute("DELETE FROM tiles")
+        sc.commit()
+        sc.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    snapshots.drop(lib, mark)
+    snapshots.drop_aside(lib.lib_dir)  # damaged catalogs hold faceprints as well, and a repair could bring them back
+    c.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # nothing of it stays behind in the catalog's second file
+    return {"faces": n, "names_kept": kept, "names_gone": gone}
+
+
 # --------------------------------------------------------------------------- reading
 def person_photo_count(lib: Library, name: str) -> int:
     return lib.conn().execute(
@@ -1539,6 +1603,10 @@ def summary(lib: Library) -> dict:
     ).fetchone()[0]
     out["show_background"] = show_background(lib)
     out["enabled"] = lib.meta_get("faces_enabled", "0") == "1"
+    out["agreed"] = agreed(lib)
+    out["has_data"] = has_data(lib)
+    from . import snapshots
+    out["damaged_files"] = len(snapshots.aside_files(lib.lib_dir))
     try:
         out["edits_since_rematch"] = int(lib.meta_get(EDITS_KEY, "0") or 0)
     except ValueError:

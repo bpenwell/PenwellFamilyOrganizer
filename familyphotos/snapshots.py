@@ -150,6 +150,17 @@ def aside_files(lib_dir: str) -> list[str]:
     return sorted(p for p in glob.glob(os.path.join(glob.escape(lib_dir), "catalog.sqlite.*")) if not p.endswith(".part"))
 
 
+def drop_aside(lib_dir: str) -> int:
+    """Wipe those too: only for "Delete all face data", which says so first. What could be read of them is in the library."""
+    from .vault import wipe
+
+    n = 0
+    for p in aside_files(lib_dir):
+        wipe(p)
+        n += 1
+    return n
+
+
 # --------------------------------------------------------------------------- making a copy
 def _looks(lib: Library) -> list:
     """Cheap: the same as last time means nothing was saved since."""
