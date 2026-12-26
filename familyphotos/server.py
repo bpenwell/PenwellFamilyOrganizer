@@ -2956,7 +2956,9 @@ class Handler(BaseHTTPRequestHandler):
             lib = STATE.require_lib()
             return self._json(_cached(lib, "events", self.path, lambda: {"events": events_list(params)}))
         if path == "/api/places":
-            return self._json(claude_tags.load_known_places(STATE.require_lib()))
+            lib = STATE.require_lib()
+            data = claude_tags.load_known_places(lib)
+            return self._json({**data, "places": [{**p, "photos": search.place_count(lib, p["name"])} for p in data["places"]]})
         if path == "/api/stories":
             lib = STATE.require_lib()
             return self._json({"stories": lib.stories((params.get("target") or [None])[0], (params.get("key") or [None])[0])})
