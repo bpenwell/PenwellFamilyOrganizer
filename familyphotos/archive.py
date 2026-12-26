@@ -9,8 +9,8 @@ underneath (`_PhotoLibrary/Archive/<where it was>`), so it is easy to find and n
 * `lineage.record` notes the move first (reason "archive"), so the photo still links back to its
   untouched original on the master drive.
 * archived photos are left out of searches, the Photos views, events, people and every count. They still
-  show up in the viewer's Similar photos and in Duplicates (marked as archived), and on the Archive tab,
-  which can put them back where they were or delete them for good.
+  show up in the viewer's Similar photos (marked as archived), and on the Archive tab, which can put them back
+  where they were or delete them for good. Duplicates never lists them.
 
 Files that older versions moved to _PhotoLibrary/Deleted (`deleted_files`) can be moved into the Archive
 in one go (`adopt_deleted`), so there is one place for everything set aside.

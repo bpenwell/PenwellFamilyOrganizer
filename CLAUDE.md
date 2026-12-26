@@ -215,6 +215,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `growing.py` Growing up: one person's pictures with a sure date, a row for every age (from the birth date) and then-and-now
     pairs, best shots first; read-only; `web/growing.js` the page (`openGrowing`), its row on the search home (`growingHome`)
   * `blur.py` sharpness score from each preview, Manage › Blurry and filter; "it's fine" marks (`photos.blur_ok`)
+  * `toolpics.py` Manage › Thumbnails (`web/toolpics.js`): small pictures other programs made, each for a reason (`WHY`: folder, name, Apple library, album cover, a script's output folder), judged by where
+    it was first (`lineage.origins`). "Clear all" leaves out what the family used (`held`: named face or pet, story, heart, own tag or date), thumbnails with no full-size photo here (`full_size`, group
+    `check`) and stills that may show a printed date (`_waiting`, until printed.py found none or somebody answered). `dates`: a thumbnail's date for its undated full-size photo, saved like one fixed by hand
   * `jobs.py` pause / resume / stop, processor limit and time left for every long job; `jobs.run` runs programs
     (whisper, ffmpeg) under a Windows job object CPU cap and suspends them on pause; `jobs.prefetch` reads a few
     items ahead (never `pool.map`, which reads everything at once); memory limit and whole-app CPU cap
@@ -272,7 +275,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   be restored, and emptying that folder needs typing DELETE.
 * Archived photos (`photos.status='archived'`) are left out of everything a "live photos" query covers: use
   `status NOT IN ('missing','archived')`, never just `!='missing'`. They stay in only on purpose: Similar
-  photos, Duplicates (marked, never the suggested keeper) and the Archive page under Manage. The scan leaves them alone.
+  photos (marked) and the Archive page under Manage. Never in Duplicates (the family asked for this): there a photo that came in later is offered beside the one kept before (`dupes.kept_before`). The scan leaves them alone.
   Every review that removes photos goes through `deleteFlow` in app.js, which offers Archive or Delete for good: one question for a few photos, a second one only for a whole page or more than 20 (the family asked for this).
 * Hidden photos (`vault.py`) must leave nothing readable on the drive: the file, preview, catalog rows (with
   `secure_delete`), tile and face caches, stories.json and Claude's work files lose every trace, and the original is
@@ -303,6 +306,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   `fn` throws when it didn't save: the bar then keeps it with Try again. Never re-check every face inside one of these
   changes: `faces.*(match=False)` saves it with its photos' tags and answers `match_later`, and the page asks for
   `/api/faces/match` once after the last one (`matchFaces`), which gives way to a newer change (`superseded`).
+* Enter finishes what somebody typed: in a `modal()` it presses the primary button by itself (`enterInDialog`; never a `danger` one, and a dialog that asks for a yes or
+  can't be undone gets the class `click-only`). A box outside a dialog, or with a button of its own, gets `enterPresses(button, box)`; both in app.js.
 * A click opens its dialog straight away: show it, then fill in what has to be loaded, or wrap it in `openOnce`.
 * Opening a photo comes first: requests for what is on screen run inside `jobs.viewing()` (`server.LOOKING_AT`), jobs rest at their next
   `checkpoint()` and long sums over many photos call `jobs.breathe()` every few hundred photos. The checks of a drive take turns (`server._after`).

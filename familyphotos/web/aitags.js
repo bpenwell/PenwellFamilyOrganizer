@@ -80,15 +80,17 @@ function keyPart(st, redraw) {
     autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Anthropic API key' });
   const model = h('input', { type: 'text', class: 'ait-model', value: st.model, placeholder: st.default_model, spellcheck: 'false', 'aria-label': 'Model' });
   const save = async (body) => { if (await guard(() => apiRaw('/api/ai/settings', body))) { toast('Saved on this computer.'); redraw(); } };
+  const saveKeyBtn = h('button', { onclick: () => field.value.trim() && save({ api_key: field.value }) }, 'Save key');
+  const saveModel = h('button', { onclick: () => save({ model: model.value.trim() }) }, 'Save');
+  enterPresses(saveKeyBtn, field); enterPresses(saveModel, model);
   return h('div', { class: 'ait-own' },
     h('label', { class: 'small' }, st.has_key ? `API key saved (${st.key_hint}). Paste a new one to replace it.` : 'Your Anthropic API key',
       ' ', infoTip('Make one at console.anthropic.com under API keys. It is saved in this computer\'s settings only, so copies of the drive you hand down never carry it.')),
-    h('div', { class: 'row' }, field,
-      h('button', { onclick: () => field.value.trim() && save({ api_key: field.value }) }, 'Save key'),
+    h('div', { class: 'row' }, field, saveKeyBtn,
       st.has_key ? h('button', { class: 'link', onclick: () => confirm('Remove the API key from this computer?') && save({ remove_key: true }) }, 'Remove') : null),
     h('details', { class: 'ait-advanced' }, h('summary', { class: 'small' }, 'Model'),
       h('p', { class: 'small muted' }, `Which Anthropic model looks at the previews. Leave it as ${st.default_model} unless you know you want another.`),
-      h('div', { class: 'row' }, model, h('button', { onclick: () => save({ model: model.value.trim() }) }, 'Save'))));
+      h('div', { class: 'row' }, model, saveModel)));
 }
 
 function filesPart() {
@@ -132,5 +134,5 @@ async function startAiTags(btn, st, redraw) {
       st.consent[st.provider] = true;
       go();
     } }, 'Agree and start'),
-  ], 'ait-consent-dialog');
+  ], 'ait-consent-dialog click-only');
 }

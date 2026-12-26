@@ -65,7 +65,7 @@ window.askSecondCopy = (q, path) => new Promise((resolve) => {
     const to = (tool, label, cls) => h('button', { class: cls, onclick: () => { close(); copyGoTo(tool); } }, label);
     return [h('button', { onclick: close }, 'Cancel'), go,
       ...(stop ? (stop.check ? [to('secondcheck', stop.check, 'primary copy-check')] : []) : [to('secondcheck', 'Check a copy I have', 'copy-check'), to('clone', 'Make a second copy', 'primary copy-make')])];
-  }, '', () => resolve(answer));
+  }, 'click-only', () => resolve(answer));
 });
 
 // One line for a dialog that doesn't ask by itself: is this photo safe somewhere else?
