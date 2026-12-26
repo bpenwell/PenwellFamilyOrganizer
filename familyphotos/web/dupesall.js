@@ -18,7 +18,7 @@ function allPlan(groups, keep, documents) {
     const keepId = picked ? picked.id : g.keep;
     const goes = g.items.filter((x) => {
       if (x.id === keepId || x.archived) return false;
-      if (x.held === 'never') { p.never += 1; return false; }
+      if (x.held === 'never' || x.part_of) { p.never += 1; return false; }
       if (x.held === 'documents') { p.documents += 1; return !!documents; }
       return true;
     });

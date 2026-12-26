@@ -7,10 +7,15 @@ too, from names and sizes; `take_out` then reads both whole, and only when every
 It goes by renaming its folder into the Archive: one step, so a power cut can't leave half a DVD behind. Every video in it is written down
 first (`lineage.record`), which is what `archive.finish_moves` reads when the app was stopped before the catalog knew. Deleting for good
 archives it first, then deletes it from there. The files the catalog doesn't know (menus, lists) travel in the folder, both ways (`put_back`).
+
+Some DVDs were copied without their VIDEO_TS folder, straight into a folder of their own (`_loose`). One counts as a DVD here only when all of it is
+in another DVD (`Pairs`), so its files can still go one by one otherwise. Two DVDs can share a clip (a studio's opening) and be different: then
+there is nothing to clean up, and Duplicates doesn't list it as a copy (`shared` in `dupes.find_groups`).
 """
 from __future__ import annotations
 
 import os
+import re
 
 from . import diag, dupes, safety
 from .catalog import Library, now
@@ -19,7 +24,10 @@ ROOTS = {"video_ts", "bdmv", "avchd"}
 BESIDE = ROOTS | {"audio_ts", "jacket_p", "certificate", "arabesk"}  # what a disc, or the program that burned it, puts beside those
 KINDS = {"a DVD": "DVD", "a video disc": "video disc"}
 
-NOT_THE_SAME = "The two aren't exactly the same, so both were left alone."
+DIFFERENT = "These are two different DVDs that share a video, so both stay. There's nothing to clean up here."
+DAMAGED = "These look like two copies of the same DVD, but some of their files differ, so one may be damaged. Both stay. Play both before you remove either."
+NOT_THE_SAME = "The two look the same, but they differ when read from start to end. One may be damaged, so both were left alone. Play both, and keep them if you aren't sure."
+SAME_DVD = "Both videos are part of the same DVD, so they stay. There's nothing to clean up here."
 CANT_READ = "One of the two couldn't be read, so both were left alone."
 _LIVE = "status NOT IN ('missing','archived')"
 
@@ -46,6 +54,25 @@ def disc_of(folder: str) -> str:
     return f"{s[0]}/{s[1]}".strip("/").lower() if s else ""
 
 
+_DVD_FILE = re.compile(r"(video_ts|vts_\d\d_\d)\.(vob|ifo|bup)", re.I)
+
+
+def _loose(lib: Library, folder: str) -> bool:
+    """A folder with the files of a DVD in it, and nothing else: copied without the VIDEO_TS folder they belong in."""
+    if not folder:
+        return False
+    try:
+        with os.scandir(lib.abs_path(folder)) as it:
+            names = [e.name.lower() for e in it if e.name.lower() not in safety.SYSTEM_FILES]
+    except OSError:
+        return False
+    return any(n.endswith(".ifo") for n in names) and all(_DVD_FILE.fullmatch(n) for n in names)
+
+
+def _is_disc(lib: Library, folder: str) -> str:
+    return kind(folder) or ("DVD" if _loose(lib, folder) else "")
+
+
 def _only_a_disc(path: str) -> bool:
     """Is there nothing in this folder but a disc?"""
     try:
@@ -57,6 +84,8 @@ def _only_a_disc(path: str) -> bool:
 
 def _whole(lib: Library, folder: str) -> str:
     """The folder that goes when this disc goes: the one around VIDEO_TS when there is nothing else in it, or else VIDEO_TS itself."""
+    if not kind(folder):
+        return folder
     around, name = _split(folder)
     return around if around and _only_a_disc(lib.abs_path(around)) else f"{around}/{name}".strip("/")
 
@@ -86,6 +115,14 @@ def _files(lib: Library, around: str, tops: list[str]) -> dict[str, tuple[str, i
     return out
 
 
+def _everything(lib: Library, folder: str, all_of_it: bool) -> dict[str, tuple[str, int]]:
+    """The files of the disc that a video in `folder` is part of, by their name in the disc."""
+    if not kind(folder):
+        return {f"video_ts/{k}": v for k, v in _files(lib, folder, [""]).items()}
+    around, name = _split(folder)
+    return _files(lib, around, _tops(lib, around) if all_of_it else [name])
+
+
 def _tops(lib: Library, around: str) -> list[str]:
     try:
         with os.scandir(lib.abs_path(around) if around else lib.drive_root) as it:
@@ -106,31 +143,70 @@ def look(lib: Library, go_id: int, keep_id: int, is_outside=None) -> dict:
     go, keep = (c.execute(f"SELECT * FROM photos WHERE id=? AND {_LIVE}", (i,)).fetchone() for i in (go_id, keep_id))
     if not go or not keep:
         raise Stays(dupes.CHANGED)
-    if not kind(go["folder"] or "") or not kind(keep["folder"] or ""):
+    what = _is_disc(lib, go["folder"] or "")
+    if not what or not _is_disc(lib, keep["folder"] or ""):
         raise Stays("Both have to be part of a DVD.")
-    if disc_of(go["folder"]) == disc_of(keep["folder"]):
-        raise Stays("Both files are part of the same DVD, so they stay.")
     folder, other = _whole(lib, go["folder"]), _whole(lib, keep["folder"])
+    if folder == other or disc_of(go["folder"]) and disc_of(go["folder"]) == disc_of(keep["folder"]):
+        raise Stays(SAME_DVD)
     if safety.under(folder, [other]) or safety.under(other, [folder]):
         raise Stays("One of the two is inside the other, so both stay.")
     why = dupes.scope_problem(is_outside or labels.outside(lib), go, keep_id, c)
     if why:
         raise Stays(why)
-    around, name = _split(go["folder"])
-    here = _files(lib, around, _tops(lib, around) if folder == around else [name])
-    k_around, _ = _split(keep["folder"])
-    there = _files(lib, k_around, _tops(lib, k_around))
+    here = _everything(lib, go["folder"], not kind(go["folder"]) or folder == _split(go["folder"])[0])
+    there = _everything(lib, keep["folder"], True)
     if any(k not in there or there[k][1] != n for k, (_, n) in here.items()):
-        raise Stays(NOT_THE_SAME)
-    ids = {r["path"]: r["id"] for r in _rows(c, other)}
+        raise Stays(DIFFERENT)
+    ids = {r["path"].lower(): r for r in _rows(c, other)}
+    key_of = {p.lower(): k for k, (p, _) in here.items()}
     pairs = {}  # what goes -> what gets its names, tags and stories
     for r in _rows(c, folder):
-        twin = there.get(r["path"][len(around) + 1 if around else 0:].lower())
-        pairs[r["id"]] = ids.get(twin[0]) if twin else None
-        if pairs[r["id"]] is None:
+        key = key_of.get(r["path"].lower())
+        twin = ids.get(there[key][0].lower()) if key else None
+        if twin and r["quick_hash"] and twin["quick_hash"] and r["quick_hash"] != twin["quick_hash"]:
+            raise Stays(DAMAGED)  # every name and size fits: a scratched disc was read twice, with other blank spots
+        pairs[r["id"]] = twin and twin["id"]
+        if twin is None:
             raise Stays("Your library doesn't have all of the one to keep, so both stay. Use Manage › Import › Refresh, then come back.")
-    return {"kind": kind(go["folder"]), "folder": folder, "keep_folder": other, "files": len(here), "bytes": sum(n for _, n in here.values()),
+    return {"kind": what, "folder": folder, "keep_folder": other, "files": len(here), "bytes": sum(n for _, n in here.values()),
             "ids": sorted(pairs), "pairs": pairs, "same": [(p, there[k][0]) for k, (p, _) in sorted(here.items())]}
+
+
+class Pairs:
+    """Which discs could go, for the whole list of duplicates: each two folders are looked at once."""
+
+    def __init__(self, lib: Library):
+        from . import labels
+
+        self.lib, self.outside, self._why = lib, labels.outside(lib), {}
+
+    def why_not(self, go, keep) -> str | None:
+        """Why the disc that `go` is part of can't go for the one `keep` is part of; None when it can."""
+        k = (go["folder"], keep["folder"])
+        if k not in self._why:
+            try:
+                look(self.lib, go["id"], keep["id"], self.outside)
+                self._why[k] = None
+            except Stays as e:
+                self._why[k] = str(e)
+        return self._why[k]
+
+    def sort_out(self, items: list, keep: int) -> tuple[int, list[list[int]], str | None, set[int]]:
+        """For one set of copies: (the one to keep, [[one that can go with its whole disc, the one kept then], ...],
+        why nothing can go, the ones that are part of a disc)."""
+        live = [i for i in items if not i["archived"] and i["kind"] == "video"]
+        discs = [i for i in live if _is_disc(self.lib, i["folder"] or "")]
+        if not any(kind(i["folder"] or "") for i in discs):
+            return keep, [], None, set()
+        why = {(a["id"], b["id"]): self.why_not(a, b) for a in discs for b in discs if a is not b}
+        can = [list(k) for k, w in why.items() if w is None]
+        if can and not any(k == keep for _, k in can):
+            keep = can[0][1]
+        elif not can and any(i["id"] == keep and i not in discs for i in live):
+            keep = discs[0]["id"]  # the DVD needs it, so the loose copy is the extra one
+        stays = None if can else next((w for w in why.values() if w not in (DIFFERENT, SAME_DVD)), None)
+        return keep, can, stays, {i["id"] for i in discs}
 
 
 def _compare(lib: Library, d: dict, job) -> bool:
@@ -247,14 +323,12 @@ def _archived(lib: Library, r):
 
     orig = r["archived_from"] or ""
     folder = orig.rpartition("/")[0]
-    if not kind(folder):
-        return
-    around, name = _split(folder)
-    for was in ([around] if around else []) + [f"{around}/{name}".strip("/")]:
+    around, name = _split(folder) if kind(folder) else (None, "")
+    for was in [folder] if around is None else ([around] if around else []) + [f"{around}/{name}".strip("/")]:
         inner = orig[len(was):]
         src = r["path"][:-len(inner)]
         if r["path"].endswith(inner) and src.startswith(archive.archive_rel(lib) + "/") and os.path.isdir(lib.abs_path(src)) \
-                and (was != around or _only_a_disc(lib.abs_path(src))):
+                and (was != around or _only_a_disc(lib.abs_path(src))) and (around is not None or _loose(lib, src)):
             yield src, was
 
 
