@@ -2386,13 +2386,15 @@ async function renderViewer(quick) {
   dropSimilar();
   viewerFull = null;
   const closeX = () => h('button', { class: 'vclose', onclick: closeViewer, 'aria-label': 'Close', title: 'Close (Esc)' }, '✕');
-  const info = h('div', { class: 'info' }, h('div', { class: 'vhead' }, h('div', { class: 'muted' }, 'Loading…'), closeX()));
+  // the same photo drawn again (a name or tag changed): its details stay, and stay scrolled where they were, until the new ones are here
+  const again = v._infoFor === it.id;
+  const info = again ? v._info : h('div', { class: 'info' }, h('div', { class: 'vhead' }, h('div', { class: 'muted' }, 'Loading…'), closeX()));
   const stage = h('div', { class: 'stage' }, media);
   const left = v._stage.querySelector('video');
   if (left) { left.removeAttribute('src'); left.load(); }  // a video they left stops loading, and its file is let go
   v._stage.replaceWith(stage); v._stage = stage;
   if (it.kind === 'video') videoSlider(stage, media);
-  v._info.replaceWith(info); v._info = info;
+  if (!again) { v._info.replaceWith(info); v._info = info; v._infoFor = it.id; }
   if (it.kind === 'photo') addZoom(stage, media);
   addSwipe(stage);
   if (quick === true) {  // flicking through: the preview now, the rest once they stop on one
@@ -2409,7 +2411,7 @@ async function renderViewer(quick) {
   if (it.kind !== 'photo' || media.complete) small(); else media.addEventListener('load', small, { once: true });
   sharp.then(() => { settled = true; if (still() && v._stage === stage) prefetchNeighbours(true); });
   const d = await asked;
-  if (!still() || !info.isConnected) return;
+  if (!still() || v._stage !== stage) return;  // moved on, or drawn again since
   if (!d) {  // the drive is unplugged, or the photo is gone: don't stay on "Loading…"
     put(info, h('div', { class: 'vhead' }, h('div', {}, 'The details couldn\'t be loaded.'), closeX()),
       h('button', { onclick: () => renderViewer() }, 'Try again'));
@@ -2421,6 +2423,8 @@ async function renderViewer(quick) {
   const org = organizeOn();
   const tagEl = (t) => photoTagChip(it, t, renderViewer, org); // photoedit.js: click renames, ✓ keeps, × removes
   const ageLine = d.ages.length ? d.ages.map((a) => `${a.name} ${a.age}`).join(', ') : null;
+  const backTo = again ? infoPlace(info) : null;
+  const slower = again ? [...info.querySelectorAll('.similar, .transcript')] : [];  // asked for again below: the old ones hold their place
   put(info, 
     h('div', { class: 'vhead' }, h('h2', { style: { margin: 0 } }, d.date_said ? d.date_said.when : fmtDate(d.taken_at, true)), closeX()),
     h('div', { class: UNCERTAIN.has(d.date_source) ? 'warn small' : 'muted small' }, d.date_said ? `From the folder “${d.date_said.folder}”` : ({ user: 'Date set by family', claude: 'Date estimated by AI' })[d.date_source] || (SOURCE_LABEL[d.date_source] ? `Date from ${SOURCE_LABEL[d.date_source]}` : ''), ' ',
@@ -2481,22 +2485,38 @@ async function renderViewer(quick) {
     d.dupes.length ? h('div', { style: { marginTop: '14px' } }, h('div', { class: 'small muted' }, 'Exact copies'), d.dupes.map((x) => h('div', { class: 'small' }, x.path))) : null);
   if (it.kind === 'photo' && org && !d.archived && d.status !== 'damaged') addRotate(v, it, media, d);
   if (typeof viewerFaces === 'function' && it.kind === 'photo') viewerFaces(it, d, info, media);
-  if (it.kind === 'photo') sharp.then(() => { if (still() && info.isConnected) similarPanel(it, info); });
+  add(info, slower);
+  if (backTo) backTo();
+  if (it.kind === 'photo') sharp.then(() => { if (still() && v._stage === stage) similarPanel(it, info); });
   if (it.kind === 'video') {
     const tb = await transcriptBox(it, media);
-    if (tb && vItems()[viewerIdx] === it && info.isConnected) add(info, tb);
+    if (!still() || v._stage !== stage) return;
+    const old = info.querySelector('.transcript');
+    if (old && tb) old.replaceWith(tb); else if (old) old.remove(); else if (tb) add(info, tb);
   }
+}
+// Where the details are scrolled to. The answer puts them back there after they were filled again: the first face in view
+// lands on the same spot, also when a new name above it made the list of tags a line longer.
+function infoPlace(info) {
+  const top = info.scrollTop, edge = info.getBoundingClientRect().top;
+  const seen = [...info.querySelectorAll('.vface')].find((el) => el.getClientRects().length && el.getBoundingClientRect().top >= edge);
+  const id = seen && seen.dataset.face, was = seen && seen.getBoundingClientRect().top;
+  return () => {
+    info.scrollTop = top;
+    const now = top && id ? info.querySelector(`.vface[data-face="${id}"]`) : null;
+    if (now && now.getClientRects().length) info.scrollTop += now.getBoundingClientRect().top - was;
+  };
 }
 
 // Similar photos: the closest look-alikes in the whole library, from the fingerprints the duplicate finder keeps.
 let similarAsk = null;  // only the photo on screen is asked about: the ones they already left would stand in its way
 function dropSimilar() { if (similarAsk) similarAsk.abort(); similarAsk = null; }
 async function similarPanel(it, info) {
-  const box = h('div', { class: 'similar' }, h('div', { class: 'small muted' }, 'Similar photos'), h('div', { class: 'small muted' }, 'Looking…'));
-  add(info, box);
+  let box = info.querySelector('.similar');  // drawn again: the ones found before stay until the answer is here
+  if (!box) add(info, box = h('div', { class: 'similar' }, h('div', { class: 'small muted' }, 'Similar photos'), h('div', { class: 'small muted' }, 'Looking…')));
   const ask = similarAsk = new AbortController();
   const r = await api(`/api/similar/${it.id}?n=10`, undefined, undefined, ask.signal).catch(() => null);
-  if (!box.isConnected || vItems()[viewerIdx] !== it) return;
+  if (!box.isConnected || similarAsk !== ask || vItems()[viewerIdx] !== it) return;
   if (!r || !r.items.length) { put(box, h('div', { class: 'small muted' }, 'Similar photos'), h('div', { class: 'small muted' }, 'None that look close.')); return; }
   const list = r.items;
   put(box, h('div', { class: 'small muted' }, 'Similar photos'),

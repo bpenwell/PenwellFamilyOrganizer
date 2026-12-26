@@ -1126,7 +1126,7 @@ function viewerFaces(it, d, info, media) {
       toast(guess ? `Noted: that isn't ${f.person}.` : `Took ${f.person} off this face.`);
       swap({ person: null, person_source: null, match: null });
     }, redraw)) }, label);
-    const el = h('div', { class: 'vface' + (it.face_id === f.id ? ' focus' : '') },
+    const el = h('div', { class: 'vface' + (it.face_id === f.id ? ' focus' : ''), 'data-face': f.id },
       h('img', { src: `/face/${f.id}`, alt: '' }),
       h('div', { class: 'vface-who' },
         h('div', {}, guess ? ['Is this ', h('b', {}, f.person), '?'] : named ? h('b', { title: f.person_source === 'user' ? 'Named by you' : 'Recognized by the app' }, f.person)
