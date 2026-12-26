@@ -1,6 +1,6 @@
 'use strict';
-/* Import from phone (phones.py): copy new photos and videos off a phone with the free LocalSend or Immich app over Wi-Fi, or off a
-   memory card that's plugged in. Only what isn't in the library yet is copied, and nothing is deleted from the phone.
+/* Import from phone (phones.py): copy new photos and videos off a phone over Wi-Fi, whole albums with the free Immich app (the first choice)
+   or picked ones with the free LocalSend app, or off a memory card that's plugged in. Only what isn't in the library yet is copied, and nothing is deleted from the phone.
    Every photo is saved to the drive and read back as it arrives: nobody has to press anything to keep it, and the page
    says so. Then the app reads them and sorts them into the family's folders by itself, and the finish screen shows the
    years they're in. */
@@ -8,7 +8,10 @@
 const PH = { source: null, timer: null, wifiTimer: null, seq: 0, info: null, met: {},
   running: new Set(), told: { url: '', added: 0 }, away: null, sample: [] };
 
-window.phonesCardStatus = () => 'With the free LocalSend app';
+// which app the page explains: Immich, until somebody picks the other one
+const phWhole = () => PH.app !== 'localsend';
+
+window.phonesCardStatus = () => 'Whole albums, or photos you pick';
 
 // from anywhere: the header button, the search home, the Manage card
 window.openPhones = function openPhones() {
@@ -42,7 +45,7 @@ async function phEnded(key) {
   }
   if (S.lib && S.lib.stats) refreshLib().catch(() => {});
   if (onPhonesPage()) return;  // the page itself says it
-  const cut = wifi ? (st.phones || []).some((p) => p.phase === 'sending' || (p.phase === 'stopped' && p.total - p.have - p.skipped > p.sent)) : st.phase !== 'done';
+  const cut = wifi ? (st.phones || []).some((p) => p.phase === 'sending' || (p.phase === 'stopped' && p.total - p.have - p.skipped > p.sent)) || phWifiResult(st).cut : st.phase !== 'done';
   const bad = (st.errors || []).length;
   const text = [n ? `${wifi ? phTally(n, 0) : phTally(n, st.dupes, phNotCopied(st))}.` : '',
     cut ? 'The import stopped before the end.' : '', bad && (wifi || !n || !phNotCopied(st)) ? `${plural(bad, 'file')} didn't copy.` : ''].filter(Boolean).join(' ');
@@ -74,6 +77,7 @@ function phUpdate(host, ...kids) {
     const o = old[i];
     if (!o) host.append(n);
     else if (o.nodeName !== n.nodeName || card(o) !== card(n)) o.replaceWith(n);  // another step or phone: a new card
+    else if (o.nodeType === Node.ELEMENT_NODE && o.dataset.tip && o.dataset.tip === n.dataset.tip) return;  // an ⓘ somebody may be reading
     else if (o.nodeType === Node.TEXT_NODE) { if (o.data !== n.data) o.data = n.data; }
     else {
       for (const a of [...o.attributes]) if (!n.hasAttribute(a.name) && a.name !== 'open') o.removeAttribute(a.name);
@@ -85,8 +89,9 @@ function phUpdate(host, ...kids) {
 }
 
 // one quiet line while an import runs: what to leave alone until it's done
-const phStay = (words) => h('div', { class: 'ph-stay' }, svgIcon('phone'), h('span', {}, words),
-  infoTip('You can use the rest of Hand-Down Drive meanwhile. A bar at the bottom then shows how far the import is. If you press Cancel, what already arrived stays.', 'What can I do meanwhile?'));
+const PH_MEANWHILE = 'You can use the rest of Hand-Down Drive meanwhile. A bar at the bottom then shows how far the import is. If you press Cancel, what already arrived stays.';
+const phMeanwhile = () => infoTip(PH_MEANWHILE, 'What can I do meanwhile?');
+const phStay = (words, tip = phMeanwhile()) => h('div', { class: 'ph-stay' }, svgIcon('phone'), h('span', {}, words), tip);
 // the bar of an import, from a phone or a card. pct null: something is going on, but nobody knows how far it is
 function phBar(pct, still) {
   return h('div', { class: 'bar big ph-glisten-bar' + (pct == null ? ' ph-unknown' : '') + (still ? ' ph-still' : ''), role: 'progressbar', 'aria-label': 'Import progress',
@@ -232,7 +237,7 @@ function phAirDrop(body, box, card) {
   const watching = h('div', { class: 'ph-wifi-status', 'aria-live': 'polite' }, phWaiting('photos'));
   const steps = [
     ['On the iPhone, open ', b('Photos'), ', pick your photos and tap the Share button.',
-      infoTip('AirDrop suits up to about 100 photos at a time. For more, LocalSend is the better way.')],
+      infoTip('AirDrop suits up to about 100 photos at a time. For more, send whole albums over Wi-Fi instead.')],
     ['Tap ', b('Options'), ' at the top, turn on ', b('All Photos Data'), ' and tap ', b('Done'), '.',
       infoTip('Without it, photos can arrive without their place, and Live Photos without their moving part.')],
     ['Tap ', b('AirDrop'), ', then ', b(card.computer || 'this Mac'), '. If the Mac asks, press ', b('Accept'), ' and pick Downloads.',
@@ -575,10 +580,12 @@ function phWifiResult(w) {
   const bad = new Map((w.errors || []).filter((e) => !here.has(e.name)).map((e) => [e.name, e]));
   const failed = phones.length ? since(now, 'failed') : bad.size;
   const cut = now.filter((p) => ['sending', 'checking', 'held', 'stopped'].includes(p.phase));
+  // Immich broke off in the middle of a photo, and hasn't sent anything since
+  const broke = now.some((p) => p.cut && !now.some((q) => q !== p && q.device === p.device && q.for_s < p.for_s));
   const left = (p) => Math.max(0, p.total - p.have - p.skipped - p.sent - p.failed);
   const unsent = now.reduce((n, p) => n + (p.phase === 'sending' ? left(p) : p.unsent || 0), 0);
   return { added, already, removed, failed, missed: failed, skipped: since(now, 'skipped'), errors: failed ? [...bad.values()].slice(-failed) : [], error_id: null, unsent,
-    ok: !unsent && !cut.some((p) => p.phase !== 'sending' || left(p)), query: phQuery(w),
+    cut: broke, ok: !broke && !unsent && !cut.some((p) => p.phase !== 'sending' || left(p)), query: phQuery(w),
     adding: w.adding || (w.on && (w.scanning || w.added > w.in_library)), w, open: w.on && !w.closing, app: phApp(fresh.find((p) => !page(p)) || { session: '' }),
     batches: fresh.map((p) => p.sent - before(p.session, 'sent')).filter((n) => n > 0),
     again: 'Tap Try again on the phone, or pick them again. What came in isn\'t copied twice.',
@@ -593,7 +600,7 @@ function phHasResult(w) {
 // Draws the finish screen in `host`. Asked again with the same result (the page looks every 1.5 s) it only lets the
 // buttons work once the photos are in the library, so a focused button stays focused and nothing is read out twice.
 function phFinale(host, box, r) {
-  const sig = JSON.stringify([r.added, r.docs, r.already, r.removed, r.failed, r.skipped, r.unsent, r.ok, r.query]);
+  const sig = JSON.stringify([r.added, r.docs, r.already, r.removed, r.failed, r.skipped, r.unsent, r.ok, r.cut, r.query]);
   let el = host.querySelector(':scope > .ph-finale');
   const fresh = !el || el.phSig !== sig;
   if (fresh) {
@@ -644,7 +651,7 @@ function phDone(r, box) {
   const title = told ? `${r.ok ? '' : 'Stopped: '}${phTally(r.added, r.already, r.missed, { docs: r.docs })}`
     : !r.ok ? 'Stopped before anything was saved' : r.failed ? 'Nothing was saved' : r.removed ? 'Nothing new was saved' : 'Nothing was imported';
   const many = (r.batches || []).length;
-  const line = [r.app && many > 1 ? `${r.batches[0].toLocaleString()} in the last batch` : '',
+  const line = [r.app === 'LocalSend' && many > 1 ? `${r.batches[0].toLocaleString()} in the last batch` : '',
     r.unsent ? `${r.unsent.toLocaleString()} not ${r.card ? 'copied' : 'sent'} yet` : '',
     r.skipped ? `${plural(r.skipped, 'file')} ${r.skipped === 1 ? 'wasn\'t a photo or video' : 'weren\'t photos or videos'}` : ''].filter(Boolean).join(' · ');
   const pics = r.added && ((r.paths || []).length || (r.pics || []).length);
@@ -656,8 +663,8 @@ function phDone(r, box) {
     line ? h('p', { class: 'muted ph-done-line' }, line) : null,
     r.removed ? h('p', { class: 'ph-left-out' }, phLeftOut(r.removed, r.card ? r.from || 'the card' : 'your phone')) : null,
     // the next batch comes first: with thousands of photos on the phone, someone is waiting to send it
-    r.open && r.app ? h('div', { class: 'ph-next' }, h('b', {}, ok ? (r.app === 'Immich' ? 'Ready for more' : 'Ready for the next batch') : 'Ready for the rest'),
-      r.app === 'Immich' ? h('p', {}, 'If Immich still shows photos to back up, keep it open and they\'ll come in. To send others, choose more albums in Immich.')
+    r.open && r.app ? h('div', { class: 'ph-next' }, h('b', {}, r.app === 'Immich' ? (r.cut ? PH_GO_ON : 'Not everything here yet?') : ok ? 'Ready for the next batch' : 'Ready for the rest'),
+      r.app === 'Immich' ? h('p', {}, r.cut ? 'It stopped partway, and carries on by itself once Immich is on the screen again.' : `${PH_GO_ON}. To send others, choose more albums there.`, phStuck())
       : h('p', {}, 'In LocalSend, pick ', ok ? 'more photos' : 'them again', ' and tap ', h('b', {}, 'Hand-Down Drive'), '.',
         infoTip('LocalSend takes up to 999 at a time. You don\'t have to wait between batches, and photos you sent before are skipped.'))) : null,
     h('div', { class: 'ph-adding', hidden: true }, r.w ? null : [h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), 'Getting them ready to look at…']),
@@ -792,6 +799,7 @@ const phOutcome = (r) => [r.added ? `${r.already || r.failed ? `${r.added.toLoca
 // closed gets the code right on its card (qrSrc): the setup page is gone by then.
 // On another network that code is dead, and the banner above offers a new one.
 // `more`: what came in (`came`, when it's all from this phone) and what goes on in the background (`behind`)
+const PH_GO_ON = 'Open Immich on your phone to continue';
 function phWifiPhone(p, w, qrSrc, more = {}) {
   const who = p.device || 'The phone';
   const card = (cls, ...kids) => h('div', { class: `ph-phone ${cls}`, 'data-phase': p.phase, 'data-session': p.session }, ...kids);
@@ -811,7 +819,7 @@ function phWifiPhone(p, w, qrSrc, more = {}) {
   const ok = w.net === 'ok';
   const app = phApp(p);  // sent with the LocalSend app: there is no page to open again
   const code = () => !ok ? null : h('img', { class: 'ph-qr-again', src: qrSrc, alt: 'QR code to open the page on the phone again', width: 150, height: 150 });
-  const quiet = p.stale && app ? h('div', { class: 'ph-warn small' }, `${who} hasn't sent anything for ${phSecs(p.quiet_s)}. ${app === 'Immich' ? 'If Immich still has photos to back up, unlock the phone and keep Immich open.' : 'Unlock it and keep LocalSend open on the screen.'}`) : p.stale ? h('div', { class: 'ph-warn small' }, `${who} hasn't sent anything for ${phSecs(p.quiet_s)}. Its screen may have turned off: unlock it and keep the page open.`,
+  const quiet = p.stale && app ? h('div', { class: 'ph-warn small' }, `${who} hasn't sent anything for ${phSecs(p.quiet_s)}. Unlock it and keep LocalSend open on the screen.`) : p.stale ? h('div', { class: 'ph-warn small' }, `${who} hasn't sent anything for ${phSecs(p.quiet_s)}. Its screen may have turned off: unlock it and keep the page open.`,
     phNetName(w) ? ` Check that it's on the Wi-Fi ${phNetName(w)}.` : '',
     ok ? ' If the page was closed, scan the code again and pick the same photos: what\'s already saved is skipped.' : '', code()) : null;
   if (p.phase === 'checking') {
@@ -825,9 +833,11 @@ function phWifiPhone(p, w, qrSrc, more = {}) {
     // the ones that are here and are being read back from the drive, beside the next ones coming in (LocalSend)
     const checking = (w.active || []).filter((a) => a.saving && a.device === p.device).length;
     if (p.open) {  // Immich doesn't say how many are coming: what has come in so far, from one phone counted since the last finish screen
+      const still = p.stale || p.cut;
       const n = more.came ? more.came.added + more.came.already + more.came.failed : p.sent;
-      return card('ph-phone-big' + (p.stale ? ' stale' : ''), h('div', { class: 'ph-line' }, `${plural(n, 'photo')} from ${who} so far`), phBar(p.stale ? 0 : null, p.stale),
-        phFacts(more.came ? phOutcome(more.came) : '', more.behind), quiet);
+      return card('ph-phone-big' + (still ? ' stale' : ''), h('div', { class: 'ph-line' }, still ? PH_GO_ON : `${plural(n, 'photo')} from ${who} so far`), phBar(still ? 0 : null, still),
+        still ? h('div', { class: 'small muted ph-numbers' }, `${who} stopped sending after ${plural(n, 'photo')}. It carries on by itself once Immich is on the screen again.`, phStuck())
+          : phFacts(more.came ? phOutcome(more.came) : '', more.behind));
     }
     const all = checking && p.batch_done + checking >= p.batch_total;
     const line = all ? `Everything arrived. Checking the last ${checking > 1 ? checking.toLocaleString() : 'one'} on your drive`
@@ -859,10 +869,14 @@ function phWifiPhone(p, w, qrSrc, more = {}) {
 function phNetName(w) { return (w.network && w.network.wifi !== false && w.network.name) || ''; }
 
 // The help for a phone that can't find this computer, the most likely reason first.
+const PH_ROOM = 'check that your phone has free space. Photos kept in iCloud are downloaded to the phone before they\'re sent.';
+const phKeepOpen = (more = '') => infoTip(`Phones pause an app that isn't on the screen. Immich carries on by itself when you open it again. If it doesn't, ${PH_ROOM}${more}`, 'Why?');
+// nothing came for a while: often the phone is full (Immich fills it with originals from iCloud, and stops)
+const phStuck = () => infoTip(`Is Immich open already? Then ${PH_ROOM} Once there's room, Immich carries on.`, 'Still stopped?');
 function phWifiHelp(w, onCheck, onAddress) {
   const name = phNetName(w);
   const wired = w.network && w.network.wifi === false;
-  const app = PH.app === 'immich' ? 'Immich' : 'LocalSend';
+  const app = phWhole() ? 'Immich' : 'LocalSend';
   const others = (w.ips || []).filter((ip) => ip !== w.ip);
   const item = (title, ...kids) => h('li', {}, h('b', {}, `${title}: `), ...kids);
   return [
@@ -871,6 +885,7 @@ function phWifiHelp(w, onCheck, onAddress) {
       w.network && w.network.public ? h('li', { class: 'ph-public' }, h('b', {}, 'Windows has this network set to Public: '), 'that usually keeps phones out. At home, open Settings › Network & internet › ',
         wired ? 'Ethernet' : 'Wi-Fi › this network\'s properties', ' and pick Private network.') : null,
       item('iPhone', `open Settings › Privacy & Security › Local Network and turn on ${app}.`),
+      app === 'Immich' ? item('The address', 'type all of it, from http:// to the numbers after the last colon.') : null,
       item(app, 'close it and open it again. Keep this page open too.'),
       item('Guest Wi-Fi or a VPN', 'both keep devices apart. Use the main Wi-Fi, and turn the VPN off on the phone and here.'),
       S.os === 'mac' ? item('This Mac', 'open System Settings › Privacy & Security › Local Network and turn on Hand-Down Drive. If the Mac\'s firewall is on, allow Hand-Down Drive there too.')
@@ -878,7 +893,7 @@ function phWifiHelp(w, onCheck, onAddress) {
         : item('Windows Firewall', 'if you pressed Cancel when it asked about Hand-Down Drive, open Start, type "Allow an app through Windows Firewall", press Change settings and tick Hand-Down Drive under Private.'),
       item('No Wi-Fi around', 'turn on the phone\'s hotspot, connect this computer to it, then press Check again.'),
       others.length ? h('li', { class: 'ph-ips' }, h('b', {}, 'Another address: '), 'this computer has more than one. ', others.map((ip) => h('button', { class: 'link', 'data-ip': ip, onclick: (e) => onAddress(e, ip) }, `Try ${ip}`))) : null,
-      app === 'Immich' ? null : item('Can\'t use the app', 'the page the code opens can send photos too.')),
+      app === 'Immich' ? item('Still nothing', 'press "Photos you pick" above and send them with LocalSend instead.') : item('Can\'t use the app', 'the page the code opens can send photos too.')),
     h('button', { class: 'ph-check', onclick: onCheck }, 'Check again'),
   ];
 }
@@ -891,7 +906,7 @@ function phSetup() {
     banners: h('div', { class: 'ph-banners' }),
     qr: h('div', { class: 'ph-qr-frame' }, h('i'), h('i'), h('i')),
     url: h('code', { class: 'ph-url' }, '\u00a0'),
-    pick: h('div', { class: 'ph-apps', role: 'group', 'aria-label': 'App on the phone' }),
+    pick: h('div', { class: 'ph-apps', role: 'group', 'aria-label': 'What to send' }),
     how: h('div', {}),
     status: h('div', { class: 'ph-wifi-status', 'aria-live': 'polite' }, phWaiting()),
     help: h('details', { class: 'ph-help' }, h('summary', {}, 'Hand-Down Drive isn\'t in the list?'), h('div', { class: 'ph-help-body' })),
@@ -903,10 +918,12 @@ function phSetup() {
     phImmichBox(ui),
     h('div', { class: 'ph-do' },
       h('div', { class: 'ph-do-head' }, h('h3', {}, 'iPhone or Android, it works the same'),
-        infoTip('Both apps send the original photos and videos, not smaller copies. With LocalSend the phone needs free space for copies while it sends.')),
+        infoTip('Both ways send the original photos and videos, not smaller copies.')),
       ui.pick, ui.how, ui.tight = h('p', { class: 'ph-tight' }, 'Phone nearly full? Send a few hundred at a time. Live Photos arrive as still photos.'),
+      ui.open = h('p', { class: 'ph-tight ph-open' }, h('b', {}, 'Keep Immich open on your phone while it sends.'), phKeepOpen()),
       ui.careful = h('p', { class: 'ph-tight', hidden: true }, 'Don\'t use "Free Up Space" in Immich before you\'ve made a second copy: it deletes photos from the phone.'), ui.status, ui.help));
   phWhichApp(ui, {});
+  ui.choose = (app) => { PH.app = app; phWhichApp(ui, {}); phHow(ui, null, 0); };  // until phWifi knows more
   ui.setup = h('div', { class: 'ph-setup' }, ui.card, ui.under,
     h('p', { class: 'small muted ph-lead' }, 'Only new photos are copied. Nothing is ever deleted from the phone.'));
   ui.el = h('div', { class: 'ph-wifi' }, ui.steps, ui.banners, ui.setup);
@@ -919,12 +936,13 @@ function phHow(ui, w, done) {
   const wired = w && w.network && w.network.wifi === false;
   const b = (t) => h('b', {}, t);
   const app = !w || w.localsend;
-  const im = PH.app === 'immich' ? (w && w.immich) || {} : null;
+  const im = phWhole() ? (w && w.immich) || {} : null;
   const list = im ? [
     ['Put the phone on the same Wi-Fi as this computer', name ? [': ', h('b', { class: 'ph-ssid' }, `📶 ${name}`)] : '.',
       wired ? infoTip('This computer is on a network cable, so use the Wi-Fi from the same router.', 'Which Wi-Fi?') : null],
-    ['Get ', b('Immich'), ' from the App Store or Google Play and open it. Type in the whole address, with http://, then the email and password shown here. ', h('span', { class: 'muted' }, 'It\'s a free phone app made by other people. There\'s no account to make.')],
-    ['In Immich, tap the cloud at the top, choose your albums and turn on ', b('Enable Backup'), '. Keep Immich open until it\'s done.',
+    ['Get ', b('Immich'), ' from the App Store or Google Play and open it. Type in the address, email and password shown here. ', h('span', { class: 'muted' }, 'It\'s a free phone app made by other people.'),
+      infoTip('Immich sends your photos straight to this computer. There\'s no account to make, and nothing goes online.')],
+    ['In Immich, tap the cloud at the top, choose your albums and turn on ', b('Enable Backup'), '.',
       infoTip('For everything on an iPhone, choose the album Recents. The first time, Immich sends every photo in the albums you choose. Ones already on your drive aren\'t saved twice. Live Photos keep their moving part.')],
   ] : [
     ['Put the phone on the same Wi-Fi as this computer', name ? [': ', h('b', { class: 'ph-ssid' }, `📶 ${name}`)] : '.',
@@ -944,21 +962,22 @@ function phHow(ui, w, done) {
 // Immich instead of the code: what to type into it. An address, because Immich can't read our code.
 function phImmichBox(ui) {
   const row = (label, k) => [h('div', { class: 'small muted' }, label), ui[k] = h('code', { class: 'ph-type' }, '\u00a0')];
-  return ui.immich = h('div', { class: 'ph-type-box', hidden: true }, row('Server Endpoint URL', 'imUrl'), row('Email', 'imEmail'), row('Password', 'imPassword'),
+  return ui.immich = h('div', { class: 'ph-type-box', hidden: true }, h('b', { class: 'ph-type-head' }, 'Type these into Immich'), row('Server Endpoint URL', 'imUrl'), row('Email', 'imEmail'), row('Password', 'imPassword'),
     h('div', { class: 'small muted' }, 'The password is new for every import. A phone that signed in before stays signed in.'));
 }
-// LocalSend or Immich: which one the page explains. Both can send as soon as Immich was picked once.
+// Whole albums (Immich) or photos you pick (LocalSend): which one the page explains. Both can send all the while.
 function phWhichApp(ui, w) {
-  const im = PH.app === 'immich';
+  const im = phWhole();
   if (!ui.pick.children.length) {
     const one = (id, name, about) => h('button', { 'data-app': id, onclick: (e) => ui.choose && ui.choose(id, e.currentTarget) }, h('b', {}, name), h('span', { class: 'small muted' }, about));
-    put(ui.pick, one('localsend', 'LocalSend', 'Up to 999 at a time'), one('immich', 'Immich', 'New: whole albums, no limit'));
+    put(ui.pick, one('immich', ['Whole albums', h('span', { class: 'ph-best' }, 'Recommended')], 'With the free Immich app. As many as you like'),
+      one('localsend', 'Photos you pick', 'With the free LocalSend app. Up to 999 at a time'));
   }
   for (const b of ui.pick.children) b.setAttribute('aria-pressed', String((b.dataset.app === 'immich') === im));
   ui.card.querySelector('.ph-qr-box').hidden = im;
   ui.immich.hidden = !im;
   ui.tight.hidden = im;
-  ui.careful.hidden = !im;
+  ui.careful.hidden = ui.open.hidden = !im;
   ui.help.querySelector('summary').textContent = im ? 'Immich can\'t find this computer?' : 'Hand-Down Drive isn\'t in the list?';
   const x = w.immich || {};
   for (const [el, v] of [[ui.imUrl, x.url], [ui.imEmail, x.email], [ui.imPassword, x.password]]) if (v && el.textContent !== v) el.textContent = v;
@@ -1001,9 +1020,10 @@ async function phWifi(ui, body, box, info) {
       return;
     }
   }
-  if (st && st.on && PH.app === 'immich' && !st.immich) {  // picked for the last import: the same for this one
-    st = await api('/api/phones/wifi/immich', {}).catch(() => { PH.app = ''; return st; });
-  } else if (st && st.immich && PH.app == null) PH.app = 'immich';
+  if (st && st.on && phWhole() && !st.immich) {
+    st = await api('/api/phones/wifi/immich', {}).catch((e) => { PH.app = 'localsend'; toast(e.message); return st; });  // no way in for it: the other app still works
+    phWhichApp(ui, st);
+  }
   if (!st || seq !== PH.seq || !el.isConnected) return;
   const qrSrc = `/api/phones/qr.svg?t=${Date.now()}`;
   const qrImg = h('img', { class: 'ph-qr', src: qrSrc, alt: 'QR code to point the phone\'s camera at', width: 240, height: 240 });
@@ -1021,7 +1041,7 @@ async function phWifi(ui, body, box, info) {
     const r = await busy(e.currentTarget, 'Checking…', () => guard(() => start()));
     if (!r) return;
     if (r.url !== st.url) { again(); return; }
-    if (el.isConnected) toast(`The ${PH.app === 'immich' ? 'address' : 'code'} is still good. Check that the phone is on the same Wi-Fi, then open ${PH.app === 'immich' ? 'Immich' : 'LocalSend'} again.`);
+    if (el.isConnected) toast(`The ${phWhole() ? 'address' : 'code'} is still good. Check that the phone is on the same Wi-Fi, then open ${phWhole() ? 'Immich' : 'LocalSend'} again.`);
   };
   const otherAddress = async (e, ip) => {
     if (await busy(e.currentTarget, 'Switching…', () => guard(() => start({ ip })))) again();
@@ -1059,7 +1079,8 @@ async function phWifi(ui, body, box, info) {
     again();
   } }, 'Cancel');
   const keepWords = h('span', {});
-  const keep = phStay(keepWords);
+  const keepTip = h('span', {}, phMeanwhile());
+  const keep = phStay(keepWords, keepTip);
   keep.hidden = true;
   const aloud = h('div', { class: 'ph-say', role: 'status' });  // the steps without a big title of their own, for screen readers
   const foot = h('div', { class: 'ph-focus-foot', hidden: true }, keep, cancel, aloud);
@@ -1103,7 +1124,7 @@ async function phWifi(ui, body, box, info) {
   };
 
   const drawSetup = (w) => {
-    const im = PH.app === 'immich';
+    const im = phWhole();
     const near = !!(im ? w.immich && w.immich.met : w.localsend && w.localsend.nearby);
     phWhichApp(ui, w);
     // once a phone was here its ticks stay, even if it naps for a moment
@@ -1180,7 +1201,9 @@ async function phWifi(ui, body, box, info) {
     const apps = [...new Set(busyPhones.map(phApp).filter(Boolean))].sort();
     // (a phone that sends from its browser has no app to keep open)
     setText(keepWords, `${apps.length ? `Keep ${apps.join(' and ')} open and stay` : 'Keep the phone and this computer'} on this Wi-Fi until it's done.${apps.includes('Immich') ? ' Immich shows how many are left.' : ''}`);
-    const tell = going.map((p) => { const who = p.device || 'The phone'; return p.stale ? `${who} went quiet` : { sending: `Receiving photos from ${who}`, held: `${who} is waiting for an answer`, stopped: `${who} stopped`, picker_failed: `${who} couldn't hand over the photos` }[p.phase]; }).filter(Boolean).join('. ');
+    const im = String(apps.includes('Immich'));
+    if ((keepTip.dataset.immich || 'false') !== im) { keepTip.dataset.immich = im; put(keepTip, im === 'true' ? phKeepOpen(` ${PH_MEANWHILE}`) : phMeanwhile()); }  // left alone otherwise: an open info bubble stays open
+    const tell = going.map((p) => { const who = p.device || 'The phone'; return (p.stale || p.cut) && p.open ? PH_GO_ON : p.stale ? `${who} went quiet` : { sending: `Receiving photos from ${who}`, held: `${who} is waiting for an answer`, stopped: `${who} stopped`, picker_failed: `${who} couldn't hand over the photos` }[p.phase]; }).filter(Boolean).join('. ');
     if (aloud.textContent !== tell) aloud.textContent = tell;
     if (over) { phFinale(flow, box, phWifiResult(w)); return true; }
     if (!focus) {

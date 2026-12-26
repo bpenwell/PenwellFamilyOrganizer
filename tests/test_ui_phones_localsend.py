@@ -5,7 +5,7 @@ from .test_app import env  # noqa: F401
 from .test_localsend import App, _photos, _until
 from .test_ui_phones import page  # noqa: F401
 from .test_ui_phones_edges import pair  # noqa: F401
-from .manage_boxes import open_tool
+from .manage_boxes import by_hand, open_tool
 
 SHOTS = os.environ.get("KINSHELF_SHOTS", "")
 
@@ -19,7 +19,7 @@ def _open(page):  # noqa: F811
     from familyphotos import server as srv_mod
 
     open_tool(page, "phones")
-    page.wait_for_selector(".ph-qr")
+    by_hand(page)
     return srv_mod.STATE.wifi
 
 

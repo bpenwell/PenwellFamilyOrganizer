@@ -12,7 +12,7 @@
   ];
   const clearPhone = (copyBtn) => [
     h('ol', { class: 'clear-steps' }, CLEAR_PHONE.map((t) => h('li', {}, t, t === secondCopy ? copyBtn : null))),
-    h('p', { class: 'small muted' }, 'Live Photos arrive as still photos, so the moving part is only on your phone. Photos you\'ve hidden in this app don\'t go into a second copy.'),
+    h('p', { class: 'small muted' }, 'Live Photos sent with LocalSend arrive as still photos, so their moving part is only on your phone. Photos you\'ve hidden in this app don\'t go into a second copy.'),
   ];
   window.clearPhoneDialog = () => {
     let close;
@@ -22,8 +22,9 @@
 
   const needsKey = () => (typeof LIC !== 'undefined' && LIC.status && !LIC.status.unlocked ? ' This part needs a key.' : '');
   const HOWTOS = [
-    ['Bring in photos from my phone', () => 'Press Import at the top, then From phone. Point the phone\'s camera at the code: it leads you to LocalSend, a free app made by other people. '
-      + 'Open LocalSend, pick your photos and send them to Hand-Down Drive. The phone and this computer need to be on the same Wi-Fi. '
+    ['Bring in photos from my phone', () => 'Press Import at the top, then From phone. Get Immich on the phone, a free app made by other people, and type in the address, email and password from the import page. '
+      + 'Choose your albums and turn on Enable Backup. The phone and this computer need to be on the same Wi-Fi. '
+      + 'Did it stop? Open Immich on your phone, and it carries on. If it doesn\'t, check that your phone has free space: photos kept in iCloud are downloaded to it first. To send only a few, choose "Photos you pick" on the import page. '
       + `Nothing is deleted from the phone.${needsKey()}`],
     ['Make room on my phone', () => clearPhone()],
     ['Bring in photos from another drive', () => 'Plug it in, press Import at the top, then From drive. Pick the drive and tick the folders you want. '

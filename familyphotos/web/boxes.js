@@ -11,7 +11,7 @@ const art = (key, icon) => (STEP_ART[key] ? stepArt(key) : icon);  // the checkl
 const BOXES = [
   { key: 'import', icon: '⇣', title: 'Import', blurb: 'From a phone, a memory card or another drive.',
     items: [
-      { tool: 'phones', title: 'From phone', line: 'Send new photos and videos over your home Wi-Fi.' },
+      { tool: 'phones', title: 'From phone', line: 'Send whole albums, or photos you pick, over your home Wi-Fi.' },
       { tool: 'phones', id: 'drive', icon: '⛁', title: 'From drive', line: 'Copy photos from another drive. Pick the folders you want. That drive stays as it is.',
         open: () => { Object.assign(PH, { dismissed: true, pickNext: true }); openTool('phones'); } },
       { tool: 'merge', line: 'Add the names, tags and stories from a family member\'s drive.' },

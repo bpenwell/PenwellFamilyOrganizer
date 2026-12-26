@@ -13,7 +13,7 @@ from .sample_drive import _img
 from .test_app import env  # noqa: F401
 from .test_phones import IPHONE
 from .test_ui_phones import page  # noqa: F401
-from .manage_boxes import open_tool
+from .manage_boxes import by_hand, open_tool
 
 SHOTS = os.environ.get("KINSHELF_SHOTS", "")
 Usage = namedtuple("Usage", "total used free")
@@ -25,7 +25,7 @@ def pair(page):  # noqa: F811
     from familyphotos import server as srv_mod
 
     open_tool(page, "phones")
-    page.wait_for_selector(".ph-qr")
+    by_hand(page)
     rx = srv_mod.STATE.wifi
     # photos stay where they were saved, to be counted there; a test about adding them puts it back
     rx.adds, rx.on_quiet = rx.on_quiet, None
