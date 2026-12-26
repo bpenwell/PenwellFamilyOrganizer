@@ -244,6 +244,16 @@ button.danger:hover { filter: brightness(1.08); }
 .fd-row { display: flex; gap: 10px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
 .fd-row img, .fd-noimg { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; background: var(--line); flex: none; }
 .fd-text { flex: 1; min-width: 0; }
+.pd-line { margin: 4px 0 12px; }
+.pd-strip { height: 36px; width: auto; max-width: 100%; object-fit: contain; border-radius: 4px; background: #000; }
+.fd-row .pd-strip { height: 44px; width: auto; max-width: 45%; }
+.pd-panel { margin-bottom: 16px; }
+.pd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; max-height: 62vh; overflow: auto; }
+.pd-tile { display: grid; gap: 6px; align-content: start; justify-items: start; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.pd-tile.on { border-color: var(--accent); }
+.pd-more { gap: 14px; }
+.pd-more button { padding: 0; }
+.pd-tile .fd-pic { width: 100%; height: 130px; }
 .dup { margin: 12px 0; }
 .dup .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .dup-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--rv-tile, 300px)), 1fr)); gap: 10px; margin-top: 10px; }

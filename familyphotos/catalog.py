@@ -343,6 +343,10 @@ class Library:
                     from .pets import ensure_schema as _pets_schema
 
                     _pets_schema(c)
+                if "printed_dates" not in have:
+                    from .printed import ensure_schema as _printed_schema
+
+                    _printed_schema(c)
                 from .people import ensure_schema as _people_schema  # details and relationships (v2.3)
 
                 _people_schema(c)

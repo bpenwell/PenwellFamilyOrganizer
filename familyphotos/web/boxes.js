@@ -21,7 +21,7 @@ const BOXES = [
     items: [{ tool: 'dupes' }, { tool: 'blurry' }, { tool: 'samefolders' }, { tool: 'organize', line: 'Put everything into one tidy set of folders, by year, event, person or place.', status: true },
       { tool: 'original', line: 'Open a folder by the name it had before it was sorted.' }, { tool: 'dates' }, { place: 'archive' }, { tool: 'deleted', when: (m) => m.deleted > 0 }],
     status: (m) => [m.dupes ? plural(m.dupes, 'extra photo') : '', m.blurry ? `${m.blurry.toLocaleString()} blurry` : '',
-      m.dates ? `${plural(m.dates, 'date')} to save` : ''].filter(Boolean).join(' · ') },
+      m.printed ? `${plural(m.printed, 'printed date')} to check` : '', m.dates ? `${plural(m.dates, 'date')} to save` : ''].filter(Boolean).join(' · ') },
   { key: 'people', icon: '☺', title: 'People and tags', blurb: 'Name faces and events. Let AI suggest tags.',
     items: [{ place: 'people', line: 'Name faces and pets, and add birthdays and nicknames.' }, { place: 'events' }, { tool: 'tagging' }, { place: 'review', when: () => S.lib.stats.review > 0 }, { tool: 'transcribe' }],
     status: (m) => (m.faces_off ? 'Faces aren\'t turned on yet'
