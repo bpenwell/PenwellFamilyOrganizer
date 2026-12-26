@@ -70,3 +70,34 @@ def test_a_sheet_with_several_dates_is_ticked(page, monkeypatch):  # noqa: F811
     assert _lib().conn().execute("SELECT taken_at FROM photos WHERE id=?", (pid,)).fetchone()[0].startswith("1999-11-27")
     assert [r[0] for r in _lib().conn().execute("SELECT day FROM photo_dates WHERE photo_id=?", (pid,))] == ["1999-12-25"]
     assert not page.errors
+
+
+def test_a_tape_says_its_days_and_plays_from_them(page, monkeypatch):  # noqa: F811
+    _ready(monkeypatch)
+    lib = _lib()
+    c = lib.conn()
+    pid = c.execute("SELECT id FROM photos WHERE kind='video' AND status='ok'").fetchone()[0]
+    c.execute("UPDATE photos SET date_source='file' WHERE id=?", (pid,))
+    c.commit()
+
+    def look(self, c, eng, r, asked=False):
+        found = printed.Found(["1998-06-22"], "JUN.22 1998", 0.95, (0.5, 0.8, 0.4, 0.08), ["1998-07-04"])
+        found.at, found.spans = 0.0, [("1998-06-22", 0.0), ("1998-07-04", 65.0)]
+        self._save(c, r, found)
+        return True
+
+    monkeypatch.setattr(printed.PrintedJob, "_look_through", look)
+    page.evaluate("id => { fixDateDialog([id]); }", pid)
+    page.click(".pd-line button:has-text('Look for a date in this video')")
+    ticks = page.locator(".pd-ticks input")
+    ticks.first.wait_for()
+    assert ticks.count() == 2 and page.locator(".pd-ticks input:checked").count() == 2
+    page.wait_for_function("document.querySelector('.fd-says').textContent.includes('also shows up for July 4, 1998')")
+    page.locator(".modal input[aria-label=Date]").press("Enter")
+    page.wait_for_function("document.querySelector('#toast').textContent.includes('Date fixed.')")
+    assert not lib.meta_get(printed.STATE_KEY, "")  # one video by itself doesn't start the look through the whole drive
+    page.evaluate("id => openViewerList([{ id, kind: 'video', filename: 'x.mp4' }], 0)", pid)
+    page.wait_for_selector(".vdays")
+    assert [t.split(None, 1) for t in page.locator(".vdays .tline").all_inner_texts()] == [["0:00", "June 22, 1998"], ["1:05", "July 4, 1998"]]
+    page.locator(".vdays .tline").nth(1).click()
+    assert not page.errors
