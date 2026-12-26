@@ -666,7 +666,7 @@ class ScanJob:
                 _merge_into(c, r["id"], owner["id"])
             c.execute("DELETE FROM photos WHERE id=?", (r["id"],))
             if r["event_id"]:
-                c.execute("UPDATE events SET photo_count=(SELECT COUNT(*) FROM photos WHERE event_id=?) WHERE id=?",
+                c.execute("UPDATE events SET photo_count=(SELECT COUNT(*) FROM photos WHERE event_id=? AND status NOT IN ('missing','archived')) WHERE id=?",
                           (r["event_id"], r["event_id"]))
             c.commit()
             if r["thumb"]:

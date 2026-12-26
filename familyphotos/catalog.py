@@ -576,13 +576,15 @@ class Library:
             " FROM photos WHERE status NOT IN ('missing','archived')"
         ).fetchone()
         out = dict(r)
-        out["tagged"] = c.execute("SELECT COUNT(DISTINCT photo_id) FROM photo_tags WHERE status!='rejected'").fetchone()[0]
+        out["tagged"] = c.execute("SELECT COUNT(DISTINCT pt.photo_id) FROM photo_tags pt WHERE pt.status!='rejected'"
+                                  " AND NOT EXISTS (SELECT 1 FROM photos lp WHERE lp.id=pt.photo_id AND lp.status IN ('missing','archived'))").fetchone()[0]
         out["stories"] = c.execute("SELECT COUNT(*) FROM stories").fetchone()[0]
         from .claude_tags import review_count
 
         out["review"] = review_count(c)  # archived and missing photos aren't asked about
-        out["events"] = c.execute("SELECT COUNT(*) FROM events").fetchone()[0]
-        out["events_untagged"] = c.execute("SELECT COUNT(*) FROM events WHERE status='untagged'").fetchone()[0]
+        # an event whose photos are all archived isn't listed, so it isn't counted
+        out["events"] = c.execute("SELECT COUNT(*) FROM events WHERE photo_count > 0").fetchone()[0]
+        out["events_untagged"] = c.execute("SELECT COUNT(*) FROM events WHERE status='untagged' AND photo_count > 0").fetchone()[0]
         out["missing"] = c.execute("SELECT COUNT(*) FROM photos WHERE status='missing'").fetchone()[0]
         out["damaged"] = c.execute("SELECT COUNT(*) FROM photos WHERE status='damaged'").fetchone()[0]
         out["archived"] = c.execute("SELECT COUNT(*) FROM photos WHERE status='archived'").fetchone()[0]

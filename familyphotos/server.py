@@ -1076,7 +1076,7 @@ def manage_summary(lib: Library, wait: float = MANAGE_WAIT, again: bool = False)
         c = lib.conn()
         r = c.execute(
             f"SELECT COUNT(DISTINCT CASE WHEN {faces.UNNAMED} AND cluster_id IS NOT NULL THEN cluster_id END) g,"
-            " SUM(person_source='suggested') s FROM faces f WHERE status='ok'").fetchone()
+            f" SUM(person_source='suggested') s FROM faces f WHERE status='ok' AND {faces.LIVE}").fetchone()
         out["faces_groups"], out["faces_guesses"] = r[0] or 0, r[1] or 0
         if lib.meta_get("faces_enabled", "0") != "1" and not (r[0] or r[1]):
             raise LookupError("Face finding isn't included in this copy of the app.")
@@ -1089,7 +1089,7 @@ def manage_summary(lib: Library, wait: float = MANAGE_WAIT, again: bool = False)
     except Exception:
         out["faces_off"] = False
     try:
-        out["events_review"] = lib.conn().execute("SELECT COUNT(*) FROM events WHERE status='review'").fetchone()[0]
+        out["events_review"] = lib.conn().execute("SELECT COUNT(*) FROM events WHERE status='review' AND photo_count > 0").fetchone()[0]
     except Exception:
         out["events_review"] = None
     return out
