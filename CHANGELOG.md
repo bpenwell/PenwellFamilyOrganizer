@@ -2,6 +2,14 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.58.0 — 2026-12-26
+
+You can now send photos from an iPhone to your Mac with AirDrop, and the app brings them onto your drive.
+
+- On a Mac, open Import › From phone and press "Use AirDrop". It suits up to about 100 photos at a time.
+- Nothing is copied until you press Import. The photos in your Downloads folder are left as they are.
+- AirDrop only works on Macs. On Windows and Linux, LocalSend is still the way.
+
 ## 2.57.1 — 2026-12-26
 
 You can now archive or delete a DVD that is on your drive twice, all of its files in one go.
