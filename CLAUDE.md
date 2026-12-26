@@ -300,6 +300,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   `fn` throws when it didn't save: the bar then keeps it with Try again. Never re-check every face inside one of these
   changes: `faces.*(match=False)` saves it with its photos' tags and answers `match_later`, and the page asks for
   `/api/faces/match` once after the last one (`matchFaces`), which gives way to a newer change (`superseded`).
+* Enter finishes what somebody typed: in a `modal()` it presses the primary button by itself (`enterInDialog`; never a `danger` one, and a dialog that asks for a yes or
+  can't be undone gets the class `click-only`). A box outside a dialog, or with a button of its own, gets `enterPresses(button, box)`; both in app.js.
 * A click opens its dialog straight away: show it, then fill in what has to be loaded, or wrap it in `openOnce`.
 * Opening a photo comes first: requests for what is on screen run inside `jobs.viewing()` (`server.LOOKING_AT`), jobs rest at their next
   `checkpoint()` and long sums over many photos call `jobs.breathe()` every few hundred photos. The checks of a drive take turns (`server._after`).

@@ -77,6 +77,7 @@
       mail.href = `mailto:${encodeURIComponent(to.value.trim()).replace(/%40/g, '@')}?subject=${encodeURIComponent('Names for our family photos')}&body=${encodeURIComponent(text)}`;
     };
     to.addEventListener('input', link);
+    enterPresses(mail, to);  // not Done: the code below is shown only once
     link();
     modal('Send it to your family', h('div', { class: 'share-made' },
       h('ol', {},
@@ -107,7 +108,6 @@
     } }, 'Open it');
     const says = () => { go.disabled = !(file || own) || code.value.replace(/[^a-z0-9]/gi, '').length < 12; };
     code.addEventListener('input', says);
-    code.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !go.disabled) go.click(); });
     const close = modal('Open shared people', box, (x) => [h('button', { onclick: x }, 'Cancel'), go], 'sticky');
     const r = await api('/api/share/found').catch(() => ({ files: [] }));
     file = r.files.length ? r.files[0].file : null;
@@ -151,7 +151,6 @@
       close(); gone();
       window.openShared(s.from);
     } }, 'Accept');
-    email.addEventListener('keydown', (e) => { if (e.key === 'Enter') go.click(); });
     const close = modal(`Accept what ${s.from} shared?`, h('div', { class: 'share-open' },
       h('p', {}, `${s.from} (${s.email}) sent you a file with the names of ${plural(s.people, 'person', 'people')}. You need the file from their email, and the code they give you.`),
       h('label', { class: 'share-line' }, 'Your email address, the one your key was sent to ', email), err),
