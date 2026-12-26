@@ -41,6 +41,10 @@ altogether and keeps it only in encrypted form.
   offered for hiding too, ticked by default.
 * The unlocked key lives only in the app's memory, locks after 15 minutes without use, and is dropped when the
   library closes. Hidden previews and files are served from memory with `Cache-Control: no-store`.
+* The Hidden photos page gets the whole list while it's unlocked and searches, filters and sorts it itself, so what is
+  typed there never reaches the catalog or a log. A photo that is filtered out is unpicked, so Put back and Delete only
+  ever touch what is on the page. "Lock now" clears the filters. It opens from Manage, from Filters on the Photos tab, and
+  from the line above a search for "hidden".
 * Put back unseals the file to its old place (or beside it), and restores the catalog row, tags, faces,
   stories, history and backups. Delete for good removes the sealed folder.
 * Libraries whose catalog lives on this computer can't hide photos (the app never writes to those drives).

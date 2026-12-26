@@ -90,3 +90,78 @@ def test_hide_from_viewer_and_put_back(page, env):  # noqa: F811
     assert os.path.exists(src)
     page.wait_for_selector(".vault-view :text('Nothing hidden yet')")
     assert not page.errors
+
+
+def _hide(page, names):  # noqa: F811
+    """Set the passcode and hide these photos, the way the page asks for it."""
+    page.evaluate("""async ([pass, names]) => {
+        const { items } = await apiRaw('/api/photos?limit=500');
+        const ids = names.map((n) => items.find((x) => x.path.endsWith(n)).id);
+        await apiRaw('/api/vault/setup', { passcode: pass });
+        await apiRaw('/api/vault/hide', { ids, confirm: true });
+        for (;;) {
+          const j = await apiRaw('/api/vault/job');
+          if (j.state === 'done') return;
+          if (!['working', 'waiting'].includes(j.state)) throw new Error(JSON.stringify(j));
+          await new Promise((ok) => setTimeout(ok, 50));
+        }
+      }""", [PASS, names])
+
+
+def test_filter_and_sort_hidden_photos(page):  # noqa: F811
+    _hide(page, ["Maine/IMG_1001.jpg", "Lake Trip/DSC0001.jpg", "Lake Trip/DSC0003.jpg", "Soft/soft01.jpg"])
+    names = lambda: page.locator(".vault-view .dup-name").all_inner_texts()  # noqa: E731
+
+    # from the Photos tab: the line in Filters, and the one above the results of a search for "hidden"
+    _open(page, "#/photos?q=hidden+photos")
+    page.click("#hiddennote button:has-text('Open Hidden photos')")
+    page.wait_for_selector(".vault-view .archive-tile")
+    _open(page, "#/photos?mode=gallery")
+    page.wait_for_selector(".cell")
+    assert page.locator("#hiddennote").is_hidden()
+    page.click("#filters-btn")
+    page.click("#side .facet:has-text('Hidden photos')")
+    page.wait_for_selector(".vault-view .archive-tile")
+    assert len(names()) == 4
+
+    sort = page.locator(".vault-filters select[aria-label=Sort]")
+    sort.select_option("name")
+    assert names() == ["DSC0001.jpg", "DSC0003.jpg", "IMG_1001.jpg", "soft01.jpg"]
+    sort.select_option("hidden")
+    assert page.locator(".vault-view .blur-foot:has-text('hidden ')").count() == 4
+
+    # what is filtered out is unpicked, so Put back and Delete never touch a photo that isn't on the page
+    page.click(".vault-view button:has-text('Pick all')")
+    page.wait_for_selector(".vault-view button:has-text('Put back 4')")
+    page.locator(".vault-filters select[aria-label=Year]").select_option("2005")
+    assert sorted(names()) == ["DSC0001.jpg", "DSC0003.jpg"]
+    page.wait_for_selector(".vault-view button:has-text('Put back 2')")
+    page.wait_for_selector(".vault-view :text('Showing 2 of 4 hidden photos')")
+    page.click(".vault-view p button:has-text('Show them all')")
+    assert len(names()) == 4
+
+    page.locator(".vault-filters select[aria-label='Person or tag']").select_option("People/Alex")
+    assert names() == ["IMG_1001.jpg"]
+    page.locator(".vault-filters select[aria-label='Person or tag']").select_option("")
+    page.fill(".vault-filters input", "lake dsc0003")
+    page.wait_for_selector(".vault-view :text('Showing 1 of 4')")
+    assert names() == ["DSC0003.jpg"]
+    page.fill(".vault-filters input", "nothing like this")
+    page.wait_for_selector(".vault-none")
+
+    # Lock now forgets what was typed
+    page.click(".vault-view button:has-text('Lock now')")
+    page.wait_for_selector(".vault-locked")
+    page.click(".vault-locked button:has-text('Unlock')")
+    page.fill(".modal input[type=password]", PASS)
+    page.click(".modal button:has-text('Unlock')")
+    page.wait_for_selector(".vault-view .archive-tile")
+    assert page.input_value(".vault-filters input") == "" and len(names()) == 4
+
+    # putting back the only photo of a year takes that filter off again
+    page.locator(".vault-filters select[aria-label='Person or tag']").select_option("People/Alex")
+    page.click(".vault-view button:has-text('Pick all')")
+    page.click(".vault-view button:has-text('Put back 1')")
+    page.wait_for_selector("#toast:has-text('Put back 1 photo')")
+    page.wait_for_function("document.querySelectorAll('.vault-view .archive-tile').length === 3")
+    assert not page.errors
