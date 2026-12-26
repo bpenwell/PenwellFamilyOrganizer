@@ -10,6 +10,11 @@ You can now send photos from an iPhone to your Mac with AirDrop, and the app bri
 - Nothing is copied until you press Import. The photos in your Downloads folder are left as they are.
 - AirDrop only works on Macs. On Windows and Linux, LocalSend is still the way.
 
+Fixed: Manage still counted faces from archived photos as people to name.
+
+- Archiving an extra copy no longer leaves a group with just one face to go through.
+- Events, tags and the People map leave archived photos out of their counts too.
+
 ## 2.57.1 — 2026-12-26
 
 You can now archive or delete a DVD that is on your drive twice, all of its files in one go.

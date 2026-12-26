@@ -569,13 +569,26 @@ def mark_background(lib: Library, photo_ids=None) -> int:
     if updates:
         c.executemany("UPDATE faces SET background=? WHERE id=?", updates)
         c.execute(f"UPDATE faces AS f SET cluster_id=NULL WHERE cluster_id IS NOT NULL AND background=1 AND {UNNAMED}")
-        # a group is at least two faces: the one left behind goes to the faces without a name
-        c.execute("UPDATE faces SET cluster_id=NULL WHERE cluster_id IN (SELECT cluster_id FROM faces"
-                  " WHERE cluster_id IS NOT NULL GROUP BY cluster_id HAVING COUNT(*)=1)")
+        _drop_lone_groups(c)
     if photo_ids is None:
         c.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?,?)", (BG_DONE, want))
     c.commit()
     return len(updates)
+
+
+def _drop_lone_groups(c) -> None:
+    """A group is at least two faces to look at: when the others left it, or their photos were archived or deleted, the one
+    left behind goes to the faces without a name."""
+    c.execute("UPDATE faces SET cluster_id=NULL WHERE cluster_id IN (SELECT f.cluster_id FROM faces f"
+              f" WHERE f.cluster_id IS NOT NULL AND {LIVE} GROUP BY f.cluster_id HAVING COUNT(*)=1)")
+
+
+def photos_left(lib: Library) -> None:
+    """Photos were archived, put back or deleted: no group of one face stays in the sorter."""
+    c = lib.conn()
+    if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='faces'").fetchone():
+        _drop_lone_groups(c)
+        c.commit()
 
 
 def _background_due(lib: Library) -> bool:
@@ -671,7 +684,7 @@ def _match_all(lib: Library, give_way: bool) -> dict:
     mark_background(lib)
     refs = _person_refs(lib)
     rows, M = _stream(
-        c, "SELECT id, photo_id, person, person_source, match, rejected, background, embedding FROM faces"
+        c, f"SELECT id, photo_id, person, person_source, match, rejected, background, {LIVE} AS live, embedding FROM faces f"
         " WHERE status='ok' AND embedding IS NOT NULL AND (person_source IS NULL OR person_source!='user')"
     )
     # a People tag the family removed from a photo counts as "not this person" for its faces
@@ -735,7 +748,7 @@ def _match_all(lib: Library, give_way: bool) -> dict:
             d = None if r["background"] else (d[0], "suggested", *d[2:])
         if d:
             name, src, s, pid = d
-            counts[src] += 1
+            counts[src] += r["live"]  # faces on archived photos keep up, but nobody is told about them
             new = (name, src, round(s, 4))
         else:
             new = (None, None, None)
@@ -752,7 +765,7 @@ def _match_all(lib: Library, give_way: bool) -> dict:
     c.commit()
     counts["from_tags"] = resolve_from_tags(lib, refs)
     counts["auto"] += counts["from_tags"]
-    before = {r["id"]: (r["person"], r["person_source"]) for r in rows}
+    before = {r["id"]: (r["person"], r["person_source"], r["live"]) for r in rows}
     freed = []  # recognized before, not any more: they may belong to a group
     for r in c.execute("SELECT id, person, person_source FROM faces WHERE status='ok' AND embedding IS NOT NULL"
                        " AND (person_source IS NULL OR person_source!='user')"):
@@ -761,9 +774,9 @@ def _match_all(lib: Library, give_way: bool) -> dict:
             continue
         name, src = r["person"], r["person_source"]
         if src and ((old[0] or "").lower() != name.lower() or src == "auto" and old[1] != "auto"):
-            counts["new_" + src] += 1
+            counts["new_" + src] += old[2]
         elif old[1] == "auto" and src != "auto":
-            counts["dropped"] += 1
+            counts["dropped"] += old[2]
             freed.append(r["id"])
     # named faces leave the look-alike groups (a mere guess stays in its group)
     c.execute("UPDATE faces SET cluster_id=NULL WHERE person_source IN ('user','auto') AND cluster_id IS NOT NULL")
@@ -798,7 +811,7 @@ def resolve_from_tags(lib: Library, refs: dict | None = None) -> int:
     for s in range(0, len(pids), 500):
         part = pids[s:s + 500]
         for r in c.execute(
-            "SELECT id, photo_id, person, person_source, rejected, background, embedding FROM faces"
+            f"SELECT id, photo_id, person, person_source, rejected, background, {LIVE} AS live, embedding FROM faces f"
             f" WHERE status='ok' AND photo_id IN ({_in(part)})", part
         ):
             if r["person"] and r["person_source"] in ("user", "auto"):
@@ -827,7 +840,7 @@ def resolve_from_tags(lib: Library, refs: dict | None = None) -> int:
         c.execute("UPDATE faces SET person=?, person_source='auto', match=?, cluster_id=NULL, unknown=0, updated_at=?"
                   " WHERE id=? AND status='ok' AND person IS ? AND person_source IS ? AND rejected IS ?",
                   (who, round(max(sim, 0.0), 4), now(), f["id"], f["person"], f["person_source"], f["rejected"]))
-        n += 1
+        n += f["live"]
     c.commit()
     return n
 
@@ -1006,8 +1019,7 @@ def _settle_groups(lib: Library, refs: dict[str, "np.ndarray"], freed=(), mark: 
         c.rollback()  # the family changed a face meanwhile: the check after that one does this
         return
     c.executemany(f"UPDATE faces AS f SET cluster_id=? WHERE id=? AND cluster_id IS ? AND {_GROUPABLE}", updates)
-    c.execute("UPDATE faces SET cluster_id=NULL WHERE cluster_id IN (SELECT cluster_id FROM faces"
-              " WHERE cluster_id IS NOT NULL GROUP BY cluster_id HAVING COUNT(*)=1)")
+    _drop_lone_groups(c)
     c.commit()
 
 

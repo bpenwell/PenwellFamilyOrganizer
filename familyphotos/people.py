@@ -245,6 +245,7 @@ def suggestions(lib: Library) -> list[dict]:
     c = lib.conn()
     counts = {r[0]: r[1] for r in c.execute(
         "SELECT t.name, COUNT(pt.photo_id) FROM tags t LEFT JOIN photo_tags pt ON pt.tag_id=t.id AND pt.status!='rejected'"
+        " AND NOT EXISTS (SELECT 1 FROM photos lp WHERE lp.id=pt.photo_id AND lp.status IN ('missing','archived'))"
         " WHERE t.grp='People' GROUP BY t.id")}
     for r in c.execute("SELECT name FROM people"):
         counts.setdefault(r[0], 0)
@@ -368,6 +369,7 @@ def graph(lib: Library, together_min: int = 3, max_together: int = 400) -> dict:
     c = lib.conn()
     counts = {r[0]: r[1] for r in c.execute(
         "SELECT t.name, COUNT(pt.photo_id) FROM tags t LEFT JOIN photo_tags pt ON pt.tag_id=t.id AND pt.status!='rejected'"
+        " AND NOT EXISTS (SELECT 1 FROM photos lp WHERE lp.id=pt.photo_id AND lp.status IN ('missing','archived'))"
         " WHERE t.grp='People' GROUP BY t.id")}
     info = {r["name"]: dict(r) for r in c.execute("SELECT * FROM people")}
     links = [dict(r) for r in c.execute("SELECT a, b, kind FROM person_links")]

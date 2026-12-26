@@ -1096,7 +1096,7 @@ def delete_files(lib: Library, ids: list[int], keep_id: int | None = None, job: 
             _merge_into(c, pid, keep_id)
         c.execute("DELETE FROM photos WHERE id=?", (pid,))
         if r["event_id"]:
-            c.execute("UPDATE events SET photo_count=(SELECT COUNT(*) FROM photos WHERE event_id=?) WHERE id=?",
+            c.execute("UPDATE events SET photo_count=(SELECT COUNT(*) FROM photos WHERE event_id=? AND status NOT IN ('missing','archived')) WHERE id=?",
                       (r["event_id"], r["event_id"]))
         c.commit()
         if r["status"] == "archived":
@@ -1276,7 +1276,7 @@ class Deleter:
         b.plan = []
 
     def _run(self) -> None:
-        from . import labels
+        from . import faces, labels
 
         state = "done"
         try:
@@ -1289,6 +1289,10 @@ class Deleter:
                     self.error_id = diag.record("Deleting photos", e)
                     b.result["errors"].append({"path": "", "error": diag.plain(e)})
                     b.state = state = "failed"
+                try:
+                    faces.photos_left(self.lib)
+                except Exception as e:  # noqa: BLE001 - only tidies the face sorter; what was confirmed is done
+                    diag.record("Tidying the face groups", e)
         except Exception as e:  # noqa: BLE001
             self.error_id = diag.record("Deleting photos", e)
             state = "failed"
