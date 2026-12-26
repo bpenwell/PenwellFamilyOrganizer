@@ -8,7 +8,8 @@
  *   Z / Backspace: undo   S or ↑: skip the set
  * Nothing touches a file while you swipe: every call can be undone. "Done" shows what will happen, and only
  * after that confirmation do the picks go through the usual jobs (archive first, then delete for good), the
- * same ones deleteFlow uses, with the photo kept in each set getting the tags of the ones that go.
+ * same ones deleteFlow uses, with the photo kept in each set getting the tags of the ones that go. On the Blurry
+ * page Keep is "They're fine": those photos leave the list (opts.keep).
  * Loaded after app.js and uses its helpers (h, put, add, modal, toast, plural, thumbSrc, mediaSrc, fmtDate,
  * fmtBytes, archiveJob, PREF). */
 (() => {
@@ -17,6 +18,7 @@
   let mode = PREF.get('swipeMode', 'archive') === 'delete' ? 'delete' : 'archive';  // where the rest of a set goes
 
   // sets: [{ key, label, items: [...photos], suggest: id or null }]; opts.onDone() after the jobs finish (or on close)
+  // opts.keep: what Keep does on this page, when it's more than leaving the photo alone: { says(n), save(ids) }
   function swipeReview(sets, opts = {}) {
     sets = sets.map((s) => ({ ...s, items: s.items.filter((x) => !x.archived) })).filter((s) => s.items.length);
     if (!sets.length) { toast('Nothing to review here.'); return; }
@@ -255,24 +257,28 @@
     function finish() {
       const arc = plan('archive'), del = plan('delete');
       const na = arc.reduce((a, s) => a + s.ids.length, 0), nd = del.reduce((a, s) => a + s.ids.length, 0);
-      if (!na && !nd) { close(); if (opts.onDone) opts.onDone(); return; }
+      const kept = opts.keep ? plan('keep').flatMap((s) => s.ids) : [];
+      if (!na && !nd && !kept.length) { close(); if (opts.onDone) opts.onDone(); return; }
       bg.style.display = 'none';
       const go = h('button', { class: nd ? 'danger' : 'primary', onclick: async (e) => {
         const btn = e.currentTarget;
         const ok = last && last.lastOk();
+        // the kept ones first: saving them again does no harm if the next step is called off
+        if (kept.length && !await busy(btn, 'Saving…', () => opts.keep.save(kept, !na && !nd))) return;
         // both go on in the background, the archiving first
         if (na && !await archiveJob('archive', arc, na, null, btn)) return;
         if (nd && !await archiveJob('delete', del, nd, null, btn, ok) && !na) return;
         closeIt();
         close();
         if (opts.onDone) opts.onDone();
-      } }, [na ? `Archive ${na.toLocaleString()}` : '', nd ? `delete ${nd.toLocaleString()} for good` : ''].filter(Boolean).join(' and ').replace(/^d/, 'D'));
+      } }, [na ? `Archive ${na.toLocaleString()}` : '', nd ? `delete ${nd.toLocaleString()} for good` : '', na || nd ? '' : `Keep ${kept.length.toLocaleString()}`].filter(Boolean).join(' and ').replace(/^d/, 'D'));
       const last = nd ? lastCopyCheck(del, go, nd > MANY_AT_ONCE) : null;
       let closeIt;
       modal('Go ahead with your choices?', h('div', {},
         na ? h('p', {}, h('b', {}, `Archive ${plural(na, 'photo')}.`), ' They stay on this drive, and you can put them back from Manage › Clean up › Archive.') : null,
         nd ? h('p', {}, h('b', {}, `Delete ${plural(nd, 'photo')} for good.`), ' They won\'t be in the Recycle Bin or Trash. This can\'t be undone.') : null,
         last,
+        kept.length ? h('p', {}, h('b', {}, `Keep ${plural(kept.length, 'photo')}.`), ` ${opts.keep.says(kept.length)}`) : null,
         [...arc, ...del].some((x) => x.keep_id) ? h('p', { class: 'small muted' }, 'Their tags, stories and best date go to the photo you keep.') : null),
       (closeModal) => { closeIt = closeModal; return [
         h('button', { onclick: () => { closeModal(); bg.style.display = ''; bg.focus(); } }, 'Go back'),
