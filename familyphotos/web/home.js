@@ -66,6 +66,7 @@
           h('button', { onclick: () => { PREF.set(seen, true); card.remove(); } }, 'Got it')));
       add(box, card);
     }
+    if (typeof window.unhiddenNote === 'function') window.unhiddenNote(box);
     if (typeof window.sharedNotes === 'function') window.sharedNotes(box);
     if (typeof window.faceQuestion === 'function') window.faceQuestion(box);
     const off = `handedNote.${S.lib.id}`;

@@ -137,6 +137,7 @@
   "/api/licence/refresh",
   "/api/licence/remove",
   "/api/vault",
+  "/api/vault/leave",
   "/api/vault/lock",
   "/api/vault/passcode",
   "/api/vault/recovery",

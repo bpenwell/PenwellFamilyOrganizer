@@ -1138,17 +1138,20 @@ class Deleter:
     """Background: delete, archive or put back what the family picked, set by set, with a progress bar and
     time left. `plan` is a list of (ids, id to keep or None). One of these runs at a time (job key "delete"); what is confirmed
     while it works is added to it (`add`), so nobody waits for the one before.
+    `after`: a hide that is at work (vault.VaultJob); this one starts when that is done.
     `check(lib, plan)` looks at the plan once more before its first photo goes, for a whole tab (`tier`) of Duplicates: it answers like `still_so`."""
 
-    gone = 0  # how many photos were taken out of a catalog for good, by any of these (server._dupes counts on it)
-    changed = 0  # goes up with every photo that was deleted, archived or put back
+    gone = 0  # how many photos were taken out of a catalog for good, by any of these or by hiding (server._dupes counts on it)
+    changed = 0  # goes up with every photo that was deleted, archived, hidden or put back
     _numbers = 0
 
-    def __init__(self, lib: Library, plan: list[tuple[list[int], int | None]], action: str = "delete", check=None, tier: str | None = None, disc: bool = False):
+    def __init__(self, lib: Library, plan: list[tuple[list[int], int | None]], action: str = "delete", check=None, tier: str | None = None, disc: bool = False,
+                 after=None):
         self._may(lib, action)
         self.lib = Library(lib.drive_root, lib.lib_dir)
         self.stop = threading.Event()
-        self.ctl = jobs.Job("delete", ACTIONS[action][0], stop=self.stop, unit="files")
+        self.ctl = jobs.Job("delete", ACTIONS[action][0], stop=self.stop, unit="files",
+                            busy=lambda: after.ctl.label if after is not None and after.running() else "")
         self.batches: list[_Batch] = []
         self._lock = threading.Lock()
         self._over = False
@@ -1280,6 +1283,7 @@ class Deleter:
 
         state = "done"
         try:
+            self.ctl.checkpoint()
             is_outside = labels.outside(self.lib)
             while not self.stop.is_set() and (b := self._next()):
                 try:

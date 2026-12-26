@@ -67,17 +67,18 @@ class AppState:
         """The scan that is going on: of the drive, or else of what a phone sent."""
         return next((s for s in (self.scan, self.phone_scan) if s and s.running()), None)
 
-    def moving_files(self, scan: bool = True, importing: bool = False, deleting: bool = False) -> str | None:
+    def moving_files(self, scan: bool = True, importing: bool = False, deleting: bool = False, hiding: bool = False) -> str | None:
         """Why files can't be moved right now (another job is moving or reading them), or None.
         scan=False: a running scan is fine (it notices a photo that moved on the next pass).
-        importing=True: an import asks for itself. deleting=True: so does a delete, which is added to the one going on."""
+        importing=True: an import asks for itself. deleting=True: so does a delete, which is added to the one going on.
+        hiding=True: and so does hiding. Deleting and hiding wait for each other by themselves (`after`)."""
         if scan and self.scanning():
             return "The app is looking for new photos. Wait until it's done."
         if self.reorganizing and self.reorganizing.running():
             return "Photos are being sorted into folders. Wait for that to finish."
         if self.deleting and self.deleting.running and not deleting:
             return "Photos are being deleted, archived or put back. Wait for that to finish."
-        if self.vault_job and self.vault_job.running():
+        if self.vault_job and self.vault_job.running() and not hiding:
             return "Photos are being hidden or put back. Wait for that to finish."
         if not importing and self.phone_import and self.phone_import.running():
             return "Photos are being imported from a phone. Wait for that to finish."
@@ -866,8 +867,8 @@ _counts: dict = {}     # db_path -> what Manage's comparison last found, or the 
 
 _compared: dict = {}  # question -> the last comparison: what it found, and what it rested on
 OTHER_CHANGES = [0]  # goes up after every POST that may change the duplicates in another way than taking photos out
-# deletes, archiving, putting back and "Not duplicates" are worked into the last list instead of comparing every photo again
-ONLY_TAKES_OUT = frozenset({"/api/delete", "/api/duplicates/all", "/api/duplicates/keep-all", "/api/second-copy/look", "/api/delete/look"})
+# deletes, archiving, hiding, putting back and "Not duplicates" are worked into the last list instead of comparing every photo again
+ONLY_TAKES_OUT = frozenset({"/api/vault/hide", "/api/delete", "/api/duplicates/all", "/api/duplicates/keep-all", "/api/second-copy/look", "/api/delete/look"})
 
 
 def _after_removals(lib: Library, key) -> dict | None:
@@ -876,7 +877,7 @@ def _after_removals(lib: Library, key) -> dict | None:
     last = _compared.get(key)
     if not last or STATE.scanning() or last["rests_on"] != _dupes_rest_on():
         return None
-    if last["at_change"] == dupes.Deleter.changed and not (STATE.deleting and STATE.deleting.running):
+    if last["at_change"] == dupes.Deleter.changed and not (STATE.deleting and STATE.deleting.running) and not (STATE.vault_job and STATE.vault_job.running()):
         return None  # nothing went since: then the usual answer is as good (_cached)
     if time.monotonic() - last["when"] > max(3600.0, 60 * last["took"]):
         return None
@@ -889,9 +890,9 @@ def _after_removals(lib: Library, key) -> dict | None:
 
 
 def _dupes_rest_on() -> tuple:
-    """Changes with everything but a delete that can make the list of duplicates another one."""
+    """Changes with everything but a delete or a hide that can make the list of duplicates another one."""
     return (OTHER_CHANGES[0], STATE.looks.done if STATE.looks else 0,
-            *(getattr(getattr(j, "ctl", j), "state", None) for j in (STATE.scan, STATE.vault_job, STATE.reorganizing, STATE.merging)))
+            *(getattr(getattr(j, "ctl", j), "state", None) for j in (STATE.scan, STATE.reorganizing, STATE.merging)))
 
 
 def _photo_count(lib: Library) -> tuple:
@@ -906,9 +907,10 @@ def _dupes_shown(lib: Library, similar: bool = True, url: str | None = None) -> 
 
 
 def _leaving(lib: Library, actions=("delete", "archive")) -> set[int]:
-    """Photos of this library that are being deleted or archived right now, which can take minutes."""
-    job = STATE.deleting
-    return job.going(actions) if job and job.running and job.lib.lib_dir == lib.lib_dir else set()
+    """Photos of this library that are being deleted, archived or hidden right now, which can take minutes."""
+    job, hide = STATE.deleting, STATE.vault_job
+    out = job.going(actions) if job and job.running and job.lib.lib_dir == lib.lib_dir else set()
+    return out | hide.going() if hide and hide.running() and hide.lib.lib_dir == lib.lib_dir else out
 
 
 def _cached_list(lib: Library, kind: str, url: str, params: dict, compute):
@@ -1942,10 +1944,17 @@ def vault_status(lib: Library) -> dict:
     job = STATE.vault_job
     return {
         "set_up": vault.is_set_up(lib), "unlocked": unlocked, "cant": vault.can_change(lib),
-        "count": vault.entry_count(lib) if unlocked else None, "min_passcode": vault.MIN_PASSCODE,
+        "count": vault.entry_count(lib, _leaving_vault(lib)) if unlocked else None, "min_passcode": vault.MIN_PASSCODE,
         "auto_lock_minutes": vault.AUTO_LOCK_SECONDS // 60,
         "job": job.status() if job else None,
+        "unfinished": vault.unfinished(lib) if vault.is_set_up(lib) and not (job and job.running()) else [],
     }
+
+
+def _leaving_vault(lib: Library) -> set[str]:
+    """Hidden photos that are being put back or deleted right now."""
+    job = STATE.vault_job
+    return job.going_entries() if job and job.running() and job.lib.lib_dir == lib.lib_dir else set()
 
 
 def _vault_key(lib: Library) -> bytes:
@@ -1960,10 +1969,10 @@ def vault_get(path: str, params: dict) -> dict:
     if path == "/api/vault":
         return vault_status(lib)
     if path == "/api/vault/list":
-        return vault.listing(lib, _vault_key(lib))
+        return vault.listing(lib, _vault_key(lib), _leaving_vault(lib))
     if path == "/api/vault/copies":  # before hiding: other copies of the same pictures on the drive
         ids = [int(i) for x in params.get("ids") or [] for i in x.split(",") if i.strip()]
-        return {"copies": vault.copies_of(lib, ids)}
+        return {"copies": sorted(set(vault.copies_of(lib, ids)) - _being_deleted())}
     if path == "/api/vault/job":
         return STATE.vault_job.status() if STATE.vault_job else {"state": "none"}
     raise ApiError(404, "Not found.")
@@ -2009,17 +2018,32 @@ def vault_post(path: str, body: dict) -> dict:
                     ids += vault.copies_of(lib, ids)
                 items = list(dict.fromkeys(ids))
             else:
-                items = [str(e) for e in body.get("entries") or []]
+                items = list(dict.fromkeys(str(e) for e in body.get("entries") or []))
             if not items:
                 raise ApiError(400, "Pick at least one photo.")
             with STATE.lock:
-                if STATE.vault_job and STATE.vault_job.running():
-                    raise ApiError(409, "Hidden photos are already being changed. Wait for that to finish.")
-                busy = STATE.moving_files(scan=False)  # deleting, reorganizing or importing the same files
+                busy = STATE.moving_files(scan=False, deleting=True, hiding=True)  # reorganizing or importing the same files
                 if busy:
                     raise ApiError(409, busy)
-                STATE.vault_job = vault.VaultJob(lib, key, items, action).start()
-            return STATE.vault_job.status()
+                job, number = STATE.vault_job, None
+                if job and job.running() and job.lib.lib_dir == lib.lib_dir:  # done after the ones before, nobody waits for those
+                    there = _leaving_vault(lib) if action != "hide" else _being_deleted()
+                    items = [i for i in items if i not in there] or items  # a copy that goes already
+                    number = job.add(lib, items, action)
+                if number is None:
+                    if job and job.running():
+                        job.thread.join(5)  # it is finishing, or was stopped between two photos
+                    if job and job.running():
+                        raise ApiError(409, "The app is still stopping what you did before. Try again in a moment.")
+                    STATE.vault_job = job = vault.VaultJob(lib, key, items, action, after=STATE.deleting)
+                    number = job.batches[0].number
+                    job.start()
+            return {**job.status(), "batch": number, "total": len(items)}
+        if path == "/api/vault/leave":  # the app closed before these were hidden, and somebody wants to keep them in the library
+            with STATE.lock:
+                if not (STATE.vault_job and STATE.vault_job.running()):
+                    vault.leave_unfinished(lib)
+            return vault_status(lib)
     except vault.Locked as e:
         raise ApiError(403, str(e))
     except vault.VaultError as e:
@@ -3111,6 +3135,8 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             if m.groups() == ("scan", "stop") and STATE.scan:
                 STATE.scan.by_hand = True
+            if m.groups() == ("vault", "stop") and STATE.vault_job:
+                STATE.vault_job.by_hand = True
             try:
                 return self._json(jobs.action(m.group(1), m.group(2)))
             except KeyError:
@@ -3245,7 +3271,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ApiError(400, "Type DELETE to confirm.")
                 check = lambda own, sets: dupes.still_so(_dupes(own), tier, sets)  # noqa: E731
             with STATE.lock:
-                busy = STATE.moving_files(scan=False, deleting=True)  # hiding, reorganizing or importing the same files
+                busy = STATE.moving_files(scan=False, deleting=True, hiding=True)  # reorganizing or importing the same files
                 if busy:
                     raise ApiError(409, busy)
                 # a whole tab isn't refused for one set: `still_so` and `_keeper_stays` leave out each set whose kept photo wouldn't stay
@@ -3260,7 +3286,7 @@ class Handler(BaseHTTPRequestHandler):
                             job.thread.join(5)  # it is finishing, or was stopped between two files
                         if job and job.running:
                             raise ApiError(409, "The app is still stopping what you did before. Try again in a moment.")
-                        STATE.deleting = job = dupes.Deleter(lib, plan, action, check, tier, disc)
+                        STATE.deleting = job = dupes.Deleter(lib, plan, action, check, tier, disc, after=STATE.vault_job)
                         job.start()  # known before its first photo goes, so that nobody compares everything because of it
                         number = job.batches[0].number
                 except dupes.CantDelete as e:
@@ -3843,8 +3869,9 @@ LAST_COPY = "Nothing was deleted, because this is the last copy of a photo on th
 
 
 def _being_deleted() -> set[int]:
-    """Photos that will be gone for good once the deletes at work are done."""
-    return STATE.deleting.going(("delete",)) if STATE.deleting and STATE.deleting.running else set()
+    """Photos that will be out of the library for good once the deletes and the hiding at work are done."""
+    out = STATE.deleting.going(("delete",)) if STATE.deleting and STATE.deleting.running else set()
+    return out | STATE.vault_job.going() if STATE.vault_job and STATE.vault_job.running() else out
 
 
 def _sets(body: dict) -> list[tuple[list[int], int | None]]:
