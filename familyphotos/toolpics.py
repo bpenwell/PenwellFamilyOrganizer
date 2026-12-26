@@ -1,0 +1,245 @@
+"""Thumbnails other programs made: small pictures that came along with the family's photos, for Manage › Thumbnails.
+
+A picture is only listed for a reason the page can show (`WHY`), judged by where the app first saw it (`lineage.origins`: sorting
+changes folders) and where it is now:
+
+  apple    the small copies an Apple photo library keeps beside its photos
+  folder   in a folder called Thumbnails, Thumbs...
+  name     named as one: IMG_1_thumb.jpg, tn_IMG_1.jpg, IMG_1-150x150.jpg
+  cover    an album cover Windows Media Player saved (AlbumArt_{...}_Large.jpg)
+  output   numbered pictures a program or script left in its "...output" folder (stills and strips cut from videos)
+  tiny     very small, with no camera, place or date of its own
+
+Two groups. `sure` is offered all at once. `check` is only ever picked by hand: the tiny ones, big pictures from an output folder, and
+any thumbnail whose full-size photo isn't in the library, because then it may be all that is left of that photo.
+
+It only makes a list. What the family did with a picture (`HELD`: named a person or a pet in it, a story, a heart, a tag, a date) keeps it
+out of "all at once". Stills and strips from videos can show a date printed in the picture. Until one has a date the
+app is sure of (`printed`), "all at once" leaves it alone unless somebody ticks that box too.
+`dates` finds thumbnails that know when their photo was taken while the photo itself doesn't.
+"""
+from __future__ import annotations
+
+import json
+import re
+
+from . import jobs, lineage, safety
+from .catalog import Library
+from .metadata import UNCERTAIN_SOURCES
+
+SMALL = 640      # longest side: nothing bigger is a thumbnail by its folder or name
+STRIP = 400      # ... by an output folder: somebody's own small exports are bigger than this
+TINY = 200
+BIGGER = 1.5     # the full-size photo is at least this much bigger, both ways
+FAR_BITS = 5     # of the 64 in the shape fingerprint
+ALIKE = 0.93     # correlation of the 16x16 pictures
+
+WHY = {
+    "apple": "Small copy from an Apple photo library",
+    "folder": "From a folder of thumbnails",
+    "name": "Named as a thumbnail",
+    "cover": "Album cover from a music player",
+    "output": "Made by a program or script",
+    "tiny": "Very small picture",
+}
+_APPLE = {"thumbnails", "thumbs", "data", "data.noindex", "previews", "derivatives", "proxies"}
+_FOLDERS = {"thumbnails", "thumbnail", "thumbs", "thumb", ".thumbnails", ".thumbs", "_thumbs", "_thumbnails"}
+_OUTPUT = re.compile(r"(?:^|[-_ ])output$", re.I)
+_NUMBERED = re.compile(r"\d[\d_-]*$")
+_NAME = re.compile(r"^(?:thumb|thumbnail|tn)[-_ ]|[-_ .](?:thumb|thumbnail|tn)$|^thumbnail$|\w-\d{2,3}x\d{2,3}$", re.I)
+_COVER = re.compile(r"^albumart(?:small$|_\{)", re.I)
+LIVE = "p.status NOT IN ('missing','archived') AND p.kind='photo'"
+
+
+def judge(path: str, width: int, height: int, camera: bool, known: bool) -> tuple[str, bool] | None:
+    """(why, is it sure) for one place a picture is or was; None when it isn't a thumbnail. `known`: it has a place or a date of its own."""
+    folder, _, name = path.rpartition("/")
+    stem = name.rsplit(".", 1)[0]
+    parts = [p.lower() for p in folder.split("/")]
+    side = max(width, height)
+    if _COVER.match(stem) and not camera:
+        return "cover", True
+    if side <= SMALL:
+        if safety.in_photo_library(folder):
+            at = next(i for i in range(len(parts)) if safety.in_photo_library(parts[i]))
+            if _APPLE & set(parts[at + 1:]):
+                return "apple", True
+        if _FOLDERS & set(parts):
+            return "folder", True
+        if _NAME.search(stem) and not camera:
+            return "name", True
+    if not camera and _NUMBERED.match(stem) and any(_OUTPUT.search(p) for p in parts):
+        return "output", side <= STRIP
+    if side <= TINY and not camera and not known:
+        return "tiny", False
+    return None
+
+
+def ensure_schema(c) -> None:
+    from . import dupes
+
+    dupes.ensure_schema(c)
+    lineage.ensure_schema(c)
+    c.execute("CREATE TABLE IF NOT EXISTS thumb_kept (photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE)")
+    c.commit()
+
+
+def found(lib: Library) -> dict[int, tuple[str, bool]]:
+    """Every picture there is a reason for: id -> (why, sure). Only the catalog is read."""
+    c = lib.conn()
+    ensure_schema(c)
+    out = {}
+    for n, r in enumerate(c.execute(
+            "SELECT p.id, p.path, o.orig_path, p.width, p.height, p.lat, p.date_source, p.taken_at,"
+            " COALESCE(p.camera_make, p.camera_model, '') AS camera"
+            f" FROM photos p LEFT JOIN origins o ON o.photo_id=p.id WHERE {LIVE} AND p.width > 0 AND p.height > 0"
+            f" AND (MAX(p.width, p.height) <= {SMALL} OR p.path LIKE '%output/%' OR o.orig_path LIKE '%output/%' OR p.filename LIKE 'albumart%')")):
+        known = r["lat"] is not None or _sure_date(r)
+        for path in (r["orig_path"], r["path"]):
+            got = path and judge(path, r["width"], r["height"], bool(r["camera"]), known)
+            if got and (r["id"] not in out or got[1] and not out[r["id"]][1]):
+                out[r["id"]] = got
+        if n % 500 == 0:
+            jobs.breathe()
+    return out
+
+
+def _sure_date(r) -> bool:
+    return bool(r["taken_at"] and r["date_source"] and r["date_source"] not in UNCERTAIN_SOURCES)
+
+
+def full_size(lib: Library, ids) -> dict[int, int]:
+    """The full-size photo of each of these: the bigger one that looks the same, by the fingerprints in the catalog."""
+    ids = set(ids)
+    if not ids:
+        return {}
+    import numpy as np
+
+    from .dupes import _Looks
+
+    c = lib.conn()
+    n = c.execute(f"SELECT COUNT(*) FROM photos p WHERE {LIVE} AND p.dhash IS NOT NULL").fetchone()[0]
+    s = _Looks(n).fill(c.execute(f"SELECT p.id, p.kind, p.dhash, p.look, p.width, p.height, p.taken_at, p.date_source FROM photos p"
+                                 f" WHERE {LIVE} AND p.dhash IS NOT NULL"))
+    out = {}
+    least, most = s.wide.min(axis=1), s.wide.max(axis=1)
+    for pid in ids:
+        jobs.breathe()
+        k = s.at.get(pid)
+        if k is None or not s.has[k]:
+            continue
+        near = np.nonzero((least >= BIGGER * least[k]) & (most >= BIGGER * most[k]) & s.has
+                          & (s.far(np.full(1, k), np.arange(len(s.ids))) <= FAR_BITS))[0]
+        near = near[s.shapes_ok(np.full(len(near), k), near)] if len(near) else near
+        if len(near):
+            r = s._unit(near) @ s._unit(k)
+            best = int(r.argmax())
+            if r[best] >= ALIKE:
+                out[pid] = int(s.ids[near[best]])
+    return out
+
+
+def _has(c, table: str) -> bool:
+    return bool(c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone())
+
+
+def held(lib: Library, ids) -> dict[int, str]:
+    """What somebody did with a picture, for the ones that "all at once" leaves alone."""
+    c = lib.conn()
+    q = json.dumps(sorted(ids))
+    some = "(SELECT value FROM json_each(?))"
+    asks = [
+        ("You added a tag", f"SELECT photo_id FROM photo_tags WHERE source='user' AND status!='rejected' AND photo_id IN {some}"),
+        ("You set its date", f"SELECT id FROM photos WHERE date_source='user' AND id IN {some}"),
+        ("A favorite", f"SELECT id FROM photos WHERE priority > 0 AND id IN {some}"),
+        ("Has a story", f"SELECT p.id FROM photos p JOIN stories s ON s.target='photo' AND s.target_key=p.path WHERE p.id IN {some}"),
+        ("Used for a pet", "SELECT pt.photo_id FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
+                           f" WHERE t.grp='Pets' AND pt.status='ok' AND pt.photo_id IN {some}"),
+        ("Used for a person", "SELECT pt.photo_id FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
+                              f" WHERE t.grp='People' AND pt.status='ok' AND pt.photo_id IN {some}"),
+    ]
+    if _has(c, "pets"):
+        asks.append(("Used for a pet", f"SELECT photo_id FROM pets WHERE name IS NOT NULL AND source!='suggested' AND photo_id IN {some}"))
+    if _has(c, "faces"):
+        asks.append(("Used for a person", f"SELECT photo_id FROM faces WHERE person IS NOT NULL AND person_source!='suggested' AND photo_id IN {some}"))
+    out = {}
+    for why, sql in asks:  # the last one that fits is shown: people come before everything else
+        out.update((r[0], why) for r in c.execute(sql, (q,)))
+    return out
+
+
+def kept(lib: Library) -> set[int]:
+    c = lib.conn()
+    ensure_schema(c)
+    return {r[0] for r in c.execute(f"SELECT k.photo_id FROM thumb_kept k JOIN photos p ON p.id=k.photo_id WHERE {LIVE}")}
+
+
+def keep(lib: Library, ids: list[int], on: bool = True) -> dict:
+    c = lib.conn()
+    ensure_schema(c)
+    if on:
+        c.executemany("INSERT OR IGNORE INTO thumb_kept (photo_id) SELECT id FROM photos WHERE id=?", [(i,) for i in ids])
+    else:
+        c.executemany("DELETE FROM thumb_kept WHERE photo_id=?", [(i,) for i in ids])
+    c.commit()
+    return {"updated": len(ids)}
+
+
+def count(lib: Library) -> int:
+    """For Manage: the ones there is a clear reason for. (Quick: nothing is compared.)"""
+    k = kept(lib)
+    return sum(why != "tiny" and i not in k for i, (why, _) in found(lib).items())
+
+
+def look(lib: Library) -> dict:
+    """Everything the page needs of the whole library: the groups, what holds a picture back, and dates worth saving."""
+    c = lib.conn()
+    all_ = found(lib)
+    k = kept(lib)
+    # strips and stills from videos have no full-size photo to look for
+    full = full_size(lib, [i for i, (why, _) in all_.items() if why not in ("output", "cover")])
+    group = {i: "sure" if sure and (i in full or why in ("output", "cover")) else "check" for i, (why, sure) in all_.items()}
+    rows = {r["id"]: r for r in c.execute("SELECT id, taken_at, date_source FROM photos WHERE id IN (SELECT value FROM json_each(?))",
+                                          (json.dumps(sorted({*full, *full.values()})),))}
+    best: dict[int, int] = {}  # one thumbnail for each photo: the first that knows its date
+    for t in sorted(full):
+        p = full[t]
+        if t in k or p in all_ or p in best or not _sure_date(rows[t]) or _sure_date(rows[p]):
+            continue
+        if (rows[p]["taken_at"] or "")[:10] != rows[t]["taken_at"][:10]:
+            best[p] = t
+    dated = {r["id"] for r in c.execute("SELECT id, taken_at, date_source FROM photos WHERE id IN (SELECT value FROM json_each(?))",
+                                        (json.dumps(sorted(all_)),)) if _sure_date(r)}
+    printed = {i for i, (why, _) in all_.items() if why == "output" and i not in dated}
+    return {"printed": printed, "why": {i: w for i, (w, _) in all_.items()}, "group": group, "full": full, "kept": k, "held": held(lib, all_),
+            "dates": {t: p for p, t in best.items()}}
+
+
+def listing(lib: Library, seen: dict, params: dict) -> dict:
+    """One page of the list. `seen`: from `look`. ?group=sure|check, ?kept=1, ?all=1 answers every id "all at once" would take, and with
+    &printed=1 also the ones that may show a date nobody has read yet."""
+    one = lambda k, d="": (params.get(k) or [d])[0]  # noqa: E731
+    leaving = params.get("leaving") or set()
+    here = {i: g for i, g in seen["group"].items() if i not in leaving}
+    todo = {i: g for i, g in here.items() if i not in seen["kept"]}
+    free = [i for i, g in todo.items() if g == "sure" and i not in seen["held"]]
+    every = free if one("printed") == "1" else [i for i in free if i not in seen["printed"]]
+    dates = [{"thumb": t, "photo": p} for t, p in seen["dates"].items() if t in todo and p not in leaving]
+    if one("all") == "1":
+        return {"ids": every, "dates": dates}
+    group = "check" if one("group") == "check" else "sure"
+    ids = [i for i in here if i in seen["kept"]] if one("kept") == "1" else [i for i, g in todo.items() if g == group]
+    c = lib.conn()
+    ensure_schema(c)
+    limit, offset = max(1, min(int(one("limit", "60")), 1000)), max(0, int(one("offset", "0")))
+    items = []
+    for r in c.execute(
+            "SELECT p.id, p.path, p.folder, p.filename, p.kind, p.taken_at, p.date_source, p.width, p.height, p.size, p.thumb, p.status,"
+            " COALESCE(o.orig_folder, p.folder) AS first_folder FROM photos p LEFT JOIN origins o ON o.photo_id=p.id"
+            " WHERE p.id IN (SELECT value FROM json_each(?)) ORDER BY first_folder, p.filename, p.id LIMIT ? OFFSET ?",
+            (json.dumps(ids), limit, offset)):
+        full = seen["full"].get(r["id"])
+        items.append({**dict(r), "why": WHY[seen["why"][r["id"]]], "held": seen["held"].get(r["id"]), "printed": r["id"] in seen["printed"], "full_id": full if full not in leaving else None,
+                      "alone": full is None and seen["why"][r["id"]] not in ("output", "cover")})
+    return {"total": len(ids), "offset": offset, "items": items, "sure": sum(g == "sure" for g in todo.values()),
+            "check": sum(g == "check" for g in todo.values()), "kept": len(seen["kept"] & here.keys()), "all": len(every), "printed": sum(i in seen["printed"] for i in free), "dates": dates}

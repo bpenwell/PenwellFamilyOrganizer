@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, documents, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
-               metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, rescue, safety, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, transcribe, updater, vault, videos)
+               metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, rescue, safety, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, toolpics, transcribe, updater, vault, videos)
 from . import foldertree
 from .catalog import Library, now
 from .scanner import ScanJob, pick_folders, picked_folders, unfinished, wants_documents
@@ -860,6 +860,20 @@ def blurry_list(lib: Library, params: dict, sharper: set | None = None) -> dict:
             "shows": [{"key": k, "label": v, "n": counts.get(k)} for k, v in BLURRY_SHOW.items()]}
 
 
+def thumbs_seen(lib: Library) -> dict:
+    return _cached(lib, "thumbs", "look", lambda: toolpics.look(lib))
+
+
+def thumbs_dates(lib: Library) -> dict:
+    """The dates that thumbnails know and their full-size photos don't, saved on those photos like a date fixed by hand
+    (Manage › Dates can put them in the files, or take them back)."""
+    n = 0
+    for t, photo in thumbs_seen(lib)["dates"].items():
+        edit_tags({"ids": [photo], "date_from": t})
+        n += 1
+    return {"changed": n}
+
+
 COMPARE = "Comparing your photos to find copies"
 _comparing: dict = {}  # db_path -> the jobs.Job of a comparison going on now
 _counts: dict = {}     # db_path -> what Manage's comparison last found, or the error id when it didn't work
@@ -1062,6 +1076,11 @@ def manage_summary(lib: Library, wait: float = MANAGE_WAIT, again: bool = False)
     except Exception as e:  # noqa: BLE001
         out["blurry"] = None
         out["failed"]["blurry"] = diag.record("Counting blurry photos", e)
+    try:
+        out["thumbs"] = _cached(lib, "thumbs", "count", lambda: toolpics.count(lib))
+    except Exception as e:  # noqa: BLE001
+        out["thumbs"] = None
+        out["failed"]["thumbs"] = diag.record("Counting thumbnails", e)
     try:
         out["archived"] = lib.conn().execute("SELECT COUNT(*) FROM photos WHERE status='archived'").fetchone()[0]
     except Exception:
@@ -2756,6 +2775,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"date": d, "label": datefix.describe_typed(d)})
             except ValueError as e:
                 return self._json({"error": str(e)})
+        if path == "/api/thumbnails":
+            lib = STATE.require_lib()
+            return self._json(toolpics.listing(lib, thumbs_seen(lib), {**params, "leaving": _leaving(lib)}))
         if path == "/api/sharpen":
             return self._json({"setup": STATE.sharpen_setup.status(),
                                "job": STATE.sharpening.status() if STATE.sharpening else None})
@@ -3231,6 +3253,14 @@ class Handler(BaseHTTPRequestHandler):
             if not ids:
                 raise ApiError(400, "Pick at least one photo.")
             return self._json(blur.set_ok(lib, ids, body.get("ok", True) is not False))
+        if path == "/api/thumbnails/keep":
+            lib = STATE.require_lib()
+            ids = [int(i) for i in body.get("ids") or []]
+            if not ids:
+                raise ApiError(400, "Pick at least one picture.")
+            return self._json(toolpics.keep(lib, ids, body.get("on", True) is not False))
+        if path == "/api/thumbnails/dates":
+            return self._json(thumbs_dates(STATE.require_lib()))
         if path.startswith("/api/vault"):
             return self._json(vault_post(path, body))
         if path == "/api/priority":
@@ -3891,7 +3921,7 @@ class _bump_after:
 # the answers that take seconds on a big library (duplicates and blurry photos read every photo). While a
 # background job commits after every photo, every commit made them stale, so the Manage tab worked them out
 # again on each visit for hours. Then the last answer is kept a little while, unless the family changed something.
-SLOW_KINDS = {"dupes": 30.0, "blurry": 30.0}
+SLOW_KINDS = {"dupes": 30.0, "blurry": 30.0, "thumbs": 30.0}
 _slow_last: dict = {}
 USER_CHANGES = [0]  # bumped after every POST: the family's own change always shows at once
 

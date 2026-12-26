@@ -40,6 +40,7 @@ const STEP_ART = {
   dupes: '<rect x="3" y="7" width="13" height="13" rx="2"/><path d="M8 4h11a2 2 0 0 1 2 2v11"/><path d="m3.5 17 3.5-3.5 3 3 2-2 3.5 3.5"/>',
   blurry: '<path d="M12 3.5s6 6.4 6 11a6 6 0 0 1-12 0c0-4.6 6-11 6-11Z"/><path d="M9.5 15a2.7 2.7 0 0 0 2.5 2.6"/>',
   naming: '<circle cx="9.5" cy="8.5" r="3.7"/><path d="M3 20a6.5 6.5 0 0 1 9.5-5.8"/><path d="m14 20 .5-2.6 5-5 2.1 2.1-5 5L14 20Z"/>',
+  thumbs: '<rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12.500" y="11.500" width="5.500" height="4.500" rx=".8"/><path d="M6.500 9h4M6.500 12h2.500"/>',
   events: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="m12 12.3.9 1.7 1.9.3-1.4 1.3.4 1.9-1.8-.9-1.8.9.4-1.9-1.4-1.3 1.9-.3Z"/>',
   review: '<path d="M20.5 12a8 8 0 0 1-11.7 7.1L4 20.5l1.4-4.3A8 8 0 1 1 20.5 12Z"/><path d="M10.2 9.9a2.3 2.3 0 1 1 3.3 2.1c-.8.4-1.1.8-1.1 1.6M12.4 16v.01"/>',
   dates: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.4 2"/>',
@@ -94,6 +95,11 @@ const STEPS = [
     why: 'Save your fixed dates in the photo files, so other apps sort these photos right too.',
     tip: 'Hand-Down Drive shows the dates you fixed already. Only other apps need them in the file.',
     left: (m) => m.dates ?? null },
+  // only when there are some: most drives have none
+  { key: 'thumbs', tool: true, optional: true, title: 'Thumbnails',
+    why: 'Clear out small pictures that other programs made from your photos and videos.',
+    tip: 'Photo libraries, music players and other programs save small copies for themselves. They came along when your folders were added. Nothing goes without asking.',
+    left: (m) => m.thumbs ?? null },
   // only when it has something waiting
   { key: 'deleted', tool: true, optional: true, title: 'Deleted folder',
     why: 'Move these files to the Archive, where you can put them back.',
