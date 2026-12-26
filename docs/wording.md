@@ -76,7 +76,7 @@ One or two words, and the same everywhere: the menu, the checklist, the heading 
 | Box | Pages |
 |---|---|
 | Import | From phone, From drive, Names and tags, Refresh |
-| Clean up | Duplicates, Blurry, Duplicate folders, Folders, Original folders, Dates, Archive, Deleted folder |
+| Clean up | Duplicates, Blurry, Thumbnails, Duplicate folders, Folders, Original folders, Dates, Archive, Deleted folder |
 | People and tags | People, Events, AI tags, AI suggestions, Speech |
 | Share and back up | Copy drive, Check copy, App on drive, Hidden photos, Family folders |
 | Settings and help | Help, Updates, Product key, Switch drive, Desktop icon, Activity, Report problem, Library details, Video thumbnails, Old AI tags, File list, Open-source parts |

@@ -3339,6 +3339,8 @@ const TOOLS = [
     (m) => m.dupes == null ? 'Comparing your photos…' : m.dupes ? dupesSummary(m) : 'None found', (el) => viewDuplicates(el), null, 'warn', true],
   ['act', 'blurry', '◌', 'Blurry', 'Finds photos that look out of focus. Keep them, set them aside, or make a sharper copy.',
     (m) => m.blurry == null ? 'Looking for blurry photos…' : m.blurry ? `${plural(m.blurry, 'looks', 'look')} blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
+  ['act', 'thumbs', '▫', 'Thumbnails', 'Finds small pictures that other programs made from your photos and videos, so you can clear them out.',
+    (m) => m.thumbs == null ? '' : m.thumbs ? `${plural(m.thumbs, 'thumbnail')} to check` : 'None found', (el) => window.viewThumbs(el), null, 'warn', true],
   ['act', 'dates', '◷', 'Dates', 'Saves your fixed dates in the photo files, so other photo apps show them too.',
     (m) => m.dates == null ? '' : m.dates ? `${plural(m.dates, 'date')} ready to save` : 'No dates waiting', plain(dateFixPanel), null, 'warn'],
   ['act', 'organize', '▦', 'Folders', 'Sorts your photos and videos into tidy folders, by year, event, person or place. You see every move first, and you can undo it.',
@@ -3611,7 +3613,7 @@ async function archiveJob(action, sets, n, after, btn, lastOk = false, opts = {}
   return true;
 }
 function stillThere(path, data) {
-  if (!GOING.size || !data || !Array.isArray(data.items) || !/^\/api\/(photos|blurry|archive|videos)(\?|$)/.test(path)) return;
+  if (!GOING.size || !data || !Array.isArray(data.items) || !/^\/api\/(photos|blurry|thumbnails|archive|videos)(\?|$)/.test(path)) return;
   const archive = path.startsWith('/api/archive');
   const left = data.items.filter((x) => !GOING.has(x.id) || (GOING.get(x.id) === 'restore' && !archive));
   if (typeof data.total === 'number') data.total -= data.items.length - left.length;
