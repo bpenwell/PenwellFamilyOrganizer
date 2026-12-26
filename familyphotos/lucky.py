@@ -5,6 +5,7 @@ changes the catalog. Only live photos with a preview are picked (never archived,
 and low-priority photos only when nothing else fits."""
 from __future__ import annotations
 
+import calendar
 import datetime as _dt
 import random
 import re
@@ -20,9 +21,44 @@ MAX_SKIP = 60
 FIELDS = "p.id, p.thumb, p.filename, p.taken_at, p.kind, p.width, p.height, p.date_source, p.event_id, p.view_turns, p.priority"
 
 
-def _filters(params: dict) -> tuple[list[str], list]:
-    """WHERE parts for the choices on the Surprise me page: who is in it, which decade, favorites only."""
+EVENT = "p.event_id IN (SELECT id FROM events WHERE COALESCE(name, '')!='')"
+
+
+def _this_day(c, today: _dt.date, window: int) -> tuple[str, list]:
+    """Photos taken on this day of the year, up to `window` days away, in earlier years. One small index range for each year."""
+    lo = c.execute("SELECT MIN(taken_at) FROM photos WHERE taken_at >= '1800'").fetchone()[0]
+    ranges, args = [], []
+    for y in range(int(lo[:4]) if lo else today.year, today.year):
+        day = _dt.date(y, today.month, 28 if (today.month, today.day) == (2, 29) and not calendar.isleap(y) else today.day)
+        ranges.append("SELECT id FROM photos WHERE taken_at >= ? AND taken_at < ?")
+        args += [(day - _dt.timedelta(days=window)).isoformat(), (day + _dt.timedelta(days=window + 1)).isoformat()]
+    return f"{SURE_DATE} AND p.id IN ({' UNION ALL '.join(ranges) or 'SELECT NULL'})", args
+
+
+def around_today(c, today: _dt.date) -> tuple[int, int]:
+    """How many photos there are from this day in earlier years, and how many days around it that took (0, or 3 as on the home page)."""
+    for window in (0, 3):
+        w, args = _this_day(c, today, window)
+        n = c.execute(f"SELECT COUNT(*) FROM photos p WHERE {LIVE} AND {w}", args).fetchone()[0]
+        if n:
+            return n, window
+    return 0, 0
+
+
+def _filters(c, params: dict, today: _dt.date) -> tuple[list[str], list]:
+    """WHERE parts for the choices on the Surprise me page: the theme, who is in it and which decade."""
     where, args = [LIVE], []
+    theme = params.get("theme")
+    if theme == "day":
+        w, a = _this_day(c, today, around_today(c, today)[1])
+        where.append(w)
+        args += a
+    elif theme == "event":
+        only = str(params.get("event") or "")
+        where.append("p.event_id=?" if only.isdigit() else EVENT)
+        args += [int(only)] if only.isdigit() else []
+    elif theme == "fav":
+        where.append("COALESCE(p.priority, 0) > 0")
     who = (params.get("who") or "").strip()
     if who:
         where.append("p.id IN (SELECT pt.photo_id FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
@@ -33,19 +69,17 @@ def _filters(params: dict) -> tuple[list[str], list]:
         d = int(decade)
         where.append(f"p.taken_at >= ? AND p.taken_at < ? AND {SURE_DATE}")
         args += [f"{d:04d}", f"{d + 10:04d}"]
-    if params.get("fav"):
-        where.append("COALESCE(p.priority, 0) > 0")
     return where, args
 
 
-def _random_row(c, where: list[str], args: list, skip: list[int]):
+def _random_row(c, where: list[str], args: list, skip: list[int], again: bool = True):
     """A random row: a random id in the range, then the next match from there (wrapping round). One index
-    lookup on any size of library instead of ORDER BY RANDOM(), which reads every row."""
+    lookup on any size of library instead of ORDER BY RANDOM(), which reads every row. `again`: one from `skip` is better than none."""
     w = " AND ".join(where)
     lo, hi = c.execute(f"SELECT MIN(p.id), MAX(p.id) FROM photos p WHERE {w}", args).fetchone()
     if lo is None:
         return None
-    for avoid in (skip, []):
+    for avoid in (skip, []) if again else (skip,):
         extra = f" AND p.id NOT IN ({','.join('?' * len(avoid))})" if avoid else ""
         start = random.randint(lo, hi)
         for cmp, order in ((">=", "ASC"), ("<", "DESC")):
@@ -142,26 +176,33 @@ def about(lib: Library, row, today: _dt.date | None = None) -> dict:
     }
 
 
-def pick(lib: Library, params: dict) -> dict:
-    """One random photo for the Surprise me page. params: who (a person's name), decade ("1990"), fav (favorites only),
-    skip (ids shown lately, so the same photo doesn't come straight back)."""
+def pick(lib: Library, params: dict, today: _dt.date | None = None) -> dict:
+    """One random photo for the Surprise me page. params: theme ("day" on this day, "fav" favorites, "event" one event after the other),
+    event (only this one), stay (the event on screen: another photo of it, while there is one not shown yet), who (a person's name),
+    decade ("1990"), skip (ids shown lately, so the same photo doesn't come straight back)."""
+    today = today or _dt.date.today()
     c = lib.conn()
     skip = [int(x) for x in str(params.get("skip") or "").split(",") if x.strip().isdigit()][-MAX_SKIP:]
-    where, args = _filters(params)
+    where, args = _filters(c, params, today)
+    if params.get("theme") == "event" and str(params.get("stay") or "").isdigit():
+        row = _random_row(c, where + ["COALESCE(p.priority, 0) >= 0", "p.event_id=?"], [*args, int(params["stay"])], skip, again=False)
+        if row:
+            return about(lib, row, today)
     tries = []
-    if not params.get("fav") and random.random() < FAVORITE_ODDS:
+    if params.get("theme") != "fav" and random.random() < FAVORITE_ODDS:
         tries.append((where + ["COALESCE(p.priority, 0) > 0"], args))
     tries.append((where + ["COALESCE(p.priority, 0) >= 0"], args))
     tries.append((where, args))  # only low-priority photos match: still better than nothing
     for w, a in tries:
         row = _random_row(c, w, a, skip)
         if row:
-            return about(lib, row)
+            return about(lib, row, today)
     return {"photo": None}
 
 
-def options(lib: Library) -> dict:
-    """What the Surprise me page can narrow to: people with a few photos, decades with sure dates, favorites."""
+def options(lib: Library, today: _dt.date | None = None) -> dict:
+    """What the Surprise me page can narrow to: photos from this day, favorites, events with a name, people with a few photos,
+    decades with sure dates."""
     c = lib.conn()
     people = [dict(r) for r in c.execute(
         f"SELECT t.name, COUNT(DISTINCT pt.photo_id) AS n FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
@@ -171,7 +212,9 @@ def options(lib: Library) -> dict:
         f"SELECT DISTINCT substr(p.taken_at, 1, 3) || '0' FROM photos p WHERE {LIVE} AND {SURE_DATE}"
         f" AND p.taken_at >= '1800' AND p.taken_at < '2100' ORDER BY 1") if r[0]]
     favorites = c.execute(f"SELECT COUNT(*) FROM photos p WHERE {LIVE} AND COALESCE(p.priority, 0) > 0").fetchone()[0]
-    return {"people": people, "decades": decades, "favorites": favorites}
+    events = c.execute(f"SELECT COUNT(DISTINCT p.event_id) FROM photos p WHERE {LIVE} AND {EVENT}").fetchone()[0]
+    this_day, window = around_today(c, today or _dt.date.today())
+    return {"people": people, "decades": decades, "favorites": favorites, "events": events, "this_day": this_day, "window": window}
 
 
 def day(lib: Library, params: dict, today: _dt.date | None = None) -> dict:

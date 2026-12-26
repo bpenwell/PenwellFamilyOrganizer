@@ -3037,7 +3037,7 @@ class Handler(BaseHTTPRequestHandler):
             lib = STATE.require_lib()
             flat = {k: (v or [""])[0] for k, v in params.items()}
             if path == "/api/lucky/options":
-                return self._json(_cached(lib, "lucky", self.path, lambda: lucky.options(lib)))
+                return self._json(_cached(lib, "lucky", f"{self.path} {time.strftime('%Y-%m-%d')}", lambda: lucky.options(lib)))  # (it says what there is from this day)
             try:
                 return self._json(lucky.day(lib, flat) if path == "/api/lucky/day" else lucky.pick(lib, flat))
             except ValueError as e:

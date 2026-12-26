@@ -63,7 +63,7 @@ def test_filters_who_decade_favorites(lib):  # noqa: F811
     for _ in range(15):
         assert lucky.pick(lib, {"who": "robin test"})["photo"]["id"] in ids[:2]
         assert lucky.pick(lib, {"decade": "1990"})["photo"]["id"] == ids[2]
-        assert lucky.pick(lib, {"fav": "1"})["photo"]["id"] == ids[1]
+        assert lucky.pick(lib, {"theme": "fav"})["photo"]["id"] == ids[1]
     assert lucky.pick(lib, {"decade": "1960"})["photo"] is None
     r = lucky.about(lib, c.execute(f"SELECT {lucky.FIELDS} FROM photos p WHERE id=?", (ids[0],)).fetchone(), TODAY)
     assert r["people"] == [{"name": "Robin Test", "age": 6}]
@@ -74,6 +74,36 @@ def test_filters_who_decade_favorites(lib):  # noqa: F811
     o = lucky.options(lib)
     assert o["people"] == [{"name": "Robin Test", "n": 2}]
     assert o["decades"] == ["1990", "2010"] and o["favorites"] == 1
+
+
+def test_on_this_day_and_one_event_at_a_time(lib):  # noqa: F811
+    ids = _live_ids(lib)
+    c = lib.conn()
+    c.execute("UPDATE photos SET taken_at='2012-05-01T10:00:00', date_source='exif', event_id=NULL")
+    c.execute("UPDATE photos SET taken_at='2003-12-23T09:00:00' WHERE id=?", (ids[0],))
+    c.execute("UPDATE photos SET taken_at='2005-12-21T09:00:00', date_source='folder' WHERE id=?", (ids[1],))  # a guess
+    c.execute("UPDATE photos SET taken_at='2026-12-21T09:00:00' WHERE id=?", (ids[2],))  # this year isn't the past
+    c.commit()
+    o = lucky.options(lib, TODAY)  # nothing on December 21 itself: a few days around it, like the home page
+    assert (o["this_day"], o["window"]) == (1, 3)
+    assert {lucky.pick(lib, {"theme": "day"}, TODAY)["photo"]["id"] for _ in range(10)} == {ids[0]}
+    c.execute("UPDATE photos SET date_source='exif' WHERE id=?", (ids[1],))
+    c.commit()
+    assert (lambda x: (x["this_day"], x["window"]))(lucky.options(lib, TODAY)) == (1, 0)
+    assert {lucky.pick(lib, {"theme": "day"}, TODAY)["photo"]["id"] for _ in range(10)} == {ids[1]}
+    assert lucky.pick(lib, {"theme": "day"}, datetime.date(2028, 2, 29))["photo"] is None
+
+    a, b, nameless = (c.execute("INSERT INTO events (folder, name) VALUES ('x', ?)", (n,)).lastrowid for n in ("Lake week", "Fair", None))
+    for pid, ev in zip(ids, (a, a, b, nameless)):
+        c.execute("UPDATE photos SET event_id=? WHERE id=?", (ev, pid))
+    c.commit()
+    assert lucky.options(lib, TODAY)["events"] == 2
+    assert {lucky.pick(lib, {"theme": "event"})["photo"]["id"] for _ in range(60)} == set(ids[:3])
+    # another one of the event on screen, and the next event once every photo of it was shown
+    for _ in range(5):
+        assert lucky.pick(lib, {"theme": "event", "stay": str(a), "skip": str(ids[0])})["photo"]["id"] == ids[1]
+        assert lucky.pick(lib, {"theme": "event", "stay": str(a), "skip": f"{ids[0]},{ids[1]}"})["photo"]["id"] == ids[2]
+        assert lucky.pick(lib, {"theme": "event", "event": str(b), "skip": str(ids[2])})["photo"]["id"] == ids[2]
 
 
 def test_day_from_the_past(lib):  # noqa: F811
@@ -147,6 +177,37 @@ def test_lucky_page(page):  # noqa: F811
     page.keyboard.press("l")
     page.wait_for_selector(".lucky .lk-img.on")
     page.keyboard.press("Escape")
+    assert not page.errors
+
+
+def test_themes_names_and_a_quiet_slideshow(page):  # noqa: F811
+    c = srv_mod.STATE.lib.conn()
+    ids = _live_ids(srv_mod.STATE.lib)
+    ev = c.execute("INSERT INTO events (folder, name) VALUES ('x', 'Lake week')").lastrowid
+    c.execute("UPDATE photos SET event_id=NULL")
+    c.execute("UPDATE photos SET event_id=? WHERE id IN (?,?)", (ev, *ids[:2]))
+    c.execute("INSERT OR IGNORE INTO tags (grp, name) VALUES ('People', 'Robin Test')")
+    tid = c.execute("SELECT id FROM tags WHERE grp='People' AND name='Robin Test'").fetchone()[0]
+    c.executemany("INSERT OR REPLACE INTO photo_tags (photo_id, tag_id, source) VALUES (?, ?, 'user')", [(i, tid) for i in ids[:2]])
+    c.commit()
+    page.evaluate("openLucky()")
+    page.wait_for_selector(".lk-theme")
+    page.select_option(".lk-theme", "event")
+    page.wait_for_selector(".lk-bits:has-text('Lake week')")
+    assert page.locator(".lk-glow.on").count() >= 1
+    # a click on a name and on the event keeps to them
+    page.click(".lk-who .lk-link:has-text('Robin Test')")
+    page.wait_for_function("document.querySelector('[aria-label=\"Who should be in it\"]').value === 'Robin Test'")
+    page.click(".lk-bits .lk-link:has-text('Lake week')")
+    page.wait_for_function("document.querySelector('.lk-theme').selectedOptions[0].textContent === 'Lake week'")
+    page.keyboard.press("p")
+    page.wait_for_selector(".lucky.idle", timeout=6000)  # only the photo and its words are left
+    page.mouse.move(200, 200)
+    page.mouse.move(260, 240)
+    page.wait_for_selector(".lucky.playing:not(.idle)")
+    page.keyboard.press("Escape")
+    # one event is for now: next time it's anything again, still with that person
+    assert page.evaluate("JSON.parse(localStorage.getItem('fp.lucky'))") == {"who": "Robin Test", "theme": ""}
     assert not page.errors
 
 

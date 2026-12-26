@@ -210,7 +210,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     iPhone that saves HEIC/HEVC); the phone page asks (`looks` route) before sending and holds the batch (phase `held`), always with
     "Send these anyway" (Most Compatible cameras save JPG). Never put `image/heic` in the iPhone `accept` list (Safari converts JPGs)
   * `qr.py` QR code encoder (byte mode, versions 1–40) drawn as SVG, for the Wi-Fi import
-  * `lucky.py` Surprise me (was I'm feeling lucky; the code keeps the name `lucky`): random live photo (by person, decade, favorites; skips recent, low priority last) with
+  * `lucky.py` Surprise me (was I'm feeling lucky; the code keeps the name `lucky`): random live photo (by theme: on this day, favorites, one event at a time; by person and decade; skips recent, low priority last) with
     when/ages/place, the Surprise me page's options, and A day from the past; read-only apart from the page's favorite heart
   * `growing.py` Growing up: one person's pictures with a sure date, a row for every age (from the birth date) and then-and-now
     pairs, best shots first; read-only; `web/growing.js` the page (`openGrowing`), its row on the search home (`growingHome`)
