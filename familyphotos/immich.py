@@ -22,6 +22,7 @@ Plain http on the home network, as the phone page and LocalSend: someone on the 
 from __future__ import annotations
 
 import base64
+import errno
 import hashlib
 import hmac
 import json
@@ -141,6 +142,7 @@ class _Form:
     def __init__(self, body, boundary: bytes, going, silent: float):
         self.body, self.going, self.silent = body, going, silent
         self.end = b"\r\n--" + boundary
+        self.fields, self.name = {}, None  # as far as it was read
         self.buf = bytearray(b"\r\n")  # so that the first boundary looks like the others
 
     def _more(self) -> None:
@@ -177,7 +179,7 @@ class _Form:
 
     def read(self, sink) -> tuple[dict, str | None]:
         """(the fields, the file's name; None without a file)"""
-        fields, name = {}, None
+        fields, name = self.fields, None
         self._until(self.end)
         while True:
             while len(self.buf) < 2:
@@ -193,6 +195,7 @@ class _Form:
                 file = re.search(r'filename="((?:[^"\\]|\\.)*)"', said) or re.search(r"filename=([^;\r\n]*)", said)
                 star = re.search(r"filename\*=utf-8''([^;\s]+)", said, re.I)
                 name = unquote(star.group(1)) if star else re.sub(r"\\(.)", r"\1", file.group(1)).replace("%22", '"') if file else ""
+                self.name = name
                 self._until(self.end, sink)
             elif "filename" in said:
                 self._until(self.end, lambda piece: None)  # an edit file beside the photo: the app never sends one
@@ -221,6 +224,7 @@ class Immich:
         self.wrong = 0
         self.lock = threading.Lock()
         self.runs: dict[str, dict] = {}    # phone -> what it has sent since it last paused
+        self.bad: dict[tuple, dict] = {}   # a file that didn't copy -> the run that counts it, until it comes again
         self.clips: dict[str, dict] = {}   # Live Photo clips waiting for their photo
         self.met = 0.0                     # a signed-in phone last asked something
         self.closed = threading.Event()
@@ -323,8 +327,11 @@ class Immich:
     def _report(self, device: str, phase: str) -> None:
         with self.lock:
             r = self.runs.get(device)
-            if r is None:
-                return
+        if r is not None:
+            self._tell(r, device, phase)
+
+    def _tell(self, r: dict, device: str, phase: str) -> None:
+        with self.lock:
             said = {"session": r["page"], "phase": phase, "open": phase == "sending", "total": r["begun"], "sent": r["done"],
                     "failed": r["failed"], "batch_total": r["begun"], "batch_done": r["done"] + r["failed"]}
         self.rx.phone_state(said, device)
@@ -351,9 +358,9 @@ class Immich:
         except OSError:
             free = None
         if free is None or not os.path.isdir(rx.lib.lib_dir):
-            raise rx._cant_save(OSError("the photo drive is gone"), "")
+            raise rx._cant_save(OSError("the photo drive is gone"), "", "")
         if free < (size or 0) + phones.SPARE_BYTES:
-            raise rx._cant_save(OSError(28, "no room"), "")
+            raise rx._cant_save(OSError(errno.ENOSPC, "no room"), "", "")
         token = uuid.uuid4().hex
         part = os.path.join(rx.staging, f"up-{token}.part")
         entry = {"key": token, "name": "a photo", "size": size or 0, "done": 0, "device": device, "at": time.time(), "over": False, "saving": False}
@@ -361,17 +368,27 @@ class Immich:
             rx.active[token] = entry
         run = self._begin(device)
         sha1, digest = hashlib.sha1(), phones.new_digest()
+        form = _Form(body, boundary, lambda: not rx.stop_event.is_set(), self.SILENT)
         ended = False
 
-        def end(failed: bool = False, counts: bool = True) -> None:
+        def end(failed: bool = False, counts: bool = True, whole: bool = False) -> None:
             nonlocal ended
             if ended:
                 return
             ended = True
             phones._rm(part)
+            old = None
             with self.lock:
                 run["busy"] -= 1
                 run["at"] = time.time()
+                if counts or whole:  # the app sends what didn't copy again: only how that went counts
+                    who = device, form.name, form.fields.get("fileCreatedAt")
+                    old = self.bad.pop(who, None)
+                    if old:
+                        old["failed"] -= 1
+                        old["begun"] -= 1
+                    if failed:
+                        self.bad[who] = run
                 if counts:
                     run["begun"] += 1
                     run["failed" if failed else "done"] += 1
@@ -379,6 +396,8 @@ class Immich:
                     if run["batch"] >= self.BATCH:
                         run["batch"], rx.batch_waits = 0, True  # (`rx._watch` adds them while the next ones come in)
             self._report(device, "sending")
+            if old and old is not run:
+                self._tell(old, device, "finished")
             rx._let_go(token)
 
         try:
@@ -391,7 +410,7 @@ class Immich:
                     rx.last_phone = rx.last_upload = entry["at"] = time.time()
                     entry["done"] += len(piece)
 
-                fields, name = _Form(body, boundary, lambda: not rx.stop_event.is_set(), self.SILENT).read(sink)
+                fields, name = form.read(sink)
                 out.flush()
                 platforms.to_drive(out.fileno())
             got = entry["done"]
@@ -408,7 +427,7 @@ class Immich:
             raise
         except OSError as e:  # the drive
             end(failed=True)
-            raise rx._cant_save(e, entry["name"]) from None
+            raise rx._cant_save(e, form.name or "a photo", token) from None
         except BaseException:
             end(counts=False)
             raise
@@ -421,8 +440,9 @@ class Immich:
             failed, counts = True, not clip
             try:
                 if clip:
+                    held = self._hold(part, entry, sums[0])
                     failed = False
-                    return 201, {"id": self._hold(part, entry, sums[0]), "status": "created"}
+                    return 201, {"id": held, "status": "created"}
                 r = rx._save(token, entry, part, sums[0], created)
                 waiting = self.clips.pop(fields.get("livePhotoVideoId") or "", None)
                 failed = False
@@ -433,7 +453,7 @@ class Immich:
                 aid = self.seen.add(self.lib_id, sums[1], metadata.kind_for(name), _moment(created))
                 return (201 if r["outcome"] == "added" else 200), {"id": aid, "status": "created" if r["outcome"] == "added" else "duplicate"}
             finally:
-                end(failed, counts)
+                end(failed, counts or failed, whole=True)  # (a clip isn't a photo of its own, but one that didn't copy is told)
 
         return finish
 
@@ -447,7 +467,7 @@ class Immich:
             phones.check_saved(part, entry["name"], entry["size"], digest, lambda: not self.rx.stop_event.is_set())
             os.replace(part, held)
         except Exception as e:  # noqa: BLE001 - said in plain words, details kept
-            raise self.rx._cant_save(e, entry["name"]) from None
+            raise self.rx._cant_save(e, entry["name"], entry["key"]) from None
         with self.lock:
             self.clips[cid] = {"path": held, "name": entry["name"], "size": entry["size"], "key": entry["key"]}
             old = list(self.clips)[:-50]  # photos that never came: the phone sends both again
@@ -473,7 +493,7 @@ class Immich:
                 with self.rx.lock:
                     self.rx.unscanned += 1
         except Exception as e:  # noqa: BLE001 - the photo itself is saved, but the phone must not think the clip is too
-            raise self.rx._cant_save(e, clip["name"]) from None
+            raise self.rx._cant_save(e, clip["name"], clip["key"]) from None
         finally:
             phones._rm(clip["path"])
 

@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 from .test_app import env  # noqa: F401  (fixture)
-from .test_ui_polish import app_url, page  # noqa: F401  (fixtures)
+from .test_ui_polish import app_url, page, settle  # noqa: F401  (fixtures)
 
 WEB = Path(__file__).resolve().parent.parent / "familyphotos" / "web"
 # how each endless animation on the page is timed, and whether anything on it (or a dialog) blurs what is behind it
@@ -15,7 +15,8 @@ BLURS = """() => [...document.querySelectorAll('*')].filter((e) => getComputedSt
 
 
 def test_the_bar_and_activity_are_cheap_to_draw(page):  # noqa: F811
-    page.evaluate("""() => { clearTimeout(jobsTimer); watchJobs = async () => {};
+    settle(page)   # the page's own look at the jobs is answered first: "nothing is running" would take the made-up job off the bar
+    page.evaluate("""async () => { await watchJobs(); clearTimeout(jobsTimer); watchJobs = async () => {};
       WORK.job = { key: 'delete', label: 'Deleting photos', done: 0, total: 0, note: 'Checking', state: 'working', count: 1 };
       renderWorkbar(); openJobs(); }""")
     page.wait_for_selector(".modal .meters")

@@ -111,6 +111,12 @@ def _copy_db(db: str, to_dir: str) -> None:
 class Source:
     """The other drive's library, opened from a copy on this computer: nothing is ever written to that drive."""
 
+    shared = False  # a file somebody sent (sharefile.py)
+
+    def extra(self) -> dict[str, int | None]:
+        """People to ask about although they're in no photo on both."""
+        return {}
+
     def __init__(self, root: str, lib_dir: str, label: str = ""):
         self.dir = os.path.join(_work_dir(), uuid.uuid4().hex)
         self.lib = None
@@ -355,7 +361,7 @@ def _born_apart(a: str | None, b: str | None) -> bool:
     return n >= 4 and a[:n] != b[:n]
 
 
-def people_plan(src: Library, dst: Library, pairs) -> list[dict]:
+def people_plan(src: Library, dst: Library, pairs, extra: dict | None = None) -> list[dict]:
     """Everyone named there in a photo that is here too, and who that is here: `kind` is "same" (sure), "new" (nobody here), or "ask" with `here` as
     the possible person and `why`. "same" is only said on evidence: a name alone is not enough."""
     s, d = src.conn(), dst.conn()
@@ -367,6 +373,8 @@ def people_plan(src: Library, dst: Library, pairs) -> list[dict]:
             + list(s.execute("SELECT photo_id, person FROM faces WHERE person_source IN ('user','auto') AND status='ok'")):
         if pid in pairs:
             in_both.setdefault(name, set()).add(pid)
+    for name in extra or ():
+        in_both.setdefault(name, set())
     here = {people._key(n): n for n in [r["name"] for r in mine.values()] + list(ours)}
     together = _named_together(s, d, pairs)
     # a name written in the photo's own file is the same person on both drives
@@ -387,7 +395,7 @@ def people_plan(src: Library, dst: Library, pairs) -> list[dict]:
         same = together.get(n, Counter())
         look = looks.get(k, {})
         t = here.get(k)
-        e = {"name": n, "photos": len(in_both[n]), "face": (face_there.get(n.lower()) or {}).get("face_id"), "here": t, "why": ""}
+        e = {"name": n, "photos": len(in_both[n]), "face": (face_there.get(n.lower()) or {}).get("face_id") or (extra or {}).get(n), "here": t, "why": ""}
         if t:
             tk = people._key(t)
             agree = sum(v for m, v in same.items() if people._key(m) == tk)
@@ -556,10 +564,12 @@ def something_to_add(s, d, pairs, person) -> set[int]:
 class _Writer:
     """Makes the changes and notes how to take each one back. The caller commits, so both are saved or neither."""
 
-    def __init__(self, src: Library, dst: Library, who: dict[str, str | None], label: str, run: str, crop=None):
+    def __init__(self, src: Library, dst: Library, who: dict[str, str | None], label: str, run: str, crop=None, careful: bool = False):
         self.src, self.dst, self.who, self.label, self.run = src, dst, who, label, run
         self.s, self.d = src.conn(), dst.conn()
         self.crop = crop or (lambda fid: None)
+        # a shared file: where the app here knows somebody well and is sure, another name from outside is only a question
+        self.sure_here = faces.known_well(dst) if careful else set()
         self.lower = {k.lower(): v for k, v in who.items()}
         self.crops: list[tuple[str, bytes]] = []
         self.srt: list[int] = []
@@ -690,7 +700,8 @@ class _Writer:
             said_no = faces._rejected(old)
             new = {k: old[k] for k in FACE}
             if by_hand:
-                if name.lower() in said_no | off or any(o["id"] != old["id"] and o["person_source"] == "user" and o["person"].lower() == name.lower() for o in ours):
+                if name.lower() in said_no | off or any(o["id"] != old["id"] and o["person_source"] == "user" and o["person"].lower() == name.lower() for o in ours) \
+                        or old["person_source"] == "auto" and old["person"].lower() != name.lower() and old["person"].lower() in self.sure_here:
                     self.differs(pid, "face", f"{old['id']}/{name}", face=old["id"], name=name)
                 else:
                     self.tag_id("People", name)
@@ -752,6 +763,19 @@ class _Writer:
                              (target, key, st["title"], st["body"], st["author"], st["created_at"], at)).lastrowid
         self.undo("story", pid, story=sid, at=at)
         self.n["stories"] += 1
+
+    def pictures(self) -> None:
+        """Pictures of people from a shared file, to look for them by."""
+        n = 0
+        for r in self.s.execute("SELECT person, embedding, picture FROM person_refs ORDER BY id").fetchall():
+            name = self.person(r["person"])
+            if name and faces.add_ref(self.d, name, bytes(r["embedding"]), r["picture"], self.run):
+                self.tag_id("People", name)
+                n += 1
+        if n:
+            self.undo("refs", run=self.run)
+            self.n["pictures"] += n
+        self.d.commit()
 
     # ---- what isn't about one photo
     def events(self, pairs) -> None:
@@ -865,7 +889,7 @@ class _Writer:
         self.srt = []
 
 
-def _bring(src: Library, dst: Library, pairs, who, label: str, run: str, job: jobs.Job | None = None, crop=None) -> tuple[Counter, bool]:
+def _bring(src: Library, dst: Library, pairs, who, label: str, run: str, job: jobs.Job | None = None, crop=None, careful: bool = False) -> tuple[Counter, bool]:
     """Everything, photo by photo. Returns what was done and whether it got to the end."""
     d = dst.conn()
     for fn in (ensure_schema, lineage.ensure_schema, transcribe.ensure_schema, datefix.ensure_schema):
@@ -881,7 +905,7 @@ def _bring(src: Library, dst: Library, pairs, who, label: str, run: str, job: jo
     d.execute("DELETE FROM meta WHERE key=?", (faces.BG_DONE,))  # who is in the background is worked out again
     d.commit()
     faces._edited(dst)
-    w = _Writer(src, dst, who, label, run, crop)
+    w = _Writer(src, dst, who, label, run, crop, careful)
     whole = True
     try:
         todo = something_to_add(src.conn(), d, pairs, w.person)
@@ -899,6 +923,7 @@ def _bring(src: Library, dst: Library, pairs, who, label: str, run: str, job: jo
             if job is not None:
                 job.progress(i, len(todo))
         if whole:
+            w.pictures()
             w.events(pairs)
             w.people()
             w.places({r["path"]: [pid for pid, _ in pairs[r["id"]]] for r in src.conn().execute("SELECT id, path FROM photos") if r["id"] in pairs})
@@ -1044,6 +1069,8 @@ def _undo_one(lib: Library, c, op: str, pid: int | None, x: dict, gone_faces: li
                     or (not was_name and r["person_source"] == "user"):
                 return False
             c.execute("UPDATE faces SET person=?, person_source=?, rejected=?, status=?, unknown=?, updated_at=? WHERE id=?", (*x["before"], x["unknown"], now(), x["face"]))
+    elif op == "refs":
+        c.execute("DELETE FROM person_refs WHERE run=?", (x["run"],))
     elif op == "scan":
         c.execute("DELETE FROM face_scans WHERE photo_id=?", (pid,))
     elif op == "date":
@@ -1109,7 +1136,7 @@ def differences(lib: Library, limit: int = 60) -> dict:
             f = c.execute("SELECT person, person_source, status FROM faces WHERE id=? AND photo_id=?", (x["face"], r["photo_id"])).fetchone()
             if f is None or f["person_source"] == "user" and (f["person"] or "").lower() == x["name"].lower():
                 continue
-            mine = f["person"] if f["person_source"] == "user" else f"Not {x['name']}" if f["status"] == "ok" else "Nobody to name"
+            mine = f["person"] if f["person_source"] in ("user", "auto") else f"Not {x['name']}" if f["status"] == "ok" else "Nobody to name"
             e.update(face=x["face"], mine=mine, theirs=x["name"])
         elif r["kind"] == "date":
             if r["date_source"] != "user" or r["taken_at"] == x["taken_at"]:
@@ -1172,13 +1199,16 @@ class Look:
         self.thread.start()
         return self
 
+    def _source(self) -> Source:
+        info = self.drive.get("library_info") or {}
+        return Source(self.drive["root"], self.drive["library"], self.drive.get("label") or info.get("name") or "")
+
     def _run(self) -> None:
         try:
-            info = self.drive.get("library_info") or {}
-            self.source = Source(self.drive["root"], self.drive["library"], self.drive.get("label") or info.get("name") or "")
+            self.source = self._source()
             s, d = self.source.lib.conn(), self.lib.conn()
             self.pairs, self.counts = match_photos(s, d)
-            self.plan = people_plan(self.source.lib, self.lib, self.pairs)
+            self.plan = people_plan(self.source.lib, self.lib, self.pairs, self.source.extra())
             here = {e["name"].lower(): e["here"] for e in self.plan if e["kind"] == "same"}
             self.counts["to_add"] = len(something_to_add(s, d, self.pairs, lambda n: here.get(n.lower(), n)))
             before = recall(self.lib, self.source.id)
@@ -1241,7 +1271,8 @@ class Merger:
 
     def status(self) -> dict:
         return {**self.ctl.status(), "undo": bool(self.undo_run), "run": self.run, "result": self.result, "error": self.error, "error_id": self.error_id,
-                "from": self.look.source.label if self.look else ""}
+                "from": self.look.source.label if self.look else "",
+                "shared": bool(self.look and self.look.source.shared)}
 
     def _run(self) -> None:
         state = "failed"
@@ -1251,7 +1282,7 @@ class Merger:
                 state = "done" if self.result["whole"] else "stopped"
             else:
                 src = self.look.source
-                n, whole = _bring(src.lib, self.lib, self.look.pairs, self.who, src.label, self.run, self.ctl, src.crop)
+                n, whole = _bring(src.lib, self.lib, self.look.pairs, self.who, src.label, self.run, self.ctl, None if src.shared else src.crop, careful=src.shared)
                 self.result = {**self.look.counts, **n}
                 state = "done" if whole else "stopped"
         except Exception as e:  # noqa: BLE001

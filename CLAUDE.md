@@ -88,6 +88,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     (matched by fingerprint; a copy cleared out here counts as the photo it was cleared out for, `_cleared_out`; a smaller or re-saved copy by its look, never a guess between burst shots, `_resized`). The other drive is only read, through a copy of its catalog on this computer (`Source`); nothing set by hand here is replaced;
     `people_plan` asks when a name may be someone else ("Dad"); every change is saved together with its undo row (`merge_undo`, goes with its photo), so it can be
     stopped, cut off and undone. Where both said something else by hand, this drive's stays and `merge_differs` keeps the other for "Compare them" (`differences`, `settle_difference`). Only photos `something_to_add` finds are gone through (keep it in step with what `_Writer.photo` brings). "How they're related" stays behind: that depends on whose drive it is. `web/merge.js`; an import from such a drive offers it (`mergeOffer`)
+  * `sharefile.py` People › Share people and Open shared people (`web/sharepeople.js`): a locked file (code shown once) the family emails itself; never through the
+    website, which only passes on "Mia shared 12 people with you" inside a family plan (`tell`, `waiting`; `POST /api/shares`, never names, code or file). Names set by hand, up to 8 face pictures each and photo fingerprints, never face codes, file names or dates. Opening checks every value and makes a small library of it (`Shared`, a
+    `merge.Source`), so Names and tags brings it in with the same questions and undo. The receiver's app measures the pictures (`person_refs`), only after a yes to faces, and
+    uses them only for people with fewer than `faces.OWN_ENOUGH` faces named there; where it knows somebody well, another name goes to "Compare them" (`careful`)
   * `labels.py` Manage › Family folders (`web/labels.js`): what each folder is, at any depth. Family = in the library
     (`scanner.picked_folders`); work, private and unlabelled folders aren't in the catalog at all, so no reader has to leave them out. Private is
     never offered for a scan or copy (`private_check`, `left_out`); every scan's `skip` comes from `left_out`. `leave` takes photos out with
@@ -176,6 +180,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `localsend.py` receives from the free LocalSend app (its protocol v2: announce, register, prepare-upload, upload, cancel)
     inside a `WifiReceiver`, for iPhone and Android. It sends the original files, so there is no setting to check. A phone that
     opened the phone page is let in; any other waits for `POST /api/phones/wifi/answer`. `apps` holds the phones whose LocalSend answered.
+    A group sent again counts each photo once (`_relisted`: in the batch that saved it, else in the newest one).
     `_report` feeds `phone_state`, so the progress card, bottom bar and finish screen are the same ones
   * `immich.py` receives from the free Immich phone app too (docs/import-with-immich.md), beside LocalSend and without its 999 limit: this computer answers the few
     questions of Immich's API the app asks, no Immich server runs. A trial: on only once somebody picks it on the import page. It never tells the phone that a photo was

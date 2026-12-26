@@ -1,0 +1,114 @@
+"""Browser test for People › Share people: make the locked file, then open one a relative sent."""
+import os
+import shutil
+
+from familyphotos import drives, faces, licensing, sharefile
+from familyphotos.catalog import Library
+
+from .test_app import scan
+from .test_faces import FakeEngine, run_faces
+from .test_merge_faces import name, tagged
+from .test_ui_manage import env, page  # noqa: F401
+from .manage_boxes import open_tool
+
+
+def test_share_people_and_open_what_somebody_sent(page, env, tmp_path, monkeypatch):  # noqa: F811
+    from familyphotos import server as srv_mod
+
+    shots = os.environ.get("MERGE_SHOT_DIR", str(tmp_path))
+    monkeypatch.setenv("FAMILYPHOTOS_DOWNLOADS", str(tmp_path / "Downloads"))
+    shown = []
+    monkeypatch.setattr(sharefile, "show", shown.append)
+    lib = Library(srv_mod.STATE.lib.drive_root, srv_mod.STATE.lib.lib_dir)
+    run_faces(lib, FakeEngine())
+    name(lib, "old print.png", 0, "Grandma Jo")
+
+    open_tool(page, "people")
+    page.click(".share-people-btn")
+    page.wait_for_selector(".share-who label")
+    assert page.is_disabled(".share-make")  # not before they say the people are fine with it
+    page.click(".share-people .link:has-text('Pick nobody')")
+    page.check(".share-who input[value='Grandma Jo']")
+    page.fill(".share-from", "Theo")
+    page.check(".share-agreed")
+    page.screenshot(path=shots + "/s1-share.png")
+    assert page.inner_text(".share-make") == "Share 1 person"
+    page.click(".share-make")
+    page.wait_for_selector(".share-code")
+    code = page.inner_text(".share-code")
+    page.fill(".share-to", "dad@example.com")
+    page.screenshot(path=shots + "/s2-made.png")
+    mail = page.get_attribute(".share-mail", "href")
+    assert mail.startswith("mailto:dad@example.com?") and code not in mail and "Grandma" not in mail
+    asked = []
+    monkeypatch.setattr(sharefile, "_key", lambda: "KEY")
+    monkeypatch.setattr(licensing, "_site_post", lambda path, body: asked.append((path, body)) or {"ok": True})
+    page.evaluate("document.querySelector('.share-mail').addEventListener('click', (e) => e.preventDefault())")  # no email program here
+    page.click(".share-mail")
+    page.wait_for_selector(".share-told:has-text('Their app will also say')")
+    assert asked == [("/api/shares", {"key": "KEY", "to": "dad@example.com", "people": 1, "from": "Theo"})]  # who is in it stays here
+    page.screenshot(path=shots + "/s2-made.png")
+    page.click(".share-show")
+    page.wait_for_function("true")
+    made = sharefile.found()[0]["file"]
+    data = sharefile.open_file(sharefile.read_file(made), code)
+    assert data["from"] == "Theo" and [p["name"] for p in data["people"]] == ["Grandma Jo"]
+    page.click(".modal button:has-text('Done')")
+    assert shown == [made]
+    os.unlink(tmp_path / "Downloads" / made)
+
+    # Mia has the same photos on a drive of her own, and sends hers
+    root = str(tmp_path / "mias")
+    shutil.copytree(os.path.join(env, "Pictures"), os.path.join(root, "Pictures"))
+    mia = Library.create(root, os.path.join(root, drives.LIB_DIR), "Mia's photos", "mia", "drive")
+    scan(mia)
+    run_faces(mia, FakeEngine())
+    name(mia, "IMG_20090704_153012.jpg", 0, "Sam")
+    name(mia, "old print.png", 0, "Nora")
+    sent = sharefile.make(mia, ["Sam", "Nora"], True, "Mia")
+    monkeypatch.setattr(faces, "Engine", FakeEngine)  # (sees nobody on the pictures: the names go on the photos both have)
+    monkeypatch.setattr(faces, "support", lambda: {"ok": True, "models_ready": True})
+    # the website said so: accepted with their own email, then the file is opened
+    monkeypatch.setattr(sharefile, "_told", {})
+
+    def site(path, body):
+        if path == "/api/shares/waiting":
+            return {"shares": [{"id": "s1", "from": "Mia", "email": "mia@example.com", "people": 2}]}
+        if body["email"] != "dad@example.com":
+            raise ValueError("That isn't the email your key was sent to. Type that one.")
+        return {"ok": True}
+    monkeypatch.setattr(licensing, "_site_post", site)
+    page.click(".logo-btn")
+    page.wait_for_selector(".share-note:has-text('Mia shared 2 people with you')")
+    page.screenshot(path=shots + "/s6-home.png")
+    page.click(".share-accept")
+    page.fill(".share-email", "x@example.com")
+    page.click(".share-accept-go")
+    page.wait_for_selector(".share-open .bad:has-text('key was sent to')")
+    page.screenshot(path=shots + "/s7-accept.png")
+    page.fill(".share-email", "dad@example.com")
+    page.click(".share-accept-go")
+    page.wait_for_selector("input[name=share-file]")
+    assert page.locator(".share-note").count() == 0
+    page.fill(".share-code-in", "AAAA-BBBB-CCCC")
+    page.click(".share-go")
+    page.wait_for_selector(".share-open .bad:has-text('code')")
+    page.screenshot(path=shots + "/s3-open.png")
+    page.fill(".share-code-in", sent["code"].lower())
+    page.click(".share-go")
+    page.wait_for_selector(".merge-go", timeout=20000)
+    page.screenshot(path=shots + "/s4-who.png", full_page=True)
+    assert "you both have" in page.inner_text(".merge-both")
+    for b in page.query_selector_all(".merge-ask:visible button[data-as=new]"):
+        b.click()
+    page.click(".merge-go")
+    page.wait_for_selector(".merge-done", timeout=30000)
+    page.screenshot(path=shots + "/s5-done.png", full_page=True)
+    assert tagged(lib, "Sam") == tagged(mia, "Sam")
+    assert tagged(lib, "Grandma Jo") == ["old print.png"] and not tagged(lib, "Nora")  # what was named here stays
+    page.wait_for_selector(".merge-compare")
+    page.click(".merge-undo")
+    page.click(".modal button.primary")
+    page.wait_for_selector("text=Your library is as it was before", timeout=30000)
+    assert not tagged(lib, "Sam") and tagged(lib, "Grandma Jo") == ["old print.png"]
+    assert not page.errors

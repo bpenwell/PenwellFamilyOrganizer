@@ -1617,18 +1617,23 @@ class WifiReceiver:
                 self.errors.append({"name": "", "error": DRIVE_TROUBLE[why], "error_id": eid})
             return dict(self.trouble) if self.trouble else None
 
-    def _cant_save(self, e: Exception, name: str) -> "_Reply":
+    def _cant_save(self, e: Exception, name: str, key: str) -> "_Reply":
         """The answer for a file that couldn't be saved: 507 with `all` when no other file can be either."""
         stuck = self._drive_stuck()
         if stuck:
             return _Reply(507, {**stuck, "all": True})
-        entry = {"name": name, "error": _save_error(e)}
+        entry = {"name": name, "error": _save_error(e), "key": key}
         if not isinstance(e, CantImport):
             entry["error_id"] = diag.record("Import over Wi-Fi", e)
         with self.lock:
+            self._forget_error(key)
             self.errors.append(entry)
         return _Reply(507 if isinstance(e, OSError) and _is_full(e) else 500,
                       {"error": entry["error"], "error_id": entry.get("error_id")})
+
+    def _forget_error(self, key: str) -> None:
+        """This file was sent again: only how that went counts (call with the lock held)."""
+        self.errors = [e for e in self.errors if e.get("key") != key]
 
     def _watch(self) -> None:
         while not self.stop_event.wait(2.0):
@@ -1863,8 +1868,9 @@ class WifiReceiver:
     NUMS = ("total", "bytes_total", "sent", "bytes_sent", "have", "removed", "failed", "skipped",
             "batch_total", "batch_done", "batch_bytes", "batch_bytes_sent", "unsent")
 
-    def phone_state(self, data: dict, device: str) -> dict:
-        """The phone page reports where it is (`state`); the answer is the computer's side of it."""
+    def phone_state(self, data: dict, device: str, again: dict[str, int] | None = None) -> dict:
+        """The phone page reports where it is (`state`); the answer is the computer's side of it. `again`: how many of the
+        ones that are here already were saved by which earlier batch of this import (LocalSend, `_relisted`)."""
         sid = re.sub(r"[^A-Za-z0-9_-]", "", str(data.get("session") or ""))[:40] or "phone"
         t = time.time()
         with self.lock:
@@ -1886,6 +1892,8 @@ class WifiReceiver:
                         cur[k] = max(0, min(int(data[k]), 10 ** 15))
                     except (TypeError, ValueError):
                         pass
+            if again is not None:
+                cur["again"] = dict(again)
             if "label" in data:
                 cur["label"] = str(data.get("label") or "")[:80]
             cur["open"] = bool(data.get("open"))  # nobody knows how many are coming (Immich)
@@ -1923,7 +1931,7 @@ class WifiReceiver:
                 continue  # finished picks stay: the finish screen counts them, however late the family looks
             files, done, size, sent = self._batch(p)
             out.append({k: p.get(k, 0) for k in self.NUMS} | {
-                "session": p["session"], "device": p["device"], "phase": p["phase"], "label": p.get("label", ""),
+                "session": p["session"], "device": p["device"], "phase": p["phase"], "label": p.get("label", ""), "again": p.get("again", {}),
                 "open": p.get("open", False), "for_s": round(t - p["since"]), "quiet_s": round(p["_quiet"]), "secs_left": p["_secs"],
                 "rate": round(p.get("rate", 0)), "pct": round(p.get("_part", 0.0) * 100, 1),
                 "batch_total": files, "batch_done": done, "batch_bytes": size, "batch_bytes_sent": sent,
@@ -2050,9 +2058,9 @@ class WifiReceiver:
         except OSError:
             free = None
         if free is None or not os.path.isdir(self.lib.lib_dir):
-            raise self._cant_save(OSError("the photo drive is gone"), name)
+            raise self._cant_save(OSError("the photo drive is gone"), name, key)
         if free < length + SPARE_BYTES:
-            raise self._cant_save(OSError(errno.ENOSPC, "no room"), name)
+            raise self._cant_save(OSError(errno.ENOSPC, "no room"), name, key)
         token = uuid.uuid4().hex
         with self.lock:
             if self.closing or self.stop_event.is_set():
@@ -2106,7 +2114,7 @@ class WifiReceiver:
             except OSError as e:  # the drive
                 if _is_full(e):
                     _rm(part)  # half a file helps nobody on a full drive; the phone still has it
-                raise self._cant_save(e, name) from None
+                raise self._cant_save(e, name, key) from None
             if left > 0 and self.stop_event.is_set():
                 raise _Reply(503, {"error": "The computer has stopped receiving. Scan the code again to send more."})
             if left > 0:
@@ -2129,7 +2137,7 @@ class WifiReceiver:
                     failed = e
                 except Exception as e:  # noqa: BLE001
                     _rm(part)
-                    failed = self._cant_save(e, name)
+                    failed = self._cant_save(e, name, key)
                 finally:
                     self._let_go(token)
                     importclock.end()
@@ -2179,12 +2187,13 @@ class WifiReceiver:
             r = placer.place(staged, it, expect_size=size)
         except Exception as e:  # noqa: BLE001 - said in plain words, details kept (`_cant_save`)
             _rm(staged)
-            raise self._cant_save(e, name) from None
+            raise self._cant_save(e, name, key) from None
         self.trouble = None
         media = it.kind in ("photo", "video")
         importclock.step("catalog")
         _remember(self.lib, f"wifi:{device}", it, r.get("path"), r["outcome"])
         with self.lock:
+            self._forget_error(key)
             if r.get("removed"):
                 self.removed += media
             elif r["outcome"] == "dupe":

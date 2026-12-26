@@ -41,6 +41,8 @@ def test_bucket_is_private_and_accounts_are_kept():
         "BlockPublicAcls": True, "BlockPublicPolicy": True, "IgnorePublicAcls": True, "RestrictPublicBuckets": True}})
     tables = t.find_resources("AWS::DynamoDB::GlobalTable").values()
     assert len(tables) == 2
+    # who shared people with whom goes by itself (store.py: SHARES); orders and keys never have that date
+    assert [t["Properties"].get("TimeToLiveSpecification") for t in tables].count({"AttributeName": "expires", "Enabled": True}) == 1
     for table in tables:
         replica = table["Properties"]["Replicas"][0]
         assert table["DeletionPolicy"] == "Retain" and replica["DeletionProtectionEnabled"] is True

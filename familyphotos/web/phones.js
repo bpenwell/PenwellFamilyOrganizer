@@ -477,7 +477,7 @@ const phLeftOut = (n, from) => n === 1
 // the new pick is at least as big (two phones can both be called "iPhone")
 function phReplaced(p, phones) {
   if (['choosing', 'preparing'].includes(p.phase) && p.quiet_s > 600) return true;  // its page was closed (QUIET_PICK)
-  return !PH_OVER.includes(p.phase) && (p.quiet_s > 25 || p.phase === 'stopped') && phones.some((q) => q !== p && q.device === p.device && q.for_s < p.quiet_s
+  return !PH_OVER.includes(p.phase) && (p.quiet_s > 25 || p.phase === 'stopped') && phones.some((q) => q !== p && q.device === p.device && q.for_s <= p.quiet_s
     && (!['sending', 'checking', 'held'].includes(p.phase) || (PH_OVER.includes(q.phase) && q.total >= p.total)));
 }
 // what was already on the finish screen when "Import more" (or See them) was pressed: never shown twice
@@ -502,15 +502,19 @@ const phNews = (w) => { const b = phBase(w); return !b || (!b.over && (w.added >
 function phWifiResult(w) {
   const base = (phNews(w) && phBase(w)) || { added: 0, dupes: 0, removed: 0, phones: {} };
   const phones = (w.phones || []).filter((p) => p.phase !== 'cancelled');
+  const page = (p) => !phApp(p);  // the phone page counts these itself, the apps can't
   const now = phones.filter((p) => !phReplaced(p, phones));
-  const since = (list, k) => list.reduce((n, p) => n + Math.max(0, p[k] - ((base.phones[p.session] || {})[k] || 0)), 0);
+  const before = (session, k) => (base.phones[session] || {})[k] || 0;
+  const since = (list, k) => list.reduce((n, p) => n + Math.max(0, p[k] - before(p.session, k)), 0);
   const added = w.added - base.added;
   const dupes = w.dupes - base.dupes;
   // photos an interrupted first try sent are "already here" for the second try, but they came in with this import
-  const resent = since(phones.filter((p) => !now.includes(p)), 'sent');
+  const old = phones.filter((p) => !now.includes(p));
+  // (LocalSend's batches say so themselves, by batch: `again`)
+  const again = now.reduce((n, p) => n + Object.entries(p.again || {}).reduce((m, [s, k]) => m + Math.max(0, k - before(s, 'sent')), 0), 0);
+  const resent = since(old.filter(page), 'sent') + again;
   const gone = since(now, 'removed');
   const already = Math.max(0, since(now, 'have') - gone - resent) + dupes;
-  const page = (p) => !phApp(p);  // the phone page counts these itself, the apps can't
   const removed = now.some(page) ? Math.max(gone, w.removed - base.removed) : gone + w.removed - base.removed;
   const fresh = now.filter((p) => !phSamePick(p, base.phones[p.session]));  // newest first
   // a file that failed and then came through on a later try is not a failure
@@ -523,7 +527,7 @@ function phWifiResult(w) {
   return { added, already, removed, failed, missed: failed, skipped: since(now, 'skipped'), errors: failed ? [...bad.values()].slice(-failed) : [], error_id: null, unsent,
     ok: !unsent && !cut.some((p) => p.phase !== 'sending' || left(p)), query: phQuery(w),
     adding: w.adding || (w.on && (w.scanning || w.added > w.in_library)), w, open: w.on && !w.closing, app: phApp(fresh.find((p) => !page(p)) || { session: '' }),
-    batches: fresh.filter((p) => p.sent).map((p) => p.sent),
+    batches: fresh.map((p) => p.sent - before(p.session, 'sent')).filter((n) => n > 0),
     again: 'Tap Try again on the phone, or pick them again. What came in isn\'t copied twice.',
     paths: (w.received || []).filter((r) => r.outcome === 'added' && r.path).map((r) => r.path).slice(0, added), away: () => phAway(w) };
 }

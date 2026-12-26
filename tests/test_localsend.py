@@ -245,3 +245,23 @@ def test_many_batches_are_remembered_and_it_waits_for_the_next_with_the_page_clo
     assert len(rx.status()["phones"]) == 35
     t = time.time()
     assert not rx._background_over(t + 5 * 60) and rx._background_over(t + rx.BACKGROUND_IDLE + 5)
+
+
+def test_a_photo_sent_again_is_counted_once(wifi, tmp_path):  # noqa: F811
+    _, rx = wifi
+    rx.localsend.let_in(rx.ip)
+    note = tmp_path / "notes.txt"
+    note.write_text("x")
+    app, files = App(rx), _photos(tmp_path, 4)
+    nums = lambda: [(p["phase"], p["total"], p["sent"], p["have"], p["skipped"], p["unsent"]) for p in rx.status()["phones"]]  # noqa: E731
+    _, got = app.prepare(files[:3] + [str(note)])
+    assert app.upload(got, "id0")[0] == 200  # and the phone gives up on the others
+    _, got = app.prepare([files[1], files[3]])  # one of those, and one more
+    assert app.upload(got, "id0")[0] == 200 and app.upload(got, "id1")[0] == 200
+    assert nums() == [("finished", 2, 2, 0, 0, 0), ("stopped", 3, 1, 0, 1, 1)]
+    _, got = app.prepare(files + [str(note)])  # all of them: only the one that is missing is asked for
+    assert list(got["files"]) == ["id2"] and app.upload(got, "id2")[0] == 200
+    now, second, first = sorted(rx.status()["phones"], key=lambda p: p["total"], reverse=True)
+    assert nums()[0] == ("finished", 5, 1, 3, 1, 0)
+    assert now["again"] == {first["session"]: 1, second["session"]: 2}
+    assert (first["phase"], first["total"], first["unsent"], first["skipped"]) == ("finished", 1, 0, 0) and rx.added == 4

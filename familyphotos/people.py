@@ -199,6 +199,7 @@ def split(lib: Library, name: str, parts: list[str] | None = None) -> dict:
     if _faces_table(c):  # which face was whom isn't known: they go back to be named
         c.execute("UPDATE faces SET person=NULL, person_source=NULL, match=NULL, updated_at=? WHERE person=? COLLATE NOCASE",
                   (now(), stored))
+        c.execute("DELETE FROM person_refs WHERE person=? COLLATE NOCASE", (stored,))
     c.execute("DELETE FROM people WHERE name=? COLLATE NOCASE", (stored,))
     c.commit()
     _sync_face_tags(lib)
@@ -220,6 +221,7 @@ def delete(lib: Library, name: str) -> dict:
     if _faces_table(c):
         c.execute("UPDATE faces SET person=NULL, person_source=NULL, match=NULL, updated_at=? WHERE person=? COLLATE NOCASE",
                   (now(), stored))
+        c.execute("DELETE FROM person_refs WHERE person=? COLLATE NOCASE", (stored,))
     c.execute("DELETE FROM people WHERE name=? COLLATE NOCASE", (stored,))
     c.execute("DELETE FROM person_links WHERE a=? COLLATE NOCASE OR b=? COLLATE NOCASE", (stored, stored))
     c.commit()

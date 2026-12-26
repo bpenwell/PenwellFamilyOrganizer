@@ -2,6 +2,18 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.55.0 — 2026-12-26
+
+You can now send the names of people in your photos to someone in your family, without sending your drive.
+
+- Press Share people on the People page. The app makes a locked file for you to email, and a code to tell them.
+- They press "Open shared people" and enter the code. If you share a family plan, their app also tells them.
+- Names they set themselves stay, and they can undo all of it.
+
+## 2.54.1 — 2026-12-26
+
+Fixed: sending photos from a phone again after some didn't copy no longer counts them twice or still says they're missing.
+
 ## 2.54.0 — 2026-12-26
 
 You can now decide if the app looks for faces, and delete all face data whenever you want.

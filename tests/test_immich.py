@@ -198,6 +198,20 @@ def test_a_live_photo_arrives_whole(phone, tmp_path):
     assert set(phone.here) == {_sum(photo)}  # the app asks only about the photo
 
 
+def test_a_clip_that_failed_is_told_until_it_comes_again(phone, tmp_path, monkeypatch):
+    clip = tmp_path / "IMG_8100.MOV"
+    clip.write_bytes(b"\0\0\0\x14ftypqt  \0\0\0\0qt  " + os.urandom(500))
+    check, count = phones.check_saved, lambda: [(p["sent"], p["failed"], p["total"]) for p in phone.rx.status()["phones"]]
+
+    def broken(*a, **k):
+        raise ValueError("no")
+
+    monkeypatch.setattr(phones, "check_saved", broken)
+    assert phone.send(str(clip), visibility="hidden")[0] == 500 and count() == [(0, 1, 1)]
+    monkeypatch.setattr(phones, "check_saved", check)
+    assert phone.send(str(clip), visibility="hidden")[0] == 201 and count() == [(0, 0, 0)]
+
+
 def test_a_photo_deleted_here_is_never_called_backed_up(phone, tmp_path, monkeypatch):
     f = _photos(tmp_path, 1)[0]
     monkeypatch.setattr(phone.rx, "_save", lambda *a, **k: {"outcome": "skipped", "removed": True})
@@ -220,6 +234,23 @@ def test_a_file_that_was_not_saved_is_not_called_saved(phone, tmp_path, monkeypa
         phone.send(_photos(tmp_path, 1, 8300)[0])
     phone.sync()
     assert not phone.here and phone.rx.status()["phones"][0]["failed"] == 2
+
+
+def test_a_photo_that_failed_and_came_again_counts_once(phone, tmp_path, monkeypatch):
+    rx, files = phone.rx, _photos(tmp_path, 2)
+    save, quiet = rx._save, lambda: [(p["phase"], p["sent"], p["failed"], p["total"]) for p in rx.status()["phones"]]
+
+    def broken(token, entry, *a, **k):
+        raise rx._cant_save(ValueError("no"), entry["name"], entry["key"])
+
+    monkeypatch.setattr(rx, "_save", broken)
+    assert [phone.send(files[0])[0] for _ in range(2)] == [500, 500]  # tried twice, still one photo
+    monkeypatch.setattr(rx, "_save", save)
+    assert phone.send(files[1])[0] == 201 and quiet() == [("sending", 1, 1, 2)] and len(rx.status()["errors"]) == 1
+    monkeypatch.setattr(immich.Immich, "QUIET", 0.2)
+    _until(lambda: quiet()[0][0] == "finished" and not phone.im.runs)
+    assert phone.send(files[0])[0] == 201  # a while later, in the next round
+    assert sorted((sent, failed, total) for _, sent, failed, total in quiet()) == [(1, 0, 1), (1, 0, 1)] and not rx.status()["errors"]
 
 
 def test_a_slow_drive_keeps_the_app_waiting(phone, tmp_path, monkeypatch):
