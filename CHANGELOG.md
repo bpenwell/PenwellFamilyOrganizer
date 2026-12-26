@@ -2,6 +2,14 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.59.1 — 2026-12-26
+
+Fixed: Duplicates offered to remove one of two DVDs that turned out to be different, and then refused.
+
+- Two DVDs that share only a video, or where one may be damaged, now say so and stay.
+- A DVD that was copied without all of its files can now be removed when the complete one is on your drive too.
+- Sets you hid with "Not duplicates" can be shown again, on the same page.
+
 ## 2.59.0 — 2026-12-26
 
 You can now keep looking at and managing your photos while others are being hidden, archived or deleted.
