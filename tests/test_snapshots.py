@@ -434,7 +434,12 @@ def test_open_the_drive_folder_takes_no_path(lib, web, monkeypatch):  # noqa: F8
 
     srv_mod, url = web
     ran = []
-    monkeypatch.setattr(subprocess, "Popen", lambda cmd, **k: ran.append(cmd[-1]))
+    popen = subprocess.Popen
+
+    def opened(cmd, *a, **k):  # the app starts other programs behind it, such as a Mac's vm_stat for the free memory
+        return ran.append(cmd[-1]) if cmd[0] in ("open", "xdg-open") else popen(cmd, *a, **k)
+
+    monkeypatch.setattr(subprocess, "Popen", opened)
     monkeypatch.setattr(os, "startfile", ran.append, raising=False)
     assert call(url, "/api/drive-folder", {"path": "/etc"})[0] == 409  # no library open
     srv_mod.open_library(drives.list_drives()[0]["volume_id"])

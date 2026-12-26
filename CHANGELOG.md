@@ -2,6 +2,15 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.57.0 — 2026-12-26
+
+You can now search, filter and sort your hidden photos.
+
+- Open Manage › Share and back up › Hidden photos, or "Hidden photos" in the Filters on the Photos tab.
+- Filter by type, year, person or tag. Sort by date, name, size or when you hid them.
+
+Fixed: once in a while the app closed right after you opened it, because another program was in its way for a moment.
+
 ## 2.56.1 — 2026-12-26
 
 Fixed: the Places list could say 0 photos for a place that has some.

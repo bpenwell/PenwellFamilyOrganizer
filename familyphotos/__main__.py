@@ -30,6 +30,18 @@ def _free_port(preferred: int, wait: float = 0) -> int:
         time.sleep(0.5)
 
 
+def _start_server(preferred: int, wait: float = 0):
+    """The app's server and its port. Another program can take a port between looking and using it: then look again, instead of not opening."""
+    for left in (4, 3, 2, 1, 0):
+        port = _free_port(preferred, wait)
+        try:
+            return make_server(port), port
+        except OSError:
+            if not left:
+                raise
+            time.sleep(0.5)
+
+
 def _setup_logging() -> None:
     """The exe has no console, so keep a small log file in the app's data folder."""
     import logging
@@ -139,10 +151,9 @@ def main(argv=None) -> int:
         threading.Thread(target=updater.UPDATER.check, daemon=True).start()
 
     # after an update the old copy needs a moment to let go of the port
-    port = _free_port(args.port, wait=30 if args.restart else 0)
+    srv, port = _start_server(args.port, wait=30 if args.restart else 0)
     if args.restart:
         threading.Thread(target=_end_old_copy, daemon=True).start()
-    srv = make_server(port)
     onecopy.answers_at(port)
     from . import server as _server
 
