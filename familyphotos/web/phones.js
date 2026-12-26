@@ -583,10 +583,12 @@ function phWifiResult(w) {
   const cut = now.filter((p) => ['sending', 'checking', 'held', 'stopped'].includes(p.phase));
   // Immich broke off in the middle of a photo, and hasn't sent anything since
   const broke = now.some((p) => p.cut && !now.some((q) => q !== p && q.device === p.device && q.for_s < p.for_s));
+  // Cancel while Immich was sending: it never says how many are left, so nothing counts as missing, but this wasn't all of it
+  const halted = fresh.some((p) => p.phase === 'stopped' && phApp(p) === 'Immich');
   const left = (p) => Math.max(0, p.total - p.have - p.skipped - p.sent - p.failed);
   const unsent = now.reduce((n, p) => n + (p.phase === 'sending' ? left(p) : p.unsent || 0), 0);
   return { added, already, removed, failed, missed: failed, skipped: since(now, 'skipped'), errors: failed ? [...bad.values()].slice(-failed) : [], error_id: null, unsent,
-    cut: broke, ok: !broke && !unsent && !cut.some((p) => p.phase !== 'sending' || left(p)), query: phQuery(w),
+    cut: broke, halted, ok: !broke && !unsent && !cut.some((p) => p.phase !== 'sending' || left(p)), query: phQuery(w),
     adding: w.adding || (w.on && (w.scanning || w.added > w.in_library)), w, open: w.on && !w.closing, app: phApp(fresh.find((p) => !page(p)) || { session: '' }),
     batches: fresh.map((p) => p.sent - before(p.session, 'sent')).filter((n) => n > 0),
     again: 'Tap Try again on the phone, or pick them again. What came in isn\'t copied twice.',
@@ -601,7 +603,7 @@ function phHasResult(w) {
 // Draws the finish screen in `host`. Asked again with the same result (the page looks every 1.5 s) it only lets the
 // buttons work once the photos are in the library, so a focused button stays focused and nothing is read out twice.
 function phFinale(host, box, r) {
-  const sig = JSON.stringify([r.added, r.docs, r.already, r.removed, r.failed, r.skipped, r.unsent, r.ok, r.cut, r.query]);
+  const sig = JSON.stringify([r.added, r.docs, r.already, r.removed, r.failed, r.skipped, r.unsent, r.ok, r.cut, r.halted, r.query]);
   let el = host.querySelector(':scope > .ph-finale');
   const fresh = !el || el.phSig !== sig;
   if (fresh) {
@@ -661,6 +663,7 @@ function phDone(r, box) {
     h('div', { class: 'ph-check', 'aria-hidden': 'true' }, ok ? '✓' : '!'),
     h('h2', { class: 'ph-done-title', tabindex: '-1' }, title),
     saved ? h('p', { class: 'ph-safe' }, `Each one was read back from the drive to check it.${ok && !r.open ? ' You can close this page.' : ''}`) : null,
+    r.halted ? h('p', { class: 'ph-not-here' }, 'Any that are left are still on your phone. Send them again any time: what came in isn\'t copied twice.') : null,
     line ? h('p', { class: 'muted ph-done-line' }, line) : null,
     r.removed ? h('p', { class: 'ph-left-out' }, phLeftOut(r.removed, r.card ? r.from || 'the card' : 'your phone')) : null,
     // the next batch comes first: with thousands of photos on the phone, someone is waiting to send it
