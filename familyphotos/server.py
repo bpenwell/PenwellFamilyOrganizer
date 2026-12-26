@@ -1840,6 +1840,12 @@ def phones_post(path: str, body: dict) -> dict:
                 rx.on_quiet = lambda folders, n, rx=rx: _wifi_quiet(rx, folders, n)
                 STATE.wifi = rx.start()
             return STATE.wifi.status()
+        if path == "/api/phones/wifi/immich":  # somebody picked the Immich app on the import page
+            rx = STATE.wifi
+            if rx is None or not rx.on:
+                raise ApiError(409, "The import isn't on any more. Open it again.")
+            rx.use_immich()
+            return rx.status()
         if path == "/api/phones/wifi/answer":  # a phone with LocalSend asks to send: let it in or not
             rx = STATE.wifi
             if rx is None or not rx.on or rx.localsend is None:

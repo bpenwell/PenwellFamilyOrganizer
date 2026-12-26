@@ -28,6 +28,7 @@
   "/api/phones/names",
   "/api/phones/pick",
   "/api/phones/wifi/answer",
+  "/api/phones/wifi/immich",
   "/api/phones/wifi/start",
   "/api/phones/wifi/stop",
   "/api/clone/start",

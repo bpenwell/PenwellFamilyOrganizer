@@ -41,6 +41,13 @@
   background: var(--accent); color: var(--accent-ink); box-shadow: 0 0 0 4px var(--card); transform: scale(0); transition: transform .4s cubic-bezier(.2, 1.6, .4, 1); }
 .met .ph-here { transform: none; }
 .ph-url { font-size: 12px; overflow-wrap: anywhere; user-select: all; }
+/* LocalSend or Immich, and what to type into Immich */
+.ph-apps { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.ph-apps button { display: grid; gap: 1px; padding: 7px 14px; text-align: left; line-height: 1.35; }
+.ph-apps button[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, var(--card)); }
+.ph-type-box { display: grid; gap: 4px; }
+.ph-type { margin-bottom: 12px; padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--line) 35%, transparent); font-size: 17px; overflow-wrap: anywhere; user-select: all; }
+.ph-type-box[hidden], .ph-qr-box[hidden] { display: none; }
 .ph-how { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 16px; font-size: 16px; line-height: 1.45; }
 .ph-how li { display: flex; gap: 12px; }
 .ph-how li > div { padding-top: 3px; }
