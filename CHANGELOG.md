@@ -2,6 +2,12 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.64.1 — 2026-12-26
+
+Fixed: blurry photos you kept in Swipe review were offered again the next time.
+
+- Keep now takes them off the Blurry list once you confirm. Tick "Show ones marked fine" to see them again.
+
 ## 2.64.0 — 2026-12-26
 
 Importing from a phone is calmer to look at: your photos are big, with one progress bar and one short line that says how it's going.
