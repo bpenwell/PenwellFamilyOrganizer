@@ -2,6 +2,14 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.56.0 — 2026-12-26
+
+You can now also import from a phone with Immich, a free phone app that sends whole albums with no limit of 999 photos.
+
+- Open Import, then From phone, and choose Immich. LocalSend works as before, and you can use both. We're still trying this one out.
+- Immich is made by other people and needs no online account. Your photos go straight to your computer over your own Wi-Fi.
+- Don't use "Free Up Space" in Immich before you've made a second copy: it deletes photos from the phone.
+
 ## 2.55.0 — 2026-12-26
 
 You can now send the names of people in your photos to someone in your family, without sending your drive.
