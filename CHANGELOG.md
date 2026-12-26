@@ -2,6 +2,12 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.65.1 — 2026-12-26
+
+Fixed: cancelling an import from Immich looked as if every photo had come in.
+
+- It now says that it stopped, and that any photos left are still on your phone.
+
 ## 2.65.0 — 2026-12-26
 
 You can now let your phone's photos come in by themselves whenever Hand-Down Drive is open.
