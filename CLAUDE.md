@@ -176,6 +176,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `localsend.py` receives from the free LocalSend app (its protocol v2: announce, register, prepare-upload, upload, cancel)
     inside a `WifiReceiver`, for iPhone and Android. It sends the original files, so there is no setting to check. A phone that
     opened the phone page is let in; any other waits for `POST /api/phones/wifi/answer`. `apps` holds the phones whose LocalSend answered.
+    A group sent again counts each photo once (`_relisted`: in the batch that saved it, else in the newest one).
     `_report` feeds `phone_state`, so the progress card, bottom bar and finish screen are the same ones
   * `finishing.py` what is done with a LocalSend file once it has arrived (write out, read back, place), beside the receiving:
     LocalSend has a fixed couple of files on their way and waits for each answer, so the answer comes on arrival, and the last
