@@ -201,7 +201,7 @@ class LocalSend:
                 return 403, {"message": "Not let in on the computer"}
             self.allowed.add(ip)
             t = time.time()
-            s = {"id": secrets.token_urlsafe(16), "ip": ip, "device": ask["device"], "at": t, "busy": 0, "behind": 0, "over": False,
+            s = {"id": secrets.token_urlsafe(16), "ip": ip, "device": ask["device"], "at": t, "busy": 0, "behind": 0, "telling": 0, "over": False,
                  "clock": importclock.Clock(len(want)), "page": f"localsend-{secrets.token_hex(6)}",
                  "files": {f["id"]: {**f, "token": secrets.token_urlsafe(16), "begun": False, "arrived": False, "done": False, "failed": False}
                            for f in want},
@@ -311,6 +311,7 @@ class LocalSend:
                 answer.append(got)
                 f["done"], f["failed"] = e is None, e is not None
                 s["behind"] -= f["arrived"]
+                s["telling"] += 1
                 f["arrived"] = False
                 s["busy"] -= 1
                 s["at"] = time.time()
@@ -319,9 +320,12 @@ class LocalSend:
                 if good and last and self.session is s:
                     self.session = None
             # with failed ones the transfer stays open for a while: LocalSend can try those again
-            self._report(s, "finished" if good and last else "done" if last else "sending")
-            with self.lock:
-                self.saved.notify_all()
+            try:
+                self._report(s, "finished" if good and last else "done" if last else "sending")
+            finally:
+                with self.lock:
+                    s["telling"] -= 1
+                    self.saved.notify_all()
 
         def arrived() -> None:
             with self.lock:
@@ -341,8 +345,8 @@ class LocalSend:
             over.set()
             importclock.step("tail")
         with self.lock:
-            # is there more to come? Then on with it. If not, the phone hears "Finished" only once all of it is checked
-            while (not answer or s["behind"]) and not s["over"] and all(x["begun"] for x in s["files"].values()):
+            # is there more to come? Then on with it. If not, the phone hears "Finished" only once all of it is checked and the page says so too
+            while (not answer or s["behind"] or s["telling"]) and not s["over"] and all(x["begun"] for x in s["files"].values()):
                 self.saved.wait(1.0)
             importclock.end()
             return answer[0] if answer else (200, None)

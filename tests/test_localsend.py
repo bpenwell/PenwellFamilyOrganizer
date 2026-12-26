@@ -134,6 +134,25 @@ def test_nobody_gets_in_without_a_yes(wifi, tmp_path):  # noqa: F811
     assert rx.added == 0 and not rx.localsend.allowed
 
 
+def test_the_phone_hears_finished_only_after_the_page_does(wifi, tmp_path, monkeypatch):  # noqa: F811
+    _, rx = wifi
+    _say(rx)
+    app = App(rx)
+    st, got = app.prepare(_photos(tmp_path, 2))
+    report = rx.localsend._report
+
+    def slow(s, phase):
+        if phase == "finished":
+            time.sleep(1.5)  # longer than one look of the upload that waits for it
+        report(s, phase)
+
+    monkeypatch.setattr(rx.localsend, "_report", slow)
+    for fid in got["files"]:
+        assert app.upload(got, fid) == (200, None)
+    p = rx.status()["phones"][0]
+    assert (p["phase"], p["sent"]) == ("finished", 2)
+
+
 def test_a_no_reaches_a_phone_that_is_still_sending(wifi):  # noqa: F811
     """The answer comes before the file is all here: the connection isn't broken off before the phone has read it."""
     import socket
