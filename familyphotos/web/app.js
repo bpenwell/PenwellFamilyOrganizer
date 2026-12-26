@@ -599,7 +599,7 @@ function damagedDialog(d, r) {
       : h('button', { onclick: close }, 'Not now'),
     h('button', { class: copies.length ? '' : 'primary', onclick: repair(close, () => ({}), 'Repairing…') }, 'Repair my library'),
     copies.length ? h('button', { class: 'primary use-copy', onclick: repair(close, () => ({ copy: pick }), 'Putting it back…') }, `Use the copy from ${when(copies[0])}`) : null,
-  ].filter(Boolean), 'damaged-dialog');
+  ].filter(Boolean), 'damaged-dialog click-only');
   const useBtn = () => $('.damaged-dialog .use-copy');
 }
 
@@ -607,6 +607,42 @@ function resetFilters() {
   S.q = ''; resetFilterOnly();
   S.selected.clear(); S.view = 'photos'; S.tagsCache = null;
 }
+
+// Enter in one of these boxes does what this button does, wherever they are. In a box of several lines too, so not for one that takes text.
+function enterPresses(btn, ...boxes) {
+  boxes.forEach((b) => b.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing || e.defaultPrevented) return;
+    e.preventDefault(); e.stopPropagation();
+    if (!e.repeat) btn.click();  // a button that is off does nothing
+  }));
+}
+// Enter in a dialog presses its main button. Never a red one, and without a box to type in never in a dialog that also has a red button
+// or is 'click-only' (it asks for a yes, or can't be undone). Boxes of several lines keep Enter for a new line: there it's Ctrl+Enter.
+function enterInDialog(e, bg, acts, cls) {
+  if (e.key !== 'Enter' || e.isComposing || e.defaultPrevented) return;
+  const el = e.target, area = el.tagName === 'TEXTAREA';
+  if (area && !e.ctrlKey && !e.metaKey) return;
+  const types = area || (el.tagName === 'INPUT' && ['text', 'search', 'email', 'password'].includes(el.type));
+  if (!types && el !== bg && !el.matches('select,input[type=checkbox],input[type=radio]')) return;  // buttons and links have their own Enter
+  if (!types && ((cls || '').includes('click-only') || acts.querySelector('.danger'))) return;
+  const main = acts.querySelector('button.primary:not(.danger)');
+  if (!main) return;
+  e.preventDefault(); e.stopPropagation();
+  if (!e.repeat) main.click();
+}
+// In a box with a list of names under it, the arrow keys go through the list: Enter then only picks a name, and the next Enter is the button's.
+let inNames = null;
+document.addEventListener('keydown', (e) => {
+  const el = e.target;
+  if (e.key === 'Enter') {
+    if (inNames === el) e.stopImmediatePropagation();
+    inNames = null;
+  } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && el.list) {
+    const q = el.value.trim().toLowerCase();
+    if ([...el.list.options].some((o) => o.value.toLowerCase().includes(q))) inNames = el;
+  } else inNames = null;
+}, true);
+document.addEventListener('input', () => { inNames = null; }, true);
 
 function modal(title, body, actions, cls, onClose) {
   // a click beside the box closes it, except for dialogs where you pick things (the face sorter): there a stray
@@ -622,8 +658,8 @@ function modal(title, body, actions, cls, onClose) {
   };
   // a dialog opened from a full-screen photo view goes on top of it, not under it
   if ($('.viewer.over') || $('.ql-bg') || $('.sw-bg')) bg.style.zIndex = 70;
-  const box = h('div', { class: 'modal' + (cls ? ' ' + cls : ''), role: 'dialog', 'aria-label': title }, h('h2', { style: { marginTop: 0 } }, title), body,
-    h('div', { class: 'actions' }, actions(close)));
+  const acts = h('div', { class: 'actions' }, actions(close));
+  const box = h('div', { class: 'modal' + (cls ? ' ' + cls : ''), role: 'dialog', 'aria-label': title }, h('h2', { style: { marginTop: 0 } }, title), body, acts);
   add(bg, box);
   add(document.body, bg);
   dragByTitle(box);
@@ -632,6 +668,7 @@ function modal(title, body, actions, cls, onClose) {
   const first = box.querySelector('input,select,textarea');
   (first || bg).focus();
   bg.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+  bg.addEventListener('keydown', (e) => enterInDialog(e, bg, acts, cls));
   return close;
 }
 
@@ -923,13 +960,15 @@ function showScan(d, libName) {
 function inventoryPanel() {
   const p = h('input', { type: 'text', style: { flex: 1, minWidth: '300px' }, placeholder: 'The full path to inventory.csv' });
   const out = h('div', { class: 'small', style: { marginTop: '8px' } });
+  const go = h('button', { onclick: async () => {
+    if (!organizeOn()) return toast('Open your photo library first.');
+    const r = await busy(go, 'Reading…', () => guard(() => api('/api/inventory', { path: p.value })));
+    if (r) out.textContent = `Read ${plural(r.rows, 'file')} from the list: ${r.matched.toLocaleString()} matched photos here, ${r.not_in_catalog.toLocaleString()} aren't in this library, ${r.size_mismatch} changed since the list was made.`;
+  } }, 'Import');
+  enterPresses(go, p);
   return h('div', { class: 'panel' },
     h('p', { class: 'muted' }, 'Most families never need this. If you once listed this drive\'s files with a survey tool, give its inventory.csv file here, and copies on other drives can be matched exactly.'),
-    h('div', { class: 'row' }, p, h('button', { onclick: async () => {
-      if (!organizeOn()) return toast('Open your photo library first.');
-      const r = await guard(() => api('/api/inventory', { path: p.value }));
-      if (r) out.textContent = `Read ${plural(r.rows, 'file')} from the list: ${r.matched.toLocaleString()} matched photos here, ${r.not_in_catalog.toLocaleString()} aren't in this library, ${r.size_mismatch} changed since the list was made.`;
-    } }, 'Import')), out);
+    h('div', { class: 'row' }, p, go), out);
 }
 
 // ---------------------------------------------------------------- Activity: tasks, live usage, limits, time left
@@ -1948,7 +1987,7 @@ function priorityDialog(ids, after) {
       close();
       toast(`${plural(ids.length, 'photo')} set to ${label.replace('★ ', '').toLowerCase()}.`);
       if (after) after();
-    } }, label))]);
+    } }, label))], 'click-only');
 }
 
 function renderActionBar() {
@@ -2018,7 +2057,7 @@ function addTagDialog(ids, after) {
       h('p', { class: 'small muted' }, 'For a place, type country/state/town, such as USA/Maine/Bar Harbor.')),
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: (e) => busy(e.currentTarget, 'Adding…', async () => {
       let typed = name.value.trim();
-      if (!typed) return toast('Type a tag.');
+      if (!typed) { name.focus(); return toast('Type a tag.'); }
       await known;
       const same = tags.filter((t) => t.grp === grp.value);
       const exact = same.find((t) => t.name.toLowerCase() === typed.toLowerCase());
@@ -2041,9 +2080,9 @@ function thisIsDialog(ids, after) {
     h('div', {}, h('label', {}, 'This is'), kind, h('label', {}, 'Name'), name, h('label', {}, 'Where is it (country/state/town)?'), loc,
       h('label', {}, 'How to recognize it'), cues,
       h('p', { class: 'small muted' }, 'If you use AI tags, this helps the AI spot the same place in other photos.')),
-    (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async () => {
+    (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
       if (!name.value.trim()) { toast('Type a name first.'); name.focus(); return; }
-      const r = await guard(() => api('/api/this-is', { ids, name: name.value, location: loc.value, cues: cues.value, kind: kind.value }));
+      const r = await busy(e.currentTarget, 'Saving…', () => guard(() => api('/api/this-is', { ids, name: name.value, location: loc.value, cues: cues.value, kind: kind.value })));
       if (r) { close(); S.tagsCache = null; toast(`Tagged ${plural(r.tagged, 'photo')} as ${r.tag}.`); if (after) after(); else refreshPhotos(); }
     } }, 'Save')]);
 }
@@ -2767,11 +2806,11 @@ function storyDialog(d, after, existing) {
   const author = h('input', { type: 'text', value: existing ? existing.author || '' : (localStorage.getItem('fp-author') || ''), placeholder: 'Your name' });
   modal(existing ? 'Edit story' : 'Add a story', h('div', {},
     h('label', {}, 'This story is about'), target, h('label', {}, 'Title'), title, h('label', {}, 'Story'), body, h('label', {}, 'Written by'), author,
-    h('p', { class: 'small muted' }, 'Stories are kept with your photos. Search for any word in one, and these photos come up.')),
-  (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async () => {
+    h('p', { class: 'small muted' }, 'Stories are kept with your photos. Search for any word in one, and these photos come up. In the story, Enter starts a new line and Ctrl+Enter saves.')),
+  (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
     const [t, k] = existing ? [existing.target, existing.target_key] : opts[Number(target.value)];
     localStorage.setItem('fp-author', author.value);
-    const r = await guard(() => api('/api/stories', { id: existing ? existing.id : null, target: t, key: k, title: title.value, body: body.value, author: author.value }));
+    const r = await busy(e.currentTarget, 'Saving…', () => guard(() => api('/api/stories', { id: existing ? existing.id : null, target: t, key: k, title: title.value, body: body.value, author: author.value })));
     if (r) { close(); toast('Story saved.'); if (after) after(); }
   } }, 'Save')], 'sticky');  // a stray click beside the box must not lose the story
 }
@@ -2835,17 +2874,18 @@ function eventCard(e, reload) {
   function showEdit() {
     const name = h('input', { type: 'text', value: e.name || '', placeholder: 'Event name, such as 2005 Lake Tahoe Trip' });
     const place = h('input', { type: 'text', value: e.place || '', placeholder: 'Place, such as USA/California/Lake Tahoe' });
+    const save = h('button', { class: 'primary', onclick: async () => {
+      if (await busy(save, 'Saving…', () => guard(() => api('/api/events', { id: e.id, name: name.value, place: place.value })))) {
+        Object.assign(e, { name: name.value.trim() || null, place: place.value.trim() || null, status: 'confirmed' });
+        toast('Saved.'); S.tagsCache = null; showView();
+      }
+    } }, 'Save');
+    enterPresses(save, name, place);
     put(body,
       h('label', { class: 'small muted' }, 'Event name'), name,
       h('label', { class: 'small muted' }, 'Place (country/state/town)'), place,
       h('div', { class: 'row' },
-        h('button', { onclick: showView }, 'Cancel'),
-        h('button', { class: 'primary', onclick: async () => {
-          if (await guard(() => api('/api/events', { id: e.id, name: name.value, place: place.value }))) {
-            Object.assign(e, { name: name.value.trim() || null, place: place.value.trim() || null, status: 'confirmed' });
-            toast('Saved.'); S.tagsCache = null; showView();
-          }
-        } }, 'Save')));
+        h('button', { onclick: showView }, 'Cancel'), save));
     name.focus();
   }
   showView();
@@ -4720,7 +4760,7 @@ function whatsNew(u) {
     h('div', { class: 'notes' }, list.map(versionNotes),
       u.url ? h('p', { class: 'small' }, h('a', { href: u.url, target: '_blank', rel: 'noopener' }, 'Read this on the web')) : null),
     (close) => [h('button', { onclick: close }, 'Close'),
-      u.available && u.can_install ? h('button', { class: 'primary', onclick: () => { close(); installUpdate(); } }, 'Update and restart') : null]);
+      u.available && u.can_install ? h('button', { class: 'primary', onclick: () => { close(); installUpdate(); } }, 'Update and restart') : null], 'click-only');
 }
 async function showChangelog(onlyCurrent) {
   const c = await api('/api/changelog').catch(() => null);

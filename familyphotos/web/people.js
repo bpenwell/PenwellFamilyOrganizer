@@ -389,7 +389,7 @@ function askForFaces(after) {
     h('button', { class: 'primary face-yes', onclick: async (e) => {
       if (!await busy(e.currentTarget, 'Starting…', () => answerFaces(true, true))) return;
       close(); after();
-    } }, 'Yes, look for faces')]);
+    } }, 'Yes, look for faces')], 'click-only');
 }
 window.faceQuestion = function faceQuestion(box) {
   api('/api/faces/question').then((r) => {
@@ -702,7 +702,7 @@ function confirmMerge(from, into, v, extra) {
       await viewPeople(v);
       const row = v.querySelector(`tr[data-person="${CSS.escape(r.name)}"]`);
       if (row) { row.scrollIntoView({ block: 'center', behavior: 'smooth' }); row.classList.add('just-added'); }
-    } }, `Merge into ${into}`)]);
+    } }, `Merge into ${into}`)], 'click-only');
 }
 function mergePersonDialog(p, everyone, v) {
   const others = everyone.filter((x) => x.name !== p.name);

@@ -376,6 +376,7 @@ async function phPreview(el, sourceId, box, refresh) {
   } });
   const dest = h('input', { type: 'text', class: 'ph-dest', value: (PH.info.options || {}).dest || 'From phones', spellcheck: 'false', 'aria-label': 'Folder on the drive' });
   const name = h('input', { type: 'text', class: 'ph-name', value: p.label, spellcheck: 'false', 'aria-label': phIs(sourceId, 'Folder for this card', '', 'Folder for these photos') });
+  enterPresses(go, dest, name);
   const sayGo = () => {
     const what = [p.new ? plural(p.new, 'photo') : '', docs && docs.checked ? plural(p.documents, 'document') : ''].filter(Boolean);
     go.textContent = `Import ${what.join(' and ')}`;

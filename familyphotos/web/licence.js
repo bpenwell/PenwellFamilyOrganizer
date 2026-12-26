@@ -59,6 +59,12 @@ async function saveKey(field, after) {
     if (after) after(st);
   } catch (e) { field.say(e.message); }
 }
+// a key is one line, so Enter saves it (its box is tall because a key is long)
+function saveKeyButton(field, after) {
+  const btn = h('button', { class: 'primary', onclick: () => busy(btn, 'Checking…', () => saveKey(field, after)) }, 'Save key');
+  enterPresses(btn, field.input);
+  return btn;
+}
 function thankForKey(st) {
   toast(st.level !== 'licensed' ? 'Key saved.'
       : st.key_on_drive ? 'Thank you! Your key is saved on this drive, for your other computer too.'
@@ -72,7 +78,7 @@ function unlockWays(st, after) {
   let timer = null;
   const paste = () => {
     const field = keyField();
-    return [field, h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => saveKey(field, after) }, 'Save key'), lostLink(st)),
+    return [field, h('div', { class: 'row' }, saveKeyButton(field, after), lostLink(st)),
       h('p', { class: 'muted small' }, 'It\'s on your keys page on our website. You only paste it once.')];
   };
   const form = (msg) => {
@@ -184,7 +190,7 @@ window.licencePanel = async (box) => {
   const k = st.key;
   const ok = st.level === 'licensed';
   const field = keyField();
-  const enter = [field, h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => saveKey(field, redraw) }, 'Save key'), ok ? null : buyLink(st), lostLink(st))];
+  const enter = [field, h('div', { class: 'row' }, saveKeyButton(field, redraw), ok ? null : buyLink(st), lostLink(st))];
   const saved = st.key_on_drive ? '✓ Saved on this drive'
     : st.drive_open ? ['Saved on this computer only. ', h('button', { class: 'link licence-to-drive', onclick: async () => { if (await keepOnDrive()) redraw(); } }, 'Keep it on this drive too')]
       : 'Saved on this computer';
@@ -230,7 +236,7 @@ function removeKey(after) {
         setLicence(st);
         close();
         after();
-      } }, 'Remove key')]);
+      } }, 'Remove key')], 'click-only');
 }
 
 async function keepOnDrive() {
@@ -277,7 +283,7 @@ window.askForKey = async () => {
     field,
     st.buy_url ? h('p', { class: 'row' }, buyLink(st), lostLink(st)) : null),
   (close) => [never(close), h('button', { onclick: close }, 'Not now'),
-    h('button', { class: 'primary', onclick: () => saveKey(field, () => { close(); redrawLocked(); }) }, 'Save key')], 'licence-ask');
+    saveKeyButton(field, () => { close(); redrawLocked(); })], 'licence-ask');
 };
 // pages that say what's locked draw themselves again once there's a key; the others keep what was picked or typed
 function redrawLocked() {

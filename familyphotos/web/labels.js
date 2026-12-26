@@ -171,7 +171,7 @@ function askHold(parent, n) {
       h('p', {}, `${plural(n, 'folder')} in here ${n === 1 ? 'is' : 'are'} in your library already. Should ${n === 1 ? 'it' : 'they'} leave until you've answered?`),
       h('p', { class: 'muted' }, 'Leaving them out is safer when there may be private papers among them. No file moves.')),
     (close) => [h('button', { onclick: () => { said = 'in'; close(); } }, 'Keep them in for now'),
-      h('button', { class: 'primary', onclick: () => { said = 'out'; close(); } }, 'Leave them out until I answer')], '', () => done(said));
+      h('button', { class: 'primary', onclick: () => { said = 'out'; close(); } }, 'Leave them out until I answer')], 'click-only', () => done(said));
   });
 }
 
@@ -183,6 +183,6 @@ function labelSure(f, label) {
       h('p', {}, 'Its photos leave your library, search and AI tags, and won\'t go into copies.'),
       h('p', { class: 'muted' }, 'The files stay where they are. Names, tags and stories you added are kept, and come back if you make it family again.')),
     (close) => [h('button', { onclick: () => { finish(false); close(); } }, 'Cancel'),
-      h('button', { class: 'primary', onclick: () => { finish(true); close(); } }, label === 'private' ? 'Mark as private' : 'Mark as work')], '', () => finish(false));
+      h('button', { class: 'primary', onclick: () => { finish(true); close(); } }, label === 'private' ? 'Mark as private' : 'Mark as work')], 'click-only', () => finish(false));
   });
 }
