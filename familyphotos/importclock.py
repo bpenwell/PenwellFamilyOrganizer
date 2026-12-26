@@ -8,8 +8,11 @@ Instead every moment of the clock is given to what the import was waiting for at
   computer's side, split over what was being done there (`readback`, `settle`...).
 
 So the shares add up to the time that really passed. Each thread says which step it is at (`begin`, `step`, `end`); outside
-an import from LocalSend those do nothing. The last few imports are kept in the app's own folder, on this computer:
+an import from an app those do nothing. The last few imports are kept in the app's own folder, on this computer:
 counts and seconds only, never a name, a folder or an address.
+
+The Immich app is answered only once its photo is checked, so there each connection waits for its own file (`Clock(own=True)`):
+every moment is shared out over the connections, by what each of them was waiting for.
 """
 from __future__ import annotations
 
@@ -46,7 +49,8 @@ _file = threading.Lock()
 class Clock:
     """One batch: from the first file the phone sends until the last one is checked."""
 
-    def __init__(self, files: int = 0):
+    def __init__(self, files: int = 0, own: bool = False):
+        self.own = own
         self.lock = threading.Lock()
         self.id = os.urandom(6).hex()
         self.at = time.time()
@@ -70,6 +74,15 @@ class Clock:
         if last is None:
             return
         dt = t - last
+        if self.own:
+            busy = sum(n.values())
+            gone = max(0, min(self.lanes - busy, self.unbegun))
+            for k in n:
+                if n[k]:
+                    self._add(k, dt * n[k] / (busy + gone))
+            if gone:
+                self._add("gap", dt * gone / (busy + gone))
+            return
         coming = sum(n[k] for k in COMING)
         gone = max(0, min(self.lanes - coming - n["held"] - n["tail"], self.unbegun))
         if n["held"] or not (coming or gone):
@@ -95,7 +108,7 @@ class Clock:
             if new:
                 self.n[new] += 1
                 if new == "open":
-                    self.lanes = max(self.lanes, sum(self.n[k] for k in LANE))
+                    self.lanes = max(self.lanes, sum(self.n.values() if self.own else (self.n[k] for k in LANE)))
 
     def got(self, size: int) -> None:
         with self.lock:
@@ -113,6 +126,8 @@ class Clock:
 
     def result(self, files: int = 0) -> dict:
         with self.lock:
+            if self.own and not any(self.n.values()):
+                self._last = None  # how long it took to notice that nothing more comes isn't part of the import
             self._tick()
             fast = sorted(self.speeds)
             return {"id": self.id, "at": round(self.at), "files": files, "bytes": self.bytes, "at_once": self.lanes,

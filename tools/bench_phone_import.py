@@ -1,7 +1,7 @@
 """Time an import from a phone: what LocalSend sends in, over a made-up Wi-Fi, onto a made-up drive.
 
     python tools/bench_phone_import.py [--files 200] [--wifi 40] [--drive usb-disk] [--lanes 2] [--library 100000]
-        [--photos FOLDER] [--limit 50] [--gap 300]
+        [--photos FOLDER] [--limit 50] [--gap 300] [--app immich]
 
 The sender runs in its own process and does what LocalSend does: a fixed number of files on their way at once
 (`--lanes`; the phone decides that, the app can't), the next one only after the computer answered the last. The Wi-Fi is
@@ -9,7 +9,7 @@ a shared limit in MB/s plus a few ms for every answer. The drive is this compute
 thing at a time, as a disk does): the numbers compare two versions of the app, they aren't those of a real phone and disk.
 `--photos` sends real pictures from a folder (each made different by a few bytes at its end) and goes on until they are in the
 library with their previews, as the app does (the scan starts when the batch is in). `--gap` has the phone think for that many
-ms before each file. Prints the time until the phone was done, until everything was checked and in place, and how much of the Wi-Fi was used.
+ms before each file. `--app immich` sends them the way the Immich app does: a form for each file, three at a time. Prints the time until the phone was done, until everything was checked and in place, and how much of the Wi-Fi was used.
 """
 from __future__ import annotations
 
@@ -59,6 +59,25 @@ def _pictures(folder: str, n: int) -> list[bytes]:
     return out
 
 
+def _immich(a) -> tuple[dict, str]:
+    """Sign in as the Immich app does: what every upload carries, and the boundary of its forms."""
+    c = http.client.HTTPConnection("127.0.0.1", a.port, timeout=600)
+    c.request("POST", "/api/auth/login", json.dumps({"email": "me@home", "password": a.password}),
+              {"Content-Type": "application/json", "deviceModel": "iPhone", "deviceType": "iOS"})
+    key = json.loads(c.getresponse().read())["accessToken"]
+    mark = "dart-http-boundary-bench"
+    return {"Cookie": f"immich_access_token={key}", "Content-Type": f"multipart/form-data; boundary={mark}"}, mark
+
+
+def _form(mark: str, name: str) -> tuple[bytes, bytes]:
+    """What goes before and after a file."""
+    when = "2025-03-04T05:06:07.000Z"
+    fields = {"fileCreatedAt": when, "fileModifiedAt": when, "isFavorite": "false"}
+    out = "".join(f'--{mark}\r\ncontent-disposition: form-data; name="{k}"\r\n\r\n{v}\r\n' for k, v in fields.items())
+    out += f'--{mark}\r\ncontent-type: application/octet-stream\r\ncontent-disposition: form-data; name="assetData"; filename="{name}"\r\n\r\n'
+    return out.encode(), f"\r\n--{mark}--\r\n".encode()
+
+
 def send(a) -> None:
     """The phone (its own process)."""
     from PIL import Image
@@ -71,10 +90,13 @@ def send(a) -> None:
             for i, (n, s) in enumerate(_sizes(a, pics))]
     info = {"alias": "Bench", "version": "2.1", "deviceModel": "iPhone", "deviceType": "mobile", "fingerprint": "x"}
     api = "/api/localsend/v2/"
+    if a.app == "immich":
+        headers, mark = _immich(a)
     c = http.client.HTTPConnection("127.0.0.1", a.port, timeout=600)
-    c.request("POST", api + "prepare-upload", json.dumps({"info": info, "files": {f["id"]: f for f in todo}}),
-              {"Content-Type": "application/json"})
-    got = json.loads(c.getresponse().read())
+    if a.app == "localsend":
+        c.request("POST", api + "prepare-upload", json.dumps({"info": info, "files": {f["id"]: f for f in todo}}),
+                  {"Content-Type": "application/json"})
+        got = json.loads(c.getresponse().read())
     lock, free, waited, bad = threading.Lock(), [time.perf_counter()], [], []
 
     def air(n: int) -> None:  # the one Wi-Fi all files share
@@ -91,9 +113,18 @@ def send(a) -> None:
                     return
                 f = todo.pop(0)
             body, left, at = head + f["id"].encode(), f["size"], random.Random(f["id"]).randrange(1_000_000)
-            conn.putrequest("POST", f"{api}upload?sessionId={got['sessionId']}&fileId={f['id']}&token={got['files'][f['id']]}")
-            conn.putheader("Content-Length", str(left))
-            conn.endheaders()
+            if a.app == "immich":
+                before, after = _form(mark, f["fileName"])
+                conn.putrequest("POST", "/api/assets")
+                for k, v in headers.items():
+                    conn.putheader(k, v)
+                conn.putheader("Content-Length", str(len(before) + left + len(after)))
+                conn.endheaders()
+                conn.send(before)
+            else:
+                conn.putrequest("POST", f"{api}upload?sessionId={got['sessionId']}&fileId={f['id']}&token={got['files'][f['id']]}")
+                conn.putheader("Content-Length", str(left))
+                conn.endheaders()
             whole = pics[int(f["id"][1:]) % len(pics)] + (TAIL).to_bytes(4, "big") + b"free" + int(f["id"][1:]).to_bytes(8, "big") if pics else b""
             while left:
                 if whole:
@@ -107,12 +138,14 @@ def send(a) -> None:
                 air(len(part))
                 conn.send(part)
                 left -= len(part)
+            if a.app == "immich":
+                conn.send(after)
             t = time.perf_counter()
             r = conn.getresponse()
             r.read()
             with lock:
                 waited.append(time.perf_counter() - t)
-                if r.status != 200:
+                if r.status not in (200, 201):
                     bad.append(r.status)
             time.sleep(0.004 + a.gap / 1000)
 
@@ -161,7 +194,9 @@ def main() -> None:
     ap.add_argument("--videos", type=int, default=2)
     ap.add_argument("--wifi", type=float, default=40, help="MB/s")
     ap.add_argument("--drive", choices=list(DRIVES), default="usb-disk")
-    ap.add_argument("--lanes", type=int, default=2)
+    ap.add_argument("--lanes", type=int, help="files on their way at once (LocalSend 2, Immich 3)")
+    ap.add_argument("--app", choices=("localsend", "immich"), default="localsend")
+    ap.add_argument("--password", help=argparse.SUPPRESS)
     ap.add_argument("--library", type=int, default=0, help="photos already in the library")
     ap.add_argument("--checks", type=int, help="check exactly this many at once, instead of finding out")
     ap.add_argument("--gap", type=float, default=0, help="ms the phone takes before each file")
@@ -170,6 +205,7 @@ def main() -> None:
     ap.add_argument("--profile", action="store_true", help="say where the time goes")
     ap.add_argument("--port", type=int, help=argparse.SUPPRESS)
     a = ap.parse_args()
+    a.lanes = a.lanes or (3 if a.app == "immich" else 2)
     if a.port:
         return send(a)
     os.environ["FAMILYPHOTOS_LAN_IP"] = "127.0.0.1"
@@ -192,6 +228,8 @@ def main() -> None:
             rx.on_stop = lambda folders: None
             rx.on_quiet = lambda folders, n: not scanned and scanned.append(_scan(rx, folders)) is None
         rx.localsend.let_in("127.0.0.1")
+        if a.app == "immich":
+            rx.use_immich()
         if a.checks:
             rx.finishing.lanes = Lanes(a.checks, a.checks, a.checks)
         spent: dict[str, float] = {}
@@ -207,7 +245,8 @@ def main() -> None:
                 setattr(owner, name, timed)
         cpu = time.process_time()
         t0 = time.perf_counter()
-        p = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--port", str(rx.localsend.port), "--files", str(a.files), "--videos",
+        p = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--port", str((rx.immich or rx.localsend).port), "--app", a.app,
+                              "--password", rx.immich.password if rx.immich else "", "--files", str(a.files), "--videos",
                               str(a.videos), "--wifi", str(a.wifi), "--lanes", str(a.lanes), "--gap", str(a.gap)] + (["--photos", a.photos] if a.photos else []), stdout=subprocess.PIPE, text=True)
         out = json.loads(p.communicate()[0])
         n = a.files + a.videos
@@ -225,6 +264,8 @@ def main() -> None:
             while not scanned or scanned[0]._thread.is_alive():
                 time.sleep(0.05)
             print(f"  in the library with their previews after {time.perf_counter() - t0:.1f} s: {scanned[0].message}")
+        if rx.immich:
+            rx.immich._report(next(iter(rx.immich.runs)), "finished")
         for line in importclock.report_lines()[:1]:
             print("  " + line)
         if spent:

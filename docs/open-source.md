@@ -21,6 +21,8 @@ version, licence, source address and licence text), puts it in the app, and Mana
   pillow-heif without x265.
 * PyInstaller's own modules stay out of the exe (`--exclude-module`); its starter code has an exception that allows this.
 
+* **PDFs: PDFium (`pypdfium2`), never PyMuPDF or Poppler**, which are AGPL and GPL.
+
 ## Source code on request
 
 The notices promise the source code of ffmpeg, libheif, libde265 and OpenCV's FFmpeg libraries by email for three years.

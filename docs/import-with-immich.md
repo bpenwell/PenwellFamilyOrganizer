@@ -16,6 +16,30 @@ run Immich's own photo server at home. Hand-Down Drive answers the phone app its
 * Photos can't be looked at in Immich: the album is Hand-Down Drive on the computer.
 * The app doesn't tell us how many are coming, so our page counts up and the phone shows what is left.
 
+## How fast
+
+* The app sends **three files at a time**. That number is fixed in the app: no setting changes it, and a server can't ask for more. (A slider was
+  [proposed](https://github.com/immich-app/immich/pull/29553) and closed without being added, August 2026.) "1,600 ready" is its queue.
+* Each of the three waits for our answer before its next photo, so what we can do is answer sooner. The answer comes once the photo was written, read back and is in
+  its folder. With the numbers below, answering before that check (as LocalSend gets it) would save up to another 17%, but a photo that didn't save could then
+  be called backed up and be cleared off the phone. So it stays this way.
+* Never more than three files are here at once, so `Lanes` (finishing.py) has nothing to find out. Previews and the scan of every 500 photos don't slow the
+  receiving: 150 photos took 31.5 s with a scan every 40 photos and 31.4 s with none on the way.
+* What a real import waited for is on its finish screen and in Report problem, as for LocalSend.
+
+`tools/bench_phone_import.py --app immich`, 80 photos of 3 MB (30 on the USB stick), made-up Wi-Fi and drives. Before, each answer lost about 40 ms because it went
+out as two small pieces and the second waited for the phone to confirm the first (`disable_nagle_algorithm`):
+
+| Drive, Wi-Fi | Before | Now | Wait for each answer |
+|---|---|---|---|
+| no waits, 60 MB/s | 54 MB/s | 59 MB/s | 57 → 15 ms |
+| SSD, 60 MB/s | 46 MB/s | 54 MB/s | 84 → 41 ms |
+| USB disk, 40 MB/s | 22 MB/s | 24 MB/s | 253 → 222 ms |
+| USB disk, 20 MB/s | 16 MB/s | 17 MB/s | 223 → 178 ms |
+| USB stick, 20 MB/s | 8.1 MB/s | 8.2 MB/s | 819 → 804 ms |
+
+On the phone: keep Immich open with the screen on, use 5 GHz Wi-Fi near the router, and know that with "Optimize iPhone Storage" each original comes from iCloud first.
+
 ## Safety
 
 * The connection is plain `http`, like our phone page and LocalSend. Someone on the same Wi-Fi who knows how could read along: for home networks only.
