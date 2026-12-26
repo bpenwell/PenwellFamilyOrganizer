@@ -5,6 +5,8 @@ One DynamoDB table, keys pk/sk:
   ORDER#<id>    / ORDER     a checkout: pending, then fulfilled once (the webhook can arrive twice)
   LICENCES      / REVOKED   ids of licence keys the family took back (a string set)
   AIUSE#<id>    / <YYYY-MM> cloud tagging requests one licence key made that month (a number)
+  SHARES#<email> / SHARES   who in the family told this person that they shared people (never what): gone once answered, or after
+                            30 days (`expires`, which DynamoDB deletes by itself)
   STATS         / <day>     how many visits, price list views... that day (numbers.py): totals only, nobody's details
   NOTES         / <id>      lines the owner logged on the numbers page
   ONCE          / <name>    when something that may only happen now and then last happened
@@ -53,6 +55,8 @@ class Store:
     # the owner's numbers page (numbers.py)
     def get_seats(self, licence_id): raise NotImplementedError   # {v, computers: [{id, since, seen}], swaps: [times]}
     def put_seats(self, licence_id, row): raise NotImplementedError   # row['v'] is the version it was read at; False if it changed since
+    def get_shares(self, email): raise NotImplementedError       # {v, rows: [{id, email, from, people, at}]}
+    def put_shares(self, email, row, expires): raise NotImplementedError  # like put_seats; no rows left: the item goes
     def add_stats(self, day, events, ref, max_refs): raise NotImplementedError  # one more of each event, and `ref:<ref>:<event>`
     def stats(self, since): raise NotImplementedError            # {day: {event: count}}
     def add_note(self, note): raise NotImplementedError          # {id, at, kind, cents?}
@@ -70,6 +74,7 @@ class MemoryStore(Store):
         self._waitlist = {}   # "platform email" -> entry
         self.ai_usage = {}    # "licence id month" -> requests
         self.seats = {}       # licence id -> the computers it is used on
+        self.shares = {}      # email -> what relatives told them they shared
         self._stats, self._notes, self._once = {}, {}, {}
 
     def _saved(self):
@@ -91,6 +96,21 @@ class MemoryStore(Store):
             if self.seats.get(licence_id, {"v": 0})["v"] != row["v"]:
                 return False
             self.seats[licence_id] = {**copy.deepcopy(row), "v": row["v"] + 1}
+            self._saved()
+            return True
+
+    def get_shares(self, email):
+        with self._lock:
+            return copy.deepcopy(self.shares.get(email)) or {"v": 0, "rows": []}
+
+    def put_shares(self, email, row, expires):
+        with self._lock:
+            if self.shares.get(email, {"v": 0})["v"] != row["v"]:
+                return False
+            if row["rows"]:
+                self.shares[email] = {"rows": copy.deepcopy(row["rows"]), "v": row["v"] + 1, "expires": expires}
+            else:
+                self.shares.pop(email, None)
             self._saved()
             return True
 
@@ -226,6 +246,7 @@ class FileStore(MemoryStore):
             self._waitlist = {f"{e['platform']} {e['email']}": e for e in data.get("waitlist", [])}
             self.ai_usage = data.get("ai_usage", {})
             self.seats = data.get("seats", {})
+            self.shares = data.get("shares", {})
             self._stats, self._notes, self._once = (data.get(k, {}) for k in ("stats", "notes", "once"))
 
     def _saved(self):
@@ -234,7 +255,7 @@ class FileStore(MemoryStore):
         tmp.write_text(json.dumps({"users": self.users, "orders": self.orders,
                                    "revoked": sorted(self._revoked),
                                    "waitlist": list(self._waitlist.values()),
-                                   "ai_usage": self.ai_usage, "seats": self.seats, "stats": self._stats,
+                                   "ai_usage": self.ai_usage, "seats": self.seats, "shares": self.shares, "stats": self._stats,
                                    "notes": self._notes, "once": self._once}, indent=1), "utf-8")
         os.replace(tmp, self.path)
 
@@ -328,6 +349,25 @@ class DynamoStore(Store):
         try:   # two computers at the same moment: the second one reads again
             self.table.put_item(Item={"pk": f"SEATS#{licence_id}", "sk": "SEATS", **row, "v": row["v"] + 1},
                                 ConditionExpression="attribute_not_exists(pk) OR v = :v", ExpressionAttributeValues={":v": row["v"]})
+            return True
+        except ClientError as e:
+            if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+                return False
+            raise
+
+    def get_shares(self, email):
+        item = self.table.get_item(Key={"pk": f"SHARES#{email}", "sk": "SHARES"}, ConsistentRead=True).get("Item")
+        return self._plain(item) or {"v": 0, "rows": []}
+
+    def put_shares(self, email, row, expires):
+        from botocore.exceptions import ClientError
+        key = {"pk": f"SHARES#{email}", "sk": "SHARES"}
+        same = {"ConditionExpression": "attribute_not_exists(pk) OR v = :v", "ExpressionAttributeValues": {":v": row["v"]}}
+        try:
+            if row["rows"]:
+                self.table.put_item(Item={**key, "rows": row["rows"], "v": row["v"] + 1, "expires": expires}, **same)
+            else:
+                self.table.delete_item(Key=key, **same)
             return True
         except ClientError as e:
             if e.response["Error"]["Code"] == "ConditionalCheckFailedException":

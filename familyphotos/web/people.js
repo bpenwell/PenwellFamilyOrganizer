@@ -1040,6 +1040,7 @@ async function viewPeople(v) {
   put(v, h('main', { class: 'content' },
     sub,
     h('h2', {}, 'People'),
+    org || r.people.length ? window.shareButtons() : null,
     !org ? h('p', { class: 'warn' }, 'Open your photo library to name faces and edit people.') : null,
     panel,
     groups.total ? [

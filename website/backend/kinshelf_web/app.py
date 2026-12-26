@@ -25,6 +25,10 @@ Routes (all JSON):
                                         `mine`: the relative who is asking
   POST /api/unlock/check                {email, ask} -> {state, key?}: has the buyer answered yet (the app polls this)
   POST /api/unlock/answer               {yes} the buyer approves or refuses on the keys page  (session)
+  POST /api/shares                      {key, to, from, people} the app: tell someone on the same family plan that you shared people. Only
+                                        who, to whom, how many and when: the file goes by the family's own email, never through here
+  POST /api/shares/waiting              {key} -> {shares}: what relatives told this key's person
+  POST /api/shares/answer               {key, id, email, yes} accept (with their own email) or decline: either way it is deleted
   GET  /api/licences/public-key         the public key the app checks licence keys with
   GET  /api/licences/revoked            ids of keys that were taken back
   POST /api/licences/check              {key} -> {valid, revoked, claims}
@@ -55,6 +59,7 @@ SWAPS_A_YEAR = 3   # computers taken off a key: enough for a new laptop, not for
 UNLOCK_GAP = 60   # one request a minute for each buyer
 LINK_GAP = 10 * 60        # at most one keys-page link email per 10 minutes per address
 RESEND_GAP = 10 * 60
+SHARE_DAYS = 30           # "Mia shared 12 people with you" waits this long for an answer
 INVITES_A_DAY = 20        # family key emails per buyer per day: giving and taking back in a loop can't send endless mail
 GRANT_TIME = 90           # seconds: a claimed order with no key after this was cut off halfway (the function stops at 70)
 
@@ -112,6 +117,9 @@ class App:
             ("POST", "/api/unlock/ask"): self.unlock_ask,
             ("POST", "/api/unlock/check"): self.unlock_check,
             ("POST", "/api/unlock/answer"): self.unlock_answer,
+            ("POST", "/api/shares"): self.share,
+            ("POST", "/api/shares/waiting"): self.shares_waiting,
+            ("POST", "/api/shares/answer"): self.share_answer,
             ("GET", "/api/licences/public-key"): self.licence_public_key,
             ("GET", "/api/licences/revoked"): self.licences_revoked,
             ("POST", "/api/licences/check"): self.licence_check,
@@ -694,6 +702,7 @@ class App:
         owner["members"].remove(member["email"])
         self.store.put_user(owner)
         self.store.delete_user(member["email"])
+        self._change_shares(member["email"], lambda rows: rows.clear())
         return self._summary(owner)
 
     # ---- unlocking a drive with the buyer's email ----
@@ -853,6 +862,58 @@ class App:
         user["unlock"] = {**ask, "state": "yes" if yes else "no"}
         self.store.put_user(user)
         return self._summary(user)
+
+    # ---- "Mia shared 12 people with you" ----
+    # The names and face pictures are in a locked file that the family emails itself. This only tells the other app to look for it.
+    def _key_holder(self, body):
+        """The person a working product key belongs to."""
+        claims = licence.read_key(self.public_key, body.get("key")) if self.public_key else None
+        user = self.store.get_user(claims.get("email") or "") if claims else None
+        if not user or not any(k["id"] == claims["id"] and not k.get("revoked") for k in user.get("licences", [])):
+            raise ApiError(400, "This needs a working product key.")
+        return user
+
+    def _change_shares(self, email, change):
+        """Change someone's list. What is older than SHARE_DAYS goes each time, and DynamoDB drops the rest on that day."""
+        for _ in range(5):
+            row, now = self.store.get_shares(email), int(time.time())
+            before = json.dumps(row["rows"])
+            row["rows"] = [r for r in row["rows"] if r["at"] > now - SHARE_DAYS * 86400]
+            out = change(row["rows"])
+            if json.dumps(row["rows"]) == before or self.store.put_shares(
+                    email, row, max([r["at"] for r in row["rows"]] or [now]) + SHARE_DAYS * 86400):
+                return out
+        raise ApiError(503, "Something went wrong on our side. Please try again in a minute.")
+
+    def share(self, req):
+        body = req.json()
+        user = self._key_holder(body)
+        to = auth.careful_email(body.get("to"), "They see in their app that you shared people.")
+        owner = user if user["role"] == "owner" else self.store.get_user(user.get("owner", "")) or {}
+        if to == user["email"] or to not in [owner.get("email"), *owner.get("members", [])]:
+            raise ApiError(400, "That email isn't on your family plan, so their app can't tell them. The email you send is enough.")
+        people, name = body.get("people"), body.get("from")
+        if type(people) is not int or not 0 < people <= 5000 or not isinstance(name, str):
+            raise ApiError(400, "Something is missing. Try again.")
+        name = " ".join("".join(c if c.isprintable() else " " for c in name).split())[:80] or user["email"]
+
+        def change(rows):   # one from each person: the latest file is the one to open
+            rows[:] = [r for r in rows if r["email"] != user["email"]]
+            rows.append({"id": licence.new_id(), "email": user["email"], "from": name, "people": people, "at": int(time.time())})
+        self._change_shares(to, change)
+        return {"ok": True}
+
+    def shares_waiting(self, req):
+        user = self._key_holder(req.json())
+        return {"shares": self._change_shares(user["email"], lambda rows: [dict(r) for r in rows])}
+
+    def share_answer(self, req):
+        body = req.json()
+        user = self._key_holder(body)
+        if body.get("yes") is True and auth.normalize_email(body.get("email")) != user["email"]:
+            raise ApiError(400, "That isn't the email your key was sent to. Type that one.")
+        self._change_shares(user["email"], lambda rows: rows.__setitem__(slice(None), [r for r in rows if r["id"] != body.get("id")]))
+        return {"ok": True}
 
     # ---- for the desktop app ----
     def licence_public_key(self, req):

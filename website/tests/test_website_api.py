@@ -327,7 +327,8 @@ def test_tokens_are_signed():
     assert auth.read_token("k" * 40, t) == ("a@b.co", 3)
     assert auth.read_token("k" * 40, t, kind="link") is None
     assert auth.read_token("x" * 40, t) is None
-    assert auth.read_token("k" * 40, t[:-2] + "AA") is None
+    flip = "B" if t[-10] == "A" else "A"   # always another letter: now and then a signature really ended in what was put there
+    assert auth.read_token("k" * 40, t[:-10] + flip + t[-9:]) is None
     old = auth.make_token("k" * 40, "a@b.co", 3, kind="link", now=time.time() - 8 * 86400)
     assert auth.read_token("k" * 40, old, kind="link") is None
     assert auth.read_token("k" * 40, "garbage") is None
@@ -1188,3 +1189,54 @@ def test_a_slip_in_a_relatives_email_is_asked_about(app):
 
 def test_our_own_notes_about_prices_stay_off_the_site(app):
     assert "note" in app.s.tiers["drives"] and "note" not in call(app, "GET", "/api/tiers")[1]["drives"]
+
+
+def test_a_relative_is_told_that_people_were_shared_and_nothing_more(app, monkeypatch):
+    buy(app)
+    tok, _ = session(app, "owner@example.com")
+    for who in ("mia@example.com", "dad@example.com"):
+        assert call(app, "POST", "/api/invites", {"email": who}, tok)[0] == 200
+    mia, dad, owner = (key_from(app, f"{n}@example.com") for n in ("mia", "dad", "owner"))
+    share = lambda key=mia, to="dad@example.com", **kw: call(app, "POST", "/api/shares", {"key": key, "to": to, "from": "Mia\n ", "people": 12, **kw})  # noqa: E731
+    waiting = lambda key: call(app, "POST", "/api/shares/waiting", {"key": key})[1]["shares"]  # noqa: E731
+    answer = lambda key, i, **kw: call(app, "POST", "/api/shares/answer", {"key": key, "id": i, **kw})  # noqa: E731
+    assert share(names=["Sam"])[0] == 200 and share(people=14)[0] == 200   # one member to another, without the buyer
+    (row,) = waiting(dad)   # the later one replaces the first
+    assert set(row) == {"id", "email", "from", "people", "at"} and row["people"] == 14 and row["from"] == "Mia" and row["email"] == "mia@example.com"
+    assert "Sam" not in json.dumps(app.store.shares) and waiting(mia) == waiting(owner) == []
+    # only a working key, only the same family, only numbers
+    assert share(key="KS1.x.y")[0] == 400 and share(to="stranger@example.com")[0] == 400 and share(to="mia@example.com")[0] == 400
+    assert share(people="many")[0] == 400 and share(people=True)[0] == 400 and share(**{"from": 5})[0] == 400
+    assert call(app, "POST", "/api/shares/waiting", {})[0] == 400
+    # accepting takes the email their own key went to; it is gone afterwards
+    assert answer(dad, row["id"], yes=True, email="mia@example.com")[0] == 400 and answer(mia, row["id"])[0] == 200 and waiting(dad)
+    assert answer(dad, row["id"], yes=True, email=" Dad@Example.com ")[0] == 200 and waiting(dad) == [] and app.store.shares == {}
+    assert share(key=owner)[0] == 200 and answer(dad, waiting(dad)[0]["id"], yes=False)[0] == 200 and app.store.shares == {}
+    # nobody answers: it goes by itself
+    share()
+    real = time.time
+    assert app.store.shares["dad@example.com"]["expires"] == pytest.approx(real() + 30 * 86400, abs=5)
+    monkeypatch.setattr(time, "time", lambda: real() + 31 * 86400)
+    assert waiting(dad) == [] and app.store.shares == {}
+    monkeypatch.undo()
+    # a key taken back takes it along
+    share()
+    call(app, "POST", "/api/invites/remove", {"email": "dad@example.com"}, tok)
+    assert app.store.shares == {} and call(app, "POST", "/api/shares/waiting", {"key": dad})[0] == 400
+
+
+def test_shares_in_dynamodb_are_written_once_and_expire():
+    pytest.importorskip("botocore")
+    from kinshelf_web.store import DynamoStore
+    calls = []
+
+    class Table:
+        def get_item(self, **kw): return {}
+        def put_item(self, **kw): calls.append(("put", kw))
+        def delete_item(self, **kw): calls.append(("delete", kw))
+    s = DynamoStore.__new__(DynamoStore)
+    s.table = Table()
+    assert s.get_shares("a@example.com") == {"v": 0, "rows": []}
+    assert s.put_shares("a@example.com", {"v": 0, "rows": [{"id": "x"}]}, 99) and s.put_shares("a@example.com", {"v": 1, "rows": []}, 99)
+    assert calls[0][1]["Item"]["expires"] == 99 and calls[0][1]["Item"]["v"] == 1 and "v = :v" in calls[0][1]["ConditionExpression"]
+    assert calls[1][0] == "delete" and calls[1][1]["Key"]["pk"] == "SHARES#a@example.com"
