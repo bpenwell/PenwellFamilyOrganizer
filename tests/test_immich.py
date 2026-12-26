@@ -1,0 +1,315 @@
+"""Import with the Immich phone app (immich.py). `Phone` asks what the app 4.0.1 asks, in the same order: is there a server,
+sign in, what is there already, then a form for every file, three at a time, with the key in a cookie."""
+import base64
+import hashlib
+import http.client
+import json
+import os
+import socket
+import threading
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
+from familyphotos import immich, phones
+
+from .sample_drive import _img
+from .test_app import env  # noqa: F401
+from .test_localsend import _photos, _until
+from .test_phones import setup, wifi  # noqa: F401
+
+WHEN = "2025-03-04T05:06:07.000Z"
+ASK = ["AuthUsersV1", "AuthUsersV2", "UsersV1", "AssetsV2", "AlbumsV2"]
+
+
+class Phone:
+    def __init__(self, rx, model="iPhone 15", kind="iOS"):
+        self.rx, self.im = rx, rx.immich
+        self.key, self.names = "", {"deviceModel": model, "deviceType": kind}
+        self.here = {}
+
+    def ask(self, method, path, body=None, headers=None, conn=None):
+        c = conn or http.client.HTTPConnection(self.rx.ip, self.im.port, timeout=20)
+        h = {"Cookie": f"immich_access_token={self.key}"} if self.key else {}
+        if isinstance(body, dict):
+            body, h["Content-Type"] = json.dumps(body).encode(), "application/json"
+        c.request(method, path, body=body, headers={**h, **(headers or {})})
+        r = c.getresponse()
+        self.head, raw = r.headers, r.read()
+        if not conn:
+            c.close()
+        if "jsonlines" in (r.headers.get("Content-Type") or ""):
+            return r.status, [json.loads(x) for x in raw.decode().splitlines()]
+        return r.status, json.loads(raw) if raw else None
+
+    def sign_in(self, password=None):
+        st, got = self.ask("POST", "/api/auth/login", {"email": "me@home", "password": password or self.im.password}, self.names)
+        if st == 201:
+            self.key = next(v.split(";")[0].split("=")[1] for v in self.head.get_all("Set-Cookie") if v.startswith("immich_access_token="))
+        return st, got
+
+    def sync(self):
+        """What is on the computer, as the app keeps it: fingerprint -> id."""
+        _, lines = self.ask("POST", "/api/sync/stream", {"types": ASK})
+        for x in lines:
+            if x["type"] == "SyncResetV1":
+                self.here.clear()
+            elif x["type"] == "AssetV2":
+                self.here[x["data"]["checksum"]] = x["data"]["id"]
+        self.ask("POST", "/api/sync/ack", {"acks": list({x["type"]: x["ack"] for x in lines}.values())})
+        return [x["type"] for x in lines]
+
+    @staticmethod
+    def form(name, data, **more):
+        mark = "dart-http-boundary-" + uuid.uuid4().hex
+        fields = {"deviceAssetId": "1", "fileCreatedAt": WHEN, "fileModifiedAt": WHEN, "isFavorite": "false", "duration": "0", **more}
+        out = b"".join(f'--{mark}\r\ncontent-disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in fields.items())
+        out += (f'--{mark}\r\ncontent-type: application/octet-stream\r\ncontent-disposition: form-data; name="assetData"; filename="{name}"\r\n\r\n'.encode()
+                + data + f"\r\n--{mark}--\r\n".encode())
+        return out, {"Content-Type": f"multipart/form-data; boundary={mark}"}
+
+    def send(self, path, name=None, conn=None, **more):
+        with open(path, "rb") as f:
+            body, h = self.form(name or os.path.basename(path), f.read(), **more)
+        return self.ask("POST", "/api/assets", body, h, conn)
+
+
+def _sum(path):
+    with open(path, "rb") as f:
+        return base64.b64encode(hashlib.sha1(f.read()).digest()).decode()
+
+
+@pytest.fixture()
+def phone(wifi):  # noqa: F811
+    _, rx = wifi
+    rx.use_immich()
+    p = Phone(rx)
+    assert p.sign_in()[0] == 201
+    return p
+
+
+def test_nothing_listens_until_somebody_picks_it(wifi):  # noqa: F811
+    _, rx = wifi
+    assert rx.immich is None and rx.status()["immich"] is None
+    rx.use_immich()
+    im = rx.immich
+    rx.use_immich()
+    assert rx.immich is im and rx.status()["immich"]["url"] == f"http://127.0.0.1:{im.port}" and not rx.status()["immich"]["met"]
+    assert rx.localsend is not None  # both are there
+    rx.stop("closed")
+    with pytest.raises(OSError):
+        socket.create_connection(("127.0.0.1", im.port), 1).close()
+
+
+def test_the_app_finds_the_computer_and_signs_in(wifi):  # noqa: F811
+    _, rx = wifi
+    rx.use_immich()
+    p = Phone(rx)
+    assert p.ask("GET", "/.well-known/immich") == (200, {"api": {"endpoint": "/api"}})
+    assert p.ask("GET", "/api/server/ping") == (200, {"res": "pong"})
+    assert p.ask("GET", "/api/server/version")[1]["major"] == immich.VERSION[0]
+    assert p.ask("GET", "/api/server/features")[1]["passwordLogin"] and not p.ask("GET", "/api/server/features")[1]["trash"]
+    assert p.ask("GET", "/api/users/me")[0] == 401 and p.ask("POST", "/api/sync/stream", {"types": ASK})[0] == 401
+    st, got = p.sign_in(p.im.password.upper()[:4] + " " + p.im.password[4:])  # as a phone keyboard types it
+    assert st == 201 and got["accessToken"] == p.key and got["shouldChangePassword"] is False
+    assert p.ask("GET", "/api/users/me")[1]["id"] == got["userId"] and rx.status()["immich"]["met"] and "iPhone" in rx.status()["devices"]
+    assert p.ask("GET", "/api/assets/x/thumbnail")[0] == 404
+    assert p.ask("POST", "/api/auth/logout", {})[0] == 200 and p.ask("GET", "/api/users/me")[0] == 401
+
+
+def test_guessing_the_password_gets_nowhere(wifi, monkeypatch):  # noqa: F811
+    _, rx = wifi
+    rx.use_immich()
+    monkeypatch.setattr(immich.time, "sleep", lambda s: None)
+    p, first = Phone(rx), rx.immich.password
+    for _ in range(immich.Immich.WRONG_MOST):
+        assert p.sign_in("not-it-1")[0] == 401
+    assert rx.immich.password != first and p.sign_in(first)[0] == 401  # a new one, shown on the page
+    assert p.sign_in()[0] == 201
+
+
+def test_a_web_page_cannot_reach_it_by_another_name(phone):
+    assert phone.ask("GET", "/api/server/ping", headers={"Host": f"evil.example:{phone.im.port}"})[0] == 404
+
+
+def test_photos_come_in_checked_and_are_known_the_next_time(phone, tmp_path):
+    rx = phone.rx
+    assert phone.sync() == ["AuthUserV1", "AuthUserV2", "UserV1", "SyncCompleteV1"]
+    files = _photos(tmp_path, 3)
+    for f in files:
+        st, got = phone.send(f)
+        assert (st, got["status"]) == (201, "created")
+    assert rx.added == 3 and rx.folders() == ["From phones/iPhone/2025-03"]
+    there = os.path.join(rx.lib.abs_path("From phones/iPhone/2025-03"), "IMG_8100.JPG")
+    assert open(there, "rb").read() == open(files[0], "rb").read()
+    p = rx.status()["phones"][0]
+    assert (p["device"], p["phase"], p["sent"], p["open"]) == ("iPhone", "sending", 3, True)
+    assert "3 so far" in rx.ctl.note or _until(lambda: "3 so far" in rx.ctl.note)
+
+    assert phone.sync() == ["AssetV2"] * 3 + ["SyncCompleteV1"] and set(phone.here) == {_sum(f) for f in files}
+    assert phone.sync() == ["SyncCompleteV1"]  # only what is new since then
+    st, got = phone.send(files[0])  # sent again all the same: not a second copy
+    assert (st, got["status"], got["id"]) == (200, "duplicate", phone.here[_sum(files[0])]) and rx.added == 3
+    assert not [f for f in os.listdir(rx.staging) if f.endswith(".part")]
+
+
+def test_more_than_999_in_one_go(phone, tmp_path):
+    """The reason for all this. Three at a time on connections that stay open, as the app does it."""
+    n, one = 1010, open(_photos(tmp_path, 1)[0], "rb").read()
+    lines = threading.local()
+
+    def send(i):
+        if not hasattr(lines, "c"):
+            lines.c = http.client.HTTPConnection(phone.rx.ip, phone.im.port, timeout=60)
+        body, h = phone.form(f"IMG_{i:05}.JPG", one + b"%05d" % i)
+        return phone.ask("POST", "/api/assets", body, h, lines.c)[0]
+
+    with ThreadPoolExecutor(3) as pool:
+        assert set(pool.map(send, range(n))) == {201}
+    phone.sync()
+    assert phone.rx.added == n and len(phone.here) == n and phone.rx.status()["phones"][0]["sent"] == n
+
+
+def test_localsend_and_immich_in_the_same_import(phone, tmp_path):
+    from .test_localsend import App
+
+    rx = phone.rx
+    rx.localsend.let_in(rx.ip)
+    app, files = App(rx), _photos(tmp_path, 4)
+    st, got = app.prepare(files[:2])
+    assert st == 200 and [app.upload(got, f)[0] for f in got["files"]] == [200, 200]
+    assert [phone.send(f)[1]["status"] for f in files] == ["duplicate", "duplicate", "created", "created"]
+    assert rx.added == 4 and app.prepare(files) == (204, None)  # and what Immich brought isn't asked for by LocalSend
+
+
+def test_a_live_photo_arrives_whole(phone, tmp_path):
+    photo, clip = _photos(tmp_path, 1)[0], tmp_path / "IMG_8100.MOV"
+    clip.write_bytes(b"\0\0\0\x14ftypqt  \0\0\0\0qt  " + os.urandom(5000))
+    st, c = phone.send(str(clip), visibility="hidden")
+    assert st == 201 and phone.rx.added == 0  # it waits for its photo
+    st, got = phone.send(photo, livePhotoVideoId=c["id"])
+    assert st == 201 and phone.rx.added == 1
+    folder = phone.rx.lib.abs_path("From phones/iPhone/2025-03")
+    assert sorted(os.listdir(folder)) == ["IMG_8100.JPG", "IMG_8100.MOV"]
+    assert open(os.path.join(folder, "IMG_8100.MOV"), "rb").read() == clip.read_bytes()
+    phone.sync()
+    assert set(phone.here) == {_sum(photo)}  # the app asks only about the photo
+
+
+def test_a_photo_deleted_here_is_never_called_backed_up(phone, tmp_path, monkeypatch):
+    f = _photos(tmp_path, 1)[0]
+    monkeypatch.setattr(phone.rx, "_save", lambda *a, **k: {"outcome": "skipped", "removed": True})
+    st, got = phone.send(f)
+    assert st == 400 and "deleted" in got["message"]
+    phone.sync()
+    assert not phone.here
+
+
+def test_a_file_that_was_not_saved_is_not_called_saved(phone, tmp_path, monkeypatch):
+    def broken(*a, **k):
+        raise phones._Reply(507, {"error": "The photo drive is full."})
+
+    monkeypatch.setattr(phone.rx, "_save", broken)
+    assert phone.send(_photos(tmp_path, 1)[0])[0] == 507
+    monkeypatch.setattr(immich.Immich, "SLOW", 0.05)  # even when the answer had already begun
+    monkeypatch.setattr(immich.Immich, "BEAT", 0.05)
+    monkeypatch.setattr(phone.rx, "_save", lambda *a, **k: (time.sleep(0.4), broken()))
+    with pytest.raises((http.client.HTTPException, OSError)):
+        phone.send(_photos(tmp_path, 1, 8300)[0])
+    phone.sync()
+    assert not phone.here and phone.rx.status()["phones"][0]["failed"] == 2
+
+
+def test_a_slow_drive_keeps_the_app_waiting(phone, tmp_path, monkeypatch):
+    save = phone.rx._save
+    monkeypatch.setattr(immich.Immich, "SLOW", 0.05)
+    monkeypatch.setattr(immich.Immich, "BEAT", 0.05)
+    monkeypatch.setattr(phone.rx, "_save", lambda *a, **k: (time.sleep(0.4), save(*a, **k))[1])
+    st, got = phone.send(_photos(tmp_path, 1)[0])
+    assert (st, got["status"]) == (201, "created") and phone.rx.added == 1
+
+
+def test_a_cut_connection_leaves_nothing_and_the_photo_comes_again(phone, tmp_path):
+    f = _photos(tmp_path, 1)[0]
+    body, h = phone.form("IMG_8100.JPG", open(f, "rb").read() * 40)
+    s = socket.create_connection((phone.rx.ip, phone.im.port), 5)
+    head = f"POST /api/assets HTTP/1.1\r\nHost: {phone.rx.ip}:{phone.im.port}\r\nCookie: immich_access_token={phone.key}\r\nContent-Length: {len(body)}\r\nContent-Type: {h['Content-Type']}\r\n\r\n"
+    s.sendall(head.encode() + body[:len(body) // 2])
+    _until(lambda: phone.rx.active)
+    s.close()
+    _until(lambda: not phone.rx.active)
+    assert not [x for x in os.listdir(phone.rx.staging) if x.endswith(".part")] and phone.rx.added == 0 and not phone.rx.trouble
+    assert phone.send(f)[0] == 201
+
+
+def test_only_photos_and_videos(phone, tmp_path):
+    (tmp_path / "notes.txt").write_text("hello")
+    (tmp_path / "IMG_1.JPG").write_bytes(b"")
+    assert phone.send(str(tmp_path / "notes.txt"))[0] == 415 and phone.send(str(tmp_path / "IMG_1.JPG"))[0] == 400
+    assert phone.send(_photos(tmp_path, 1)[0], name="../../../evil.JPG")[0] == 201
+    assert phone.rx.folders() == ["From phones/iPhone/2025-03"]
+    assert phone.ask("POST", "/api/assets", b"x" * 10, {"Content-Type": "text/plain"})[0] == 400
+
+
+def test_a_boundary_may_fall_anywhere():
+    data = b"\r\n--not the end\r\n-" * 50
+    body, h = Phone.form("a.jpg", data)
+
+    class Drips:
+        def __init__(self, n):
+            self.n, self.at = n, 0
+
+        def wait(self, secs):
+            return True
+
+        def read1(self, most):
+            piece = body[self.at:self.at + self.n]
+            self.at += self.n
+            return piece
+
+    for n in (1, 2, 3, 7, 61, 100_000):
+        got = bytearray()
+        fields, name = immich._Form(Drips(n), h["Content-Type"].split("=")[1].encode(), lambda: True, 5).read(got.extend)
+        assert (bytes(got), name, fields["fileCreatedAt"]) == (data, "a.jpg", WHEN)
+
+
+def test_another_drive_starts_the_phones_list_over(phone, tmp_path):
+    f = _photos(tmp_path, 1)[0]
+    phone.send(f)
+    phone.sync()
+    assert phone.here
+    phone.im.lib_id = "0123456789abcdef"  # the next drive that is opened
+    assert phone.sync() == ["SyncResetV1"]
+    assert "SyncCompleteV1" in phone.sync() and not phone.here  # so all of it is sent to that one too
+
+
+def test_a_phone_stays_signed_in_for_the_next_import(phone):
+    lib = phone.rx.lib
+    phone.rx.stop("closed")
+    rx = phones.WifiReceiver(lib, "From phones", port=0).start()
+    try:
+        rx.use_immich()
+        again = Phone(rx)
+        again.key = phone.key
+        assert again.ask("GET", "/api/users/me")[0] == 200 and rx.immich.password != phone.im.password
+    finally:
+        rx.stop("closed")
+
+
+def test_it_is_finished_once_nothing_more_comes(phone, tmp_path, monkeypatch):
+    monkeypatch.setattr(immich.Immich, "QUIET", 0.2)
+    phone.send(_photos(tmp_path, 1)[0])
+    _until(lambda: phone.rx.status()["phones"][0]["phase"] == "finished")
+    phone.send(_photos(tmp_path, 1, 8400)[0])  # and it can go on after that
+    assert phone.rx.added == 2 and sum(p["sent"] for p in phone.rx.status()["phones"]) == 2
+
+
+def test_an_android_phone_and_a_png(wifi, tmp_path):  # noqa: F811
+    _, rx = wifi
+    rx.use_immich()
+    p = Phone(rx, "Pixel 9", "Android")
+    p.sign_in()
+    _img(str(tmp_path / "Screenshot.png"), (1, 2, 3))
+    assert p.send(str(tmp_path / "Screenshot.png"))[0] == 201 and rx.folders() == ["From phones/Android phone/2025-03"]
