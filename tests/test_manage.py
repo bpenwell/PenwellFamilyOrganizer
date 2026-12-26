@@ -147,10 +147,11 @@ def test_blurry_list_shows_how_blurry_and_filters(base):
     r = json.loads(call(base, "/api/blurry?limit=16")[1])
     assert r["total"] >= 2
     assert all(0 <= x["blur_pct"] <= 100 for x in r["items"])
-    assert {s["key"] for s in r["shows"]} >= {"all", "sharper", "nopeople", "people", "small"}
+    assert {s["key"] for s in r["shows"]} >= {"all", "sharper", "nopeople", "maybe", "people", "small"}
     nop = json.loads(call(base, "/api/blurry?show=nopeople")[1])
     ppl = json.loads(call(base, "/api/blurry?show=people")[1])
-    assert nop["total"] + ppl["total"] == r["total"]
+    may = json.loads(call(base, "/api/blurry?show=maybe")[1])
+    assert nop["total"] + ppl["total"] + may["total"] == r["total"]
     assert all(x["people"] for x in ppl["items"]) and not any(x["people"] for x in nop["items"])
     ids = json.loads(call(base, "/api/blurry?ids=1")[1])["ids"]
     assert sorted(ids) == sorted(x["id"] for x in r["items"])

@@ -268,7 +268,8 @@ jobs:
           # face finding must work offline from the exe: OpenCV loads and the bundled models are found
           $f = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8799/api/faces/support
           Write-Output $f.Content
-          if (-not ($f.Content | ConvertFrom-Json).models_ready) { throw "Face models are not bundled in the exe" }
+          $m = $f.Content | ConvertFrom-Json
+          if (-not ($m.models_ready -and $m.people_ready)) { throw "Face models are not bundled in the exe" }
           # the licence texts come with the exe (Manage > Open-source parts)
           $n = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8799/api/notices
           if (($n.Content | ConvertFrom-Json).text -notmatch "libheif") { throw "The open-source notices are not in the exe" }

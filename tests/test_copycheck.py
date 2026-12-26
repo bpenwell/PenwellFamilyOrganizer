@@ -195,7 +195,7 @@ def test_a_drive_copied_by_hand_is_not_checked(lib, tmp_path, monkeypatch):  # n
     lib.state.lib.meta_set(copycheck.GO_ON, json.dumps({"drive": lib.state.drive["volume_id"], "sort": "2026"}))
     lib.conn().execute("PRAGMA wal_checkpoint(TRUNCATE)")
     twin = tmp_path / "twin"
-    shutil.copytree(lib.drive_root, twin)
+    shutil.copytree(lib.drive_root, twin, ignore=shutil.ignore_patterns("tiles.sqlite-*"))  # goes away by itself when a job closes it
     monkeypatch.setenv("FAMILYPHOTOS_ROOTS", str(twin))
     d = drives.list_drives()[0]
     monkeypatch.setattr(copycheck, "open_drive", lambda: d)
