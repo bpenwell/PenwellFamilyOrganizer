@@ -1,0 +1,543 @@
+"""Dates printed on the picture itself: the "JUN.22 1998" of a camcorder, the orange "'98 6 22" of a film camera.
+
+Two small text readers (PP-OCRv6, downloaded once when somebody first asks: docs/printed-dates.md) run on this computer:
+
+1. **Find.** Where in the photo is a line of writing?
+2. **Read.** What does each line say? Only a line that is a whole date counts (`dates_in`).
+
+A date that was read is only ever a suggestion, kept in `printed_dates`: Fix the date offers it for the open photo, and Manage › Dates
+lists them all to say yes or no to. Nobody's date changes until somebody presses the button (`accept`), and then it is an
+ordinary fixed date (`date_source='user'`) that can be undone. Photos are only read. No picture is kept: the page cuts the
+date out of the photo when it shows it (`strip`).
+"""
+from __future__ import annotations
+
+import io
+import os
+import re
+import sqlite3
+import threading
+import time
+import urllib.request
+import zipfile
+from datetime import date
+
+from PIL import Image, ImageOps
+
+from . import datefix, diag, faces, jobs, metadata, paths
+from .catalog import Library, now
+
+np, cv2 = faces.np, faces.cv2
+
+# --------------------------------------------------------------------------- tuning (measured: docs/printed-dates.md)
+SMALL_SIDE, FIND_SIDE = 640, 960   # the finder looks at small pictures and stills in 640, at photos in 960
+OPEN_SIDE = 2400                   # and the reader gets the line cut out of the photo at this size
+INK = 0.30                         # the finder: how sure a dot is part of writing...
+LINE = 0.50                        # ...and a whole line, on average
+MIN_SCORE = 0.45                   # the reader: the letter it was least sure of
+SURE_SCORE = 0.70                  # over this the date is ticked on the Dates page
+MAX_LINES = 80                     # a page of text isn't a photo with a date on it; a sheet of 30 stills is
+FIRST_YEAR = 1950
+
+# The package is where the makers of the readers publish them; the file at this address never changes
+PACKAGE = ("https://files.pythonhosted.org/packages/95/6b/9867b4316ef83931a631470c9a79145a4f1206866085363b012b7bf58c75/"
+           "rapidocr-3.10.1-py3-none-any.whl")
+MODELS = {
+    "finder": ("PP-OCRv6_det_small.onnx", "090f04abcd9d9a7498bc4ebf677e4cb9bdce1fe4197ddb7e529f1ef44e1ff94f"),
+    "reader": ("PP-OCRv6_rec_small.onnx", "6f327246b50388f3c176ae304bd95767ea6dc0c9ae92153ef8cbe210b3c14884"),
+}
+DOWNLOAD_MB = 27
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS printed_dates (
+    photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+    quick_hash TEXT,
+    date TEXT,                          -- YYYY-MM-DD, or NULL: looked at, no date on it
+    other TEXT,                         -- 6/7/98 can be June 7 or July 6: the second way to read it
+    more TEXT,                          -- the other dates on a sheet of stills or an album page, with a comma between them
+    score REAL,
+    x REAL, y REAL, w REAL, h REAL,     -- where, as a fraction of the (upright) picture
+    answer TEXT,                        -- 'no': somebody said it isn't the photo's date
+    read_at TEXT
+);
+"""
+UNSURE = "COALESCE(p.date_source,'') NOT IN ('user','claude') AND (p.taken_at IS NULL OR p.date_source IS NULL OR p.date_source IN (" + \
+    ",".join(f"'{s}'" for s in sorted(metadata.UNCERTAIN_SOURCES)) + "))"
+STATE_KEY = "printed_state"  # "" never asked for | running | paused | stopped | done
+
+
+def ensure_schema(c) -> None:
+    c.executescript(SCHEMA)
+
+
+# --------------------------------------------------------------------------- what a line of writing says
+_MONTHS = ("JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER")
+_MONTH = {m[:3]: i + 1 for i, m in enumerate(_MONTHS)}
+_AS_LETTER = str.maketrans("015682", "OISGBZ")
+_AS_DIGIT = str.maketrans("OoQDIil|", "00001111")
+_YEAR = r"((?:19|20)\d\d|'\d\d)"
+_CLOCK = re.compile(r"(?:\b(?:AM|PM)\s*)?\b\d{1,2}:\d\d(?::\d\d)?\s*(?:AM|PM)?(?![A-Z0-9])|\b(?:AM|PM)\b", re.I)
+
+
+def _day(y: str, m: int, d: int) -> str | None:
+    n = int(y.strip("'"))
+    if len(y.strip("'")) == 2:
+        n += 2000 if n <= date.today().year % 100 else 1900
+    try:
+        got = date(n, m, d)
+    except ValueError:
+        return None
+    return got.isoformat() if FIRST_YEAR <= n and got <= date.today() else None
+
+
+def _cut_short(year: str) -> bool:
+    """"JUL.11 20": far more likely 2002 with its end lost in a bright spot than the year 2020."""
+    return year in ("19", "20")
+
+
+def dates_in(text: str) -> list[str]:
+    """The dates a printed line can mean: none, one, or two when the day and the month could be either way round.
+    The whole line has to be a date (a time beside it is fine): a sentence with a year in it is no stamp."""
+    s = " ".join(_CLOCK.sub(" ", re.sub("[’‘`´]", "'", text)).split()).strip(" .,-/:")
+    # JUN.22 1998, JUN. 5 '98, 22 JUN 1998: the reader often loses the gap ("JUN.51998")
+    for word, day, year in ((1, 2, 3), (2, 1, 3)):
+        parts = {word: r"([A-Z0-9]{3,4}|[A-Z]{3,9})", day: r"([\dOoIl|]{1,2})", year: r"((?:19|20)\d\d|'?\d\d)"}
+        m = re.fullmatch(r"[\s.,\-/]*".join(parts[i] for i in (1, 2, 3)), s, re.I)
+        if m:
+            name = m[word].upper()[:3].translate(_AS_LETTER)
+            if name in _MONTH and _MONTHS[_MONTH[name] - 1].startswith(name + m[word].upper()[3:]) and not _cut_short(m[year]):
+                got = _day(m[year], _MONTH[name], int(m[day].translate(_AS_DIGIT)))
+                return [got] if got else []
+    s = re.sub(r"(?<!\d)0(\d\d)(?!\d)", r"'\1", s.translate(_AS_DIGIT))  # the ' of a film camera's '98 looks like a 0 to the reader
+    sep = r"\s*[\s./\-,:]\s*"
+    if m := re.fullmatch(rf"{_YEAR}{sep}(\d{{1,2}}){sep}(\d{{1,2}})", s):  # '98 6 22, 1998/06/22
+        got = _day(m[1], int(m[2]), int(m[3]))
+        return [got] if got else []
+    if m := re.fullmatch(rf"(\d{{1,2}}){sep}(\d{{1,2}}){sep}((?:19|20)\d\d|'?\d\d)", s):  # 6/22/98, 22.6.1998
+        a, b = int(m[1]), int(m[2])
+        both = [] if _cut_short(m[3]) else [_day(m[3], a, b), _day(m[3], b, a)]  # the month first, as in the US
+        if len(m[1]) == 2 and re.fullmatch(r"\d\d?", m[3]):  # 98 6 22: the reader missed the ' of a camera that prints the year first
+            first = _day(m[1], b, int(m[3]))
+            both = [first] + both if first and not any(x and x < "2010" for x in both) else both
+        return list(dict.fromkeys(x for x in both if x))[:2]
+    return []
+
+
+# --------------------------------------------------------------------------- the readers
+def find_model(kind: str) -> str | None:
+    for d in faces.model_dirs():
+        p = os.path.join(d, MODELS[kind][0])
+        if os.path.isfile(p) and os.path.getsize(p) > 100_000:
+            return p
+    return None
+
+
+def support() -> dict:
+    if np is None or cv2 is None or not hasattr(cv2, "dnn"):
+        return {"ok": False, "reason": "Reading printed dates isn't included in this copy of the app."}
+    return {"ok": True, "models_ready": all(find_model(k) for k in MODELS), "download_mb": DOWNLOAD_MB}
+
+
+def download_models(progress=None, stop=None) -> bool:
+    """Fetch the readers once, checked against known fingerprints. False: stopped halfway."""
+    dest = os.path.join(paths.app_data_dir(), "models")
+    os.makedirs(dest, exist_ok=True)
+    got = io.BytesIO()  # 27 MB, and only the two readers in it are kept
+    req = urllib.request.Request(PACKAGE, headers={"User-Agent": "FamilyPhotos"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        while chunk := r.read(1 << 16):
+            if stop is not None and stop.is_set():
+                return False
+            got.write(chunk)
+            if progress:
+                progress(got.tell())
+    try:
+        with zipfile.ZipFile(got) as z:
+            for name, sha in MODELS.values():
+                tmp = os.path.join(dest, name + ".part")
+                with open(tmp, "wb") as f:
+                    f.write(z.read("rapidocr/models/" + name))
+                if faces._sha256(tmp) != sha:
+                    raise ValueError(name)
+                os.replace(tmp, os.path.join(dest, name))
+    except (zipfile.BadZipFile, KeyError, ValueError) as e:
+        raise RuntimeError("The date reader didn't download properly. Try again later.") from e
+    return True
+
+
+class Found:
+    """`dates`: the ways to read the line it was surest of. `more`: other dates elsewhere on the picture."""
+    __slots__ = ("dates", "text", "score", "box", "more")
+
+    def __init__(self, dates, text, score, box, more=()):
+        self.dates, self.text, self.score, self.box, self.more = dates, text, score, box, list(more)
+
+
+class Engine:
+    # the reader knows 18,000 signs, most of them Chinese; these are the ones a date can have, and where they are in its list
+    SIGNS = {33 + i: ch for i, ch in enumerate("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")}
+    SIGNS |= {7: "'", 12: ",", 13: "-", 14: ".", 15: "/", 16: ":", 28: "'", 702: "'", 703: "'", 18709: " "}
+    TALL = 48
+
+    def __init__(self):
+        got = {k: find_model(k) for k in MODELS}
+        if not all(got.values()):
+            raise RuntimeError("The date reader isn't downloaded yet.")
+        self.find_net = cv2.dnn.readNet(got["finder"])
+        self.read_net = cv2.dnn.readNet(got["reader"])
+        self.lock = threading.Lock()
+
+    def lines(self, rgb: "np.ndarray") -> list[tuple[float, float, float, float]]:
+        """Where there is a line of writing: x, y, w, h as fractions of the picture, the lowest first."""
+        H, W = rgb.shape[:2]
+        s = (SMALL_SIDE if max(H, W) <= SMALL_SIDE else FIND_SIDE) / max(H, W)
+        w, h = (max(32, round(v * s / 32) * 32) for v in (W, H))
+        x = cv2.resize(rgb, (w, h), interpolation=cv2.INTER_AREA if s < 1 else cv2.INTER_CUBIC)[:, :, ::-1].astype(np.float32) / 255
+        x = (x - np.float32((0.485, 0.456, 0.406))) / np.float32((0.229, 0.224, 0.225))
+        self.find_net.setInput(x.transpose(2, 0, 1)[None])
+        ink = self.find_net.forward()[0, 0]
+        out = []
+        for c in cv2.findContours((ink > INK).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
+            bx, by, bw, bh = cv2.boundingRect(c)
+            long, short = max(bw, bh), min(bw, bh)
+            if short < 4 or long < 1.5 * short or short > 0.15 * min(w, h):
+                continue
+            mask = np.zeros((bh, bw), np.uint8)
+            cv2.drawContours(mask, [c - (bx, by)], -1, 1, -1)
+            if cv2.mean(ink[by:by + bh, bx:bx + bw], mask)[0] < LINE:
+                continue
+            grow = 0.45 * short  # the finder marks the middle of the letters
+            x0, y0 = max(0.0, bx - grow), max(0.0, by - grow)
+            out.append((x0 / w, y0 / h, (min(w, bx + bw + grow) - x0) / w, (min(h, by + bh + grow) - y0) / h))
+        out.sort(key=lambda b: -b[1])
+        return out
+
+    def read(self, cut: "np.ndarray") -> tuple[str, float]:
+        """What a line says, and how sure the reader was of the letter it was least sure of."""
+        h, w = cut.shape[:2]
+        x = cv2.resize(cut, (min(960, max(48, round(self.TALL * w / h / 8) * 8)), self.TALL), interpolation=cv2.INTER_CUBIC)
+        self.read_net.setInput((x[:, :, ::-1].astype(np.float32) / 127.5 - 1).transpose(2, 0, 1)[None])
+        p = self.read_net.forward()[0]
+        text, score, before = "", 1.0, 0
+        for k, v in zip(p.argmax(axis=1).tolist(), p.max(axis=1).tolist()):
+            if k and k != before:
+                ch = self.SIGNS.get(k, "?")
+                text += ch
+                if ch.isalnum() or ch == "?":
+                    score = min(score, v)
+            before = k
+        return text.strip(), score if text else 0.0
+
+    def analyze(self, img: Image.Image) -> Found | None:
+        """The date printed on this picture, if there is one, and the others on a page with several."""
+        rgb = np.asarray(img.convert("RGB"))
+        H, W = rgb.shape[:2]
+        with self.lock:
+            lines = self.lines(rgb)
+            if len(lines) > MAX_LINES:
+                return None
+            hits: dict[str, list[Found]] = {}
+            for x, y, w, h in _joined(lines, W / H):
+                cut = rgb[int(y * H):max(int(y * H) + 1, round((y + h) * H)), int(x * W):max(int(x * W) + 1, round((x + w) * W))]
+                ways = [cut] if cut.shape[1] >= cut.shape[0] else [np.rot90(cut, 1), np.rot90(cut, 3)]  # a photo scanned on its side
+                for way in ways:
+                    text, score = self.read(np.ascontiguousarray(way))
+                    dates = dates_in(text) if score >= MIN_SCORE else []
+                    if dates:
+                        hits.setdefault(dates[0], []).append(Found(dates, text, round(score, 3), (x, y, w, h)))
+        if not hits:
+            return None
+        best = max((f for fs in hits.values() for f in fs), key=lambda f: f.score)
+        best.more = sorted(d for d, fs in hits.items() if d != best.dates[0] and (len(fs) > 1 or fs[0].score >= SURE_SCORE))
+        return best
+
+
+def _joined(lines, aspect: float) -> list[tuple[float, float, float, float]]:
+    """The lines, and then neighbours on one line as one: a wide gap ("JUN.22    1998") makes two of a date."""
+    out = list(lines)
+    for i, a in enumerate(lines):
+        for b in lines[i + 1:]:
+            left, right = (a, b) if a[0] <= b[0] else (b, a)
+            tall = max(a[3], b[3])
+            gap = (right[0] - left[0] - left[2]) * aspect
+            if abs((a[1] + a[3] / 2) - (b[1] + b[3] / 2)) < 0.35 * tall and min(a[3], b[3]) > 0.6 * tall and gap < 3 * tall:
+                x, y = left[0], min(a[1], b[1])
+                out.append((x, y, max(a[0] + a[2], b[0] + b[2]) - x, max(a[1] + a[3], b[1] + b[3]) - y))
+    return out
+
+
+_engine: Engine | None = None
+_making = threading.Lock()
+
+
+def engine() -> Engine:
+    """One pair of readers for the task and the dialog together."""
+    global _engine
+    with _making:
+        if _engine is None:
+            _engine = Engine()
+        return _engine
+
+
+# --------------------------------------------------------------------------- one photo
+def open_photo(lib: Library, r) -> Image.Image | None:
+    """The photo, upright, big enough to read small writing. The preview when the file can't be opened."""
+    for path in (lib.abs_path(r["path"]), r["thumb"] and os.path.join(lib.lib_dir, *r["thumb"].split("/"))):
+        if not path:
+            continue
+        try:
+            with Image.open(path) as im:
+                im.draft("RGB", (OPEN_SIDE, OPEN_SIDE))
+                im = ImageOps.exif_transpose(im)
+                im.thumbnail((OPEN_SIDE, OPEN_SIDE), Image.Resampling.BILINEAR)
+                return im.convert("RGB")
+        except Exception:  # noqa: BLE001 - not a picture, gone, or damaged
+            continue
+    return None
+
+
+def _keep(c, r, found: Found | None) -> None:
+    d = found.dates if found else []
+    c.execute("INSERT INTO printed_dates(photo_id, quick_hash, date, other, more, score, x, y, w, h, read_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)"
+              " ON CONFLICT(photo_id) DO UPDATE SET answer=CASE WHEN date IS excluded.date THEN answer END, quick_hash=excluded.quick_hash,"
+              " date=excluded.date, other=excluded.other, more=excluded.more, score=excluded.score, x=excluded.x, y=excluded.y, w=excluded.w, h=excluded.h,"
+              " read_at=excluded.read_at",
+              (r["id"], r["quick_hash"], d[0] if d else None, d[1] if len(d) > 1 else None, ",".join(found.more) if found and found.more else None, found.score if found else None,
+               *(found.box if found else (None,) * 4), now()))
+
+
+ROW = "p.id, p.path, p.kind, p.thumb, p.quick_hash"
+
+
+def of_photo(lib: Library, pid: int, eng=None) -> dict:
+    """The printed date of one photo, for the open Fix the date: from the catalog, or read now."""
+    c = lib.conn()
+    r = c.execute(f"SELECT {ROW}, d.photo_id AS seen, d.date, d.other, d.more, d.quick_hash AS was FROM photos p"
+                  " LEFT JOIN printed_dates d ON d.photo_id=p.id WHERE p.id=?", (pid,)).fetchone()
+    if not r or r["kind"] != "photo":
+        return {"state": "none", "dates": []}
+    if r["seen"] is None or (r["was"] or "") != (r["quick_hash"] or ""):
+        if eng is None and not support().get("models_ready"):
+            return {"state": "ask" if support()["ok"] else "none", "dates": [], "download_mb": DOWNLOAD_MB}
+        img = open_photo(lib, r)
+        if img is None:
+            return {"state": "none", "dates": []}
+        found = (eng or engine()).analyze(img)
+        _keep(c, r, found)
+        c.commit()
+        dates, more = (found.dates, found.more) if found else ([], [])
+    else:
+        dates, more = [x for x in (r["date"], r["other"]) if x], (r["more"] or "").split(",") if r["more"] else []
+    return {"state": "found" if dates else "none", "dates": [{"date": x, "label": datefix.describe_typed(x)} for x in dates],
+            "more": [{"date": x, "label": datefix.describe_typed(x)} for x in more]}
+
+
+def strip(lib: Library, pid: int) -> bytes | None:
+    """The printed date, cut out of the photo, so the family can check it with their own eyes."""
+    r = lib.conn().execute(f"SELECT {ROW}, d.x, d.y, d.w, d.h FROM printed_dates d JOIN photos p ON p.id=d.photo_id"
+                           " WHERE p.id=? AND d.date IS NOT NULL", (pid,)).fetchone()
+    img = r and open_photo(lib, r)
+    if not img:
+        return None
+    W, H = img.size
+    x, y, w, h = r["x"] * W, r["y"] * H, r["w"] * W, r["h"] * H
+    pad = 0.35 * min(w, h)
+    cut = img.crop((int(max(0, x - pad)), int(max(0, y - pad)), int(min(W, x + w + pad)), int(min(H, y + h + pad))))
+    s = 72 / min(cut.size)
+    cut = cut.resize((max(1, round(cut.width * s)), max(1, round(cut.height * s))), Image.Resampling.BICUBIC)
+    out = io.BytesIO()
+    cut.save(out, "JPEG", quality=88)
+    return out.getvalue()
+
+
+# --------------------------------------------------------------------------- the list on the Dates page
+LIVE = "p.status NOT IN ('missing','archived')"
+WAITING = f" FROM printed_dates d JOIN photos p ON p.id=d.photo_id WHERE d.date IS NOT NULL AND d.answer IS NULL AND {LIVE} AND {UNSURE}"
+
+
+def waiting(lib: Library) -> int:
+    return lib.conn().execute("SELECT COUNT(*)" + WAITING).fetchone()[0]
+
+
+def _sure(r) -> bool:
+    """Ticked from the start. Not when it was hard to read, can be read two ways, isn't the only date, or is the January 1 of a camera whose clock was never set."""
+    return r["score"] >= SURE_SCORE and not r["other"] and not r["more"] and not r["date"].endswith("-01-01")
+
+
+def to_answer(lib: Library, limit: int = 60) -> list[dict]:
+    return [{**{k: r[k] for k in ("id", "filename", "path", "thumb", "kind", "taken_at", "date", "other", "more")}, "label": datefix.describe_typed(r["date"]),
+             "sure": _sure(r)} for r in lib.conn().execute(
+        f"SELECT p.id, p.filename, p.path, p.thumb, p.kind, p.taken_at, d.date, d.other, d.more, d.score{WAITING} ORDER BY p.folder, p.filename LIMIT ?", (limit,))]
+
+
+def accept(lib: Library, ids=None) -> list[int]:
+    """The family says these printed dates are right (no ids: every one that is sure). Kept like a date typed by hand, so it can be undone."""
+    c = lib.conn()
+    rows = c.execute("SELECT p.id, d.date, d.other, d.more, d.score" + WAITING).fetchall()
+    want = None if ids is None else {int(i) for i in ids}
+    rows = [r for r in rows if (_sure(r) if want is None else r["id"] in want)]
+    done = [r["id"] for r in rows]
+    prev = datefix.before(lib, done)
+    c.executemany("UPDATE photos SET taken_at=?, date_source='user' WHERE id=?", [(r["date"] + "T12:00:00", r["id"]) for r in rows])
+    datefix.remember(lib, done, prev)
+    c.commit()
+    return done
+
+
+def dismiss(lib: Library, ids) -> int:
+    c = lib.conn()
+    c.executemany("UPDATE printed_dates SET answer='no' WHERE photo_id=?", [(int(i),) for i in ids])
+    c.commit()
+    return len(ids)
+
+
+# --------------------------------------------------------------------------- the task
+TODO = (f" FROM photos p LEFT JOIN printed_dates d ON d.photo_id=p.id WHERE p.status='ok' AND p.kind='photo' AND {UNSURE}"
+        " AND (d.photo_id IS NULL OR COALESCE(d.quick_hash,'')!=COALESCE(p.quick_hash,''))")
+
+
+def to_check(lib: Library) -> int:
+    return lib.conn().execute("SELECT COUNT(*)" + TODO).fetchone()[0]
+
+
+def wanted(lib: Library) -> bool:
+    """Somebody asked for printed dates on this drive and didn't stop it, and there are photos left to look at."""
+    return lib.meta_get(STATE_KEY, "") in ("running", "done") and bool(support().get("models_ready")) and to_check(lib) > 0
+
+
+def _remember(db_path: str, value: str) -> None:
+    """So it carries on by itself the next time the app opens."""
+    try:
+        c = sqlite3.connect(db_path, timeout=30)
+        try:
+            with c:
+                c.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)", (STATE_KEY, value))
+        finally:
+            c.close()
+    except sqlite3.Error:
+        pass
+
+
+class _Ctl(jobs.Job):
+    def __init__(self, db_path: str, stop, busy):
+        super().__init__("printed", "Reading printed dates", stop=stop, unit="photos", busy=busy)
+        self.db_path = db_path
+
+    def pause(self) -> None:
+        super().pause()
+        _remember(self.db_path, "paused")
+
+    def resume(self) -> None:
+        super().resume()
+        _remember(self.db_path, "running")
+
+    def cancel(self) -> None:
+        super().cancel()
+        _remember(self.db_path, "stopped")
+
+
+class PrintedJob:
+    """Look for a printed date on every photo whose date is only a guess. It gives way to every other task (`busy`), apart from the
+    photo somebody has open (`first`): that one is read as soon as the readers are here."""
+
+    def __init__(self, lib: Library, engine_factory=None, busy=lambda: False, first: int | None = None, start_paused: bool = False):
+        self.lib, self.engine_factory, self.first = lib, engine_factory, first
+        self.state, self.message, self.error_id = "starting", "", None
+        self.total = self.done = self.found = 0
+        self.stop = threading.Event()
+        self.ctl = _Ctl(lib.db_path, self.stop, busy)
+        if start_paused:
+            self.ctl.pause()
+        self.thread = threading.Thread(target=self._work, name="printed", daemon=True)
+
+    def start(self) -> "PrintedJob":
+        _remember(self.lib.db_path, "paused" if self.ctl.paused else "running")
+        jobs.register(self.ctl)
+        self.thread.start()
+        return self
+
+    @property
+    def active(self) -> bool:
+        return self.state in ("starting", "downloading", "reading")
+
+    def status(self) -> dict:
+        s = self.ctl.status()
+        return {"state": self.state, "total": self.total, "done": self.done, "found": self.found, "message": self.message,
+                "paused": self.ctl.paused, "waiting": s["state"] == "waiting", "eta_seconds": s["eta_seconds"], "error_id": self.error_id}
+
+    def _work(self) -> None:
+        end = "failed"
+        try:
+            end = self._run()
+            self.state = {"done": "done", "stopped": "cancelled"}[end]
+        except Exception as e:  # noqa: BLE001
+            self.error_id = diag.record("Reading printed dates", e)
+            self.message = f"Stopped. {diag.plain(e)}"
+            self.state = "error"
+        finally:
+            self.ctl.finish(end)
+            self.lib.close()
+
+    def _run(self) -> str:
+        c = self.lib.conn()
+        if self.engine_factory is None and not support()["models_ready"]:
+            self.state = "downloading"
+
+            def said(got):
+                self.message = f"Downloading the date reader: {got // 1_000_000} of {DOWNLOAD_MB} MB, only this once"
+                self.ctl.note = self.message
+
+            if not download_models(said, self.stop):
+                return self._stopped()
+            self.message = self.ctl.note = ""
+        cap = faces._cap_opencv_threads()
+        jobs._listeners.append(cap)
+        try:
+            eng = (self.engine_factory or engine)()
+            if self.first and not self.stop.is_set():
+                self.found += of_photo(self.lib, self.first, eng)["state"] == "found"
+            self.state = "reading"
+            if not self.ctl.checkpoint():
+                return self._stopped()
+            tried: set[int] = set()
+            while True:  # photos that came in meanwhile are looked at too
+                todo = [r for r in c.execute(f"SELECT {ROW}{TODO} ORDER BY p.folder, p.filename").fetchall() if r["id"] not in tried]
+                if not todo:
+                    break
+                tried |= {r["id"] for r in todo}
+                self.total += len(todo)
+                for r, img in jobs.prefetch(self._open, todo, self.ctl, workers=2, ahead=4):
+                    if not self.ctl.checkpoint():
+                        return self._stopped()
+                    if img is not None:
+                        self._look(c, eng, r, img)
+                    self.done += 1
+                    self.ctl.progress(self.done, self.total)
+                if self.stop.is_set():
+                    return self._stopped()
+        finally:
+            if cap in jobs._listeners:  # (the face finder clears these too)
+                jobs._listeners.remove(cap)
+        _remember(self.lib.db_path, "done")
+        self.message = f"Looked at {diag.n_of(self.done, 'photo')} and found {diag.n_of(self.found, 'printed date')}."
+        return "done"
+
+    def _stopped(self) -> str:
+        self.message = "Stopped. Start it again to carry on where it left off."
+        return "stopped"
+
+    def _open(self, r):
+        return r, open_photo(self.lib, r) if self.ctl.wait_while_paused() else None
+
+    def _look(self, c, eng, r, img) -> None:
+        try:
+            found = eng.analyze(img)
+        except (cv2.error, OSError, ValueError) as e:
+            diag.record("Reading the printed date of one photo", e)
+            found = None
+        try:
+            _keep(c, r, found)
+            c.commit()  # after every photo: the family's own changes never wait for this
+            self.found += found is not None
+        except sqlite3.IntegrityError:  # deleted or hidden while it was being looked at
+            c.rollback()

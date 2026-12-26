@@ -147,7 +147,7 @@ def parts() -> list[dict]:
     from cryptography.hazmat.backends.openssl import backend
 
     sys.path.insert(0, ROOT)
-    from familyphotos import faces, pets, sharpen, transcribe
+    from familyphotos import faces, pets, printed, sharpen, transcribe
 
     heif = pi_heif.libheif_info()
     de265 = re.search(r"version (\S+)", heif["decoders"]["libde265"]).group(1)
@@ -211,6 +211,9 @@ def parts() -> list[dict]:
              source="https://huggingface.co/open-noodle/pet-recognition-small", texts=["Apache-2.0.txt"], later=True,
              note="Tells pets apart. Built on DINOv2 (facebook/dinov2-small, Apache License 2.0) and trained on Dogs-World (CC0) and "
                   "Cat Individual Images (CC BY)."),
+        dict(name="PP-OCRv6 text finding and reading models", version=", ".join(m[0] for m in printed.MODELS.values()), licence="Apache License 2.0",
+             source="https://github.com/PaddlePaddle/PaddleOCR and https://github.com/RapidAI/RapidOCR (made ready to use, rapidocr 3.10.1)",
+             texts=["Apache-2.0.txt"], later=True, note="Read the dates printed on photos. Copyright (c) PaddlePaddle Authors and Baidu; converted by the RapidOCR Authors."),
         dict(name="whisper.cpp", version="the newest release on the day it's downloaded" if windows else transcribe.WHISPER_BUILT.split("@")[0], licence="MIT",
              source="https://github.com/ggml-org/whisper.cpp", texts=["whisper.cpp.txt"], later=windows,
              note="Speech to text."),

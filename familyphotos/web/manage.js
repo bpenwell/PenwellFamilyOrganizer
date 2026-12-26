@@ -93,7 +93,7 @@ const STEPS = [
     idle: 'Nothing yet. Dates you fix wait here.',
     why: 'Save your fixed dates in the photo files, so other apps sort these photos right too.',
     tip: 'Hand-Down Drive shows the dates you fixed already. Only other apps need them in the file.',
-    left: (m) => m.dates ?? null },
+    left: (m) => (m.dates == null ? null : m.dates + (m.printed || 0)) },
   // only when it has something waiting
   { key: 'deleted', tool: true, optional: true, title: 'Deleted folder',
     why: 'Move these files to the Archive, where you can put them back.',
