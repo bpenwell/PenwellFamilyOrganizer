@@ -98,7 +98,7 @@ def find(lib: Library, params: dict) -> dict:
     rows: dict[int, dict] = {}
     for k in range(0, len(ids), 500):
         part = ids[k:k + 500]
-        for r in c.execute("SELECT id, path, folder, filename, ext, kind, size, taken_at, date_source, thumb, status FROM photos"
+        for r in c.execute("SELECT id, path, folder, filename, ext, kind, size, mtime, taken_at, date_source, thumb, status FROM photos"
                            f" WHERE id IN ({','.join('?' * len(part))})", part):
             rows[r["id"]] = {**dict(r), "type": TYPE_OF.get(r["ext"], "text")}
     shown = sorted(direct | ({folder} if folder in holds else set()), key=lambda f: (-holds[f], f.lower()))
@@ -114,7 +114,7 @@ class CantOpen(Exception):
     """A document that can't be opened, in words for the family."""
 
 
-def _file_of(lib: Library, pid: int) -> str:
+def file_of(lib: Library, pid: int) -> str:
     """The document's file, only when it is one: the row says so, and the file is on this drive and of a kind that only
     holds words and numbers. The page sends a number, never a path."""
     r = lib.conn().execute(
@@ -136,7 +136,7 @@ def _file_of(lib: Library, pid: int) -> str:
 
 def open_here(lib: Library, pid: int, how: str = "program") -> None:
     """Open a document in this computer's own program, or show it in its folder. The app only ever answers this computer."""
-    _open(_file_of(lib, pid), how == "folder")
+    _open(file_of(lib, pid), how == "folder")
 
 
 def show_file(p: str) -> None:

@@ -26,14 +26,14 @@ def notices():
 def test_every_part_has_its_exact_version_and_licence_text(notices):
     import pi_heif
 
-    for name in ("pillow", "numpy", "opencv-python-headless", "piexif", "imageio-ffmpeg", "cryptography", "pi_heif"):
+    for name in ("pillow", "numpy", "opencv-python-headless", "piexif", "imageio-ffmpeg", "cryptography", "pi_heif", "pypdfium2", "xlrd"):
         d = metadata.distribution(name)
         assert f"* {d.metadata['Name']} {d.version}\n" in notices
     assert f"* libheif {pi_heif.libheif_version()}\n" in notices
     ff, _ = tpn.ffmpeg_info()
     assert f"* FFmpeg (the ffmpeg program) {ff}\n" in notices
     for text in ("GNU GENERAL PUBLIC LICENSE", "GNU LESSER GENERAL PUBLIC LICENSE", "Shiqi Yu", "Apache License",
-                 "The ggml authors", "Xintao Wang"):
+                 "The ggml authors", "Xintao Wang", "PDFium Authors", "OpenJPEG"):
         assert text in notices, text
     assert tpn.support_email() in notices and "three years" in notices
 

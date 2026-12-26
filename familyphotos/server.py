@@ -18,7 +18,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, documents, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
+from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
                metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, printed, rescue, safety, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, transcribe, updater, vault, videos)
 from . import foldertree
 from .catalog import Library, now
@@ -40,6 +40,7 @@ class AppState:
         self.posters = None
         self.looks = None
         self.sharp = None
+        self.doc_looks = None  # doclook.Looks: pictures of the documents
         self.keeper = None  # snapshots.Keeper
         self.bestshot = None
         self.bestshot_at = 0.0
@@ -300,6 +301,10 @@ def _open_library(d: dict, probe=None) -> dict:
         if STATE.posters:
             STATE.posters.stop.set()
         STATE.posters = posters.Posters(STATE.lib, busy=_after()).start()
+        if STATE.doc_looks:
+            STATE.doc_looks.stop.set()
+            STATE.doc_looks = None
+        look_at_documents(STATE.lib)
         if STATE.looks:
             STATE.looks.stop.set()
         STATE.looks = dupes.LookHasher(STATE.lib, busy=_after("warmer")).start()
@@ -353,7 +358,7 @@ def _start_keeper(lib: Library) -> None:
 def close_library() -> None:
     """Stop everything that works on the open library and let go of its drive."""
     with STATE.lock:
-        for job in (STATE.warmer, STATE.posters, STATE.looks, STATE.sharp, STATE.bestshot, STATE.sharpening, STATE.keeper):
+        for job in (STATE.warmer, STATE.posters, STATE.doc_looks, STATE.looks, STATE.sharp, STATE.bestshot, STATE.sharpening, STATE.keeper):
             if job:
                 job.stop.set()
         _stop_comparing()
@@ -2080,11 +2085,29 @@ def start_faces(redo_all: bool = False, refresh_only: bool = False) -> dict:
     return {"started": True}
 
 
+def look_at_documents(lib: Library, first: list[int] | None = None) -> None:
+    """Make thumbnails of the documents that have none yet, in the background. `first`: the ones on the screen. Somebody who pressed Stop
+    isn't asked again by looking at the page: it goes on after the next scan, or when the drive opens."""
+    with STATE.lock:
+        if not (STATE.lib and STATE.lib.lib_dir == lib.lib_dir) or STATE.closing:
+            return
+        job = STATE.doc_looks
+        if first is not None and job and job.stop.is_set():
+            return
+        if job and job.alive() and not job.stop.is_set():
+            job.again = job.again or first is None
+        elif doclook.waiting(lib):
+            job = STATE.doc_looks = doclook.Looks(lib, busy=_after("warmer", "posters"), urgent=_after()).start()
+        if job and first:
+            job.first(first)
+
+
 def _after_photos(lib: Library) -> None:
     """New photos are in the library: check them by itself, so nobody has to open Manage for it. Duplicates and look-alikes
     first, then blurry photos, then faces (the order of the steps on Manage)."""
     try:
         if STATE.lib and STATE.lib.lib_dir == lib.lib_dir:
+            look_at_documents(lib)
             AfterPhotos(lib).start()
     except sqlite3.Error:
         pass
@@ -2524,7 +2547,7 @@ def list_plans() -> list[dict]:
 def events_list(params: dict) -> list[dict]:
     lib = STATE.require_lib()
     status = (params.get("status") or [None])[0]
-    sql = ("SELECT e.*, (SELECT id FROM photos p WHERE p.event_id=e.id AND p.thumb IS NOT NULL AND p.status NOT IN ('missing','archived') ORDER BY p.taken_at LIMIT 1) AS cover_id"
+    sql = ("SELECT e.*, (SELECT id FROM photos p WHERE p.event_id=e.id AND p.thumb IS NOT NULL AND p.kind!='document' AND p.status NOT IN ('missing','archived') ORDER BY p.taken_at LIMIT 1) AS cover_id"
            " FROM events e WHERE e.photo_count > 0")
     args = []
     if status:
@@ -2685,6 +2708,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._live_clip(int(parts[2]))
                 if len(parts) == 4 and parts[3] == "play":  # a video the browser can't open by itself (playable.py)
                     return self._play(int(parts[2]), (params.get("t") or ["0"])[0])
+                if len(parts) == 4 and parts[3] == "page":  # a document the browser can't open by itself (doclook.py)
+                    return self._document_page(int(parts[2]))
                 return self._media(int(parts[2]))
             if path.startswith("/printed/"):
                 return self._small(printed.strip(STATE.require_lib(), int(path.split("/")[2])))
@@ -3038,6 +3063,15 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/documents":  # the Documents tab (documents.py)
             lib = STATE.require_lib()
             return self._json(_cached_list(lib, "documents", self.path, params, documents.find))
+        if path == "/api/documents/looks":  # the thumbnails of the ones on the screen, while they are being made (doclook.py)
+            lib = STATE.require_lib()
+            ids = [int(i) for i in (params.get("ids") or [""])[0].split(",") if i.isdigit()][:200]
+            state = doclook.state_of(lib, ids)
+            left = [i for i, t in state.items() if t is None]
+            if left:
+                look_at_documents(lib, left)
+            job = STATE.doc_looks
+            return self._json({"items": state, "going": bool(left and job and job.alive() and not job.stop.is_set())})
         if path == "/api/photos":
             lib = STATE.require_lib()
             return self._json(_cached_list(lib, "photos", self.path, params, search.find_photos))
@@ -3743,6 +3777,20 @@ class Handler(BaseHTTPRequestHandler):
             ctype = "video/mp4"  # most phone .mov files play fine this way in Chrome/Edge
         self._send_file_range(p, ctype)
 
+    def _document_page(self, pid: int):
+        lib = STATE.require_lib()
+        try:
+            data = doclook.page(documents.file_of(lib, pid))
+        except documents.CantOpen as e:
+            raise ApiError(404, str(e))
+        except docread.Unreadable as e:
+            raise ApiError(415, e.why or "This kind of file opens in its own program.")
+        except OSError as e:
+            diag.record("Showing a document", e)
+            raise ApiError(503, "The drive didn't answer. Your document is fine. Check that it's plugged in, then try again.")
+        self._send(200, data, "text/html; charset=utf-8", {"Content-Security-Policy": "sandbox allow-same-origin; default-src 'none'; img-src data:; style-src 'unsafe-inline'",
+                                                           "Cache-Control": "no-store"})
+
     def _play(self, pid: int, t: str):
         lib = STATE.require_lib()
         r = lib.conn().execute("SELECT path FROM photos WHERE id=? AND kind='video'", (pid,)).fetchone()
@@ -4069,7 +4117,7 @@ def _busy_writing() -> bool:
     # background helpers that fill in previews, look hashes and sharpness scores row by row ("starting" ones only read,
     # or wait for the one before them)
     return any(getattr(job, "state", None) == "working" for job in (
-        STATE.posters, STATE.looks, STATE.sharp, STATE.bestshot, STATE.transcribe, ai_tags.RUNNER)) or bool(STATE.pets and STATE.pets.active and STATE.pets.ctl.status()["state"] == "working") or bool(
+        STATE.posters, STATE.doc_looks, STATE.looks, STATE.sharp, STATE.bestshot, STATE.transcribe, ai_tags.RUNNER)) or bool(STATE.pets and STATE.pets.active and STATE.pets.ctl.status()["state"] == "working") or bool(
         STATE.printed and STATE.printed.active and STATE.printed.ctl.status()["state"] == "working")
 
 
@@ -4231,7 +4279,7 @@ def on_this_day(lib: Library, params: dict) -> dict:
                 "SELECT p.id, p.thumb, p.filename, p.taken_at, p.kind, p.date_source, p.width, p.height, p.view_turns"
                 " FROM photos p"
                 " WHERE p.taken_at >= ? AND p.taken_at < ? AND p.status NOT IN ('missing','archived')"
-                " AND COALESCE(p.date_source, '') NOT IN ('folder', 'suspect', 'file') AND p.thumb IS NOT NULL"
+                " AND COALESCE(p.date_source, '') NOT IN ('folder', 'suspect', 'file') AND p.thumb IS NOT NULL AND p.kind!='document'"
                 " GROUP BY COALESCE(p.quick_hash, p.id) ORDER BY p.taken_at LIMIT ?",
                 (start, end, per_year),
             ).fetchall()
@@ -4241,7 +4289,7 @@ def on_this_day(lib: Library, params: dict) -> dict:
                 rows += [dict(r) for r in c.execute(
                     "SELECT p.id, p.thumb, p.filename, d.day || 'T12:00:00' AS taken_at, p.kind, p.date_source, p.width, p.height, p.view_turns"
                     " FROM photo_dates d JOIN photos p ON p.id=d.photo_id"
-                    " WHERE d.day >= ? AND d.day < ? AND length(d.day)=10 AND p.status NOT IN ('missing','archived') AND p.thumb IS NOT NULL"
+                    " WHERE d.day >= ? AND d.day < ? AND length(d.day)=10 AND p.status NOT IN ('missing','archived') AND p.thumb IS NOT NULL AND p.kind!='document'"
                     " GROUP BY COALESCE(p.quick_hash, p.id) ORDER BY d.day LIMIT ?", (start, end, per_year)) if r["id"] not in have]
                 rows = rows[:per_year]
             if rows:
@@ -4318,7 +4366,7 @@ def restart_into(new_exe: str) -> None:
         if STATE.warmer:
             STATE.warmer.stop.set()
             STATE.warmer = None
-        for job in (STATE.posters, STATE.looks, STATE.sharp, STATE.bestshot, STATE.sharpening, STATE.keeper):
+        for job in (STATE.posters, STATE.doc_looks, STATE.looks, STATE.sharp, STATE.bestshot, STATE.sharpening, STATE.keeper):
             if job:
                 job.stop.set()
         if STATE.transcribe:
