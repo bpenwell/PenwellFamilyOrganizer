@@ -93,7 +93,7 @@ class LocalSend:
     def _announce(self) -> None:
         msg = json.dumps({**self.info(), "announce": True}).encode()
         while not self.rx.stop_event.is_set():
-            if not self.rx.closing:
+            if not self.rx.closing and not (self.rx.resting() and self.session is None):
                 try:
                     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
                         s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(self.rx.ip))

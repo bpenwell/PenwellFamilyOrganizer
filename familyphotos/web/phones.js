@@ -166,7 +166,8 @@ async function phDraw(box) {
   // everything that's known without asking is there at once; the code and the network's name fill in a moment later
   const ui = phSetup();
   const body = h('div', { class: 'ph-body' }, PH.source || PH.running.size ? null : ui.el);
-  put(box, h('div', { class: 'ph-head' }, h('h2', { tabindex: '-1' }, PH.picking || String(PH.source).startsWith('pick:') ? 'From drive' : PH.source ? 'Import' : 'From phone')), body);
+  put(box, h('div', { class: 'ph-head' }, h('h2', { tabindex: '-1' }, PH.picking || String(PH.source).startsWith('pick:') ? 'From drive' : PH.source ? 'Import' : 'From phone')), body,
+    PH.source || PH.picking ? null : window.phAlways(() => { PH.app = 'immich'; phDraw(box); }));
   const info = await guard(() => api('/api/phones'));
   if (seq !== PH.seq || !body.isConnected) return;
   if (!info) {
@@ -1072,13 +1073,15 @@ async function phWifi(ui, body, box, info) {
   let cancelling = false;  // the looks meanwhile draw nothing: the old code would flash by
   const cancel = h('button', { class: 'ph-cancel', title: 'Stops the import. What already arrived stays in your library.', onclick: async (e) => {
     cancelling = true;
+    const always = !!$('.ph-always.on');  // (Cancel turns that off too)
     const r = await busy(e.currentTarget, 'Cancelling…', () => guard(() => api('/api/phones/wifi/stop', { cancel: true })));
     cancelling = false;
     if (!r || seq !== PH.seq || !el.isConnected) return;
+    if (always) toast('"Always receive from my phone" is off now too, so the import doesn\'t start again.');
     const came = phWifiResult(r);
     if (came.added || came.already || came.removed || came.failed) { phWifiOver(body, box, r); return; }
     phAway(r);  // nothing came in: back to the start, with a new code
-    toast('Import cancelled. Nothing was copied.');
+    if (!always) toast('Import cancelled. Nothing was copied.');
     again();
   } }, 'Cancel');
   const keepWords = h('span', {});
