@@ -2,6 +2,10 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.58.1 — 2026-12-26
+
+Fixed: after you deleted or archived a whole page of photos, the next page could come up empty. It now fills up with the next photos straight away.
+
 ## 2.58.0 — 2026-12-26
 
 You can now send photos from an iPhone to your Mac with AirDrop, and the app brings them onto your drive.
