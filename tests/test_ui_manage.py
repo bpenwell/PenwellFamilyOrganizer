@@ -253,6 +253,39 @@ def test_swipe_review_blurry_one_at_a_time(page):
     assert not page.errors
 
 
+def _keep_all(page):
+    page.click("button.swipe-go")
+    page.wait_for_selector(".sw-bg .sw-card")
+    n = int(page.inner_text(".sw-title b").split(" of ")[1])
+    for i in range(n):
+        page.wait_for_selector(f".sw-title:has-text('Set {i + 1} of {n}')")
+        page.keyboard.press("ArrowRight")
+    page.wait_for_selector(".sw-end")
+    page.click(".sw-end button.primary")
+    page.wait_for_selector(f".modal:has-text('Keep {n} photo')")
+    return n
+
+
+def test_photos_kept_in_swipe_review_leave_the_blurry_list(page):
+    page.click(".tool-card[data-tool=blurry]")
+    page.wait_for_selector(".blur-tile")
+    before = page.locator(".blur-tile").count()
+    assert _keep_all(page) == before
+    # nothing is saved until it's confirmed
+    page.click(".modal button:has-text('Forget my choices')")
+    page.wait_for_selector(".sw-bg", state="detached")
+    assert page.evaluate("api('/api/blurry').then((r) => r.total)") == before
+    _keep_all(page)
+    page.click(f".modal button.primary:has-text('Keep {before}')")
+    page.wait_for_selector(".sw-bg", state="detached")
+    page.wait_for_selector("text=No blurry photos found.")
+    assert page.evaluate("api('/api/blurry').then((r) => r.total)") == 0
+    page.check("label:has-text('Show ones marked fine') input")
+    page.wait_for_selector(f"text={before} photo")
+    assert page.locator(".blur-tile").count() == before
+    assert not page.errors
+
+
 def test_copies_and_blurry_come_before_faces_which_can_run_meanwhile(page, monkeypatch):
     from familyphotos import server as srv_mod
 

@@ -4174,7 +4174,7 @@ async function viewBlurry(v, again) {
         ids.length ? h('button', { class: 'link', onclick: () => { picked.clear(); syncTicks(); } }, 'Clear') : null,
         h('span', { class: 'spacer' }),
         !BL.fine && r.items.length ? h('button', { class: 'primary swipe-go', title: 'Go through this page one photo at a time, on the whole screen',
-          onclick: () => swipeReview(r.items.map((x) => ({ key: x.id, items: [x], suggest: null, label: x.blur_pct != null ? `${x.blur_pct}% blurry` : '' })), { onDone: () => { picked.clear(); reload(); } }) }, 'Swipe review') : null,
+          onclick: () => swipeReview(r.items.map((x) => ({ key: x.id, items: [x], suggest: null, label: x.blur_pct != null ? `${x.blur_pct}% blurry` : '' })), { onDone: () => { picked.clear(); reload(); }, keep: keepFine }) }, 'Swipe review') : null,
         BL.fine
           ? h('button', { disabled: !ids.length, onclick: () => mark(ids, false) }, 'Put back on the Blurry list')
           : [h('button', { disabled: !ids.length, onclick: () => sharpenFlow(ids, () => reload()) }, 'Make sharper copies'),
@@ -4186,8 +4186,12 @@ async function viewBlurry(v, again) {
     boxes.forEach(([b, x, t]) => { b.checked = picked.has(x.id); t.classList.toggle('picked', b.checked); });
     renderBar();
   };
+  const fineOnes = (ids, ok) => guard(() => api('/api/blurry/ok', { ids, ok }));
+  // Keep in Swipe review is "They're fine"
+  const keepFine = { says: (n) => `${n === 1 ? 'It leaves' : 'They leave'} the Blurry list and ${n === 1 ? 'isn\'t' : 'aren\'t'} offered again.`,
+    save: async (ids, alone) => { const x = await fineOnes(ids, true); if (x && alone) toast(`Took ${ids.length} off the Blurry list.`); return x; } };
   const mark = async (ids, ok) => {
-    const x = await guard(() => api('/api/blurry/ok', { ids, ok }));
+    const x = await fineOnes(ids, ok);
     if (x) { toast(ok ? `Took ${ids.length} off the Blurry list.` : `Put ${ids.length} back on the Blurry list.`); picked.clear(); reload(); }
   };
   r.items.forEach((x, i) => {
