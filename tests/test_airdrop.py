@@ -129,5 +129,18 @@ def test_import_leaves_downloads_as_it_was(env, downloads):  # noqa: F811
     assert bring() == 0  # the same photos aren't brought over twice
 
 
+def test_a_photo_moved_out_of_downloads_is_named_in_its_own_words(downloads, tmp_path):
+    from familyphotos import jobs
+
+    d, mark = downloads
+    p = _photo(d, "IMG_1.jpg", (10, 90, 200))
+    mark(p)
+    src = airdrop.AirDropSource()
+    items = src.list_items()
+    os.remove(p)
+    (_, staged, error), = src.fetch(items, str(tmp_path), jobs.Job("t", "t"))
+    assert staged is None and "Downloads" in error and "card" not in error
+
+
 def test_looking_is_free():
     assert "/api/phones/airdrop" in licensing.FREE_POSTS and "/api/phones/import" not in licensing.FREE_POSTS

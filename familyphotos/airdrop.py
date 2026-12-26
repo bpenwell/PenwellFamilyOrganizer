@@ -107,6 +107,12 @@ class AirDropSource(FolderSource):
         self.arriving = arriving
         return out
 
+    def fetch(self, items, staging, job):
+        for it, path, error in super().fetch(items, staging, job):
+            if error and not os.path.exists(it.ref):  # the usual words are about a card
+                error = "The file isn't in this Mac's Downloads folder any more."
+            yield it, path, error
+
     def gone(self) -> bool:
         return not os.path.isdir(self.root)
 

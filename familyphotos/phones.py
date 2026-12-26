@@ -548,7 +548,7 @@ def _os_error(e: OSError) -> str:
     if getattr(e, "errno", None) == 28 or getattr(e, "winerror", None) in (39, 112):
         return "The drive is full."
     if isinstance(e, FileNotFoundError):
-        return "The file isn't there any more (or the card was taken out)."
+        return "The file isn't on the card any more (or the card was taken out)."
     if isinstance(e, PermissionError):
         return "This computer wouldn't let Hand-Down Drive read or write it."
     return "It couldn't be read or copied."
