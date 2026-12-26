@@ -20,6 +20,7 @@ meaning in its folder names. These are the promises, where they are kept, and th
 | A damaged or lost library file never means starting from nothing | `rescue.py` reads what is left (also from `FOUND.000` and spare copies), sets the damaged file aside, and touches no photo | `test_a_damaged_catalog_is_repaired_and_only_the_lost_photos_are_read_again` |
 | A copy is deleted only when it is one | `dupes.delete_problem` compares every byte of files said to be the same, and keeps a Live Photo's only clip | `test_a_copy_damaged_in_the_middle_never_costs_the_good_one`, `test_a_live_photos_only_clip_is_not_deleted_with_a_copy` |
 | Clearing a whole tab of Duplicates keeps one photo of every set | `POST /api/duplicates/all` wants a second yes (DELETE typed for deleting for good). `dupes.still_so` checks each set against the list as it is then, and the kept photo has to be there, outside the Archive, before its copies go | `tests/test_dupes_all.py`, `tests/test_ui_dupes_all.py` |
+| A DVD goes whole or not at all | `discs.take_out` reads both DVDs from start to end, menus too, and takes the extra one out only when every byte is the same. Its folder is renamed into the Archive in one step, with each video written down first; deleting for good happens from there | `tests/test_discs.py` |
 | Only photos in the library's folders are changed | `labels.outside` is asked before every move, delete, archive, date write, crop and hide. Unticked photos leave first thing in a scan (`labels.clear_out`), so stopping it doesn't matter | `tests/test_outside.py` |
 | What was in a folder before a sort isn't taken in | Sorting into a folder that isn't ticked asks first, then notes each file that was there (`labels.open_for_sorting`, table `kept_out`) and scans walk past them | `tests/test_outside.py` |
 | Links to other folders aren't followed | The scan stops at symbolic links and Windows junctions (`safety.is_folder`) | `tests/test_outside.py` |
@@ -34,7 +35,7 @@ has looked at it.
 ## What is never moved
 
 1. **Sets a program reads as one thing**, whatever the options say: Apple photo libraries, phone backups, DVD folders, saved web pages, apps
-   (`safety.in_set`). Phone backups, discs and programs also keep every file when copies are deleted or archived (`safety.breaks`). An Apple photo
+   (`safety.in_set`). Phone backups, discs and programs also keep every file when copies are deleted or archived (`safety.breaks`), unless a whole DVD is here twice (`discs.py`). An Apple photo
    library or a saved page only misses the one picture, so an extra copy may go from there.
 2. **Folders that are never touched**: the ones ticked in Folders (Manage), and by themselves top folders with 100 documents or more
    (`reorganize.never_move`). Automatic sorting keeps to them, and copies in them are never ticked for removal.

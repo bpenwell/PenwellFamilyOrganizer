@@ -13,7 +13,7 @@ from collections import Counter, defaultdict
 
 from . import diag, dupes, jobs, labels, livephotos
 from .catalog import Library
-from .safety import SYSTEM_DIRS, SYSTEM_FILES
+from .safety import SYSTEM_DIRS, SYSTEM_FILES, breaks
 
 LIVE = "status NOT IN ('missing','archived') AND kind IN ('photo','video')"
 ALIKE = 0.8     # this much of the smaller folder is in the other one too, at the same place in it
@@ -181,10 +181,12 @@ class Compare:
             except OSError:
                 unread.append(k)
         # a photo goes together with its moving part and its edits, so those have to be the same too
-        photos = []
+        photos, in_disc = [], 0
         for k in sorted(same):
             p, q = left[k][0], right[k][0]
-            if p in ids and q in ids:
+            if p in ids and q in ids and (breaks(p.rpartition("/")[0]) or breaks(q.rpartition("/")[0])):
+                in_disc += 1  # one file of a DVD never goes on its own (Duplicates takes out a whole one)
+            elif p in ids and q in ids:
                 whole = all(x[len(f) + 1:].lower() in same for f, y in ((self.a, p), (self.b, q)) for x in livephotos.companions(self.lib, y, c, shared=True, cached=True))
                 if whole:
                     photos.append(k)
@@ -196,6 +198,7 @@ class Compare:
 
         return {
             "sets": [[ids[left[k][0]], ids[right[k][0]]] for k in photos], "bytes": sum(left[k][1] for k in photos),
+            "in_disc": in_disc,
             "a_files": len(left), "b_files": len(right), "same": len(same),
             "differ": len(differ), "differ_names": names(differ, left),
             "unread": len(unread) + un_a + un_b, "unread_names": names(unread, left),

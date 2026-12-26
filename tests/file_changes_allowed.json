@@ -21,6 +21,11 @@
  "desktopicon.py": {
   "os.remove": 3
  },
+ "discs.py": {
+  "os.remove": 1,
+  "os.rename": 1,
+  "os.rmdir": 1
+ },
  "dupes.py": {
   "os.remove": 4
  },
