@@ -75,6 +75,18 @@ def test_a_photo_that_is_still_arriving_waits(downloads, monkeypatch):
     assert got["count"] == 0 and got["arriving"] == 1
 
 
+def test_a_clock_a_moment_behind_the_drive_still_waits(downloads, monkeypatch):
+    """Windows' clock goes in steps of 15 ms, so a file just written can look as if it's from a moment ahead."""
+    d, mark = downloads
+    f = _photo(d, "IMG_1.jpg", (10, 90, 200))
+    mark(f)
+    st = os.stat(f)
+    now = max(st.st_ctime, st.st_mtime) - 0.015
+    monkeypatch.setattr(airdrop.time, "time", lambda: now)
+    got = airdrop.AirDropSource().waiting()
+    assert got["count"] == 0 and got["arriving"] == 1
+
+
 def test_a_mac_that_says_no_is_told_in_plain_words(downloads, monkeypatch):
     def no(_):
         raise PermissionError(1, "Operation not permitted")
