@@ -21,6 +21,18 @@ run Immich's own photo server at home. Hand-Down Drive answers the phone app its
 * It also stops when the phone is full: Immich downloads originals that are only in iCloud to the phone before it sends them (seen with a real iPhone, "asset not found on
   iCloud"). We can't tell that from here, so the ⓘ beside "Open Immich on your phone to continue" says to check the free space.
 
+## Always receive from my phone
+
+A switch at the foot of the import page (`familyphotos/always.py`, `web/always.js`), off until somebody ticks it. While the app is open and the drive is plugged in,
+Immich can send without the import page, and the 10 and 30 minute stops don't apply.
+
+* Kept for each library on this computer, never on the drive: opening somebody else's drive doesn't bring this phone's photos into it.
+* Only Immich is answered while the import page is closed. This computer isn't announced to LocalSend then.
+* Finish keeps it on (it listens again 20 seconds later). Cancel, and Stop in Activity, turn it off.
+* Another network: it moves to this computer's new address by itself, and the phone has to sign in there once.
+* It needs a key, as every import. Turning it off never does.
+* Starting with the computer isn't built (see the GitHub issues).
+
 ## How fast
 
 * The app sends **three files at a time**. That number is fixed in the app: no setting changes it, and a server can't ask for more. (A slider was

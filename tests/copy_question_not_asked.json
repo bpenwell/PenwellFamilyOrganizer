@@ -24,6 +24,8 @@
  "Only adds new files, or makes a second copy itself": [
   "/api/second-copy/check",
   "/api/phones/airdrop",
+  "/api/phones/always",
+  "/api/phones/always/off",
   "/api/phones/import",
   "/api/phones/names",
   "/api/phones/pick",
