@@ -12,7 +12,7 @@ const ALL_WORDS = {
 
 // What goes: every extra of these sets, apart from photos in folders the app leaves alone, and (unless `documents`) ones beside documents.
 function allPlan(groups, keep, documents) {
-  const p = { sets: [], groups: [], n: 0, bytes: 0, never: 0, documents: 0, people: 0 };
+  const p = { sets: [], groups: [], n: 0, bytes: 0, never: 0, documents: 0, people: 0, maybe: 0 };
   for (const g of groups) {
     const picked = g.items.find((x) => x.id === keep[g.key] && !x.archived);  // the one that stays is never one in the Archive
     const keepId = picked ? picked.id : g.keep;
@@ -27,7 +27,7 @@ function allPlan(groups, keep, documents) {
     p.groups.push({ stays: g.items.find((x) => x.id === keepId), goes });
     p.n += goes.length;
     p.bytes += goes.reduce((a, x) => a + (x.size || 0), 0);
-    if (g.people) p.people += 1;
+    if (g.people) p.people += 1; else if (g.maybe) p.maybe += 1;
   }
   return p;
 }
@@ -68,7 +68,8 @@ function allFlow(tier, groups, keep, after) {
       tier === 'same' ? h('p', { class: 'warn' }, 'A few of these may be two photos taken a moment apart.') : null,
       allSample(p),
       DUP.show !== 'all' ? h('p', {}, `Only the sets under “${show[1]}” are part of this.`) : null,
-      p.people && DUP.show === 'all' ? h('p', { class: 'small muted' }, `${plural(p.people, 'set')} ${p.people === 1 ? 'has' : 'have'} people in the photos.`,
+      (p.people || p.maybe) && DUP.show === 'all' ? h('p', { class: 'small muted' }, p.people ? `${plural(p.people, 'set')} ${p.people === 1 ? 'has' : 'have'} people in the photos. ` : '',
+        p.maybe ? `${plural(p.maybe, 'set')} may have people in the photos.` : '',
         infoTip('To leave those out, close this and pick “No people” under Show. Then only the sets without people are part of it.')) : null,
       p.never ? h('p', { class: 'small muted' }, `${plural(p.never, 'more photo')} ${p.never === 1 ? 'stays, because it is in a folder' : 'stay, because they are in folders'} the app leaves alone.`) : null,
       p.documents ? h('label', { class: 'dup-all-docs' }, h('input', { type: 'checkbox', checked: documents, onchange: (e) => { documents = e.target.checked; draw(); body.querySelector('.dup-all-docs input').focus(); } }),

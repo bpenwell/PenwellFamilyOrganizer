@@ -3751,13 +3751,13 @@ const swipeable = (g) => !g.items.some((x) => x.part_of && !x.archived);
 function swipeDupes(groups, keep, after) {
   swipeReview(groups.filter(swipeable).map((g) => ({ key: g.key, items: g.items, suggest: keep[g.key],
     label: [g.kind === 'exact' ? 'Exact copies' : g.kind === 'same' ? 'Nearly identical' : `Look-alikes, ${g.similarity}% alike`,
-      g.people ? 'people in it' : '', g.burst ? 'burst' : ''].filter(Boolean).join(' · ') })), { onDone: after });
+      g.people ? 'people in it' : g.maybe ? 'maybe people' : '', g.burst ? 'burst' : ''].filter(Boolean).join(' · ') })), { onDone: after });
 }
 
 // Pages of 60 sets (the family asked for this in 2.3): "Pick this page" never reaches photos on another
 // page, and picks are cleared when the page changes, so nothing out of sight is archived or deleted.
 const DUP_PER = 60;
-const DUP = { tier: 'exact', show: 'all', picked: new Set(), skipped: new Set(), page: 0, keep: {}, data: null, gone: new Set(), looks: null, reload: null };
+const DUP = { tier: 'exact', show: 'all', picked: new Set(), skipped: new Set(), page: 0, keep: {}, data: null, gone: new Set(), looks: null, who: null, reload: null };
 const TIER_HELP = {
   exact: 'The very same photo, saved in more than one place. You lose nothing by removing the extras.',
   same: 'The same picture, but the files differ a little. A few may be two photos taken moments apart, so look before you remove any.',
@@ -3768,7 +3768,25 @@ const KEEP_HELP = {
   same: 'The app suggests keeping the one with the best name and folder. You can pick another.',
   similar: 'The app suggests the best one: sharp, with eyes open and looking at the camera. You can pick another.',
 };
-const DUP_SHOW = [['all', 'All'], ['people', 'With people'], ['nopeople', 'No people'], ['blurry', 'All of them blurry']];
+const DUP_SHOW = [['all', 'All'], ['people', 'With people'], ['maybe', 'Maybe people'], ['nopeople', 'No people'], ['blurry', 'All of them blurry']];
+const PEOPLE_HELP = 'The app looks for people in every photo, also from behind. Where it isn\'t sure, the set is under “Maybe people”. '
+  + 'It can miss somebody small or far away, so look through “No people” before you remove a whole page.';
+// Photos are still being checked for people: say so, and bring the finished list in when that's done.
+function whoLine(v, fresh) {
+  if (!DUP.who || !DUP.who.working) return null;
+  const words = (w) => `Still looking for people${w.total ? `: ${w.done.toLocaleString()} of ${w.total.toLocaleString()} photos` : ''}. Photos it hasn't checked yet are under “Maybe people”.`;
+  const el = h('p', { class: 'small warn who-line' }, words(DUP.who));
+  const tick = async () => {
+    if (!el.isConnected || S.tool !== 'dupes') return;
+    const st = await apiRaw('/api/status').catch(() => null);
+    if (!el.isConnected) return;
+    if (st && !(st.people_check || {}).working) { DUP.who = null; el.remove(); if (v.isConnected) fresh(); return; }
+    if (st) { DUP.who = st.people_check; el.textContent = words(DUP.who); }
+    setTimeout(tick, 4000);
+  };
+  setTimeout(tick, 4000);
+  return el;
+}
 // photos that would go from a set: everything but the one kept and ones already archived
 // (one file of a DVD, a phone's backup or a program never goes on its own)
 const dupExtras = (g, keep) => g.items.filter((x) => x.id !== keep && !x.archived && !x.part_of).map((x) => x.id);
@@ -3819,6 +3837,7 @@ async function loadDuplicates() {
   DUP.data = r;
   DUP.gone = new Set([...GOING].filter(([, action]) => action !== 'restore').map(([id]) => id));
   DUP.looks = st.look_hashes;
+  DUP.who = st.people_check;
 }
 async function viewDuplicates(v, again) {
   if (!again) { DUP.skipped.clear(); DUP.picked.clear(); DUP.page = 0; put(v, h('main', { class: 'content' }, comparingPanel('Looking for duplicates…'))); }
@@ -3837,7 +3856,7 @@ async function viewDuplicates(v, again) {
   // set key -> id chosen to keep (starts with the app's suggestion). A choice made here holds on other pages and tabs too.
   const keep = {};
   for (const g of r.groups) keep[g.key] = g.items.some((x) => x.id === DUP.keep[g.key]) ? DUP.keep[g.key] : g.keep;
-  const showFn = { all: () => true, people: (g) => g.people, nopeople: (g) => !g.people, blurry: (g) => g.all_blurry };
+  const showFn = { all: () => true, people: (g) => g.people, maybe: (g) => !g.people && g.maybe, nopeople: (g) => !g.people && !g.maybe, blurry: (g) => g.all_blurry };
   const groups = inTier.filter((g) => !DUP.skipped.has(g.key) && showFn[DUP.show](g));
   const pages = Math.max(1, Math.ceil(groups.length / DUP_PER));
   DUP.page = Math.max(0, Math.min(pages - 1, DUP.page));
@@ -3899,7 +3918,8 @@ async function viewDuplicates(v, again) {
       h('div', { style: { flex: 1 } }, TIER_HELP[DUP.tier], ' ',
         infoTip(KEEP_HELP[DUP.tier] + ' Later hides a set until next time. Not duplicates hides it for good.'
           + (r.kept_all ? ` ${r.kept_all.toLocaleString()} hidden that way so far.` : ''))),
-      h('div', { class: 'tier-side' }, showSel, allButton(DUP.tier, groups, keep, reload))),
+      h('div', { class: 'tier-side' }, h('div', { class: 'row' }, showSel, infoTip(PEOPLE_HELP)), allButton(DUP.tier, groups, keep, reload))),
+    whoLine(v, fresh),
     looks && looks.state === 'working' ? h('p', { class: 'small warn' }, `Still comparing older photos: ${looks.done.toLocaleString()} of ${looks.total.toLocaleString()}`) : null,
     DUP.skipped.size ? h('p', { class: 'small muted' }, 'Some are put off for later. ',
       h('button', { class: 'link', onclick: () => { DUP.skipped.clear(); reload(); } }, 'Show them again')) : null,
@@ -3929,7 +3949,9 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
         h('label', { class: 'pick-label' }, tick, ' Pick'),
         h('span', { class: 'badge' + (g.kind === 'similar' ? '' : ' ok') }, g.kind === 'exact' ? 'Exact copies' : g.kind === 'same' ? 'Nearly identical' : `Look-alikes, ${g.similarity}% alike`),
         g.burst ? h('span', { class: 'badge grey', title: 'Taken moments apart' }, 'Burst') : null,
-        g.people ? h('span', { class: 'badge warnb', title: 'There are people in these photos, so look before you choose.' }, 'People in it') : null,
+        g.people ? h('span', { class: 'badge warnb', title: 'There are people in these photos, so look before you choose.' }, 'People in it')
+          : g.maybe === 'maybe' ? h('span', { class: 'badge grey', title: 'The app isn\'t sure if there is somebody in these photos. Look before you choose.' }, 'Maybe people')
+            : g.maybe ? h('span', { class: 'badge grey', title: 'The app hasn\'t looked for people in these photos yet.' }, 'Not checked for people yet') : null,
         g.all_blurry ? h('span', { class: 'badge grey' }, 'All blurry') : null,
         g.resized ? h('span', { class: 'badge grey', title: 'The others are smaller copies of the one marked Keep' }, 'Smaller copies') : null,
         g.dates_differ ? h('span', { class: 'badge warnb' }, 'Dates differ') : null,
@@ -3969,8 +3991,8 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
             big && g.items.some((y) => mp(y) < maxPx) ? h('span', { class: 'badge ok', style: { marginLeft: '6px' } }, 'Biggest picture') : null),
           h('div', { class: 'small muted' }, fmtDate(x.taken_at, true), UNCERTAIN.has(x.date_source) ? h('span', { class: 'warn' }, ' (approx.)') : null,
             ` · ${fmtBytes(x.size)}`),
-          x.people || x.user_tags || x.blurry ? h('div', { class: 'small' },
-            [x.people ? plural(x.people, 'person', 'people') : '', x.user_tags ? `${plural(x.user_tags, 'tag')} from your family` : '', x.blurry ? `${x.blur_pct}% blurry` : ''].filter(Boolean).join(' · ')) : null,
+          x.people || x.maybe === 'maybe' || x.user_tags || x.blurry ? h('div', { class: 'small' },
+            [x.uncounted ? 'People in it' : x.people ? plural(x.people, 'person', 'people') : x.maybe === 'maybe' ? 'Maybe a person' : '', x.user_tags ? `${plural(x.user_tags, 'tag')} from your family` : '', x.blurry ? `${x.blur_pct}% blurry` : ''].filter(Boolean).join(' · ')) : null,
           h('div', { class: 'small muted dup-path', title: x.path }, folder || '(top folder)'));
       })));
   };
@@ -4067,7 +4089,7 @@ async function viewBlurry(v, again) {
         h('label', { class: 'blur-check', title: 'Pick (Shift picks a range)' }, box)),
       h('div', { class: 'blur-foot', onclick: (e) => { if (e.target.closest('button')) return; box.checked = !box.checked; toggle(box.checked, e.shiftKey); } },
         h('div', { class: 'small' }, fmtDate(x.taken_at, true), UNCERTAIN.has(x.date_source) ? h('span', { class: 'warn' }, ' (approx.)') : null,
-          x.people ? h('span', { class: 'badge warnb', style: { marginLeft: '6px' } }, 'People') : null,
+          x.people ? h('span', { class: 'badge warnb', style: { marginLeft: '6px' } }, 'People') : x.maybe ? h('span', { class: 'badge grey', style: { marginLeft: '6px' } }, 'Maybe people') : null,
           x.sharper_copy ? h('span', { class: 'badge ok', style: { marginLeft: '6px' }, title: 'You have a sharper photo like this one' }, 'Sharper copy exists') : null),
         h('div', { class: 'small muted dup-path', title: x.path }, x.filename, x.width ? ` · ${x.width}×${x.height}` : ''),
         x.copy_id ? h('button', { class: 'small ai-compare', onclick: (e) => { e.stopPropagation(); compareDialog(x, { id: x.copy_id, filename: 'sharpened copy' }); } }, 'Compare with the AI copy') : null));
