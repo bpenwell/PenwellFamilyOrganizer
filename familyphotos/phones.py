@@ -1965,7 +1965,7 @@ class WifiReceiver:
         if not r or r["outcome"] != "added" or r["kind"] != "photo" or not r["path"]:
             return None
         with self._look_lock:
-            return small_picture(self.lib.abs_path(r["path"]))
+            return small_picture(self.lib.abs_path(r["path"]), 520)  # they're shown big
 
     def status(self) -> dict:
         t = time.time()

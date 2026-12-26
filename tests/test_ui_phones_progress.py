@@ -184,7 +184,8 @@ def test_the_photos_land_as_prints_while_they_come_in(page, tmp_path):  # noqa: 
     files = [open(f, "rb").read() for f in _photos(tmp_path, 9)]
     _say(rx, phase="sending", total=10, sent=0, bytes_total=10_000_000, bytes_sent=0)
     page.wait_for_selector(".ph-prints:visible")
-    assert page.locator(".ph-print-place").count() == 6 and page.locator(".ph-print").count() == 0
+    assert page.locator(".ph-print-place").count() == 8 and page.locator(".ph-print").count() == 0
+    assert page.locator(".ph-print-place").first.bounding_box()["width"] > 220  # the photos are what the page is about
     assert page.get_attribute(".ph-prints", "aria-hidden") == "true"
     for i in range(2):
         send(f"IMG_{i}.JPG", files[i])
@@ -197,17 +198,17 @@ def test_the_photos_land_as_prints_while_they_come_in(page, tmp_path):  # noqa: 
     assert len(asked) == n == 3
     assert page.evaluate("[...document.querySelectorAll('.ph-print')].every((p) => p.mark)")
     # more than there are places: a new one covers the oldest
-    for i in range(4, 7):
+    for i in range(4, 8):
         send(f"IMG_{i}.JPG", files[i])
-    page.wait_for_function("document.querySelectorAll('.ph-print').length === 5", timeout=8000)
-    send("IMG_7.JPG", files[7])
+    page.wait_for_function("document.querySelectorAll('.ph-print').length === 7", timeout=8000)
+    send("IMG_8.JPG", files[8])
     page.wait_for_function("!document.querySelector('.ph-print-place .ph-print').mark", timeout=8000)
-    page.wait_for_function("document.querySelectorAll('.ph-print').length === 5", timeout=8000)
+    page.wait_for_function("document.querySelectorAll('.ph-print').length === 7", timeout=8000)
     page.emulate_media(reduced_motion="reduce")
     assert page.evaluate("getComputedStyle(document.querySelector('.ph-print')).animationName") == "none"
-    # the bottom bar is the only place besides the page that shows the progress, and a small window fits the whole header
+    # the page shows how far it is, so the bottom bar doesn't, and a small window fits the whole header
     page.set_viewport_size({"width": 900, "height": 800})
-    assert page.is_visible("#workbar.on")
+    assert not page.is_visible("#workbar.on")
     assert page.evaluate("(() => { const e = document.querySelector('header.top'); return e.scrollWidth <= e.clientWidth; })()")
     assert not page.errors, page.errors
 

@@ -1,4 +1,4 @@
-"""Browser tests: waiting is cheap to draw. A bar that slides at every frame of the screen, or a dialog that blurs the page behind
+"""Browser tests: waiting is cheap to draw, and calm to look at. A bar that slides at every frame of the screen, or a dialog that blurs the page behind
 it, keeps the graphics card busy for as long as a long job runs."""
 import re
 from pathlib import Path
@@ -21,7 +21,7 @@ def test_the_bar_and_activity_are_cheap_to_draw(page):  # noqa: F811
       renderWorkbar(); openJobs(); }""")
     page.wait_for_selector(".modal .meters")
     moving = page.evaluate(MOVING)
-    assert "workbar" in [name for name, _ in moving]
+    assert "breathe" in [name for name, _ in moving]  # it glows where it stands: nothing slides along it
     assert all(timing.startswith("steps(") for _, timing in moving), moving
     assert page.evaluate(BLURS) == []
 
@@ -51,9 +51,43 @@ def test_opening_a_window_or_a_photo_is_cheap_to_draw(page):  # noqa: F811
 
 
 def test_nothing_shown_beside_a_long_job_moves_at_every_frame():
-    for name in ("style.css", "look.css", "manage.css", "gallery.css"):
+    for name in ("style.css", "look.css", "manage.css", "gallery.css", "phones.css"):
         css = (WEB / name).read_text(encoding="utf-8")
         for rule in re.findall(r"animation:[^;}]*\binfinite\b[^;}]*", css):
-            assert "steps(" in rule, f"{name}: {rule}"
+            # (the shine over the words while a phone gets its photos ready: a few minutes at most)
+            assert "steps(" in rule or "ph-glisten" in rule, f"{name}: {rule}"
         for selector in re.findall(r"([^{}]+)\{[^}]*backdrop-filter", css):
             raise AssertionError(f"{name}: {selector.strip()}")
+
+
+THREE = """(n) => { clearTimeout(jobsTimer); watchJobs = async () => {};
+  WORK.jobs = [{ key: 'phone_wifi', phone: true, label: 'Importing from iPhone', note: '1,531 so far', done: 0, total: 0, state: 'working' },
+    { key: 'faces', label: 'Looking for faces', done: 30, total: 100, state: 'working', eta_seconds: 600 },
+    { key: 'tiles', label: 'Making photo thumbnails', done: 50, total: 100, state: 'paused' },
+    { key: 'looks', label: 'Comparing photos', done: 0, total: 9, state: 'waiting', waiting_for: 'Looking for faces' }].slice(0, n); renderWorkbar(); }"""
+SEGS = """() => [...document.querySelectorAll('#workbar .wb-seg')].map((s) => [s.querySelector('.wb-text').textContent, s.querySelector('.wb-num').textContent,
+  s.classList.contains('moving'), Math.round(100 * s.querySelector('i').offsetWidth / s.querySelector('.wb-track').offsetWidth)])"""
+
+
+def test_tasks_side_by_side_share_the_bar(page):  # noqa: F811
+    settle(page)
+    page.evaluate(THREE, 4)
+    assert page.evaluate(SEGS) == [["Importing from iPhone · 1,531 so far", "", True, 100], ["Looking for faces", "30%", False, 30],
+                                   ["Paused: Making photo thumbnails", "", False, 50]]
+    assert page.inner_text("#workbar .wb-more") == "1 more"
+    # a page that loads meanwhile moves nothing
+    where = "[...document.querySelectorAll('#workbar .wb-seg')].map((s) => s.getBoundingClientRect().left)"
+    before = page.evaluate(where)
+    page.evaluate("() => { WORK.pending.set(-1, 'Loading photos'); renderWorkbar(); }")
+    assert page.is_visible("#workbar .wb-loading") and page.evaluate(where) == before
+    page.evaluate("() => { WORK.pending.delete(-1); renderWorkbar(); }")
+    page.set_viewport_size({"width": 800, "height": 800})
+    page.wait_for_function("document.querySelectorAll('#workbar .wb-seg').length === 2")
+    assert page.inner_text("#workbar .wb-more") == "2 more"
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.evaluate(THREE, 2)
+    assert len(page.evaluate(SEGS)) == 2 and page.inner_text("#workbar .wb-more") == "Details"
+    # the import page shows the import itself: no second bar for it
+    page.evaluate("() => { S.view = 'manage'; S.tool = 'phones'; renderWorkbar(); }")
+    assert page.evaluate("!document.querySelector('#workbar.on')")
+    assert page.errors == []

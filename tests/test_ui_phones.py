@@ -278,8 +278,9 @@ def test_wifi_import_goes_on_when_you_leave_the_page(page, tmp_path):
         assert _req(rx, "POST", f"/{rx.token}/state", json.dumps({"session": "s1", **kw}))[0] == 200
 
     say(phase="sending", total=2, sent=0, bytes_total=1000, bytes_sent=300)
-    page.wait_for_selector("#workbar.on :text('Importing from iPhone')", timeout=10000)
-    assert not page.locator(".wb-import").is_visible()  # already there
+    page.wait_for_selector(".ph-phone[data-phase=sending] .bar", timeout=10000)
+    page.wait_for_function("WORK.jobs.some((j) => j.phone)", timeout=10000)
+    assert not page.is_visible("#workbar.on")  # the page has the bar: one is enough
     page.click("#tabs button[data-tab=photos]")
     page.wait_for_selector(".wb-import:visible", timeout=10000)
     text = page.locator("#workbar .wb-text").inner_text()

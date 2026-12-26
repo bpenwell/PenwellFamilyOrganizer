@@ -235,6 +235,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     An import from another drive brings them only when "Include documents" is ticked (`phones.new_documents`, body `documents: true`), into `phones.DOC_DEST`, never beside photos: a folder with documents keeps its photos from being sorted
   * `web/manage.js` the Manage hub: the checklist `STEPS` (duplicates and blurry first, asked for by the family; folded at the start, fixed order and numbers, every box counted). `server.manage_summary` answers at once: comparing photos
     runs on its own thread (`_Compare`, a job with time left), what isn't final is in `still`, what broke in `failed`; never call a step done while it is in either
+  * the bar at the bottom (`renderWorkbar` in app.js, `WORK.jobs`) is one bar shared between the tasks under way, each with its own piece and name; how many fit goes by the window.
+    One bar at a time (the family asked for this): while the import page shows an import, the bottom bar leaves it and every other task out. A bar that doesn't know how far it is
+    glows where it stands (`breathe` in style.css, in steps); nothing slides along it. The way back at the top of a page is `backButton`
   * `web/arriving.js` "Start looking around" on the scan page once 200 photos are in, and the note under the top bar that says more are coming; new photos show only when asked for.
     The scan reads the folders with the latest dates in their names first (`scanner.newest_first`)
   * `web/boxes.js` the five boxes under the checklist (Import, Clean up, People and tags, Share and back up, Settings and help) and the page each opens;

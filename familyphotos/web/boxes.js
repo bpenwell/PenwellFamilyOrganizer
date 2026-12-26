@@ -42,7 +42,7 @@ const boxByTool = (tool) => BOXES.find((b) => boxKey(b.key) === tool);
 // The way back from a page that isn't in the checklist: to the box it's in
 window.boxBack = (key) => {
   const b = boxOf(key);
-  return h('button', { class: 'link back', onclick: () => openTool(boxKey(b.key)) }, `‹ ${b.title}`);
+  return backButton(b.title, () => openTool(boxKey(b.key)));
 };
 
 // The Import button at the top. An import that's under way opens straight away.
@@ -99,7 +99,7 @@ function boxPage(v, b) {
   const more = h('details', { class: 'box-more', open: PREF.get('moreTools', false) }, h('summary', {}, 'More settings'), h('div', { class: 'box-list' }));
   more.addEventListener('toggle', () => PREF.set('moreTools', more.open));
   put(v, h('main', { class: 'content manage box-page' },
-    h('button', { class: 'link back', onclick: () => openTab('manage') }, '‹ Manage'),
+    backButton('Manage', () => openTab('manage')),
     h('h2', { class: 'manage-title' }, b.title), list, b.more ? more : null));
   const draw = (m) => {
     drawRows(list, b.items.map((i) => boxRow(i, m)));

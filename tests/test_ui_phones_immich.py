@@ -30,8 +30,10 @@ def test_immich_can_be_picked_and_the_page_counts_up(page, tmp_path, monkeypatch
     monkeypatch.setattr(immich.Immich, "QUIET", 4)
     for f in _photos(tmp_path, 3):
         assert phone.send(f)[0] == 201
-    page.wait_for_selector(".ph-line:has-text('Receiving from iPhone: 3 so far')")
-    assert "Keep Immich open" in page.inner_text(".ph-stay")
+    page.wait_for_selector(".ph-line:has-text('3 photos from iPhone so far')")
+    assert page.inner_text(".ph-numbers") == "All new and saved to your drive"
+    assert "Keep Immich open" in page.inner_text(".ph-stay") and "shows how many are left" in page.inner_text(".ph-stay")
+    assert page.locator(".bar:visible").count() == 1 and not page.is_visible("#workbar.on")
     _shot(page, "pc-immich-sending")
     page.wait_for_selector(".ph-finale", timeout=20000)
     assert "3" in page.inner_text(".ph-done-title") and "Immich" in page.inner_text(".ph-next") and "LocalSend" not in page.inner_text(".ph-finale")

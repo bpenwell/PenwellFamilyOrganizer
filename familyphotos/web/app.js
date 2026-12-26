@@ -29,7 +29,7 @@ function put(el, ...kids) { el.replaceChildren(...norm(kids)); return el; }
 function add(el, ...kids) { el.append(...norm(kids)); return el; }
 
 // The working strip: a fixed bar along the bottom of the window that says what the app is doing, with a
-// moving bar while something loads and a filling bar with time left while a background job runs. It floats
+// glowing bar while something loads and a filling bar with time left while a background job runs. It floats
 // over the page (nothing moves when it comes and goes) and only shows after a short moment.
 const LOAD_WORDS = [[/^\/api\/photos/, 'Loading photos'], [/^\/api\/facets/, 'Loading filters'], [/^\/api\/duplicates/, 'Looking for duplicates'],
   [/^\/api\/blurry/, 'Loading blurry photos'], [/^\/api\/events/, 'Loading events'], [/^\/api\/(people|faces)/, 'Loading people'],
@@ -39,7 +39,8 @@ const LOAD_WORDS = [[/^\/api\/photos/, 'Loading photos'], [/^\/api\/facets/, 'Lo
   [/^\/api\/(folders|labels|reorganize)/, 'Reading the folders'], [/^\/api\/clone/, 'Measuring your library'], [/^\/api\/drives/, 'Looking for drives'], [/^\/api\/date/, 'Looking up dates'],
   [/^\/api\/transcript/, 'Loading what was said'], [/^\/api\/(licence|ai)/, 'Checking your settings'], [/^\/api\/(diagnostics|notices|changelog|plans)/, 'Opening the list'], [/^\/api\/second-copy/, 'Looking at your second copy']];
 const QUIET = /^\/api\/(jobs|delete|sharpen|scan|status|transcribe|update|vault\/job|reorganize\/job|phones|phones\/preview|phones\/job|phones\/shown|phones\/wifi|second-copy)(\?|$)/; // polling: never flashes the strip
-const WORK = { pending: new Map(), seq: 0, job: null, timer: null };
+// `jobs`: the tasks under way, the most important one first (`job`)
+const WORK = { pending: new Map(), seq: 0, jobs: [], timer: null, get job() { return this.jobs[0] || null; }, set job(j) { this.jobs = j ? [j] : []; } };
 function loadWords(path, body) {
   if (path === '/api/open') return 'Opening your photos';
   if (body !== undefined) return 'Saving';
@@ -184,36 +185,61 @@ async function matchFaces() {
 // changes still waiting their turn, or not saved, would be lost if the window closed now: the browser asks first
 window.addEventListener('beforeunload', (e) => { if (savesWaiting() || SAVES.failed.length) e.preventDefault(); });
 const lower1 = (s) => s.charAt(0).toLowerCase() + s.slice(1);
+// What the strip shows of a task: its name, how far it is, and the time left
+function jobSegment(j) {
+  const pct = j.total ? Math.min(100, (j.done / j.total) * 100) : null;
+  const still = j.state === 'paused' || j.state === 'waiting';
+  return { still, pct, text: j.state === 'paused' ? `Paused: ${j.label}` : j.state === 'waiting' ? `${j.label}: ${lower1(jobState(j))}` : [j.label, j.note].filter(Boolean).join(' · '),
+    // an import from a phone says where it is in words too; at 100% it's still adding them to the library
+    num: still || pct == null || (j.phone && pct >= 100) ? '' : `${Math.round(pct)}%`, eta: still ? '' : fmtEta(j.eta_seconds) };
+}
+// The strip is one bar, shared between what goes on at the same time: each task has its own piece with its name under it.
+// How many fit goes by the window; "2 more" opens Activity with the rest.
+const segmentsThatFit = () => (window.innerWidth >= 1100 ? 3 : window.innerWidth >= 720 ? 2 : 1);
+const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };  // what stays the same isn't read out again
 function renderWorkbar() {
   let bar = document.getElementById('workbar');
   if (!bar) {
-    bar = h('div', { id: 'workbar', role: 'status', 'aria-live': 'polite' }, h('div', { class: 'wb-track' }, h('i')), h('div', { class: 'wb-row' }, h('span', { class: 'wb-verb', 'aria-hidden': 'true', hidden: true }), h('span', { class: 'wb-text' }), h('span', { class: 'wb-slow', 'aria-hidden': 'true', hidden: true }),
+    bar = h('div', { id: 'workbar', role: 'status', 'aria-live': 'polite' }, h('div', { class: 'wb-row' }, h('span', { class: 'wb-verb', 'aria-hidden': 'true', hidden: true }), h('div', { class: 'wb-segs' }), h('span', { class: 'wb-slow', 'aria-hidden': 'true', hidden: true }),
       h('span', { class: 'wb-failed', hidden: true }), h('button', { class: 'link wb-retry', hidden: true, onclick: retrySaves }, 'Try again'),
-      h('button', { class: 'link wb-dismiss', hidden: true, title: 'Leave these as they were', onclick: () => { SAVES.failed = []; renderWorkbar(); } }, 'Dismiss'), h('button', { class: 'link wb-import', hidden: true, onclick: () => window.openPhones() }, 'Open import'), h('button', { class: 'link wb-more', onclick: () => openJobs() }, 'Details')));
+      h('button', { class: 'link wb-dismiss', hidden: true, title: 'Leave these as they were', onclick: () => { SAVES.failed = []; renderWorkbar(); } }, 'Dismiss'),
+      h('span', { class: 'spin wb-loading', role: 'img' }), h('button', { class: 'link wb-import', hidden: true, onclick: () => window.openPhones() }, 'Open import'), h('button', { class: 'link wb-more', onclick: () => openJobs() }, 'Details')));
     document.body.appendChild(bar);
   }
   const saves = SAVES.total, saving = savesOn(), left = savesWaiting(), failed = SAVES.failed;
   const loading = saving ? [] : [...WORK.pending.values()];  // the count already covers what they load and save
-  const j = WORK.job;
-  if (j && j.key === 'compare' && loading.at(-1) === 'Looking for duplicates') loading.length = 0;  // the same thing, with the time left
-  const parts = [];
-  if (j) {
-    const pct = j.total ? Math.min(100, Math.round((j.done / j.total) * 100)) : null;
-    // an import from a phone says where it is in words too; at 100% it's still adding them to the library
-    parts.push(j.state === 'paused' ? `Paused: ${j.label}` : j.state === 'waiting' ? `${j.label}: ${lower1(jobState(j))}` : [j.label, j.note, pct != null && !(j.phone && pct >= 100) ? `${pct}%` : '', j.count > 1 ? `${j.count} tasks` : '', fmtEta(j.eta_seconds)].filter(Boolean).join(' · '));
-  }
-  if (loading.length) parts.unshift(`${loading[loading.length - 1]}…`);
-  if (saving) parts.unshift(saves > 1 ? (left ? `${SAVES.done + 1}/${saves} · ${SAVES.now}` : `${failed.length ? '' : `All ${saves} saved · `}${SAVES.now}`) : SAVES.now);
-  const on = parts.length > 0 || failed.length > 0;
+  // the import page shows how far the import is itself: one bar, not two
+  const jobs = onPhonesPage() && WORK.jobs.some((j) => j.phone) ? [] : WORK.jobs;
+  const segs = [];
+  if (saving) segs.push({ text: saves > 1 ? (left ? `${SAVES.done + 1}/${saves} · ${SAVES.now}` : `${failed.length ? '' : `All ${saves} saved · `}${SAVES.now}`) : SAVES.now,
+    pct: saves < 2 || !left ? null : Math.max(6, (SAVES.done / saves) * 100) });
+  // beside a task a page that loads gets a small wheel: a piece of its own would make the others jump
+  else if (loading.length && !jobs.length) segs.push({ text: `${loading[loading.length - 1]}…`, pct: null });
+  const room = Math.max(saving ? 0 : 1, segmentsThatFit() - segs.length);
+  segs.push(...jobs.slice(0, room).map(jobSegment));
+  const on = segs.length > 0 || failed.length > 0;
   bar.classList.toggle('on', on);
   document.body.classList.toggle('working', on);
-  bar.classList.toggle('indeterminate', saving ? saves < 2 || !left : !!loading.length || !(j && j.total) && parts.length > 0);
-  bar.querySelector('.wb-track i').style.width = saving ? `${Math.max(6, (SAVES.done / (saves || 1)) * 100)}%`
-    : j && j.total && !loading.length ? `${Math.min(100, (j.done / j.total) * 100)}%` : '';
+  const host = bar.querySelector('.wb-segs');
+  while (host.children.length > Math.max(1, segs.length)) host.lastChild.remove();
+  while (host.children.length < Math.max(1, segs.length)) host.append(h('div', { class: 'wb-seg' }, h('div', { class: 'wb-track' }, h('i')), h('div', { class: 'wb-line' }, h('span', { class: 'wb-text' }), h('span', { class: 'wb-num' }))));
+  [...host.children].forEach((el, i) => {
+    const s = segs[i] || { text: '', pct: 0 }, alone = segs.length < 2;
+    el.classList.toggle('moving', s.pct == null && !s.still);
+    el.classList.toggle('still', !!s.still);
+    el.querySelector('.wb-track i').style.width = s.pct == null ? '' : `${s.pct}%`;
+    const all = [s.text, s.num, s.eta].filter(Boolean).join(' · ');
+    setText(el.querySelector('.wb-text'), alone ? all : s.text);  // side by side, the number keeps its place at the end
+    setText(el.querySelector('.wb-num'), alone ? '' : s.num || '');
+    el.title = alone ? '' : all;
+  });
+  const wheel = bar.querySelector('.wb-loading'), load = jobs.length && loading.length ? `${loading[loading.length - 1]}…` : '';
+  wheel.hidden = !jobs.length;
+  wheel.classList.toggle('off', !load);
+  if (wheel.title !== load) { wheel.title = load; wheel.setAttribute('aria-label', load); }
   const verb = bar.querySelector('.wb-verb');
   verb.hidden = !saving;
-  verb.textContent = saving ? `${SAVES.verb}…` : '';
-  bar.querySelector('.wb-text').textContent = parts.join('   ·   ');
+  setText(verb, saving ? `${SAVES.verb}…` : '');
   const secs = saving ? Math.floor((Date.now() - SAVES.since) / 1000) : 0;
   const slow = bar.querySelector('.wb-slow');
   slow.hidden = secs < 5;
@@ -223,9 +249,12 @@ function renderWorkbar() {
   lost.textContent = !failed.length ? '' : failed.length === 1 ? `Not saved: ${failed[0].label}` : `${failed.length} changes weren't saved`;
   lost.title = failed.map((f) => f.label).join('\n');
   bar.querySelector('.wb-retry').hidden = bar.querySelector('.wb-dismiss').hidden = !failed.length;
-  bar.querySelector('.wb-more').hidden = !j;
-  bar.querySelector('.wb-import').hidden = !(j && j.phone) || onPhonesPage();
+  const more = jobs.length - Math.min(room, jobs.length);
+  bar.querySelector('.wb-more').hidden = !jobs.length;
+  setText(bar.querySelector('.wb-more'), more ? `${more} more` : 'Details');
+  bar.querySelector('.wb-import').hidden = !jobs.some((j) => j.phone);
 }
+window.addEventListener('resize', () => { if (WORK.jobs.length > 1) renderWorkbar(); });
 const PHONE_JOBS = ['phone_import', 'phone_wifi'];
 const onPhonesPage = () => S.view === 'manage' && S.tool === 'phones';
 // a button that shows it's working until the action finishes
@@ -1207,12 +1236,13 @@ async function watchJobs() {
   if (!st) { jobsTimer = setTimeout(watchJobs, 5000); return; }  // no answer: keep what's shown, ask again
   const live = st.jobs.filter((j) => ['working', 'paused', 'waiting', 'stopping'].includes(j.state) && (j.total || j.note));
   if (live.length) {
-    const paused = live.every((j) => j.state === 'paused');
     // an import from a phone comes first: someone is holding that phone. Then a check of a second copy, which somebody started by hand
     const main = live.find((j) => PHONE_JOBS.includes(j.key)) || live.find((j) => j.key === 'secondcheck' && j.state === 'working') || live.find((j) => j.key === 'compare' && j.state === 'working') || live.find((j) => j.state === 'working') || live[0];
-    WORK.job = { key: main.key, label: main.label, done: main.done, total: main.total, eta_seconds: main.state === 'working' ? main.eta_seconds : null, state: paused || (PHONE_JOBS.includes(main.key) && main.state === 'paused') ? 'paused' : main.state, count: live.length,
-      phone: PHONE_JOBS.includes(main.key), note: main.note, waiting_for: main.waiting_for };
-  } else WORK.job = null;
+    // then what is getting somewhere; a task that waits for another comes last
+    const order = (j) => (j === main ? 0 : j.state === 'working' ? 1 : j.state === 'waiting' ? 3 : 2);
+    WORK.jobs = [...live].sort((a, b) => order(a) - order(b)).map((j) => ({ key: j.key, label: j.label, done: j.done, total: j.total, eta_seconds: j.state === 'working' ? j.eta_seconds : null,
+      state: j.state, phone: PHONE_JOBS.includes(j.key), note: j.note, waiting_for: j.waiting_for }));
+  } else WORK.jobs = [];
   if (typeof window.phonesWatch === 'function') window.phonesWatch(live);
   if (typeof window.secondCheckWatch === 'function') window.secondCheckWatch(st.jobs);
   renderWorkbar();
@@ -1331,6 +1361,8 @@ const ICON = {
   light: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>',
   auto: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16v4"/></svg>',
   dark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>',
+  back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6 8.5 12l6 6"/></svg>',
+  phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>',
 };
 function svgIcon(name) { const s = h('span', { class: 'svg-icon', 'aria-hidden': 'true' }); s.innerHTML = ICON[name]; return s; }
 function themeSwitch() {
@@ -1447,7 +1479,7 @@ function renderView() {
   const v = $('#view');
   if (!v) return;
   document.body.dataset.view = S.view;
-  if (WORK.job) renderWorkbar();  // Open import in the bottom bar hides on the import page itself
+  if (WORK.jobs.length) renderWorkbar();  // the import page shows an import's progress itself
   const box = $('header.top input[type=search]');
   const boxQ = S.view === 'videos' && typeof VID !== 'undefined' ? VID.q : S.view === 'documents' ? DOC.q : S.q;
   if (box && ['photos', 'videos', 'documents'].includes(S.view) && box.value.trim() !== boxQ) box.value = boxQ;
@@ -3393,6 +3425,8 @@ function videoPanel() {
 
 const plain = (fn) => (el) => put(el, fn());
 const panelOf = (name, cls = 'panel') => (el) => { const f = window[name]; if (typeof f === 'function') { const box = h('div', { class: cls }); put(el, box); f(box); } };
+// The way back at the top of a page: where it leads, with an arrow that's easy to hit
+const backButton = (label, onclick) => h('button', { class: 'back', onclick }, svgIcon('back'), label);
 // [group, key, icon, title, what it does, status line from the summary, render into element, available, tone, own heading]
 // group isn't shown any more: which box a tool is in is said in boxes.js. tone 'warn' and a count: it can have something waiting
 const n0 = (x) => (x || 0).toLocaleString();
@@ -3411,7 +3445,7 @@ const TOOLS = [
   ['act', 'deleted', '⌫', 'Deleted folder', 'Photos that older versions of the app set aside. Move them to the Archive, where you can put them back.',
     (m) => m.deleted == null ? '' : m.deleted ? `${plural(m.deleted, 'file')} waiting` : 'Empty', plain(deletedPanel), null, 'warn'],
   ['run', 'phones', '📱', 'Import', 'Copies new photos and videos from a phone, another drive or a memory card. Nothing is deleted from them.',
-    () => (typeof window.phonesCardStatus === 'function' ? window.phonesCardStatus() : ''), panelOf('phonesPanel'),
+    () => (typeof window.phonesCardStatus === 'function' ? window.phonesCardStatus() : ''), panelOf('phonesPanel', 'ph-page'),
     () => typeof window.phonesPanel === 'function', null, true],
   ['run', 'clone', '⎘', 'Copy drive', 'Copies your photos, videos, names and stories to another drive, for someone in the family or as a second copy for you.',
     () => (typeof window.cloneCardStatus === 'function' ? window.cloneCardStatus() : ''), panelOf('clonePanel'),
