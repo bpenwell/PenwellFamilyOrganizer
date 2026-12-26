@@ -9,6 +9,7 @@ Words inside double quotes are one exact phrase: whole words, in that order, no 
 """
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from datetime import date, timedelta
@@ -607,7 +608,16 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
     if params.get("status"):
         where[0] = "p.status = ?"
         args.insert(0, params["status"][0])
+    if params.get("leaving"):
+        sql, ids = not_leaving(params["leaving"])
+        where.append(sql)
+        args += ids
     return " AND ".join(where), args
+
+
+def not_leaving(ids) -> tuple[str, list]:
+    """Leaves out photos that are being deleted or archived right now (`server._leaving`), so a page is filled with the ones after them."""
+    return ("p.id NOT IN (SELECT value FROM json_each(?))", [json.dumps(sorted(ids))]) if ids else ("1", [])
 
 
 def hide_kinds(params: dict, chips: list[dict]) -> tuple[str, ...]:

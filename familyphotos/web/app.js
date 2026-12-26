@@ -1937,7 +1937,7 @@ function renderActionBar() {
     }) }, '🔒 Hide…') : null,
     h('button', { class: 'danger', title: 'Set the picked photos aside, or delete them for good', onclick: () => deleteFlow([{ ids, keep_id: null }], () => {
       S.selected.clear(); refreshSelection(); refreshPhotos();
-    }) }, 'Archive or delete…'),
+    }, { done: ifStayed(() => { if (S.view === 'photos' && !S.selected.size) refreshPhotos(); }) }) }, 'Archive or delete…'),
     h('button', { onclick: () => { S.items.forEach((i) => S.selected.add(i.id)); refreshSelection(); } }, 'Pick all shown'),
     h('button', { class: 'link', onclick: () => { S.selected.clear(); refreshSelection(); } }, 'Clear')));
   bottomSizes.observe($('.actionbar'));
@@ -3546,7 +3546,7 @@ function deleteForGood(sets, n, after, opts = {}) {
 }
 // Deleting, archiving and putting back go on in the background (dupes.Deleter): the photos leave the page as soon as they're
 // confirmed (`after` runs then), more can be confirmed meanwhile, and nobody waits. GOING keeps photos on their way out of the
-// lists the page loads until they're really gone. opts.done runs at the end; opts.tier: a whole tab of Duplicates (dupesall.js).
+// lists the page loads until they're really gone (the app leaves them out too, server._leaving, and fills the page with the next ones). opts.done runs at the end; opts.tier: a whole tab of Duplicates (dupesall.js).
 // Resolves to false if it didn't start.
 const JOB_WORDS = { delete: ['Deleting', 'Deleted', 'deleted'], archive: ['Archiving', 'Archived', 'archived'],
   restore: ['Putting back', 'Put back', 'put back'] };
@@ -3575,6 +3575,8 @@ function stillThere(path, data) {
   if (typeof data.total === 'number') data.total -= data.items.length - left.length;
   data.items = left;
 }
+// for opts.done: photos that couldn't go are still here, so the list is loaded again to show them
+const ifStayed = (reload) => (at) => { if (!at || at.failed || at.state !== 'done') reload(); };
 let goingTimer = null;
 const wentBy = [];  // finished ones, for one message when all is done
 async function followGoing() {
@@ -3900,16 +3902,19 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
   return card;
 }
 
-const BL = { sort: 'blur', year: '', fine: false, show: 'all', page: 0, per: Number(PREF.get('blurPer2', 60)) || 60, picked: new Set(), last: null };
+const BL = { sort: 'blur', year: '', fine: false, show: 'all', page: 0, per: Number(PREF.get('blurPer2', 60)) || 60, picked: new Set(), last: null, seq: 0 };
 async function viewBlurry(v, again) {
+  const seq = ++BL.seq;
   if (!again) { BL.picked.clear(); put(v, h('main', { class: 'content' }, BL.show === 'sharper' ? comparingPanel('Looking for blurry photos with a sharper copy…') : h('div', { class: 'muted' }, 'Looking for blurry photos…'))); }
   const qs = new URLSearchParams({ sort: BL.sort, limit: String(BL.per), offset: String(BL.page * BL.per), show: BL.show });
   if (BL.year) qs.set('year', BL.year);
   if (BL.fine) qs.set('fine', '1');
   const r = await guard(() => api('/api/blurry?' + qs));
+  if (seq !== BL.seq) return;  // a newer one was asked for meanwhile
   if (!r) { if (!again) couldntLoad(v, () => viewBlurry(v)); return; }
   if (!r.items.length && BL.page > 0 && r.total) { BL.page = Math.floor((r.total - 1) / BL.per); return viewBlurry(v, true); }
   const st = await api('/api/status').catch(() => ({}));
+  if (seq !== BL.seq) return;
   const job = st.sharpness;
   const picked = BL.picked;
   const reload = (top) => {
@@ -3954,7 +3959,7 @@ async function viewBlurry(v, again) {
           ? h('button', { disabled: !ids.length, onclick: () => mark(ids, false) }, 'Put back on the Blurry list')
           : [h('button', { disabled: !ids.length, onclick: () => sharpenFlow(ids, () => reload()) }, 'Make sharper copies'),
             h('button', { disabled: !ids.length, onclick: () => mark(ids, true) }, 'They\'re fine'),
-            h('button', { class: 'danger', disabled: !ids.length, onclick: () => deleteFlow([{ ids, keep_id: null }], () => { picked.clear(); reload(); }) }, 'Archive or delete…')]),
+            h('button', { class: 'danger', disabled: !ids.length, onclick: () => deleteFlow([{ ids, keep_id: null }], () => { picked.clear(); reload(); }, { done: ifStayed(reload) }) }, 'Archive or delete…')]),
       h('div', { class: 'row small' }, BL.fine ? null : show, year, sort, per, h('label', {}, fine, ' Show ones marked fine'), reviewSizer(), h('span', { class: 'spacer' }), pager()));
   };
   const syncTicks = () => {
@@ -4008,12 +4013,13 @@ async function viewBlurry(v, again) {
 // ---------------------------------------------------------------- Archive (a page under Manage)
 // Photos set aside from a review: out of searches and the Photos views, kept in _PhotoLibrary\Archive on the
 // drive. Here they can be put back where they were or deleted for good to free the space.
-const AR = { sort: 'newest', page: 0, per: Number(PREF.get('archivePer', 36)) || 36, picked: new Set(), last: null };
+const AR = { sort: 'newest', page: 0, per: Number(PREF.get('archivePer', 36)) || 36, picked: new Set(), last: null, seq: 0 };
 async function viewArchive(v, again) {
+  const seq = ++AR.seq;
   if (!again) { AR.picked.clear(); put(v, h('main', { class: 'content' }, h('div', { class: 'muted' }, 'Opening the Archive…'))); }
   const qs = new URLSearchParams({ sort: AR.sort, limit: String(AR.per), offset: String(AR.page * AR.per) });
   const r = await guard(() => api('/api/archive?' + qs));
-  if (!r || S.view !== 'archive') return;
+  if (!r || S.view !== 'archive' || seq !== AR.seq) return;
   if (!r.items.length && AR.page > 0 && r.total) { AR.page = Math.floor((r.total - 1) / AR.per); return viewArchive(v, true); }
   const picked = AR.picked;
   const reload = () => { if (S.view === 'archive' && v.isConnected) keepScroll(() => viewArchive(v, true)); };
@@ -4052,7 +4058,7 @@ async function viewArchive(v, again) {
         h('span', { class: 'spacer' }),
         h('button', { disabled: !ids.length || !r.can_change, onclick: () => archiveJob('restore', [{ ids, keep_id: null }], ids.length, after, null, false, { done: reload }) },
           ids.length ? `Put back ${ids.length.toLocaleString()}` : 'Put back'),
-        h('button', { class: 'danger', disabled: !ids.length || !r.can_change, onclick: () => deleteFlow([{ ids, keep_id: null }], after, { archived: true }) },
+        h('button', { class: 'danger', disabled: !ids.length || !r.can_change, onclick: () => deleteFlow([{ ids, keep_id: null }], after, { archived: true, done: ifStayed(reload) }) },
           ids.length ? `Delete ${ids.length.toLocaleString()} for good…` : 'Delete for good…')),
       h('div', { class: 'row small' }, sort, per, h('span', { class: 'spacer' }), pager()));
   };

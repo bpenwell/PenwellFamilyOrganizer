@@ -250,16 +250,21 @@ SORTS = {"newest": "archived_at DESC, id DESC", "oldest": "archived_at, id", "ta
          "biggest": "size DESC, id"}
 
 
-def listing(lib: Library, offset: int = 0, limit: int = 60, sort: str = "newest", ids_only: bool = False) -> dict:
+def listing(lib: Library, offset: int = 0, limit: int = 60, sort: str = "newest", ids_only: bool = False, leaving=()) -> dict:
+    """One page of the Archive. `leaving`: photos being deleted or put back right now, which are left out."""
+    from .search import not_leaving
+
     c = lib.conn()
     ensure_schema(c)
+    here, args = not_leaving(leaving)
+    here = f"p.status='archived' AND {here}"
     if ids_only:
-        return {"ids": [r[0] for r in c.execute("SELECT id FROM photos WHERE status='archived'")]}
-    n, size = c.execute("SELECT COUNT(*), COALESCE(SUM(size),0) FROM photos WHERE status='archived'").fetchone()
+        return {"ids": [r[0] for r in c.execute(f"SELECT p.id FROM photos p WHERE {here}", args)]}
+    n, size = c.execute(f"SELECT COUNT(*), COALESCE(SUM(p.size),0) FROM photos p WHERE {here}", args).fetchone()
     rows = c.execute(
         "SELECT id, path, filename, kind, thumb, taken_at, date_source, width, height, size, archived_from, archived_at"
-        f" FROM photos WHERE status='archived' ORDER BY {SORTS.get(sort, SORTS['newest'])} LIMIT ? OFFSET ?",
-        (max(1, min(500, limit)), max(0, offset))).fetchall()
+        f" FROM photos p WHERE {here} ORDER BY {SORTS.get(sort, SORTS['newest'])} LIMIT ? OFFSET ?",
+        [*args, max(1, min(500, limit)), max(0, offset)]).fetchall()
     items = []
     for r in rows:
         d = dict(r)

@@ -56,7 +56,7 @@ def find(lib: Library, params: dict) -> dict:
     not its own, so the other years stay in the list after one is picked."""
     c = lib.conn()
     chips = search.parse_query(lib, _one(params, "q"))
-    where, args = search.build_where(lib, {}, chips)
+    where, args = search.build_where(lib, {"leaving": params.get("leaving")}, chips)
     where = "p.kind='document' AND " + where
     kind, year, folder = _one(params, "type"), _one(params, "year"), _one(params, "folder")
     types: dict[str, int] = {}

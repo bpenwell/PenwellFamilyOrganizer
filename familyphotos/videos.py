@@ -56,7 +56,7 @@ def _where(lib: Library, params: dict) -> tuple[str, list, list[dict], list[str]
     chips = [ch for ch in search.parse_query(lib, rest, typed=typed, stay=tape_at) if ch["type"] != "kind"]
     spoken = [ch for ch in chips if ch["type"] == "tag" or (ch["type"] == "birthday" and ch["number"] is None)]
     plain = [ch for ch in chips if ch not in spoken]
-    base = {k: v for k, v in params.items() if k in ("year", "status")}
+    base = {k: v for k, v in params.items() if k in ("year", "status", "leaving")}
     where, args = search.build_where(lib, base, plain)
     where += " AND p.kind = 'video'"
     phrases: list[str] = []

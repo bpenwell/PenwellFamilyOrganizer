@@ -793,8 +793,9 @@ def blurry_list(lib: Library, params: dict, sharper: set | None = None) -> dict:
     dupes.ensure_schema(c)
     bestshot.ensure_schema(c)
     fine = (params.get("fine") or [""])[0] == "1"
-    base = ("p.status NOT IN ('missing','archived') AND p.kind='photo' AND p.blur_ok=1" if fine
-            else f"p.status NOT IN ('missing','archived') AND {blur.blurry_sql()}")
+    here, leaving = search.not_leaving(params.get("leaving"))
+    here = f"p.status NOT IN ('missing','archived') AND {here}"
+    base = f"{here} AND " + ("p.kind='photo' AND p.blur_ok=1" if fine else blur.blurry_sql())
     have_faces = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='faces'").fetchone()
     people = ("(EXISTS (SELECT 1 FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE pt.photo_id=p.id"
               " AND t.grp='People' AND pt.status!='rejected')"
@@ -814,7 +815,7 @@ def blurry_list(lib: Library, params: dict, sharper: set | None = None) -> dict:
     if show not in shows:
         show = "all"
     where = f"{base} AND {shows[show]}"
-    args: list = []
+    args: list = [*leaving]
     if params.get("year"):
         y = int(params["year"][0])
         where += " AND p.taken_at >= ? AND p.taken_at < ?"
@@ -842,9 +843,9 @@ def blurry_list(lib: Library, params: dict, sharper: set | None = None) -> dict:
         items.append(it)
     years = c.execute(
         f"SELECT substr(p.taken_at,1,4) y, COUNT(*) n FROM photos p WHERE"
-        f" p.status NOT IN ('missing','archived') AND {blur.blurry_sql()} AND p.taken_at IS NOT NULL GROUP BY y ORDER BY y DESC"
+        f" {here} AND {blur.blurry_sql()} AND p.taken_at IS NOT NULL GROUP BY y ORDER BY y DESC", leaving
     ).fetchall()
-    counts = {} if fine else {k: c.execute(f"SELECT COUNT(*) FROM photos p WHERE {base} AND {q}").fetchone()[0]
+    counts = {} if fine else {k: c.execute(f"SELECT COUNT(*) FROM photos p WHERE {base} AND {q}", leaving).fetchone()[0]
                               for k, q in shows.items()}
     marked_fine = c.execute("SELECT COUNT(*) FROM photos WHERE status NOT IN ('missing','archived') AND blur_ok=1").fetchone()[0]
     # originals that already have an AI-sharpened copy: the family wants only the copy in searches (2.3)
@@ -898,8 +899,23 @@ def _photo_count(lib: Library) -> tuple:
 def _dupes_shown(lib: Library, similar: bool = True, url: str | None = None) -> dict:
     """The duplicate sets as the page shows them: photos on their way out are gone already."""
     found = _dupes(lib, similar, url)
+    gone = _leaving(lib)
+    return dupes.without(found, gone) if gone else found
+
+
+def _leaving(lib: Library, actions=("delete", "archive")) -> set[int]:
+    """Photos of this library that are being deleted or archived right now, which can take minutes."""
     job = STATE.deleting
-    return dupes.without(found, job.going()) if job and job.running and job.lib.lib_dir == lib.lib_dir else found
+    return job.going(actions) if job and job.running and job.lib.lib_dir == lib.lib_dir else set()
+
+
+def _cached_list(lib: Library, kind: str, url: str, params: dict, compute):
+    """A page of photos without the ones on their way out: left out here and not by the page, or a page of 60 that was just
+    deleted came back empty until all 60 were really gone."""
+    gone = _leaving(lib)
+    if gone:  # what goes can change before the catalog does
+        url = f"{url} without {len(gone)} {hash(frozenset(gone))}"
+    return _cached(lib, kind, url, lambda: compute(lib, {**params, "leaving": gone}))
 
 
 def _dupes(lib: Library, similar: bool = True, url: str | None = None) -> dict:
@@ -2697,13 +2713,13 @@ class Handler(BaseHTTPRequestHandler):
             lib = STATE.require_lib()
             # the list doesn't wait minutes for the photos to be compared: which ones have a sharper copy is added after
             if params.get("show", [""])[0] != "sharper" and params.get("fine", [""])[0] != "1" and not _Compare.ask(lib, MANAGE_WAIT):
-                out = blurry_list(lib, params, sharper=set())
+                out = blurry_list(lib, {**params, "leaving": _leaving(lib)}, sharper=set())
                 for x in out.get("shows", []):
                     if x["key"] == "sharper":
                         x["n"] = None
                 return self._json({**out, "comparing": True})
             try:
-                return self._json(_cached(lib, "blurry", self.path, lambda: blurry_list(lib, params)))
+                return self._json(_cached_list(lib, "blurry", self.path, params, blurry_list))
             except jobs.Stopped:
                 raise ApiError(409, "Comparing your photos was stopped. Open this page again to start it over.")
         if path.startswith("/api/similar/"):
@@ -2785,7 +2801,7 @@ class Handler(BaseHTTPRequestHandler):
 
             q = lambda k, d: (params.get(k) or [d])[0]  # noqa: E731
             return self._json(archive.listing(lib, int(q("offset", "0")), int(q("limit", "60")), q("sort", "newest"),
-                                              ids_only=q("ids", "") == "1"))
+                                              ids_only=q("ids", "") == "1", leaving=_leaving(lib, tuple(dupes.ACTIONS))))
         if path == "/api/deleted":
             lib = STATE.require_lib()
             return self._json({"files": dupes.list_deleted(lib), "can_delete": (lib.info or {}).get("stored_on") != "computer"})
@@ -2882,16 +2898,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ms": playable.length_ms(STATE.require_lib(), int(path.split("/")[3]))})
         if path == "/api/videos":
             lib = STATE.require_lib()
-            return self._json(_cached(lib, "videos", self.path, lambda: videos.find_videos(lib, params)))
+            return self._json(_cached_list(lib, "videos", self.path, params, videos.find_videos))
         if path == "/api/documents":  # the Documents tab (documents.py)
             lib = STATE.require_lib()
-            return self._json(_cached(lib, "documents", self.path, lambda: documents.find(lib, params)))
+            return self._json(_cached_list(lib, "documents", self.path, params, documents.find))
         if path == "/api/photos":
             lib = STATE.require_lib()
-            return self._json(_cached(lib, "photos", self.path, lambda: search.find_photos(lib, params)))
+            return self._json(_cached_list(lib, "photos", self.path, params, search.find_photos))
         if path == "/api/facets":
             lib = STATE.require_lib()
-            return self._json({**_cached(lib, "facets", self.path, lambda: search.facets(lib, params)), "unread": _unread(lib)})
+            return self._json({**_cached_list(lib, "facets", self.path, params, search.facets), "unread": _unread(lib)})
         if path == "/api/parse":
             return self._json({"chips": search.parse_query(STATE.require_lib(), params.get("q", [""])[0])})
         if path == "/api/suggest":  # search-box autocomplete
