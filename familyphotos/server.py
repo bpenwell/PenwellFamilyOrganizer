@@ -55,6 +55,7 @@ class AppState:
         self.vault_job: vault.VaultJob | None = None
         self.phone_listers: dict = {}  # source id -> phones.Lister
         self.phone_import = None       # phones.Importer
+        self.airdrop = None            # airdrop.AirDropSource, once somebody opened it
         self.phone_import_at = 0.0     # when the last import finished (listings older than this are redone)
         self.wifi = None               # phones.WifiReceiver
         self.closing = False           # an update is about to start the new copy: begin nothing new
@@ -377,6 +378,7 @@ def close_library() -> None:
         STATE.merge_look = STATE.merging = None
         STATE.warmer = STATE.posters = STATE.transcribe = STATE.wifi = STATE.keeper = None
         STATE.phone_listers = {}
+        STATE.airdrop = None
         STATE.comparing = STATE.checking_copy = None
         if STATE.lib:
             STATE.lib.release()
@@ -1682,6 +1684,8 @@ def phones_info() -> dict:
     for lst in list(STATE.phone_listers.values()):  # folders picked on another drive, while that's plugged in
         if lst.source.keep_folders and lst.lib.lib_dir == lib.lib_dir and not lst.source.gone():
             out.append({**lst.source.public(), "label": lst.source.name})
+    if STATE.airdrop is not None:
+        out.append({**STATE.airdrop.public(), "label": phones.phone_names(lib).get(STATE.airdrop.device_key) or STATE.airdrop.name})
     imp = STATE.phone_import
     return {"sources": out, "options": phones.options(lib), "sorts_into": reorganize.sorts_into(lib), "cant": phones.can_import(lib), "busy": STATE.moving_files(),
             "job": imp.status() if imp else None, "wifi": STATE.wifi.status() if STATE.wifi else None,
@@ -1692,6 +1696,8 @@ def _phone_source(source_id: str):
     from . import phones
 
     lst = STATE.phone_listers.get(source_id)
+    if STATE.airdrop is not None and STATE.airdrop.id == source_id:
+        return STATE.airdrop
     for src in phones.folder_sources(STATE.lib):
         if src.id == source_id:
             return src
@@ -1750,6 +1756,18 @@ def phones_post(path: str, body: dict) -> dict:
                 if STATE.phone_import and STATE.phone_import.running():
                     raise ApiError(409, "An import is already running.")
                 STATE.phone_listers[src.id] = phones.Lister(lib, src).start()
+            return {"source": src.id}
+        if path == "/api/phones/airdrop":  # start looking for photos an iPhone sends to this Mac
+            from . import airdrop
+
+            if not airdrop.offered():
+                raise ApiError(409, "AirDrop only works on a Mac.")
+            why = phones.can_import(lib)
+            if why:
+                raise ApiError(409, why)
+            src = airdrop.AirDropSource()
+            src.list_items()  # the Mac asks now whether the app may look there, and a no is said here
+            STATE.airdrop = src
             return {"source": src.id}
         if path == "/api/phones/names":  # everything picked is here already: only their folders' names are kept
             lst = STATE.phone_listers.get(str(body.get("source") or ""))
@@ -2734,6 +2752,15 @@ class Handler(BaseHTTPRequestHandler):
             if not data:
                 raise ApiError(404, "No preview.")
             return self._send(200, data, "image/jpeg", {"Cache-Control": "no-store"})  # the page asks once for each
+        if path == "/api/phones/airdrop":
+            from .phones import CantImport
+
+            if STATE.airdrop is None:
+                raise ApiError(404, "Open AirDrop on the Import page first.")
+            try:
+                return self._json(STATE.airdrop.waiting())
+            except CantImport as e:
+                raise ApiError(409, str(e))
         if path == "/api/phones/thumb":
             from . import phones
 
