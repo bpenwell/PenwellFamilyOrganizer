@@ -880,6 +880,8 @@ def _after_removals(lib: Library, key) -> dict | None:
         return None  # nothing went since: then the usual answer is as good (_cached)
     if time.monotonic() - last["when"] > max(3600.0, 60 * last["took"]):
         return None
+    if not (STATE.deleting and STATE.deleting.running) and dupes.came_back(lib, last["noted"]):
+        return None  # a photo that was in the Archive when they were compared is in no set of that list
     before = dupes.Deleter.gone
     rows, missing = _photo_count(lib)
     after = dupes.Deleter.gone
@@ -939,7 +941,8 @@ def _dupes(lib: Library, similar: bool = True, url: str | None = None) -> dict:
                 jobs.register(ctl)
         _comparing[lib.db_path] = ctl
         how = "failed"
-        then = {"rests_on": _dupes_rest_on(), "at_change": dupes.Deleter.changed, "gone": dupes.Deleter.gone, "photos": _photo_count(lib)}
+        then = {"rests_on": _dupes_rest_on(), "at_change": dupes.Deleter.changed, "gone": dupes.Deleter.gone, "photos": _photo_count(lib),
+                "noted": dupes.last_noted(lib)}
         try:
             out = dupes.find_groups(lib, similar, progress)
             how = "done"

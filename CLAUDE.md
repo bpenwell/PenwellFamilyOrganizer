@@ -262,7 +262,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   be restored, and emptying that folder needs typing DELETE.
 * Archived photos (`photos.status='archived'`) are left out of everything a "live photos" query covers: use
   `status NOT IN ('missing','archived')`, never just `!='missing'`. They stay in only on purpose: Similar
-  photos, Duplicates (marked, never the suggested keeper) and the Archive page under Manage. The scan leaves them alone.
+  photos (marked) and the Archive page under Manage. Never in Duplicates (the family asked for this): there a photo that came in later is offered beside the one kept before (`dupes.kept_before`). The scan leaves them alone.
   Every review that removes photos goes through `deleteFlow` in app.js, which offers Archive or Delete for good: one question for a few photos, a second one only for a whole page or more than 20 (the family asked for this).
 * Hidden photos (`vault.py`) must leave nothing readable on the drive: the file, preview, catalog rows (with
   `secure_delete`), tile and face caches, stories.json and Claude's work files lose every trace, and the original is

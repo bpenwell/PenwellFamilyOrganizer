@@ -9,6 +9,9 @@ Two kinds of matches:
     family found a beach at noon grouped with a beach at sunset, and phone screenshots with a canyon).
     Which one to keep is suggested by `bestshot` (sharpest, eyes open, looking at the camera).
 
+Photos in the Archive were dealt with, so they are in no set and no count. They only help a photo that came in later: when it
+looks like one of them, it is offered beside the photo that was kept then (`kept_before`), without listing the others again.
+
 Deleting removes the file for good, after the family confirms it in the app (they asked for this: the
 Deleted folder was never used). Its tags and stories are copied onto the photo being kept first, and
 `lineage` keeps its original name, folder and fingerprint. Files deleted by older versions still wait in
@@ -286,6 +289,49 @@ def group_key(ids) -> str:
     return ",".join(str(i) for i in sorted(int(x) for x in ids))
 
 
+def _not_duplicates(c) -> set[str]:
+    """The sets marked "Not duplicates", also as they are without the photos that were archived or deleted since."""
+    keys = {r[0] for r in c.execute("SELECT key FROM dupe_keep_all")}
+    sets = [[int(i) for i in k.split(",")] for k in keys if re.fullmatch(r"\d+(,\d+)+", k)]
+    here = {r[0] for r in c.execute("SELECT id FROM photos WHERE status NOT IN ('missing','archived') AND id IN (SELECT value FROM json_each(?))",
+                                    (json.dumps(sorted({i for ids in sets for i in ids})),))}
+    left = ([i for i in ids if i in here] for ids in sets)
+    return keys | {group_key(ids) for ids in left if len(ids) > 1}
+
+
+def kept_before(c) -> tuple[dict[int, tuple[int, str]], set[int]]:
+    """What the family chose in earlier sets: ({archived photo: (the photo kept in its place, when it was archived)}, every photo
+    that was kept in place of another). When the kept one went later in favour of a third, that third one counts."""
+    from . import archive, lineage
+
+    archive.ensure_schema(c)
+    lineage.ensure_schema(c)
+    went: dict[int, tuple[int, str]] = {}  # photo -> (kept in its place, when)
+    for r in c.execute("SELECT photo_id, reason, at FROM file_changes WHERE reason LIKE 'archive%' OR reason LIKE 'delete%' ORDER BY id"):
+        m = re.search(r"\(kept (\d+)\)$", r["reason"])
+        if m:
+            went[r["photo_id"]] = (int(m[1]), r["at"] or "")
+        elif r["reason"].startswith("archive"):
+            went.pop(r["photo_id"], None)
+    ids = json.dumps(sorted(set(went) | {k for k, _ in went.values()}))
+    rows = {r["id"]: r for r in c.execute("SELECT id, status, added_at, archived_at FROM photos WHERE id IN (SELECT value FROM json_each(?))", (ids,))}
+    here = {i for i, r in rows.items() if r["status"] not in ("missing", "archived")}
+    aside, chosen = {}, set()
+    for i in went:
+        if i in here:
+            continue  # put back since
+        at, seen = i, set()
+        while at in went and at not in here and at not in seen:
+            seen.add(at)
+            at, when = went[at]
+        if at not in here or (rows[at]["added_at"] or "") > when:
+            continue  # (the number of a deleted photo can be given to a new one)
+        chosen.add(at)
+        if i in rows and rows[i]["status"] == "archived":
+            aside[i] = (at, rows[i]["archived_at"] or "")
+    return aside, chosen
+
+
 def _people_counts(c, ids: list[int]) -> dict[int, int]:
     """Faces found (and not ignored) or People tags, per photo."""
     out: dict[int, int] = {}
@@ -491,11 +537,12 @@ def _candidates(s: _Looks, step=lambda part: None):
 
 
 def _look_alike_sets(lib: Library, by_id: dict, reps: list[int], looks: "_Looks | None" = None, load=None,
-                     step=lambda part: None, keeper=lambda ids: ids[0]) -> list[tuple]:
+                     step=lambda part: None, keeper=lambda ids: ids[0], aside=(), like_aside: dict | None = None) -> list[tuple]:
     """("same" | "similar", similarity %, ids, is a burst) for the look-alikes among `reps`.
 
     `looks` holds the fingerprints of `reps` (made from `by_id` when it isn't given); `load(ids)` puts the whole rows
-    of the few photos that have a look-alike in `by_id`; `step(0-1)` hears how far it is."""
+    of the few photos that have a look-alike in `by_id`; `step(0-1)` hears how far it is. Photos in `aside` (archived) are in no
+    set: which photos look like them goes into `like_aside`, {photo: {archived photo: how alike}}."""
     import numpy as np
 
     s = looks if looks is not None else _Looks(len(reps)).fill(by_id[i] for i in reps)
@@ -513,6 +560,11 @@ def _look_alike_sets(lib: Library, by_id: dict, reps: list[int], looks: "_Looks 
             r = np.where(both, r, 1 - s.far(a, b) / 64)
             ok = ~both | (r >= LOOK_MATCH)
             for i, j, v in zip(s.ids[a[ok]].tolist(), s.ids[b[ok]].tolist(), r[ok].tolist()):
+                if i in aside or j in aside:
+                    if like_aside is not None and not (i in aside and j in aside):
+                        photo, old = (j, i) if i in aside else (i, j)
+                        like_aside.setdefault(photo, {})[old] = v
+                    continue
                 neighbours[i][j] = neighbours[j][i] = v
     if load:
         load(neighbours)
@@ -578,7 +630,7 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
     together first, then files with the same picture data, then look-alikes among what's left."""
     c = lib.conn()
     ensure_schema(c)
-    total = c.execute("SELECT COUNT(*) FROM photos WHERE status!='missing' AND kind IN ('photo','video')").fetchone()[0]
+    total = c.execute("SELECT COUNT(*) FROM photos WHERE status NOT IN ('missing','archived') AND kind IN ('photo','video')").fetchone()[0]
     step = lambda part: progress(round(part * total), total)  # noqa: E731
     step(0.02)
     by_id: dict = {}  # whole rows, only of photos that have a copy or a look-alike (never of the whole library)
@@ -589,17 +641,20 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
             part = new[k:k + 900]
             by_id.update((r["id"], r) for r in c.execute(
                 "SELECT p.id, p.path, p.folder, p.filename, p.kind, p.size, p.width, p.height, p.taken_at, p.date_source,"
-                " p.thumb, p.mtime, p.quick_hash, p.sha1, p.content_key, p.sharpness, p.status='archived' AS archived"
-                f" FROM photos p WHERE p.id IN ({','.join('?' * len(part))}) AND p.status!='missing'"
+                " p.thumb, p.mtime, p.quick_hash, p.sha1, p.content_key, p.sharpness, p.added_at"
+                f" FROM photos p WHERE p.id IN ({','.join('?' * len(part))}) AND p.status NOT IN ('missing','archived')"
                 " AND p.kind IN ('photo','video')", part))
 
     # family tags per photo, in one pass (a sub-query per photo was a big part of the time on a big library)
     user_tags = dict(c.execute(
         "SELECT photo_id, COUNT(*) FROM photo_tags WHERE source='user' AND status!='rejected' GROUP BY photo_id"))
 
-    def score(i):  # an archived copy is never the one suggested to keep, and one in a folder of the family's comes before one in an
-        # Apple photo library, a saved page or a disc
-        return (not by_id[i]["archived"], not safety.in_set(by_id[i]["folder"] or "")) + _keeper_score(by_id[i], user_tags.get(i, 0))
+    aside, chosen = kept_before(c)
+
+    def score(i):  # one in a folder of the family's comes before one in an Apple photo library, a saved page or a disc; of
+        # pictures of the same size, the one the family kept before
+        pixels, *rest = _keeper_score(by_id[i], user_tags.get(i, 0))
+        return (not safety.in_set(by_id[i]["folder"] or ""), pixels, i in chosen, *rest)
 
     def clusters(ids, keyfuncs):
         parent = {i: i for i in ids}
@@ -637,15 +692,14 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
 
     # Only photos that share a key with another one can be copies. SQLite finds those in one pass, so the
     # sets below are worked out among the few photos that have copies instead of the whole library.
-    # archived photos still take part (marked), so a set shows what was already set aside
-    live = "status!='missing' AND kind IN ('photo','video')"
+    live = "status NOT IN ('missing','archived') AND kind IN ('photo','video')"
     shared: set[int] = set()
     for q in (
         f"SELECT id FROM photos WHERE {live} AND sha1 IN (SELECT sha1 FROM photos WHERE {live} AND sha1 IS NOT NULL"
         " GROUP BY sha1 HAVING COUNT(*)>1)",
         f"SELECT p.id FROM photos p JOIN (SELECT size, quick_hash FROM photos WHERE {live} AND quick_hash IS NOT NULL"
         " AND quick_hash!='' GROUP BY size, quick_hash HAVING COUNT(*)>1) d ON d.size IS p.size AND d.quick_hash=p.quick_hash"
-        " WHERE p.status!='missing' AND p.kind IN ('photo','video')",
+        " WHERE p.status NOT IN ('missing','archived') AND p.kind IN ('photo','video')",
         f"SELECT id FROM photos WHERE {live} AND content_key IN (SELECT content_key FROM photos WHERE {live}"
         " AND content_key LIKE 'j%' GROUP BY content_key HAVING COUNT(*)>1)",
     ):
@@ -672,24 +726,29 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
     # 3. look-alikes among what's left: candidates from the shape hash and from bursts, checked on the
     #    finer 16x16 picture, and every photo in a set must look like every other one
     bursts: set[str] = set()
+    kept_all = _not_duplicates(c)
     step(0.1)
     if include_similar:
         extra = shared.difference(reps)  # copies already in a set of their own
-        hashed = f"FROM photos WHERE {live} AND kind='photo' AND dhash IS NOT NULL AND dhash!=''"
+        hashed = "FROM photos WHERE status!='missing' AND kind='photo' AND dhash IS NOT NULL AND dhash!=''"
         room = c.execute(f"SELECT COUNT(*) {hashed}").fetchone()[0]
         looks = _Looks(room).fill(r for r in c.execute(
-            f"SELECT id, kind, dhash, look, width, height, taken_at, date_source {hashed} ORDER BY id") if r["id"] not in extra)
+            f"SELECT id, kind, dhash, look, width, height, taken_at, date_source, status {hashed} ORDER BY id")
+            if r["id"] not in extra and (r["status"] != "archived" or r["id"] in aside))
         step(0.4)
-        for g in _look_alike_sets(lib, by_id, reps, looks, load, lambda part: step(0.4 + 0.4 * part), keeper):
+        like_aside: dict = {}
+        for g in _look_alike_sets(lib, by_id, reps, looks, load, lambda part: step(0.4 + 0.4 * part), keeper, aside, like_aside):
             tier, sim, ids, burst = g
             if burst:
                 bursts.add(group_key(ids))
             groups.append((tier, sim, keeper(ids), ids))
+        load(like_aside)
+        load({kept for kept, _ in aside.values()} if like_aside else ())
+        groups += _beside_the_kept_one(groups, kept_all, by_id, looks, aside, like_aside)
 
     from . import bestshot
     from .blur import blur_pct, is_blurry
 
-    kept_all = {r[0] for r in c.execute("SELECT key FROM dupe_keep_all")}
     in_sets = sorted({i for _, _, _, ids in groups for i in ids})
     people = _people_counts(c, in_sets)
     for i, n in bestshot.people_hints(c, in_sets).items():
@@ -710,8 +769,14 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
         why: dict = {}
         if tier == "similar":  # the best shot, not just the most pixels (2.3)
             keep, why = bestshot.choose([by_id[i] for i in ids], face_scores, lambda r: score(r["id"]))
-        if sum(1 for i in ids if not by_id[i]["archived"]) < 2:
-            continue  # the rest is archived already: nothing left to clean up here
+        before = [i for i in ids if i in chosen]
+        if before:
+            pixels = lambda i: (by_id[i]["width"] or 0) * (by_id[i]["height"] or 0)  # noqa: E731
+            pick = max(before, key=score)
+            if tier == "similar" and keep not in chosen and pixels(pick) >= pixels(keep):
+                keep = pick  # what the family chose stays the suggestion, unless a bigger picture came in
+            for i in before:
+                why.setdefault(i, []).insert(0, "You kept this one before")
         if group_key(ids) in kept_all:
             hidden += 1
             continue
@@ -727,7 +792,6 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
             it["people"] = people.get(m["id"], 0)
             it["blurry"] = m["kind"] == "photo" and is_blurry(m["sharpness"])
             it["blur_pct"] = blur_pct(m["sharpness"])
-            it["archived"] = bool(m["archived"])
             it["why"] = why.get(m["id"], [])
             # "never": in a folder that is left alone. "documents": beside documents, so somebody may have put it there
             it["held"] = "never" if (safety.in_set(m["folder"] or "") and not safety.in_photo_library(m["folder"] or "")) or never(m["path"]) else "documents" if m["folder"] in filed else ""
@@ -762,11 +826,39 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
     return _counted(out, hidden)
 
 
+def _beside_the_kept_one(groups: list[tuple], kept_all: set[str], by_id: dict, looks: _Looks, aside: dict, like_aside: dict) -> list[tuple]:
+    """Sets for photos that came in after a look-alike of theirs was archived: each beside the photo that was kept then, when
+    the two weren't found to look alike by themselves. A photo that is still in another set waits until that one is done."""
+    busy = {i for _, _, keep, ids in groups if group_key(ids) not in kept_all for i in ids}
+    busy -= {keep for tier, _, keep, _ in groups if tier == "exact"} - {i for tier, _, _, ids in groups if tier != "exact" for i in ids}
+    kept_ones = {kept for kept, _ in aside.values()}
+    fine: dict = defaultdict(set)  # photo -> the ones it was marked "Not duplicates" with
+    for key in kept_all:
+        ids = {int(i) for i in key.split(",") if i.isdigit()}
+        for i in ids & kept_ones:
+            fine[i] |= ids
+    beside: dict = defaultdict(dict)  # kept photo -> {new photo: how alike}
+    for new, olds in like_aside.items():
+        if new in busy or new not in by_id:
+            continue
+        for old in sorted(olds, key=lambda o: -olds[o]):
+            kept, when = aside[old]
+            if kept == new or kept in busy or kept not in by_id or new in fine[kept] or (by_id[new]["added_at"] or "") < when:
+                continue
+            r = looks.alike(kept, new)
+            # as alike as any two photos in a set, or all but the same picture as the one that was archived for it
+            if _shape_ok(by_id[kept], by_id[new]) and (olds[old] >= NEARLY_SAME / 100 or (r is not None and r >= LOOK_KEEP)):
+                beside[kept][new] = olds[old] if r is None else r
+                break
+    return [("similar", max(1, min(NEARLY_SAME - 1, round(min(news.values()) * 100))), kept, [kept, *sorted(news)])
+            for kept, news in beside.items()]
+
+
 def _counted(groups: list[dict], hidden: int) -> dict:
     tiers = {t: {"label": label, "sets": 0, "extra_files": 0, "bytes": 0} for t, label in TIERS.items()}
     for g in groups:
         t = tiers[g["tier"]]
-        extra = [i for i in g["items"] if i["id"] != g["keep"] and not i["archived"]]
+        extra = [i for i in g["items"] if i["id"] != g["keep"]]
         t["sets"] += 1
         t["extra_files"] += len(extra)
         t["bytes"] += sum(i["size"] or 0 for i in extra)
@@ -782,27 +874,42 @@ def as_it_is_now(lib: Library, found: dict) -> dict:
     where comparing every photo again takes minutes."""
     ids = json.dumps([i["id"] for g in found["groups"] for i in g["items"]])
     c = lib.conn()
-    there = {r[0]: r[1] == "archived" for r in c.execute(
-        "SELECT id, status FROM photos WHERE status!='missing' AND id IN (SELECT value FROM json_each(?))", (ids,))}
-    not_dupes = {r[0] for r in c.execute("SELECT key FROM dupe_keep_all")}
-    return _narrowed(found, there, not_dupes)
+    there = {r[0] for r in c.execute(
+        "SELECT id FROM photos WHERE status NOT IN ('missing','archived') AND id IN (SELECT value FROM json_each(?))", (ids,))}
+    return _narrowed(found, there, _not_duplicates(c))
+
+
+def last_noted(lib: Library) -> int:
+    """The number of the last change written down, to ask `came_back` with later."""
+    from . import lineage
+
+    c = lib.conn()
+    lineage.ensure_schema(c)
+    return c.execute("SELECT COALESCE(MAX(id), 0) FROM file_changes").fetchone()[0]
+
+
+def came_back(lib: Library, noted: int) -> bool:
+    """Was a photo put back that was in the Archive already at that change?"""
+    return lib.conn().execute(
+        "SELECT 1 FROM file_changes r WHERE r.id>? AND r.reason='restore from archive' AND NOT EXISTS (SELECT 1 FROM file_changes a"
+        " WHERE a.photo_id=r.photo_id AND a.id>? AND a.id<r.id AND a.reason LIKE 'archive%') LIMIT 1", (noted, noted)).fetchone() is not None
 
 
 def without(found: dict, going: set[int]) -> dict:
     """The sets without photos that are on their way out."""
     if not going:
         return found
-    return _narrowed(found, {i["id"]: i["archived"] for g in found["groups"] for i in g["items"] if i["id"] not in going}, set())
+    return _narrowed(found, {i["id"] for g in found["groups"] for i in g["items"]} - going, set())
 
 
-def _narrowed(found: dict, there: dict[int, bool], not_dupes: set[str]) -> dict:
+def _narrowed(found: dict, there: set[int], not_dupes: set[str]) -> dict:
     out, hidden = [], found["kept_all"]
     for g in found["groups"]:
-        items = [i if i["archived"] == there[i["id"]] else {**i, "archived": there[i["id"]]} for i in g["items"] if i["id"] in there]
-        live = [i["id"] for i in items if not i["archived"]]
+        items = [i for i in g["items"] if i["id"] in there]
+        live = [i["id"] for i in items]
         if len(live) < 2:
             continue
-        key = group_key(i["id"] for i in items)
+        key = group_key(live)
         if key in not_dupes:
             hidden += 1
             continue
@@ -831,7 +938,7 @@ def still_so(found: dict, tier: str, sets: list[tuple[list[int], int | None]]) -
     """Archive or delete a whole tab of Duplicates: (what may go, photos that stay because their set isn't the same any more).
     `sets` is what somebody saw and confirmed. Each one has to be in one set of this tab in the list as it is now (`found`),
     together with the photo that stays. Nothing is added to what was confirmed."""
-    groups = [{i["id"] for i in g["items"] if not i["archived"]} for g in found["groups"] if g["tier"] == tier]
+    groups = [{i["id"] for i in g["items"]} for g in found["groups"] if g["tier"] == tier]
     of: dict[int, list[int]] = defaultdict(list)  # photo -> the sets it is in
     for n, live in enumerate(groups):
         for i in live:
