@@ -695,8 +695,11 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
     for i, n in bestshot.people_hints(c, in_sets).items():
         people[i] = max(people.get(i, 0), n)
     face_scores = bestshot.photo_scores(c, [i for t, _, _, ids in groups if t == "similar" for i in ids])
-    from . import reorganize
+    from . import discs, reorganize, videos
 
+    videos.ensure_schema(c)
+    length = dict(c.execute("SELECT photo_id, duration_ms FROM video_info WHERE photo_id IN (SELECT value FROM json_each(?))",
+                            (json.dumps([i for i in in_sets if by_id[i]["kind"] == "video"]),)))
     filed = {r[0] for r in c.execute("SELECT DISTINCT folder FROM photos WHERE kind='document' AND status!='missing'")}
     never = reorganize.never_moves(lib)
     out = []
@@ -728,6 +731,10 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
             it["why"] = why.get(m["id"], [])
             # "never": in a folder that is left alone. "documents": beside documents, so somebody may have put it there
             it["held"] = "never" if (safety.in_set(m["folder"] or "") and not safety.in_photo_library(m["folder"] or "")) or never(m["path"]) else "documents" if m["folder"] in filed else ""
+            # one file of a DVD, a phone's backup or a program never goes on its own; `disc`: which DVD, so the page can offer the whole one
+            it["part_of"] = safety.breaks(m["folder"] or "") or ""
+            it["disc"], it["disc_kind"] = discs.disc_of(m["folder"] or ""), discs.kind(m["folder"] or "")
+            it["duration_ms"] = length.get(m["id"])
             items.append(it)
         kp = items[0]
         px = lambda x: (x["width"] or 0) * (x["height"] or 0)  # noqa: E731
@@ -889,7 +896,12 @@ def _merge_into(c, src_id: int, keep_id: int) -> None:
 
 def set_problem(folder: str, done: str = "deleted") -> str | None:
     """Why a file in this folder stays, whatever other copies there are: something else needs it to work."""
+    from . import discs
+
     what = safety.breaks(folder)
+    if discs.kind(folder):
+        return (f"{what[0].upper()}{what[1:]} stops working when one of its files is taken out, so those stay. When the whole {discs.kind(folder)}"
+                " is on this drive twice, Manage › Clean up › Duplicates can take one of them out.")
     return what and f"{what[0].upper()}{what[1:]} stops working when one of its files is taken out, so those stay. Copies in other folders can still be {done}."
 
 
@@ -1036,7 +1048,7 @@ def delete_files(lib: Library, ids: list[int], keep_id: int | None = None, job: 
     _check_writable(lib)
     c = lib.conn()
     ensure_schema(c)
-    from . import labels, lineage
+    from . import discs, labels, lineage
 
     is_outside = is_outside or labels.outside(lib)
     moved, errors, freed = [], [], 0
@@ -1087,6 +1099,8 @@ def delete_files(lib: Library, ids: list[int], keep_id: int | None = None, job: 
             c.execute("UPDATE events SET photo_count=(SELECT COUNT(*) FROM photos WHERE event_id=?) WHERE id=?",
                       (r["event_id"], r["event_id"]))
         c.commit()
+        if r["status"] == "archived":
+            freed += discs.sweep(lib, r)
         Deleter.gone += 1
         moved.append(r["path"])
         if job is not None:
@@ -1101,7 +1115,8 @@ ACTIONS = {"delete": ("Deleting photos", "Deleted"), "archive": ("Archiving phot
 class _Batch:
     """One thing the family confirmed: what goes, and how it went."""
 
-    def __init__(self, number: int, plan, action: str, check, tier: str | None):
+    def __init__(self, number: int, plan, action: str, check, tier: str | None, disc: bool = False):
+        self.disc = disc  # a whole DVD that is here twice (discs.take_out)
         self.number, self.action, self.check, self.tier = number, action, check, tier
         self.plan = [([int(i) for i in ids if int(i) != keep], keep) for ids, keep in plan]
         self.files = sum(len(ids) for ids, _ in self.plan)
@@ -1129,7 +1144,7 @@ class Deleter:
     changed = 0  # goes up with every photo that was deleted, archived or put back
     _numbers = 0
 
-    def __init__(self, lib: Library, plan: list[tuple[list[int], int | None]], action: str = "delete", check=None, tier: str | None = None):
+    def __init__(self, lib: Library, plan: list[tuple[list[int], int | None]], action: str = "delete", check=None, tier: str | None = None, disc: bool = False):
         self._may(lib, action)
         self.lib = Library(lib.drive_root, lib.lib_dir)
         self.stop = threading.Event()
@@ -1138,7 +1153,7 @@ class Deleter:
         self._lock = threading.Lock()
         self._over = False
         self.error_id = None
-        self.add(plan, action, check, tier)
+        self.add(plan, action, check, tier, disc)
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     @staticmethod
@@ -1160,14 +1175,14 @@ class Deleter:
         self.thread.start()
         return self
 
-    def add(self, plan, action: str = "delete", check=None, tier: str | None = None) -> int | None:
+    def add(self, plan, action: str = "delete", check=None, tier: str | None = None, disc: bool = False) -> int | None:
         """More to do, after what is waiting already. Its number, or None when this one is finishing or was stopped."""
         self._may(self.lib, action)
         with self._lock:
             if self._over or self.stop.is_set():
                 return None
             Deleter._numbers += 1
-            b = _Batch(Deleter._numbers, plan, action, check, tier)
+            b = _Batch(Deleter._numbers, plan, action, check, tier, disc)
             self.batches.append(b)
             self.ctl.total += b.files
             return b.number
@@ -1227,7 +1242,7 @@ class Deleter:
         return bool(k) and k["status"] not in ("missing", "archived")
 
     def _work(self, b: _Batch, is_outside) -> None:
-        from . import archive
+        from . import archive, discs
 
         self.ctl.label = ACTIONS[b.action][0]
         before = self.ctl.done
@@ -1239,7 +1254,11 @@ class Deleter:
             if b.check and not self._keeper_stays(keep):
                 self._stay(b, ids, KEEPER_SET_ASIDE)
                 continue
-            if b.action == "delete":
+            if b.disc:
+                r = discs.take_out(self.lib, ids, keep, b.action, job=self.ctl, is_outside=is_outside)
+                for k in ("deleted", "archived", "freed", "bytes"):
+                    b.result[k] += r[k]
+            elif b.action == "delete":
                 r = delete_files(self.lib, ids, keep, job=self.ctl, is_outside=is_outside)
                 b.result["deleted"] += r["deleted"]
                 b.result["freed"] += r["freed"]

@@ -123,6 +123,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     that deletes for good, archives or puts back (`action`), one confirmed `_Batch` after the other: what is confirmed meanwhile is added (`add`).
     The page hides photos at once (`archiveJob`, `GOING` in app.js) and never waits. `server._after_removals` takes what went out of the last list
     (`as_it_is_now`) instead of comparing every photo again. `web/dupesall.js` archives or deletes a whole tab: asked twice, `still_so` checks every set once more
+  * `discs.py` a DVD or video disc that is on the drive twice: Duplicates never offers one of its files (`part_of`, `safety.breaks`), only the whole extra one (`discFlow` in app.js).
+    `look` compares names and sizes, `take_out` reads both whole, then the folder is renamed into the Archive in one step; it comes back whole too (`put_back`)
   * `archive.py` archived photos: moved to `_PhotoLibrary/Archive/<old path>`, `photos.status='archived'`,
     `archived_from`/`archived_at`; listing, put back, old Deleted folder moved in
   * `crop.py` hand crop and rotate from the viewer: confirm, backup, a note on the drive (`state` started), replace the file, undo (JPEG rotate is lossless); `finish_changes` settles one that was cut off when the library opens;
@@ -172,6 +174,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     sending from the browser is a folded fallback: `check` + streamed `upload`, waits out a lost connection (`backOnline`) and only
     counts real errors. `trouble` is a full/unplugged drive on both screens, `_measure` makes the one time left both show; token in the URL.
     `NET` looks up the network's name for the page in the background, `net_state` says when this computer left the network its code was made for
+  * `airdrop.py` Import › AirDrop, on a Mac only: no app can be in the iPhone's AirDrop list and a Windows or Linux computer can't be either, but a Mac is. Photos macOS marked as
+    AirDropped (`com.apple.quarantine` by `sharingd`, the last day) are shown from Downloads and imported like a card's (`FolderSource`) once somebody presses Import; Downloads is only read
   * `filing.py` what happens right after an import, by itself (the family asked for no button and no optional step): the photos
     wait in the table `to_sort`, `server._settle` scans their folders (`fix_dates` gives undated pictures the phone's date,
     `date_source='phone'`), sorts them with the options of the last sort in Folders (`sort_plan`, a `Reorganizer` run that can be
@@ -229,7 +233,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     the brand kit (icon, favicon, lockups, one-colour mark, share card) is `brand/` at the repo root, copied into the website by `website/tools/make_og.py`
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage tools `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),
     `people.js` the People page (face sorter, faces in the viewer, People details and map), `photoedit.js` editing tags, place, event and stories in the viewer and in quick look (`photoEditPanel`),
-    `suggest.js` search suggestions, `organize.js` Folders page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import page, `vault.js` Hidden photos page and the hide/unlock dialogs, `home.js` On this day, `lucky.js` Surprise me (full-screen random photo, shuffle play) and A day from the past, `aitags.js` Manage › AI tags, `keys.js` shortcuts, `help.js` Help and Email us (address: `diag.SUPPORT_EMAIL`), `gallery.js` tile size, `videos.js` Videos tab
+    `suggest.js` search suggestions, `organize.js` Folders page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import page, `vault.js` Hidden photos page (searched, filtered and sorted on the page), its ways in from the Photos tab, and the hide/unlock dialogs, `home.js` On this day, `lucky.js` Surprise me (full-screen random photo, shuffle play) and A day from the past, `aitags.js` Manage › AI tags, `keys.js` shortcuts, `help.js` Help and Email us (address: `diag.SUPPORT_EMAIL`), `gallery.js` tile size, `videos.js` Videos tab
 * `.github/workflows/build.yml` tests, builds and releases for Windows and Linux; `mac.yml` does the same for Macs beside it and adds the .dmg files to the release
   when they pass, because GitHub's Macs can keep a job waiting. `tools/build_app.py` makes the Mac and Linux downloads; `tests/smoke_app.py` and
   `tests/smoke_update.py` open and update the finished download. Something new that depends on the system gets a check there.

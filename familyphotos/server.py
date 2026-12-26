@@ -55,6 +55,7 @@ class AppState:
         self.vault_job: vault.VaultJob | None = None
         self.phone_listers: dict = {}  # source id -> phones.Lister
         self.phone_import = None       # phones.Importer
+        self.airdrop = None            # airdrop.AirDropSource, once somebody opened it
         self.phone_import_at = 0.0     # when the last import finished (listings older than this are redone)
         self.wifi = None               # phones.WifiReceiver
         self.closing = False           # an update is about to start the new copy: begin nothing new
@@ -377,6 +378,7 @@ def close_library() -> None:
         STATE.merge_look = STATE.merging = None
         STATE.warmer = STATE.posters = STATE.transcribe = STATE.wifi = STATE.keeper = None
         STATE.phone_listers = {}
+        STATE.airdrop = None
         STATE.comparing = STATE.checking_copy = None
         if STATE.lib:
             STATE.lib.release()
@@ -1698,6 +1700,8 @@ def phones_info() -> dict:
     for lst in list(STATE.phone_listers.values()):  # folders picked on another drive, while that's plugged in
         if lst.source.keep_folders and lst.lib.lib_dir == lib.lib_dir and not lst.source.gone():
             out.append({**lst.source.public(), "label": lst.source.name})
+    if STATE.airdrop is not None:
+        out.append({**STATE.airdrop.public(), "label": phones.phone_names(lib).get(STATE.airdrop.device_key) or STATE.airdrop.name})
     imp = STATE.phone_import
     return {"sources": out, "options": phones.options(lib), "sorts_into": reorganize.sorts_into(lib), "cant": phones.can_import(lib), "busy": STATE.moving_files(),
             "job": imp.status() if imp else None, "wifi": STATE.wifi.status() if STATE.wifi else None,
@@ -1708,6 +1712,8 @@ def _phone_source(source_id: str):
     from . import phones
 
     lst = STATE.phone_listers.get(source_id)
+    if STATE.airdrop is not None and STATE.airdrop.id == source_id:
+        return STATE.airdrop
     for src in phones.folder_sources(STATE.lib):
         if src.id == source_id:
             return src
@@ -1766,6 +1772,18 @@ def phones_post(path: str, body: dict) -> dict:
                 if STATE.phone_import and STATE.phone_import.running():
                     raise ApiError(409, "An import is already running.")
                 STATE.phone_listers[src.id] = phones.Lister(lib, src).start()
+            return {"source": src.id}
+        if path == "/api/phones/airdrop":  # start looking for photos an iPhone sends to this Mac
+            from . import airdrop
+
+            if not airdrop.offered():
+                raise ApiError(409, "AirDrop only works on a Mac.")
+            why = phones.can_import(lib)
+            if why:
+                raise ApiError(409, why)
+            src = airdrop.AirDropSource()
+            src.list_items()  # the Mac asks now whether the app may look there, and a no is said here
+            STATE.airdrop = src
             return {"source": src.id}
         if path == "/api/phones/names":  # everything picked is here already: only their folders' names are kept
             lst = STATE.phone_listers.get(str(body.get("source") or ""))
@@ -1942,7 +1960,7 @@ def vault_get(path: str, params: dict) -> dict:
     if path == "/api/vault":
         return vault_status(lib)
     if path == "/api/vault/list":
-        return vault.listing(lib, _vault_key(lib), (params.get("sort") or ["taken"])[0])
+        return vault.listing(lib, _vault_key(lib))
     if path == "/api/vault/copies":  # before hiding: other copies of the same pictures on the drive
         ids = [int(i) for x in params.get("ids") or [] for i in x.split(",") if i.strip()]
         return {"copies": vault.copies_of(lib, ids)}
@@ -2685,6 +2703,14 @@ class Handler(BaseHTTPRequestHandler):
             if os.environ.get("FAMILYPHOTOS_NO_UPDATE_CHECK"):
                 return self._json(updater.UPDATER.status())
             return self._json(updater.UPDATER.refresh())
+        if path == "/api/duplicates/disc":  # the DVD this video is part of, beside the one to keep: only looks
+            from . import discs
+
+            try:
+                d = discs.look(STATE.require_lib(), int((params.get("id") or ["0"])[0]), int((params.get("keep") or ["0"])[0]))
+            except discs.Stays as e:
+                return self._json({"stays": str(e)})
+            return self._json({k: d[k] for k in ("kind", "folder", "keep_folder", "files", "bytes", "ids")})
         if path == "/api/duplicates":
             lib = STATE.require_lib()
             similar = params.get("similar", ["1"])[0] != "0"
@@ -2756,6 +2782,15 @@ class Handler(BaseHTTPRequestHandler):
             if not data:
                 raise ApiError(404, "No preview.")
             return self._send(200, data, "image/jpeg", {"Cache-Control": "no-store"})  # the page asks once for each
+        if path == "/api/phones/airdrop":
+            from .phones import CantImport
+
+            if STATE.airdrop is None:
+                raise ApiError(404, "Open AirDrop on the Import page first.")
+            try:
+                return self._json(STATE.airdrop.waiting())
+            except CantImport as e:
+                raise ApiError(409, str(e))
         if path == "/api/phones/thumb":
             from . import phones
 
@@ -3199,6 +3234,9 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("confirm") is not True:
                 raise ApiError(400, "Confirm the delete first." if action == "delete" else "Confirm it first.")
             check = tier = None
+            disc = body.get("disc") is True  # a whole DVD that is here twice (discs.py)
+            if disc and (action == "restore" or path != "/api/delete" or any(not keep for _, keep in plan)):
+                raise ApiError(400, "Unknown action.")
             if path == "/api/duplicates/all":  # a whole tab, maybe thousands: a second yes, and the list is looked at once more
                 tier = str(body.get("tier") or "")
                 if tier not in dupes.TIERS or action not in ("delete", "archive"):
@@ -3216,13 +3254,13 @@ class Handler(BaseHTTPRequestHandler):
                 job, number = STATE.deleting, None
                 try:
                     if job and job.running and job.lib.lib_dir == lib.lib_dir:  # done after the ones before, nobody waits for those
-                        number = job.add(plan, action, check, tier)
+                        number = job.add(plan, action, check, tier, disc)
                     if number is None:
                         if job and job.running:
                             job.thread.join(5)  # it is finishing, or was stopped between two files
                         if job and job.running:
                             raise ApiError(409, "The app is still stopping what you did before. Try again in a moment.")
-                        STATE.deleting = job = dupes.Deleter(lib, plan, action, check, tier)
+                        STATE.deleting = job = dupes.Deleter(lib, plan, action, check, tier, disc)
                         job.start()  # known before its first photo goes, so that nobody compares everything because of it
                         number = job.batches[0].number
                 except dupes.CantDelete as e:

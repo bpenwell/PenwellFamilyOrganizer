@@ -2,6 +2,31 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.58.0 — 2026-12-26
+
+You can now send photos from an iPhone to your Mac with AirDrop, and the app brings them onto your drive.
+
+- On a Mac, open Import › From phone and press "Use AirDrop". It suits up to about 100 photos at a time.
+- Nothing is copied until you press Import. The photos in your Downloads folder are left as they are.
+- AirDrop only works on Macs. On Windows and Linux, LocalSend is still the way.
+
+## 2.57.1 — 2026-12-26
+
+You can now archive or delete a DVD that is on your drive twice, all of its files in one go.
+
+- Open Manage, then Duplicates. The app reads both DVDs from start to end first, and nothing goes if anything differs.
+- Fixed: Duplicates offered to remove one file of a DVD, and then refused.
+- Videos no longer say "Size unknown" there.
+
+## 2.57.0 — 2026-12-26
+
+You can now search, filter and sort your hidden photos.
+
+- Open Manage › Share and back up › Hidden photos, or "Hidden photos" in the Filters on the Photos tab.
+- Filter by type, year, person or tag. Sort by date, name, size or when you hid them.
+
+Fixed: once in a while the app closed right after you opened it, because another program was in its way for a moment.
+
 ## 2.56.1 — 2026-12-26
 
 Fixed: the Places list could say 0 photos for a place that has some.

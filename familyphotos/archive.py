@@ -166,7 +166,7 @@ def archive_files(lib: Library, ids: list[int], keep_id: int | None = None, job=
 
 def restore_files(lib: Library, ids: list[int], job=None) -> dict:
     """Put archived photos back where they were, with everything they had."""
-    from . import lineage
+    from . import discs, lineage
 
     _lib_rel(lib)
     c = lib.conn()
@@ -182,6 +182,18 @@ def restore_files(lib: Library, ids: list[int], job=None) -> dict:
             continue
         orig = r["archived_from"]
         src_abs, dst_abs = lib.abs_path(r["path"]), lib.abs_path(orig)
+        try:
+            whole = discs.put_back(lib, r)  # a DVD comes back in one piece, with its menus
+        except OSError as e:
+            errors.append({"path": orig, "error": diag.plain(e)})
+            if job is not None:
+                job.progress(job.done + 1)
+            continue
+        if whole:
+            done += whole
+            if job is not None:
+                job.progress(job.done + 1, detail=r["filename"])
+            continue
 
         def fail(msg):
             errors.append({"path": orig, "error": msg})

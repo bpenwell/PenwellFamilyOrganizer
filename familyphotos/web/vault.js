@@ -2,7 +2,9 @@
 /* Hidden photos: a passcode-locked vault on the drive (vault.py). Hiding takes a photo out of the library and
    out of every copy of the drive made afterwards; only the passcode or the recovery code opens it again. */
 
-const VAULT = { status: null, picked: new Set(), last: null, sort: 'taken' };
+const VAULT = { status: null, picked: new Set(), last: null, sort: 'newest', f: noVaultFilter() };
+// what the page is narrowed down to: words, kind of file, year ('none': no date), tag ("group/name")
+function noVaultFilter() { return { q: '', kind: '', year: '', tag: '' }; }
 
 async function vaultStatus() {
   VAULT.status = await apiRaw('/api/vault').catch(() => null);
@@ -145,6 +147,59 @@ function vaultPasscodeDialog(afterRecovery) {
   });
 }
 
+// ---------------------------------------------------------------- filter and sort (all of it on the page: the list is only here while it's unlocked)
+const VAULT_SORTS = [['newest', 'Newest first'], ['oldest', 'Oldest first'], ['hidden', 'Hidden most recently'], ['name', 'By name'], ['biggest', 'Biggest first']];
+const vaultYear = (x) => (x.taken_at ? x.taken_at.slice(0, 4) : 'none');
+const vaultTags = (x) => x.tags.map((t, i) => `${x.tag_groups[i]}/${t}`);
+function vaultShown(items) {
+  const f = VAULT.f;
+  const words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const list = items.filter((x) => {
+    if (f.kind && x.kind !== f.kind) return false;
+    if (f.year && vaultYear(x) !== f.year) return false;
+    if (f.tag && !vaultTags(x).includes(f.tag)) return false;
+    const text = [x.path, x.filename, fmtDate(x.taken_at), ...x.tags].join(' ').toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
+  const text = (a, b) => (a || '').localeCompare(b || '', undefined, { numeric: true });
+  const by = {
+    newest: (a, b) => text(b.taken_at, a.taken_at),
+    oldest: (a, b) => (!a.taken_at - !b.taken_at) || text(a.taken_at, b.taken_at),  // no date: last here too
+    hidden: (a, b) => text(b.hidden_at, a.hidden_at),
+    name: (a, b) => text(a.filename, b.filename),
+    biggest: (a, b) => (b.size || 0) - (a.size || 0),
+  };
+  return list.sort(by[VAULT.sort]);
+}
+
+// The row of filters. Each one offers only what is among the hidden photos; `changed` draws the photos again.
+function vaultFilters(items, changed) {
+  const f = VAULT.f;
+  const count = (keys) => { const n = new Map(); for (const k of keys) n.set(k, (n.get(k) || 0) + 1); return n; };
+  const pick = (key, label, all, options) => {
+    // the last photo with this year or tag was put back: a filter that can't be seen mustn't hold the rest back
+    if (f[key] && !options.some(([k]) => k === f[key])) f[key] = '';
+    if (options.length < 2 && !f[key]) return null;
+    const x = h('select', { 'aria-label': label }, h('option', { value: '' }, all),
+      options.map(([k, t, n]) => h('option', { value: k, selected: f[key] === k }, `${t} (${n.toLocaleString()})`)));
+    x.addEventListener('change', () => { f[key] = x.value; changed(); });
+    return x;
+  };
+  const kinds = count(items.map((x) => x.kind));
+  const years = count(items.map(vaultYear));
+  const tags = count(items.flatMap(vaultTags));
+  const search = h('input', { type: 'search', placeholder: 'Search your hidden photos', 'aria-label': 'Search your hidden photos', value: f.q });
+  search.addEventListener('input', debounce(() => { if (search.isConnected) { f.q = search.value; changed(); } }, 200));
+  const sort = h('select', { 'aria-label': 'Sort' }, VAULT_SORTS.map(([k, t]) => h('option', { value: k, selected: VAULT.sort === k }, t)));
+  sort.addEventListener('change', () => { VAULT.sort = sort.value; changed(); });
+  return h('div', { class: 'row small vault-filters' }, search,
+    pick('kind', 'Type', 'Every type', [['photo', 'Photos'], ['video', 'Videos'], ['document', 'Documents']].filter(([k]) => kinds.has(k)).map(([k, t]) => [k, t, kinds.get(k)])),
+    pick('year', 'Year', 'Every year', [...years].sort(([a], [b]) => (a === 'none') - (b === 'none') || b.localeCompare(a)).map(([k, n]) => [k, k === 'none' ? 'No date' : k, n])),
+    pick('tag', 'Person or tag', 'Everyone and every tag', [...tags].sort(([a], [b]) => (b.startsWith('People/') - a.startsWith('People/')) || a.localeCompare(b))
+      .map(([k, n]) => [k, k.slice(k.indexOf('/') + 1).split('/').join(' › '), n])),
+    h('span', { class: 'spacer' }), sort);
+}
+
 // Hide photos (from the viewer or the picked photos on the Photos tab).
 window.hideFlow = async function hideFlow(ids, after) {
   if (!ids.length) return;
@@ -231,13 +286,14 @@ window.viewVault = async function viewVault(v) {
       about));
     return;
   }
-  const r = await guard(() => api('/api/vault/list?sort=' + VAULT.sort));
+  const r = await guard(() => api('/api/vault/list'));
   if (!r || S.view !== 'vault') return;
   const picked = VAULT.picked;
-  for (const id of [...picked]) if (!r.items.some((x) => x.entry === id)) picked.delete(id);
-  const bar = h('div', { class: 'sticky-bar blur-bar' });
+  let shown = [];
+  const bar = h('div', { class: 'row' });
   const tiles = h('div', { class: 'blur-grid archive-grid vault-grid' });
-  const boxes = [];
+  const count = h('p', { class: 'muted', role: 'status' });
+  let boxes = [];
   const after = () => { picked.clear(); again(); };
   const putBack = (entries) => guard(() => api('/api/vault/unhide', { entries, confirm: true })).then((x) => { if (x) vaultProgress('unhide', entries.length, after); });
   const delForGood = (entries) => modal(`Delete ${plural(entries.length, 'hidden photo')} for good?`,
@@ -246,43 +302,59 @@ window.viewVault = async function viewVault(v) {
       const x = await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/vault/delete', { entries, confirm: true })));
       if (x) { close(); vaultProgress('delete', entries.length, after); }
     } }, entries.length === 1 ? 'Delete it' : `Delete ${entries.length.toLocaleString()}`)]);
-  const sortSel = h('select', { 'aria-label': 'Sort' }, [['taken', 'By date taken'], ['hidden', 'Hidden most recently']].map(([k, t]) => h('option', { value: k, selected: VAULT.sort === k }, t)));
-  sortSel.addEventListener('change', () => { VAULT.sort = sortSel.value; again(); });
   const renderBar = () => {
     const ids = [...picked];
-    const all = r.items.length && r.items.every((x) => picked.has(x.entry));
-    put(bar, h('div', { class: 'row' },
+    const all = shown.length && shown.every((x) => picked.has(x.entry));
+    put(bar,
       h('b', {}, ids.length ? `${ids.length.toLocaleString()} picked` : 'Nothing picked'),
-      r.items.length ? h('button', { onclick: () => { for (const x of r.items) { if (all) picked.delete(x.entry); else picked.add(x.entry); } sync(); } }, all ? 'Unpick all' : 'Pick all') : null,
-      h('span', { class: 'spacer' }), sortSel,
+      shown.length ? h('button', { onclick: () => { for (const x of shown) { if (all) picked.delete(x.entry); else picked.add(x.entry); } sync(); } }, all ? 'Unpick all' : 'Pick all') : null,
+      h('span', { class: 'spacer' }),
       h('button', { disabled: !ids.length, onclick: () => putBack(ids) }, ids.length ? `Put back ${ids.length.toLocaleString()}` : 'Put back'),
-      h('button', { class: 'danger', disabled: !ids.length, onclick: () => delForGood(ids) }, ids.length ? `Delete ${ids.length.toLocaleString()} for good…` : 'Delete for good…')));
+      h('button', { class: 'danger', disabled: !ids.length, onclick: () => delForGood(ids) }, ids.length ? `Delete ${ids.length.toLocaleString()} for good…` : 'Delete for good…'));
   };
   const sync = () => { boxes.forEach(([b, x, t]) => { b.checked = picked.has(x.entry); t.classList.toggle('picked', b.checked); }); renderBar(); };
-  r.items.forEach((x, i) => {
+  const tileOf = (x, i) => {
     const box = h('input', { type: 'checkbox', class: 'pick', 'aria-label': `Pick ${x.filename}` });
     const tile = h('div', { class: 'blur-tile archive-tile', 'data-entry': x.entry });
     const toggle = (on, shift) => {
       if (shift && VAULT.last != null) {
         const [a, b] = [Math.min(VAULT.last, i), Math.max(VAULT.last, i)];
-        for (let k = a; k <= b; k++) { if (on) picked.add(r.items[k].entry); else picked.delete(r.items[k].entry); }
+        for (let k = a; k <= b; k++) { if (on) picked.add(shown[k].entry); else picked.delete(shown[k].entry); }
       } else if (on) picked.add(x.entry); else picked.delete(x.entry);
       VAULT.last = i;
       sync();
     };
     box.addEventListener('click', (e) => toggle(box.checked, e.shiftKey));
     boxes.push([box, x, tile]);
-    put(tile,
+    const open = () => vaultViewer(shown, i, { putBack, delForGood });
+    return put(tile,
       h('div', { class: 'blur-img' },
-        x.thumb ? h('img', { src: `/vault/thumb/${x.entry}`, alt: x.filename, loading: 'lazy', onclick: () => vaultViewer(r.items, i, { putBack, delForGood }) })
-          : h('div', { class: 'fd-noimg', onclick: () => vaultViewer(r.items, i, { putBack, delForGood }) }, x.kind === 'video' ? '▶' : ''),
+        x.thumb ? h('img', { src: `/vault/thumb/${x.entry}`, alt: x.filename, loading: 'lazy', onclick: open })
+          : h('div', { class: 'fd-noimg', onclick: open }, x.kind === 'video' ? '▶' : ''),
         h('label', { class: 'blur-check' }, box)),
       h('div', { class: 'blur-foot', onclick: (e) => { if (e.target.tagName !== 'INPUT') toggle(!picked.has(x.entry), e.shiftKey); } },
         h('div', { class: 'dup-name', title: x.filename }, x.filename),
         h('div', { class: 'small muted dup-path', title: `Was in ${x.path}` }, x.path),
-        h('div', { class: 'small muted' }, `${fmtDate(x.taken_at)} · ${fmtBytes(x.size)}`)));
-    add(tiles, tile);
-  });
+        h('div', { class: 'small muted' }, `${fmtDate(x.taken_at)} · ${fmtBytes(x.size)}${VAULT.sort === 'hidden' ? ` · hidden ${fmtDate(x.hidden_at)}` : ''}`))), tile;
+  };
+  // the photos the filters leave. One that is filtered out is unpicked too, so nothing out of sight is put back or deleted
+  const draw = () => {
+    shown = vaultShown(r.items);
+    const here = new Set(shown.map((x) => x.entry));
+    for (const id of [...picked]) if (!here.has(id)) picked.delete(id);
+    VAULT.last = null;
+    boxes = [];
+    put(tiles, shown.map(tileOf));
+    if (!shown.length && r.total) put(tiles, h('p', { class: 'muted vault-none' }, 'None of your hidden photos match. ', h('button', { class: 'link', onclick: clear }, 'Show them all')));
+    put(count, !r.total ? 'Nothing hidden yet. Open a photo or pick some on the Photos tab, then press Hide.'
+      : shown.length === r.total ? `${plural(r.total, 'photo')} hidden. This page locks again after ${st.auto_lock_minutes} minutes without use.`
+        : [`Showing ${shown.length.toLocaleString()} of ${plural(r.total, 'hidden photo')}. `, h('button', { class: 'link', onclick: clear }, 'Show them all')]);
+    sync();
+  };
+  const filters = h('div', {});
+  const drawFilters = () => put(filters, vaultFilters(r.items, draw));
+  const clear = () => { VAULT.f = noVaultFilter(); drawFilters(); draw(); };
+  drawFilters();
   put(v, h('main', { class: 'content blur-view vault-view' },
     head([h('button', { onclick: () => vaultPasscodeDialog(false) }, 'Change passcode'),
       h('button', { onclick: async () => {
@@ -290,13 +362,18 @@ window.viewVault = async function viewVault(v) {
         const x = await guard(() => api('/api/vault/recovery', {}));
         if (x) vaultShowRecovery(x.recovery_code, false);
       } }, 'New recovery code'),
-      h('button', { class: 'primary', onclick: async () => { await api('/api/vault/lock', {}); VAULT.picked.clear(); again(); } }, 'Lock now')]),
-    h('p', { class: 'muted' }, r.total
-      ? `${plural(r.total, 'photo')} hidden. This page locks again after ${st.auto_lock_minutes} minutes without use.`
-      : 'Nothing hidden yet. Open a photo or pick some on the Photos tab, then press Hide.'),
+      h('button', { class: 'primary', onclick: async () => { await api('/api/vault/lock', {}); VAULT.picked.clear(); VAULT.f = noVaultFilter(); again(); } }, 'Lock now')]),
+    count,
     r.damaged ? h('p', { class: 'small warn' }, `${plural(r.damaged, 'hidden file')} couldn't be read. Something may have changed the files on the drive.`) : null,
-    r.total ? [bar, tiles] : null, about));
-  sync();
+    r.total ? [h('div', { class: 'sticky-bar blur-bar' }, bar, filters), tiles] : null, about));
+  draw();
+};
+
+// The ways in from the Photos tab: a line in Filters, and one above the results when somebody searches for "hidden"
+window.openHidden = () => { S.view = 'vault'; renderView(); };
+window.hiddenNote = (q) => {
+  if (!/^\s*(my |all |show )*hidden( (photos?|pictures?|videos?|files?))?\s*$/i.test(q || '')) return null;
+  return ['Looking for photos you hid? ', h('button', { class: 'link', onclick: window.openHidden }, 'Open Hidden photos')];
 };
 
 // A hidden photo, big, with Put back and Delete for good. Arrows step through the list.
