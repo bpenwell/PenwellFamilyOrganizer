@@ -2,6 +2,14 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.57.1 — 2026-12-26
+
+You can now archive or delete a DVD that is on your drive twice, all of its files in one go.
+
+- Open Manage, then Duplicates. The app reads both DVDs from start to end first, and nothing goes if anything differs.
+- Fixed: Duplicates offered to remove one file of a DVD, and then refused.
+- Videos no longer say "Size unknown" there.
+
 ## 2.57.0 — 2026-12-26
 
 You can now search, filter and sort your hidden photos.

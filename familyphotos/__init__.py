@@ -1,5 +1,5 @@
 """Hand-Down Drive (formerly Kinshelf, and Family Photos before that): a portable viewer and organizer that lives on each photo drive."""
-__version__ = "2.57.0"
+__version__ = "2.57.1"
 APP_NAME = "Hand-Down Drive"
 # Kept on purpose after the rename from "Family Photos": the settings/cache folder (%LOCALAPPDATA%\FamilyPhotos),
 # the FAMILYPHOTOS_* variables, the "FamilyPhotos/" server header older copies look for when handing over,
