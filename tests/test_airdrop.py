@@ -75,14 +75,13 @@ def test_a_photo_that_is_still_arriving_waits(downloads, monkeypatch):
     assert got["count"] == 0 and got["arriving"] == 1
 
 
-def test_a_clock_a_moment_behind_the_drive_still_waits(downloads, monkeypatch):
-    """Windows' clock goes in steps of 15 ms, so a file just written can look as if it's from a moment ahead."""
+def test_a_photo_saved_this_very_moment_waits_too(downloads, monkeypatch):
+    """The drive's clock can be a moment ahead of the one the app reads (Windows): that photo isn't older, it just came."""
     d, mark = downloads
-    f = _photo(d, "IMG_1.jpg", (10, 90, 200))
-    mark(f)
-    st = os.stat(f)
-    now = max(st.st_ctime, st.st_mtime) - 0.015
-    monkeypatch.setattr(airdrop.time, "time", lambda: now)
+    monkeypatch.setattr(airdrop, "SETTLE", 60.0)
+    p = _photo(d, "IMG_1.jpg", (10, 90, 200))
+    mark(p)
+    os.utime(p, (time.time() + 1, time.time() + 1))
     got = airdrop.AirDropSource().waiting()
     assert got["count"] == 0 and got["arriving"] == 1
 

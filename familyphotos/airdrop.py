@@ -80,7 +80,7 @@ class AirDropSource(FolderSource):
                     return
             except OSError:
                 return  # moved or deleted while we look
-            if -1 <= now - max(st.st_ctime, st.st_mtime) < SETTLE:  # -1: the clock can be a moment behind the drive
+            if abs(now - max(st.st_ctime, st.st_mtime)) < SETTLE:  # the drive's clock can be a moment ahead of ours
                 arriving += 1
                 return
             out.append(Item(f"{folder}/{e.name}|{st.st_size}", e.name, st.st_size,
