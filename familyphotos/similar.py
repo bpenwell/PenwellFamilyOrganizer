@@ -8,8 +8,8 @@ only when the catalog changes. Ranking one photo against all of them takes a few
 Closeness = differing shape bits (0-64) + colour difference / 24, minus a little for the same event, so a
 burst or the same scene from a moment later ranks first. Photos further than MAX_DISTANCE aren't shown.
 
-Archived photos are included on purpose (marked `archived`): Similar photos is one of the two places the
-family can still come across them, with the Archive tab.
+Archived photos are included on purpose (marked `archived`): Similar photos and the Archive tab are the two places
+where the family can still come across them.
 """
 from __future__ import annotations
 

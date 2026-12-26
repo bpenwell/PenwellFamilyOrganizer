@@ -14,10 +14,10 @@ const ALL_WORDS = {
 function allPlan(groups, keep, documents) {
   const p = { sets: [], groups: [], n: 0, bytes: 0, never: 0, documents: 0, people: 0 };
   for (const g of groups) {
-    const picked = g.items.find((x) => x.id === keep[g.key] && !x.archived);  // the one that stays is never one in the Archive
+    const picked = g.items.find((x) => x.id === keep[g.key]);
     const keepId = picked ? picked.id : g.keep;
     const goes = g.items.filter((x) => {
-      if (x.id === keepId || x.archived) return false;
+      if (x.id === keepId) return false;
       if (x.held === 'never') { p.never += 1; return false; }
       if (x.held === 'documents') { p.documents += 1; return !!documents; }
       return true;
