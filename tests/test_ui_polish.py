@@ -242,7 +242,7 @@ def test_import_asks_what_to_bring_in(page):
     assert rows == ["From phone", "From drive", "Names and tags", "Refresh"]
     page.click(".box-row[data-tool=drive]")
     page.wait_for_selector(".ph-pick")  # straight to picking the drive
-    page.click("text=‹ Import")
+    page.click(".back:text-is('Import')")
     page.click(".box-row[data-tool=merge]")
     page.wait_for_selector(".tool-body h2")
     page.go_back()

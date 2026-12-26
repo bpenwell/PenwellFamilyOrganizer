@@ -3,8 +3,8 @@ in them, where LocalSend's picker stops at 999. It is an app for people who run 
 is that server. Nothing of Immich itself runs or is installed on the computer, there is no account and nothing goes online:
 this file answers the handful of questions the phone app asks (written from its public API description, no code of theirs).
 
-A trial: off until somebody picks Immich on the import page, and off again when the import ends. Written against the
-phone app 4.0.1. An update of that app can ask for something new and stop working here; LocalSend stays the main way.
+The first choice on the import page: on while an import is on, and off again when it ends. Written against the phone app
+4.0.1. An update of that app can ask for something new and stop working here; LocalSend stays beside it for that.
 
 * **Signing in**: the import page shows an address and a password. The password is made anew each time and after
   `WRONG_MOST` wrong ones. The phone gets a long random key for it, of which this computer keeps only a fingerprint, so
@@ -266,12 +266,19 @@ class Immich:
         while not self.closed.wait(1.0):
             for device, r in list(self.runs.items()):
                 if r["busy"]:
-                    self._report(device, "sending")
+                    if self._moving(device):  # else it goes quiet, and the page says to open Immich again
+                        self._report(device, "sending")
                 elif time.time() - r["at"] > self.QUIET:
                     self._report(device, "finished")
                     with self.lock:
                         if not r["busy"]:
                             self.runs.pop(device, None)
+
+    def _moving(self, device: str) -> bool:
+        """Is a file of this phone being checked, or did one get something in the last seconds?"""
+        rx, t = self.rx, time.time()
+        with rx.lock:
+            return any(a["saving"] or t - a["at"] < 3 for a in rx.active.values() if a["device"] == device)
 
     def status(self) -> dict:
         return {"url": f"http://{self.rx.ip}:{self.port}", "email": EMAIL, "password": self.password,
@@ -339,14 +346,15 @@ class Immich:
     def _tell(self, r: dict, device: str, phase: str) -> None:
         with self.lock:
             said = {"session": r["page"], "phase": phase, "open": phase == "sending", "total": r["begun"], "sent": r["done"],
-                    "failed": r["failed"], "batch_total": r["begun"], "batch_done": r["done"] + r["failed"]}
+                    "failed": r["failed"], "batch_total": r["begun"], "batch_done": r["done"] + r["failed"], "cut": r["cut"]}
         self.rx.phone_state(said, device)
 
     def _begin(self, device: str) -> dict:
         with self.lock:
-            r = self.runs.setdefault(device, {"page": f"immich-{secrets.token_hex(6)}", "begun": 0, "done": 0, "failed": 0, "busy": 0, "batch": 0, "at": 0.0,
+            r = self.runs.setdefault(device, {"page": f"immich-{secrets.token_hex(6)}", "begun": 0, "done": 0, "failed": 0, "busy": 0, "batch": 0, "at": 0.0, "cut": False,
                                               "clock": importclock.Clock(10 ** 9, own=True)})  # (the app doesn't say how many more there are)
             r["busy"] += 1
+            r["cut"] = False
             r["at"] = time.time()
             return r
 
@@ -392,6 +400,7 @@ class Immich:
                 run["busy"] -= 1
                 run["at"] = time.time()
                 if counts or whole:  # the app sends what didn't copy again: only how that went counts
+                    run["cut"] = False
                     who = device, form.name, form.fields.get("fileCreatedAt")
                     old = self.bad.pop(who, None)
                     if old:
@@ -438,6 +447,7 @@ class Immich:
             end(failed=True)
             raise
         except _Gone:
+            run["cut"] = True  # it has at least this one left: the page says to open Immich again
             end(counts=False)
             raise
         except OSError as e:  # the drive

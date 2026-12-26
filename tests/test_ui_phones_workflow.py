@@ -9,7 +9,7 @@ from .test_app import env  # noqa: F401  (fixture)
 from .test_phones import IPHONE, _req
 from .test_ui_phones import page  # noqa: F401  (fixture)
 from .test_ui_phones_edges import _photos
-from .manage_boxes import open_tool
+from .manage_boxes import by_hand, open_tool
 
 SHOTS = os.environ.get("PHONE_SHOTS")
 PHONE_SETUP = ("h1", "#pick", "#ls-card", "#pickfail")
@@ -25,7 +25,7 @@ def pair(page):  # noqa: F811
     from familyphotos import server as srv_mod
 
     open_tool(page, "phones")
-    page.wait_for_selector(".ph-qr")
+    by_hand(page)
     rx = srv_mod.STATE.wifi
     rx.GOODBYE = 6  # slow test machines
     ctx = page.context.browser.new_context(user_agent=IPHONE, viewport={"width": 390, "height": 844})
@@ -125,7 +125,7 @@ def test_reasons_dead_codes_and_turning_off(pair):
     rx.errors.append({"name": "IMG_2.JPG", "error": "It couldn't be read."})
     say(rx, "stopped", total=3, sent=1, failed=1, unsent=1)
     page.wait_for_selector(".ph-reasons:visible :text('IMG_2.JPG')", timeout=8000)
-    assert not page.locator(".ph-roam").is_visible() and page.locator(".ph-qr-again").is_visible()
+    assert not page.locator(".ph-stay").is_visible() and page.locator(".ph-qr-again").is_visible()
     real, rx.net_state = rx.net_state, lambda ips=None: "changed"  # this code is dead now
     page.wait_for_selector(".ph-net .ph-check:visible", timeout=8000)
     assert page.locator(".ph-qr-again").count() == 0 and "scan the code again" not in page.locator(".ph-phone").inner_text()

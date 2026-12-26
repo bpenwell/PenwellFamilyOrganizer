@@ -19,6 +19,7 @@ def test_turn_it_on_leave_the_page_and_turn_it_off(page, tmp_path, monkeypatch):
     rx = srv_mod.STATE.wifi
     assert rx.always and always.on(srv_mod.STATE.lib)
     page.wait_for_timeout(1500)
+    page.locator(".ph-always").scroll_into_view_if_needed()
     _shot(page, "always-on")
 
     page.click("header.top >> text=Photos")

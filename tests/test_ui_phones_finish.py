@@ -8,7 +8,7 @@ from .sample_drive import _img
 from .test_app import env  # noqa: F401  (fixture)
 from .test_phones import _req
 from .test_ui_phones import page  # noqa: F401  (fixture)
-from .manage_boxes import open_import, open_tool
+from .manage_boxes import by_hand, open_import, open_tool
 
 SHOTS = os.environ.get("PHONE_SHOTS")
 GONE = (".ph-qr", ".ph-head", ".ph-how", ".ph-found", ".ph-finish", ".ph-recv", ".ph-flow li.now", ".ph-phone", ".tool-head")
@@ -49,7 +49,7 @@ def wifi(page, tmp_path):  # noqa: F811
     from familyphotos import server as srv_mod
 
     open_tool(page, "phones")
-    page.wait_for_selector(".ph-qr")
+    by_hand(page)
     return page, Phone(srv_mod.STATE.wifi, tmp_path), srv_mod.STATE.wifi
 
 
@@ -109,7 +109,7 @@ def test_wifi_finish_takes_over_by_itself(wifi):
     pg.wait_for_selector(".chip:has-text('Just imported')")
     pg.go_back()
     open_import(pg)
-    pg.wait_for_selector(".ph-qr")
+    by_hand(pg)
     assert not pg.errors, pg.errors
 
 
@@ -125,7 +125,7 @@ def test_before_you_clear_your_phone(wifi):
     assert len(steps) == 5
     for said, words in zip(steps, ("Do they look right?", "Make a second copy on another drive", "never deletes them for you", "on your other devices too", "Recently Deleted")):
         assert words in said
-    assert "Live Photos arrive as still photos" in pg.inner_text(".clear-phone")
+    assert "Live Photos sent with LocalSend arrive as still photos" in pg.inner_text(".clear-phone")
     shots(pg, "clear")
     pg.click(".clear-phone button:has-text('Close')")
     assert pg.locator(".ph-finale").is_visible()
@@ -144,13 +144,13 @@ def test_import_more_stays_on_the_code(wifi):
     ph.say("done", sent=2)
     pg.wait_for_selector(".ph-finale", timeout=20000)
     pg.click(".ph-more")
-    pg.wait_for_selector(".ph-qr")
+    by_hand(pg)
     pg.wait_for_timeout(3500)
     assert pg.locator(".ph-qr").is_visible() and pg.locator(".ph-finale").count() == 0
     assert pg.locator(".ph-finish").inner_text() == "Finish" and pg.locator(".ph-recv").inner_text() == ""
     pg.click("#tabs button[data-tab=photos]")
     open_import(pg)
-    pg.wait_for_selector(".ph-qr")
+    by_hand(pg)
     ph.say("finished")  # only tidying up on the phone: nothing new
     pg.wait_for_timeout(2500)
     assert pg.locator(".ph-qr").is_visible() and pg.locator(".ph-finale").count() == 0
@@ -210,7 +210,7 @@ def test_not_done_while_a_phone_still_has_photos(wifi, tmp_path):
     pg.wait_for_selector(".ph-see:enabled", timeout=20000)
     shots(pg, "stopped")
     pg.click(".ph-more")
-    pg.wait_for_selector(".ph-qr")
+    by_hand(pg)
     assert not pg.errors, pg.errors
 
 
@@ -265,13 +265,13 @@ def test_finish_button_and_videos_only(wifi):
     pg.click(".ph-see")  # the Photos tab leaves videos out, so ask for them
     pg.wait_for_selector(".cell")
     open_import(pg)  # seen: the page starts fresh
-    pg.wait_for_selector(".ph-qr")
+    by_hand(pg)
     assert not pg.errors, pg.errors
 
 
 def test_card_finish_and_import_more(page):  # noqa: F811
     open_tool(page, "phones")
-    page.wait_for_selector(".ph-qr")
+    by_hand(page)
     page.click(".ph-found button")
     page.wait_for_selector(".ph-go", timeout=15000)
     page.click(".ph-go")
@@ -286,12 +286,12 @@ def test_card_finish_and_import_more(page):  # noqa: F811
     open_import(page)
     page.wait_for_selector(".ph-finale")  # not acted on yet: still there
     page.click(".ph-more")  # nothing is left on the card: back to the start, with its line still there
-    page.wait_for_selector(".ph-qr")
+    by_hand(page)
     assert page.locator(".ph-finale").count() == 0
     page.click(".ph-found button")
     page.wait_for_selector(".ph-allin", timeout=15000)
     page.click(".ph-back")
-    page.wait_for_selector(".ph-qr")
+    by_hand(page)
     assert not page.errors, page.errors
 
 

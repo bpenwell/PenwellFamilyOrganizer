@@ -144,3 +144,14 @@ def test_an_update_waits_for_a_phone_that_sends_but_not_for_one_that_may(lib, tm
     assert srv_mod.must_finish()
     monkeypatch.setattr(rx, "PHONE_STALE", 0)  # nothing more came for a while
     assert srv_mod.must_finish() is None and rx.on
+
+
+def test_a_phone_that_left_in_the_middle_is_not_in_the_bottom_bar_all_day(lib):
+    rx = _on(lib)
+    rx.phone_state({"session": "immich-1", "phase": "finished", "open": False, "total": 3, "sent": 2, "cut": True}, "iPhone")
+    rx._sync_job()
+    assert rx.ctl.note == rx.GO_ON
+    for p in rx.phones.values():
+        p["at"] -= rx.OLD_NEWS + 1
+    rx._sync_job()
+    assert not rx.ctl.note and rx.ctl.label == "Ready for photos from your phone"

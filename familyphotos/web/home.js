@@ -34,7 +34,7 @@
     };
     const phone = typeof window.openPhones !== 'function' ? null : h('div', { class: 'first-phone' },
       h('div', { class: 'first-text' }, h('h2', {}, 'Bring in photos from your phone'),
-        h('p', {}, 'iPhone or Android, over your home Wi-Fi. You pick them, and nothing is deleted from the phone.'), locked),
+        h('p', {}, 'iPhone or Android, over your home Wi-Fi. Send whole albums or only some photos. Nothing is deleted from the phone.'), locked),
       h('button', { class: 'primary big', onclick: start }, 'Start with my phone'));
     if (phone && typeof licenceStatus === 'function') licenceStatus().then(showLock);
     return h('section', { class: 'first-photos' }, phone,
