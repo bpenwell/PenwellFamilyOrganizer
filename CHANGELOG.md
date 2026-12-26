@@ -2,6 +2,13 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.62.1 — 2026-12-26
+
+Fixed: photos you already archived kept showing up in Duplicates.
+
+- Duplicates now lists and counts only photos that still need a decision.
+- When a new photo looks like one you archived, it shows beside the photo you kept back then, marked "You kept this one before".
+
 ## 2.62.0 — 2026-12-26
 
 You can now find the small pictures other programs made from your photos and videos, and clear them out together.
