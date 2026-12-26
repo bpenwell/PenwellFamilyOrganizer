@@ -327,7 +327,8 @@ def test_tokens_are_signed():
     assert auth.read_token("k" * 40, t) == ("a@b.co", 3)
     assert auth.read_token("k" * 40, t, kind="link") is None
     assert auth.read_token("x" * 40, t) is None
-    assert auth.read_token("k" * 40, t[:-2] + "AA") is None
+    flip = "B" if t[-10] == "A" else "A"   # always another letter: now and then a signature really ended in what was put there
+    assert auth.read_token("k" * 40, t[:-10] + flip + t[-9:]) is None
     old = auth.make_token("k" * 40, "a@b.co", 3, kind="link", now=time.time() - 8 * 86400)
     assert auth.read_token("k" * 40, old, kind="link") is None
     assert auth.read_token("k" * 40, "garbage") is None
