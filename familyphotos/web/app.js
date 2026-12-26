@@ -2456,7 +2456,8 @@ async function renderViewer(quick) {
       } }, 'Crop…') : null,
       d.can_sharpen && d.status !== 'damaged' && !d.sharper_copies.length ? h('button', { onclick: () => sharpenFlow([it.id], renderViewer) }, 'Make a sharper copy') : null,
       typeof window.hideFlow === 'function' ? h('button', { title: `Lock this ${it.kind === 'document' ? 'document' : 'photo'} so only you can open it`, onclick: () => window.hideFlow([it.id], (ids) => viewerGone(it, ids), { done: gridBack() }) }, '🔒 Hide…') : null,
-      d.archived ? null : h('button', { class: 'danger', onclick: () => viewerDelete(it) }, 'Archive or delete…'))
+      d.archived ? null : d.part_of ? h('span', { class: 'small muted' }, 'It can\'t be removed here. ', infoTip(`This is one file of ${d.part_of}, which stops working without it.${/DVD|disc/.test(d.part_of) ? ' When the whole DVD is on your drive twice, Duplicates offers to remove the extra one.' : ''}`))
+        : h('button', { class: 'danger', onclick: () => viewerDelete(it) }, 'Archive or delete…'))
       : null,
     org && it.kind !== 'document' ? priorityPicker(it, d) : null,
     d.archived ? h('div', { class: 'archived-note' },
@@ -3687,7 +3688,7 @@ function discFlow(x, kept, after) {
   modal(`Archive or delete the other ${x.disc_kind}?`, body, (close) => { shut = close; return [h('button', { onclick: close }, 'Cancel'), del, arc]; });
   const where = (p) => h('b', {}, p.replace(/\//g, ' › '));
   api(`/api/duplicates/disc?id=${x.id}&keep=${kept.id}`).then((r) => {
-    if (r.stays) { put(body, h('p', {}, r.stays)); return; }
+    if (r.stays) { put(body, h('p', {}, r.stays)); del.remove(); arc.remove(); return; }
     d = r;
     put(body,
       h('p', {}, 'Stays: ', where(r.keep_folder)),
@@ -3858,17 +3859,18 @@ async function viewDuplicates(v, again) {
     headHeight();
     const picked = [...DUP.picked].map((k) => byKey[k]).filter(Boolean);
     const files = picked.reduce((a, g) => a + dupExtras(g, keep[g.key]).length, 0);
-    const allOn = onPage.length && onPage.every((g) => DUP.picked.has(g.key));
+    const can = onPage.filter((g) => dupExtras(g, keep[g.key]).length);  // a whole DVD goes with its own button
+    const allOn = can.length && can.every((g) => DUP.picked.has(g.key));
     put(bar,
-      h('span', {}, files ? h('b', {}, `${plural(files, 'photo')} picked to remove`) : h('span', { class: 'muted small' }, 'Tick the sets to clean up. The photo marked Keep always stays.')),
+      h('span', {}, files ? h('b', {}, `${plural(files, 'photo')} picked to remove`) : !can.length ? null : h('span', { class: 'muted small' }, 'Tick the sets to clean up. The photo marked Keep always stays.')),
       h('span', { class: 'spacer' }),
       safe.length && !allOn ? h('button', { title: DUP.tier === 'similar'
         ? 'Ticks the sets on this page where the others are only smaller copies, with no people in them.'
         : 'Ticks everything on this page that has no people in it.',
       onclick: () => { for (const g of safe) DUP.picked.add(g.key); syncTicks(); } },
       DUP.tier === 'similar' ? 'Pick the smaller copies without people' : 'Pick the ones without people') : null,
-      onPage.length > 1 ? h('button', { title: 'Ticks everything shown on this page, and nothing on other pages.',
-        onclick: () => { for (const g of onPage) { if (allOn) DUP.picked.delete(g.key); else DUP.picked.add(g.key); } syncTicks(); } },
+      can.length > 1 ? h('button', { title: 'Ticks everything shown on this page, and nothing on other pages.',
+        onclick: () => { for (const g of can) { if (allOn) DUP.picked.delete(g.key); else DUP.picked.add(g.key); } syncTicks(); } },
       allOn ? 'Unpick this page' : 'Pick this page') : null,
       picked.length ? h('button', { class: 'link', onclick: () => { DUP.picked.clear(); syncTicks(); } }, 'Clear') : null,
       reviewSizer(),
@@ -3876,14 +3878,14 @@ async function viewDuplicates(v, again) {
       groups.slice(DUP.page * DUP_PER).some(swipeable) ? h('button', { class: 'primary swipe-go', title: 'Go through the sets one at a time, on the whole screen',
         onclick: () => swipeDupes(groups.slice(DUP.page * DUP_PER), keep, reload) }, 'Swipe review') : null,
       h('button', { class: 'danger', disabled: !files, onclick: () => deleteFlow(picked.map((g) => ({ ids: dupExtras(g, keep[g.key]), keep_id: keep[g.key] })), reload,
-        { intro: 'The photo marked Keep in each set stays.', page: picked.length > 1 && picked.length === onPage.length }) },
+        { intro: 'The photo marked Keep in each set stays.', page: picked.length > 1 && picked.length === can.length }) },
       'Archive or delete…'));
   };
   const syncTicks = () => {
     for (const [k, c] of Object.entries(cards)) { const b = c.querySelector('input.pick'); if (b) b.checked = DUP.picked.has(k); c.classList.toggle('picked', DUP.picked.has(k)); }
     renderBar();
   };
-  const count = (k) => inTier.filter((g) => !DUP.skipped.has(g.key) && showFn[k](g)).reduce((a, g) => a + dupExtras(g, g.keep).length, 0);
+  const count = (k) => inTier.filter((g) => !DUP.skipped.has(g.key) && showFn[k](g)).reduce((a, g) => a + g.items.filter((x) => x.id !== g.keep && !x.archived).length, 0);
   const showSel = h('select', { 'aria-label': 'Show' }, DUP_SHOW.map(([k, label]) => h('option', { value: k, selected: DUP.show === k },
     `${label} (${count(k).toLocaleString()})`)));
   showSel.addEventListener('change', () => { DUP.show = showSel.value; DUP.page = 0; DUP.picked.clear(); reload(); });
@@ -3901,14 +3903,33 @@ async function viewDuplicates(v, again) {
           + (r.kept_all ? ` ${r.kept_all.toLocaleString()} hidden that way so far.` : ''))),
       h('div', { class: 'tier-side' }, showSel, allButton(DUP.tier, groups, keep, reload))),
     looks && looks.state === 'working' ? h('p', { class: 'small warn' }, `Still comparing older photos: ${looks.done.toLocaleString()} of ${looks.total.toLocaleString()}`) : null,
+    r.kept_keys[DUP.tier].length ? h('p', { class: 'small muted dup-hidden' }, `${plural(r.kept_keys[DUP.tier].length, 'set')} hidden with “Not duplicates”. `,
+      h('button', { class: 'link', onclick: async (e) => {
+        if (!await busy(e.currentTarget, 'Bringing them back…', () => guard(async () => { await api('/api/duplicates/keep-all', { keys: r.kept_keys[DUP.tier], on: false }); await loadDuplicates(); return true; }))) return;
+        for (const k of r.kept_keys[DUP.tier]) DUP.skipped.delete(k);
+        reload();
+      } }, 'Show them again')) : null,
     DUP.skipped.size ? h('p', { class: 'small muted' }, 'Some are put off for later. ',
       h('button', { class: 'link', onclick: () => { DUP.skipped.clear(); reload(); } }, 'Show them again')) : null,
     groups.length ? bar : h('p', { class: 'muted' }, 'Nothing here.'),
     list,
+    DUP.tier === 'exact' ? stuckLine(r.stuck || []) : null,
     pages > 1 ? h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '14px' } }, pager()) : null));
   syncTicks();
   // remember what was skipped so a reload doesn't bring it back
   v._skip = (k) => { DUP.skipped.add(k); DUP.picked.delete(k); if (cards[k]) cards[k].remove(); delete cards[k]; renderBar(); };
+}
+
+// The same file in two DVDs that are different otherwise, or in a phone's backup: nothing to clean up, so it isn't in the list.
+function stuckLine(stuck) {
+  if (!stuck.length) return null;
+  const n = stuck.length, one = n === 1;
+  const where = (f) => (f.split('/').filter((p) => !/^(video_ts|bdmv|avchd)$/i.test(p)).pop() || 'top folder');
+  return h('details', { class: 'panel small dup-stuck' },
+    h('summary', {}, `${plural(n, 'file')} ${one ? 'stays, because each of its copies is' : 'stay, because each of their copies is'} needed where it is. There's nothing for you to do.`),
+    h('p', { class: 'muted' }, 'Two different DVDs can share a video, such as the same opening. Each DVD needs its own copy to play.'),
+    h('ul', {}, stuck.slice(0, 50).map((s) => h('li', {}, `${s.name}: ${s.folders.map(where).join(' and ')} (${s.part_of.replace(/^an? /, '')})`)),
+      n > 50 ? h('li', { class: 'muted' }, `and ${(n - 50).toLocaleString()} more`) : null));
 }
 
 function dupCard(g, keepMap, onPick, reload, fresh) {
@@ -3920,14 +3941,15 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
     const live = g.items.filter((x) => !x.archived);
     const kept = g.items.find((x) => x.id === keep);
     const parts = live.filter((x) => x.part_of && x.id !== keep);
-    const disc = kept.disc && !kept.archived ? parts.find((x) => x.disc && x.disc !== kept.disc) : null;
-    const tick = h('input', { type: 'checkbox', class: 'pick', checked: DUP.picked.has(g.key), disabled: !others.length, 'aria-label': 'Pick this set' });
+    const pairs = g.disc_pairs || [];
+    const disc = parts.find((x) => pairs.some(([go, stay]) => go === x.id && stay === keep));
+    const tick = h('input', { type: 'checkbox', class: 'pick', checked: DUP.picked.has(g.key), 'aria-label': 'Pick this set' });
     tick.addEventListener('change', () => { if (tick.checked) DUP.picked.add(g.key); else DUP.picked.delete(g.key); card.classList.toggle('picked', tick.checked); onPick(); });
     const view = card.closest('.tool-body') || card.parentElement;
     put(card,
       h('div', { class: 'row' },
-        h('label', { class: 'pick-label' }, tick, ' Pick'),
-        h('span', { class: 'badge' + (g.kind === 'similar' ? '' : ' ok') }, g.kind === 'exact' ? 'Exact copies' : g.kind === 'same' ? 'Nearly identical' : `Look-alikes, ${g.similarity}% alike`),
+        others.length ? h('label', { class: 'pick-label' }, tick, ' Pick') : null,
+        g.stays ? h('span', { class: 'badge warnb' }, 'Not quite the same') : h('span', { class: 'badge' + (g.kind === 'similar' ? '' : ' ok') }, g.kind === 'exact' ? 'Exact copies' : g.kind === 'same' ? 'Nearly identical' : `Look-alikes, ${g.similarity}% alike`),
         g.burst ? h('span', { class: 'badge grey', title: 'Taken moments apart' }, 'Burst') : null,
         g.people ? h('span', { class: 'badge warnb', title: 'There are people in these photos, so look before you choose.' }, 'People in it') : null,
         g.all_blurry ? h('span', { class: 'badge grey' }, 'All blurry') : null,
@@ -3943,7 +3965,7 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
         } }, 'Later'),
         h('button', { class: 'link', title: 'They are different photos. Hide this set for good.', onclick: async () => {
           const x = await guard(() => api('/api/duplicates/keep-all', { keys: [g.key] }));
-          if (x && DUP.data) { DUP.data.groups = DUP.data.groups.filter((y) => y.key !== g.key); DUP.data.kept_all += 1; }
+          if (x && DUP.data) { DUP.data.groups = DUP.data.groups.filter((y) => y.key !== g.key); DUP.data.kept_all += 1; DUP.data.kept_keys[g.tier].push(g.key); }
           if (x) { const v = card.closest('.tool-body') || view; if (v && v._skip) v._skip(g.key); else card.remove(); toast('Kept all of them. This set won\'t show up again.'); }
         } }, 'Not duplicates'),
         live.some((x) => x.part_of) ? null : h('button', { class: 'danger subtle', title: 'For photos you don\'t want at all, such as memes.',
@@ -3951,14 +3973,16 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
         parts.length && !others.length ? null : h('button', { class: 'danger', disabled: !others.length, onclick: () => deleteFlow([{ ids: others, keep_id: keep }], reload) }, `Archive or delete the other ${others.length}`),
         disc ? h('button', { class: 'danger disc-go', onclick: () => discFlow(disc, kept, reload) }, `Archive or delete the other ${disc.disc_kind}…`) : null),
       parts.length ? h('p', { class: 'small muted disc-note' }, disc
-        ? `These are parts of two ${disc.disc_kind}s. The other one goes as a whole, so the one you keep still plays.`
-        : `${parts.length === 1 ? 'The other one is' : 'The others are'} part of ${parts[0].part_of}, which stops working without it, so ${parts.length === 1 ? 'it stays' : 'they stay'}.`) : null,
+        ? `This ${disc.disc_kind} is on your drive twice. To remove the extra one, press “Archive or delete the other ${disc.disc_kind}”.`
+        : g.stays ? `${g.stays} To hide this set, press “Not duplicates”.` : (pairs.length ? `Only the other ${kept.disc_kind || 'DVD'} is complete, so that's the one to keep. Mark it Keep to remove this one.`
+          : `${parts.length === 1 ? 'The other one is' : 'The others are'} part of ${parts[0].part_of}, which stops working without it, so ${parts.length === 1 ? 'it stays' : 'they stay'}.`
+            + (kept.part_of ? '' : ` To remove this one instead, mark the other one Keep.`))) : null,
       h('div', { class: 'dup-tiles' }, g.items.map((x) => {
         const big = mp(x) && mp(x) === maxPx;
         const folder = x.folder || x.path.slice(0, Math.max(0, x.path.length - x.filename.length - 1));
         return h('div', { class: 'dup-tile' + (x.id === keep ? ' keep' : '') },
           x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: x.filename, loading: 'lazy', onclick: () => openViewerList(g.items, g.items.indexOf(x), fresh, 'dupes') }) : h('div', { class: 'fd-noimg' }),
-          h('label', { class: 'small' }, h('input', { type: 'radio', name: `keep-${g.key}`, checked: x.id === keep, onchange: () => { keepMap[g.key] = DUP.keep[g.key] = x.id; render(); onPick(); } }), x.id === keep ? ' Keep this one' : ' Keep'),
+          g.stays ? null : h('label', { class: 'small' }, h('input', { type: 'radio', name: `keep-${g.key}`, checked: x.id === keep, onchange: () => { keepMap[g.key] = DUP.keep[g.key] = x.id; render(); onPick(); } }), x.id === keep ? ' Keep this one' : ' Keep'),
           x.why && x.why.length ? h('div', { class: 'why' }, x.why.map((w) => h('span', { class: 'badge ok', title: x.id === g.keep ? 'Why the app suggests this one' : '' }, w))) : null,
           h('div', { class: 'dup-name', title: x.filename }, x.filename),
           x.archived ? h('div', {}, h('span', { class: 'badge grey', title: 'Already in the Archive. Manage › Clean up › Archive can put it back or delete it for good.' }, 'Archived')) : null,
