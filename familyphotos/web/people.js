@@ -377,8 +377,57 @@ const freeNamesLine = (free) => (!free ? null : h('div', { class: 'small free-na
   ? `You can name ${free.left < free.limit ? `${free.left} more ${free.left === 1 ? 'person' : 'people'}` : plural(free.limit, 'person', 'people')} without a key. A key lets you name everyone.`
   : 'You\'ve named three people. A key lets you name everyone else, add their stories and bring in your phone photos.'));
 
+// Nobody's face is measured before somebody said yes (faces.agreed). Asked on the home page once there are photos, and
+// when "Look for faces" is pressed. `now`: they pressed the button, so it starts without waiting for the other checks.
+const FACE_ASK = 'Look for faces in your photos?';
+const FACE_WHY = 'Then you can name someone once, and the app looks for them in your other photos.';
+const FACE_HOW = 'For each face, the app saves numbers that describe it, called a face code. That is how it tells people apart. Face codes stay in your library on the drive, and go along when you copy it. Nothing is uploaded. You can delete them at any time on the People page, under Options.';
+const answerFaces = (yes, now) => guard(() => api('/api/faces/answer', { yes, now: !!now }));
+function askForFaces(after) {
+  modal(FACE_ASK, h('div', { class: 'face-ask' }, h('p', {}, FACE_WHY), h('p', { class: 'muted' }, FACE_HOW)), (close) => [
+    h('button', { onclick: close }, 'Not now'),
+    h('button', { class: 'primary face-yes', onclick: async (e) => {
+      if (!await busy(e.currentTarget, 'Starting…', () => answerFaces(true, true))) return;
+      close(); after();
+    } }, 'Yes, look for faces')]);
+}
+window.faceQuestion = function faceQuestion(box) {
+  api('/api/faces/question').then((r) => {
+    if (!r.ask || !box.isConnected) return;
+    const say = async (btn, yes) => {
+      if (!await busy(btn, yes ? 'Starting…' : 'Saving…', () => answerFaces(yes))) return;
+      put(card, h('p', { role: 'status' }, yes ? 'The app will look for faces after it has compared your photos. You can keep using it.' : 'The app won\'t look for faces. You can start it later on the People page.'));
+    };
+    const card = h('section', { class: 'home-hello face-ask', 'aria-label': FACE_ASK }, h('h2', {}, FACE_ASK), h('p', {}, FACE_WHY),
+      h('p', { class: 'small muted' }, FACE_HOW),
+      h('div', { class: 'row' }, h('button', { class: 'primary face-yes', onclick: (e) => say(e.currentTarget, true) }, 'Yes, look for faces'),
+        h('button', { class: 'face-no', onclick: (e) => say(e.currentTarget, false) }, 'No')));
+    add(box, card);
+  }).catch(() => {});
+};
+function deleteFacesDialog(sm, after) {
+  const ok = h('input', { type: 'checkbox', class: 'face-sure' });
+  modal('Delete all face data?', h('div', { class: 'face-delete' },
+    h('p', {}, `This deletes every face code, face picture and group${sm.faces ? ` (${plural(sm.faces, 'face')})` : ''} from this library. This can't be undone.`),
+    h('ul', {}, h('li', {}, 'Your photos aren\'t touched.'),
+      h('li', {}, 'Names you gave stay on their photos.'),
+      sm.auto || sm.suggested ? h('li', {}, `Names the app added by itself come off (${plural(sm.auto, 'face')}).`) : null,
+      sm.damaged_files ? h('li', {}, 'The damaged library file that was kept after a repair goes too, because it can hold face data.') : null,
+      h('li', {}, 'Copies of your library on other drives keep their own face data. Delete it there too if you want it gone.')),
+    h('label', { class: 'row' }, ok, 'I want to delete all face data')), (close) => {
+    const go = h('button', { class: 'danger face-delete-go', disabled: true, onclick: async (e) => {
+      const r = await busy(e.currentTarget, 'Deleting…', () => guard(() => api('/api/faces/delete', { confirm: true })));
+      if (!r) return;
+      S.tagsCache = null;
+      close(); toast('All face data is deleted. The app won\'t look for faces unless you ask it to.'); after();
+    } }, 'Delete all face data');
+    ok.addEventListener('change', () => { go.disabled = !ok.checked; });
+    return [h('button', { onclick: close }, 'Cancel'), go];
+  });
+}
+
 const FACE_RUNNING = ['starting', 'downloading', 'finding', 'matching', 'grouping'];
-const FACE_TIP = 'This happens on this computer. Your photos are never uploaded or changed. The first time, it may download a free face finder (about 39 MB). After that, new photos are checked by themselves.';
+const FACE_TIP = 'This happens on this computer. Your photos are never uploaded or changed. The first time, it may download a free face finder (about 39 MB). After that, new photos are checked by themselves. You can delete all face data under Options.';
 function facePanel(v, st) {
   const box = v.querySelector('.face-status') || h('div', { class: 'panel face-status' });
   if (st) drawFacePanel(box, v, st);
@@ -400,6 +449,7 @@ function drawFacePanel(box, v, st) {
   };
   const start = (body, label, cls, title) => h('button', { class: cls || '', title: title || '', onclick: async (e) => {
     if (!organizeOn() && body.refresh_only) return toast('Open your photo library first.');
+    if (!body.refresh_only && !sm.agreed) return askForFaces(poll);
     const r = await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/faces/scan', body)));
     if (!r) return;
     poll();
@@ -435,9 +485,9 @@ function drawFacePanel(box, v, st) {
   const editsLine = sm.faces && edits ? h('div', { class: 'small muted' }, `${plural(edits, 'face')} named or corrected since the last check`) : null;
 
   const part = (title, text, ...rest) => h('div', { class: 'face-step' }, h('h3', {}, title), h('p', { class: 'small muted' }, text), ...rest);
-  const options = !sm.photos_checked && !sm.faces ? null : h('details', { class: 'face-options small', open: PEOPLE_UI.options, ontoggle: (e) => { PEOPLE_UI.options = e.currentTarget.open; } },
+  const options = !sm.photos_checked && !sm.faces && !sm.has_data ? null : h('details', { class: 'face-options small', open: PEOPLE_UI.options, ontoggle: (e) => { PEOPLE_UI.options = e.currentTarget.open; } },
     h('summary', {}, 'Options'),
-    findBtn ? null : h('p', {}, `✓ Every photo has been checked (${sm.photos_checked.toLocaleString()})`),
+    findBtn || !sm.photos_checked ? null : h('p', {}, `✓ Every photo has been checked (${sm.photos_checked.toLocaleString()})`),
     sm.faces ? part('People in the background',
       ['The app leaves out people who are only in the background of a photo. ', infoTip('Their faces are much smaller than the biggest one, or small and unclear or near the edge. You can name them on this page, under In the background. If the app knows someone well, they still get their name.')],
       h('label', { class: 'row small' }, h('input', { type: 'checkbox', class: 'show-background', checked: sm.show_background, onchange: async (e) => {
@@ -448,9 +498,12 @@ function drawFacePanel(box, v, st) {
       } }), 'Suggest names for them too')) : null,
     sm.photos_checked ? part('Start over', 'Only needed when an update gets better at finding faces.',
       h('button', { onclick: async (e) => {
+        if (!sm.agreed) return askForFaces(poll);
         if (!confirm('Look for faces again in every photo? The names you gave are kept. This takes as long as the first time.')) return;
         if (await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/faces/scan', { redo_all: true })))) poll();
-      } }, 'Look again in every photo')) : null);
+      } }, 'Look again in every photo')) : null,
+    sm.has_data ? part('Delete all face data', 'For when you no longer want the app to know faces. Names you gave stay on their photos.',
+      h('button', { class: 'bad face-delete-all', onclick: () => deleteFacesDialog(sm, () => refreshPeople(v)) }, 'Delete all face data…')) : null);
   return put(box, h('div', {},
     h('div', {}, counts || 'Put a name to a face, and the app looks for that person in your other photos.', ' ', infoTip(FACE_TIP)),
     editsLine, lastResult, freeNamesLine(st.free_names),

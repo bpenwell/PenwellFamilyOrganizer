@@ -208,6 +208,7 @@ def test_faces_http(server, env, monkeypatch):
         if s["state"] in ("done", "error"):
             break
         time.sleep(0.2)
+    call(server, "/api/faces/answer", {"yes": True})
     assert json.loads(call(server, "/api/faces/scan", {})[1])["started"]
     for _ in range(200):
         st = json.loads(call(server, "/api/faces/status")[1])
@@ -353,7 +354,7 @@ def test_photo_deleted_while_faces_are_checked(lib):
     assert gone[0] not in left and len(left) >= 3
 
 
-def _by_itself(monkeypatch):
+def _by_itself(monkeypatch, yes=True):
     from familyphotos import server as srv_mod
 
     started = []
@@ -369,6 +370,8 @@ def _by_itself(monkeypatch):
             return self
 
     monkeypatch.setattr(srv_mod, "FACES_BY_ITSELF", True)
+    if yes:  # somebody said yes to looking for faces already
+        monkeypatch.setattr(srv_mod.faces, "agreed", lambda lib: True)
     monkeypatch.setattr(srv_mod.faces, "FaceJob", Job)
     monkeypatch.setattr(srv_mod.faces, "support", lambda: {"ok": True, "models_ready": True})
     return srv_mod, started
@@ -488,3 +491,78 @@ def test_faces_are_checked_again_after_names_from_another_drive(server, env, mon
     Merger.done.set()
     _wait_for(lambda: len(started) == n + 1)
     srv_mod.STATE.merging = None
+
+
+# ---- asked first, and forgotten when asked
+def test_no_face_is_measured_before_somebody_says_yes(server, env, monkeypatch):
+    srv_mod, started = _by_itself(monkeypatch, yes=False)
+    d = json.loads(call(server, "/api/drives")[1])["drives"][0]
+    call(server, "/api/scan", {"volume_id": d["volume_id"], "store": "drive", "name": "Fam"})
+    _wait_for(lambda: srv_mod.STATE.lib and not srv_mod.STATE.scanning())
+    lib = srv_mod.STATE.lib
+    _wait_for(lambda: srv_mod.AfterPhotos.now and not srv_mod.AfterPhotos.now.thread.is_alive())
+    assert not started and json.loads(call(server, "/api/faces/question")[1])["ask"]
+    st, body, _ = call(server, "/api/faces/scan", {})
+    assert st == 409 and "Say yes" in body.decode() and not started
+    call(server, "/api/faces/answer", {"yes": False})
+    assert not json.loads(call(server, "/api/faces/question")[1])["ask"]  # asked once
+    srv_mod._resume_faces(lib)
+    time.sleep(0.3)
+    assert not started
+    call(server, "/api/faces/answer", {"yes": True})  # changed their mind: after the duplicates, by itself
+    _wait_for(lambda: started)
+
+
+def test_a_library_that_has_faces_already_is_not_asked(server, env, monkeypatch, tmp_path):
+    srv_mod, _ = _by_itself(monkeypatch, yes=False)
+    d = json.loads(call(server, "/api/drives")[1])["drives"][0]
+    call(server, "/api/scan", {"volume_id": d["volume_id"], "store": "drive", "name": "Fam"})
+    _wait_for(lambda: srv_mod.STATE.lib and not srv_mod.STATE.scanning())
+    srv_mod.STATE.lib.meta_set("faces_enabled", "1")
+    assert not json.loads(call(server, "/api/faces/question")[1])["ask"]
+
+
+def test_delete_all_face_data_leaves_no_faceprint_and_keeps_the_names_given(lib):
+    import glob
+
+    run_faces(lib)
+    c = lib.conn()
+    prints = [bytes(r[0]) for r in c.execute("SELECT embedding FROM faces")]
+    faces.name_faces(lib, [face_ids(lib, "Pictures/2005 Lake Trip/DSC0002.jpg", 0)], "Alex")
+    q = "SELECT p.path, pt.source FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id JOIN photos p ON p.id=pt.photo_id WHERE t.name='Alex' AND pt.source!='file'"
+    assert len(c.execute(q).fetchall()) > 1  # the app found more of them
+    from familyphotos import jobs, snapshots
+    snapshots.take(lib, jobs.Job("snapshot", "x", stop=threading.Event()))
+    everywhere = lambda: [p for folder in (lib.lib_dir, os.environ["FAMILYPHOTOS_DATA"]) for p in glob.glob(os.path.join(folder, "**", "*"), recursive=True) if os.path.isfile(p)]  # noqa: E731
+    holds = lambda: [p for p in everywhere() if any(x in open(p, "rb").read() for x in prints)]  # noqa: E731
+    aside = os.path.join(lib.lib_dir, "catalog.sqlite.damaged-20260101-120000")
+    with open(os.path.join(lib.lib_dir, "catalog.sqlite"), "rb") as f, open(aside, "wb") as out:
+        out.write(f.read() + prints[0])
+    assert len(holds()) >= 3  # the catalog, its spare copy and a damaged one that was set aside
+    photos = {p: open(lib.abs_path(p), "rb").read() for p, in c.execute("SELECT path FROM photos")}
+
+    r = faces.delete_all(lib)
+    assert r["faces"] == len(prints) and r["names_kept"] == 1 and r["names_gone"] >= 1
+    assert holds() == []
+    assert [tuple(x) for x in c.execute(q)] == [("Pictures/2005 Lake Trip/DSC0002.jpg", "user")]
+    assert not faces.has_data(lib) and not faces.agreed(lib)
+    assert faces.crop_store(lib).conn().execute("SELECT COUNT(*) FROM tiles").fetchone()[0] == 0
+    assert photos == {p: open(lib.abs_path(p), "rb").read() for p in photos}
+    faces.sync_tags(lib)  # and nothing later takes the name off again
+    assert len(c.execute(q).fetchall()) == 1
+    run_faces(lib)  # looking again later works
+    assert faces.has_data(lib)
+
+
+def test_deleting_face_data_needs_a_yes_and_works_without_a_key(server, env, monkeypatch):
+    from familyphotos import licensing
+
+    monkeypatch.setattr(faces, "support", lambda: {"ok": True, "models_ready": False})  # the app doesn't start a search of its own meanwhile
+    assert licensing.allowed("/api/faces/delete", {}) and licensing.allowed("/api/faces/answer", {})
+    d = json.loads(call(server, "/api/drives")[1])["drives"][0]
+    call(server, "/api/scan", {"volume_id": d["volume_id"], "store": "drive", "name": "Fam"})
+    from familyphotos import server as srv_mod
+    _wait_for(lambda: srv_mod.STATE.lib and not srv_mod.STATE.scanning())
+    run_faces(srv_mod.STATE.lib)
+    assert call(server, "/api/faces/delete", {})[0] == 400 and faces.has_data(srv_mod.STATE.lib)
+    assert call(server, "/api/faces/delete", {"confirm": True})[0] == 200 and not faces.has_data(srv_mod.STATE.lib)

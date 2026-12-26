@@ -86,6 +86,8 @@
   "/api/faces/not",
   "/api/faces/unknown",
   "/api/faces/scan",
+  "/api/faces/answer",
+  "/api/faces/delete",
   "/api/faces/cancel",
   "/api/pets/scan",
   "/api/pets/cancel",
