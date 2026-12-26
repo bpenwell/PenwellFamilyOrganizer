@@ -4683,10 +4683,27 @@ window.addEventListener('popstate', () => { applyRoute(); });
 
 // ---------------------------------------------------------------- updates
 const UPD = { dismissed: null, status: null, listeners: new Set() };
+const UPD_BUSY = ['downloading', 'waiting', 'installing', 'restarting'];
 const UPD_STEP = { downloading: 'Getting the new version…', installing: 'Almost there: putting the new version in place…', restarting: 'Almost there: opening the new version…' };
 const updateTitle = (u) => [h('b', {}, 'A new version is ready'), h('span', { class: 'muted' }, ` · version ${u.latest}`)];
 // a new version is waiting to be installed: the Manage tab, the Updates card and the update buttons shine
 const updateReady = () => !!(UPD.status && UPD.status.available && UPD.status.state !== 'restarting');
+// an update that waits for a task the new version couldn't go on with (server.must_finish): what for, and how long
+const updateWaits = (u) => [h('b', {}, 'The app updates when this is done'), h('div', {}, u.waiting.label
+  + (u.waiting.paused ? ' · Paused' : u.waiting.eta_seconds != null ? ` · ${fmtEta(u.waiting.eta_seconds)}` : ''))];
+async function answerUpdate(answer) {
+  const u = await guard(() => api('/api/update/install', { answer }));
+  if (!u) return;
+  if (answer === 'later') UPD.dismissed = u.latest;
+  UPD.status = { ...u, state: answer === 'now' ? 'installing' : 'idle' }; renderUpdateBar();
+}
+function updateNow(u) {
+  modal('Update without waiting?', h('p', {}, `This stops: ${u.waiting.label}. What's finished is kept, but the rest won't be done until you start it again.`),
+    (close) => [h('button', { onclick: close }, 'Keep waiting'),
+      h('button', { class: 'primary', onclick: () => { close(); answerUpdate('now'); } }, 'Stop it and update')]);
+}
+const updateWaitButtons = (u) => h('div', { class: 'row' }, h('button', { onclick: () => updateNow(u) }, 'Update now'),
+  h('button', { onclick: () => answerUpdate('later') }, 'Later'));
 function markUpdateShine() {
   const on = updateReady();
   const tab = document.querySelector('#tabs [data-tab="manage"]');
@@ -4696,16 +4713,20 @@ function markUpdateShine() {
 }
 async function checkUpdate(force) {
   const u = await api('/api/update' + (force ? '?check=1' : '')).catch(() => null);
-  if (u) { UPD.status = u; renderUpdateBar(); }
+  if (u) {
+    UPD.status = u; renderUpdateBar();
+    if (UPD_BUSY.includes(u.state)) followUpdate(u.current);  // the page was loaded again meanwhile
+  }
   return u;
 }
 function renderUpdateBar() {
   markUpdateShine();
   const bar = $('#update-bar');
   const u = UPD.status;
-  const busy = u && ['downloading', 'installing', 'restarting'].includes(u.state);
+  const busy = u && UPD_BUSY.includes(u.state);
   if (!u || (!busy && u.state !== 'failed' && (!u.available || UPD.dismissed === u.latest))) { bar.hidden = true; return; }
   bar.hidden = false;
+  if (u.state === 'waiting' && u.waiting) { put(bar, updateWaits(u), updateWaitButtons(u)); return; }
   if (busy) {
     if (u.state === 'downloading' && !UPD.dl) UPD.dl = { t0: Date.now(), p0: u.progress };
     if (u.state !== 'downloading') UPD.dl = null;
@@ -4729,8 +4750,7 @@ function renderUpdateBar() {
         : h('a', { href: u.url, target: '_blank', rel: 'noopener' }, 'Get the new version'),
       h('button', { onclick: () => whatsNew(u) }, 'What\'s new'),
       h('button', { onclick: () => { UPD.dismissed = u.latest; renderUpdateBar(); } }, 'Later')),
-    !u.can_install && u.blocker ? h('div', { class: 'small muted' }, u.blocker) : null,
-    u.can_install && u.busy_jobs && u.busy_jobs.length ? h('div', { class: 'small muted' }, `Still working on: ${u.busy_jobs.join(', ')}. If you update now, that stops. What's finished is kept, and you can start it again afterwards.`) : null);
+    !u.can_install && u.blocker ? h('div', { class: 'small muted' }, u.blocker) : null);
 }
 // a small, safe Markdown subset for release notes: paragraphs, "- " bullets, ### headings, **bold**, [links](https://…)
 function mdInline(text) {
@@ -4795,9 +4815,16 @@ async function installUpdate() {
   const u = await guard(() => api('/api/update/install', {}));
   if (!u) return;
   if (shown && u.latest && u.latest !== shown) toast(`An even newer version (${u.latest}) has come out, so you're getting that one.`);
-  const from = u.current;
   UPD.status = u; renderUpdateBar();
-  // follow the download, then wait for the new copy to answer and reload the page
+  followUpdate(u.current);
+}
+// follow the download, then wait for the new copy to answer and reload the page
+async function followUpdate(from) {
+  if (UPD.following) return;
+  UPD.following = true;
+  try { await untilUpdated(from); } finally { UPD.following = false; }
+}
+async function untilUpdated(from) {
   let gone = 0;
   for (let i = 0; i < 600; i++) {
     await new Promise((r) => setTimeout(r, 1000));
@@ -4807,7 +4834,8 @@ async function installUpdate() {
       if (st.current !== from) { location.reload(); return; }
       if (st.state === 'idle' && st.available === false && i > 3) { UPD.status = st; renderUpdateBar(); return; }
       UPD.status = st; renderUpdateBar();
-      if (st.state === 'failed') return;
+      if (st.state === 'failed' || (st.state === 'idle' && UPD.dismissed === st.latest)) return;  // (or "Later" was pressed)
+      if (st.state === 'waiting') i = 0;  // that can take hours
     } else if (gone > 90) {
       put($('#update-bar'), h('div', {}, `The new version hasn't opened yet. Close this window and open ${APP_NAME} again.`));
       return;
@@ -4885,8 +4913,8 @@ function updatesPanel() {
     intro.textContent = `You have version ${u ? u.current : (UPD.status ? UPD.status.current : '…')}. New ones show up here, and nothing changes until you say so. Your photos, names, tags and stories stay as they are.`;
     if (checking) { put(out, 'Looking for a new version…'); return; }
     if (!u) { put(out, 'Couldn\'t look for a new version just now. Press Check again in a moment.'); return; }
-    const busy = ['downloading', 'installing', 'restarting'].includes(u.state);
-    if (busy) { put(out, UPD_STEP[u.state]); return; }
+    if (u.state === 'waiting' && u.waiting) { put(out, updateWaits(u), updateWaitButtons(u)); return; }
+    if (UPD_BUSY.includes(u.state)) { put(out, UPD_STEP[u.state] || ''); return; }
     if (u.available) {
       put(out, h('div', { class: 'update-ready' }, updateTitle(u)),
         h('div', { class: 'row' },

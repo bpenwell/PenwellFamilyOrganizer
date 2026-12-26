@@ -7,7 +7,7 @@ from .test_app import env  # noqa: F401  (fixture)
 from .test_ui_polish import app_url, page  # noqa: F401  (fixtures)
 
 UPDATE = """() => { UPD.dismissed = null; UPD.status = { state: 'idle', available: true, latest: '9.9.9', current: '9.9.8',
-  can_install: true, busy_jobs: ['Import from phone'] }; renderUpdateBar(); }"""
+  can_install: true }; renderUpdateBar(); }"""
 STRIP = """() => { WORK.job = { label: 'Importing photos', done: 100, total: 574, state: 'working', count: 1 };
   renderWorkbar(); }"""
 BOXES = """() => Object.fromEntries(Object.entries({ update: '#update-bar', strip: '#workbar.on', picked: '.actionbar',
