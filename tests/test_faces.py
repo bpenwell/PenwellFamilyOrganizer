@@ -557,6 +557,7 @@ def test_delete_all_face_data_leaves_no_faceprint_and_keeps_the_names_given(lib)
 def test_deleting_face_data_needs_a_yes_and_works_without_a_key(server, env, monkeypatch):
     from familyphotos import licensing
 
+    monkeypatch.setattr(faces, "support", lambda: {"ok": True, "models_ready": False})  # the app doesn't start a search of its own meanwhile
     assert licensing.allowed("/api/faces/delete", {}) and licensing.allowed("/api/faces/answer", {})
     d = json.loads(call(server, "/api/drives")[1])["drives"][0]
     call(server, "/api/scan", {"volume_id": d["volume_id"], "store": "drive", "name": "Fam"})
