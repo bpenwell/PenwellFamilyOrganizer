@@ -2,6 +2,13 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.54.0 — 2026-12-26
+
+You can now decide if the app looks for faces, and delete all face data whenever you want.
+
+- A new library asks before it looks for faces. Libraries with faces already carry on as before.
+- People › Options has "Delete all face data". Names you gave stay on their photos.
+
 ## 2.53.3 — 2026-12-26
 
 Fixed: when your library was busy, the error could leave out what was being saved at that moment.
