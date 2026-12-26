@@ -1899,6 +1899,7 @@ def photo_detail(pid: int) -> dict:
     out = dict(r)
     out.pop("look", None)  # the look-alike fingerprint (bytes) isn't for the page
     out["tags"] = lib.photo_tags(pid)
+    out["other_dates"] = [datefix.describe_typed(d) for d in datefix.other_days(c, pid)]
     out["date_uncertain"] = r["date_source"] in metadata.UNCERTAIN_SOURCES
     if r["event_id"]:
         ev = c.execute("SELECT * FROM events WHERE id=?", (r["event_id"],)).fetchone()
@@ -2446,12 +2447,13 @@ def edit_tags(body: dict) -> dict:
             n += 1
     elif body.get("date"):
         try:  # "January 1998", "7/4/1998", "Summer 1998" as well as 1998-07-04
-            date = datefix.parse_typed_date(str(body["date"]))
+            date, *more = datefix.parse_typed_dates(str(body["date"]))
         except ValueError as e:
             raise ApiError(400, str(e))
         full = (date + "-01-01")[:10] if len(date) == 4 else (date + "-01")[:10] if len(date) == 7 else date
         for pid in ids:
             c.execute("UPDATE photos SET taken_at=?, date_source='user' WHERE id=?", (full + "T12:00:00", pid))
+            datefix.set_other_days(c, pid, more)
             n += 1
     if body.get("date_from") or body.get("date"):
         datefix.remember(lib, ids, prev)  # so the fix can be written into the files later, or undone
@@ -2497,7 +2499,9 @@ def date_suggestions(pid: int) -> dict:
 
     i = bisect.bisect(names, me["filename"])
     add(neighbours[max(0, i - 3):i] + neighbours[i:i + 3], "Next to it in the folder")
-    return {"photo": {"id": me["id"], "taken_at": me["taken_at"], "date_source": me["date_source"]}, "suggestions": out[:12]}
+    more = datefix.other_days(c, pid)  # several dates: the box starts with them, so a change to one keeps the rest
+    typed = ", ".join(datefix.describe_typed(d).replace(",", "") for d in [me["taken_at"][:10], *more]) if more and me["taken_at"] else ""
+    return {"photo": {"id": me["id"], "taken_at": me["taken_at"], "date_source": me["date_source"], "typed": typed}, "suggestions": out[:12]}
 
 
 def list_plans() -> list[dict]:
@@ -2822,8 +2826,8 @@ class Handler(BaseHTTPRequestHandler):
                                "can_write": (lib.info or {}).get("stored_on") != "computer"})
         if path == "/api/date-parse":  # the Fix the date dialog's "Saves as" line, while typing
             try:
-                d = datefix.parse_typed_date((params.get("q") or [""])[0])
-                return self._json({"date": d, "label": datefix.describe_typed(d)})
+                d, *more = datefix.parse_typed_dates((params.get("q") or [""])[0])
+                return self._json({"date": d, "label": datefix.describe_typed(d), "more": [datefix.describe_typed(x) for x in more]})
             except ValueError as e:
                 return self._json({"error": str(e)})
         if path == "/api/sharpen":
@@ -4203,6 +4207,10 @@ def on_this_day(lib: Library, params: dict) -> dict:
     lo, hi = c.execute(
         "SELECT MIN(taken_at), MAX(taken_at) FROM photos WHERE taken_at >= '1000' AND taken_at < '9999'"
     ).fetchone()
+    several = c.execute("SELECT MIN(day), MAX(day) FROM photo_dates").fetchone()
+    several = several if several[0] else None
+    if several:
+        lo, hi = min(lo or several[0], several[0]), max(hi or several[1], several[1])
     if not lo:
         return {"groups": [], "window": 0}
     first, last = int(lo[:4]), min(int(hi[:4]), this_year - 1)
@@ -4224,6 +4232,15 @@ def on_this_day(lib: Library, params: dict) -> dict:
                 " GROUP BY COALESCE(p.quick_hash, p.id) ORDER BY p.taken_at LIMIT ?",
                 (start, end, per_year),
             ).fetchall()
+            if several:  # an album page or a tape with this day among its days
+                rows = [dict(r) for r in rows]
+                have = {r["id"] for r in rows}
+                rows += [dict(r) for r in c.execute(
+                    "SELECT p.id, p.thumb, p.filename, d.day || 'T12:00:00' AS taken_at, p.kind, p.date_source, p.width, p.height, p.view_turns"
+                    " FROM photo_dates d JOIN photos p ON p.id=d.photo_id"
+                    " WHERE d.day >= ? AND d.day < ? AND length(d.day)=10 AND p.status NOT IN ('missing','archived') AND p.thumb IS NOT NULL"
+                    " GROUP BY COALESCE(p.quick_hash, p.id) ORDER BY d.day LIMIT ?", (start, end, per_year)) if r["id"] not in have]
+                rows = rows[:per_year]
             if rows:
                 items = [dict(r) for r in rows]
                 groups.append({"year": y, "items": items, "people": lucky.children(c, items)})

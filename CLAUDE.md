@@ -121,6 +121,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `lineage.after` after); used by date writes, deletes, scan-found moves, crops, merges
   * `datefix.py` writes fixed dates into files (EXIF + file name) with backups and undo; `parse_typed_date` reads typed dates;
     `date_fixes.prev_*` keeps the date a fix replaced so `forget` can undo it before it's written
+    several dates on one photo or video (an album page, a sheet of stills): the first is `photos.taken_at`, the others are in `photo_dates` (`other_days`, `set_other_days`), and search, the years,
+    On this day and holiday words (`search._holiday`) look at both. Only the main date is ever written into a file
   * `changelog.py` reads CHANGELOG.md for the in-app What's new
   * `dupes.py` exact and look-alike duplicates; keeper choice (resolution, then the folder with a telling name, then file name); the `Deleter` job
     that deletes for good, archives or puts back (`action`), one confirmed `_Batch` after the other: what is confirmed meanwhile is added (`add`).

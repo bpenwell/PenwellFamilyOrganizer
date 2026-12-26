@@ -50,3 +50,23 @@ def test_dates_page_reads_shows_and_saves(page, monkeypatch):  # noqa: F811
     page.click("#toast button:has-text('Undo')")
     page.wait_for_function(f"document.querySelectorAll('.pd-tile').length === {n}")
     assert not page.errors
+
+
+def test_a_sheet_with_several_dates_is_ticked(page, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(printed, "support", lambda: {"ok": True, "models_ready": True, "download_mb": 27})
+    sheet = printed.Found(["1999-12-25"], "DEC 25 1999", 0.95, (0.5, 0.8, 0.4, 0.08), ["1999-11-27", "1999-12-13"])
+    monkeypatch.setattr(printed, "engine", lambda: type("E", (), {"analyze": lambda self, img: sheet})())
+    pid = _lib().conn().execute("SELECT id FROM photos WHERE date_source='file' AND kind='photo' AND status='ok'").fetchone()[0]
+    page.evaluate("id => { fixDateDialog([id]); }", pid)
+    ticks = page.locator(".pd-ticks label")
+    ticks.first.wait_for()
+    assert [t.strip() for t in ticks.all_inner_texts()] == ["November 27, 1999", "December 13, 1999", "December 25, 1999"]
+    assert page.locator(".pd-ticks input:checked").count() == 0  # nobody wants them all, so none is ticked for them
+    ticks.nth(0).click()
+    ticks.nth(2).click()
+    page.wait_for_function("document.querySelector('.fd-says').textContent.includes('also shows up for December 25, 1999')")
+    page.locator(".modal input[aria-label=Date]").press("Enter")
+    page.wait_for_function("document.querySelector('#toast').textContent.includes('Date fixed.')")
+    assert _lib().conn().execute("SELECT taken_at FROM photos WHERE id=?", (pid,)).fetchone()[0].startswith("1999-11-27")
+    assert [r[0] for r in _lib().conn().execute("SELECT day FROM photo_dates WHERE photo_id=?", (pid,))] == ["1999-12-25"]
+    assert not page.errors

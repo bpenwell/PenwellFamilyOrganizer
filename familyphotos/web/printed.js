@@ -5,20 +5,24 @@ const PRINTED_TIP = 'This happens on this computer. Your photos are never upload
 const printedGoing = (job) => !!job && ['starting', 'downloading', 'reading'].includes(job.state);
 
 // Fix the date, for one photo: the date printed on it, with that part of the photo beside it to check
-window.printedLine = (id, use) => {
+// (`use` saves one date, `fill` puts several in the box)
+window.printedLine = (id, use, fill) => {
   const el = h('div', { class: 'pd-line', 'aria-live': 'polite' });
   const say = (...x) => put(el, h('div', { class: 'small muted' }, ...x));
   const look = async () => {
     const r = await apiRaw('/api/printed/read', { id }).catch(() => null);
     if (!el.isConnected) return;
     if (!r || r.error) { put(el); return; }
-    if (r.state === 'found') {
+    if (r.state === 'found' && r.more.length) {  // a sheet of stills or an album page: tick the days that matter, and they go in the box below
+      const all = [r.dates[0], ...r.more].sort((a, b) => (a.date < b.date ? -1 : 1));
+      const boxes = all.map((d) => h('input', { type: 'checkbox', onchange: () => fill(all.filter((_, i) => boxes[i].checked).map((x) => x.label.replace(',', ''))) }));
+      put(el, h('div', { class: 'pd-found pd-several' }, h('div', { class: 'small muted' }, 'Several dates are printed on this photo. Tick the ones to keep. '),
+        h('div', { class: 'pd-ticks' }, all.map((d, i) => h('label', { class: 'check-line' }, boxes[i], ' ', d.label)))));
+    } else if (r.state === 'found') {
       put(el, r.dates.map((d, i) => h('div', { class: 'fd-row pd-found' },
         h('img', { class: 'pd-strip', src: printedSrc(id, r.dates[0].date), alt: 'The date on the photo' }),
         h('div', { class: 'fd-text' }, h('div', {}, h('b', {}, d.label)), h('div', { class: 'small muted' }, i ? 'Or read the other way round' : 'Printed on the photo')),
-        h('button', { class: i ? '' : 'primary', onclick: () => use(d.date) }, 'Use this date'))),
-      r.more.map((d) => h('div', { class: 'fd-row pd-found' }, h('div', { class: 'fd-text' }, h('div', {}, h('b', {}, d.label)), h('div', { class: 'small muted' }, 'Also printed on the photo')),
-        h('button', { onclick: () => use(d.date) }, 'Use this date'))));
+        h('button', { class: i ? '' : 'primary', onclick: () => use(d.date) }, 'Use this date'))));
     } else if (r.state === 'wait') {
       say(r.message || 'Getting the date reader ready…');
       setTimeout(() => el.isConnected && look(), 1000);
@@ -82,7 +86,7 @@ window.printedPanel = (changed) => {
         h('img', { class: 'pd-strip', src: printedSrc(x.id, x.date), alt: 'The date on the photo', loading: 'lazy' }),
         h('label', { class: 'check-line' }, tick, ' ', h('b', {}, x.label)),
         x.other ? h('div', { class: 'small warn' }, 'Can be read two ways') : x.more ? h('div', { class: 'small warn' }, 'Has other dates on it too') : null,
-        h('div', { class: 'row small pd-more' }, h('button', { class: 'link', onclick: () => fixDateDialog([x.id], () => { load(); changed(); }) }, 'Another date…'),
+        h('div', { class: 'row small pd-more' }, h('button', { class: 'link', onclick: () => fixDateDialog([x.id], () => { load(); changed(); }) }, x.more ? 'Pick the dates…' : 'Another date…'),
           h('button', { class: 'link', title: 'Don\'t offer this date again', onclick: async () => { if (await guard(() => api('/api/printed/no', { ids: [x.id] }))) load(); } }, 'Not its date')));
       tick.addEventListener('change', () => { (tick.checked ? off : on).delete(x.id); (tick.checked ? on : off).add(x.id); tile.classList.toggle('on', tick.checked); count(); });
       tile.classList.toggle('on', tick.checked);

@@ -2425,6 +2425,7 @@ async function renderViewer(quick) {
     h('div', { class: 'vhead' }, h('h2', { style: { margin: 0 } }, d.date_said ? d.date_said.when : fmtDate(d.taken_at, true)), closeX()),
     h('div', { class: UNCERTAIN.has(d.date_source) ? 'warn small' : 'muted small' }, d.date_said ? `From the folder “${d.date_said.folder}”` : ({ user: 'Date set by family', claude: 'Date estimated by AI' })[d.date_source] || (SOURCE_LABEL[d.date_source] ? `Date from ${SOURCE_LABEL[d.date_source]}` : ''), ' ',
       h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => fixDateDialog([it.id], renderViewer) }, 'Wrong date?')),
+    d.other_dates && d.other_dates.length ? h('div', { class: 'small', style: { marginTop: '4px' } }, 'Also from ', d.other_dates.join(' · ')) : null,
     ageLine ? h('div', { class: 'small', style: { marginTop: '4px' } }, 'Ages: ', ageLine) : null,
     d.last_crop ? h('div', { class: 'small muted', style: { marginTop: '4px' } }, `${d.last_crop.kind === 'rotate' ? 'Turned' : 'Cropped'} in the app ${fmtDate(d.last_crop.made, true)}. `,
       h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => undoCropDialog(it) }, 'Put the original back')) : null,
@@ -3449,8 +3450,9 @@ async function showMoved(id) {
 async function fixDateDialog(ids, after) {
   const sug = await guard(() => api(`/api/date-suggestions/${ids[0]}`));
   if (!sug) return;
-  const typed = h('input', { type: 'text', placeholder: 'July 1987, July 4 1987, 7/4/1987 or 1987', 'aria-label': 'Date' });
-  const saysAs = h('div', { class: 'small muted fd-says', 'aria-live': 'polite' }, '"Summer 1998" and "Christmas 1998" work too.');
+  const typed = h('input', { type: 'text', placeholder: 'July 1987, July 4 1987, 7/4/1987 or 1987', 'aria-label': 'Date', value: ids.length === 1 ? sug.photo.typed || '' : '' });
+  const HINT = ['"Summer 1998" and "Christmas 1998" work too. ', infoTip('A page or a video with several days can have several dates: put a comma between them. The first one is its main date, and it shows up for the others too, in searches and on On this day.')];
+  const saysAs = h('div', { class: 'small muted fd-says', 'aria-live': 'polite' }, HINT);
   let parsed = null;
   // a date it can't read is shown in red right under the box, and the box itself turns red (2.9.1: the note
   // at the bottom of the screen was easy to miss)
@@ -3470,12 +3472,13 @@ async function fixDateDialog(ids, after) {
   const parse = async () => {
     const q = typed.value.trim();
     parsed = null;
-    if (!q) { put(saysAs, '"Summer 1998" and "Christmas 1998" work too.'); notBad('small muted fd-says'); return null; }
+    if (!q) { put(saysAs, HINT); notBad('small muted fd-says'); return null; }
     const r = await apiRaw(`/api/date-parse?q=${encodeURIComponent(q)}`).catch(() => null);
     if (!r || typed.value.trim() !== q) return null;
     if (r.error) { bad(r.error); return null; }
     parsed = r.date;
-    put(saysAs, 'Saves as ', h('b', {}, r.label), r.date.length < 10 ? ' (sorts as its first day)' : '');
+    put(saysAs, 'Saves as ', h('b', {}, r.label), r.date.length < 10 ? ' (sorts as its first day)' : '',
+      r.more.length ? [', and also shows up for ', h('b', {}, r.more.join(' · '))] : '');
     notBad('small fd-says ok');
     return parsed;
   };
@@ -3498,9 +3501,9 @@ async function fixDateDialog(ids, after) {
   const saveTyped = async () => {
     const v = typed.value.trim();
     if (!v) { bad('Type a date here, or pick a photo below to copy its date.'); typed.focus(); return; }
-    const d = parsed || await parse();
+    const d = await parse();
     if (!d) { if (!typed.classList.contains('fd-bad-input')) bad('That date couldn\'t be read. Try "July 1987" or "7/4/1987".'); typed.focus(); return; }
-    save({ date: d });
+    save({ date: v });
   };
   const rows = sug.suggestions.map((x) => h('div', { class: 'fd-row' },
     x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: '', loading: 'lazy' }) : h('div', { class: 'fd-noimg' }),
@@ -3511,11 +3514,11 @@ async function fixDateDialog(ids, after) {
   closeIt = modal(ids.length > 1 ? `Fix the date of ${plural(ids.length, 'photo')}` : 'Fix the date', h('div', { class: 'fd' },
     h('p', { class: 'small muted' }, ids.length > 1 ? 'All of them get the same date. ' : `Now: ${fmtDate(sug.photo.taken_at, true)}${SOURCE_LABEL[sug.photo.date_source] ? ` (${SOURCE_LABEL[sug.photo.date_source]})` : ''}. `,
       infoTip('You can undo this. To show the date in other apps too, go to Manage › Clean up › Dates.')),
-    ids.length === 1 ? printedLine(ids[0], (date) => save({ date })) : null,
+    ids.length === 1 ? printedLine(ids[0], (date) => save({ date }), (dates) => { typed.value = dates.join(', '); parse(); }) : null,
     h('label', { style: { marginTop: '4px', display: 'block' } }, 'Type the date'), typed, saysAs,
     rows.length ? [h('div', { class: 'small muted', style: { marginTop: '12px' } }, 'Or copy the date from a matching photo'), h('div', { class: 'fd-list' }, rows)] : null),
   (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: saveTyped }, 'Save typed date')]);
-  setTimeout(() => typed.focus(), 0);
+  setTimeout(() => { typed.focus(); if (typed.value) parse(); }, 0);
 }
 
 // Every review offers two ways out (the family asked for this in 2.1): Archive moves the photos into

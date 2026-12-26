@@ -343,6 +343,11 @@ class Library:
                     from .pets import ensure_schema as _pets_schema
 
                     _pets_schema(c)
+                if "photo_dates" not in have:  # a photo with more than one date
+                    from .datefix import ensure_schema as _dates_schema
+
+                    _dates_schema(c)
+                    c.commit()
                 if "printed_dates" not in have:
                     from .printed import ensure_schema as _printed_schema
 

@@ -247,6 +247,8 @@ button.danger:hover { filter: brightness(1.08); }
 .pd-line { margin: 4px 0 12px; }
 .pd-strip { height: 36px; width: auto; max-width: 100%; object-fit: contain; border-radius: 4px; background: #000; }
 .fd-row .pd-strip { height: 44px; width: auto; max-width: 45%; }
+.pd-several { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.pd-ticks { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 2px 12px; margin-top: 4px; max-height: 170px; overflow: auto; }
 .pd-panel { margin-bottom: 16px; }
 .pd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; max-height: 62vh; overflow: auto; }
 .pd-tile { display: grid; gap: 6px; align-content: start; justify-items: start; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
