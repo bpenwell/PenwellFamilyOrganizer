@@ -226,7 +226,9 @@ def test_macs_never_hold_back_a_release_and_get_only_what_was_tested():
     assert "github.event_name != 'pull_request' && vars.MAC_SIGNING == 'on'" in jobs["mac_app"]
     assert {j for j, t in jobs.items() if "contents: write" in t} == {"mac_publish"}
     assert 'part: ["1/2", "2/2"]' in jobs["mac_tests"]
-    assert "!contains(needs.*.result, 'failure')" in jobs["mac_again"]  # a test that failed isn't tried until it passes
+    assert "grep -qv '^cancelled after 0 steps: '" in jobs["mac_again"]  # a test that failed isn't tried until it passes
+    assert "!cancelled()" in jobs["mac_again"]   # a run replaced by a newer one doesn't start one more
+    assert '"v$version"' in _jobs(build)["version"]   # a change to the website only starts no Mac
 
 
 @pytest.mark.parametrize("system, machine, want", [

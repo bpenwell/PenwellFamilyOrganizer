@@ -313,10 +313,11 @@ def plain(e: BaseException, fallback: str = "Something unexpected went wrong. Tr
     return fallback
 
 
-def explain_lock() -> str:
-    """What was holding the catalog, in a sentence the family can act on."""
+def explain_lock(h: list[dict] | None = None) -> str:
+    """What was holding the catalog, in a sentence the family can act on. `h` is what `holders` said at the time."""
+    if h is None:
+        h = holders()   # before other_copies: listing the programs can take seconds, and the save may be over by then
     copies = other_copies()
-    h = holders()
     if copies:
         n = len(copies)
         return (f"{'Another copy' if n == 1 else f'{n} other copies'} of Hand-Down Drive {'is' if n == 1 else 'are'} still running "
@@ -337,7 +338,8 @@ def record(where: str, exc: BaseException | None = None, message: str = "") -> s
     entry = {"id": eid, "at": time.strftime("%Y-%m-%d %H:%M:%S"), "where": where,
              "message": message or (f"{type(exc).__name__}: {exc}" if exc is not None else ""), "traceback": tb}
     if exc is not None and is_lock_error(exc):
-        entry["lock"] = {"explained": explain_lock(), "holders": holders(), "other_copies": other_copies()}
+        held = holders()
+        entry["lock"] = {"explained": explain_lock(held), "holders": held, "other_copies": other_copies()}
     _errors.append(entry)
     try:
         logging.getLogger("familyphotos").error("%s %s: %s\n%s", eid, where, entry["message"], tb)

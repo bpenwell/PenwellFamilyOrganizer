@@ -46,7 +46,9 @@ def test_holders_and_long_saves_are_named(lib, monkeypatch):
     assert noted and not noted[-1]["open"] and noted[-1]["held_s"] >= 1.0
 
 
-def test_a_lock_error_says_what_held_the_catalog(lib):
+def test_a_lock_error_says_what_held_the_catalog(lib, monkeypatch):
+    listed = diag.other_copies
+    monkeypatch.setattr(diag, "other_copies", lambda: time.sleep(2.2) or listed())   # listing the programs is slow on a busy computer
     started = threading.Event()
     t = _hold_catalog(lib, 2.0, started)
     assert started.wait(5)

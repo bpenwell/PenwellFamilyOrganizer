@@ -151,11 +151,12 @@ jobs:
           echo "$tag never came out, so nothing was added"
           exit 1
 
-  # A job that got no Mac in a quarter of an hour is given up by GitHub ("cancelled", nothing ran). Then all of it is tried again,
-  # a few times; a test that fails is never tried again
+  # A job that got no Mac in a quarter of an hour is given up by GitHub. `needs` calls that a failure, so the run's own list of jobs
+  # says which it was: such a job is "cancelled" there and has no steps. Then all of it is tried again, a few times. A test that fails
+  # is never tried again, and neither is a run that a newer one replaced (cancelled())
   mac_again:
     needs: [mac_tests, mac_app]
-    if: always() && github.event_name == 'workflow_dispatch' && inputs.publish && contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'failure')
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.publish && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -166,5 +167,12 @@ jobs:
           REF: ${{ inputs.ref }}
           TRY: ${{ inputs.try }}
         run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '.jobs[]
+            | select(.name | test("^mac_(tests|app)")) | select(.conclusion != "success")
+            | "\(.conclusion) after \(.steps | length) steps: \(.name)"' | tee missed.txt
+          if [ ! -s missed.txt ] || grep -qv '^cancelled after 0 steps: ' missed.txt; then
+            echo "Something failed on a Mac, so it isn't tried again"
+            exit 0
+          fi
           if [ "$TRY" -ge 6 ]; then echo "No Mac was free in 6 tries. Start this workflow by hand with $REF later"; exit 1; fi
           gh workflow run mac.yml --repo "$GITHUB_REPOSITORY" --ref main -f "ref=$REF" -f publish=true -f "try=$((TRY + 1))"
