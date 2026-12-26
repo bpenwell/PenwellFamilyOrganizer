@@ -431,6 +431,22 @@ def _tagged(ids: list[int]) -> str:
     return f"p.id IN (SELECT photo_id FROM photo_tags WHERE status!='rejected' AND tag_id IN ({','.join('?' * len(ids))}))"
 
 
+def place_tag_ids(lib: Library, name: str) -> list[int]:
+    """The Places tags that mean this place: its name anywhere in the tag, so "USA/Maine/Cabin" is the Cabin too."""
+    want = f"/{name.strip().strip('/')}/".casefold()
+    if want == "//":
+        return []
+    return [r["id"] for r in lib.conn().execute("SELECT id, name FROM tags WHERE grp='Places'")
+            if want in f"/{r['name']}/".casefold()]
+
+
+def place_count(lib: Library, name: str) -> int:
+    """How many photos and videos the place's link opens (never the list in known-places.json: that only has the ones
+    named by hand on this drive)."""
+    where, args = build_where(lib, {"place": [name]}, [])
+    return lib.conn().execute(f"SELECT COUNT(*) FROM photos p WHERE {where}" + without(("document",)), args).fetchone()[0]
+
+
 def _birthday_tagged(ch: dict) -> tuple[str, list]:
     who = [w["tag_id"] for w in ch["who"]]
     return f"({_tagged(who)} AND {_tagged(ch['tag_ids'])})", who + ch["tag_ids"]
@@ -548,6 +564,10 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
     for tid in params.get("tag", []):
         where.append("p.id IN (SELECT photo_id FROM photo_tags WHERE status!='rejected' AND tag_id=?)")
         args.append(int(tid))
+    if params.get("place"):  # one of the family's places, opened from People › Places
+        ids = place_tag_ids(lib, params["place"][0])
+        where.append(_tagged(ids) if ids else "0")
+        args.extend(ids)
     if params.get("year"):
         y = int(params["year"][0])
         where.append("p.taken_at >= ? AND p.taken_at < ?")  # a range uses the date index

@@ -405,7 +405,7 @@ const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = se
 // ---------------------------------------------------------------- state
 const S = {
   lib: null, drive: null, view: 'photos', q: '', mode: 'search', tool: null,
-  f: { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null, since: null, priority: null },
+  f: { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null, since: null, priority: null, place: null },
   order: 'desc', seed: 1, items: [], shifted: 0, total: 0, tagNames: {}, selected: new Set(), lastClicked: null, tagsCache: null, facetsOpen: {},
 };
 const app = () => $('#app');
@@ -414,7 +414,7 @@ function queryString(extra = {}) {
   const p = new URLSearchParams();
   if (S.q) p.set('q', S.q);
   for (const t of S.f.tag) p.append('tag', t);
-  for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority']) if (S.f[k] != null) p.set(k, S.f[k]);
+  for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place']) if (S.f[k] != null) p.set(k, S.f[k]);
   for (const k of ['uncertain', 'untagged', 'gps', 'dupes', 'blurry']) if (S.f[k]) p.set(k, '1');
   p.set('order', S.order);
   if (S.order === 'shuffle') p.set('seed', S.seed);
@@ -426,7 +426,7 @@ const organizeOn = () => !!S.lib;
 // Videos have their own tab, so browsing the Photos tab leaves them out unless "Show videos here too" is on.
 // A search finds every photo and video that matches. Documents are only in their own tab; a search says how many match (documentNote).
 const withVideos = () => PREF.get('withVideos', false);
-const photoQuery = (extra = {}) => queryString({ nodocs: '1', ...(withVideos() || S.q ? {} : { novideo: '1' }), ...extra });
+const photoQuery = (extra = {}) => queryString({ nodocs: '1', ...(withVideos() || S.q || S.f.place ? {} : { novideo: '1' }), ...extra });
 
 // ---------------------------------------------------------------- boot
 async function boot() {
@@ -1460,10 +1460,11 @@ function activeFilters() {
   one('event', 'One event');
   one('since', 'Just imported');
   one('folder', `Folder: ${S.f.folder}`);
+  one('place', `Place: ${S.f.place}`);
   return list;
 }
 function activeFilterCount() {
-  return S.f.tag.length + ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'uncertain', 'untagged', 'gps', 'dupes', 'blurry'].filter((k) => S.f[k]).length;
+  return S.f.tag.length + ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place', 'uncertain', 'untagged', 'gps', 'dupes', 'blurry'].filter((k) => S.f[k]).length;
 }
 
 function rememberSearch(q) {
@@ -1580,7 +1581,7 @@ async function loadFacets(attempt = 0) {
     facet('Photos', kinds.photo || 0, () => S.f.kind === 'photo', () => toggle('kind', 'photo')),
     facet('Videos', kinds.video || 0, () => S.f.kind === 'video', () => toggle('kind', 'video')),
     kinds.document ? facet('Documents', kinds.document, () => S.f.kind === 'document', () => openDocumentsFor(S.q, S.f.year), 'Documents have their own tab') : null,
-    kinds.video && !S.q ? facet('Show videos here too', null, withVideos, () => { PREF.set('withVideos', !withVideos()); refreshPhotos(); },
+    kinds.video && !S.q && !S.f.place ? facet('Show videos here too', null, withVideos, () => { PREF.set('withVideos', !withVideos()); refreshPhotos(); },
       'Videos have their own tab. Turn this on to see them mixed in with the photos as well.') : null].filter(Boolean), 'kind');
   videoNote(kinds.video || 0, f.videos_hidden, !S.q || S.f.kind || !kinds.photo);
   documentNote(kinds.document || 0, f.documents_hidden);
@@ -1709,7 +1710,11 @@ function renderChips(chips, dym, people) {
   }
   for (const [label, clear] of activeFilters()) {
     add(box, h('span', { class: 'chip' }, h('b', {}, 'filter'), label,
-      h('button', { onclick: () => { clear(); refreshPhotos(); }, 'aria-label': 'Remove filter' }, '×')));
+      h('button', { onclick: () => {
+        const place = S.f.place;
+        clear();
+        if (place && !S.f.place && !S.q && !anyFilter()) openPlaces(); else refreshPhotos();
+      }, 'aria-label': 'Remove filter' }, '×')));
   }
   const total = h('span', { class: 'muted small total' }, `${S.total.toLocaleString()} ${S.total === 1 ? 'item' : 'items'}`);
   const order = h('select', { 'aria-label': 'Sort order', title: PHOTO_SORTS.find(([v]) => v === S.order)?.[2] },
@@ -1722,7 +1727,11 @@ function renderChips(chips, dym, people) {
   const again = S.order === 'shuffle' ? h('button', { class: 'link shuffle-again', title: 'Deal the photos out in a new random order',
     onclick: () => { S.seed = newSeed(); loadPhotos(true); } }, '🔀 Shuffle again') : null;
   if (S.q || anyFilter()) {
-    add(box, h('button', { class: 'link', onclick: () => { const q = $('header.top input[type=search]'); if (q) q.value = ''; S.q = ''; resetFilterOnly(); refreshPhotos(); } }, 'Clear all'));
+    add(box, h('button', { class: 'link', onclick: () => {
+      if (S.f.place) return openPlaces();  // a place's photos were opened from the list of places: back to it
+      const q = $('header.top input[type=search]'); if (q) q.value = '';
+      S.q = ''; resetFilterOnly(); refreshPhotos();
+    } }, 'Clear all'));
   }
   add(box, h('span', { class: 'spacer' }), total, order, again,
     infoTip('This time of year shows photos from around today\'s date, in any year.'));
@@ -1738,7 +1747,7 @@ const PHOTO_SORTS = [
 ];
 const SORT_HEAD = { shuffle: 'Shuffled', favorites: 'Favorites first', season: 'Around this time of year', people: 'Most people first' };
 const newSeed = () => 1 + Math.floor(Math.random() * 2000000000);
-function resetFilterOnly() { S.takenOff = null; S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null, since: null, priority: null }; }
+function resetFilterOnly() { S.takenOff = null; S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null, since: null, priority: null, place: null }; }
 
 let loading = 0;      // the request number of the page load in flight, 0 when idle
 let observer;
@@ -1805,7 +1814,7 @@ function renderGrid(from = 0) {
   }
   box.classList.toggle('selecting', S.selected.size > 0);
   if (!S.items.length) {
-    add(box, h('div', { class: 'empty' }, S.q ? 'No photos match that search. Try fewer words, or a name, a place or a year.' : 'No photos here.',
+    add(box, h('div', { class: 'empty' }, S.f.place && !S.q && activeFilterCount() === 1 ? emptyPlace(S.f.place) : S.q ? 'No photos match that search. Try fewer words, or a name, a place or a year.' : 'No photos here.',
       window.stillArriving() ? h('p', {}, 'The app is still reading your drive, so the ones you want may not be here yet.') : null));
     renderActionBar();
     return;
@@ -3181,6 +3190,17 @@ function reviewDone(r, showAll) {
 }
 
 // ---------------------------------------------------------------- places
+function openPlaces() {
+  S.q = ''; resetFilterOnly(); S.selected.clear();
+  S.view = 'people'; S.sub = 'places';
+  window.scrollTo(0, 0);
+  renderView();
+}
+// a place that no photo here is tagged with, like one that came along from another drive
+function emptyPlace(name) {
+  return [h('p', {}, `No photos are tagged ${name} yet.`),
+    h('button', { class: 'link', onclick: () => { setWords(name, true); S.takenOff = null; renderView(); } }, `Search all photos for “${name}”`)];
+}
 async function viewPlaces(v, sub) {
   const r = await guard(() => api('/api/places'));
   if (!r) return;
@@ -3192,7 +3212,7 @@ async function viewPlaces(v, sub) {
     r.places.map((p) => h('div', { class: 'panel' },
       h('div', { class: 'row' }, h('b', {}, p.name), p.location ? h('span', { class: 'muted' }, p.location.split('/').join(' › ')) : null, h('span', { class: 'spacer' }),
         h('span', { class: 'small muted' }, p.years && p.years.length ? p.years.join('–') : ''),
-        h('button', { class: 'link', onclick: () => { resetFilterOnly(); S.q = p.name; S.view = 'photos'; showLibrary(); } }, plural((p.confirmed_photos || []).length, 'photo'))),
+        h('button', { class: 'link', onclick: () => { resetFilterOnly(); S.q = ''; S.f.place = p.name; S.view = 'photos'; window.scrollTo(0, 0); showLibrary(); } }, plural(p.photos, 'photo'))),
       p.visual_cues ? h('div', { class: 'small' }, 'Looks like: ', p.visual_cues) : null))));
 }
 
@@ -4492,7 +4512,7 @@ async function applyRoute() {
         resetFilterOnly();
         S.q = p.get('q') || '';
         S.f.tag = p.getAll('tag');
-        for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority']) if (p.has(k)) S.f[k] = p.get(k);
+        for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place']) if (p.has(k)) S.f[k] = p.get(k);
         for (const k of ['uncertain', 'untagged', 'gps', 'dupes', 'blurry']) S.f[k] = p.get(k) === '1';
         S.order = PHOTO_SORTS.some(([v]) => v === p.get('order')) ? p.get('order') : 'desc';
         S.seed = Number(p.get('seed')) || newSeed();

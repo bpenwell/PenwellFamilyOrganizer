@@ -2,6 +2,12 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.56.1 — 2026-12-26
+
+Fixed: the Places list could say 0 photos for a place that has some.
+
+- "Clear all" on a place's photos now takes you back to Places.
+
 ## 2.56.0 — 2026-12-26
 
 You can now also import from a phone with Immich, a free phone app that sends whole albums with no limit of 999 photos.
