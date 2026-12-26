@@ -36,8 +36,9 @@ def slow_scan(base, monkeypatch):  # noqa: F811
     go, real = threading.Event(), scanner.read_file
 
     def slow(own, rel, *a, **k):
-        if rel.startswith("Old/"):
-            go.wait(0.4)
+        ctl = _state().scan.ctl
+        if rel.startswith("Old/"):  # held until the scan was told to rest, however late a busy computer gets to that
+            _until(lambda: go.is_set() or ctl.paused or ctl.busy())
         return real(own, rel, *a, **k)
     monkeypatch.setattr(scanner, "read_file", slow)
     server.start_scan({"folders": [""]})
