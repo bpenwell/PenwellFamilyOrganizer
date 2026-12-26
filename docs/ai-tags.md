@@ -23,7 +23,7 @@ All three produce the same thing: a tag file in `_PhotoLibrary/claude-tags/` in 
 Pressing **Start tagging** runs the *AI tags* job (Pause, Stop, time left, the processor limit, like every job):
 
 1. List the waiting events: `status = 'untagged'`, at least one live photo, and not already answered by any tag
-   file (`claude_tags.answered_event_ids`). Stopping and starting again carries on from the next event.
+   file (`claude_tags.answered_event_ids`). Stopping and starting again carries on from the next event. After an update of the app it goes on by itself.
 2. For each event build its context (the same facts the work list has) and read the small previews from
    `_PhotoLibrary/thumbs`. Up to 12 previews go in one request; a bigger event's first request sees previews spread
    across the whole event and names it, and the next requests only tag their photos.

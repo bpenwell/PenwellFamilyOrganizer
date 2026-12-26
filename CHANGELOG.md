@@ -2,6 +2,14 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.63.1 — 2026-12-26
+
+Updating no longer interrupts anything, so the update message is shorter.
+
+- If photos are being deleted, hidden, copied, sorted or imported, the app finishes that first, then updates by itself.
+- Everything else carries on by itself after the update, including AI tags.
+- You can now update while the app is still looking for photos.
+
 ## 2.63.0 — 2026-12-26
 
 Fixed: Duplicates and Blurry often said there were people in a photo when there weren't, and missed people who weren't facing the camera.

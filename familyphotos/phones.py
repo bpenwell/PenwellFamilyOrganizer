@@ -1689,6 +1689,13 @@ class WifiReceiver:
         waiting = [a for a in self.active.values() if a.get("saving")]
         return bool(waiting) and all(t - a["at"] > self.NO_ANSWER for a in waiting)
 
+    def phone_at_work(self) -> bool:
+        """Is a phone in the middle of sending? One that went quiet has gone to sleep. (An update waits for this. What came in
+        already is read and sorted the next time the drive opens.)"""
+        t = time.time()
+        with self.lock:
+            return self.on and bool(self.active or any(self._silent(p, t) < self.PHONE_STALE for p in self._busy_phones(t)))
+
     def receiving(self) -> bool:
         """Is a phone sending, or are photos it sent still waiting to be added?"""
         with self.lock:
