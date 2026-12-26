@@ -1,0 +1,767 @@
+"""Import from phone with the free Immich app (immich.app), beside LocalSend: it sends whole albums, however many photos are
+in them, where LocalSend's picker stops at 999. It is an app for people who run a photo server at home; here this computer
+is that server. Nothing of Immich itself runs or is installed on the computer, there is no account and nothing goes online:
+this file answers the handful of questions the phone app asks (written from its public API description, no code of theirs).
+
+A trial: off until somebody picks Immich on the import page, and off again when the import ends. Written against the
+phone app 4.0.1. An update of that app can ask for something new and stop working here; LocalSend stays the main way.
+
+* **Signing in**: the import page shows an address and a password. The password is made anew each time and after
+  `WRONG_MOST` wrong ones. The phone gets a long random key for it, of which this computer keeps only a fingerprint, so
+  a phone stays signed in. Without it only the address check and the version are answered.
+* **What is already here** (`sync/stream`): the app compares SHA-1 fingerprints and sends only what isn't on our list. The
+  list (`Seen`) is in the app data folder of this computer, never on the drive, and holds no names or folders. A photo gets on it only
+  after it was read back from the drive. We never say that one was deleted: on Android the app can be set to delete it from the phone too.
+* **Sending** (`assets`): one file each, three at a time, answered when it is saved and checked like every other file from
+  a phone (`WifiReceiver._save`). A Live Photo comes as two: the clip first (held in the staging folder), then the photo, and
+  they are put side by side.
+* The app doesn't say how many are coming, so the page counts up. No photo can be looked at or changed from the phone.
+
+Plain http on the home network, as the phone page and LocalSend: someone on the same Wi-Fi with the right tools could read along.
+"""
+from __future__ import annotations
+
+import base64
+import errno
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import shutil
+import sqlite3
+import threading
+import time
+import uuid
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler
+from urllib.parse import unquote, urlparse
+
+from . import livephotos, metadata, paths, platforms
+
+HTTP_PORT = 53319
+EMAIL = "me@home"         # the app wants one; any will do
+VERSION = (4, 0, 1)       # the Immich we answer like: the app asks for nothing newer than this knows
+MAX_JSON = 1_000_000
+MAX_FIELD = 200_000
+LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"  # none that look alike
+
+
+def _utc(value=None) -> str:
+    """The way Immich writes a moment: in UTC, with milliseconds and a Z."""
+    d = value or datetime.now(timezone.utc)
+    return d.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _moment(text) -> str | None:
+    try:
+        d = datetime.fromisoformat(str(text).strip().replace("Z", "+00:00"))
+        return _utc(d if d.tzinfo else d.replace(tzinfo=timezone.utc))
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def _device(model: str, kind: str) -> str:
+    """The same names as for LocalSend and the phone page, so a phone keeps one folder and one memory."""
+    model, kind = model.lower(), kind.lower()
+    if kind == "ios":
+        return "iPad" if model.startswith("ipad") else "iPhone"
+    return "Android phone" if kind == "android" else "Phone"
+
+
+class Seen:
+    """What phones sent with Immich before, and which phones are signed in: `immich.sqlite` in the app data folder."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.db = sqlite3.connect(os.path.join(paths.app_data_dir(), "immich.sqlite"), check_same_thread=False)
+        with self.lock, self.db:
+            self.db.execute("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)")
+            self.db.execute("CREATE TABLE IF NOT EXISTS phones (key TEXT PRIMARY KEY, device TEXT, acks TEXT, at TEXT)")
+            self.db.execute("CREATE TABLE IF NOT EXISTS sums (n INTEGER PRIMARY KEY AUTOINCREMENT, lib TEXT NOT NULL,"
+                            " sha1 TEXT NOT NULL, id TEXT NOT NULL, kind TEXT, taken TEXT, at TEXT, UNIQUE(lib, sha1))")
+            self.db.execute("INSERT OR IGNORE INTO meta VALUES ('user', ?)", (str(uuid.uuid4()),))
+        self.user = self.db.execute("SELECT v FROM meta WHERE k='user'").fetchone()[0]
+
+    def close(self) -> None:
+        with self.lock:
+            self.db.close()
+
+    @staticmethod
+    def _print(token: str) -> str:
+        return hashlib.sha256(token.encode()).hexdigest()
+
+    def sign_in(self, device: str) -> str:
+        token = secrets.token_urlsafe(32)
+        with self.lock, self.db:
+            self.db.execute("INSERT INTO phones VALUES (?,?,'{}',?)", (self._print(token), device, _utc()))
+        return token
+
+    def phone(self, token: str) -> dict | None:
+        with self.lock:
+            r = self.db.execute("SELECT key, device, acks FROM phones WHERE key=?", (self._print(token),)).fetchone() if token else None
+        return {"key": r[0], "device": r[1], "acks": json.loads(r[2])} if r else None
+
+    def sign_out(self, key: str) -> None:
+        with self.lock, self.db:
+            self.db.execute("DELETE FROM phones WHERE key=?", (key,))
+
+    def save_acks(self, key: str, change) -> None:
+        with self.lock, self.db:
+            r = self.db.execute("SELECT acks FROM phones WHERE key=?", (key,)).fetchone()
+            if r:
+                self.db.execute("UPDATE phones SET acks=? WHERE key=?", (json.dumps(change(json.loads(r[0]))), key))
+
+    def add(self, lib: str, sha1: str, kind: str, taken: str | None) -> str:
+        with self.lock, self.db:
+            self.db.execute("INSERT OR IGNORE INTO sums(lib, sha1, id, kind, taken, at) VALUES (?,?,?,?,?,?)",
+                            (lib, sha1, str(uuid.uuid4()), kind, taken, _utc()))
+            return self.db.execute("SELECT id FROM sums WHERE lib=? AND sha1=?", (lib, sha1)).fetchone()[0]
+
+    def find(self, lib: str, sha1: str) -> str | None:
+        with self.lock:
+            r = self.db.execute("SELECT id FROM sums WHERE lib=? AND sha1=?", (lib, sha1)).fetchone()
+        return r[0] if r else None
+
+    def after(self, lib: str, n: int, most: int = 1000) -> list[tuple]:
+        with self.lock:
+            return self.db.execute("SELECT n, sha1, id, kind, taken, at FROM sums WHERE lib=? AND n>? ORDER BY n LIMIT ?", (lib, n, most)).fetchall()
+
+
+class _Gone(OSError):
+    """The phone broke off: it still has the file, and sends it again."""
+
+
+class _Form:
+    """Reads a multipart form as it comes in: small fields are kept, the file goes to `sink` piece by piece. Its size isn't said
+    anywhere, only that of the whole form, so the end is where the boundary is."""
+
+    PIECE = 1024 * 1024
+
+    def __init__(self, body, boundary: bytes, going, silent: float):
+        self.body, self.going, self.silent = body, going, silent
+        self.end = b"\r\n--" + boundary
+        self.fields, self.name = {}, None  # as far as it was read
+        self.buf = bytearray(b"\r\n")  # so that the first boundary looks like the others
+
+    def _more(self) -> None:
+        since = time.time()
+        while not self.body.wait(0.2):  # look up now and then: Stop, or a phone that went away without a word
+            if not self.going() or time.time() - since > self.silent:
+                raise _Gone
+        try:
+            piece = self.body.read1(self.PIECE)
+        except OSError:
+            raise _Gone from None
+        if not piece:
+            raise _Gone
+        self.buf += piece
+
+    def _until(self, mark: bytes, sink=None, most: int = MAX_FIELD) -> bytes:
+        while True:
+            at = self.buf.find(mark)
+            if at >= 0:
+                head = bytes(self.buf[:at])
+                del self.buf[:at + len(mark)]
+                if sink:
+                    sink(head)
+                    return b""
+                return head
+            if sink:
+                sure = len(self.buf) - len(mark) + 1  # the rest may be the start of the boundary
+                if sure > 0:
+                    sink(bytes(self.buf[:sure]))
+                    del self.buf[:sure]
+            elif len(self.buf) > most:
+                raise ValueError("a field is too long")
+            self._more()
+
+    def read(self, sink) -> tuple[dict, str | None]:
+        """(the fields, the file's name; None without a file)"""
+        fields, name = self.fields, None
+        self._until(self.end)
+        while True:
+            while len(self.buf) < 2:
+                self._more()
+            if self.buf[:2] == b"--":
+                return fields, name
+            head = self._until(b"\r\n\r\n").decode("utf-8", "replace")
+            said = re.search(r"^content-disposition:(.*)$", head, re.I | re.M)
+            said = said.group(1) if said else ""
+            key = re.search(r'[;\s]name="?([^";\r\n]*)"?', said)
+            key = key.group(1) if key else ""
+            if key == "assetData" and name is None:
+                file = re.search(r'filename="((?:[^"\\]|\\.)*)"', said) or re.search(r"filename=([^;\r\n]*)", said)
+                star = re.search(r"filename\*=utf-8''([^;\s]+)", said, re.I)
+                name = unquote(star.group(1)) if star else re.sub(r"\\(.)", r"\1", file.group(1)).replace("%22", '"') if file else ""
+                self.name = name
+                self._until(self.end, sink)
+            elif "filename" in said:
+                self._until(self.end, lambda piece: None)  # an edit file beside the photo: the app never sends one
+            else:
+                fields[key] = self._until(self.end).decode("utf-8", "replace")
+                if len(fields) > 50:
+                    raise ValueError("too many fields")
+
+
+class Immich:
+    QUIET = 30          # nothing sent for this long: it is done for now (the app doesn't say so)
+    WRONG_MOST = 10
+    BATCH = 500         # so many saved: they go into the library while the rest comes in
+    SLOW = 20.0         # the app hangs up after a minute without a sign of life; a long video takes longer to read back
+    BEAT = 10.0
+    SILENT = 120
+
+    def __init__(self, rx, port: int = HTTP_PORT):
+        from . import phones
+
+        self.rx = rx
+        self.seen = Seen()
+        info = rx.lib.info
+        self.lib_id = hashlib.sha256(f"{info.get('id')}|{info.get('volume_id')}".encode()).hexdigest()[:16]
+        self.password = self._new_password()
+        self.wrong = 0
+        self.lock = threading.Lock()
+        self.runs: dict[str, dict] = {}    # phone -> what it has sent since it last paused
+        self.bad: dict[tuple, dict] = {}   # a file that didn't copy -> the run that counts it, until it comes again
+        self.clips: dict[str, dict] = {}   # Live Photo clips waiting for their photo
+        self.met = 0.0                     # a signed-in phone last asked something
+        self.closed = threading.Event()
+        handler = type("ImmichHandler", (_Handler,), {"im": self})
+        self.server = None
+        for p in (port, 0):
+            try:
+                self.server = phones._PhoneServer((rx.ip, p), handler)
+                break
+            except OSError:
+                continue
+        if self.server is None:
+            self.seen.close()
+            raise OSError("no port for Immich")
+        self.port = self.server.server_address[1]
+
+    @staticmethod
+    def _new_password() -> str:
+        return "".join(secrets.choice(LETTERS) for _ in range(8))
+
+    # -- life
+    def start(self) -> "Immich":
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.5}, daemon=True).start()
+        threading.Thread(target=self._watch, daemon=True).start()
+        return self
+
+    def stop(self) -> None:
+        self.closed.set()
+        self.server.shutdown()
+        self.server.server_close()
+        for device in list(self.runs):
+            self._report(device, "finished")
+        self.seen.close()
+
+    def _watch(self) -> None:
+        while not self.closed.wait(1.0):
+            for device, r in list(self.runs.items()):
+                if r["busy"]:
+                    self._report(device, "sending")
+                elif time.time() - r["at"] > self.QUIET:
+                    self._report(device, "finished")
+                    with self.lock:
+                        if not r["busy"]:
+                            self.runs.pop(device, None)
+
+    def status(self) -> dict:
+        return {"url": f"http://{self.rx.ip}:{self.port}", "email": EMAIL, "password": self.password,
+                "met": time.time() - self.met < 30}
+
+    # -- signing in
+    def sign_in(self, password: str, device: str) -> str | None:
+        with self.lock:
+            said = re.sub(r"[\s-]", "", password).lower()
+            if not hmac.compare_digest(said.encode(), self.password.encode()):
+                self.wrong += 1
+                if self.wrong >= self.WRONG_MOST:  # someone is guessing
+                    self.password, self.wrong = self._new_password(), 0
+                return None
+            self.wrong = 0
+        return self.seen.sign_in(device)
+
+    def me(self) -> dict:
+        return {"id": self.seen.user, "email": EMAIL, "name": "Hand-Down Drive"}
+
+    # -- what is here already
+    def stream(self, phone: dict, types: list):
+        """The lines of `sync/stream`: who you are, then every photo that isn't on the phone's list yet."""
+        acks = phone["acks"]
+        if any(str(a).split("|")[1:2] != [self.lib_id] for a in acks.values()):
+            yield {"type": "SyncResetV1", "data": {}, "ack": f"SyncResetV1|{self.lib_id}|0"}  # another drive is open now: start over
+            return
+        me = self.me()
+        user = {**me, "deletedAt": None, "hasProfileImage": False, "avatarColor": "primary", "profileChangedAt": "2026-01-01T00:00:00.000Z"}
+        mine = {**user, "isAdmin": False, "oauthId": None, "pinCode": None, "quotaSizeInBytes": None, "quotaUsageInBytes": 0, "storageLabel": None}
+        for ask, kind, data in (("AuthUsersV1", "AuthUserV1", {**mine, "oauthId": ""}), ("AuthUsersV2", "AuthUserV2", mine), ("UsersV1", "UserV1", user)):
+            if ask in types and kind not in acks:
+                yield {"type": kind, "data": data, "ack": f"{kind}|{self.lib_id}|1"}
+        if "AssetsV2" in types:
+            n = int(str(acks.get("AssetV2", "||0")).split("|")[2])
+            while rows := self.seen.after(self.lib_id, n):
+                for n, sha1, aid, kind, taken, at in rows:
+                    yield {"type": "AssetV2", "ack": f"AssetV2|{self.lib_id}|{n}", "data": {
+                        "id": aid, "ownerId": me["id"], "checksum": sha1, "originalFileName": "photo", "type": "VIDEO" if kind == "video" else "IMAGE",
+                        "fileCreatedAt": taken, "fileModifiedAt": taken, "localDateTime": taken, "createdAt": at, "deletedAt": None,
+                        "duration": None, "width": None, "height": None, "isEdited": False, "isFavorite": False, "libraryId": None,
+                        "livePhotoVideoId": None, "stackId": None, "thumbhash": None, "visibility": "timeline"}}
+        yield {"type": "SyncCompleteV1", "data": {}, "ack": f"SyncCompleteV1|{self.lib_id}|0"}
+
+    def acked(self, phone: dict, acks: list) -> None:
+        said = {}
+        for a in acks[:1000]:
+            if re.fullmatch(r"[A-Za-z0-9]{1,40}\|[0-9a-f]{16}\|\d{1,18}", str(a)):
+                said[a.split("|")[0]] = a
+        self.seen.save_acks(phone["key"], lambda old: {} if "SyncResetV1" in said else {**old, **said})
+
+    def unacked(self, phone: dict, types) -> None:
+        self.seen.save_acks(phone["key"], lambda old: {k: v for k, v in old.items() if types and k not in types})
+
+    # -- a file
+    def _report(self, device: str, phase: str) -> None:
+        with self.lock:
+            r = self.runs.get(device)
+        if r is not None:
+            self._tell(r, device, phase)
+
+    def _tell(self, r: dict, device: str, phase: str) -> None:
+        with self.lock:
+            said = {"session": r["page"], "phase": phase, "open": phase == "sending", "total": r["begun"], "sent": r["done"],
+                    "failed": r["failed"], "batch_total": r["begun"], "batch_done": r["done"] + r["failed"]}
+        self.rx.phone_state(said, device)
+
+    def _begin(self, device: str) -> dict:
+        with self.lock:
+            r = self.runs.setdefault(device, {"page": f"immich-{secrets.token_hex(6)}", "begun": 0, "done": 0, "failed": 0, "busy": 0, "batch": 0, "at": 0.0})
+            r["busy"] += 1
+            r["at"] = time.time()
+            return r
+
+    def take(self, body, boundary: bytes, size: int | None, device: str):
+        """Read one file into the staging folder. Returns the work that is left (checking it, putting it in its folder) as a
+        function that returns the answer or raises `_Reply`; `size` is that of the whole form, if the phone said."""
+        from . import phones
+
+        rx = self.rx
+        if rx.closing or rx.stop_event.is_set():
+            raise phones._Reply(503, {"error": "The import on the computer is closed."})
+        if size and size > phones.MAX_UPLOAD:
+            raise phones._Reply(413, {"error": "This file is too big to send."})
+        try:
+            free = shutil.disk_usage(rx.lib.drive_root).free
+        except OSError:
+            free = None
+        if free is None or not os.path.isdir(rx.lib.lib_dir):
+            raise rx._cant_save(OSError("the photo drive is gone"), "", "")
+        if free < (size or 0) + phones.SPARE_BYTES:
+            raise rx._cant_save(OSError(errno.ENOSPC, "no room"), "", "")
+        token = uuid.uuid4().hex
+        part = os.path.join(rx.staging, f"up-{token}.part")
+        entry = {"key": token, "name": "a photo", "size": size or 0, "done": 0, "device": device, "at": time.time(), "over": False, "saving": False}
+        with rx.lock:
+            rx.active[token] = entry
+        run = self._begin(device)
+        sha1, digest = hashlib.sha1(), phones.new_digest()
+        form = _Form(body, boundary, lambda: not rx.stop_event.is_set(), self.SILENT)
+        ended = False
+
+        def end(failed: bool = False, counts: bool = True, whole: bool = False) -> None:
+            nonlocal ended
+            if ended:
+                return
+            ended = True
+            phones._rm(part)
+            old = None
+            with self.lock:
+                run["busy"] -= 1
+                run["at"] = time.time()
+                if counts or whole:  # the app sends what didn't copy again: only how that went counts
+                    who = device, form.name, form.fields.get("fileCreatedAt")
+                    old = self.bad.pop(who, None)
+                    if old:
+                        old["failed"] -= 1
+                        old["begun"] -= 1
+                    if failed:
+                        self.bad[who] = run
+                if counts:
+                    run["begun"] += 1
+                    run["failed" if failed else "done"] += 1
+                    run["batch"] += 1
+                    if run["batch"] >= self.BATCH:
+                        run["batch"], rx.batch_waits = 0, True  # (`rx._watch` adds them while the next ones come in)
+            self._report(device, "sending")
+            if old and old is not run:
+                self._tell(old, device, "finished")
+            rx._let_go(token)
+
+        try:
+            os.makedirs(rx.staging, exist_ok=True)
+            with open(part, "wb") as out:
+                def sink(piece: bytes) -> None:
+                    out.write(piece)
+                    sha1.update(piece)
+                    digest.update(piece)
+                    rx.last_phone = rx.last_upload = entry["at"] = time.time()
+                    entry["done"] += len(piece)
+
+                fields, name = form.read(sink)
+                out.flush()
+                platforms.to_drive(out.fileno())
+            got = entry["done"]
+            name = phones.clean_name(name or "")
+            if not phones.wanted(name) or metadata.kind_for(name) not in ("photo", "video"):
+                raise phones._Reply(415, {"error": "Only photos and videos can be sent."})
+            if not got:
+                raise phones._Reply(400, {"error": "The phone sent an empty file."})
+        except phones._Reply:
+            end(failed=True)
+            raise
+        except _Gone:
+            end(counts=False)
+            raise
+        except OSError as e:  # the drive
+            end(failed=True)
+            raise rx._cant_save(e, form.name or "a photo", token) from None
+        except BaseException:
+            end(counts=False)
+            raise
+        created = fields.get("fileCreatedAt") or fields.get("fileModifiedAt")
+        entry.update(name=name, size=got, key=rx._key(name, got, created), saving=True)
+        sums = digest.digest(), base64.b64encode(sha1.digest()).decode()
+        clip = fields.get("visibility") == "hidden" and metadata.kind_for(name) == "video"
+
+        def finish() -> tuple[int, dict]:
+            failed, counts = True, not clip
+            try:
+                if clip:
+                    held = self._hold(part, entry, sums[0])
+                    failed = False
+                    return 201, {"id": held, "status": "created"}
+                r = rx._save(token, entry, part, sums[0], created)
+                waiting = self.clips.pop(fields.get("livePhotoVideoId") or "", None)
+                failed = False
+                if r.get("removed"):  # don't say it's here: the app offers to clear the phone of what is
+                    raise phones._Reply(400, {"error": "Left out: this photo was deleted from the drive or hidden there before."})
+                if waiting:
+                    self._beside(waiting, r, created, device)
+                aid = self.seen.add(self.lib_id, sums[1], metadata.kind_for(name), _moment(created))
+                return (201 if r["outcome"] == "added" else 200), {"id": aid, "status": "created" if r["outcome"] == "added" else "duplicate"}
+            finally:
+                end(failed, counts or failed, whole=True)  # (a clip isn't a photo of its own, but one that didn't copy is told)
+
+        return finish
+
+    def _hold(self, part: str, entry: dict, digest: bytes) -> str:
+        """The moving part of a Live Photo came first: keep it until its photo is here."""
+        from . import phones
+
+        cid = str(uuid.uuid4())
+        held = os.path.join(self.rx.staging, f"clip-{cid}")
+        try:
+            phones.check_saved(part, entry["name"], entry["size"], digest, lambda: not self.rx.stop_event.is_set())
+            os.replace(part, held)
+        except Exception as e:  # noqa: BLE001 - said in plain words, details kept
+            raise self.rx._cant_save(e, entry["name"], entry["key"]) from None
+        with self.lock:
+            self.clips[cid] = {"path": held, "name": entry["name"], "size": entry["size"], "key": entry["key"]}
+            old = list(self.clips)[:-50]  # photos that never came: the phone sends both again
+            gone = [self.clips.pop(k) for k in old]
+        for g in gone:
+            phones._rm(g["path"])
+        return cid
+
+    def _beside(self, clip: dict, photo: dict, created, device: str) -> None:
+        """Put the clip next to its photo. A photo that was here already gets it only if a phone brought it (LocalSend sends
+        Live Photos without their clip): nothing is added to the family's own folders."""
+        from . import phones
+
+        lib, path = self.rx.lib, photo.get("path")
+        try:
+            if not path or livephotos.clip_of(lib, path) or (photo["outcome"] != "added" and not self._from_phone(path)):
+                return
+            it = phones.Item(clip["key"], clip["name"], clip["size"], phones._iso(created), folder=f"immich-{uuid.uuid4().hex}")
+            it.beside = path
+            r = self.rx.placer_for(device).place(clip["path"], it, expect_size=clip["size"])
+            if r["outcome"] == "added":
+                phones._remember(lib, f"wifi:{device}", it, r["path"], "added")
+                with self.rx.lock:
+                    self.rx.unscanned += 1
+        except Exception as e:  # noqa: BLE001 - the photo itself is saved, but the phone must not think the clip is too
+            raise self.rx._cant_save(e, clip["name"], clip["key"]) from None
+        finally:
+            phones._rm(clip["path"])
+
+    def _from_phone(self, path: str) -> bool:
+        c = self.rx.lib.conn()
+        return bool(c.execute("SELECT 1 FROM phone_imports WHERE path=? AND outcome='added' AND device NOT LIKE 'drive:%'", (path,)).fetchone()
+                    or c.execute("SELECT 1 FROM photos p JOIN origins o ON o.photo_id=p.id JOIN phone_imports i ON i.path=o.orig_path"
+                                 " WHERE p.path=? AND i.outcome='added' AND i.device NOT LIKE 'drive:%'", (path,)).fetchone())
+
+    def room(self) -> dict:
+        u = shutil.disk_usage(self.rx.lib.drive_root)
+        gb = lambda n: f"{n / 1024 ** 3:.1f} GiB"  # noqa: E731
+        return {"diskSize": gb(u.total), "diskSizeRaw": u.total, "diskUse": gb(u.used), "diskUseRaw": u.used, "diskAvailable": gb(u.free),
+                "diskAvailableRaw": u.free, "diskUsagePercentage": round(u.used / max(1, u.total) * 100, 2)}
+
+
+FEATURES = {k: False for k in ("configFile", "duplicateDetection", "email", "facialRecognition", "importFaces", "map", "oauth", "oauthAutoLaunch",
+                               "ocr", "realtimeTranscoding", "reverseGeocoding", "search", "sidecar", "smartSearch", "trash")} | {"passwordLogin": True}
+CONFIG = {"externalDomain": "", "isInitialized": True, "isOnboarded": True, "loginPageMessage": "", "maintenanceMode": False, "mapDarkStyleUrl": "",
+          "mapLightStyleUrl": "", "minFaces": 3, "oauthButtonText": "", "publicUsers": False, "trashDays": 30, "userDeleteDelay": 7}
+PREFERENCES = {"albums": {"defaultAssetOrder": "desc"}, "appriseNotifications": {"enabled": False, "albumInvite": False, "albumUpdate": False,
+                                                                                     "tag": "", "urls": [], "useServerConfig": False},
+               "cast": {"gCastEnabled": False}, "download": {"archiveSize": 4294967296, "includeEmbeddedVideos": False},
+               "emailNotifications": {"enabled": False, "albumInvite": False, "albumUpdate": False}, "folders": {"enabled": False, "sidebarWeb": False},
+               "memories": {"enabled": False, "duration": 5, "sidebarWeb": False}, "people": {"enabled": False, "sidebarWeb": False, "updateStrategy": "self"},
+               "purchase": {"showSupportBadge": False, "hideBuyButtonUntil": "2099-01-01T00:00:00.000Z"}, "ratings": {"enabled": False},
+               "recentlyAdded": {"sidebarWeb": False}, "sharedLinks": {"enabled": False, "sidebarWeb": False}, "tags": {"enabled": False, "sidebarWeb": False}}
+
+
+class _Handler(BaseHTTPRequestHandler):
+    im: Immich
+    protocol_version = "HTTP/1.1"
+    server_version = "Hand-Down Drive"
+    sys_version = ""
+    timeout = 120
+
+    def log_message(self, fmt, *args):
+        if os.environ.get("FAMILYPHOTOS_DEBUG"):
+            super().log_message(fmt, *args)
+
+    def _json(self, status: int, data, cookies: dict | None = None) -> None:
+        raw = b"" if data is None else json.dumps(data).encode()
+        self.send_response(status)
+        if status != 204:
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        for k, v in (cookies or {}).items():
+            self.send_header("Set-Cookie", f"{k}={v}; Path=/; Max-Age={400 * 86400}; HttpOnly; SameSite=Lax")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _no(self, status: int, why: str) -> None:
+        self._json(status, {"message": why, "statusCode": status})
+
+    def _token(self) -> str:
+        """The app keeps the key as a cookie; Immich's other tools send it in a header."""
+        h = self.headers
+        m = re.search(r"(?:^|;\s*)immich_access_token=([^;\s]+)", h.get("Cookie") or "")
+        auth = h.get("Authorization") or ""
+        return m.group(1) if m else auth[7:].strip() if auth.lower().startswith("bearer ") else h.get("x-immich-user-token") or h.get("x-api-key") or ""
+
+    def _chunked(self) -> bool:
+        return "chunked" in (self.headers.get("Transfer-Encoding") or "").lower()
+
+    def _length(self) -> int:
+        try:
+            return max(0, int(self.headers.get("Content-Length") or 0))
+        except ValueError:
+            return 0
+
+    def _data(self) -> dict:
+        from .localsend import _Chunked
+
+        n = self._length()
+        if n > MAX_JSON:
+            raise ValueError("too long")
+        raw = _Chunked(self.rfile).read(MAX_JSON) if self._chunked() else self.rfile.read(n)
+        got = json.loads(raw) if raw.strip() else {}
+        if not isinstance(got, dict):
+            raise ValueError("not an object")
+        return got
+
+    def do_GET(self):
+        self._go("GET")
+
+    def do_POST(self):
+        self._go("POST")
+
+    def do_PUT(self):
+        self._go("PUT")
+
+    def do_DELETE(self):
+        self._go("DELETE")
+
+    def _go(self, method: str) -> None:
+        from . import diag, phones
+
+        try:
+            if (self.headers.get("Host") or "").strip().lower() != f"{self.im.rx.ip}:{self.im.port}":
+                self.close_connection = True  # a web page that got here by a trick name
+                return self._no(404, "Not found")
+            path = urlparse(self.path).path.rstrip("/")
+            if method == "GET" and path == "/.well-known/immich":
+                return self._json(200, {"api": {"endpoint": "/api"}})
+            if not path.startswith("/api/"):
+                self.close_connection = True
+                return self._no(404, "Not found")
+            self._answer(method, path[4:])
+        except phones._Reply as e:
+            self.close_connection = True  # the rest of the file may not have been read
+            try:
+                self._no(e.status, e.body.get("error", ""))
+            except OSError:
+                pass
+        except OSError:  # (timeouts and broken connections too)
+            self.close_connection = True
+        except ValueError:
+            self.close_connection = True
+            try:
+                self._no(400, "Bad request")
+            except OSError:
+                pass
+        except Exception as e:  # noqa: BLE001
+            self.close_connection = True
+            if self.im.closed.is_set():
+                return
+            diag.record("Import with Immich", e)
+            try:
+                self._no(500, "Something went wrong on the computer")
+            except OSError:
+                pass
+
+    def _answer(self, method: str, route: str) -> None:
+        im, ask = self.im, f"{method} {route}"
+        if ask == "GET /server/ping":
+            return self._json(200, {"res": "pong"})
+        if ask == "GET /server/version":
+            return self._json(200, {"major": VERSION[0], "minor": VERSION[1], "patch": VERSION[2], "prerelease": None, "featureLevel": 0})
+        if ask == "GET /server/features":
+            return self._json(200, FEATURES)
+        if ask == "GET /server/config":
+            return self._json(200, CONFIG)
+        if ask == "GET /server/media-types":
+            return self._json(200, {"image": sorted(metadata.PHOTO_EXTS), "video": sorted(metadata.VIDEO_EXTS), "sidecar": []})
+        if ask == "POST /auth/login":
+            device = _device(self.headers.get("deviceModel") or "", self.headers.get("deviceType") or "")
+            token = im.sign_in(str(self._data().get("password") or ""), device)
+            if token is None:
+                time.sleep(0.5)
+                return self._no(401, "That isn't the password the computer shows")
+            im.met = time.time()
+            im.rx.hello(device)
+            me = im.me()
+            return self._json(201, {"accessToken": token, "userId": me["id"], "userEmail": me["email"], "name": me["name"], "profileImagePath": "",
+                                    "isAdmin": False, "isOnboarded": True, "shouldChangePassword": False},
+                              {"immich_access_token": token, "immich_auth_type": "password", "immich_is_authenticated": "true"})
+        phone = im.seen.phone(self._token())
+        if phone is None:
+            self.close_connection = True
+            return self._no(401, "Sign in again with the password the computer shows")
+        im.met = time.time()
+        im.rx.hello(phone["device"])
+        if ask == "POST /assets":
+            return self._upload(phone)
+        data = self._data() if method != "GET" else {}
+        if ask == "POST /auth/logout":
+            im.seen.sign_out(phone["key"])
+            return self._json(200, {"successful": True, "redirectUri": ""})
+        if ask == "POST /auth/validateToken":
+            return self._json(200, {"authStatus": True})
+        if ask == "GET /users/me":
+            t = "2026-01-01T00:00:00.000Z"
+            return self._json(200, {**im.me(), "avatarColor": "primary", "clusterGroupId": im.seen.user, "createdAt": t, "updatedAt": t, "deletedAt": None,
+                                    "isAdmin": False, "license": None, "oauthId": "", "profileChangedAt": t, "profileImagePath": "", "quotaSizeInBytes": None,
+                                    "quotaUsageInBytes": 0, "shouldChangePassword": False, "status": "active", "storageLabel": None})
+        if ask == "GET /users/me/preferences":
+            return self._json(200, PREFERENCES)
+        if ask == "GET /server/storage":
+            return self._json(200, im.room())
+        if ask == "GET /sync/ack":
+            return self._json(200, [{"type": k, "ack": v} for k, v in phone["acks"].items()])
+        if ask == "POST /sync/ack":
+            acks = data.get("acks")
+            im.acked(phone, acks if isinstance(acks, list) else [])
+            return self._json(204, None)
+        if ask == "DELETE /sync/ack":
+            types = data.get("types")
+            im.unacked(phone, types if isinstance(types, list) else None)
+            return self._json(204, None)
+        if ask == "POST /sync/stream":
+            if data.get("reset"):
+                im.unacked(phone, None)
+                phone["acks"] = {}
+            types = data.get("types")
+            return self._lines(im.stream(phone, types if isinstance(types, list) else []))
+        if ask == "POST /assets/bulk-upload-check":  # Immich's own command line tool asks this
+            out = []
+            for a in [a for a in data.get("assets") or [] if isinstance(a, dict)][:5000]:
+                s = str(a.get("checksum") or "")
+                there = im.seen.find(im.lib_id, base64.b64encode(bytes.fromhex(s)).decode() if re.fullmatch(r"[0-9a-fA-F]{40}", s) else s)
+                out.append({"id": str(a.get("id")), "action": "reject", "reason": "duplicate", "assetId": there, "isTrashed": False} if there
+                           else {"id": str(a.get("id")), "action": "accept"})
+            return self._json(200, {"results": out})
+        self._no(404, "Not found")  # looking at photos, albums, sharing: Hand-Down Drive on the computer is for that
+
+    def _chunk(self, raw: bytes) -> None:
+        self.wfile.write(b"%x\r\n%s\r\n" % (len(raw), raw))
+        self.wfile.flush()
+
+    def _start(self, status: int, kind: str) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+
+    def _lines(self, items) -> None:
+        self._start(200, "application/jsonlines+json")
+        buf = b""
+        for it in items:
+            buf += json.dumps(it).encode() + b"\n"
+            if len(buf) > 100_000:
+                self._chunk(buf)
+                buf = b""
+        self._chunk(buf)
+        self._chunk(b"")
+
+    def _upload(self, phone: dict) -> None:
+        from . import phones
+        from .localsend import _Chunked
+
+        m = re.search(r'boundary="?([^";\s]{1,200})"?', self.headers.get("Content-Type") or "")
+        n = self._length()
+        if not m or not (n or self._chunked()):
+            raise ValueError("not a form")
+        src = _Chunked(self.rfile) if self._chunked() else self.rfile
+        body = phones._Body(src, n if not self._chunked() else phones.MAX_UPLOAD, self.connection)
+        finish = self.im.take(body, m.group(1).encode(), n or None, phone["device"])
+        if self._chunked() or body.left > 1000:
+            self.close_connection = True  # whatever comes after the form
+        else:
+            while body.left and body.read(body.left):
+                pass
+        out: list = []
+
+        def work():
+            try:
+                out.append(finish())
+            except phones._Reply as e:
+                out.append((e.status, {"message": e.body.get("error", ""), "statusCode": e.status}))
+            except Exception as e:  # noqa: BLE001
+                from . import diag
+
+                diag.record("Import with Immich", e)
+                out.append((500, {"message": "The computer couldn't save it", "statusCode": 500}))
+
+        t = threading.Thread(target=work, daemon=True)
+        t.start()
+        t.join(self.im.SLOW)
+        if not t.is_alive():
+            return self._json(*out[0])
+        # a long video on a slow drive: spaces in front of the answer keep the app from hanging up
+        self._start(201, "application/json; charset=utf-8")
+        while t.is_alive():
+            self._chunk(b" ")
+            t.join(self.im.BEAT)
+        if out[0][0] not in (200, 201):
+            self.close_connection = True  # it already heard "saved": breaking off is how it hears that it wasn't
+            return
+        self._chunk(json.dumps(out[0][1]).encode())
+        self._chunk(b"")

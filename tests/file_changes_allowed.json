@@ -28,6 +28,9 @@
   "os.replace": 1,
   "os.unlink": 1
  },
+ "immich.py": {
+  "os.replace": 1
+ },
  "licensing.py": {
   "os.remove": 1,
   "os.replace": 1
