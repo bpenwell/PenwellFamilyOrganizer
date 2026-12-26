@@ -655,7 +655,8 @@ def meta(lib: Library, key: bytes, entry: str) -> dict:
     return m
 
 
-def listing(lib: Library, key: bytes, sort: str = "taken") -> dict:
+def listing(lib: Library, key: bytes) -> dict:
+    """Every hidden photo, newest first, undated last. The page filters and sorts them itself: they are all there."""
     items, damaged = [], 0
     for e in _entry_dirs(lib):
         try:
@@ -664,14 +665,12 @@ def listing(lib: Library, key: bytes, sort: str = "taken") -> dict:
             damaged += 1
             continue
         p = m["photo"]
+        tags = [t for t in m.get("tags", []) if t.get("status") != "rejected"]
         items.append({"entry": e, "filename": p.get("filename"), "kind": p.get("kind"), "taken_at": p.get("taken_at"),
                       "path": p.get("path"), "size": m.get("size"), "hidden_at": m.get("hidden_at"), "thumb": m.get("thumb"),
                       "width": p.get("width"), "height": p.get("height"), "ext": p.get("ext"),
-                      "tags": [t["name"] for t in m.get("tags", []) if t.get("status") != "rejected"]})
-    if sort == "hidden":
-        items.sort(key=lambda x: x["hidden_at"] or "", reverse=True)
-    else:
-        items.sort(key=lambda x: x["taken_at"] or "", reverse=True)  # newest first, undated last
+                      "tags": [t["name"] for t in tags], "tag_groups": [t["grp"] for t in tags]})
+    items.sort(key=lambda x: x["taken_at"] or "", reverse=True)
     return {"items": items, "total": len(items), "damaged": damaged}
 
 

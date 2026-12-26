@@ -62,6 +62,28 @@ def test_the_usual_port_is_used_again_right_after_a_restart():
     assert start._free_port(port) == port
 
 
+def test_a_port_taken_at_the_last_moment_does_not_keep_the_app_from_opening(monkeypatch):
+    """A Mac download once found its port free and in use a moment later, and quit instead of opening."""
+    real, tries = start.make_server, []
+
+    def make(port):
+        tries.append(port)
+        if len(tries) == 1:
+            raise OSError(48, "Address already in use")
+        return real(port)
+
+    monkeypatch.setattr(start, "make_server", make)
+    monkeypatch.setenv("FAMILYPHOTOS_NO_AUTOIMPORT", "1")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        wanted = s.getsockname()[1]
+    srv, port = start._start_server(wanted)
+    try:
+        assert len(tries) == 2 and srv.server_address[1] == port
+    finally:
+        srv.server_close()
+
+
 def test_names_that_differ_only_in_capitals_are_two_photos(env, lib):  # noqa: F811
     """Linux drives can hold both. Neither may stand in for the other, or go when the other does."""
     folder = os.path.join(env, "Capitals")

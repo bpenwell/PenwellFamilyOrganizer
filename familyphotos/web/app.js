@@ -1539,6 +1539,7 @@ function viewPhotos(v) {
         h('div', { class: 'chips', id: 'chips' })),
       h('div', { class: 'vidnote small muted', id: 'vidnote', hidden: true }),
       h('div', { class: 'docnote small muted', id: 'docnote', hidden: true }),
+      h('div', { class: 'vidnote small', id: 'hiddennote', hidden: true }),
       h('div', { id: 'grid' }),
       h('div', { id: 'sentinel', style: { height: '1px' } }))));
   S.items = []; S.shifted = 0; S.total = 0;
@@ -1585,6 +1586,8 @@ async function loadFacets(attempt = 0) {
       'Videos have their own tab. Turn this on to see them mixed in with the photos as well.') : null].filter(Boolean), 'kind');
   videoNote(kinds.video || 0, f.videos_hidden, !S.q || S.f.kind || !kinds.photo);
   documentNote(kinds.document || 0, f.documents_hidden);
+  const hid = $('#hiddennote'), hidLine = window.hiddenNote(S.q);
+  if (hid) { hid.hidden = !hidLine; put(hid, hidLine); }
   for (const g of GROUPS) {
     for (const t of f.tags[g] || []) S.tagNames[String(t.id)] = t.name.split('/').pop();
     const rows = (f.tags[g] || []).map((t) => facet(t.name.split('/').join(' › '), t.n, () => S.f.tag.includes(String(t.id)), () => {
@@ -1600,6 +1603,7 @@ async function loadFacets(attempt = 0) {
       'Photos you starred. Searches show them first.') : null,
     pr.low || S.f.priority === 'low' ? facet('Low priority', pr.low || 0, () => S.f.priority === 'low', () => toggle('priority', 'low'),
       'Photos you set to low priority. Searches show them last.') : null].filter(Boolean), 'priority');
+  section('Hidden', [facet('🔒 Hidden photos', null, () => false, () => window.openHidden(), 'Photos only you can open. See, filter and put them back on their own page.')], 'hidden');
   section('Camera', f.cameras.filter((c) => c.cam).map((c) => facet(c.cam, c.n, () => S.f.camera === c.cam, () => toggle('camera', c.cam))), 'cam', 6);
   const flag = (k, label, title) => facet(label, null, () => !!S.f[k], () => { S.f[k] = !S.f[k]; refreshPhotos(); }, title);
   section('Check', [

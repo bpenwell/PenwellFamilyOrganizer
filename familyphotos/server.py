@@ -1926,7 +1926,7 @@ def vault_get(path: str, params: dict) -> dict:
     if path == "/api/vault":
         return vault_status(lib)
     if path == "/api/vault/list":
-        return vault.listing(lib, _vault_key(lib), (params.get("sort") or ["taken"])[0])
+        return vault.listing(lib, _vault_key(lib))
     if path == "/api/vault/copies":  # before hiding: other copies of the same pictures on the drive
         ids = [int(i) for x in params.get("ids") or [] for i in x.split(",") if i.strip()]
         return {"copies": vault.copies_of(lib, ids)}

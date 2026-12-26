@@ -28,3 +28,6 @@
 /* the picked-photos bar has Priority and Hide too: let it be as wide as its buttons (it used to squeeze them) */
 .actionbar { width: max-content; max-width: calc(100vw - 32px); flex-wrap: wrap; justify-content: center; }
 .actionbar button { white-space: nowrap; }
+.vault-filters input[type=search] { flex: 1 1 200px; max-width: 320px; }
+.vault-filters select { max-width: 220px; }
+.vault-none { grid-column: 1 / -1; padding: 30px 0; text-align: center; }
