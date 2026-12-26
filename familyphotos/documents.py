@@ -136,8 +136,15 @@ def _file_of(lib: Library, pid: int) -> str:
 
 def open_here(lib: Library, pid: int, how: str = "program") -> None:
     """Open a document in this computer's own program, or show it in its folder. The app only ever answers this computer."""
-    p = _file_of(lib, pid)
-    folder = how == "folder"
+    _open(_file_of(lib, pid), how == "folder")
+
+
+def show_file(p: str) -> None:
+    """Show a file of the app's own in its folder (sharefile.py)."""
+    _open(p, True)
+
+
+def _open(p: str, folder: bool) -> None:
     if sys.platform == "win32":
         if folder:
             subprocess.Popen(f'explorer /select,"{p}"')  # noqa: S603 (Explorer reads its own quotes; a file name can't hold one)

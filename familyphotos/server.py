@@ -1,6 +1,7 @@
 """Local web server: serves the app UI and a small JSON API on 127.0.0.1 only."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import math
@@ -18,7 +19,7 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, documents, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
-               metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, rescue, safety, secondcheck, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, transcribe, updater, vault, videos)
+               metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, rescue, safety, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, transcribe, updater, vault, videos)
 from . import foldertree
 from .catalog import Library, now
 from .scanner import ScanJob, pick_folders, picked_folders, unfinished, wants_documents
@@ -1248,13 +1249,57 @@ def merge_info() -> dict:
     others = [{"volume_id": d["volume_id"], "label": d.get("label") or "", "letter": d.get("letter") or "", "name": (d.get("library_info") or {}).get("name") or ""}
               for d in drives.list_drives() if d["library"] and os.path.normcase(d["library"]) != os.path.normcase(lib.lib_dir)]
     look, job = STATE.merge_look, STATE.merging
-    if look is not None and look.state == "ready" and not (job and job.running()) and not any(d["volume_id"] == look.volume_id for d in others):
+    if look is not None and look.state == "ready" and not (job and job.running()) and not (look.source.shared or any(d["volume_id"] == look.volume_id for d in others)):
         look.close()  # that drive was unplugged
         look = STATE.merge_look = None
     going = bool(job and job.running())
     return {"drives": others, "look": look.status() if look else None, "job": job.status() if job else None, "runs": [] if going else merge.runs(lib)[:1],
             "differs": 0 if going else merge.differences(lib, 0)["total"],
             "busy": None if going else STATE.moving_files()}
+
+
+def share_post(path: str, body: dict) -> dict:
+    """People › Share people, and opening a file somebody sent (sharefile.py)."""
+    lib = STATE.require_lib()
+    try:
+        if path == "/api/share/make":
+            if body.get("agreed") is not True:
+                raise ApiError(400, "Tick the box first: the people in it should be fine with being shared.")
+            return sharefile.make(lib, body.get("people") if isinstance(body.get("people"), list) else [], body.get("pictures") is not False, str(body.get("from") or ""))
+        if path == "/api/share/show":
+            sharefile.show(body.get("file"))
+            return {"ok": True}
+        if path == "/api/share/tell":
+            return sharefile.tell(body.get("to"), body.get("people"), str(body.get("from") or ""))
+        if path == "/api/share/answer":
+            sharefile.answer(str(body.get("id") or ""), body.get("yes") is True, str(body.get("email") or ""))
+            return {"ok": True}
+        if path != "/api/share/open":
+            raise ApiError(404, "Not found.")
+        look = STATE.merge_look
+        if body.get("again"):  # they said yes to looking for faces after it was opened: the pictures count now
+            if not isinstance(look, sharefile.Look):
+                raise ApiError(409, "Open the file again.")
+            data = look.data
+        else:
+            if isinstance(body.get("data"), str):
+                try:
+                    sealed = base64.b64decode(body["data"], validate=True)
+                except ValueError:
+                    raise ApiError(400, sharefile.NOT_ONE)
+            else:
+                sealed = sharefile.read_file(body.get("file"))
+            data = sharefile.open_file(sealed, str(body.get("code") or ""))
+    except sharefile.CantShare as e:
+        raise ApiError(400, str(e))
+    with STATE.lock:
+        if STATE.merging and STATE.merging.running():
+            raise ApiError(409, "Names and tags are being brought in already.")
+        if STATE.merge_look:
+            STATE.merge_look.close()
+        STATE.merging = None
+        STATE.merge_look = sharefile.Look(lib, data).start()
+    return {"looking": True}
 
 
 def merge_post(path: str, body: dict) -> dict:
@@ -2422,7 +2467,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _body(self) -> dict:
         n = int(self.headers.get("Content-Length") or 0)
-        if n > 5_000_000:
+        if n > (90_000_000 if self.path.startswith("/api/share/open") else 5_000_000):
             raise ApiError(413, "That's too much at once. Try fewer photos.")
         raw = self.rfile.read(n) if n else b"{}"
         try:
@@ -2705,6 +2750,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"out_of_place": reorganize.out_of_place(STATE.require_lib())})
         if path == "/api/reorganize":
             return self._json(reorganize_info())
+        if path == "/api/share":
+            lib = STATE.require_lib()
+            return self._json({"people": sharefile.choices(lib), "from": (lib.info or {}).get("name") or ""})
+        if path == "/api/share/waiting":
+            return self._json({"shares": sharefile.waiting()})
+        if path == "/api/share/found":
+            return self._json({"files": sharefile.found()})
         if path == "/api/merge":
             return self._json(merge_info())
         if path == "/api/merge/differences":
@@ -3418,6 +3470,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(inventory.import_inventory(lib, p))
             except ValueError as e:
                 raise ApiError(400, str(e))
+        if path.startswith("/api/share/"):
+            return self._json(share_post(path, body))
         if path.startswith("/api/merge/"):
             return self._json(merge_post(path, body))
         if path == "/api/claude/import":
