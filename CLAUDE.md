@@ -134,7 +134,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `sharpen.py` AI-sharpened copies (Real-ESRGAN, downloaded once to the app data folder), saved next to the original
   * `vault.py` hidden photos: AES-256-GCM sealed files in `_PhotoLibrary/Vault/<random id>/` (data, thumb, meta, extras),
     key wrapped by scrypt from the passcode and from a recovery code (`Vault/vault.json`), unlocked key in memory only
-    (`SESSION`, auto-lock), hide/put back/delete as a `VaultJob`; `vault_wipe` finishes an interrupted hide on open
+    (`SESSION`, auto-lock), hide/put back/delete as a `VaultJob` in the background (`add` takes more, takes turns with `dupes.Deleter`: `after`); what only names the photos is
+    emptied once per queue (`vault_scrub`, `finish_tidy`); `vault_wipe` finishes an interrupted hide on open, `vault_todo` offers the rest again (`unhiddenNote`)
   * `snapshots.py` spare copies of the catalog: `Keeper` makes one about daily (backup API, checked, 3 in `_PhotoLibrary/snapshots`,
     the newest also in the app data folder); every hide changes `meta.snapshots_mark` and wipes them all; `probe` is the quick
     damage check on open, `restore`/`start_over` set the damaged file aside (`POST /api/library/repair`, page `damagedDialog`)

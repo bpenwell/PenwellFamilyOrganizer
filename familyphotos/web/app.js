@@ -1938,7 +1938,7 @@ function renderActionBar() {
     }) }, '★ Priority…'),
     typeof window.hideFlow === 'function' ? h('button', { title: 'Lock these photos so only you can open them', onclick: () => window.hideFlow(ids, () => {
       S.selected.clear(); refreshSelection(); refreshPhotos();
-    }) }, '🔒 Hide…') : null,
+    }, { done: ifStayed(() => { if (S.view === 'photos' && !S.selected.size) refreshPhotos(); }) }) }, '🔒 Hide…') : null,
     h('button', { class: 'danger', title: 'Set the picked photos aside, or delete them for good', onclick: () => deleteFlow([{ ids, keep_id: null }], () => {
       S.selected.clear(); refreshSelection(); refreshPhotos();
     }, { done: ifStayed(() => { if (S.view === 'photos' && !S.selected.size) refreshPhotos(); }) }) }, 'Archive or delete…'),
@@ -3554,7 +3554,7 @@ function deleteForGood(sets, n, after, opts = {}) {
 // Resolves to false if it didn't start.
 const JOB_WORDS = { delete: ['Deleting', 'Deleted', 'deleted'], archive: ['Archiving', 'Archived', 'archived'],
   restore: ['Putting back', 'Put back', 'put back'] };
-const GOING = new Map();  // photo id -> 'delete' | 'archive' | 'restore'
+const GOING = new Map();  // photo id -> 'delete' | 'archive' | 'restore' | 'hide' (vault.js)
 const BATCHES = new Map();  // what this page asked for: number -> { action, sets, tier, done }
 const JOB_ON = ['working', 'paused', 'waiting', 'stopping'];
 async function archiveJob(action, sets, n, after, btn, lastOk = false, opts = {}) {

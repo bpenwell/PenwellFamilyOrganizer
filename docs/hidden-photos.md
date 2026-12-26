@@ -35,8 +35,16 @@ altogether and keeps it only in encrypted form.
 * Hiding: seal everything, read the sealed file back and compare SHA-256, then in one transaction delete the
   catalog rows (with `PRAGMA secure_delete`) and note the files to wipe in `vault_wipe`; then overwrite the
   original, preview and backups with zeros and delete them, drop the tiles and face crops from the drive's and
-  this computer's caches, rewrite `stories.json`, and take the photo out of `claude-tags/` and `claude-work/`.
+  this computer's caches, rewrite `stories.json`, and take the photo out of `claude-tags/`, `claude-work/` and `plans/`.
   If the app stops half way, `vault_wipe` is finished the next time the library opens.
+* The caches and the lists that only name the photo are done once for everything that was confirmed (`vault.finish_tidy`), not after
+  each photo: on a drive with 140,000 photos those lists took a second per photo, more than sealing it. What is left to do is noted in
+  `vault_scrub` in the transaction that takes the photo out, and is finished when the queue is empty, before a pause, on Stop, every
+  5 minutes of a long hide, and when the library opens.
+* Hiding, putting back and deleting run in the background (`vault.VaultJob`). The photos leave the page as soon as it's confirmed, more
+  can be added, and a delete or archive confirmed meanwhile waits for its turn (and the other way round). Photos still to go are in
+  `vault_todo`: if the app is closed first, the home page says so and offers to hide them. Only ids of photos that are still in the
+  library are kept there, and none of these tables goes into a handed-down copy.
 * Exact copies elsewhere on the drive (same content key, SHA-1 or quick hash) and AI-sharpened copies are
   offered for hiding too, ticked by default.
 * The unlocked key lives only in the app's memory, locks after 15 minutes without use, and is dropped when the
@@ -57,7 +65,6 @@ altogether and keeps it only in encrypted form.
   At least 8 characters are required because a copy can be attacked offline; a few words work well.
 * Overwriting a file with zeros doesn't reach old blocks on an SSD or a copy-on-write disk. A file-by-file copy
   of the drive (what the family does) never carries those, but a sector-by-sector disk image could.
-* The file names in older undo files under `_PhotoLibrary/plans/` are left as they are.
 * Forget the passcode and lose the recovery code, and the hidden photos are gone for good.
 
 ## Spare copies of the library file

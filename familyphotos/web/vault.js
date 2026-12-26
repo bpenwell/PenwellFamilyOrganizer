@@ -200,60 +200,100 @@ function vaultFilters(items, changed) {
     h('span', { class: 'spacer' }), sort);
 }
 
-// Hide photos (from the viewer or the picked photos on the Photos tab).
-window.hideFlow = async function hideFlow(ids, after) {
+// Hide photos (from the viewer or the picked photos on the Photos tab). `after` runs as soon as it's confirmed; `opts.done` when they are
+// hidden, or stayed after all.
+window.hideFlow = async function hideFlow(ids, after, opts = {}) {
   if (!ids.length) return;
   if (!await vaultReady()) return;
-  const c = await guard(() => api('/api/vault/copies?ids=' + ids.join(',')));
-  if (!c) return;
-  const copies = c.copies.length;
-  const also = h('input', { type: 'checkbox', checked: true });
   const n = ids.length;
-  modal(`Hide ${plural(n, 'photo')}?`, h('div', { class: 'vault-form' },
+  let copies = 0;
+  const also = h('input', { type: 'checkbox', checked: true });
+  const others = h('div', { class: 'vault-copies' });
+  const go = h('button', { class: 'primary', disabled: true, onclick: async (e) => {
+    if (await vaultJob('hide', ids, { copies: !!(copies && also.checked) }, after, e.currentTarget, opts.done)) close();
+  } }, `Hide ${plural(n, 'photo')}`);
+  const close = modal(`Hide ${plural(n, 'photo')}?`, h('div', { class: 'vault-form' },
     h('p', {}, `Only your passcode or recovery code opens ${n === 1 ? 'it' : 'them'}. You can put ${n === 1 ? 'it' : 'them'} back any time.`),
     h('ul', { class: 'small' },
       h('li', {}, 'Tags, faces and stories are hidden too.'),
       h('li', { class: 'warn' }, `Copies of the drive you already made still have ${n === 1 ? 'it' : 'them'}.`)),
-    copies ? h('label', { class: 'check' }, also, ` Also hide the ${plural(copies, 'other copy', 'other copies')} of ${n === 1 ? 'this picture' : 'these pictures'} on this drive (recommended)`) : null,
-    copyLine(ids)),
-  (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
-    const st = await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/vault/hide', { ids, copies: !!(copies && also.checked), confirm: true })));
-    if (!st) return;
-    close();
-    vaultProgress('hide', st.total, after);
-  } }, `Hide ${plural(n, 'photo')}`)]);
+    others, copyLine(ids)),
+  (c) => [h('button', { onclick: c }, 'Cancel'), go]);
+  // the dialog is there at once; the button waits until it's known whether the same pictures are here twice
+  const c = await guard(() => api('/api/vault/copies?ids=' + ids.join(',')));
+  if (!c) { close(); return; }
+  copies = c.copies.length;
+  if (copies) put(others, h('label', { class: 'check' }, also, ` Also hide the ${plural(copies, 'other copy', 'other copies')} of ${n === 1 ? 'this picture' : 'these pictures'} on this drive (recommended)`));
+  go.disabled = false;
 };
 
-const VAULT_WORDS = { hide: ['Hiding', 'Hid'], unhide: ['Putting back', 'Put back'], delete: ['Deleting', 'Deleted'] };
-function vaultProgress(action, n, after) {
-  const [doing, did] = VAULT_WORDS[action];
-  const bar = h('i', { style: { width: '0%' } });
-  const line = h('div', { class: 'small muted' }, 'Starting…');
-  let stop;
-  const close = modal(`${doing} ${plural(n, 'photo')}`, h('div', { class: 'del-progress' }, h('div', { class: 'bar big' }, bar), line),
-    () => [stop = h('button', { onclick: async () => { stop.disabled = true; await api('/api/jobs/vault/stop', {}).catch(() => {}); } }, 'Stop')]);
-  const tick = async () => {
-    const st = await api('/api/vault/job').catch(() => null);
-    if (!st || st.state === 'none') { setTimeout(tick, 600); return; }
-    const pct = st.total ? Math.min(100, Math.round((st.done / st.total) * 100)) : 0;
-    bar.style.width = pct + '%';
-    if (['working', 'paused', 'waiting', 'stopping'].includes(st.state)) {
-      line.textContent = [`${Math.round(st.done).toLocaleString()} of ${Math.round(st.total).toLocaleString()}`, `${pct}%`,
-        st.state === 'working' ? fmtEta(st.eta_seconds) : JOB_STATE[st.state]].filter(Boolean).join(' · ');
-      setTimeout(tick, 400);
-      return;
-    }
-    close();
-    toast(`${did} ${plural(st.done || 0, 'photo')}.`
-      + (action === 'hide' && st.done ? ` ${st.done === 1 ? 'It\'s' : 'They\'re'} in Manage › Share and back up › Hidden photos.` : '')
-      + (st.errors.length ? ` ${st.errors.length} didn't work: ${st.errors[0].error}` : '')
-      + (st.state === 'stopped' ? ' Stopped before the end.' : ''), st.errors.length && st.error_id ? { errorId: st.error_id } : undefined);
-    vaultStatus();
-    if (S.lib && S.lib.stats) refreshLib().catch(() => {});
-    if (after) after(st);
-  };
-  tick();
+// Hiding, putting back and deleting go on in the background (vault.VaultJob), like archiveJob in app.js: the photos leave the page as
+// soon as it's confirmed (`after`), more can be confirmed meanwhile, and nobody waits. `items`: photo ids to hide, or hidden entries.
+// Resolves to false if it didn't start.
+const VAULT_DID = { hide: 'Hid', unhide: 'Put back', delete: 'Deleted' };
+const VAULT_BATCHES = new Map();  // what this page asked for: number -> { action, ids, done }
+const vaultWent = [];  // finished ones, for one message when all is done
+let vaultTimer = null;
+async function vaultJob(action, items, body, after, btn, done) {
+  const start = () => guard(() => api(`/api/vault/${action}`, { [action === 'hide' ? 'ids' : 'entries']: items, confirm: true, ...body }));
+  const st = btn ? await busy(btn, 'Starting…', start) : await start();
+  if (!st) return false;
+  VAULT_BATCHES.set(st.batch, { action, ids: action === 'hide' ? items : [], done });
+  if (action === 'hide') for (const id of items) { GOING.set(id, 'hide'); DUP.gone.add(id); }
+  if (after) after(st);
+  watchJobs();
+  followVault();
+  return true;
 }
+async function followVault() {
+  clearTimeout(vaultTimer);
+  const st = await apiRaw('/api/vault/job').catch(() => null);
+  const over = st && !JOB_ON.includes(st.state);  // nothing runs: what isn't listed any more is over too
+  for (const [id, b] of [...VAULT_BATCHES]) {
+    const at = st && (st.batches || []).find((x) => x.id === id);
+    if (at ? ['waiting', 'working'].includes(at.state) : !over) continue;
+    VAULT_BATCHES.delete(id);
+    for (const x of b.ids) GOING.delete(x);
+    if (at) vaultWent.push(at);
+    const stayed = !at || at.failed || at.state !== 'done';
+    if (stayed && b.ids.length) { DUP.data = null; if (DUP.reload) DUP.reload(); }
+    if (b.done) b.done(at);
+    if (S.view === 'vault' && VAULT.reload) VAULT.reload();
+  }
+  if (VAULT_BATCHES.size) { vaultTimer = setTimeout(followVault, document.hidden ? 1500 : 500); return; }
+  sayVault(st && st.error_id);
+  watchJobs();  // the bar at the bottom says the same
+  vaultStatus();
+  if (S.lib && S.lib.stats) refreshLib().catch(() => {});
+}
+function sayVault(errorId) {
+  const went = vaultWent.splice(0);
+  const failed = went.flatMap((x) => x.errors), left = went.reduce((a, x) => a + x.failed, 0);
+  const said = Object.keys(VAULT_DID).map((action) => {
+    const of = went.filter((x) => x.action === action);
+    const n = of.reduce((a, x) => a + x.done, 0);
+    return n ? `${VAULT_DID[action]} ${plural(n, 'photo')}.` + (action === 'hide' ? ` ${n === 1 ? 'It\'s' : 'They\'re'} in Manage › Share and back up › Hidden photos.` : '') : '';
+  }).filter(Boolean);
+  if (left) said.push(`${plural(left, 'photo')} stayed where ${left === 1 ? 'it was' : 'they were'}: ${failed[0].error}`);
+  if (went.some((x) => x.state === 'stopped')) said.push('Stopped before the end.');
+  if (said.length) toast(said.join(' '), left && errorId ? { errorId } : undefined);
+}
+
+// The app closed while photos were still waiting to be hidden: they're in the library, so say so (over the search box, home.js)
+window.unhiddenNote = async (box) => {
+  const st = await apiRaw('/api/vault').catch(() => null);
+  const ids = (st && !st.cant && st.unfinished) || [];
+  if (!ids.length || !box.isConnected) return;
+  const n = ids.length;
+  const note = h('div', { class: 'home-note unhidden-note', role: 'status' },
+    h('span', {}, `${plural(n, 'photo')} ${n === 1 ? 'wasn\'t' : 'weren\'t'} hidden before the app closed.`),
+    h('button', { class: 'primary', onclick: async (e) => {
+      const btn = e.currentTarget;
+      if (await vaultReady() && await vaultJob('hide', ids, {}, null, btn)) note.remove();
+    } }, n === 1 ? 'Hide it now' : 'Hide them now'),
+    h('button', { onclick: async (e) => { if (await busy(e.currentTarget, 'Saving…', () => guard(() => api('/api/vault/leave', {})))) note.remove(); } }, n === 1 ? 'Keep it in the library' : 'Keep them in the library'));
+  add(box, note);
+};
 
 // ---------------------------------------------------------------- the Hidden photos page (under Manage)
 window.viewVault = async function viewVault(v) {
@@ -294,13 +334,13 @@ window.viewVault = async function viewVault(v) {
   const tiles = h('div', { class: 'blur-grid archive-grid vault-grid' });
   const count = h('p', { class: 'muted', role: 'status' });
   let boxes = [];
-  const after = () => { picked.clear(); again(); };
-  const putBack = (entries) => guard(() => api('/api/vault/unhide', { entries, confirm: true })).then((x) => { if (x) vaultProgress('unhide', entries.length, after); });
+  // they leave the page at once; one that couldn't go comes back when the page loads its list again (VAULT.reload)
+  const left = (entries) => () => { const gone = new Set(entries); entries.forEach((x) => picked.delete(x)); r.items = r.items.filter((x) => !gone.has(x.entry)); r.total = r.items.length; drawFilters(); draw(); };
+  const putBack = (entries) => vaultJob('unhide', entries, {}, left(entries));
   const delForGood = (entries) => modal(`Delete ${plural(entries.length, 'hidden photo')} for good?`,
     h('p', {}, 'This can\'t be undone.'),
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'danger', onclick: async (e) => {
-      const x = await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/vault/delete', { entries, confirm: true })));
-      if (x) { close(); vaultProgress('delete', entries.length, after); }
+      if (await vaultJob('delete', entries, {}, left(entries), e.currentTarget)) close();
     } }, entries.length === 1 ? 'Delete it' : `Delete ${entries.length.toLocaleString()}`)]);
   const renderBar = () => {
     const ids = [...picked];
@@ -355,6 +395,15 @@ window.viewVault = async function viewVault(v) {
   const drawFilters = () => put(filters, vaultFilters(r.items, draw));
   const clear = () => { VAULT.f = noVaultFilter(); drawFilters(); draw(); };
   drawFilters();
+  VAULT.reload = async () => {
+    if (!tiles.isConnected) return;
+    const x = await apiRaw('/api/vault/list').catch(() => null);
+    if (!tiles.isConnected) return;
+    if (!x || !x.total || !r.total) { again(); return; }  // locked meanwhile, or the first or the last one
+    Object.assign(r, x);
+    if (!filters.contains(document.activeElement)) drawFilters();  // not while somebody types there
+    draw();
+  };
   put(v, h('main', { class: 'content blur-view vault-view' },
     head([h('button', { onclick: () => vaultPasscodeDialog(false) }, 'Change passcode'),
       h('button', { onclick: async () => {
