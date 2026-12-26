@@ -344,6 +344,7 @@ def _open_library(d: dict, probe=None) -> dict:
     except (OSError, sqlite3.Error) as e:
         diag.record("Looking for a copy of this drive", e)
     _finish_imports(STATE.lib)
+    _resume_ai_tags(STATE.lib)
     return out
 
 
@@ -569,6 +570,35 @@ def _resume_transcribe(lib: Library) -> None:
                                                             start_paused=wanted == "paused").start()
 
     threading.Thread(target=go, daemon=True).start()
+
+
+AI_STATE = "ai_tags_state"  # only between an update and the next time the drive opens: AI tags were at work
+
+
+def _ai_busy() -> bool:
+    return bool(_after()() or (STATE.vault_job and STATE.vault_job.running()))
+
+
+def _keep_ai_tags() -> None:
+    r = ai_tags.RUNNER
+    if r and r.running() and not r.stop.is_set():
+        try:
+            r.lib.meta_set(AI_STATE, "paused" if r.ctl.paused else "running")
+        except sqlite3.Error as e:  # nothing is lost: "Start tagging" goes on with the next event
+            diag.record("Keeping AI tags for after the update", e)
+
+
+def _resume_ai_tags(lib: Library) -> None:
+    """Carry on with AI tags when an update cut them off. Closing the app doesn't do this: that can be meant as a stop."""
+    try:
+        was = lib.meta_get(AI_STATE, "")
+        if not was:
+            return
+        lib.meta_set(AI_STATE, "")
+        if licensing.unlocked_for(lib):
+            ai_tags.start(lib, busy=_ai_busy, paused=was == "paused")
+    except (ai_tags.CantRun, sqlite3.Error) as e:
+        diag.record("Going on with AI tags", e)
 
 
 def start_transcribe() -> dict:
@@ -2772,6 +2802,8 @@ class Handler(BaseHTTPRequestHandler):
                 body = self._body()
                 if not licensing.allowed(path, body):  # the free Viewer looks; organizing needs a key (licensing.py)
                     return self._json({"error": licensing.needed(path), "licence_needed": True}, 402)
+                if path != "/api/update/install":
+                    LAST_CHANGE[0] = time.monotonic()
                 USER_CHANGES[0] += 1  # (and again once it's saved) slow answers kept during jobs are stale now
                 if path not in ONLY_TAKES_OUT and not path.startswith("/api/jobs/"):
                     OTHER_CHANGES[0] += 1
@@ -3331,11 +3363,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/focus":
             return self._json({"focused": desktop.bring_to_front()})
         if path == "/api/update/install":
-            with STATE.lock:
-                if STATE.scanning():
-                    raise ApiError(409, "The app is looking for new photos. Update when that's done.")
+            if body.get("answer"):  # it waits for a task: "now" or "later"
+                return self._json(updater.UPDATER.answer(str(body["answer"])))
             try:
-                return self._json(updater.UPDATER.start_install(restart_into))
+                return self._json(updater.UPDATER.start_install(restart_into, must_finish))
             except RuntimeError as e:
                 raise ApiError(409, str(e))
         if path.startswith("/api/licence/"):
@@ -3826,8 +3857,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/ai/run":
             lib = STATE.require_lib()
             try:
-                return self._json(ai_tags.start(lib, busy=lambda: _after()() or bool(
-                    STATE.vault_job and STATE.vault_job.running())))
+                return self._json(ai_tags.start(lib, busy=_ai_busy))
             except ai_tags.CantRun as e:
                 raise ApiError(409, str(e))
         raise ApiError(404, "Unknown API.")
@@ -4148,6 +4178,8 @@ class _bump_after:
 SLOW_KINDS = {"dupes": 30.0, "blurry": 30.0, "thumbs": 30.0}
 _slow_last: dict = {}
 USER_CHANGES = [0]  # bumped after every POST: the family's own change always shows at once
+LAST_CHANGE = [-1e9]  # when the last one was: names given quickly are sent one after the other (`saveInTurn`), and an update
+SAVES_QUIET = 2.0     # lets the whole row in first (`must_finish`)
 
 
 def _user_gen() -> tuple:
@@ -4481,6 +4513,34 @@ SERVER: platforms.WebServer | None = None
 ON_SHUTDOWN: list = []  # e.g. close the desktop window
 
 
+def must_finish() -> dict | None:
+    """The task an update waits for, because the new version wouldn't go on with it by itself: what was confirmed would stay half
+    done without a word. None: restart any time. Everything else carries on when the drive opens (`_open_library`): looking for
+    photos, thumbnails, look-alikes, best shots, faces, pets, printed dates, speech to text, AI tags, and reading and sorting an import."""
+    imp, rx, sharp = STATE.phone_import, STATE.wifi, STATE.sharpening
+    for job, going in (
+        (STATE.deleting, STATE.deleting and STATE.deleting.running),
+        (STATE.vault_job, STATE.vault_job and STATE.vault_job.running()),
+        (STATE.reorganizing, STATE.reorganizing and STATE.reorganizing.running()),
+        (imp, imp and imp.running() and imp.result["phase"] != "adding"),
+        (rx, rx and rx.phone_at_work()),
+        (STATE.cloning, STATE.cloning and STATE.cloning.running()),
+        (STATE.merging, STATE.merging and STATE.merging.running()),
+        (STATE.comparing, STATE.comparing and STATE.comparing.running()),
+        (STATE.checking_copy, STATE.checking_copy and STATE.checking_copy.running()),
+    ):
+        if going:
+            st = job.ctl.status()
+            return {"label": st["label"], "eta_seconds": st["eta_seconds"], "paused": st["state"] == "paused"}
+    if jobs.user_waiting():
+        LAST_CHANGE[0] = time.monotonic()  # a long one: what follows it counts from its end
+    label = "Making sharper copies" if sharp and sharp.state == "working" else \
+        "Setting up AI sharpening" if STATE.sharpen_setup.state == "downloading" else \
+        "Setting up speech to text" if transcribe.SETUP.state == "downloading" else \
+        "Saving your last change" if time.monotonic() - LAST_CHANGE[0] < SAVES_QUIET else ""
+    return {"label": label, "eta_seconds": None, "paused": False} if label else None
+
+
 def restart_into(new_exe: str) -> None:
     """Called by the updater once the new exe is in place: start it, then stop this copy."""
     srv = SERVER
@@ -4496,7 +4556,8 @@ def restart_into(new_exe: str) -> None:
                 job.stop.set()
         if STATE.transcribe:
             STATE.transcribe.halt()  # it carries on in the new version
-        ai_tags.halt()  # starting again in the new version carries on from the next event
+        _keep_ai_tags()
+        ai_tags.halt()  # it goes on with the next event in the new version (_resume_ai_tags)
         # face finding carries on in the new version too (it remembers it was running); a scan or a delete is
         # stopped between files. Left running, they kept this copy alive next to the new one, both saving to the
         # catalog: "database is locked"

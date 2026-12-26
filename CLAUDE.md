@@ -333,6 +333,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * Errors shown to the family carry an `error_id` from `diag.record` (the page shows "Copy error details"); catalog
   connections are opened through `Library.conn()` (or passed to `diag.watch`) so a lock can be traced.
 * An update must leave only one copy running: `restart_into` stops every job and the old copy exits for sure.
+  It is never a reason to warn: a new job either goes on by itself when the drive opens (`_open_library`) or is named in `server.must_finish`,
+  and then the update waits for it.
 * A new POST endpoint that only looks (no change to the library) must be added to `licensing.FREE_POSTS`;
   everything else is locked for the free Viewer. Never let the page or a released exe force the override `on`.
 * Opening the live website (handdowndrive.com) for any check: say so, or it counts as a visitor on the owner's dashboards. Use a

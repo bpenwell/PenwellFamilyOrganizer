@@ -57,6 +57,9 @@ def _years(url):
 def test_wifi_photos_are_sorted_and_in_their_years(base, tmp_path):  # noqa: F811
     url, lib = base
     before = _years(url)
+    # moments are kept in whole seconds: on a fast computer the drive's own photos could come in in the same one as the phone's
+    lib.conn().execute("UPDATE photos SET added_at='2020-01-01T12:00:00'")
+    lib.conn().commit()
     rx = _start(url)
     _send(rx, tmp_path, "IMG_7001.JPG", (10, 20, 200), exif="2014:06:02 10:00:00")
     _send(rx, tmp_path, "IMG_7002.JPG", (200, 20, 20), exif="2025:03:04 10:00:00")

@@ -4,11 +4,13 @@ How an update works on Windows and Linux (the exe is 'HandDownDrive.exe', or the
 are 'Kinshelf.exe' or 'Family Photos.exe'):
   1. download the new exe next to the running one as '<name>.exe.download'
   2. check it: size matches, SHA-256 matches GitHub's digest when GitHub gives one, starts like a program
-  3. rename the running exe to '<name>.exe.old' (Windows allows renaming a running program)
+  3. wait for a task that wouldn't go on by itself in the new version (`server.must_finish`), such as a delete or a copy.
+     Everything else is stopped and carries on after the restart, so it is never mentioned
+  4. rename the running exe to '<name>.exe.old' (Windows allows renaming a running program)
      and the download to '<name>.exe'
-  4. start the new exe with --restart (it waits for this one to free the port and opens no new tab)
-  5. this one shuts down; the browser page reloads itself when the new version answers.
-If anything fails before step 4 finishes, the old exe is put back.
+  5. start the new exe with --restart (it waits for this one to free the port and opens no new tab)
+  6. this one shuts down; the browser page reloads itself when the new version answers.
+If anything fails before step 5 finishes, the old exe is put back.
 The '.old' file is deleted the next time the app starts.
 On a Mac the same steps are taken with 'Hand-Down Drive.app', a folder: `unpack_mac` takes the new one out of the downloaded .dmg and
 checks its signature first. When the running app is signed by a known maker, the new one must be signed by the same.
@@ -41,6 +43,7 @@ log = logging.getLogger("familyphotos")
 REPO = "bpenwell/PenwellFamilyOrganizer"
 RELEASES_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
 CHECK_EVERY = 300  # seconds between automatic checks (every 5 minutes)
+BUSY = ("downloading", "waiting", "installing", "restarting")
 
 
 def releases_url() -> str:
@@ -78,16 +81,6 @@ def exe_path() -> str | None:
 
 def _for_mac(exe: str) -> bool:
     return exe.endswith(".app")
-
-
-def _busy_jobs() -> list[str]:
-    """Long tasks running now: the update card says they stop and carry on after the restart."""
-    try:
-        from . import jobs
-
-        return [j["label"] for j in jobs.all_status() if j["state"] in ("working", "paused", "waiting")]
-    except Exception:
-        return []
 
 
 def install_blocker() -> str | None:
@@ -150,11 +143,14 @@ class Updater:
         self.lock = threading.Lock()
         self.info: dict | None = None
         self.checked_at = 0.0
-        self.state = "idle"  # idle | downloading | installing | restarting | failed
+        self.state = "idle"  # idle | downloading | waiting | installing | restarting | failed
         self.progress = 0.0
         self.error: str | None = None
         self._asset: dict | None = None
         self._checking = False
+        self.waiting: dict | None = None  # the task that is finished first: label, eta_seconds, paused
+        self._wake = threading.Event()    # somebody answered while it waits
+        self._answer = ""                 # "now" (don't wait) or "later" (no update after all)
 
     # -- checking
     def check(self, force: bool = False) -> dict:
@@ -233,23 +229,24 @@ class Updater:
             "check_error": info.get("error"),
             "checked_at": self.checked_at or None,
             "can_install": install_blocker() is None,
-            "busy_jobs": _busy_jobs(),
             "blocker": install_blocker(),
             "state": self.state,
+            "waiting": self.waiting if self.state == "waiting" else None,
             "progress": round(self.progress, 3),
             "error": self.error,
         }
 
     # -- installing
-    def start_install(self, on_ready) -> dict:
+    def start_install(self, on_ready, must_finish=lambda: None) -> dict:
         """on_ready(new_exe) is called after the swap; it must start the new copy and stop this one.
+        must_finish() names the task that has to end before that ({"label", ...}), or None.
 
         Always asks GitHub again first, so the newest release is installed even if the card was
         showing an older one (it may have been on screen for hours)."""
-        if self.state not in ("downloading", "installing", "restarting"):
+        if self.state not in BUSY:
             self.check(force=True)
         with self.lock:
-            if self.state in ("downloading", "installing", "restarting"):
+            if self.state in BUSY:
                 return self.status()
             blocker = install_blocker()
             if blocker:
@@ -257,15 +254,47 @@ class Updater:
             if not (self.info and self.info.get("available") and self._asset):
                 raise RuntimeError("You already have the newest version.")
             self.state, self.progress, self.error = "downloading", 0.0, None
+            self.waiting, self._answer = None, ""
+            self._wake.clear()
             asset = dict(self._asset)
-        threading.Thread(target=self._install, args=(asset, on_ready), daemon=True).start()
+        threading.Thread(target=self._install, args=(asset, on_ready, must_finish), daemon=True).start()
         return self.status()
 
-    def _install(self, asset: dict, on_ready) -> None:
+    def answer(self, what: str) -> dict:
+        """While it waits for a task: "now" restarts without waiting, "later" leaves this version as it is."""
+        with self.lock:
+            if self.state == "waiting" and what in ("now", "later"):
+                self._answer = what
+                self._wake.set()
+        return self.status()
+
+    def _wait_for(self, must_finish) -> bool:
+        """Wait until nothing is at work that a restart would cut off for good. False: somebody chose to update later."""
+        while not self._answer:
+            try:
+                task = must_finish()
+            except Exception as e:  # noqa: BLE001 - better to ask again than to cut something off
+                diag.record("Looking for tasks before an update", e)
+                task = self.waiting or {"label": "Finishing up"}
+            with self.lock:
+                if self._answer:
+                    break
+                if task is None:
+                    self.waiting, self.state = None, "installing"
+                    return True
+                self.waiting, self.state = task, "waiting"
+            self._wake.wait(0.5)
+        return self._answer == "now"
+
+    def _install(self, asset: dict, on_ready, must_finish=lambda: None) -> None:
         exe = os.path.abspath(exe_path())
         dl, old = exe + ".download", exe + ".old"
         try:
             download(asset, dl, self._set_progress)
+            if not self._wait_for(must_finish):
+                _clear(dl)
+                self.state = "idle"  # last: another update may begin now
+                return
             self.state = "installing"
             if _for_mac(exe):
                 unpack_mac(dl, exe)
