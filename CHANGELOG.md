@@ -2,6 +2,10 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.53.3 — 2026-12-26
+
+Fixed: when your library was busy, the error could leave out what was being saved at that moment.
+
 ## 2.53.2 — 2026-12-25
 
 Fixed: an import from your phone could seem stuck when you paused the search for photos on the drive.
