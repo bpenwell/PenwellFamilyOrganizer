@@ -29,6 +29,7 @@ import secrets
 import socket
 import threading
 import time
+from collections import Counter
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlparse
 
@@ -59,6 +60,7 @@ class LocalSend:
         self.allowed: set[str] = set()          # addresses someone said yes to, for this import
         self.ask: dict | None = None            # the phone waiting for a yes: id, who, device, ip, total, new, answer
         self.session: dict | None = None        # the transfer under way
+        self.counted: dict[str, tuple[dict, str | None]] = {}  # the newest batch a file is in, and its id there, by key (`_relisted`)
         handler = type("LocalSendHandler", (_Handler,), {"ls": self})
         self.server = None
         for p in (port, 0):
@@ -203,34 +205,72 @@ class LocalSend:
                  "clock": importclock.Clock(len(want)), "page": f"localsend-{secrets.token_hex(6)}",
                  "files": {f["id"]: {**f, "token": secrets.token_urlsafe(16), "begun": False, "arrived": False, "done": False, "failed": False}
                            for f in want},
-                 "total": len(listed), "have": sum(1 for x in seen if x["ok"] and x["have"]),
-                 "removed": sum(1 for x in seen if x["ok"] and x["have"] and x["removed"]),
-                 "skipped": sum(1 for x in seen if not x["ok"])}
+                 # what wasn't asked for, by key, and why not: skipped, removed, have, or the batch of this import that saved it
+                 "rest": {f["key"]: "skipped" if not x["ok"] else "removed" if x["removed"] else "have"
+                          for f, x in zip(listed, seen) if not x["ok"] or x["have"]},
+                 "phase": "sending"}
+            earlier = self._relisted(s)
             if want:
                 self.session = s
+        for b in earlier:
+            self._tell(b, b["phase"])
         self._report(s, "sending" if want else "finished")
         if not want:
             return 204, None
         return 200, {"sessionId": s["id"], "files": {f["id"]: f["token"] for f in s["files"].values()}}
 
+    def _relisted(self, s: dict) -> list[dict]:
+        """The phone sends a group again, because some of it didn't copy or just to be sure. Each photo counts once: a saved
+        one in the batch that saved it (`rest` then names that batch, for the page to take it off), and any other in the
+        newest batch it is in. Returns the earlier batches that changed (call with the lock held)."""
+        changed: dict[str, dict] = {}
+        for key, fid in [(f["key"], f["id"]) for f in s["files"].values()] + [(k, None) for k in s["rest"]]:
+            old, was = self.counted.get(key, (s, None))
+            self.counted[key] = s, fid
+            if old is s:
+                continue
+            saver = None
+            if was is None:
+                why = old["rest"].pop(key, "")
+                saver = why if why.startswith("localsend-") else None
+            elif old["files"][was]["done"]:
+                saver = old["page"]
+            else:
+                del old["files"][was]
+            if saver != old["page"]:
+                changed[old["page"]] = old
+            if saver and s["rest"].get(key) == "have":
+                s["rest"][key] = saver
+        for old in changed.values():
+            if old["phase"] == "stopped" and all(f["done"] for f in old["files"].values()):
+                old["phase"] = "finished"  # the rest of it is in this batch now
+        return list(changed.values())
+
     def _report(self, s: dict, phase: str) -> None:
-        """What the phone page would say about itself: the same card, bottom bar and finish screen follow from it."""
         with self.lock:
-            fs = s["files"].values()  # (asked several times for every file: nothing here may be slow)
             if phase == "sending" and s["over"]:
                 phase = "stopped"  # cancelled while the last ones were still being checked
-            going = {a["key"]: a["done"] for a in list(self.rx.active.values())}
-            size = sum(f["size"] for f in fs)
-            sent = sum(f["size"] if f["done"] else going.get(f["key"], 0) for f in fs)
-            done, failed = sum(f["done"] for f in fs), sum(f["failed"] for f in fs)
+            s["phase"] = phase
+            done = sum(f["done"] for f in s["files"].values())
         if phase != "sending" and s["files"] and s["clock"].bytes:
             importclock.keep(s["clock"].result(done))
             self.rx.timed = s["clock"].id
-        self.rx.phone_state({"session": s["page"], "phase": phase, "total": s["total"], "have": s["have"], "removed": s["removed"],
-                             "skipped": s["skipped"], "sent": done, "failed": failed if phase != "stopped" else 0,
-                             "unsent": len(fs) - done if phase == "stopped" else 0,
-                             "bytes_total": size, "bytes_sent": sent, "batch_total": len(fs), "batch_done": done + failed,
-                             "batch_bytes": size, "batch_bytes_sent": sent}, s["device"])
+        self._tell(s, phase)
+
+    def _tell(self, s: dict, phase: str) -> None:
+        """What the phone page would say about itself: the same card, bottom bar and finish screen follow from it."""
+        with self.lock:
+            fs = s["files"].values()  # (asked several times for every file: nothing here may be slow)
+            going = {a["key"]: a["done"] for a in list(self.rx.active.values())}
+            size = sum(f["size"] for f in fs)
+            sent = sum(f["size"] if f["done"] else going.get(f["key"], 0) for f in fs)
+            done, failed, files = sum(f["done"] for f in fs), sum(f["failed"] for f in fs), len(fs)
+            rest = Counter(s["rest"].values())
+        self.rx.phone_state({"session": s["page"], "phase": phase, "total": files + rest.total(), "have": rest.total() - rest["skipped"], "removed": rest["removed"],
+                             "skipped": rest["skipped"], "sent": done, "failed": failed if phase != "stopped" else 0,
+                             "unsent": files - done if phase == "stopped" else 0,
+                             "bytes_total": size, "bytes_sent": sent, "batch_total": files, "batch_done": done + failed,
+                             "batch_bytes": size, "batch_bytes_sent": sent}, s["device"], {k: n for k, n in rest.items() if k.startswith("localsend-")})
 
     def find(self, sid: str, ip: str) -> dict | None:
         with self.lock:
@@ -387,6 +427,8 @@ class _Handler(BaseHTTPRequestHandler):
         if status != 204:
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
+        if self.close_connection:
+            self.send_header("Connection", "close")  # said out loud: else the phone sends its next file into a closed one
         self.end_headers()
         self.wfile.write(body)
 

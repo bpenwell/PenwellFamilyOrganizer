@@ -229,3 +229,106 @@ def test_the_phone_page_finds_how_many_at_once_are_fastest(pair):  # noqa: F811
     assert phone.evaluate(settles, [0, 5, 10, 15, 20, 25]) == 5
     assert phone.evaluate(settles, [0, 20, 20, 20, 20, 20]) == 2
     assert phone.evaluate(settles, [0, 5, 10, 20, 14, 10]) == 3
+
+
+def _two_that_fail(monkeypatch, names):
+    """The drive doesn't take these files, until the names are taken out of the set."""
+    from familyphotos import phones
+
+    real = phones.check_saved
+
+    def check(path, name, *a, **kw):
+        if name in names:
+            raise phones.CantImport("It didn't read back the same. Send it again.")
+        return real(path, name, *a, **kw)
+
+    monkeypatch.setattr(phones, "check_saved", check)
+    return names
+
+
+def _five_of_eight(page, rx, tmp_path, monkeypatch):  # noqa: F811
+    """One was on the drive before, five are saved and two don't copy."""
+    app = App(rx)
+    files = _photos(tmp_path, 8)
+    _, got = app.prepare(files[:1])
+    assert app.upload(got, "id0")[0] == 200
+    page.wait_for_selector(".ph-done-title:text('1 photo saved to your drive')", timeout=8000)
+    page.click(".ph-more")  # seen: from here on it's one that was here before
+    page.wait_for_selector(".ph-finale", state="detached")
+    bad = _two_that_fail(monkeypatch, {"IMG_8103.JPG", "IMG_8106.JPG"})
+    _, got = app.prepare(files)
+    for f in got["files"]:
+        app.upload(got, f)  # (answered on arrival, so only the last ones can say that they weren't saved)
+    page.wait_for_selector(".ph-done-title:text(\"8 photos checked, 5 new ones saved to your drive, 2 didn't copy\")", timeout=8000)
+    assert page.locator(".ph-errors li").count() == 2
+    _shot(page, "pc-localsend-two-failed")
+    return app, files, got, bad
+
+
+def _all_in(page):  # noqa: F811
+    page.wait_for_selector(".ph-done-title:text('8 photos checked, 7 new ones saved to your drive')", timeout=8000)
+    assert "didn't copy" not in page.inner_text(".ph-finale") and page.locator(".ph-errors, .ph-not-here, .partly").count() == 0
+    assert "Ready for the next batch" in page.inner_text(".ph-next")
+    assert not page.errors, page.errors
+
+
+def test_sending_the_group_again_after_two_failed_counts_every_photo_once(pair, tmp_path, monkeypatch):  # noqa: F811
+    page, _, rx = pair  # noqa: F811
+    app, files, _, bad = _five_of_eight(page, rx, tmp_path, monkeypatch)
+    # still not: the same two, and no others
+    _, got = app.prepare(files)
+    assert sorted(got["files"]) == ["id3", "id6"]
+    for f in got["files"]:
+        app.upload(got, f)
+    page.wait_for_timeout(2500)
+    assert page.inner_text(".ph-done-title") == "8 photos checked, 5 new ones saved to your drive, 2 didn't copy"
+    assert page.locator(".ph-errors li").count() == 2
+    bad.clear()
+    _, got = app.prepare(files)
+    assert [app.upload(got, f)[0] for f in got["files"]] == [200, 200]
+    _all_in(page)
+    assert "2 in the last batch" in page.inner_text(".ph-done-line")
+    _shot(page, "pc-localsend-sent-again")
+    assert app.prepare(files) == (204, None)  # and once more, with nothing left to send
+    page.wait_for_timeout(2500)
+    _all_in(page)
+
+
+def test_retry_in_localsend_carries_on_with_the_same_batch(pair, tmp_path, monkeypatch):  # noqa: F811
+    page, _, rx = pair  # noqa: F811
+    app, _, got, bad = _five_of_eight(page, rx, tmp_path, monkeypatch)
+    bad.clear()
+    assert [app.upload(got, f)[0] for f in ("id3", "id6")] == [200, 200]
+    _all_in(page)
+    assert not rx.errors
+
+
+def test_only_the_two_that_failed_sent_again(pair, tmp_path, monkeypatch):  # noqa: F811
+    page, _, rx = pair  # noqa: F811
+    app, files, _, bad = _five_of_eight(page, rx, tmp_path, monkeypatch)
+    bad.clear()
+    _, got = app.prepare([files[3], files[6]])
+    assert [app.upload(got, f)[0] for f in got["files"]] == [200, 200]
+    _all_in(page)
+
+
+def test_a_group_that_stopped_and_was_sent_again_counts_once(pair, tmp_path):  # noqa: F811
+    page, _, rx = pair  # noqa: F811
+    app = App(rx)
+    files = _photos(tmp_path, 5)
+    _, got = app.prepare(files)
+    assert [app.upload(got, f)[0] for f in ("id0", "id1", "id2")] == [200] * 3
+    app.post(f"cancel?sessionId={got['sessionId']}")
+    page.wait_for_selector(".ph-phone-stopped", timeout=8000)
+    _, got = app.prepare(files)
+    assert sorted(got["files"]) == ["id3", "id4"]
+    page.wait_for_selector(".ph-phone[data-phase=sending]", timeout=8000)
+    assert page.locator(".ph-phone-stopped").count() == 0
+    assert page.inner_text(".ph-saved") == "✓ 3 saved to your drive so far"
+    assert [app.upload(got, f)[0] for f in got["files"]] == [200, 200]
+    page.wait_for_selector(".ph-done-title:text('5 photos saved to your drive')", timeout=8000)
+    page.click(".ph-more")
+    page.wait_for_selector(".ph-finale", state="detached")
+    assert app.prepare(files) == (204, None)  # seen before, so now they are the ones that were here
+    page.wait_for_selector(".ph-done-title:text('5 photos checked, all already on your drive')", timeout=8000)
+    assert not page.errors, page.errors
