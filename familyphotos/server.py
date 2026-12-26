@@ -764,13 +764,14 @@ def _start_bestshot(lib: Library) -> None:
     if STATE.bestshot and STATE.bestshot.state in ("starting", "working"):
         return
     STATE.bestshot_at = time.time()
-    STATE.bestshot = bestshot.Rater(lib, busy=_after("looks", "sharp", "faces"), sets=_dupes).start()
+    STATE.bestshot = bestshot.Rater(lib, busy=_after("looks", "sharp", "faces"), sets=_dupes, people_busy=_after("looks", "sharp")).start()
 
 
 BLURRY_SHOW = {
     "all": "All",
     "sharper": "Has a sharper copy or look-alike",
     "nopeople": "No people in it",
+    "maybe": "Maybe people",
     "people": "Has people",
     "small": "Small pictures (under 1 megapixel)",
 }
@@ -799,19 +800,15 @@ def blurry_list(lib: Library, params: dict, sharper: set | None = None) -> dict:
     here, leaving = search.not_leaving(params.get("leaving"))
     here = f"p.status NOT IN ('missing','archived') AND {here}"
     base = f"{here} AND " + ("p.kind='photo' AND p.blur_ok=1" if fine else blur.blurry_sql())
-    have_faces = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='faces'").fetchone()
-    people = ("(EXISTS (SELECT 1 FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE pt.photo_id=p.id"
-              " AND t.grp='People' AND pt.status!='rejected')"
-              + (" OR EXISTS (SELECT 1 FROM faces f WHERE f.photo_id=p.id AND f.status='ok')" if have_faces else "")
-              + " OR EXISTS (SELECT 1 FROM people_hint ph WHERE ph.photo_id=p.id AND ph.faces > 0)"
-              + ")")
+    people = bestshot.level_sql(c)
     if sharper is None:
         sharper = _sharper_elsewhere(lib) if not fine else set()
     shows = {
         "all": "1",
         "sharper": f"p.id IN ({','.join(str(int(i)) for i in sharper) or 'NULL'})",
-        "nopeople": f"NOT {people}",
-        "people": people,
+        "nopeople": f"{people} = {bestshot.NO}",
+        "maybe": f"{people} IN ({bestshot.MAYBE}, {bestshot.NOT_YET})",
+        "people": f"{people} = {bestshot.YES}",
         "small": "(p.width IS NOT NULL AND p.width * p.height < 1000000)",
     }
     show = (params.get("show") or ["all"])[0]
@@ -841,7 +838,7 @@ def blurry_list(lib: Library, params: dict, sharper: set | None = None) -> dict:
     for r in rows:
         it = dict(r)
         it["blur_pct"] = blur.blur_pct(r["sharpness"])
-        it["people"] = bool(r["people"])
+        it["people"], it["maybe"] = r["people"] == bestshot.YES, r["people"] in (bestshot.MAYBE, bestshot.NOT_YET)
         it["sharper_copy"] = r["id"] in sharper
         items.append(it)
     years = c.execute(
@@ -2673,6 +2670,7 @@ class Handler(BaseHTTPRequestHandler):
                 "ffmpeg": _ffmpeg_name(),
                 "video_previews": STATE.posters.status() if STATE.posters and STATE.lib else None,
                 "look_hashes": STATE.looks.status() if STATE.looks and STATE.lib else None,
+                "people_check": STATE.bestshot.status()["people"] if STATE.bestshot and STATE.lib else None,
                 "sharpness": STATE.sharp.status() if STATE.sharp and STATE.lib else None,
                 "library": library_summary(STATE.lib) if STATE.lib and not gone else None,
                 "drive": STATE.drive,

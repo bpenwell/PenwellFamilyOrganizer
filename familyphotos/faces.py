@@ -157,8 +157,10 @@ def support() -> dict:
         return {"ok": False, "reason": "Face finding isn't included in this copy of the app."}
     if not (hasattr(cv2, "FaceDetectorYN") and hasattr(cv2, "FaceRecognizerSF")):
         return {"ok": False, "reason": "This copy of the app can't find faces."}
+    from . import bestshot
+
     missing = [k for k in MODELS if not find_model(k)]
-    return {"ok": True, "models_ready": not missing}
+    return {"ok": True, "models_ready": not missing, "people_ready": bestshot.can_see_people()}
 
 
 # --------------------------------------------------------------------------- models
@@ -192,12 +194,12 @@ def _sha256(path: str) -> str:
     return h.hexdigest()
 
 
-def download_models(dest: str | None = None, progress=None) -> None:
-    """Fetch the two face models (about 39 MB) once. They're checked against known fingerprints."""
+def download_models(dest: str | None = None, progress=None, models: dict | None = None) -> None:
+    """Fetch the two face models (about 39 MB) once, or `models`. They're checked against known fingerprints."""
     explicit = dest is not None
     dest = dest or os.path.join(paths.app_data_dir(), "models")
     os.makedirs(dest, exist_ok=True)
-    for kind, (name, sha, url) in MODELS.items():
+    for kind, (name, sha, url) in (models or MODELS).items():
         if not explicit and find_model(kind):
             continue
         out = os.path.join(dest, name)

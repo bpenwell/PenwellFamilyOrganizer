@@ -691,9 +691,7 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
 
     kept_all = {r[0] for r in c.execute("SELECT key FROM dupe_keep_all")}
     in_sets = sorted({i for _, _, _, ids in groups for i in ids})
-    people = _people_counts(c, in_sets)
-    for i, n in bestshot.people_hints(c, in_sets).items():
-        people[i] = max(people.get(i, 0), n)
+    people, sure = _people_counts(c, in_sets), bestshot.people_levels(c, in_sets)
     face_scores = bestshot.photo_scores(c, [i for t, _, _, ids in groups if t == "similar" for i in ids])
     from . import discs, reorganize, videos
 
@@ -724,7 +722,11 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
             it = {k: m[k] for k in ("id", "path", "folder", "filename", "kind", "size", "width", "height",
                                     "taken_at", "date_source", "thumb")}
             it["user_tags"] = user_tags.get(m["id"], 0)
-            it["people"] = people.get(m["id"], 0)
+            # `people`: how many, when the app is sure there is somebody. `maybe`: it isn't ("not yet": nobody looked)
+            level = sure.get(m["id"], bestshot.NO)
+            it["people"] = max(1, people.get(m["id"], 0)) if level == bestshot.YES else 0
+            it["uncounted"] = level == bestshot.YES and not people.get(m["id"])  # seen, but no face to count: from behind
+            it["maybe"] = {bestshot.MAYBE: "maybe", bestshot.NOT_YET: "not yet"}.get(level, "")
             it["blurry"] = m["kind"] == "photo" and is_blurry(m["sharpness"])
             it["blur_pct"] = blur_pct(m["sharpness"])
             it["archived"] = bool(m["archived"])
@@ -740,6 +742,7 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
         px = lambda x: (x["width"] or 0) * (x["height"] or 0)  # noqa: E731
         ratio = lambda x: round((x["width"] or 0) / (x["height"] or 1), 2)  # noqa: E731
         has_people = any(x["people"] for x in items)
+        maybe = "" if has_people else next((w for w in ("maybe", "not yet") if any(x["maybe"] == w for x in items)), "")
         # Safe to tick: nothing is lost (exact copies, the same picture data) or, for look-alikes, every
         # other file is a smaller resized copy of the kept one (same shape, fewer pixels) with nobody in it.
         # look-alikes 98% alike or more show in the middle tab with the "same picture" sets (the family asked
@@ -752,9 +755,9 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
         placed = any(x["held"] for x in items[1:])
         out.append({
             "kind": tier, "tier": shown, "similarity": sim, "keep": keep, "dates_differ": len(dates) > 1,
-            "key": group_key(ids), "people": has_people, "all_blurry": all(x["blurry"] for x in items),
+            "key": group_key(ids), "people": has_people, "maybe": maybe, "all_blurry": all(x["blurry"] for x in items),
             "burst": group_key(ids) in bursts,
-            "resized": resized, "safe": not has_people and not placed and (tier in ("exact", "same") or resized),
+            "resized": resized, "safe": not has_people and (not maybe or tier == "exact" and maybe == "not yet") and not placed and (tier in ("exact", "same") or resized),
             "items": items,
         })
     order = {"exact": 0, "same": 1, "similar": 2}

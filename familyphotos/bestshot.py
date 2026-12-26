@@ -11,28 +11,37 @@ look-alike set, and kept in the catalog:
     detector (YuNet) is run again on the crop for its five landmarks: the nose's place between the eyes says
     whether the face looks at the camera, and the contrast inside each eye (a dark iris against the white of
     the eye, or a plain eyelid) says whether the eyes are open. Sharpness is the edge energy of the face.
-  * people_hint: photos in those sets where the face finder found nobody are checked once more on their
-    preview, also turned on their side and with a lower bar, so a child asleep on a pillow or a batter in a
-    helmet still counts as "people in it" (the No people filter showed such photos before).
+  * people_hint: is there somebody in the photo? Asked for every photo in a duplicate set and every blurry one, because
+    the family clears whole pages by the "With people" and "No people" filters. A model that knows what a person looks
+    like, from behind and far off too, looks at the preview (NanoDet, the one that also looks for pets). Unless that is
+    sure, the face detector looks as well, also at the photo turned on its side. What they said is kept as numbers, and
+    `level_sql` makes "yes", "maybe" or "no" of them. docs/people-in-photos.md has how often each is right.
 
-Nothing here changes a photo. If the face models aren't there, only sharpness is used.
+Nothing here changes a photo. If the models aren't there, only sharpness is used.
 """
 from __future__ import annotations
 
 import io
+import json
 import math
 import threading
 import time
 
 from PIL import Image
 
-from . import jobs, metadata, thumbcache  # noqa: F401  (metadata lets Pillow open HEIC photos)
+from . import blur, jobs, metadata, thumbcache  # noqa: F401  (metadata lets Pillow open HEIC photos)
 from .catalog import Library, now
 
 VERSION = 1
 SAVE_EVERY = 2.0   # seconds between saves: each one makes the page's kept answers old
 EYE_LOW, EYE_SPAN = 0.1, 1.0  # eye contrast range seen on the family's face crops (open eyes 0.3-1.1)
-HINT_SCORE = 0.6   # detector score for "there is someone in this photo" (the face finder uses a higher one)
+# is there somebody in the photo? (measured on 5,000 photos: docs/people-in-photos.md)
+HINT_VERSION = 2   # raise when the look itself changes: every photo is then looked at again. The numbers below only read what is kept
+BODY_SURE, BODY_MAYBE = 0.50, 0.30  # how sure the person model is
+BODY_BACKS = 0.20  # with this much from the person model, a face of the face finder counts
+FACE_SURE = 0.90   # a face this clear needs nobody to back it
+FACE_MAYBE = 0.80  # a face on the preview, upright or on its side
+YES, MAYBE, NO, NOT_YET = 2, 1, 0, -1
 
 
 def ensure_schema(c) -> None:
@@ -40,6 +49,10 @@ def ensure_schema(c) -> None:
               " sharp REAL, eyes REAL, facing REAL, quality REAL, v INTEGER)")
     c.execute("CREATE INDEX IF NOT EXISTS ix_fq_photo ON face_quality(photo_id)")
     c.execute("CREATE TABLE IF NOT EXISTS people_hint (photo_id INTEGER PRIMARY KEY, faces INTEGER, checked_at TEXT)")
+    have = {r[1] for r in c.execute("PRAGMA table_info(people_hint)")}
+    for col in ("body REAL", "face REAL", "v INTEGER"):
+        if col.split()[0] not in have:
+            c.execute(f"ALTER TABLE people_hint ADD COLUMN {col}")
     c.commit()
 
 
@@ -128,45 +141,110 @@ def rate_face(crop: bytes, det=None) -> dict | None:
             "facing": None if facing is None else round(facing, 3), "quality": round(quality, 3)}
 
 
-def people_in_preview(jpeg: bytes, det=None) -> int | None:
-    """How many faces show on the preview, upright or on their side, at a lower bar than the face finder."""
-    import numpy as np
+def can_see_people() -> bool:
+    """Is the model that knows what a person looks like there? It comes with the app."""
+    from . import faces, pets
 
-    if det is None:
-        return None
-    try:
+    return faces.cv2 is not None and faces.np is not None and bool(pets.find_model("gate"))
+
+
+class Looker:
+    """Is there somebody in this photo? One per thread."""
+
+    SIDE = 416
+
+    def __init__(self):
         import cv2
 
-        with Image.open(io.BytesIO(jpeg)) as im:
-            rgb = np.asarray(im.convert("RGB"))
-    except Exception:
-        return None
-    bgr = np.ascontiguousarray(rgb[:, :, ::-1])
-    best = 0
-    for rot in (None, cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_90_COUNTERCLOCKWISE):
-        img = bgr if rot is None else cv2.rotate(bgr, rot)
+        from . import pets
+
+        self.net = cv2.dnn.readNet(pets.find_model("gate"))
+        self.out = self.net.getUnconnectedOutLayersNames()
+        self.det = _detector(320)
+
+    def body(self, rgb) -> float:
+        """How sure it is that there is a person somewhere, 0-1."""
+        import numpy as np
+
+        from . import pets
+
+        sq, _ = pets._square(rgb, self.SIDE, 114)
+        x = (sq[:, :, ::-1].astype(np.float32) - (103.53, 116.28, 123.675)) / (57.375, 57.12, 58.395)
+        self.net.setInput(x.astype(np.float32).transpose(2, 0, 1)[None])
+        return max(float(o[..., 0].max()) for o in self.net.forward(self.out) if o.shape[-1] == 80)
+
+    def face(self, rgb) -> tuple[float, int]:
+        """The clearest face, upright or on its side, and how many faces are about that clear."""
+        import cv2
+        import numpy as np
+
+        if self.det is None:
+            return 0.0, 0
+        bgr = np.ascontiguousarray(rgb[:, :, ::-1])
+        self.det.setScoreThreshold(FACE_MAYBE)
+        best = (0.0, 0)
+        for rot in (None, cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_90_COUNTERCLOCKWISE):
+            img = bgr if rot is None else cv2.rotate(bgr, rot)
+            self.det.setInputSize((img.shape[1], img.shape[0]))
+            _, found = self.det.detect(img)
+            if found is not None and len(found):
+                best = max(best, (float(found[:, -1].max()), len(found)))
+        return best
+
+    def look(self, jpeg: bytes) -> dict | None:
+        import numpy as np
+
         try:
-            det.setInputSize((img.shape[1], img.shape[0]))
-            det.setScoreThreshold(HINT_SCORE)
-            _, found = det.detect(img)
-        except Exception:
-            found = None
-        if found is not None:
-            best = max(best, len(found))
-    return best
+            with Image.open(io.BytesIO(jpeg)) as im:
+                rgb = np.asarray(im.convert("RGB"))
+        except Exception:  # noqa: BLE001 - a preview that can't be read says nothing about the photo
+            return None
+        body = self.body(rgb)
+        face, n = (0.0, 0) if body >= BODY_SURE else self.face(rgb)
+        return {"body": round(body, 3), "face": round(face, 3), "faces": n}
+
+
+def level_sql(c) -> str:
+    """SQL for photo `p`: YES, MAYBE or NO, there is somebody in it, or NOT_YET looked at. Needs `ensure_schema`.
+
+    A name on the photo or a clear face is a yes. A face the finder was less sure of (a rusty bolt, a pattern on a hull)
+    has to be backed by the person model."""
+    found = "0"
+    named = ("EXISTS (SELECT 1 FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE pt.photo_id=p.id"
+             " AND t.grp='People' AND pt.status!='rejected')")
+    if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='faces'").fetchone():
+        found = "EXISTS (SELECT 1 FROM faces f WHERE f.photo_id=p.id AND f.status='ok')"
+        named += (" OR EXISTS (SELECT 1 FROM faces f WHERE f.photo_id=p.id AND f.status='ok'"
+                  f" AND (f.person_source IN ('user','auto') OR COALESCE(f.score, 1) >= {FACE_SURE}))")
+    return (f"(CASE WHEN {named} THEN {YES} ELSE COALESCE((SELECT CASE"
+            f" WHEN ph.body IS NULL THEN {MAYBE}"  # its picture couldn't be read
+            f" WHEN ph.body >= {BODY_SURE} OR (ph.body >= {BODY_BACKS} AND {found}) THEN {YES}"
+            f" WHEN ph.body >= {BODY_MAYBE} OR ph.face >= {FACE_MAYBE} OR {found} THEN {MAYBE} ELSE {NO} END"
+            f" FROM people_hint ph WHERE ph.photo_id=p.id AND ph.v={HINT_VERSION}),"
+            f" CASE WHEN {found} THEN {YES} ELSE {NOT_YET if can_see_people() else NO} END) END)")
+
+
+def people_levels(c, ids: list[int]) -> dict[int, int]:
+    ensure_schema(c)
+    return dict(c.execute(f"SELECT p.id, {level_sql(c)} FROM photos p WHERE p.id IN (SELECT value FROM json_each(?))",
+                          (json.dumps(list(ids)),)).fetchall())
 
 
 # ------------------------------------------------------------------ the background job
 class Rater:
-    """Background: rate the faces of photos in look-alike sets, and check those with no faces for people."""
+    """Background: look for people in the photos of duplicate sets and the blurry ones, then rate the faces in look-alike sets.
 
-    def __init__(self, lib: Library, busy=lambda: False, sets=None):
+    `people_busy`: what the first part waits for. The second waits for `busy`, which can be the search for faces: days on a big drive."""
+
+    def __init__(self, lib: Library, busy=lambda: False, sets=None, people_busy=None):
+        self.faces_busy = busy
+        self.people = {"done": 0, "total": 0, "waiting": can_see_people()}  # for the Duplicates page
         self.sets = sets  # the duplicate sets, from whoever has them already (the app keeps the last answer)
         self.lib = Library(lib.drive_root, lib.lib_dir)
         self.stop = threading.Event()
         self.total = self.done = 0
         self.state = "starting"
-        self.ctl = jobs.Job("bestshot", "Finding the best shot of each group", stop=self.stop, busy=busy)
+        self.ctl = jobs.Job("bestshot", "Finding the best shot of each group", stop=self.stop, busy=people_busy or busy)
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> "Rater":
@@ -175,7 +253,8 @@ class Rater:
         return self
 
     def status(self) -> dict:
-        return {"state": self.state, "total": self.total, "done": self.done}
+        return {"state": self.state, "total": self.total, "done": self.done,
+                "people": {**self.people, "working": self.thread.is_alive() and not self.stop.is_set() and (self.people["waiting"] or self.people["done"] < self.people["total"])}}
 
     def _run(self) -> None:
         from . import dupes
@@ -187,29 +266,35 @@ class Rater:
                 self.state = "stopped"
                 return
             self.ctl.note = "Finding photos that look alike"
-            ids = sorted({x["id"] for g in (self.sets or dupes.find_groups)(self.lib)["groups"] if g["tier"] == "similar"
-                          for x in g["items"] if x["kind"] == "photo"})
-            have_faces = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='faces'").fetchone()
-            todo_faces, todo_hint = [], []
-            for chunk in range(0, len(ids), 900):
-                part = ids[chunk:chunk + 900]
-                q = ",".join("?" * len(part))
-                if have_faces:
-                    todo_faces += c.execute(
-                        f"SELECT f.id, f.photo_id FROM faces f LEFT JOIN face_quality fq ON fq.face_id=f.id"
-                        f" WHERE f.status='ok' AND f.photo_id IN ({q}) AND (fq.face_id IS NULL OR fq.v < ?)",
-                        part + [VERSION]).fetchall()
-                    found = {r[0] for r in c.execute(
-                        f"SELECT DISTINCT photo_id FROM faces WHERE status='ok' AND photo_id IN ({q})", part)}
-                else:
-                    found = set()
-                hinted = {r[0] for r in c.execute(f"SELECT photo_id FROM people_hint WHERE photo_id IN ({q})", part)}
-                todo_hint += [i for i in part if i not in found and i not in hinted]
-            self.total = len(todo_faces) + len(todo_hint)
+            groups = (self.sets or dupes.find_groups)(self.lib)["groups"]
+            blur.ensure_schema(c)
+            check = {x["id"] for g in groups for x in g["items"]}
+            check |= {r[0] for r in c.execute(f"SELECT p.id FROM photos p WHERE p.status NOT IN ('missing','archived') AND {blur.blurry_sql()}")}
+            check -= {r[0] for r in c.execute("SELECT photo_id FROM people_hint WHERE v=?", (HINT_VERSION,))}
+            todo_hint = sorted(check) if can_see_people() else []
+            self.people = {"done": 0, "total": len(todo_hint), "waiting": False}
+            if todo_hint:
+                self.state = "working"
+                self.ctl.note = ""
+                self._look_all(c, todo_hint)
+                if not self.stop.is_set():
+                    self.ctl.note = ""
+            self.ctl.busy = self.faces_busy
+            if not self.ctl.checkpoint():
+                self.state = "stopped"
+                return
+            ids = sorted({x["id"] for g in groups if g["tier"] == "similar" for x in g["items"] if x["kind"] == "photo"})
+            todo_faces = []
+            if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='faces'").fetchone():
+                todo_faces = c.execute(
+                    "SELECT f.id, f.photo_id FROM faces f LEFT JOIN face_quality fq ON fq.face_id=f.id"
+                    " WHERE f.status='ok' AND f.photo_id IN (SELECT value FROM json_each(?)) AND (fq.face_id IS NULL OR fq.v < ?)",
+                    (json.dumps(ids), VERSION)).fetchall()
+            self.done, self.total = 0, len(todo_faces)
             self.state = "working" if self.total else "done"
             self.ctl.note = ""
             self.ctl.progress(0, self.total)
-            self._rate_all(c, todo_faces, todo_hint)
+            self._rate_all(c, todo_faces)
             if self.state == "working":
                 self.state = "stopped" if self.stop.is_set() else "done"
         except Exception:
@@ -218,62 +303,70 @@ class Rater:
             self.ctl.finish(self.state if self.state in ("done", "stopped", "failed") else "done")
             self.lib.close()
 
-    def _rate_all(self, c, todo_faces: list, todo_hint: list) -> None:
-        """Rate the faces and look for people, on as many cores as the limit allows, saving every `SAVE_EVERY` seconds."""
+    def _look_all(self, c, ids: list[int]) -> None:
+        """Look for people in the photos' previews."""
+        tl = threading.local()  # a model can't be shared between threads
+
+        def read():
+            for pid in ids:
+                row = c.execute("SELECT thumb FROM photos WHERE id=?", (pid,)).fetchone()
+                yield pid, thumbcache.read_preview(self.lib, row["thumb"]) if row and row["thumb"] else None
+
+        def look(item):
+            pid, data = item
+            if not hasattr(tl, "looker"):
+                tl.looker = Looker()
+            r = tl.looker.look(data) if data else None
+            # without a picture nothing can be said: that is kept too, or it would be tried again each time
+            return (pid, r["faces"], r["body"], r["face"], HINT_VERSION, now()) if r else (pid, 0, None, None, HINT_VERSION, now())
+
+        self._spread(c, look, read(), "people_hint (photo_id, faces, body, face, v, checked_at)", len(ids), self.people)
+
+    def _rate_all(self, c, todo: list) -> None:
+        """Rate the faces."""
         from . import faces
 
-        tl = threading.local()  # a detector can't be shared between threads
+        tl = threading.local()
 
-        def detector(size: int):
-            if not hasattr(tl, f"d{size}"):
-                setattr(tl, f"d{size}", _detector(size))
-            return getattr(tl, f"d{size}")
+        def read():
+            for fid, pid in todo:
+                yield fid, pid, faces.read_crop(self.lib, fid)
 
-        if todo_hint and _detector(320) is None:  # no face models: nothing can be said about these
-            self.total -= len(todo_hint)
-            todo_hint = []
+        def rate(item):
+            fid, pid, data = item
+            if not hasattr(tl, "det"):
+                tl.det = _detector(160)
+            r = rate_face(data, tl.det) if data else None
+            return r and (fid, pid, r["sharp"], r["eyes"], r["facing"], r["quality"], VERSION)
+
+        self._spread(c, rate, read(), "face_quality (face_id, photo_id, sharp, eyes, facing, quality, v)", len(todo))
+
+    def _spread(self, c, fn, items, into: str, total: int, count: dict | None = None) -> None:
+        """`fn` over `items` on as many cores as the limit allows, its rows saved every `SAVE_EVERY` seconds."""
         try:  # the photos are spread over the cores already
             import cv2
 
             cv2.setNumThreads(1)
         except Exception:  # noqa: BLE001 - without OpenCV only sharpness is rated
             pass
-        # the two kinds take very different times: mixed evenly, the time left is right from the start
-        work = sorted([((k + 0.5) / len(todo_faces), 0, fid, pid) for k, (fid, pid) in enumerate(todo_faces)]
-                      + [((k + 0.5) / len(todo_hint), 1, 0, pid) for k, pid in enumerate(todo_hint)])
-
-        def read():
-            for _, hint, fid, pid in work:
-                if hint:
-                    row = c.execute("SELECT thumb FROM photos WHERE id=?", (pid,)).fetchone()
-                    yield hint, fid, pid, thumbcache.read_preview(self.lib, row["thumb"]) if row and row["thumb"] else None
-                else:
-                    yield hint, fid, pid, faces.read_crop(self.lib, fid)
-
-        def rate(item):
-            hint, fid, pid, data = item
-            if not data:
-                return hint, fid, pid, None
-            return hint, fid, pid, people_in_preview(data, detector(320)) if hint else rate_face(data, detector(160))
-
-        rated, hinted, saved = [], [], time.monotonic()
+        rows, saved = [], time.monotonic()
 
         def save() -> None:
-            c.executemany("INSERT OR REPLACE INTO face_quality (face_id, photo_id, sharp, eyes, facing, quality, v)"
-                          " VALUES (?,?,?,?,?,?,?)", rated)
-            c.executemany("INSERT OR REPLACE INTO people_hint (photo_id, faces, checked_at) VALUES (?,?,?)", hinted)
-            c.commit()
-            rated.clear()
-            hinted.clear()
+            if rows:
+                c.executemany(f"INSERT OR REPLACE INTO {into} VALUES ({','.join('?' * len(rows[0]))})", rows)
+                c.commit()
+                rows.clear()
 
+        self.done, self.total = 0, total
+        self.ctl.progress(0, total)
         try:
-            for hint, fid, pid, r in jobs.spread(rate, read(), self.ctl):
-                if r is not None and hint:
-                    hinted.append((pid, r, now()))
-                elif r is not None:
-                    rated.append((fid, pid, r["sharp"], r["eyes"], r["facing"], r["quality"], VERSION))
+            for row in jobs.spread(fn, items, self.ctl):
+                if row:
+                    rows.append(row)
                 self.done += 1
-                self.ctl.progress(self.done, self.total)
+                if count is not None:
+                    count["done"] = self.done
+                self.ctl.progress(self.done, total)
                 if time.monotonic() - saved >= SAVE_EVERY:
                     save()
                     saved = time.monotonic()
@@ -300,18 +393,6 @@ def photo_scores(c, ids: list[int]) -> dict[int, dict]:
             d["q"].append(r[1])
             if r[2] is not None:
                 d["eyes"].append(r[2])
-    return out
-
-
-def people_hints(c, ids: list[int]) -> dict[int, int]:
-    out: dict[int, int] = {}
-    if not ids or not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='people_hint'").fetchone():
-        return out
-    for chunk in range(0, len(ids), 900):
-        part = ids[chunk:chunk + 900]
-        q = ",".join("?" * len(part))
-        out.update({r[0]: r[1] for r in c.execute(
-            f"SELECT photo_id, faces FROM people_hint WHERE faces > 0 AND photo_id IN ({q})", part)})
     return out
 
 
