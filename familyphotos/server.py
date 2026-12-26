@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, documents, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
-               metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, rescue, safety, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, transcribe, updater, vault, videos)
+               metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, printed, rescue, safety, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, transcribe, updater, vault, videos)
 from . import foldertree
 from .catalog import Library, now
 from .scanner import ScanJob, pick_folders, picked_folders, unfinished, wants_documents
@@ -35,6 +35,7 @@ class AppState:
         self.phone_scan: ScanJob | None = None  # reads what a phone sent while `scan` is still at the rest of the drive
         self.faces: faces.FaceJob | None = None
         self.pets: pets.PetJob | None = None
+        self.printed: printed.PrintedJob | None = None
         self.warmer = None
         self.posters = None
         self.looks = None
@@ -313,6 +314,7 @@ def _open_library(d: dict, probe=None) -> dict:
         _resume_transcribe(STATE.lib)
         _resume_faces(STATE.lib)
         _resume_pets(STATE.lib)
+        _resume_printed(STATE.lib)
         ai_tags.halt()  # AI tags worked on the drive that was open
         _stop_comparing()
         _counts.clear()
@@ -1083,6 +1085,10 @@ def manage_summary(lib: Library, wait: float = MANAGE_WAIT, again: bool = False)
             "SELECT COUNT(*) FROM date_fixes f JOIN photos p ON p.id=f.photo_id WHERE p.status NOT IN ('missing','archived')").fetchone()[0]
     except Exception:
         out["dates"] = None
+    try:
+        out["printed"] = printed.waiting(lib)
+    except Exception:
+        out["printed"] = 0
     try:
         out["second_copy"] = copycheck.summary(lib) if licensing.unlocked_for(lib) else None
     except Exception as e:  # noqa: BLE001
@@ -1896,6 +1902,7 @@ def photo_detail(pid: int) -> dict:
     out = dict(r)
     out.pop("look", None)  # the look-alike fingerprint (bytes) isn't for the page
     out["tags"] = lib.photo_tags(pid)
+    out["other_dates"] = [datefix.describe_typed(d) for d in datefix.other_days(c, pid)]
     out["date_uncertain"] = r["date_source"] in metadata.UNCERTAIN_SOURCES
     if r["event_id"]:
         ev = c.execute("SELECT * FROM events WHERE id=?", (r["event_id"],)).fetchone()
@@ -2150,7 +2157,8 @@ class AfterPhotos:
             self.at = "faces"
             if self._wait(self._more_coming) and _faces_wanted(lib):
                 start_faces()
-            _resume_pets(lib)  # it waits for the faces by itself
+            _resume_printed(lib)  # both wait for the faces by themselves
+            _resume_pets(lib)
         except (ApiError, sqlite3.Error):
             pass
         except Exception as e:  # noqa: BLE001 - the pages still work these out when they are opened
@@ -2279,8 +2287,9 @@ def start_pets(redo_all: bool = False, **extra) -> dict:
 
 
 def _halt_pets() -> None:
-    if STATE.pets:
-        STATE.pets.ctl.halt()
+    for job in (STATE.pets, STATE.printed):
+        if job:
+            job.ctl.halt()
 
 
 def _resume_pets(lib: Library) -> None:
@@ -2293,6 +2302,64 @@ def _resume_pets(lib: Library) -> None:
                 start_pets()
     except (ApiError, sqlite3.Error):
         pass
+
+
+# --------------------------------------------------------------------------- dates printed on the photos
+def start_printed(first: int | None = None, **extra) -> dict:
+    lib = STATE.require_lib()
+    sup = printed.support()
+    if not sup["ok"]:
+        raise ApiError(400, sup["reason"])
+    with STATE.lock:
+        if STATE.printed and STATE.printed.thread.is_alive() and not STATE.printed.stop.is_set():
+            return {"started": False, "running": True}
+        STATE.printed = printed.PrintedJob(Library(lib.drive_root, lib.lib_dir), busy=lambda: _after("faces", "looks", "sharp", "warmer")() or bool(STATE.moving_files()),
+                                           first=first, **extra).start()
+    return {"started": True}
+
+
+def _resume_printed(lib: Library) -> None:
+    """Once somebody asked for printed dates on this drive, new photos are looked at by themselves, and a look that was cut off goes on."""
+    try:
+        if STATE.lib and STATE.lib.lib_dir == lib.lib_dir:
+            if lib.meta_get(printed.STATE_KEY, "") == "paused" and printed.support().get("models_ready"):
+                start_printed(start_paused=True)
+            elif printed.wanted(lib):
+                start_printed()
+    except (ApiError, sqlite3.Error):
+        pass
+
+
+def printed_page() -> dict:
+    lib = STATE.require_lib()
+    job = STATE.printed.status() if STATE.printed and STATE.printed.lib.lib_dir == lib.lib_dir else None
+    return {"support": printed.support(), "job": job, "to_check": printed.to_check(lib), "waiting": printed.waiting(lib),
+            "asked": bool(lib.meta_get(printed.STATE_KEY, "")), "photos": printed.to_answer(lib)}
+
+
+def printed_action(path: str, body: dict) -> dict:
+    lib = STATE.require_lib()
+    if path == "/api/printed/scan":
+        return start_printed(first=int(body["id"]) if body.get("id") else None)
+    if path == "/api/printed/cancel":
+        if STATE.printed:
+            STATE.printed.ctl.cancel()
+        return {"ok": True}
+    if path == "/api/printed/read":  # the photo with Fix the date open
+        out = printed.of_photo(lib, int(body["id"]))
+        job = STATE.printed
+        if out["state"] == "ask" and job and job.active:
+            out.update(state="wait", message=job.message)
+        elif out["state"] == "ask" and job and job.state == "error":
+            out["message"] = job.message
+        return out
+    if path == "/api/printed/no":
+        return {"changed": printed.dismiss(lib, body.get("ids") or [])}
+    if path == "/api/printed/use":
+        ids = printed.accept(lib, None if body.get("all_sure") else body.get("ids") or [])
+        moving, waits = _dates_changed(lib, ids) if ids else (0, 0)
+        return {"ids": ids, "changed": len(ids), "moving": moving, "waits": waits}
+    raise ApiError(404, "Unknown request.")
 
 
 def pets_page(offset: int = 0) -> dict:
@@ -2386,12 +2453,13 @@ def edit_tags(body: dict) -> dict:
             n += 1
     elif body.get("date"):
         try:  # "January 1998", "7/4/1998", "Summer 1998" as well as 1998-07-04
-            date = datefix.parse_typed_date(str(body["date"]))
+            date, *more = datefix.parse_typed_dates(str(body["date"]))
         except ValueError as e:
             raise ApiError(400, str(e))
         full = (date + "-01-01")[:10] if len(date) == 4 else (date + "-01")[:10] if len(date) == 7 else date
         for pid in ids:
             c.execute("UPDATE photos SET taken_at=?, date_source='user' WHERE id=?", (full + "T12:00:00", pid))
+            datefix.set_other_days(c, pid, more)
             n += 1
     if body.get("date_from") or body.get("date"):
         datefix.remember(lib, ids, prev)  # so the fix can be written into the files later, or undone
@@ -2415,6 +2483,8 @@ def date_suggestions(pid: int) -> dict:
         for r in rows:
             if r["id"] in seen or not r["taken_at"]:
                 continue
+            if r["date_source"] in metadata.UNCERTAIN_SOURCES and r["taken_at"][:10] == (me["taken_at"] or "")[:10]:
+                continue  # the same guess this photo already has: nothing to copy
             seen.add(r["id"])
             d = dict(r)
             d["why"] = why
@@ -2435,7 +2505,9 @@ def date_suggestions(pid: int) -> dict:
 
     i = bisect.bisect(names, me["filename"])
     add(neighbours[max(0, i - 3):i] + neighbours[i:i + 3], "Next to it in the folder")
-    return {"photo": {"id": me["id"], "taken_at": me["taken_at"], "date_source": me["date_source"]}, "suggestions": out[:12]}
+    more = datefix.other_days(c, pid)  # several dates: the box starts with them, so a change to one keeps the rest
+    typed = ", ".join(datefix.describe_typed(d).replace(",", "") for d in [me["taken_at"][:10], *more]) if more and me["taken_at"] else ""
+    return {"photo": {"id": me["id"], "taken_at": me["taken_at"], "date_source": me["date_source"], "typed": typed}, "suggestions": out[:12]}
 
 
 def list_plans() -> list[dict]:
@@ -2617,6 +2689,8 @@ class Handler(BaseHTTPRequestHandler):
                 if len(parts) == 4 and parts[3] == "play":  # a video the browser can't open by itself (playable.py)
                     return self._play(int(parts[2]), (params.get("t") or ["0"])[0])
                 return self._media(int(parts[2]))
+            if path.startswith("/printed/"):
+                return self._small(printed.strip(STATE.require_lib(), int(path.split("/")[2])))
             if path.startswith("/pet/"):
                 return self._small(pets.read_crop(STATE.require_lib(), int(path.split("/")[2])))
             if path.startswith("/face/"):
@@ -2758,8 +2832,8 @@ class Handler(BaseHTTPRequestHandler):
                                "can_write": (lib.info or {}).get("stored_on") != "computer"})
         if path == "/api/date-parse":  # the Fix the date dialog's "Saves as" line, while typing
             try:
-                d = datefix.parse_typed_date((params.get("q") or [""])[0])
-                return self._json({"date": d, "label": datefix.describe_typed(d)})
+                d, *more = datefix.parse_typed_dates((params.get("q") or [""])[0])
+                return self._json({"date": d, "label": datefix.describe_typed(d), "more": [datefix.describe_typed(x) for x in more]})
             except ValueError as e:
                 return self._json({"error": str(e)})
         if path == "/api/sharpen":
@@ -3015,6 +3089,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"faces": faces.alike_faces(STATE.require_lib(), int((params.get("id") or ["0"])[0]))})
         if path == "/api/faces/alike":
             return self._json({"ids": faces.alike(STATE.require_lib(), int((params.get("id") or ["0"])[0]))})
+        if path == "/api/printed":
+            return self._json(printed_page())
         if path == "/api/pets":
             return self._json(pets_page(int((params.get("offset") or ["0"])[0])))
         if path == "/api/pets/pictures":
@@ -3525,6 +3601,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if path.startswith("/api/faces/"):
             return self._json(faces_action(path, body))
+        if path.startswith("/api/printed/"):
+            return self._json(printed_action(path, body))
         if path == "/api/pets/scan":
             return self._json(start_pets(redo_all=bool(body.get("redo_all"))))
         if path == "/api/pets/cancel":
@@ -3629,7 +3707,7 @@ class Handler(BaseHTTPRequestHandler):
         self._small(faces.read_crop(STATE.require_lib(), fid))
 
     def _small(self, data: bytes | None):
-        """The small picture of a face or a pet."""
+        """The small picture of a face, a pet or a printed date."""
         if data is None:
             raise ApiError(404, "No picture.")
         etag = '"' + hashlib.sha1(data).hexdigest()[:20] + '"'
@@ -3994,7 +4072,8 @@ def _busy_writing() -> bool:
     # background helpers that fill in previews, look hashes and sharpness scores row by row ("starting" ones only read,
     # or wait for the one before them)
     return any(getattr(job, "state", None) == "working" for job in (
-        STATE.posters, STATE.looks, STATE.sharp, STATE.bestshot, STATE.transcribe, ai_tags.RUNNER)) or bool(STATE.pets and STATE.pets.active and STATE.pets.ctl.status()["state"] == "working")
+        STATE.posters, STATE.looks, STATE.sharp, STATE.bestshot, STATE.transcribe, ai_tags.RUNNER)) or bool(STATE.pets and STATE.pets.active and STATE.pets.ctl.status()["state"] == "working") or bool(
+        STATE.printed and STATE.printed.active and STATE.printed.ctl.status()["state"] == "working")
 
 
 SUGGEST_KINDS = {"People": "Person", "Pets": "Pet", "Places": "Place", "Events": "Event",
@@ -4134,6 +4213,10 @@ def on_this_day(lib: Library, params: dict) -> dict:
     lo, hi = c.execute(
         "SELECT MIN(taken_at), MAX(taken_at) FROM photos WHERE taken_at >= '1000' AND taken_at < '9999'"
     ).fetchone()
+    several = c.execute("SELECT MIN(day), MAX(day) FROM photo_dates").fetchone()
+    several = several if several[0] else None
+    if several:
+        lo, hi = min(lo or several[0], several[0]), max(hi or several[1], several[1])
     if not lo:
         return {"groups": [], "window": 0}
     first, last = int(lo[:4]), min(int(hi[:4]), this_year - 1)
@@ -4155,6 +4238,15 @@ def on_this_day(lib: Library, params: dict) -> dict:
                 " GROUP BY COALESCE(p.quick_hash, p.id) ORDER BY p.taken_at LIMIT ?",
                 (start, end, per_year),
             ).fetchall()
+            if several:  # an album page or a tape with this day among its days
+                rows = [dict(r) for r in rows]
+                have = {r["id"] for r in rows}
+                rows += [dict(r) for r in c.execute(
+                    "SELECT p.id, p.thumb, p.filename, d.day || 'T12:00:00' AS taken_at, p.kind, p.date_source, p.width, p.height, p.view_turns"
+                    " FROM photo_dates d JOIN photos p ON p.id=d.photo_id"
+                    " WHERE d.day >= ? AND d.day < ? AND length(d.day)=10 AND p.status NOT IN ('missing','archived') AND p.thumb IS NOT NULL"
+                    " GROUP BY COALESCE(p.quick_hash, p.id) ORDER BY d.day LIMIT ?", (start, end, per_year)) if r["id"] not in have]
+                rows = rows[:per_year]
             if rows:
                 items = [dict(r) for r in rows]
                 groups.append({"year": y, "items": items, "people": lucky.children(c, items)})
@@ -4265,7 +4357,7 @@ def restart_into(new_exe: str) -> None:
             STATE.wifi.stop("closed", wait=False)
         AUTO_IMPORT_STOP.set()
         _stop_comparing()
-    for t in [STATE.faces and STATE.faces._thread, STATE.pets and STATE.pets.thread, STATE.scan and getattr(STATE.scan, "_thread", None),
+    for t in [STATE.faces and STATE.faces._thread, STATE.pets and STATE.pets.thread, STATE.printed and STATE.printed.thread, STATE.scan and getattr(STATE.scan, "_thread", None),
               STATE.phone_scan and STATE.phone_scan._thread,
               STATE.deleting and STATE.deleting.thread, STATE.reorganizing and STATE.reorganizing.thread,
               STATE.phone_import and STATE.phone_import.thread, STATE.vault_job and STATE.vault_job.thread,

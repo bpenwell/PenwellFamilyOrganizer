@@ -1012,6 +1012,7 @@ def _merge_into(c, src_id: int, keep_id: int) -> None:
     ):
         if keep["date_source"] != "user":
             c.execute("UPDATE photos SET taken_at=?, date_source=? WHERE id=?", (src["taken_at"], src["date_source"], keep_id))
+    c.execute("INSERT OR IGNORE INTO photo_dates(photo_id, day) SELECT ?, day FROM photo_dates WHERE photo_id=?", (keep_id, src_id))
     c.execute("UPDATE stories SET target_key=? WHERE target='photo' AND target_key=?", (keep["path"], src["path"]))
 
 
